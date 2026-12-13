@@ -48,7 +48,7 @@ class Scheduler:
         return {
             "run_id": i,
             "branch_id": r["branch_id"],
-            "message_id": r["message_id"],
+            "message_id": r["question_message_id"],
             "answer_version_id": r["planned_id"],
             "seq": r["seq"],
             "status": r["status"],

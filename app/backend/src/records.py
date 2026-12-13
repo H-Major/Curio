@@ -42,8 +42,17 @@ def visible(r):
     return "cancelled" if r["cancelled_by_user"] else r["status"]
 
 
+# runs.message_id owns answer versions. The UI binds snapshots to the question.
+RUN_SELECT = """select r.*, q.message_id question_message_id
+    from runs r join message_versions q on q.id=r.question_version_id"""
+
+
+def run_row(d, rid):
+    return d.one(RUN_SELECT + " where r.id=?", rid)
+
+
 def active(d, b):
-    return d.rows(f"select * from runs where branch_id=? and status in {ACTIVE}", b)
+    return d.rows(RUN_SELECT + f" where r.branch_id=? and r.status in {ACTIVE}", b)
 
 
 def generation(d, b):
@@ -356,10 +365,17 @@ class PathView:
             }
         runs = active(self.d, b["id"])
         current = snapshot(runs[0]) if runs else None
+        turns = self.turns()
         if current:
-            self.attempts[current["answer_version_id"]]["partial_text"] = current[
-                "text"
-            ]
+            # Preview only. A failed or cancelled regeneration keeps the original tip.
+            turn = next(
+                t for t in turns if t["question_message_id"] == current["message_id"]
+            )
+            turn["active_answer_version_id"] = current["answer_version_id"]
+            turn["can_regenerate"] = False
+            for answer in turn["answer_versions"]:
+                if answer["id"] == current["answer_version_id"]:
+                    answer["raw_text"] = current["text"]
         return {
             "id": b["id"],
             "tree_id": b["tree_id"],
@@ -369,7 +385,7 @@ class PathView:
             "session_generation": generation(self.d, b["id"]),
             "current_tip_version_id": self.tip,
             "source": source,
-            "turns": self.turns(),
+            "turns": turns,
             "active_run": current,
         }
 

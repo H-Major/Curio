@@ -5,7 +5,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from uuid import UUID
 
-from db import Fault, now, require, uid
+from db import Fault, migrate, now, require, uid
 from records import PathView, summaries
 
 
@@ -85,7 +85,7 @@ def inspect(path, verify=False):
         ver = scalar("select version_num from alembic_version")
         if verify:
             require(
-                ver == "0001"
+                ver in ("0001", "0002")
                 and scalar("pragma integrity_check") == "ok"
                 and not con.execute("pragma foreign_key_check").fetchone(),
                 "INVALID_BACKUP",
@@ -95,7 +95,7 @@ def inspect(path, verify=False):
             "id": path.stem,
             "created_at": datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
             "schema_version": ver,
-            "compatible": ver == "0001",
+            "compatible": ver in ("0001", "0002"),
             "tree_count": scalar("select count(*) from trees"),
             "branch_count": scalar("select count(*) from branches"),
             "size_bytes": path.stat().st_size,
@@ -142,6 +142,9 @@ class Backups:
                 stage.unlink(missing_ok=True)
                 await asyncio.to_thread(copy_db, candidate, stage)
                 info = await asyncio.to_thread(inspect, stage, True)
+                if info["schema_version"] == "0001":
+                    await asyncio.to_thread(migrate, stage)
+                    info = await asyncio.to_thread(inspect, stage, True)
             except (sqlite3.Error, TypeError, OSError):
                 raise Fault("INVALID_BACKUP", 422) from None
             await db.engine.dispose()

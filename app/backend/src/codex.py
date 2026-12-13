@@ -12,7 +12,7 @@ from typing import Any, cast
 import acp
 from acp.schema import ClientCapabilities, RequestPermissionResponse, TextContentBlock
 
-from db import Fault, require
+from db import ROOT, Fault, require
 from providers import AgentProvider, capabilities
 
 FEATURES = (
@@ -105,6 +105,17 @@ def values(opt):
     return [v["value"] for g in opt.get("options", []) for v in g.get("options", [g])]
 
 
+def adapter_path(prefs) -> str | None:
+    """Resolve at startup/recheck only. Never persist a machine-specific fallback."""
+    explicit = prefs.get("acp_adapter_path")
+    if explicit:
+        return shutil.which(explicit) if Path(explicit).is_absolute() else None
+    dirs = [entry for entry in os.get_exec_path() if Path(entry).is_absolute()]
+    for folder in (ROOT, ROOT.parents[1] / "experiments" / "acp-verify"):
+        dirs.append(str(folder / "node_modules" / ".bin"))
+    return shutil.which("codex-acp", path=os.pathsep.join(dirs))
+
+
 class Client:
     def __init__(self, search, provider):
         self.search = search
@@ -167,7 +178,7 @@ class Client:
             return path
 
         self.proc = await asyncio.create_subprocess_exec(
-            binary("acp_adapter_path", "codex-acp"),
+            prefs["acp_adapter_path"],
             stdin=-1,
             stdout=-1,
             stderr=asyncio.subprocess.DEVNULL,
@@ -276,16 +287,26 @@ class CodexAcpProvider(AgentProvider):
         return opts
 
     def needs_restart(self, prefs):
-        return self.auth_revision != auth_revision() or any(
-            self.prefs.get(k) != prefs.get(k)
-            for k in ("codex_path", "acp_adapter_path")
+        return (
+            self.auth_revision != auth_revision()
+            or self.prefs.get("codex_path") != prefs.get("codex_path")
+            or self.prefs.get("acp_adapter_path") != adapter_path(prefs)
         )
 
     async def check(self, prefs):
         if self.needs_restart(prefs):
             await self.close()
         self.auth_revision = auth_revision()
-        self.prefs = prefs
+        path = adapter_path(prefs)
+        self.prefs = {**prefs, "acp_adapter_path": path}
+        if not path:
+            self.caps = capabilities({}, None, None, "unknown", "disconnected")
+            self.caps["connection_message"] = (
+                "指定的 ACP 适配器不可执行，请检查路径或清空后重新检测。"
+                if prefs.get("acp_adapter_path")
+                else "未找到 codex-acp，请安装 ACP 适配器或指定可执行文件路径后重新检测。"
+            )
+            return self.caps
         auth = "unknown"
         sid = None
         try:

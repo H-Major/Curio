@@ -4,7 +4,7 @@ import json
 from context import first, fit, rebuild
 from db import ACTIVE, now, require, uid
 from maintenance import preferences
-from records import PathView, active, bump, error, question, version, visible
+from records import PathView, active, bump, error, question, run_row, version, visible
 from sessions import bind
 
 
@@ -73,7 +73,7 @@ def enqueue(d, req, b, q, target, combo):
     )
     d.update("requests", req, state="ready", result_id=rid)
     d.update("branches", b, updated_at=ts)
-    return d.get("runs", rid)
+    return run_row(d, rid)
 
 
 def admit(d, provider, budget, op, i, data, key):
@@ -231,7 +231,7 @@ def finish(d, r):
 
 
 def late_cancel(d, rid, seq):
-    r = d.get("runs", rid)
+    r = run_row(d, rid)
     if r["status"] == "completed" and seq < r["seq"] and not r["cancelled_by_user"]:
         b = r["branch_id"]
         require(
@@ -242,5 +242,5 @@ def late_cancel(d, rid, seq):
         d.update("branches", b, active_tip_id=r["previous_tip"])
         d.execute("update sessions set state='stale' where branch_id=?", b)
         d.update("runs", rid, cancelled_by_user=1, seq=r["seq"] + 1, updated_at=now())
-        return d.get("runs", rid), True
+        return run_row(d, rid), True
     return r, False

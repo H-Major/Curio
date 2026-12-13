@@ -21,7 +21,9 @@ with engine.connect() as conn:
     ):
         with (
             closing(sqlite3.connect(path)) as src,
-            closing(sqlite3.connect(path.with_suffix(".pre-migration"))) as dst,
+            closing(
+                sqlite3.connect(path.with_name(path.name + ".pre-migration"))
+            ) as dst,
         ):
             src.backup(dst)
     conn.commit()

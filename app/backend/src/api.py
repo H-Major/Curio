@@ -213,7 +213,7 @@ def build(cfg=None, provider=None):
 
     @router.get("/runs/{id}", response_model=c.RunSnapshot)
     async def run(id: str):
-        return await db.read(lambda d: jobs.snapshot(d.get("runs", id)))
+        return await db.read(lambda d: jobs.snapshot(records.run_row(d, id)))
 
     @router.post("/approvals/{id}/reply", response_model=c.ApprovalReplyResponse)
     async def reply(id: str, body: c.ApprovalReplyRequest):

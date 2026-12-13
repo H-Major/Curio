@@ -44,3 +44,37 @@ async def test_backup(tmp_path):
     await backups.restore(db, item["id"], summaries)
     assert (await db.call(export, t))["branches"] == data["branches"]
     await db.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "| 名称 | 示例 |\n|---|---|\n| A | B |\n\n学习递归概念",
+            "名称\n示例\nA\nB\n学习递归概念",
+        ),
+        (
+            "# 🐱 **标题**\n\n1. [甲](url)\n2. ~~乙~~\n\nA &amp; B",
+            "🐱 标题\n甲\n乙\nA & B",
+        ),
+        ("普通`$x$`和$x$末尾", "普通$x$和末尾"),
+        ("前\n\n~~~js\nlet foo\n~~~\n\n后", "前\n后"),
+        ("前\n\n    skip\n\n后", "前\n后"),
+        ("前\n\n$$x$$\n\n后", "前\n后"),
+        ("前![图](url)后", "前后"),
+    ],
+)
+def test_rendered_text(raw, expected):
+    assert normalize(raw) == expected
+    if raw.startswith("前"):
+        v = {"body": raw, "normalized_text": expected, "normalization_version": 1}
+        with pytest.raises(Fault, match="INVALID_ANCHOR"):
+            selection(
+                v,
+                {
+                    "normalization_version": 1,
+                    "start_offset": 0,
+                    "end_offset": len(expected),
+                    "exact_text": expected,
+                },
+            )

@@ -476,3 +476,116 @@ def test_late_cancel_regen(ui):
     assert ui.post(route, {"displayed_seq": 0}, 200) == late
     assert ui.branch(a)["current_tip_version_id"] == old["answer_version_id"]
     assert ui.child(late, "x", 422)["code"] == "INVALID_ANCHOR"
+
+
+@pytest.mark.parametrize("mode", ["question", "regenerate", "retry"])
+def test_stream_matches_displayed_bubble(ui, mode):
+    original = {}
+    b = ui.root()
+    before = None
+    if mode == "regenerate":
+        original = ui.ask(b, "Q")
+        before = original["answer_version_id"]
+    elif mode == "retry":
+        ui.agent.failure = "CODEX_UNREACHABLE"
+        original = ui.submit(b, "Q")
+        ui.wait("runs/" + original["run_id"])
+        ui.agent.failure = None
+    ui.agent.delay = 0.08
+    with ui.http.websocket_connect(WS) as ws:
+        subscribe(ws, b)
+        if mode == "question":
+            accepted = ui.submit(b, "Q")
+        elif mode == "regenerate":
+            accepted = ui.regen(original)
+        else:
+            accepted = ui.post("runs/" + original["run_id"] + "/retry")
+        url = "runs/" + accepted["run_id"]
+        text = ""
+        while len(text) < 8:
+            event = ws.receive_json()
+            if event["type"] != "run.delta":
+                continue
+            text += event["delta"]
+            detail = ui.branch(b)
+            turn = detail["turns"][0]
+            assert detail["current_tip_version_id"] == before
+            for snapshot in [detail["active_run"], ui.get(url)]:
+                assert snapshot["status"] == "running"
+                assert snapshot["message_id"] == turn["question_message_id"]
+                assert snapshot["answer_version_id"] == turn["active_answer_version_id"]
+                assert snapshot["text"].startswith(text)
+                assert snapshot["text"] != ui.agent.response
+        final = ui.wait(url)
+        assert final["message_id"] == ui.branch(b)["turns"][0]["question_message_id"]
+        assert final["text"] == ui.agent.response
+
+
+def test_table_anchor_after_upgrade_and_restore(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from maintenance import Backups
+
+    raw = "| 名称 | 示例 |\n|---|---|\n| A | B |\n\n学习递归概念"
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        ui.agent.response = raw
+        b = ui.root()
+        v = ui.ask(b, "表格")["answer_version_id"]
+
+    # Simulate 0001 storing Markdown table separators in the derived text.
+    cfg = Settings(data=tmp_path)
+    with closing(sqlite3.connect(cfg.path)) as conn, conn:
+        ddl = conn.execute(
+            "select sql from sqlite_master where name='immutable_message_versions'"
+        ).fetchone()[0]
+        conn.execute("drop trigger immutable_message_versions")
+        conn.execute(
+            "update message_versions set normalized_text=? where id=?", (raw, v)
+        )
+        conn.execute(ddl)
+        conn.execute("update alembic_version set version_num='0001'")
+    backup = Backups(cfg).create()
+
+    with Browser(tmp_path) as ui:
+        for restore in [False, True]:
+            if restore:
+                ui.post("backups/" + backup["id"] + "/restore", {"confirm": True}, 200)
+            item = ui.get("versions/" + v)["version"]
+            assert item["raw_text"] == raw
+            assert item["normalized_text"] == "名称\n示例\nA\nB\n学习递归概念"
+            anchor = {
+                "message_version_id": v,
+                "start_offset": 12,
+                "end_offset": 14,
+                "exact_text": "递归",
+                "prefix": "名称\n示例\nA\nB\n学习",
+                "suffix": "概念",
+                "normalization_version": 1,
+            }
+            body = dict(
+                **COMBO,
+                revision=1,
+                title="递归",
+                question="什么是递归？",
+                anchor=anchor,
+            )
+            url = f"branches/{b}/children"
+            assert (
+                ui.post(url, dict(body, anchor=dict(anchor, start_offset=11)), 422)[
+                    "code"
+                ]
+                == "INVALID_ANCHOR"
+            )
+            req = ui.post(url, body)
+            result = ui.wait("requests/" + req["request_id"])
+            assert result["status"] == "ready"
+            ui.wait("runs/" + result["run_id"])
+            source = ui.branch(result["branch_id"])["source"]["anchor"]
+            assert all(source[k] == value for k, value in anchor.items())
+    with (
+        closing(sqlite3.connect(cfg.path)) as conn,
+        pytest.raises(sqlite3.IntegrityError),
+    ):
+        conn.execute("update message_versions set body='changed' where id=?", (v,))

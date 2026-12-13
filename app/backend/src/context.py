@@ -1,30 +1,7 @@
-import re
-
 from db import Fault, require
+from selectable import normalize, selectable
 
-
-def normalize(raw, marker=""):
-    s = raw.replace("\r\n", "\n").replace("\r", "\n")
-    for p in (r"```[\s\S]*?```", r"\$\$[\s\S]*?\$\$"):
-        s = re.sub(p, marker, s)
-    s = re.sub(r"(^|[^\\])\$(?!\s)([^$\n]+?)(?<!\s)\$", lambda m: m[1] + marker, s)
-    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s)
-    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
-    lines = []
-    for x in s.split("\n"):
-        for p in (
-            r"^\s{0,3}#{1,6}\s+",
-            r"^\s*>\s?",
-            r"^\s*[-*+]\s+",
-            r"^\s*[0-9]+\.\s+",
-        ):
-            x = re.sub(p, "", x)
-        for p in (r"(\*\*|__)(.*?)\1", r"(\*|_)(.*?)\1"):
-            x = re.sub(p, r"\2", x)
-        x = re.sub(r"`([^`]+)`", r"\1", re.sub(r"~~(.*?)~~", r"\1", x)).strip()
-        if x and not re.fullmatch("[-*_]{3,}", x):
-            lines.append(x)
-    return "\n".join(lines)
+__all__ = ["compress", "first", "fit", "normalize", "pair", "rebuild", "selection"]
 
 
 def selection(v, a):
@@ -38,11 +15,8 @@ def selection(v, a):
         "INVALID_ANCHOR",
         422,
     )
-    marked = normalize(v["body"], "\x00")
-    for match in re.finditer("\x00", marked):
-        before = marked[: match.start()].replace("\x00", "").rstrip("\n")
-        after = marked[match.end() :].replace("\x00", "").lstrip("\n")
-        require(e <= len(before) or s >= len(t) - len(after), "INVALID_ANCHOR", 422)
+    _, boundaries = selectable(v["body"])
+    require(not any(s < boundary < e for boundary in boundaries), "INVALID_ANCHOR", 422)
 
 
 def fit(text, budget):

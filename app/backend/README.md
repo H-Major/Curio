@@ -1,21 +1,42 @@
 # CurioTree 后端
 
-在 `app/backend/` 执行。默认使用 Fake，不发送远程请求。数据保存在 platformdirs 的 CurioTree 用户数据目录，可用 `CURIOTREE_DATA` 指定独立本地目录。切勿让多个进程共享同一个数据目录。
+## 一行命令启动前后端
+
+在仓库根目录执行（Linux / WSL2，Bash 4.3+）。需要 uv、Node.js、pnpm、curl 和 setsid。首次使用先执行一次 `pnpm --dir app/frontend install --frozen-lockfile`，后端依赖由 uv 自动同步。
+
+```bash
+./dev.sh
+```
+
+打开 http://127.0.0.1:5173 。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问 8000 端口的 HTTP 和 WebSocket。按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。两个端口均需空闲。
+
+默认后端使用 Fake。安装并登录 Codex CLI、安装 ACP 适配器后，可从根目录执行 `CURIOTREE_PROVIDER=codex ./dev.sh` 接入真实模型。
+
+## 单独启动后端
+
+以下命令在 `app/backend/` 执行。默认使用 Fake，不发送远程请求。数据保存在 platformdirs 的 CurioTree 用户数据目录，可用 `CURIOTREE_DATA` 指定独立本地目录。切勿让多个进程共享同一个数据目录。
 
 ```bash
 uv sync --python 3.12
 uv run python src/main.py
 ```
 
-单 Worker 监听 `http://127.0.0.1:8000`，启动时自动迁移。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。若存在 `../frontend/dist/` 会同源托管。开发时另开终端在 `app/frontend/` 运行 `VITE_USE_MOCK=false pnpm dev`，访问 `http://127.0.0.1:5173`，保留默认代理。正式构建需用 `VITE_USE_MOCK=false pnpm build`。
+单 Worker 监听 `http://127.0.0.1:8000`，启动时自动迁移。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。若存在 `../frontend/dist/` 会同源托管。正式构建需用 `VITE_USE_MOCK=false pnpm build`。
 
 ## 接入 Codex
 
-先安装并登录本地 Codex CLI。可在后端目录单独安装 P0 验证过的适配器。下列命令只为当前终端扩展 PATH。
+先安装并登录本地 Codex CLI。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
+
+1. 系统 PATH 中的绝对目录。
+2. 仓库内 `app/backend/node_modules/.bin/`。
+3. 仓库内 `experiments/acp-verify/node_modules/.bin/`。
+
+自动定位只在运行时生效，设置框保持空白。手动指定的绝对路径优先，路径无效时会提示修正，清空后重新检测即可恢复自动定位。仅使用可信来源安装的程序。
+
+已有可用适配器时无需重复安装或修改 PATH。若未找到，可在 `app/backend/` 安装已验证版本后点击「重新检测」，或直接启动后端。
 
 ```bash
 npm install --no-save --no-package-lock @agentclientprotocol/codex-acp@2.14.1
-export PATH="$PATH:$PWD/node_modules/.bin"
 CURIOTREE_PROVIDER=codex uv run python src/main.py
 ```
 
@@ -39,3 +60,15 @@ uv run python src/schema.py
 ```
 
 Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.json。pytest 使用临时库和 Fake。真实冒烟会消耗一次模型调用，在适配器可用时执行 `CURIOTREE_PROVIDER=codex uv run python src/smoke.py`，仅输出状态、分片计数与余量。
+
+## 流式回答验收
+
+普通提问、重生成和重试收到首个正文分片后即在对应问题下显示，后续分片按序追加，允许前端节流渲染。用多分片回答验证生成中至少两次可见的正文增长，结束后核对完整正文无重复、无缺字。模型尚未返回正文时显示等待提示。
+
+`GET /runs/{id}` 与分支的 `active_run` 使用相同的 UI 关联规则。快照的 `message_id` 对应 `turn.question_message_id`，数据库 `runs.message_id` 仍指向回答消息。生成期间 `turn.active_answer_version_id` 临时指向任务的 `answer_version_id`，重生成成功后才切换持久化路径。断线后先订阅并取快照，只追加更高序号的 `run.delta`。
+
+## 划词与旧数据
+
+划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块、图表和图片不计入正文，也不能跨越这些区域划词。
+
+启动时 Alembic 0002 自动备份旧库并重建规范化文本，保留消息原文、版本 ID 和已有锚点。恢复 0001 备份时先升级临时副本，再替换当前库。无需重新生成旧回答。
