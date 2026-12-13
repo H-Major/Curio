@@ -1,0 +1,8 @@
+# Local recovery copies and exported schemas
+*.pre-migration
+*.stage
+*.rollback
+*.tmp
+/openapi.json
+/ws-client.json
+/ws-server.json

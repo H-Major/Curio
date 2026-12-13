@@ -3,20 +3,21 @@ name = "curiotree-backend"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "agent-client-protocol",
+  "agent-client-protocol==1.1.0",
   "aiosqlite",
   "alembic",
   "fastapi",
   "platformdirs",
   "pydantic>=2,<3",
   "pydantic-settings",
-  "sqlalchemy>=2,<3",
+  "sqlalchemy[asyncio]>=2,<3",
   "uvicorn[standard]",
 ]
 
 [dependency-groups]
 dev = [
   "httpx",
+  "httpx2>=2.18.1",
   "pyright",
   "pytest",
   "pytest-asyncio",
@@ -27,6 +28,7 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 src = ["src"]

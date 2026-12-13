@@ -1,0 +1,143 @@
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from codex import Client, quota
+from commands import recover
+from db import Database, Fault, Settings, migrate
+from maintenance import preferences
+from providers import FakeAgentProvider
+from records import create
+from scheduler import Scheduler
+
+
+async def test_jobs(tmp_path):
+    cfg = Settings(data=tmp_path, concurrency=1)
+    migrate(cfg.path)
+    db = Database(cfg)
+    fake = FakeAgentProvider()
+    jobs = Scheduler(db, fake)
+    await db.call(preferences, {"first_use_confirmed": True})
+    a, b = [(await db.call(create, t))["root_branch"]["id"] for t in "AB"]
+    data = {
+        "question": "Q",
+        "tip_version_id": None,
+        "model": "gpt-6-luna",
+        "effort": "low",
+    }
+
+    async def submit(i, key):
+        return await jobs.submit("questions", i, data, key)
+
+    r = await submit(a, "1")
+    assert r == await submit(a, "1")
+    with pytest.raises(Fault, match="BRANCH_BUSY"):
+        await submit(a, "2")
+    with pytest.raises(Fault, match="KEY_CONFLICT"):
+        await submit(b, "1")
+    second = await submit(b, "2")
+    assert (await jobs.cancel(second["run_id"], 0))["status"] == "cancelled"
+    await jobs.jobs[r["run_id"]]
+    assert len(fake.calls) == 1
+    late = await jobs.cancel(r["run_id"], 0)
+    assert late["visible_status"] == "cancelled" and late["status"] == "completed"
+    again = await jobs.submit("retry", r["run_id"], {}, "3")
+    assert again["answer_version_id"] != r["answer_version_id"]
+    await jobs.stop()
+    await db.call(recover)
+    assert (await db.call(lambda d: d.get("runs", again["run_id"])))[
+        "status"
+    ] == "interrupted"
+    await db.engine.dispose()
+
+
+async def test_capability_boundary():
+    assert quota(
+        {
+            "pools": [
+                {
+                    "poolId": "codex",
+                    "state": "available",
+                    "meters": [
+                        {"window": "P7D", "usedPercent": 17},
+                        {"window": "PT5H", "usedPercent": 1},
+                    ],
+                }
+            ]
+        }
+    ) == ("codex", 99, 83)
+    client = Client(True, None)
+    for kind in ["edit", "execute", "read", "delete", "move", "mcp"]:
+        result = await client.request_permission(
+            [SimpleNamespace(kind="allow_once")], "x", SimpleNamespace(kind=kind)
+        )
+        assert result.outcome.outcome == "cancelled"
+
+
+def test_isolated_configuration(tmp_path, monkeypatch):
+    import json
+
+    from codex import FEATURES, environment
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HTTPS_PROXY", "local-proxy")
+    global_home = tmp_path / ".codex"
+    global_home.mkdir()
+    (global_home / "config.toml").write_text("unrelated")
+    (global_home / "auth.json").write_text("{}")
+    for enabled in (True, False):
+        home = tmp_path / str(enabled)
+        env = environment(home, enabled, "codex")
+        assert env["HTTPS_PROXY"] == "local-proxy" and len(FEATURES) == 10
+        cfg = json.loads(env["CODEX_CONFIG"])
+        assert cfg["features"] == dict.fromkeys(FEATURES, False)
+        assert cfg["web_search"] == ("live" if enabled else "disabled")
+        assert "unrelated" not in (home / "config.toml").read_text()
+        assert not (home / "auth.json").stat().st_mode & 0o222
+        assert (global_home / "config.toml").read_text() == "unrelated"
+
+
+async def test_queue_freeze_and_running_cancel(tmp_path):
+    cfg = Settings(data=tmp_path, concurrency=1)
+    migrate(cfg.path)
+    db = Database(cfg)
+    provider = FakeAgentProvider()
+    jobs = Scheduler(db, provider)
+    await db.call(
+        preferences,
+        {"model": "gpt-6-luna", "effort": "low", "first_use_confirmed": True},
+    )
+    provider.delay = 0.04
+    a, b = [(await db.call(create, t))["root_branch"]["id"] for t in "AB"]
+
+    async def submit(i):
+        return (
+            await jobs.submit(
+                "questions",
+                i,
+                {
+                    "question": "Q",
+                    "tip_version_id": None,
+                    "model": "gpt-6-luna",
+                    "effort": "low",
+                },
+                i,
+            )
+        )["run_id"]
+
+    one, two = await submit(a), await submit(b)
+    await asyncio.sleep(0.06)
+    assert jobs.runs[two]["status"] == "queued" and jobs.runs[one]["partial_text"]
+    await db.call(
+        preferences, {"model": "fixed", "effort": None, "search_enabled": False}
+    )
+    await jobs.cancel(one, 1)
+    await jobs.jobs[two]
+    assert (
+        provider.calls[-1][1:3] == ("gpt-6-luna", "low")
+        and provider.sessions[provider.calls[-1][0]]
+    )
+    assert (await db.call(lambda d: d.get("runs", one)))["status"] == "cancelled"
+    await jobs.stop()
+    await db.engine.dispose()
