@@ -1,7 +1,9 @@
+# 隐私要求
+由于仓库后期会公开，所以不要将敏感信息提交。敏感信息使用.gitignore防止进入git。
+
 # Agent回答要求
 
 尽量简洁明了，不要输出一大堆冗余的东西。
-
 
 # 项目目录结构
 
@@ -25,4 +27,4 @@ CurioTree/
 
 每当 `docs/Agent协作/` 新增规范文件时，在本节追加一行指引，格式为`涉及 XXX 时，可按需查阅 [规范名称](docs/Agent协作/文件名.md)`。
 
-- 编写 Git 提交信息时，可按需查阅 [Git Commit 命名规范](docs/Agent协作/git%20commit命名规范.md)。
+- 编写 Git 提交信息时，可按需查阅 [Git Commit 命名规范](<docs/Agent协作/git%20commit命名规范.md>)。
