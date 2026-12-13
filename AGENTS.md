@@ -28,5 +28,6 @@ CurioTree/
 每当 `docs/Agent协作/` 新增规范文件时，在本节追加一行指引，格式为`涉及 XXX 时，可按需查阅 [规范名称](docs/Agent协作/文件名.md)`。
 
 - 编写 Git 提交信息时，可按需查阅 [Git Commit 命名规范](<docs/Agent协作/git%20commit命名规范.md>)。
+- 创建或重命名 Git 分支时，可按需查阅 [Git 分支命名规范](docs/Agent协作/git分支命名规范.md)。
 - 规划或调整项目目录时，可按需查阅 [目录结构设计原则](docs/Agent协作/目录结构设计原则.md)。
 - 开始或接续开发任务时，可按需查阅 [开发记录与任务接续机制](docs/Agent协作/开发记录与任务接续机制.md)。
