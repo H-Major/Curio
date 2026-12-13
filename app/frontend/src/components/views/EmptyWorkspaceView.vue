@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { inject } from 'vue';
+import { FolderTree, Menu, PanelLeftOpen, Plus, Sparkles } from 'lucide-vue-next';
+import Button from '@/components/ui/Button.vue';
+import { useTreeStore } from '@/stores';
+
+const treeStore = useTreeStore();
+
+const workspaceActions = inject<{
+  isMobile: { value: boolean };
+  isSidebarCollapsed: { value: boolean };
+  openSidebar: () => void;
+  openCreateTree: () => void;
+  navigateToBranch: (treeId: string, branchId: string) => void;
+}>('workspaceActions');
+</script>
+
+<template>
+  <div class="flex h-full flex-col">
+    <header
+      class="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/70 px-3 sm:px-4"
+    >
+      <Button
+        v-if="workspaceActions?.isMobile.value || workspaceActions?.isSidebarCollapsed.value"
+        variant="ghost"
+        size="icon"
+        aria-label="打开导航"
+        @click="workspaceActions?.openSidebar()"
+      >
+        <Menu v-if="workspaceActions?.isMobile.value" :size="18" :stroke-width="1.75" />
+        <PanelLeftOpen v-else :size="18" :stroke-width="1.75" />
+      </Button>
+      <span class="text-xs font-medium text-[var(--text-secondary)]">CurioTree 学习空间</span>
+    </header>
+
+    <div class="flex flex-1 items-center justify-center p-6">
+      <div
+        class="w-full max-w-md rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-7 text-center shadow-[var(--shadow-bubble)]"
+      >
+        <div
+          class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
+        >
+          <Sparkles :size="22" :stroke-width="1.75" />
+        </div>
+        <h1 class="text-lg font-semibold text-[var(--text-primary)]">
+          欢迎来到 CurioTree（好奇树）
+        </h1>
+        <p class="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+          围绕核心主题开启递归学习：在任意回答的普通文本中划选陌生概念，逐层创建上下文隔离的子分支，并随时双向回溯原语境。
+        </p>
+
+        <div class="mt-6 flex flex-col gap-2.5">
+          <Button class="w-full" @click="workspaceActions?.openCreateTree()">
+            <Plus :size="16" :stroke-width="1.75" />
+            新建学习树
+          </Button>
+
+          <div v-if="treeStore.trees.length > 0" class="pt-2 text-left">
+            <p class="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">
+              或继续已有学习树
+            </p>
+            <div class="space-y-1">
+              <button
+                v-for="tree in treeStore.trees.slice(0, 4)"
+                :key="tree.id"
+                type="button"
+                class="flex w-full items-center justify-between rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                @click="workspaceActions?.navigateToBranch(tree.id, tree.root_branch_id)"
+              >
+                <span class="flex min-w-0 items-center gap-2">
+                  <FolderTree :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--accent-primary)]" />
+                  <span class="truncate font-medium">{{ tree.title }}</span>
+                </span>
+                <span class="shrink-0 text-[11px] text-[var(--text-muted)]">
+                  {{ tree.branch_count }} 个分支
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

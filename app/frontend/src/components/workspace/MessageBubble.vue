@@ -1,0 +1,626 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Info,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-vue-next';
+import Alert from '@/components/ui/Alert.vue';
+import Badge from '@/components/ui/Badge.vue';
+import Button from '@/components/ui/Button.vue';
+import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import Tooltip from '@/components/ui/Tooltip.vue';
+import {
+  ThrottledRenderController,
+  applyHighlightsToDom,
+  extractAnchorFromRange,
+} from '@/engine';
+import { formatErrorDisplay } from '@/lib/errorMessages';
+import { pushToast } from '@/lib/toast';
+import { copyToClipboard, formatDateTime } from '@/lib/utils';
+import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
+import type { AnchorInput, AnchorRecord, MessageVersionDetail, RunSnapshot } from '@/types/api';
+import ModelEffortPicker from './ModelEffortPicker.vue';
+
+const props = withDefaults(
+  defineProps<{
+    branchId: string;
+    questionMessageId: string;
+    questionText: string;
+    questionCreatedAt: string;
+    version: MessageVersionDetail | null;
+    allVersions?: MessageVersionDetail[];
+    canRegenerate?: boolean;
+    regenerateDisabledReason?: string | null;
+    isLastTurn?: boolean;
+    isHistoricalMode?: boolean;
+    activeRun?: RunSnapshot | null;
+    flashAnchorId?: string | null;
+  }>(),
+  {
+    allVersions: () => [],
+    canRegenerate: false,
+    regenerateDisabledReason: null,
+    isLastTurn: false,
+    isHistoricalMode: false,
+    activeRun: null,
+    flashAnchorId: null,
+  },
+);
+
+const emit = defineEmits<{
+  'jump-child': [branchId: string];
+  'open-anchor-popover': [
+    payload: {
+      anchors: AnchorRecord[];
+      rect: { top: number; left: number; width: number; height: number };
+    },
+  ];
+  'valid-selection': [
+    payload: {
+      anchor: AnchorInput;
+      rect: { top: number; left: number; width: number; height: number };
+    },
+  ];
+  'switch-version': [versionId: string];
+  regenerate: [payload: { model: string | null; effort: string | null }];
+  retry: [runId: string];
+}>();
+
+const settingsStore = useSettingsStore();
+const runStore = useRunStore();
+const branchStore = useBranchStore();
+
+const contentEl = ref<HTMLElement | null>(null);
+const renderedHtml = ref('');
+const copied = ref(false);
+const showDetails = ref(false);
+const degradedJumpAnchor = ref<AnchorRecord | null>(null);
+
+// 仅本次重新生成使用的临时模型/档位（不修改全局设置，对齐 PRD §5.8 AC-24）
+const regenModel = ref<string | null>(null);
+const regenEffort = ref<string | null>(null);
+
+const isStreamingRun = computed(() => {
+  if (!props.activeRun) return false;
+  if (props.version && props.activeRun.answer_version_id !== props.version.id) return false;
+  return (
+    props.activeRun.visible_status === 'queued' ||
+    props.activeRun.visible_status === 'running' ||
+    props.activeRun.visible_status === 'cancelling'
+  );
+});
+
+const effectiveRawText = computed(() => {
+  if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
+    return props.activeRun.text || props.version?.raw_text || '';
+  }
+  return props.version?.raw_text ?? '';
+});
+
+const effectiveStatus = computed(() => {
+  if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
+    return props.activeRun.visible_status;
+  }
+  return props.version?.status ?? 'completed';
+});
+
+const effectiveError = computed(() => {
+  if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
+    return props.activeRun.error ?? props.version?.error ?? null;
+  }
+  return props.version?.error ?? null;
+});
+
+const isRemnant = computed(
+  () =>
+    effectiveStatus.value === 'failed' ||
+    effectiveStatus.value === 'cancelled' ||
+    effectiveStatus.value === 'interrupted',
+);
+
+const isBranchBusy = computed(() => runStore.getActiveRunForBranch(props.branchId) !== null);
+
+const canSelectTextForBranch = computed(() => {
+  if (props.isHistoricalMode) return false;
+  if (!props.version) return false;
+  if (effectiveStatus.value !== 'completed') return false;
+  if (runStore.isRunCancelledLocallyOrVisibly(props.version.run_id)) return false;
+  return true;
+});
+
+// UI 规范 §4.3 操作栏显示规则：最后一条、存在多版本、残文态常驻显示；其余悬停或焦点渐显
+const actionBarAlwaysVisible = computed(
+  () => props.isLastTurn || props.allVersions.length > 1 || isRemnant.value,
+);
+
+const currentVersionPos = computed(() => {
+  if (!props.version || props.allVersions.length === 0) return -1;
+  return props.allVersions.findIndex((v) => v.id === props.version?.id);
+});
+
+const regenEffortMismatch = computed(() => {
+  const cap = settingsStore.getModelCapabilityById(regenModel.value);
+  if (!cap || !cap.supports_effort) return false;
+  if (!regenEffort.value) return true;
+  return !cap.efforts.some((e) => e.value === regenEffort.value);
+});
+
+let renderController: ThrottledRenderController | null = null;
+
+function syncHighlightsAndSeq() {
+  void nextTick(() => {
+    const el = contentEl.value;
+    if (!el) return;
+
+    // 汇报真实渲染序号 displayed_seq，用于取消与完成竞争判定
+    if (
+      props.activeRun &&
+      (!props.version || props.activeRun.answer_version_id === props.version.id)
+    ) {
+      runStore.markDisplayedSeq(props.activeRun.run_id, props.activeRun.seq);
+    }
+
+    // 流式输出中暂不应用锚点高亮；完成后执行精确锚点定位与重叠分段
+    const anchors = props.version?.anchors ?? [];
+    if (!isStreamingRun.value && anchors.length > 0) {
+      const report = applyHighlightsToDom(el, anchors, {
+        flashAnchorId: props.flashAnchorId,
+      });
+
+      if (props.flashAnchorId) {
+        const failedTarget = report.failedAnchors.find((a) => a.id === props.flashAnchorId) ?? null;
+        if (failedTarget) {
+          degradedJumpAnchor.value = failedTarget;
+          branchStore.setDegradedAnchorNotice(props.branchId, props.version!.id, failedTarget);
+        } else {
+          degradedJumpAnchor.value = null;
+          if (report.flashElement) {
+            report.flashElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      }
+    } else if (props.flashAnchorId && props.version) {
+      // 目标版本无锚点记录但携带了回跳锚点（例如失效降级场景）
+      const jumpTarget = branchStore.jumpHighlightTarget;
+      if (jumpTarget && jumpTarget.anchor.id === props.flashAnchorId) {
+        degradedJumpAnchor.value = jumpTarget.anchor;
+      }
+    }
+  });
+}
+
+function triggerRender() {
+  if (!renderController) return;
+  renderController.schedule(effectiveRawText.value, {
+    theme: settingsStore.resolvedTheme,
+    streaming: isStreamingRun.value,
+  });
+}
+
+onMounted(() => {
+  renderController = new ThrottledRenderController(
+    {
+      onRendered: (res) => {
+        renderedHtml.value = res.html;
+        syncHighlightsAndSeq();
+      },
+    },
+    60,
+  );
+  triggerRender();
+});
+
+onBeforeUnmount(() => {
+  renderController?.dispose();
+  renderController = null;
+});
+
+watch(
+  [effectiveRawText, isStreamingRun, () => settingsStore.resolvedTheme],
+  () => {
+    triggerRender();
+  },
+);
+
+watch(
+  [() => props.version?.anchors, () => props.flashAnchorId],
+  () => {
+    degradedJumpAnchor.value = null;
+    syncHighlightsAndSeq();
+  },
+  { deep: true },
+);
+
+async function handleCopy() {
+  const ok = await copyToClipboard(effectiveRawText.value);
+  if (ok) {
+    copied.value = true;
+    pushToast('已复制回答内容', { variant: 'success', durationMs: 1800 });
+    setTimeout(() => {
+      copied.value = false;
+    }, 1800);
+  }
+}
+
+function initRegenPickerDefaults() {
+  regenModel.value = settingsStore.globalSettings.model;
+  regenEffort.value = settingsStore.globalSettings.effort;
+}
+
+function handleRegenModelChange(modelId: string) {
+  regenModel.value = modelId;
+  const cap = settingsStore.getModelCapabilityById(modelId);
+  if (cap && !cap.supports_effort) {
+    regenEffort.value = null;
+  } else if (cap && regenEffort.value && !cap.efforts.some((e) => e.value === regenEffort.value)) {
+    regenEffort.value = null;
+  }
+}
+
+function handleContentClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+
+  const anchorEl = target.closest('[data-anchor-ids]') as HTMLElement | null;
+  if (!anchorEl) return;
+
+  const rawIds = anchorEl.getAttribute('data-anchor-ids') ?? '';
+  const idList = rawIds.split(',').filter(Boolean);
+  const allAnchors = props.version?.anchors ?? [];
+  const matched = allAnchors.filter((a) => idList.includes(a.id));
+
+  if (matched.length === 1) {
+    emit('jump-child', matched[0].child_branch_id);
+    return;
+  }
+  if (matched.length > 1) {
+    const rect = anchorEl.getBoundingClientRect();
+    emit('open-anchor-popover', {
+      anchors: matched,
+      rect: {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      },
+    });
+  }
+}
+
+function handleSelectionCheck() {
+  if (!canSelectTextForBranch.value || !contentEl.value || !props.version) return;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+
+  const range = sel.getRangeAt(0);
+  // 忽略不在当前回答容器内的选区
+  if (
+    !contentEl.value.contains(range.startContainer) &&
+    !contentEl.value.contains(range.endContainer)
+  ) {
+    return;
+  }
+
+  const extracted = extractAnchorFromRange(range, contentEl.value, props.version.id);
+  if (!extracted.valid) {
+    branchStore.clearActiveSelection();
+    if (extracted.reason === 'non_selectable' || extracted.reason === 'cross_message') {
+      pushToast(extracted.message, { variant: 'warning', durationMs: 2600 });
+    }
+    return;
+  }
+
+  const rect = range.getBoundingClientRect();
+  emit('valid-selection', {
+    anchor: extracted.anchor,
+    rect: {
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
+      height: rect.height,
+    },
+  });
+}
+
+function resolveModelLabel(modelId: string | null): string {
+  if (!modelId) return '未知 / Harness 默认';
+  return settingsStore.getModelCapabilityById(modelId)?.label ?? modelId;
+}
+
+function resolveEffortLabel(modelId: string | null, effort: string | null): string {
+  const cap = settingsStore.getModelCapabilityById(modelId);
+  if (cap && !cap.supports_effort) return '模型默认（不可调）';
+  if (!effort) return '未知 / 模型默认';
+  return cap?.efforts.find((e) => e.value === effort)?.label ?? effort;
+}
+</script>
+
+<template>
+  <article class="space-y-3" :data-message-id="questionMessageId" :data-version-id="version?.id">
+    <!-- 用户提问气泡（暖纸对称气泡，紧凑偏右） -->
+    <div class="flex justify-end">
+      <div
+        class="max-w-[85%] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] shadow-[var(--shadow-bubble)]"
+        style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
+      >
+        <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
+      </div>
+    </div>
+
+    <!-- AI 回答气泡（宽卡片铺满阅读区宽度） -->
+    <div
+      v-if="version || activeRun"
+      class="group relative rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-bubble)] transition-colors duration-150"
+    >
+      <!-- 残文/运行状态徽标 -->
+      <div
+        v-if="isStreamingRun || isRemnant"
+        class="mb-2.5 flex flex-wrap items-center justify-between gap-2"
+      >
+        <div class="flex items-center gap-2">
+          <Badge v-if="effectiveStatus === 'queued'" variant="accent">
+            <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] curio-status-pulse" />
+            排队中
+          </Badge>
+          <Badge v-else-if="effectiveStatus === 'running'" variant="accent">
+            <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] curio-status-pulse" />
+            生成中…
+          </Badge>
+          <Badge v-else-if="effectiveStatus === 'cancelling'" variant="warning">
+            取消中…
+          </Badge>
+          <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">
+            生成失败（残文不可划词）
+          </Badge>
+          <Badge v-else-if="effectiveStatus === 'cancelled'" variant="warning">
+            已取消（残文不可划词）
+          </Badge>
+          <Badge v-else-if="effectiveStatus === 'interrupted'" variant="danger">
+            已中断（残文不可划词）
+          </Badge>
+        </div>
+
+        <!-- 失败任务原样重试入口（仅当前路径、非历史只读态、非运行中可用） -->
+        <Button
+          v-if="
+            effectiveStatus === 'failed' &&
+            !isHistoricalMode &&
+            !isBranchBusy &&
+            (activeRun?.run_id || version?.run_id)
+          "
+          variant="outline"
+          size="xs"
+          @click="emit('retry', (activeRun?.run_id || version?.run_id)!)"
+        >
+          <RotateCcw :size="13" :stroke-width="1.75" />
+          原样重试
+        </Button>
+      </div>
+
+      <!-- 锚点定位失效降级提示（绝不猜测高亮，展示原始引用片段） -->
+      <Alert v-if="degradedJumpAnchor" variant="warning" class="mb-3">
+        <AlertTriangle :size="16" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--status-warning)]" />
+        <div class="min-w-0 flex-1 space-y-1 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-[var(--status-warning)]">原文定位失效</span>
+            <button
+              type="button"
+              class="text-[11px] text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
+              @click="degradedJumpAnchor = null"
+            >
+              收起提示
+            </button>
+          </div>
+          <p class="text-[var(--text-secondary)]">
+            子分支「{{ degradedJumpAnchor.child_branch_title }}」所引用的片段无法在本版本正文中唯一精确定位，系统已保留原始引文且未猜测高亮位置：
+          </p>
+          <blockquote
+            class="rounded-[var(--radius-sm)] border-l-2 border-[var(--status-warning)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[var(--text-primary)]"
+          >
+            “{{ degradedJumpAnchor.exact_text }}”
+          </blockquote>
+        </div>
+      </Alert>
+
+      <!-- 正文渲染区域 -->
+      <div
+        ref="contentEl"
+        class="curio-prose"
+        :class="canSelectTextForBranch ? 'select-text' : ''"
+        @click="handleContentClick"
+        @mouseup="handleSelectionCheck"
+        @keyup="handleSelectionCheck"
+        v-html="renderedHtml"
+      />
+
+      <!-- 空流式占位 -->
+      <div
+        v-if="!effectiveRawText && isStreamingRun"
+        class="py-1 text-xs text-[var(--text-muted)]"
+      >
+        正在等待模型返回首个片段…
+      </div>
+
+      <!-- 失败/中断原因详情 -->
+      <Alert
+        v-if="effectiveError && isRemnant"
+        variant="danger"
+        class="mt-3 text-xs"
+      >
+        <AlertTriangle :size="15" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--status-danger)]" />
+        <div class="min-w-0 flex-1">
+          <p class="font-medium">{{ formatErrorDisplay(effectiveError) }}</p>
+        </div>
+      </Alert>
+
+      <!-- 消息操作栏：复制、重新生成、版本切换、模型与强度详情 -->
+      <div
+        class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2.5 text-xs transition-opacity duration-150"
+        :class="
+          actionBarAlwaysVisible
+            ? 'opacity-100'
+            : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+        "
+      >
+        <div class="flex flex-wrap items-center gap-1">
+          <!-- 复制 -->
+          <Button variant="ghost" size="xs" @click="handleCopy">
+            <Check v-if="copied" :size="13" :stroke-width="1.75" class="text-[var(--status-success)]" />
+            <Copy v-else :size="13" :stroke-width="1.75" />
+            {{ copied ? '已复制' : '复制' }}
+          </Button>
+
+          <!-- 重新生成（仅非历史态显示；若受子分支保护则禁用并展示明确提示） -->
+          <template v-if="!isHistoricalMode && version">
+            <Tooltip
+              :text="
+                !canRegenerate
+                  ? regenerateDisabledReason || '该轮或后续问答已有子分支，请继续提问'
+                  : isBranchBusy
+                    ? '当前分支正在生成中'
+                    : ''
+              "
+              :disabled="canRegenerate && !isBranchBusy"
+            >
+              <div class="inline-flex items-center">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  :disabled="!canRegenerate || isBranchBusy"
+                  @click="
+                    emit('regenerate', {
+                      model: settingsStore.globalSettings.model,
+                      effort: settingsStore.globalSettings.effort,
+                    })
+                  "
+                >
+                  <RefreshCw :size="13" :stroke-width="1.75" />
+                  重新生成
+                </Button>
+
+                <!-- 单次重新生成改选模型与思考强度菜单（仅本次生效，不修改全局配置） -->
+                <DropdownMenu v-if="canRegenerate && !isBranchBusy" align="left" side="top" class="w-80 p-3">
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="inline-flex h-7 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      title="为本次重新生成单独选择模型与思考强度"
+                      aria-label="重新生成模型选项"
+                      @click="initRegenPickerDefaults"
+                    >
+                      <ChevronDown :size="13" :stroke-width="1.75" />
+                    </button>
+                  </template>
+                  <template #default="{ close }">
+                    <div class="space-y-2.5">
+                      <div>
+                        <p class="text-xs font-semibold text-[var(--text-primary)]">
+                          本次重新生成配置
+                        </p>
+                        <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                          仅作用于本次重新生成，不会更改全局默认组合。
+                        </p>
+                      </div>
+                      <ModelEffortPicker
+                        :model="regenModel"
+                        :effort="regenEffort"
+                        compact
+                        @update:model="handleRegenModelChange"
+                        @update:effort="regenEffort = $event"
+                      />
+                      <div class="flex justify-end gap-1.5 pt-1">
+                        <Button variant="outline" size="xs" @click="close()">取消</Button>
+                        <Button
+                          size="xs"
+                          :disabled="regenEffortMismatch"
+                          @click="
+                            emit('regenerate', { model: regenModel, effort: regenEffort });
+                            close();
+                          "
+                        >
+                          使用此组合重新生成
+                        </Button>
+                      </div>
+                    </div>
+                  </template>
+                </DropdownMenu>
+              </div>
+            </Tooltip>
+
+            <span
+              v-if="!canRegenerate"
+              class="ml-1 text-[11px] text-[var(--text-muted)]"
+            >
+              {{ regenerateDisabledReason || '该轮或后续问答已有子分支，请继续提问' }}
+            </span>
+          </template>
+        </div>
+
+        <!-- 右侧：版本切换与版本详情 -->
+        <div class="flex items-center gap-1.5">
+          <!-- 版本切换器 -->
+          <div
+            v-if="allVersions.length > 1 && currentVersionPos >= 0"
+            class="inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1 py-0.5"
+            aria-label="切换回答版本"
+          >
+            <button
+              type="button"
+              class="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] disabled:opacity-35"
+              :disabled="currentVersionPos <= 0"
+              title="查看上一版本"
+              aria-label="上一版本"
+              @click="emit('switch-version', allVersions[currentVersionPos - 1].id)"
+            >
+              <ChevronLeft :size="13" :stroke-width="1.75" />
+            </button>
+            <span class="px-1 text-[11px] font-medium text-[var(--text-secondary)]">
+              v{{ version?.version_index }} / {{ allVersions.length }}
+            </span>
+            <button
+              type="button"
+              class="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] disabled:opacity-35"
+              :disabled="currentVersionPos >= allVersions.length - 1"
+              title="查看下一版本"
+              aria-label="下一版本"
+              @click="emit('switch-version', allVersions[currentVersionPos + 1].id)"
+            >
+              <ChevronRight :size="13" :stroke-width="1.75" />
+            </button>
+          </div>
+
+          <!-- 版本模型与强度详情 -->
+          <Button
+            v-if="version"
+            variant="ghost"
+            size="xs"
+            @click="showDetails = !showDetails"
+          >
+            <Info :size="13" :stroke-width="1.75" />
+            详情
+          </Button>
+        </div>
+      </div>
+
+      <!-- 版本详情抽屉条（始终展示该版本冻结的真实模型与档位，不用当前偏好代填） -->
+      <div
+        v-if="showDetails && version"
+        class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] text-[var(--text-secondary)]"
+      >
+        <span>模型：<strong class="font-medium text-[var(--text-primary)]">{{ resolveModelLabel(version.model) }}</strong></span>
+        <span>思考强度：<strong class="font-medium text-[var(--text-primary)]">{{ resolveEffortLabel(version.model, version.effort) }}</strong></span>
+        <span>联网搜索：{{ version.search_enabled ? '已开启' : '已关闭' }}</span>
+        <span>版本：v{{ version.version_index }}</span>
+        <span>生成时间：{{ formatDateTime(version.created_at) }}</span>
+        <span v-if="version.anchors.length > 0">衍生子分支：{{ version.anchors.length }} 个</span>
+      </div>
+    </div>
+  </article>
+</template>

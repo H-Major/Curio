@@ -1,0 +1,459 @@
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import { getApiClient } from '@/api/transport';
+import { clamp } from '@/lib/utils';
+import type {
+  BackupRecord,
+  CapabilitiesResponse,
+  GlobalSettings,
+  ModelCapability,
+  PatchGlobalSettingsRequest,
+} from '@/types/api';
+
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type SendShortcut = 'enter' | 'ctrl_enter';
+
+export interface LocalUiPreferences {
+  theme: ThemeMode;
+  fontSize: number;
+  chatWidth: number;
+  sendShortcut: SendShortcut;
+}
+
+const PREFS_STORAGE_KEY = 'curiotree.ui.prefs.v1';
+
+export const FONT_SIZE_MIN = 12;
+export const FONT_SIZE_MAX = 22;
+export const FONT_SIZE_PRESETS = [
+  { label: '小', value: 14 },
+  { label: '默认', value: 15 },
+  { label: '大', value: 16 },
+] as const;
+
+export const CHAT_WIDTH_MIN = 560;
+export const CHAT_WIDTH_MAX = 1200;
+export const CHAT_WIDTH_PRESETS = [
+  { label: '紧凑', value: 680 },
+  { label: '默认', value: 760 },
+  { label: '宽屏', value: 920 },
+] as const;
+
+export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
+  theme: 'system',
+  fontSize: 15,
+  chatWidth: 760,
+  sendShortcut: 'enter',
+};
+
+function readLocalPrefs(): LocalUiPreferences {
+  if (typeof localStorage === 'undefined') return { ...DEFAULT_LOCAL_PREFS };
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_LOCAL_PREFS };
+    const parsed = JSON.parse(raw) as Partial<LocalUiPreferences>;
+    return {
+      theme:
+        parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
+          ? parsed.theme
+          : DEFAULT_LOCAL_PREFS.theme,
+      fontSize:
+        typeof parsed.fontSize === 'number' && Number.isFinite(parsed.fontSize)
+          ? clamp(Math.round(parsed.fontSize), FONT_SIZE_MIN, FONT_SIZE_MAX)
+          : DEFAULT_LOCAL_PREFS.fontSize,
+      chatWidth:
+        typeof parsed.chatWidth === 'number' && Number.isFinite(parsed.chatWidth)
+          ? clamp(Math.round(parsed.chatWidth), CHAT_WIDTH_MIN, CHAT_WIDTH_MAX)
+          : DEFAULT_LOCAL_PREFS.chatWidth,
+      sendShortcut:
+        parsed.sendShortcut === 'ctrl_enter' || parsed.sendShortcut === 'enter'
+          ? parsed.sendShortcut
+          : DEFAULT_LOCAL_PREFS.sendShortcut,
+    };
+  } catch {
+    return { ...DEFAULT_LOCAL_PREFS };
+  }
+}
+
+export const useSettingsStore = defineStore('settings', () => {
+  const localPrefs = ref<LocalUiPreferences>(readLocalPrefs());
+  const globalSettings = ref<GlobalSettings>({
+    model: null,
+    effort: null,
+    first_use_confirmed: false,
+    search_enabled: true,
+    codex_path: '',
+    acp_adapter_path: '',
+  });
+  const capabilities = ref<CapabilitiesResponse | null>(null);
+  const backups = ref<BackupRecord[]>([]);
+
+  const isInitialized = ref(false);
+  const isCheckingConnection = ref(false);
+  const isSavingSettings = ref(false);
+  const isLoadingBackups = ref(false);
+  const isCreatingBackup = ref(false);
+  const isRestoringBackup = ref(false);
+
+  let mediaQueryList: MediaQueryList | null = null;
+  let mediaListener: ((e: MediaQueryListEvent) => void) | null = null;
+
+  const resolvedTheme = computed<'light' | 'dark'>(() => {
+    if (localPrefs.value.theme === 'light') return 'light';
+    if (localPrefs.value.theme === 'dark') return 'dark';
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return 'light';
+  });
+
+  function applyLocalPrefsToDom(): void {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const isDark = resolvedTheme.value === 'dark';
+    root.classList.toggle('dark', isDark);
+    root.style.setProperty('--reading-font-size', `${localPrefs.value.fontSize}px`);
+    root.style.setProperty('--reading-max-width', `${localPrefs.value.chatWidth}px`);
+  }
+
+  function persistLocalPrefs(): void {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(localPrefs.value));
+    }
+    applyLocalPrefsToDom();
+  }
+
+  function bindSystemThemeListener(): void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    if (mediaQueryList && mediaListener) {
+      mediaQueryList.removeEventListener('change', mediaListener);
+    }
+    mediaQueryList = window.matchMedia('(prefers-color-scheme: dark)');
+    mediaListener = () => {
+      if (localPrefs.value.theme === 'system') {
+        applyLocalPrefsToDom();
+      }
+    };
+    mediaQueryList.addEventListener('change', mediaListener);
+  }
+
+  function setTheme(theme: ThemeMode): void {
+    localPrefs.value.theme = theme;
+    persistLocalPrefs();
+  }
+
+  function setFontSize(size: number): void {
+    localPrefs.value.fontSize = clamp(Math.round(size), FONT_SIZE_MIN, FONT_SIZE_MAX);
+    persistLocalPrefs();
+  }
+
+  function setChatWidth(width: number): void {
+    localPrefs.value.chatWidth = clamp(Math.round(width), CHAT_WIDTH_MIN, CHAT_WIDTH_MAX);
+    persistLocalPrefs();
+  }
+
+  function setSendShortcut(shortcut: SendShortcut): void {
+    localPrefs.value.sendShortcut = shortcut;
+    persistLocalPrefs();
+  }
+
+  function resetLocalPreferences(): void {
+    localPrefs.value = { ...DEFAULT_LOCAL_PREFS };
+    persistLocalPrefs();
+  }
+
+  const availableModels = computed<ModelCapability[]>(() => capabilities.value?.models ?? []);
+
+  const selectedModelCapability = computed<ModelCapability | null>(() => {
+    const modelId = globalSettings.value.model ?? capabilities.value?.default_model ?? null;
+    if (!modelId) return null;
+    return availableModels.value.find((m) => m.id === modelId) ?? null;
+  });
+
+  const needsFirstUseConfirmation = computed<boolean>(
+    () => !globalSettings.value.first_use_confirmed,
+  );
+
+  const hasEffortMismatch = computed<boolean>(() => {
+    const cap = selectedModelCapability.value;
+    if (!cap || !cap.supports_effort) return false;
+    const currentEffort = globalSettings.value.effort;
+    if (!currentEffort) return true;
+    return !cap.efforts.some((e) => e.value === currentEffort);
+  });
+
+  const isSelectedModelUnavailable = computed<boolean>(() => {
+    const cap = selectedModelCapability.value;
+    if (!cap) return false;
+    return !cap.available;
+  });
+
+  const effectiveModelLabel = computed<string>(() => {
+    const cap = selectedModelCapability.value;
+    if (cap) return cap.label;
+    if (globalSettings.value.model) return globalSettings.value.model;
+    return '使用 Harness 默认值';
+  });
+
+  const effectiveEffortLabel = computed<string>(() => {
+    const cap = selectedModelCapability.value;
+    if (cap && !cap.supports_effort) return '模型默认';
+    if (globalSettings.value.effort) {
+      const opt = cap?.efforts.find((e) => e.value === globalSettings.value.effort);
+      return opt ? opt.label : globalSettings.value.effort;
+    }
+    if (!cap) return '使用 Harness 默认值';
+    return '需重选档位';
+  });
+
+  function getModelCapabilityById(modelId: string | null): ModelCapability | null {
+    if (!modelId) return null;
+    return availableModels.value.find((m) => m.id === modelId) ?? null;
+  }
+
+  function isEffortValidForModel(modelId: string | null, effort: string | null): boolean {
+    const cap = getModelCapabilityById(modelId);
+    if (!cap) return true;
+    if (!cap.supports_effort) return true;
+    if (!effort) return false;
+    return cap.efforts.some((e) => e.value === effort);
+  }
+
+  async function init(): Promise<void> {
+    applyLocalPrefsToDom();
+    bindSystemThemeListener();
+    const api = getApiClient();
+    const [settingsRes, capsRes] = await Promise.all([api.getSettings(), api.getCapabilities()]);
+    globalSettings.value = settingsRes;
+    capabilities.value = capsRes;
+
+    // 首次使用时若服务端尚未写入默认组合且能力列表提供了默认组合，前端先预填展示（仍需用户确认后才能发送）
+    if (!settingsRes.first_use_confirmed && !settingsRes.model && capsRes.default_model) {
+      globalSettings.value = {
+        ...settingsRes,
+        model: capsRes.default_model,
+        effort: capsRes.default_effort,
+      };
+    }
+    isInitialized.value = true;
+  }
+
+  async function patchGlobalSettings(patch: PatchGlobalSettingsRequest): Promise<GlobalSettings> {
+    isSavingSettings.value = true;
+    try {
+      const updated = await getApiClient().patchSettings(patch);
+      globalSettings.value = updated;
+      return updated;
+    } finally {
+      isSavingSettings.value = false;
+    }
+  }
+
+  async function confirmFirstUse(model?: string | null, effort?: string | null): Promise<GlobalSettings> {
+    const targetModel = model !== undefined ? model : globalSettings.value.model;
+    const targetEffort = effort !== undefined ? effort : globalSettings.value.effort;
+    return patchGlobalSettings({
+      model: targetModel,
+      effort: targetEffort,
+      first_use_confirmed: true,
+    });
+  }
+
+  /**
+   * 同步全局默认模型与思考强度（PRD §5.8）：
+   * - 切换模型后，若原档位在新模型下不可用，清空 effort 强制用户重选后方可发送；
+   * - 若模型不支持调节思考强度，effort 置为 null 并立即同步；
+   * - 选定有效组合后立即同步后端全局设置。
+   */
+  async function selectGlobalModel(modelId: string): Promise<void> {
+    const cap = getModelCapabilityById(modelId);
+    if (!cap) return;
+
+    if (!cap.supports_effort) {
+      await patchGlobalSettings({
+        model: modelId,
+        effort: null,
+        first_use_confirmed: true,
+      });
+      return;
+    }
+
+    const currentEffort = globalSettings.value.effort;
+    const stillValid = Boolean(currentEffort && cap.efforts.some((e) => e.value === currentEffort));
+    if (stillValid) {
+      await patchGlobalSettings({
+        model: modelId,
+        effort: currentEffort,
+        first_use_confirmed: true,
+      });
+    } else {
+      // 原档位不可用：先更新本地所选模型并清空 effort，要求用户重选有效档位
+      globalSettings.value = {
+        ...globalSettings.value,
+        model: modelId,
+        effort: null,
+      };
+    }
+  }
+
+  async function selectGlobalEffort(effort: string | null): Promise<void> {
+    const modelId = globalSettings.value.model;
+    const cap = getModelCapabilityById(modelId);
+    if (cap && !cap.supports_effort) return;
+    if (cap && effort && !cap.efforts.some((e) => e.value === effort)) return;
+
+    await patchGlobalSettings({
+      model: modelId,
+      effort,
+      first_use_confirmed: true,
+    });
+  }
+
+  async function selectGlobalCombo(modelId: string | null, effort: string | null): Promise<void> {
+    const cap = getModelCapabilityById(modelId);
+    if (cap && !cap.supports_effort) {
+      await patchGlobalSettings({
+        model: modelId,
+        effort: null,
+        first_use_confirmed: true,
+      });
+      return;
+    }
+    if (cap && effort && !cap.efforts.some((e) => e.value === effort)) {
+      globalSettings.value = {
+        ...globalSettings.value,
+        model: modelId,
+        effort: null,
+      };
+      return;
+    }
+    await patchGlobalSettings({
+      model: modelId,
+      effort,
+      first_use_confirmed: true,
+    });
+  }
+
+  async function useHarnessDefaultCombo(): Promise<GlobalSettings> {
+    const defaultModel = capabilities.value?.default_model ?? null;
+    const defaultEffort = capabilities.value?.default_effort ?? null;
+    return patchGlobalSettings({
+      model: defaultModel,
+      effort: defaultEffort,
+      first_use_confirmed: true,
+    });
+  }
+
+  async function setSearchEnabled(enabled: boolean): Promise<GlobalSettings> {
+    return patchGlobalSettings({ search_enabled: enabled });
+  }
+
+  async function updateProgramPaths(codexPath: string, acpAdapterPath: string): Promise<GlobalSettings> {
+    return patchGlobalSettings({
+      codex_path: codexPath.trim(),
+      acp_adapter_path: acpAdapterPath.trim(),
+    });
+  }
+
+  async function resetGlobalSettingsToDefault(): Promise<GlobalSettings> {
+    const defaultModel = capabilities.value?.default_model ?? null;
+    const defaultEffort = capabilities.value?.default_effort ?? null;
+    return patchGlobalSettings({
+      model: defaultModel,
+      effort: defaultEffort,
+      search_enabled: true,
+    });
+  }
+
+  async function recheckConnection(): Promise<CapabilitiesResponse> {
+    isCheckingConnection.value = true;
+    try {
+      const res = await getApiClient().checkConnection();
+      capabilities.value = res;
+      return res;
+    } finally {
+      isCheckingConnection.value = false;
+    }
+  }
+
+  async function loadBackups(): Promise<BackupRecord[]> {
+    isLoadingBackups.value = true;
+    try {
+      const list = await getApiClient().listBackups();
+      backups.value = list;
+      return list;
+    } finally {
+      isLoadingBackups.value = false;
+    }
+  }
+
+  async function createBackup(): Promise<BackupRecord> {
+    isCreatingBackup.value = true;
+    try {
+      const created = await getApiClient().createBackup();
+      backups.value = [created, ...backups.value.filter((b) => b.id !== created.id)];
+      return created;
+    } finally {
+      isCreatingBackup.value = false;
+    }
+  }
+
+  async function restoreBackup(backupId: string): Promise<void> {
+    isRestoringBackup.value = true;
+    try {
+      await getApiClient().restoreBackup(backupId, { confirm: true });
+      await init();
+      await loadBackups();
+    } finally {
+      isRestoringBackup.value = false;
+    }
+  }
+
+  function resetBackendCache(): void {
+    isInitialized.value = false;
+    backups.value = [];
+  }
+
+  return {
+    localPrefs,
+    resolvedTheme,
+    globalSettings,
+    capabilities,
+    backups,
+    isInitialized,
+    isCheckingConnection,
+    isSavingSettings,
+    isLoadingBackups,
+    isCreatingBackup,
+    isRestoringBackup,
+    availableModels,
+    selectedModelCapability,
+    needsFirstUseConfirmation,
+    hasEffortMismatch,
+    isSelectedModelUnavailable,
+    effectiveModelLabel,
+    effectiveEffortLabel,
+    applyLocalPrefsToDom,
+    setTheme,
+    setFontSize,
+    setChatWidth,
+    setSendShortcut,
+    resetLocalPreferences,
+    getModelCapabilityById,
+    isEffortValidForModel,
+    init,
+    patchGlobalSettings,
+    confirmFirstUse,
+    selectGlobalModel,
+    selectGlobalEffort,
+    selectGlobalCombo,
+    useHarnessDefaultCombo,
+    setSearchEnabled,
+    updateProgramPaths,
+    resetGlobalSettingsToDefault,
+    recheckConnection,
+    loadBackups,
+    createBackup,
+    restoreBackup,
+    resetBackendCache,
+  };
+});

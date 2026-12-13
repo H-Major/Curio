@@ -1,0 +1,259 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
+import { useBranchStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+describe('communication layer, mock server, and 5-domain stores', () => {
+  let mockServer: MockCurioServer;
+
+  beforeEach(() => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+    mockServer = new MockCurioServer({
+      persist: false,
+      chunkIntervalMs: 15,
+      prepareDelayMs: 60,
+      approvalTimeoutMs: 250,
+    });
+    setTransportForTest({ api: mockServer.api, ws: mockServer.ws });
+  });
+
+  afterEach(() => {
+    useRunStore().disposeWs();
+    mockServer.clearAllTimers();
+    setTransportForTest(null);
+  });
+
+  it('handles streaming, seq-gap snapshot resync, and anti-resurrection on deleted branch', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+
+    await settingsStore.init();
+    await settingsStore.confirmFirstUse();
+    runStore.initWs();
+    runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
+
+    await treeStore.fetchTrees();
+    await treeStore.loadTree('tree-recursion');
+    await branchStore.loadBranch('b-ast');
+    await wait(30);
+
+    // 故意制造 2 个 WS 任务事件丢失，验证发现 seq 缺口后自动拉取快照补齐
+    mockServer.dropNextWsTaskEvents(2);
+    branchStore.setDraft('b-ast', '测试序号缺口恢复机制');
+    await branchStore.submitQuestion('b-ast');
+    await wait(260);
+
+    const reloaded = branchStore.branchesById['b-ast'];
+    const latestTurn = reloaded.turns[reloaded.turns.length - 1];
+    const latestVer = latestTurn.answer_versions[latestTurn.answer_versions.length - 1];
+    expect(latestVer.status).toBe('completed');
+    expect(latestVer.raw_text).toContain('核心机制');
+    expect(latestVer.raw_text).toContain('进一步探索建议');
+
+    // 删除该分支后，注入一条针对已删节点的迟到任务事件，验证绝不复活
+    const { deletedIds } = await treeStore.deleteBranch('b-ast');
+    runStore.markBranchesDeleted(deletedIds);
+    branchStore.removeDeletedBranches(deletedIds);
+
+    mockServer.emitRawWsEvent({
+      type: 'run.delta',
+      branch_id: 'b-ast',
+      run_id: 'run-ghost',
+      seq: 1,
+      delta: '幽灵迟到事件',
+    });
+
+    expect(treeStore.hasBranch('b-ast')).toBe(false);
+    expect(runStore.runsById['run-ghost']).toBeUndefined();
+  });
+
+  it('resolves cancel vs completion race strictly by displayed_seq', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+
+    await settingsStore.init();
+    await settingsStore.confirmFirstUse();
+    runStore.initWs();
+    await treeStore.loadTree('tree-recursion');
+    await branchStore.loadBranch('b-tco-frame');
+
+    branchStore.setDraft('b-tco-frame', '普通问题验证取消竞争');
+    await branchStore.submitQuestion('b-tco-frame');
+    const runId = runStore.activeRunIdByBranch['b-tco-frame'];
+    expect(runId).toBeTruthy();
+
+    // 等后端流式跑完（假设 seq 已推进至终态 completed），但界面仅渲染到 displayed_seq = 2
+    await wait(240);
+    const serverRun = mockServer.state.runs[runId];
+    expect(serverRun.status).toBe('completed');
+    expect(serverRun.seq).toBeGreaterThan(2);
+
+    // 模拟前端渲染落后，仅记录 displayed_seq = 2 后用户点击取消
+    runStore.displayedSeqByRunId[runId] = 2;
+    const cancelRes = await runStore.cancelRun(runId);
+    expect(cancelRes.status).toBe('completed');
+    expect(cancelRes.visible_status).toBe('cancelled');
+
+    // 重连再拉取快照，依然持久化为 cancelled
+    const fetchedAfterReconnect = await mockServer.api.getRun(runId);
+    expect(fetchedAfterReconnect.visible_status).toBe('cancelled');
+  });
+
+  it('handles approval.requested allow_once and approval expiry timeout', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+
+    await settingsStore.init();
+    await settingsStore.confirmFirstUse();
+    runStore.initWs();
+    runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
+
+    await treeStore.loadTree('tree-recursion');
+    await branchStore.loadBranch('b-tco-frame');
+    await wait(30);
+
+    // 1. 允许单次审批 -> 任务继续并完成
+    branchStore.setDraft('b-tco-frame', '[审批] 帮我查询最新资料');
+    await branchStore.submitQuestion('b-tco-frame');
+    await wait(60);
+
+    const runId1 = runStore.activeRunIdByBranch['b-tco-frame'];
+    const pending1 = runStore.runsById[runId1]?.pending_approval;
+    expect(pending1).not.toBeNull();
+    expect(pending1?.capability).toBe('web_search');
+
+    await runStore.replyApproval(pending1!.approval_id, runId1, 'allow_once');
+    await wait(200);
+    expect(runStore.runsById[runId1].visible_status).toBe('completed');
+
+    // 2. 不响应审批 -> 超时自动拒绝
+    branchStore.setDraft('b-tco-frame', '[审批] 测试审批超时拒绝');
+    await branchStore.submitQuestion('b-tco-frame');
+    await wait(400);
+    const allRuns = Object.values(runStore.runsById);
+    const timedOut = allRuns.find((r) => r.run_id !== runId1);
+    expect(timedOut?.visible_status).toBe('failed');
+    expect(timedOut?.error?.code).toBe('PERMISSION_DENIED');
+  });
+
+  it('polls 202 preparing -> ready and retains draft on SUMMARY_FAILED', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+
+    await settingsStore.init();
+    await settingsStore.confirmFirstUse();
+    runStore.initWs();
+
+    await treeStore.loadTree('tree-recursion');
+    await branchStore.loadBranch('b-root');
+
+    const rootVer = branchStore.currentBranch!.turns[0].answer_versions[0];
+    const anchor = {
+      message_version_id: rootVer.id,
+      start_offset: 0,
+      end_offset: 4,
+      exact_text: rootVer.normalized_text.slice(0, 4),
+      prefix: '',
+      suffix: rootVer.normalized_text.slice(4, 10),
+      normalization_version: 1,
+    };
+
+    // 1. SUMMARY_FAILED：保留草稿、解冻、不创建空分支
+    branchStore.openChildDrawer('b-root', anchor);
+    branchStore.updateChildDrawerField({ question: '[摘要失败] 请深入解释' });
+    const countBefore = treeStore.currentTree!.branches.length;
+    const failedRes = await branchStore.submitChildDrawer();
+    expect(failedRes).toBeNull();
+    expect(branchStore.childDrawer.status).toBe('failed');
+    expect(branchStore.childDrawer.error?.code).toBe('SUMMARY_FAILED');
+    expect(branchStore.childDrawer.question).toBe('[摘要失败] 请深入解释');
+    expect(treeStore.currentTree!.branches.length).toBe(countBefore);
+
+    // 2. 修正草稿重新提交 -> 202 preparing -> ready
+    branchStore.updateChildDrawerField({ title: '深入递归子分支', question: '请举一个具体例子' });
+    const readyRes = await branchStore.submitChildDrawer();
+    expect(readyRes).not.toBeNull();
+    expect(readyRes!.branchId).toBeTruthy();
+    expect(branchStore.childDrawer.open).toBe(false);
+    expect(treeStore.currentTree!.branches.length).toBe(countBefore + 1);
+  });
+
+  it('merges usage strictly by branch generation/seq and shared quota pool seq', () => {
+    const usageStore = useUsageStore();
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b1',
+      generation: 2,
+      context: { seq: 5, remaining_percent: 60 },
+      quota: { pool_id: 'p1', seq: 10, five_hour_percent: 45, week_percent: 80 },
+    });
+    // 迟到的旧 generation 或旧 seq 必须忽略
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b1',
+      generation: 1,
+      context: { seq: 99, remaining_percent: 99 },
+      quota: { pool_id: 'p1', seq: 9, five_hour_percent: 99, week_percent: 99 },
+    });
+    expect(usageStore.getContextRemaining('b1')).toBe(60);
+    expect(usageStore.quota.five_hour_percent).toBe(45);
+
+    // 切换分支不串用上下文，但共享同一额度池
+    expect(usageStore.getContextRemaining('b2')).toBeNull();
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b2',
+      generation: 1,
+      context: { seq: 1, remaining_percent: 0 },
+      quota: { pool_id: 'p1', seq: 11, five_hour_percent: 44, week_percent: null },
+    });
+    expect(usageStore.getContextRemaining('b2')).toBe(0);
+    expect(usageStore.getContextRemaining('b1')).toBe(60);
+    expect(usageStore.quota.five_hour_percent).toBe(44);
+    expect(usageStore.quota.week_percent).toBeNull();
+  });
+
+  it('enforces model/effort compatibility rules and backup restore', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+
+    await settingsStore.init();
+    // gpt-6-luna (low) -> gpt-5.4 (supports minimal/medium/high, NOT low) => effort cleared & mismatch flagged
+    await settingsStore.selectGlobalModel('gpt-5.4');
+    expect(settingsStore.globalSettings.model).toBe('gpt-5.4');
+    expect(settingsStore.globalSettings.effort).toBeNull();
+    expect(settingsStore.hasEffortMismatch).toBe(true);
+
+    // Selecting a valid effort resolves mismatch
+    await settingsStore.selectGlobalEffort('medium');
+    expect(settingsStore.hasEffortMismatch).toBe(false);
+    expect(settingsStore.globalSettings.effort).toBe('medium');
+
+    // Non-adjustable model clears effort without mismatch
+    await settingsStore.selectGlobalModel('codex-mini-fast');
+    expect(settingsStore.globalSettings.effort).toBeNull();
+    expect(settingsStore.hasEffortMismatch).toBe(false);
+
+    // Backup & restore recovers deleted tree
+    const backup = await settingsStore.createBackup();
+    await treeStore.fetchTrees();
+    const initialCount = treeStore.trees.length;
+    await treeStore.deleteTree('tree-raft');
+    expect(treeStore.trees.length).toBe(initialCount - 1);
+
+    await settingsStore.restoreBackup(backup.id);
+    await treeStore.fetchTrees();
+    expect(treeStore.trees.length).toBe(initialCount);
+  });
+});

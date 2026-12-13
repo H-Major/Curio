@@ -1,0 +1,79 @@
+import type {
+  ApiErrorPayload,
+  ContextUsage,
+  QuotaUsage,
+  RunExecutionStatus,
+  VisibleRunStatus,
+} from './api';
+
+export interface WsSubscribeMessage {
+  type: 'subscribe';
+  branch_ids: string[];
+}
+
+export interface WsUnsubscribeMessage {
+  type: 'unsubscribe';
+  branch_ids: string[];
+}
+
+export type WsClientMessage = WsSubscribeMessage | WsUnsubscribeMessage;
+
+export interface WsSubscribedEvent {
+  type: 'subscribed';
+  branch_ids: string[];
+}
+
+export interface WsRunDeltaEvent {
+  type: 'run.delta';
+  branch_id: string;
+  run_id: string;
+  seq: number;
+  delta: string;
+}
+
+export interface WsRunStatusEvent {
+  type: 'run.status';
+  branch_id: string;
+  run_id: string;
+  seq: number;
+  status: RunExecutionStatus;
+  visible_status: VisibleRunStatus;
+  completed_version_id?: string | null;
+  error?: ApiErrorPayload | null;
+}
+
+export interface WsApprovalRequestedEvent {
+  type: 'approval.requested';
+  branch_id: string;
+  run_id: string;
+  seq: number;
+  approval_id: string;
+  capability: string;
+  description?: string;
+  expires_at: string;
+}
+
+export interface WsTreeChangedEvent {
+  type: 'tree.changed';
+  tree_id: string;
+  revision: number;
+  reason?: string;
+}
+
+export interface WsUsageUpdatedEvent {
+  type: 'usage.updated';
+  branch_id: string;
+  generation: number;
+  context: ContextUsage;
+  quota: QuotaUsage;
+}
+
+export type WsTaskEvent = WsRunDeltaEvent | WsRunStatusEvent | WsApprovalRequestedEvent;
+
+export type WsServerEvent =
+  | WsSubscribedEvent
+  | WsTaskEvent
+  | WsTreeChangedEvent
+  | WsUsageUpdatedEvent;
+
+export type WsConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';

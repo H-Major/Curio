@@ -1,0 +1,463 @@
+@import 'tailwindcss';
+@import 'katex/dist/katex.min.css';
+
+/* ==========================================================================
+   CurioTree Design Tokens (UI 设计规范 V1.0)
+   Warm Paper Light Theme & Deep Charcoal Dark Theme
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* 色彩语义 Token - 浅色模式（暖纸感） */
+  --bg-canvas: #faf9f6;
+  --bg-sidebar: #f3f1ec;
+  --bg-surface: #ffffff;
+  --bg-user-bubble: #efece6;
+  --bg-subtle: #ece8e0;
+
+  --text-primary: #1f1d1a;
+  --text-secondary: #6b655d;
+  --text-muted: #9a9389;
+
+  --border-default: #e5e1d8;
+
+  --accent-primary: #b85d3b;
+  --accent-primary-hover: #a04d2f;
+  --accent-primary-soft: rgba(184, 93, 59, 0.12);
+  --accent-primary-foreground: #faf9f6;
+
+  --status-success: #2f7d57;
+  --status-success-soft: rgba(47, 125, 87, 0.12);
+  --status-warning: #c27803;
+  --status-warning-soft: rgba(194, 120, 3, 0.13);
+  --status-danger: #c2413b;
+  --status-danger-soft: rgba(194, 65, 59, 0.12);
+  --status-danger-foreground: #faf9f6;
+
+  --anchor-line: #c06c47;
+  --anchor-line-overlap: #8f3f1f;
+  --anchor-tint-hover: rgba(184, 93, 59, 0.1);
+  --anchor-flash: rgba(184, 93, 59, 0.24);
+
+  --overlay-backdrop: rgba(31, 29, 26, 0.36);
+
+  /* 圆角与层次阴影 */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+
+  --shadow-bubble: 0 1px 3px rgba(31, 29, 26, 0.04);
+  --shadow-popover: 0 2px 10px rgba(31, 29, 26, 0.06), 0 6px 24px rgba(31, 29, 26, 0.06);
+  --shadow-modal: 0 8px 30px rgba(31, 29, 26, 0.12);
+
+  /* 字体与阅读偏好（由 settingsStore 动态覆写） */
+  --font-sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC',
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  --reading-font-size: 15px;
+  --reading-line-height: 1.7;
+  --reading-max-width: 760px;
+
+  /* 动效 */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 140ms;
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  /* 色彩语义 Token - 深色模式（深炭灰） */
+  --bg-canvas: #191816;
+  --bg-sidebar: #141311;
+  --bg-surface: #22201d;
+  --bg-user-bubble: #2b2824;
+  --bg-subtle: #2a2723;
+
+  --text-primary: #eae6df;
+  --text-secondary: #9c958b;
+  --text-muted: #6e6860;
+
+  --border-default: #33302b;
+
+  --accent-primary: #d47a57;
+  --accent-primary-hover: #e08b6a;
+  --accent-primary-soft: rgba(212, 122, 87, 0.16);
+  --accent-primary-foreground: #191816;
+
+  --status-success: #4ca97a;
+  --status-success-soft: rgba(76, 169, 122, 0.16);
+  --status-warning: #e09b2d;
+  --status-warning-soft: rgba(224, 155, 45, 0.16);
+  --status-danger: #e0635c;
+  --status-danger-soft: rgba(224, 99, 92, 0.16);
+  --status-danger-foreground: #191816;
+
+  --anchor-line: #d47a57;
+  --anchor-line-overlap: #ea9b7b;
+  --anchor-tint-hover: rgba(212, 122, 87, 0.16);
+  --anchor-flash: rgba(212, 122, 87, 0.34);
+
+  --overlay-backdrop: rgba(0, 0, 0, 0.58);
+
+  --shadow-bubble: 0 1px 4px rgba(0, 0, 0, 0.2);
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.44);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    border-color: var(--border-default);
+  }
+
+  html,
+  body,
+  #app {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* 统一可见键盘焦点环 */
+  :where(button, [href], input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  /* 纸感轻柔滚动条 */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-default);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+  }
+}
+
+/* ==========================================================================
+   阅读正文排版与富文本块
+   ========================================================================== */
+
+.curio-prose {
+  font-size: var(--reading-font-size);
+  line-height: var(--reading-line-height);
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.curio-prose > *:first-child {
+  margin-top: 0;
+}
+
+.curio-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+.curio-prose p {
+  margin: 0.7em 0;
+}
+
+.curio-prose h1,
+.curio-prose h2,
+.curio-prose h3,
+.curio-prose h4 {
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 1.15em 0 0.5em;
+  color: var(--text-primary);
+}
+
+.curio-prose h1 {
+  font-size: 1.35em;
+}
+.curio-prose h2 {
+  font-size: 1.2em;
+}
+.curio-prose h3 {
+  font-size: 1.08em;
+}
+
+.curio-prose ul,
+.curio-prose ol {
+  margin: 0.65em 0;
+  padding-left: 1.5em;
+}
+
+.curio-prose ul {
+  list-style-type: disc;
+}
+
+.curio-prose ol {
+  list-style-type: decimal;
+}
+
+.curio-prose li {
+  margin: 0.28em 0;
+}
+
+.curio-prose blockquote {
+  margin: 0.8em 0;
+  padding: 0.45em 0.9em;
+  border-left: 3px solid var(--accent-primary);
+  background: var(--bg-subtle);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-secondary);
+}
+
+.curio-prose a {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.curio-prose a:hover {
+  color: var(--accent-primary-hover);
+}
+
+.curio-prose hr {
+  border: none;
+  border-top: 1px solid var(--border-default);
+  margin: 1.1em 0;
+}
+
+.curio-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85em 0;
+  font-size: 0.92em;
+  display: block;
+  overflow-x: auto;
+}
+
+.curio-prose th,
+.curio-prose td {
+  border: 1px solid var(--border-default);
+  padding: 0.45em 0.7em;
+  text-align: left;
+}
+
+.curio-prose th {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+
+.curio-prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.14em 0.36em;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.curio-code-block {
+  margin: 0.85em 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.curio-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-sidebar);
+  user-select: none;
+}
+
+.curio-code-block pre {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  line-height: 1.55;
+  background: transparent !important;
+}
+
+.curio-math-block {
+  margin: 0.85em 0;
+  padding: 0.65rem 0.85rem;
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  text-align: center;
+}
+
+.curio-math-inline {
+  display: inline-block;
+  padding: 0 0.15em;
+}
+
+.curio-mermaid-block {
+  margin: 0.85em 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.curio-mermaid-block svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.curio-fallback-block {
+  margin: 0.75em 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px dashed var(--status-warning);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.curio-fallback-label {
+  font-size: 0.75rem;
+  color: var(--status-warning);
+  margin-bottom: 0.35rem;
+  user-select: none;
+}
+
+.curio-fallback-block pre {
+  margin: 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+}
+
+.curio-blocked-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.82em;
+}
+
+/* ==========================================================================
+   锚点原文高亮、重叠角标与定位闪烁
+   ========================================================================== */
+
+.curio-anchor-mark {
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 3px;
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-color: var(--anchor-line);
+  text-decoration-thickness: 1.75px;
+  text-underline-offset: 3px;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.curio-anchor-mark:hover,
+.curio-anchor-mark:focus-visible {
+  background-color: var(--anchor-tint-hover);
+}
+
+.curio-anchor-mark--overlap {
+  text-decoration-style: solid;
+  text-decoration-color: var(--anchor-line-overlap);
+  text-decoration-thickness: 2.25px;
+}
+
+.curio-anchor-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.05rem;
+  height: 1.05rem;
+  padding: 0 0.24rem;
+  margin-left: 0.15rem;
+  border-radius: 999px;
+  background-color: var(--anchor-line-overlap);
+  color: var(--accent-primary-foreground);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: super;
+  cursor: pointer;
+  user-select: none;
+}
+
+@keyframes curio-anchor-flash-anim {
+  0% {
+    background-color: var(--anchor-flash);
+  }
+  50% {
+    background-color: var(--anchor-tint-hover);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.curio-anchor-flash {
+  animation: curio-anchor-flash-anim 1.4s var(--ease-standard) 2;
+}
+
+/* ==========================================================================
+   呼吸状态点动画与减少动态偏好支持
+   ========================================================================== */
+
+@keyframes curio-pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(0.84);
+  }
+}
+
+.curio-status-pulse {
+  animation: curio-pulse-dot 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .curio-status-pulse {
+    animation: none !important;
+  }
+}

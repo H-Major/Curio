@@ -1,0 +1,597 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import {
+  ArchiveRestore,
+  CheckCircle2,
+  Cpu,
+  Database,
+  Keyboard,
+  Monitor,
+  Moon,
+  Palette,
+  PlugZap,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Sun,
+  XCircle,
+} from 'lucide-vue-next';
+import Badge from '@/components/ui/Badge.vue';
+import Button from '@/components/ui/Button.vue';
+import Dialog from '@/components/ui/Dialog.vue';
+import Input from '@/components/ui/Input.vue';
+import Separator from '@/components/ui/Separator.vue';
+import Slider from '@/components/ui/Slider.vue';
+import Switch from '@/components/ui/Switch.vue';
+import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
+import ConfirmDialog from './ConfirmDialog.vue';
+import { pushToast } from '@/lib/toast';
+import { formatDateTime } from '@/lib/utils';
+import { useSettingsStore } from '@/stores';
+import {
+  CHAT_WIDTH_MAX,
+  CHAT_WIDTH_MIN,
+  CHAT_WIDTH_PRESETS,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  FONT_SIZE_PRESETS,
+  type ThemeMode,
+} from '@/stores/settings';
+import type { BackupRecord } from '@/types/api';
+
+const props = defineProps<{
+  open: boolean;
+}>();
+
+const emit = defineEmits<{
+  'update:open': [value: boolean];
+  'restored-backup': [];
+}>();
+
+type SettingsTab = 'appearance' | 'input' | 'model' | 'connection' | 'data';
+
+const settingsStore = useSettingsStore();
+const activeTab = ref<SettingsTab>('appearance');
+
+const codexPathInput = ref('');
+const acpPathInput = ref('');
+const restoreCandidate = ref<BackupRecord | null>(null);
+
+const navItems: Array<{ id: SettingsTab; label: string }> = [
+  { id: 'appearance', label: '外观与阅读' },
+  { id: 'input', label: '输入' },
+  { id: 'model', label: '模型与搜索' },
+  { id: 'connection', label: 'Codex 连接' },
+  { id: 'data', label: '数据备份与恢复' },
+];
+
+const themeOptions: Array<{ value: ThemeMode; label: string }> = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'system', label: '跟随系统' },
+];
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) {
+      codexPathInput.value = settingsStore.globalSettings.codex_path;
+      acpPathInput.value = settingsStore.globalSettings.acp_adapter_path;
+      void settingsStore.loadBackups();
+    }
+  },
+);
+
+const connectionBadge = computed(() => {
+  const status = settingsStore.capabilities?.connection_status;
+  if (status === 'connected') return { variant: 'success' as const, label: '已连接' };
+  if (status === 'error') return { variant: 'danger' as const, label: '连接异常' };
+  return { variant: 'danger' as const, label: '未连接' };
+});
+
+const authBadge = computed(() => {
+  const status = settingsStore.capabilities?.auth_status;
+  if (status === 'authenticated') return { variant: 'success' as const, label: '已认证' };
+  if (status === 'unauthenticated') return { variant: 'warning' as const, label: '未认证' };
+  return { variant: 'default' as const, label: '未知' };
+});
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function handleSavePaths() {
+  try {
+    await settingsStore.updateProgramPaths(codexPathInput.value, acpPathInput.value);
+    pushToast('程序路径已保存', { variant: 'success' });
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '保存路径失败', { variant: 'danger' });
+  }
+}
+
+async function handleRecheckConnection() {
+  try {
+    await settingsStore.updateProgramPaths(codexPathInput.value, acpPathInput.value);
+    const res = await settingsStore.recheckConnection();
+    pushToast(res.connection_message || '连接检测完成', {
+      variant: res.connection_status === 'connected' ? 'success' : 'danger',
+    });
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '连接检测失败', { variant: 'danger' });
+  }
+}
+
+async function handleToggleSearch(enabled: boolean) {
+  try {
+    await settingsStore.setSearchEnabled(enabled);
+    pushToast(enabled ? '已开启按需联网搜索' : '已关闭联网搜索', { variant: 'info' });
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '更新搜索开关失败', { variant: 'danger' });
+  }
+}
+
+async function handleResetModelSettings() {
+  try {
+    await settingsStore.resetGlobalSettingsToDefault();
+    pushToast('已恢复模型与搜索默认配置', { variant: 'success' });
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '恢复默认配置失败', { variant: 'danger' });
+  }
+}
+
+function handleResetLocalPrefs() {
+  settingsStore.resetLocalPreferences();
+  pushToast('已恢复外观、字号、宽度与输入默认偏好', { variant: 'success' });
+}
+
+async function handleCreateBackup() {
+  try {
+    await settingsStore.createBackup();
+    pushToast('已创建全部学习数据的本地备份', { variant: 'success' });
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '创建备份失败', { variant: 'danger' });
+  }
+}
+
+async function handleConfirmRestore() {
+  if (!restoreCandidate.value) return;
+  try {
+    await settingsStore.restoreBackup(restoreCandidate.value.id);
+    restoreCandidate.value = null;
+    emit('update:open', false);
+    emit('restored-backup');
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '恢复备份失败', { variant: 'danger' });
+  }
+}
+</script>
+
+<template>
+  <Dialog
+    :open="open"
+    title="设置"
+    description="偏好修改立即保存，关闭后保持在当前对话位置"
+    max-width-class="max-w-3xl"
+    @update:open="emit('update:open', $event)"
+  >
+    <div class="flex flex-col gap-5 sm:min-h-[420px] sm:flex-row">
+      <!-- 左侧分组导航 -->
+      <nav
+        aria-label="设置分组"
+        class="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:w-44 sm:flex-col sm:border-r sm:border-[var(--border-default)] sm:pr-3 sm:pb-0"
+      >
+        <button
+          v-for="item in navItems"
+          :key="item.id"
+          type="button"
+          class="flex shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium transition-colors"
+          :class="
+            activeTab === item.id
+              ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+          "
+          @click="activeTab = item.id"
+        >
+          <Palette v-if="item.id === 'appearance'" :size="15" :stroke-width="1.75" />
+          <Keyboard v-else-if="item.id === 'input'" :size="15" :stroke-width="1.75" />
+          <Cpu v-else-if="item.id === 'model'" :size="15" :stroke-width="1.75" />
+          <PlugZap v-else-if="item.id === 'connection'" :size="15" :stroke-width="1.75" />
+          <Database v-else :size="15" :stroke-width="1.75" />
+          {{ item.label }}
+        </button>
+      </nav>
+
+      <!-- 右侧内容面板 -->
+      <div class="min-w-0 flex-1 space-y-5">
+        <!-- 1. 外观与阅读 -->
+        <section v-if="activeTab === 'appearance'" class="space-y-5">
+          <div class="space-y-2">
+            <h3 class="text-sm font-semibold text-[var(--text-primary)]">主题模式</h3>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                v-for="opt in themeOptions"
+                :key="opt.value"
+                type="button"
+                class="flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] border px-3 py-2 text-xs font-medium transition-colors"
+                :class="
+                  settingsStore.localPrefs.theme === opt.value
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                "
+                @click="settingsStore.setTheme(opt.value)"
+              >
+                <Sun v-if="opt.value === 'light'" :size="14" :stroke-width="1.75" />
+                <Moon v-else-if="opt.value === 'dark'" :size="14" :stroke-width="1.75" />
+                <Monitor v-else :size="14" :stroke-width="1.75" />
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <Separator />
+
+          <!-- 阅读字号（3 档预设 + 12~22px 自定义） -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">阅读字号</h3>
+              <span class="text-xs font-medium text-[var(--accent-primary)]">
+                {{ settingsStore.localPrefs.fontSize }}px
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                v-for="preset in FONT_SIZE_PRESETS"
+                :key="preset.value"
+                :variant="settingsStore.localPrefs.fontSize === preset.value ? 'subtle' : 'outline'"
+                size="xs"
+                @click="settingsStore.setFontSize(preset.value)"
+              >
+                {{ preset.label }} {{ preset.value }}px
+              </Button>
+            </div>
+            <div class="flex items-center gap-3">
+              <Slider
+                :model-value="settingsStore.localPrefs.fontSize"
+                :min="FONT_SIZE_MIN"
+                :max="FONT_SIZE_MAX"
+                :step="1"
+                aria-label="自定义阅读字号"
+                @update:model-value="settingsStore.setFontSize($event)"
+              />
+              <Input
+                type="number"
+                class="h-8 w-20 text-xs"
+                :min="FONT_SIZE_MIN"
+                :max="FONT_SIZE_MAX"
+                :model-value="settingsStore.localPrefs.fontSize"
+                @update:model-value="settingsStore.setFontSize(Number($event) || 15)"
+              />
+            </div>
+            <p class="text-[11px] text-[var(--text-muted)]">
+              支持 {{ FONT_SIZE_MIN }}px ~ {{ FONT_SIZE_MAX }}px 自定义，正文行高保持 1.7 纸感阅读比例。
+            </p>
+          </div>
+
+          <Separator />
+
+          <!-- 对话区宽度（3 档预设 + 560~1200px 自定义） -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">对话区宽度</h3>
+              <span class="text-xs font-medium text-[var(--accent-primary)]">
+                {{ settingsStore.localPrefs.chatWidth }}px
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                v-for="preset in CHAT_WIDTH_PRESETS"
+                :key="preset.value"
+                :variant="settingsStore.localPrefs.chatWidth === preset.value ? 'subtle' : 'outline'"
+                size="xs"
+                @click="settingsStore.setChatWidth(preset.value)"
+              >
+                {{ preset.label }} {{ preset.value }}px
+              </Button>
+            </div>
+            <div class="flex items-center gap-3">
+              <Slider
+                :model-value="settingsStore.localPrefs.chatWidth"
+                :min="CHAT_WIDTH_MIN"
+                :max="CHAT_WIDTH_MAX"
+                :step="10"
+                aria-label="自定义对话区宽度"
+                @update:model-value="settingsStore.setChatWidth($event)"
+              />
+              <Input
+                type="number"
+                class="h-8 w-24 text-xs"
+                :min="CHAT_WIDTH_MIN"
+                :max="CHAT_WIDTH_MAX"
+                :step="10"
+                :model-value="settingsStore.localPrefs.chatWidth"
+                @update:model-value="settingsStore.setChatWidth(Number($event) || 760)"
+              />
+            </div>
+            <p class="text-[11px] text-[var(--text-muted)]">
+              支持 {{ CHAT_WIDTH_MIN }}px ~ {{ CHAT_WIDTH_MAX }}px 自定义（不会超出当前主区可用宽度）。
+            </p>
+          </div>
+
+          <Separator />
+
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-xs text-[var(--text-secondary)]">
+              恢复外观、阅读字号、对话宽度与快捷键为默认值（不影响学习数据）。
+            </p>
+            <Button variant="outline" size="xs" @click="handleResetLocalPrefs">
+              <RotateCcw :size="13" :stroke-width="1.75" />
+              恢复偏好默认
+            </Button>
+          </div>
+        </section>
+
+        <!-- 2. 输入设置 -->
+        <section v-else-if="activeTab === 'input'" class="space-y-4">
+          <h3 class="text-sm font-semibold text-[var(--text-primary)]">发送快捷键</h3>
+          <div class="space-y-2">
+            <label
+              class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 transition-colors"
+              :class="
+                settingsStore.localPrefs.sendShortcut === 'enter'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/50'
+                  : 'border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50'
+              "
+            >
+              <input
+                type="radio"
+                name="send-shortcut"
+                :checked="settingsStore.localPrefs.sendShortcut === 'enter'"
+                class="mt-0.5 accent-[var(--accent-primary)]"
+                @change="settingsStore.setSendShortcut('enter')"
+              />
+              <div class="text-xs">
+                <p class="font-medium text-[var(--text-primary)]">Enter 发送，Shift + Enter 换行</p>
+                <p class="mt-0.5 text-[var(--text-secondary)]">适合高频快速追问与短问题输入。</p>
+              </div>
+            </label>
+
+            <label
+              class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 transition-colors"
+              :class="
+                settingsStore.localPrefs.sendShortcut === 'ctrl_enter'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/50'
+                  : 'border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50'
+              "
+            >
+              <input
+                type="radio"
+                name="send-shortcut"
+                :checked="settingsStore.localPrefs.sendShortcut === 'ctrl_enter'"
+                class="mt-0.5 accent-[var(--accent-primary)]"
+                @change="settingsStore.setSendShortcut('ctrl_enter')"
+              />
+              <div class="text-xs">
+                <p class="font-medium text-[var(--text-primary)]">Ctrl / Cmd + Enter 发送，Enter 换行</p>
+                <p class="mt-0.5 text-[var(--text-secondary)]">适合编写多段落、带代码片段的长问题。</p>
+              </div>
+            </label>
+          </div>
+        </section>
+
+        <!-- 3. 模型与搜索 -->
+        <section v-else-if="activeTab === 'model'" class="space-y-5">
+          <div class="space-y-2">
+            <h3 class="text-sm font-semibold text-[var(--text-primary)]">全局默认模型与思考强度</h3>
+            <p class="text-xs text-[var(--text-secondary)]">
+              在此或对话输入区、新建子分支抽屉中选定有效组合后，将立即同步到所有学习树的后续提问，不影响排队中或运行中的任务。
+            </p>
+            <div class="pt-1">
+              <ModelEffortPicker
+                :model="settingsStore.globalSettings.model"
+                :effort="settingsStore.globalSettings.effort"
+                @update:model="settingsStore.selectGlobalModel($event)"
+                @update:effort="settingsStore.selectGlobalEffort($event)"
+              />
+            </div>
+          </div>
+
+          <Separator />
+
+          <div class="flex items-start justify-between gap-4">
+            <div class="space-y-1">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">按需联网搜索</h3>
+              <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
+                学习模式默认开启。关闭后将不再发起联网搜索工具调用（远程模型问答本身仍可能需要联网）。
+              </p>
+            </div>
+            <Switch
+              :model-value="settingsStore.globalSettings.search_enabled"
+              aria-label="切换按需联网搜索"
+              @update:model-value="handleToggleSearch"
+            />
+          </div>
+
+          <Separator />
+
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-xs text-[var(--text-secondary)]">
+              将全局默认模型、思考强度与搜索开关恢复为 Harness 默认值。
+            </p>
+            <Button
+              variant="outline"
+              size="xs"
+              :disabled="settingsStore.isSavingSettings"
+              @click="handleResetModelSettings"
+            >
+              <RotateCcw :size="13" :stroke-width="1.75" />
+              恢复模型默认
+            </Button>
+          </div>
+        </section>
+
+        <!-- 4. Codex 连接 -->
+        <section v-else-if="activeTab === 'connection'" class="space-y-4">
+          <div class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge :variant="connectionBadge.variant">
+                  <CheckCircle2 v-if="connectionBadge.variant === 'success'" :size="12" />
+                  <XCircle v-else :size="12" />
+                  连接：{{ connectionBadge.label }}
+                </Badge>
+                <Badge :variant="authBadge.variant">
+                  认证：{{ authBadge.label }}
+                </Badge>
+              </div>
+              <Button
+                variant="outline"
+                size="xs"
+                :disabled="settingsStore.isCheckingConnection"
+                @click="handleRecheckConnection"
+              >
+                <RefreshCw
+                  :size="13"
+                  :stroke-width="1.75"
+                  :class="settingsStore.isCheckingConnection ? 'animate-spin' : ''"
+                />
+                {{ settingsStore.isCheckingConnection ? '检测中…' : '重新检测' }}
+              </Button>
+            </div>
+
+            <p class="text-xs text-[var(--text-secondary)]">
+              {{ settingsStore.capabilities?.connection_message || '点击「重新检测」核验本地 Codex 与 ACP 适配器状态。' }}
+            </p>
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--text-muted)]">
+              <span v-if="settingsStore.capabilities?.auth_account">
+                账号：{{ settingsStore.capabilities.auth_account }}
+              </span>
+              <span v-if="settingsStore.capabilities?.checked_at">
+                上次检测：{{ formatDateTime(settingsStore.capabilities.checked_at) }}
+              </span>
+              <span>凭据由本机 Harness 管理，不写入 CurioTree</span>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <div class="space-y-1">
+              <label class="block text-xs font-medium text-[var(--text-secondary)]">
+                Codex 程序路径
+              </label>
+              <Input
+                v-model="codexPathInput"
+                placeholder="例如 /usr/local/bin/codex"
+              />
+            </div>
+
+            <div class="space-y-1">
+              <label class="block text-xs font-medium text-[var(--text-secondary)]">
+                ACP 适配器路径 / 命令
+              </label>
+              <Input
+                v-model="acpPathInput"
+                placeholder="例如 npx @agentclientprotocol/codex-acp"
+              />
+            </div>
+
+            <div class="flex justify-end">
+              <Button
+                size="sm"
+                :disabled="settingsStore.isSavingSettings"
+                @click="handleSavePaths"
+              >
+                <Save :size="14" :stroke-width="1.75" />
+                保存路径
+              </Button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 数据备份与恢复 -->
+        <section v-else-if="activeTab === 'data'" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">应用内完整备份与恢复</h3>
+              <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
+                备份包含全部学习树、分支、新旧回答版本、选区锚点与双向跳转关系。
+              </p>
+            </div>
+            <Button
+              size="sm"
+              :disabled="settingsStore.isCreatingBackup"
+              @click="handleCreateBackup"
+            >
+              <Database :size="14" :stroke-width="1.75" />
+              {{ settingsStore.isCreatingBackup ? '备份中…' : '立即备份' }}
+            </Button>
+          </div>
+
+          <Separator />
+
+          <div class="space-y-2">
+            <div
+              v-if="settingsStore.isLoadingBackups"
+              class="py-6 text-center text-xs text-[var(--text-muted)]"
+            >
+              正在加载备份列表…
+            </div>
+            <div
+              v-else-if="settingsStore.backups.length === 0"
+              class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] py-8 text-center text-xs text-[var(--text-muted)]"
+            >
+              暂无本地备份，可点击右上角「立即备份」创建快照。
+            </div>
+            <div
+              v-for="item in settingsStore.backups"
+              :key="item.id"
+              class="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5"
+            >
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-medium text-[var(--text-primary)]">
+                    {{ formatDateTime(item.created_at) }}
+                  </span>
+                  <Badge :variant="item.compatible ? 'success' : 'danger'">
+                    {{ item.compatible ? `兼容 v${item.schema_version}` : '版本不兼容' }}
+                  </Badge>
+                </div>
+                <p class="text-[11px] text-[var(--text-secondary)]">
+                  {{ item.tree_count }} 棵树 · {{ item.branch_count }} 个分支 · {{ formatBytes(item.size_bytes) }}
+                  <span v-if="item.note"> · {{ item.note }}</span>
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="xs"
+                :disabled="!item.compatible || settingsStore.isRestoringBackup"
+                @click="restoreCandidate = item"
+              >
+                <ArchiveRestore :size="13" :stroke-width="1.75" />
+                恢复此备份
+              </Button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 独立二次确认：恢复学习数据 -->
+    <ConfirmDialog
+      :open="restoreCandidate !== null"
+      title="确认恢复学习数据备份"
+      description="恢复后将用所选备份完整替换当前的全部学习树、分支、问答历史、消息版本及选区锚点，当前尚未备份的变更会被覆盖。取消不会修改任何数据。"
+      :detail="
+        restoreCandidate
+          ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支）。恢复成功后将清空本地缓存、重建实时连接并重新加载学习树。`
+          : ''
+      "
+      confirm-label="确认覆盖恢复"
+      :danger="true"
+      :loading="settingsStore.isRestoringBackup"
+      @update:open="if (!$event) restoreCandidate = null;"
+      @confirm="handleConfirmRestore"
+      @cancel="restoreCandidate = null"
+    />
+  </Dialog>
+</template>
