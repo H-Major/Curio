@@ -1,0 +1,38 @@
+[project]
+name = "curiotree-backend"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "agent-client-protocol",
+  "aiosqlite",
+  "alembic",
+  "fastapi",
+  "platformdirs",
+  "pydantic>=2,<3",
+  "pydantic-settings",
+  "sqlalchemy>=2,<3",
+  "uvicorn[standard]",
+]
+
+[dependency-groups]
+dev = [
+  "httpx",
+  "pyright",
+  "pytest",
+  "pytest-asyncio",
+  "ruff",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+src = ["src"]
+target-version = "py312"
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = ["src"]
+pythonVersion = "3.12"
