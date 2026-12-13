@@ -1,8 +1,18 @@
 # CurioTree 后端
 
+## 一键配置环境
+
+在仓库根目录执行，适用于 Linux / WSL2 的 x86_64 与 aarch64，需 Bash 4.3+、curl、tar、gzip、sha256sum、setsid 及联网下载权限。
+
+```bash
+./setup.sh
+```
+
+脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，安装本地 Codex ACP 2.14.1 并检查 CLI。可重复运行，不需要 sudo，不修改全局包或 shell 配置。首次配置或依赖更新后运行即可。
+
 ## 一行命令启动前后端
 
-在仓库根目录执行（Linux / WSL2，Bash 4.3+）。需要 uv、Node.js、pnpm、curl 和 setsid。首次使用先执行一次 `pnpm --dir app/frontend install --frozen-lockfile`，后端依赖由 uv 自动同步。
+在仓库根目录运行，启动器自动使用上述工具。
 
 ```bash
 ./dev.sh
@@ -10,7 +20,7 @@
 
 打开 http://127.0.0.1:5173 。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问 8000 端口的 HTTP 和 WebSocket。按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。两个端口均需空闲。
 
-默认后端使用 Fake。安装并登录 Codex CLI、安装 ACP 适配器后，可从根目录执行 `CURIOTREE_PROVIDER=codex ./dev.sh` 接入真实模型。
+默认后端使用 Fake。已登录 Codex CLI 后，可从根目录执行 `CURIOTREE_PROVIDER=codex ./dev.sh` 接入真实模型。
 
 ## 单独启动后端
 
@@ -25,7 +35,7 @@ uv run python src/main.py
 
 ## 接入 Codex
 
-先安装并登录本地 Codex CLI。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
+已运行 `./setup.sh` 时无需另装适配器。如系统没有 Codex 命令，可在仓库根目录执行 `PATH="$PWD/.local/node/bin:$PATH" app/backend/node_modules/.bin/codex login` 完成登录。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
 
 1. 系统 PATH 中的绝对目录。
 2. 仓库内 `app/backend/node_modules/.bin/`。

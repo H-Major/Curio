@@ -2,6 +2,9 @@
 # Linux / WSL2. Isolate terminal signals. Each service handles its own graceful shutdown.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/app/backend"
+root=$(cd ../.. && pwd)
+export PATH="$root/.local/uv:$root/.local/node/bin:$PATH:$PWD/node_modules/.bin"
+export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
 if [[ ${CURIOTREE_PORT:-8000} != 8000 ]]; then
     echo 'Vite 代理固定使用 8000，请取消 CURIOTREE_PORT 覆盖。' >&2
     exit 1
@@ -10,7 +13,7 @@ for tool in uv node setsid curl; do
     command -v "$tool" >/dev/null || { echo "缺少命令 $tool" >&2; exit 1; }
 done
 if [[ ! -x ../frontend/node_modules/.bin/vite ]]; then
-    echo '请先在仓库根目录执行 pnpm --dir app/frontend install --frozen-lockfile' >&2
+    echo '请先在仓库根目录执行 ./setup.sh' >&2
     exit 1
 fi
 for port in 8000 5173; do
