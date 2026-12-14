@@ -1,6 +1,6 @@
 # Codex ACP 文件处理专项技术验证
 
-2026-12-14 · [文件处理 PRD](../产品设计/最新-文件处理PRDv1.0.md) · [学习模式 P0 隔离基线](Codex-ACP-P0技术验证报告.md) · [复现脚本](../../experiments/attachment-verify/README.md)
+2026-12-14 · [文件处理 PRD](../产品设计/文件处理PRD.md) · [学习模式 P0 隔离基线](Codex-ACP-P0技术验证报告.md) · [复现脚本](../../experiments/attachment-verify/README.md)
 
 真实 Codex ACP 已跑通原生图片输入、按授权 ID 调用工具读取文档，以及工具按需调用 OCR。首版可按「原生适配成功的类型优先，其他类型走受限只读工具」推进设计。实测覆盖小样例的读取和授权，生产会话隔离及上线验收仍待实现。
 

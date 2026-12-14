@@ -130,7 +130,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             stacked &&
               (activeModelCap && !activeModelCap.available
                 ? 'text-[var(--status-danger)]'
-                : 'text-[var(--text-primary)]'),
+                : 'text-[var(--text-secondary)]'),
           ]"
         >
           <span class="flex min-w-0 items-center gap-1.5">

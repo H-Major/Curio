@@ -1216,8 +1216,10 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(usageSection.find('[data-testid="usage-item-context"]').exists()).toBe(false);
 
       const modelSection = wrapper.get('[data-testid="sidebar-model-effort-section"]');
-      expect(modelSection.find('[data-testid="model-picker-trigger"][aria-label="选择模型"]').exists()).toBe(true);
-      expect(modelSection.find('[data-testid="effort-picker-trigger"][aria-label="选择思考强度"]').exists()).toBe(true);
+      const modelTrigger = modelSection.get('[data-testid="model-picker-trigger"][aria-label="选择模型"]');
+      const effortTrigger = modelSection.get('[data-testid="effort-picker-trigger"][aria-label="选择思考强度"]');
+      expect(modelTrigger.classes()).toContain('text-[var(--text-secondary)]');
+      expect(effortTrigger.classes()).toContain('text-[var(--text-secondary)]');
 
       await modelSection.get('[data-testid="model-picker-trigger"]').trigger('click');
       await modelSection.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
