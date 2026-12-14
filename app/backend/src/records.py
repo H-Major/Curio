@@ -23,6 +23,23 @@ def error(code):
         "INVALID_BACKUP": "备份文件损坏或版本不兼容",
         "INTERRUPTED": "任务已中断",
         "CONTEXT_FULL": "上下文窗口已满",
+        "DRAFT_CONFLICT": "草稿已在其他操作中更新，请重新同步",
+        "DRAFT_LOCKED": "草稿正在提交准备中，暂不可修改",
+        "UPLOAD_CONFLICT": "上传占位状态冲突，请刷新后重试",
+        "ATTACHMENT_NOT_READY": "仍有附件未上传就绪或上传失败，请先处理",
+        "ATTACHMENT_MISSING": "该资料原件已缺失",
+        "FILE_TOO_LARGE": "单份文件不能超过 100 MiB",
+        "UNSUPPORTED_FILE_TYPE": "不支持的文件格式",
+        "PREVIEW_UNAVAILABLE": "该格式不支持站内原件预览",
+        "TOO_MANY_FILES": "每轮最多新增上传 10 份资料",
+        "EMPTY_FILE": "不支持上传空文件",
+        "INVALID_FILE": "文件内容或格式校验未通过",
+        "ENCRYPTED_FILE": "暂不支持已加密或受密码保护的文件",
+        "SIZE_MISMATCH": "上传字节数与预留声明不符",
+        "INVALID_ATTACHMENT_INPUT": "附件或重点选择参数不合法",
+        "FILE_READER_UNAVAILABLE": "文档读取服务暂不可用，请稍后重试",
+        "STORAGE_FULL": "本地存储空间不足，保存失败",
+        "UPLOAD_INTERRUPTED": "上传已中断，请重新选择或重试",
     }
     return {
         "code": code,
@@ -34,8 +51,86 @@ def error(code):
             "SUMMARY_FAILED",
             "BRANCH_BUSY",
             "MODEL_UNAVAILABLE",
+            "DRAFT_CONFLICT",
+            "FILE_READER_UNAVAILABLE",
+            "STORAGE_FULL",
+            "UPLOAD_INTERRUPTED",
         ),
     }
+
+
+def attachment_dto(row):
+    return {
+        "attachment_id": row["id"],
+        "name": row["name"],
+        "extension": row["extension"],
+        "media_type": row["media_type"],
+        "size_bytes": row["size_bytes"],
+        "availability": "available" if row["blob_state"] == "available" else "missing",
+        "preview_kind": row["preview_kind"],
+    }
+
+
+def batch_question_files(d, question_version_ids):
+    unique_ids = list(dict.fromkeys(qv for qv in question_version_ids if qv))
+    result = {
+        qv: {
+            "question_version_id": qv,
+            "attachments": [],
+            "focus_attachment_ids": [],
+        }
+        for qv in unique_ids
+    }
+    if not unique_ids:
+        return result
+    placeholders = ",".join("?" for _ in unique_ids)
+    att_rows = d.rows(
+        f"""SELECT qa.question_version_id, qa.position,
+                   a.id, a.name, a.extension, a.media_type, a.preview_kind,
+                   b.size_bytes, b.state AS blob_state
+            FROM question_attachments qa
+            JOIN attachments a ON a.id=qa.attachment_id
+            JOIN attachment_blobs b ON b.id=a.blob_id
+            WHERE qa.question_version_id IN ({placeholders})
+            ORDER BY qa.position ASC""",
+        *unique_ids,
+    )
+    for r in att_rows:
+        result[r["question_version_id"]]["attachments"].append(attachment_dto(r))
+    focus_rows = d.rows(
+        f"""SELECT question_version_id, attachment_id
+            FROM question_focus
+            WHERE question_version_id IN ({placeholders})
+            ORDER BY rowid ASC""",
+        *unique_ids,
+    )
+    for r in focus_rows:
+        result[r["question_version_id"]]["focus_attachment_ids"].append(
+            r["attachment_id"]
+        )
+    return result
+
+
+def cleanup_orphans(d):
+    d.execute(
+        """DELETE FROM attachments
+        WHERE upload_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM question_attachments qa WHERE qa.attachment_id=attachments.id)
+        AND NOT EXISTS (SELECT 1 FROM question_focus qf WHERE qf.attachment_id=attachments.id)
+        AND NOT EXISTS (SELECT 1 FROM draft_focus df WHERE df.attachment_id=attachments.id)"""
+    )
+    rows = d.rows(
+        """SELECT id FROM attachment_blobs
+        WHERE state!='pending_delete'
+        AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_id=attachment_blobs.id)"""
+    )
+    if rows:
+        d.execute(
+            """UPDATE attachment_blobs SET state='pending_delete'
+            WHERE state!='pending_delete'
+            AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_id=attachment_blobs.id)"""
+        )
+    return [r["id"] for r in rows]
 
 
 def visible(r):
@@ -161,6 +256,7 @@ def remove(d, table, i, revision):
         *ids,
     )
     d.execute(f"delete from {table} where id=?", i)
+    cleanup_orphans(d)
     return t, info["revision"], ids
 
 
@@ -321,6 +417,7 @@ class PathView:
 
     def turns(self):
         result = []
+        qv_ids = []
         for v, q in self.versions.items():
             if q["role"] != "user":
                 continue
@@ -337,6 +434,7 @@ class PathView:
                 continue
             current = next((a["id"] for a in attempts if a["id"] in self.path), None)
             reason = error("HAS_DESCENDANT_ANCHOR") if self.d.protected(v) else None
+            qv_ids.append(v)
             result.append(
                 {
                     "question_message_id": q["message_id"],
@@ -350,6 +448,9 @@ class PathView:
                     "answer_versions": attempts,
                 }
             )
+        qfiles = batch_question_files(self.d, qv_ids)
+        for turn in result:
+            turn["question_files"] = qfiles[turn["question_version_id"]]
         return result
 
     def branch(self, snapshot):
@@ -404,6 +505,7 @@ def lookup(d, v):
         else p.versions[v]
     )
     later = []
+    later_qvs = []
     descendants = {v}
     for x in p.versions.values():
         if x["predecessor_version_id"] not in descendants:
@@ -415,6 +517,7 @@ def lookup(d, v):
                 for r in p.runs
                 if r["question_version_id"] == x["id"]
             ]
+            later_qvs.append(x["id"])
             later.append(
                 {
                     "question_message_id": x["message_id"],
@@ -423,6 +526,9 @@ def lookup(d, v):
                     "answer_version": answers[-1] if answers else None,
                 }
             )
+    qfiles = batch_question_files(d, [q["id"], *later_qvs])
+    for item_turn, qv_id in zip(later, later_qvs, strict=True):
+        item_turn["question_files"] = qfiles[qv_id]
     return {
         "version": item,
         "tree_id": p.b["tree_id"],
@@ -431,5 +537,6 @@ def lookup(d, v):
         "question_message_id": q["message_id"],
         "question_text": q["body"],
         "question_created_at": q["created_at"],
+        "question_files": qfiles[q["id"]],
         "subsequent_turns": later,
     }

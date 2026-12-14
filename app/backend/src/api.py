@@ -4,49 +4,86 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, FastAPI, Header, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    FastAPI,
+    Header,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 import contracts as c
+import drafts
 import preview
 import records
+from attachments import (
+    STREAM_CHUNK_BYTES,
+    BlobStore,
+    ToolEnv,
+    sniff_and_validate,
+)
 from codex import CodexAcpProvider
 from commands import recover, request_status
 from db import ROOT, Database, Fault, Settings, migrate, require
 from maintenance import Backups, export, preferences
 from providers import FakeAgentProvider
+from reader_broker import ReaderBroker
 from scheduler import Scheduler
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
 Match = Annotated[int, Header(alias="If-Match")]
+
+ATTACHMENT_CONTENT_CSP = (
+    "sandbox; default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+)
 
 
 def failure(code, status):
     return JSONResponse(records.error(code), status_code=status)
 
 
+def _is_attachment_content_path(path: str) -> bool:
+    return (
+        path.startswith("/api/v1/branches/")
+        and "/attachments/" in path
+        and path.endswith("/content")
+    )
+
+
 def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     cfg = cfg or Settings()
+    tool_env = ToolEnv.detect(cfg)
+    store = BlobStore(cfg)
+    broker = ReaderBroker(store, tool_env, timeout=cfg.reader_timeout)
     db = Database(cfg)
     provider = provider or (
-        FakeAgentProvider() if cfg.provider == "fake" else CodexAcpProvider()
+        FakeAgentProvider(tool_env)
+        if cfg.provider == "fake"
+        else CodexAcpProvider(tool_env)
     )
-    jobs = Scheduler(db, provider)
+    jobs = Scheduler(db, provider, store=store, broker=broker, tool_env=tool_env)
     hosts = {f"{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (cfg.port, 5173)}
     origins = {"http://" + host for host in hosts}
     cookie = session_cookie or secrets.token_urlsafe(32)
-    backups = Backups(cfg)
+    backups = Backups(cfg, store)
 
     refresh_requested = asyncio.Event()
 
     @asynccontextmanager
     async def lifespan(app):
+        await asyncio.to_thread(backups.recover_interrupted_restore)
         await asyncio.to_thread(migrate, cfg.path)
         jobs.stopping = False
         prefs = await db.call(recover)
+        await store.startup_sweep(db)
+        await broker.start()
         await provider.check(prefs)
 
         async def refresh_quota():
@@ -57,22 +94,37 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                 if jobs.listeners and not jobs.stopping:
                     await provider.refresh()
 
+        async def expire_uploads():
+            while True:
+                await asyncio.sleep(30)
+                if not jobs.stopping:
+                    with suppress(Exception):
+                        await db.call(drafts.expire_stale_uploads, cfg.upload_timeout)
+
         flush = asyncio.create_task(jobs.flush())
         quota = asyncio.create_task(refresh_quota())
+        reaper = asyncio.create_task(expire_uploads())
         try:
             yield
         finally:
             flush.cancel()
             quota.cancel()
-            await asyncio.gather(flush, quota, return_exceptions=True)
+            reaper.cancel()
+            await asyncio.gather(flush, quota, reaper, return_exceptions=True)
             await jobs.stop()
+            await broker.close()
             await db.engine.dispose()
 
     app = FastAPI(lifespan=lifespan, title="CurioTree")
     app.state.jobs = jobs
+    app.state.store = store
+    app.state.broker = broker
     router = APIRouter(
         prefix="/api/v1",
-        responses={s: {"model": c.ApiErrorPayload} for s in (403, 404, 409, 422, 503)},
+        responses={
+            s: {"model": c.ApiErrorPayload}
+            for s in (403, 404, 409, 410, 413, 415, 422, 503, 507)
+        },
     )
 
     def local(req):
@@ -107,6 +159,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             return failure("UNKNOWN_ERROR", 500)
         if bootstrap:
             response.set_cookie("curio", cookie, httponly=True, samesite="strict")
+        if _is_attachment_content_path(req.url.path) and response.status_code == 200:
+            # Preserve attachment-specific sandbox CSP & private no-store headers;
+            # do not set X-Frame-Options: DENY so same-origin sandboxed PDF iframe works.
+            return response
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Frame-Options"] = "DENY"
         if req.url.path == "/":
@@ -121,9 +177,29 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
     @app.exception_handler(RequestValidationError)
     async def invalid(req, exc):
-        return failure(
-            "INVALID_ANCHOR" if "children" in req.url.path else "UNKNOWN_ERROR", 422
-        )
+        path = req.url.path
+        if "/drafts" in path or "/uploads" in path or "/attachments" in path:
+            return failure("INVALID_ATTACHMENT_INPUT", 422)
+        if "children" in path:
+            errs = exc.errors()
+            if any(
+                "attachment" in str(e.get("loc", ""))
+                or "draft" in str(e.get("loc", ""))
+                or "draft_id" in str(e.get("msg", ""))
+                for e in errs
+            ):
+                return failure("INVALID_ATTACHMENT_INPUT", 422)
+            return failure("INVALID_ANCHOR", 422)
+        if "questions" in path:
+            errs = exc.errors()
+            if any(
+                "attachment" in str(e.get("loc", ""))
+                or "draft" in str(e.get("loc", ""))
+                or "draft_id" in str(e.get("msg", ""))
+                for e in errs
+            ):
+                return failure("INVALID_ATTACHMENT_INPUT", 422)
+        return failure("UNKNOWN_ERROR", 422)
 
     @app.exception_handler(HTTPException)
     async def http_error(req, exc):
@@ -172,7 +248,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
     @router.get("/branches/{id}", response_model=c.BranchDetail)
     async def branch(id: str):
-        return await db.read(lambda d: records.PathView(d, id).branch(jobs.snapshot))
+        return await db.read(
+            lambda d: records.PathView(d, id).branch(lambda r: jobs.snapshot(r, d))
+        )
 
     @router.get("/branches/{branch_id}/preview", response_model=c.BranchPreview)
     async def branch_preview(branch_id: str):
@@ -188,7 +266,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         response_model=c.CreateChildBranchAccepted,
     )
     async def child(id: str, body: c.CreateChildBranchRequest, key: Key):
-        return await jobs.submit("children", id, body.model_dump(), key)
+        return await jobs.submit(
+            "children", id, body.model_dump(exclude_none=True), key
+        )
 
     @router.get("/requests/{id}", response_model=c.AsyncRequestStatus)
     async def request(id: str):
@@ -200,7 +280,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         response_model=c.SubmitQuestionAccepted,
     )
     async def question(id: str, body: c.SubmitQuestionRequest, key: Key):
-        return await jobs.submit("questions", id, body.model_dump(), key)
+        return await jobs.submit(
+            "questions", id, body.model_dump(exclude_unset=True), key
+        )
 
     async def rerun(op, i, data, key):
         result = await jobs.submit(op, i, data, key)
@@ -224,11 +306,237 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
     @router.get("/runs/{id}", response_model=c.RunSnapshot)
     async def run(id: str):
-        return await db.read(lambda d: jobs.snapshot(records.run_row(d, id)))
+        return await db.read(lambda d: jobs.snapshot(records.run_row(d, id), d))
 
     @router.post("/approvals/{id}/reply", response_model=c.ApprovalReplyResponse)
     async def reply(id: str, body: c.ApprovalReplyRequest):
         return jobs.reply(id, body.decision)
+
+    # =========================================================================
+    # File handling §6 routes: drafts, 3-phase uploads, materials & content
+    # =========================================================================
+
+    def _allowed_extensions() -> list[str]:
+        files_cap = provider.caps.get("files") or {}
+        if not files_cap.get("enabled"):
+            raise Fault("UNSUPPORTED_FILE_TYPE", 415)
+        return list(files_cap.get("extensions") or [])
+
+    @router.get("/branches/{id}/drafts", response_model=list[c.DraftRecord])
+    async def list_drafts(id: str):
+        return await db.read(drafts.list_branch_drafts, id)
+
+    @router.post("/branches/{id}/drafts", response_model=c.DraftRecord)
+    async def create_draft(id: str, body: c.CreateDraftRequest, response: Response):
+        anchor_dict = body.anchor.model_dump() if body.anchor else None
+        record, created = await db.call(
+            drafts.create_or_get_draft, id, body.kind, anchor_dict
+        )
+        response.status_code = 201 if created else 200
+        return record
+
+    @router.get("/drafts/{draft_id}", response_model=c.DraftRecord)
+    async def get_draft_route(draft_id: str):
+        return await db.read(drafts.get_draft, draft_id)
+
+    @router.patch("/drafts/{draft_id}", response_model=c.DraftRecord)
+    async def patch_draft_route(
+        draft_id: str, body: c.PatchDraftRequest, if_match: Match
+    ):
+        patch_data = body.model_dump(exclude_unset=True)
+        return await db.call(drafts.patch_draft, draft_id, patch_data, if_match)
+
+    @router.delete("/drafts/{draft_id}", status_code=204)
+    async def delete_draft_route(draft_id: str, if_match: Match):
+        upload_ids, _ = await db.call(drafts.delete_draft, draft_id, if_match)
+        for uid_item in upload_ids:
+            store.cancel_upload(uid_item)
+        await store.gc_pending_blobs(db)
+
+    @router.put(
+        "/drafts/{draft_id}/uploads/{upload_id}", response_model=c.UploadRecord
+    )
+    async def reserve_upload_route(
+        draft_id: str,
+        upload_id: str,
+        body: c.ReserveUploadRequest,
+        response: Response,
+    ):
+        allowed = _allowed_extensions()
+        upload_dto, draft_rev, created = await db.call(
+            drafts.reserve_upload,
+            draft_id,
+            upload_id,
+            body.name,
+            body.size_bytes,
+            allowed,
+        )
+        response.status_code = 201 if created else 200
+        response.headers["X-Draft-Revision"] = str(draft_rev)
+        return upload_dto
+
+    @router.put(
+        "/drafts/{draft_id}/uploads/{upload_id}/content",
+        response_model=c.UploadRecord,
+    )
+    async def upload_content_route(
+        draft_id: str,
+        upload_id: str,
+        req: Request,
+        response: Response,
+    ):
+        allowed = _allowed_extensions()
+        declared_size, ext, clean_name = await db.call(
+            drafts.begin_upload_content, draft_id, upload_id, allowed
+        )
+        cancel_ev = store.register_upload_cancel(upload_id)
+        tmp_path = None
+        try:
+            tmp_path, sha256_hex, actual_size = await store.stream_to_temp(
+                req.stream(), declared_size, cancel_ev
+            )
+            media_type, preview_kind = await asyncio.to_thread(
+                sniff_and_validate, tmp_path, ext
+            )
+
+            async def commit_fn(blob_id: str):
+                return await db.call(
+                    lambda d: drafts.complete_upload_content(
+                        d,
+                        draft_id,
+                        upload_id,
+                        blob_id=blob_id,
+                        sha256_hex=sha256_hex,
+                        size_bytes=actual_size,
+                        clean_name=clean_name,
+                        ext=ext,
+                        media_type=media_type,
+                        preview_kind=preview_kind,
+                    )
+                )
+
+            async def lookup_existing(sha: str):
+                rows = await db.read(
+                    lambda d: d.rows(
+                        "SELECT id, state FROM attachment_blobs WHERE sha256=?", sha
+                    )
+                )
+                return (rows[0]["id"], rows[0]["state"]) if rows else (None, None)
+
+            commit_fn.lookup = lookup_existing  # type: ignore[attr-defined]
+            upload_dto, draft_rev = await store.commit_content(
+                tmp_path, sha256_hex, actual_size, commit_fn
+            )
+            tmp_path = None
+            response.headers["X-Draft-Revision"] = str(draft_rev)
+            return upload_dto
+        except Fault as exc:
+            if tmp_path is not None:
+                store.release_temp(tmp_path)
+            if not cancel_ev.is_set() and exc.code != "NOT_FOUND":
+                await db.call(drafts.fail_upload_content, draft_id, upload_id, exc.code)
+            raise
+        except BaseException:
+            if tmp_path is not None:
+                store.release_temp(tmp_path)
+            await db.call(
+                drafts.fail_upload_content, draft_id, upload_id, "UPLOAD_INTERRUPTED"
+            )
+            raise
+        finally:
+            store.unregister_upload(upload_id)
+
+    @router.delete("/drafts/{draft_id}/uploads/{upload_id}", status_code=204)
+    async def delete_upload_route(
+        draft_id: str, upload_id: str, response: Response
+    ):
+        store.cancel_upload(upload_id)
+        draft_rev, _ = await db.call(drafts.delete_upload, draft_id, upload_id)
+        await store.gc_pending_blobs(db)
+        response.headers["X-Draft-Revision"] = str(draft_rev)
+
+    @router.get(
+        "/branches/{id}/attachments", response_model=c.BranchAttachmentsResponse
+    )
+    async def list_attachments_route(
+        id: str,
+        version_id: str | None = Query(default=None),
+        fork_version_id: str | None = Query(default=None),
+        draft_id: str | None = Query(default=None),
+    ):
+        resp, _ = await db.read(
+            lambda d: drafts.compute_materials(
+                d,
+                id,
+                version_id=version_id,
+                fork_version_id=fork_version_id,
+                draft_id=draft_id,
+            )
+        )
+        return resp
+
+    @router.get("/branches/{id}/attachments/{attachment_id}/content")
+    async def attachment_content_route(
+        id: str,
+        attachment_id: str,
+        version_id: str | None = Query(default=None),
+        fork_version_id: str | None = Query(default=None),
+        draft_id: str | None = Query(default=None),
+    ):
+        meta = await db.read(
+            lambda d: drafts.authorize_content(
+                d,
+                id,
+                attachment_id,
+                version_id=version_id,
+                fork_version_id=fork_version_id,
+                draft_id=draft_id,
+            )
+        )
+        blob_id = meta["blob_id"]
+        store.leases.acquire(blob_id)
+        try:
+            verified = await asyncio.to_thread(
+                store.verify_or_quarantine, blob_id, meta["sha256"]
+            )
+            if verified is None:
+                await db.call(
+                    lambda d: d.update("attachment_blobs", blob_id, state="missing")
+                )
+                raise Fault("ATTACHMENT_MISSING", 410)
+        except BaseException:
+            store.leases.release(blob_id)
+            raise
+
+        content_type = (
+            "text/plain; charset=utf-8"
+            if meta["preview_kind"] == "text"
+            else meta["media_type"]
+        )
+
+        async def body_stream():
+            try:
+                with verified.open("rb") as fh:
+                    while True:
+                        chunk = await asyncio.to_thread(fh.read, STREAM_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        yield chunk
+            finally:
+                store.leases.release(blob_id)
+
+        return StreamingResponse(
+            body_stream(),
+            status_code=200,
+            media_type=content_type,
+            headers={
+                "Content-Disposition": "inline",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "Content-Security-Policy": ATTACHMENT_CONTENT_CSP,
+            },
+        )
 
     @router.get("/settings", response_model=c.GlobalSettings)
     async def settings():
@@ -236,11 +544,11 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
     @router.patch("/settings", response_model=c.GlobalSettings)
     async def patch(body: c.Patch):
-        patch = body.model_dump(exclude_unset=True)
+        patch_data = body.model_dump(exclude_unset=True)
 
         def update(d):
-            merged = preferences(d) | patch
-            if {"auxiliary_model", "auxiliary_effort"} & patch.keys():
+            merged = preferences(d) | patch_data
+            if {"auxiliary_model", "auxiliary_effort"} & patch_data.keys():
                 if merged["auxiliary_model"] is None:
                     require(
                         merged["auxiliary_effort"] is None, "UNSUPPORTED_EFFORT", 422
@@ -249,18 +557,19 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                     provider.validate(
                         merged["auxiliary_model"], merged["auxiliary_effort"]
                     )
-            if {"model", "effort", "first_use_confirmed"} & patch.keys() and (
+            if {"model", "effort", "first_use_confirmed"} & patch_data.keys() and (
                 merged["model"] or merged["effort"] or merged["first_use_confirmed"]
             ):
                 provider.validate(merged["model"], merged["effort"])
             for key in ("codex_path", "acp_adapter_path"):
-                if patch.get(key):
+                if patch_data.get(key):
                     require(
-                        Path(patch[key]).is_absolute() and "\x00" not in patch[key],
+                        Path(patch_data[key]).is_absolute()
+                        and "\x00" not in patch_data[key],
                         "PERMISSION_DENIED",
                         403,
                     )
-            return preferences(d, patch)
+            return preferences(d, patch_data)
 
         return await db.call(update)
 
@@ -279,6 +588,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                 )
                 await db.call(lambda d: d.execute("update sessions set state='stale'"))
                 jobs.sessions.live.clear()
+                jobs.sessions.auth_sigs.clear()
+                jobs.sessions.session_tokens.clear()
+                broker.revoke_all()
                 for b, ctx in jobs.sessions.context.items():
                     ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
                     jobs.sessions.push(b)
@@ -309,7 +621,12 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     async def restore(id: str, body: c.RestoreBackupRequest):
         async with jobs.gate:
             require(
-                not jobs.jobs and not jobs.preparing and not jobs.title_tasks,
+                not jobs.jobs
+                and not jobs.preparing
+                and not jobs.title_tasks
+                and store.active_upload_count() == 0
+                and broker.active_reader_count() == 0
+                and store.leases.active_total() == 0,
                 "BRANCH_BUSY",
             )
             jobs.stopping = True

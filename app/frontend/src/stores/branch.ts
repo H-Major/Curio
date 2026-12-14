@@ -1789,7 +1789,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   // ============================================================================
-  // 划词新建子分支浮出控件：仅打开不建草稿，支持恢复、显式取消清理与关闭保留
+  // 划词新建子分支浮出控件：仅打开不建草稿，关闭与取消均清理草稿，仅准备失败留在浮层内重试
   // ============================================================================
 
   function openChildDrawer(
@@ -1801,12 +1801,13 @@ export const useBranchStore = defineStore('branch', () => {
     const settingsStore = useSettingsStore();
     activeSelection.value = null;
 
-    // 若同选区已有持久化子草稿，直接恢复；否则仅打开空浮层，不立即建服务端草稿
+    // 若同选区有正在准备中的子分支请求，继续恢复其准备进度；未提交的非准备中草稿不自动恢复
     const scopeKey = buildChildDraftScopeKey(parentBranchId, anchor);
     const existing = (childDraftsByParent.value[parentBranchId] ?? []).find(
       (d) =>
         d.kind === 'child' &&
         d.anchor !== null &&
+        d.preparing_request_id !== null &&
         buildChildDraftScopeKey(parentBranchId, d.anchor) === scopeKey,
     );
 
@@ -1919,19 +1920,22 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   /**
-   * 关闭按钮 / Esc：保留已同步草稿（先刷写待保存文本，不删除服务端草稿）
+   * 内部重置子分支浮层（不保留未同步草稿）
    */
   function closeChildDrawer(force = false): void {
     if (!force && childDrawer.value.status === 'preparing') return;
-    if (!force && childDrawer.value.hasUnsyncedText && childDrawer.value.open) {
-      void flushChildDraftSync();
+    const timerKey = 'child:active';
+    const existingTimer = draftDebounceTimers.get(timerKey);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      draftDebounceTimers.delete(timerKey);
     }
     clearPollTimer();
     childDrawer.value = createEmptyDrawer();
   }
 
   /**
-   * 显式点击「取消」或丢弃失效草稿：停止待保存操作、取消全部上传、DELETE 清理草稿
+   * 关闭按钮 / Esc / 取消 / 丢弃草稿：停止待保存操作、取消全部上传、DELETE 清理草稿
    */
   async function cancelChildDrawerDraft(): Promise<boolean> {
     const drawer = childDrawer.value;
@@ -1954,11 +1958,31 @@ export const useBranchStore = defineStore('branch', () => {
       uploadFileHandles.delete(up.uploadId);
     }
 
-    if (drawer.draftId && drawer.parentBranchId) {
-      const draftId = drawer.draftId;
-      const parentId = drawer.parentBranchId;
+    let draftId = drawer.draftId;
+    let draftRevision = drawer.draftRevision;
+    const parentId = drawer.parentBranchId;
+
+    // 若草稿创建请求恰在途，等待其完成后一并清理，避免遗留孤立草稿
+    if (!draftId && parentId && drawer.anchor) {
+      const pendingCreate = draftCreatePromises.get(
+        `c:${buildChildDraftScopeKey(parentId, drawer.anchor)}`,
+      );
+      if (pendingCreate) {
+        try {
+          const created = await pendingCreate;
+          if (created) {
+            draftId = created.draft_id;
+            draftRevision = created.draft_revision;
+          }
+        } catch {
+          // 创建失败则无需服务端删除
+        }
+      }
+    }
+
+    if (draftId && parentId) {
       try {
-        await getApiClient().deleteDraft(draftId, drawer.draftRevision);
+        await getApiClient().deleteDraft(draftId, draftRevision);
         removeChildDraftSummary(parentId, draftId);
       } catch (err) {
         if (err instanceof ApiError && err.code === 'DRAFT_CONFLICT') {

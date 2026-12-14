@@ -41,3 +41,65 @@ async def test_missing_adapter_recheck(tmp_path, monkeypatch):
     binary.touch(mode=0o755)
     assert provider.needs_restart(prefs)
     assert prefs["acp_adapter_path"] == ""
+
+
+async def test_codex_open_evicts_broken_client_and_retries_once(monkeypatch):
+    provider = codex.CodexAcpProvider()
+    created = []
+
+    class FakeConn:
+        def __init__(self, fail_first):
+            self.fail_first = fail_first
+            self.closed = False
+
+        async def new_session(self, cwd, mcp_servers):
+            if self.fail_first:
+                raise BrokenPipeError("stale acp transport")
+
+            class _Resp:
+                session_id = "sid-recovered"
+
+                def model_dump(self, by_alias=True, mode="json"):
+                    return {"configOptions": []}
+
+            return _Resp()
+
+        async def close(self):
+            self.closed = True
+
+    class FakeProc:
+        returncode: int | None = None
+        pid = 999999
+
+    class FakeClient:
+        def __init__(self, search, prov, fail_first):
+            self.search = search
+            self.provider = prov
+            self.cwd = "/tmp"
+            self.proc = FakeProc()
+            self.conn = FakeConn(fail_first)
+            self.close_called = False
+
+        async def close(self):
+            self.close_called = True
+            self.proc.returncode = 1
+
+    stale = FakeClient(True, provider, fail_first=True)
+    provider.clients[True] = stale
+
+    async def fake_client(search):
+        key = bool(search)
+        c = provider.clients.get(key)
+        if c and c.proc.returncode is None:
+            return c
+        fresh = FakeClient(key, provider, fail_first=False)
+        created.append(fresh)
+        provider.clients[key] = fresh
+        return fresh
+
+    monkeypatch.setattr(provider, "client", fake_client)
+    sid = await provider.open(1)
+    assert sid == "sid-recovered"
+    assert stale.close_called is True
+    assert len(created) == 1
+    assert provider.clients[True] is created[0]

@@ -303,6 +303,7 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     search_enabled: true,
     codex_path: '/usr/local/bin/codex',
     acp_adapter_path: 'npx @agentclientprotocol/codex-acp',
+    response_verbosity: 'balanced',
   };
 }
 

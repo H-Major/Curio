@@ -342,6 +342,8 @@ export interface ApprovalReplyResponse {
   resolved_at: string;
 }
 
+export type ResponseVerbosity = 'concise' | 'balanced' | 'detailed';
+
 export interface GlobalSettings {
   auxiliary_model: string | null;
   auxiliary_effort: string | null;
@@ -351,6 +353,7 @@ export interface GlobalSettings {
   search_enabled: boolean;
   codex_path: string;
   acp_adapter_path: string;
+  response_verbosity: ResponseVerbosity;
 }
 
 export type PatchGlobalSettingsRequest = Partial<GlobalSettings>;

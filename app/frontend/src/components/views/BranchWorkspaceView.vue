@@ -26,7 +26,6 @@ import type {
   AnchorInput,
   AnchorRecord,
   BranchSourceInfo,
-  DraftRecord,
   MaterialRecord,
 } from '@/types/api';
 
@@ -119,10 +118,6 @@ function handleOpenMaterialsForPane(pane: 'current' | 'parent') {
   } else {
     materialsDrawerOpen.value = true;
   }
-}
-
-function handleResumeChildDraft(draft: DraftRecord) {
-  branchStore.openChildDrawerFromSavedDraft(draft);
 }
 
 async function handleLocateSourceQuestion(material: MaterialRecord) {
@@ -540,7 +535,6 @@ onBeforeUnmount(() => {
                 @focus-model-picker="handleFocusModelPicker"
                 @activate-pane="branchStore.setActiveComposerPane('parent')"
                 @open-materials="handleOpenMaterialsForPane('parent')"
-                @resume-child-draft="handleResumeChildDraft"
               />
             </div>
 
@@ -572,7 +566,6 @@ onBeforeUnmount(() => {
               @focus-model-picker="handleFocusModelPicker"
               @activate-pane="branchStore.setActiveComposerPane('current')"
               @open-materials="handleOpenMaterialsForPane('current')"
-              @resume-child-draft="handleResumeChildDraft"
             />
           </template>
 
@@ -590,7 +583,6 @@ onBeforeUnmount(() => {
             @focus-model-picker="handleFocusModelPicker"
             @activate-pane="branchStore.setActiveComposerPane('current')"
             @open-materials="handleOpenMaterialsForPane('current')"
-            @resume-child-draft="handleResumeChildDraft"
           />
         </div>
       </div>

@@ -1,0 +1,881 @@
+"""Draft lifecycle, three-phase upload state machine, recursive S(Q) authorization, and orphan GC."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from attachments import (
+    MAX_FILE_BYTES,
+    MAX_NEW_FILES,
+    validate_filename,
+)
+from context import selection
+from db import Fault, now, require, uid
+from records import (
+    PathView,
+    attachment_dto,
+    batch_question_files,
+    cleanup_orphans,
+    error,
+    visible,
+)
+
+__all__ = [
+    "authorize_content",
+    "batch_question_files",
+    "begin_upload_content",
+    "bind_and_consume_draft",
+    "cleanup_orphans",
+    "complete_upload_content",
+    "compute_materials",
+    "create_or_get_draft",
+    "delete_draft",
+    "delete_upload",
+    "expire_stale_uploads",
+    "fail_upload_content",
+    "format_draft",
+    "get_draft",
+    "is_draft_stale",
+    "list_branch_drafts",
+    "patch_draft",
+    "prune_question_draft_focus",
+    "reserve_upload",
+    "validate_submission_draft",
+]
+
+
+def _upload_dto(d: Any, up: dict[str, Any]) -> dict[str, Any]:
+    att = None
+    if up["state"] == "ready":
+        rows = d.rows(
+            """SELECT a.id, a.name, a.extension, a.media_type, a.preview_kind,
+                      b.size_bytes, b.state AS blob_state
+               FROM attachments a JOIN attachment_blobs b ON b.id=a.blob_id
+               WHERE a.upload_id=?""",
+            up["id"],
+        )
+        if rows:
+            att = attachment_dto(rows[0])
+    return {
+        "upload_id": up["id"],
+        "name": up["name"],
+        "size_bytes": up["size_bytes"],
+        "state": up["state"],
+        "attachment": att,
+        "error": error(up["error_code"]) if up["state"] == "failed" else None,
+    }
+
+
+def _draft_anchor(row: dict[str, Any]) -> dict[str, Any] | None:
+    if row["kind"] != "child" or not row["anchor_version_id"]:
+        return None
+    return {
+        "message_version_id": row["anchor_version_id"],
+        "start_offset": row["start_offset"],
+        "end_offset": row["end_offset"],
+        "exact_text": row["exact_text"],
+        "prefix": row["prefix"],
+        "suffix": row["suffix"],
+        "normalization_version": row["normalization_version"],
+    }
+
+
+def is_draft_stale(d: Any, row: dict[str, Any], path_view: PathView | None = None) -> bool:
+    if row["kind"] != "child":
+        return False
+    p = path_view or PathView(d, row["branch_id"])
+    return row["anchor_version_id"] not in p.path
+
+
+def format_draft(d: Any, row: dict[str, Any], path_view: PathView | None = None) -> dict[str, Any]:
+    uploads = d.rows(
+        "SELECT * FROM draft_uploads WHERE draft_id=? ORDER BY created_at ASC, rowid ASC",
+        row["id"],
+    )
+    focus_rows = d.rows(
+        "SELECT attachment_id FROM draft_focus WHERE draft_id=? ORDER BY rowid ASC",
+        row["id"],
+    )
+    return {
+        "draft_id": row["id"],
+        "branch_id": row["branch_id"],
+        "kind": row["kind"],
+        "anchor": _draft_anchor(row),
+        "question": row["question"],
+        "title": row["title"] if row["kind"] == "child" else "",
+        "model": row["model"],
+        "effort": row["effort"],
+        "focus_attachment_ids": [r["attachment_id"] for r in focus_rows],
+        "uploads": [_upload_dto(d, u) for u in uploads],
+        "draft_revision": row["draft_revision"],
+        "updated_at": row["updated_at"],
+        "preparing_request_id": row["preparing_request_id"],
+        "is_stale": is_draft_stale(d, row, path_view),
+    }
+
+
+def _collect_question_chain(
+    d: Any,
+    branch_id: str,
+    cutoff_qv: str | None,
+    *,
+    visited: set[str] | None = None,
+    expected_tree_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Recursively collect ordered user question versions along ancestor fork points up to cutoff_qv."""
+    seen = visited if visited is not None else set()
+    if branch_id in seen:
+        raise Fault("INVALID_BACKUP", 422)
+    seen.add(branch_id)
+
+    b = d.get("branches", branch_id)
+    if expected_tree_id is not None and b["tree_id"] != expected_tree_id:
+        raise Fault("PERMISSION_DENIED", 403)
+    tree_id = b["tree_id"]
+
+    ancestor_chain: list[dict[str, Any]] = []
+    if b["parent_id"]:
+        anc = d.rows("SELECT message_version_id FROM anchors WHERE child_branch_id=?", branch_id)
+        if anc:
+            parent_ans_vid = anc[0]["message_version_id"]
+            parent_msg = d.one(
+                """SELECT m.branch_id, m.role, m.predecessor_version_id
+                   FROM message_versions v JOIN messages m ON m.id=v.message_id
+                   WHERE v.id=?""",
+                parent_ans_vid,
+            )
+            require(
+                parent_msg["branch_id"] == b["parent_id"] and parent_msg["role"] == "assistant",
+                "INVALID_BACKUP",
+                422,
+            )
+            parent_qv = parent_msg["predecessor_version_id"]
+            ancestor_chain = _collect_question_chain(
+                d,
+                b["parent_id"],
+                parent_qv,
+                visited=seen,
+                expected_tree_id=tree_id,
+            )
+
+    if cutoff_qv is None:
+        return ancestor_chain
+
+    # Walk backwards from cutoff_qv within branch_id along predecessor_version_id
+    rows = d.rows(
+        """WITH RECURSIVE chain(vid, mid, role, pred, depth) AS (
+               SELECT v.id, m.id, m.role, m.predecessor_version_id, 0
+               FROM message_versions v JOIN messages m ON m.id=v.message_id
+               WHERE v.id=? AND m.branch_id=?
+               UNION ALL
+               SELECT pv.id, pm.id, pm.role, pm.predecessor_version_id, c.depth + 1
+               FROM chain c
+               JOIN message_versions pv ON pv.id=c.pred
+               JOIN messages pm ON pm.id=pv.message_id
+               WHERE pm.branch_id=? AND c.depth < 10000
+           )
+           SELECT vid, mid, role, depth FROM chain WHERE role='user' ORDER BY depth DESC""",
+        cutoff_qv,
+        branch_id,
+        branch_id,
+    )
+    local_chain = [
+        {"branch_id": branch_id, "question_message_id": r["mid"], "question_version_id": r["vid"]}
+        for r in rows
+    ]
+    return ancestor_chain + local_chain
+
+
+def _question_version_for_tip(d: Any, branch_id: str, tip_version_id: str | None) -> str | None:
+    if not tip_version_id:
+        return None
+    row = d.one(
+        """SELECT v.id, m.branch_id, m.role, m.predecessor_version_id
+           FROM message_versions v JOIN messages m ON m.id=v.message_id
+           WHERE v.id=?""",
+        tip_version_id,
+    )
+    require(row["branch_id"] == branch_id, "NOT_FOUND", 404)
+    if row["role"] == "user":
+        return row["id"]
+    return row["predecessor_version_id"]
+
+
+def compute_materials(
+    d: Any,
+    branch_id: str,
+    *,
+    version_id: str | None = None,
+    fork_version_id: str | None = None,
+    draft_id: str | None = None,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Compute S(Q) materials response and an internal map {attachment_id: blob_meta}."""
+    provided = sum(1 for x in (version_id, fork_version_id, draft_id) if x is not None)
+    require(provided <= 1, "INVALID_ATTACHMENT_INPUT", 422)
+
+    b = d.get("branches", branch_id)
+    new_qv: str | None = None
+    tip_out: str | None = b["active_tip_id"]
+
+    if version_id is not None:
+        # Must be a real message_versions.id belonging to branch_id (never a pre-allocated planned_id)
+        rows = d.rows(
+            """SELECT v.id, m.branch_id, m.role, m.predecessor_version_id
+               FROM message_versions v JOIN messages m ON m.id=v.message_id
+               WHERE v.id=?""",
+            version_id,
+        )
+        if not rows:
+            # Distinguish planned_id (uncompleted run) from completely missing version
+            planned = d.rows("SELECT branch_id FROM runs WHERE planned_id=?", version_id)
+            if planned:
+                raise Fault("INVALID_ATTACHMENT_INPUT", 422)
+            raise Fault("NOT_FOUND", 404)
+        vrow = rows[0]
+        require(vrow["branch_id"] == branch_id, "NOT_FOUND", 404)
+        target_qv = vrow["id"] if vrow["role"] == "user" else vrow["predecessor_version_id"]
+        new_qv = target_qv
+        tip_out = version_id
+    elif fork_version_id is not None:
+        p = PathView(d, branch_id)
+        require(
+            fork_version_id in p.attempts and visible(p.attempts[fork_version_id]) == "completed",
+            "INVALID_ANCHOR",
+            422,
+        )
+        require(fork_version_id in p.path, "HISTORICAL_VERSION_READ_ONLY", 409)
+        target_qv = _question_version_for_tip(d, branch_id, fork_version_id)
+        tip_out = fork_version_id
+    elif draft_id is not None:
+        draft = d.get("drafts", draft_id)
+        require(draft["branch_id"] == branch_id, "NOT_FOUND", 404)
+        if draft["kind"] == "child":
+            target_qv = _question_version_for_tip(d, branch_id, draft["anchor_version_id"])
+            tip_out = draft["anchor_version_id"]
+        else:
+            target_qv = _question_version_for_tip(d, branch_id, b["active_tip_id"])
+            tip_out = b["active_tip_id"]
+    else:
+        target_qv = _question_version_for_tip(d, branch_id, b["active_tip_id"])
+        tip_out = b["active_tip_id"]
+
+    chain = _collect_question_chain(d, branch_id, target_qv)
+    if not chain:
+        return (
+            {
+                "branch_id": branch_id,
+                "tip_version_id": tip_out,
+                "items": [],
+                "available_count": 0,
+            },
+            {},
+        )
+
+    order_map = {item["question_version_id"]: idx for idx, item in enumerate(chain)}
+    origin_meta = {item["question_version_id"]: item for item in chain}
+    placeholders = ",".join("?" for _ in chain)
+    rows = d.rows(
+        f"""SELECT qa.question_version_id, qa.position,
+                   a.id, a.blob_id, a.name, a.extension, a.media_type, a.preview_kind,
+                   b.sha256, b.size_bytes, b.state AS blob_state
+            FROM question_attachments qa
+            JOIN attachments a ON a.id=qa.attachment_id
+            JOIN attachment_blobs b ON b.id=a.blob_id
+            WHERE qa.question_version_id IN ({placeholders})""",
+        *[item["question_version_id"] for item in chain],
+    )
+    rows.sort(key=lambda r: (order_map[r["question_version_id"]], r["position"]))
+
+    items: list[dict[str, Any]] = []
+    internal: dict[str, dict[str, Any]] = {}
+    seen_att: set[str] = set()
+    available_count = 0
+    for r in rows:
+        aid = r["id"]
+        if aid in seen_att:
+            continue
+        seen_att.add(aid)
+        src = origin_meta[r["question_version_id"]]
+        avail = "available" if r["blob_state"] == "available" else "missing"
+        if avail == "available":
+            available_count += 1
+        items.append(
+            {
+                "attachment_id": aid,
+                "name": r["name"],
+                "extension": r["extension"],
+                "media_type": r["media_type"],
+                "size_bytes": r["size_bytes"],
+                "availability": avail,
+                "preview_kind": r["preview_kind"],
+                "origin": "new" if (new_qv and r["question_version_id"] == new_qv) else "inherited",
+                "source_branch_id": src["branch_id"],
+                "source_question_message_id": src["question_message_id"],
+                "source_question_version_id": src["question_version_id"],
+            }
+        )
+        internal[aid] = {
+            "attachment_id": aid,
+            "blob_id": r["blob_id"],
+            "sha256": r["sha256"],
+            "extension": r["extension"],
+            "media_type": r["media_type"],
+            "preview_kind": r["preview_kind"],
+            "size_bytes": r["size_bytes"],
+            "blob_state": r["blob_state"],
+            "name": r["name"],
+        }
+
+    return (
+        {
+            "branch_id": branch_id,
+            "tip_version_id": tip_out,
+            "items": items,
+            "available_count": available_count,
+        },
+        internal,
+    )
+
+
+def authorize_content(
+    d: Any,
+    branch_id: str,
+    attachment_id: str,
+    *,
+    version_id: str | None = None,
+    fork_version_id: str | None = None,
+    draft_id: str | None = None,
+) -> dict[str, Any]:
+    """Authorize content access strictly against context; unknown/unauthorized -> 403."""
+    _, internal = compute_materials(
+        d,
+        branch_id,
+        version_id=version_id,
+        fork_version_id=fork_version_id,
+        draft_id=draft_id,
+    )
+    if draft_id is not None:
+        # Draft mode additionally allows previewing this draft's own ready uploads
+        draft_rows = d.rows(
+            """SELECT a.id, a.blob_id, a.name, a.extension, a.media_type, a.preview_kind,
+                      b.sha256, b.size_bytes, b.state AS blob_state
+               FROM draft_uploads u
+               JOIN attachments a ON a.upload_id=u.id
+               JOIN attachment_blobs b ON b.id=a.blob_id
+               WHERE u.draft_id=? AND u.state='ready'""",
+            draft_id,
+        )
+        for r in draft_rows:
+            internal[r["id"]] = {
+                "attachment_id": r["id"],
+                "blob_id": r["blob_id"],
+                "sha256": r["sha256"],
+                "extension": r["extension"],
+                "media_type": r["media_type"],
+                "preview_kind": r["preview_kind"],
+                "size_bytes": r["size_bytes"],
+                "blob_state": r["blob_state"],
+                "name": r["name"],
+            }
+
+    meta = internal.get(attachment_id)
+    if not meta:
+        raise Fault("PERMISSION_DENIED", 403)
+    if meta["blob_state"] != "available":
+        raise Fault("ATTACHMENT_MISSING", 410)
+    if meta["preview_kind"] == "none":
+        raise Fault("PREVIEW_UNAVAILABLE", 415)
+    return meta
+
+
+def list_branch_drafts(d: Any, branch_id: str) -> list[dict[str, Any]]:
+    p = PathView(d, branch_id)
+    rows = d.rows(
+        "SELECT * FROM drafts WHERE branch_id=? ORDER BY updated_at DESC, rowid DESC",
+        branch_id,
+    )
+    return [format_draft(d, r, p) for r in rows]
+
+
+def create_or_get_draft(
+    d: Any,
+    branch_id: str,
+    kind: str,
+    anchor: dict[str, Any] | None,
+) -> tuple[dict[str, Any], bool]:
+    p = PathView(d, branch_id)
+    if kind == "question":
+        require(anchor is None, "INVALID_ATTACHMENT_INPUT", 422)
+        existing = d.rows(
+            "SELECT * FROM drafts WHERE branch_id=? AND kind='question'", branch_id
+        )
+        if existing:
+            return format_draft(d, existing[0], p), False
+        did = uid()
+        ts = now()
+        d.insert(
+            "drafts",
+            id=did,
+            branch_id=branch_id,
+            kind="question",
+            question="",
+            title="",
+            draft_revision=1,
+            updated_at=ts,
+        )
+        return format_draft(d, d.get("drafts", did), p), True
+
+    # kind == "child"
+    require(anchor is not None, "INVALID_ANCHOR", 422)
+    assert anchor is not None
+    v = anchor["message_version_id"]
+    require(
+        v in p.attempts and visible(p.attempts[v]) == "completed",
+        "INVALID_ANCHOR",
+        422,
+    )
+    require(v in p.path, "HISTORICAL_VERSION_READ_ONLY", 409)
+    selection(p.versions[v], anchor)
+
+    existing = d.rows(
+        """SELECT * FROM drafts
+           WHERE branch_id=? AND kind='child'
+             AND anchor_version_id=? AND start_offset=? AND end_offset=?
+             AND normalization_version=?""",
+        branch_id,
+        anchor["message_version_id"],
+        anchor["start_offset"],
+        anchor["end_offset"],
+        anchor["normalization_version"],
+    )
+    if existing:
+        return format_draft(d, existing[0], p), False
+
+    did = uid()
+    ts = now()
+    d.insert(
+        "drafts",
+        id=did,
+        branch_id=branch_id,
+        kind="child",
+        anchor_version_id=anchor["message_version_id"],
+        start_offset=anchor["start_offset"],
+        end_offset=anchor["end_offset"],
+        exact_text=anchor["exact_text"],
+        prefix=anchor["prefix"],
+        suffix=anchor["suffix"],
+        normalization_version=anchor["normalization_version"],
+        question="",
+        title="",
+        draft_revision=1,
+        updated_at=ts,
+    )
+    return format_draft(d, d.get("drafts", did), p), True
+
+
+def get_draft(d: Any, draft_id: str) -> dict[str, Any]:
+    row = d.get("drafts", draft_id)
+    return format_draft(d, row)
+
+
+def _allowed_focus_for_draft(d: Any, draft: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """Returns (available_allowed_ids, missing_allowed_ids) for a draft."""
+    mats, _ = compute_materials(d, draft["branch_id"], draft_id=draft["id"])
+    avail: set[str] = set()
+    missing: set[str] = set()
+    for item in mats["items"]:
+        if item["availability"] == "available":
+            avail.add(item["attachment_id"])
+        else:
+            missing.add(item["attachment_id"])
+    ready_rows = d.rows(
+        """SELECT a.id, b.state AS blob_state
+           FROM draft_uploads u
+           JOIN attachments a ON a.upload_id=u.id
+           JOIN attachment_blobs b ON b.id=a.blob_id
+           WHERE u.draft_id=? AND u.state='ready'""",
+        draft["id"],
+    )
+    for r in ready_rows:
+        if r["blob_state"] == "available":
+            avail.add(r["id"])
+        else:
+            missing.add(r["id"])
+    return avail, missing
+
+
+def patch_draft(
+    d: Any,
+    draft_id: str,
+    patch: dict[str, Any],
+    if_match: int,
+) -> dict[str, Any]:
+    row = d.get("drafts", draft_id)
+    p = PathView(d, row["branch_id"])
+    require(not is_draft_stale(d, row, p), "HISTORICAL_VERSION_READ_ONLY", 409)
+    require(row["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
+    require(row["draft_revision"] == if_match, "DRAFT_CONFLICT", 409)
+
+    if "focus_attachment_ids" in patch:
+        unique_focus = list(dict.fromkeys(patch["focus_attachment_ids"]))
+        avail_ids, missing_ids = _allowed_focus_for_draft(d, row)
+        for fid in unique_focus:
+            if fid in missing_ids:
+                raise Fault("ATTACHMENT_MISSING", 410)
+            if fid not in avail_ids:
+                raise Fault("INVALID_ATTACHMENT_INPUT", 422)
+        d.execute("DELETE FROM draft_focus WHERE draft_id=?", draft_id)
+        for fid in unique_focus:
+            d.insert("draft_focus", draft_id=draft_id, attachment_id=fid)
+
+    updates: dict[str, Any] = {
+        "draft_revision": row["draft_revision"] + 1,
+        "updated_at": now(),
+    }
+    if "question" in patch:
+        updates["question"] = patch["question"]
+    if "title" in patch:
+        updates["title"] = patch["title"] if row["kind"] == "child" else ""
+    if "model" in patch:
+        updates["model"] = patch["model"]
+    if "effort" in patch:
+        updates["effort"] = patch["effort"]
+
+    d.update("drafts", draft_id, **updates)
+    return format_draft(d, d.get("drafts", draft_id), p)
+
+
+def delete_draft(d: Any, draft_id: str, if_match: int) -> tuple[list[str], list[str]]:
+    row = d.get("drafts", draft_id)
+    require(row["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
+    require(row["draft_revision"] == if_match, "DRAFT_CONFLICT", 409)
+    upload_ids = [
+        r["id"] for r in d.rows("SELECT id FROM draft_uploads WHERE draft_id=?", draft_id)
+    ]
+    d.execute("DELETE FROM drafts WHERE id=?", draft_id)
+    pending_blobs = cleanup_orphans(d)
+    return upload_ids, pending_blobs
+
+
+def reserve_upload(
+    d: Any,
+    draft_id: str,
+    upload_id: str,
+    name: str,
+    size_bytes: int,
+    allowed_extensions: list[str],
+) -> tuple[dict[str, Any], int, bool]:
+    row = d.get("drafts", draft_id)
+    p = PathView(d, row["branch_id"])
+    require(not is_draft_stale(d, row, p), "HISTORICAL_VERSION_READ_ONLY", 409)
+    require(row["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
+
+    existing = d.rows("SELECT * FROM draft_uploads WHERE id=?", upload_id)
+    if existing:
+        ex = existing[0]
+        if ex["draft_id"] == draft_id and ex["name"] == name.strip() and ex["size_bytes"] == size_bytes:
+            return _upload_dto(d, ex), row["draft_revision"], False
+        raise Fault("KEY_CONFLICT", 409)
+
+    if size_bytes <= 0:
+        raise Fault("EMPTY_FILE", 422)
+    if size_bytes > MAX_FILE_BYTES:
+        raise Fault("FILE_TOO_LARGE", 413)
+    clean_name, _ = validate_filename(name, allowed_extensions)
+
+    active_count = d.value(
+        """SELECT COUNT(*) FROM draft_uploads
+           WHERE draft_id=? AND state IN ('reserved','uploading','ready')""",
+        draft_id,
+    )
+    if active_count >= MAX_NEW_FILES:
+        raise Fault("TOO_MANY_FILES", 422)
+
+    ts = now()
+    d.insert(
+        "draft_uploads",
+        id=upload_id,
+        draft_id=draft_id,
+        name=clean_name,
+        size_bytes=size_bytes,
+        state="reserved",
+        error_code=None,
+        created_at=ts,
+        updated_at=ts,
+    )
+    new_rev = row["draft_revision"] + 1
+    d.update("drafts", draft_id, draft_revision=new_rev, updated_at=ts)
+    return _upload_dto(d, d.get("draft_uploads", upload_id)), new_rev, True
+
+
+def begin_upload_content(
+    d: Any, draft_id: str, upload_id: str, allowed_extensions: list[str]
+) -> tuple[int, str, str]:
+    row = d.get("drafts", draft_id)
+    p = PathView(d, row["branch_id"])
+    require(not is_draft_stale(d, row, p), "HISTORICAL_VERSION_READ_ONLY", 409)
+    require(row["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
+
+    ups = d.rows(
+        "SELECT * FROM draft_uploads WHERE id=? AND draft_id=?", upload_id, draft_id
+    )
+    if not ups:
+        raise Fault("NOT_FOUND", 404)
+    up = ups[0]
+    require(up["state"] == "reserved", "UPLOAD_CONFLICT", 409)
+    clean_name, ext = validate_filename(up["name"], allowed_extensions)
+    d.update("draft_uploads", upload_id, state="uploading", updated_at=now())
+    return up["size_bytes"], ext, clean_name
+
+
+def fail_upload_content(d: Any, draft_id: str, upload_id: str, error_code: str) -> None:
+    ups = d.rows(
+        "SELECT id, state FROM draft_uploads WHERE id=? AND draft_id=?", upload_id, draft_id
+    )
+    if not ups or ups[0]["state"] == "ready":
+        return
+    ts = now()
+    d.update("draft_uploads", upload_id, state="failed", error_code=error_code, updated_at=ts)
+    d.execute(
+        "UPDATE drafts SET draft_revision=draft_revision+1, updated_at=? WHERE id=?",
+        ts,
+        draft_id,
+    )
+
+
+def complete_upload_content(
+    d: Any,
+    draft_id: str,
+    upload_id: str,
+    *,
+    blob_id: str,
+    sha256_hex: str,
+    size_bytes: int,
+    clean_name: str,
+    ext: str,
+    media_type: str,
+    preview_kind: str,
+) -> tuple[dict[str, Any], int]:
+    drafts = d.rows("SELECT * FROM drafts WHERE id=?", draft_id)
+    if not drafts:
+        raise Fault("NOT_FOUND", 404)
+    draft = drafts[0]
+    require(draft["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
+    ups = d.rows(
+        "SELECT * FROM draft_uploads WHERE id=? AND draft_id=?", upload_id, draft_id
+    )
+    if not ups or ups[0]["state"] != "uploading":
+        raise Fault("NOT_FOUND", 404)
+
+    ts = now()
+    existing_blob = d.rows("SELECT id FROM attachment_blobs WHERE sha256=?", sha256_hex)
+    if existing_blob:
+        actual_blob_id = existing_blob[0]["id"]
+        d.update("attachment_blobs", actual_blob_id, state="available")
+    else:
+        actual_blob_id = blob_id
+        d.insert(
+            "attachment_blobs",
+            id=actual_blob_id,
+            sha256=sha256_hex,
+            size_bytes=size_bytes,
+            state="available",
+            created_at=ts,
+        )
+
+    att_id = uid()
+    d.insert(
+        "attachments",
+        id=att_id,
+        blob_id=actual_blob_id,
+        name=clean_name,
+        extension=ext,
+        media_type=media_type,
+        preview_kind=preview_kind,
+        created_at=ts,
+        upload_id=upload_id,
+    )
+    d.update("draft_uploads", upload_id, state="ready", error_code=None, updated_at=ts)
+    new_rev = draft["draft_revision"] + 1
+    d.update("drafts", draft_id, draft_revision=new_rev, updated_at=ts)
+    return _upload_dto(d, d.get("draft_uploads", upload_id)), new_rev
+
+
+def delete_upload(d: Any, draft_id: str, upload_id: str) -> tuple[int, list[str]]:
+    row = d.get("drafts", draft_id)
+    require(row["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
+    ups = d.rows(
+        "SELECT * FROM draft_uploads WHERE id=? AND draft_id=?", upload_id, draft_id
+    )
+    if not ups:
+        return row["draft_revision"], []
+
+    # Remove focus references to the attachment owned by this upload
+    atts = d.rows("SELECT id FROM attachments WHERE upload_id=?", upload_id)
+    for a in atts:
+        d.execute(
+            "DELETE FROM draft_focus WHERE draft_id=? AND attachment_id=?",
+            draft_id,
+            a["id"],
+        )
+    d.execute("DELETE FROM draft_uploads WHERE id=?", upload_id)
+    pending = cleanup_orphans(d)
+    new_rev = row["draft_revision"] + 1
+    d.update("drafts", draft_id, draft_revision=new_rev, updated_at=now())
+    return new_rev, pending
+
+
+def prune_question_draft_focus(d: Any, branch_id: str) -> None:
+    """When a branch's active path changes, strip revoked inherited focus items on its question draft."""
+    rows = d.rows("SELECT * FROM drafts WHERE branch_id=? AND kind='question'", branch_id)
+    if not rows:
+        return
+    draft = rows[0]
+    focus = [
+        r["attachment_id"]
+        for r in d.rows("SELECT attachment_id FROM draft_focus WHERE draft_id=?", draft["id"])
+    ]
+    if not focus:
+        return
+    avail_ids, missing_ids = _allowed_focus_for_draft(d, draft)
+    allowed = avail_ids | missing_ids
+    revoked = [fid for fid in focus if fid not in allowed]
+    if revoked:
+        for fid in revoked:
+            d.execute(
+                "DELETE FROM draft_focus WHERE draft_id=? AND attachment_id=?",
+                draft["id"],
+                fid,
+            )
+        d.update(
+            "drafts",
+            draft["id"],
+            draft_revision=draft["draft_revision"] + 1,
+            updated_at=now(),
+        )
+
+
+def expire_stale_uploads(d: Any, timeout_seconds: float) -> int:
+    """Mark reserved/uploading rows inactive longer than timeout_seconds as failed."""
+    cutoff = (datetime.now(UTC) - timedelta(seconds=timeout_seconds)).isoformat()
+    stale = d.rows(
+        """SELECT id, draft_id FROM draft_uploads
+           WHERE state IN ('reserved','uploading') AND updated_at < ?""",
+        cutoff,
+    )
+    if not stale:
+        return 0
+    ts = now()
+    touched_drafts: set[str] = set()
+    for row in stale:
+        d.update(
+            "draft_uploads",
+            row["id"],
+            state="failed",
+            error_code="UPLOAD_INTERRUPTED",
+            updated_at=ts,
+        )
+        touched_drafts.add(row["draft_id"])
+    for did in touched_drafts:
+        d.execute(
+            "UPDATE drafts SET draft_revision=draft_revision+1, updated_at=? WHERE id=?",
+            ts,
+            did,
+        )
+    return len(stale)
+
+
+def validate_submission_draft(
+    d: Any,
+    *,
+    branch_id: str,
+    kind: str,
+    draft_id: str,
+    draft_revision: int,
+    attachment_ids: list[str],
+    focus_attachment_ids: list[str],
+    anchor: dict[str, Any] | None = None,
+    check_lock: bool = True,
+    expected_request_id: str | None = None,
+) -> dict[str, Any]:
+    """Validate draft scope, revision, ready attachment set, availability, and focus subset."""
+    draft = d.get("drafts", draft_id)
+    require(draft["branch_id"] == branch_id and draft["kind"] == kind, "INVALID_ATTACHMENT_INPUT", 422)
+    p = PathView(d, branch_id)
+    require(not is_draft_stale(d, draft, p), "HISTORICAL_VERSION_READ_ONLY", 409)
+    if check_lock:
+        if expected_request_id is not None:
+            require(draft["preparing_request_id"] == expected_request_id, "DRAFT_LOCKED", 409)
+        else:
+            require(draft["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
+            require(draft["draft_revision"] == draft_revision, "DRAFT_CONFLICT", 409)
+
+    if kind == "child" and anchor is not None:
+        require(
+            draft["anchor_version_id"] == anchor["message_version_id"]
+            and draft["start_offset"] == anchor["start_offset"]
+            and draft["end_offset"] == anchor["end_offset"]
+            and draft["normalization_version"] == anchor["normalization_version"],
+            "INVALID_ANCHOR",
+            422,
+        )
+
+    uploads = d.rows("SELECT * FROM draft_uploads WHERE draft_id=?", draft_id)
+    for up in uploads:
+        if up["state"] != "ready":
+            raise Fault("ATTACHMENT_NOT_READY", 409)
+
+    ready_rows = d.rows(
+        """SELECT a.id, b.state AS blob_state
+           FROM draft_uploads u
+           JOIN attachments a ON a.upload_id=u.id
+           JOIN attachment_blobs b ON b.id=a.blob_id
+           WHERE u.draft_id=? AND u.state='ready'""",
+        draft_id,
+    )
+    ready_map = {r["id"]: r["blob_state"] for r in ready_rows}
+    if len(attachment_ids) != len(set(attachment_ids)) or set(attachment_ids) != set(ready_map.keys()):
+        raise Fault("INVALID_ATTACHMENT_INPUT", 422)
+    if len(attachment_ids) > MAX_NEW_FILES:
+        raise Fault("TOO_MANY_FILES", 422)
+    for aid in attachment_ids:
+        if ready_map[aid] != "available":
+            raise Fault("ATTACHMENT_MISSING", 410)
+
+    if len(focus_attachment_ids) != len(set(focus_attachment_ids)):
+        raise Fault("INVALID_ATTACHMENT_INPUT", 422)
+    avail_allowed, missing_allowed = _allowed_focus_for_draft(d, draft)
+    for fid in focus_attachment_ids:
+        if fid in missing_allowed:
+            raise Fault("ATTACHMENT_MISSING", 410)
+        if fid not in avail_allowed:
+            raise Fault("INVALID_ATTACHMENT_INPUT", 422)
+
+    return draft
+
+
+def bind_and_consume_draft(
+    d: Any,
+    *,
+    draft_id: str,
+    question_version_id: str,
+    attachment_ids: list[str],
+    focus_attachment_ids: list[str],
+) -> None:
+    """Atomically bind ready attachments & focus to question_version_id, then delete draft."""
+    for pos, aid in enumerate(attachment_ids):
+        d.insert(
+            "question_attachments",
+            question_version_id=question_version_id,
+            attachment_id=aid,
+            position=pos,
+        )
+    for fid in focus_attachment_ids:
+        d.insert(
+            "question_focus",
+            question_version_id=question_version_id,
+            attachment_id=fid,
+        )
+    # Deleting draft cascades draft_uploads -> ON DELETE SET NULL clears attachments.upload_id
+    d.execute("DELETE FROM drafts WHERE id=?", draft_id)

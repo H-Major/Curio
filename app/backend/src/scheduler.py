@@ -1,12 +1,20 @@
 import asyncio
+import base64
+import logging
 from datetime import UTC, datetime, timedelta
 
 import commands as cmd
+import drafts
 import titles
+from attachments import BlobStore, ToolEnv
 from context import compress
 from db import Fault, now, require, uid
-from records import error, remove, subtree, visible
+from maintenance import preferences
+from reader_broker import AuthorizedBlob, ReaderBroker
+from records import batch_question_files, error, remove, subtree, visible
 from sessions import Sessions, bind
+
+logger = logging.getLogger(__name__)
 
 
 class Scheduler:
@@ -16,10 +24,15 @@ class Scheduler:
     until the terminal transaction commits and hands reads back to SQLite.
     """
 
-    def __init__(self, db, provider):
+    def __init__(self, db, provider, *, store=None, broker=None, tool_env=None):
         self.db = db
         self.provider = provider
         self.cfg = db.cfg
+        self.tool_env = tool_env or ToolEnv.detect(self.cfg)
+        self.store = store or BlobStore(self.cfg)
+        self.broker = broker or ReaderBroker(
+            self.store, self.tool_env, timeout=self.cfg.reader_timeout
+        )
         self.sessions = Sessions(provider, self.emit)
         self.limit = asyncio.Semaphore(self.cfg.concurrency)
         self.runs = {}
@@ -45,9 +58,20 @@ class Scheduler:
     def changed(self, t, rev):
         self.emit({"type": "tree.changed", "tree_id": t, "revision": rev})
 
-    def snapshot(self, row):
+    def snapshot(self, row, d=None):
         i = row["id"]
         r = self.runs.get(i, row)
+        qfiles = r.get("question_files")
+        if qfiles is None:
+            qv = r["question_version_id"]
+            if d is not None:
+                qfiles = batch_question_files(d, [qv])[qv]
+            else:
+                qfiles = {
+                    "question_version_id": qv,
+                    "attachments": [],
+                    "focus_attachment_ids": [],
+                }
         return {
             "run_id": i,
             "branch_id": r["branch_id"],
@@ -64,6 +88,7 @@ class Scheduler:
             "error": error(r["error_code"]),
             "model": r["model"],
             "effort": r["effort"],
+            "question_files": qfiles,
             "updated_at": r["updated_at"],
         }
 
@@ -151,6 +176,17 @@ class Scheduler:
         return min(self.cfg.budget, int(self.provider.windows.get(m, 258400) * 0.8))
 
     async def submit(self, op, i, data, key):
+        if (
+            op in ("questions", "children", "regenerate", "retry")
+            and hasattr(self.provider, "needs_restart")
+            and (
+                self.provider.caps.get("connection_status") != "connected"
+                or self.provider.caps.get("auth_status") != "authenticated"
+            )
+        ):
+            prefs = await self.db.read(preferences)
+            await self.provider.check(prefs)
+
         async with self.gate, self.db.lock:
             require(not self.stopping, "BRANCH_BUSY")
             result, work = await self.db.transact(
@@ -188,20 +224,51 @@ class Scheduler:
                     if isinstance(exc, Fault) and exc.code == "INPUT_TOO_LONG":
                         raise
                     raise Fault("SUMMARY_FAILED", 503) from None
-                sid = await self.provider.open(combo[2])
+
+                # Do not open an un-scoped session during preparation when attachments are present;
+                # prompt() opens the attachment-authorized session only after atomic binding commits.
+                has_atts = bool(data.get("attachment_ids"))
+                if not has_atts:
+                    fork_vid = data["anchor"]["message_version_id"]
+                    inherited, _ = await self.db.read(
+                        lambda d: drafts.compute_materials(d, b, fork_version_id=fork_vid)
+                    )
+                    has_atts = bool(inherited["items"])
+
+                if not has_atts:
+                    sid = await self.provider.open(combo[2])
+
                 async with self.db.lock:
                     r, t, revision = await self.db.transact(
                         cmd.commit_child, req, b, data, combo, summary, sid
                     )
-                    self.sessions.attach(r["branch_id"], sid, 1)
-                    sid = None
+                    if sid:
+                        self.sessions.attach(r["branch_id"], sid, 1)
+                        sid = None
                     self.queue(r)
                     self.changed(t, revision)
-        except Exception as exc:  # noqa: BLE001 - contain provider errors at the job boundary
-            code = exc.code if isinstance(exc, Fault) else "CODEX_UNREACHABLE"
-            await self.db.call(
-                lambda d: d.update("requests", req, state="failed", error_code=code)
-            )
+        except Exception as exc:  # contain provider errors at the job boundary
+            if isinstance(exc, Fault):
+                code = exc.code
+                logger.warning(
+                    "Child branch prepare fault request_id=%s branch_id=%s code=%s",
+                    req,
+                    b,
+                    code,
+                )
+            else:
+                code = "CODEX_UNREACHABLE"
+                logger.exception(
+                    "Child branch prepare failed unexpectedly request_id=%s branch_id=%s",
+                    req,
+                    b,
+                )
+
+            def fail_req(d):
+                d.update("requests", req, state="failed", error_code=code)
+                cmd.unlock_child_draft(d, req)
+
+            await self.db.call(fail_req)
         finally:
             self.preparing.pop(req, None)
             if sid:
@@ -254,23 +321,134 @@ class Scheduler:
             if self.runs:
                 await self.db.call(save)
 
+    async def _load_native_images(
+        self, internal_materials: dict, native_image_ids: set[str]
+    ) -> list[dict]:
+        images: list[dict] = []
+        for aid in sorted(native_image_ids):
+            meta = internal_materials.get(aid)
+            if not meta or meta["blob_state"] != "available":
+                continue
+            async with self.store.leases.lease(meta["blob_id"]):
+                path = await asyncio.to_thread(
+                    self.store.verify_or_quarantine, meta["blob_id"], meta["sha256"]
+                )
+                if path is None:
+                    await self.db.call(
+                        lambda d, bid=meta["blob_id"]: d.update(
+                            "attachment_blobs", bid, state="missing"
+                        )
+                    )
+                    continue
+                raw = await asyncio.to_thread(path.read_bytes)
+                images.append(
+                    {
+                        "attachment_id": aid,
+                        "mime_type": meta["media_type"],
+                        "data": base64.b64encode(raw).decode("ascii"),
+                    }
+                )
+        return images
+
     async def prompt(self, r, force=False):
         b = r["branch_id"]
         budget = self.budget(r["model"])
-        sid, text, tip = await self.db.read(
-            cmd.plan, r, self.sessions.live.get(b), budget, force
+        files_cap = self.provider.caps.get("files") or {}
+        model_files = self.provider.model_files(r["model"])
+        native_exts = tuple(model_files.get("native_image_extensions") or ())
+        reader_ready = bool(files_cap.get("reader_ready", False))
+        ocr_ready = bool(files_cap.get("ocr_ready", False))
+
+        (
+            sid,
+            text,
+            tip,
+            effective_search,
+            auth_sig,
+            internal_materials,
+            native_image_ids,
+        ) = await self.db.read(
+            lambda d: cmd.plan(
+                d,
+                r,
+                self.sessions.live.get(b),
+                self.sessions.auth_sigs.get(b),
+                budget,
+                force,
+                native_image_exts=native_exts,
+                reader_ready=reader_ready,
+                ocr_ready=ocr_ready,
+            )
         )
-        if not sid or not self.provider.valid(sid):
+
+        has_materials = bool(internal_materials)
+        session_token = self.sessions.session_tokens.get(b) if sid else None
+
+        if not sid or not self.provider.valid(sid) or (has_materials and not session_token):
             if sid:
-                _, text, tip = await self.db.read(cmd.plan, r, None, budget, True)
-            await self.sessions.drop(b)
-            sid = await self.provider.open(r["search_enabled"])
+                (
+                    _,
+                    text,
+                    tip,
+                    effective_search,
+                    auth_sig,
+                    internal_materials,
+                    native_image_ids,
+                ) = await self.db.read(
+                    lambda d: cmd.plan(
+                        d,
+                        r,
+                        None,
+                        None,
+                        budget,
+                        True,
+                        native_image_exts=native_exts,
+                        reader_ready=reader_ready,
+                        ocr_ready=ocr_ready,
+                    )
+                )
+            await self.sessions.drop(b, self.broker)
+            mcp_servers = []
+            session_token = None
+            if has_materials:
+                session_token = self.broker.allocate_session_token()
+                cfg = self.broker.mcp_server_config(session_token)
+                if cfg:
+                    mcp_servers.append(cfg)
+            sid = await self.provider.open(effective_search, mcp_servers=mcp_servers)
             try:
-                gen = await self.db.call(bind, b, sid, tip, r["search_enabled"])
+                gen = await self.db.call(bind, b, sid, tip, int(effective_search))
             except BaseException:
+                self.broker.revoke_session_token(session_token)
                 await self.provider.release(sid)
                 raise
-            self.sessions.attach(b, sid, gen)
+            self.sessions.attach(
+                b, sid, gen, auth_sig=auth_sig, session_token=session_token
+            )
+
+        # Activate per-run reader grant right before generating, revoke unconditionally in finally
+        gen_cur = self.sessions.context.get(b, {}).get("generation", 1)
+        if has_materials and session_token:
+            grants = [
+                AuthorizedBlob(
+                    attachment_id=aid,
+                    blob_id=m["blob_id"],
+                    sha256=m["sha256"],
+                    extension=m["extension"],
+                    state=m["blob_state"],
+                )
+                for aid, m in internal_materials.items()
+            ]
+            self.broker.register_run(
+                r["id"], b, gen_cur, grants, session_token=session_token
+            )
+
+        images = (
+            await self._load_native_images(internal_materials, native_image_ids)
+            if native_image_ids
+            else []
+        )
+
         try:
             await self.provider.generate(
                 sid,
@@ -280,6 +458,7 @@ class Scheduler:
                 lambda x: self.delta(r, x),
                 lambda u, s: self.sessions.update_context(b, sid, u, s),
                 lambda: self.approve(r),
+                images=images,
             )
         except Fault as exc:
             if (
@@ -289,6 +468,8 @@ class Scheduler:
             ):
                 raise
             await self.prompt(r, True)
+        finally:
+            self.broker.revoke_run(r["id"])
 
     async def execute(self, r):
         i, b = r["id"], r["branch_id"]
@@ -308,13 +489,27 @@ class Scheduler:
                     await self.prompt(r)
         except asyncio.CancelledError:
             status = "cancelled"
-        except Exception as exc:  # noqa: BLE001 - contain provider errors at the job boundary
+        except Exception as exc:  # contain provider errors at the job boundary
             status = "failed"
-            r["error_code"] = (
-                exc.code if isinstance(exc, Fault) else "CODEX_UNREACHABLE"
-            )
+            if isinstance(exc, Fault):
+                r["error_code"] = exc.code
+                logger.warning(
+                    "Run failed run_id=%s branch_id=%s code=%s",
+                    i,
+                    b,
+                    exc.code,
+                )
+            else:
+                r["error_code"] = "CODEX_UNREACHABLE"
+                logger.exception(
+                    "Run failed unexpectedly run_id=%s branch_id=%s",
+                    i,
+                    b,
+                )
             if r["error_code"] == "INTERRUPTED":
                 status = "interrupted"
+        finally:
+            self.broker.revoke_run(i)
         r["finishing"] = True
         async with self.db.lock:
             if i not in self.runs or self.stopping:
@@ -332,6 +527,9 @@ class Scheduler:
             self.status(final)
             if status != "completed":
                 sid = self.sessions.live.pop(b, None)
+                self.sessions.auth_sigs.pop(b, None)
+                tok = self.sessions.session_tokens.pop(b, None)
+                self.broker.revoke_session_token(tok)
                 if b in self.sessions.context:
                     ctx = self.sessions.context[b]
                     ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
@@ -342,6 +540,7 @@ class Scheduler:
             await self.provider.release(sid)
 
     async def cancel(self, i, seq):
+        self.broker.revoke_run(i)
         async with self.db.lock:
             r = self.runs.get(i)
             if not r:
@@ -349,6 +548,9 @@ class Scheduler:
                 if changed:
                     self.status(r)
                     sid = self.sessions.live.pop(r["branch_id"], None)
+                    self.sessions.auth_sigs.pop(r["branch_id"], None)
+                    tok = self.sessions.session_tokens.pop(r["branch_id"], None)
+                    self.broker.revoke_session_token(tok)
                     if ctx := self.sessions.context.get(r["branch_id"]):
                         ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
                         self.sessions.push(r["branch_id"])
@@ -393,6 +595,23 @@ class Scheduler:
         async with self.gate:
             async with self.db.lock:
                 ids = await self.db.transact(subtree, table, i, rev, write=False)
+                # Stop active attachment reads and in-flight draft uploads for deleted branches
+                for b in ids:
+                    self.broker.revoke_branch(b)
+                upload_ids = await self.db.transact(
+                    lambda d: [
+                        r["id"]
+                        for r in d.rows(
+                            "select u.id from draft_uploads u join drafts dr on dr.id=u.draft_id where dr.branch_id in ("
+                            + ",".join("?" for _ in ids)
+                            + ")",
+                            *ids,
+                        )
+                    ],
+                    write=False,
+                )
+                for uid_item in upload_ids:
+                    self.store.cancel_upload(uid_item)
                 tasks = []
                 for req, (b, task) in list(self.preparing.items()):
                     if b in ids:
@@ -408,11 +627,14 @@ class Scheduler:
                 t, revision, _ = await self.db.transact(remove, table, i, rev)
             await asyncio.gather(*tasks, return_exceptions=True)
             for b in ids:
-                await self.sessions.drop(b)
+                await self.sessions.drop(b, self.broker)
                 self.sessions.context.pop(b, None)
+            await self.store.gc_pending_blobs(self.db)
             self.changed(t, revision)
 
     async def stop(self):
+        self.broker.revoke_all()
+        self.store.cancel_all_uploads()
         async with self.db.lock:
             self.stopping = True
             tasks = [*self.jobs.values(), *(job for _, job in self.preparing.values())]

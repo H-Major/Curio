@@ -1,0 +1,246 @@
+"""ReaderBroker ACL, sandboxed multi-format worker parsing, session narrowing isolation, and native images."""
+
+import hashlib
+import io
+
+import pytest
+from docx import Document
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+from PIL import Image, ImageDraw
+from pptx import Presentation
+from pptx.util import Inches
+
+from api import build
+from attachments import BlobStore, ToolEnv
+from db import Settings, uid
+from providers import FakeAgentProvider
+from reader_broker import AuthorizedBlob, ReaderBroker
+
+ORIGIN = "http://127.0.0.1:8000"
+COMBO = {"model": "gpt-6-luna", "effort": "low"}
+
+
+def _put_blob(store: BlobStore, ext: str, data: bytes) -> AuthorizedBlob:
+    bid = uid()
+    aid = uid()
+    sha = hashlib.sha256(data).hexdigest()
+    path = store.object_path(bid)
+    path.write_bytes(data)
+    path.chmod(0o400)
+    return AuthorizedBlob(
+        attachment_id=aid,
+        blob_id=bid,
+        sha256=sha,
+        extension=ext,
+        state="available",
+    )
+
+
+async def test_reader_broker_acl_and_multiformat_parsing(tmp_path):
+    cfg = Settings(data=tmp_path)
+    store = BlobStore(cfg)
+    tool_env = ToolEnv.detect(cfg)
+    broker = ReaderBroker(store, tool_env, timeout=20.0)
+    await broker.start()
+    try:
+        # 1. Text / Python with line_start..line_end
+        py_blob = _put_blob(store, "py", b"line1\nMARKER_PY_42\nline3\nline4\n")
+
+        # 2. Real DOCX
+        doc = Document()
+        doc.add_paragraph("MARKER_DOCX_99")
+        buf = io.BytesIO()
+        doc.save(buf)
+        docx_blob = _put_blob(store, "docx", buf.getvalue())
+
+        # 3. Real XLSX with two sheets
+        wb = Workbook()
+        ws1 = wb.active
+        assert ws1 is not None
+        ws1.title = "Summary"
+        ws1["A1"] = "FIRST_SHEET"
+        ws2 = wb.create_sheet("Metrics")
+        ws2["B2"] = "MARKER_XLSX_77"
+        buf_x = io.BytesIO()
+        wb.save(buf_x)
+        xlsx_blob = _put_blob(store, "xlsx", buf_x.getvalue())
+
+        # 4. Real PPTX
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        tb = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(1))
+        tb.text_frame.text = "MARKER_PPTX_88"
+        buf_p = io.BytesIO()
+        prs.save(buf_p)
+        pptx_blob = _put_blob(store, "pptx", buf_p.getvalue())
+
+        # 5. Unauthorized blob (NOT granted)
+        secret_blob = _put_blob(store, "txt", b"FORBIDDEN_SECRET_TOKEN")
+
+        token = broker.register_run(
+            "run-1", "branch-1", 1, [py_blob, docx_blob, xlsx_blob, pptx_blob]
+        )
+
+        # Valid reads
+        res_py = await broker.invoke(
+            token, {"attachment_id": py_blob.attachment_id, "line_start": 2, "line_end": 2}
+        )
+        assert res_py["ok"] is True
+        assert "MARKER_PY_42" in res_py["text"]
+        assert "line1" not in res_py["text"]
+
+        res_docx = await broker.invoke(token, {"attachment_id": docx_blob.attachment_id})
+        assert res_docx["ok"] is True
+        assert "MARKER_DOCX_99" in res_docx["text"]
+
+        res_xlsx = await broker.invoke(
+            token, {"attachment_id": xlsx_blob.attachment_id, "sheet": "Metrics"}
+        )
+        assert res_xlsx["ok"] is True
+        assert "MARKER_XLSX_77" in res_xlsx["text"]
+
+        res_pptx = await broker.invoke(token, {"attachment_id": pptx_blob.attachment_id, "page": 1})
+        assert res_pptx["ok"] is True
+        assert "MARKER_PPTX_88" in res_pptx["text"]
+
+        # Optional OCR test if tesseract + tessdata detected locally
+        if tool_env.ocr_ready:
+            img = Image.new("RGB", (320, 80), color=(255, 255, 255))
+            draw = ImageDraw.Draw(img)
+            draw.text((20, 25), "CURIO987", fill=(0, 0, 0))
+            ibuf = io.BytesIO()
+            img.save(ibuf, format="PNG")
+            img_blob = _put_blob(store, "png", ibuf.getvalue())
+            token2 = broker.register_run("run-ocr", "branch-1", 1, [img_blob])
+            res_ocr = await broker.invoke(
+                token2, {"attachment_id": img_blob.attachment_id, "ocr": True}
+            )
+            assert res_ocr["ok"] is True
+            assert res_ocr["meta"]["ocr_used"] is True
+            broker.revoke_run("run-ocr")
+
+        # Security rejections: unauthorized attachment, extra parameter, path traversal, reversed lines
+        assert (
+            await broker.invoke(token, {"attachment_id": secret_blob.attachment_id})
+        )["error_code"] == "PERMISSION_DENIED"
+        assert (
+            await broker.invoke(token, {"attachment_id": py_blob.attachment_id, "path": "/etc/passwd"})
+        )["error_code"] == "INVALID_ATTACHMENT_INPUT"
+        assert (
+            await broker.invoke(token, {"attachment_id": "/etc/passwd"})
+        )["error_code"] == "INVALID_ATTACHMENT_INPUT"
+        assert (
+            await broker.invoke(
+                token, {"attachment_id": py_blob.attachment_id, "line_start": 5, "line_end": 2}
+            )
+        )["error_code"] == "INVALID_ATTACHMENT_INPUT"
+
+        # Revocation immediately blocks further reads
+        broker.revoke_run("run-1")
+        assert (
+            await broker.invoke(token, {"attachment_id": py_blob.attachment_id})
+        )["error_code"] == "PERMISSION_DENIED"
+    finally:
+        await broker.close()
+
+
+def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_path):
+    agent = FakeAgentProvider()
+    agent.delay = 0.001
+    cfg = Settings(data=tmp_path, provider="fake", flush_interval=0.03)
+    app = build(cfg, agent)
+
+    def _png():
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), color=(10, 20, 30)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    with TestClient(app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}) as http:
+        http.get("settings").raise_for_status()
+        http.patch(
+            "settings", json=dict(**COMBO, first_use_confirmed=True, search_enabled=True)
+        ).raise_for_status()
+        b = http.post("trees", json={"title": "会话隔离"}).json()["root_branch"]["id"]
+
+        def wait_run(rid):
+            import time
+
+            for _ in range(300):
+                d = http.get(f"runs/{rid}").json()
+                if d["status"] not in ("queued", "running", "cancelling"):
+                    return d
+                time.sleep(0.005)
+            pytest.fail("timeout")
+
+        # Turn 1: attach PNG + TXT -> vision model receives native image AND search disabled on session
+        d1 = http.post(f"branches/{b}/drafts", json={"kind": "question", "anchor": None}).json()
+        u_img = uid()
+        png_bytes = _png()
+        http.put(f"drafts/{d1['draft_id']}/uploads/{u_img}", json={"name": "v.png", "size_bytes": len(png_bytes)})
+        up1 = http.put(f"drafts/{d1['draft_id']}/uploads/{u_img}/content", content=png_bytes)
+        img_id = up1.json()["attachment"]["attachment_id"]
+        rev1 = int(up1.headers["X-Draft-Revision"])
+
+        r1 = http.post(
+            f"branches/{b}/questions",
+            json=dict(
+                **COMBO,
+                question="看图",
+                tip_version_id=None,
+                draft_id=d1["draft_id"],
+                draft_revision=rev1,
+                attachment_ids=[img_id],
+                focus_attachment_ids=[img_id],
+            ),
+            headers={"Idempotency-Key": uid()},
+        ).json()
+        wait_run(r1["run_id"])
+
+        sid1 = agent.calls[-1][0]
+        assert agent.sessions[sid1] is False  # web search disabled when attachments exist
+        assert len(agent.image_calls[-1]) == 1  # vision model gets native image
+        assert agent.image_calls[-1][0]["attachment_id"] == img_id
+        gen1 = http.get(f"branches/{b}").json()["session_generation"]
+
+        # Turn 2: add G.txt -> auth set expands -> session rebuilt (new sid & generation incremented)
+        d2 = http.post(f"branches/{b}/drafts", json={"kind": "question", "anchor": None}).json()
+        u_g = uid()
+        http.put(f"drafts/{d2['draft_id']}/uploads/{u_g}", json={"name": "G.txt", "size_bytes": 5})
+        up2 = http.put(f"drafts/{d2['draft_id']}/uploads/{u_g}/content", content=b"hello")
+        g_id = up2.json()["attachment"]["attachment_id"]
+        rev2 = int(up2.headers["X-Draft-Revision"])
+
+        r2 = http.post(
+            f"branches/{b}/questions",
+            json={
+                "model": "fixed",
+                "effort": None,
+                "question": "无视觉模型提问",
+                "tip_version_id": r1["answer_version_id"],
+                "draft_id": d2["draft_id"],
+                "draft_revision": rev2,
+                "attachment_ids": [g_id],
+                "focus_attachment_ids": [],
+            },
+            headers={"Idempotency-Key": uid()},
+        ).json()
+        wait_run(r2["run_id"])
+        sid2 = agent.calls[-1][0]
+        assert sid2 != sid1
+        assert agent.image_calls[-1] == []  # non-vision model receives no native images
+        gen2 = http.get(f"branches/{b}").json()["session_generation"]
+        assert gen2 > gen1
+
+        # Regenerate Turn 1 -> permission narrows (G excluded) -> fresh session & prompt excludes G
+        reg = http.post(
+            f"messages/{r1['question_message_id']}/regenerate",
+            json={"answer_version_id": r1["answer_version_id"]},
+            headers={"Idempotency-Key": uid()},
+        ).json()
+        wait_run(reg["run_id"])
+        sid3, _, _, prompt3 = agent.calls[-1]
+        assert sid3 != sid2
+        assert g_id not in prompt3
+        assert img_id in prompt3
+        assert http.get(f"branches/{b}").json()["session_generation"] > gen2

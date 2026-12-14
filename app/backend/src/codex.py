@@ -10,10 +10,18 @@ from pathlib import Path
 from typing import Any, cast
 
 import acp
-from acp.schema import ClientCapabilities, RequestPermissionResponse, TextContentBlock
+from acp.schema import (
+    ClientCapabilities,
+    EnvVariable,
+    ImageContentBlock,
+    McpServerStdio,
+    RequestPermissionResponse,
+    TextContentBlock,
+)
 
-from db import ROOT, Fault, require
-from providers import AgentProvider, capabilities
+from attachments import ToolEnv
+from db import ROOT, Fault, Settings, require
+from providers import AgentProvider, capabilities, default_files_capability
 
 FEATURES = (
     "shell_tool",
@@ -139,6 +147,7 @@ class Client:
         self.errors = {}
         self.searches = set()
         self.auth = "unknown"
+        self.supports_image = False
 
     async def auth_status_update(self, **kwargs):
         self.auth = kwargs.get("state", "unknown")
@@ -188,6 +197,10 @@ class Client:
 
         def binary(key, name):
             path = prefs.get(key) or shutil.which(name)
+            if not path and not prefs.get(key):
+                local_bin = Path.home() / ".local" / "bin" / name
+                if local_bin.is_file() and os.access(local_bin, os.X_OK):
+                    path = str(local_bin)
             if not path or not Path(path).is_absolute():
                 raise OSError
             return path
@@ -219,10 +232,14 @@ class Client:
             return await original(method, params, notification)
 
         conn._conn._handler = route
-        await conn.initialize(
+        init_resp = await conn.initialize(
             protocol_version=acp.PROTOCOL_VERSION,
             client_capabilities=ClientCapabilities(),
         )
+        prompt_caps = getattr(
+            getattr(init_resp, "agent_capabilities", None), "prompt_capabilities", None
+        )
+        self.supports_image = bool(getattr(prompt_caps, "image", False))
 
     async def close(self):
         if hasattr(self, "conn"):
@@ -252,8 +269,9 @@ def auth_revision():
 
 
 class CodexAcpProvider(AgentProvider):
-    def __init__(self):
+    def __init__(self, tool_env: ToolEnv | None = None):
         super().__init__()
+        self.tool_env = tool_env or ToolEnv.detect(Settings())
         self.clients = {}
         self.bindings = {}
         self.lock = asyncio.Lock()
@@ -289,31 +307,65 @@ class CodexAcpProvider(AgentProvider):
         )
 
     async def client(self, search):
+        search_key = bool(search)
         async with self.lock:
-            c = self.clients.get(search)
+            c = self.clients.get(search_key)
             if c and c.proc.returncode is None:
                 return c
             if c:
                 await c.close()
-            c = Client(search, self)
+            c = Client(search_key, self)
             try:
                 await asyncio.wait_for(c.start(self.prefs), 15)
             except BaseException:
                 await c.close()
                 raise
-            self.clients[search] = c
+            self.clients[search_key] = c
             return c
+
+    async def _evict_client(self, search, failed_client):
+        search_key = bool(search)
+        removed = None
+        async with self.lock:
+            if self.clients.get(search_key) is failed_client:
+                removed = self.clients.pop(search_key, None)
+        if removed is not None:
+            with suppress(Exception):
+                await removed.close()
 
     def valid(self, sid):
         return sid in self.bindings and self.bindings[sid][0].proc.returncode is None
 
-    async def open(self, search):
-        c = await self.client(search)
-        s = await asyncio.wait_for(
-            c.conn.new_session(cwd=str(c.cwd), mcp_servers=[]), 20
-        )
-        self.bindings[s.session_id] = (c, options(s))
-        return s.session_id
+    async def open(self, search, *, mcp_servers=None):
+        search_key = bool(search)
+        servers = [
+            McpServerStdio(
+                name=m["name"],
+                command=m["command"],
+                args=list(m.get("args", [])),
+                env=[
+                    EnvVariable(name=e["name"], value=e["value"])
+                    for e in m.get("env", [])
+                ],
+            )
+            for m in (mcp_servers or [])
+        ]
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            c = await self.client(search_key)
+            try:
+                s = await asyncio.wait_for(
+                    c.conn.new_session(cwd=str(c.cwd), mcp_servers=servers), 20
+                )
+                self.bindings[s.session_id] = (c, options(s))
+                return s.session_id
+            except Exception as exc:  # evict dead ACP client and retry once
+                last_exc = exc
+                await self._evict_client(search_key, c)
+                if attempt == 1:
+                    raise
+        assert last_exc is not None
+        raise last_exc
 
     async def switch(self, sid, opt, value):
         c, _ = self.bindings[sid]
@@ -348,7 +400,7 @@ class CodexAcpProvider(AgentProvider):
         auth = "unknown"
         sid = None
         try:
-            async with asyncio.timeout(25):
+            async with asyncio.timeout(45):
                 c = await self.client(bool(prefs["search_enabled"]))
                 for _ in range(20):
                     auth = (await c.conn.auth_status()).state
@@ -367,10 +419,31 @@ class CodexAcpProvider(AgentProvider):
                     opts = await self.switch(sid, model, m)
                     matrix[m] = values(efforts(opts))
                 require(matrix, "MODEL_UNAVAILABLE", 503)
-                self.caps = capabilities(matrix, model["currentValue"], default, auth)
+                files_cap = self.tool_env.files_capability(fake=False)
+                model_files = {
+                    m: self.tool_env.model_files_capability(
+                        vision=c.supports_image, fake=False
+                    )
+                    for m in matrix
+                }
+                self.caps = capabilities(
+                    matrix,
+                    model["currentValue"],
+                    default,
+                    auth,
+                    files=files_cap,
+                    model_files=model_files,
+                )
                 await self.refresh()
         except Exception:  # noqa: BLE001 - sanitize all SDK and transport failures
-            self.caps = capabilities({}, None, None, auth, "disconnected")
+            self.caps = capabilities(
+                {},
+                None,
+                None,
+                auth,
+                "disconnected",
+                files=default_files_capability(False),
+            )
         finally:
             if sid:
                 await self.release(sid)
@@ -396,7 +469,9 @@ class CodexAcpProvider(AgentProvider):
             except Exception:  # noqa: BLE001 - transient transport failure; keep unexpired readings
                 return
 
-    async def generate(self, sid, model, effort, prompt, delta, usage, approve):
+    async def generate(
+        self, sid, model, effort, prompt, delta, usage, approve, *, images=None
+    ):
         self.validate(model, effort)
         c, opts = self.bindings[sid]
         c.callbacks[sid] = (delta, usage, approve, model)
@@ -417,9 +492,14 @@ class CodexAcpProvider(AgentProvider):
                 "UNSUPPORTED_EFFORT",
                 422,
             )
-            res = await c.conn.prompt(
-                session_id=sid, prompt=[TextContentBlock(type="text", text=prompt)]
-            )
+            blocks: list[Any] = [TextContentBlock(type="text", text=prompt)]
+            for img in images or []:
+                blocks.append(
+                    ImageContentBlock(
+                        type="image", data=img["data"], mime_type=img["mime_type"]
+                    )
+                )
+            res = await c.conn.prompt(session_id=sid, prompt=blocks)
             if sid in c.errors:
                 raise Fault(c.errors[sid], 503)
             require(res.stop_reason == "end_turn", "CODEX_UNREACHABLE", 503)

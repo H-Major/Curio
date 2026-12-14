@@ -145,8 +145,12 @@ def test_recursive_isolation_and_delete(ui):
     assert [prompt.index(k) for k in labels] == sorted(prompt.index(k) for k in labels)
     ui.fork(c, "D1")
     ui.ask(a, "A4")
+    a4_prompt = ui.agent.calls[-1][-1]
     assert (
-        ui.agent.calls[-1][-1] == "A4" and ui.agent.calls[-1][0] == ui.agent.calls[0][0]
+        "A4" in a4_prompt
+        and "A1" not in a4_prompt
+        and "来源问题" not in a4_prompt
+        and ui.agent.calls[-1][0] == ui.agent.calls[0][0]
     )
     assert (
         ui.regen(a1, 409)["code"]
@@ -379,7 +383,12 @@ def test_rebuild_usage_and_session_loss(ui):
     ui.agent.context_full_once = True
     ui.ask(b, "third")
     before, after = ui.agent.calls[-2:]
-    assert before[0] != after[0] and before[-1] == "third"
+    assert (
+        before[0] != after[0]
+        and "third" in before[-1]
+        and "second" not in before[-1]
+        and "来源问题" not in before[-1]
+    )
     for text in ["递归", "first", "allowed", "second", "third"]:
         assert text in after[-1]
     assert "forbidden" not in after[-1]
@@ -426,7 +435,7 @@ def test_invalid_backup_and_online_writes(ui, tmp_path):
     assert ui.wait("runs/" + i)["status"] == "completed"
     ui.post(route, {"confirm": True}, 200)
     assert ui.get("runs/" + i)["status"] == "interrupted"
-    (tmp_path / "backups" / (saved["id"] + ".sqlite3")).write_bytes(b"broken")
+    (tmp_path / "backups" / saved["id"] / "learning.sqlite3").write_bytes(b"broken")
     ui.post(route, {"confirm": True}, 422)
     assert ui.branch(a)["turns"][0]["question_text"] == "Q"
 
@@ -549,6 +558,16 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
             "update message_versions set normalized_text=? where id=?", (raw, v)
         )
         conn.execute(ddl)
+        for tbl in (
+            "question_focus",
+            "question_attachments",
+            "draft_focus",
+            "attachments",
+            "draft_uploads",
+            "drafts",
+            "attachment_blobs",
+        ):
+            conn.execute(f"drop table if exists {tbl}")
         conn.execute("alter table sessions drop column last_remaining_percent")
         conn.execute("update alembic_version set version_num='0001'")
     backup = Backups(cfg).create()
@@ -687,3 +706,31 @@ def test_context_reading_after_restart(tmp_path):
             ui.get(f"branches/{ui.root()}/usage")["context"]["last_remaining_percent"]
             is None
         )
+
+
+def test_response_verbosity_setting_and_prompt_injection(ui):
+    initial = ui.get("settings")
+    assert initial["response_verbosity"] == "balanced"
+    assert ui.http.patch("settings", json={"response_verbosity": "invalid"}).status_code == 422
+
+    b = ui.root()
+    ui.ask(b, "问题均衡")
+    assert "均衡" in ui.agent.calls[-1][-1]
+    assert "问题均衡" in ui.agent.calls[-1][-1]
+
+    patched = ui.http.patch("settings", json={"response_verbosity": "concise"})
+    assert patched.status_code == 200
+    assert patched.json()["response_verbosity"] == "concise"
+
+    ui.ask(b, "问题简洁")
+    assert "简洁" in ui.agent.calls[-1][-1]
+    assert "问题简洁" in ui.agent.calls[-1][-1]
+    # Reuses same session while updating per-turn verbosity directive
+    assert ui.agent.calls[-1][0] == ui.agent.calls[-2][0]
+
+    ui.http.patch("settings", json={"response_verbosity": "detailed"}).raise_for_status()
+    ui.ask(b, "问题详尽")
+    assert "详尽" in ui.agent.calls[-1][-1]
+    # Persisted user question text remains clean without injected directive
+    turns = ui.branch(b)["turns"]
+    assert [t["question_text"] for t in turns] == ["问题均衡", "问题简洁", "问题详尽"]

@@ -213,15 +213,7 @@ function detachResizeObserver() {
 }
 
 /**
- * 关闭按钮 / Esc：保留已同步草稿（不调用 DELETE）
- */
-function requestCloseKeepDraft() {
-  if (isPreparing.value) return;
-  branchStore.closeChildDrawer();
-}
-
-/**
- * 显式「取消」或「丢弃草稿」：清理服务端草稿与关联上传
+ * 关闭按钮 / Esc / 取消 / 点击外部（空草稿）：不保留子分支草稿，清理服务端草稿与关联上传
  */
 async function handleExplicitCancel() {
   if (isPreparing.value) return;
@@ -239,7 +231,7 @@ function handleKeydown(event: KeyboardEvent) {
       return;
     }
     event.preventDefault();
-    requestCloseKeepDraft();
+    void handleExplicitCancel();
   }
 }
 
@@ -257,7 +249,7 @@ function handlePointerDownOutside(event: MouseEvent) {
   if (hasDraftContent.value) {
     return;
   }
-  requestCloseKeepDraft();
+  void handleExplicitCancel();
 }
 
 function handleWindowResize() {
@@ -535,10 +527,10 @@ defineExpose({
             type="button"
             data-testid="child-popover-close"
             class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-            title="暂时关闭（保留已同步草稿）"
+            title="关闭（不保留草稿）"
             aria-label="关闭新建子分支浮层"
             @mousedown.stop
-            @click="requestCloseKeepDraft"
+            @click="handleExplicitCancel"
           >
             <X :size="15" :stroke-width="1.75" />
           </button>

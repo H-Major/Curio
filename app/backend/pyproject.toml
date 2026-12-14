@@ -8,9 +8,13 @@ dependencies = [
   "alembic",
   "fastapi",
   "markdown-it-py[linkify]>=4,<5",
+  "openpyxl>=3.1.5",
+  "pillow>=13.0.0",
   "platformdirs",
   "pydantic>=2,<3",
   "pydantic-settings",
+  "python-docx>=1.2.0",
+  "python-pptx>=1.0.2",
   "sqlalchemy[asyncio]>=2,<3",
   "uvicorn[standard]",
 ]

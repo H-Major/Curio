@@ -24,6 +24,8 @@ class Sessions:
         self.provider = provider
         self.emit = emit
         self.live = {}
+        self.auth_sigs = {}
+        self.session_tokens = {}
         self.context = {}
         self.quota = {
             "pool_id": "codex",
@@ -33,8 +35,13 @@ class Sessions:
         }
         provider.on_quota = self.update_quota
 
-    def attach(self, b, sid, gen):
+    def attach(self, b, sid, gen, auth_sig=frozenset(), session_token=None):
         self.live[b] = sid
+        self.auth_sigs[b] = auth_sig
+        if session_token is not None:
+            self.session_tokens[b] = session_token
+        else:
+            self.session_tokens.pop(b, None)
         self.context[b] = {"seq": 0, "remaining_percent": None, "generation": gen}
         self.push(b)
 
@@ -96,11 +103,16 @@ class Sessions:
         for b in self.context:
             self.push(b)
 
-    async def drop(self, b):
+    async def drop(self, b, broker=None):
         sid = self.live.pop(b, None)
+        self.auth_sigs.pop(b, None)
+        tok = self.session_tokens.pop(b, None)
+        if broker and tok:
+            broker.revoke_session_token(tok)
         if sid:
-            self.context[b].update(
-                seq=self.context[b]["seq"] + 1, remaining_percent=None
-            )
-            self.push(b)
+            if b in self.context:
+                self.context[b].update(
+                    seq=self.context[b]["seq"] + 1, remaining_percent=None
+                )
+                self.push(b)
             await self.provider.release(sid)

@@ -14,10 +14,12 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import MarkdownIt from 'markdown-it';
 import type { HighlighterCore } from 'shiki/core';
+import { getMarkdownThemeOption, type MarkdownThemeId } from '@/lib/markdownTheme';
 import { parseAttachmentCitationHref } from './attachmentRules';
 
 export interface RenderMarkdownOptions {
   theme?: 'light' | 'dark';
+  markdownTheme?: MarkdownThemeId;
   streaming?: boolean;
   maxCodeBlocks?: number;
   maxMathBlocks?: number;
@@ -25,7 +27,12 @@ export interface RenderMarkdownOptions {
   /** 仅测试注入：覆盖 Mermaid 渲染函数以便测试单块降级 */
   mermaidRenderer?: (code: string, theme: 'light' | 'dark') => Promise<string>;
   /** 仅测试注入：覆盖 Shiki 高亮函数以便测试同步或失败降级 */
-  codeHighlighter?: (code: string, lang: string, theme: 'light' | 'dark') => Promise<string>;
+  codeHighlighter?: (
+    code: string,
+    lang: string,
+    theme: 'light' | 'dark',
+    markdownTheme?: MarkdownThemeId,
+  ) => Promise<string>;
 }
 
 export interface RenderedMarkdownResult {
@@ -42,7 +49,7 @@ interface ExtractedBlock {
 }
 
 const DEFAULT_MAX_CODE_BLOCKS = 40;
-const DEFAULT_MAX_MATH_BLOCKS = 80;
+const DEFAULT_MAX_MATH_BLOCKS = 500;
 const DEFAULT_MAX_MERMAID_BLOCKS = 12;
 
 const ALLOWED_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
@@ -130,6 +137,10 @@ function renderFallbackBlock(label: string, rawCode: string): string {
   return `<div class="curio-fallback-block" data-non-selectable="true"><div class="curio-fallback-label">${escapeHtml(label)}</div><pre><code>${escapeHtml(rawCode)}</code></pre></div>`;
 }
 
+function renderInlineFallback(label: string, rawCode: string): string {
+  return `<span class="curio-fallback-inline" data-non-selectable="true" title="${escapeHtml(label)}"><code>${escapeHtml(rawCode)}</code></span>`;
+}
+
 function renderPlainCodeBlock(code: string, lang: string, label?: string): string {
   const displayLang = escapeHtml(label || lang || 'text');
   return `<div class="curio-code-block" data-non-selectable="true"><div class="curio-code-header"><span>${displayLang}</span></div><pre><code>${escapeHtml(code)}</code></pre></div>`;
@@ -163,10 +174,28 @@ function renderKatexSafely(expr: string, displayMode: boolean): { html: string; 
       };
     }
     return {
-      html: `<span class="curio-fallback-block" style="display:inline;padding:0.08rem 0.35rem;margin:0;" data-non-selectable="true"><code>$${escapeHtml(expr)}$</code></span>`,
+      html: renderInlineFallback('数学公式渲染降级（源码）', `$${expr.trim()}$`),
       degraded: true,
     };
   }
+}
+
+function renderMathWithLimit(
+  rawExpr: string,
+  isDisplay: boolean,
+  mathCount: number,
+  maxMath: number,
+): { html: string; degraded: boolean } {
+  if (mathCount > maxMath) {
+    const label = '公式数量超出单条上限（源码）';
+    return {
+      html: isDisplay
+        ? renderFallbackBlock(label, rawExpr)
+        : renderInlineFallback(label, rawExpr.trim()),
+      degraded: true,
+    };
+  }
+  return renderKatexSafely(rawExpr, isDisplay);
 }
 
 const LANG_ALIASES: Record<string, string> = {
@@ -187,8 +216,14 @@ async function getShikiHighlighter(): Promise<HighlighterCore> {
     shikiPromise = Promise.all([
       import('shiki/core'),
       import('shiki/engine/javascript'),
+      import('shiki/themes/vitesse-light.mjs'),
+      import('shiki/themes/github-dark-dimmed.mjs'),
       import('shiki/themes/github-light.mjs'),
       import('shiki/themes/github-dark.mjs'),
+      import('shiki/themes/everforest-light.mjs'),
+      import('shiki/themes/everforest-dark.mjs'),
+      import('shiki/themes/kanagawa-lotus.mjs'),
+      import('shiki/themes/kanagawa-wave.mjs'),
       import('shiki/langs/typescript.mjs'),
       import('shiki/langs/javascript.mjs'),
       import('shiki/langs/python.mjs'),
@@ -201,12 +236,34 @@ async function getShikiHighlighter(): Promise<HighlighterCore> {
       import('shiki/langs/go.mjs'),
       import('shiki/langs/yaml.mjs'),
       import('shiki/langs/markdown.mjs'),
-    ]).then(([core, engine, light, dark, ...langs]) =>
-      core.createHighlighterCore({
-        themes: [light.default, dark.default],
-        langs: langs.map((l) => l.default),
-        engine: engine.createJavaScriptRegexEngine(),
-      }),
+    ]).then(
+      ([
+        core,
+        engine,
+        vitesseLight,
+        githubDarkDimmed,
+        githubLight,
+        githubDark,
+        everforestLight,
+        everforestDark,
+        kanagawaLotus,
+        kanagawaWave,
+        ...langs
+      ]) =>
+        core.createHighlighterCore({
+          themes: [
+            vitesseLight.default,
+            githubDarkDimmed.default,
+            githubLight.default,
+            githubDark.default,
+            everforestLight.default,
+            everforestDark.default,
+            kanagawaLotus.default,
+            kanagawaWave.default,
+          ],
+          langs: langs.map((l) => l.default),
+          engine: engine.createJavaScriptRegexEngine(),
+        }),
     );
   }
   return shikiPromise;
@@ -216,14 +273,17 @@ async function highlightCodeWithShiki(
   code: string,
   lang: string,
   theme: 'light' | 'dark',
+  markdownTheme: MarkdownThemeId = 'codex',
 ): Promise<string> {
   const normalizedLang = LANG_ALIASES[lang.toLowerCase()] ?? lang.toLowerCase();
   const highlighter = await getShikiHighlighter();
   const loaded = highlighter.getLoadedLanguages();
   const effectiveLang = loaded.includes(normalizedLang) ? normalizedLang : 'text';
+  const themeMeta = getMarkdownThemeOption(markdownTheme);
+  const shikiTheme = theme === 'dark' ? themeMeta.shikiDarkTheme : themeMeta.shikiLightTheme;
   const highlighted = highlighter.codeToHtml(code, {
     lang: effectiveLang,
-    theme: theme === 'dark' ? 'github-dark' : 'github-light',
+    theme: shikiTheme,
   });
   return `<div class="curio-code-block" data-non-selectable="true"><div class="curio-code-header"><span>${escapeHtml(lang || 'text')}</span></div>${highlighted}</div>`;
 }
@@ -249,6 +309,151 @@ async function renderMermaidDiagram(code: string, theme: 'light' | 'dark'): Prom
   return `<div class="curio-mermaid-block" data-non-selectable="true">${svg}</div>`;
 }
 
+function canRenderWithKatex(expr: string, displayMode: boolean): boolean {
+  try {
+    katex.renderToString(expr.trim(), {
+      displayMode,
+      throwOnError: true,
+      strict: false,
+      trust: false,
+      maxSize: 20,
+      maxExpand: 200,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isStandaloneOnLines(source: string, startIdx: number, endIdx: number): boolean {
+  const prevNewline = source.lastIndexOf('\n', startIdx - 1);
+  const linePrefix = source.slice(prevNewline + 1, startIdx);
+  if (!/^[ \t]*$/.test(linePrefix)) return false;
+
+  const nextNewline = source.indexOf('\n', endIdx);
+  const lineSuffix = source.slice(endIdx, nextNewline === -1 ? source.length : nextNewline);
+  return /^[ \t]*$/.test(lineSuffix);
+}
+
+function looksLikeBareBracketMath(expr: string, displayMode: boolean): boolean {
+  const trimmed = expr.trim();
+  if (trimmed.length < 2) return false;
+  if (trimmed.includes('CURIOBLOCKTOKEN')) return false;
+
+  // 允许 \text{...}/\mathrm{...} 内出现文字，但禁止未包裹的中日韩散文误判为公式
+  const withoutTextMacros = trimmed.replace(
+    /\\(?:text|mathrm|mathbf|mathit|mathsf|operatorname)\{[^}]*\}/g,
+    '',
+  );
+  if (/[\u3400-\u9fff]/.test(withoutTextMacros)) return false;
+
+  const hasLatexCmd = /\\[a-zA-Z]{2,}|\\[,;:! ]/.test(trimmed);
+  const hasBracedScript = /[_^]\{[^}]+\}/.test(trimmed);
+  const hasSimpleScript =
+    /(?:^|[^A-Za-z_])[A-Za-z0-9)\]}](?:_[A-Za-z0-9]|_(?=\\[A-Za-z])|\^[A-Za-z0-9+-])/.test(
+      trimmed,
+    );
+  const hasMathOp = /[=<>+\-*/|]/.test(trimmed);
+
+  if (!hasLatexCmd && !((hasBracedScript || hasSimpleScript) && hasMathOp)) {
+    return false;
+  }
+
+  return canRenderWithKatex(trimmed, displayMode);
+}
+
+function extractBareBracketMath(
+  source: string,
+  createMathToken: (expr: string, kind: 'math-block' | 'math-inline') => string,
+): string {
+  let out = '';
+  let cursor = 0;
+  let i = 0;
+
+  while (i < source.length) {
+    if (source[i] !== '[') {
+      i += 1;
+      continue;
+    }
+
+    const prevChar = i > 0 ? source[i - 1] : '';
+    if (prevChar === '\\' || prevChar === '!' || /[A-Za-z0-9_]/.test(prevChar)) {
+      i += 1;
+      continue;
+    }
+
+    if (source[i + 1] === '^') {
+      i += 1;
+      continue;
+    }
+
+    let depth = 1;
+    let closeIdx = -1;
+    let j = i + 1;
+
+    while (j < source.length) {
+      const ch = source[j];
+      if (ch === '\\' && j + 1 < source.length) {
+        j += 2;
+        continue;
+      }
+      if (ch === '\n') {
+        const restAfterNl = source.slice(j + 1);
+        if (/^[ \t]*\n/.test(restAfterNl)) {
+          break;
+        }
+      }
+      if (ch === '[') {
+        depth += 1;
+      } else if (ch === ']') {
+        depth -= 1;
+        if (depth === 0) {
+          closeIdx = j;
+          break;
+        }
+      }
+      j += 1;
+    }
+
+    if (closeIdx === -1) {
+      i += 1;
+      continue;
+    }
+
+    const nextChar = source[closeIdx + 1] ?? '';
+    if (nextChar === '(' || nextChar === '[' || nextChar === ':') {
+      i = closeIdx + 1;
+      continue;
+    }
+
+    const lineStart = source.lastIndexOf('\n', i - 1) + 1;
+    const beforeOnLine = source.slice(lineStart, i);
+    const inner = source.slice(i + 1, closeIdx);
+    const trimmed = inner.trim();
+
+    if (/^\s*(?:[-*+]|\d+\.)\s+$/.test(beforeOnLine) && /^(?:x|X)?$/.test(trimmed)) {
+      i = closeIdx + 1;
+      continue;
+    }
+
+    const standalone = isStandaloneOnLines(source, i, closeIdx + 1) || trimmed.includes('\n');
+    if (!looksLikeBareBracketMath(inner, standalone)) {
+      i += 1;
+      continue;
+    }
+
+    const kind: 'math-block' | 'math-inline' = standalone ? 'math-block' : 'math-inline';
+    const token = createMathToken(inner, kind);
+    out += source.slice(cursor, i);
+    out += kind === 'math-block' ? `\n\n${token}\n\n` : token;
+    i = closeIdx + 1;
+    cursor = i;
+  }
+
+  out += source.slice(cursor);
+  return out;
+}
+
 /**
  * 提取完整的 fenced code / mermaid / display math / inline math 块，
  * 流式输出时忽略尾部尚未闭合的块，保证其余内容完整渲染。
@@ -262,6 +467,16 @@ function extractSpecialBlocks(
   let counter = 0;
 
   const makeToken = (prefix: string) => `CURIOBLOCKTOKEN${prefix}${counter++}ENDTOKEN`;
+
+  const pushMath = (expr: string, kind: 'math-block' | 'math-inline') => {
+    const token = makeToken(kind === 'math-block' ? 'DMATH' : 'IMATH');
+    blocks.push({
+      token,
+      kind,
+      raw: expr,
+    });
+    return token;
+  };
 
   // 1. 先提取完整闭合的 fenced code blocks (含 mermaid)
   const fenceRegex = /```([a-zA-Z0-9_-]*)[ \t]*\n([\s\S]*?)```/g;
@@ -287,45 +502,57 @@ function extractSpecialBlocks(
     }
   }
 
-  // 2. 保护行内反引号代码，避免误解析其中的 $ 符号
+  // 2. 保护行内反引号代码（含单反引号与多反引号），避免误解析其中的 $ / [] 符号
   const inlineCodeStash: Array<{ token: string; raw: string }> = [];
-  working = working.replace(/`([^`\n]+)`/g, (match) => {
+  working = working.replace(/(``+)([^\n]+?)\1|`([^`\n]+)`/g, (match) => {
     const token = makeToken('ICODE');
     inlineCodeStash.push({ token, raw: match });
     return token;
   });
 
-  // 3. 提取块级数学公式 $$...$$
+  // 3. 提取块级数学公式 $$...$$ 与 \[...\]
   working = working.replace(/\$\$([\s\S]+?)\$\$/g, (_match, expr: string) => {
-    const token = makeToken('DMATH');
-    blocks.push({
-      token,
-      kind: 'math-block',
-      raw: expr,
-    });
+    const token = pushMath(expr, 'math-block');
     return `\n\n${token}\n\n`;
   });
 
-  // 4. 提取行内数学公式 $...$（非首尾空格、不跨行）
+  working = working.replace(
+    /(^|[^\\])\\\[([\s\S]+?)\\\]/g,
+    (fullMatch, lead: string, expr: string, offset: number, whole: string) => {
+      if (/\n\s*\n/.test(expr)) return fullMatch;
+      const start = offset + lead.length;
+      const end = offset + fullMatch.length;
+      const standalone = isStandaloneOnLines(whole, start, end) || expr.includes('\n');
+      const kind: 'math-block' | 'math-inline' = standalone ? 'math-block' : 'math-inline';
+      const token = pushMath(expr, kind);
+      return kind === 'math-block' ? `${lead}\n\n${token}\n\n` : `${lead}${token}`;
+    },
+  );
+
+  // 4. 提取行内数学公式 \(...\) 与 $...$（非首尾空格、不跨行）
+  working = working.replace(/(^|[^\\])\\\(([\s\S]+?)\\\)/g, (fullMatch, lead: string, expr: string) => {
+    if (/\n\s*\n/.test(expr)) return fullMatch;
+    const token = pushMath(expr, 'math-inline');
+    return `${lead}${token}`;
+  });
+
   working = working.replace(
     /(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$)/g,
     (_match, lead: string, expr: string) => {
-      const token = makeToken('IMATH');
-      blocks.push({
-        token,
-        kind: 'math-inline',
-        raw: expr,
-      });
+      const token = pushMath(expr, 'math-inline');
       return `${lead}${token}`;
     },
   );
 
-  // 5. 还原行内代码
+  // 5. 提取裸方括号 LaTeX 公式（如 [ L_{\mathrm{sph}} = ... ]）
+  working = extractBareBracketMath(working, pushMath);
+
+  // 6. 还原行内代码
   for (const stash of inlineCodeStash) {
-    working = working.replace(stash.token, stash.raw);
+    working = working.replace(stash.token, () => stash.raw);
   }
 
-  // 6. 流式未闭合代码块作为源码块追加
+  // 7. 流式未闭合代码块作为源码块追加
   if (unclosedFenceTail) {
     const firstNewline = unclosedFenceTail.indexOf('\n');
     const lang = firstNewline > 3 ? unclosedFenceTail.slice(3, firstNewline).trim() : '';
@@ -341,6 +568,23 @@ function extractSpecialBlocks(
   }
 
   return { preprocessed: working, blocks };
+}
+
+/**
+ * 纯文本提取辅助：移除文本中已提取为不可选数学块的内容（含 $$、$、\[...\]、\(...\) 与 [ ... ] 公式）。
+ */
+export function stripMathBlocksForPlainText(lfMarkdown: string): string {
+  const { preprocessed, blocks } = extractSpecialBlocks(lfMarkdown, false);
+  let out = preprocessed;
+  for (const block of blocks) {
+    if (block.kind === 'math-block' || block.kind === 'math-inline') {
+      out = out.replace(block.token, '');
+    } else if (block.kind === 'code' || block.kind === 'mermaid') {
+      const fence = '```' + (block.lang ?? '') + '\n' + block.raw + '\n```';
+      out = out.replace(block.token, () => fence);
+    }
+  }
+  return out;
 }
 
 let domPurifyHooked = false;
@@ -397,6 +641,7 @@ export function sanitizeRenderedHtml(dirtyHtml: string): string {
       'data-ct-file-href',
       'data-ct-file-id',
       'data-invalid-citation',
+      'title',
       'aria-hidden',
       'focusable',
       'viewBox',
@@ -410,10 +655,10 @@ function replaceBlockToken(html: string, token: string, replacement: string, isB
   if (isBlock) {
     const wrapped = `<p>${token}</p>`;
     if (html.includes(wrapped)) {
-      return html.replace(wrapped, replacement);
+      return html.replace(wrapped, () => replacement);
     }
   }
-  return html.replace(token, replacement);
+  return html.replace(token, () => replacement);
 }
 
 /**
@@ -441,19 +686,9 @@ export function renderMarkdownSync(
     if (block.kind === 'math-block' || block.kind === 'math-inline') {
       mathCount += 1;
       const isDisplay = block.kind === 'math-block';
-      if (mathCount > maxMath) {
-        fallbackCount += 1;
-        html = replaceBlockToken(
-          html,
-          block.token,
-          renderFallbackBlock('公式数量超出单条上限（源码）', block.raw),
-          isDisplay,
-        );
-      } else {
-        const res = renderKatexSafely(block.raw, isDisplay);
-        if (res.degraded) fallbackCount += 1;
-        html = replaceBlockToken(html, block.token, res.html, isDisplay);
-      }
+      const res = renderMathWithLimit(block.raw, isDisplay, mathCount, maxMath);
+      if (res.degraded) fallbackCount += 1;
+      html = replaceBlockToken(html, block.token, res.html, isDisplay);
       continue;
     }
 
@@ -517,6 +752,7 @@ export async function renderMarkdownAsync(
   options: RenderMarkdownOptions = {},
 ): Promise<RenderedMarkdownResult> {
   const theme = options.theme ?? 'light';
+  const markdownTheme = options.markdownTheme ?? 'codex';
   const streaming = options.streaming ?? false;
   const maxCode = options.maxCodeBlocks ?? DEFAULT_MAX_CODE_BLOCKS;
   const maxMath = options.maxMathBlocks ?? DEFAULT_MAX_MATH_BLOCKS;
@@ -534,19 +770,9 @@ export async function renderMarkdownAsync(
     if (block.kind === 'math-block' || block.kind === 'math-inline') {
       mathCount += 1;
       const isDisplay = block.kind === 'math-block';
-      if (mathCount > maxMath) {
-        fallbackCount += 1;
-        html = replaceBlockToken(
-          html,
-          block.token,
-          renderFallbackBlock('公式数量超出单条上限（源码）', block.raw),
-          isDisplay,
-        );
-      } else {
-        const res = renderKatexSafely(block.raw, isDisplay);
-        if (res.degraded) fallbackCount += 1;
-        html = replaceBlockToken(html, block.token, res.html, isDisplay);
-      }
+      const res = renderMathWithLimit(block.raw, isDisplay, mathCount, maxMath);
+      if (res.degraded) fallbackCount += 1;
+      html = replaceBlockToken(html, block.token, res.html, isDisplay);
       continue;
     }
 
@@ -610,7 +836,7 @@ export async function renderMarkdownAsync(
     }
     try {
       const highlighter = options.codeHighlighter ?? highlightCodeWithShiki;
-      const highlighted = await highlighter(block.raw, block.lang ?? '', theme);
+      const highlighted = await highlighter(block.raw, block.lang ?? '', theme, markdownTheme);
       html = replaceBlockToken(html, block.token, highlighted, true);
     } catch {
       fallbackCount += 1;
