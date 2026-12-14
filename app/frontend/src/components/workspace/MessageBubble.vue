@@ -370,7 +370,7 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
     <!-- 用户提问气泡（暖纸对称气泡，紧凑偏右） -->
     <div class="flex justify-end">
       <div
-        class="max-w-[85%] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] shadow-[var(--shadow-bubble)]"
+        class="max-w-[85%] rounded-[var(--radius-lg)] border border-[var(--accent-primary)]/35 bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] ring-1 ring-[var(--accent-primary)]/10 shadow-[var(--shadow-bubble)]"
         style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
       >
         <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>

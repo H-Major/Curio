@@ -530,13 +530,22 @@ describe('sidebar minimum width and floating tooltip', () => {
     treeStore.currentTreeId = 't1';
 
     const wrapper = mount(TreeSelector);
-    const createBtn = wrapper.get('button[aria-label="新建学习树"]');
-    const moreBtn = wrapper.get('button[aria-label="学习树操作"]');
+    const switcherRow = wrapper.get('[data-testid="tree-switcher-row"]');
+    const actionsRow = wrapper.get('[data-testid="tree-actions-row"]');
+    const createBtn = actionsRow.get('button[aria-label="新建学习树"]');
+    const moreBtn = actionsRow.get('button[aria-label="学习树操作"]');
+    const panoramaBtn = actionsRow.get('[data-testid="open-panorama-button"]');
+    expect(switcherRow.find('button[aria-label="切换学习树"]').exists()).toBe(true);
+    expect(switcherRow.find('button[aria-label="新建学习树"]').exists()).toBe(false);
     expect(createBtn.classes()).toContain('shrink-0');
     expect(moreBtn.classes()).toContain('shrink-0');
+    expect(panoramaBtn.classes()).toContain('h-7');
+    expect(panoramaBtn.classes()).toContain('w-[42px]');
+    expect(panoramaBtn.classes()).toContain('bg-[var(--bg-subtle)]');
+    expect(panoramaBtn.classes()).toContain('text-[var(--accent-primary)]/70');
 
-    // 第一个下拉菜单包装器允许收缩，避免长标题将右侧按钮挤出侧栏
-    const switcherWrapper = wrapper.get('button[aria-label="切换学习树"]').element.parentElement
+    // 学习树选择器独占一行且允许收缩截断
+    const switcherWrapper = switcherRow.get('button[aria-label="切换学习树"]').element.parentElement
       ?.parentElement;
     expect(switcherWrapper?.className).toContain('min-w-0');
     expect(switcherWrapper?.className).toContain('flex-1');
