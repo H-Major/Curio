@@ -14,7 +14,11 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import MarkdownIt from 'markdown-it';
 import type { HighlighterCore } from 'shiki/core';
-import { getMarkdownThemeOption, type MarkdownThemeId } from '@/lib/markdownTheme';
+import {
+  DEFAULT_MARKDOWN_THEME,
+  getMarkdownThemeOption,
+  type MarkdownThemeId,
+} from '@/lib/markdownTheme';
 import { parseAttachmentCitationHref } from './attachmentRules';
 
 export interface RenderMarkdownOptions {
@@ -273,7 +277,7 @@ async function highlightCodeWithShiki(
   code: string,
   lang: string,
   theme: 'light' | 'dark',
-  markdownTheme: MarkdownThemeId = 'codex',
+  markdownTheme: MarkdownThemeId = DEFAULT_MARKDOWN_THEME,
 ): Promise<string> {
   const normalizedLang = LANG_ALIASES[lang.toLowerCase()] ?? lang.toLowerCase();
   const highlighter = await getShikiHighlighter();
@@ -752,7 +756,7 @@ export async function renderMarkdownAsync(
   options: RenderMarkdownOptions = {},
 ): Promise<RenderedMarkdownResult> {
   const theme = options.theme ?? 'light';
-  const markdownTheme = options.markdownTheme ?? 'codex';
+  const markdownTheme = options.markdownTheme ?? DEFAULT_MARKDOWN_THEME;
   const streaming = options.streaming ?? false;
   const maxCode = options.maxCodeBlocks ?? DEFAULT_MAX_CODE_BLOCKS;
   const maxMath = options.maxMathBlocks ?? DEFAULT_MAX_MATH_BLOCKS;
