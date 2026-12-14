@@ -28,6 +28,7 @@ export interface ChildDrawerState {
   open: boolean;
   parentBranchId: string | null;
   anchor: AnchorInput | null;
+  anchorRect: { top: number; left: number; width: number; height: number } | null;
   title: string;
   question: string;
   model: string | null;
@@ -61,6 +62,7 @@ function createEmptyDrawer(): ChildDrawerState {
     open: false,
     parentBranchId: null,
     anchor: null,
+    anchorRect: null,
     title: '',
     question: '',
     model: null,
@@ -452,7 +454,11 @@ export const useBranchStore = defineStore('branch', () => {
     }
   }
 
-  function openChildDrawer(parentBranchId: string, anchor: AnchorInput): void {
+  function openChildDrawer(
+    parentBranchId: string,
+    anchor: AnchorInput,
+    anchorRect?: { top: number; left: number; width: number; height: number } | null,
+  ): void {
     clearPollTimer();
     const settingsStore = useSettingsStore();
     activeSelection.value = null;
@@ -460,6 +466,7 @@ export const useBranchStore = defineStore('branch', () => {
       open: true,
       parentBranchId,
       anchor,
+      anchorRect: anchorRect ? { ...anchorRect } : null,
       title: '',
       question: '',
       // PRD §5.8: 预选父分支当前用于下一次提问的组合

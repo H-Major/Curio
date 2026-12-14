@@ -177,11 +177,17 @@ describe('PanoramaOverlay component interactions', () => {
     });
     await flushPromises();
 
-    // 1. 全景图渲染全部节点并高亮当前节点
+    // 1. 全景图渲染全部节点并高亮当前节点；未悬停时当前节点祖先不使用主题色轮廓，祖先连线使用浅主题色
     expect(wrapper.find('[data-testid="panorama-overlay"]').exists()).toBe(true);
-    expect(wrapper.get(`[data-testid="panorama-node-${childBranch.id}"]`).attributes('data-current')).toBe(
-      'true',
-    );
+    const currentNodeEl = wrapper.get(`[data-testid="panorama-node-${childBranch.id}"]`);
+    const ancestorRootEl = wrapper.get(`[data-testid="panorama-node-${rootBranch.id}"]`);
+    expect(currentNodeEl.attributes('data-current')).toBe('true');
+    expect(ancestorRootEl.classes()).toContain('border-[var(--border-default)]');
+    expect(ancestorRootEl.classes()).not.toContain('border-[var(--accent-primary)]/50');
+    const currentAncestorEdge = wrapper.get(`path[data-edge-id="${rootBranch.id}->${childBranch.id}"]`);
+    expect(currentAncestorEdge.attributes('data-edge-tone')).toBe('current');
+    expect(currentAncestorEdge.attributes('stroke')).toBe('var(--accent-primary)');
+    expect(Number(currentAncestorEdge.attributes('stroke-opacity'))).toBeLessThan(0.6);
     expect(wrapper.find('[data-testid="panorama-minimap"]').exists()).toBe(true);
 
     // 2. 折叠式快速搜索：默认折叠，点击展开后实时高亮匹配节点，清空收回
@@ -211,6 +217,13 @@ describe('PanoramaOverlay component interactions', () => {
     expect(wrapper.get(`[data-testid="panorama-node-${rootBranch.id}"]`).attributes('data-dimmed')).toBe(
       'false',
     );
+    // 悬停时祖先卡片保持主题色轮廓，且悬停祖先连线恢复高饱和主题色
+    expect(wrapper.get(`[data-testid="panorama-node-${rootBranch.id}"]`).classes()).toContain(
+      'border-[var(--accent-primary)]/50',
+    );
+    const hoveredEdge = wrapper.get(`path[data-edge-id="${rootBranch.id}->${childBranch.id}"]`);
+    expect(hoveredEdge.attributes('data-edge-tone')).toBe('hover');
+    expect(Number(hoveredEdge.attributes('stroke-opacity'))).toBeGreaterThan(0.8);
     expect(wrapper.find('[data-testid="panorama-hover-card"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="panorama-hover-card"]').text()).toContain(grandChild.title);
     await grandEl.trigger('mouseleave');

@@ -619,6 +619,20 @@
   transform: scale(0.98);
 }
 
+/* 划词新建子分支等悬浮控件轻盈弹出过渡 */
+.curio-popover-enter-active,
+.curio-popover-leave-active {
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.curio-popover-enter-from,
+.curio-popover-leave-to {
+  opacity: 0;
+  transform: translateY(4px) scale(0.975);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

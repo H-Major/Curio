@@ -327,7 +327,7 @@ function handleValidSelection(payload: {
 function handleOpenCreateDrawer() {
   const sel = visibleSelection.value;
   if (!sel) return;
-  branchStore.openChildDrawer(sel.branchId, sel.anchor);
+  branchStore.openChildDrawer(sel.branchId, sel.anchor, sel.rect);
   window.getSelection()?.removeAllRanges();
 }
 
@@ -490,7 +490,7 @@ onBeforeUnmount(() => {
       @close="anchorPopover = null"
     />
 
-    <!-- 右侧新建子分支抽屉（含 preparing 冻结态） -->
+    <!-- 划词位置附近浮出的新建子分支控件（含 preparing 冻结态） -->
     <ChildBranchDrawer @created="handleChildBranchCreated" />
   </div>
 </template>

@@ -184,16 +184,20 @@ function isNodeDimmed(branchId: string): boolean {
   return false;
 }
 
-function isEdgeHighlighted(edge: { parentId: string; childId: string }): boolean {
+function getEdgeTone(edge: { parentId: string; childId: string }): 'hover' | 'current' | 'default' {
   if (hoveredBranchId.value) {
-    return hoveredAncestorSet.value.has(edge.parentId) && hoveredAncestorSet.value.has(edge.childId);
+    return hoveredAncestorSet.value.has(edge.parentId) && hoveredAncestorSet.value.has(edge.childId)
+      ? 'hover'
+      : 'default';
   }
-  return currentAncestorSet.value.has(edge.parentId) && currentAncestorSet.value.has(edge.childId);
+  return currentAncestorSet.value.has(edge.parentId) && currentAncestorSet.value.has(edge.childId)
+    ? 'current'
+    : 'default';
 }
 
 function isEdgeDimmed(edge: { parentId: string; childId: string }): boolean {
   if (hoveredBranchId.value) {
-    return !isEdgeHighlighted(edge);
+    return getEdgeTone(edge) !== 'hover';
   }
   if (normalizedSearch.value && matchedBranchIds.value.length > 0) {
     return !matchedIdSet.value.has(edge.childId);
@@ -858,11 +862,23 @@ onBeforeUnmount(() => {
               <path
                 v-for="edge in layout.edges"
                 :key="edge.id"
+                :data-edge-id="edge.id"
+                :data-edge-tone="getEdgeTone(edge)"
                 :d="edge.path"
                 fill="none"
-                :stroke="isEdgeHighlighted(edge) ? 'var(--accent-primary)' : 'var(--text-muted)'"
-                :stroke-width="isEdgeHighlighted(edge) ? 2.4 : 1.6"
-                :stroke-opacity="isEdgeDimmed(edge) ? 0.16 : isEdgeHighlighted(edge) ? 0.92 : 0.45"
+                :stroke="getEdgeTone(edge) === 'default' ? 'var(--text-muted)' : 'var(--accent-primary)'"
+                :stroke-width="
+                  getEdgeTone(edge) === 'hover' ? 2.4 : getEdgeTone(edge) === 'current' ? 2 : 1.6
+                "
+                :stroke-opacity="
+                  isEdgeDimmed(edge)
+                    ? 0.16
+                    : getEdgeTone(edge) === 'hover'
+                      ? 0.92
+                      : getEdgeTone(edge) === 'current'
+                        ? 0.42
+                        : 0.45
+                "
                 stroke-linecap="round"
                 class="transition-[stroke,stroke-opacity,stroke-width] duration-150"
               />
@@ -889,7 +905,7 @@ onBeforeUnmount(() => {
                   ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] ring-2 ring-[var(--accent-primary)]/20 shadow-[var(--shadow-popover)]'
                   : item.branch.id === selectedBranchId || item.branch.id === activeMatchedBranchId
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] ring-2 ring-[var(--accent-primary)]/25 shadow-[var(--shadow-popover)]'
-                    : hoveredAncestorSet.has(item.branch.id) || currentAncestorSet.has(item.branch.id)
+                    : hoveredAncestorSet.has(item.branch.id)
                       ? 'border-[var(--accent-primary)]/50 bg-[var(--bg-surface)] shadow-[var(--shadow-bubble)]'
                       : 'border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-bubble)]',
                 matchedIdSet.has(item.branch.id) && item.branch.id !== activeMatchedBranchId
