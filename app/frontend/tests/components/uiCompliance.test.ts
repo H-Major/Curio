@@ -17,6 +17,7 @@ import UsageBar from '@/components/workspace/UsageBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { contrastRatio, deriveCustomAccentTokens, normalizeHexColor } from '@/lib/accentTheme';
 import { formatAppVersion } from '@/lib/appVersion';
+import { computeFloatingCardPosition } from '@/lib/floatingPosition';
 import {
   captureTransitionGhost,
   computeSlideDistancePx,
@@ -757,6 +758,115 @@ describe('sidebar minimum width and floating tooltip', () => {
     document.dispatchEvent(new Event('selectionchange'));
     await flushPromises();
     expect(wrapper.emitted('dismiss')).toHaveLength(2);
+
+    wrapper.unmount();
+    outside.remove();
+  });
+
+  it('computeFloatingCardPosition places popover near selection and avoids viewport clipping', () => {
+    const card = { width: 392, height: 400 };
+    const viewport = { width: 1280, height: 800 };
+
+    // 选区靠上：优先放选区正下方
+    const below = computeFloatingCardPosition(
+      { top: 180, left: 420, width: 120, height: 22 },
+      card,
+      viewport,
+    );
+    expect(below.placement).toBe('bottom');
+    expect(below.top).toBe(212);
+    expect(below.left).toBe(284);
+
+    // 选区靠下：下方放不下时自动翻转到选区上方
+    const above = computeFloatingCardPosition(
+      { top: 620, left: 420, width: 120, height: 22 },
+      card,
+      viewport,
+    );
+    expect(above.placement).toBe('top');
+    expect(above.top).toBe(210);
+
+    // 选区垂直居中且上下都不够 400px 时：自动放到右侧（或左侧）避开选文
+    const right = computeFloatingCardPosition(
+      { top: 360, left: 260, width: 120, height: 24 },
+      card,
+      viewport,
+    );
+    expect(right.placement).toBe('right');
+    expect(right.left).toBe(390);
+
+    // 贴近视口左缘时水平安全 clamp
+    const clampedLeft = computeFloatingCardPosition(
+      { top: 120, left: 8, width: 40, height: 20 },
+      card,
+      viewport,
+    );
+    expect(clampedLeft.left).toBeGreaterThanOrEqual(12);
+
+    // 无锚点矩形时居中兜底
+    const centered = computeFloatingCardPosition(null, card, viewport);
+    expect(centered.placement).toBe('center');
+    expect(centered.left).toBe(Math.round((1280 - 392) / 2));
+  });
+
+  it('ChildBranchDrawer floats near selection with "提问" label and smart outside-click dismissal', async () => {
+    const branchStore = useBranchStore();
+    const outside = document.createElement('div');
+    document.body.appendChild(outside);
+
+    branchStore.openChildDrawer(
+      'b-root',
+      {
+        message_version_id: 'v1',
+        start_offset: 0,
+        end_offset: 5,
+        exact_text: '尾调用优化',
+        prefix: '',
+        suffix: '',
+        normalization_version: 1,
+      },
+      { top: 180, left: 420, width: 100, height: 22 },
+    );
+
+    const wrapper = mount(ChildBranchDrawer, {
+      attachTo: outside,
+    });
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 10));
+
+    const popover = document.body.querySelector('[data-testid="child-branch-popover"]') as HTMLElement;
+    expect(popover).not.toBeNull();
+    // 不再渲染侧栏 <aside>
+    expect(document.body.querySelector('aside')).toBeNull();
+    // 标签文案已改为「提问」「标题」，不再出现「首个问题」「子分支标题」与底部快捷键提示
+    const labelEls = Array.from(popover.querySelectorAll('label'));
+    const labels = labelEls.map((el) => el.textContent?.trim());
+    expect(labels).toContain('提问');
+    expect(labels).toContain('标题');
+    expect(labels).not.toContain('子分支标题');
+    expect(popover.textContent).not.toContain('首个问题');
+    expect(popover.textContent).not.toContain('Ctrl/Cmd + Enter 快速提交');
+    // 「提问」标签亮色主题强调，提问输入框带浅主题色轮廓
+    const questionLabel = labelEls.find((el) => el.textContent?.trim() === '提问')!;
+    expect(questionLabel.className).toContain('text-[var(--accent-primary)]');
+    const questionTextarea = popover.querySelector('textarea')!;
+    expect(questionTextarea.className).toContain('border-[var(--accent-primary)]/40');
+    // 根据划词坐标定位在选区附近
+    expect(Number.parseInt(popover.style.top, 10)).toBeGreaterThan(180);
+
+    // 输入草稿后点击外部不误关（方便对照/复制正文）
+    branchStore.updateChildDrawerField({ question: '为什么需要尾调用优化？' });
+    await flushPromises();
+    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flushPromises();
+    expect(branchStore.childDrawer.open).toBe(true);
+
+    // 清空草稿后点击外部自动关闭
+    branchStore.updateChildDrawerField({ question: '' });
+    await flushPromises();
+    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flushPromises();
+    expect(branchStore.childDrawer.open).toBe(false);
 
     wrapper.unmount();
     outside.remove();
