@@ -171,7 +171,12 @@ onBeforeUnmount(() => observer?.disconnect());
       :class="compact ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
       @scroll="handleScroll"
     >
-      <div ref="conversation" class="mx-auto w-full space-y-6 pb-8" style="max-width: var(--reading-max-width)">
+      <div
+        ref="conversation"
+        class="mx-auto w-full space-y-6"
+        :class="isHistorical ? 'pb-8' : 'pb-24'"
+        style="max-width: var(--reading-max-width)"
+      >
         <!-- 1. 历史只读版本视图 -->
         <template v-if="isHistorical && historicalView">
           <MessageBubble
@@ -273,7 +278,7 @@ onBeforeUnmount(() => observer?.disconnect());
     <!-- 流式输出且用户手动上滚暂停吸底时，提供一键回到底部按钮 -->
     <div
       v-if="activeRun && !autoStickBottom"
-      class="pointer-events-none absolute right-0 bottom-3 left-0 flex justify-center"
+      class="pointer-events-none absolute right-0 bottom-16 left-0 z-10 flex justify-center"
     >
       <Button
         variant="secondary"

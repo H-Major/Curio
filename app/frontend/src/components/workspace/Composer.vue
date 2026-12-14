@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
   AlertTriangle,
   RefreshCw,
@@ -37,6 +37,9 @@ const runStore = useRunStore();
 const isSubmitting = ref(false);
 const isApproving = ref(false);
 const confirmUseDefaultOpen = ref(false);
+const isFocused = ref(false);
+const composerBoxRef = ref<HTMLElement | null>(null);
+const textareaRef = ref<InstanceType<typeof Textarea> | null>(null);
 
 const draft = computed({
   get: () => branchStore.getDraft(props.branchId),
@@ -46,6 +49,50 @@ const draft = computed({
 const activeRun = computed(() => runStore.getActiveRunForBranch(props.branchId));
 const pendingApproval = computed(() => activeRun.value?.pending_approval ?? null);
 const branchError = computed(() => branchStore.branchActionError[props.branchId] ?? null);
+
+// 未点击且无草稿时收起为超紧凑单行，点击/聚焦或存在草稿内容时展开
+const isExpanded = computed(
+  () => activeRun.value === null && (isFocused.value || draft.value.trim().length > 0),
+);
+
+const hasFloatingBanner = computed(() =>
+  Boolean(pendingApproval.value || showModelRecovery.value || branchError.value),
+);
+
+const floatingWrapperStyle = computed(() => {
+  if (isExpanded.value || hasFloatingBanner.value) {
+    return { maxWidth: 'var(--reading-max-width)' };
+  }
+  return { maxWidth: props.compact ? '340px' : '400px' };
+});
+
+watch(
+  () => props.branchId,
+  () => {
+    isFocused.value = false;
+  },
+);
+
+function expandAndFocus() {
+  if (activeRun.value !== null) return;
+  isFocused.value = true;
+  void nextTick(() => {
+    textareaRef.value?.focus();
+  });
+}
+
+function handleBoxFocusIn() {
+  if (activeRun.value !== null) return;
+  isFocused.value = true;
+}
+
+function handleBoxFocusOut(event: FocusEvent) {
+  const nextTarget = event.relatedTarget as Node | null;
+  if (nextTarget && composerBoxRef.value?.contains(nextTarget)) {
+    return;
+  }
+  isFocused.value = false;
+}
 
 const showModelRecovery = computed(() => {
   if (settingsStore.isSelectedModelUnavailable) return true;
@@ -74,6 +121,8 @@ async function handleSend() {
   isSubmitting.value = true;
   try {
     await branchStore.submitQuestion(props.branchId);
+    isFocused.value = false;
+    textareaRef.value?.el?.blur();
   } catch (err) {
     const message = err instanceof Error ? err.message : '发送提问失败';
     pushToast(message, { variant: 'danger' });
@@ -140,6 +189,11 @@ async function confirmSwitchToHarnessDefault() {
 
 function handleTextareaKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
+  if (event.key === 'Escape' && !draft.value.trim()) {
+    isFocused.value = false;
+    textareaRef.value?.el?.blur();
+    return;
+  }
   const shortcut = settingsStore.localPrefs.sendShortcut;
   if (shortcut === 'enter') {
     if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
@@ -156,20 +210,31 @@ function handleTextareaKeydown(event: KeyboardEvent) {
 <template>
   <section
     aria-label="对话输入区"
-    class="shrink-0 border-t border-[var(--border-default)] bg-[var(--bg-canvas)]"
-    :class="compact ? 'px-3.5 pt-2.5 pb-2.5' : 'px-4 pt-3 pb-3 sm:px-6'"
+    data-testid="composer-section"
+    :data-expanded="String(isExpanded)"
+    class="pointer-events-none absolute inset-x-0 bottom-0 z-20"
+    :class="compact ? 'px-3 pb-2.5' : 'px-4 pb-3 sm:px-6'"
   >
-    <div class="mx-auto w-full space-y-2.5" style="max-width: var(--reading-max-width)">
-      <!-- 1. 工具审批卡片（pending_approval 时显示在输入区上方） -->
-      <ApprovalCard
-        v-if="pendingApproval"
-        :approval="pendingApproval"
-        :submitting="isApproving"
-        @reply="handleApprovalReply"
-      />
+    <div
+      class="mx-auto w-full transition-[max-width] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+      :class="hasFloatingBanner ? 'space-y-2' : ''"
+      :style="floatingWrapperStyle"
+    >
+      <!-- 1. 工具审批卡片（pending_approval 时悬浮在输入区上方） -->
+      <div v-if="pendingApproval" class="pointer-events-auto">
+        <ApprovalCard
+          :approval="pendingApproval"
+          :submitting="isApproving"
+          @reply="handleApprovalReply"
+        />
+      </div>
 
       <!-- 2. 模型不可用 / 被 Harness 拒绝的三项恢复操作栏（PRD §5.8 AC-26，绝不静默替换） -->
-      <Alert v-if="showModelRecovery" variant="warning" class="flex-col items-stretch gap-2">
+      <Alert
+        v-if="showModelRecovery"
+        variant="warning"
+        class="pointer-events-auto flex-col items-stretch gap-2 shadow-[var(--shadow-popover)]"
+      >
         <div class="flex items-start gap-2 text-xs">
           <AlertTriangle :size="16" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--status-warning)]" />
           <div class="min-w-0 flex-1">
@@ -204,57 +269,114 @@ function handleTextareaKeydown(event: KeyboardEvent) {
       <Alert
         v-if="branchError && !showModelRecovery"
         variant="danger"
-        class="items-center text-xs"
+        class="pointer-events-auto items-center text-xs shadow-[var(--shadow-popover)]"
       >
         <AlertTriangle :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--status-danger)]" />
         <span class="min-w-0 flex-1">{{ formatErrorDisplay(branchError) }}</span>
       </Alert>
 
-      <!-- 5. 输入框与发送/取消按钮 -->
+      <!-- 5. 悬浮输入胶囊 / 展开输入卡片（宽高、圆角、底部栏使用同一缓动曲线同步过渡，无布局跳变） -->
       <div
-        class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-bubble)] transition-colors focus-within:border-[var(--accent-primary)]"
+        ref="composerBoxRef"
+        data-testid="composer-box"
+        class="pointer-events-auto flex flex-col border border-[var(--border-default)] backdrop-blur-md transition-[border-radius,padding,box-shadow,border-color,background-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus-within:border-[var(--accent-primary)]"
+        :class="
+          isExpanded
+            ? 'rounded-[16px] bg-[var(--bg-surface)]/96 p-2.5 shadow-[var(--shadow-modal)]'
+            : 'cursor-text rounded-[20px] bg-[var(--bg-surface)]/92 px-3 py-1 shadow-[var(--shadow-popover)] hover:border-[var(--accent-primary)]/45'
+        "
+        @click="!isExpanded && expandAndFocus()"
+        @focusin="handleBoxFocusIn"
+        @focusout="handleBoxFocusOut"
       >
-        <Textarea
-          v-model="draft"
-          :rows="compact ? 2 : 3"
-          :disabled="activeRun !== null"
-          :placeholder="
-            activeRun
-              ? '当前分支正在生成回答，可点击右侧取消按钮或切换至其他分支并发提问…'
-              : '输入你的问题，继续沿当前分支深入学习…'
-          "
-          class="border-0 bg-transparent px-1.5 py-1 shadow-none focus:border-0"
-          @keydown="handleTextareaKeydown"
-        />
+        <!-- 顶行：输入框 +（收起态右侧的）紧凑上下文徽章与取消按钮 -->
+        <div class="flex items-center gap-2">
+          <Textarea
+            ref="textareaRef"
+            v-model="draft"
+            :rows="1"
+            :disabled="activeRun !== null"
+            :placeholder="
+              activeRun
+                ? '正在生成回答…'
+                : isExpanded
+                  ? '输入你的问题，继续沿当前分支深入学习…'
+                  : '点击输入问题…'
+            "
+            class="min-w-0 flex-1 border-0 bg-transparent text-[13px] leading-5 shadow-none transition-[height,padding] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus:border-0"
+            :class="
+              isExpanded
+                ? compact
+                  ? 'h-[58px] overflow-y-auto px-1 py-1'
+                  : 'h-[72px] overflow-y-auto px-1 py-1'
+                : 'h-[28px] overflow-hidden px-1 py-1'
+            "
+            @keydown="handleTextareaKeydown"
+          />
 
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2">
-          <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <!-- 分支级上下文剩余（环形微缩进度圈，双层视图下左右面板各自独立显示） -->
+          <div
+            v-if="!isExpanded"
+            class="flex shrink-0 items-center gap-1.5"
+            @click.stop
+          >
             <ContextRemainingBadge :branch-id="branchId" />
-            <span class="text-[11px] text-[var(--text-muted)]">
-              {{ shortcutHint }}
-            </span>
-          </div>
-
-          <div class="flex items-center gap-2">
             <Button
               v-if="activeRun"
               variant="destructiveOutline"
-              size="sm"
+              size="xs"
               @click="handleCancelRun"
             >
-              <Square :size="13" :stroke-width="1.75" />
-              取消生成
+              <Square :size="11" :stroke-width="1.75" />
+              取消
             </Button>
-            <Button
-              v-else
-              size="sm"
-              :disabled="!canSend"
-              @click="handleSend"
-            >
-              <Send :size="14" :stroke-width="1.75" />
-              {{ isSubmitting ? '提交中…' : '发送' }}
-            </Button>
+          </div>
+        </div>
+
+        <!-- 底部操作栏：通过 CSS Grid 0fr <-> 1fr 与透明度同步丝滑展开/收起 -->
+        <div
+          data-testid="composer-expanded-footer"
+          :data-visible="String(isExpanded)"
+          :aria-hidden="!isExpanded"
+          class="grid transition-[grid-template-rows,opacity,margin-top] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          :class="
+            isExpanded
+              ? 'mt-2 grid-rows-[1fr] opacity-100'
+              : 'pointer-events-none mt-0 grid-rows-[0fr] opacity-0'
+          "
+        >
+          <div class="overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2">
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <!-- 分支级上下文剩余（展开态显示在底部操作栏左侧） -->
+                <ContextRemainingBadge v-if="isExpanded" :branch-id="branchId" />
+                <span class="text-[11px] text-[var(--text-muted)]">
+                  {{ shortcutHint }}
+                </span>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <Button
+                  v-if="activeRun"
+                  variant="destructiveOutline"
+                  size="sm"
+                  :tabindex="isExpanded ? 0 : -1"
+                  @click="handleCancelRun"
+                >
+                  <Square :size="13" :stroke-width="1.75" />
+                  取消生成
+                </Button>
+                <Button
+                  v-else
+                  size="sm"
+                  :disabled="!canSend"
+                  :tabindex="isExpanded ? 0 : -1"
+                  @click="handleSend"
+                >
+                  <Send :size="14" :stroke-width="1.75" />
+                  {{ isSubmitting ? '提交中…' : '发送' }}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

@@ -10,6 +10,7 @@ import Tooltip from '@/components/ui/Tooltip.vue';
 import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
+import Composer from '@/components/workspace/Composer.vue';
 import ContextRemainingBadge from '@/components/workspace/ContextRemainingBadge.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
@@ -572,5 +573,42 @@ describe('sidebar minimum width and floating tooltip', () => {
 
     wrapper.unmount();
     host.remove();
+  });
+
+  it('Composer stays compact when idle and expands on click/focus or non-empty draft', async () => {
+    const wrapper = mount(Composer, {
+      props: { branchId: 'b-composer-test' },
+    });
+
+    // 初始未点击且无草稿：收起为单行紧凑悬浮胶囊
+    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('false');
+    expect(wrapper.get('textarea').classes()).toContain('h-[28px]');
+    expect(wrapper.get('[data-testid="composer-expanded-footer"]').attributes('data-visible')).toBe(
+      'false',
+    );
+    expect(wrapper.findAll('[data-testid="context-remaining-badge"]')).toHaveLength(1);
+
+    // 点击输入区后平滑展开为多行输入区与底部操作栏
+    await wrapper.get('[data-testid="composer-box"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
+    expect(wrapper.get('textarea').classes()).toContain('h-[72px]');
+    expect(wrapper.get('[data-testid="composer-expanded-footer"]').attributes('data-visible')).toBe(
+      'true',
+    );
+    expect(wrapper.findAll('[data-testid="context-remaining-badge"]')).toHaveLength(1);
+
+    // 失焦且草稿为空时自动收起
+    await wrapper.get('[data-testid="composer-box"]').trigger('focusout', { relatedTarget: null });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('false');
+
+    // 有草稿时即使失焦也保持展开，避免丢失正在编写的内容
+    await wrapper.get('textarea').setValue('保留草稿');
+    await wrapper.get('[data-testid="composer-box"]').trigger('focusout', { relatedTarget: null });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
+
+    wrapper.unmount();
   });
 });

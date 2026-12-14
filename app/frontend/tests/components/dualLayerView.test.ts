@@ -336,6 +336,13 @@ describe('single and dual-layer workspace view', () => {
         Boolean(branchStore.branchesById[parentBranch.id]) &&
         Boolean(branchStore.branchesById[childBranch.id]),
     );
+    // 双层视图下左侧面板（即使本身是非根分支）不显示「返回上一层」按钮，右侧面板显示
+    expect(
+      wrapper.get('[data-testid="branch-pane-parent"]').find('[data-testid="jump-parent-button"]').exists(),
+    ).toBe(false);
+    expect(
+      wrapper.get('[data-testid="branch-pane-current"]').find('[data-testid="jump-parent-button"]').exists(),
+    ).toBe(true);
     scrollIntoViewSpy.mockClear();
 
     // 第一次点击「返回上一层」：parentBranch 移到右侧不动，左侧切到 grandParent 并自动定位 parentBranch 的来源原文一次

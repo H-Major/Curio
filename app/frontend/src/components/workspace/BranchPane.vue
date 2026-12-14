@@ -122,6 +122,7 @@ function handleValidSelection(payload: {
       :prefix-badge="role === 'parent' ? '上一层' : role === 'current' ? '当前层' : ''"
       :prefix-badge-tone="role === 'current' ? 'accent' : 'neutral'"
       :clickable-title="role === 'parent'"
+      :show-jump-parent="role !== 'parent'"
       :show-locate-in-parent="showLocateInParent"
       :child-branches="childBranches"
       :active-branch-id="branchStore.currentBranchId"
@@ -158,8 +159,8 @@ function handleValidSelection(payload: {
       </Button>
     </div>
 
-    <!-- 对话流与底部输入区 -->
-    <template v-else-if="branch">
+    <!-- 对话流与悬浮于对话内容之上的输入区 -->
+    <div v-else-if="branch" class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <MessageList
         :branch="branch"
         :historical-view="historicalView"
@@ -180,6 +181,6 @@ function handleValidSelection(payload: {
         :compact="isDualPane"
         @focus-model-picker="emit('focus-model-picker')"
       />
-    </template>
+    </div>
   </section>
 </template>
