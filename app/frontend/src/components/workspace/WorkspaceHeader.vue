@@ -1,19 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronRight, Menu, MoreHorizontal, PanelLeftOpen } from 'lucide-vue-next';
+import { ChevronRight, Columns2, Menu, MoreHorizontal, PanelLeftOpen, Square } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import type { WorkspaceViewMode } from '@/stores/settings';
 import type { BranchNodeSummary } from '@/types/api';
 
-const props = defineProps<{
-  ancestorPath: BranchNodeSummary[];
-  isMobile: boolean;
-  isSidebarCollapsed: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    ancestorPath: BranchNodeSummary[];
+    isMobile: boolean;
+    isSidebarCollapsed: boolean;
+    viewMode?: WorkspaceViewMode;
+    hasParentBranch?: boolean;
+  }>(),
+  {
+    viewMode: 'single',
+    hasParentBranch: false,
+  },
+);
 
 const emit = defineEmits<{
   'open-sidebar': [];
   'select-branch': [branchId: string];
+  'update:viewMode': [mode: WorkspaceViewMode];
 }>();
 
 const shouldCollapse = computed(() => props.ancestorPath.length > 4);
@@ -145,5 +155,53 @@ const tailNodes = computed(() =>
         </template>
       </template>
     </nav>
+
+    <!-- 页面右上角：单层 / 双层视图切换 -->
+    <div
+      role="group"
+      aria-label="单双层视图切换"
+      data-testid="view-mode-toggle"
+      class="inline-flex shrink-0 items-center rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5"
+    >
+      <button
+        type="button"
+        data-testid="view-mode-single"
+        :aria-pressed="viewMode === 'single' || isMobile"
+        title="单层视图：全宽专注当前对话"
+        class="inline-flex items-center gap-1 rounded-[calc(var(--radius-md)-2px)] px-2 py-1 text-xs font-medium transition-colors"
+        :class="
+          viewMode === 'single' || isMobile
+            ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+        "
+        @click="emit('update:viewMode', 'single')"
+      >
+        <Square :size="13" :stroke-width="1.75" />
+        <span>单层</span>
+      </button>
+      <button
+        type="button"
+        data-testid="view-mode-dual"
+        :aria-pressed="viewMode === 'dual' && !isMobile"
+        :disabled="isMobile"
+        :title="
+          isMobile
+            ? '窄屏下自动使用单层视图'
+            : hasParentBranch
+              ? '双层视图：左侧查看并操作上一层，右侧查看当前对话'
+              : '双层视图：进入子分支后左侧将同步显示上一层对话'
+        "
+        class="inline-flex items-center gap-1 rounded-[calc(var(--radius-md)-2px)] px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+        :class="
+          viewMode === 'dual' && !isMobile
+            ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+        "
+        @click="emit('update:viewMode', 'dual')"
+      >
+        <Columns2 :size="13" :stroke-width="1.75" />
+        <span>双层</span>
+      </button>
+    </div>
   </header>
 </template>

@@ -38,11 +38,14 @@ export interface ChildDrawerState {
   error: ApiErrorPayload | null;
 }
 
+export type JumpTargetPane = 'any' | 'primary' | 'parent';
+
 export interface JumpHighlightTarget {
   branchId: string;
   versionId: string;
   anchor: AnchorRecord;
   timestamp: number;
+  targetPane?: JumpTargetPane;
 }
 
 export interface ModelRecoveryBanner {
@@ -72,7 +75,11 @@ function createEmptyDrawer(): ChildDrawerState {
 export const useBranchStore = defineStore('branch', () => {
   const branchesById = ref<Record<string, BranchDetail>>({});
   const currentBranchId = ref<string | null>(null);
-  const isLoadingBranch = ref(false);
+  const secondaryBranchId = ref<string | null>(null);
+  const loadingByBranch = ref<Record<string, boolean>>({});
+  const isLoadingBranch = computed<boolean>(() =>
+    Boolean(currentBranchId.value && loadingByBranch.value[currentBranchId.value]),
+  );
 
   const draftByBranch = ref<Record<string, string>>({});
   const scrollTopByBranch = ref<Record<string, number>>({});
@@ -121,6 +128,10 @@ export const useBranchStore = defineStore('branch', () => {
     return scrollTopByBranch.value[branchId] ?? 0;
   }
 
+  function hasSavedScrollTop(branchId: string): boolean {
+    return Object.prototype.hasOwnProperty.call(scrollTopByBranch.value, branchId);
+  }
+
   function setActiveSelection(selection: SelectionDraft | null): void {
     activeSelection.value = selection;
   }
@@ -145,14 +156,44 @@ export const useBranchStore = defineStore('branch', () => {
     jumpHighlightTarget.value = null;
   }
 
-  async function loadBranch(branchId: string, options: { silent?: boolean } = {}): Promise<BranchDetail> {
+  function isBranchLoading(branchId: string): boolean {
+    return Boolean(loadingByBranch.value[branchId]);
+  }
+
+  function syncActiveSubscriptions(extraBranchIds: string[] = []): void {
+    const runStore = useRunStore();
+    const treeStore = useTreeStore();
+    const activeInTree = treeStore.getActiveBranchIdsInCurrentTree();
+    const ids: string[] = [];
+    if (currentBranchId.value) ids.push(currentBranchId.value);
+    if (secondaryBranchId.value) ids.push(secondaryBranchId.value);
+    ids.push(...activeInTree, ...extraBranchIds);
+    runStore.syncSubscriptions(ids);
+  }
+
+  function setSecondaryBranch(branchId: string | null): void {
+    if (secondaryBranchId.value === branchId) return;
+    secondaryBranchId.value = branchId;
+    syncActiveSubscriptions();
+  }
+
+  async function loadBranch(
+    branchId: string,
+    options: { silent?: boolean; setCurrent?: boolean } = {},
+  ): Promise<BranchDetail> {
+    const setCurrent = options.setCurrent ?? true;
+    if (setCurrent) {
+      currentBranchId.value = branchId;
+    }
     if (!options.silent) {
-      isLoadingBranch.value = true;
+      loadingByBranch.value[branchId] = true;
     }
     try {
       const detail = await getApiClient().getBranch(branchId);
       branchesById.value[branchId] = detail;
-      currentBranchId.value = branchId;
+      if (setCurrent) {
+        currentBranchId.value = branchId;
+      }
 
       const runStore = useRunStore();
       if (detail.active_run) {
@@ -162,14 +203,12 @@ export const useBranchStore = defineStore('branch', () => {
       const usageStore = useUsageStore();
       void usageStore.fetchBranchUsage(branchId);
 
-      const treeStore = useTreeStore();
-      const activeInTree = treeStore.getActiveBranchIdsInCurrentTree();
-      runStore.syncSubscriptions([branchId, ...activeInTree]);
+      syncActiveSubscriptions([branchId]);
 
       return detail;
     } finally {
       if (!options.silent) {
-        isLoadingBranch.value = false;
+        delete loadingByBranch.value[branchId];
       }
     }
   }
@@ -195,7 +234,11 @@ export const useBranchStore = defineStore('branch', () => {
    * - 若目标版本在当前续问路径上：退出历史只读态
    * - 若目标版本不在当前续问路径上：进入只读历史查看态，不修改续问路径
    */
-  async function openVersionView(versionId: string, jumpAnchor?: AnchorRecord): Promise<VersionLookupResponse> {
+  async function openVersionView(
+    versionId: string,
+    jumpAnchor?: AnchorRecord,
+    options: { targetPane?: JumpTargetPane } = {},
+  ): Promise<VersionLookupResponse> {
     const res = await getApiClient().getVersion(versionId);
     if (res.is_historical) {
       historicalViewByBranch.value[res.branch_id] = res;
@@ -209,6 +252,7 @@ export const useBranchStore = defineStore('branch', () => {
         versionId,
         anchor: jumpAnchor,
         timestamp: Date.now(),
+        targetPane: options.targetPane ?? 'any',
       };
     }
     return res;
@@ -246,16 +290,18 @@ export const useBranchStore = defineStore('branch', () => {
       );
 
       draftByBranch.value[branchId] = '';
-      await loadBranch(branchId, { silent: true });
+      await loadBranch(branchId, { silent: true, setCurrent: branchId === currentBranchId.value });
       await runStore.registerNewRun(accepted.run_id);
-      const treeStore = useTreeStore();
-      runStore.syncSubscriptions([branchId, ...treeStore.getActiveBranchIdsInCurrentTree()]);
+      syncActiveSubscriptions([branchId]);
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
       if (apiErr) {
         branchActionError.value[branchId] = apiErr.toPayload();
         if (apiErr.code === 'HISTORICAL_VERSION_READ_ONLY') {
-          await loadBranch(branchId, { silent: true });
+          await loadBranch(branchId, {
+            silent: true,
+            setCurrent: branchId === currentBranchId.value,
+          });
         } else if (apiErr.code === 'MODEL_UNAVAILABLE' || apiErr.code === 'UNSUPPORTED_EFFORT') {
           modelRecoveryBanner.value = {
             branchId,
@@ -292,7 +338,7 @@ export const useBranchStore = defineStore('branch', () => {
         },
         createIdempotencyKey('regen'),
       );
-      await loadBranch(branchId, { silent: true });
+      await loadBranch(branchId, { silent: true, setCurrent: branchId === currentBranchId.value });
       await runStore.registerNewRun(accepted.run_id);
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
@@ -302,7 +348,10 @@ export const useBranchStore = defineStore('branch', () => {
           apiErr.code === 'HAS_DESCENDANT_ANCHOR' ||
           apiErr.code === 'HISTORICAL_VERSION_READ_ONLY'
         ) {
-          await loadBranch(branchId, { silent: true });
+          await loadBranch(branchId, {
+            silent: true,
+            setCurrent: branchId === currentBranchId.value,
+          });
         } else if (apiErr.code === 'MODEL_UNAVAILABLE' || apiErr.code === 'UNSUPPORTED_EFFORT') {
           modelRecoveryBanner.value = {
             branchId,
@@ -321,7 +370,7 @@ export const useBranchStore = defineStore('branch', () => {
     branchActionError.value[branchId] = null;
     try {
       const accepted = await getApiClient().retryRun(runId, createIdempotencyKey('retry'));
-      await loadBranch(branchId, { silent: true });
+      await loadBranch(branchId, { silent: true, setCurrent: branchId === currentBranchId.value });
       await runStore.registerNewRun(accepted.run_id);
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
@@ -443,7 +492,10 @@ export const useBranchStore = defineStore('branch', () => {
           // 刷新 revision 后重新生成幂等键以便用户确认重提
           drawer.idempotencyKey = createIdempotencyKey('child');
         } else if (err.code === 'HISTORICAL_VERSION_READ_ONLY') {
-          await loadBranch(drawer.parentBranchId, { silent: true });
+          await loadBranch(drawer.parentBranchId, {
+            silent: true,
+            setCurrent: drawer.parentBranchId === currentBranchId.value,
+          });
         } else if (err.code === 'MODEL_UNAVAILABLE' || err.code === 'UNSUPPORTED_EFFORT') {
           modelRecoveryBanner.value = {
             branchId: drawer.parentBranchId,
@@ -511,7 +563,10 @@ export const useBranchStore = defineStore('branch', () => {
             statusRes.error?.code === 'HISTORICAL_VERSION_READ_ONLY' &&
             drawer.parentBranchId
           ) {
-            await loadBranch(drawer.parentBranchId, { silent: true });
+            await loadBranch(drawer.parentBranchId, {
+              silent: true,
+              setCurrent: drawer.parentBranchId === currentBranchId.value,
+            });
           }
           resolve(null);
         } catch (err) {
@@ -535,10 +590,14 @@ export const useBranchStore = defineStore('branch', () => {
   function removeDeletedBranches(branchIds: string[]): void {
     for (const id of branchIds) {
       delete branchesById.value[id];
+      delete loadingByBranch.value[id];
       delete draftByBranch.value[id];
       delete scrollTopByBranch.value[id];
       delete historicalViewByBranch.value[id];
       delete branchActionError.value[id];
+      if (secondaryBranchId.value === id) {
+        secondaryBranchId.value = null;
+      }
       if (childDrawer.value.parentBranchId === id) {
         closeChildDrawer(true);
       }
@@ -549,6 +608,8 @@ export const useBranchStore = defineStore('branch', () => {
     clearPollTimer();
     branchesById.value = {};
     currentBranchId.value = null;
+    secondaryBranchId.value = null;
+    loadingByBranch.value = {};
     draftByBranch.value = {};
     scrollTopByBranch.value = {};
     historicalViewByBranch.value = {};
@@ -563,6 +624,8 @@ export const useBranchStore = defineStore('branch', () => {
   return {
     branchesById,
     currentBranchId,
+    secondaryBranchId,
+    loadingByBranch,
     isLoadingBranch,
     draftByBranch,
     scrollTopByBranch,
@@ -576,10 +639,14 @@ export const useBranchStore = defineStore('branch', () => {
     currentBranch,
     currentHistoricalView,
     isViewingHistorical,
+    isBranchLoading,
+    setSecondaryBranch,
+    syncActiveSubscriptions,
     getDraft,
     setDraft,
     setScrollTop,
     getScrollTop,
+    hasSavedScrollTop,
     setActiveSelection,
     clearActiveSelection,
     clearModelRecoveryBanner,

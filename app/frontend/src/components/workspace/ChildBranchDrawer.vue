@@ -28,6 +28,11 @@ const quoteExpanded = ref(false);
 
 const drawer = computed(() => branchStore.childDrawer);
 const isPreparing = computed(() => drawer.value.status === 'preparing');
+const parentBranchTitle = computed(() => {
+  const parentId = drawer.value.parentBranchId;
+  if (!parentId) return '';
+  return branchStore.branchesById[parentId]?.title ?? '';
+});
 
 const effortMismatch = computed(() => {
   const cap = settingsStore.getModelCapabilityById(drawer.value.model);
@@ -91,7 +96,11 @@ function handleOpenChange(open: boolean) {
     :open="drawer.open"
     side="right"
     title="深入学习 · 新建子分支"
-    description="将基于父分支截至分叉点的压缩历史开启独立会话"
+    :description="
+      parentBranchTitle
+        ? `将基于「${parentBranchTitle}」截至分叉点的压缩历史开启独立会话`
+        : '将基于父分支截至分叉点的压缩历史开启独立会话'
+    "
     :prevent-close="isPreparing"
     :show-backdrop="false"
     width-class="w-full sm:w-[420px]"

@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue';
 import {
   AlertTriangle,
-  CheckCircle2,
   RefreshCw,
   Send,
   Square,
@@ -15,11 +14,20 @@ import { formatErrorDisplay } from '@/lib/errorMessages';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import ApprovalCard from './ApprovalCard.vue';
-import ModelEffortPicker from './ModelEffortPicker.vue';
-import UsageBar from './UsageBar.vue';
+import ContextRemainingBadge from './ContextRemainingBadge.vue';
 
-const props = defineProps<{
-  branchId: string;
+const props = withDefaults(
+  defineProps<{
+    branchId: string;
+    compact?: boolean;
+  }>(),
+  {
+    compact: false,
+  },
+);
+
+const emit = defineEmits<{
+  'focus-model-picker': [];
 }>();
 
 const settingsStore = useSettingsStore();
@@ -29,7 +37,6 @@ const runStore = useRunStore();
 const isSubmitting = ref(false);
 const isApproving = ref(false);
 const confirmUseDefaultOpen = ref(false);
-const modelPickerContainerRef = ref<HTMLElement | null>(null);
 
 const draft = computed({
   get: () => branchStore.getDraft(props.branchId),
@@ -102,15 +109,6 @@ async function handleApprovalReply(decision: 'allow_once' | 'deny') {
   }
 }
 
-async function handleConfirmFirstUse() {
-  try {
-    await settingsStore.confirmFirstUse();
-    pushToast('已确认默认模型与思考强度', { variant: 'success' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '确认默认组合失败', { variant: 'danger' });
-  }
-}
-
 async function handleRetryConnection() {
   try {
     const res = await settingsStore.recheckConnection();
@@ -126,8 +124,7 @@ async function handleRetryConnection() {
 }
 
 function focusModelPicker() {
-  const selectEl = modelPickerContainerRef.value?.querySelector('select');
-  selectEl?.focus();
+  emit('focus-model-picker');
 }
 
 async function confirmSwitchToHarnessDefault() {
@@ -159,7 +156,8 @@ function handleTextareaKeydown(event: KeyboardEvent) {
 <template>
   <section
     aria-label="对话输入区"
-    class="shrink-0 border-t border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 pt-3 pb-3 sm:px-6"
+    class="shrink-0 border-t border-[var(--border-default)] bg-[var(--bg-canvas)]"
+    :class="compact ? 'px-3.5 pt-2.5 pb-2.5' : 'px-4 pt-3 pb-3 sm:px-6'"
   >
     <div class="mx-auto w-full space-y-2.5" style="max-width: var(--reading-max-width)">
       <!-- 1. 工具审批卡片（pending_approval 时显示在输入区上方） -->
@@ -170,21 +168,7 @@ function handleTextareaKeydown(event: KeyboardEvent) {
         @reply="handleApprovalReply"
       />
 
-      <!-- 2. 首次使用模型与档位确认横幅（PRD §5.8 AC-25：首次发送前须确认或改选） -->
-      <Alert v-if="settingsStore.needsFirstUseConfirmation" variant="info" class="items-center">
-        <CheckCircle2 :size="16" :stroke-width="1.75" class="shrink-0 text-[var(--accent-primary)]" />
-        <div class="min-w-0 flex-1 text-xs">
-          <span class="font-medium">首次使用前请确认模型与思考强度：</span>
-          <span class="text-[var(--text-secondary)]">
-            已为您预选 {{ settingsStore.effectiveModelLabel }} · {{ settingsStore.effectiveEffortLabel }}，可直接确认或在下方改选。
-          </span>
-        </div>
-        <Button size="xs" @click="handleConfirmFirstUse">
-          确认当前组合
-        </Button>
-      </Alert>
-
-      <!-- 3. 模型不可用 / 被 Harness 拒绝的三项恢复操作栏（PRD §5.8 AC-26，绝不静默替换） -->
+      <!-- 2. 模型不可用 / 被 Harness 拒绝的三项恢复操作栏（PRD §5.8 AC-26，绝不静默替换） -->
       <Alert v-if="showModelRecovery" variant="warning" class="flex-col items-stretch gap-2">
         <div class="flex items-start gap-2 text-xs">
           <AlertTriangle :size="16" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--status-warning)]" />
@@ -232,7 +216,7 @@ function handleTextareaKeydown(event: KeyboardEvent) {
       >
         <Textarea
           v-model="draft"
-          :rows="3"
+          :rows="compact ? 2 : 3"
           :disabled="activeRun !== null"
           :placeholder="
             activeRun
@@ -243,10 +227,14 @@ function handleTextareaKeydown(event: KeyboardEvent) {
           @keydown="handleTextareaKeydown"
         />
 
-        <div class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2">
-          <span class="text-[11px] text-[var(--text-muted)]">
-            {{ shortcutHint }}
-          </span>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <!-- 分支级上下文剩余（环形微缩进度圈，双层视图下左右面板各自独立显示） -->
+            <ContextRemainingBadge :branch-id="branchId" />
+            <span class="text-[11px] text-[var(--text-muted)]">
+              {{ shortcutHint }}
+            </span>
+          </div>
 
           <div class="flex items-center gap-2">
             <Button
@@ -269,20 +257,6 @@ function handleTextareaKeydown(event: KeyboardEvent) {
             </Button>
           </div>
         </div>
-      </div>
-
-      <!-- 6. 底部状态条：模型 · 思考强度 ｜ 上下文剩余 XX% ｜ 5h 剩余 XX% ｜ Week 剩余 XX% -->
-      <div
-        ref="modelPickerContainerRef"
-        class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-0.5"
-      >
-        <ModelEffortPicker
-          :model="settingsStore.globalSettings.model"
-          :effort="settingsStore.globalSettings.effort"
-          @update:model="settingsStore.selectGlobalModel($event)"
-          @update:effort="settingsStore.selectGlobalEffort($event)"
-        />
-        <UsageBar :branch-id="branchId" />
       </div>
     </div>
 

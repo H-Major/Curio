@@ -1,0 +1,506 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { ref } from 'vue';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
+import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
+import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
+import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+
+async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    await flushPromises();
+    if (predicate()) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error('Timed out waiting for condition');
+}
+
+describe('single and dual-layer workspace view', () => {
+  let mock: MockCurioServer;
+
+  beforeEach(() => {
+    localStorage.clear();
+    Element.prototype.scrollIntoView = () => undefined;
+    Element.prototype.scrollTo = () => undefined;
+    setActivePinia(createPinia());
+    mock = new MockCurioServer({ persist: false });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+  });
+
+  afterEach(() => {
+    useRunStore().disposeWs();
+    setTransportForTest(null);
+  });
+
+  it('WorkspaceHeader renders top-right single/dual toggle and disables dual mode on mobile', async () => {
+    const wrapper = mount(WorkspaceHeader, {
+      props: {
+        ancestorPath: [],
+        isMobile: false,
+        isSidebarCollapsed: false,
+        viewMode: 'single',
+        hasParentBranch: true,
+      },
+    });
+
+    const singleBtn = wrapper.get('[data-testid="view-mode-single"]');
+    const dualBtn = wrapper.get('[data-testid="view-mode-dual"]');
+    expect(singleBtn.attributes('aria-pressed')).toBe('true');
+    expect(dualBtn.attributes('disabled')).toBeUndefined();
+
+    await dualBtn.trigger('click');
+    expect(wrapper.emitted('update:viewMode')).toEqual([['dual']]);
+
+    await wrapper.setProps({ isMobile: true });
+    expect(wrapper.get('[data-testid="view-mode-dual"]').attributes('disabled')).toBeDefined();
+    wrapper.unmount();
+  });
+
+  it('persists workspaceViewMode preference and resets to single', () => {
+    const store1 = useSettingsStore();
+    expect(store1.localPrefs.workspaceViewMode).toBe('single');
+    store1.setWorkspaceViewMode('dual');
+    expect(store1.localPrefs.workspaceViewMode).toBe('dual');
+
+    setActivePinia(createPinia());
+    const store2 = useSettingsStore();
+    expect(store2.localPrefs.workspaceViewMode).toBe('dual');
+
+    store2.resetLocalPreferences();
+    expect(store2.localPrefs.workspaceViewMode).toBe('single');
+  });
+
+  it('supports switching to dual view, continuing questions in left parent pane without changing right pane, and branching from left pane onto right pane', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+    runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
+    runStore.initWs();
+
+    await settingsStore.init();
+    await settingsStore.confirmFirstUse();
+    const trees = await treeStore.fetchTrees();
+    const treeDetail = await treeStore.loadTree(trees[0].id);
+    const rootBranch = treeDetail.branches.find((b) => b.parent_branch_id === null)!;
+    const childBranch = treeDetail.branches.find((b) => b.parent_branch_id === rootBranch.id)!;
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        {
+          path: '/trees/:treeId/branches/:branchId',
+          name: 'branch',
+          component: BranchWorkspaceView,
+          props: true,
+        },
+      ],
+    });
+    await router.push({
+      name: 'branch',
+      params: { treeId: treeDetail.id, branchId: childBranch.id },
+    });
+    await router.isReady();
+
+    const wrapper = mount(BranchWorkspaceView, {
+      props: {
+        treeId: treeDetail.id,
+        branchId: childBranch.id,
+      },
+      global: {
+        plugins: [router],
+        stubs: {
+          Teleport: { template: '<div><slot /></div>' },
+        },
+        provide: {
+          workspaceActions: {
+            isMobile: ref(false),
+            isSidebarCollapsed: ref(false),
+            openSidebar: () => undefined,
+          },
+        },
+      },
+    });
+
+    await waitFor(() => Boolean(branchStore.branchesById[childBranch.id]));
+    expect(wrapper.find('[data-testid="branch-pane-single"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="branch-pane-parent"]').exists()).toBe(false);
+
+    // 1. 点击右上角「双层」切换按钮，左侧展示上一层父分支，右侧展示当前子分支
+    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    await waitFor(
+      () =>
+        wrapper.find('[data-testid="branch-pane-parent"]').exists() &&
+        Boolean(branchStore.branchesById[rootBranch.id]),
+    );
+
+    const parentPane = wrapper.get('[data-testid="branch-pane-parent"]');
+    const currentPane = wrapper.get('[data-testid="branch-pane-current"]');
+    expect(parentPane.attributes('data-branch-id')).toBe(rootBranch.id);
+    expect(currentPane.attributes('data-branch-id')).toBe(childBranch.id);
+
+    // 验证底部状态栏全局唯一（统一模型/思考强度与 5h/Week 额度），而上下文剩余在双层面板各自独立显示
+    expect(wrapper.findAll('[data-testid="workspace-status-bar"]')).toHaveLength(1);
+    const statusBar = wrapper.get('[data-testid="workspace-status-bar"]');
+    expect(wrapper.findAll('select[aria-label="选择模型"]')).toHaveLength(1);
+    expect(wrapper.findAll('select[aria-label="选择思考强度"]')).toHaveLength(1);
+    expect(statusBar.find('[data-testid="usage-item-five_hour"]').exists()).toBe(true);
+    expect(statusBar.find('[data-testid="usage-item-week"]').exists()).toBe(true);
+    expect(statusBar.find('[data-testid="usage-item-context"]').exists()).toBe(false);
+    expect(
+      parentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
+    ).toBe(rootBranch.id);
+    expect(
+      currentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
+    ).toBe(childBranch.id);
+
+    // 2. 在右侧来源栏点击「定位原文」时，不离开右侧当前对话，只触发左侧父分支定位
+    await currentPane.get('[data-testid="locate-source-in-parent"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.params.branchId).toBe(childBranch.id);
+
+    // 3. 在左侧上一层继续提问，右侧当前会话内容和路由保持不变
+    const parentTurnsBefore = branchStore.branchesById[rootBranch.id].turns.length;
+    const childTurnsBefore = branchStore.branchesById[childBranch.id].turns.length;
+
+    const parentTextarea = parentPane.get('textarea');
+    await parentTextarea.setValue('在上一层继续追问一个新问题');
+    const parentSendBtn = parentPane
+      .findAll('button')
+      .find((btn) => btn.text().includes('发送'));
+    expect(parentSendBtn).toBeDefined();
+    await parentSendBtn!.trigger('click');
+
+    await waitFor(
+      () => branchStore.branchesById[rootBranch.id].turns.length === parentTurnsBefore + 1,
+    );
+    expect(branchStore.currentBranchId).toBe(childBranch.id);
+    expect(wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id')).toBe(
+      childBranch.id,
+    );
+    expect(branchStore.branchesById[childBranch.id].turns.length).toBe(childTurnsBefore);
+
+    // 等待左侧生成任务结束，确保不会产生残留计时器
+    await waitFor(() => runStore.getActiveRunForBranch(rootBranch.id) === null);
+
+    // 4. 在左侧上一层划词开新分支：创建完成后路由切到新分支，右侧展示新对话，左侧保持原父分支
+    const rootFirstAnswer = branchStore.branchesById[rootBranch.id].turns[0].answer_versions[0];
+    const sampleText = rootFirstAnswer.normalized_text.slice(0, 8);
+    branchStore.setActiveSelection({
+      branchId: rootBranch.id,
+      anchor: {
+        message_version_id: rootFirstAnswer.id,
+        start_offset: 0,
+        end_offset: sampleText.length,
+        exact_text: sampleText,
+        prefix: '',
+        suffix: rootFirstAnswer.normalized_text.slice(sampleText.length, sampleText.length + 12),
+        normalization_version: 1,
+      },
+      rect: { top: 200, left: 200, width: 80, height: 20 },
+    });
+    await flushPromises();
+
+    // 点击划词浮条「深入学习 / 新建子分支」
+    const createTrigger = wrapper
+      .findAll('button')
+      .find((btn) => btn.text().includes('深入学习 / 新建子分支'));
+    expect(createTrigger).toBeDefined();
+    await createTrigger!.trigger('click');
+    await flushPromises();
+
+    expect(branchStore.childDrawer.open).toBe(true);
+    expect(branchStore.childDrawer.parentBranchId).toBe(rootBranch.id);
+
+    branchStore.updateChildDrawerField({
+      title: '左侧划词新分支',
+      question: '请详细解释这个概念',
+    });
+    await flushPromises();
+
+    const submitChildBtn = wrapper
+      .findAll('button')
+      .find((btn) => btn.text().includes('创建并提问'));
+    expect(submitChildBtn).toBeDefined();
+    await submitChildBtn!.trigger('click');
+
+    await waitFor(
+      () =>
+        typeof router.currentRoute.value.params.branchId === 'string' &&
+        router.currentRoute.value.params.branchId !== childBranch.id,
+    );
+
+    const createdBranchId = String(router.currentRoute.value.params.branchId);
+    await wrapper.setProps({ branchId: createdBranchId });
+    await waitFor(() => Boolean(branchStore.branchesById[createdBranchId]));
+
+    expect(wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id')).toBe(
+      createdBranchId,
+    );
+    expect(wrapper.get('[data-testid="branch-pane-parent"]').attributes('data-branch-id')).toBe(
+      rootBranch.id,
+    );
+
+    await waitFor(() => runStore.getActiveRunForBranch(createdBranchId) === null);
+    wrapper.unmount();
+  });
+
+  it('in dual-layer view, clicking 返回上一层 moves parent to right without jumping it and auto-locates grandparent source once on left', async () => {
+    const scrollIntoViewSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+    runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
+    runStore.initWs();
+
+    await settingsStore.init();
+    const trees = await treeStore.fetchTrees();
+    const treeDetail = await treeStore.loadTree(trees[0].id);
+    const grandParent = treeDetail.branches.find((b) => b.parent_branch_id === null)!;
+    const parentBranch = treeDetail.branches.find((b) => b.parent_branch_id === grandParent.id)!;
+    const childBranch = treeDetail.branches.find((b) => b.parent_branch_id === parentBranch.id)!;
+
+    // 开启双层视图，当前处于第 3 层（左：第 2 层 parentBranch，右：第 3 层 childBranch）
+    settingsStore.setWorkspaceViewMode('dual');
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        {
+          path: '/trees/:treeId/branches/:branchId',
+          name: 'branch',
+          component: BranchWorkspaceView,
+          props: true,
+        },
+      ],
+    });
+    await router.push({
+      name: 'branch',
+      params: { treeId: treeDetail.id, branchId: childBranch.id },
+    });
+    await router.isReady();
+
+    const wrapper = mount(BranchWorkspaceView, {
+      props: {
+        treeId: treeDetail.id,
+        branchId: childBranch.id,
+      },
+      global: {
+        plugins: [router],
+        stubs: {
+          Teleport: { template: '<div><slot /></div>' },
+        },
+        provide: {
+          workspaceActions: {
+            isMobile: ref(false),
+            isSidebarCollapsed: ref(false),
+            openSidebar: () => undefined,
+          },
+        },
+      },
+    });
+
+    await waitFor(
+      () =>
+        wrapper.find('[data-testid="branch-pane-parent"]').exists() &&
+        Boolean(branchStore.branchesById[parentBranch.id]) &&
+        Boolean(branchStore.branchesById[childBranch.id]),
+    );
+    scrollIntoViewSpy.mockClear();
+
+    // 第一次点击「返回上一层」：parentBranch 移到右侧不动，左侧切到 grandParent 并自动定位 parentBranch 的来源原文一次
+    const backBtn1 = wrapper
+      .get('[data-testid="branch-pane-current"]')
+      .findAll('button')
+      .find((b) => b.text().includes('返回上一层'));
+    expect(backBtn1).toBeDefined();
+    await backBtn1!.trigger('click');
+
+    await waitFor(() => router.currentRoute.value.params.branchId === parentBranch.id);
+    await wrapper.setProps({ branchId: parentBranch.id });
+    await waitFor(
+      () =>
+        wrapper.get('[data-testid="branch-pane-parent"]').attributes('data-branch-id') ===
+          grandParent.id && scrollIntoViewSpy.mock.calls.length === 1,
+    );
+
+    expect(wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id')).toBe(
+      parentBranch.id,
+    );
+    // 左侧再上一层（grandParent）自动定位并闪烁来源原文；右侧（parentBranch）不发生回跳闪烁
+    expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
+      true,
+    );
+    expect(wrapper.find('[data-testid="branch-pane-current"] .curio-anchor-flash').exists()).toBe(
+      false,
+    );
+    expect(branchStore.jumpHighlightTarget).toBeNull();
+
+    // 再次进入第 3 层并第二次点击「返回上一层」，左侧应再次定位一次、右侧仍保持不动
+    await router.push({
+      name: 'branch',
+      params: { treeId: treeDetail.id, branchId: childBranch.id },
+    });
+    await wrapper.setProps({ branchId: childBranch.id });
+    await waitFor(
+      () =>
+        wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id') ===
+        childBranch.id,
+    );
+    scrollIntoViewSpy.mockClear();
+
+    const backBtn2 = wrapper
+      .get('[data-testid="branch-pane-current"]')
+      .findAll('button')
+      .find((b) => b.text().includes('返回上一层'));
+    await backBtn2!.trigger('click');
+
+    await waitFor(() => router.currentRoute.value.params.branchId === parentBranch.id);
+    await wrapper.setProps({ branchId: parentBranch.id });
+    await waitFor(() => scrollIntoViewSpy.mock.calls.length === 1);
+    expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
+      true,
+    );
+    expect(wrapper.find('[data-testid="branch-pane-current"] .curio-anchor-flash').exists()).toBe(
+      false,
+    );
+
+    // 切回单层视图后点击「返回上一层」：仍按单层子跳父行为在主面板定位来源原文一次
+    settingsStore.setWorkspaceViewMode('single');
+    await flushPromises();
+    scrollIntoViewSpy.mockClear();
+
+    const singleBackBtn = wrapper
+      .get('[data-testid="branch-pane-single"]')
+      .findAll('button')
+      .find((b) => b.text().includes('返回上一层'));
+    await singleBackBtn!.trigger('click');
+
+    await waitFor(() => router.currentRoute.value.params.branchId === grandParent.id);
+    await wrapper.setProps({ branchId: grandParent.id });
+    await waitFor(() => scrollIntoViewSpy.mock.calls.length === 1);
+    expect(wrapper.find('[data-testid="branch-pane-single"] .curio-anchor-flash').exists()).toBe(
+      true,
+    );
+
+    wrapper.unmount();
+  });
+
+  it('auto-locates left parent source once when opening a node in dual view, or on first switch from single to dual without repeating on subsequent toggles', async () => {
+    const scrollIntoViewSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+    runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
+    runStore.initWs();
+
+    await settingsStore.init();
+    const trees = await treeStore.fetchTrees();
+    const treeDetail = await treeStore.loadTree(trees[0].id);
+    const rootBranch = treeDetail.branches.find((b) => b.parent_branch_id === null)!;
+    const childBranch = treeDetail.branches.find((b) => b.parent_branch_id === rootBranch.id)!;
+    const grandChildBranch = treeDetail.branches.find((b) => b.parent_branch_id === childBranch.id)!;
+
+    // 1. 以单层视图打开 childBranch：此时不触发左侧定位
+    settingsStore.setWorkspaceViewMode('single');
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        {
+          path: '/trees/:treeId/branches/:branchId',
+          name: 'branch',
+          component: BranchWorkspaceView,
+          props: true,
+        },
+      ],
+    });
+    await router.push({
+      name: 'branch',
+      params: { treeId: treeDetail.id, branchId: childBranch.id },
+    });
+    await router.isReady();
+
+    const wrapper = mount(BranchWorkspaceView, {
+      props: {
+        treeId: treeDetail.id,
+        branchId: childBranch.id,
+      },
+      global: {
+        plugins: [router],
+        stubs: {
+          Teleport: { template: '<div><slot /></div>' },
+        },
+        provide: {
+          workspaceActions: {
+            isMobile: ref(false),
+            isSidebarCollapsed: ref(false),
+            openSidebar: () => undefined,
+          },
+        },
+      },
+    });
+
+    await waitFor(() => Boolean(branchStore.branchesById[childBranch.id]));
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+    // 2. 打开该节点后第一次切换为双层视图：左侧自动定位来源原文一次
+    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    await waitFor(
+      () =>
+        wrapper.find('[data-testid="branch-pane-parent"]').exists() &&
+        scrollIntoViewSpy.mock.calls.length === 1,
+    );
+    expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
+      true,
+    );
+    expect(wrapper.find('[data-testid="branch-pane-current"] .curio-anchor-flash').exists()).toBe(
+      false,
+    );
+
+    // 3. 停留在同一节点切回单层再切回双层：不再重复触发左侧自动定位
+    scrollIntoViewSpy.mockClear();
+    await wrapper.get('[data-testid="view-mode-single"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="branch-pane-parent"]').exists()).toBe(false);
+
+    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    await waitFor(() => wrapper.find('[data-testid="branch-pane-parent"]').exists());
+    await new Promise((r) => setTimeout(r, 80));
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+    // 4. 在双层视图下打开另一个节点 grandChildBranch：左侧自动定位该新节点在父分支中的来源原文一次
+    scrollIntoViewSpy.mockClear();
+    await router.push({
+      name: 'branch',
+      params: { treeId: treeDetail.id, branchId: grandChildBranch.id },
+    });
+    await wrapper.setProps({ branchId: grandChildBranch.id });
+    await waitFor(
+      () =>
+        wrapper.get('[data-testid="branch-pane-parent"]').attributes('data-branch-id') ===
+          childBranch.id && scrollIntoViewSpy.mock.calls.length === 1,
+    );
+    expect(wrapper.find('[data-testid="branch-pane-parent"] .curio-anchor-flash').exists()).toBe(
+      true,
+    );
+    expect(wrapper.find('[data-testid="branch-pane-current"] .curio-anchor-flash').exists()).toBe(
+      false,
+    );
+
+    wrapper.unmount();
+  });
+});

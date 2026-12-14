@@ -3,13 +3,22 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown, Sparkles } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore, useRunStore } from '@/stores';
+import type { JumpHighlightTarget } from '@/stores/branch';
 import type { AnchorInput, AnchorRecord, BranchDetail, VersionLookupResponse } from '@/types/api';
 import MessageBubble from './MessageBubble.vue';
 
-const props = defineProps<{
-  branch: BranchDetail;
-  historicalView: VersionLookupResponse | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    branch: BranchDetail;
+    historicalView: VersionLookupResponse | null;
+    compact?: boolean;
+    paneRole?: 'primary' | 'parent';
+  }>(),
+  {
+    compact: false,
+    paneRole: 'primary',
+  },
+);
 
 const emit = defineEmits<{
   'jump-child': [branchId: string];
@@ -69,7 +78,9 @@ function handleScroll() {
   if (!el) return;
   autoStickBottom.value = isNearBottom(el);
   branchStore.setScrollTop(props.branch.id, el.scrollTop);
-  branchStore.clearActiveSelection();
+  if (branchStore.activeSelection?.branchId === props.branch.id) {
+    branchStore.clearActiveSelection();
+  }
 }
 
 function scrollToBottom(smooth = true) {
@@ -82,22 +93,42 @@ function scrollToBottom(smooth = true) {
   });
 }
 
+function matchesJumpTarget(target: JumpHighlightTarget | null, branchId: string): boolean {
+  if (!target || target.branchId !== branchId) return false;
+  const targetPane = target.targetPane ?? 'any';
+  return targetPane === 'any' || targetPane === props.paneRole;
+}
+
+// 收到指向当前面板的回跳定位时，暂停吸底避免 ResizeObserver 覆盖原文定位
+watch(
+  () => branchStore.jumpHighlightTarget,
+  (target) => {
+    if (matchesJumpTarget(target, props.branch.id)) {
+      autoStickBottom.value = false;
+    }
+  },
+  { immediate: true },
+);
+
 // 切换分支时恢复滚动位置
 watch(
   () => props.branch.id,
   (branchId) => {
     // 回跳时由目标气泡负责定位，不再同时恢复上次滚动位置。
-    if (branchStore.jumpHighlightTarget?.branchId === branchId) {
+    if (matchesJumpTarget(branchStore.jumpHighlightTarget, branchId)) {
       autoStickBottom.value = false;
       return;
     }
     void nextTick(() => {
       if (props.branch.id !== branchId) return;
+      if (matchesJumpTarget(branchStore.jumpHighlightTarget, branchId)) {
+        autoStickBottom.value = false;
+        return;
+      }
       const el = scrollContainer.value;
       if (!el) return;
-      const savedTop = branchStore.getScrollTop(branchId);
-      if (savedTop > 0) {
-        el.scrollTop = savedTop;
+      if (branchStore.hasSavedScrollTop(branchId)) {
+        el.scrollTop = branchStore.getScrollTop(branchId);
         autoStickBottom.value = isNearBottom(el);
       } else {
         el.scrollTop = el.scrollHeight;
@@ -136,7 +167,8 @@ onBeforeUnmount(() => observer?.disconnect());
   <div class="relative min-h-0 flex-1 overflow-hidden">
     <div
       ref="scrollContainer"
-      class="h-full overflow-y-auto px-4 py-5 sm:px-6"
+      class="h-full overflow-y-auto"
+      :class="compact ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
       @scroll="handleScroll"
     >
       <div ref="conversation" class="mx-auto w-full space-y-6 pb-8" style="max-width: var(--reading-max-width)">
@@ -152,6 +184,7 @@ onBeforeUnmount(() => observer?.disconnect());
             :can-regenerate="false"
             :is-last-turn="historicalView.subsequent_turns.length === 0"
             :is-historical-mode="true"
+            :pane-role="paneRole"
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
             @switch-version="emit('switch-version', $event)"
@@ -169,6 +202,7 @@ onBeforeUnmount(() => observer?.disconnect());
             :can-regenerate="false"
             :is-last-turn="idx === historicalView.subsequent_turns.length - 1"
             :is-historical-mode="true"
+            :pane-role="paneRole"
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
             @switch-version="emit('switch-version', $event)"
@@ -211,6 +245,7 @@ onBeforeUnmount(() => observer?.disconnect());
             :regenerate-disabled-reason="turn.regenerate_disabled_reason"
             :is-last-turn="idx === branch.turns.length - 1"
             :is-historical-mode="false"
+            :pane-role="paneRole"
             :active-run="
               activeRun && activeRun.message_id === turn.question_message_id ? activeRun : null
             "

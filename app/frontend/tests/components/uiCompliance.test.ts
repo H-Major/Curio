@@ -8,6 +8,7 @@ import SettingsModal from '@/components/modals/SettingsModal.vue';
 import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
+import ContextRemainingBadge from '@/components/workspace/ContextRemainingBadge.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { contrastRatio, deriveCustomAccentTokens, normalizeHexColor } from '@/lib/accentTheme';
@@ -75,6 +76,54 @@ describe('UI design spec self-check compliance', () => {
     expect(zeroCtx.attributes('data-level')).toBe('danger');
     expect(zeroCtx.get('[data-testid="usage-value"]').text()).toBe('0%');
     expect(zeroCtx.find('[role="progressbar"]').exists()).toBe(true);
+  });
+
+  it('ContextRemainingBadge renders circular ring states for normal, warning, danger, 0%, and unavailable', async () => {
+    const usageStore = useUsageStore();
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-ctx-normal',
+      generation: 1,
+      context: { seq: 1, remaining_percent: 68 },
+      quota: { pool_id: 'p1', seq: 1, five_hour_percent: 42, week_percent: 80 },
+    });
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-ctx-warn',
+      generation: 1,
+      context: { seq: 1, remaining_percent: 16 },
+      quota: { pool_id: 'p1', seq: 2, five_hour_percent: 42, week_percent: 80 },
+    });
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-ctx-zero',
+      generation: 1,
+      context: { seq: 1, remaining_percent: 0 },
+      quota: { pool_id: 'p1', seq: 3, five_hour_percent: 42, week_percent: 80 },
+    });
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-ctx-none',
+      generation: 1,
+      context: { seq: 1, remaining_percent: null },
+      quota: { pool_id: 'p1', seq: 4, five_hour_percent: 42, week_percent: 80 },
+    });
+
+    const wrapper = mount(ContextRemainingBadge, { props: { branchId: 'b-ctx-normal' } });
+    expect(wrapper.attributes('data-level')).toBe('normal');
+    expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('68%');
+    expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(true);
+
+    await wrapper.setProps({ branchId: 'b-ctx-warn' });
+    expect(wrapper.attributes('data-level')).toBe('warning');
+    expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('16%');
+
+    await wrapper.setProps({ branchId: 'b-ctx-zero' });
+    expect(wrapper.attributes('data-level')).toBe('danger');
+    expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('0%');
+    expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(true);
+
+    await wrapper.setProps({ branchId: 'b-ctx-none' });
+    expect(wrapper.attributes('data-level')).toBe('unavailable');
+    expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('暂不可用');
+    expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(false);
+    wrapper.unmount();
   });
 
   it('WorkspaceHeader shows full breadcrumb when depth <= 4 and collapses middle ancestors when depth > 4', async () => {

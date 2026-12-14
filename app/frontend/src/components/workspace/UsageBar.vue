@@ -2,9 +2,16 @@
 import { computed } from 'vue';
 import { useUsageStore } from '@/stores';
 
-const props = defineProps<{
-  branchId: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    branchId?: string | null;
+    showContext?: boolean;
+  }>(),
+  {
+    branchId: null,
+    showContext: true,
+  },
+);
 
 const usageStore = useUsageStore();
 
@@ -14,23 +21,29 @@ interface UsageMetric {
   percent: number | null;
 }
 
-const metrics = computed<UsageMetric[]>(() => [
-  {
-    key: 'context',
-    label: '上下文剩余',
-    percent: usageStore.getContextRemaining(props.branchId),
-  },
-  {
-    key: 'five_hour',
-    label: '5h 剩余',
-    percent: usageStore.quota.five_hour_percent,
-  },
-  {
-    key: 'week',
-    label: 'Week 剩余',
-    percent: usageStore.quota.week_percent,
-  },
-]);
+const metrics = computed<UsageMetric[]>(() => {
+  const list: UsageMetric[] = [];
+  if (props.showContext) {
+    list.push({
+      key: 'context',
+      label: '上下文剩余',
+      percent: usageStore.getContextRemaining(props.branchId),
+    });
+  }
+  list.push(
+    {
+      key: 'five_hour',
+      label: '5h 剩余',
+      percent: usageStore.quota.five_hour_percent,
+    },
+    {
+      key: 'week',
+      label: 'Week 剩余',
+      percent: usageStore.quota.week_percent,
+    },
+  );
+  return list;
+});
 
 function getLevel(percent: number | null): 'unavailable' | 'danger' | 'warning' | 'normal' {
   if (percent === null || percent === undefined || Number.isNaN(percent)) return 'unavailable';

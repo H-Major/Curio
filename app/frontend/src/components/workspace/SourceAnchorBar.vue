@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { ArrowUpLeft, ChevronDown, ChevronUp, Quote } from 'lucide-vue-next';
+import { ArrowUpLeft, ChevronDown, ChevronUp, LocateFixed, Quote } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import type { BranchSourceInfo } from '@/types/api';
 
-defineProps<{
-  source: BranchSourceInfo;
-}>();
+withDefaults(
+  defineProps<{
+    source: BranchSourceInfo;
+    showLocateInParent?: boolean;
+  }>(),
+  {
+    showLocateInParent: false,
+  },
+);
 
 const emit = defineEmits<{
   'jump-parent': [source: BranchSourceInfo];
+  'locate-parent': [source: BranchSourceInfo];
 }>();
 
 const expanded = ref(false);
@@ -33,6 +40,18 @@ const expanded = ref(false);
         >
           <ArrowUpLeft :size="13" :stroke-width="1.75" />
           返回上一层
+        </Button>
+        <Button
+          v-if="showLocateInParent"
+          class="shrink-0"
+          variant="ghost"
+          size="xs"
+          data-testid="locate-source-in-parent"
+          title="在左侧上一层中定位并高亮原选文"
+          @click="emit('locate-parent', source)"
+        >
+          <LocateFixed :size="13" :stroke-width="1.75" />
+          定位原文
         </Button>
         <div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs">
           <Quote :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--anchor-line)]" />

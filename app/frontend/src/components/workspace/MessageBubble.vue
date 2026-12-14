@@ -41,6 +41,7 @@ const props = withDefaults(
     isLastTurn?: boolean;
     isHistoricalMode?: boolean;
     activeRun?: RunSnapshot | null;
+    paneRole?: 'primary' | 'parent';
   }>(),
   {
     allVersions: () => [],
@@ -49,6 +50,7 @@ const props = withDefaults(
     isLastTurn: false,
     isHistoricalMode: false,
     activeRun: null,
+    paneRole: 'primary',
   },
 );
 
@@ -80,6 +82,8 @@ const renderedHtml = ref('');
 const copied = ref(false);
 const showDetails = ref(false);
 const degradedJumpAnchor = ref<AnchorRecord | null>(null);
+const activeFlashAnchorId = ref<string | null>(null);
+let flashClearTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 仅本次重新生成使用的临时模型/档位（不修改全局设置，对齐 PRD §5.8 AC-24）
 const regenModel = ref<string | null>(null);
@@ -154,9 +158,14 @@ let renderController: ThrottledRenderController | null = null;
 
 const pendingJump = computed(() => {
   const target = branchStore.jumpHighlightTarget;
-  return target?.branchId === props.branchId && target.versionId === props.version?.id
-    ? target
-    : null;
+  if (!target || target.branchId !== props.branchId || target.versionId !== props.version?.id) {
+    return null;
+  }
+  const targetPane = target.targetPane ?? 'any';
+  if (targetPane !== 'any' && targetPane !== props.paneRole) {
+    return null;
+  }
+  return target;
 });
 
 function syncHighlightsAndSeq() {
@@ -176,16 +185,27 @@ function syncHighlightsAndSeq() {
     const jump = pendingJump.value;
     const anchors = props.version.anchors;
     if (!jump && !anchors.length && !el.querySelector('.curio-anchor-mark')) return;
+    // 异步 Markdown 尚未完成首次渲染前，不提前消费回跳定位目标
+    if (jump && !renderedHtml.value && effectiveRawText.value.trim().length > 0) return;
 
-    const report = applyHighlightsToDom(el, anchors, { flashAnchorId: jump?.anchor.id });
+    const flashAnchorId = jump?.anchor.id ?? activeFlashAnchorId.value ?? undefined;
+    const report = applyHighlightsToDom(el, anchors, { flashAnchorId });
     if (!jump) return;
 
-    // 先消费这次显式回跳，避免同一帧的其他渲染回调再次滚动。
+    // 先消费这次显式回跳，避免同一帧的其他渲染回调再次滚动；
+    // 同时短暂保留闪烁锚点 ID，防止 Shiki/Mermaid 异步二次渲染抹掉闪烁高亮。
     branchStore.clearJumpHighlight();
     if (report.flashElement) {
       degradedJumpAnchor.value = null;
+      activeFlashAnchorId.value = jump.anchor.id;
+      if (flashClearTimer) clearTimeout(flashClearTimer);
+      flashClearTimer = setTimeout(() => {
+        activeFlashAnchorId.value = null;
+        flashClearTimer = null;
+      }, 1500);
       report.flashElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
+      activeFlashAnchorId.value = null;
       degradedJumpAnchor.value = jump.anchor;
       branchStore.setDegradedAnchorNotice(props.branchId, props.version.id, jump.anchor);
     }
@@ -214,6 +234,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (flashClearTimer) {
+    clearTimeout(flashClearTimer);
+    flashClearTimer = null;
+  }
   renderController?.dispose();
   renderController = null;
 });

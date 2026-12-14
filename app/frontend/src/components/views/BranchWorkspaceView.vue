@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { AlertCircle, Loader2 } from 'lucide-vue-next';
-import Button from '@/components/ui/Button.vue';
 import AnchorBranchesPopover from '@/components/workspace/AnchorBranchesPopover.vue';
+import BranchPane from '@/components/workspace/BranchPane.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
-import Composer from '@/components/workspace/Composer.vue';
-import HistoricalBanner from '@/components/workspace/HistoricalBanner.vue';
-import MessageList from '@/components/workspace/MessageList.vue';
 import SelectionPopover from '@/components/workspace/SelectionPopover.vue';
-import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
+import WorkspaceStatusBar from '@/components/workspace/WorkspaceStatusBar.vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore, useTreeStore } from '@/stores';
+import { clamp } from '@/lib/utils';
+import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
+import type { WorkspaceViewMode } from '@/stores/settings';
 import type { AnchorInput, AnchorRecord, BranchSourceInfo } from '@/types/api';
+
+const STORAGE_SPLIT_KEY = 'curiotree.dual.splitRatio';
+const MIN_SPLIT_RATIO = 30;
+const MAX_SPLIT_RATIO = 70;
+const DEFAULT_SPLIT_RATIO = 50;
 
 const props = defineProps<{
   treeId: string;
@@ -23,6 +26,7 @@ const props = defineProps<{
 const router = useRouter();
 const treeStore = useTreeStore();
 const branchStore = useBranchStore();
+const settingsStore = useSettingsStore();
 
 const workspaceActions = inject<{
   isMobile: { value: boolean };
@@ -31,15 +35,65 @@ const workspaceActions = inject<{
 }>('workspaceActions');
 
 const loadError = ref<string | null>(null);
+const parentLoadError = ref<string | null>(null);
+const autoLocatedLeftForVisit = ref(false);
+let leftLocateRequestSeq = 0;
 const anchorPopover = ref<{
   anchors: AnchorRecord[];
   rect: { top: number; left: number; width: number; height: number };
 } | null>(null);
 
+const splitContainerRef = ref<HTMLElement | null>(null);
+const statusBarRef = ref<InstanceType<typeof WorkspaceStatusBar> | null>(null);
+const isResizingSplit = ref(false);
+
+function loadInitialSplitRatio(): number {
+  if (typeof localStorage === 'undefined') return DEFAULT_SPLIT_RATIO;
+  const stored = localStorage.getItem(STORAGE_SPLIT_KEY);
+  if (stored === null) return DEFAULT_SPLIT_RATIO;
+  const raw = Number(stored);
+  return Number.isFinite(raw) ? clamp(raw, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO) : DEFAULT_SPLIT_RATIO;
+}
+
+const leftPanePercent = ref(loadInitialSplitRatio());
+
 const currentBranch = computed(() => branchStore.branchesById[props.branchId] ?? null);
 const ancestorPath = computed(() => treeStore.getAncestorPath(props.branchId));
-const historicalView = computed(() => branchStore.historicalViewByBranch[props.branchId] ?? null);
-const isHistorical = computed(() => Boolean(historicalView.value?.is_historical));
+const isMobile = computed(() => workspaceActions?.isMobile.value ?? false);
+const viewMode = computed<WorkspaceViewMode>(() => settingsStore.localPrefs.workspaceViewMode);
+
+const parentBranchId = computed<string | null>(() => {
+  const fromTree = treeStore.getBranchById(props.branchId)?.parent_branch_id ?? null;
+  if (fromTree) return fromTree;
+  return currentBranch.value?.parent_branch_id ?? null;
+});
+
+const isDualActive = computed<boolean>(
+  () => viewMode.value === 'dual' && !isMobile.value && Boolean(parentBranchId.value),
+);
+
+const visibleSelection = computed(() => {
+  const sel = branchStore.activeSelection;
+  if (!sel) return null;
+  const isVisibleBranch =
+    sel.branchId === props.branchId || (isDualActive.value && sel.branchId === parentBranchId.value);
+  if (!isVisibleBranch) return null;
+  if (branchStore.historicalViewByBranch[sel.branchId]?.is_historical) return null;
+  return sel;
+});
+
+async function loadParentBranch(targetParentId: string) {
+  parentLoadError.value = null;
+  try {
+    const alreadyCached = Boolean(branchStore.branchesById[targetParentId]);
+    await branchStore.loadBranch(targetParentId, {
+      silent: alreadyCached,
+      setCurrent: false,
+    });
+  } catch (err) {
+    parentLoadError.value = err instanceof Error ? err.message : '加载上一层分支失败';
+  }
+}
 
 async function syncRouteTarget(treeId: string, branchId: string) {
   loadError.value = null;
@@ -63,7 +117,7 @@ async function syncRouteTarget(treeId: string, branchId: string) {
       return;
     }
     treeStore.expandAncestors(branchId);
-    await branchStore.loadBranch(branchId);
+    await branchStore.loadBranch(branchId, { setCurrent: true });
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : '加载分支失败';
     // 若树或分支不存在则回退到首页
@@ -80,13 +134,69 @@ async function syncRouteTarget(treeId: string, branchId: string) {
   }
 }
 
+async function triggerAutoLocateLeft(branchId: string, source: BranchSourceInfo) {
+  const seq = ++leftLocateRequestSeq;
+  try {
+    const res = await branchStore.openVersionView(
+      source.anchor.message_version_id,
+      source.anchor,
+      { targetPane: 'parent' },
+    );
+    if (seq !== leftLocateRequestSeq || props.branchId !== branchId || !isDualActive.value) {
+      if (branchStore.jumpHighlightTarget?.branchId === res.branch_id) {
+        branchStore.clearJumpHighlight();
+      }
+    }
+  } catch {
+    // 自动定位失败时静默降级，不阻断正常阅读
+  }
+}
+
 watch(
   () => [props.treeId, props.branchId] as const,
   ([tId, bId]) => {
+    autoLocatedLeftForVisit.value = false;
+    leftLocateRequestSeq += 1;
     void syncRouteTarget(tId, bId);
   },
   { immediate: true },
 );
+
+watch(
+  [isDualActive, parentBranchId],
+  ([dual, parentId]) => {
+    if (dual && parentId) {
+      branchStore.setSecondaryBranch(parentId);
+      void loadParentBranch(parentId);
+    } else {
+      parentLoadError.value = null;
+      branchStore.setSecondaryBranch(null);
+    }
+  },
+  { immediate: true },
+);
+
+// 打开非根分支时若已处于双层视图，或打开后首次从单层切为双层视图，均在左侧自动定位该节点的来源原文一次；
+// 停留在同一节点反复切换单/双层时不再重复触发自动定位。
+watch(
+  [isDualActive, () => props.branchId, () => currentBranch.value?.source ?? null],
+  ([dual, bId, source]) => {
+    if (!dual || !source || autoLocatedLeftForVisit.value) return;
+    if (currentBranch.value?.id !== bId) return;
+    autoLocatedLeftForVisit.value = true;
+    void triggerAutoLocateLeft(bId, source);
+  },
+  { immediate: true },
+);
+
+function handleUpdateViewMode(mode: WorkspaceViewMode) {
+  settingsStore.setWorkspaceViewMode(mode);
+  if (mode === 'dual' && !isMobile.value && !parentBranchId.value) {
+    pushToast('已开启双层视图：当前为根分支，进入任意子分支后左侧将同步显示上一层', {
+      variant: 'info',
+    });
+  }
+}
 
 function navigateBranch(targetBranchId: string) {
   anchorPopover.value = null;
@@ -101,7 +211,22 @@ async function handleJumpToParent(source: BranchSourceInfo) {
   anchorPopover.value = null;
   branchStore.clearActiveSelection();
   try {
-    await branchStore.openVersionView(source.anchor.message_version_id, source.anchor);
+    const isDualMode = viewMode.value === 'dual' && !isMobile.value;
+    if (isDualMode) {
+      // 双层视图下点击「返回上一层」：原上一层移至右侧保持位置不动；
+      // 若其存在再上一层，新节点打开后由上方双层访问监听在左侧自动定位其来源原文一次
+      branchStore.clearJumpHighlight();
+      await router.push({
+        name: 'branch',
+        params: { treeId: props.treeId, branchId: source.parent_branch_id },
+      });
+      return;
+    }
+
+    // 单层视图下点击「返回上一层」：切至父分支并在主面板自动定位原选区一次
+    await branchStore.openVersionView(source.anchor.message_version_id, source.anchor, {
+      targetPane: 'primary',
+    });
     await router.push({
       name: 'branch',
       params: { treeId: props.treeId, branchId: source.parent_branch_id },
@@ -111,56 +236,39 @@ async function handleJumpToParent(source: BranchSourceInfo) {
   }
 }
 
-async function handleSwitchVersion(versionId: string) {
+async function handleLocateSourceInParent(source: BranchSourceInfo) {
+  anchorPopover.value = null;
+  branchStore.clearActiveSelection();
   try {
-    await branchStore.openVersionView(versionId);
+    await branchStore.openVersionView(source.anchor.message_version_id, source.anchor, {
+      targetPane: 'parent',
+    });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '加载版本失败', { variant: 'danger' });
-  }
-}
-
-async function handleRegenerate(payload: {
-  messageId: string;
-  answerVersionId: string;
-  model: string | null;
-  effort: string | null;
-}) {
-  try {
-    await branchStore.regenerateTurn(
-      props.branchId,
-      payload.messageId,
-      payload.answerVersionId,
-      { model: payload.model, effort: payload.effort },
-    );
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '重新生成失败', { variant: 'danger' });
-  }
-}
-
-async function handleRetryRun(runId: string) {
-  try {
-    await branchStore.retryRun(props.branchId, runId);
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '原样重试失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '定位原文失败', { variant: 'danger' });
   }
 }
 
 function handleValidSelection(payload: {
+  branchId: string;
   anchor: AnchorInput;
   rect: { top: number; left: number; width: number; height: number };
 }) {
   branchStore.setActiveSelection({
-    branchId: props.branchId,
+    branchId: payload.branchId,
     anchor: payload.anchor,
     rect: payload.rect,
   });
 }
 
 function handleOpenCreateDrawer() {
-  const sel = branchStore.activeSelection;
+  const sel = visibleSelection.value;
   if (!sel) return;
-  branchStore.openChildDrawer(props.branchId, sel.anchor);
+  branchStore.openChildDrawer(sel.branchId, sel.anchor);
   window.getSelection()?.removeAllRanges();
+}
+
+function handleFocusModelPicker() {
+  statusBarRef.value?.focusModelPicker();
 }
 
 function handleChildBranchCreated(result: { treeId: string; branchId: string; runId: string | null }) {
@@ -170,74 +278,129 @@ function handleChildBranchCreated(result: { treeId: string; branchId: string; ru
     params: { treeId: result.treeId || props.treeId, branchId: result.branchId },
   });
 }
+
+function startResizeSplit(event: MouseEvent) {
+  if (!isDualActive.value) return;
+  event.preventDefault();
+  isResizingSplit.value = true;
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+}
+
+function onSplitMouseMove(event: MouseEvent) {
+  if (!isResizingSplit.value || !splitContainerRef.value) return;
+  const rect = splitContainerRef.value.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = ((event.clientX - rect.left) / rect.width) * 100;
+  leftPanePercent.value = clamp(Math.round(ratio * 10) / 10, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+}
+
+function stopResizeSplit() {
+  if (!isResizingSplit.value) return;
+  isResizingSplit.value = false;
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(STORAGE_SPLIT_KEY, String(leftPanePercent.value));
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('mousemove', onSplitMouseMove);
+  window.addEventListener('mouseup', stopResizeSplit);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('mousemove', onSplitMouseMove);
+  window.removeEventListener('mouseup', stopResizeSplit);
+  branchStore.setSecondaryBranch(null);
+});
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <!-- 顶部面包屑导航 -->
+    <!-- 顶部面包屑导航 + 右上角单/双层视图切换 -->
     <WorkspaceHeader
       :ancestor-path="ancestorPath"
-      :is-mobile="workspaceActions?.isMobile.value ?? false"
+      :is-mobile="isMobile"
       :is-sidebar-collapsed="workspaceActions?.isSidebarCollapsed.value ?? false"
+      :view-mode="viewMode"
+      :has-parent-branch="Boolean(parentBranchId)"
       @open-sidebar="workspaceActions?.openSidebar()"
       @select-branch="navigateBranch"
+      @update:view-mode="handleUpdateViewMode"
     />
 
-    <!-- 子分支来源锚点栏 -->
-    <SourceAnchorBar
-      v-if="currentBranch?.source"
-      :source="currentBranch.source"
-      @jump-parent="handleJumpToParent"
-    />
+    <!-- 工作区主体：单层全宽 或 双层左右分栏（左：上一层，右：当前层） -->
+    <div ref="splitContainerRef" class="flex min-h-0 flex-1 overflow-hidden">
+      <template v-if="isDualActive && parentBranchId">
+        <div
+          class="flex min-h-0 shrink-0 flex-col overflow-hidden"
+          :style="{ width: `${leftPanePercent}%` }"
+        >
+          <BranchPane
+            :branch-id="parentBranchId"
+            role="parent"
+            :load-error="parentLoadError"
+            @jump-child="navigateBranch"
+            @jump-parent="handleJumpToParent"
+            @focus-branch="navigateBranch"
+            @open-anchor-popover="anchorPopover = $event"
+            @valid-selection="handleValidSelection"
+            @reload="loadParentBranch"
+            @focus-model-picker="handleFocusModelPicker"
+          />
+        </div>
 
-    <!-- 历史只读版本提示条 -->
-    <HistoricalBanner
-      v-if="isHistorical && historicalView"
-      :version-index="historicalView.version.version_index"
-      @return-current="branchStore.exitHistoricalView(branchId)"
-    />
+        <!-- 双层视图拖拽分栏手柄 (30% ~ 70%) -->
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整双层视图左右宽度"
+          data-testid="dual-split-handle"
+          class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
+          :class="
+            isResizingSplit ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
+          "
+          @mousedown="startResizeSplit"
+        />
 
-    <!-- 加载与错误兜底 -->
-    <div
-      v-if="branchStore.isLoadingBranch && !currentBranch"
-      class="flex flex-1 items-center justify-center gap-2 text-xs text-[var(--text-secondary)]"
-    >
-      <Loader2 :size="16" class="animate-spin text-[var(--accent-primary)]" />
-      正在加载对话脉络…
-    </div>
+        <BranchPane
+          :branch-id="branchId"
+          role="current"
+          :load-error="loadError"
+          :show-locate-in-parent="true"
+          @jump-child="navigateBranch"
+          @jump-parent="handleJumpToParent"
+          @locate-parent="handleLocateSourceInParent"
+          @open-anchor-popover="anchorPopover = $event"
+          @valid-selection="handleValidSelection"
+          @reload="syncRouteTarget(treeId, branchId)"
+          @focus-model-picker="handleFocusModelPicker"
+        />
+      </template>
 
-    <div
-      v-else-if="loadError && !currentBranch"
-      class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
-    >
-      <AlertCircle :size="24" class="text-[var(--status-danger)]" />
-      <p class="text-sm text-[var(--text-primary)]">{{ loadError }}</p>
-      <Button size="sm" variant="outline" @click="syncRouteTarget(treeId, branchId)">
-        重新加载
-      </Button>
-    </div>
-
-    <!-- 主对话流与底部输入区 -->
-    <template v-else-if="currentBranch">
-      <MessageList
-        :branch="currentBranch"
-        :historical-view="historicalView"
+      <BranchPane
+        v-else
+        :branch-id="branchId"
+        role="single"
+        :load-error="loadError"
         @jump-child="navigateBranch"
+        @jump-parent="handleJumpToParent"
         @open-anchor-popover="anchorPopover = $event"
         @valid-selection="handleValidSelection"
-        @switch-version="handleSwitchVersion"
-        @regenerate="handleRegenerate"
-        @retry="handleRetryRun"
+        @reload="syncRouteTarget(treeId, branchId)"
+        @focus-model-picker="handleFocusModelPicker"
       />
+    </div>
 
-      <!-- 历史只读态隐藏输入框，返回当前路径自动恢复草稿 -->
-      <Composer v-if="!isHistorical" :branch-id="branchId" />
-    </template>
+    <!-- 页面最底部统一状态栏：单双层视图共用同一套模型/思考强度选择与 5h/Week 额度显示 -->
+    <WorkspaceStatusBar ref="statusBarRef" />
 
-    <!-- 划词正上方浮条（靠近顶部自动翻转下方） -->
+    <!-- 划词正上方浮条（支持左侧上一层与右侧当前层任一有效选区） -->
     <SelectionPopover
-      v-if="branchStore.activeSelection && branchStore.activeSelection.branchId === branchId && !isHistorical"
-      :selection="branchStore.activeSelection"
+      v-if="visibleSelection"
+      :selection="visibleSelection"
       @create-child="handleOpenCreateDrawer"
       @dismiss="branchStore.clearActiveSelection()"
     />

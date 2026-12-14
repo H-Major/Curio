@@ -21,6 +21,7 @@ import type {
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type SendShortcut = 'enter' | 'ctrl_enter';
+export type WorkspaceViewMode = 'single' | 'dual';
 export { ACCENT_PRESETS, type AccentColorPreference, type AccentPresetId } from '@/lib/accentTheme';
 
 export interface LocalUiPreferences {
@@ -30,6 +31,7 @@ export interface LocalUiPreferences {
   fontSize: number;
   chatWidth: number;
   sendShortcut: SendShortcut;
+  workspaceViewMode: WorkspaceViewMode;
 }
 
 const PREFS_STORAGE_KEY = 'curiotree.ui.prefs.v1';
@@ -57,6 +59,7 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   fontSize: 15,
   chatWidth: 760,
   sendShortcut: 'enter',
+  workspaceViewMode: 'single',
 };
 
 function readLocalPrefs(): LocalUiPreferences {
@@ -90,6 +93,10 @@ function readLocalPrefs(): LocalUiPreferences {
         parsed.sendShortcut === 'ctrl_enter' || parsed.sendShortcut === 'enter'
           ? parsed.sendShortcut
           : DEFAULT_LOCAL_PREFS.sendShortcut,
+      workspaceViewMode:
+        parsed.workspaceViewMode === 'dual' || parsed.workspaceViewMode === 'single'
+          ? parsed.workspaceViewMode
+          : DEFAULT_LOCAL_PREFS.workspaceViewMode,
     };
   } catch {
     return { ...DEFAULT_LOCAL_PREFS };
@@ -199,6 +206,15 @@ export const useSettingsStore = defineStore('settings', () => {
   function setSendShortcut(shortcut: SendShortcut): void {
     localPrefs.value.sendShortcut = shortcut;
     persistLocalPrefs();
+  }
+
+  function setWorkspaceViewMode(mode: WorkspaceViewMode): void {
+    localPrefs.value.workspaceViewMode = mode;
+    persistLocalPrefs();
+  }
+
+  function toggleWorkspaceViewMode(): void {
+    setWorkspaceViewMode(localPrefs.value.workspaceViewMode === 'dual' ? 'single' : 'dual');
   }
 
   function resetLocalPreferences(): void {
@@ -485,6 +501,8 @@ export const useSettingsStore = defineStore('settings', () => {
     setFontSize,
     setChatWidth,
     setSendShortcut,
+    setWorkspaceViewMode,
+    toggleWorkspaceViewMode,
     resetLocalPreferences,
     getModelCapabilityById,
     isEffortValidForModel,
