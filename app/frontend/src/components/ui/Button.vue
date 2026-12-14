@@ -27,8 +27,8 @@ const buttonVariants = cva(
         sm: 'h-8 px-3 text-xs rounded-[var(--radius-md)]',
         md: 'h-9 px-3.5 text-sm rounded-[var(--radius-md)]',
         lg: 'h-10 px-4 text-sm rounded-[var(--radius-md)]',
-        icon: 'h-8 w-8 rounded-[var(--radius-md)]',
-        iconSm: 'h-7 w-7 rounded-[var(--radius-sm)]',
+        icon: 'h-8 w-8 shrink-0 rounded-[var(--radius-md)]',
+        iconSm: 'h-7 w-7 shrink-0 rounded-[var(--radius-sm)]',
       },
     },
     defaultVariants: {

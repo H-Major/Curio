@@ -33,7 +33,7 @@ try {
     $env:VITE_USE_MOCK = 'false'
     $env:VITE_API_BASE_URL = 'http://127.0.0.1:5173/api/v1'
     Write-Host "Starting CurioTree ($Provider)..."
-    $api = Start-Process -FilePath $uv -WorkingDirectory $backend -NoNewWindow -PassThru -ArgumentList 'run --locked python src/main.py'
+    $api = Start-Process -FilePath $uv -WorkingDirectory $backend -NoNewWindow -PassThru -ArgumentList 'run --locked python src/main.py --reload'
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
     while ($true) {
         if ($api.HasExited) { throw "Backend exited with code $($api.ExitCode)." }

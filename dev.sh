@@ -35,7 +35,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-setsid uv run python src/main.py &
+setsid uv run python src/main.py --reload &
 backend=$!
 services+=("$backend")
 # Wait for migrations and provider initialization before exposing the UI.

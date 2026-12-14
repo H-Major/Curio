@@ -6,12 +6,14 @@ interface Props {
   align?: 'left' | 'right';
   side?: 'bottom' | 'top';
   class?: string;
+  wrapperClass?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   align: 'left',
   side: 'bottom',
   class: '',
+  wrapperClass: '',
 });
 
 const open = ref(false);
@@ -52,8 +54,8 @@ defineExpose({ open, close, toggle });
 </script>
 
 <template>
-  <div ref="rootRef" class="relative inline-block">
-    <div @click="toggle">
+  <div ref="rootRef" :class="cn('relative inline-block', props.wrapperClass)">
+    <div class="w-full min-w-0" @click="toggle">
       <slot name="trigger" :open="open" />
     </div>
     <div

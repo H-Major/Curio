@@ -34,6 +34,25 @@ const collapsedMiddle = computed(() =>
 const tailNodes = computed(() =>
   shouldCollapse.value ? props.ancestorPath.slice(-2) : props.ancestorPath,
 );
+
+const effectiveViewMode = computed<WorkspaceViewMode>(() =>
+  props.isMobile ? 'single' : props.viewMode,
+);
+
+const viewModeToggleLabel = computed(() => {
+  if (props.isMobile) return '窄屏下自动使用单层视图';
+  if (effectiveViewMode.value === 'dual') {
+    return '当前：双层视图，点击切换为单层视图';
+  }
+  return props.hasParentBranch
+    ? '当前：单层视图，点击切换为双层视图（左侧查看上一层）'
+    : '当前：单层视图，点击切换为双层视图（进入子分支后左侧显示上一层）';
+});
+
+function toggleViewMode() {
+  if (props.isMobile) return;
+  emit('update:viewMode', effectiveViewMode.value === 'dual' ? 'single' : 'dual');
+}
 </script>
 
 <template>
@@ -156,52 +175,42 @@ const tailNodes = computed(() =>
       </template>
     </nav>
 
-    <!-- 页面右上角：单层 / 双层视图切换 -->
-    <div
-      role="group"
-      aria-label="单双层视图切换"
+    <!-- 页面右上角：单层 / 双层视图切换（纯图标，点击控件任意位置即切换） -->
+    <button
+      type="button"
       data-testid="view-mode-toggle"
-      class="inline-flex shrink-0 items-center rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5"
+      :data-view-mode="effectiveViewMode"
+      :aria-pressed="effectiveViewMode === 'dual'"
+      :disabled="isMobile"
+      :title="viewModeToggleLabel"
+      :aria-label="viewModeToggleLabel"
+      class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5 transition-colors hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-45"
+      @click="toggleViewMode"
     >
-      <button
-        type="button"
+      <span
         data-testid="view-mode-single"
-        :aria-pressed="viewMode === 'single' || isMobile"
-        title="单层视图：全宽专注当前对话"
-        class="inline-flex items-center gap-1 rounded-[calc(var(--radius-md)-2px)] px-2 py-1 text-xs font-medium transition-colors"
+        aria-hidden="true"
+        class="inline-flex h-6 w-6 items-center justify-center rounded-[calc(var(--radius-md)-2px)] transition-colors"
         :class="
-          viewMode === 'single' || isMobile
+          effectiveViewMode === 'single'
             ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            : 'text-[var(--text-secondary)]'
         "
-        @click="emit('update:viewMode', 'single')"
       >
-        <Square :size="13" :stroke-width="1.75" />
-        <span>单层</span>
-      </button>
-      <button
-        type="button"
+        <Square :size="14" :stroke-width="1.75" />
+      </span>
+      <span
         data-testid="view-mode-dual"
-        :aria-pressed="viewMode === 'dual' && !isMobile"
-        :disabled="isMobile"
-        :title="
-          isMobile
-            ? '窄屏下自动使用单层视图'
-            : hasParentBranch
-              ? '双层视图：左侧查看并操作上一层，右侧查看当前对话'
-              : '双层视图：进入子分支后左侧将同步显示上一层对话'
-        "
-        class="inline-flex items-center gap-1 rounded-[calc(var(--radius-md)-2px)] px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+        aria-hidden="true"
+        class="inline-flex h-6 w-6 items-center justify-center rounded-[calc(var(--radius-md)-2px)] transition-colors"
         :class="
-          viewMode === 'dual' && !isMobile
+          effectiveViewMode === 'dual'
             ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            : 'text-[var(--text-secondary)]'
         "
-        @click="emit('update:viewMode', 'dual')"
       >
-        <Columns2 :size="13" :stroke-width="1.75" />
-        <span>双层</span>
-      </button>
-    </div>
+        <Columns2 :size="14" :stroke-width="1.75" />
+      </span>
+    </button>
   </header>
 </template>

@@ -27,7 +27,7 @@ def failure(code, status):
     return JSONResponse(records.error(code), status_code=status)
 
 
-def build(cfg=None, provider=None):
+def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     cfg = cfg or Settings()
     db = Database(cfg)
     provider = provider or (
@@ -36,7 +36,7 @@ def build(cfg=None, provider=None):
     jobs = Scheduler(db, provider)
     hosts = {f"{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (cfg.port, 5173)}
     origins = {"http://" + host for host in hosts}
-    cookie = secrets.token_urlsafe(32)
+    cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg)
 
     @asynccontextmanager

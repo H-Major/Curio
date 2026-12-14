@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { AlertCircle, ArrowUpRight, Loader2 } from 'lucide-vue-next';
+import { AlertCircle, Loader2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore } from '@/stores';
+import { useBranchStore, useTreeStore } from '@/stores';
 import type { AnchorInput, AnchorRecord, BranchSourceInfo } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
@@ -46,8 +46,10 @@ const emit = defineEmits<{
 }>();
 
 const branchStore = useBranchStore();
+const treeStore = useTreeStore();
 
 const branch = computed(() => branchStore.branchesById[props.branchId] ?? null);
+const childBranches = computed(() => treeStore.childrenMap[props.branchId] ?? []);
 const isLoading = computed(() => branchStore.isBranchLoading(props.branchId));
 const historicalView = computed(() => branchStore.historicalViewByBranch[props.branchId] ?? null);
 const isHistorical = computed(() => Boolean(historicalView.value?.is_historical));
@@ -112,45 +114,21 @@ function handleValidSelection(payload: {
     :data-testid="`branch-pane-${role}`"
     :data-branch-id="branchId"
   >
-    <!-- 双层视图左侧上一层标识条（右侧当前分支不重复显示顶部层级行） -->
-    <div
-      v-if="role === 'parent'"
-      data-testid="parent-pane-header"
-      class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/55 px-3"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <span
-          class="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
-        >
-          上一层
-        </span>
-        <span
-          class="truncate text-xs font-medium text-[var(--text-primary)]"
-          :title="branch?.title ?? ''"
-        >
-          {{ branch?.title ?? '加载中…' }}
-        </span>
-      </div>
-      <Button
-        variant="ghost"
-        size="xs"
-        class="shrink-0"
-        data-testid="focus-parent-branch"
-        title="切换到该分支作为当前对话"
-        @click="emit('focus-branch', branchId)"
-      >
-        <ArrowUpRight :size="13" :stroke-width="1.75" />
-        进入此层
-      </Button>
-    </div>
-
-    <!-- 子分支来源锚点栏 -->
+    <!-- 面板顶部统一导航栏（左：返回/定位/悬停引文，中：节点名居中，右：子分支悬停控件） -->
     <SourceAnchorBar
-      v-if="branch?.source"
-      :source="branch.source"
+      v-if="branch || isDualPane"
+      :source="branch?.source ?? null"
+      :title="branch?.title ?? '加载中…'"
+      :prefix-badge="role === 'parent' ? '上一层' : role === 'current' ? '当前层' : ''"
+      :prefix-badge-tone="role === 'current' ? 'accent' : 'neutral'"
+      :clickable-title="role === 'parent'"
       :show-locate-in-parent="showLocateInParent"
+      :child-branches="childBranches"
+      :active-branch-id="branchStore.currentBranchId"
       @jump-parent="emit('jump-parent', $event)"
       @locate-parent="emit('locate-parent', $event)"
+      @select-child="emit('jump-child', $event)"
+      @focus-title="emit('focus-branch', branchId)"
     />
 
     <!-- 历史只读版本提示条 -->
