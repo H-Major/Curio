@@ -1,26 +1,33 @@
-import axios, { type AxiosInstance } from 'axios';
+import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
-import { ApiError, normalizeApiError } from './errors';
+import { ApiError, normalizeApiError, normalizeErrorCode } from './errors';
 import type {
+  ApiErrorPayload,
   ApprovalReplyRequest,
   ApprovalReplyResponse,
   AsyncRequestStatus,
+  AttachmentContextQuery,
   BackupRecord,
+  BranchAttachmentsResponse,
   BranchDetail,
   BranchPreview,
   CancelRunRequest,
   CapabilitiesResponse,
   CreateChildBranchAccepted,
   CreateChildBranchRequest,
+  CreateDraftRequest,
   CreateTreeRequest,
   CreateTreeResponse,
+  DraftRecord,
   GlobalSettings,
+  PatchDraftRequest,
   PatchGlobalSettingsRequest,
   RegenerateAccepted,
   RegenerateMessageRequest,
   RenameBranchResponse,
   RenameRequest,
   RenameTreeResponse,
+  ReserveUploadRequest,
   RestoreBackupRequest,
   RestoreBackupResponse,
   RetryRunAccepted,
@@ -30,9 +37,29 @@ import type {
   TreeDetail,
   TreeExportPayload,
   TreeSummary,
+  UploadRecord,
   UsageSnapshot,
   VersionLookupResponse,
 } from '@/types/api';
+
+export interface UploadMutationResult {
+  upload: UploadRecord;
+  draftRevision: number | null;
+}
+
+export interface UploadDeleteResult {
+  draftRevision: number | null;
+}
+
+export interface UploadContentOptions {
+  signal?: AbortSignal;
+  onProgress?: (loaded: number, total: number) => void;
+}
+
+export interface AttachmentContentResult {
+  blob: Blob;
+  contentType: string;
+}
 
 export interface CurioApiClient {
   listTrees(): Promise<TreeSummary[]>;
@@ -79,6 +106,62 @@ export interface CurioApiClient {
   listBackups(): Promise<BackupRecord[]>;
   createBackup(): Promise<BackupRecord>;
   restoreBackup(backupId: string, req: RestoreBackupRequest): Promise<RestoreBackupResponse>;
+
+  // 文件处理：草稿、三阶段分文件上传、授权清单与受控原件（接口设计 §6）
+  listBranchDrafts(branchId: string): Promise<DraftRecord[]>;
+  createBranchDraft(branchId: string, req: CreateDraftRequest): Promise<DraftRecord>;
+  getDraft(draftId: string): Promise<DraftRecord>;
+  patchDraft(draftId: string, req: PatchDraftRequest, draftRevision: number): Promise<DraftRecord>;
+  deleteDraft(draftId: string, draftRevision: number): Promise<void>;
+
+  reserveDraftUpload(
+    draftId: string,
+    uploadId: string,
+    req: ReserveUploadRequest,
+  ): Promise<UploadMutationResult>;
+  uploadDraftContent(
+    draftId: string,
+    uploadId: string,
+    file: Blob,
+    options?: UploadContentOptions,
+  ): Promise<UploadMutationResult>;
+  deleteDraftUpload(draftId: string, uploadId: string): Promise<UploadDeleteResult>;
+
+  getBranchAttachments(
+    branchId: string,
+    query?: AttachmentContextQuery,
+  ): Promise<BranchAttachmentsResponse>;
+  getAttachmentContent(
+    branchId: string,
+    attachmentId: string,
+    query?: AttachmentContextQuery,
+    signal?: AbortSignal,
+  ): Promise<AttachmentContentResult>;
+}
+
+function parseDraftRevisionHeader(
+  headers: Record<string, unknown> | undefined | null,
+): number | null {
+  if (!headers) return null;
+  const raw =
+    headers['x-draft-revision'] ?? headers['X-Draft-Revision'] ?? headers['X-DRAFT-REVISION'];
+  if (raw === undefined || raw === null) return null;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function buildAttachmentQueryParams(query?: AttachmentContextQuery): Record<string, string> {
+  if (!query) return {};
+  if ('version_id' in query && query.version_id) {
+    return { version_id: query.version_id };
+  }
+  if ('fork_version_id' in query && query.fork_version_id) {
+    return { fork_version_id: query.fork_version_id };
+  }
+  if ('draft_id' in query && query.draft_id) {
+    return { draft_id: query.draft_id };
+  }
+  return {};
 }
 
 function resolveApiBaseUrl(): string {
@@ -91,8 +174,10 @@ function resolveApiBaseUrl(): string {
 
 export class RealHttpClient implements CurioApiClient {
   private readonly http: AxiosInstance;
+  private readonly baseURL: string;
 
   constructor(baseURL = resolveApiBaseUrl()) {
+    this.baseURL = baseURL;
     this.http = axios.create({
       baseURL,
       timeout: 30_000,
@@ -101,6 +186,14 @@ export class RealHttpClient implements CurioApiClient {
       },
       withCredentials: true,
     });
+  }
+
+  private async requestWithResponse<T>(fn: () => Promise<AxiosResponse<T>>): Promise<AxiosResponse<T>> {
+    try {
+      return await fn();
+    } catch (err) {
+      throw normalizeApiError(err);
+    }
   }
 
   private async request<T>(fn: () => Promise<{ data: T }>): Promise<T> {
@@ -279,5 +372,232 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() =>
       this.http.post(`/backups/${encodeURIComponent(backupId)}/restore`, req),
     );
+  }
+
+  async listBranchDrafts(branchId: string): Promise<DraftRecord[]> {
+    const data = await this.request<DraftRecord[] | { drafts: DraftRecord[] }>(() =>
+      this.http.get(`/branches/${encodeURIComponent(branchId)}/drafts`),
+    );
+    return Array.isArray(data) ? data : (data.drafts ?? []);
+  }
+
+  createBranchDraft(branchId: string, req: CreateDraftRequest): Promise<DraftRecord> {
+    return this.request(() =>
+      this.http.post(`/branches/${encodeURIComponent(branchId)}/drafts`, req),
+    );
+  }
+
+  getDraft(draftId: string): Promise<DraftRecord> {
+    return this.request(() => this.http.get(`/drafts/${encodeURIComponent(draftId)}`));
+  }
+
+  patchDraft(draftId: string, req: PatchDraftRequest, draftRevision: number): Promise<DraftRecord> {
+    return this.request(() =>
+      this.http.patch(`/drafts/${encodeURIComponent(draftId)}`, req, {
+        headers: { 'If-Match': String(draftRevision) },
+      }),
+    );
+  }
+
+  async deleteDraft(draftId: string, draftRevision: number): Promise<void> {
+    await this.request(() =>
+      this.http.delete(`/drafts/${encodeURIComponent(draftId)}`, {
+        headers: { 'If-Match': String(draftRevision) },
+      }),
+    );
+  }
+
+  async reserveDraftUpload(
+    draftId: string,
+    uploadId: string,
+    req: ReserveUploadRequest,
+  ): Promise<UploadMutationResult> {
+    const res = await this.requestWithResponse<UploadRecord>(() =>
+      this.http.put(
+        `/drafts/${encodeURIComponent(draftId)}/uploads/${encodeURIComponent(uploadId)}`,
+        req,
+      ),
+    );
+    return {
+      upload: res.data,
+      draftRevision: parseDraftRevisionHeader(res.headers as Record<string, unknown>),
+    };
+  }
+
+  uploadDraftContent(
+    draftId: string,
+    uploadId: string,
+    file: Blob,
+    options: UploadContentOptions = {},
+  ): Promise<UploadMutationResult> {
+    return new Promise<UploadMutationResult>((resolve, reject) => {
+      if (options.signal?.aborted) {
+        reject(
+          new ApiError(0, {
+            code: 'UPLOAD_INTERRUPTED',
+            message: '上传已取消',
+            retryable: false,
+          }),
+        );
+        return;
+      }
+
+      const xhr = new XMLHttpRequest();
+      const url = `${this.baseURL}/drafts/${encodeURIComponent(draftId)}/uploads/${encodeURIComponent(uploadId)}/content`;
+
+      const cleanupAbort = () => {
+        options.signal?.removeEventListener('abort', onAbort);
+      };
+
+      const onAbort = () => {
+        xhr.abort();
+      };
+
+      if (options.signal) {
+        options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      xhr.upload.onprogress = (ev) => {
+        const total = ev.lengthComputable && ev.total > 0 ? ev.total : file.size;
+        options.onProgress?.(Math.min(ev.loaded, total), total);
+      };
+
+      xhr.onerror = () => {
+        cleanupAbort();
+        reject(
+          new ApiError(0, {
+            code: 'NETWORK_ERROR',
+            message: '上传连接中断，正在核对上传状态。',
+            retryable: true,
+          }),
+        );
+      };
+
+      xhr.onabort = () => {
+        cleanupAbort();
+        reject(
+          new ApiError(0, {
+            code: 'UPLOAD_INTERRUPTED',
+            message: '上传已取消',
+            retryable: false,
+          }),
+        );
+      };
+
+      xhr.onload = () => {
+        cleanupAbort();
+        const status = xhr.status;
+        const headerRevRaw = xhr.getResponseHeader('X-Draft-Revision');
+        const draftRevision =
+          headerRevRaw && Number.isInteger(Number(headerRevRaw)) && Number(headerRevRaw) > 0
+            ? Number(headerRevRaw)
+            : null;
+
+        let parsedBody: unknown = null;
+        if (xhr.responseText) {
+          try {
+            parsedBody = JSON.parse(xhr.responseText);
+          } catch {
+            parsedBody = null;
+          }
+        }
+
+        if (status >= 200 && status < 300 && parsedBody && typeof parsedBody === 'object') {
+          resolve({
+            upload: parsedBody as UploadRecord,
+            draftRevision,
+          });
+          return;
+        }
+
+        const errData = (parsedBody && typeof parsedBody === 'object'
+          ? parsedBody
+          : {}) as Partial<ApiErrorPayload>;
+        const code = normalizeErrorCode(errData.code, status);
+        reject(
+          new ApiError(status, {
+            code,
+            message:
+              typeof errData.message === 'string' && errData.message.trim().length > 0
+                ? errData.message
+                : '',
+            retryable: typeof errData.retryable === 'boolean' ? errData.retryable : status >= 500,
+            details: errData.details,
+          }),
+        );
+      };
+
+      xhr.open('PUT', url, true);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.send(file);
+    });
+  }
+
+  async deleteDraftUpload(draftId: string, uploadId: string): Promise<UploadDeleteResult> {
+    const res = await this.requestWithResponse<void>(() =>
+      this.http.delete(
+        `/drafts/${encodeURIComponent(draftId)}/uploads/${encodeURIComponent(uploadId)}`,
+      ),
+    );
+    return {
+      draftRevision: parseDraftRevisionHeader(res.headers as Record<string, unknown>),
+    };
+  }
+
+  getBranchAttachments(
+    branchId: string,
+    query?: AttachmentContextQuery,
+  ): Promise<BranchAttachmentsResponse> {
+    return this.request(() =>
+      this.http.get(`/branches/${encodeURIComponent(branchId)}/attachments`, {
+        params: buildAttachmentQueryParams(query),
+      }),
+    );
+  }
+
+  async getAttachmentContent(
+    branchId: string,
+    attachmentId: string,
+    query?: AttachmentContextQuery,
+    signal?: AbortSignal,
+  ): Promise<AttachmentContentResult> {
+    try {
+      const res = await this.http.get<Blob>(
+        `/branches/${encodeURIComponent(branchId)}/attachments/${encodeURIComponent(attachmentId)}/content`,
+        {
+          params: buildAttachmentQueryParams(query),
+          responseType: 'blob',
+          signal,
+        },
+      );
+      const rawType = res.headers?.['content-type'];
+      const contentType =
+        typeof rawType === 'string' && rawType.trim()
+          ? rawType.split(';')[0].trim().toLowerCase()
+          : res.data.type || 'application/octet-stream';
+      return {
+        blob: res.data,
+        contentType,
+      };
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text) as Partial<ApiErrorPayload>;
+          const status = err.response.status;
+          const code = normalizeErrorCode(parsed.code, status);
+          throw new ApiError(status, {
+            code,
+            message: typeof parsed.message === 'string' ? parsed.message : '',
+            retryable: typeof parsed.retryable === 'boolean' ? parsed.retryable : status >= 500,
+            details: parsed.details,
+          });
+        } catch (inner) {
+          if (inner instanceof ApiError) throw inner;
+        }
+      }
+      throw normalizeApiError(err);
+    }
   }
 }

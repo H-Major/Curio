@@ -1,0 +1,279 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import {
+  AlertTriangle,
+  Check,
+  FolderOpen,
+  Loader2,
+  RotateCcw,
+  Star,
+  X,
+} from 'lucide-vue-next';
+import Tooltip from '@/components/ui/Tooltip.vue';
+import {
+  extractFileExtension,
+  formatFileSize,
+  truncateFilenameMiddle,
+  type ClientUploadStatus,
+} from '@/engine/attachmentRules';
+import { formatErrorDisplay } from '@/lib/errorMessages';
+import type { ApiErrorPayload, Attachment } from '@/types/api';
+import AttachmentTypeIcon from './AttachmentTypeIcon.vue';
+
+const props = withDefaults(
+  defineProps<{
+    mode: 'draft' | 'submitted';
+    name: string;
+    sizeBytes: number;
+    extension?: string;
+    state?: ClientUploadStatus;
+    progress?: number;
+    justCompleted?: boolean;
+    hasLocalFile?: boolean;
+    attachment?: Attachment | null;
+    error?: ApiErrorPayload | null;
+    focused?: boolean;
+    disabled?: boolean;
+    compact?: boolean;
+  }>(),
+  {
+    extension: '',
+    state: 'ready',
+    progress: 0,
+    justCompleted: false,
+    hasLocalFile: false,
+    attachment: null,
+    error: null,
+    focused: false,
+    disabled: false,
+    compact: false,
+  },
+);
+
+const emit = defineEmits<{
+  preview: [rect: { top: number; left: number; width: number; height: number }];
+  remove: [];
+  retry: [];
+  reselect: [file: File];
+  'toggle-focus': [];
+}>();
+
+const chipRef = ref<HTMLElement | null>(null);
+const reselectInputRef = ref<HTMLInputElement | null>(null);
+
+const resolvedExt = computed(() => props.extension || props.attachment?.extension || extractFileExtension(props.name));
+const displayName = computed(() => truncateFilenameMiddle(props.name, props.compact ? 22 : 28));
+const sizeLabel = computed(() => formatFileSize(props.sizeBytes));
+const isMissing = computed(() => props.attachment?.availability === 'missing');
+const isFailed = computed(() => props.mode === 'draft' && props.state === 'failed');
+const isUploading = computed(
+  () => props.mode === 'draft' && (props.state === 'uploading' || props.state === 'confirming'),
+);
+const isQueued = computed(
+  () => props.mode === 'draft' && (props.state === 'queued_local' || props.state === 'reserved'),
+);
+const isReady = computed(() => props.mode === 'draft' && props.state === 'ready');
+
+const canPreview = computed(() => {
+  if (isMissing.value) return false;
+  if (props.mode === 'submitted') return Boolean(props.attachment);
+  return isReady.value && Boolean(props.attachment);
+});
+
+const statusText = computed(() => {
+  if (isMissing.value) return '原件缺失';
+  if (props.mode === 'submitted') return '已附带';
+  if (props.state === 'queued_local' || props.state === 'reserved') return '等待上传';
+  if (props.state === 'uploading') return `${Math.max(0, Math.min(100, props.progress))}%`;
+  if (props.state === 'confirming') return '正在确认';
+  if (props.state === 'failed') return formatErrorDisplay(props.error) || '上传失败';
+  return props.justCompleted ? '已就绪' : '';
+});
+
+function handleCardClick() {
+  if (!canPreview.value) return;
+  const rect = chipRef.value?.getBoundingClientRect();
+  emit(
+    'preview',
+    rect
+      ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
+      : { top: 200, left: 200, width: 180, height: 42 },
+  );
+}
+
+function handleReselectClick() {
+  reselectInputRef.value?.click();
+}
+
+function handleReselectChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) {
+    emit('reselect', file);
+  }
+}
+</script>
+
+<template>
+  <div
+    ref="chipRef"
+    data-testid="attachment-chip"
+    :data-mode="mode"
+    :data-state="mode === 'submitted' ? (isMissing ? 'missing' : 'attached') : state"
+    class="group relative inline-flex max-w-full min-w-0 items-center gap-2 overflow-hidden rounded-[var(--radius-md)] border px-2.5 py-1.5 text-left transition-colors duration-150"
+    :class="[
+      isFailed || isMissing
+        ? 'border-[var(--status-danger)]/60 bg-[var(--status-danger-soft)]/50'
+        : focused
+          ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary-soft)]/50'
+          : 'border-[var(--border-default)] bg-[var(--bg-surface)]',
+      canPreview
+        ? 'cursor-pointer hover:border-[var(--accent-primary)]/70 focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/35'
+        : '',
+      compact ? 'max-w-[220px]' : 'max-w-[268px]',
+    ]"
+    :tabindex="canPreview ? 0 : undefined"
+    :role="canPreview ? 'button' : undefined"
+    :aria-label="
+      canPreview
+        ? `预览附件 ${name}（${sizeLabel}）`
+        : `附件 ${name}（${sizeLabel}${statusText ? `，${statusText}` : ''}）`
+    "
+    @click="handleCardClick"
+    @keydown.enter.self.prevent="handleCardClick"
+    @keydown.space.self.prevent="handleCardClick"
+  >
+    <AttachmentTypeIcon :extension="resolvedExt" :size="15" />
+
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-1.5">
+        <Tooltip :text="name" position="top" :disabled="displayName === name">
+          <span class="block truncate text-xs font-medium text-[var(--text-primary)]">
+            {{ displayName }}
+          </span>
+        </Tooltip>
+
+        <Check
+          v-if="isReady && justCompleted && !isMissing"
+          :size="12"
+          :stroke-width="2.2"
+          data-testid="upload-just-completed-tick"
+          class="shrink-0 text-[var(--status-success)] transition-transform duration-150 motion-reduce:transition-none"
+          aria-label="上传就绪"
+        />
+        <Loader2
+          v-else-if="isUploading"
+          :size="12"
+          :stroke-width="2"
+          class="shrink-0 animate-spin text-[var(--accent-primary)] motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <AlertTriangle
+          v-else-if="isFailed || isMissing"
+          :size="12"
+          :stroke-width="2"
+          class="shrink-0 text-[var(--status-danger)]"
+          aria-hidden="true"
+        />
+      </div>
+
+      <div class="mt-0.5 flex items-center gap-1.5 text-[10px] leading-tight">
+        <span class="shrink-0 tabular-nums text-[var(--text-muted)]">{{ sizeLabel }}</span>
+        <span
+          v-if="statusText"
+          class="truncate"
+          :class="
+            isFailed || isMissing
+              ? 'font-medium text-[var(--status-danger)]'
+              : mode === 'submitted'
+                ? 'text-[var(--text-secondary)]'
+                : isReady && justCompleted
+                  ? 'text-[var(--status-success)]'
+                  : isQueued
+                    ? 'text-[var(--text-muted)]'
+                    : 'text-[var(--accent-primary)]'
+          "
+          :title="statusText"
+        >
+          · {{ statusText }}
+        </span>
+      </div>
+    </div>
+
+    <!-- 草稿模式操作区：重点点名 / 失败重试或重选 / 移除 -->
+    <div v-if="mode === 'draft'" class="flex shrink-0 items-center gap-0.5" @click.stop>
+      <button
+        v-if="isReady && !isMissing && !disabled"
+        type="button"
+        data-testid="attachment-toggle-focus"
+        class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        :class="
+          focused
+            ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
+            : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+        "
+        :title="focused ? '取消本轮重点' : '设为本轮重点资料'"
+        :aria-label="focused ? `取消 ${name} 本轮重点` : `将 ${name} 设为本轮重点`"
+        @click="emit('toggle-focus')"
+      >
+        <Star :size="12" :stroke-width="1.8" :class="focused ? 'fill-current' : ''" />
+      </button>
+
+      <template v-if="isFailed && !disabled">
+        <button
+          v-if="hasLocalFile"
+          type="button"
+          data-testid="attachment-retry"
+          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-1 text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          :aria-label="`重试上传 ${name}`"
+          @click="emit('retry')"
+        >
+          <RotateCcw :size="11" :stroke-width="1.8" />
+          重试
+        </button>
+        <button
+          v-else
+          type="button"
+          data-testid="attachment-reselect"
+          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-1 text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          :aria-label="`重新选择替换 ${name}`"
+          @click="handleReselectClick"
+        >
+          <FolderOpen :size="11" :stroke-width="1.8" />
+          重新选择
+        </button>
+        <input
+          ref="reselectInputRef"
+          type="file"
+          class="hidden"
+          @change="handleReselectChange"
+        />
+      </template>
+
+      <button
+        v-if="!disabled"
+        type="button"
+        data-testid="attachment-remove"
+        class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        :title="isUploading || isQueued ? '取消并移除' : '移除附件'"
+        :aria-label="`移除 ${name}`"
+        @click="emit('remove')"
+      >
+        <X :size="12" :stroke-width="1.9" />
+      </button>
+    </div>
+
+    <!-- 底部真实上传进度条（仅 uploading / confirming 显示） -->
+    <div
+      v-if="isUploading"
+      class="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--border-default)]"
+      aria-hidden="true"
+    >
+      <div
+        class="h-full bg-[var(--accent-primary)] transition-[width] duration-120 motion-reduce:transition-none"
+        :style="{ width: `${Math.max(0, Math.min(100, progress))}%` }"
+      />
+    </div>
+  </div>
+</template>

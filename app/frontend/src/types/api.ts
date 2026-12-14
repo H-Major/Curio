@@ -17,6 +17,24 @@ export type ApiErrorCode =
   | 'SUMMARY_FAILED'
   | 'PERMISSION_DENIED'
   | 'NOT_FOUND'
+  | 'DRAFT_CONFLICT'
+  | 'DRAFT_LOCKED'
+  | 'UPLOAD_CONFLICT'
+  | 'ATTACHMENT_NOT_READY'
+  | 'ATTACHMENT_MISSING'
+  | 'FILE_TOO_LARGE'
+  | 'UNSUPPORTED_FILE_TYPE'
+  | 'PREVIEW_UNAVAILABLE'
+  | 'TOO_MANY_FILES'
+  | 'EMPTY_FILE'
+  | 'INVALID_FILE'
+  | 'ENCRYPTED_FILE'
+  | 'SIZE_MISMATCH'
+  | 'INVALID_ATTACHMENT_INPUT'
+  | 'INVALID_BACKUP'
+  | 'FILE_READER_UNAVAILABLE'
+  | 'STORAGE_FULL'
+  | 'UPLOAD_INTERRUPTED'
   | 'NETWORK_ERROR'
   | 'UNKNOWN_ERROR';
 
@@ -148,6 +166,7 @@ export interface RunSnapshot {
   model: string | null;
   effort: string | null;
   updated_at: string;
+  question_files?: QuestionFiles;
 }
 
 export interface MessageVersionDetail {
@@ -178,6 +197,7 @@ export interface BranchTurn {
   regenerate_disabled_reason: string | null;
   active_answer_version_id: string | null;
   answer_versions: MessageVersionDetail[];
+  question_files?: QuestionFiles;
 }
 
 export interface BranchSourceInfo {
@@ -227,6 +247,7 @@ export interface HistoricalTurn {
   question_text: string;
   question_created_at: string;
   answer_version: MessageVersionDetail | null;
+  question_files?: QuestionFiles;
 }
 
 export interface VersionLookupResponse {
@@ -238,6 +259,7 @@ export interface VersionLookupResponse {
   question_text: string | null;
   question_created_at: string | null;
   subsequent_turns: HistoricalTurn[];
+  question_files?: QuestionFiles;
 }
 
 export interface CreateChildBranchRequest {
@@ -247,6 +269,10 @@ export interface CreateChildBranchRequest {
   question: string;
   model: string | null;
   effort: string | null;
+  draft_id?: string;
+  draft_revision?: number;
+  attachment_ids?: string[];
+  focus_attachment_ids?: string[];
 }
 
 export interface CreateChildBranchAccepted {
@@ -270,6 +296,10 @@ export interface SubmitQuestionRequest {
   tip_version_id: string | null;
   model: string | null;
   effort: string | null;
+  draft_id?: string;
+  draft_revision?: number;
+  attachment_ids?: string[];
+  focus_attachment_ids?: string[];
 }
 
 export interface SubmitQuestionAccepted {
@@ -330,6 +360,111 @@ export interface EffortOption {
   label: string;
 }
 
+export interface ModelFilesCapability {
+  vision: boolean;
+  native_image_extensions: string[];
+  readable_extensions: string[];
+}
+
+export interface FilesCapability {
+  enabled: boolean;
+  max_new_files: number;
+  max_file_bytes: number;
+  reader_ready: boolean;
+  ocr_ready: boolean;
+  read_events: boolean;
+  extensions: string[];
+  source_extensions: string[];
+}
+
+export type AttachmentAvailability = 'available' | 'missing';
+export type AttachmentPreviewKind = 'image' | 'text' | 'pdf' | 'none';
+
+export interface Attachment {
+  attachment_id: string;
+  name: string;
+  extension: string;
+  media_type: string;
+  size_bytes: number;
+  availability: AttachmentAvailability;
+  preview_kind: AttachmentPreviewKind;
+}
+
+export interface QuestionFiles {
+  question_version_id: string;
+  attachments: Attachment[];
+  focus_attachment_ids: string[];
+}
+
+export type DraftKind = 'question' | 'child';
+export type UploadState = 'reserved' | 'uploading' | 'ready' | 'failed';
+
+export interface UploadRecord {
+  upload_id: string;
+  name: string;
+  size_bytes: number;
+  state: UploadState;
+  attachment: Attachment | null;
+  error: ApiErrorPayload | null;
+}
+
+export interface DraftRecord {
+  draft_id: string;
+  branch_id: string;
+  kind: DraftKind;
+  anchor: AnchorInput | null;
+  question: string;
+  title: string;
+  model: string | null;
+  effort: string | null;
+  focus_attachment_ids: string[];
+  uploads: UploadRecord[];
+  draft_revision: number;
+  updated_at: string;
+  preparing_request_id: string | null;
+  is_stale: boolean;
+}
+
+export interface CreateDraftRequest {
+  kind: DraftKind;
+  anchor: AnchorInput | null;
+}
+
+export interface PatchDraftRequest {
+  question?: string;
+  title?: string;
+  model?: string | null;
+  effort?: string | null;
+  focus_attachment_ids?: string[];
+}
+
+export interface ReserveUploadRequest {
+  name: string;
+  size_bytes: number;
+}
+
+export type MaterialOrigin = 'new' | 'inherited';
+
+export interface MaterialRecord extends Attachment {
+  origin: MaterialOrigin;
+  source_branch_id: string;
+  source_question_message_id: string;
+  source_question_version_id: string;
+}
+
+export interface BranchAttachmentsResponse {
+  branch_id: string;
+  tip_version_id: string | null;
+  items: MaterialRecord[];
+  available_count: number;
+}
+
+export type AttachmentContextQuery =
+  | { version_id: string; fork_version_id?: never; draft_id?: never }
+  | { fork_version_id: string; version_id?: never; draft_id?: never }
+  | { draft_id: string; version_id?: never; fork_version_id?: never }
+  | { version_id?: undefined; fork_version_id?: undefined; draft_id?: undefined };
+
 export interface ModelCapability {
   id: string;
   label: string;
@@ -337,6 +472,7 @@ export interface ModelCapability {
   efforts: EffortOption[];
   effort_disabled_reason?: string | null;
   available: boolean;
+  files?: ModelFilesCapability;
 }
 
 export interface CapabilitiesResponse {
@@ -352,6 +488,7 @@ export interface CapabilitiesResponse {
     five_hour: boolean;
     week: boolean;
   };
+  files?: FilesCapability;
   checked_at: string;
 }
 
@@ -375,6 +512,16 @@ export interface UsageSnapshot {
   quota: QuotaUsage;
 }
 
+export interface TreeExportVersion {
+  id: string;
+  message_id: string;
+  role: 'user' | 'assistant';
+  version_index: number;
+  raw_text: string;
+  created_at: string;
+  question_files?: QuestionFiles;
+}
+
 export interface TreeExportPayload {
   export_version: number;
   exported_at: string;
@@ -385,8 +532,11 @@ export interface TreeExportPayload {
     title: string;
     source_anchor: AnchorRecord | null;
     turns: BranchTurn[];
+    versions?: TreeExportVersion[];
   }>;
 }
+
+export type BackupFormat = 'sqlite_v1' | 'bundle_v2';
 
 export interface BackupRecord {
   id: string;
@@ -396,6 +546,9 @@ export interface BackupRecord {
   tree_count: number;
   branch_count: number;
   size_bytes: number;
+  format?: BackupFormat;
+  attachment_count?: number;
+  missing_count?: number;
   note?: string | null;
 }
 
@@ -407,4 +560,6 @@ export interface RestoreBackupResponse {
   restored_backup_id: string;
   restored_at: string;
   tree_count: number;
+  attachment_count?: number;
+  missing_count?: number;
 }

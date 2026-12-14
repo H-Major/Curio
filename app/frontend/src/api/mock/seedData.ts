@@ -7,9 +7,12 @@ import {
 } from '@/engine/textModel';
 import type {
   AnchorRecord,
+  AttachmentAvailability,
+  AttachmentPreviewKind,
   BackupRecord,
   BranchNodeSummary,
   CapabilitiesResponse,
+  DraftRecord,
   GlobalSettings,
   HistoricalTurn,
   MessageVersionDetail,
@@ -17,6 +20,31 @@ import type {
   TreeSummary,
   UsageSnapshot,
 } from '@/types/api';
+
+export interface MockBlobRecord {
+  id: string;
+  size_bytes: number;
+  media_type: string;
+  availability: AttachmentAvailability;
+  text_content?: string;
+  base64_content?: string;
+}
+
+export interface MockAttachmentRecord {
+  attachment_id: string;
+  blob_id: string;
+  name: string;
+  extension: string;
+  media_type: string;
+  size_bytes: number;
+  preview_kind: AttachmentPreviewKind;
+  created_at: string;
+}
+
+export interface MockQuestionFilesRecord {
+  attachment_ids: string[];
+  focus_attachment_ids: string[];
+}
 
 export interface MockTurnRecord {
   question_message_id: string;
@@ -63,6 +91,10 @@ export interface MockDbState {
   };
   settings: GlobalSettings;
   capabilities: CapabilitiesResponse;
+  blobs: Record<string, MockBlobRecord>;
+  attachments: Record<string, MockAttachmentRecord>;
+  drafts: Record<string, DraftRecord>;
+  question_files_by_qv: Record<string, MockQuestionFilesRecord>;
   backups: Array<{
     record: BackupRecord;
     snapshot: Omit<MockDbState, 'backups'>;
@@ -131,6 +163,32 @@ function makeVersion(params: {
   };
 }
 
+const ALL_TARGET_FILE_EXTENSIONS = [
+  'txt',
+  'md',
+  'json',
+  'xml',
+  'yaml',
+  'yml',
+  'csv',
+  'tsv',
+  'xlsx',
+  'xls',
+  'docx',
+  'doc',
+  'pptx',
+  'ppt',
+  'pdf',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'py',
+  'ts',
+];
+
+const NATIVE_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
+
 export function createDefaultCapabilities(): CapabilitiesResponse {
   return {
     connection_status: 'connected',
@@ -151,6 +209,11 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
         ],
         effort_disabled_reason: null,
         available: true,
+        files: {
+          vision: true,
+          native_image_extensions: [...NATIVE_IMAGE_EXTENSIONS],
+          readable_extensions: [...ALL_TARGET_FILE_EXTENSIONS],
+        },
       },
       {
         id: 'gpt-5.4',
@@ -163,6 +226,11 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
         ],
         effort_disabled_reason: null,
         available: true,
+        files: {
+          vision: true,
+          native_image_extensions: [...NATIVE_IMAGE_EXTENSIONS],
+          readable_extensions: [...ALL_TARGET_FILE_EXTENSIONS],
+        },
       },
       {
         id: 'codex-mini-fast',
@@ -171,6 +239,26 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
         efforts: [],
         effort_disabled_reason: '该模型不支持调节思考强度，将按模型默认行为运行。',
         available: true,
+        files: {
+          vision: false,
+          native_image_extensions: [],
+          readable_extensions: [
+            'txt',
+            'md',
+            'json',
+            'xml',
+            'yaml',
+            'yml',
+            'csv',
+            'tsv',
+            'py',
+            'ts',
+            'pdf',
+            'docx',
+            'pptx',
+            'xlsx',
+          ],
+        },
       },
       {
         id: 'gpt-legacy-offline',
@@ -179,12 +267,27 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
         efforts: [{ value: 'medium', label: '中（Medium）' }],
         effort_disabled_reason: null,
         available: false,
+        files: {
+          vision: false,
+          native_image_extensions: [],
+          readable_extensions: [],
+        },
       },
     ],
     supported_usage_fields: {
       context: true,
       five_hour: true,
       week: true,
+    },
+    files: {
+      enabled: true,
+      max_new_files: 10,
+      max_file_bytes: 104_857_600,
+      reader_ready: true,
+      ocr_ready: true,
+      read_events: false,
+      extensions: [...ALL_TARGET_FILE_EXTENSIONS],
+      source_extensions: ['py', 'ts'],
     },
     checked_at: '2026-12-14T00:00:00.000Z',
   };
@@ -270,7 +373,7 @@ export function createSeedState(): MockDbState {
     branch_id: 'b-root',
     version_index: 2,
     raw_text:
-      '【当前版本回答】未启用尾调用优化时，每次递归调用都需要压入返回地址、局部变量与保存寄存器，空间复杂度为 $O(n)$。当需要兼顾调试堆栈可读性时，许多运行时（如 V8 默认配置）会选择保留完整栈帧而非强制启用 TCO。',
+      '【当前版本回答】未启用尾调用优化时，每次递归调用都需要压入返回地址、局部变量与保存寄存器，空间复杂度为 $O(n)$。当需要兼顾调试堆栈可读性时，许多运行时（如 V8 默认配置）会选择保留完整栈帧而非强制启用 TCO（可对照参考实现 [tco_examples.py 第 1-4 行](#ct-file/550e8400-e29b-41d4-a716-446655440001?line_start=1&line_end=4)）。',
     model: 'gpt-5.4',
     effort: 'medium',
     created_at: t2,
@@ -854,6 +957,72 @@ export function createSeedState(): MockDbState {
     'b-raft-election': { generation: 1, seq: 2, remaining_percent: 88 },
   };
 
+  const seedCodeText = [
+    '# 尾调用优化（TCO）与栈帧复用演示',
+    'def factorial_tail(n: int, acc: int = 1) -> int:',
+    '    """尾递归形式：递归调用位于函数返回前的最后一步。"""',
+    '    if n <= 1:',
+    '        return acc',
+    '    return factorial_tail(n - 1, n * acc)',
+    '',
+    'def factorial_loop(n: int) -> int:',
+    '    """等价循环形式：编译器将尾调用改写为原地跳转以复用栈帧。"""',
+    '    acc = 1',
+    '    while n > 1:',
+    '        acc *= n',
+    '        n -= 1',
+    '    return acc',
+  ].join('\n');
+
+  const seedAttCodeId = '550e8400-e29b-41d4-a716-446655440001';
+  const seedAttDocxId = '550e8400-e29b-41d4-a716-446655440002';
+
+  const blobs: Record<string, MockBlobRecord> = {
+    'blob-seed-code': {
+      id: 'blob-seed-code',
+      size_bytes: new TextEncoder().encode(seedCodeText).byteLength,
+      media_type: 'text/plain',
+      availability: 'available',
+      text_content: seedCodeText,
+    },
+    'blob-seed-docx': {
+      id: 'blob-seed-docx',
+      size_bytes: 248_320,
+      media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      availability: 'available',
+    },
+  };
+
+  const attachments: Record<string, MockAttachmentRecord> = {
+    [seedAttCodeId]: {
+      attachment_id: seedAttCodeId,
+      blob_id: 'blob-seed-code',
+      name: 'tco_examples.py',
+      extension: 'py',
+      media_type: 'text/plain',
+      size_bytes: blobs['blob-seed-code'].size_bytes,
+      preview_kind: 'text',
+      created_at: t0,
+    },
+    [seedAttDocxId]: {
+      attachment_id: seedAttDocxId,
+      blob_id: 'blob-seed-docx',
+      name: '编译原理第3章讲义.docx',
+      extension: 'docx',
+      media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      size_bytes: blobs['blob-seed-docx'].size_bytes,
+      preview_kind: 'none',
+      created_at: t0,
+    },
+  };
+
+  const question_files_by_qv: Record<string, MockQuestionFilesRecord> = {
+    'vq-root-1': {
+      attachment_ids: [seedAttCodeId, seedAttDocxId],
+      focus_attachment_ids: [seedAttCodeId],
+    },
+  };
+
   const baseState: Omit<MockDbState, 'backups'> = {
     trees,
     branches,
@@ -870,7 +1039,17 @@ export function createSeedState(): MockDbState {
     },
     settings: createDefaultGlobalSettings(),
     capabilities: createDefaultCapabilities(),
+    blobs,
+    attachments,
+    drafts: {},
+    question_files_by_qv,
   };
+
+  const legacySnapshot = structuredClone(baseState);
+  legacySnapshot.blobs = {};
+  legacySnapshot.attachments = {};
+  legacySnapshot.drafts = {};
+  legacySnapshot.question_files_by_qv = {};
 
   return {
     ...baseState,
@@ -879,14 +1058,33 @@ export function createSeedState(): MockDbState {
         record: {
           id: 'backup-initial-seed',
           created_at: '2026-12-13T10:00:00.000Z',
-          schema_version: '1.0',
+          schema_version: '0004',
           compatible: true,
           tree_count: 2,
           branch_count: 12,
-          size_bytes: 18432,
-          note: '初始示例学习数据快照',
+          size_bytes: 266_752,
+          format: 'bundle_v2',
+          attachment_count: 2,
+          missing_count: 0,
+          note: '初始示例学习数据整套备份',
         },
         snapshot: structuredClone(baseState),
+      },
+      {
+        record: {
+          id: 'backup-legacy-sqlite-v1',
+          created_at: '2026-12-12T08:00:00.000Z',
+          schema_version: '0003',
+          compatible: true,
+          tree_count: 2,
+          branch_count: 12,
+          size_bytes: 18_432,
+          format: 'sqlite_v1',
+          attachment_count: 0,
+          missing_count: 0,
+          note: '旧版无附件 SQLite 单文件备份',
+        },
+        snapshot: legacySnapshot,
       },
     ],
   };

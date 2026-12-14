@@ -14,6 +14,7 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import MarkdownIt from 'markdown-it';
 import type { HighlighterCore } from 'shiki/core';
+import { parseAttachmentCitationHref } from './attachmentRules';
 
 export interface RenderMarkdownOptions {
   theme?: 'light' | 'dark';
@@ -90,10 +91,23 @@ function createMarkdownParser(): MarkdownIt {
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const href = token.attrGet('href') ?? '';
+    if (href.trim().startsWith('#ct-file/')) {
+      const parsed = parseAttachmentCitationHref(href);
+      if (parsed) {
+        token.attrSet('href', href.trim());
+        token.attrSet('data-ct-file-href', href.trim());
+        token.attrSet('data-ct-file-id', parsed.attachmentId);
+        token.attrJoin('class', 'curio-file-citation');
+      } else {
+        token.attrSet('href', '#invalid-ct-file');
+        token.attrSet('data-invalid-citation', 'true');
+      }
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    }
     if (!isSafeHref(href)) {
       token.attrSet('href', '#blocked-link');
       token.attrSet('data-blocked-link', 'true');
-    } else {
+    } else if (!href.trim().startsWith('#')) {
       token.attrSet('target', '_blank');
       token.attrSet('rel', 'noopener noreferrer');
     }
@@ -337,6 +351,27 @@ function ensureDomPurifyHooks(): void {
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (node.tagName === 'A') {
       const href = node.getAttribute('href') ?? '';
+      if (href.trim().startsWith('#ct-file/')) {
+        const parsed = parseAttachmentCitationHref(href);
+        if (parsed) {
+          node.setAttribute('data-ct-file-href', href.trim());
+          node.setAttribute('data-ct-file-id', parsed.attachmentId);
+          node.removeAttribute('target');
+          node.removeAttribute('rel');
+        } else {
+          node.removeAttribute('href');
+          node.removeAttribute('data-ct-file-href');
+          node.removeAttribute('data-ct-file-id');
+          node.setAttribute('data-invalid-citation', 'true');
+        }
+        return;
+      }
+      if (node.getAttribute('data-invalid-citation') === 'true') {
+        node.removeAttribute('href');
+        node.removeAttribute('target');
+        node.removeAttribute('rel');
+        return;
+      }
       if (!isSafeHref(href)) {
         node.removeAttribute('href');
         node.setAttribute('data-blocked-link', 'true');
@@ -359,6 +394,9 @@ export function sanitizeRenderedHtml(dirtyHtml: string): string {
       'rel',
       'data-non-selectable',
       'data-blocked-link',
+      'data-ct-file-href',
+      'data-ct-file-id',
+      'data-invalid-citation',
       'aria-hidden',
       'focusable',
       'viewBox',

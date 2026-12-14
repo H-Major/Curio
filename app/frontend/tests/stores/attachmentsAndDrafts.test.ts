@@ -1,0 +1,431 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { ApiError } from '@/api/errors';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
+import { DEFAULT_MAX_FILE_BYTES } from '@/engine/attachmentRules';
+import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+
+function makeMockFile(name: string, sizeBytes: number, content = 'sample', type = 'text/plain'): File {
+  const file = new File([content], name, { type });
+  if (sizeBytes !== file.size) {
+    Object.defineProperty(file, 'size', { value: sizeBytes });
+  }
+  return file;
+}
+
+async function waitUntil(cond: () => boolean, timeoutMs = 2500): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (cond()) return;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw new Error('waitUntil timed out');
+}
+
+describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/11/12/13)', () => {
+  let mock: MockCurioServer;
+
+  beforeEach(async () => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+    mock = new MockCurioServer({
+      persist: false,
+      chunkIntervalMs: 4,
+      prepareDelayMs: 25,
+      uploadStepDelayMs: 4,
+    });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    const branchStore = useBranchStore();
+    useRunStore().setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
+    await useSettingsStore().init();
+    await useSettingsStore().confirmFirstUse('gpt-6-luna', 'low');
+  });
+
+  afterEach(() => {
+    useRunStore().disposeWs();
+    mock.clearAllTimers();
+    setTransportForTest(null);
+  });
+
+  it('accepts 10 files x 100 MiB without total limit and rejects 11th / >100 MiB (FE-FP-06)', async () => {
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const created = await treeStore.createTree('10x100MiB 测试树');
+    const bid = created.root_branch.id;
+    await branchStore.loadBranch(bid);
+
+    const tenLarge = Array.from({ length: 10 }, (_, i) =>
+      makeMockFile(`large-${i + 1}.pdf`, DEFAULT_MAX_FILE_BYTES, 'x', 'application/pdf'),
+    );
+    const r1 = branchStore.enqueueQuestionFiles(bid, tenLarge);
+    expect(r1.acceptedCount).toBe(10);
+    expect(r1.rejected).toHaveLength(0);
+
+    await waitUntil(() => {
+      const slot = branchStore.getQuestionDraft(bid);
+      return slot.uploads.length === 10 && slot.uploads.every((u) => u.state === 'ready');
+    });
+
+    // 第 11 份被拒绝，超 100 MiB 被拒绝
+    const r2 = branchStore.enqueueQuestionFiles(bid, [
+      makeMockFile('eleventh.txt', 100),
+      makeMockFile('giant.pdf', DEFAULT_MAX_FILE_BYTES + 1, 'x', 'application/pdf'),
+    ]);
+    expect(r2.acceptedCount).toBe(0);
+    expect(r2.rejected.map((r) => r.code)).toEqual(['TOO_MANY_FILES', 'FILE_TOO_LARGE']);
+  });
+
+  it('recovers draft text, focus, ready uploads and handles missing File handle on refresh (FE-FP-03)', async () => {
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const trees = await treeStore.fetchTrees();
+    const rootId = trees[0].root_branch_id;
+    await branchStore.loadBranch(rootId);
+
+    branchStore.setDraft(rootId, '重启后仍应保留的草稿问题');
+    await branchStore.flushQuestionDraftSync(rootId);
+
+    // 上传 1 份成功 + 1 份失败
+    branchStore.enqueueQuestionFiles(rootId, [
+      makeMockFile('notes.md', 64, '# Notes\nline2'),
+      makeMockFile('broken[损坏].txt', 32, 'corrupt'),
+    ]);
+
+    await waitUntil(() => {
+      const ups = branchStore.getQuestionDraft(rootId).uploads;
+      return (
+        ups.length === 2 &&
+        ups.some((u) => u.state === 'ready') &&
+        ups.some((u) => u.state === 'failed')
+      );
+    });
+
+    const readyAttId = branchStore
+      .getQuestionDraft(rootId)
+      .uploads.find((u) => u.state === 'ready')!.attachment!.attachment_id;
+    branchStore.toggleQuestionFocusAttachment(rootId, readyAttId);
+    await branchStore.flushQuestionDraftSync(rootId);
+
+    // 模拟浏览器刷新：新建 Pinia 实例，重新加载分支与草稿
+    useRunStore().disposeWs();
+    setActivePinia(createPinia());
+    await useSettingsStore().init();
+    const freshBranchStore = useBranchStore();
+    await freshBranchStore.loadBranch(rootId);
+    await waitUntil(() => freshBranchStore.getQuestionDraft(rootId).draftId !== null);
+
+    const restored = freshBranchStore.getQuestionDraft(rootId);
+    expect(restored.question).toBe('重启后仍应保留的草稿问题');
+    expect(restored.focusAttachmentIds).toContain(readyAttId);
+    const readyUp = restored.uploads.find((u) => u.state === 'ready');
+    const failedUp = restored.uploads.find((u) => u.state === 'failed');
+    expect(readyUp?.attachment?.attachment_id).toBe(readyAttId);
+    // 刷新后失败项失去浏览器 File 句柄（UI 切为「重新选择」）
+    expect(failedUp?.hasLocalFile).toBe(false);
+  });
+
+  it('enforces A1->A2(F)->A3(G), B from A1, C from A2(H), regeneration isolation, and 403 unauthorized denial (FE-FP-04)', async () => {
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+    runStore.initWs();
+
+    const created = await treeStore.createTree('隔离验证树');
+    const aId = created.root_branch.id;
+    await treeStore.loadTree(created.tree.id);
+    await branchStore.loadBranch(aId);
+
+    // A1: 无附件
+    branchStore.setDraft(aId, '问题 A1');
+    await branchStore.submitQuestion(aId);
+    await waitUntil(() => branchStore.branchesById[aId]?.turns[0]?.answer_versions[0]?.status === 'completed');
+    const a1Ver = branchStore.branchesById[aId].turns[0].answer_versions[0];
+
+    // A2: 附上 F
+    branchStore.setDraft(aId, '问题 A2 附 F');
+    branchStore.enqueueQuestionFiles(aId, [makeMockFile('F.txt', 24, 'TOKEN_F_ONLY')]);
+    await waitUntil(() => branchStore.getQuestionDraft(aId).uploads[0]?.state === 'ready');
+    const fId = branchStore.getQuestionDraft(aId).uploads[0].attachment!.attachment_id;
+    await branchStore.submitQuestion(aId);
+    await waitUntil(() => branchStore.branchesById[aId]?.turns[1]?.answer_versions[0]?.status === 'completed');
+    const a2Ver = branchStore.branchesById[aId].turns[1].answer_versions[0];
+
+    // A3: 附上 G
+    branchStore.setDraft(aId, '问题 A3 附 G');
+    branchStore.enqueueQuestionFiles(aId, [makeMockFile('G.txt', 24, 'TOKEN_G_ONLY')]);
+    await waitUntil(() => branchStore.getQuestionDraft(aId).uploads[0]?.state === 'ready');
+    const gId = branchStore.getQuestionDraft(aId).uploads[0].attachment!.attachment_id;
+    await branchStore.submitQuestion(aId);
+    await waitUntil(() => branchStore.branchesById[aId]?.turns[2]?.answer_versions[0]?.status === 'completed');
+
+    // 从 A1 划词创建 B（即使在 A3 之后创建，也不继承 F 和 G）
+    const anchorA1 = {
+      message_version_id: a1Ver.id,
+      start_offset: 0,
+      end_offset: 4,
+      exact_text: a1Ver.normalized_text.slice(0, 4),
+      prefix: '',
+      suffix: '',
+      normalization_version: 1,
+    };
+    branchStore.openChildDrawer(aId, anchorA1);
+    branchStore.updateChildDrawerField({ question: '分支 B 首问' });
+    const resB = await branchStore.submitChildDrawer();
+    expect(resB?.branchId).toBeTruthy();
+    const bId = resB!.branchId;
+    await waitUntil(() => {
+      const b = mock.state.branches[bId];
+      return Boolean(b && b.last_visible_status === 'completed');
+    });
+
+    const bMaterials = await mock.api.getBranchAttachments(bId);
+    expect(bMaterials.items).toHaveLength(0);
+    // B 越权访问 F 必须被 403 拒绝
+    await expect(mock.api.getAttachmentContent(bId, fId)).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+    });
+
+    // 从 A2 划词创建 C 并首问附 H：C 仅见 F 与 H，不含 G
+    const anchorA2 = {
+      message_version_id: a2Ver.id,
+      start_offset: 0,
+      end_offset: 4,
+      exact_text: a2Ver.normalized_text.slice(0, 4),
+      prefix: '',
+      suffix: '',
+      normalization_version: 1,
+    };
+    branchStore.openChildDrawer(aId, anchorA2);
+    branchStore.updateChildDrawerField({ question: '分支 C 首问附 H' });
+    branchStore.enqueueChildFiles([makeMockFile('H.txt', 24, 'TOKEN_H_ONLY')]);
+    await waitUntil(() => branchStore.childDrawer.uploads[0]?.state === 'ready');
+    const hId = branchStore.childDrawer.uploads[0].attachment!.attachment_id;
+    const resC = await branchStore.submitChildDrawer();
+    const cId = resC!.branchId;
+    await waitUntil(() => mock.state.branches[cId]?.last_visible_status === 'completed');
+
+    const cMaterials = await mock.api.getBranchAttachments(cId);
+    expect(cMaterials.items.map((i) => i.attachment_id).sort()).toEqual([fId, hId].sort());
+    await expect(mock.api.getAttachmentContent(cId, gId)).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+    });
+
+    // A3 仍仅见 F 与 G，不含 H
+    const aMaterials = await mock.api.getBranchAttachments(aId);
+    expect(aMaterials.items.map((i) => i.attachment_id).sort()).toEqual([fId, gId].sort());
+    await expect(mock.api.getAttachmentContent(aId, hId)).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+    });
+
+    // 删除保护子树 C 后重生成 A2：A2 可见仅 F（排除原 A3 的 G）
+    await treeStore.deleteBranch(cId);
+    await branchStore.loadBranch(aId);
+    await branchStore.regenerateTurn(aId, branchStore.branchesById[aId].turns[1].question_message_id, a2Ver.id);
+    await waitUntil(() => mock.state.branches[aId]?.last_visible_status === 'completed');
+    const afterRegenA2 = await mock.api.getBranchAttachments(aId);
+    expect(afterRegenA2.items.map((i) => i.attachment_id)).toEqual([fId]);
+
+    // 删除保护子树 B 后重生成 A1：A1 可见为空
+    await treeStore.deleteBranch(bId);
+    await branchStore.loadBranch(aId);
+    await branchStore.regenerateTurn(aId, branchStore.branchesById[aId].turns[0].question_message_id, a1Ver.id);
+    await waitUntil(() => mock.state.branches[aId]?.last_visible_status === 'completed');
+    const afterRegenA1 = await mock.api.getBranchAttachments(aId);
+    expect(afterRegenA1.items).toHaveLength(0);
+  }, 15000);
+
+  it('handles upload cancel/retry, upload response loss, 409 draft conflict, submit response loss idempotency, and retry snapshot reuse (FE-FP-07/11)', async () => {
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const runStore = useRunStore();
+    runStore.initWs();
+
+    const created = await treeStore.createTree('并发恢复树');
+    const bid = created.root_branch.id;
+    await branchStore.loadBranch(bid);
+
+    // 1. 上传响应丢失：对账后识别服务端已 ready，不重传
+    mock.dropNextUploadResponseAfterReady();
+    branchStore.enqueueQuestionFiles(bid, [makeMockFile('drop-res.txt', 20, 'hello')]);
+    await waitUntil(() => branchStore.getQuestionDraft(bid).uploads[0]?.state === 'ready');
+    const readyId = branchStore.getQuestionDraft(bid).uploads[0].attachment!.attachment_id;
+    expect(readyId).toBeTruthy();
+
+    // 2. 并发上传 1 份失败 + 1 份取消：失败后重试至就绪
+    mock.failNextUpload('STORAGE_FULL');
+    branchStore.enqueueQuestionFiles(bid, [
+      makeMockFile('retry-me.txt', 20, 'retry content'),
+      makeMockFile('cancel-me.txt', 20, 'cancel content'),
+    ]);
+    await waitUntil(() => branchStore.getQuestionDraft(bid).uploads.some((u) => u.state === 'failed'));
+    const cancelItem = branchStore.getQuestionDraft(bid).uploads.find((u) => u.name === 'cancel-me.txt');
+    if (cancelItem) {
+      await branchStore.removeQuestionUpload(bid, cancelItem.uploadId);
+    }
+    const failedItem = branchStore.getQuestionDraft(bid).uploads.find((u) => u.state === 'failed')!;
+    await branchStore.retryQuestionUpload(bid, failedItem.uploadId);
+    await waitUntil(() => {
+      const ups = branchStore.getQuestionDraft(bid).uploads;
+      return ups.length === 2 && ups.every((u) => u.state === 'ready');
+    });
+
+    // 3. 模拟 409 DRAFT_CONFLICT：服务端 revision 提前递增，本地未同步文本被保留不覆盖
+    const draftId = branchStore.getQuestionDraft(bid).draftId!;
+    mock.state.drafts[draftId].draft_revision += 2;
+    branchStore.setDraft(bid, '本地未同步的新输入 [失败]');
+    await branchStore.flushQuestionDraftSync(bid);
+    expect(branchStore.getDraft(bid)).toBe('本地未同步的新输入 [失败]');
+    expect(branchStore.getQuestionDraft(bid).draftRevision).toBe(mock.state.drafts[draftId].draft_revision);
+
+    // 4. 发送响应丢失：同幂等键重放仅创建一个问题
+    mock.dropNextSubmitResponseAfterAccept();
+    await expect(branchStore.submitQuestion(bid)).rejects.toBeInstanceOf(ApiError);
+    expect(mock.state.branches[bid].turns).toHaveLength(1);
+    // 重放
+    await branchStore.submitQuestion(bid);
+    expect(mock.state.branches[bid].turns).toHaveLength(1);
+    const turn = mock.state.branches[bid].turns[0];
+
+    // 等待模拟失败，再原样重试：复用冻结快照不重传
+    await waitUntil(() => mock.state.branches[bid].last_visible_status === 'failed');
+    const failedRunId = mock.state.versions[turn.active_answer_version_id!].run_id!;
+    await branchStore.retryRun(bid, failedRunId);
+    await waitUntil(() => mock.state.branches[bid].last_visible_status === 'completed');
+
+    const refreshed = await mock.api.getBranch(bid);
+    expect(refreshed.turns).toHaveLength(1);
+    expect(refreshed.turns[0].question_files?.attachments).toHaveLength(2);
+  });
+
+  it('manages child draft lifecycle: two anchors, close retains, explicit cancel deletes only target, preparing failure retains draft & attachments (FE-FP-02/10)', async () => {
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    const trees = await treeStore.fetchTrees();
+    const rootId = trees[0].root_branch_id;
+    await treeStore.loadTree(trees[0].id);
+    await branchStore.loadBranch(rootId);
+    const turn0 = branchStore.branchesById[rootId].turns[0];
+    const ver = turn0.answer_versions.find((v) => v.id === turn0.active_answer_version_id)!;
+
+    const anchor1 = {
+      message_version_id: ver.id,
+      start_offset: 0,
+      end_offset: 4,
+      exact_text: ver.normalized_text.slice(0, 4),
+      prefix: '',
+      suffix: '',
+      normalization_version: 1,
+    };
+    const anchor2 = {
+      message_version_id: ver.id,
+      start_offset: 5,
+      end_offset: 9,
+      exact_text: ver.normalized_text.slice(5, 9),
+      prefix: '',
+      suffix: '',
+      normalization_version: 1,
+    };
+
+    // 仅打开浮层不建草稿
+    branchStore.openChildDrawer(rootId, anchor1);
+    expect(branchStore.childDrawer.draftId).toBeNull();
+    expect(Object.keys(mock.state.drafts)).toHaveLength(0);
+
+    // 选区 1 输入 + 传文件，关闭保留
+    branchStore.updateChildDrawerField({ question: '子草稿1 [摘要失败]' });
+    branchStore.enqueueChildFiles([makeMockFile('c1.txt', 16, 'child 1')]);
+    await waitUntil(() => branchStore.childDrawer.uploads[0]?.state === 'ready');
+    await branchStore.flushChildDraftSync();
+
+    // 准备失败保留草稿、选文与附件，不建空节点
+    const prevBranchCount = Object.keys(mock.state.branches).length;
+    const failedRes = await branchStore.submitChildDrawer();
+    expect(failedRes).toBeNull();
+    expect(Object.keys(mock.state.branches)).toHaveLength(prevBranchCount);
+    expect(branchStore.childDrawer.question).toBe('子草稿1 [摘要失败]');
+    expect(branchStore.childDrawer.uploads[0]?.state).toBe('ready');
+
+    // 关闭（保留草稿）
+    branchStore.closeChildDrawer();
+
+    // 选区 2 保存草稿后显式「取消」仅删除选区 2
+    branchStore.openChildDrawer(rootId, anchor2);
+    branchStore.updateChildDrawerField({ question: '子草稿2' });
+    await branchStore.flushChildDraftSync();
+    expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(2);
+
+    const cancelled = await branchStore.cancelChildDrawerDraft();
+    expect(cancelled).toBe(true);
+    expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(1);
+    expect(branchStore.getChildDraftsForParent(rootId)[0].question).toBe('子草稿1 [摘要失败]');
+
+    // 准备中刷新恢复：preparing_request_id 应继续查询原请求并保持只读冻结
+    const saved = branchStore.getChildDraftsForParent(rootId)[0];
+    mock.state.drafts[saved.draft_id].preparing_request_id = 'req-resume-test';
+    branchStore.openChildDrawerFromSavedDraft(mock.state.drafts[saved.draft_id]);
+    expect(branchStore.childDrawer.status).toBe('preparing');
+    expect(branchStore.childDrawer.requestId).toBe('req-resume-test');
+    branchStore.closeChildDrawer(true);
+  });
+
+  it('handles missing blobs, disabled file capability, export v2 metadata, and legacy/new backup restore (FE-FP-12/13)', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+
+    const trees = await treeStore.fetchTrees();
+    const treeId = trees[0].id;
+    const rootId = trees[0].root_branch_id;
+    await treeStore.loadTree(treeId);
+    await branchStore.loadBranch(rootId);
+
+    // 标记种子附件缺失：available_count 减少且不计数，预览返回 410
+    const beforeMat = await mock.api.getBranchAttachments(rootId);
+    expect(beforeMat.available_count).toBe(2);
+    const firstAttId = beforeMat.items[0].attachment_id;
+    mock.setBlobAvailability(firstAttId, 'missing');
+    const afterMat = await mock.api.getBranchAttachments(rootId);
+    expect(afterMat.available_count).toBe(1);
+    expect(afterMat.items.find((i) => i.attachment_id === firstAttId)?.availability).toBe('missing');
+    await expect(mock.api.getAttachmentContent(rootId, firstAttId)).rejects.toMatchObject({
+      code: 'ATTACHMENT_MISSING',
+    });
+
+    // 单树导出为 export_version=2，仅含元数据不含原件字节
+    const exported = await treeStore.exportTree(treeId);
+    expect(exported.export_version).toBe(2);
+    expect(exported.branches[0].versions?.some((v) => v.role === 'user' && v.question_files)).toBe(true);
+    expect(JSON.stringify(exported)).not.toContain('def factorial_tail');
+
+    // 创建含附件与草稿的 bundle_v2 备份
+    branchStore.setDraft(rootId, '备份里的草稿');
+    await branchStore.flushQuestionDraftSync(rootId);
+    const v2Backup = await settingsStore.createBackup();
+    expect(v2Backup.format).toBe('bundle_v2');
+    expect(v2Backup.attachment_count).toBeGreaterThanOrEqual(2);
+    expect(v2Backup.missing_count).toBe(1);
+
+    // 恢复旧版 sqlite_v1 备份：附件集为空、缓存清空
+    await settingsStore.restoreBackup('backup-legacy-sqlite-v1');
+    branchStore.resetAll();
+    const legacyMats = await mock.api.getBranchAttachments(rootId);
+    expect(legacyMats.items).toHaveLength(0);
+
+    // 恢复新版 bundle_v2 备份：草稿与附件均恢复
+    await settingsStore.restoreBackup(v2Backup.id);
+    branchStore.resetAll();
+    await branchStore.loadBranch(rootId);
+    await waitUntil(() => branchStore.getQuestionDraft(rootId).question === '备份里的草稿');
+    const restoredMats = await mock.api.getBranchAttachments(rootId);
+    expect(restoredMats.items).toHaveLength(2);
+
+    // 后端未提供 files 能力时，关闭上传入口仍允许纯文本提问
+    mock.setFilesCapability(undefined);
+    await settingsStore.recheckConnection();
+    expect(settingsStore.isFileUploadEnabled).toBe(false);
+    branchStore.setDraft(rootId, '无文件能力时的纯文本提问');
+    await branchStore.submitQuestion(rootId);
+    expect(mock.state.branches[rootId].turns.at(-1)?.question_text).toBe('无文件能力时的纯文本提问');
+  });
+});

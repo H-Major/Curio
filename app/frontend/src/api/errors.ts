@@ -19,6 +19,24 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
   'SUMMARY_FAILED',
   'PERMISSION_DENIED',
   'NOT_FOUND',
+  'DRAFT_CONFLICT',
+  'DRAFT_LOCKED',
+  'UPLOAD_CONFLICT',
+  'ATTACHMENT_NOT_READY',
+  'ATTACHMENT_MISSING',
+  'FILE_TOO_LARGE',
+  'UNSUPPORTED_FILE_TYPE',
+  'PREVIEW_UNAVAILABLE',
+  'TOO_MANY_FILES',
+  'EMPTY_FILE',
+  'INVALID_FILE',
+  'ENCRYPTED_FILE',
+  'SIZE_MISMATCH',
+  'INVALID_ATTACHMENT_INPUT',
+  'INVALID_BACKUP',
+  'FILE_READER_UNAVAILABLE',
+  'STORAGE_FULL',
+  'UPLOAD_INTERRUPTED',
   'NETWORK_ERROR',
   'UNKNOWN_ERROR',
 ]);
@@ -55,8 +73,12 @@ export function normalizeErrorCode(rawCode: unknown, status?: number): ApiErrorC
   if (status === 403) return 'PERMISSION_DENIED';
   if (status === 404) return 'NOT_FOUND';
   if (status === 409) return 'REVISION_CONFLICT';
-  if (status === 422) return 'INVALID_ANCHOR';
+  if (status === 410) return 'ATTACHMENT_MISSING';
+  if (status === 413) return 'FILE_TOO_LARGE';
+  if (status === 415) return 'UNSUPPORTED_FILE_TYPE';
+  if (status === 422) return 'INVALID_ATTACHMENT_INPUT';
   if (status === 503) return 'CODEX_UNREACHABLE';
+  if (status === 507) return 'STORAGE_FULL';
   return 'UNKNOWN_ERROR';
 }
 

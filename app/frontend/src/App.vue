@@ -260,6 +260,9 @@ provide('workspaceActions', {
   isMobile: isMobileRef,
   isSidebarCollapsed: isSidebarCollapsedRef,
   openSidebar,
+  closeMobileSidebar: () => {
+    mobileDrawerOpen.value = false;
+  },
   openCreateTree: openCreateTreeModal,
   navigateToBranch,
 });

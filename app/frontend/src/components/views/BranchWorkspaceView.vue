@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import AttachmentPreviewPopover from '@/components/attachments/AttachmentPreviewPopover.vue';
+import AttachmentViewerModal from '@/components/attachments/AttachmentViewerModal.vue';
+import MaterialsDrawer from '@/components/attachments/MaterialsDrawer.vue';
 import AnchorBranchesPopover from '@/components/workspace/AnchorBranchesPopover.vue';
 import BranchPane from '@/components/workspace/BranchPane.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
@@ -19,7 +22,13 @@ import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
 import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
 import type { WorkspaceViewMode } from '@/stores/settings';
-import type { AnchorInput, AnchorRecord, BranchSourceInfo } from '@/types/api';
+import type {
+  AnchorInput,
+  AnchorRecord,
+  BranchSourceInfo,
+  DraftRecord,
+  MaterialRecord,
+} from '@/types/api';
 
 const STORAGE_SPLIT_KEY = 'curiotree.dual.splitRatio';
 const MIN_SPLIT_RATIO = 30;
@@ -40,6 +49,7 @@ const workspaceActions = inject<{
   isMobile: { value: boolean };
   isSidebarCollapsed: { value: boolean };
   openSidebar: () => void;
+  closeMobileSidebar?: () => void;
 }>('workspaceActions');
 
 const loadError = ref<string | null>(null);
@@ -54,6 +64,10 @@ const anchorPopover = ref<{
 const workspaceStageRef = ref<HTMLElement | null>(null);
 const splitContainerRef = ref<HTMLElement | null>(null);
 const statusBarRef = ref<InstanceType<typeof WorkspaceStatusBar> | null>(null);
+const currentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
+const parentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
+const childDrawerRef = ref<InstanceType<typeof ChildBranchDrawer> | null>(null);
+const mobileMaterialsOpen = ref(false);
 const isResizingSplit = ref(false);
 const activeTransitionDir = ref<LayerTransitionDirection>('none');
 let activeSlideTransition: ActiveSlideTransition | null = null;
@@ -83,6 +97,99 @@ const parentBranchId = computed<string | null>(() => {
 const isDualActive = computed<boolean>(
   () => viewMode.value === 'dual' && !isMobile.value && Boolean(parentBranchId.value),
 );
+
+const materialsDrawerOpen = computed<boolean>({
+  get: () =>
+    isMobile.value ? mobileMaterialsOpen.value : settingsStore.localPrefs.materialsDrawerOpen,
+  set: (val: boolean) => {
+    if (isMobile.value) {
+      if (val) workspaceActions?.closeMobileSidebar?.();
+      mobileMaterialsOpen.value = val;
+    } else {
+      settingsStore.setMaterialsDrawerOpen(val);
+    }
+  },
+});
+
+function handleOpenMaterialsForPane(pane: 'current' | 'parent') {
+  const prevPane = branchStore.activeComposerPane;
+  branchStore.setActiveComposerPane(pane);
+  if (materialsDrawerOpen.value && prevPane === pane) {
+    materialsDrawerOpen.value = false;
+  } else {
+    materialsDrawerOpen.value = true;
+  }
+}
+
+function handleResumeChildDraft(draft: DraftRecord) {
+  branchStore.openChildDrawerFromSavedDraft(draft);
+}
+
+async function handleLocateSourceQuestion(material: MaterialRecord) {
+  const targetBranchId = material.source_branch_id;
+  const targetMsgId = material.source_question_message_id;
+  const targetQVerId = material.source_question_version_id;
+
+  branchStore.setQuestionHighlight(targetBranchId, targetMsgId, targetQVerId);
+
+  if (targetBranchId !== props.branchId) {
+    await router.push({
+      name: 'branch',
+      params: { treeId: props.treeId, branchId: targetBranchId },
+    });
+  } else {
+    // 若该问题版本不在当前续问路径（例如历史版本），按只读方式打开而不激活旧路径
+    const detail = branchStore.branchesById[targetBranchId];
+    const onCurrentPath = Boolean(
+      detail?.turns.some((t) => t.question_message_id === targetMsgId),
+    );
+    if (!onCurrentPath && targetQVerId) {
+      try {
+        await branchStore.openVersionView(targetQVerId);
+      } catch {
+        // 忽略只读版本定位降级
+      }
+    }
+  }
+}
+
+function handleAskHarnessFromPreview(payload: {
+  attachmentId: string;
+  targetComposerBranchId: string | null;
+  targetIsChildDrawer: boolean;
+}) {
+  if (payload.targetIsChildDrawer && branchStore.childDrawer.open) {
+    branchStore.addChildFocusAttachment(payload.attachmentId);
+    void nextTick(() => {
+      childDrawerRef.value?.focusQuestion();
+    });
+    pushToast('已将该资料设为子分支首问重点，请输入问题后主动发送', { variant: 'info' });
+    return;
+  }
+
+  const targetBranchId =
+    payload.targetComposerBranchId ??
+    (isDualActive.value && branchStore.activeComposerPane === 'parent' && parentBranchId.value
+      ? parentBranchId.value
+      : props.branchId);
+
+  if (branchStore.historicalViewByBranch[targetBranchId]?.is_historical) {
+    pushToast('历史版本仅可查看，返回当前路径后可提问', { variant: 'warning' });
+    return;
+  }
+
+  branchStore.addQuestionFocusAttachment(targetBranchId, payload.attachmentId);
+  const isParentTarget = isDualActive.value && targetBranchId === parentBranchId.value;
+  branchStore.setActiveComposerPane(isParentTarget ? 'parent' : 'current');
+  void nextTick(() => {
+    if (isParentTarget) {
+      parentPaneRef.value?.focusComposer();
+    } else {
+      currentPaneRef.value?.focusComposer();
+    }
+  });
+  pushToast('已将该资料设为本轮重点，请输入问题后发送', { variant: 'info' });
+}
 
 const visibleSelection = computed(() => {
   const sel = branchStore.activeSelection;
@@ -242,11 +349,13 @@ watch(
 
 // 打开非根分支时若已处于双层视图，或打开后首次从单层切为双层视图，均在左侧自动定位该节点的来源原文一次；
 // 停留在同一节点反复切换单/双层时不再重复触发自动定位。
+// 注意：若有显式「定位来源问题」请求，优先执行来源问题定位，不抢占。
 watch(
   [isDualActive, () => props.branchId, () => currentBranch.value?.source ?? null],
   ([dual, bId, source]) => {
     if (!dual || !source || autoLocatedLeftForVisit.value) return;
     if (currentBranch.value?.id !== bId) return;
+    if (branchStore.questionHighlightTarget) return;
     autoLocatedLeftForVisit.value = true;
     void triggerAutoLocateLeft(bId, source);
   },
@@ -392,82 +501,111 @@ onBeforeUnmount(() => {
       :is-sidebar-collapsed="workspaceActions?.isSidebarCollapsed.value ?? false"
       :view-mode="viewMode"
       :has-parent-branch="Boolean(parentBranchId)"
-      @open-sidebar="workspaceActions?.openSidebar()"
+      @open-sidebar="
+        mobileMaterialsOpen = false;
+        workspaceActions?.openSidebar();
+      "
       @select-branch="navigateBranch"
       @update:view-mode="handleUpdateViewMode"
     />
 
-    <!-- 工作区主体：单层全宽 或 双层左右分栏（左：上一层，右：当前层；层级切换时 GPU 推挤过渡） -->
-    <div
-      ref="workspaceStageRef"
-      data-testid="workspace-stage"
-      :data-transition-direction="activeTransitionDir"
-      class="relative flex min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
-    >
+    <!-- 工作区主体：单层/双层对话区 + 右侧可折叠资料栏 -->
+    <div class="flex min-h-0 flex-1 overflow-hidden">
       <div
-        ref="splitContainerRef"
-        class="flex h-full w-full min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
+        ref="workspaceStageRef"
+        data-testid="workspace-stage"
+        :data-transition-direction="activeTransitionDir"
+        class="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
       >
-        <template v-if="isDualActive && parentBranchId">
-          <div
-            class="flex min-h-0 shrink-0 flex-col overflow-hidden"
-            :style="{ width: `${leftPanePercent}%` }"
-          >
+        <div
+          ref="splitContainerRef"
+          class="flex h-full w-full min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
+        >
+          <template v-if="isDualActive && parentBranchId">
+            <div
+              class="flex min-h-0 shrink-0 flex-col overflow-hidden"
+              :style="{ width: `${leftPanePercent}%` }"
+            >
+              <BranchPane
+                ref="parentPaneRef"
+                :branch-id="parentBranchId"
+                role="parent"
+                :load-error="parentLoadError"
+                @jump-child="navigateBranch"
+                @jump-parent="handleJumpToParent"
+                @focus-branch="navigateBranch"
+                @open-anchor-popover="anchorPopover = $event"
+                @valid-selection="handleValidSelection"
+                @reload="loadParentBranch"
+                @focus-model-picker="handleFocusModelPicker"
+                @activate-pane="branchStore.setActiveComposerPane('parent')"
+                @open-materials="handleOpenMaterialsForPane('parent')"
+                @resume-child-draft="handleResumeChildDraft"
+              />
+            </div>
+
+            <!-- 双层视图拖拽分栏手柄 (30% ~ 70%) -->
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整双层视图左右宽度"
+              data-testid="dual-split-handle"
+              class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
+              :class="
+                isResizingSplit ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
+              "
+              @mousedown="startResizeSplit"
+            />
+
             <BranchPane
-              :branch-id="parentBranchId"
-              role="parent"
-              :load-error="parentLoadError"
+              ref="currentPaneRef"
+              :branch-id="branchId"
+              role="current"
+              :load-error="loadError"
+              :show-locate-in-parent="true"
               @jump-child="navigateBranch"
               @jump-parent="handleJumpToParent"
-              @focus-branch="navigateBranch"
+              @locate-parent="handleLocateSourceInParent"
               @open-anchor-popover="anchorPopover = $event"
               @valid-selection="handleValidSelection"
-              @reload="loadParentBranch"
+              @reload="syncRouteTarget(treeId, branchId)"
               @focus-model-picker="handleFocusModelPicker"
+              @activate-pane="branchStore.setActiveComposerPane('current')"
+              @open-materials="handleOpenMaterialsForPane('current')"
+              @resume-child-draft="handleResumeChildDraft"
             />
-          </div>
-
-          <!-- 双层视图拖拽分栏手柄 (30% ~ 70%) -->
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="调整双层视图左右宽度"
-            data-testid="dual-split-handle"
-            class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
-            :class="
-              isResizingSplit ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
-            "
-            @mousedown="startResizeSplit"
-          />
+          </template>
 
           <BranchPane
+            v-else
+            ref="currentPaneRef"
             :branch-id="branchId"
-            role="current"
+            role="single"
             :load-error="loadError"
-            :show-locate-in-parent="true"
             @jump-child="navigateBranch"
             @jump-parent="handleJumpToParent"
-            @locate-parent="handleLocateSourceInParent"
             @open-anchor-popover="anchorPopover = $event"
             @valid-selection="handleValidSelection"
             @reload="syncRouteTarget(treeId, branchId)"
             @focus-model-picker="handleFocusModelPicker"
+            @activate-pane="branchStore.setActiveComposerPane('current')"
+            @open-materials="handleOpenMaterialsForPane('current')"
+            @resume-child-draft="handleResumeChildDraft"
           />
-        </template>
-
-        <BranchPane
-          v-else
-          :branch-id="branchId"
-          role="single"
-          :load-error="loadError"
-          @jump-child="navigateBranch"
-          @jump-parent="handleJumpToParent"
-          @open-anchor-popover="anchorPopover = $event"
-          @valid-selection="handleValidSelection"
-          @reload="syncRouteTarget(treeId, branchId)"
-          @focus-model-picker="handleFocusModelPicker"
-        />
+        </div>
       </div>
+
+      <!-- 可折叠右侧资料栏（宽屏分栏 / 窄屏抽屉，双层视图严格跟随当前活动面板） -->
+      <MaterialsDrawer
+        v-model:open="materialsDrawerOpen"
+        :is-mobile="isMobile"
+        :is-dual-active="isDualActive"
+        :active-pane="branchStore.activeComposerPane"
+        :current-branch-id="branchId"
+        :parent-branch-id="parentBranchId"
+        @switch-pane="branchStore.setActiveComposerPane($event)"
+        @locate-source="handleLocateSourceQuestion"
+      />
     </div>
 
     <!-- 页面最底部统一状态栏：单双层视图共用同一套模型/思考强度选择与 5h/Week 额度显示 -->
@@ -490,7 +628,11 @@ onBeforeUnmount(() => {
       @close="anchorPopover = null"
     />
 
-    <!-- 划词位置附近浮出的新建子分支控件（含 preparing 冻结态） -->
-    <ChildBranchDrawer @created="handleChildBranchCreated" />
+    <!-- 划词位置附近浮出的新建子分支控件（含 preparing 冻结态与附件草稿） -->
+    <ChildBranchDrawer ref="childDrawerRef" @created="handleChildBranchCreated" />
+
+    <!-- 受控附件悬浮预览与站内只读查看器 -->
+    <AttachmentPreviewPopover @ask-harness="handleAskHarnessFromPreview" />
+    <AttachmentViewerModal @ask-harness="handleAskHarnessFromPreview" />
   </div>
 </template>
