@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AnchorBranchesPopover from '@/components/workspace/AnchorBranchesPopover.vue';
 import BranchPane from '@/components/workspace/BranchPane.vue';
@@ -7,6 +7,14 @@ import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import SelectionPopover from '@/components/workspace/SelectionPopover.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import WorkspaceStatusBar from '@/components/workspace/WorkspaceStatusBar.vue';
+import {
+  type ActiveSlideTransition,
+  type LayerTransitionDirection,
+  captureTransitionGhost,
+  computeSlideDistancePx,
+  playLayerSlideTransition,
+  resolveLayerTransitionDirection,
+} from '@/lib/layerTransition';
 import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
 import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
@@ -43,9 +51,13 @@ const anchorPopover = ref<{
   rect: { top: number; left: number; width: number; height: number };
 } | null>(null);
 
+const workspaceStageRef = ref<HTMLElement | null>(null);
 const splitContainerRef = ref<HTMLElement | null>(null);
 const statusBarRef = ref<InstanceType<typeof WorkspaceStatusBar> | null>(null);
 const isResizingSplit = ref(false);
+const activeTransitionDir = ref<LayerTransitionDirection>('none');
+let activeSlideTransition: ActiveSlideTransition | null = null;
+let transitionSeq = 0;
 
 function loadInitialSplitRatio(): number {
   if (typeof localStorage === 'undefined') return DEFAULT_SPLIT_RATIO;
@@ -154,12 +166,64 @@ async function triggerAutoLocateLeft(branchId: string, source: BranchSourceInfo)
 
 watch(
   () => [props.treeId, props.branchId] as const,
-  ([tId, bId]) => {
+  ([tId, bId], prev) => {
     autoLocatedLeftForVisit.value = false;
     leftLocateRequestSeq += 1;
+
+    // 层级深度变化时（切向父/祖或子/后代），在 DOM 更新前抓取旧窗口快照并触发 GPU 推挤过渡
+    if (prev) {
+      const [oldTreeId, oldBranchId] = prev;
+      const fromNode = treeStore.getBranchById(oldBranchId);
+      const toNode = treeStore.getBranchById(bId);
+      const direction = resolveLayerTransitionDirection(fromNode, toNode, oldTreeId === tId);
+
+      activeSlideTransition?.cancel();
+      activeSlideTransition = null;
+
+      if (direction !== 'none' && workspaceStageRef.value && splitContainerRef.value) {
+        const wasDual =
+          viewMode.value === 'dual' && !isMobile.value && Boolean(fromNode?.parent_branch_id);
+        const ghost = captureTransitionGhost(splitContainerRef.value);
+        const seq = ++transitionSeq;
+        activeTransitionDir.value = direction;
+
+        void nextTick(() => {
+          if (seq !== transitionSeq) return;
+          const stageEl = workspaceStageRef.value;
+          const contentEl = splitContainerRef.value;
+          if (!stageEl || !contentEl) {
+            activeTransitionDir.value = 'none';
+            return;
+          }
+          const distancePx = computeSlideDistancePx(
+            stageEl.getBoundingClientRect().width,
+            direction,
+            wasDual,
+            isDualActive.value,
+            leftPanePercent.value,
+          );
+          activeSlideTransition = playLayerSlideTransition({
+            stageEl,
+            contentEl,
+            ghost,
+            direction,
+            distancePx,
+            onSettled: () => {
+              if (seq === transitionSeq) {
+                activeTransitionDir.value = 'none';
+                activeSlideTransition = null;
+              }
+            },
+          });
+        });
+      } else {
+        activeTransitionDir.value = 'none';
+      }
+    }
+
     void syncRouteTarget(tId, bId);
   },
-  { immediate: true },
+  { immediate: true, flush: 'pre' },
 );
 
 watch(
@@ -311,6 +375,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  activeSlideTransition?.cancel();
+  activeSlideTransition = null;
   window.removeEventListener('mousemove', onSplitMouseMove);
   window.removeEventListener('mouseup', stopResizeSplit);
   branchStore.setSecondaryBranch(null);
@@ -331,67 +397,77 @@ onBeforeUnmount(() => {
       @update:view-mode="handleUpdateViewMode"
     />
 
-    <!-- 工作区主体：单层全宽 或 双层左右分栏（左：上一层，右：当前层） -->
-    <div ref="splitContainerRef" class="flex min-h-0 flex-1 overflow-hidden">
-      <template v-if="isDualActive && parentBranchId">
-        <div
-          class="flex min-h-0 shrink-0 flex-col overflow-hidden"
-          :style="{ width: `${leftPanePercent}%` }"
-        >
+    <!-- 工作区主体：单层全宽 或 双层左右分栏（左：上一层，右：当前层；层级切换时 GPU 推挤过渡） -->
+    <div
+      ref="workspaceStageRef"
+      data-testid="workspace-stage"
+      :data-transition-direction="activeTransitionDir"
+      class="relative flex min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
+    >
+      <div
+        ref="splitContainerRef"
+        class="flex h-full w-full min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
+      >
+        <template v-if="isDualActive && parentBranchId">
+          <div
+            class="flex min-h-0 shrink-0 flex-col overflow-hidden"
+            :style="{ width: `${leftPanePercent}%` }"
+          >
+            <BranchPane
+              :branch-id="parentBranchId"
+              role="parent"
+              :load-error="parentLoadError"
+              @jump-child="navigateBranch"
+              @jump-parent="handleJumpToParent"
+              @focus-branch="navigateBranch"
+              @open-anchor-popover="anchorPopover = $event"
+              @valid-selection="handleValidSelection"
+              @reload="loadParentBranch"
+              @focus-model-picker="handleFocusModelPicker"
+            />
+          </div>
+
+          <!-- 双层视图拖拽分栏手柄 (30% ~ 70%) -->
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整双层视图左右宽度"
+            data-testid="dual-split-handle"
+            class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
+            :class="
+              isResizingSplit ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
+            "
+            @mousedown="startResizeSplit"
+          />
+
           <BranchPane
-            :branch-id="parentBranchId"
-            role="parent"
-            :load-error="parentLoadError"
+            :branch-id="branchId"
+            role="current"
+            :load-error="loadError"
+            :show-locate-in-parent="true"
             @jump-child="navigateBranch"
             @jump-parent="handleJumpToParent"
-            @focus-branch="navigateBranch"
+            @locate-parent="handleLocateSourceInParent"
             @open-anchor-popover="anchorPopover = $event"
             @valid-selection="handleValidSelection"
-            @reload="loadParentBranch"
+            @reload="syncRouteTarget(treeId, branchId)"
             @focus-model-picker="handleFocusModelPicker"
           />
-        </div>
-
-        <!-- 双层视图拖拽分栏手柄 (30% ~ 70%) -->
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="调整双层视图左右宽度"
-          data-testid="dual-split-handle"
-          class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
-          :class="
-            isResizingSplit ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
-          "
-          @mousedown="startResizeSplit"
-        />
+        </template>
 
         <BranchPane
+          v-else
           :branch-id="branchId"
-          role="current"
+          role="single"
           :load-error="loadError"
-          :show-locate-in-parent="true"
           @jump-child="navigateBranch"
           @jump-parent="handleJumpToParent"
-          @locate-parent="handleLocateSourceInParent"
           @open-anchor-popover="anchorPopover = $event"
           @valid-selection="handleValidSelection"
           @reload="syncRouteTarget(treeId, branchId)"
           @focus-model-picker="handleFocusModelPicker"
         />
-      </template>
-
-      <BranchPane
-        v-else
-        :branch-id="branchId"
-        role="single"
-        :load-error="loadError"
-        @jump-child="navigateBranch"
-        @jump-parent="handleJumpToParent"
-        @open-anchor-popover="anchorPopover = $event"
-        @valid-selection="handleValidSelection"
-        @reload="syncRouteTarget(treeId, branchId)"
-        @focus-model-picker="handleFocusModelPicker"
-      />
+      </div>
     </div>
 
     <!-- 页面最底部统一状态栏：单双层视图共用同一套模型/思考强度选择与 5h/Week 额度显示 -->

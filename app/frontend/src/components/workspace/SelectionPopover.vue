@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { GitBranchPlus } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import type { SelectionDraft } from '@/stores/branch';
@@ -12,6 +12,8 @@ const emit = defineEmits<{
   'create-child': [];
   dismiss: [];
 }>();
+
+const popoverRef = ref<HTMLElement | null>(null);
 
 // 选区正上方弹出；靠近视口顶部 (< 96px) 时自动翻转至下方
 const positionStyle = computed(() => {
@@ -32,20 +34,47 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+function onPointerDown(event: MouseEvent) {
+  const target = event.target as Node | null;
+  if (target && popoverRef.value?.contains(target)) {
+    return;
+  }
+  emit('dismiss');
+}
+
+function onSelectionChange() {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString().trim()) {
+    emit('dismiss');
+  }
+}
+
+function onResize() {
+  emit('dismiss');
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
+  window.addEventListener('resize', onResize);
+  document.addEventListener('mousedown', onPointerDown, true);
+  document.addEventListener('selectionchange', onSelectionChange);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('resize', onResize);
+  document.removeEventListener('mousedown', onPointerDown, true);
+  document.removeEventListener('selectionchange', onSelectionChange);
 });
 </script>
 
 <template>
   <Teleport to="body">
     <div
+      ref="popoverRef"
       role="toolbar"
       aria-label="划词操作浮条"
+      data-testid="selection-popover"
       class="fixed z-50 -translate-x-1/2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-popover)]"
       :style="positionStyle"
       @mousedown.prevent

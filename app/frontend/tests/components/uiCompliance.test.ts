@@ -12,10 +12,17 @@ import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import Composer from '@/components/workspace/Composer.vue';
 import ContextRemainingBadge from '@/components/workspace/ContextRemainingBadge.vue';
+import SelectionPopover from '@/components/workspace/SelectionPopover.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { contrastRatio, deriveCustomAccentTokens, normalizeHexColor } from '@/lib/accentTheme';
 import { formatAppVersion } from '@/lib/appVersion';
+import {
+  captureTransitionGhost,
+  computeSlideDistancePx,
+  playLayerSlideTransition,
+  resolveLayerTransitionDirection,
+} from '@/lib/layerTransition';
 import { useBranchStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
@@ -620,5 +627,129 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
 
     wrapper.unmount();
+  });
+
+  it('layerTransition resolves direction, computes single/dual slide distances, preserves scroll, and cleans up ghost layer', () => {
+    expect(resolveLayerTransitionDirection({ depth: 0 }, { depth: 1 }, true)).toBe('deeper');
+    expect(resolveLayerTransitionDirection({ depth: 2 }, { depth: 1 }, true)).toBe('shallower');
+    expect(resolveLayerTransitionDirection({ depth: 1 }, { depth: 1 }, true)).toBe('none');
+    expect(resolveLayerTransitionDirection({ depth: 0 }, { depth: 2 }, false)).toBe('none');
+
+    // 单层与单/双互切推动整宽；双层 -> 双层按分栏比例推动
+    expect(computeSlideDistancePx(1000, 'deeper', false, false, 50)).toBe(1000);
+    expect(computeSlideDistancePx(1000, 'deeper', false, true, 50)).toBe(1000);
+    expect(computeSlideDistancePx(1000, 'deeper', true, true, 40)).toBe(600);
+    expect(computeSlideDistancePx(1000, 'shallower', true, true, 40)).toBe(400);
+
+    // 验证快照清除 id/data-testid、同步滚动位置、以 translate3d 推挤并在结束后立即移除
+    const stage = document.createElement('div');
+    const content = document.createElement('div');
+    content.id = 'content-root';
+    content.setAttribute('data-testid', 'content-root');
+    const scroller = document.createElement('div');
+    scroller.setAttribute('data-testid', 'inner-scroller');
+    scroller.scrollTop = 180;
+    content.appendChild(scroller);
+    stage.appendChild(content);
+    document.body.appendChild(stage);
+
+    const ghost = captureTransitionGhost(content);
+    expect(ghost.element.getAttribute('id')).toBeNull();
+    expect(ghost.element.getAttribute('data-testid')).toBeNull();
+    expect(ghost.element.querySelector('[data-testid]')).toBeNull();
+
+    const calls: Array<{ keyframes: Keyframe[] }> = [];
+    let onFinishCb: (() => void) | null = null;
+    const mockAnimate = (keyframes: Keyframe[]) => {
+      calls.push({ keyframes });
+      const anim = {
+        cancel: () => undefined,
+        set onfinish(fn: (() => void) | null) {
+          onFinishCb = fn;
+        },
+        set oncancel(_fn: (() => void) | null) {
+          // noop
+        },
+      };
+      return anim as unknown as Animation;
+    };
+    content.animate = mockAnimate as unknown as typeof content.animate;
+    ghost.element.animate = ((keyframes: Keyframe[]) => {
+      calls.push({ keyframes });
+      return { cancel: () => undefined } as unknown as Animation;
+    }) as unknown as typeof ghost.element.animate;
+
+    let settled = false;
+    playLayerSlideTransition({
+      stageEl: stage,
+      contentEl: content,
+      ghost,
+      direction: 'deeper',
+      distancePx: 600,
+      onSettled: () => {
+        settled = true;
+      },
+    });
+
+    expect(stage.querySelector('[data-transition-ghost="true"]')).not.toBeNull();
+    expect((ghost.element.firstElementChild as HTMLElement).scrollTop).toBe(180);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].keyframes[0].transform).toBe('translate3d(600px, 0, 0)');
+    expect(calls[1].keyframes[1].transform).toBe('translate3d(-600px, 0, 0)');
+
+    // 动画结束后清理克隆节点并触发回调
+    onFinishCb?.();
+    expect(settled).toBe(true);
+    expect(stage.querySelector('[data-transition-ghost="true"]')).toBeNull();
+    stage.remove();
+  });
+
+  it('SelectionPopover dismisses when clicking outside or clearing text selection, while clicking inside triggers create-child', async () => {
+    const outside = document.createElement('div');
+    document.body.appendChild(outside);
+
+    const wrapper = mount(SelectionPopover, {
+      attachTo: outside,
+      props: {
+        selection: {
+          branchId: 'b1',
+          anchor: {
+            message_version_id: 'v1',
+            start_offset: 0,
+            end_offset: 4,
+            exact_text: '尾调用优化',
+            prefix: '',
+            suffix: '',
+            normalization_version: 1,
+          },
+          rect: { top: 200, left: 200, width: 80, height: 20 },
+        },
+      },
+    });
+
+    const popoverEl = document.body.querySelector('[data-testid="selection-popover"]') as HTMLElement;
+    expect(popoverEl).not.toBeNull();
+
+    // 点击浮条内部按钮：触发 create-child，不误触发 dismiss
+    const createBtn = popoverEl.querySelector('button') as HTMLButtonElement;
+    createBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    createBtn.click();
+    await flushPromises();
+    expect(wrapper.emitted('create-child')).toHaveLength(1);
+    expect(wrapper.emitted('dismiss')).toBeUndefined();
+
+    // 点击页面别处取消划词：立即触发 dismiss
+    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flushPromises();
+    expect(wrapper.emitted('dismiss')).toHaveLength(1);
+
+    // 浏览器选区被清空（selectionchange）时同样触发 dismiss
+    window.getSelection()?.removeAllRanges();
+    document.dispatchEvent(new Event('selectionchange'));
+    await flushPromises();
+    expect(wrapper.emitted('dismiss')).toHaveLength(2);
+
+    wrapper.unmount();
+    outside.remove();
   });
 });
