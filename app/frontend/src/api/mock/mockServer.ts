@@ -46,6 +46,7 @@ import type {
   PatchGlobalSettingsRequest,
   RegenerateAccepted,
   RegenerateMessageRequest,
+  ResponseVerbosity,
   RenameBranchResponse,
   RenameRequest,
   RenameTreeResponse,
@@ -127,6 +128,7 @@ function nowIso(): string {
 
 export class MockCurioServer {
   public state: MockDbState;
+  public runVerbosityById: Record<string, ResponseVerbosity> = {};
   private readonly persistEnabled: boolean;
   private readonly chunkIntervalMs: number;
   private readonly prepareDelayMs: number;
@@ -206,6 +208,7 @@ export class MockCurioServer {
     this.idempotencyStore.clear();
     this.asyncRequests.clear();
     this.state = createSeedState();
+    this.runVerbosityById = {};
     this.saveState();
   }
 
@@ -637,8 +640,11 @@ export class MockCurioServer {
     isRegenerate: boolean;
     previousActiveVersionId: string | null;
     sourceQuote?: string;
+    responseVerbosity?: ResponseVerbosity | null;
   }): RunSnapshot {
     const runId = `run-${generateUuid().slice(0, 8)}`;
+    this.runVerbosityById[runId] =
+      params.responseVerbosity ?? this.state.settings.response_verbosity ?? 'balanced';
     const questionFiles = buildQuestionFilesDto(this.state, params.questionVersionId);
     const snapshot: RunSnapshot = {
       branch_id: params.branch.id,
@@ -1735,6 +1741,7 @@ export class MockCurioServer {
             isRegenerate: false,
             previousActiveVersionId: null,
             sourceQuote: req.anchor.exact_text,
+            responseVerbosity: req.response_verbosity ?? null,
           });
 
           pending.status = {
@@ -1881,6 +1888,7 @@ export class MockCurioServer {
           answerVersion,
           isRegenerate: false,
           previousActiveVersionId: null,
+          responseVerbosity: req.response_verbosity ?? null,
         });
 
         const accepted: SubmitQuestionAccepted = {
@@ -1976,6 +1984,7 @@ export class MockCurioServer {
           answerVersion,
           isRegenerate: true,
           previousActiveVersionId: prevActiveId,
+          responseVerbosity: req.response_verbosity ?? null,
         });
 
         const accepted: RegenerateAccepted = {
@@ -2038,6 +2047,7 @@ export class MockCurioServer {
           answerVersion: version,
           isRegenerate: false,
           previousActiveVersionId: null,
+          responseVerbosity: this.runVerbosityById[runId] ?? null,
         });
 
         const accepted: RetryRunAccepted = {

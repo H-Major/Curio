@@ -34,6 +34,7 @@ import type {
   BranchPreview,
   DraftRecord,
   PatchDraftRequest,
+  ResponseVerbosity,
   VersionLookupResponse,
 } from '@/types/api';
 import { useRunStore } from './run';
@@ -66,6 +67,7 @@ export interface ChildDrawerState {
   question: string;
   model: string | null;
   effort: string | null;
+  responseVerbosity: ResponseVerbosity;
   focusAttachmentIds: string[];
   uploads: ClientUploadItem[];
   isStale: boolean;
@@ -108,6 +110,7 @@ function createEmptyDrawer(): ChildDrawerState {
     question: '',
     model: null,
     effort: null,
+    responseVerbosity: 'balanced',
     focusAttachmentIds: [],
     uploads: [],
     isStale: false,
@@ -141,6 +144,7 @@ export const useBranchStore = defineStore('branch', () => {
   // 文本草稿兼容视图与结构化草稿槽（普通草稿按 branchId 严格隔离，双层左右天然独立）
   const draftByBranch = ref<Record<string, string>>({});
   const questionDraftsByBranch = ref<Record<string, QuestionDraftSlot>>({});
+  const questionVerbosityByBranch = ref<Record<string, ResponseVerbosity>>({});
   const childDraftsByParent = ref<Record<string, DraftRecord[]>>({});
 
   // 授权资料清单按 `${branchId}|${mode}|${contextId}` 隔离缓存
@@ -208,6 +212,20 @@ export const useBranchStore = defineStore('branch', () => {
 
   function getQuestionDraft(branchId: string): QuestionDraftSlot {
     return ensureQuestionSlot(branchId);
+  }
+
+  function getQuestionVerbosity(branchId: string): ResponseVerbosity {
+    const override = questionVerbosityByBranch.value[branchId];
+    if (override) return override;
+    return useSettingsStore().globalSettings.response_verbosity;
+  }
+
+  function setQuestionVerbosity(branchId: string, verbosity: ResponseVerbosity): void {
+    questionVerbosityByBranch.value[branchId] = verbosity;
+    const slot = ensureQuestionSlot(branchId);
+    slot.lastIdempotencyKey = null;
+    slot.lastSubmissionFingerprint = null;
+    slot.lastSubmissionRequest = null;
   }
 
   function getChildDraftsForParent(parentBranchId: string): DraftRecord[] {
@@ -1636,6 +1654,7 @@ export const useBranchStore = defineStore('branch', () => {
         tip_version_id: branch.current_tip_version_id,
         model: settingsStore.globalSettings.model,
         effort: settingsStore.globalSettings.effort,
+        response_verbosity: getQuestionVerbosity(branchId),
         ...(draftPayload ?? {}),
       };
 
@@ -1718,7 +1737,11 @@ export const useBranchStore = defineStore('branch', () => {
     branchId: string,
     messageId: string,
     answerVersionId: string,
-    override?: { model: string | null; effort: string | null },
+    override?: {
+      model: string | null;
+      effort: string | null;
+      responseVerbosity?: ResponseVerbosity;
+    },
   ): Promise<void> {
     const settingsStore = useSettingsStore();
     const runStore = useRunStore();
@@ -1726,6 +1749,8 @@ export const useBranchStore = defineStore('branch', () => {
 
     const model = override ? override.model : settingsStore.globalSettings.model;
     const effort = override ? override.effort : settingsStore.globalSettings.effort;
+    const responseVerbosity =
+      override?.responseVerbosity ?? settingsStore.globalSettings.response_verbosity;
 
     try {
       const accepted = await getApiClient().regenerateMessage(
@@ -1734,6 +1759,7 @@ export const useBranchStore = defineStore('branch', () => {
           answer_version_id: answerVersionId,
           model,
           effort,
+          response_verbosity: responseVerbosity,
         },
         createIdempotencyKey('regen'),
       );
@@ -1827,6 +1853,7 @@ export const useBranchStore = defineStore('branch', () => {
       question: '',
       model: settingsStore.globalSettings.model,
       effort: settingsStore.globalSettings.effort,
+      responseVerbosity: settingsStore.globalSettings.response_verbosity,
       focusAttachmentIds: [],
       uploads: [],
       isStale: false,
@@ -1875,6 +1902,7 @@ export const useBranchStore = defineStore('branch', () => {
       question: draft.question,
       model: draft.model ?? settingsStore.globalSettings.model,
       effort: draft.model !== null ? draft.effort : settingsStore.globalSettings.effort,
+      responseVerbosity: settingsStore.globalSettings.response_verbosity,
       focusAttachmentIds: [...draft.focus_attachment_ids],
       uploads: draft.uploads.map((u) => mapServerUploadToClient(u)),
       isStale: draft.is_stale,
@@ -1917,6 +1945,13 @@ export const useBranchStore = defineStore('branch', () => {
       const immediate = patch.model !== undefined || patch.effort !== undefined;
       scheduleChildDraftPatch(immediate);
     }
+  }
+
+  function setChildDrawerVerbosity(verbosity: ResponseVerbosity): void {
+    if (childDrawer.value.status === 'preparing' || childDrawer.value.isStale) return;
+    if (childDrawer.value.responseVerbosity === verbosity) return;
+    childDrawer.value.responseVerbosity = verbosity;
+    childDrawer.value.idempotencyKey = createIdempotencyKey('child');
   }
 
   /**
@@ -2221,6 +2256,7 @@ export const useBranchStore = defineStore('branch', () => {
           question,
           model: childDrawer.value.model,
           effort: childDrawer.value.effort,
+          response_verbosity: childDrawer.value.responseVerbosity,
           ...(draftPayload ?? {}),
         },
         childDrawer.value.idempotencyKey,
@@ -2291,6 +2327,7 @@ export const useBranchStore = defineStore('branch', () => {
       delete loadingByBranch.value[id];
       delete draftByBranch.value[id];
       delete questionDraftsByBranch.value[id];
+      delete questionVerbosityByBranch.value[id];
       delete childDraftsByParent.value[id];
       delete scrollTopByBranch.value[id];
       delete historicalViewByBranch.value[id];
@@ -2337,6 +2374,7 @@ export const useBranchStore = defineStore('branch', () => {
     loadingByBranch.value = {};
     draftByBranch.value = {};
     questionDraftsByBranch.value = {};
+    questionVerbosityByBranch.value = {};
     childDraftsByParent.value = {};
     materialsByKey.value = {};
     materialsLoadingByKey.value = {};
@@ -2391,6 +2429,8 @@ export const useBranchStore = defineStore('branch', () => {
     setSecondaryBranch,
     syncActiveSubscriptions,
     getQuestionDraft,
+    getQuestionVerbosity,
+    setQuestionVerbosity,
     getChildDraftsForParent,
     getDraft,
     setDraft,
@@ -2441,6 +2481,7 @@ export const useBranchStore = defineStore('branch', () => {
     openChildDrawer,
     openChildDrawerFromSavedDraft,
     updateChildDrawerField,
+    setChildDrawerVerbosity,
     closeChildDrawer,
     cancelChildDrawerDraft,
     discardSavedChildDraft,

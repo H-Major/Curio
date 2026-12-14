@@ -165,14 +165,8 @@ describe('single and dual-layer workspace view', () => {
     expect(currentPane.get('[data-testid="pane-node-title"]').text()).toBe(childBranch.title);
     expect(currentPane.text()).not.toContain('源自「');
 
-    // 验证底部状态栏全局唯一（统一模型/思考强度与 5h/Week 额度），而上下文剩余在双层面板各自独立显示
-    expect(wrapper.findAll('[data-testid="workspace-status-bar"]')).toHaveLength(1);
-    const statusBar = wrapper.get('[data-testid="workspace-status-bar"]');
-    expect(wrapper.findAll('select[aria-label="选择模型"]')).toHaveLength(1);
-    expect(wrapper.findAll('select[aria-label="选择思考强度"]')).toHaveLength(1);
-    expect(statusBar.find('[data-testid="usage-item-five_hour"]').exists()).toBe(true);
-    expect(statusBar.find('[data-testid="usage-item-week"]').exists()).toBe(true);
-    expect(statusBar.find('[data-testid="usage-item-context"]').exists()).toBe(false);
+    // 验证底部状态栏已取消不显示，而上下文剩余仍在双层面板各自独立显示
+    expect(wrapper.find('[data-testid="workspace-status-bar"]').exists()).toBe(false);
     expect(
       parentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
     ).toBe(rootBranch.id);

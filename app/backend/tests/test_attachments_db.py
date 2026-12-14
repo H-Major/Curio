@@ -27,11 +27,11 @@ def test_migration_0004_constraints_and_downgrade_guard(tmp_path):
 
     with closing(sqlite3.connect(db_path)) as con:
         con.execute("pragma foreign_keys=on")
-        assert con.execute("select version_num from alembic_version").fetchone()[0] == "0004"
+        assert con.execute("select version_num from alembic_version").fetchone()[0] == "0005"
         assert con.execute("pragma integrity_check").fetchone()[0] == "ok"
         assert con.execute("pragma foreign_key_check").fetchone() is None
 
-    # Empty DB allows clean downgrade to 0003 and re-upgrade to 0004
+    # Empty DB allows clean downgrade to 0003 and re-upgrade to head (0005)
     command.downgrade(_alembic_cfg(db_path), "0003")
     with closing(sqlite3.connect(db_path)) as con:
         assert con.execute("select version_num from alembic_version").fetchone()[0] == "0003"

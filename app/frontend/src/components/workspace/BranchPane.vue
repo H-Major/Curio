@@ -4,7 +4,7 @@ import { AlertCircle, Loader2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useTreeStore } from '@/stores';
-import type { AnchorInput, AnchorRecord, BranchSourceInfo } from '@/types/api';
+import type { AnchorInput, AnchorRecord, BranchSourceInfo, ResponseVerbosity } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
 import MessageList from './MessageList.vue';
@@ -74,13 +74,18 @@ async function handleRegenerate(payload: {
   answerVersionId: string;
   model: string | null;
   effort: string | null;
+  responseVerbosity: ResponseVerbosity;
 }) {
   try {
     await branchStore.regenerateTurn(
       props.branchId,
       payload.messageId,
       payload.answerVersionId,
-      { model: payload.model, effort: payload.effort },
+      {
+        model: payload.model,
+        effort: payload.effort,
+        responseVerbosity: payload.responseVerbosity,
+      },
     );
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '重新生成失败', { variant: 'danger' });

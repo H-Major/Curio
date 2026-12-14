@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import AppShell from '@/components/layout/AppShell.vue';
+import Sidebar from '@/components/layout/Sidebar.vue';
 import TreeSelector from '@/components/layout/TreeSelector.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -90,9 +91,46 @@ describe('UI design spec self-check compliance', () => {
     expect(zeroCtx.attributes('data-level')).toBe('danger');
     expect(zeroCtx.get('[data-testid="usage-value"]').text()).toBe('0%');
     expect(zeroCtx.find('[role="progressbar"]').exists()).toBe(true);
+
+    // 5h / Week 四档颜色边界：<10% 红，10%~24% 橙，25%~49% 黄，>=50% 绿
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-zero',
+      generation: 1,
+      context: { seq: 2, remaining_percent: 60 },
+      quota: { pool_id: 'p1', seq: 3, five_hour_percent: 24, week_percent: 49 },
+    });
+    await flushPromises();
+    const fhOrange = wrapper.get('[data-testid="usage-item-five_hour"]');
+    expect(fhOrange.attributes('data-level')).toBe('warning');
+    expect(fhOrange.get('[data-testid="usage-value"]').classes()).toContain(
+      'text-[var(--status-orange)]',
+    );
+    const wkYellow = wrapper.get('[data-testid="usage-item-week"]');
+    expect(wkYellow.attributes('data-level')).toBe('caution');
+    expect(wkYellow.get('[data-testid="usage-value"]').classes()).toContain(
+      'text-[var(--status-caution)]',
+    );
+
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-zero',
+      generation: 1,
+      context: { seq: 3, remaining_percent: 60 },
+      quota: { pool_id: 'p1', seq: 4, five_hour_percent: 50, week_percent: 9 },
+    });
+    await flushPromises();
+    const fhGreen = wrapper.get('[data-testid="usage-item-five_hour"]');
+    expect(fhGreen.attributes('data-level')).toBe('normal');
+    expect(fhGreen.get('[data-testid="usage-value"]').classes()).toContain(
+      'text-[var(--status-success)]',
+    );
+    const wkRed = wrapper.get('[data-testid="usage-item-week"]');
+    expect(wkRed.attributes('data-level')).toBe('danger');
+    expect(wkRed.get('[data-testid="usage-value"]').classes()).toContain(
+      'text-[var(--status-danger)]',
+    );
   });
 
-  it('ContextRemainingBadge renders circular ring states for normal, warning, danger, 0%, and unavailable', async () => {
+  it('ContextRemainingBadge renders 4-tier colors, uniform 上下文 label, muted ring for historical readings, 0%, and unavailable', async () => {
     const usageStore = useUsageStore();
     usageStore.applyUsageSnapshot({
       branch_id: 'b-ctx-normal',
@@ -101,52 +139,94 @@ describe('UI design spec self-check compliance', () => {
       quota: { pool_id: 'p1', seq: 1, five_hour_percent: 42, week_percent: 80 },
     });
     usageStore.applyUsageSnapshot({
+      branch_id: 'b-ctx-caution',
+      generation: 1,
+      context: { seq: 1, remaining_percent: 38 },
+      quota: { pool_id: 'p1', seq: 2, five_hour_percent: 42, week_percent: 80 },
+    });
+    usageStore.applyUsageSnapshot({
       branch_id: 'b-ctx-warn',
       generation: 1,
       context: { seq: 1, remaining_percent: 16 },
-      quota: { pool_id: 'p1', seq: 2, five_hour_percent: 42, week_percent: 80 },
+      quota: { pool_id: 'p1', seq: 3, five_hour_percent: 42, week_percent: 80 },
     });
     usageStore.applyUsageSnapshot({
       branch_id: 'b-ctx-zero',
       generation: 1,
       context: { seq: 1, remaining_percent: 0 },
-      quota: { pool_id: 'p1', seq: 3, five_hour_percent: 42, week_percent: 80 },
+      quota: { pool_id: 'p1', seq: 4, five_hour_percent: 42, week_percent: 80 },
     });
     usageStore.applyUsageSnapshot({
       branch_id: 'b-ctx-none',
       generation: 1,
       context: { seq: 1, remaining_percent: null },
-      quota: { pool_id: 'p1', seq: 4, five_hour_percent: 42, week_percent: 80 },
+      quota: { pool_id: 'p1', seq: 5, five_hour_percent: 42, week_percent: 80 },
     });
 
     const wrapper = mount(ContextRemainingBadge, { props: { branchId: 'b-ctx-normal' } });
     expect(wrapper.attributes('data-level')).toBe('normal');
+    expect(wrapper.attributes('data-historical')).toBe('false');
+    expect(wrapper.text()).toContain('上下文');
     expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('68%');
-    expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(true);
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(
+      'var(--status-success)',
+    );
+
+    await wrapper.setProps({ branchId: 'b-ctx-caution' });
+    expect(wrapper.attributes('data-level')).toBe('caution');
+    expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('38%');
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(
+      'var(--status-caution)',
+    );
 
     await wrapper.setProps({ branchId: 'b-ctx-warn' });
     expect(wrapper.attributes('data-level')).toBe('warning');
     expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('16%');
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(
+      'var(--status-orange)',
+    );
 
     await wrapper.setProps({ branchId: 'b-ctx-zero' });
     expect(wrapper.attributes('data-level')).toBe('danger');
     expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('0%');
-    expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(true);
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[0]?.attributes('stroke')).toBe(
+      'var(--status-danger)',
+    );
 
     await wrapper.setProps({ branchId: 'b-ctx-none' });
     expect(wrapper.attributes('data-level')).toBe('unavailable');
     expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('暂不可用');
     expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(false);
+
+    // 上次会话实测剩余量：仍统一显示「上下文」，圆环改为浅色（如浅绿色）
     usageStore.applyUsageSnapshot({
       branch_id: 'b-ctx-none',
       generation: 1,
-      context: { seq: 2, remaining_percent: null, last_remaining_percent: 0 },
-      quota: { pool_id: 'p1', seq: 5, five_hour_percent: 42, week_percent: 80 },
+      context: { seq: 2, remaining_percent: null, last_remaining_percent: 72 },
+      quota: { pool_id: 'p1', seq: 6, five_hour_percent: 42, week_percent: 80 },
     });
     await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain('上次上下文');
-    expect(wrapper.text()).toContain('0%');
+    expect(wrapper.attributes('data-historical')).toBe('true');
+    expect(wrapper.attributes('data-level')).toBe('normal');
+    expect(wrapper.text()).toContain('上下文');
+    expect(wrapper.text()).not.toContain('上次上下文');
+    expect(wrapper.text()).toContain('72%');
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(
+      'var(--status-success-muted)',
+    );
     expect(usageStore.getContextRemaining('b-ctx-none')).toBeNull();
+
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-ctx-none',
+      generation: 1,
+      context: { seq: 3, remaining_percent: null, last_remaining_percent: 0 },
+      quota: { pool_id: 'p1', seq: 7, five_hour_percent: 42, week_percent: 80 },
+    });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.attributes('data-level')).toBe('danger');
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[0]?.attributes('stroke')).toBe(
+      'var(--status-danger-muted)',
+    );
     wrapper.unmount();
   });
 
@@ -1064,6 +1144,164 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(branchStore.childDrawer.open).toBe(false);
       expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(0);
       drawerWrapper.unmount();
+    } finally {
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    }
+  });
+
+  it('Sidebar stacks 5h/Week usage, model/effort picker, and settings from top to bottom above bottom edge', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const settingsStore = useSettingsStore();
+      const usageStore = useUsageStore();
+      await settingsStore.init();
+      usageStore.quota = {
+        five_hour_percent: 64,
+        week_percent: 82,
+        pool_id: 'default',
+        seq: 1,
+        updated_at: '2026-12-14T00:00:00.000Z',
+      };
+
+      const wrapper = mount(Sidebar, {
+        props: { activeBranchId: null },
+      });
+      await flushPromises();
+
+      const bottomPanel = wrapper.get('[data-testid="sidebar-bottom-panel"]');
+      const childrenIds = Array.from(bottomPanel.element.children).map((el) =>
+        el.getAttribute('data-testid'),
+      );
+      expect(childrenIds).toEqual([
+        'sidebar-usage-section',
+        'sidebar-model-effort-section',
+        'sidebar-settings-section',
+      ]);
+
+      const usageSection = wrapper.get('[data-testid="sidebar-usage-section"]');
+      expect(usageSection.find('[data-testid="usage-item-five_hour"]').exists()).toBe(true);
+      expect(usageSection.find('[data-testid="usage-item-week"]').exists()).toBe(true);
+      expect(usageSection.find('[data-testid="usage-item-context"]').exists()).toBe(false);
+
+      const modelSection = wrapper.get('[data-testid="sidebar-model-effort-section"]');
+      expect(modelSection.find('[data-testid="model-picker-trigger"][aria-label="选择模型"]').exists()).toBe(true);
+      expect(modelSection.find('[data-testid="effort-picker-trigger"][aria-label="选择思考强度"]').exists()).toBe(true);
+
+      await modelSection.get('[data-testid="model-picker-trigger"]').trigger('click');
+      await modelSection.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
+      await flushPromises();
+      expect(settingsStore.globalSettings.model).toBe('gpt-5.4');
+
+      const settingsSection = wrapper.get('[data-testid="sidebar-settings-section"]');
+      expect(settingsSection.text()).toContain('设置');
+      wrapper.unmount();
+    } finally {
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    }
+  });
+
+  it('allows choosing response_verbosity in Composer, ChildBranchDrawer, and MessageBubble regenerate menu', async () => {
+    const mock = new MockCurioServer({ persist: false, chunkIntervalMs: 5, prepareDelayMs: 10 });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const settingsStore = useSettingsStore();
+      const treeStore = useTreeStore();
+      const branchStore = useBranchStore();
+      await settingsStore.init();
+      await settingsStore.confirmFirstUse('gpt-6-luna', 'low');
+      const trees = await treeStore.fetchTrees();
+      const rootId = trees[0].root_branch_id;
+      await treeStore.loadTree(trees[0].id);
+      await branchStore.loadBranch(rootId);
+
+      // 1. 输入框展开时上下文剩余标识紧邻发送按钮左侧，并可选择回答详略度「简洁」并发送
+      const composer = mount(Composer, {
+        props: { branchId: rootId },
+      });
+      await composer.get('textarea').setValue('在输入框中选择简洁模式');
+      await flushPromises();
+      const rightActions = composer.get('[data-testid="composer-right-actions"]');
+      const rightActionTestIds = Array.from(rightActions.element.children).map((el) =>
+        el.getAttribute('data-testid'),
+      );
+      expect(rightActionTestIds).toEqual([
+        'context-remaining-badge',
+        'composer-send-button',
+      ]);
+      await composer.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+      await composer.get('[data-testid="verbosity-option-concise"]').trigger('click');
+      expect(branchStore.getQuestionVerbosity(rootId)).toBe('concise');
+      await composer.get('[data-testid="composer-send-button"]').trigger('click');
+      await flushPromises();
+      const latestRunId = Object.keys(mock.state.runs).pop()!;
+      expect(mock.runVerbosityById[latestRunId]).toBe('concise');
+      expect(settingsStore.globalSettings.response_verbosity).toBe('balanced');
+      composer.unmount();
+
+      // 2. 划词新建子分支时选择回答详略度「详尽」
+      const turn0 = branchStore.branchesById[rootId].turns[0];
+      const ver0 = turn0.answer_versions[0];
+      branchStore.openChildDrawer(
+        rootId,
+        {
+          message_version_id: ver0.id,
+          start_offset: 0,
+          end_offset: 2,
+          exact_text: ver0.normalized_text.slice(0, 2),
+          prefix: '',
+          suffix: '',
+          normalization_version: 1,
+        },
+        { top: 180, left: 420, width: 100, height: 22 },
+      );
+      const childDrawerWrapper = mount(ChildBranchDrawer, {
+        global: { stubs: { Teleport: true } },
+      });
+      await flushPromises();
+      const childOptionsRow = childDrawerWrapper.get('[data-testid="child-branch-options-row"]');
+      const childOptionTriggers = childOptionsRow
+        .findAll('[data-testid$="-picker-trigger"]')
+        .map((el) => el.attributes('data-testid'));
+      expect(childOptionTriggers).toEqual([
+        'model-picker-trigger',
+        'effort-picker-trigger',
+        'verbosity-picker-trigger',
+      ]);
+      await childDrawerWrapper.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+      await childDrawerWrapper.get('[data-testid="verbosity-option-detailed"]').trigger('click');
+      expect(branchStore.childDrawer.responseVerbosity).toBe('detailed');
+      branchStore.updateChildDrawerField({ question: '新建分支详尽追问' });
+      const created = await branchStore.submitChildDrawer();
+      expect(created?.runId).toBeTruthy();
+      expect(mock.runVerbosityById[created!.runId!]).toBe('detailed');
+      childDrawerWrapper.unmount();
+
+      // 3. 重新回答配置菜单中选择回答详略度「简洁」并触发 regenerate 事件
+      const bubble = mount(MessageBubble, {
+        props: {
+          branchId: 'b-regen-verbosity-test',
+          questionMessageId: turn0.question_message_id,
+          questionText: turn0.question_text,
+          questionCreatedAt: turn0.question_created_at,
+          version: ver0,
+          allVersions: turn0.answer_versions,
+          canRegenerate: true,
+          isLastTurn: false,
+        },
+      });
+      await bubble.get('button[aria-label="重新生成模型选项"]').trigger('click');
+      await flushPromises();
+      await bubble.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+      await bubble.get('[data-testid="verbosity-option-concise"]').trigger('click');
+      await bubble.get('[data-testid="confirm-custom-regenerate"]').trigger('click');
+      expect(bubble.emitted('regenerate')?.[0]?.[0]).toMatchObject({
+        responseVerbosity: 'concise',
+      });
+      expect(settingsStore.globalSettings.response_verbosity).toBe('balanced');
+      bubble.unmount();
     } finally {
       mock.clearAllTimers();
       setTransportForTest(null);

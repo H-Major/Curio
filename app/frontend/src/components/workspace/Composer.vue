@@ -26,6 +26,7 @@ import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import type { Attachment } from '@/types/api';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
+import VerbosityPicker from './VerbosityPicker.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -579,7 +580,7 @@ defineExpose({
                 : 'pointer-events-none mt-0 grid-rows-[0fr] opacity-0'
             "
           >
-            <div class="overflow-hidden">
+            <div :class="isExpanded ? 'overflow-visible' : 'overflow-hidden'">
               <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                   <!-- 回形针多选添加附件（仅后端启用 files 能力时显示） -->
@@ -619,15 +620,25 @@ defineExpose({
                     <span>可用资料 {{ availableMaterialsCount }}</span>
                   </button>
 
-                  <!-- 分支级上下文剩余 -->
-                  <ContextRemainingBadge v-if="isExpanded" :branch-id="branchId" />
+                  <!-- 回答详略选择 -->
+                  <VerbosityPicker
+                    v-if="isExpanded"
+                    :model-value="branchStore.getQuestionVerbosity(branchId)"
+                    :disabled="activeRun !== null || isSubmitting"
+                    :compact="compact"
+                    :tabindex="isExpanded ? 0 : -1"
+                    menu-side="top"
+                    @update:model-value="branchStore.setQuestionVerbosity(branchId, $event)"
+                  />
 
                   <span v-if="!compact" class="text-[11px] text-[var(--text-muted)]">
                     {{ shortcutHint }}
                   </span>
                 </div>
 
-                <div class="flex items-center gap-2">
+                <div data-testid="composer-right-actions" class="flex items-center gap-2">
+                  <!-- 展开态上下文剩余标识：紧邻取消生成/发送按钮左侧 -->
+                  <ContextRemainingBadge v-if="isExpanded" :branch-id="branchId" />
                   <Button
                     v-if="activeRun"
                     variant="destructiveOutline"

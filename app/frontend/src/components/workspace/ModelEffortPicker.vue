@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { AlertCircle, Cpu, Sparkles } from 'lucide-vue-next';
+import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
+import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useSettingsStore } from '@/stores';
 
@@ -11,10 +12,15 @@ const props = withDefaults(
     disabled?: boolean;
     compact?: boolean;
     auxiliary?: boolean;
+    stacked?: boolean;
+    menuSide?: 'top' | 'bottom';
   }>(),
   {
     disabled: false,
     compact: false,
+    auxiliary: false,
+    stacked: false,
+    menuSide: 'bottom',
   },
 );
 
@@ -28,6 +34,10 @@ const settingsStore = useSettingsStore();
 const models = computed(() => settingsStore.availableModels);
 
 const activeModelCap = computed(() => models.value.find((m) => m.id === props.model) ?? null);
+
+const modelMenuDisabled = computed(
+  () => props.disabled || (models.value.length === 0 && !(props.auxiliary && props.model)),
+);
 
 const effortDisabled = computed(() => {
   if (props.disabled) return true;
@@ -48,92 +58,256 @@ const effortDisabledReason = computed(
     '该模型不支持调节思考强度，将按模型默认行为运行。',
 );
 
-function onModelChange(event: Event) {
-  const nextModel = (event.target as HTMLSelectElement).value;
+const displayModelLabel = computed(() => {
+  if (activeModelCap.value) {
+    return `${activeModelCap.value.label}${!activeModelCap.value.available ? '（不可用）' : ''}`;
+  }
+  if (props.auxiliary) {
+    return props.model ? `${props.model}（不可用）` : '未设置';
+  }
+  return props.model || '使用 Harness 默认值';
+});
+
+const displayEffortLabel = computed(() => {
+  if (activeModelCap.value && !activeModelCap.value.supports_effort) {
+    return '模型默认（不可调）';
+  }
+  if (activeModelCap.value) {
+    const matched = activeModelCap.value.efforts.find((opt) => opt.value === props.effort);
+    return matched ? matched.label : '请选择思考强度';
+  }
+  if (props.auxiliary) return '请先选择模型';
+  return props.effort || '使用 Harness 默认值';
+});
+
+function selectModel(nextModel: string, close: () => void) {
   if (!nextModel && !props.auxiliary) return;
   emit('update:model', nextModel);
+  close();
 }
 
-function onEffortChange(event: Event) {
-  const nextEffort = (event.target as HTMLSelectElement).value;
+function selectEffort(nextEffort: string | null, close: () => void) {
   emit('update:effort', nextEffort || null);
+  close();
 }
 </script>
 
 <template>
-  <div class="inline-flex flex-wrap items-center gap-1.5">
-    <!-- 模型选择 -->
-    <label class="inline-flex items-center gap-1">
-      <Cpu v-if="!compact" :size="14" :stroke-width="1.75" class="text-[var(--text-muted)]" />
-      <select
-        :value="model ?? ''"
-        :disabled="disabled || (models.length === 0 && !(auxiliary && model))"
-        :aria-label="auxiliary ? '选择辅助模型' : '选择模型'"
-        class="h-7 max-w-[170px] rounded-[var(--radius-sm)] border bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)] transition-colors focus:border-[var(--accent-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-        :class="
-          activeModelCap && !activeModelCap.available
-            ? 'border-[var(--status-danger)]'
-            : 'border-[var(--border-default)]'
-        "
-        @change="onModelChange"
-      >
-        <option v-if="auxiliary" value="">未设置</option>
-        <option v-else-if="!model" value="">使用 Harness 默认值</option>
-        <option v-if="auxiliary && model && !activeModelCap" :value="model" disabled>
-          {{ model }}（不可用）
-        </option>
-        <option v-for="m in models" :key="m.id" :disabled="auxiliary && !m.available" :value="m.id">
-          {{ m.label }}{{ !m.available ? '（不可用）' : '' }}
-        </option>
-      </select>
-    </label>
+  <div
+    :class="
+      stacked
+        ? 'flex w-full flex-col divide-y divide-[var(--border-default)]/60 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]/90'
+        : 'inline-flex flex-wrap items-center gap-1.5'
+    "
+  >
+    <!-- 模型选择（与 WebApp DropdownMenu 统一的纸感菜单） -->
+    <DropdownMenu
+      :side="menuSide"
+      align="left"
+      :disabled="modelMenuDisabled"
+      :wrapper-class="stacked ? 'block w-full' : 'inline-block'"
+      :class="stacked ? 'w-full min-w-[200px]' : 'w-56'"
+    >
+      <template #trigger="{ open }">
+        <button
+          type="button"
+          data-testid="model-picker-trigger"
+          :disabled="modelMenuDisabled"
+          :aria-label="auxiliary ? '选择辅助模型' : '选择模型'"
+          :aria-expanded="open"
+          aria-haspopup="menu"
+          class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+          :class="[
+            stacked
+              ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
+              : compact
+                ? 'h-7 max-w-[144px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs font-medium hover:bg-[var(--bg-subtle)]'
+                : 'h-7 max-w-[196px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]',
+            !stacked &&
+              (activeModelCap && !activeModelCap.available
+                ? 'border-[var(--status-danger)] text-[var(--status-danger)]'
+                : 'border-[var(--border-default)] text-[var(--text-primary)]'),
+            stacked &&
+              (activeModelCap && !activeModelCap.available
+                ? 'text-[var(--status-danger)]'
+                : 'text-[var(--text-primary)]'),
+          ]"
+        >
+          <span class="flex min-w-0 items-center gap-1.5">
+            <Cpu
+              v-if="!compact"
+              :size="13"
+              :stroke-width="1.75"
+              class="shrink-0 text-[var(--text-muted)]"
+            />
+            <span class="truncate">{{ displayModelLabel }}</span>
+          </span>
+          <ChevronDown
+            :size="13"
+            :stroke-width="1.75"
+            class="shrink-0 text-[var(--text-muted)] transition-transform duration-150"
+            :class="open ? 'rotate-180' : ''"
+          />
+        </button>
+      </template>
 
-    <span class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
+      <template #default="{ close }">
+        <div class="max-h-56 overflow-y-auto py-0.5">
+          <button
+            v-if="auxiliary"
+            type="button"
+            role="menuitem"
+            data-testid="model-option-empty"
+            class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--bg-subtle)]"
+            :class="
+              !model
+                ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+                : 'text-[var(--text-primary)]'
+            "
+            @click="selectModel('', close)"
+          >
+            <span class="truncate">未设置</span>
+            <Check v-if="!model" :size="13" :stroke-width="2" class="shrink-0" />
+          </button>
 
-    <!-- 思考强度选择 -->
+          <button
+            v-else-if="!model"
+            type="button"
+            role="menuitem"
+            data-testid="model-option-default"
+            class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--accent-primary-soft)] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--accent-primary)]"
+            @click="close()"
+          >
+            <span class="truncate">使用 Harness 默认值</span>
+            <Check :size="13" :stroke-width="2" class="shrink-0" />
+          </button>
+
+          <div
+            v-if="models.length === 0"
+            class="px-2.5 py-2 text-xs text-[var(--text-muted)]"
+          >
+            暂无可用模型
+          </div>
+
+          <button
+            v-for="m in models"
+            :key="m.id"
+            type="button"
+            role="menuitem"
+            :data-testid="`model-option-${m.id}`"
+            :disabled="auxiliary && !m.available"
+            class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
+            :class="
+              auxiliary && !m.available
+                ? 'cursor-not-allowed text-[var(--text-muted)] opacity-55'
+                : model === m.id
+                  ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+                  : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+            "
+            @click="!(auxiliary && !m.available) && selectModel(m.id, close)"
+          >
+            <span class="truncate">{{ m.label }}{{ !m.available ? '（不可用）' : '' }}</span>
+            <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
+          </button>
+        </div>
+      </template>
+    </DropdownMenu>
+
+    <span v-if="!stacked" class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
+
+    <!-- 思考强度选择（与 WebApp DropdownMenu 统一的纸感菜单） -->
     <Tooltip
       :text="activeModelCap && !activeModelCap.supports_effort ? effortDisabledReason : ''"
       :disabled="!(activeModelCap && !activeModelCap.supports_effort)"
       position="top"
+      :class="stacked ? 'block w-full' : 'inline-block'"
     >
-      <label class="inline-flex items-center gap-1">
-        <Sparkles
-          v-if="!compact"
-          :size="13"
-          :stroke-width="1.75"
-          class="text-[var(--text-muted)]"
-        />
-        <select
-          :value="effort ?? ''"
-          :disabled="effortDisabled"
-          :aria-label="auxiliary ? '选择辅助思考强度' : '选择思考强度'"
-          class="h-7 max-w-[138px] rounded-[var(--radius-sm)] border bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)] transition-colors focus:border-[var(--accent-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-55"
-          :class="
-            effortMismatch
-              ? 'border-[var(--status-warning)] text-[var(--status-warning)]'
-              : 'border-[var(--border-default)]'
-          "
-          @change="onEffortChange"
-        >
-          <template v-if="activeModelCap && !activeModelCap.supports_effort">
-            <option value="">模型默认（不可调）</option>
-          </template>
-          <template v-else-if="activeModelCap">
-            <option value="" disabled>请选择思考强度</option>
-            <option v-for="opt in activeModelCap.efforts" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </template>
-          <template v-else>
-            <option value="">{{ auxiliary ? '请先选择模型' : '使用 Harness 默认值' }}</option>
-          </template>
-        </select>
-      </label>
+      <DropdownMenu
+        :side="menuSide"
+        align="left"
+        :disabled="effortDisabled"
+        :wrapper-class="stacked ? 'block w-full' : 'inline-block'"
+        :class="stacked ? 'w-full min-w-[180px]' : 'w-44'"
+      >
+        <template #trigger="{ open }">
+          <button
+            type="button"
+            data-testid="effort-picker-trigger"
+            :disabled="effortDisabled"
+            :aria-label="auxiliary ? '选择辅助思考强度' : '选择思考强度'"
+            :aria-expanded="open"
+            aria-haspopup="menu"
+            class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-55"
+            :class="[
+              stacked
+                ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
+                : compact
+                  ? 'h-7 max-w-[106px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs hover:bg-[var(--bg-subtle)]'
+                  : 'h-7 max-w-[152px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]',
+              !stacked &&
+                (effortMismatch
+                  ? 'border-[var(--status-warning)] font-medium text-[var(--status-warning)]'
+                  : 'border-[var(--border-default)] text-[var(--text-primary)]'),
+              stacked &&
+                (effortMismatch
+                  ? 'font-medium text-[var(--status-warning)]'
+                  : 'text-[var(--text-secondary)]'),
+            ]"
+          >
+            <span class="flex min-w-0 items-center gap-1.5">
+              <Sparkles
+                v-if="!compact"
+                :size="13"
+                :stroke-width="1.75"
+                class="shrink-0 text-[var(--text-muted)]"
+              />
+              <span class="truncate">{{ displayEffortLabel }}</span>
+            </span>
+            <ChevronDown
+              :size="13"
+              :stroke-width="1.75"
+              class="shrink-0 text-[var(--text-muted)] transition-transform duration-150"
+              :class="open ? 'rotate-180' : ''"
+            />
+          </button>
+        </template>
+
+        <template #default="{ close }">
+          <div class="max-h-56 overflow-y-auto py-0.5">
+            <template v-if="activeModelCap && activeModelCap.supports_effort">
+              <button
+                v-for="opt in activeModelCap.efforts"
+                :key="opt.value"
+                type="button"
+                role="menuitem"
+                :data-testid="`effort-option-${opt.value}`"
+                class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
+                :class="
+                  effort === opt.value
+                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                "
+                @click="selectEffort(opt.value, close)"
+              >
+                <span class="truncate">{{ opt.label }}</span>
+                <Check v-if="effort === opt.value" :size="13" :stroke-width="2" class="shrink-0" />
+              </button>
+            </template>
+            <div v-else class="px-2.5 py-2 text-xs text-[var(--text-muted)]">
+              {{ displayEffortLabel }}
+            </div>
+          </div>
+        </template>
+      </DropdownMenu>
     </Tooltip>
 
     <span
       v-if="effortMismatch"
-      class="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--status-warning)]"
+      :class="
+        stacked
+          ? 'inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-[var(--status-warning)]'
+          : 'inline-flex items-center gap-1 text-[11px] font-medium text-[var(--status-warning)]'
+      "
       role="status"
     >
       <AlertCircle :size="12" :stroke-width="1.75" />

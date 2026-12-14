@@ -4,7 +4,13 @@ import { ArrowDown, Sparkles } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore, useRunStore } from '@/stores';
 import type { JumpHighlightTarget } from '@/stores/branch';
-import type { AnchorInput, AnchorRecord, BranchDetail, VersionLookupResponse } from '@/types/api';
+import type {
+  AnchorInput,
+  AnchorRecord,
+  BranchDetail,
+  ResponseVerbosity,
+  VersionLookupResponse,
+} from '@/types/api';
 import MessageBubble from './MessageBubble.vue';
 
 const props = withDefaults(
@@ -41,6 +47,7 @@ const emit = defineEmits<{
       answerVersionId: string;
       model: string | null;
       effort: string | null;
+      responseVerbosity: ResponseVerbosity;
     },
   ];
   retry: [runId: string];
@@ -328,6 +335,7 @@ onBeforeUnmount(() => {
                   '',
                 model: $event.model,
                 effort: $event.effort,
+                responseVerbosity: $event.responseVerbosity,
               })
             "
             @retry="emit('retry', $event)"

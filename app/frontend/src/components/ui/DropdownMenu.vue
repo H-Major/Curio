@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { cn } from '@/lib/utils';
 
 interface Props {
   align?: 'left' | 'right';
   side?: 'bottom' | 'top';
+  disabled?: boolean;
   class?: string;
   wrapperClass?: string;
 }
@@ -12,6 +13,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   align: 'left',
   side: 'bottom',
+  disabled: false,
   class: '',
   wrapperClass: '',
 });
@@ -20,12 +22,22 @@ const open = ref(false);
 const rootRef = ref<HTMLElement | null>(null);
 
 function toggle() {
+  if (props.disabled) return;
   open.value = !open.value;
 }
 
 function close() {
   open.value = false;
 }
+
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled) {
+      open.value = false;
+    }
+  },
+);
 
 function onClickOutside(event: MouseEvent) {
   if (!open.value) return;
@@ -36,6 +48,7 @@ function onClickOutside(event: MouseEvent) {
 
 function onKeydown(event: KeyboardEvent) {
   if (open.value && event.key === 'Escape') {
+    event.stopPropagation();
     open.value = false;
   }
 }

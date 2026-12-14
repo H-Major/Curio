@@ -264,15 +264,20 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     await settings.init();
     const initial = { ...settings.globalSettings };
     const wrapper = mount(AuxiliaryModelSettings);
-    const [model, effort] = wrapper.findAll('select');
-    await model.setValue('gpt-5.4');
+
+    await wrapper.get('[data-testid="model-picker-trigger"]').trigger('click');
+    await wrapper.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
     expect(settings.globalSettings.auxiliary_model).toBeNull();
-    await effort.setValue('minimal');
+
+    await wrapper.get('[data-testid="effort-picker-trigger"]').trigger('click');
+    await wrapper.get('[data-testid="effort-option-minimal"]').trigger('click');
     await flushPromises();
     expect(settings.globalSettings).toEqual({
       ...initial, auxiliary_model: 'gpt-5.4', auxiliary_effort: 'minimal',
     });
-    await model.setValue('codex-mini-fast');
+
+    await wrapper.get('[data-testid="model-picker-trigger"]').trigger('click');
+    await wrapper.get('[data-testid="model-option-codex-mini-fast"]').trigger('click');
     await flushPromises();
     expect(settings.globalSettings.auxiliary_model).toBe('codex-mini-fast');
     expect(settings.globalSettings.auxiliary_effort).toBeNull();
