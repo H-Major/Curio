@@ -155,7 +155,7 @@ function handleOpenChange(open: boolean) {
           </button>
         </div>
         <blockquote
-          class="rounded-[var(--radius-md)] border-l-2 border-[var(--anchor-line)] bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)]"
+          class="rounded-[var(--radius-md)] border-l-2 border-[var(--anchor-line)] bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-secondary)]"
           :class="quoteExpanded ? 'whitespace-pre-wrap' : 'line-clamp-3'"
         >
           {{ drawer.anchor.exact_text }}

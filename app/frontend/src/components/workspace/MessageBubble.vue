@@ -446,7 +446,7 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
             子分支「{{ degradedJumpAnchor.child_branch_title }}」所引用的片段无法在本版本正文中唯一精确定位，系统已保留原始引文且未猜测高亮位置：
           </p>
           <blockquote
-            class="rounded-[var(--radius-sm)] border-l-2 border-[var(--status-warning)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[var(--text-primary)]"
+            class="rounded-[var(--radius-sm)] border-l-2 border-[var(--status-warning)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[var(--text-secondary)]"
           >
             “{{ degradedJumpAnchor.exact_text }}”
           </blockquote>

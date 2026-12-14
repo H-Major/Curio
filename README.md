@@ -61,5 +61,7 @@ CURIOTREE_PROVIDER=codex ./dev.sh  # 使用 Codex
 
 访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)，按 `Ctrl+C` 停止服务。
 
+开发脚本自动监听 `app/backend/src/` 下的 Python 文件。保存修改后，后端自动重启，Vite 保持运行。重载会短暂断开连接，并可能中断正在生成的回答。修改启动参数、环境变量或依赖后，请手动重启开发脚本。
+
 > [!NOTE]
 > Windows 平台脚本暂未经实际环境测试；同时在 Windows 与 WSL2 中使用时，请各自保留独立工作副本。

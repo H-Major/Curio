@@ -248,7 +248,7 @@ describe('UI design spec self-check compliance', () => {
   });
 });
 
-it('来源栏左侧返回上一层，右侧展开引文', async () => {
+it('来源栏左侧为纯图标导航与悬停引文引号，右侧为分支悬停跳转控件', async () => {
   const source = {
     parent_branch_id: 'parent',
     parent_branch_title: '父分支',
@@ -266,17 +266,70 @@ it('来源栏左侧返回上一层，右侧展开引文', async () => {
       created_at: '',
     },
   };
-  const wrapper = mount(SourceAnchorBar, { props: { source } });
-  const [back, expand] = wrapper.findAll('button');
-  expect(back.text()).toBe('返回上一层');
-  expect(expand.text()).toBe('展开完整引文');
+  const childBranches = [
+    makeNode('c1', '子分支一：尾调用栈帧', 2, 'child'),
+    makeNode('c2', '子分支二：编译器优化', 2, 'child'),
+  ];
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+
+  const wrapper = mount(SourceAnchorBar, {
+    attachTo: host,
+    props: { source, title: '子分支节点名', childBranches, showLocateInParent: true },
+  });
+  const [back, locate, quoteTrigger, branchesTrigger] = wrapper.findAll('button');
+  expect(back.text().trim()).toBe('');
+  expect(back.attributes('aria-label')).toBe('返回上一层');
+  expect(back.get('svg').attributes('width')).toBe('21');
+  expect(locate.text().trim()).toBe('');
+  expect(locate.attributes('aria-label')).toBe('定位原文');
+  expect(quoteTrigger.attributes('data-testid')).toBe('source-quote-trigger');
+  expect(quoteTrigger.classes()).toContain('text-[var(--text-muted)]');
+  expect(wrapper.get('[data-testid="pane-node-title"]').text()).toBe('子分支节点名');
+  expect(branchesTrigger.attributes('data-testid')).toBe('child-branches-trigger');
+  expect(branchesTrigger.get('[data-testid="child-branches-count"]').text()).toBe('2');
+
+  // 栏内不再直接展示引文与展开按钮
   expect(wrapper.text()).not.toContain('源自「');
-  expect(wrapper.text()).toContain('“递归”');
-  await expand.trigger('click');
-  expect(wrapper.get('blockquote').text()).toBe('递归');
+  expect(wrapper.text()).not.toContain('递归');
+  expect(wrapper.text()).not.toContain('展开');
+
+  // 鼠标悬停在引号图标上，浮出顶层引文控件并以浅色字体展示引文
+  await quoteTrigger.trigger('mouseenter');
+  await flushPromises();
+  const quotePopover = document.body.querySelector('[data-testid="source-quote-popover"]');
+  expect(quotePopover).not.toBeNull();
+  const quoteContent = quotePopover!.querySelector('[data-testid="source-quote-content"]');
+  expect(quoteContent?.textContent?.trim()).toBe('递归');
+  expect(quoteContent?.className).toContain('text-[var(--text-secondary)]');
+
+  // 悬停在分支控件上，浮出纵向排列的子分支列表并可点击跳转
+  await branchesTrigger.trigger('mouseenter');
+  await flushPromises();
+  const popover = document.body.querySelector('[data-testid="child-branches-popover"]');
+  expect(popover).not.toBeNull();
+  const items = popover!.querySelectorAll('[role="menuitem"]');
+  expect(items).toHaveLength(2);
+  expect(items[0].textContent).toContain('子分支一：尾调用栈帧');
+  expect(items[1].textContent).toContain('子分支二：编译器优化');
+
+  (items[1] as HTMLButtonElement).click();
+  await flushPromises();
+  expect(wrapper.emitted('select-child')).toEqual([['c2']]);
+  expect(document.body.querySelector('[data-testid="child-branches-popover"]')).toBeNull();
+
+  // 无子分支时悬停显示空态提示
+  await wrapper.setProps({ childBranches: [] });
+  await branchesTrigger.trigger('mouseenter');
+  await flushPromises();
+  expect(document.body.querySelector('[data-testid="child-branches-empty"]')?.textContent).toContain(
+    '暂无子分支',
+  );
+
   await back.trigger('click');
   expect(wrapper.emitted('jump-parent')).toEqual([[source]]);
   wrapper.unmount();
+  host.remove();
 });
 
 describe('brand icon and version indicator', () => {
