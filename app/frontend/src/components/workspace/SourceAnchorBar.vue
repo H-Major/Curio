@@ -15,6 +15,7 @@ withDefaults(
     clickableTitle?: boolean;
     showJumpParent?: boolean;
     showLocateInParent?: boolean;
+    accentChildBranchesIcon?: boolean;
     childBranches?: BranchNodeSummary[];
     activeBranchId?: string | null;
   }>(),
@@ -26,6 +27,7 @@ withDefaults(
     clickableTitle: false,
     showJumpParent: true,
     showLocateInParent: false,
+    accentChildBranchesIcon: true,
     childBranches: () => [],
     activeBranchId: null,
   },
@@ -283,6 +285,7 @@ onBeforeUnmount(() => {
         <ChildBranchesTrigger
           :children="childBranches"
           :active-branch-id="activeBranchId"
+          :accent-icon="accentChildBranchesIcon"
           @select="emit('select-child', $event)"
         />
       </div>

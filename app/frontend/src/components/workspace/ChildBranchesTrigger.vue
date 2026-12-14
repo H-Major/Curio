@@ -8,9 +8,11 @@ const props = withDefaults(
   defineProps<{
     children: BranchNodeSummary[];
     activeBranchId?: string | null;
+    accentIcon?: boolean;
   }>(),
   {
     activeBranchId: null,
+    accentIcon: true,
   },
 );
 
@@ -173,22 +175,30 @@ onBeforeUnmount(() => {
     :aria-expanded="open"
     aria-haspopup="menu"
     :title="triggerLabel"
-    class="inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)]"
-    :class="open ? 'bg-[var(--border-default)] text-[var(--text-primary)]' : ''"
+    class="inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-xs font-medium transition-colors"
+    :class="
+      accentIcon
+        ? open
+          ? 'bg-[var(--anchor-tint-hover)] text-[var(--accent-primary)]'
+          : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--anchor-tint-hover)]'
+        : open
+          ? 'bg-[var(--border-default)] text-[var(--text-primary)]'
+          : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--border-default)] hover:text-[var(--text-primary)]'
+    "
     @mouseenter="openPopover"
     @mouseleave="scheduleClose"
     @focus="openPopover"
     @blur="scheduleClose"
     @click="togglePopover"
   >
-    <!-- 简洁左向右分叉图标（使用主题色，无硬编码色值） -->
+    <!-- 简洁左向右分叉图标（继承按钮配色：右侧/单层为主题色，双层左侧为中性色） -->
     <svg
       width="14"
       height="14"
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
-      class="shrink-0 text-[var(--accent-primary)]"
+      class="shrink-0"
     >
       <path
         d="M2.5 8H7.5M7.5 8C9.6 8 9.6 4.5 11.8 4.5M7.5 8C9.6 8 9.6 11.5 11.8 11.5"

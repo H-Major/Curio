@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ChevronDown, ChevronRight, GitBranch, Pencil, Trash2 } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-vue-next';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
@@ -106,8 +106,19 @@ onBeforeUnmount(() => {
         <ChevronDown v-if="expanded" :size="14" :stroke-width="1.75" />
         <ChevronRight v-else :size="14" :stroke-width="1.75" />
       </button>
-      <span v-else class="inline-flex h-5 w-5 shrink-0 items-center justify-center text-[var(--text-muted)]/70">
-        <GitBranch :size="12" :stroke-width="1.75" />
+      <span
+        v-else
+        class="inline-flex h-5 w-5 shrink-0 items-center justify-center"
+        aria-hidden="true"
+      >
+        <span
+          class="inline-block h-[5px] w-[5px] rounded-full transition-colors duration-150"
+          :class="
+            isActive
+              ? 'bg-[var(--accent-primary)]/80'
+              : 'bg-[var(--text-muted)]/60 group-hover:bg-[var(--text-secondary)]/75'
+          "
+        />
       </span>
 
       <!-- 分支标题（单行显示 + Tooltip 完整标题） -->
