@@ -221,8 +221,9 @@ def finish(d, r):
         version(d, r["message_id"], v, r["partial_text"])
         d.update("branches", b, active_tip_id=v, updated_at=now())
         d.execute(
-            "update sessions set path_tip_id=? where branch_id=? and state='active'",
+            "update sessions set path_tip_id=?,last_remaining_percent=? where branch_id=? and state='active'",
             v,
+            r.get("remaining_percent"),
             b,
         )
         r["answer_version_id"] = v

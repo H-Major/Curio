@@ -126,6 +126,16 @@ describe('UI design spec self-check compliance', () => {
     expect(wrapper.attributes('data-level')).toBe('unavailable');
     expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('暂不可用');
     expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(false);
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b-ctx-none',
+      generation: 1,
+      context: { seq: 2, remaining_percent: null, last_remaining_percent: 0 },
+      quota: { pool_id: 'p1', seq: 5, five_hour_percent: 42, week_percent: 80 },
+    });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain('上次上下文');
+    expect(wrapper.text()).toContain('0%');
+    expect(usageStore.getContextRemaining('b-ctx-none')).toBeNull();
     wrapper.unmount();
   });
 

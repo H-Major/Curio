@@ -15,7 +15,6 @@ import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
-import Tooltip from '@/components/ui/Tooltip.vue';
 import {
   ThrottledRenderController,
   applyHighlightsToDom,
@@ -501,90 +500,73 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
             {{ copied ? '已复制' : '复制' }}
           </Button>
 
-          <!-- 重新生成（仅非历史态显示；若受子分支保护则禁用并展示明确提示） -->
-          <template v-if="!isHistoricalMode && version">
-            <Tooltip
-              :text="
-                !canRegenerate
-                  ? regenerateDisabledReason || '该轮或后续问答已有子分支，请继续提问'
-                  : isBranchBusy
-                    ? '当前分支正在生成中'
-                    : ''
+          <!-- 重新生成（仅非历史态且允许重新生成且分支空闲时显示；不可重新生成时不展示按钮与提示） -->
+          <div
+            v-if="!isHistoricalMode && version && canRegenerate && !isBranchBusy"
+            class="inline-flex items-center"
+          >
+            <Button
+              variant="ghost"
+              size="xs"
+              data-testid="regenerate-button"
+              @click="
+                emit('regenerate', {
+                  model: settingsStore.globalSettings.model,
+                  effort: settingsStore.globalSettings.effort,
+                })
               "
-              :disabled="canRegenerate && !isBranchBusy"
             >
-              <div class="inline-flex items-center">
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  :disabled="!canRegenerate || isBranchBusy"
-                  @click="
-                    emit('regenerate', {
-                      model: settingsStore.globalSettings.model,
-                      effort: settingsStore.globalSettings.effort,
-                    })
-                  "
+              <RefreshCw :size="13" :stroke-width="1.75" />
+              重新生成
+            </Button>
+
+            <!-- 单次重新生成改选模型与思考强度菜单（仅本次生效，不修改全局配置） -->
+            <DropdownMenu align="left" side="top" class="w-80 p-3">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="inline-flex h-7 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  title="为本次重新生成单独选择模型与思考强度"
+                  aria-label="重新生成模型选项"
+                  @click="initRegenPickerDefaults"
                 >
-                  <RefreshCw :size="13" :stroke-width="1.75" />
-                  重新生成
-                </Button>
-
-                <!-- 单次重新生成改选模型与思考强度菜单（仅本次生效，不修改全局配置） -->
-                <DropdownMenu v-if="canRegenerate && !isBranchBusy" align="left" side="top" class="w-80 p-3">
-                  <template #trigger>
-                    <button
-                      type="button"
-                      class="inline-flex h-7 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                      title="为本次重新生成单独选择模型与思考强度"
-                      aria-label="重新生成模型选项"
-                      @click="initRegenPickerDefaults"
+                  <ChevronDown :size="13" :stroke-width="1.75" />
+                </button>
+              </template>
+              <template #default="{ close }">
+                <div class="space-y-2.5">
+                  <div>
+                    <p class="text-xs font-semibold text-[var(--text-primary)]">
+                      本次重新生成配置
+                    </p>
+                    <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                      仅作用于本次重新生成，不会更改全局默认组合。
+                    </p>
+                  </div>
+                  <ModelEffortPicker
+                    :model="regenModel"
+                    :effort="regenEffort"
+                    compact
+                    @update:model="handleRegenModelChange"
+                    @update:effort="regenEffort = $event"
+                  />
+                  <div class="flex justify-end gap-1.5 pt-1">
+                    <Button variant="outline" size="xs" @click="close()">取消</Button>
+                    <Button
+                      size="xs"
+                      :disabled="regenEffortMismatch"
+                      @click="
+                        emit('regenerate', { model: regenModel, effort: regenEffort });
+                        close();
+                      "
                     >
-                      <ChevronDown :size="13" :stroke-width="1.75" />
-                    </button>
-                  </template>
-                  <template #default="{ close }">
-                    <div class="space-y-2.5">
-                      <div>
-                        <p class="text-xs font-semibold text-[var(--text-primary)]">
-                          本次重新生成配置
-                        </p>
-                        <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                          仅作用于本次重新生成，不会更改全局默认组合。
-                        </p>
-                      </div>
-                      <ModelEffortPicker
-                        :model="regenModel"
-                        :effort="regenEffort"
-                        compact
-                        @update:model="handleRegenModelChange"
-                        @update:effort="regenEffort = $event"
-                      />
-                      <div class="flex justify-end gap-1.5 pt-1">
-                        <Button variant="outline" size="xs" @click="close()">取消</Button>
-                        <Button
-                          size="xs"
-                          :disabled="regenEffortMismatch"
-                          @click="
-                            emit('regenerate', { model: regenModel, effort: regenEffort });
-                            close();
-                          "
-                        >
-                          使用此组合重新生成
-                        </Button>
-                      </div>
-                    </div>
-                  </template>
-                </DropdownMenu>
-              </div>
-            </Tooltip>
-
-            <span
-              v-if="!canRegenerate"
-              class="ml-1 text-[11px] text-[var(--text-muted)]"
-            >
-              {{ regenerateDisabledReason || '该轮或后续问答已有子分支，请继续提问' }}
-            </span>
-          </template>
+                      使用此组合重新生成
+                    </Button>
+                  </div>
+                </div>
+              </template>
+            </DropdownMenu>
+          </div>
         </div>
 
         <!-- 右侧：版本切换与版本详情 -->

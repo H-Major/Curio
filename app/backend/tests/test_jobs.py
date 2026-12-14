@@ -141,3 +141,40 @@ async def test_queue_freeze_and_running_cancel(tmp_path):
     assert (await db.call(lambda d: d.get("runs", one)))["status"] == "cancelled"
     await jobs.stop()
     await db.engine.dispose()
+
+
+async def test_quota_refresh_coalesces_and_preserves_valid_meters():
+    from unittest.mock import AsyncMock
+
+    from codex import CodexAcpProvider
+
+    provider = CodexAcpProvider()
+    events = []
+    provider.on_quota = lambda pool, h, w: events.append((pool, h, w))
+    meters = [
+        {"window": "PT5H", "usedPercent": 100},
+        {"window": "P7D", "usedPercent": 53},
+    ]
+    data = {"pools": [{"poolId": "codex", "state": "available", "meters": meters}]}
+    request = AsyncMock(return_value=data)
+    provider.clients[True] = SimpleNamespace(
+        proc=SimpleNamespace(returncode=None),
+        conn=SimpleNamespace(_conn=SimpleNamespace(send_request=request)),
+        close=AsyncMock(),
+    )
+    await asyncio.gather(*(provider.refresh() for _ in range(8)))
+    assert request.await_count == 1
+    assert events[-1] == ("codex", 0, 47)
+    provider.next_refresh = 0
+    request.side_effect = TimeoutError
+    await provider.refresh()
+    assert events[-1] == ("codex", 0, 47)
+    meters.pop()
+    meters[0]["usedPercent"] = 20
+    provider.publish_quota(data)
+    assert events[-1] == ("codex", 80, 47)
+    provider.meters["P7D"] = (47, 0)
+    provider.broadcast_quota()
+    assert events[-1] == ("codex", 80, None)
+    await provider.close()
+    assert events[-1] == ("codex", None, None)

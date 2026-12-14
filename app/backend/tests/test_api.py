@@ -549,6 +549,7 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
             "update message_versions set normalized_text=? where id=?", (raw, v)
         )
         conn.execute(ddl)
+        conn.execute("alter table sessions drop column last_remaining_percent")
         conn.execute("update alembic_version set version_num='0001'")
     backup = Backups(cfg).create()
 
@@ -669,3 +670,20 @@ def test_manual_title_wins_while_answer_finishes(ui, monkeypatch):
     ).raise_for_status()
     time.sleep(0.45)
     assert ui.branch(child)["title"] == "手动标题"
+
+
+def test_context_reading_after_restart(tmp_path):
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        branch = ui.root()
+        ui.ask(branch, "Q")
+        url = f"branches/{branch}/usage"
+        assert ui.get(url)["context"]["remaining_percent"] == 68
+    with Browser(tmp_path) as ui:
+        context = ui.get(url)["context"]
+        assert context["remaining_percent"] is None
+        assert context["last_remaining_percent"] == 68
+        assert (
+            ui.get(f"branches/{ui.root()}/usage")["context"]["last_remaining_percent"]
+            is None
+        )

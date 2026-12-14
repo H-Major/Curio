@@ -70,20 +70,35 @@ def environment(home, search, codex):
     )
 
 
-def quota(data):
+def readings(data):
     pool = next((x for x in data.get("pools", []) if x.get("poolId") == "codex"), {})
     values = {}
+    now = datetime.now(UTC)
     if pool.get("state") == "available":
         for meter in pool.get("meters", []):
             used = meter.get("usedPercent")
             reset = meter.get("resetsAt")
             try:
-                if reset and datetime.fromisoformat(reset) <= datetime.now(UTC):
+                ttl = (
+                    min(180, (datetime.fromisoformat(reset) - now).total_seconds())
+                    if reset
+                    else 180
+                )
+                if ttl <= 0:
                     continue
             except (TypeError, ValueError):
                 continue
-            if type(used) in (int, float) and 0 <= used <= 100:
-                values[meter.get("window")] = 100 - used
+            if (
+                type(used) in (int, float)
+                and 0 <= used <= 100
+                and meter.get("window") in ("PT5H", "P7D")
+            ):
+                values[meter["window"]] = (100 - used, ttl)
+    return values
+
+
+def quota(data):
+    values = {k: v for k, (v, _) in readings(data).items()}
     return "codex", values.get("PT5H"), values.get("P7D")
 
 
@@ -245,10 +260,33 @@ class CodexAcpProvider(AgentProvider):
         self.prefs = {}
         self.auth_revision = None
         self.quota_epoch = 0
+        self.meters = {}
+        self.expiry = None
+        self.next_refresh = 0
+        self.refresh_lock = asyncio.Lock()
 
     def publish_quota(self, data):
+        loop = asyncio.get_running_loop()
+        fresh = readings(data)
+        if not fresh:
+            return
         self.quota_epoch += 1
-        self.on_quota(*quota(data))
+        for key, (value, ttl) in fresh.items():
+            self.meters[key] = (value, loop.time() + ttl)
+        self.broadcast_quota()
+
+    def broadcast_quota(self):
+        if self.expiry:
+            self.expiry.cancel()
+            self.expiry = None
+        loop = asyncio.get_running_loop()
+        self.meters = {k: v for k, v in self.meters.items() if v[1] > loop.time()}
+        if self.meters:
+            deadline = min(end for _, end in self.meters.values())
+            self.expiry = loop.call_at(deadline, self.broadcast_quota)
+        self.on_quota(
+            "codex", *(self.meters.get(key, (None,))[0] for key in ("PT5H", "P7D"))
+        )
 
     async def client(self, search):
         async with self.lock:
@@ -339,18 +377,24 @@ class CodexAcpProvider(AgentProvider):
         return self.caps
 
     async def refresh(self):
-        self.quota_epoch += 1
-        epoch = self.quota_epoch
-        try:
-            c = next(x for x in self.clients.values() if x.proc.returncode is None)
-            data = await asyncio.wait_for(
-                c.conn._conn.send_request("quota/status", {}), 3
-            )
-            if epoch == self.quota_epoch:
-                self.publish_quota(data)
-        except Exception:  # noqa: BLE001 - sanitize all SDK and transport failures
-            if epoch == self.quota_epoch:
-                self.publish_quota({})
+        # HTTP reads, subscriptions and the periodic refresh share one account query.
+        async with self.refresh_lock:
+            loop = asyncio.get_running_loop()
+            if loop.time() < self.next_refresh:
+                return
+            self.next_refresh = loop.time() + 10
+            epoch = self.quota_epoch
+            try:
+                c = next(x for x in self.clients.values() if x.proc.returncode is None)
+                data = await asyncio.wait_for(
+                    c.conn._conn.send_request("quota/status", {}), 6
+                )
+                if epoch == self.quota_epoch:
+                    self.publish_quota(data)
+                if len(self.meters) == 2:
+                    self.next_refresh = loop.time() + 30
+            except Exception:  # noqa: BLE001 - transient transport failure; keep unexpired readings
+                return
 
     async def generate(self, sid, model, effort, prompt, delta, usage, approve):
         self.validate(model, effort)
@@ -411,6 +455,9 @@ class CodexAcpProvider(AgentProvider):
         for c in self.clients.values():
             await c.close()
         self.windows.clear()
-        self.publish_quota({})
+        self.quota_epoch += 1
+        self.next_refresh = 0
+        self.meters.clear()
+        self.broadcast_quota()
         self.clients.clear()
         self.bindings.clear()
