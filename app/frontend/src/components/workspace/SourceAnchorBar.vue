@@ -13,6 +13,7 @@ withDefaults(
     prefixBadge?: string;
     prefixBadgeTone?: 'neutral' | 'accent';
     clickableTitle?: boolean;
+    showJumpParent?: boolean;
     showLocateInParent?: boolean;
     childBranches?: BranchNodeSummary[];
     activeBranchId?: string | null;
@@ -23,6 +24,7 @@ withDefaults(
     prefixBadge: '',
     prefixBadgeTone: 'neutral',
     clickableTitle: false,
+    showJumpParent: true,
     showLocateInParent: false,
     childBranches: () => [],
     activeBranchId: null,
@@ -183,6 +185,7 @@ onBeforeUnmount(() => {
       <div class="flex shrink-0 items-center justify-start gap-1">
         <template v-if="source">
           <Button
+            v-if="showJumpParent"
             class="h-7 w-9 shrink-0 rounded-[var(--radius-sm)] px-0"
             variant="subtle"
             size="xs"
