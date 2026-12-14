@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ArrowDown, Sparkles } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore, useRunStore } from '@/stores';
@@ -47,14 +47,8 @@ const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id)
 
 const isHistorical = computed(() => Boolean(props.historicalView?.is_historical));
 
-const flashAnchorIdForVersion = (versionId: string | undefined): string | null => {
-  const target = branchStore.jumpHighlightTarget;
-  if (!target || !versionId) return null;
-  if (target.branchId === props.branch.id && target.versionId === versionId) {
-    return target.anchor.id;
-  }
-  return null;
-};
+const conversation = ref<HTMLElement | null>(null);
+let observer: ResizeObserver | undefined;
 
 // 匹配历史版本所属问题轮次的全部版本列表，方便在版本间切换回当前路径
 const historicalTurnAllVersions = computed(() => {
@@ -92,7 +86,13 @@ function scrollToBottom(smooth = true) {
 watch(
   () => props.branch.id,
   (branchId) => {
+    // 回跳时由目标气泡负责定位，不再同时恢复上次滚动位置。
+    if (branchStore.jumpHighlightTarget?.branchId === branchId) {
+      autoStickBottom.value = false;
+      return;
+    }
     void nextTick(() => {
+      if (props.branch.id !== branchId) return;
       const el = scrollContainer.value;
       if (!el) return;
       const savedTop = branchStore.getScrollTop(branchId);
@@ -108,19 +108,28 @@ watch(
   { immediate: true },
 );
 
-// 流式输出仅当视口贴近底部时自动吸底；用户手动上滚则暂停吸底
+// 新问题提交后，即使刚从子分支回跳，也要恢复跟随最新一轮。
 watch(
-  () => activeRun.value?.text,
-  () => {
-    if (!autoStickBottom.value) return;
-    void nextTick(() => {
-      const el = scrollContainer.value;
-      if (el) {
-        el.scrollTop = el.scrollHeight;
-      }
-    });
+  [() => props.branch.id, () => props.branch.turns.length],
+  ([id, count], [previousId, previousCount]) => {
+    if (id === previousId && count > previousCount && !isHistorical.value) {
+      scrollToBottom(false);
+    }
   },
+  { flush: 'post' },
 );
+
+// Markdown 节流、公式和代码高亮都可能晚于流式事件改变正文高度。
+onMounted(() => {
+  if (!conversation.value || typeof ResizeObserver === 'undefined') return;
+  observer = new ResizeObserver(() => {
+    const el = scrollContainer.value;
+    if (el && autoStickBottom.value && !isHistorical.value) el.scrollTop = el.scrollHeight;
+  });
+  observer.observe(conversation.value);
+});
+
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
@@ -130,7 +139,7 @@ watch(
       class="h-full overflow-y-auto px-4 py-5 sm:px-6"
       @scroll="handleScroll"
     >
-      <div class="mx-auto w-full space-y-6 pb-8" style="max-width: var(--reading-max-width)">
+      <div ref="conversation" class="mx-auto w-full space-y-6 pb-8" style="max-width: var(--reading-max-width)">
         <!-- 1. 历史只读版本视图 -->
         <template v-if="isHistorical && historicalView">
           <MessageBubble
@@ -143,7 +152,6 @@ watch(
             :can-regenerate="false"
             :is-last-turn="historicalView.subsequent_turns.length === 0"
             :is-historical-mode="true"
-            :flash-anchor-id="flashAnchorIdForVersion(historicalView.version.id)"
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
             @switch-version="emit('switch-version', $event)"
@@ -161,7 +169,6 @@ watch(
             :can-regenerate="false"
             :is-last-turn="idx === historicalView.subsequent_turns.length - 1"
             :is-historical-mode="true"
-            :flash-anchor-id="flashAnchorIdForVersion(sub.answer_version?.id)"
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
             @switch-version="emit('switch-version', $event)"
@@ -206,12 +213,6 @@ watch(
             :is-historical-mode="false"
             :active-run="
               activeRun && activeRun.message_id === turn.question_message_id ? activeRun : null
-            "
-            :flash-anchor-id="
-              flashAnchorIdForVersion(
-                turn.active_answer_version_id ??
-                  turn.answer_versions[turn.answer_versions.length - 1]?.id,
-              )
             "
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"

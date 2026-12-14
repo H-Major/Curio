@@ -388,7 +388,7 @@ export function createSeedState(): MockDbState {
     branch_id: 'b-broken-anchor',
     version_index: 1,
     raw_text:
-      '本分支用于演示锚点降级行为：点击顶部「跳回父分支」后，由于其记录的原始文本在父回答中已无法精确匹配，系统不会猜测高亮位置，而是展示原引用文本与「原文定位失效」提示。',
+      '本分支用于演示锚点降级行为：点击顶部「返回上一层」后，由于其记录的原始文本在父回答中已无法精确匹配，系统不会猜测高亮位置，而是展示原引用文本与「原文定位失效」提示。',
     model: 'gpt-6-luna',
     effort: 'low',
     created_at: t3,

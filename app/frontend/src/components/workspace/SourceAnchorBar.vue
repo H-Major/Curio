@@ -25,9 +25,18 @@ const expanded = ref(false);
       style="max-width: var(--reading-max-width)"
     >
       <div class="flex items-center justify-between gap-2">
-        <div class="flex min-w-0 flex-1 items-center gap-2 text-xs">
+        <Button
+          class="shrink-0"
+          variant="subtle"
+          size="xs"
+          @click="emit('jump-parent', source)"
+        >
+          <ArrowUpLeft :size="13" :stroke-width="1.75" />
+          返回上一层
+        </Button>
+        <div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs">
           <Quote :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--anchor-line)]" />
-          <span class="shrink-0 font-medium text-[var(--text-secondary)]">
+          <span class="max-w-[55%] truncate font-medium text-[var(--text-secondary)]">
             源自「{{ source.parent_branch_title }}」
           </span>
           <span class="text-[var(--text-muted)]">·</span>
@@ -41,25 +50,16 @@ const expanded = ref(false);
           <span v-else class="text-[var(--text-muted)]">完整引文已展开</span>
         </div>
 
-        <div class="flex shrink-0 items-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="xs"
-            @click="expanded = !expanded"
-          >
-            <ChevronUp v-if="expanded" :size="13" :stroke-width="1.75" />
-            <ChevronDown v-else :size="13" :stroke-width="1.75" />
-            {{ expanded ? '收起引文' : '展开完整引文' }}
-          </Button>
-          <Button
-            variant="subtle"
-            size="xs"
-            @click="emit('jump-parent', source)"
-          >
-            <ArrowUpLeft :size="13" :stroke-width="1.75" />
-            跳回父分支
-          </Button>
-        </div>
+        <Button
+          class="shrink-0"
+          variant="ghost"
+          size="xs"
+          @click="expanded = !expanded"
+        >
+          <ChevronUp v-if="expanded" :size="13" :stroke-width="1.75" />
+          <ChevronDown v-else :size="13" :stroke-width="1.75" />
+          {{ expanded ? '收起引文' : '展开完整引文' }}
+        </Button>
       </div>
 
       <blockquote

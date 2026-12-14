@@ -41,7 +41,6 @@ const props = withDefaults(
     isLastTurn?: boolean;
     isHistoricalMode?: boolean;
     activeRun?: RunSnapshot | null;
-    flashAnchorId?: string | null;
   }>(),
   {
     allVersions: () => [],
@@ -50,7 +49,6 @@ const props = withDefaults(
     isLastTurn: false,
     isHistoricalMode: false,
     activeRun: null,
-    flashAnchorId: null,
   },
 );
 
@@ -154,6 +152,13 @@ const regenEffortMismatch = computed(() => {
 
 let renderController: ThrottledRenderController | null = null;
 
+const pendingJump = computed(() => {
+  const target = branchStore.jumpHighlightTarget;
+  return target?.branchId === props.branchId && target.versionId === props.version?.id
+    ? target
+    : null;
+});
+
 function syncHighlightsAndSeq() {
   void nextTick(() => {
     const el = contentEl.value;
@@ -167,31 +172,22 @@ function syncHighlightsAndSeq() {
       runStore.markDisplayedSeq(props.activeRun.run_id, props.activeRun.seq);
     }
 
-    // 流式输出中暂不应用锚点高亮；完成后执行精确锚点定位与重叠分段
-    const anchors = props.version?.anchors ?? [];
-    if (!isStreamingRun.value && anchors.length > 0) {
-      const report = applyHighlightsToDom(el, anchors, {
-        flashAnchorId: props.flashAnchorId,
-      });
+    if (isStreamingRun.value || !props.version) return;
+    const jump = pendingJump.value;
+    const anchors = props.version.anchors;
+    if (!jump && !anchors.length && !el.querySelector('.curio-anchor-mark')) return;
 
-      if (props.flashAnchorId) {
-        const failedTarget = report.failedAnchors.find((a) => a.id === props.flashAnchorId) ?? null;
-        if (failedTarget) {
-          degradedJumpAnchor.value = failedTarget;
-          branchStore.setDegradedAnchorNotice(props.branchId, props.version!.id, failedTarget);
-        } else {
-          degradedJumpAnchor.value = null;
-          if (report.flashElement) {
-            report.flashElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        }
-      }
-    } else if (props.flashAnchorId && props.version) {
-      // 目标版本无锚点记录但携带了回跳锚点（例如失效降级场景）
-      const jumpTarget = branchStore.jumpHighlightTarget;
-      if (jumpTarget && jumpTarget.anchor.id === props.flashAnchorId) {
-        degradedJumpAnchor.value = jumpTarget.anchor;
-      }
+    const report = applyHighlightsToDom(el, anchors, { flashAnchorId: jump?.anchor.id });
+    if (!jump) return;
+
+    // 先消费这次显式回跳，避免同一帧的其他渲染回调再次滚动。
+    branchStore.clearJumpHighlight();
+    if (report.flashElement) {
+      degradedJumpAnchor.value = null;
+      report.flashElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      degradedJumpAnchor.value = jump.anchor;
+      branchStore.setDegradedAnchorNotice(props.branchId, props.version.id, jump.anchor);
     }
   });
 }
@@ -229,14 +225,18 @@ watch(
   },
 );
 
+// 快照刷新会替换数组引用。仅当锚点内容改变时重绘，保留正在播放的闪烁动画。
 watch(
-  [() => props.version?.anchors, () => props.flashAnchorId],
+  () => JSON.stringify(props.version?.anchors),
   () => {
     degradedJumpAnchor.value = null;
     syncHighlightsAndSeq();
   },
-  { deep: true },
 );
+
+watch(pendingJump, (target) => {
+  if (target) syncHighlightsAndSeq();
+});
 
 async function handleCopy() {
   const ok = await copyToClipboard(effectiveRawText.value);

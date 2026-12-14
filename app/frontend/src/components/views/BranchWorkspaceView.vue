@@ -107,7 +107,7 @@ async function handleJumpToParent(source: BranchSourceInfo) {
       params: { treeId: props.treeId, branchId: source.parent_branch_id },
     });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '跳回父分支失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '返回上一层失败', { variant: 'danger' });
   }
 }
 

@@ -424,7 +424,7 @@
 }
 
 .curio-anchor-flash {
-  animation: curio-anchor-flash-anim 1.4s var(--ease-standard) 2;
+  animation: curio-anchor-flash-anim 1.4s var(--ease-standard);
 }
 
 /* ==========================================================================

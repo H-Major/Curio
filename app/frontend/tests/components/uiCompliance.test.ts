@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
@@ -188,4 +189,33 @@ describe('UI design spec self-check compliance', () => {
     expect(store2.localPrefs.chatWidth).toBe(760);
     expect(store2.localPrefs.sendShortcut).toBe('enter');
   });
+});
+
+it('来源栏左侧返回上一层，右侧展开引文', async () => {
+  const source = {
+    parent_branch_id: 'parent',
+    parent_branch_title: '父分支',
+    anchor: {
+      id: 'a',
+      message_version_id: 'v',
+      start_offset: 0,
+      end_offset: 2,
+      exact_text: '递归',
+      prefix: '',
+      suffix: '',
+      normalization_version: 1,
+      child_branch_id: 'child',
+      child_branch_title: '子分支',
+      created_at: '',
+    },
+  };
+  const wrapper = mount(SourceAnchorBar, { props: { source } });
+  const [back, expand] = wrapper.findAll('button');
+  expect(back.text()).toBe('返回上一层');
+  expect(expand.text()).toBe('展开完整引文');
+  await expand.trigger('click');
+  expect(wrapper.get('blockquote').text()).toBe('递归');
+  await back.trigger('click');
+  expect(wrapper.emitted('jump-parent')).toEqual([[source]]);
+  wrapper.unmount();
 });
