@@ -3,12 +3,14 @@ import { defineStore } from 'pinia';
 import { ApiError } from '@/api/errors';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { getApiClient } from '@/api/transport';
+import { projectBranchPreview } from '@/lib/branchPreview';
 import type {
   AnchorInput,
   AnchorRecord,
   ApiErrorCode,
   ApiErrorPayload,
   BranchDetail,
+  BranchPreview,
   VersionLookupResponse,
 } from '@/types/api';
 import { useRunStore } from './run';
@@ -73,9 +75,12 @@ function createEmptyDrawer(): ChildDrawerState {
 
 export const useBranchStore = defineStore('branch', () => {
   const branchesById = ref<Record<string, BranchDetail>>({});
+  const previewsById = ref<Record<string, BranchPreview>>({});
+  const previewLoadingById = ref<Record<string, boolean>>({});
   const currentBranchId = ref<string | null>(null);
   const secondaryBranchId = ref<string | null>(null);
   const loadingByBranch = ref<Record<string, boolean>>({});
+  const inflightPreviewRequests = new Map<string, Promise<BranchPreview | null>>();
   const isLoadingBranch = computed<boolean>(() =>
     Boolean(currentBranchId.value && loadingByBranch.value[currentBranchId.value]),
   );
@@ -157,6 +162,65 @@ export const useBranchStore = defineStore('branch', () => {
 
   function isBranchLoading(branchId: string): boolean {
     return Boolean(loadingByBranch.value[branchId]);
+  }
+
+  function isPreviewLoading(branchId: string): boolean {
+    return Boolean(previewLoadingById.value[branchId]);
+  }
+
+  /**
+   * 优先从已缓存的完整 BranchDetail + 实时活动任务投影预览，
+   * 未命中时读取独立的 previewsById 缓存（绝不用预览覆盖完整详情）。
+   */
+  function getOrProjectPreview(branchId: string): BranchPreview | null {
+    const detail = branchesById.value[branchId];
+    if (detail) {
+      const runStore = useRunStore();
+      const treeStore = useTreeStore();
+      const treeRev = treeStore.treeDetailsById[detail.tree_id]?.revision ?? detail.revision;
+      return projectBranchPreview(detail, runStore.getActiveRunForBranch(branchId), treeRev);
+    }
+    return previewsById.value[branchId] ?? null;
+  }
+
+  function invalidatePreview(branchId: string): void {
+    delete previewsById.value[branchId];
+  }
+
+  /**
+   * 全景图按需拉取节点轻量预览（合并同节点在途请求，忽略迟到或已删除响应）。
+   */
+  async function fetchBranchPreview(
+    branchId: string,
+    options?: { force?: boolean },
+  ): Promise<BranchPreview | null> {
+    if (!options?.force) {
+      const cached = getOrProjectPreview(branchId);
+      if (cached) return cached;
+    }
+    const existing = inflightPreviewRequests.get(branchId);
+    if (existing) return existing;
+
+    previewLoadingById.value[branchId] = true;
+    const req = getApiClient()
+      .getBranchPreview(branchId)
+      .then((preview) => {
+        const treeStore = useTreeStore();
+        // 防迟到响应污染已删除节点
+        if (!treeStore.hasBranch(branchId)) {
+          return null;
+        }
+        previewsById.value[branchId] = preview;
+        return preview;
+      })
+      .catch(() => null)
+      .finally(() => {
+        inflightPreviewRequests.delete(branchId);
+        previewLoadingById.value[branchId] = false;
+      });
+
+    inflightPreviewRequests.set(branchId, req);
+    return req;
   }
 
   function syncActiveSubscriptions(extraBranchIds: string[] = []): void {
@@ -589,6 +653,8 @@ export const useBranchStore = defineStore('branch', () => {
   function removeDeletedBranches(branchIds: string[]): void {
     for (const id of branchIds) {
       delete branchesById.value[id];
+      delete previewsById.value[id];
+      delete previewLoadingById.value[id];
       delete loadingByBranch.value[id];
       delete draftByBranch.value[id];
       delete scrollTopByBranch.value[id];
@@ -606,6 +672,9 @@ export const useBranchStore = defineStore('branch', () => {
   function resetAll(): void {
     clearPollTimer();
     branchesById.value = {};
+    previewsById.value = {};
+    previewLoadingById.value = {};
+    inflightPreviewRequests.clear();
     currentBranchId.value = null;
     secondaryBranchId.value = null;
     loadingByBranch.value = {};
@@ -622,6 +691,8 @@ export const useBranchStore = defineStore('branch', () => {
 
   return {
     branchesById,
+    previewsById,
+    previewLoadingById,
     currentBranchId,
     secondaryBranchId,
     loadingByBranch,
@@ -639,6 +710,10 @@ export const useBranchStore = defineStore('branch', () => {
     currentHistoricalView,
     isViewingHistorical,
     isBranchLoading,
+    isPreviewLoading,
+    getOrProjectPreview,
+    fetchBranchPreview,
+    invalidatePreview,
     setSecondaryBranch,
     syncActiveSubscriptions,
     getDraft,

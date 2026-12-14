@@ -7,6 +7,7 @@ import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import RenameDialog from '@/components/modals/RenameDialog.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
+import PanoramaOverlay from '@/components/panorama/PanoramaOverlay.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
@@ -23,6 +24,7 @@ const usageStore = useUsageStore();
 const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
 const mobileDrawerOpen = ref(false);
 const settingsOpen = ref(false);
+const panoramaOpen = ref(false);
 
 // 新建/重命名弹窗状态
 const renameModal = ref<{
@@ -315,6 +317,10 @@ onBeforeUnmount(() => {
         "
         @rename-branch="openRenameBranchModal"
         @delete-branch="openDeleteBranchConfirm"
+        @open-panorama="
+          panoramaOpen = !panoramaOpen;
+          closeMobile();
+        "
         @open-settings="
           settingsOpen = true;
           closeMobile();
@@ -326,6 +332,22 @@ onBeforeUnmount(() => {
       <RouterView />
     </template>
   </AppShell>
+
+  <!-- 全景图全屏覆盖浮层（横向暖纸感树形导览、预览、折叠搜索与右键管理） -->
+  <PanoramaOverlay
+    v-model:open="panoramaOpen"
+    :tree-id="treeStore.currentTreeId"
+    :active-branch-id="activeBranchId"
+    @select-branch="
+      (branchId) => {
+        if (treeStore.currentTreeId) {
+          navigateToBranch(treeStore.currentTreeId, branchId);
+        }
+      }
+    "
+    @rename-branch="openRenameBranchModal"
+    @delete-branch="openDeleteBranchConfirm"
+  />
 
   <!-- 设置弹窗（居中 Dialog，关闭后停留在当前对话） -->
   <SettingsModal

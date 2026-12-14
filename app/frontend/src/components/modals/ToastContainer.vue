@@ -9,7 +9,7 @@ const toasts = useToasts();
   <Teleport to="body">
     <div
       aria-live="polite"
-      class="pointer-events-none fixed right-4 bottom-4 z-[60] flex max-w-sm flex-col gap-2"
+      class="pointer-events-none fixed right-4 bottom-4 z-[90] flex max-w-sm flex-col gap-2"
     >
       <div
         v-for="item in toasts.items"

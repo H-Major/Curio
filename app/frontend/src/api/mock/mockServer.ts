@@ -7,6 +7,7 @@ import {
   extractPlainTextFromMarkdown,
   sliceByCodePoints,
 } from '@/engine/textModel';
+import { projectBranchPreview } from '@/lib/branchPreview';
 import { generateUuid } from '@/lib/utils';
 import type {
   AnchorRecord,
@@ -1187,6 +1188,11 @@ export class MockCurioServer {
 
       getBranch: async (branchId: string): Promise<BranchDetail> => {
         return this.buildBranchDetail(branchId);
+      },
+
+      getBranchPreview: async (branchId: string) => {
+        const detail = this.buildBranchDetail(branchId);
+        return projectBranchPreview(detail, detail.active_run);
       },
 
       getVersion: async (versionId: string): Promise<VersionLookupResponse> => {

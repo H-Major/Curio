@@ -199,6 +199,29 @@ export interface BranchDetail {
   active_run: RunSnapshot | null;
 }
 
+export interface Excerpt {
+  text: string;
+  truncated: boolean;
+}
+
+export interface PreviewTurn {
+  question_message_id: string;
+  question: Excerpt;
+  answer: Excerpt | null;
+  visible_status: VisibleRunStatus;
+  run_id: string;
+  seq: number;
+}
+
+export interface BranchPreview {
+  branch_id: string;
+  tree_id: string;
+  revision: number;
+  source_quote: Excerpt | null;
+  first_turn: PreviewTurn | null;
+  latest_turn: PreviewTurn | null;
+}
+
 export interface HistoricalTurn {
   question_message_id: string;
   question_text: string;
