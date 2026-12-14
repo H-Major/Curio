@@ -5,7 +5,7 @@ import { clamp } from '@/lib/utils';
 import BrandBadge from './BrandBadge.vue';
 
 const MOBILE_BREAKPOINT = 960;
-const MIN_WIDTH = 200;
+const MIN_WIDTH = 240;
 const MAX_WIDTH = 420;
 const DEFAULT_WIDTH = 260;
 const STORAGE_WIDTH_KEY = 'curiotree.sidebar.width';
@@ -26,7 +26,9 @@ const emit = defineEmits<{
 
 function loadInitialWidth(): number {
   if (typeof localStorage === 'undefined') return DEFAULT_WIDTH;
-  const raw = Number(localStorage.getItem(STORAGE_WIDTH_KEY));
+  const stored = localStorage.getItem(STORAGE_WIDTH_KEY);
+  if (stored === null || stored.trim() === '') return DEFAULT_WIDTH;
+  const raw = Number(stored);
   return Number.isFinite(raw) ? clamp(raw, MIN_WIDTH, MAX_WIDTH) : DEFAULT_WIDTH;
 }
 
@@ -121,15 +123,16 @@ defineExpose({
     <!-- 桌面左侧栏 (>= 960px) -->
     <aside
       v-if="!isMobile && !isCollapsed"
-      class="relative flex h-full shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)]"
+      data-testid="desktop-sidebar"
+      class="relative flex h-full min-w-[240px] shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)]"
       :style="{ width: `${sidebarWidth}px` }"
       aria-label="学习树与分支导航"
     >
-      <div class="flex items-center justify-between px-3 pt-2.5 pb-1">
+      <div class="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
         <BrandBadge />
         <button
           type="button"
-          class="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           title="收起侧栏"
           aria-label="收起侧栏"
           @click="toggleDesktopSidebar"
@@ -142,11 +145,12 @@ defineExpose({
         <slot name="sidebar" :close-mobile="closeMobileDrawer" />
       </div>
 
-      <!-- 拖拽调宽手柄 (200px ~ 420px) -->
+      <!-- 拖拽调宽手柄 (240px ~ 420px) -->
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label="调整侧栏宽度"
+        data-testid="sidebar-resizer"
         class="group absolute top-0 right-0 z-20 h-full w-1.5 cursor-col-resize transition-colors"
         :class="isResizing ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'"
         @mousedown="startResize"

@@ -55,11 +55,14 @@ const wsStatusLabel = computed(() => {
         class="flex w-full items-center justify-between rounded-[var(--radius-md)] px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
         @click="emit('open-settings')"
       >
-        <span class="flex items-center gap-2">
+        <span class="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <Settings :size="16" :stroke-width="1.75" />
           设置
         </span>
-        <span class="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]" :title="wsStatusLabel">
+        <span
+          class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--text-muted)]"
+          :title="wsStatusLabel"
+        >
           <span
             class="inline-block h-2 w-2 rounded-full"
             :class="{

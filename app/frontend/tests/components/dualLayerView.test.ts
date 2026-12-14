@@ -36,7 +36,7 @@ describe('single and dual-layer workspace view', () => {
     setTransportForTest(null);
   });
 
-  it('WorkspaceHeader renders top-right single/dual toggle and disables dual mode on mobile', async () => {
+  it('WorkspaceHeader renders icon-only single/dual toggle that toggles from any click position and disables on mobile', async () => {
     const wrapper = mount(WorkspaceHeader, {
       props: {
         ancestorPath: [],
@@ -47,16 +47,28 @@ describe('single and dual-layer workspace view', () => {
       },
     });
 
-    const singleBtn = wrapper.get('[data-testid="view-mode-single"]');
-    const dualBtn = wrapper.get('[data-testid="view-mode-dual"]');
-    expect(singleBtn.attributes('aria-pressed')).toBe('true');
-    expect(dualBtn.attributes('disabled')).toBeUndefined();
+    const toggleBtn = wrapper.get('[data-testid="view-mode-toggle"]');
+    expect(toggleBtn.element.tagName).toBe('BUTTON');
+    expect(toggleBtn.text().trim()).toBe('');
+    expect(toggleBtn.attributes('data-view-mode')).toBe('single');
+    expect(toggleBtn.attributes('aria-pressed')).toBe('false');
+    expect(toggleBtn.attributes('disabled')).toBeUndefined();
 
-    await dualBtn.trigger('click');
+    // 点击控件内单层图标区域也会直接切换为双层（无需精准点到双层图标）
+    await wrapper.get('[data-testid="view-mode-single"]').trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual']]);
 
+    // 处于双层态时，点击控件内双层图标区域也会直接切换回单层
+    await wrapper.setProps({ viewMode: 'dual' });
+    expect(toggleBtn.attributes('data-view-mode')).toBe('dual');
+    expect(toggleBtn.attributes('aria-pressed')).toBe('true');
+    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
+
+    // 窄屏下禁用并回落为单层态
     await wrapper.setProps({ isMobile: true });
-    expect(wrapper.get('[data-testid="view-mode-dual"]').attributes('disabled')).toBeDefined();
+    expect(toggleBtn.attributes('disabled')).toBeDefined();
+    expect(toggleBtn.attributes('data-view-mode')).toBe('single');
     wrapper.unmount();
   });
 

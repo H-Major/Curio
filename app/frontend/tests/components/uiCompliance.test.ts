@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import AppShell from '@/components/layout/AppShell.vue';
+import TreeSelector from '@/components/layout/TreeSelector.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
+import Tooltip from '@/components/ui/Tooltip.vue';
 import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
@@ -13,7 +15,7 @@ import UsageBar from '@/components/workspace/UsageBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { contrastRatio, deriveCustomAccentTokens, normalizeHexColor } from '@/lib/accentTheme';
 import { formatAppVersion } from '@/lib/appVersion';
-import { useBranchStore, useSettingsStore, useUsageStore } from '@/stores';
+import { useBranchStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
 function makeNode(id: string, title: string, depth: number, parentId: string | null): BranchNodeSummary {
@@ -407,5 +409,115 @@ describe('accent theme color customization', () => {
     expect(wrapper.get('[data-testid="active-accent-label"]').text()).toBe('自定义 #0D9488');
 
     wrapper.unmount();
+  });
+});
+
+describe('sidebar minimum width and floating tooltip', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+  });
+
+  it('defaults desktop sidebar to 260px and enforces 240px minimum width on drag and stored value', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+
+    // 首次无缓存时默认为 260px，而非被 Number(null) 误压到最小值
+    const wrapper1 = mount(AppShell);
+    const aside1 = wrapper1.get('[data-testid="desktop-sidebar"]');
+    expect(aside1.attributes('style')).toContain('width: 260px');
+
+    // 向左拖拽到小于最小宽度时，夹紧至 240px
+    await wrapper1.get('[data-testid="sidebar-resizer"]').trigger('mousedown');
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 }));
+    await flushPromises();
+    expect(aside1.attributes('style')).toContain('width: 240px');
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    expect(localStorage.getItem('curiotree.sidebar.width')).toBe('240');
+    wrapper1.unmount();
+
+    // 旧缓存小于 240px 时加载后自动提升到 240px
+    localStorage.setItem('curiotree.sidebar.width', '180');
+    const wrapper2 = mount(AppShell);
+    expect(wrapper2.get('[data-testid="desktop-sidebar"]').attributes('style')).toContain(
+      'width: 240px',
+    );
+    wrapper2.unmount();
+  });
+
+  it('TreeSelector keeps switcher flexible and prevents + / ... buttons from shrinking or overflowing', () => {
+    const treeStore = useTreeStore();
+    treeStore.trees = [
+      {
+        id: 't1',
+        title: '这是一个非常非常长的学习树标题用于验证不会挤压按钮',
+        root_branch_id: 'b1',
+        branch_count: 3,
+        created_at: '2026-12-14T00:00:00.000Z',
+        updated_at: '2026-12-14T00:00:00.000Z',
+      },
+    ];
+    treeStore.currentTreeId = 't1';
+
+    const wrapper = mount(TreeSelector);
+    const createBtn = wrapper.get('button[aria-label="新建学习树"]');
+    const moreBtn = wrapper.get('button[aria-label="学习树操作"]');
+    expect(createBtn.classes()).toContain('shrink-0');
+    expect(moreBtn.classes()).toContain('shrink-0');
+
+    // 第一个下拉菜单包装器允许收缩，避免长标题将右侧按钮挤出侧栏
+    const switcherWrapper = wrapper.get('button[aria-label="切换学习树"]').element.parentElement
+      ?.parentElement;
+    expect(switcherWrapper?.className).toContain('min-w-0');
+    expect(switcherWrapper?.className).toContain('flex-1');
+    wrapper.unmount();
+  });
+
+  it('Tooltip teleports to body with fixed high-z positioning so sidebar overflow cannot clip it', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const wrapper = mount(Tooltip, {
+      attachTo: host,
+      props: {
+        text: '这是一个完整分支标题悬浮提示内容',
+        position: 'right',
+      },
+      slots: {
+        default: '<span class="trigger-text">截断标题</span>',
+      },
+    });
+
+    const trigger = wrapper.element as HTMLElement;
+    trigger.getBoundingClientRect = () =>
+      ({
+        left: 24,
+        right: 210,
+        top: 120,
+        bottom: 140,
+        width: 186,
+        height: 20,
+        x: 24,
+        y: 120,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    await wrapper.trigger('mouseenter');
+    await flushPromises();
+
+    // 浮层挂载于 body 下而非组件内部 DOM，不受父容器 overflow 裁剪
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+    const floating = document.body.querySelector('[data-testid="floating-tooltip"]') as HTMLElement | null;
+    expect(floating).not.toBeNull();
+    expect(floating?.textContent?.trim()).toBe('这是一个完整分支标题悬浮提示内容');
+    expect(floating?.className).toContain('fixed');
+    expect(floating?.className).toContain('z-[60]');
+    expect(floating?.style.left).toBe('218px');
+
+    await wrapper.trigger('mouseleave');
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="floating-tooltip"]')).toBeNull();
+
+    wrapper.unmount();
+    host.remove();
   });
 });

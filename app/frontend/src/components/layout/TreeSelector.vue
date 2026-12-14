@@ -32,8 +32,8 @@ const currentSummary = computed(() => {
 
 <template>
   <div class="space-y-2 border-b border-[var(--border-default)] px-3 py-2.5">
-    <div class="flex items-center gap-1.5">
-      <DropdownMenu ref="switcherRef" class="w-60" align="left">
+    <div class="flex min-w-0 items-center gap-1.5">
+      <DropdownMenu ref="switcherRef" wrapper-class="min-w-0 flex-1" class="w-60" align="left">
         <template #trigger>
           <button
             type="button"
@@ -99,6 +99,7 @@ const currentSummary = computed(() => {
       <Button
         variant="outline"
         size="icon"
+        class="shrink-0"
         title="新建学习树"
         aria-label="新建学习树"
         @click="emit('create-tree')"
@@ -106,9 +107,15 @@ const currentSummary = computed(() => {
         <Plus :size="16" :stroke-width="1.75" />
       </Button>
 
-      <DropdownMenu v-if="currentSummary" align="right" class="w-44">
+      <DropdownMenu v-if="currentSummary" wrapper-class="shrink-0" align="right" class="w-44">
         <template #trigger>
-          <Button variant="ghost" size="icon" title="学习树操作" aria-label="学习树操作">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="shrink-0"
+            title="学习树操作"
+            aria-label="学习树操作"
+          >
             <MoreHorizontal :size="16" :stroke-width="1.75" />
           </Button>
         </template>
