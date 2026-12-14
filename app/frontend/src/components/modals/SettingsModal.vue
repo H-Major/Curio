@@ -74,8 +74,8 @@ const navItems: Array<{ id: SettingsTab; label: string }> = [
 ];
 
 const themeOptions: Array<{ value: ThemeMode; label: string }> = [
-  { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
+  { value: 'light', label: '浅色' },
   { value: 'system', label: '跟随系统' },
 ];
 
@@ -260,6 +260,7 @@ async function handleConfirmRestore() {
                 v-for="opt in themeOptions"
                 :key="opt.value"
                 type="button"
+                :data-testid="`theme-mode-${opt.value}`"
                 class="flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] border px-3 py-2 text-xs font-medium transition-colors"
                 :class="
                   settingsStore.localPrefs.theme === opt.value
@@ -345,9 +346,6 @@ async function handleConfirmRestore() {
                 @keydown.enter.prevent="handleCustomHexCommit"
               />
             </div>
-            <p class="text-[11px] text-[var(--text-muted)]">
-              同步应用于主操作按钮、分支高亮与原文锚点下划线，并自动适配浅/深色对比度；品牌图标配色保持不变。
-            </p>
           </div>
 
           <Separator />
@@ -475,9 +473,6 @@ async function handleConfirmRestore() {
                 @update:model-value="settingsStore.setFontSize(Number($event) || 15)"
               />
             </div>
-            <p class="text-[11px] text-[var(--text-muted)]">
-              支持 {{ FONT_SIZE_MIN }}px ~ {{ FONT_SIZE_MAX }}px 自定义，正文行高保持 1.7 纸感阅读比例。
-            </p>
           </div>
 
           <Separator />
@@ -520,9 +515,6 @@ async function handleConfirmRestore() {
                 @update:model-value="settingsStore.setChatWidth(Number($event) || 760)"
               />
             </div>
-            <p class="text-[11px] text-[var(--text-muted)]">
-              支持 {{ CHAT_WIDTH_MIN }}px ~ {{ CHAT_WIDTH_MAX }}px 自定义（不会超出当前主区可用宽度）。
-            </p>
           </div>
 
           <Separator />

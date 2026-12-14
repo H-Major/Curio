@@ -326,24 +326,27 @@ describe('UI design spec self-check compliance', () => {
 
   it('persists custom font size, chat width, and theme across reload', () => {
     const store1 = useSettingsStore();
-    store1.setTheme('dark');
+    expect(store1.localPrefs.theme).toBe('dark');
+    store1.setTheme('light');
     store1.setFontSize(18);
     store1.setChatWidth(1040);
     store1.setSendShortcut('ctrl_enter');
 
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(document.documentElement.style.getPropertyValue('--reading-font-size')).toBe('18px');
     expect(document.documentElement.style.getPropertyValue('--reading-max-width')).toBe('1040px');
 
     // 模拟刷新重启（新建 Pinia 实例重新读取 localStorage）
     setActivePinia(createPinia());
     const store2 = useSettingsStore();
-    expect(store2.localPrefs.theme).toBe('dark');
+    expect(store2.localPrefs.theme).toBe('light');
     expect(store2.localPrefs.fontSize).toBe(18);
     expect(store2.localPrefs.chatWidth).toBe(1040);
     expect(store2.localPrefs.sendShortcut).toBe('ctrl_enter');
 
     store2.resetLocalPreferences();
+    expect(store2.localPrefs.theme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
     expect(store2.localPrefs.fontSize).toBe(15);
     expect(store2.localPrefs.chatWidth).toBe(760);
     expect(store2.localPrefs.sendShortcut).toBe('enter');
@@ -498,17 +501,17 @@ describe('accent theme color customization', () => {
     setActivePinia(createPinia());
   });
 
-  it('persists preset and custom accent colors across reload and resets to terracotta', () => {
+  it('persists preset and custom accent colors across reload and resets to ocean blue', () => {
     const store1 = useSettingsStore();
-    expect(store1.localPrefs.accentColor).toBe('terracotta');
+    expect(store1.localPrefs.accentColor).toBe('ocean');
 
-    store1.setAccentColor('ocean');
-    expect(document.documentElement.getAttribute('data-accent')).toBe('ocean');
+    store1.setAccentColor('terracotta');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('terracotta');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
 
     setActivePinia(createPinia());
     const store2 = useSettingsStore();
-    expect(store2.localPrefs.accentColor).toBe('ocean');
+    expect(store2.localPrefs.accentColor).toBe('terracotta');
 
     expect(store2.setCustomAccentColor('not-a-color')).toBe(false);
     expect(store2.setCustomAccentColor('#2563eb')).toBe(true);
@@ -522,10 +525,10 @@ describe('accent theme color customization', () => {
     const darkPrimary = document.documentElement.style.getPropertyValue('--accent-primary');
     expect(contrastRatio(darkPrimary, '#22201D')).toBeGreaterThanOrEqual(4.5);
 
-    // 恢复默认后回到陶土橙并清空内联变量覆写
+    // 恢复默认后回到静谧蓝并清空内联变量覆写
     store2.resetLocalPreferences();
-    expect(store2.localPrefs.accentColor).toBe('terracotta');
-    expect(document.documentElement.getAttribute('data-accent')).toBe('terracotta');
+    expect(store2.localPrefs.accentColor).toBe('ocean');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('ocean');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
   });
 
@@ -551,9 +554,26 @@ describe('accent theme color customization', () => {
     });
 
     const forestBtn = wrapper.get('[data-testid="accent-preset-forest"]');
-    // 主题色预设为纯颜色点，不渲染名称文字
+    // 设置中的默认选项均排在首位：主题模式（深色）、主题色（静谧蓝）、Markdown 主题（浮世清川）
+    expect(
+      wrapper.findAll('[data-testid^="theme-mode-"]').map((el) => el.attributes('data-testid')),
+    ).toEqual(['theme-mode-dark', 'theme-mode-light', 'theme-mode-system']);
+    expect(
+      wrapper.findAll('[data-testid^="accent-preset-"]').map((el) => el.attributes('data-testid')),
+    ).toEqual([
+      'accent-preset-ocean',
+      'accent-preset-terracotta',
+      'accent-preset-forest',
+      'accent-preset-indigo',
+      'accent-preset-rose',
+      'accent-preset-amber',
+    ]);
+    // 主题色预设为纯颜色点，不渲染名称文字；主题色/阅读字号/对话区宽度下方不展示文字解释
     expect(forestBtn.text().trim()).toBe('');
     expect(wrapper.find('[data-testid="active-accent-label"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('同步应用于主操作按钮');
+    expect(wrapper.text()).not.toContain('正文行高保持 1.7 纸感阅读比例');
+    expect(wrapper.text()).not.toContain('不会超出当前主区可用宽度');
 
     await forestBtn.trigger('click');
     await flushPromises();
@@ -573,24 +593,34 @@ describe('accent theme color customization', () => {
   it('persists markdown theme preset, displays full palette swatches without muted descriptions, and allows switching in SettingsModal', async () => {
     document.documentElement.removeAttribute('data-markdown-theme');
     const store = useSettingsStore();
-    expect(store.localPrefs.markdownTheme).toBe('codex');
+    expect(store.localPrefs.markdownTheme).toBe('kanagawa');
 
     const wrapper = mount(SettingsModal, {
       props: { open: true },
       global: { stubs: { Teleport: true } },
     });
 
-    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('Codex 彩韵');
-    // Markdown 主题卡片不展示浅色解说文案，并完整展示全部 9 个配色点
-    expect(wrapper.text()).not.toContain('低饱和柔彩层次');
-    expect(wrapper.text()).not.toContain('调整回答正文的标题层级');
-    expect(wrapper.findAll('[data-testid="markdown-theme-palette-codex"] > span')).toHaveLength(9);
-
-    await wrapper.get('[data-testid="markdown-theme-kanagawa"]').trigger('click');
-    expect(store.localPrefs.markdownTheme).toBe('kanagawa');
     expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('浮世清川');
-    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('kanagawa');
+    expect(
+      wrapper
+        .findAll('[data-testid^="markdown-theme-"]:not([data-testid^="markdown-theme-palette-"])')
+        .map((el) => el.attributes('data-testid')),
+    ).toEqual([
+      'markdown-theme-kanagawa',
+      'markdown-theme-codex',
+      'markdown-theme-paper',
+      'markdown-theme-ocean',
+    ]);
+    // Markdown 主题卡片不展示浅色解说文案，并完整展示全部 9 个配色点
+    expect(wrapper.text()).not.toContain('Kanagawa 浮世绘暖纸色调');
+    expect(wrapper.text()).not.toContain('调整回答正文的标题层级');
     expect(wrapper.findAll('[data-testid="markdown-theme-palette-kanagawa"] > span')).toHaveLength(9);
+
+    await wrapper.get('[data-testid="markdown-theme-codex"]').trigger('click');
+    expect(store.localPrefs.markdownTheme).toBe('codex');
+    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('Codex 彩韵');
+    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('codex');
+    expect(wrapper.findAll('[data-testid="markdown-theme-palette-codex"] > span')).toHaveLength(9);
 
     await wrapper.get('[data-testid="markdown-theme-ocean"]').trigger('click');
     expect(store.localPrefs.markdownTheme).toBe('ocean');
@@ -598,8 +628,8 @@ describe('accent theme color customization', () => {
     expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('ocean');
 
     store.resetLocalPreferences();
-    expect(store.localPrefs.markdownTheme).toBe('codex');
-    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('codex');
+    expect(store.localPrefs.markdownTheme).toBe('kanagawa');
+    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('kanagawa');
 
     wrapper.unmount();
   });

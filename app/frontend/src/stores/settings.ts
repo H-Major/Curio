@@ -74,7 +74,7 @@ export const CHAT_WIDTH_PRESETS = [
 ] as const;
 
 export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
-  theme: 'system',
+  theme: 'dark',
   accentColor: DEFAULT_ACCENT_COLOR,
   customAccentColor: DEFAULT_CUSTOM_ACCENT_HEX,
   markdownTheme: DEFAULT_MARKDOWN_THEME,
@@ -173,7 +173,7 @@ export const useSettingsStore = defineStore('settings', () => {
       return `自定义 ${localPrefs.value.customAccentColor}`;
     }
     const found = ACCENT_PRESETS.find((preset) => preset.id === localPrefs.value.accentColor);
-    return found ? found.label : ACCENT_PRESETS[0].label;
+    return found ? found.label : '静谧蓝';
   });
 
   const activeMarkdownThemeLabel = computed<string>(

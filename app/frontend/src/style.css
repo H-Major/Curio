@@ -22,9 +22,9 @@
 
   --border-default: #e5e1d8;
 
-  --accent-primary: #b85d3b;
-  --accent-primary-hover: #a04d2f;
-  --accent-primary-soft: rgba(184, 93, 59, 0.12);
+  --accent-primary: #2e6b9e;
+  --accent-primary-hover: #245782;
+  --accent-primary-soft: rgba(46, 107, 158, 0.12);
   --accent-primary-foreground: #faf9f6;
 
   --status-success: #2f7d57;
@@ -43,10 +43,10 @@
   --status-danger-muted: rgba(194, 65, 59, 0.44);
   --status-danger-foreground: #faf9f6;
 
-  --anchor-line: #c06c47;
-  --anchor-line-overlap: #8f3f1f;
-  --anchor-tint-hover: rgba(184, 93, 59, 0.1);
-  --anchor-flash: rgba(184, 93, 59, 0.24);
+  --anchor-line: #3878ad;
+  --anchor-line-overlap: #1d496e;
+  --anchor-tint-hover: rgba(46, 107, 158, 0.1);
+  --anchor-flash: rgba(46, 107, 158, 0.24);
 
   --overlay-backdrop: rgba(31, 29, 26, 0.36);
 
@@ -89,9 +89,9 @@
 
   --border-default: #33302b;
 
-  --accent-primary: #d47a57;
-  --accent-primary-hover: #e08b6a;
-  --accent-primary-soft: rgba(212, 122, 87, 0.16);
+  --accent-primary: #62a0d4;
+  --accent-primary-hover: #78b1e0;
+  --accent-primary-soft: rgba(98, 160, 212, 0.16);
   --accent-primary-foreground: #191816;
 
   --status-success: #4ca97a;
@@ -110,10 +110,10 @@
   --status-danger-muted: rgba(224, 99, 92, 0.44);
   --status-danger-foreground: #191816;
 
-  --anchor-line: #d47a57;
-  --anchor-line-overlap: #ea9b7b;
-  --anchor-tint-hover: rgba(212, 122, 87, 0.16);
-  --anchor-flash: rgba(212, 122, 87, 0.34);
+  --anchor-line: #62a0d4;
+  --anchor-line-overlap: #8bc0ec;
+  --anchor-tint-hover: rgba(98, 160, 212, 0.16);
+  --anchor-flash: rgba(98, 160, 212, 0.34);
 
   --overlay-backdrop: rgba(0, 0, 0, 0.58);
 
@@ -271,10 +271,9 @@
 }
 
 /* ==========================================================================
-   Markdown 排版与语法配色主题（默认 Codex 彩韵 + 极简纸感 + 晴岚青蓝 + 浮世清川）
+   Markdown 排版与语法配色主题（默认 浮世清川 + Codex 彩韵 + 极简纸感 + 晴岚青蓝）
    ========================================================================== */
 
-:root,
 :root[data-markdown-theme='codex'],
 [data-markdown-theme-swatch='codex'] {
   --md-heading-1: #355070;
@@ -304,7 +303,6 @@
   --md-hr-color: rgba(107, 136, 166, 0.18);
 }
 
-:root.dark,
 :root.dark[data-markdown-theme='codex'],
 :root.dark [data-markdown-theme-swatch='codex'] {
   --md-heading-1: #8eaec9;
@@ -450,6 +448,7 @@
   --md-hr-color: rgba(133, 184, 173, 0.18);
 }
 
+:root,
 :root[data-markdown-theme='kanagawa'],
 [data-markdown-theme-swatch='kanagawa'] {
   --md-heading-1: #4d699b;
@@ -479,6 +478,7 @@
   --md-hr-color: rgba(154, 116, 70, 0.2);
 }
 
+:root.dark,
 :root.dark[data-markdown-theme='kanagawa'],
 :root.dark [data-markdown-theme-swatch='kanagawa'] {
   --md-heading-1: #7e9cd8;
