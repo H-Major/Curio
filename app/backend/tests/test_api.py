@@ -76,7 +76,7 @@ class Browser:
         assert self.wait("runs/" + r["run_id"])["status"] == "completed"
         return r
 
-    def child(self, r, q, code=202):
+    def child(self, r, q, code=202, title=None):
         b = r["branch_id"]
         a = {
             "message_version_id": r["answer_version_id"],
@@ -88,7 +88,11 @@ class Browser:
             "normalization_version": 1,
         }
         data = dict(
-            **COMBO, question=q, revision=self.branch(b)["revision"], title=q, anchor=a
+            **COMBO,
+            question=q,
+            revision=self.branch(b)["revision"],
+            title=q if title is None else title,
+            anchor=a,
         )
         result = self.post(f"branches/{b}/children", data, code)
         if code != 202:
@@ -614,3 +618,54 @@ def test_auxiliary_model_preference(tmp_path):
             ui.http.patch("settings", json={"auxiliary_effort": "low"}).status_code
             == 422
         )
+
+
+def test_background_titles(ui):
+    ui.http.patch(
+        "settings", json={"auxiliary_model": "fixed", "auxiliary_effort": None}
+    ).raise_for_status()
+    root = ui.root()
+    first = ui.ask(root, "树的遍历方式")
+    for _ in range(100):
+        if ui.branch(root)["title"] == "树的遍历方式":
+            break
+        time.sleep(0.01)
+    assert ui.branch(root)["title"] == "树的遍历方式"
+    result = ui.child(first, "递归终止条件", title="")
+    child = result["branch_id"]
+    for _ in range(100):
+        if ui.branch(child)["title"] == "递归终止条件":
+            break
+        time.sleep(0.01)
+    assert ui.branch(child)["title"] == "递归终止条件"
+    assert (
+        ui.get("versions/" + first["answer_version_id"])["version"]["anchors"][0][
+            "child_branch_title"
+        ]
+        == "递归终止条件"
+    )
+
+
+def test_manual_title_wins_while_answer_finishes(ui, monkeypatch):
+    import asyncio
+
+    async def slow(*args):
+        await asyncio.sleep(0.4)
+        return "迟到标题"
+
+    monkeypatch.setattr(ui.agent, "private_prompt", slow)
+    root = ui.root()
+    first = ui.ask(root, "根问题")
+    ui.http.patch(
+        "settings", json={"auxiliary_model": "fixed", "auxiliary_effort": None}
+    ).raise_for_status()
+    result = ui.child(first, "子问题", title="")
+    child = result["branch_id"]
+    assert ui.wait("runs/" + result["run_id"])["status"] == "completed"
+    data = ui.branch(child)
+    assert data["title"] == "递归…"
+    ui.http.patch(
+        "branches/" + child, json={"title": "手动标题", "revision": data["revision"]}
+    ).raise_for_status()
+    time.sleep(0.45)
+    assert ui.branch(child)["title"] == "手动标题"

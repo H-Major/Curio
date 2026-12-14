@@ -1,0 +1,53 @@
+"""Explicit one-time replacement of existing branch titles, including manual titles."""
+
+import argparse
+import asyncio
+
+from codex import CodexAcpProvider
+from db import Database, Settings, guard
+from maintenance import Backups, preferences
+from titles import apply, generate, source
+
+
+async def main():
+    guard()
+    cfg = Settings()
+    db = Database(cfg)
+    provider = CodexAcpProvider()
+    try:
+        prefs = await db.read(preferences)
+        rows = await db.read(
+            lambda d: [
+                source(d, r["id"])
+                for r in d.rows(
+                    "select id from branches where exists(select 1 from messages where branch_id=branches.id and role='user')"
+                )
+            ]
+        )
+        print("Eligible", len(rows), flush=True)
+        await provider.check(prefs)
+        combo = prefs["auxiliary_model"], prefs["auxiliary_effort"]
+        provider.validate(*combo)
+        results = []
+        for row in rows:
+            results.append((row, await generate(provider, row, *combo)))
+            print("Generated", len(results), flush=True)
+        Backups(cfg).create()
+
+        def commit(d):
+            for row, title in results:
+                if not apply(d, row, title):
+                    raise RuntimeError("Branch changed; aborting")
+
+        await db.call(commit)
+        print("Renamed", len(results))
+    finally:
+        await provider.close()
+        await db.engine.dispose()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--replace-all", action="store_true", required=True)
+    parser.parse_args()
+    asyncio.run(main())

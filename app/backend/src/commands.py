@@ -6,6 +6,7 @@ from db import ACTIVE, now, require, uid
 from maintenance import preferences
 from records import PathView, active, bump, error, question, run_row, version, visible
 from sessions import bind
+from titles import source
 
 
 def recover(d):
@@ -146,7 +147,18 @@ def admit(d, provider, budget, op, i, data, key):
         q = question(d, b, data["question"], p.tip)
     require(q)
     run = enqueue(d, req, b, q, target, combo)
+    if op == "questions" and p.b["created_at"] == p.b["updated_at"]:
+        schedule_title(d, run, prefs)
     return accepted(d, d.get("requests", req)), run
+
+
+def schedule_title(d, run, prefs):
+    if prefs["auxiliary_model"]:
+        run["title_job"] = (
+            source(d, run["branch_id"]),
+            prefs["auxiliary_model"],
+            prefs["auxiliary_effort"],
+        )
 
 
 def commit_child(d, req, b, data, combo, summary, sid):
@@ -160,7 +172,8 @@ def commit_child(d, req, b, data, combo, summary, sid):
         id=child,
         tree_id=t,
         parent_id=b,
-        title=data["title"],
+        title=data["title"].strip()
+        or " ".join(data["anchor"]["exact_text"].split())[:18] + "…",
         summary=summary,
         depth=p.b["depth"] + 1,
         created_at=now(),
@@ -172,7 +185,10 @@ def commit_child(d, req, b, data, combo, summary, sid):
     q = question(d, child, data["question"], None)
     bind(d, child, sid, None, combo[2])
     d.update("requests", req, revision=info["revision"])
-    return enqueue(d, req, child, q, None, combo), t, info["revision"]
+    run = enqueue(d, req, child, q, None, combo)
+    if not data["title"].strip():
+        schedule_title(d, run, preferences(d))
+    return run, t, info["revision"]
 
 
 def plan(d, r, live, budget, force=False):

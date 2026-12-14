@@ -508,6 +508,21 @@ export class MockCurioServer {
     }
   }
 
+  private simulateTitle(branchId: string, question: string) {
+    if (!this.state.settings.auxiliary_model) return;
+    const branch = this.state.branches[branchId];
+    const original = branch.title;
+    setTimeout(() => {
+      if (this.state.branches[branchId] !== branch || branch.title !== original) return;
+      const tree = this.state.trees[branch.tree_id];
+      if (!tree) return;
+      void this.api.renameBranch(branchId, {
+        title: sliceByCodePoints(question.trim(), 0, 10),
+        revision: tree.summary.revision,
+      });
+    }, this.prepareDelayMs);
+  }
+
   private buildSimulatedAnswerChunks(question: string, branchTitle: string, sourceQuote?: string): string[] {
     const intro = sourceQuote
       ? `针对你在父分支选中的片段「**${sourceQuote}**」，结合问题「${question}」，我们在子分支「${branchTitle}」中展开深入拆解：\n\n`
@@ -1341,8 +1356,7 @@ export class MockCurioServer {
 
           const branchTitle =
             req.title.trim() ||
-            sliceByCodePoints(req.anchor.exact_text, 0, 18) ||
-            sliceByCodePoints(req.question.trim(), 0, 18);
+            sliceByCodePoints(req.anchor.exact_text, 0, 18) + '…';
 
           const anchorRecord: AnchorRecord = {
             ...req.anchor,
@@ -1399,6 +1413,7 @@ export class MockCurioServer {
           this.state.anchors[newAnchorId] = anchorRecord;
           this.state.versions[aVerId] = answerVersion;
           this.state.branches[newBranchId] = newBranch;
+          if (!req.title.trim()) this.simulateTitle(newBranchId, req.question);
           this.state.usage_by_branch[newBranchId] = {
             generation: 1,
             seq: 1,
@@ -1520,6 +1535,9 @@ export class MockCurioServer {
         };
 
         this.state.versions[aVerId] = answerVersion;
+        if (!branch.turns.length && branch.updated_at === branch.created_at) {
+          this.simulateTitle(branch.id, req.question);
+        }
         branch.turns.push({
           question_message_id: qMsgId,
           question_version_id: qVerId,

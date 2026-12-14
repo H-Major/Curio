@@ -2,6 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import commands as cmd
+import titles
 from context import compress
 from db import Fault, now, require, uid
 from records import error, remove, subtree, visible
@@ -23,6 +24,8 @@ class Scheduler:
         self.limit = asyncio.Semaphore(self.cfg.concurrency)
         self.runs = {}
         self.jobs = {}
+        self.title_tasks = {}
+        self.title_slot = asyncio.Semaphore(1)
         self.preparing = {}
         self.pending = {}
         self.listeners = {}
@@ -208,6 +211,29 @@ class Scheduler:
         i = r["id"]
         self.runs[i] = r
         self.jobs[i] = asyncio.create_task(self.execute(r))
+        job = r.pop("title_job", None)
+        if job:
+            b = r["branch_id"]
+            task = asyncio.create_task(self.name_branch(*job))
+            self.title_tasks[b] = task
+            task.add_done_callback(lambda _: self.title_tasks.pop(b, None))
+
+    async def name_branch(self, row, model, effort):
+        try:
+            async with self.title_slot:
+                title = await titles.generate(self.provider, row, model, effort)
+            # Let in-flight child creation commit with its original tree revision.
+            while self.preparing:
+                await asyncio.gather(
+                    *(asyncio.shield(job) for _, job in self.preparing.values()),
+                    return_exceptions=True,
+                )
+            revision = await self.db.call(titles.apply, row, title)
+            if revision:
+                self.changed(row["tree_id"], revision)
+        except Exception:  # noqa: BLE001 - isolate optional provider failures
+            # Optional labels must never fail the question or expose prompt text.
+            return
 
     async def flush(self):
         while True:
@@ -373,6 +399,7 @@ class Scheduler:
                     if r["branch_id"] in ids:
                         tasks.append(self.jobs.pop(rid))
                         del self.runs[rid]
+                tasks.extend(self.title_tasks[b] for b in ids if b in self.title_tasks)
                 for task in tasks:
                     task.cancel()
                 t, revision, _ = await self.db.transact(remove, table, i, rev)
@@ -386,6 +413,7 @@ class Scheduler:
         async with self.db.lock:
             self.stopping = True
             tasks = [*self.jobs.values(), *(job for _, job in self.preparing.values())]
+            tasks.extend(self.title_tasks.values())
             for task in tasks:
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

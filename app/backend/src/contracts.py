@@ -219,7 +219,7 @@ class VersionLookupResponse(Contract):
 
 class CreateChildBranchRequest(Contract):
     revision: int
-    title: str = Field(pattern=r"\S")
+    title: str = ""
     anchor: AnchorInput
     question: str = Field(pattern=r"\S")
     model: str | None

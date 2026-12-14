@@ -170,7 +170,7 @@ function handleOpenChange(open: boolean) {
         <Input
           :model-value="drawer.title"
           :disabled="isPreparing"
-          placeholder="默认由选文或首问生成，可自定义"
+          placeholder="留空由辅助模型概括首问，也可手动命名"
           @update:model-value="branchStore.updateChildDrawerField({ title: $event })"
         />
       </div>

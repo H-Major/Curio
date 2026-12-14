@@ -3,7 +3,6 @@ import { defineStore } from 'pinia';
 import { ApiError } from '@/api/errors';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { getApiClient } from '@/api/transport';
-import { truncateText } from '@/lib/utils';
 import type {
   AnchorInput,
   AnchorRecord,
@@ -397,7 +396,7 @@ export const useBranchStore = defineStore('branch', () => {
       open: true,
       parentBranchId,
       anchor,
-      title: truncateText(anchor.exact_text.replace(/\s+/g, ' ').trim(), 18),
+      title: '',
       question: '',
       // PRD §5.8: 预选父分支当前用于下一次提问的组合
       model: settingsStore.globalSettings.model,

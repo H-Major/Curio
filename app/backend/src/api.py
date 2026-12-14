@@ -142,6 +142,8 @@ def build(cfg=None, provider=None):
 
     async def rename(table, i, body):
         data = await db.call(records.rename, table, i, body.title, body.revision)
+        if table == "branches" and i in jobs.title_tasks:
+            jobs.title_tasks[i].cancel()
         jobs.changed(data["tree_id"], data["revision"])
         if table == "trees":
             data.pop("tree_id")
@@ -262,7 +264,10 @@ def build(cfg=None, provider=None):
         async with jobs.gate:
             prefs = await settings()
             if isinstance(provider, CodexAcpProvider) and provider.needs_restart(prefs):
-                require(not jobs.jobs and not jobs.preparing, "BRANCH_BUSY")
+                require(
+                    not jobs.jobs and not jobs.preparing and not jobs.title_tasks,
+                    "BRANCH_BUSY",
+                )
                 await db.call(lambda d: d.execute("update sessions set state='stale'"))
                 jobs.sessions.live.clear()
                 for b, ctx in jobs.sessions.context.items():
@@ -295,7 +300,10 @@ def build(cfg=None, provider=None):
     @router.post("/backups/{id}/restore", response_model=c.RestoreBackupResponse)
     async def restore(id: str, body: c.RestoreBackupRequest):
         async with jobs.gate:
-            require(not jobs.jobs and not jobs.preparing, "BRANCH_BUSY")
+            require(
+                not jobs.jobs and not jobs.preparing and not jobs.title_tasks,
+                "BRANCH_BUSY",
+            )
             jobs.stopping = True
             try:
                 result = await backups.restore(db, id, recover)

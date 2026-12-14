@@ -38,7 +38,7 @@ function selectModel(id: string) {
   <div class="space-y-2">
     <h3 class="text-sm font-semibold text-[var(--text-primary)]">辅助模型与思考强度</h3>
     <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-      请选用轻量、低消耗的模型，建议搭配较低的思考强度。辅助模型将用于简单的流程化任务，目前仅保存设置，不会发起调用。
+      请选用轻量、低消耗的模型，建议搭配较低的思考强度。辅助模型会根据节点首问在后台生成约 10 字的关键词标题。未设置时保留原有标题或选文摘要。
     </p>
     <div class="pt-1">
       <ModelEffortPicker
