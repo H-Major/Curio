@@ -33,9 +33,11 @@ import type {
   Attachment,
   MessageVersionDetail,
   QuestionFiles,
+  ResponseVerbosity,
   RunSnapshot,
 } from '@/types/api';
 import ModelEffortPicker from './ModelEffortPicker.vue';
+import VerbosityPicker from './VerbosityPicker.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -84,7 +86,13 @@ const emit = defineEmits<{
     },
   ];
   'switch-version': [versionId: string];
-  regenerate: [payload: { model: string | null; effort: string | null }];
+  regenerate: [
+    payload: {
+      model: string | null;
+      effort: string | null;
+      responseVerbosity: ResponseVerbosity;
+    },
+  ];
   retry: [runId: string];
 }>();
 
@@ -116,9 +124,10 @@ const effectiveQuestionVersionId = computed<string | null>(
     null,
 );
 
-// 仅本次重新生成使用的临时模型/档位（不修改全局设置，对齐 PRD §5.8 AC-24）
+// 仅本次重新生成使用的临时模型/档位/回答详略度（不修改全局设置，对齐 PRD §5.8 AC-24）
 const regenModel = ref<string | null>(null);
 const regenEffort = ref<string | null>(null);
+const regenVerbosity = ref<ResponseVerbosity>('balanced');
 
 const isStreamingRun = computed(() => {
   if (!props.activeRun) return false;
@@ -346,6 +355,7 @@ async function handleCopy() {
 function initRegenPickerDefaults() {
   regenModel.value = settingsStore.globalSettings.model;
   regenEffort.value = settingsStore.globalSettings.effort;
+  regenVerbosity.value = settingsStore.globalSettings.response_verbosity;
 }
 
 function handleRegenModelChange(modelId: string) {
@@ -689,6 +699,7 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
                 emit('regenerate', {
                   model: settingsStore.globalSettings.model,
                   effort: settingsStore.globalSettings.effort,
+                  responseVerbosity: settingsStore.globalSettings.response_verbosity,
                 })
               "
             >
@@ -726,13 +737,22 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
                     @update:model="handleRegenModelChange"
                     @update:effort="regenEffort = $event"
                   />
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium text-[var(--text-secondary)]">回答详略</span>
+                    <VerbosityPicker v-model="regenVerbosity" compact menu-side="top" align="right" />
+                  </div>
                   <div class="flex justify-end gap-1.5 pt-1">
                     <Button variant="outline" size="xs" @click="close()">取消</Button>
                     <Button
                       size="xs"
+                      data-testid="confirm-custom-regenerate"
                       :disabled="regenEffortMismatch"
                       @click="
-                        emit('regenerate', { model: regenModel, effort: regenEffort });
+                        emit('regenerate', {
+                          model: regenModel,
+                          effort: regenEffort,
+                          responseVerbosity: regenVerbosity,
+                        });
                         close();
                       "
                     >

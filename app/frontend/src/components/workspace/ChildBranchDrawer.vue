@@ -33,6 +33,7 @@ import { clamp } from '@/lib/utils';
 import { useBranchStore, useSettingsStore } from '@/stores';
 import type { Attachment } from '@/types/api';
 import ModelEffortPicker from './ModelEffortPicker.vue';
+import VerbosityPicker from './VerbosityPicker.vue';
 
 const CARD_ESTIMATED_WIDTH = 408;
 const CARD_ESTIMATED_HEIGHT = 460;
@@ -775,19 +776,34 @@ defineExpose({
               />
             </div>
 
-            <!-- 模型与思考强度 -->
+            <!-- 模型 · 思考强度 · 回答详略度（同行单排） -->
             <div class="space-y-1">
               <label class="block text-xs font-medium text-[var(--text-secondary)]">
-                模型与思考强度
+                模型 · 思考强度 · 回答详略度
               </label>
-              <ModelEffortPicker
-                :model="drawer.model"
-                :effort="drawer.effort"
-                :disabled="isPreparing || isStale"
-                compact
-                @update:model="handleModelChange"
-                @update:effort="handleEffortChange"
-              />
+              <div
+                data-testid="child-branch-options-row"
+                class="flex flex-wrap items-center gap-1.5"
+              >
+                <ModelEffortPicker
+                  :model="drawer.model"
+                  :effort="drawer.effort"
+                  :disabled="isPreparing || isStale"
+                  compact
+                  menu-side="top"
+                  @update:model="handleModelChange"
+                  @update:effort="handleEffortChange"
+                />
+                <span class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
+                <VerbosityPicker
+                  :model-value="drawer.responseVerbosity"
+                  :disabled="isPreparing || isStale"
+                  compact
+                  menu-side="top"
+                  align="right"
+                  @update:model-value="branchStore.setChildDrawerVerbosity($event)"
+                />
+              </div>
             </div>
           </div>
         </AttachmentDropZone>

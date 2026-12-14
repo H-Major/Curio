@@ -29,10 +29,18 @@
 
   --status-success: #2f7d57;
   --status-success-soft: rgba(47, 125, 87, 0.12);
+  --status-success-muted: rgba(47, 125, 87, 0.44);
+  --status-caution: #a87e00;
+  --status-caution-soft: rgba(168, 126, 0, 0.12);
+  --status-caution-muted: rgba(168, 126, 0, 0.44);
+  --status-orange: #c95d18;
+  --status-orange-soft: rgba(201, 93, 24, 0.12);
+  --status-orange-muted: rgba(201, 93, 24, 0.44);
   --status-warning: #c27803;
   --status-warning-soft: rgba(194, 120, 3, 0.13);
   --status-danger: #c2413b;
   --status-danger-soft: rgba(194, 65, 59, 0.12);
+  --status-danger-muted: rgba(194, 65, 59, 0.44);
   --status-danger-foreground: #faf9f6;
 
   --anchor-line: #c06c47;
@@ -88,10 +96,18 @@
 
   --status-success: #4ca97a;
   --status-success-soft: rgba(76, 169, 122, 0.16);
+  --status-success-muted: rgba(76, 169, 122, 0.44);
+  --status-caution: #d8b24c;
+  --status-caution-soft: rgba(216, 178, 76, 0.16);
+  --status-caution-muted: rgba(216, 178, 76, 0.44);
+  --status-orange: #e68644;
+  --status-orange-soft: rgba(230, 134, 68, 0.16);
+  --status-orange-muted: rgba(230, 134, 68, 0.44);
   --status-warning: #e09b2d;
   --status-warning-soft: rgba(224, 155, 45, 0.16);
   --status-danger: #e0635c;
   --status-danger-soft: rgba(224, 99, 92, 0.16);
+  --status-danger-muted: rgba(224, 99, 92, 0.44);
   --status-danger-foreground: #191816;
 
   --anchor-line: #d47a57;

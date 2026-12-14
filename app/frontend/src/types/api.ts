@@ -269,6 +269,7 @@ export interface CreateChildBranchRequest {
   question: string;
   model: string | null;
   effort: string | null;
+  response_verbosity?: ResponseVerbosity | null;
   draft_id?: string;
   draft_revision?: number;
   attachment_ids?: string[];
@@ -296,6 +297,7 @@ export interface SubmitQuestionRequest {
   tip_version_id: string | null;
   model: string | null;
   effort: string | null;
+  response_verbosity?: ResponseVerbosity | null;
   draft_id?: string;
   draft_revision?: number;
   attachment_ids?: string[];
@@ -314,6 +316,7 @@ export interface RegenerateMessageRequest {
   answer_version_id: string;
   model?: string | null;
   effort?: string | null;
+  response_verbosity?: ResponseVerbosity | null;
 }
 
 export interface RegenerateAccepted {

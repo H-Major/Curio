@@ -113,7 +113,7 @@ def request_status(d, i):
     }
 
 
-def enqueue(d, req, b, q, target, combo):
+def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
     ts = now()
     rid = uid()
     d.insert(
@@ -132,6 +132,7 @@ def enqueue(d, req, b, q, target, combo):
         model=combo[0],
         effort=combo[1],
         search_enabled=combo[2],
+        response_verbosity=response_verbosity or "balanced",
         created_at=ts,
         updated_at=ts,
     )
@@ -176,11 +177,13 @@ def admit(d, provider, budget, op, i, data, key):
     target = None
     q = None
     b = i
+    default_verbosity = prefs.get("response_verbosity") or "balanced"
     if op == "retry":
         r = d.get("runs", i)
         b = r["branch_id"]
         q, target = r["question_version_id"], r["target"]
         combo = r["model"], r["effort"], r["search_enabled"]
+        verbosity = r.get("response_verbosity") or default_verbosity
     else:
         if op == "regenerate":
             b = d.get("messages", i)["branch_id"]
@@ -191,6 +194,7 @@ def admit(d, provider, budget, op, i, data, key):
             data.get("effort", prefs["effort"]),
             prefs["search_enabled"],
         )
+        verbosity = data.get("response_verbosity") or default_verbosity
     provider.validate(*combo[:2])
     p = PathView(d, b)
     req = uid()
@@ -234,12 +238,14 @@ def admit(d, provider, budget, op, i, data, key):
             fit(
                 with_response_verbosity(
                     first("", source_info, data["question"]),
-                    prefs.get("response_verbosity"),
+                    verbosity,
                 ),
                 budget,
             ).encode()
         )
-        return accepted(d, d.get("requests", req)), (b, data, combo, history, room)
+        child_data = dict(data)
+        child_data["response_verbosity"] = verbosity
+        return accepted(d, d.get("requests", req)), (b, child_data, combo, history, room)
     require(not active(d, b), "BRANCH_BUSY")
     if op == "retry":
         r = d.get("runs", i)
@@ -281,7 +287,7 @@ def admit(d, provider, budget, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
     require(q)
-    run = enqueue(d, req, b, q, target, combo)
+    run = enqueue(d, req, b, q, target, combo, verbosity)
     if op == "questions" and p.b["created_at"] == p.b["updated_at"]:
         schedule_title(d, run, prefs)
     return accepted(d, d.get("requests", req)), run
@@ -344,7 +350,8 @@ def commit_child(d, req, b, data, combo, summary, sid):
     if sid:
         bind(d, child, sid, None, combo[2])
     d.update("requests", req, revision=info["revision"])
-    run = enqueue(d, req, child, q, None, combo)
+    verbosity = data.get("response_verbosity") or preferences(d).get("response_verbosity") or "balanced"
+    run = enqueue(d, req, child, q, None, combo, verbosity)
     if not data["title"].strip():
         schedule_title(d, run, preferences(d))
     return run, t, info["revision"]
@@ -431,7 +438,10 @@ def plan(
     else:
         prompt = rebuild(p.history(previous), p.quote, q["body"], budget, materials_block)
 
-    prompt = with_response_verbosity(prompt, preferences(d).get("response_verbosity"))
+    effective_verbosity = (
+        r.get("response_verbosity") or preferences(d).get("response_verbosity") or "balanced"
+    )
+    prompt = with_response_verbosity(prompt, effective_verbosity)
 
     return (
         sid,

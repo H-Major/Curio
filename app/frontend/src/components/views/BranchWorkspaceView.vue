@@ -9,7 +9,6 @@ import BranchPane from '@/components/workspace/BranchPane.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import SelectionPopover from '@/components/workspace/SelectionPopover.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
-import WorkspaceStatusBar from '@/components/workspace/WorkspaceStatusBar.vue';
 import {
   type ActiveSlideTransition,
   type LayerTransitionDirection,
@@ -62,7 +61,6 @@ const anchorPopover = ref<{
 
 const workspaceStageRef = ref<HTMLElement | null>(null);
 const splitContainerRef = ref<HTMLElement | null>(null);
-const statusBarRef = ref<InstanceType<typeof WorkspaceStatusBar> | null>(null);
 const currentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
 const parentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
 const childDrawerRef = ref<InstanceType<typeof ChildBranchDrawer> | null>(null);
@@ -436,7 +434,13 @@ function handleOpenCreateDrawer() {
 }
 
 function handleFocusModelPicker() {
-  statusBarRef.value?.focusModelPicker();
+  workspaceActions?.openSidebar();
+  void nextTick(() => {
+    const triggerEl = document.querySelector<HTMLElement>(
+      '[data-testid="sidebar-model-effort-section"] [data-testid="model-picker-trigger"]',
+    );
+    triggerEl?.focus();
+  });
 }
 
 function handleChildBranchCreated(result: { treeId: string; branchId: string; runId: string | null }) {
@@ -599,9 +603,6 @@ onBeforeUnmount(() => {
         @locate-source="handleLocateSourceQuestion"
       />
     </div>
-
-    <!-- 页面最底部统一状态栏：单双层视图共用同一套模型/思考强度选择与 5h/Week 额度显示 -->
-    <WorkspaceStatusBar ref="statusBarRef" />
 
     <!-- 划词正上方浮条（支持左侧上一层与右侧当前层任一有效选区） -->
     <SelectionPopover

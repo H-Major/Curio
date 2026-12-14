@@ -21,11 +21,15 @@ const historical = computed(
   () => reading.value?.remaining_percent == null && percent.value !== null,
 );
 
-const level = computed<'unavailable' | 'danger' | 'warning' | 'normal'>(() => {
+type ContextLevel = 'unavailable' | 'danger' | 'warning' | 'caution' | 'normal';
+
+const level = computed<ContextLevel>(() => {
   const val = percent.value;
   if (val === null || val === undefined || Number.isNaN(val)) return 'unavailable';
+  // 与 5h / Week 剩余额度保持一致的四档阈值：<10% 红，<25% 橙，<50% 黄，>=50% 绿
   if (val < 10) return 'danger';
-  if (val < 20) return 'warning';
+  if (val < 25) return 'warning';
+  if (val < 50) return 'caution';
   return 'normal';
 });
 
@@ -38,20 +42,28 @@ const strokeDashoffset = computed<number>(
 );
 
 const ringStrokeVar = computed<string>(() => {
-  if (level.value === 'danger') return 'var(--status-danger)';
-  if (level.value === 'warning') return 'var(--status-warning)';
-  return 'var(--status-success)';
+  const suffix = historical.value ? '-muted' : '';
+  if (level.value === 'danger') return `var(--status-danger${suffix})`;
+  if (level.value === 'warning') return `var(--status-orange${suffix})`;
+  if (level.value === 'caution') return `var(--status-caution${suffix})`;
+  return `var(--status-success${suffix})`;
 });
 
 const pillClass = computed<string>(() => {
   if (level.value === 'unavailable') {
     return 'border-dashed border-[var(--border-default)] bg-transparent text-[var(--text-muted)]';
   }
+  if (historical.value) {
+    return 'border-[var(--border-default)]/80 bg-[var(--bg-subtle)]/45 text-[var(--text-muted)]';
+  }
   if (level.value === 'danger') {
     return 'border-[var(--status-danger)]/40 bg-[var(--status-danger-soft)] text-[var(--status-danger)] font-medium';
   }
   if (level.value === 'warning') {
-    return 'border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] text-[var(--status-warning)] font-medium';
+    return 'border-[var(--status-orange)]/40 bg-[var(--status-orange-soft)] text-[var(--status-orange)] font-medium';
+  }
+  if (level.value === 'caution') {
+    return 'border-[var(--status-caution)]/40 bg-[var(--status-caution-soft)] text-[var(--status-caution)] font-medium';
   }
   return 'border-[var(--border-default)] bg-[var(--bg-subtle)]/75 text-[var(--text-secondary)]';
 });
@@ -64,6 +76,7 @@ const pillClass = computed<string>(() => {
     data-testid="context-remaining-badge"
     :data-branch-id="branchId ?? ''"
     :data-level="level"
+    :data-historical="String(historical)"
     :title="
       percent === null
         ? '当前分支上下文剩余：暂不可用'
@@ -108,7 +121,13 @@ const pillClass = computed<string>(() => {
         cx="8"
         cy="8"
         :r="RING_RADIUS"
-        :stroke="roundedPercent === 0 ? 'var(--status-danger)' : 'var(--border-default)'"
+        :stroke="
+          roundedPercent === 0
+            ? historical
+              ? 'var(--status-danger-muted)'
+              : 'var(--status-danger)'
+            : 'var(--border-default)'
+        "
         stroke-width="2"
       />
       <circle
@@ -125,7 +144,7 @@ const pillClass = computed<string>(() => {
       />
     </svg>
 
-    <span>{{ historical ? '上次上下文' : '上下文' }}</span>
+    <span>上下文</span>
     <span class="tabular-nums" data-testid="context-remaining-value">
       {{ percent === null ? '暂不可用' : `${roundedPercent}%` }}
     </span>

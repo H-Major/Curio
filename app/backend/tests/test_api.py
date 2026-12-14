@@ -734,3 +734,66 @@ def test_response_verbosity_setting_and_prompt_injection(ui):
     # Persisted user question text remains clean without injected directive
     turns = ui.branch(b)["turns"]
     assert [t["question_text"] for t in turns] == ["问题均衡", "问题简洁", "问题详尽"]
+
+
+def test_per_request_response_verbosity_overrides(ui):
+    # Global default stays balanced
+    assert ui.get("settings")["response_verbosity"] == "balanced"
+    b = ui.root()
+
+    # 1. Question-level override to concise
+    q1 = ui.post(
+        f"branches/{b}/questions",
+        {
+            **COMBO,
+            "question": "输入框指定简洁",
+            "tip_version_id": None,
+            "response_verbosity": "concise",
+        },
+    )
+    ui.wait(f"runs/{q1['run_id']}")
+    assert "简洁" in ui.agent.calls[-1][-1]
+    assert ui.get("settings")["response_verbosity"] == "balanced"
+
+    # 2. Child branch creation override to detailed
+    branch_data = ui.branch(b)
+    turn0 = branch_data["turns"][0]
+    ver0 = turn0["answer_versions"][0]
+    req_child = ui.post(
+        f"branches/{b}/children",
+        {
+            **COMBO,
+            "revision": ui.get("trees")[0]["revision"],
+            "title": "子分支详尽",
+            "question": "新分支指定详尽",
+            "response_verbosity": "detailed",
+            "anchor": {
+                "message_version_id": ver0["id"],
+                "start_offset": 0,
+                "end_offset": 1,
+                "exact_text": ver0["normalized_text"][:1],
+                "prefix": "",
+                "suffix": "",
+                "normalization_version": 1,
+            },
+        },
+    )
+    ready = ui.wait(f"requests/{req_child['request_id']}")
+    assert ready["status"] == "ready"
+    ui.wait(f"runs/{ready['run_id']}")
+    assert "详尽" in ui.agent.calls[-1][-1]
+
+    # 3. Regenerate override on child branch turn to concise (without mutating global balanced)
+    child_id = ready["branch_id"]
+    child_turn0 = ui.branch(child_id)["turns"][0]
+    regen = ui.post(
+        f"messages/{child_turn0['question_message_id']}/regenerate",
+        {
+            **COMBO,
+            "answer_version_id": child_turn0["active_answer_version_id"],
+            "response_verbosity": "concise",
+        },
+    )
+    ui.wait(f"runs/{regen['run_id']}")
+    assert "简洁" in ui.agent.calls[-1][-1]
+    assert ui.get("settings")["response_verbosity"] == "balanced"

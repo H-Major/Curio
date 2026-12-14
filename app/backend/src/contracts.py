@@ -353,6 +353,7 @@ class CreateChildBranchRequest(_DraftTupleMixin):
     question: str = Field(pattern=r"\S")
     model: str | None
     effort: str | None
+    response_verbosity: ResponseVerbosity | None = None
 
 
 class CreateChildBranchAccepted(Contract):
@@ -376,6 +377,7 @@ class SubmitQuestionRequest(_DraftTupleMixin):
     tip_version_id: str | None
     model: str | None
     effort: str | None
+    response_verbosity: ResponseVerbosity | None = None
 
 
 class SubmitQuestionAccepted(Contract):
@@ -390,6 +392,7 @@ class RegenerateMessageRequest(Contract):
     answer_version_id: str
     model: str | None = None
     effort: str | None = None
+    response_verbosity: ResponseVerbosity | None = None
 
 
 class RegenerateAccepted(Contract):

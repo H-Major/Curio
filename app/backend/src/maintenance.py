@@ -14,8 +14,9 @@ from db import Fault, migrate, now, require, uid
 from records import PathView, batch_question_files, summaries
 
 LEGACY_VERSIONS = ("0001", "0002", "0003")
-CURRENT_SCHEMA_VERSION = "0004"
-SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, CURRENT_SCHEMA_VERSION)
+CURRENT_SCHEMA_VERSION = "0005"
+ATTACHMENT_VERSIONS = ("0004", CURRENT_SCHEMA_VERSION)
+SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, *ATTACHMENT_VERSIONS)
 
 
 def preferences(d, patch=None):
@@ -194,7 +195,7 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
         require(actual_names == listed_names, "INVALID_BACKUP", 422)
 
         # Verify DB referenced blobs match manifest (no missing undeclared or extra blobs)
-        if db_meta["schema_version"] == CURRENT_SCHEMA_VERSION:
+        if db_meta["schema_version"] in ATTACHMENT_VERSIONS:
             with closing(sqlite3.connect(db_file.as_uri() + "?mode=ro", uri=True)) as con:
                 ref_rows = con.execute(
                     """SELECT DISTINCT b.id, b.sha256, b.size_bytes, b.state
@@ -299,7 +300,7 @@ class Backups:
 
             with closing(sqlite3.connect(stage_db.as_uri() + "?mode=ro", uri=True)) as con:
                 ver = con.execute("select version_num from alembic_version").fetchone()[0]
-                if ver == CURRENT_SCHEMA_VERSION:
+                if ver in ATTACHMENT_VERSIONS:
                     ref_rows = con.execute(
                         """SELECT DISTINCT b.id, b.sha256, b.size_bytes, b.state
                            FROM attachment_blobs b
