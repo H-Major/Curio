@@ -20,6 +20,8 @@
 
 打开 http://127.0.0.1:5173 。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问 8000 端口的 HTTP 和 WebSocket。按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。两个端口均需空闲。
 
+一键启动器检测本机非回环 IPv4，将对应的 5173 来源加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:8000`。网络地址变化后重新启动以刷新列表。
+
 默认后端使用 Fake。已登录 Codex CLI 后，可从根目录执行 `CURIOTREE_PROVIDER=codex ./dev.sh` 接入真实模型。
 
 `dev.sh` 和 `dev.ps1` 均启用 Uvicorn 自动重载。修改 `app/backend/src/` 下的 Python 文件后，监控进程替换后端工作进程，Vite 继续运行。同一次启动的本地会话凭据在重载间保持有效，浏览器可重新连接 WebSocket。进行中的任务可能中断。修改依赖或启动参数后需要重新运行脚本。
@@ -83,7 +85,7 @@ Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.j
 
 ## 划词与旧数据
 
-划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块、图表和图片不计入正文，也不能跨越这些区域划词。
+划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块和 Mermaid 图表支持区内划词，定位文本按[接口约定](../../docs/系统设计/接口设计.md#子分支请求示例)追加各自源码。图片仍不可选，禁止跨区域划词。首次启动自动执行 0006 刷新旧回答定位缓存。
 
 启动时 Alembic 0002 自动备份旧库并重建规范化文本，保留消息原文、版本 ID 和已有锚点。恢复 0001 备份时先升级临时副本，再替换当前库。无需重新生成旧回答。
 

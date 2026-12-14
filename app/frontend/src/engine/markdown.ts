@@ -7,7 +7,7 @@
  * - 链接协议仅允许 http: / https: / mailto:，强制 target="_blank" rel="noopener noreferrer"
  * - 禁止自动加载远程图片，降级为安全占位标签
  * - 配置代码块/公式/图表渲染上限，单块失败降级为源码块不阻断整条消息
- * - 不可选区域（代码块、公式、图表、降级块）标注 data-non-selectable="true"
+ * - 代码、公式、图表保留独立源码区，不使用 KaTeX / SVG 生成文本作为偏移
  */
 
 import DOMPurify from 'dompurify';
@@ -138,16 +138,23 @@ function createMarkdownParser(): MarkdownIt {
 const mdParser = createMarkdownParser();
 
 function renderFallbackBlock(label: string, rawCode: string): string {
-  return `<div class="curio-fallback-block" data-non-selectable="true"><div class="curio-fallback-label">${escapeHtml(label)}</div><pre><code>${escapeHtml(rawCode)}</code></pre></div>`;
+  return `<div class="curio-fallback-block"><div class="curio-fallback-label">${escapeHtml(label)}</div><pre><code>${escapeHtml(rawCode)}</code></pre></div>`;
 }
 
 function renderInlineFallback(label: string, rawCode: string): string {
-  return `<span class="curio-fallback-inline" data-non-selectable="true" title="${escapeHtml(label)}"><code>${escapeHtml(rawCode)}</code></span>`;
+  return `<span class="curio-fallback-inline" title="${escapeHtml(label)}"><code>${escapeHtml(rawCode)}</code></span>`;
 }
 
 function renderPlainCodeBlock(code: string, lang: string, label?: string): string {
   const displayLang = escapeHtml(label || lang || 'text');
-  return `<div class="curio-code-block" data-non-selectable="true"><div class="curio-code-header"><span>${displayLang}</span></div><pre><code>${escapeHtml(code)}</code></pre></div>`;
+  return `<div class="curio-code-block"><div class="curio-code-header"><span>${displayLang}</span></div><pre><code>${escapeHtml(code)}</code></pre></div>`;
+}
+
+// Keep a single selectable source even when the visual DOM repeats or reorders symbols.
+function renderSourceView(kind: 'math-inline' | 'math-block' | 'mermaid-block', visual: string, raw: string) {
+  const tag = kind === 'math-inline' ? 'span' : 'div';
+  const name = kind === 'mermaid-block' ? '图表' : '公式';
+  return `<${tag} class="curio-${kind}"><span class="curio-visual" title="划选或点击引用整个${name}">${visual}</span><code class="curio-source" hidden>${escapeHtml(raw)}</code><button type="button" class="curio-source-toggle" aria-label="切换${name}源码" aria-pressed="false" title="切换源码，可划选局部">源码</button></${tag}>`;
 }
 
 function renderKatexSafely(expr: string, displayMode: boolean): { html: string; degraded: boolean } {
@@ -162,23 +169,23 @@ function renderKatexSafely(expr: string, displayMode: boolean): { html: string; 
     });
     if (displayMode) {
       return {
-        html: `<div class="curio-math-block" data-non-selectable="true">${rendered}</div>`,
+        html: renderSourceView('math-block', rendered, expr),
         degraded: false,
       };
     }
     return {
-      html: `<span class="curio-math-inline" data-non-selectable="true">${rendered}</span>`,
+      html: renderSourceView('math-inline', rendered, expr),
       degraded: false,
     };
   } catch {
     if (displayMode) {
       return {
-        html: renderFallbackBlock('数学公式渲染降级（源码）', `$$\n${expr.trim()}\n$$`),
+        html: renderFallbackBlock('数学公式渲染降级（源码）', expr),
         degraded: true,
       };
     }
     return {
-      html: renderInlineFallback('数学公式渲染降级（源码）', `$${expr.trim()}$`),
+      html: renderInlineFallback('数学公式渲染降级（源码）', expr),
       degraded: true,
     };
   }
@@ -195,7 +202,7 @@ function renderMathWithLimit(
     return {
       html: isDisplay
         ? renderFallbackBlock(label, rawExpr)
-        : renderInlineFallback(label, rawExpr.trim()),
+        : renderInlineFallback(label, rawExpr),
       degraded: true,
     };
   }
@@ -289,7 +296,7 @@ async function highlightCodeWithShiki(
     lang: effectiveLang,
     theme: shikiTheme,
   });
-  return `<div class="curio-code-block" data-non-selectable="true"><div class="curio-code-header"><span>${escapeHtml(lang || 'text')}</span></div>${highlighted}</div>`;
+  return `<div class="curio-code-block"><div class="curio-code-header"><span>${escapeHtml(lang || 'text')}</span></div>${highlighted}</div>`;
 }
 
 async function renderMermaidDiagram(code: string, theme: 'light' | 'dark'): Promise<string> {
@@ -302,6 +309,8 @@ async function renderMermaidDiagram(code: string, theme: 'light' | 'dark'): Prom
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      // Native SVG labels survive sanitization without allowing foreignObject.
+      htmlLabels: false,
       theme: theme === 'dark' ? 'dark' : 'neutral',
       suppressErrorRendering: true,
     });
@@ -310,7 +319,7 @@ async function renderMermaidDiagram(code: string, theme: 'light' | 'dark'): Prom
   mermaidRenderCounter += 1;
   const renderId = `curio-mermaid-${mermaidRenderCounter}`;
   const { svg } = await mermaid.render(renderId, code.trim());
-  return `<div class="curio-mermaid-block" data-non-selectable="true">${svg}</div>`;
+  return svg;
 }
 
 function canRenderWithKatex(expr: string, displayMode: boolean): boolean {
@@ -470,7 +479,9 @@ function extractSpecialBlocks(
   const blocks: ExtractedBlock[] = [];
   let counter = 0;
 
-  const makeToken = (prefix: string) => `CURIOBLOCKTOKEN${prefix}${counter++}ENDTOKEN`;
+  let marker = 'CURIOBLOCKTOKEN';
+  while (normalized.includes(marker)) marker += 'X';
+  const makeToken = (prefix: string) => `${marker}${prefix}${counter++}ENDTOKEN`;
 
   const pushMath = (expr: string, kind: 'math-block' | 'math-inline') => {
     const token = makeToken(kind === 'math-block' ? 'DMATH' : 'IMATH');
@@ -804,7 +815,7 @@ export async function renderMarkdownAsync(
       try {
         const renderer = options.mermaidRenderer ?? renderMermaidDiagram;
         const svgBlock = await renderer(block.raw, theme);
-        html = replaceBlockToken(html, block.token, svgBlock, true);
+        html = replaceBlockToken(html, block.token, renderSourceView('mermaid-block', svgBlock, block.raw), true);
       } catch {
         fallbackCount += 1;
         html = replaceBlockToken(

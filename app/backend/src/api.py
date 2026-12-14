@@ -71,6 +71,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     jobs = Scheduler(db, provider, store=store, broker=broker, tool_env=tool_env)
     hosts = {f"{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (cfg.port, 5173)}
     origins = {"http://" + host for host in hosts}
+    origins.update(f"http://{address}:5173" for address in cfg.lan_addresses)
     cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg, store)
 

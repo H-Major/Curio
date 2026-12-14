@@ -23,6 +23,9 @@ for port in 8000 5173; do
     fi
 done
 
+export CURIOTREE_LAN_ADDRESSES
+CURIOTREE_LAN_ADDRESSES=$(node ../frontend/dev-server.mjs --addresses)
+
 services=()
 cleanup() {
     trap '' INT TERM HUP
@@ -47,6 +50,6 @@ until curl --noproxy '*' -fs --max-time 1 http://127.0.0.1:8000/api/v1/settings 
     sleep 0.2
 done
 cd ../frontend
-VITE_API_BASE_URL="" VITE_USE_MOCK=false setsid ./node_modules/.bin/vite --strictPort &
+setsid node dev-server.mjs &
 services+=("$!")
 wait -n "${services[@]}"

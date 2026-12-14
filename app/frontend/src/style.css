@@ -727,6 +727,54 @@
   background: transparent !important;
 }
 
+.curio-visual.curio-anchor-mark {
+  border-bottom: 2px dashed var(--anchor-line);
+}
+
+.curio-visual {
+  cursor: text;
+  user-select: text;
+}
+
+.curio-prose .curio-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.curio-source-toggle {
+  margin-inline-start: 0.4em;
+  padding: 0.05em 0.35em;
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  user-select: none;
+  cursor: pointer;
+}
+
+.curio-source-toggle:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: var(--bg-subtle);
+  color: var(--accent-primary);
+}
+
+.curio-math-inline {
+  position: relative;
+}
+
+.curio-math-inline .curio-source-toggle {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  z-index: 1;
+  white-space: nowrap;
+  background: var(--bg-surface);
+  opacity: 0;
+}
+
+.curio-math-inline:is(:hover, :focus-within) .curio-source-toggle {
+  opacity: 1;
+}
+
 .curio-math-block {
   margin: 0.85em 0;
   padding: 0.65rem 0.85rem;
@@ -754,7 +802,13 @@
   align-items: center;
 }
 
+.curio-mermaid-block .curio-visual {
+  width: 100%;
+  text-align: center;
+}
+
 .curio-mermaid-block svg {
+  margin: auto;
   max-width: 100%;
   height: auto;
 }

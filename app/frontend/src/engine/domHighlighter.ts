@@ -3,6 +3,16 @@ import { locateAnchor } from './anchorLocator';
 import { type HighlightSegment, type LocatedAnchor, splitHighlightSegments } from './highlightSegments';
 import { buildSelectableTextModel } from './textModel';
 
+export function setSourceVisible(source: HTMLElement, visible: boolean) {
+  const visual = source.previousElementSibling;
+  const toggle = source.nextElementSibling;
+  if (!(visual instanceof HTMLElement) || !toggle) return;
+  source.hidden = !visible;
+  visual.hidden = visible;
+  toggle.setAttribute('aria-pressed', String(visible));
+  toggle.textContent = visible ? '渲染' : '源码';
+}
+
 export interface DomHighlightReport {
   locatedAnchorIds: string[];
   failedAnchors: AnchorRecord[];
@@ -14,6 +24,10 @@ export interface DomHighlightReport {
  * 清除容器内既有锚点高亮标记与角标，恢复原始文本节点结构（保证幂等重绘）
  */
 export function clearDomHighlights(root: Element): void {
+  for (const visual of root.querySelectorAll('.curio-visual[data-anchor-ids]')) {
+    visual.removeAttribute('data-anchor-ids');
+    visual.classList.remove('curio-anchor-mark', 'curio-anchor-flash');
+  }
   const badges = root.querySelectorAll('.curio-anchor-badge');
   for (const badge of Array.from(badges)) {
     badge.remove();
@@ -80,6 +94,14 @@ export function applyHighlightsToDom(
   const doc = root.ownerDocument;
   let flashElement: HTMLElement | null = null;
   const flashId = options.flashAnchorId ?? null;
+
+  // Compare before splitting text nodes or inserting overlap badges.
+  const flash = located.find(item => item.anchor.id === flashId);
+  if (flash) {
+    const entry = model.entries.find(e => e.cpStart <= flash.start && flash.start < e.cpEnd);
+    const source = entry?.node.parentElement?.closest<HTMLElement>('.curio-source');
+    if (source && source.textContent !== flash.anchor.exact_text) setSourceVisible(source, true);
+  }
 
   // 为了不在遍历中破坏后续 Text 节点偏移，按 Text 节点逐个拆分重建
   const badgePlacedForSegment = new Set<number>();
@@ -165,6 +187,23 @@ export function applyHighlightsToDom(
     }
 
     parent.replaceChild(frag, entry.node);
+  }
+
+  // Mirror links without modifying KaTeX or SVG internals.
+  for (const source of root.querySelectorAll<HTMLElement>('.curio-source')) {
+    const visual = source.previousElementSibling;
+    if (!(visual instanceof HTMLElement)) continue;
+    const ids = new Set<string>();
+    for (const mark of source.querySelectorAll('mark[data-anchor-ids]')) {
+      for (const id of (mark.getAttribute('data-anchor-ids') ?? '').split(',')) ids.add(id);
+    }
+    if (!ids.size) continue;
+    visual.dataset.anchorIds = [...ids].join(',');
+    visual.classList.add('curio-anchor-mark');
+    if (source.hidden && flashId && ids.has(flashId)) {
+      visual.classList.add('curio-anchor-flash');
+      flashElement = visual;
+    }
   }
 
   return {

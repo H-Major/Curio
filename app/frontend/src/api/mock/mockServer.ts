@@ -14,7 +14,7 @@ import {
 import {
   NORMALIZATION_VERSION,
   codePointLength,
-  extractPlainTextFromMarkdown,
+  anchorTextFromMarkdown,
   sliceByCodePoints,
 } from '@/engine/textModel';
 import { projectBranchPreview } from '@/lib/branchPreview';
@@ -820,7 +820,7 @@ export class MockCurioServer {
       run.text += delta;
       run.updated_at = nowIso();
       version.raw_text = run.text;
-      version.normalized_text = extractPlainTextFromMarkdown(run.text);
+      version.normalized_text = anchorTextFromMarkdown(run.text);
       this.saveState();
 
       this.emitWsEvent({
@@ -901,7 +901,7 @@ export class MockCurioServer {
 
     version.status = 'completed';
     version.raw_text = run.text;
-    version.normalized_text = extractPlainTextFromMarkdown(run.text);
+    version.normalized_text = anchorTextFromMarkdown(run.text);
 
     // 若是重新生成，原回答及其独有后续问答转为只读，当前路径原子切换至新版本
     if (sim.isRegenerate) {
@@ -959,7 +959,7 @@ export class MockCurioServer {
 
     version.status = 'cancelled';
     version.raw_text = run.text;
-    version.normalized_text = extractPlainTextFromMarkdown(run.text);
+    version.normalized_text = anchorTextFromMarkdown(run.text);
 
     // 重新生成被取消时保留原有效路径
     if (sim.isRegenerate && sim.previousActiveVersionId) {
@@ -1005,7 +1005,7 @@ export class MockCurioServer {
     version.status = 'failed';
     version.error = error;
     version.raw_text = run.text;
-    version.normalized_text = extractPlainTextFromMarkdown(run.text);
+    version.normalized_text = anchorTextFromMarkdown(run.text);
 
     if (sim.isRegenerate && sim.previousActiveVersionId) {
       const turn = branch.turns.find((t) => t.question_message_id === sim.questionMessageId);
@@ -1551,25 +1551,19 @@ export class MockCurioServer {
         });
 
         // 校验 Unicode 码点区间与原文
-        const sliced = sliceByCodePoints(
-          sourceVersion.normalized_text,
-          req.anchor.start_offset,
-          req.anchor.end_offset,
-        );
+        const text = anchorTextFromMarkdown(sourceVersion.raw_text);
+        const { start_offset, end_offset, exact_text, normalization_version } = req.anchor;
         if (
-          req.anchor.start_offset < 0 ||
-          req.anchor.end_offset <= req.anchor.start_offset ||
-          req.anchor.end_offset > codePointLength(sourceVersion.normalized_text) ||
-          sliced !== req.anchor.exact_text
+          normalization_version !== NORMALIZATION_VERSION ||
+          start_offset < 0 || end_offset <= start_offset ||
+          end_offset > codePointLength(text) || !exact_text.trim() ||
+          sliceByCodePoints(text, start_offset, end_offset) !== exact_text
         ) {
-          // 放宽对换行空白差异的校验，仅当 exact_text 根本不存在时判 INVALID_ANCHOR
-          if (!sourceVersion.normalized_text.includes(req.anchor.exact_text)) {
-            throw new ApiError(422, {
-              code: 'INVALID_ANCHOR',
-              message: '所选锚点区间与父回答规范化文本不匹配。',
-              retryable: false,
-            });
-          }
+          throw new ApiError(422, {
+            code: 'INVALID_ANCHOR',
+            message: '所选锚点区间与父回答规范化文本不匹配。',
+            retryable: false,
+          });
         }
 
         // 校验超限

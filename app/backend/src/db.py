@@ -1,6 +1,7 @@
 import asyncio
 import sqlite3
 from datetime import UTC, datetime
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -8,7 +9,7 @@ from uuid import uuid4
 from alembic import command
 from alembic.config import Config
 from platformdirs import user_data_path
-from pydantic import PositiveFloat, PositiveInt
+from pydantic import Field, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, event
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -26,6 +27,7 @@ class Settings(BaseSettings):
     approval_timeout: PositiveFloat = 30
     budget: PositiveInt = 200000
     port: int = 8000
+    lan_addresses: list[IPv4Address] = Field(default_factory=list)
     tools_dir: Path | None = None
     tessdata_dir: Path | None = None
     upload_timeout: PositiveFloat = 300.0

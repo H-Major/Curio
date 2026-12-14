@@ -1,5 +1,6 @@
-from context import normalize, pair, selection
+from context import pair, selection
 from db import ACTIVE, now, require, uid
+from selectable import selectable
 
 
 def error(code):
@@ -290,7 +291,7 @@ def version(d, m, v, text):
         message_id=m,
         ordinal=ordinal,
         body=text,
-        normalized_text=normalize(text),
+        normalized_text=selectable(text)[0],
         created_at=now(),
     )
 
