@@ -10,6 +10,12 @@ import {
   normalizeHexColor,
   type AccentColorPreference,
 } from '@/lib/accentTheme';
+import {
+  DEFAULT_MARKDOWN_THEME,
+  getMarkdownThemeOption,
+  isMarkdownThemeId,
+  type MarkdownThemeId,
+} from '@/lib/markdownTheme';
 import { clamp } from '@/lib/utils';
 import type {
   BackupRecord,
@@ -17,17 +23,31 @@ import type {
   GlobalSettings,
   ModelCapability,
   PatchGlobalSettingsRequest,
+  ResponseVerbosity,
 } from '@/types/api';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type SendShortcut = 'enter' | 'ctrl_enter';
 export type WorkspaceViewMode = 'single' | 'dual';
 export { ACCENT_PRESETS, type AccentColorPreference, type AccentPresetId } from '@/lib/accentTheme';
+export { MARKDOWN_THEMES, type MarkdownThemeId, type MarkdownThemeOption } from '@/lib/markdownTheme';
+export type { ResponseVerbosity } from '@/types/api';
+
+export const RESPONSE_VERBOSITY_OPTIONS: ReadonlyArray<{
+  value: ResponseVerbosity;
+  label: string;
+  description: string;
+}> = [
+  { value: 'concise', label: '简洁', description: '直奔核心结论与关键公式，省去铺垫' },
+  { value: 'balanced', label: '均衡', description: '重点清晰、步骤适量（默认）' },
+  { value: 'detailed', label: '详尽', description: '完整原理推导、示例与边界展开' },
+] as const;
 
 export interface LocalUiPreferences {
   theme: ThemeMode;
   accentColor: AccentColorPreference;
   customAccentColor: string;
+  markdownTheme: MarkdownThemeId;
   fontSize: number;
   chatWidth: number;
   sendShortcut: SendShortcut;
@@ -57,6 +77,7 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   theme: 'system',
   accentColor: DEFAULT_ACCENT_COLOR,
   customAccentColor: DEFAULT_CUSTOM_ACCENT_HEX,
+  markdownTheme: DEFAULT_MARKDOWN_THEME,
   fontSize: 15,
   chatWidth: 760,
   sendShortcut: 'enter',
@@ -83,6 +104,9 @@ function readLocalPrefs(): LocalUiPreferences {
         ? parsed.accentColor
         : DEFAULT_LOCAL_PREFS.accentColor,
       customAccentColor: normalizedCustom ?? DEFAULT_LOCAL_PREFS.customAccentColor,
+      markdownTheme: isMarkdownThemeId(parsed.markdownTheme)
+        ? parsed.markdownTheme
+        : DEFAULT_LOCAL_PREFS.markdownTheme,
       fontSize:
         typeof parsed.fontSize === 'number' && Number.isFinite(parsed.fontSize)
           ? clamp(Math.round(parsed.fontSize), FONT_SIZE_MIN, FONT_SIZE_MAX)
@@ -120,6 +144,7 @@ export const useSettingsStore = defineStore('settings', () => {
     search_enabled: true,
     codex_path: '',
     acp_adapter_path: '',
+    response_verbosity: 'balanced',
   });
   const capabilities = ref<CapabilitiesResponse | null>(null);
   const backups = ref<BackupRecord[]>([]);
@@ -151,11 +176,16 @@ export const useSettingsStore = defineStore('settings', () => {
     return found ? found.label : ACCENT_PRESETS[0].label;
   });
 
+  const activeMarkdownThemeLabel = computed<string>(
+    () => getMarkdownThemeOption(localPrefs.value.markdownTheme).label,
+  );
+
   function applyLocalPrefsToDom(): void {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
     const mode = resolvedTheme.value;
     root.classList.toggle('dark', mode === 'dark');
+    root.setAttribute('data-markdown-theme', localPrefs.value.markdownTheme);
     applyAccentToDom(root, mode, localPrefs.value.accentColor, localPrefs.value.customAccentColor);
     root.style.setProperty('--reading-font-size', `${localPrefs.value.fontSize}px`);
     root.style.setProperty('--reading-max-width', `${localPrefs.value.chatWidth}px`);
@@ -199,6 +229,12 @@ export const useSettingsStore = defineStore('settings', () => {
     localPrefs.value.accentColor = 'custom';
     persistLocalPrefs();
     return true;
+  }
+
+  function setMarkdownTheme(themeId: MarkdownThemeId): void {
+    if (!isMarkdownThemeId(themeId)) return;
+    localPrefs.value.markdownTheme = themeId;
+    persistLocalPrefs();
   }
 
   function setFontSize(size: number): void {
@@ -433,6 +469,10 @@ export const useSettingsStore = defineStore('settings', () => {
     return patchGlobalSettings({ search_enabled: enabled });
   }
 
+  async function setResponseVerbosity(verbosity: ResponseVerbosity): Promise<GlobalSettings> {
+    return patchGlobalSettings({ response_verbosity: verbosity });
+  }
+
   async function updateProgramPaths(codexPath: string, acpAdapterPath: string): Promise<GlobalSettings> {
     return patchGlobalSettings({
       codex_path: codexPath.trim(),
@@ -449,6 +489,7 @@ export const useSettingsStore = defineStore('settings', () => {
       auxiliary_model: null,
       auxiliary_effort: null,
       search_enabled: true,
+      response_verbosity: 'balanced',
     });
   }
 
@@ -505,6 +546,7 @@ export const useSettingsStore = defineStore('settings', () => {
     localPrefs,
     resolvedTheme,
     activeAccentLabel,
+    activeMarkdownThemeLabel,
     globalSettings,
     capabilities,
     backups,
@@ -528,6 +570,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setTheme,
     setAccentColor,
     setCustomAccentColor,
+    setMarkdownTheme,
     setFontSize,
     setChatWidth,
     setSendShortcut,
@@ -546,6 +589,7 @@ export const useSettingsStore = defineStore('settings', () => {
     selectGlobalCombo,
     useHarnessDefaultCombo,
     setSearchEnabled,
+    setResponseVerbosity,
     updateProgramPaths,
     resetGlobalSettingsToDefault,
     recheckConnection,

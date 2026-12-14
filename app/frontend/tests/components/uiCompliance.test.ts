@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
 import AppShell from '@/components/layout/AppShell.vue';
 import TreeSelector from '@/components/layout/TreeSelector.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
@@ -12,6 +14,7 @@ import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import Composer from '@/components/workspace/Composer.vue';
 import ContextRemainingBadge from '@/components/workspace/ContextRemainingBadge.vue';
+import MessageBubble from '@/components/workspace/MessageBubble.vue';
 import SelectionPopover from '@/components/workspace/SelectionPopover.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
@@ -460,27 +463,101 @@ describe('accent theme color customization', () => {
     expect(contrastRatio(darkOnDark['--accent-primary'], '#22201D')).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('SettingsModal appearance tab lets user switch preset and custom accent colors', async () => {
+  it('SettingsModal appearance tab lets user switch dot-only accent presets and custom accent colors', async () => {
     const store = useSettingsStore();
     const wrapper = mount(SettingsModal, {
       props: { open: true },
       global: { stubs: { Teleport: true } },
     });
 
-    expect(wrapper.get('[data-testid="active-accent-label"]').text()).toBe('陶土橙');
+    const forestBtn = wrapper.get('[data-testid="accent-preset-forest"]');
+    // 主题色预设为纯颜色点，不渲染名称文字
+    expect(forestBtn.text().trim()).toBe('');
+    expect(wrapper.find('[data-testid="active-accent-label"]').exists()).toBe(false);
 
-    await wrapper.get('[data-testid="accent-preset-forest"]').trigger('click');
+    await forestBtn.trigger('click');
+    await flushPromises();
     expect(store.localPrefs.accentColor).toBe('forest');
-    expect(wrapper.get('[data-testid="active-accent-label"]').text()).toBe('森林绿');
+    expect(wrapper.get('[data-testid="accent-preset-forest"]').attributes('aria-pressed')).toBe('true');
     expect(document.documentElement.getAttribute('data-accent')).toBe('forest');
 
     const hexInput = wrapper.get('[data-testid="custom-accent-hex"]');
     await hexInput.setValue('#0D9488');
     expect(store.localPrefs.accentColor).toBe('custom');
     expect(store.localPrefs.customAccentColor).toBe('#0D9488');
-    expect(wrapper.get('[data-testid="active-accent-label"]').text()).toBe('自定义 #0D9488');
+    expect(store.activeAccentLabel).toBe('自定义 #0D9488');
 
     wrapper.unmount();
+  });
+
+  it('persists markdown theme preset, displays full palette swatches without muted descriptions, and allows switching in SettingsModal', async () => {
+    document.documentElement.removeAttribute('data-markdown-theme');
+    const store = useSettingsStore();
+    expect(store.localPrefs.markdownTheme).toBe('codex');
+
+    const wrapper = mount(SettingsModal, {
+      props: { open: true },
+      global: { stubs: { Teleport: true } },
+    });
+
+    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('Codex 彩韵');
+    // Markdown 主题卡片不展示浅色解说文案，并完整展示全部 9 个配色点
+    expect(wrapper.text()).not.toContain('低饱和柔彩层次');
+    expect(wrapper.text()).not.toContain('调整回答正文的标题层级');
+    expect(wrapper.findAll('[data-testid="markdown-theme-palette-codex"] > span')).toHaveLength(9);
+
+    await wrapper.get('[data-testid="markdown-theme-kanagawa"]').trigger('click');
+    expect(store.localPrefs.markdownTheme).toBe('kanagawa');
+    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('浮世清川');
+    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('kanagawa');
+    expect(wrapper.findAll('[data-testid="markdown-theme-palette-kanagawa"] > span')).toHaveLength(9);
+
+    await wrapper.get('[data-testid="markdown-theme-ocean"]').trigger('click');
+    expect(store.localPrefs.markdownTheme).toBe('ocean');
+    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('晴岚青蓝');
+    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('ocean');
+
+    store.resetLocalPreferences();
+    expect(store.localPrefs.markdownTheme).toBe('codex');
+    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('codex');
+
+    wrapper.unmount();
+  });
+
+  it('SettingsModal model tab switches response_verbosity presets and persists global setting', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const store = useSettingsStore();
+      await store.init();
+      expect(store.globalSettings.response_verbosity).toBe('balanced');
+
+      const wrapper = mount(SettingsModal, {
+        props: { open: true },
+        global: { stubs: { Teleport: true } },
+      });
+
+      await wrapper.findAll('nav button').find((b) => b.text().includes('模型与搜索'))!.trigger('click');
+      await flushPromises();
+      expect(wrapper.get('[data-testid="active-verbosity-label"]').text()).toBe('均衡');
+
+      await wrapper.get('[data-testid="verbosity-option-concise"]').trigger('click');
+      await flushPromises();
+      expect(store.globalSettings.response_verbosity).toBe('concise');
+      expect(wrapper.get('[data-testid="active-verbosity-label"]').text()).toBe('简洁');
+
+      await wrapper.get('[data-testid="verbosity-option-detailed"]').trigger('click');
+      await flushPromises();
+      expect(store.globalSettings.response_verbosity).toBe('detailed');
+      expect(wrapper.get('[data-testid="active-verbosity-label"]').text()).toBe('详尽');
+
+      await store.resetGlobalSettingsToDefault();
+      expect(store.globalSettings.response_verbosity).toBe('balanced');
+
+      wrapper.unmount();
+    } finally {
+      setTransportForTest(null);
+    }
   });
 });
 
@@ -870,5 +947,126 @@ describe('sidebar minimum width and floating tooltip', () => {
 
     wrapper.unmount();
     outside.remove();
+  });
+
+  it('MessageBubble shows 生成中 badge without waiting-first-chunk text while streaming empty response', async () => {
+    const wrapper = mount(MessageBubble, {
+      props: {
+        branchId: 'b-stream',
+        questionMessageId: 'q-1',
+        questionText: '测试流式等待文案移除',
+        questionCreatedAt: '2026-12-14T00:00:00.000Z',
+        version: null,
+        activeRun: {
+          run_id: 'r-1',
+          branch_id: 'b-stream',
+          question_message_id: 'q-1',
+          question_version_id: 'qv-1',
+          answer_version_id: 'av-1',
+          visible_status: 'running',
+          seq: 1,
+          text: '',
+          error: null,
+          model: 'gpt-6-luna',
+          effort: 'medium',
+          search_enabled: false,
+          can_cancel: true,
+        },
+      },
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain('生成中…');
+    expect(wrapper.text()).not.toContain('正在等待模型返回首个片段…');
+    wrapper.unmount();
+  });
+
+  it('Composer omits resume-child-drafts button and closing ChildBranchDrawer discards child draft', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const settingsStore = useSettingsStore();
+      await settingsStore.init();
+      const treeStore = useTreeStore();
+      const branchStore = useBranchStore();
+      const trees = await treeStore.fetchTrees();
+      const rootId = trees[0].root_branch_id;
+      await treeStore.loadTree(trees[0].id);
+      await branchStore.loadBranch(rootId);
+
+      const turn0 = branchStore.branchesById[rootId].turns[0];
+      const ver = turn0.answer_versions.find((v) => v.id === turn0.active_answer_version_id)!;
+
+      // 即使 store 中存在历史遗留子草稿数据，Composer 也不显示「恢复子分支草稿」入口
+      branchStore.childDraftsByParent[rootId] = [
+        {
+          draft_id: 'cd-legacy-1',
+          branch_id: rootId,
+          kind: 'child',
+          anchor: {
+            message_version_id: ver.id,
+            start_offset: 0,
+            end_offset: 4,
+            exact_text: '尾调用',
+            prefix: '',
+            suffix: '',
+            normalization_version: 1,
+          },
+          title: '',
+          question: '遗留草稿',
+          model: null,
+          effort: null,
+          focus_attachment_ids: [],
+          uploads: [],
+          draft_revision: 1,
+          updated_at: '2026-12-14T00:00:00.000Z',
+          preparing_request_id: null,
+          is_stale: false,
+        },
+      ];
+
+      const composerWrapper = mount(Composer, {
+        props: { branchId: rootId },
+      });
+      await flushPromises();
+      // 未展开时不显示文件及数量图标；展开后才展示可用资料按钮
+      expect(composerWrapper.find('[data-testid="composer-materials-trigger-collapsed"]').exists()).toBe(false);
+      await composerWrapper.get('textarea').trigger('focus');
+      await flushPromises();
+      expect(composerWrapper.get('[data-testid="composer-materials-trigger"]').isVisible()).toBe(true);
+      expect(composerWrapper.find('[data-testid="resume-child-drafts-trigger"]').exists()).toBe(false);
+      expect(composerWrapper.text()).not.toContain('恢复子分支草稿');
+      composerWrapper.unmount();
+
+      // 打开划词子分支浮层，输入并同步草稿后点击关闭按钮（×），草稿应立即清理不保留
+      branchStore.childDraftsByParent[rootId] = [];
+      branchStore.openChildDrawer(
+        rootId,
+        {
+          message_version_id: ver.id,
+          start_offset: 0,
+          end_offset: 4,
+          exact_text: ver.normalized_text.slice(0, 4),
+          prefix: '',
+          suffix: '',
+          normalization_version: 1,
+        },
+        { top: 180, left: 420, width: 100, height: 22 },
+      );
+      const drawerWrapper = mount(ChildBranchDrawer, {
+        global: { stubs: { Teleport: true } },
+      });
+      branchStore.updateChildDrawerField({ question: '关闭即不保留' });
+      await branchStore.flushChildDraftSync();
+      expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(1);
+
+      await drawerWrapper.get('[data-testid="child-popover-close"]').trigger('click');
+      await flushPromises();
+      expect(branchStore.childDrawer.open).toBe(false);
+      expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(0);
+      drawerWrapper.unmount();
+    } finally {
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    }
   });
 });

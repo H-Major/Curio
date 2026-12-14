@@ -62,6 +62,14 @@ async def test_backup(tmp_path):
         ("前\n\n    skip\n\n后", "前\n后"),
         ("前\n\n$$x$$\n\n后", "前\n后"),
         ("前![图](url)后", "前后"),
+        (
+            "[ L_{\\mathrm{sph}} =|c_\\mu-c_\\nu|2-r\\mu-r_\\nu ]，[ v(t_0)=2.13\\ \\mathrm{m/s} ]，因此满足约束。",
+            "，，因此满足约束。",
+        ),
+        (
+            "带公式 \\[ a + b = c \\] 与 \\(x_1\\) 以及 ``$y$`` 后文",
+            "带公式  与  以及 $y$ 后文",
+        ),
     ],
 )
 def test_rendered_text(raw, expected):
@@ -78,3 +86,17 @@ def test_rendered_text(raw, expected):
                     "exact_text": expected,
                 },
             )
+
+
+def test_selection_recomputes_stale_normalized_text_with_bracket_math():
+    raw = "公式：[ L_{\\mathrm{sph}} = 1 ]，因此必须满足安全条件。"
+    stale_v = {"body": raw, "normalized_text": raw, "normalization_version": 1}
+    selection(
+        stale_v,
+        {
+            "normalization_version": 1,
+            "start_offset": 4,
+            "end_offset": 14,
+            "exact_text": "因此必须满足安全条件",
+        },
+    )

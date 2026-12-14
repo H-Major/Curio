@@ -1,0 +1,734 @@
+"""Local immutable attachment blob storage, streaming validation, leases, and GC."""
+
+from __future__ import annotations
+
+import asyncio
+import errno
+import hashlib
+import os
+import re
+import shutil
+import struct
+import zipfile
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from db import ROOT, Fault, require, uid
+
+MAX_NEW_FILES = 10
+MAX_FILE_BYTES = 104_857_600  # 100 MiB
+STREAM_CHUNK_BYTES = 65_536
+MAX_ZIP_UNCOMPRESSED = 512 * 1024 * 1024
+MAX_ZIP_RATIO = 120
+MAX_IMAGE_PIXELS = 40_000_000
+
+TEXT_EXTENSIONS: tuple[str, ...] = (
+    "txt",
+    "md",
+    "json",
+    "xml",
+    "yaml",
+    "yml",
+    "csv",
+    "tsv",
+)
+SOURCE_EXTENSIONS: tuple[str, ...] = ("py", "ts")
+IMAGE_EXTENSIONS: tuple[str, ...] = ("png", "jpg", "jpeg", "webp")
+OOXML_EXTENSIONS: tuple[str, ...] = ("docx", "xlsx", "pptx")
+LEGACY_OFFICE_EXTENSIONS: tuple[str, ...] = ("doc", "xls", "ppt")
+PDF_EXTENSIONS: tuple[str, ...] = ("pdf",)
+
+ALL_TARGET_EXTENSIONS: tuple[str, ...] = (
+    *TEXT_EXTENSIONS,
+    *OOXML_EXTENSIONS,
+    *LEGACY_OFFICE_EXTENSIONS,
+    *PDF_EXTENSIONS,
+    *IMAGE_EXTENSIONS,
+    *SOURCE_EXTENSIONS,
+)
+
+MIME_BY_EXT: dict[str, str] = {
+    "txt": "text/plain",
+    "md": "text/markdown",
+    "json": "application/json",
+    "xml": "application/xml",
+    "yaml": "application/yaml",
+    "yml": "application/yaml",
+    "csv": "text/csv",
+    "tsv": "text/tab-separated-values",
+    "py": "text/x-python",
+    "ts": "text/typescript",
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "doc": "application/msword",
+    "xls": "application/vnd.ms-excel",
+    "ppt": "application/vnd.ms-powerpoint",
+}
+
+OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+def _has_python_module(name: str) -> bool:
+    try:
+        __import__(name)
+        return True
+    except ImportError:
+        return False
+
+
+@dataclass(frozen=True)
+class ToolEnv:
+    tools_dir: Path | None
+    tessdata_dir: Path | None
+    pdftotext: str | None
+    pdftoppm: str | None
+    pdfinfo: str | None
+    tesseract: str | None
+    catdoc: str | None
+    xls2csv: str | None
+    catppt: str | None
+    bwrap: str | None
+    has_docx: bool
+    has_openpyxl: bool
+    has_pptx: bool
+    has_pillow: bool
+
+    @classmethod
+    def detect(cls, cfg: Any) -> ToolEnv:
+        repo_root = ROOT.parents[1]
+        candidate_dirs: list[Path] = []
+        if getattr(cfg, "tools_dir", None):
+            candidate_dirs.append(Path(cfg.tools_dir))
+        candidate_dirs.append(Path(cfg.data) / "tools")
+        candidate_dirs.append(repo_root / ".local" / "attachment-verify" / "tools")
+
+        def find_bin(name: str) -> str | None:
+            for d in candidate_dirs:
+                p = d / name
+                if p.is_file() and os.access(p, os.X_OK):
+                    return str(p)
+            return shutil.which(name)
+
+        tessdata: Path | None = None
+        tess_candidates: list[Path] = []
+        if getattr(cfg, "tessdata_dir", None):
+            tess_candidates.append(Path(cfg.tessdata_dir))
+        if env_td := os.environ.get("TESSDATA_PREFIX"):
+            tess_candidates.append(Path(env_td))
+        tess_candidates.extend(
+            [
+                Path(cfg.data) / "tessdata",
+                repo_root / ".local" / "attachment-verify" / "tessdata",
+                Path("/usr/share/tesseract-ocr/4.00/tessdata"),
+                Path("/usr/share/tesseract-ocr/5/tessdata"),
+                Path("/usr/share/tessdata"),
+            ]
+        )
+        for td in tess_candidates:
+            if (td / "eng.traineddata").is_file():
+                tessdata = td
+                break
+
+        found_tools_dir: Path | None = None
+        for d in candidate_dirs:
+            if d.is_dir():
+                found_tools_dir = d
+                break
+
+        return cls(
+            tools_dir=found_tools_dir,
+            tessdata_dir=tessdata,
+            pdftotext=find_bin("pdftotext"),
+            pdftoppm=find_bin("pdftoppm"),
+            pdfinfo=find_bin("pdfinfo"),
+            tesseract=find_bin("tesseract"),
+            catdoc=find_bin("catdoc"),
+            xls2csv=find_bin("xls2csv"),
+            catppt=find_bin("catppt"),
+            bwrap=shutil.which("bwrap"),
+            has_docx=_has_python_module("docx"),
+            has_openpyxl=_has_python_module("openpyxl"),
+            has_pptx=_has_python_module("pptx"),
+            has_pillow=_has_python_module("PIL"),
+        )
+
+    @property
+    def ocr_ready(self) -> bool:
+        return bool(self.tesseract and self.tessdata_dir)
+
+    @property
+    def pdf_ready(self) -> bool:
+        return bool(self.pdftotext)
+
+    def reader_extensions(self, *, fake: bool = False) -> list[str]:
+        if fake:
+            return list(ALL_TARGET_EXTENSIONS)
+        exts: list[str] = [*TEXT_EXTENSIONS, *SOURCE_EXTENSIONS, *IMAGE_EXTENSIONS]
+        if self.has_docx:
+            exts.append("docx")
+        if self.has_openpyxl:
+            exts.append("xlsx")
+        if self.has_pptx:
+            exts.append("pptx")
+        if self.catdoc:
+            exts.append("doc")
+        if self.xls2csv:
+            exts.append("xls")
+        if self.catppt:
+            exts.append("ppt")
+        if self.pdf_ready:
+            exts.append("pdf")
+        return [e for e in ALL_TARGET_EXTENSIONS if e in set(exts)]
+
+    def files_capability(self, *, fake: bool = False) -> dict[str, Any]:
+        exts = self.reader_extensions(fake=fake)
+        return {
+            "enabled": True,
+            "max_new_files": MAX_NEW_FILES,
+            "max_file_bytes": MAX_FILE_BYTES,
+            "reader_ready": True if fake else bool(exts),
+            "ocr_ready": True if fake else self.ocr_ready,
+            "read_events": False,
+            "extensions": exts,
+            "source_extensions": [e for e in SOURCE_EXTENSIONS if e in exts],
+        }
+
+    def model_files_capability(
+        self,
+        *,
+        vision: bool,
+        fake: bool = False,
+    ) -> dict[str, Any]:
+        exts = self.reader_extensions(fake=fake)
+        native_images = list(IMAGE_EXTENSIONS) if vision else []
+        if vision or fake or self.ocr_ready:
+            readable = list(exts)
+        else:
+            readable = [e for e in exts if e not in IMAGE_EXTENSIONS]
+        return {
+            "vision": vision,
+            "native_image_extensions": native_images,
+            "readable_extensions": readable,
+        }
+
+
+def validate_filename(name: str, allowed_extensions: list[str]) -> tuple[str, str]:
+    if not isinstance(name, str):
+        raise Fault("INVALID_FILE", 422)
+    clean = name.strip()
+    if (
+        not clean
+        or "/" in clean
+        or "\\" in clean
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in clean)
+    ):
+        raise Fault("INVALID_FILE", 422)
+    if "." not in clean or clean.endswith("."):
+        raise Fault("UNSUPPORTED_FILE_TYPE", 415)
+    ext = clean.rsplit(".", 1)[-1].lower()
+    if not ext or ext not in allowed_extensions:
+        raise Fault("UNSUPPORTED_FILE_TYPE", 415)
+    return clean, ext
+
+
+def _is_symlink_anywhere(path: Path, stop_at: Path) -> bool:
+    cur = path
+    stop_resolved = stop_at.resolve()
+    while True:
+        if cur.is_symlink():
+            return True
+        if cur == stop_resolved or cur == cur.parent:
+            break
+        cur = cur.parent
+    return False
+
+
+def _validate_ole2_encryption(data: bytes, ext: str) -> None:
+    # Check standard OLE2 Office encryption markers in directory entries / stream headers.
+    if b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e" in data:
+        raise Fault("ENCRYPTED_FILE", 422)
+    if b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00i\x00o\x00n\x00I\x00n\x00f\x00o" in data:
+        raise Fault("ENCRYPTED_FILE", 422)
+    if ext == "doc" and len(data) >= 524:
+        # Word FIB flag at offset 0x200 + 11 (bit 0x01 = fEncrypted) in typical 512-byte sector 0
+        for pos in (0x20B, 0x40B):
+            if pos < len(data) and data[pos - 11 : pos - 9] == b"\xec\xa5":
+                flags = struct.unpack_from("<H", data, pos - 1)[0]
+                if flags & 0x0100:
+                    raise Fault("ENCRYPTED_FILE", 422)
+    if ext == "xls" and b"\x2f\x00" in data[:8192]:
+        # BIFF FILEPASS record (0x002F) immediately after BOF indicates encryption
+        idx = data.find(b"\x09\x08")
+        if 0 <= idx < 4096 and b"\x2f\x00" in data[idx : idx + 64]:
+            raise Fault("ENCRYPTED_FILE", 422)
+
+
+def sniff_and_validate(path: Path, ext: str) -> tuple[str, str]:
+    """Validate file header/container and encryption flags without extracting learning text.
+
+    Returns (media_type, preview_kind).
+    """
+    try:
+        st = path.stat()
+    except OSError:
+        raise Fault("INVALID_FILE", 422) from None
+    if st.st_size <= 0:
+        raise Fault("EMPTY_FILE", 422)
+    if st.st_size > MAX_FILE_BYTES:
+        raise Fault("FILE_TOO_LARGE", 413)
+
+    with path.open("rb") as fh:
+        head = fh.read(min(st.st_size, 65_536))
+
+    media_type = MIME_BY_EXT.get(ext, "application/octet-stream")
+
+    if ext in TEXT_EXTENSIONS or ext in SOURCE_EXTENSIONS:
+        if b"\x00" in head:
+            raise Fault("INVALID_FILE", 422)
+        # Validate UTF-8 across the whole file for <= 4 MiB, or head + tail for larger files
+        try:
+            if st.st_size <= 4 * 1024 * 1024:
+                path.read_bytes().decode("utf-8")
+            else:
+                head.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            # Handle multi-byte char split at 64 KiB boundary for large files
+            try:
+                head[:-4].decode("utf-8", errors="strict")
+            except UnicodeDecodeError:
+                raise Fault("INVALID_FILE", 422) from None
+        return media_type, "text"
+
+    if ext in IMAGE_EXTENSIONS:
+        if ext == "png" and not head.startswith(PNG_MAGIC):
+            raise Fault("INVALID_FILE", 422)
+        if ext in ("jpg", "jpeg") and not head.startswith(JPEG_MAGIC):
+            raise Fault("INVALID_FILE", 422)
+        if ext == "webp" and not (
+            len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+        ):
+            raise Fault("INVALID_FILE", 422)
+        if _has_python_module("PIL"):
+            from PIL import Image
+
+            Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+            try:
+                with Image.open(path) as img:
+                    img.verify()
+                    fmt = (img.format or "").upper()
+                    expected = {
+                        "png": {"PNG"},
+                        "jpg": {"JPEG"},
+                        "jpeg": {"JPEG"},
+                        "webp": {"WEBP"},
+                    }[ext]
+                    if fmt not in expected:
+                        raise Fault("INVALID_FILE", 422)
+            except Fault:
+                raise
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                raise Fault("INVALID_FILE", 422) from None
+        return media_type, "image"
+
+    if ext == "pdf":
+        if b"%PDF-" not in head[:1024]:
+            raise Fault("INVALID_FILE", 422)
+        # Check tail & head for /Encrypt dictionary
+        tail = head
+        if st.st_size > 65_536:
+            with path.open("rb") as fh:
+                fh.seek(max(0, st.st_size - 65_536))
+                tail = fh.read(65_536)
+        combined = head + b"\n" + tail
+        if re.search(rb"/Encrypt\b", combined):
+            raise Fault("ENCRYPTED_FILE", 422)
+        return "application/pdf", "pdf"
+
+    if ext in OOXML_EXTENSIONS:
+        if head.startswith(OLE2_MAGIC):
+            _validate_ole2_encryption(head, ext)
+            raise Fault("INVALID_FILE", 422)
+        if not zipfile.is_zipfile(path):
+            raise Fault("INVALID_FILE", 422)
+        required_entry = {
+            "docx": "word/document.xml",
+            "xlsx": "xl/workbook.xml",
+            "pptx": "ppt/presentation.xml",
+        }[ext]
+        try:
+            with zipfile.ZipFile(path, "r") as zf:
+                names = set(zf.namelist())
+                total_uncompressed = 0
+                for info in zf.infolist():
+                    if info.flag_bits & 0x1:
+                        raise Fault("ENCRYPTED_FILE", 422)
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > MAX_ZIP_UNCOMPRESSED:
+                        raise Fault("INVALID_FILE", 422)
+                if (
+                    total_uncompressed > 50 * 1024 * 1024
+                    and st.st_size > 0
+                    and (total_uncompressed / st.st_size) > MAX_ZIP_RATIO
+                ):
+                    raise Fault("INVALID_FILE", 422)
+                if required_entry not in names:
+                    raise Fault("INVALID_FILE", 422)
+        except Fault:
+            raise
+        except (zipfile.BadZipFile, OSError):
+            raise Fault("INVALID_FILE", 422) from None
+        return media_type, "none"
+
+    if ext in LEGACY_OFFICE_EXTENSIONS:
+        if not head.startswith(OLE2_MAGIC):
+            raise Fault("INVALID_FILE", 422)
+        _validate_ole2_encryption(head, ext)
+        return media_type, "none"
+
+    raise Fault("UNSUPPORTED_FILE_TYPE", 415)
+
+
+class ReadLeaseManager:
+    """Tracks in-flight read leases (preview, reader tools, backups) to protect physical GC."""
+
+    def __init__(self) -> None:
+        self._counts: dict[str, int] = {}
+        self._gc_paused = 0
+
+    def active_total(self) -> int:
+        return sum(self._counts.values())
+
+    def has_lease(self, blob_id: str) -> bool:
+        return self._counts.get(blob_id, 0) > 0
+
+    def gc_is_paused(self) -> bool:
+        return self._gc_paused > 0
+
+    def acquire(self, blob_id: str) -> None:
+        self._counts[blob_id] = self._counts.get(blob_id, 0) + 1
+
+    def release(self, blob_id: str) -> None:
+        cur = self._counts.get(blob_id, 0)
+        if cur <= 1:
+            self._counts.pop(blob_id, None)
+        else:
+            self._counts[blob_id] = cur - 1
+
+    @asynccontextmanager
+    async def lease(self, blob_id: str):
+        self.acquire(blob_id)
+        try:
+            yield
+        finally:
+            self.release(blob_id)
+
+    def pause_gc(self) -> None:
+        self._gc_paused += 1
+
+    def resume_gc(self) -> None:
+        self._gc_paused = max(0, self._gc_paused - 1)
+
+
+class BlobStore:
+    """Manages immutable content blobs under CURIOTREE_DATA/attachments/."""
+
+    def __init__(self, cfg: Any) -> None:
+        self.cfg = cfg
+        self.root: Path = Path(cfg.attachments_dir).absolute()
+        self.tmp_dir = self.root / ".tmp"
+        self.objects_dir = self.root / "objects"
+        self.quarantine_dir = self.root / "quarantine"
+        self.leases = ReadLeaseManager()
+        self._sha_locks: dict[str, asyncio.Lock] = {}
+        self._active_uploads: dict[str, asyncio.Event] = {}
+        self._active_tmp_files: set[Path] = set()
+        self.ensure_dirs()
+
+    def ensure_dirs(self) -> None:
+        for d in (self.root, self.tmp_dir, self.objects_dir, self.quarantine_dir):
+            d.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    def object_path(self, blob_id: str) -> Path:
+        if "/" in blob_id or "\\" in blob_id or ".." in blob_id or not blob_id:
+            raise Fault("PERMISSION_DENIED", 403)
+        return self.objects_dir / blob_id
+
+    def active_upload_count(self) -> int:
+        return len(self._active_uploads)
+
+    def register_upload_cancel(self, upload_id: str) -> asyncio.Event:
+        ev = asyncio.Event()
+        self._active_uploads[upload_id] = ev
+        return ev
+
+    def cancel_upload(self, upload_id: str) -> None:
+        ev = self._active_uploads.get(upload_id)
+        if ev:
+            ev.set()
+
+    def unregister_upload(self, upload_id: str) -> None:
+        self._active_uploads.pop(upload_id, None)
+
+    def cancel_all_uploads(self) -> None:
+        for ev in self._active_uploads.values():
+            ev.set()
+
+    def _sha_lock(self, sha256_hex: str) -> asyncio.Lock:
+        lock = self._sha_locks.get(sha256_hex)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._sha_locks[sha256_hex] = lock
+        return lock
+
+    async def stream_to_temp(
+        self,
+        chunks: AsyncIterator[bytes],
+        declared_size: int,
+        cancel_event: asyncio.Event,
+    ) -> tuple[Path, str, int]:
+        self.ensure_dirs()
+        tmp_path = self.tmp_dir / f"{uid()}.part"
+        self._active_tmp_files.add(tmp_path)
+        hasher = hashlib.sha256()
+        total = 0
+        limit = min(declared_size, MAX_FILE_BYTES)
+        try:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            fd = os.open(tmp_path, flags, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                async for chunk in chunks:
+                    if cancel_event.is_set():
+                        raise Fault("UPLOAD_INTERRUPTED", 409)
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > MAX_FILE_BYTES:
+                        raise Fault("FILE_TOO_LARGE", 413)
+                    if total > limit:
+                        raise Fault("SIZE_MISMATCH", 422)
+                    hasher.update(chunk)
+                    await asyncio.to_thread(fh.write, chunk)
+                await asyncio.to_thread(fh.flush)
+                await asyncio.to_thread(os.fsync, fh.fileno())
+            if cancel_event.is_set():
+                raise Fault("UPLOAD_INTERRUPTED", 409)
+            if total == 0:
+                raise Fault("EMPTY_FILE", 422)
+            if total != declared_size:
+                raise Fault("SIZE_MISMATCH", 422)
+            return tmp_path, hasher.hexdigest(), total
+        except OSError as exc:
+            tmp_path.unlink(missing_ok=True)
+            self._active_tmp_files.discard(tmp_path)
+            if exc.errno == errno.ENOSPC:
+                raise Fault("STORAGE_FULL", 507) from None
+            raise Fault("UPLOAD_INTERRUPTED", 409) from None
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            self._active_tmp_files.discard(tmp_path)
+            raise
+
+    def release_temp(self, tmp_path: Path) -> None:
+        tmp_path.unlink(missing_ok=True)
+        self._active_tmp_files.discard(tmp_path)
+
+    async def commit_content(
+        self,
+        tmp_path: Path,
+        sha256_hex: str,
+        size_bytes: int,
+        db_commit: Callable[[str], Any],
+    ) -> Any:
+        """Under per-sha256 lock, deduplicate or move temp file into objects/{blob_id}."""
+        lock = self._sha_lock(sha256_hex)
+        async with lock:
+            new_blob_id = uid()
+            target_path = self.object_path(new_blob_id)
+            moved_new = False
+            try:
+                existing_id, existing_state = await db_commit_lookup(db_commit, sha256_hex)
+                if existing_id:
+                    existing_path = self.object_path(existing_id)
+                    needs_restore = (
+                        existing_state != "available"
+                        or not existing_path.is_file()
+                        or existing_path.is_symlink()
+                        or not await asyncio.to_thread(
+                            verify_file_sha256, existing_path, sha256_hex
+                        )
+                    )
+                    if needs_restore:
+                        if existing_path.exists() or existing_path.is_symlink():
+                            existing_path.unlink(missing_ok=True)
+                        await asyncio.to_thread(os.replace, tmp_path, existing_path)
+                        os.chmod(existing_path, 0o400)
+                    else:
+                        tmp_path.unlink(missing_ok=True)
+                    self._active_tmp_files.discard(tmp_path)
+                    return await db_commit(existing_id)
+
+                await asyncio.to_thread(os.replace, tmp_path, target_path)
+                os.chmod(target_path, 0o400)
+                moved_new = True
+                self._active_tmp_files.discard(tmp_path)
+                return await db_commit(new_blob_id)
+            except BaseException:
+                if moved_new and not self.leases.has_lease(new_blob_id):
+                    with suppress(OSError):
+                        target_path.chmod(0o600)
+                        target_path.unlink(missing_ok=True)
+                self.release_temp(tmp_path)
+                raise
+
+    def verify_or_quarantine(
+        self,
+        blob_id: str,
+        expected_sha256: str,
+    ) -> Path | None:
+        path = self.object_path(blob_id)
+        if _is_symlink_anywhere(path, self.root) or not path.is_file():
+            return None
+        if verify_file_sha256(path, expected_sha256):
+            return path
+        # Corrupt file: isolate into quarantine
+        self.ensure_dirs()
+        qpath = self.quarantine_dir / f"{blob_id}-{uid()[:8]}"
+        with suppress(OSError):
+            path.chmod(0o600)
+            os.replace(path, qpath)
+        return None
+
+    async def gc_pending_blobs(self, db: Any) -> int:
+        if self.leases.gc_is_paused():
+            return 0
+        pending = await db.read(
+            lambda d: d.rows(
+                """SELECT b.id, b.sha256 FROM attachment_blobs b
+                WHERE b.state='pending_delete'
+                AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_id=b.id)"""
+            )
+        )
+        deleted = 0
+        for row in pending:
+            blob_id = row["id"]
+            sha = row["sha256"]
+            async with self._sha_lock(sha):
+                if self.leases.gc_is_paused() or self.leases.has_lease(blob_id):
+                    continue
+                still_unreferenced = await db.read(
+                    lambda d, bid=blob_id: bool(
+                        d.value(
+                            """SELECT 1 FROM attachment_blobs b
+                            WHERE b.id=? AND b.state='pending_delete'
+                            AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_id=b.id)""",
+                            bid,
+                        )
+                    )
+                )
+                if not still_unreferenced:
+                    continue
+                path = self.object_path(blob_id)
+                with suppress(OSError):
+                    if path.exists() or path.is_symlink():
+                        if not path.is_symlink():
+                            path.chmod(0o600)
+                        path.unlink(missing_ok=True)
+                await db.call(
+                    lambda d, bid=blob_id: d.execute(
+                        """DELETE FROM attachment_blobs
+                        WHERE id=? AND state='pending_delete'
+                        AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_id=?)""",
+                        bid,
+                        bid,
+                    )
+                )
+                deleted += 1
+        return deleted
+
+    async def startup_sweep(self, db: Any) -> None:
+        self.ensure_dirs()
+        # 1. Remove orphaned temp files (not currently active)
+        for p in list(self.tmp_dir.iterdir()):
+            if p not in self._active_tmp_files:
+                with suppress(OSError):
+                    if p.is_dir() and not p.is_symlink():
+                        shutil.rmtree(p, ignore_errors=True)
+                    else:
+                        p.unlink(missing_ok=True)
+        # 2. Mark any unreferenced blobs as pending_delete and GC
+        await db.call(
+            lambda d: d.execute(
+                """UPDATE attachment_blobs SET state='pending_delete'
+                WHERE state!='pending_delete'
+                AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_id=attachment_blobs.id)"""
+            )
+        )
+        await self.gc_pending_blobs(db)
+        # 3. Remove orphaned physical files in objects/ not tracked by DB
+        tracked = set(
+            await db.read(
+                lambda d: [r["id"] for r in d.rows("SELECT id FROM attachment_blobs")]
+            )
+        )
+        for p in list(self.objects_dir.iterdir()):
+            if p.name not in tracked and not self.leases.has_lease(p.name):
+                with suppress(OSError):
+                    if not p.is_symlink():
+                        p.chmod(0o600)
+                    p.unlink(missing_ok=True)
+
+
+async def db_commit_lookup(db_commit: Callable[[str], Any], sha256_hex: str):
+    # db_commit carries an optional `.lookup` attribute for existing sha256 checks
+    lookup = getattr(db_commit, "lookup", None)
+    if lookup is None:
+        return None, None
+    return await lookup(sha256_hex)
+
+
+def verify_file_sha256(path: Path, expected_sha256: str) -> bool:
+    hasher = hashlib.sha256()
+    try:
+        with path.open("rb") as fh:
+            while chunk := fh.read(STREAM_CHUNK_BYTES):
+                hasher.update(chunk)
+    except OSError:
+        return False
+    return hasher.hexdigest() == expected_sha256
+
+
+def compute_file_sha256(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(STREAM_CHUNK_BYTES):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def require_available_blob(
+    store: BlobStore,
+    blob_id: str,
+    sha256_hex: str,
+    state: str,
+    mark_missing_cb: Callable[[str], None] | None = None,
+) -> Path:
+    require(state == "available", "ATTACHMENT_MISSING", 410)
+    verified = store.verify_or_quarantine(blob_id, sha256_hex)
+    if verified is None:
+        if mark_missing_cb is not None:
+            mark_missing_cb(blob_id)
+        raise Fault("ATTACHMENT_MISSING", 410)
+    return verified

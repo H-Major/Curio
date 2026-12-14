@@ -3,18 +3,15 @@ import { computed, nextTick, ref, watch } from 'vue';
 import {
   AlertTriangle,
   Files,
-  GitBranchPlus,
   Paperclip,
   RefreshCw,
   Send,
   Square,
-  Trash2,
 } from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
-import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Textarea from '@/components/ui/Textarea.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import {
@@ -26,7 +23,7 @@ import { hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
-import type { Attachment, DraftRecord } from '@/types/api';
+import type { Attachment } from '@/types/api';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
 
@@ -46,7 +43,6 @@ const emit = defineEmits<{
   'focus-model-picker': [];
   'open-materials': [];
   'activate-pane': [];
-  'resume-child-draft': [draft: DraftRecord];
 }>();
 
 const settingsStore = useSettingsStore();
@@ -68,8 +64,6 @@ const draft = computed({
   get: () => branchStore.getDraft(props.branchId),
   set: (val: string) => branchStore.setDraft(props.branchId, val),
 });
-
-const savedChildDrafts = computed(() => branchStore.getChildDraftsForParent(props.branchId));
 
 const currentMaterialsResp = computed(() => branchStore.getCachedMaterials(props.branchId));
 const availableMaterialsCount = computed(() => currentMaterialsResp.value?.available_count ?? 0);
@@ -374,15 +368,6 @@ async function confirmSwitchToHarnessDefault() {
   }
 }
 
-async function handleDiscardSavedChildDraft(saved: DraftRecord) {
-  try {
-    await branchStore.discardSavedChildDraft(props.branchId, saved);
-    pushToast('已丢弃该子分支草稿', { variant: 'info' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '清理子分支草稿失败', { variant: 'danger' });
-  }
-}
-
 function handleTextareaKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
   if (event.key === 'Escape' && !draft.value.trim() && !hasAttachmentsOrFocus.value) {
@@ -538,7 +523,7 @@ defineExpose({
             />
           </div>
 
-          <!-- 顶行：输入框 +（收起态右侧的）可用资料与上下文徽章 -->
+          <!-- 顶行：输入框 +（收起态右侧的）上下文徽章 -->
           <div class="flex items-center gap-2">
             <Textarea
               ref="textareaRef"
@@ -568,21 +553,6 @@ defineExpose({
               class="flex shrink-0 items-center gap-1.5"
               @click.stop
             >
-              <button
-                v-if="availableMaterialsCount > 0 || filesEnabled"
-                type="button"
-                data-testid="composer-materials-trigger-collapsed"
-                class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)]/75 px-2 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                :aria-label="`打开可用资料列表，共 ${availableMaterialsCount} 份`"
-                @click="
-                  emit('activate-pane');
-                  emit('open-materials');
-                "
-              >
-                <Files :size="11" :stroke-width="1.8" />
-                <span class="tabular-nums">{{ availableMaterialsCount }}</span>
-              </button>
-
               <ContextRemainingBadge :branch-id="branchId" />
 
               <Button
@@ -597,7 +567,7 @@ defineExpose({
             </div>
           </div>
 
-          <!-- 底部操作栏：回形针多选 / 可用资料 N / 恢复子分支草稿 / 上下文剩余 / 发送 -->
+          <!-- 底部操作栏：回形针多选 / 可用资料 N / 上下文剩余 / 发送 -->
           <div
             data-testid="composer-expanded-footer"
             :data-visible="String(isExpanded)"
@@ -648,83 +618,6 @@ defineExpose({
                     <Files :size="13" :stroke-width="1.75" />
                     <span>可用资料 {{ availableMaterialsCount }}</span>
                   </button>
-
-                  <!-- 恢复子分支草稿入口（按最近更新倒序列出） -->
-                  <DropdownMenu
-                    v-if="savedChildDrafts.length > 0"
-                    side="top"
-                    align="left"
-                    class="w-72"
-                  >
-                    <template #trigger>
-                      <button
-                        type="button"
-                        data-testid="resume-child-drafts-trigger"
-                        :tabindex="isExpanded ? 0 : -1"
-                        class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--accent-primary)]/40 bg-[var(--accent-primary-soft)]/70 px-2 text-xs font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                        aria-label="恢复子分支草稿"
-                      >
-                        <GitBranchPlus :size="13" :stroke-width="1.75" />
-                        <span>恢复子分支草稿 ({{ savedChildDrafts.length }})</span>
-                      </button>
-                    </template>
-                    <template #default="{ close }">
-                      <div class="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
-                        未提交的子分支草稿
-                      </div>
-                      <div class="max-h-56 space-y-1 overflow-y-auto">
-                        <div
-                          v-for="cd in savedChildDrafts"
-                          :key="cd.draft_id"
-                          data-testid="saved-child-draft-item"
-                          class="flex items-start justify-between gap-1.5 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--bg-subtle)]"
-                        >
-                          <button
-                            type="button"
-                            class="min-w-0 flex-1 text-left focus-visible:outline-none"
-                            @click="
-                              emit('resume-child-draft', cd);
-                              close();
-                            "
-                          >
-                            <div class="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
-                              <span class="truncate">
-                                “{{ cd.anchor?.exact_text || '划词选区' }}”
-                              </span>
-                              <span
-                                v-if="cd.is_stale"
-                                class="shrink-0 rounded bg-[var(--status-warning-soft)] px-1 py-0.5 text-[10px] text-[var(--status-warning)]"
-                              >
-                                来源失效
-                              </span>
-                              <span
-                                v-else-if="cd.preparing_request_id"
-                                class="shrink-0 rounded bg-[var(--accent-primary-soft)] px-1 py-0.5 text-[10px] text-[var(--accent-primary)]"
-                              >
-                                准备中
-                              </span>
-                            </div>
-                            <p class="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
-                              {{ cd.question || '（尚未输入问题）' }}
-                              <span v-if="cd.uploads.length > 0">
-                                · {{ cd.uploads.length }} 份附件
-                              </span>
-                            </p>
-                          </button>
-                          <button
-                            v-if="!cd.preparing_request_id"
-                            type="button"
-                            class="mt-0.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--status-danger-soft)] hover:text-[var(--status-danger)]"
-                            title="丢弃此草稿"
-                            aria-label="丢弃此子分支草稿"
-                            @click.stop="handleDiscardSavedChildDraft(cd)"
-                          >
-                            <Trash2 :size="12" :stroke-width="1.75" />
-                          </button>
-                        </div>
-                      </div>
-                    </template>
-                  </DropdownMenu>
 
                   <!-- 分支级上下文剩余 -->
                   <ContextRemainingBadge v-if="isExpanded" :branch-id="branchId" />

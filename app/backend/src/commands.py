@@ -1,24 +1,87 @@
 import hashlib
 import json
 
-from context import first, fit, rebuild
+import drafts
+from context import (
+    first,
+    fit,
+    format_materials_block,
+    rebuild,
+    with_response_verbosity,
+)
 from db import ACTIVE, now, require, uid
 from maintenance import preferences
-from records import PathView, active, bump, error, question, run_row, version, visible
+from records import (
+    PathView,
+    active,
+    batch_question_files,
+    bump,
+    error,
+    question,
+    run_row,
+    version,
+    visible,
+)
 from sessions import bind
 from titles import source
 
+MAX_NATIVE_IMAGES_PER_TURN = 4
+MAX_NATIVE_IMAGE_TOTAL_BYTES = 12 * 1024 * 1024
+
 
 def recover(d):
+    ts = now()
     d.execute(
         f"update runs set status='interrupted',seq=seq+1,updated_at=? where status in {ACTIVE}",
-        now(),
+        ts,
     )
+    # Unlock drafts tied to unfinished preparing requests
+    locked = d.rows(
+        """select dr.id from drafts dr join requests r on r.id=dr.preparing_request_id
+           where r.state='preparing'"""
+    )
+    for row in locked:
+        d.execute(
+            "update drafts set preparing_request_id=null,draft_revision=draft_revision+1,updated_at=? where id=?",
+            ts,
+            row["id"],
+        )
     d.execute(
         "update requests set state='failed',error_code='CODEX_UNREACHABLE' where state='preparing'"
     )
+    # Mark interrupted in-flight uploads as failed so users can reselect/retry
+    stale_uploads = d.rows(
+        "select id, draft_id from draft_uploads where state in ('reserved','uploading')"
+    )
+    touched_drafts = set()
+    for up in stale_uploads:
+        d.update(
+            "draft_uploads",
+            up["id"],
+            state="failed",
+            error_code="UPLOAD_INTERRUPTED",
+            updated_at=ts,
+        )
+        touched_drafts.add(up["draft_id"])
+    for did in touched_drafts:
+        d.execute(
+            "update drafts set draft_revision=draft_revision+1,updated_at=? where id=?",
+            ts,
+            did,
+        )
     d.execute("update sessions set state='stale'")
     return preferences(d)
+
+
+def unlock_child_draft(d, req_id):
+    ts = now()
+    rows = d.rows("select id from drafts where preparing_request_id=?", req_id)
+    for row in rows:
+        d.execute(
+            "update drafts set preparing_request_id=null,draft_revision=draft_revision+1,updated_at=? where id=?",
+            ts,
+            row["id"],
+        )
 
 
 def accepted(d, req):
@@ -74,13 +137,36 @@ def enqueue(d, req, b, q, target, combo):
     )
     d.update("requests", req, state="ready", result_id=rid)
     d.update("branches", b, updated_at=ts)
-    return run_row(d, rid)
+    row = run_row(d, rid)
+    row["question_files"] = batch_question_files(d, [q])[q]
+    return row
+
+
+def _canonical_payload(op, i, data):
+    norm = dict(data)
+    if norm.get("focus_attachment_ids") is not None:
+        norm["focus_attachment_ids"] = sorted(norm["focus_attachment_ids"])
+    return hashlib.sha256(
+        json.dumps([op, i, norm], sort_keys=True).encode()
+    ).hexdigest()
+
+
+def _extract_draft_tuple(data):
+    keys = ("draft_id", "draft_revision", "attachment_ids", "focus_attachment_ids")
+    present = [k for k in keys if data.get(k) is not None]
+    if not present:
+        return None
+    require(len(present) == 4, "INVALID_ATTACHMENT_INPUT", 422)
+    return (
+        data["draft_id"],
+        data["draft_revision"],
+        list(data["attachment_ids"]),
+        list(data["focus_attachment_ids"]),
+    )
 
 
 def admit(d, provider, budget, op, i, data, key):
-    digest = hashlib.sha256(
-        json.dumps([op, i, data], sort_keys=True).encode()
-    ).hexdigest()
+    digest = _canonical_payload(op, i, data)
     old = d.rows("select * from requests where key=?", key)
     if old:
         require(old[0]["payload_hash"] == digest, "KEY_CONFLICT")
@@ -119,12 +205,40 @@ def admit(d, provider, budget, op, i, data, key):
         created_at=now(),
     )
     if op == "children":
-        history, source = p.validate(data["anchor"])
+        history, source_info = p.validate(data["anchor"])
         require(
             d.get("trees", p.b["tree_id"])["revision"] == data["revision"],
             "REVISION_CONFLICT",
         )
-        room = budget - len(fit(first("", source, data["question"]), budget).encode())
+        dtuple = _extract_draft_tuple(data)
+        if dtuple is not None:
+            draft_id, draft_rev, att_ids, focus_ids = dtuple
+            drafts.validate_submission_draft(
+                d,
+                branch_id=b,
+                kind="child",
+                draft_id=draft_id,
+                draft_revision=draft_rev,
+                attachment_ids=att_ids,
+                focus_attachment_ids=focus_ids,
+                anchor=data["anchor"],
+            )
+            # Lock child draft during preparing phase
+            d.execute(
+                "update drafts set preparing_request_id=?,draft_revision=draft_revision+1,updated_at=? where id=?",
+                req,
+                now(),
+                draft_id,
+            )
+        room = budget - len(
+            fit(
+                with_response_verbosity(
+                    first("", source_info, data["question"]),
+                    prefs.get("response_verbosity"),
+                ),
+                budget,
+            ).encode()
+        )
         return accepted(d, d.get("requests", req)), (b, data, combo, history, room)
     require(not active(d, b), "BRANCH_BUSY")
     if op == "retry":
@@ -143,8 +257,29 @@ def admit(d, provider, budget, op, i, data, key):
         require(not d.protected(q), "HAS_DESCENDANT_ANCHOR")
     if op == "questions":
         require(p.tip == data["tip_version_id"])
+        dtuple = _extract_draft_tuple(data)
+        if dtuple is not None:
+            draft_id, draft_rev, att_ids, focus_ids = dtuple
+            drafts.validate_submission_draft(
+                d,
+                branch_id=b,
+                kind="question",
+                draft_id=draft_id,
+                draft_revision=draft_rev,
+                attachment_ids=att_ids,
+                focus_attachment_ids=focus_ids,
+            )
         rebuild([], p.quote, data["question"], budget)
         q = question(d, b, data["question"], p.tip)
+        if dtuple is not None:
+            draft_id, _, att_ids, focus_ids = dtuple
+            drafts.bind_and_consume_draft(
+                d,
+                draft_id=draft_id,
+                question_version_id=q,
+                attachment_ids=att_ids,
+                focus_attachment_ids=focus_ids,
+            )
     require(q)
     run = enqueue(d, req, b, q, target, combo)
     if op == "questions" and p.b["created_at"] == p.b["updated_at"]:
@@ -164,6 +299,20 @@ def schedule_title(d, run, prefs):
 def commit_child(d, req, b, data, combo, summary, sid):
     p = PathView(d, b)
     p.validate(data["anchor"])
+    dtuple = _extract_draft_tuple(data)
+    if dtuple is not None:
+        draft_id, draft_rev, att_ids, focus_ids = dtuple
+        drafts.validate_submission_draft(
+            d,
+            branch_id=b,
+            kind="child",
+            draft_id=draft_id,
+            draft_revision=draft_rev,
+            attachment_ids=att_ids,
+            focus_attachment_ids=focus_ids,
+            anchor=data["anchor"],
+            expected_request_id=req,
+        )
     t = p.b["tree_id"]
     info = bump(d, t, data["revision"])
     child = uid()
@@ -183,7 +332,17 @@ def commit_child(d, req, b, data, combo, summary, sid):
         "anchors", id=uid(), child_branch_id=child, created_at=now(), **data["anchor"]
     )
     q = question(d, child, data["question"], None)
-    bind(d, child, sid, None, combo[2])
+    if dtuple is not None:
+        draft_id, _, att_ids, focus_ids = dtuple
+        drafts.bind_and_consume_draft(
+            d,
+            draft_id=draft_id,
+            question_version_id=q,
+            attachment_ids=att_ids,
+            focus_attachment_ids=focus_ids,
+        )
+    if sid:
+        bind(d, child, sid, None, combo[2])
     d.update("requests", req, revision=info["revision"])
     run = enqueue(d, req, child, q, None, combo)
     if not data["title"].strip():
@@ -191,26 +350,98 @@ def commit_child(d, req, b, data, combo, summary, sid):
     return run, t, info["revision"]
 
 
-def plan(d, r, live, budget, force=False):
+def plan(
+    d,
+    r,
+    live,
+    live_auth_sig,
+    budget,
+    force=False,
+    *,
+    native_image_exts=(),
+    reader_ready=True,
+    ocr_ready=False,
+):
     b = r["branch_id"]
     p = PathView(d, b)
-    q = p.versions[r["question_version_id"]]
+    qv = r["question_version_id"]
+    q = p.versions[qv]
     previous = q["predecessor_version_id"]
+
+    mats_resp, internal = drafts.compute_materials(d, b, version_id=qv)
+    items = mats_resp["items"]
+    focus_ids = [
+        row["attachment_id"]
+        for row in d.rows(
+            "select attachment_id from question_focus where question_version_id=? order by rowid asc",
+            qv,
+        )
+    ]
+    auth_sig = frozenset(
+        (m["attachment_id"], internal[m["attachment_id"]]["blob_id"], m["availability"])
+        for m in items
+    )
+    # Disable direct web search in sessions that carry authorized attachments (architecture §6.2)
+    effective_search = bool(r["search_enabled"]) and not items
+
     sid = d.value(
         "select provider_session_id from sessions where branch_id=? and state='active' and path_tip_id is ? and search_enabled=?",
         b,
         previous,
-        r["search_enabled"],
+        int(effective_search),
     )
-    if force or sid != live:
+    if force or sid != live or live_auth_sig != auth_sig:
         sid = None
+
+    # Select native image inputs within budget (prioritize focus & new images)
+    native_set = set(native_image_exts)
+    native_image_ids: set[str] = set()
+    if native_set and items:
+        focus_set = set(focus_ids)
+        ordered = sorted(
+            items,
+            key=lambda m: (
+                0 if m["attachment_id"] in focus_set else 1,
+                0 if m["origin"] == "new" else 1,
+            ),
+        )
+        img_bytes = 0
+        for m in ordered:
+            if (
+                m["availability"] == "available"
+                and m["extension"] in native_set
+                and len(native_image_ids) < MAX_NATIVE_IMAGES_PER_TURN
+                and img_bytes + m["size_bytes"] <= MAX_NATIVE_IMAGE_TOTAL_BYTES
+            ):
+                native_image_ids.add(m["attachment_id"])
+                img_bytes += m["size_bytes"]
+
+    materials_block = format_materials_block(
+        items,
+        focus_ids,
+        native_image_ids=native_image_ids,
+        reader_ready=reader_ready,
+        ocr_ready=ocr_ready,
+    )
+
     if not previous and p.source:
-        prompt = first(p.b["summary"], p.source, q["body"])
+        prompt = first(p.b["summary"], p.source, q["body"], materials_block)
     elif sid:
-        prompt = q["body"]
+        prompt = f"{materials_block}\n\n{q['body']}" if materials_block else q["body"]
     else:
-        prompt = rebuild(p.history(previous), p.quote, q["body"], budget)
-    return sid, fit(prompt, budget), previous
+        prompt = rebuild(p.history(previous), p.quote, q["body"], budget, materials_block)
+
+    prompt = with_response_verbosity(prompt, preferences(d).get("response_verbosity"))
+
+    return (
+        sid,
+        fit(prompt, budget),
+        previous,
+        effective_search,
+        auth_sig,
+        internal,
+        native_image_ids,
+    )
 
 
 def finish(d, r):
@@ -227,6 +458,7 @@ def finish(d, r):
             b,
         )
         r["answer_version_id"] = v
+        drafts.prune_question_draft_focus(d, b)
     else:
         d.execute("update sessions set state='stale' where branch_id=?", b)
     d.update(
@@ -259,5 +491,6 @@ def late_cancel(d, rid, seq):
         d.update("branches", b, active_tip_id=r["previous_tip"])
         d.execute("update sessions set state='stale' where branch_id=?", b)
         d.update("runs", rid, cancelled_by_user=1, seq=r["seq"] + 1, updated_at=now())
+        drafts.prune_question_draft_focus(d, b)
         return run_row(d, rid), True
     return r, False

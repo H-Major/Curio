@@ -4,7 +4,7 @@ import { AlertCircle, Loader2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useTreeStore } from '@/stores';
-import type { AnchorInput, AnchorRecord, BranchSourceInfo, DraftRecord } from '@/types/api';
+import type { AnchorInput, AnchorRecord, BranchSourceInfo } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
 import MessageList from './MessageList.vue';
@@ -45,7 +45,6 @@ const emit = defineEmits<{
   'focus-model-picker': [];
   'open-materials': [];
   'activate-pane': [];
-  'resume-child-draft': [draft: DraftRecord];
 }>();
 
 const branchStore = useBranchStore();
@@ -193,7 +192,6 @@ defineExpose({
         @focus-model-picker="emit('focus-model-picker')"
         @open-materials="emit('open-materials')"
         @activate-pane="emit('activate-pane')"
-        @resume-child-draft="emit('resume-child-draft', $event)"
       />
     </div>
   </section>

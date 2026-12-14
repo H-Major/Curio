@@ -26,10 +26,18 @@ class Settings(BaseSettings):
     approval_timeout: PositiveFloat = 30
     budget: PositiveInt = 200000
     port: int = 8000
+    tools_dir: Path | None = None
+    tessdata_dir: Path | None = None
+    upload_timeout: PositiveFloat = 300.0
+    reader_timeout: PositiveFloat = 30.0
 
     @property
     def path(self):
         return self.data / "learning.sqlite3"
+
+    @property
+    def attachments_dir(self):
+        return self.data / "attachments"
 
 
 def uid():

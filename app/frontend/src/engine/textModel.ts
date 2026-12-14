@@ -7,6 +7,8 @@
  * - 左闭右开 Unicode 码点区间 [start, end)
  */
 
+import { stripMathBlocksForPlainText } from './markdown';
+
 export const NORMALIZATION_VERSION = 1;
 
 export interface CodePointTextEntry {
@@ -26,7 +28,7 @@ export interface SelectableTextModel {
 }
 
 export const NON_SELECTABLE_SELECTOR =
-  '[data-non-selectable="true"], pre, .curio-code-block, .curio-math-block, .curio-math-inline, .curio-mermaid-block, .curio-fallback-block, .curio-anchor-badge, .katex';
+  '[data-non-selectable="true"], pre, .curio-code-block, .curio-math-block, .curio-math-inline, .curio-mermaid-block, .curio-fallback-block, .curio-fallback-inline, .curio-anchor-badge, .katex';
 
 const BLOCK_TAG_NAMES = new Set([
   'ADDRESS',
@@ -289,12 +291,10 @@ export function buildSelectableTextModel(root: Element): SelectableTextModel {
  */
 export function extractPlainTextFromMarkdown(markdown: string): string {
   const lf = normalizeLineEndings(markdown);
+  // 移除不可选数学公式（$$...$$、$...$、\[...\]、\(...\) 与 [ ... ]）
+  const withoutMath = stripMathBlocksForPlainText(lf);
   // 移除 fenced code blocks (含 mermaid)
-  let text = lf.replace(/```[\s\S]*?```/g, '');
-  // 移除块级公式 $$...$$
-  text = text.replace(/\$\$[\s\S]*?\$\$/g, '');
-  // 移除行内公式 $...$（非货币数字）
-  text = text.replace(/(^|[^\\])\$(?!\s)([^$\n]+?)(?<!\s)\$/g, '$1');
+  let text = withoutMath.replace(/```[\s\S]*?```/g, '');
   // 还原 markdown 链接 [label](url) -> label
   text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
   text = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');

@@ -39,6 +39,9 @@ import {
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   FONT_SIZE_PRESETS,
+  MARKDOWN_THEMES,
+  RESPONSE_VERBOSITY_OPTIONS,
+  type ResponseVerbosity,
   type ThemeMode,
 } from '@/stores/settings';
 import type { BackupRecord } from '@/types/api';
@@ -167,6 +170,14 @@ async function handleToggleSearch(enabled: boolean) {
   }
 }
 
+async function handleSelectVerbosity(verbosity: ResponseVerbosity) {
+  try {
+    await settingsStore.setResponseVerbosity(verbosity);
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '更新回答详略度失败', { variant: 'danger' });
+  }
+}
+
 async function handleResetModelSettings() {
   try {
     await settingsStore.resetGlobalSettingsToDefault();
@@ -267,76 +278,64 @@ async function handleConfirmRestore() {
 
           <Separator />
 
-          <!-- 主题色（6 组纸感预设 + 自定义色值） -->
+          <!-- 主题色（纯颜色点预设 + 自定义色值） -->
           <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">主题色</h3>
-              <span
-                class="text-xs font-medium text-[var(--accent-primary)]"
-                data-testid="active-accent-label"
-              >
-                {{ settingsStore.activeAccentLabel }}
-              </span>
-            </div>
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <h3 class="text-sm font-semibold text-[var(--text-primary)]">主题色</h3>
+            <div class="flex flex-wrap items-center gap-2.5">
               <button
                 v-for="preset in ACCENT_PRESETS"
                 :key="preset.id"
                 type="button"
                 :data-testid="`accent-preset-${preset.id}`"
+                :data-accent-swatch="preset.id"
+                :title="preset.label"
+                :aria-label="preset.label"
                 :aria-pressed="settingsStore.localPrefs.accentColor === preset.id"
-                class="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border px-2.5 py-2 text-xs font-medium transition-colors"
+                class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] ring-1 ring-inset ring-black/15 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                 :class="
                   settingsStore.localPrefs.accentColor === preset.id
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                    ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-surface)]'
+                    : 'hover:scale-105'
                 "
                 @click="settingsStore.setAccentColor(preset.id)"
               >
-                <span class="flex items-center gap-2 truncate">
-                  <span
-                    :data-accent-swatch="preset.id"
-                    class="inline-block h-3.5 w-3.5 shrink-0 rounded-full bg-[var(--accent-primary)] ring-1 ring-inset ring-black/10"
-                    aria-hidden="true"
-                  />
-                  <span class="truncate">{{ preset.label }}</span>
-                </span>
                 <Check
                   v-if="settingsStore.localPrefs.accentColor === preset.id"
                   :size="13"
-                  :stroke-width="2"
-                  class="shrink-0"
+                  :stroke-width="2.5"
                 />
               </button>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 pt-0.5">
+
+              <span class="mx-0.5 h-5 w-px bg-[var(--border-default)]" aria-hidden="true" />
+
               <label
-                class="inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border px-2.5 py-1.5 text-xs font-medium transition-colors"
+                title="自定义主题色"
+                class="relative inline-flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full ring-1 ring-inset ring-black/15 transition-transform hover:scale-105 focus-within:ring-2 focus-within:ring-[var(--accent-primary)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg-surface)]"
                 :class="
                   settingsStore.localPrefs.accentColor === 'custom'
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                    ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-surface)]'
+                    : ''
                 "
+                :style="{ backgroundColor: settingsStore.localPrefs.customAccentColor }"
               >
-                <Pipette :size="13" :stroke-width="1.75" />
-                <span>自定义</span>
-                <span
-                  class="relative inline-flex h-4 w-4 shrink-0 overflow-hidden rounded-full ring-1 ring-inset ring-black/15"
-                  :style="{ backgroundColor: settingsStore.localPrefs.customAccentColor }"
-                >
-                  <input
-                    type="color"
-                    aria-label="选择自定义主题色"
-                    data-testid="custom-accent-picker"
-                    :value="settingsStore.localPrefs.customAccentColor"
-                    class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    @input="handleColorPickerInput"
-                  />
-                </span>
+                <Pipette
+                  :size="12"
+                  :stroke-width="2"
+                  class="text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.55)]"
+                />
+                <input
+                  type="color"
+                  aria-label="选择自定义主题色"
+                  data-testid="custom-accent-picker"
+                  :value="settingsStore.localPrefs.customAccentColor"
+                  class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  @input="handleColorPickerInput"
+                />
               </label>
+
               <Input
                 type="text"
-                class="h-8 w-28 font-mono text-xs uppercase"
+                class="h-7 w-24 font-mono text-xs uppercase"
                 aria-label="自定义主题色十六进制色值"
                 data-testid="custom-accent-hex"
                 placeholder="十六进制色值"
@@ -349,6 +348,92 @@ async function handleConfirmRestore() {
             <p class="text-[11px] text-[var(--text-muted)]">
               同步应用于主操作按钮、分支高亮与原文锚点下划线，并自动适配浅/深色对比度；品牌图标配色保持不变。
             </p>
+          </div>
+
+          <Separator />
+
+          <!-- Markdown 显示主题 -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">Markdown 主题</h3>
+              <span
+                class="text-xs font-medium text-[var(--accent-primary)]"
+                data-testid="active-markdown-theme-label"
+              >
+                {{ settingsStore.activeMarkdownThemeLabel }}
+              </span>
+            </div>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                v-for="mdTheme in MARKDOWN_THEMES"
+                :key="mdTheme.id"
+                type="button"
+                :data-testid="`markdown-theme-${mdTheme.id}`"
+                :aria-pressed="settingsStore.localPrefs.markdownTheme === mdTheme.id"
+                class="flex flex-col items-start gap-2 rounded-[var(--radius-md)] border px-3 py-2.5 text-left transition-colors"
+                :class="
+                  settingsStore.localPrefs.markdownTheme === mdTheme.id
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                "
+                @click="settingsStore.setMarkdownTheme(mdTheme.id)"
+              >
+                <div class="flex w-full items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-[var(--text-primary)]">
+                    {{ mdTheme.label }}
+                  </span>
+                  <Check
+                    v-if="settingsStore.localPrefs.markdownTheme === mdTheme.id"
+                    :size="13"
+                    :stroke-width="2"
+                    class="shrink-0 text-[var(--accent-primary)]"
+                  />
+                </div>
+                <div
+                  :data-markdown-theme-swatch="mdTheme.id"
+                  :data-testid="`markdown-theme-palette-${mdTheme.id}`"
+                  class="flex flex-wrap items-center gap-1.5"
+                  aria-hidden="true"
+                >
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-heading-1)] ring-1 ring-inset ring-black/15"
+                    title="一级标题"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-heading-2)] ring-1 ring-inset ring-black/15"
+                    title="二级标题"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-heading-3)] ring-1 ring-inset ring-black/15"
+                    title="三级标题"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-strong)] ring-1 ring-inset ring-black/15"
+                    title="加粗强调"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-inline-code-text)] ring-1 ring-inset ring-black/15"
+                    title="行内代码"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-blockquote-border)] ring-1 ring-inset ring-black/15"
+                    title="引用块"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-marker)] ring-1 ring-inset ring-black/15"
+                    title="列表标记"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-link)] ring-1 ring-inset ring-black/15"
+                    title="链接"
+                  />
+                  <span
+                    class="h-3 w-3 rounded-full bg-[var(--md-code-bg)] ring-1 ring-inset ring-[var(--md-code-border)]"
+                    title="代码块底色"
+                  />
+                </div>
+              </button>
+            </div>
           </div>
 
           <Separator />
@@ -444,7 +529,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              恢复外观、主题色、阅读字号、对话宽度与快捷键为默认值（不影响学习数据）。
+              恢复外观、主题色、Markdown 主题、阅读字号、对话宽度与快捷键为默认值（不影响学习数据）。
             </p>
             <Button variant="outline" size="xs" @click="handleResetLocalPrefs">
               <RotateCcw :size="13" :stroke-width="1.75" />
@@ -522,6 +607,57 @@ async function handleConfirmRestore() {
           <AuxiliaryModelSettings />
           <Separator />
 
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">回答详略度</h3>
+              <span
+                class="text-xs font-medium text-[var(--accent-primary)]"
+                data-testid="active-verbosity-label"
+              >
+                {{
+                  RESPONSE_VERBOSITY_OPTIONS.find(
+                    (opt) => opt.value === settingsStore.globalSettings.response_verbosity,
+                  )?.label ?? '均衡'
+                }}
+              </span>
+            </div>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <button
+                v-for="opt in RESPONSE_VERBOSITY_OPTIONS"
+                :key="opt.value"
+                type="button"
+                :data-testid="`verbosity-option-${opt.value}`"
+                :aria-pressed="settingsStore.globalSettings.response_verbosity === opt.value"
+                :disabled="settingsStore.isSavingSettings"
+                class="flex flex-col items-start gap-1 rounded-[var(--radius-md)] border px-3 py-2 text-left transition-colors disabled:opacity-60"
+                :class="
+                  settingsStore.globalSettings.response_verbosity === opt.value
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                "
+                @click="handleSelectVerbosity(opt.value)"
+              >
+                <span class="flex w-full items-center justify-between text-xs font-semibold">
+                  <span>{{ opt.label }}</span>
+                  <Check
+                    v-if="settingsStore.globalSettings.response_verbosity === opt.value"
+                    :size="13"
+                    :stroke-width="2"
+                    class="shrink-0 text-[var(--accent-primary)]"
+                  />
+                </span>
+                <span class="text-[11px] leading-snug text-[var(--text-muted)]">
+                  {{ opt.description }}
+                </span>
+              </button>
+            </div>
+            <p class="text-[11px] text-[var(--text-muted)]">
+              控制主问答及分支提问时附带的篇幅风格指令，立即作用于后续提问，不改变用户问题原文记录。
+            </p>
+          </div>
+
+          <Separator />
+
           <div class="flex items-start justify-between gap-4">
             <div class="space-y-1">
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">按需联网搜索</h3>
@@ -540,7 +676,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              将全局默认模型、思考强度与搜索开关恢复为 Harness 默认值，并清空辅助模型与思考强度。
+              将全局默认模型、思考强度、回答详略度与搜索开关恢复为 Harness 默认值，并清空辅助模型与思考强度。
             </p>
             <Button
               variant="outline"

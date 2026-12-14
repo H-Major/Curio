@@ -50,7 +50,7 @@ const branchStore = useBranchStore();
 const runStore = useRunStore();
 
 const scrollContainer = ref<HTMLElement | null>(null);
-const autoStickBottom = ref(true);
+const isNearBottomViewport = ref(true);
 
 const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id));
 
@@ -58,6 +58,16 @@ const isHistorical = computed(() => Boolean(props.historicalView?.is_historical)
 
 const conversation = ref<HTMLElement | null>(null);
 let observer: ResizeObserver | undefined;
+let pendingInitialStickBranchId: string | null = null;
+let initialStickTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearInitialStick() {
+  pendingInitialStickBranchId = null;
+  if (initialStickTimer) {
+    clearTimeout(initialStickTimer);
+    initialStickTimer = null;
+  }
+}
 
 // 匹配历史版本所属问题轮次的全部版本列表，方便在版本间切换回当前路径
 const historicalTurnAllVersions = computed(() => {
@@ -76,7 +86,8 @@ function isNearBottom(el: HTMLElement): boolean {
 function handleScroll() {
   const el = scrollContainer.value;
   if (!el) return;
-  autoStickBottom.value = isNearBottom(el);
+  clearInitialStick();
+  isNearBottomViewport.value = isNearBottom(el);
   branchStore.setScrollTop(props.branch.id, el.scrollTop);
   if (branchStore.activeSelection?.branchId === props.branch.id) {
     branchStore.clearActiveSelection();
@@ -86,7 +97,8 @@ function handleScroll() {
 function scrollToBottom(smooth = true) {
   const el = scrollContainer.value;
   if (!el) return;
-  autoStickBottom.value = true;
+  clearInitialStick();
+  isNearBottomViewport.value = true;
   el.scrollTo({
     top: el.scrollHeight,
     behavior: smooth ? 'smooth' : 'auto',
@@ -99,7 +111,7 @@ function matchesJumpTarget(target: JumpHighlightTarget | null, branchId: string)
   return targetPane === 'any' || targetPane === props.paneRole;
 }
 
-// 收到指向当前面板的回跳定位或来源问题定位时，暂停吸底避免 ResizeObserver 覆盖定位
+// 收到指向当前面板的回跳定位或来源问题定位时，取消首次进入对齐避免覆盖定位
 watch(
   () => [branchStore.jumpHighlightTarget, branchStore.questionHighlightTarget] as const,
   ([jumpTarget, qTarget]) => {
@@ -107,7 +119,18 @@ watch(
       matchesJumpTarget(jumpTarget, props.branch.id) ||
       (qTarget && qTarget.branchId === props.branch.id)
     ) {
-      autoStickBottom.value = false;
+      clearInitialStick();
+    }
+  },
+  { immediate: true },
+);
+
+// 一旦出现生成中任务，停止首次加载自动对齐，避免流式增长或生成完毕时跳到回答末尾
+watch(
+  activeRun,
+  (run) => {
+    if (run) {
+      clearInitialStick();
     }
   },
   { immediate: true },
@@ -117,12 +140,12 @@ watch(
 watch(
   () => props.branch.id,
   (branchId) => {
-    // 回跳或来源问题定位时由目标气泡负责滚动，不再恢复上次滚动位置或吸底。
+    clearInitialStick();
+    // 回跳或来源问题定位时由目标气泡负责滚动，不再恢复上次滚动位置或对齐底部。
     if (
       matchesJumpTarget(branchStore.jumpHighlightTarget, branchId) ||
       branchStore.questionHighlightTarget?.branchId === branchId
     ) {
-      autoStickBottom.value = false;
       return;
     }
     void nextTick(() => {
@@ -131,24 +154,31 @@ watch(
         matchesJumpTarget(branchStore.jumpHighlightTarget, branchId) ||
         branchStore.questionHighlightTarget?.branchId === branchId
       ) {
-        autoStickBottom.value = false;
         return;
       }
       const el = scrollContainer.value;
       if (!el) return;
       if (branchStore.hasSavedScrollTop(branchId)) {
         el.scrollTop = branchStore.getScrollTop(branchId);
-        autoStickBottom.value = isNearBottom(el);
+        isNearBottomViewport.value = isNearBottom(el);
       } else {
         el.scrollTop = el.scrollHeight;
-        autoStickBottom.value = true;
+        isNearBottomViewport.value = true;
+        if (!activeRun.value) {
+          pendingInitialStickBranchId = branchId;
+          initialStickTimer = setTimeout(() => {
+            if (pendingInitialStickBranchId === branchId) {
+              clearInitialStick();
+            }
+          }, 500);
+        }
       }
     });
   },
   { immediate: true },
 );
 
-// 新问题提交后，即使刚从子分支回跳，也要恢复跟随最新一轮。
+// 新问题提交后定位到新问题一次，但不在后续流式输出或回答完成时强行拉到底部
 watch(
   [() => props.branch.id, () => props.branch.turns.length],
   ([id, count], [previousId, previousCount]) => {
@@ -159,31 +189,44 @@ watch(
   { flush: 'post' },
 );
 
-// Markdown 节流、公式和代码高亮都可能晚于流式事件改变正文高度。
+// 仅在首次打开静止分支的短暂初始渲染窗口内对齐底部；生成中与生成完毕后绝不主动改写用户视口位置
 onMounted(() => {
   if (!conversation.value || typeof ResizeObserver === 'undefined') return;
   observer = new ResizeObserver(() => {
     const el = scrollContainer.value;
-    if (el && autoStickBottom.value && !isHistorical.value) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (
+      pendingInitialStickBranchId === props.branch.id &&
+      !activeRun.value &&
+      !isHistorical.value
+    ) {
+      el.scrollTop = el.scrollHeight;
+      isNearBottomViewport.value = true;
+      return;
+    }
+    isNearBottomViewport.value = isNearBottom(el);
   });
   observer.observe(conversation.value);
 });
 
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => {
+  clearInitialStick();
+  observer?.disconnect();
+});
 </script>
 
 <template>
   <div class="relative min-h-0 flex-1 overflow-hidden">
     <div
       ref="scrollContainer"
-      class="h-full overflow-y-auto"
+      class="h-full overflow-y-auto [overflow-anchor:none]"
       :class="compact ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
       @scroll="handleScroll"
     >
       <div
         ref="conversation"
         class="mx-auto w-full space-y-6"
-        :class="isHistorical ? 'pb-8' : 'pb-24'"
+        :class="isHistorical ? 'pb-8' : compact ? 'pb-48' : 'pb-52'"
         style="max-width: var(--reading-max-width)"
       >
         <!-- 1. 历史只读版本视图 -->
@@ -293,14 +336,15 @@ onBeforeUnmount(() => observer?.disconnect());
       </div>
     </div>
 
-    <!-- 流式输出且用户手动上滚暂停吸底时，提供一键回到底部按钮 -->
+    <!-- 流式输出且用户未处于底部时，提供手动一键回到底部按钮 -->
     <div
-      v-if="activeRun && !autoStickBottom"
+      v-if="activeRun && !isNearBottomViewport"
       class="pointer-events-none absolute right-0 bottom-16 left-0 z-10 flex justify-center"
     >
       <Button
         variant="secondary"
         size="xs"
+        data-testid="scroll-to-bottom-button"
         class="pointer-events-auto shadow-[var(--shadow-popover)]"
         @click="scrollToBottom(true)"
       >

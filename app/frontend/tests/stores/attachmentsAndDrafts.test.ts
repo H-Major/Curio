@@ -298,7 +298,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(refreshed.turns[0].question_files?.attachments).toHaveLength(2);
   });
 
-  it('manages child draft lifecycle: two anchors, close retains, explicit cancel deletes only target, preparing failure retains draft & attachments (FE-FP-02/10)', async () => {
+  it('manages child draft lifecycle: open creates no draft, close or cancel discards draft, preparing failure retains draft & attachments (FE-FP-02/10)', async () => {
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
     const trees = await treeStore.fetchTrees();
@@ -332,13 +332,13 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(branchStore.childDrawer.draftId).toBeNull();
     expect(Object.keys(mock.state.drafts)).toHaveLength(0);
 
-    // 选区 1 输入 + 传文件，关闭保留
+    // 选区 1 输入 + 传文件
     branchStore.updateChildDrawerField({ question: '子草稿1 [摘要失败]' });
     branchStore.enqueueChildFiles([makeMockFile('c1.txt', 16, 'child 1')]);
     await waitUntil(() => branchStore.childDrawer.uploads[0]?.state === 'ready');
     await branchStore.flushChildDraftSync();
 
-    // 准备失败保留草稿、选文与附件，不建空节点
+    // 准备失败保留浮层内的选文、草稿与附件，不建空节点
     const prevBranchCount = Object.keys(mock.state.branches).length;
     const failedRes = await branchStore.submitChildDrawer();
     expect(failedRes).toBeNull();
@@ -346,27 +346,31 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(branchStore.childDrawer.question).toBe('子草稿1 [摘要失败]');
     expect(branchStore.childDrawer.uploads[0]?.state).toBe('ready');
 
-    // 关闭（保留草稿）
-    branchStore.closeChildDrawer();
+    // 关闭或取消浮层后不保留草稿
+    const cancelled1 = await branchStore.cancelChildDrawerDraft();
+    expect(cancelled1).toBe(true);
+    expect(branchStore.childDrawer.open).toBe(false);
+    expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(0);
 
-    // 选区 2 保存草稿后显式「取消」仅删除选区 2
+    // 选区 2 保存草稿后关闭同样立即清理，且准备中态仍可在未关闭时恢复进度
     branchStore.openChildDrawer(rootId, anchor2);
     branchStore.updateChildDrawerField({ question: '子草稿2' });
     await branchStore.flushChildDraftSync();
-    expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(2);
-
-    const cancelled = await branchStore.cancelChildDrawerDraft();
-    expect(cancelled).toBe(true);
     expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(1);
-    expect(branchStore.getChildDraftsForParent(rootId)[0].question).toBe('子草稿1 [摘要失败]');
 
-    // 准备中刷新恢复：preparing_request_id 应继续查询原请求并保持只读冻结
     const saved = branchStore.getChildDraftsForParent(rootId)[0];
     mock.state.drafts[saved.draft_id].preparing_request_id = 'req-resume-test';
     branchStore.openChildDrawerFromSavedDraft(mock.state.drafts[saved.draft_id]);
     expect(branchStore.childDrawer.status).toBe('preparing');
     expect(branchStore.childDrawer.requestId).toBe('req-resume-test');
     branchStore.closeChildDrawer(true);
+
+    // 清除准备中标记后执行取消，应彻底删除
+    mock.state.drafts[saved.draft_id].preparing_request_id = null;
+    branchStore.openChildDrawerFromSavedDraft(mock.state.drafts[saved.draft_id]);
+    const cancelled2 = await branchStore.cancelChildDrawerDraft();
+    expect(cancelled2).toBe(true);
+    expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(0);
   });
 
   it('handles missing blobs, disabled file capability, export v2 metadata, and legacy/new backup restore (FE-FP-12/13)', async () => {

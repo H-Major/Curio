@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 
 class Contract(BaseModel):
@@ -12,6 +12,7 @@ RunExecutionStatus = Literal[
     "queued", "running", "cancelling", "completed", "failed", "cancelled", "interrupted"
 ]
 VisibleRunStatus = RunExecutionStatus
+ResponseVerbosity = Literal["concise", "balanced", "detailed"]
 
 
 class UsageFields(Contract):
@@ -29,6 +30,7 @@ class Patch(Contract):
     search_enabled: bool = True
     codex_path: str = ""
     acp_adapter_path: str = ""
+    response_verbosity: ResponseVerbosity = "balanced"
 
 
 class ApiErrorPayload(Contract):
@@ -133,6 +135,80 @@ class PendingApproval(Contract):
     expires_at: str
 
 
+class Attachment(Contract):
+    attachment_id: str
+    name: str
+    extension: str
+    media_type: str
+    size_bytes: int
+    availability: Literal["available", "missing"]
+    preview_kind: Literal["image", "text", "pdf", "none"]
+
+
+class Material(Attachment):
+    origin: Literal["new", "inherited"]
+    source_branch_id: str
+    source_question_message_id: str
+    source_question_version_id: str
+
+
+class QuestionFiles(Contract):
+    question_version_id: str
+    attachments: list[Attachment]
+    focus_attachment_ids: list[str]
+
+
+class UploadRecord(Contract):
+    upload_id: str
+    name: str
+    size_bytes: int
+    state: Literal["reserved", "uploading", "ready", "failed"]
+    attachment: Attachment | None
+    error: ApiErrorPayload | None
+
+
+class DraftRecord(Contract):
+    draft_id: str
+    branch_id: str
+    kind: Literal["question", "child"]
+    anchor: AnchorInput | None
+    question: str
+    title: str
+    model: str | None
+    effort: str | None
+    focus_attachment_ids: list[str]
+    uploads: list[UploadRecord]
+    draft_revision: int
+    updated_at: str
+    preparing_request_id: str | None
+    is_stale: bool
+
+
+class CreateDraftRequest(Contract):
+    kind: Literal["question", "child"]
+    anchor: AnchorInput | None = None
+
+
+class PatchDraftRequest(Contract):
+    question: str | None = None
+    title: str | None = None
+    model: str | None = None
+    effort: str | None = None
+    focus_attachment_ids: list[str] | None = None
+
+
+class ReserveUploadRequest(Contract):
+    name: str
+    size_bytes: int
+
+
+class BranchAttachmentsResponse(Contract):
+    branch_id: str
+    tip_version_id: str | None
+    items: list[Material]
+    available_count: int
+
+
 class RunSnapshot(Contract):
     branch_id: str
     run_id: str
@@ -147,6 +223,7 @@ class RunSnapshot(Contract):
     error: ApiErrorPayload | None
     model: str | None
     effort: str | None
+    question_files: QuestionFiles
     updated_at: str
 
 
@@ -174,6 +251,7 @@ class BranchTurn(Contract):
     question_version_id: str
     question_text: str
     question_created_at: str
+    question_files: QuestionFiles
     can_regenerate: bool
     regenerate_disabled_reason: str | None
     active_answer_version_id: str | None
@@ -226,6 +304,7 @@ class HistoricalTurn(Contract):
     question_message_id: str
     question_text: str
     question_created_at: str
+    question_files: QuestionFiles
     answer_version: MessageVersionDetail | None
 
 
@@ -237,10 +316,37 @@ class VersionLookupResponse(Contract):
     question_message_id: str | None
     question_text: str | None
     question_created_at: str | None
+    question_files: QuestionFiles
     subsequent_turns: list[HistoricalTurn]
 
 
-class CreateChildBranchRequest(Contract):
+class _DraftTupleMixin(Contract):
+    draft_id: str | None = None
+    draft_revision: int | None = None
+    attachment_ids: list[str] | None = None
+    focus_attachment_ids: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _validate_draft_tuple(self):
+        vals = (
+            self.draft_id,
+            self.draft_revision,
+            self.attachment_ids,
+            self.focus_attachment_ids,
+        )
+        present = sum(v is not None for v in vals)
+        if present not in (0, 4):
+            raise ValueError("draft_id, draft_revision, attachment_ids, focus_attachment_ids must all be provided together")
+        if present == 4:
+            assert self.attachment_ids is not None and self.focus_attachment_ids is not None
+            if len(self.attachment_ids) != len(set(self.attachment_ids)):
+                raise ValueError("duplicate attachment_ids")
+            if len(self.focus_attachment_ids) != len(set(self.focus_attachment_ids)):
+                raise ValueError("duplicate focus_attachment_ids")
+        return self
+
+
+class CreateChildBranchRequest(_DraftTupleMixin):
     revision: int
     title: str = ""
     anchor: AnchorInput
@@ -265,7 +371,7 @@ class AsyncRequestStatus(Contract):
     error: ApiErrorPayload | None = None
 
 
-class SubmitQuestionRequest(Contract):
+class SubmitQuestionRequest(_DraftTupleMixin):
     question: str = Field(pattern=r"\S")
     tip_version_id: str | None
     model: str | None
@@ -321,11 +427,29 @@ class GlobalSettings(Contract):
     search_enabled: bool
     codex_path: str
     acp_adapter_path: str
+    response_verbosity: ResponseVerbosity = "balanced"
 
 
 class EffortOption(Contract):
     value: str
     label: str
+
+
+class ModelFilesCapability(Contract):
+    vision: bool
+    native_image_extensions: list[str]
+    readable_extensions: list[str]
+
+
+class FilesCapability(Contract):
+    enabled: bool
+    max_new_files: int
+    max_file_bytes: int
+    reader_ready: bool
+    ocr_ready: bool
+    read_events: bool
+    extensions: list[str]
+    source_extensions: list[str]
 
 
 class ModelCapability(Contract):
@@ -335,6 +459,7 @@ class ModelCapability(Contract):
     efforts: list[EffortOption]
     effort_disabled_reason: str | None = None
     available: bool
+    files: ModelFilesCapability | None = None
 
 
 class CapabilitiesResponse(Contract):
@@ -346,6 +471,7 @@ class CapabilitiesResponse(Contract):
     default_effort: str | None
     models: list[ModelCapability]
     supported_usage_fields: UsageFields
+    files: FilesCapability | None = None
     checked_at: str
 
 
@@ -392,6 +518,9 @@ class BackupRecord(Contract):
     created_at: str
     schema_version: str
     compatible: bool
+    format: Literal["sqlite_v1", "bundle_v2"]
+    attachment_count: int
+    missing_count: int
     tree_count: int
     branch_count: int
     size_bytes: int
@@ -406,6 +535,8 @@ class RestoreBackupResponse(Contract):
     restored_backup_id: str
     restored_at: str
     tree_count: int
+    attachment_count: int
+    missing_count: int
 
 
 class WsSubscribeMessage(Contract):

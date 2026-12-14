@@ -249,6 +249,7 @@ function triggerRender() {
   if (!renderController) return;
   renderController.schedule(effectiveRawText.value, {
     theme: settingsStore.resolvedTheme,
+    markdownTheme: settingsStore.localPrefs.markdownTheme,
     streaming: isStreamingRun.value,
   });
 }
@@ -307,7 +308,12 @@ watch(
 );
 
 watch(
-  [effectiveRawText, isStreamingRun, () => settingsStore.resolvedTheme],
+  [
+    effectiveRawText,
+    isStreamingRun,
+    () => settingsStore.resolvedTheme,
+    () => settingsStore.localPrefs.markdownTheme,
+  ],
   () => {
     triggerRender();
   },
@@ -640,14 +646,6 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
         @keyup="handleSelectionCheck"
         v-html="renderedHtml"
       />
-
-      <!-- 空流式占位 -->
-      <div
-        v-if="!effectiveRawText && isStreamingRun"
-        class="py-1 text-xs text-[var(--text-muted)]"
-      >
-        正在等待模型返回首个片段…
-      </div>
 
       <!-- 失败/中断原因详情 -->
       <Alert
