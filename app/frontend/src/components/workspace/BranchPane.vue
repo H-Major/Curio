@@ -124,6 +124,7 @@ function handleValidSelection(payload: {
       :clickable-title="role === 'parent'"
       :show-jump-parent="role !== 'parent'"
       :show-locate-in-parent="showLocateInParent"
+      :accent-child-branches-icon="role !== 'parent'"
       :child-branches="childBranches"
       :active-branch-id="branchStore.currentBranchId"
       @jump-parent="emit('jump-parent', $event)"

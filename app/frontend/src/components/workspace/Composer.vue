@@ -279,11 +279,11 @@ function handleTextareaKeydown(event: KeyboardEvent) {
       <div
         ref="composerBoxRef"
         data-testid="composer-box"
-        class="pointer-events-auto flex flex-col border border-[var(--border-default)] backdrop-blur-md transition-[border-radius,padding,box-shadow,border-color,background-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus-within:border-[var(--accent-primary)]"
+        class="pointer-events-auto flex flex-col border border-[var(--accent-primary)]/35 ring-1 ring-[var(--accent-primary)]/12 backdrop-blur-md transition-[border-radius,padding,box-shadow,border-color,background-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none hover:border-[var(--accent-primary)] hover:ring-[var(--accent-primary)]/30 focus-within:border-[var(--accent-primary)] focus-within:ring-[var(--accent-primary)]/35"
         :class="
           isExpanded
             ? 'rounded-[16px] bg-[var(--bg-surface)]/96 p-2.5 shadow-[var(--shadow-modal)]'
-            : 'cursor-text rounded-[20px] bg-[var(--bg-surface)]/92 px-3 py-1 shadow-[var(--shadow-popover)] hover:border-[var(--accent-primary)]/45'
+            : 'cursor-text rounded-[20px] bg-[var(--bg-surface)]/92 px-3 py-1 shadow-[var(--shadow-popover)]'
         "
         @click="!isExpanded && expandAndFocus()"
         @focusin="handleBoxFocusIn"
