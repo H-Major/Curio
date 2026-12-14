@@ -112,21 +112,17 @@ function handleValidSelection(payload: {
     :data-testid="`branch-pane-${role}`"
     :data-branch-id="branchId"
   >
-    <!-- 双层视图下的层级标识条 -->
+    <!-- 双层视图左侧上一层标识条（右侧当前分支不重复显示顶部层级行） -->
     <div
-      v-if="isDualPane"
+      v-if="role === 'parent'"
+      data-testid="parent-pane-header"
       class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/55 px-3"
     >
       <div class="flex min-w-0 items-center gap-2">
         <span
-          class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium"
-          :class="
-            role === 'current'
-              ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-              : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-          "
+          class="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
         >
-          {{ role === 'parent' ? '上一层' : '当前层' }}
+          上一层
         </span>
         <span
           class="truncate text-xs font-medium text-[var(--text-primary)]"
@@ -136,7 +132,6 @@ function handleValidSelection(payload: {
         </span>
       </div>
       <Button
-        v-if="role === 'parent'"
         variant="ghost"
         size="xs"
         class="shrink-0"

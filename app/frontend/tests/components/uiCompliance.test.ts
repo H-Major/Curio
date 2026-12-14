@@ -268,6 +268,8 @@ it('来源栏左侧返回上一层，右侧展开引文', async () => {
   const [back, expand] = wrapper.findAll('button');
   expect(back.text()).toBe('返回上一层');
   expect(expand.text()).toBe('展开完整引文');
+  expect(wrapper.text()).not.toContain('源自「');
+  expect(wrapper.text()).toContain('“递归”');
   await expand.trigger('click');
   expect(wrapper.get('blockquote').text()).toBe('递归');
   await back.trigger('click');

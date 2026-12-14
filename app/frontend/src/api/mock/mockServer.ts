@@ -128,6 +128,8 @@ export class MockCurioServer {
         if (raw) {
           const parsed = JSON.parse(raw) as MockDbState;
           if (parsed && parsed.trees && parsed.branches && parsed.versions) {
+            parsed.settings.auxiliary_model ??= null;
+            parsed.settings.auxiliary_effort ??= null;
             return parsed;
           }
         }
@@ -1815,6 +1817,17 @@ export class MockCurioServer {
           ...this.state.settings,
           ...req,
         };
+        if (req.auxiliary_model !== undefined || req.auxiliary_effort !== undefined) {
+          const { auxiliary_model: model, auxiliary_effort: effort } = next;
+          const resolved = model === null ? null : this.validateModelAndEffort(model, effort);
+          if ((resolved?.resolvedEffort ?? null) !== effort) {
+            throw new ApiError(422, {
+              code: 'UNSUPPORTED_EFFORT',
+              message: '请选择匹配的辅助模型与思考强度',
+              retryable: false,
+            });
+          }
+        }
         // 若更新了 model / effort，仅在两者同时确定且模型可用时检查档位兼容性
         if (req.model !== undefined || req.effort !== undefined) {
           const modelCap = this.state.capabilities.models.find((m) => m.id === next.model);

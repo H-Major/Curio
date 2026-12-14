@@ -26,6 +26,7 @@ import Separator from '@/components/ui/Separator.vue';
 import Slider from '@/components/ui/Slider.vue';
 import Switch from '@/components/ui/Switch.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
+import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
@@ -518,6 +519,8 @@ async function handleConfirmRestore() {
           </div>
 
           <Separator />
+          <AuxiliaryModelSettings />
+          <Separator />
 
           <div class="flex items-start justify-between gap-4">
             <div class="space-y-1">
@@ -537,7 +540,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              将全局默认模型、思考强度与搜索开关恢复为 Harness 默认值。
+              将全局默认模型、思考强度与搜索开关恢复为 Harness 默认值，并清空辅助模型与思考强度。
             </p>
             <Button
               variant="outline"

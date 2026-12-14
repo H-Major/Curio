@@ -108,6 +108,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const globalSettings = ref<GlobalSettings>({
     model: null,
     effort: null,
+    auxiliary_model: null,
+    auxiliary_effort: null,
     first_use_confirmed: false,
     search_enabled: true,
     codex_path: '',
@@ -421,6 +423,8 @@ export const useSettingsStore = defineStore('settings', () => {
     return patchGlobalSettings({
       model: defaultModel,
       effort: defaultEffort,
+      auxiliary_model: null,
+      auxiliary_effort: null,
       search_enabled: true,
     });
   }

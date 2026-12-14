@@ -143,6 +143,9 @@ describe('single and dual-layer workspace view', () => {
     const currentPane = wrapper.get('[data-testid="branch-pane-current"]');
     expect(parentPane.attributes('data-branch-id')).toBe(rootBranch.id);
     expect(currentPane.attributes('data-branch-id')).toBe(childBranch.id);
+    expect(parentPane.find('[data-testid="parent-pane-header"]').exists()).toBe(true);
+    expect(currentPane.text()).not.toContain('当前层');
+    expect(currentPane.text()).not.toContain('源自「');
 
     // 验证底部状态栏全局唯一（统一模型/思考强度与 5h/Week 额度），而上下文剩余在双层面板各自独立显示
     expect(wrapper.findAll('[data-testid="workspace-status-bar"]')).toHaveLength(1);

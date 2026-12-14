@@ -1,3 +1,5 @@
+import { mount, flushPromises } from '@vue/test-utils';
+import AuxiliaryModelSettings from '@/components/modals/AuxiliaryModelSettings.vue';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -255,5 +257,27 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     await settingsStore.restoreBackup(backup.id);
     await treeStore.fetchTrees();
     expect(treeStore.trees.length).toBe(initialCount);
+  });
+
+  it('独立保存辅助模型和有效档位，切换固定档及恢复默认时清空强度', async () => {
+    const settings = useSettingsStore();
+    await settings.init();
+    const initial = { ...settings.globalSettings };
+    const wrapper = mount(AuxiliaryModelSettings);
+    const [model, effort] = wrapper.findAll('select');
+    await model.setValue('gpt-5.4');
+    expect(settings.globalSettings.auxiliary_model).toBeNull();
+    await effort.setValue('minimal');
+    await flushPromises();
+    expect(settings.globalSettings).toEqual({
+      ...initial, auxiliary_model: 'gpt-5.4', auxiliary_effort: 'minimal',
+    });
+    await model.setValue('codex-mini-fast');
+    await flushPromises();
+    expect(settings.globalSettings.auxiliary_model).toBe('codex-mini-fast');
+    expect(settings.globalSettings.auxiliary_effort).toBeNull();
+    await settings.resetGlobalSettingsToDefault();
+    expect(settings.globalSettings.auxiliary_model).toBeNull();
+    wrapper.unmount();
   });
 });

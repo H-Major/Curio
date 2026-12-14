@@ -55,10 +55,6 @@ const expanded = ref(false);
         </Button>
         <div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs">
           <Quote :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--anchor-line)]" />
-          <span class="max-w-[55%] truncate font-medium text-[var(--text-secondary)]">
-            源自「{{ source.parent_branch_title }}」
-          </span>
-          <span class="text-[var(--text-muted)]">·</span>
           <span
             v-if="!expanded"
             class="min-w-0 flex-1 truncate text-[var(--text-primary)]"

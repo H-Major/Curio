@@ -194,6 +194,8 @@ export function createDefaultGlobalSettings(): GlobalSettings {
   return {
     model: 'gpt-6-luna',
     effort: 'low',
+    auxiliary_model: null,
+    auxiliary_effort: null,
     first_use_confirmed: false,
     search_enabled: true,
     codex_path: '/usr/local/bin/codex',

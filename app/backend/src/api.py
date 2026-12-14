@@ -229,6 +229,15 @@ def build(cfg=None, provider=None):
 
         def update(d):
             merged = preferences(d) | patch
+            if {"auxiliary_model", "auxiliary_effort"} & patch.keys():
+                if merged["auxiliary_model"] is None:
+                    require(
+                        merged["auxiliary_effort"] is None, "UNSUPPORTED_EFFORT", 422
+                    )
+                else:
+                    provider.validate(
+                        merged["auxiliary_model"], merged["auxiliary_effort"]
+                    )
             if {"model", "effort", "first_use_confirmed"} & patch.keys() and (
                 merged["model"] or merged["effort"] or merged["first_use_confirmed"]
             ):

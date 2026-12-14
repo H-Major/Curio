@@ -589,3 +589,28 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
         pytest.raises(sqlite3.IntegrityError),
     ):
         conn.execute("update message_versions set body='changed' where id=?", (v,))
+
+
+def test_auxiliary_model_preference(tmp_path):
+    with Browser(tmp_path) as ui:
+        initial = ui.get("settings")
+        assert initial["auxiliary_model"] is None
+        combo = {"auxiliary_model": COMBO["model"], "auxiliary_effort": "low"}
+        saved = initial | combo
+        assert ui.http.patch("settings", json=combo).json() == saved
+        bad = ui.http.patch(
+            "settings", json={"auxiliary_model": "missing", "search_enabled": False}
+        )
+        assert bad.status_code == 503 and bad.json()["code"] == "MODEL_UNAVAILABLE"
+        bad = ui.http.patch("settings", json={"auxiliary_effort": "invalid"})
+        assert bad.status_code == 422 and bad.json()["code"] == "UNSUPPORTED_EFFORT"
+    with Browser(tmp_path) as ui:
+        assert ui.get("settings") == saved
+        fixed = {"auxiliary_model": "fixed", "auxiliary_effort": None}
+        assert ui.http.patch("settings", json=fixed).json() == initial | fixed
+        clear = {"auxiliary_model": None, "auxiliary_effort": None}
+        assert ui.http.patch("settings", json=clear).json() == initial
+        assert (
+            ui.http.patch("settings", json={"auxiliary_effort": "low"}).status_code
+            == 422
+        )

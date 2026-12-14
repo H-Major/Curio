@@ -290,6 +290,8 @@ export interface ApprovalReplyResponse {
 }
 
 export interface GlobalSettings {
+  auxiliary_model: string | null;
+  auxiliary_effort: string | null;
   model: string | null;
   effort: string | null;
   first_use_confirmed: boolean;

@@ -21,6 +21,8 @@ class UsageFields(Contract):
 
 
 class Patch(Contract):
+    auxiliary_model: str | None = None
+    auxiliary_effort: str | None = None
     model: str | None = None
     effort: str | None = None
     first_use_confirmed: bool = False
@@ -288,6 +290,8 @@ class ApprovalReplyResponse(Contract):
 
 
 class GlobalSettings(Contract):
+    auxiliary_model: str | None
+    auxiliary_effort: str | None
     model: str | None
     effort: str | None
     first_use_confirmed: bool

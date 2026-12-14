@@ -12,6 +12,8 @@ from records import PathView, summaries
 def preferences(d, patch=None):
     current = {
         "model": None,
+        "auxiliary_model": None,
+        "auxiliary_effort": None,
         "effort": None,
         "first_use_confirmed": False,
         "search_enabled": True,
