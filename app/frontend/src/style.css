@@ -595,6 +595,30 @@
   animation: curio-pulse-dot 1.4s ease-in-out infinite;
 }
 
+/* 全景图画布暖纸点阵底纹与轻盈淡入缩放过渡 */
+.curio-panorama-grid {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--text-muted) 26%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+}
+
+.curio-panorama-enter-active,
+.curio-panorama-leave-active {
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.curio-panorama-enter-from,
+.curio-panorama-leave-to {
+  opacity: 0;
+  transform: scale(0.98);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 import contracts as c
+import preview
 import records
 from codex import CodexAcpProvider
 from commands import recover, request_status
@@ -172,6 +173,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     @router.get("/branches/{id}", response_model=c.BranchDetail)
     async def branch(id: str):
         return await db.read(lambda d: records.PathView(d, id).branch(jobs.snapshot))
+
+    @router.get("/branches/{branch_id}/preview", response_model=c.BranchPreview)
+    async def branch_preview(branch_id: str):
+        return await db.read(preview.read, branch_id, jobs.snapshot)
 
     @router.get("/versions/{id}", response_model=c.VersionLookupResponse)
     async def version(id: str):

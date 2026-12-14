@@ -199,6 +199,29 @@ class BranchDetail(Contract):
     active_run: RunSnapshot | None
 
 
+class Excerpt(Contract):
+    text: str
+    truncated: bool
+
+
+class PreviewTurn(Contract):
+    question_message_id: str
+    question: Excerpt
+    answer: Excerpt | None
+    visible_status: VisibleRunStatus
+    run_id: str
+    seq: int
+
+
+class BranchPreview(Contract):
+    branch_id: str
+    tree_id: str
+    revision: int
+    source_quote: Excerpt | None
+    first_turn: PreviewTurn | None
+    latest_turn: PreviewTurn | None
+
+
 class HistoricalTurn(Contract):
     question_message_id: str
     question_text: str

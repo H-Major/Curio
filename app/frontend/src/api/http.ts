@@ -1,11 +1,13 @@
 import axios, { type AxiosInstance } from 'axios';
-import { normalizeApiError } from './errors';
+import { projectBranchPreview } from '@/lib/branchPreview';
+import { ApiError, normalizeApiError } from './errors';
 import type {
   ApprovalReplyRequest,
   ApprovalReplyResponse,
   AsyncRequestStatus,
   BackupRecord,
   BranchDetail,
+  BranchPreview,
   CancelRunRequest,
   CapabilitiesResponse,
   CreateChildBranchAccepted,
@@ -42,6 +44,7 @@ export interface CurioApiClient {
   renameBranch(branchId: string, req: RenameRequest): Promise<RenameBranchResponse>;
   deleteBranch(branchId: string, revision: number): Promise<void>;
   getBranch(branchId: string): Promise<BranchDetail>;
+  getBranchPreview(branchId: string): Promise<BranchPreview>;
   getVersion(versionId: string): Promise<VersionLookupResponse>;
 
   createChildBranch(
@@ -150,6 +153,21 @@ export class RealHttpClient implements CurioApiClient {
 
   getBranch(branchId: string): Promise<BranchDetail> {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}`));
+  }
+
+  async getBranchPreview(branchId: string): Promise<BranchPreview> {
+    try {
+      return await this.request<BranchPreview>(() =>
+        this.http.get(`/branches/${encodeURIComponent(branchId)}/preview`),
+      );
+    } catch (err) {
+      // 后端尚未实现 /preview 端点时平滑回退到 getBranch 并本地按契约投影
+      if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
+        const detail = await this.getBranch(branchId);
+        return projectBranchPreview(detail, detail.active_run);
+      }
+      throw err;
+    }
   }
 
   getVersion(versionId: string): Promise<VersionLookupResponse> {
