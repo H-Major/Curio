@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { PanelLeftClose } from 'lucide-vue-next';
 import { clamp } from '@/lib/utils';
+import BrandBadge from './BrandBadge.vue';
 
 const MOBILE_BREAKPOINT = 960;
 const MIN_WIDTH = 200;
@@ -125,16 +126,7 @@ defineExpose({
       aria-label="学习树与分支导航"
     >
       <div class="flex items-center justify-between px-3 pt-2.5 pb-1">
-        <div class="flex items-center gap-2 min-w-0">
-          <span
-            class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] text-xs font-bold"
-          >
-            CT
-          </span>
-          <span class="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-            CurioTree
-          </span>
-        </div>
+        <BrandBadge />
         <button
           type="button"
           class="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -174,16 +166,7 @@ defineExpose({
           aria-label="学习树与分支导航抽屉"
         >
           <div class="flex items-center justify-between px-3 pt-2.5 pb-1">
-            <div class="flex items-center gap-2 min-w-0">
-              <span
-                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] text-xs font-bold"
-              >
-                CT
-              </span>
-              <span class="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-                CurioTree
-              </span>
-            </div>
+            <BrandBadge />
             <button
               type="button"
               class="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"

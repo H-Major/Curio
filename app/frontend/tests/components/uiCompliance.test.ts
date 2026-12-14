@@ -1,11 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import AppShell from '@/components/layout/AppShell.vue';
+import SettingsModal from '@/components/modals/SettingsModal.vue';
 import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
+import { contrastRatio, deriveCustomAccentTokens, normalizeHexColor } from '@/lib/accentTheme';
+import { formatAppVersion } from '@/lib/appVersion';
 import { useBranchStore, useSettingsStore, useUsageStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
@@ -218,4 +224,137 @@ it('来源栏左侧返回上一层，右侧展开引文', async () => {
   await back.trigger('click');
   expect(wrapper.emitted('jump-parent')).toEqual([[source]]);
   wrapper.unmount();
+});
+
+describe('brand icon and version indicator', () => {
+  it('uses fixed green-and-white favicon.svg without theme color variables', () => {
+    const frontendRoot = resolve(__dirname, '../..');
+    const svg = readFileSync(resolve(frontendRoot, 'public/favicon.svg'), 'utf-8');
+    const html = readFileSync(resolve(frontendRoot, 'index.html'), 'utf-8');
+
+    expect(html).toContain('href="/favicon.svg"');
+    expect(svg).toContain('fill="#2F7D57"');
+    expect(svg).toContain('fill="#FFFFFF"');
+    expect(svg).not.toMatch(/var\(--|currentColor/i);
+  });
+
+  it('renders brand icon and muted version synced with package.json in desktop and mobile headers', async () => {
+    const pkg = JSON.parse(
+      readFileSync(resolve(__dirname, '../../package.json'), 'utf-8'),
+    ) as { version: string };
+    const expectedVersion = formatAppVersion(pkg.version);
+
+    expect(formatAppVersion('0.2.0')).toBe('v0.2.0');
+    expect(formatAppVersion('v0.2.0')).toBe('v0.2.0');
+
+    // 桌面侧栏左上角
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    const desktopWrapper = mount(AppShell);
+    const icon = desktopWrapper.get('[data-testid="brand-icon"]');
+    const iconSrc = icon.attributes('src') ?? '';
+    expect(
+      iconSrc === '/favicon.svg' ||
+        (iconSrc.startsWith('data:image/svg+xml') &&
+          iconSrc.includes('%232F7D57') &&
+          iconSrc.includes('%23FFFFFF')),
+    ).toBe(true);
+    const versionEl = desktopWrapper.get('[data-testid="app-version"]');
+    expect(versionEl.text()).toBe(expectedVersion);
+    expect(versionEl.classes()).toContain('text-[var(--text-muted)]');
+    desktopWrapper.unmount();
+
+    // 窄屏抽屉左上角
+    Object.defineProperty(window, 'innerWidth', { value: 640, configurable: true });
+    const mobileWrapper = mount(AppShell, {
+      props: { mobileDrawerOpen: true },
+      global: { stubs: { Teleport: true } },
+    });
+    const mobileIconSrc = mobileWrapper.get('[data-testid="brand-icon"]').attributes('src') ?? '';
+    expect(
+      mobileIconSrc === '/favicon.svg' ||
+        (mobileIconSrc.startsWith('data:image/svg+xml') &&
+          mobileIconSrc.includes('%232F7D57') &&
+          mobileIconSrc.includes('%23FFFFFF')),
+    ).toBe(true);
+    expect(mobileWrapper.get('[data-testid="app-version"]').text()).toBe(expectedVersion);
+    mobileWrapper.unmount();
+  });
+});
+
+describe('accent theme color customization', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.classList.remove('dark');
+    document.documentElement.removeAttribute('data-accent');
+    document.documentElement.removeAttribute('style');
+    setActivePinia(createPinia());
+  });
+
+  it('persists preset and custom accent colors across reload and resets to terracotta', () => {
+    const store1 = useSettingsStore();
+    expect(store1.localPrefs.accentColor).toBe('terracotta');
+
+    store1.setAccentColor('ocean');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('ocean');
+    expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
+
+    setActivePinia(createPinia());
+    const store2 = useSettingsStore();
+    expect(store2.localPrefs.accentColor).toBe('ocean');
+
+    expect(store2.setCustomAccentColor('not-a-color')).toBe(false);
+    expect(store2.setCustomAccentColor('#2563eb')).toBe(true);
+    expect(store2.localPrefs.accentColor).toBe('custom');
+    expect(store2.localPrefs.customAccentColor).toBe('#2563EB');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('custom');
+    expect(document.documentElement.style.getPropertyValue('--accent-primary')).toMatch(/^#[0-9A-F]{6}$/);
+
+    // 切换深色模式时自动重算适配深底的主题色
+    store2.setTheme('dark');
+    const darkPrimary = document.documentElement.style.getPropertyValue('--accent-primary');
+    expect(contrastRatio(darkPrimary, '#22201D')).toBeGreaterThanOrEqual(4.5);
+
+    // 恢复默认后回到陶土橙并清空内联变量覆写
+    store2.resetLocalPreferences();
+    expect(store2.localPrefs.accentColor).toBe('terracotta');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('terracotta');
+    expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
+  });
+
+  it('derives contrast-safe custom accent tokens for extreme light and dark colors', () => {
+    expect(normalizeHexColor('abc')).toBe('#AABBCC');
+    expect(normalizeHexColor(' #0d9488 ')).toBe('#0D9488');
+    expect(normalizeHexColor('#12345')).toBeNull();
+
+    // 极亮黄在浅底上自动压暗保证对比度
+    const yellowLight = deriveCustomAccentTokens('#FACC15', 'light');
+    expect(contrastRatio(yellowLight['--accent-primary'], '#FAF9F6')).toBeGreaterThanOrEqual(4.5);
+
+    // 极暗色在深底上自动提亮保证对比度
+    const darkOnDark = deriveCustomAccentTokens('#111827', 'dark');
+    expect(contrastRatio(darkOnDark['--accent-primary'], '#22201D')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('SettingsModal appearance tab lets user switch preset and custom accent colors', async () => {
+    const store = useSettingsStore();
+    const wrapper = mount(SettingsModal, {
+      props: { open: true },
+      global: { stubs: { Teleport: true } },
+    });
+
+    expect(wrapper.get('[data-testid="active-accent-label"]').text()).toBe('陶土橙');
+
+    await wrapper.get('[data-testid="accent-preset-forest"]').trigger('click');
+    expect(store.localPrefs.accentColor).toBe('forest');
+    expect(wrapper.get('[data-testid="active-accent-label"]').text()).toBe('森林绿');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('forest');
+
+    const hexInput = wrapper.get('[data-testid="custom-accent-hex"]');
+    await hexInput.setValue('#0D9488');
+    expect(store.localPrefs.accentColor).toBe('custom');
+    expect(store.localPrefs.customAccentColor).toBe('#0D9488');
+    expect(wrapper.get('[data-testid="active-accent-label"]').text()).toBe('自定义 #0D9488');
+
+    wrapper.unmount();
+  });
 });

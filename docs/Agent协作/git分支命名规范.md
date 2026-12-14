@@ -8,3 +8,11 @@
 | `release-v0.1.0` | 功能冻结后进行验收、修复缺陷和准备发布 |
 
 从 `main` 创建开发分支，功能冻结后从对应的 `dev` 分支创建同版本的 `release` 分支。验收通过后合并至 `main`，在发布提交上打标签 `v0.1.0`。
+
+## 版本号同步维护
+
+由 Coding Agent 在新建或重命名版本分支时维护网页端版本号：
+
+- 按 `阶段-v主版本.次版本.修订版本` 创建或重命名版本分支后（如 `dev-v0.1.2`、`release-v0.2.0`），立即将 `app/frontend/package.json` 的 `version` 字段同步为分支对应的版本号（不含 `v` 前缀，如 `"0.1.2"`）。
+- 网页端左上角 `CurioTree` 旁展示的版本号（如 `v0.1.2`）直接读取自 `app/frontend/package.json`，同步后自动更新，禁止在组件中硬编码版本号。
+- 合并至 `main` 或打发布标签前，核对 `app/frontend/package.json` 的 `version` 与目标版本一致。

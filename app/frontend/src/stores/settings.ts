@@ -1,6 +1,15 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient } from '@/api/transport';
+import {
+  ACCENT_PRESETS,
+  applyAccentToDom,
+  DEFAULT_ACCENT_COLOR,
+  DEFAULT_CUSTOM_ACCENT_HEX,
+  isAccentColorPreference,
+  normalizeHexColor,
+  type AccentColorPreference,
+} from '@/lib/accentTheme';
 import { clamp } from '@/lib/utils';
 import type {
   BackupRecord,
@@ -12,9 +21,12 @@ import type {
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type SendShortcut = 'enter' | 'ctrl_enter';
+export { ACCENT_PRESETS, type AccentColorPreference, type AccentPresetId } from '@/lib/accentTheme';
 
 export interface LocalUiPreferences {
   theme: ThemeMode;
+  accentColor: AccentColorPreference;
+  customAccentColor: string;
   fontSize: number;
   chatWidth: number;
   sendShortcut: SendShortcut;
@@ -40,6 +52,8 @@ export const CHAT_WIDTH_PRESETS = [
 
 export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   theme: 'system',
+  accentColor: DEFAULT_ACCENT_COLOR,
+  customAccentColor: DEFAULT_CUSTOM_ACCENT_HEX,
   fontSize: 15,
   chatWidth: 760,
   sendShortcut: 'enter',
@@ -51,11 +65,19 @@ function readLocalPrefs(): LocalUiPreferences {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_LOCAL_PREFS };
     const parsed = JSON.parse(raw) as Partial<LocalUiPreferences>;
+    const normalizedCustom =
+      typeof parsed.customAccentColor === 'string'
+        ? normalizeHexColor(parsed.customAccentColor)
+        : null;
     return {
       theme:
         parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
           ? parsed.theme
           : DEFAULT_LOCAL_PREFS.theme,
+      accentColor: isAccentColorPreference(parsed.accentColor)
+        ? parsed.accentColor
+        : DEFAULT_LOCAL_PREFS.accentColor,
+      customAccentColor: normalizedCustom ?? DEFAULT_LOCAL_PREFS.customAccentColor,
       fontSize:
         typeof parsed.fontSize === 'number' && Number.isFinite(parsed.fontSize)
           ? clamp(Math.round(parsed.fontSize), FONT_SIZE_MIN, FONT_SIZE_MAX)
@@ -106,11 +128,20 @@ export const useSettingsStore = defineStore('settings', () => {
     return 'light';
   });
 
+  const activeAccentLabel = computed<string>(() => {
+    if (localPrefs.value.accentColor === 'custom') {
+      return `自定义 ${localPrefs.value.customAccentColor}`;
+    }
+    const found = ACCENT_PRESETS.find((preset) => preset.id === localPrefs.value.accentColor);
+    return found ? found.label : ACCENT_PRESETS[0].label;
+  });
+
   function applyLocalPrefsToDom(): void {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
-    const isDark = resolvedTheme.value === 'dark';
-    root.classList.toggle('dark', isDark);
+    const mode = resolvedTheme.value;
+    root.classList.toggle('dark', mode === 'dark');
+    applyAccentToDom(root, mode, localPrefs.value.accentColor, localPrefs.value.customAccentColor);
     root.style.setProperty('--reading-font-size', `${localPrefs.value.fontSize}px`);
     root.style.setProperty('--reading-max-width', `${localPrefs.value.chatWidth}px`);
   }
@@ -139,6 +170,20 @@ export const useSettingsStore = defineStore('settings', () => {
   function setTheme(theme: ThemeMode): void {
     localPrefs.value.theme = theme;
     persistLocalPrefs();
+  }
+
+  function setAccentColor(accentColor: AccentColorPreference): void {
+    localPrefs.value.accentColor = accentColor;
+    persistLocalPrefs();
+  }
+
+  function setCustomAccentColor(rawHex: string): boolean {
+    const normalized = normalizeHexColor(rawHex);
+    if (!normalized) return false;
+    localPrefs.value.customAccentColor = normalized;
+    localPrefs.value.accentColor = 'custom';
+    persistLocalPrefs();
+    return true;
   }
 
   function setFontSize(size: number): void {
@@ -416,6 +461,7 @@ export const useSettingsStore = defineStore('settings', () => {
   return {
     localPrefs,
     resolvedTheme,
+    activeAccentLabel,
     globalSettings,
     capabilities,
     backups,
@@ -434,6 +480,8 @@ export const useSettingsStore = defineStore('settings', () => {
     effectiveEffortLabel,
     applyLocalPrefsToDom,
     setTheme,
+    setAccentColor,
+    setCustomAccentColor,
     setFontSize,
     setChatWidth,
     setSendShortcut,

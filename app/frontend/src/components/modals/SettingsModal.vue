@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import {
   ArchiveRestore,
+  Check,
   CheckCircle2,
   Cpu,
   Database,
@@ -9,6 +10,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  Pipette,
   PlugZap,
   RefreshCw,
   RotateCcw,
@@ -29,6 +31,7 @@ import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
 import { useSettingsStore } from '@/stores';
 import {
+  ACCENT_PRESETS,
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
   CHAT_WIDTH_PRESETS,
@@ -55,6 +58,7 @@ const activeTab = ref<SettingsTab>('appearance');
 
 const codexPathInput = ref('');
 const acpPathInput = ref('');
+const customAccentHexInput = ref(settingsStore.localPrefs.customAccentColor);
 const restoreCandidate = ref<BackupRecord | null>(null);
 
 const navItems: Array<{ id: SettingsTab; label: string }> = [
@@ -77,10 +81,40 @@ watch(
     if (isOpen) {
       codexPathInput.value = settingsStore.globalSettings.codex_path;
       acpPathInput.value = settingsStore.globalSettings.acp_adapter_path;
+      customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
       void settingsStore.loadBackups();
     }
   },
 );
+
+watch(
+  () => settingsStore.localPrefs.customAccentColor,
+  (hex) => {
+    if (customAccentHexInput.value.trim().toUpperCase() !== hex) {
+      customAccentHexInput.value = hex;
+    }
+  },
+);
+
+function handleColorPickerInput(event: Event) {
+  const value = (event.target as HTMLInputElement).value;
+  const upper = value.toUpperCase();
+  customAccentHexInput.value = upper;
+  settingsStore.setCustomAccentColor(upper);
+}
+
+function handleCustomHexInput(value: string) {
+  customAccentHexInput.value = value;
+  const trimmed = value.trim();
+  if (/^#?[0-9a-fA-F]{6}$/.test(trimmed)) {
+    settingsStore.setCustomAccentColor(trimmed);
+  }
+}
+
+function handleCustomHexCommit() {
+  settingsStore.setCustomAccentColor(customAccentHexInput.value);
+  customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
+}
 
 const connectionBadge = computed(() => {
   const status = settingsStore.capabilities?.connection_status;
@@ -143,7 +177,7 @@ async function handleResetModelSettings() {
 
 function handleResetLocalPrefs() {
   settingsStore.resetLocalPreferences();
-  pushToast('已恢复外观、字号、宽度与输入默认偏好', { variant: 'success' });
+  pushToast('已恢复外观、主题色、字号、宽度与输入默认偏好', { variant: 'success' });
 }
 
 async function handleCreateBackup() {
@@ -228,6 +262,92 @@ async function handleConfirmRestore() {
                 {{ opt.label }}
               </button>
             </div>
+          </div>
+
+          <Separator />
+
+          <!-- 主题色（6 组纸感预设 + 自定义色值） -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">主题色</h3>
+              <span
+                class="text-xs font-medium text-[var(--accent-primary)]"
+                data-testid="active-accent-label"
+              >
+                {{ settingsStore.activeAccentLabel }}
+              </span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <button
+                v-for="preset in ACCENT_PRESETS"
+                :key="preset.id"
+                type="button"
+                :data-testid="`accent-preset-${preset.id}`"
+                :aria-pressed="settingsStore.localPrefs.accentColor === preset.id"
+                class="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border px-2.5 py-2 text-xs font-medium transition-colors"
+                :class="
+                  settingsStore.localPrefs.accentColor === preset.id
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                "
+                @click="settingsStore.setAccentColor(preset.id)"
+              >
+                <span class="flex items-center gap-2 truncate">
+                  <span
+                    :data-accent-swatch="preset.id"
+                    class="inline-block h-3.5 w-3.5 shrink-0 rounded-full bg-[var(--accent-primary)] ring-1 ring-inset ring-black/10"
+                    aria-hidden="true"
+                  />
+                  <span class="truncate">{{ preset.label }}</span>
+                </span>
+                <Check
+                  v-if="settingsStore.localPrefs.accentColor === preset.id"
+                  :size="13"
+                  :stroke-width="2"
+                  class="shrink-0"
+                />
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-0.5">
+              <label
+                class="inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border px-2.5 py-1.5 text-xs font-medium transition-colors"
+                :class="
+                  settingsStore.localPrefs.accentColor === 'custom'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                "
+              >
+                <Pipette :size="13" :stroke-width="1.75" />
+                <span>自定义</span>
+                <span
+                  class="relative inline-flex h-4 w-4 shrink-0 overflow-hidden rounded-full ring-1 ring-inset ring-black/15"
+                  :style="{ backgroundColor: settingsStore.localPrefs.customAccentColor }"
+                >
+                  <input
+                    type="color"
+                    aria-label="选择自定义主题色"
+                    data-testid="custom-accent-picker"
+                    :value="settingsStore.localPrefs.customAccentColor"
+                    class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    @input="handleColorPickerInput"
+                  />
+                </span>
+              </label>
+              <Input
+                type="text"
+                class="h-8 w-28 font-mono text-xs uppercase"
+                aria-label="自定义主题色十六进制色值"
+                data-testid="custom-accent-hex"
+                placeholder="十六进制色值"
+                :model-value="customAccentHexInput"
+                @update:model-value="handleCustomHexInput"
+                @blur="handleCustomHexCommit"
+                @keydown.enter.prevent="handleCustomHexCommit"
+              />
+            </div>
+            <p class="text-[11px] text-[var(--text-muted)]">
+              同步应用于主操作按钮、分支高亮与原文锚点下划线，并自动适配浅/深色对比度；品牌图标配色保持不变。
+            </p>
           </div>
 
           <Separator />
@@ -323,7 +443,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              恢复外观、阅读字号、对话宽度与快捷键为默认值（不影响学习数据）。
+              恢复外观、主题色、阅读字号、对话宽度与快捷键为默认值（不影响学习数据）。
             </p>
             <Button variant="outline" size="xs" @click="handleResetLocalPrefs">
               <RotateCcw :size="13" :stroke-width="1.75" />
