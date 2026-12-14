@@ -11,7 +11,15 @@ const usageStore = useUsageStore();
 const RING_RADIUS = 6;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-const percent = computed<number | null>(() => usageStore.getContextRemaining(props.branchId));
+const reading = computed(() =>
+  props.branchId ? usageStore.contextByBranch[props.branchId] : undefined,
+);
+const percent = computed(
+  () => reading.value?.remaining_percent ?? reading.value?.last_remaining_percent ?? null,
+);
+const historical = computed(
+  () => reading.value?.remaining_percent == null && percent.value !== null,
+);
 
 const level = computed<'unavailable' | 'danger' | 'warning' | 'normal'>(() => {
   const val = percent.value;
@@ -59,7 +67,9 @@ const pillClass = computed<string>(() => {
     :title="
       percent === null
         ? '当前分支上下文剩余：暂不可用'
-        : `当前分支上下文剩余 ${roundedPercent}%`
+        : historical
+          ? '上次会话的实测剩余量，等待当前会话上报'
+          : `当前分支上下文剩余 ${roundedPercent}%`
     "
   >
     <!-- 环形微缩进度圈（与底部 5h/Week 水平胶囊进度条视觉区分） -->
@@ -115,7 +125,7 @@ const pillClass = computed<string>(() => {
       />
     </svg>
 
-    <span>上下文</span>
+    <span>{{ historical ? '上次上下文' : '上下文' }}</span>
     <span class="tabular-nums" data-testid="context-remaining-value">
       {{ percent === null ? '暂不可用' : `${roundedPercent}%` }}
     </span>

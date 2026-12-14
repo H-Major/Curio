@@ -38,6 +38,23 @@ class Sessions:
         self.context[b] = {"seq": 0, "remaining_percent": None, "generation": gen}
         self.push(b)
 
+    def snapshot(self, d, b):
+        d.get("branches", b)
+        gen = generation(d, b)
+        if b not in self.context:
+            last = d.value(
+                "select last_remaining_percent from sessions where branch_id=? and generation=?",
+                b,
+                gen,
+            )
+            self.context[b] = {
+                "generation": gen,
+                "seq": 0,
+                "remaining_percent": None,
+                "last_remaining_percent": last,
+            }
+        return self.usage(b, gen)
+
     def usage(self, b, gen):
         ctx = self.context.get(b, {})
         return {
@@ -45,6 +62,9 @@ class Sessions:
             "generation": gen,
             "context": {
                 "seq": ctx.get("seq", 0),
+                "last_remaining_percent": ctx.get("last_remaining_percent")
+                if ctx.get("generation") == gen
+                else None,
                 "remaining_percent": ctx.get("remaining_percent")
                 if ctx.get("generation") == gen
                 else None,
@@ -58,15 +78,12 @@ class Sessions:
         )
 
     def update_context(self, b, sid, used, size):
-        if self.live.get(b) != sid:
+        if self.live.get(b) != sid or not size or size < 0 or used is None or used < 0:
             return
         ctx = self.context[b]
         ctx["seq"] += 1
-        ctx["remaining_percent"] = (
-            round(max(0, min(100, (1 - used / size) * 100)))
-            if size and used is not None
-            else None
-        )
+        ctx["remaining_percent"] = round(max(0, min(100, (1 - used / size) * 100)))
+        ctx["last_remaining_percent"] = ctx["remaining_percent"]
         self.push(b)
 
     def update_quota(self, pool, h, w):

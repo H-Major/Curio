@@ -39,6 +39,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg)
 
+    refresh_requested = asyncio.Event()
+
     @asynccontextmanager
     async def lifespan(app):
         await asyncio.to_thread(migrate, cfg.path)
@@ -48,7 +50,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
         async def refresh_quota():
             while True:
-                await asyncio.sleep(60)
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(refresh_requested.wait(), 60)
+                refresh_requested.clear()
                 if jobs.listeners and not jobs.stopping:
                     await provider.refresh()
 
@@ -277,12 +281,11 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)
     async def usage(id: str):
-        def read(d):
-            d.get("branches", id)
-            return jobs.sessions.usage(id, records.generation(d, id))
-
-        await provider.refresh()
-        return await db.read(read)
+        if jobs.listeners:
+            refresh_requested.set()
+        else:
+            await provider.refresh()
+        return await db.read(jobs.sessions.snapshot, id)
 
     @router.get("/trees/{id}/export", response_model=c.TreeExportPayload)
     async def download(id: str):
@@ -346,7 +349,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                 if msg.type == "subscribe":
                     ids.update(msg.branch_ids)
                     q.put_nowait({"type": "subscribed", "branch_ids": sorted(ids)})
-                    await provider.refresh()
+                    refresh_requested.set()
                 else:
                     ids.difference_update(msg.branch_ids)
                     jobs.disconnect()

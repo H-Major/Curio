@@ -333,6 +333,7 @@ export interface CapabilitiesResponse {
 }
 
 export interface ContextUsage {
+  last_remaining_percent?: number | null;
   seq: number;
   remaining_percent: number | null;
 }

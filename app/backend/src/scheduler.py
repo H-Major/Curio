@@ -322,6 +322,9 @@ class Scheduler:
             if r["cancelled_by_user"]:
                 status = "cancelled"
             final = dict(r, status=status)
+            final["remaining_percent"] = self.sessions.context.get(b, {}).get(
+                "remaining_percent"
+            )
             self.tick(final)
             await self.db.transact(cmd.finish, final)
             self.jobs.pop(i, None)

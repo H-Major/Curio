@@ -308,6 +308,10 @@ export const useRunStore = defineStore('run', () => {
     }
     if (!unsubState) {
       unsubState = ws.onStateChange((next) => {
+        if (next === 'connected' && wsState.value === 'reconnecting') {
+          // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。
+          useUsageStore().resetAll();
+        }
         wsState.value = next;
       });
     }

@@ -4,6 +4,7 @@ import { getApiClient } from '@/api/transport';
 import type { UsageSnapshot } from '@/types/api';
 
 interface BranchContextEntry {
+  last_remaining_percent?: number | null;
   generation: number;
   seq: number;
   remaining_percent: number | null;
@@ -37,6 +38,7 @@ export const useUsageStore = defineStore('usage', () => {
         generation: snapshot.generation,
         seq: snapshot.context.seq,
         remaining_percent: snapshot.context.remaining_percent,
+        last_remaining_percent: snapshot.context.last_remaining_percent,
       };
     }
 

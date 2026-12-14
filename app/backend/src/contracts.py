@@ -327,6 +327,7 @@ class CapabilitiesResponse(Contract):
 
 
 class ContextUsage(Contract):
+    last_remaining_percent: int | None = None
     seq: int
     remaining_percent: int | None
 
