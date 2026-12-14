@@ -1,6 +1,7 @@
 """Normalization v1: follow frontend markdown.ts and textModel.ts DOM traversal."""
 
 import re
+from collections.abc import Callable
 from html.parser import HTMLParser
 from uuid import uuid4
 
@@ -91,7 +92,7 @@ def _looks_like_bare_bracket_math(expr: str) -> bool:
     return has_latex_cmd or ((has_braced_script or has_simple_script) and has_math_op)
 
 
-def _extract_bare_bracket_math(source: str, token: str) -> str:
+def _extract_bare_bracket_math(source: str, register: Callable[[str], str]) -> str:
     out: list[str] = []
     cursor = 0
     i = 0
@@ -103,7 +104,9 @@ def _extract_bare_bracket_math(source: str, token: str) -> str:
             continue
 
         prev_char = source[i - 1] if i > 0 else ""
-        if prev_char in ("\\", "!") or (prev_char and re.match(r"[A-Za-z0-9_]", prev_char)):
+        if prev_char in ("\\", "!") or (
+            prev_char and re.match(r"[A-Za-z0-9_]", prev_char)
+        ):
             i += 1
             continue
 
@@ -154,7 +157,10 @@ def _extract_bare_bracket_math(source: str, token: str) -> str:
             i += 1
             continue
 
-        standalone = _is_standalone_on_lines(source, i, close_idx + 1) or ("\n" in trimmed)
+        standalone = _is_standalone_on_lines(source, i, close_idx + 1) or (
+            "\n" in trimmed
+        )
+        token = register(inner)
         out.append(source[cursor:i])
         out.append(f"\n\n{token}\n\n" if standalone else token)
         i = close_idx + 1
@@ -164,12 +170,23 @@ def _extract_bare_bracket_math(source: str, token: str) -> str:
     return "".join(out)
 
 
-def render(raw: str) -> str:
+def render(raw: str, sources: list[str]) -> str:
     # Keep Markdown delimiters around excluded regions intact until after parsing.
     token = "CURIO" + uuid4().hex
-    block = "\n\n" + token + "\n\n"
+
+    def register(source: str) -> str:
+        sources.append(source)
+        return f"{token}SRC{len(sources) - 1}END"
+
+    def block(source: str) -> str:
+        return "\n\n" + register(source) + "\n\n"
+
     text = raw.replace("\r\n", "\n").replace("\r", "\n")
-    text = re.sub(r"```[a-zA-Z0-9_-]*[ \t]*\n[\s\S]*?```", block, text)
+    text = re.sub(
+        r"```[a-zA-Z0-9_-]*[ \t]*\n([\s\S]*?)```",
+        lambda m: block(m[1].removesuffix("\n")),
+        text,
+    )
     codes = []
 
     def protect(match):
@@ -177,7 +194,7 @@ def render(raw: str) -> str:
         return f"{token}CODE{len(codes) - 1}END"
 
     text = re.sub(r"(``+)([^\n]+?)\1|`([^`\n]+)`", protect, text)
-    text = re.sub(r"\$\$[\s\S]+?\$\$", block, text)
+    text = re.sub(r"\$\$([\s\S]+?)\$\$", lambda m: block(m[1]), text)
 
     def replace_latex_bracket(m):
         lead, expr = m[1], m[2]
@@ -186,7 +203,7 @@ def render(raw: str) -> str:
         start = m.start() + len(lead)
         end = m.end()
         standalone = _is_standalone_on_lines(text, start, end) or ("\n" in expr)
-        return f"{lead}\n\n{token}\n\n" if standalone else f"{lead}{token}"
+        return lead + (block(expr) if standalone else register(expr))
 
     text = re.sub(r"(^|[^\\])\\\[([\s\S]+?)\\\]", replace_latex_bracket, text)
 
@@ -194,20 +211,25 @@ def render(raw: str) -> str:
         lead, expr = m[1], m[2]
         if re.search(r"\n\s*\n", expr):
             return m[0]
-        return f"{lead}{token}"
+        return lead + register(expr)
 
     text = re.sub(r"(^|[^\\])\\\(([\s\S]+?)\\\)", replace_latex_paren, text)
     text = re.sub(
-        r"(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$)", lambda m: m[1] + token, text
+        r"(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$)",
+        lambda m: m[1] + register(m[2]),
+        text,
     )
-    text = _extract_bare_bracket_math(text, token)
+    text = _extract_bare_bracket_math(text, register)
     text = re.sub(token + r"CODE(\d+)END", lambda m: codes[int(m[1])], text)
-    return MD.render(text).replace(token, "<img>")
+    return re.sub(token + r"SRC(\d+)END", r'<img data-src="\1">', MD.render(text))
 
 
 class Selectable(HTMLParser):
-    def __init__(self):
+    def __init__(self, sources: list[str]):
         super().__init__()
+        self.sources = sources
+        self.regions: list[str] = []
+        self.pre: list[str] = []
         self.parts: list[str] = []
         self.boundaries: set[int] = set()
         self.codepoints = 0
@@ -222,7 +244,10 @@ class Selectable(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in ("pre", "img"):
             self.boundaries.add(self.codepoints)
-            self.in_pre = tag == "pre"
+            if tag == "pre":
+                self.in_pre = True
+            elif (idx := dict(attrs).get("data-src")) is not None:
+                self.regions.append(self.sources[int(idx)])
         elif tag == "br" and self.parts:
             self.append("\n")
         elif tag in BLOCKS and self.parts:
@@ -233,14 +258,17 @@ class Selectable(HTMLParser):
     def handle_endtag(self, tag):
         self.stack.pop()
         if tag == "pre":
+            self.regions.append("".join(self.pre))
+            self.pre.clear()
             self.in_pre = False
         if tag in BLOCKS and self.parts:
             self.pending_break = True
 
     def handle_data(self, data):
-        if self.in_pre or (
-            "\n" in data and self.stack[-1] in BLOCKS and not data.strip(" \t\r\n")
-        ):
+        if self.in_pre:
+            self.pre.append(data)
+            return
+        if "\n" in data and self.stack[-1] in BLOCKS and not data.strip(" \t\r\n"):
             return
         if self.pending_break:
             if not self.parts[-1].endswith("\n"):
@@ -249,12 +277,24 @@ class Selectable(HTMLParser):
         self.append(data)
 
 
-def selectable(raw: str) -> tuple[str, set[int]]:
-    model = Selectable()
-    model.feed(render(raw))
+def selectable(raw: str, *, rich: bool = True) -> tuple[str, set[int]]:
+    sources: list[str] = []
+    model = Selectable(sources)
+    model.feed(render(raw, sources))
     model.close()
+    # Keep every original v1 coordinate stable, including anchors on repeated
+    # text after a formula. Each source occupies an independent suffix range.
+    if rich:
+        for source in model.regions:
+            if not source:
+                continue
+            if model.codepoints:
+                model.boundaries.add(model.codepoints)
+                model.append("\n")
+                model.boundaries.add(model.codepoints)
+            model.append(source)
     return "".join(model.parts), model.boundaries
 
 
 def normalize(raw: str) -> str:
-    return selectable(raw)[0]
+    return selectable(raw, rich=False)[0]

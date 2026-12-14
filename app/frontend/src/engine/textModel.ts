@@ -3,11 +3,11 @@
  * 不依赖 Vue / Pinia，严格遵守 normalization_version = 1 规则：
  * - 统一换行符为 LF (\n)
  * - 块级元素间以单个换行分隔
- * - 跳过代码块、公式、图表等不可选区域（data-non-selectable="true"）
+ * - 普通正文偏移不变，代码、公式和图表源码按 DOM 顺序追加为独立区间
  * - 左闭右开 Unicode 码点区间 [start, end)
  */
 
-import { stripMathBlocksForPlainText } from './markdown';
+import { renderMarkdownSync, stripMathBlocksForPlainText } from './markdown';
 
 export const NORMALIZATION_VERSION = 1;
 
@@ -27,8 +27,11 @@ export interface SelectableTextModel {
   entries: CodePointTextEntry[];
 }
 
+export const REGION_SELECTOR =
+  'pre, .curio-math-inline, .curio-math-block, .curio-mermaid-block, .curio-fallback-inline';
+
 export const NON_SELECTABLE_SELECTOR =
-  '[data-non-selectable="true"], pre, .curio-code-block, .curio-math-block, .curio-math-inline, .curio-mermaid-block, .curio-fallback-block, .curio-fallback-inline, .curio-anchor-badge, .katex';
+  '[data-non-selectable="true"], .curio-code-header, .curio-fallback-label, .curio-anchor-badge, .curio-source-toggle';
 
 const BLOCK_TAG_NAMES = new Set([
   'ADDRESS',
@@ -144,7 +147,7 @@ export function normalizeLineEndings(text: string): string {
 }
 
 /**
- * 判断 DOM 节点是否位于不可选区（代码块、公式、图表、角标等）内
+ * 判断 DOM 节点是否位于不可选区（语言栏、角标等）内
  */
 export function isInsideNonSelectable(node: Node | null, root: Element): boolean {
   let current: Node | null = node;
@@ -167,6 +170,7 @@ export function isInsideNonSelectable(node: Node | null, root: Element): boolean
  * 从渲染后的消息 DOM 容器构建可选纯文本模型及精确的 Text 节点 <-> Unicode 码点映射
  */
 export function buildSelectableTextModel(root: Element): SelectableTextModel {
+  const regions: Element[] = [];
   const pieces: string[] = [];
   const entries: CodePointTextEntry[] = [];
   let cpCursor = 0;
@@ -188,6 +192,17 @@ export function buildSelectableTextModel(root: Element): SelectableTextModel {
         el.getAttribute('data-non-selectable') === 'true' ||
         el.matches(NON_SELECTABLE_SELECTOR)
       ) {
+        return;
+      }
+
+      if (el.matches(REGION_SELECTOR)) {
+        regions.push(el.querySelector(':scope > .curio-source') ?? el);
+        return;
+      }
+      // Skip the wrapper too, matching the original v1 paragraph boundaries.
+      if (el.matches('.curio-code-block, .curio-fallback-block')) {
+        const pre = el.querySelector('pre');
+        if (pre) regions.push(pre);
         return;
       }
 
@@ -277,6 +292,23 @@ export function buildSelectableTextModel(root: Element): SelectableTextModel {
 
   visit(root);
 
+  // Shiki splits lines and tokens into spans. Preserve every source newline,
+  // including standalone whitespace nodes, without counting labels or badges.
+  for (const region of regions) {
+    const walker = root.ownerDocument.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+    let first = true;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.nodeValue || isInsideNonSelectable(node, region)) continue;
+      if (first && cpCursor) {
+        pieces.push('\n');
+        cpCursor++;
+      }
+      first = false;
+      pendingBlockBreak = false;
+      visit(node);
+    }
+  }
+
   const normalizedText = pieces.join('');
   return {
     normalizedText,
@@ -316,4 +348,11 @@ export function extractPlainTextFromMarkdown(markdown: string): string {
     .filter((line) => line.length > 0 && !/^[-*_]{3,}$/.test(line));
 
   return lines.join('\n');
+}
+
+/** Mock API uses the same sanitized DOM as the real selection engine. */
+export function anchorTextFromMarkdown(raw: string): string {
+  const root = document.createElement('div');
+  root.innerHTML = renderMarkdownSync(raw).html;
+  return buildSelectableTextModel(root).normalizedText;
 }

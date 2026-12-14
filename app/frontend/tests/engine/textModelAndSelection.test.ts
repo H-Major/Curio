@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyHighlightsToDom,
+  renderMarkdownAsync,
+  renderMarkdownSync,
   buildSelectableTextModel,
   codePointLength,
   codePointOffsetToUtf16Offset,
@@ -120,7 +123,7 @@ describe('textModel & selection engine', () => {
     msg2.remove();
   });
 
-  it('rejects selections inside or crossing code blocks, math formulas, and mermaid diagrams', () => {
+  it('respects explicitly disabled legacy regions', () => {
     const root = createContainer(
       [
         '<p>前置普通文本</p>',
@@ -157,6 +160,60 @@ describe('textModel & selection engine', () => {
     expect(rCrossCode.valid).toBe(false);
     if (!rCrossCode.valid) expect(rCrossCode.reason).toBe('non_selectable');
 
+    root.remove();
+  });
+
+  it('keeps v1 offsets and source selections stable across Shiki, KaTeX and SVG rendering', async () => {
+    const md = '前🌱$x^2$后\n\n```ts\nlet a = 1;\nfoo()\n```\n\n```mermaid\ngraph TD\nA-->B\n```\n\n末';
+    const expected = '前🌱后\n末\nx^2\nlet a = 1;\nfoo()\ngraph TD\nA-->B';
+    const root = createContainer(renderMarkdownSync(md).html);
+    expect(buildSelectableTextModel(root).normalizedText).toBe(expected);
+    root.innerHTML = (await renderMarkdownAsync(md, {
+      mermaidRenderer: async () => '<svg><text>label</text></svg>',
+    })).html;
+    expect(buildSelectableTextModel(root).normalizedText).toBe(expected);
+    const range = document.createRange();
+    for (const [selector, quote] of [
+      ['.curio-math-inline .curio-visual', 'x^2'],
+      ['.curio-mermaid-block text', 'graph TD\nA-->B'],
+      ['.curio-code-block .line:last-child', 'foo()'],
+    ]) {
+      range.selectNodeContents(root.querySelector(selector)!);
+      const result = extractAnchorFromRange(range, root, 'v');
+      if (!result.valid) throw Error(result.message);
+      expect(result.anchor.exact_text).toBe(quote);
+      expect(result.anchor.start_offset).toBe(Array.from(expected.slice(0, expected.indexOf(quote))).length);
+      const report = applyHighlightsToDom(root, [{
+        ...result.anchor, id: 'a', child_branch_id: 'b', child_branch_title: '解释', created_at: '',
+      }], { flashAnchorId: 'a' });
+      expect(report.flashElement?.closest('[hidden]')).toBeNull();
+      expect(buildSelectableTextModel(root).normalizedText).toBe(expected);
+    }
+    const source = root.querySelector('.curio-mermaid-block .curio-source')!.firstChild!;
+    range.setStart(source, 9);
+    range.setEnd(source, 14);
+    expect(extractAnchorFromRange(range, root, 'v')).toMatchObject({ anchor: { exact_text: 'A-->B' } });
+    const partial = extractAnchorFromRange(range, root, 'v');
+    if (!partial.valid) throw Error(partial.message);
+    const jump = applyHighlightsToDom(root, [{
+      ...partial.anchor, id: 'p', child_branch_id: 'b', child_branch_title: '局部', created_at: '',
+    }], { flashAnchorId: 'p' });
+    expect(jump.flashElement?.textContent).toBe('A-->B');
+    expect(jump.flashElement?.closest('[hidden]')).toBeNull();
+    range.selectNodeContents(root.querySelector('.curio-mermaid-block .curio-source')!);
+    range.setStart(root.querySelector('p')!.firstChild!, 0);
+    expect(extractAnchorFromRange(range, root, 'v')).toMatchObject({ reason: 'non_selectable' });
+    root.remove();
+  });
+
+  it('preserves exact fallback source, indentation, repeated text and Unicode', () => {
+    const md = '甲 $x$ 乙 $x$ 丙\n\n```py\n  🌱x\n\n  🌱x\n```';
+    const root = createContainer(renderMarkdownSync(md, { maxCodeBlocks: 0, maxMathBlocks: 0 }).html);
+    const model = buildSelectableTextModel(root);
+    expect(model.normalizedText).toBe('甲  乙  丙\nx\nx\n  🌱x\n\n  🌱x');
+    const range = document.createRange();
+    range.selectNodeContents(root.querySelectorAll('code')[1]);
+    expect(extractAnchorFromRange(range, root, 'v')).toMatchObject({ anchor: { start_offset: 10, exact_text: 'x' } });
     root.remove();
   });
 });

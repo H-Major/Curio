@@ -797,3 +797,76 @@ def test_per_request_response_verbosity_overrides(ui):
     ui.wait(f"runs/{regen['run_id']}")
     assert "简洁" in ui.agent.calls[-1][-1]
     assert ui.get("settings")["response_verbosity"] == "balanced"
+
+
+def test_rich_selection_upgrade_and_child_drafts(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    cfg = Settings(data=tmp_path)
+    raw = "前🌱$x^2$后\n\n```ts\nlet a = 1;\nfoo()\n```\n\n```mermaid\ngraph TD\nA-->B\n```\n\n末"
+    expected = "前🌱后\n末\nx^2\nlet a = 1;\nfoo()\ngraph TD\nA-->B"
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        ui.agent.response = raw
+        b = ui.root()
+        v = ui.ask(b, "演示")["answer_version_id"]
+        assert ui.get("versions/" + v)["version"]["normalized_text"] == expected
+
+        def anchor(start, quote):
+            return {
+                "message_version_id": v,
+                "normalization_version": 1,
+                "start_offset": start,
+                "end_offset": start + len(quote),
+                "exact_text": quote,
+                "prefix": "",
+                "suffix": "",
+            }
+
+        def create_child(ui, a):
+            response = ui.post(
+                f"branches/{b}/children",
+                dict(
+                    **COMBO,
+                    question="解释",
+                    title="解释",
+                    revision=ui.branch(b)["revision"],
+                    anchor=a,
+                ),
+            )
+            req = ui.wait("requests/" + response["request_id"])
+            assert req["status"] == "ready"
+            ui.wait("runs/" + req["run_id"])
+            return req["branch_id"]
+
+        old = create_child(ui, anchor(4, "末"))
+
+    with closing(sqlite3.connect(cfg.path)) as conn, conn:
+        ddl = conn.execute(
+            "select sql from sqlite_master where name='immutable_message_versions'"
+        ).fetchone()[0]
+        conn.execute("drop trigger immutable_message_versions")
+        conn.execute(
+            "update message_versions set normalized_text=? where id=?",
+            ("前🌱后\n末", v),
+        )
+        conn.execute(ddl)
+        conn.execute("update alembic_version set version_num='0005'")
+
+    with Browser(tmp_path) as ui:
+        assert ui.branch(old)["source"]["anchor"]["start_offset"] == 4
+        assert ui.get("versions/" + v)["version"]["normalized_text"] == expected
+        for bad in (anchor(1, "🌱后"), anchor(6, "x^2\nlet"), anchor(6, "foo()")):
+            res = ui.http.post(
+                f"branches/{b}/drafts", json={"kind": "child", "anchor": bad}
+            )
+            assert res.status_code == 422 and res.json()["code"] == "INVALID_ANCHOR"
+        for quote in ("x^2", "1;\nfoo()", "A-->B"):
+            a = anchor(expected.index(quote), quote)
+            draft = ui.http.post(
+                f"branches/{b}/drafts", json={"kind": "child", "anchor": a}
+            )
+            assert draft.raise_for_status().json()["anchor"]["exact_text"] == quote
+            child = create_child(ui, a)
+            assert ui.branch(child)["source"]["anchor"]["exact_text"] == quote

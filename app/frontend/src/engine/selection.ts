@@ -3,6 +3,7 @@ import {
   type CodePointTextEntry,
   NORMALIZATION_VERSION,
   NON_SELECTABLE_SELECTOR,
+  REGION_SELECTOR,
   type SelectableTextModel,
   buildSelectableTextModel,
   isInsideNonSelectable,
@@ -33,7 +34,7 @@ function isDescendantOrSelf(node: Node, root: Element): boolean {
 }
 
 /**
- * 检查 Range 是否触及或跨越了任意不可选区域（代码块、公式、图表、角标等）
+ * 检查 Range 是否触及或跨越了任意不可选区域（语言栏、角标等）
  */
 function rangeIntersectsNonSelectable(range: Range, root: Element): boolean {
   if (
@@ -177,16 +178,30 @@ export function extractAnchorFromRange(
     return {
       valid: false,
       reason: 'cross_message',
-      message: '不支持跨消息划词，请在单条已完成回答内选择普通文本。',
+      message: '不支持跨消息划词，请在单条已完成回答内选择内容。',
     };
   }
 
-  if (rangeIntersectsNonSelectable(range, root)) {
+  const elementOf = (node: Node) => node.nodeType === 1 ? node as Element : node.parentElement;
+  const start = elementOf(range.startContainer);
+  const region = start?.closest(REGION_SELECTOR);
+  const crossesRegion = region !== elementOf(range.endContainer)?.closest(REGION_SELECTOR) ||
+    (!region && Array.from(root.querySelectorAll(REGION_SELECTOR)).some(el => range.intersectsNode(el)));
+  if (crossesRegion || rangeIntersectsNonSelectable(range, root)) {
     return {
       valid: false,
       reason: 'non_selectable',
-      message: '首版不支持在代码块、数学公式或图表区域划词创建子分支。',
+      message: '请在同一正文区域、代码块、公式或图表内划选，避开按钮和角标。',
     };
+  }
+
+  // Visual glyphs can be reordered or duplicated. Partial selection uses source view.
+  const visual = start?.closest('.curio-visual');
+  if (visual && visual.contains(range.endContainer)) {
+    const source = region?.querySelector('.curio-source');
+    if (!source) return { valid: false, reason: 'unmappable', message: '未找到源码。' };
+    range = root.ownerDocument.createRange();
+    range.selectNodeContents(source);
   }
 
   const model = buildSelectableTextModel(root);

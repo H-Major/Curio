@@ -20,7 +20,7 @@ foreach ($port in 8000, 5173) {
 }
 
 $previous = @{}
-foreach ($key in 'Path','UV_PROJECT_ENVIRONMENT','CURIOTREE_PROVIDER','CURIOTREE_PORT','VITE_USE_MOCK','VITE_API_BASE_URL') {
+foreach ($key in 'Path','UV_PROJECT_ENVIRONMENT','CURIOTREE_PROVIDER','CURIOTREE_PORT','CURIOTREE_LAN_ADDRESSES') {
     $previous[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 $api = $null
@@ -30,8 +30,8 @@ try {
     $env:UV_PROJECT_ENVIRONMENT = "$backend\.venv"
     $env:CURIOTREE_PROVIDER = $Provider.ToLowerInvariant()
     $env:CURIOTREE_PORT = '8000'
-    $env:VITE_USE_MOCK = 'false'
-    $env:VITE_API_BASE_URL = 'http://127.0.0.1:5173/api/v1'
+    $env:CURIOTREE_LAN_ADDRESSES = & $node "$frontend\dev-server.mjs" --addresses
+    if ($LASTEXITCODE -ne 0) { throw 'Unable to detect network addresses.' }
     Write-Host "Starting CurioTree ($Provider)..."
     $api = Start-Process -FilePath $uv -WorkingDirectory $backend -NoNewWindow -PassThru -ArgumentList 'run --locked python src/main.py --reload'
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
@@ -44,8 +44,7 @@ try {
         } catch { Start-Sleep -Milliseconds 300 }
     }
 
-    $ui = Start-Process -FilePath $node -WorkingDirectory $frontend -NoNewWindow -PassThru -ArgumentList 'node_modules/vite/bin/vite.js --strictPort'
-    Write-Host 'Open http://127.0.0.1:5173 when Vite is ready. Press Ctrl+C to stop both services.'
+    $ui = Start-Process -FilePath $node -WorkingDirectory $frontend -NoNewWindow -PassThru -ArgumentList 'dev-server.mjs'
     while (!$api.HasExited -and !$ui.HasExited) { Start-Sleep -Milliseconds 400 }
     if ($api.HasExited -and $api.ExitCode -ne 0) { throw "Backend exited with code $($api.ExitCode)." }
     if ($ui.HasExited -and $ui.ExitCode -ne 0) { throw "Vite exited with code $($ui.ExitCode)." }

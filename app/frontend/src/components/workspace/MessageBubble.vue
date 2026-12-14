@@ -19,6 +19,7 @@ import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import {
   ThrottledRenderController,
   applyHighlightsToDom,
+  setSourceVisible,
   extractAnchorFromRange,
   parseAttachmentCitationHref,
   resolveEffectivePreviewKind,
@@ -447,6 +448,29 @@ async function handleCitationClick(
 function handleContentClick(event: MouseEvent) {
   const target = event.target as HTMLElement | null;
   if (!target) return;
+
+  const toggle = target.closest('.curio-source-toggle');
+  if (toggle) {
+    const source = toggle.previousElementSibling;
+    if (source instanceof HTMLElement) setSourceVisible(source, source.hidden);
+    return;
+  }
+
+  // Dragging over a link must not navigate away from the new selection.
+  if (window.getSelection()?.isCollapsed === false) {
+    event.preventDefault();
+    return;
+  }
+  const visual = target.closest('.curio-visual');
+  if (visual && !visual.hasAttribute('data-anchor-ids') && canSelectTextForBranch.value) {
+    const range = document.createRange();
+    range.selectNodeContents(visual);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    handleSelectionCheck();
+    return;
+  }
 
   // 1. 优先拦截回答内合法 Markdown 附件引用 #ct-file/{attachment_id}
   const citationLink = target.closest('a[data-ct-file-href]') as HTMLAnchorElement | null;

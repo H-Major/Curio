@@ -1,7 +1,7 @@
 import {
   NORMALIZATION_VERSION,
   codePointLength,
-  extractPlainTextFromMarkdown,
+  anchorTextFromMarkdown,
   sliceByCodePoints,
   utf16OffsetToCodePointOffset,
 } from '@/engine/textModel';
@@ -150,7 +150,7 @@ function makeVersion(params: {
     role: 'assistant',
     version_index: params.version_index,
     raw_text: params.raw_text,
-    normalized_text: extractPlainTextFromMarkdown(params.raw_text),
+    normalized_text: anchorTextFromMarkdown(params.raw_text),
     normalization_version: NORMALIZATION_VERSION,
     model: params.model,
     effort: params.effort,
