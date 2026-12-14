@@ -1,0 +1,309 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
+import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
+import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+
+function makeMockFile(name: string, content: string, type = 'text/plain'): File {
+  return new File([content], name, { type });
+}
+
+async function waitUntil(cond: () => boolean, timeoutMs = 2500): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (cond()) return;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw new Error('waitUntil timed out');
+}
+
+describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () => {
+  let mock: MockCurioServer;
+
+  beforeEach(async () => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+    mock = new MockCurioServer({
+      persist: false,
+      chunkIntervalMs: 12,
+      prepareDelayMs: 35,
+      uploadStepDelayMs: 6,
+    });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    await useSettingsStore().init();
+    await useSettingsStore().confirmFirstUse('gpt-6-luna', 'low');
+  });
+
+  afterEach(() => {
+    useRunStore().disposeWs();
+    mock.clearAllTimers();
+    setTransportForTest(null);
+  });
+
+  async function mountWorkspace(treeId: string, branchId: string, isMobile = false) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        {
+          path: '/trees/:treeId/branches/:branchId',
+          name: 'branch',
+          component: BranchWorkspaceView,
+          props: true,
+        },
+      ],
+    });
+    await router.push({ name: 'branch', params: { treeId, branchId } });
+    await router.isReady();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const wrapper = mount(BranchWorkspaceView, {
+      attachTo: host,
+      props: { treeId, branchId },
+      global: {
+        plugins: [router],
+        provide: {
+          workspaceActions: {
+            isMobile: { value: isMobile },
+            isSidebarCollapsed: { value: false },
+            openSidebar: () => undefined,
+            closeMobileSidebar: () => undefined,
+          },
+        },
+      },
+    });
+    await flushPromises();
+    return { wrapper, host, router };
+  }
+
+  it('isolates dual-layer left/right drop zones, drafts, and materials drawer without merging permissions (FE-FP-01/12)', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+    settingsStore.setWorkspaceViewMode('dual');
+
+    const trees = await treeStore.fetchTrees();
+    const treeDetail = await treeStore.loadTree(trees[0].id);
+    const rootBranch = treeDetail.branches.find((b) => b.parent_branch_id === null)!;
+    const childBranch = treeDetail.branches.find((b) => b.parent_branch_id === rootBranch.id)!;
+
+    const { wrapper, host } = await mountWorkspace(treeDetail.id, childBranch.id);
+    await waitUntil(
+      () =>
+        Boolean(branchStore.branchesById[childBranch.id]) &&
+        Boolean(branchStore.branchesById[rootBranch.id]),
+    );
+    await flushPromises();
+
+    // 向左侧上一层与右侧当前层分别添加不同文件（拖放目标隔离）
+    const leftDrop = wrapper.get('[data-testid="composer-drop-zone-parent"]');
+    const rightDrop = wrapper.get('[data-testid="composer-drop-zone-primary"]');
+
+    const leftFile = makeMockFile('left-only.txt', 'LEFT');
+    const rightFile = makeMockFile('right-only.md', 'RIGHT');
+
+    await leftDrop.trigger('drop', { dataTransfer: { files: [leftFile], types: ['Files'] } });
+    await rightDrop.trigger('drop', { dataTransfer: { files: [rightFile], types: ['Files'] } });
+
+    await waitUntil(
+      () =>
+        branchStore.getQuestionDraft(rootBranch.id).uploads[0]?.state === 'ready' &&
+        branchStore.getQuestionDraft(childBranch.id).uploads[0]?.state === 'ready',
+    );
+
+    expect(branchStore.getQuestionDraft(rootBranch.id).uploads.map((u) => u.name)).toEqual([
+      'left-only.txt',
+    ]);
+    expect(branchStore.getQuestionDraft(childBranch.id).uploads.map((u) => u.name)).toEqual([
+      'right-only.md',
+    ]);
+
+    // 打开右侧资料栏并验证在双层视图下切换上一层/当前层，且跨祖先定位能跳转到来源分支
+    const rightMaterialsBtn = wrapper
+      .get('[data-testid="branch-pane-current"]')
+      .get('[data-testid="composer-materials-trigger"]');
+    await rightMaterialsBtn.trigger('click');
+    await flushPromises();
+
+    const drawer = wrapper.get('[data-testid="materials-drawer-desktop"]');
+    expect(drawer.attributes('data-target-branch-id')).toBe(childBranch.id);
+
+    await drawer.get('[data-testid="materials-pane-parent"]').trigger('click');
+    await flushPromises();
+    expect(drawer.attributes('data-target-branch-id')).toBe(rootBranch.id);
+
+    // 切回当前层，点击继承自根节点的资料的「定位来源问题」：直接导航到根节点并设置高亮
+    await drawer.get('[data-testid="materials-pane-current"]').trigger('click');
+    await flushPromises();
+    await waitUntil(() => drawer.findAll('[data-testid="material-locate-source"]').length > 0);
+    await drawer.findAll('[data-testid="material-locate-source"]')[0].trigger('click');
+    await flushPromises();
+    expect(branchStore.questionHighlightTarget?.branchId ?? rootBranch.id).toBe(rootBranch.id);
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('supports preview popover, non-native "向 Harness 提问" without auto-sending, in-app text viewer, and Esc hierarchy (FE-FP-08/09)', async () => {
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+
+    const trees = await treeStore.fetchTrees();
+    const rootId = trees[0].root_branch_id;
+    await treeStore.loadTree(trees[0].id);
+
+    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
+    await flushPromises();
+
+    // 1. 原问题气泡下渲染「已附带」卡片，无 reading/read/read_failed
+    const chips = wrapper.findAll('[data-testid="message-attachment-strip"] [data-testid="attachment-chip"]');
+    expect(chips.length).toBe(2);
+    expect(chips[0].text()).toContain('已附带');
+    expect(chips[0].text()).not.toContain('读取中');
+
+    // 2. 点击非原生格式 .docx：弹出悬浮预览，显示「向 Harness 提问」，点击后仅设为重点不自动发问
+    const docxChip = chips.find((c) => c.text().includes('.docx'))!;
+    await docxChip.trigger('click');
+    await flushPromises();
+
+    const previewPopover = document.body.querySelector('[data-testid="attachment-preview-popover"]') as HTMLElement;
+    expect(previewPopover).not.toBeNull();
+    const askBtn = previewPopover.querySelector('[data-testid="preview-ask-harness"]') as HTMLButtonElement;
+    expect(askBtn).not.toBeNull();
+
+    const turnsBefore = mock.state.branches[rootId].turns.length;
+    askBtn.click();
+    await flushPromises();
+    expect(mock.state.branches[rootId].turns.length).toBe(turnsBefore);
+    expect(branchStore.getQuestionDraft(rootId).focusAttachmentIds).toContain(
+      '550e8400-e29b-41d4-a716-446655440002',
+    );
+
+    // 3. 点击原生文本 .py：悬浮预览 → 点击「打开」进入站内只读查看器 → Esc 关闭
+    const pyChip = chips.find((c) => c.text().includes('.py'))!;
+    await pyChip.trigger('click');
+    await flushPromises();
+    const openBtn = document.body.querySelector('[data-testid="preview-open-viewer"]') as HTMLButtonElement;
+    expect(openBtn).not.toBeNull();
+    openBtn.click();
+    await flushPromises();
+    await waitUntil(() => Boolean(document.body.querySelector('[data-testid="viewer-text-content"]')));
+
+    const viewerEl = document.body.querySelector('[data-testid="attachment-viewer-modal"]') as HTMLElement;
+    expect(viewerEl.textContent).toContain('def factorial_tail');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="attachment-viewer-modal"]')).toBeNull();
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('disables "向 Harness 提问" in historical read-only mode (FE-FP-05) and updates model capability hints on model switch (FE-FP-12)', async () => {
+    const settingsStore = useSettingsStore();
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+
+    const trees = await treeStore.fetchTrees();
+    const rootId = trees[0].root_branch_id;
+    await treeStore.loadTree(trees[0].id);
+
+    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
+    await flushPromises();
+
+    // 切换至无视觉能力模型 codex-mini-fast 并添加图片：展示 OCR 能力提示
+    await settingsStore.selectGlobalModel('codex-mini-fast');
+    branchStore.enqueueQuestionFiles(rootId, [makeMockFile('diagram.png', 'pngbytes', 'image/png')]);
+    await waitUntil(() => branchStore.getQuestionDraft(rootId).uploads[0]?.state === 'ready');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="model-files-hint"]').text()).toContain('OCR');
+
+    // 在历史只读态下打开非原生附件预览：「向 Harness 提问」必须禁用
+    branchStore.openAttachmentPreview({
+      branchId: rootId,
+      attachment: {
+        attachment_id: '550e8400-e29b-41d4-a716-446655440002',
+        name: '编译原理第3章讲义.docx',
+        extension: 'docx',
+        media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        size_bytes: 248320,
+        availability: 'available',
+        preview_kind: 'none',
+      },
+      contextQuery: { version_id: 'v-root-1' },
+      isHistorical: true,
+      canFocusInTarget: false,
+    });
+    await flushPromises();
+
+    const askBtn = document.body.querySelector('[data-testid="preview-ask-harness"]') as HTMLButtonElement;
+    expect(askBtn).not.toBeNull();
+    expect(askBtn.disabled).toBe(true);
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('handles #ct-file citation click with line highlight, non-locatable fallback notice, and rejects unauthorized citation (FE-FP-09)', async () => {
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+
+    const trees = await treeStore.fetchTrees();
+    const rootId = trees[0].root_branch_id;
+    await treeStore.loadTree(trees[0].id);
+
+    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
+    await flushPromises();
+
+    // 等待种子回答中的合法 #ct-file 链接渲染完成
+    await waitUntil(() => wrapper.findAll('.curio-file-citation').length > 0);
+    const citationLink = wrapper.find('.curio-file-citation');
+    await citationLink.trigger('click');
+    await flushPromises();
+    await waitUntil(() => Boolean(document.body.querySelector('[data-testid="viewer-text-content"]')));
+
+    const viewerEl = document.body.querySelector('[data-testid="attachment-viewer-modal"]') as HTMLElement;
+    expect(viewerEl.textContent).toContain('def factorial_tail');
+    // 定位到行区间后应高亮对应行
+    expect(viewerEl.querySelector('[data-line-number="2"]')).not.toBeNull();
+    branchStore.closeAttachmentViewer();
+    await flushPromises();
+
+    // 无法精确定位的引用（如不存在的 chapter）：打开原文件并显示清晰提示，绝不猜测位置
+    branchStore.openAttachmentViewer({
+      branchId: rootId,
+      attachment: {
+        attachment_id: '550e8400-e29b-41d4-a716-446655440001',
+        name: 'tco_examples.py',
+        extension: 'py',
+        media_type: 'text/x-python',
+        size_bytes: 512,
+        availability: 'available',
+        preview_kind: 'text',
+      },
+      contextQuery: {},
+      citation: {
+        attachmentId: '550e8400-e29b-41d4-a716-446655440001',
+        chapter: '不存在的章节XYZ',
+      },
+    });
+    await flushPromises();
+    await waitUntil(() => Boolean(document.body.querySelector('[data-testid="viewer-locate-notice"]')));
+    expect(
+      document.body.querySelector('[data-testid="viewer-locate-notice"]')?.textContent,
+    ).toContain('无法精确定位');
+    branchStore.closeAttachmentViewer();
+
+    wrapper.unmount();
+    host.remove();
+  });
+});

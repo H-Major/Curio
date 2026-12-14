@@ -99,11 +99,14 @@ function matchesJumpTarget(target: JumpHighlightTarget | null, branchId: string)
   return targetPane === 'any' || targetPane === props.paneRole;
 }
 
-// 收到指向当前面板的回跳定位时，暂停吸底避免 ResizeObserver 覆盖原文定位
+// 收到指向当前面板的回跳定位或来源问题定位时，暂停吸底避免 ResizeObserver 覆盖定位
 watch(
-  () => branchStore.jumpHighlightTarget,
-  (target) => {
-    if (matchesJumpTarget(target, props.branch.id)) {
+  () => [branchStore.jumpHighlightTarget, branchStore.questionHighlightTarget] as const,
+  ([jumpTarget, qTarget]) => {
+    if (
+      matchesJumpTarget(jumpTarget, props.branch.id) ||
+      (qTarget && qTarget.branchId === props.branch.id)
+    ) {
       autoStickBottom.value = false;
     }
   },
@@ -114,14 +117,20 @@ watch(
 watch(
   () => props.branch.id,
   (branchId) => {
-    // 回跳时由目标气泡负责定位，不再同时恢复上次滚动位置。
-    if (matchesJumpTarget(branchStore.jumpHighlightTarget, branchId)) {
+    // 回跳或来源问题定位时由目标气泡负责滚动，不再恢复上次滚动位置或吸底。
+    if (
+      matchesJumpTarget(branchStore.jumpHighlightTarget, branchId) ||
+      branchStore.questionHighlightTarget?.branchId === branchId
+    ) {
       autoStickBottom.value = false;
       return;
     }
     void nextTick(() => {
       if (props.branch.id !== branchId) return;
-      if (matchesJumpTarget(branchStore.jumpHighlightTarget, branchId)) {
+      if (
+        matchesJumpTarget(branchStore.jumpHighlightTarget, branchId) ||
+        branchStore.questionHighlightTarget?.branchId === branchId
+      ) {
         autoStickBottom.value = false;
         return;
       }
@@ -182,14 +191,17 @@ onBeforeUnmount(() => observer?.disconnect());
           <MessageBubble
             :branch-id="branch.id"
             :question-message-id="historicalView.question_message_id || 'historical-q'"
+            :question-version-id="historicalView.question_files?.question_version_id ?? historicalView.version.id"
             :question-text="historicalView.question_text || '历史提问'"
             :question-created-at="historicalView.question_created_at || historicalView.version.created_at"
+            :question-files="historicalView.question_files ?? null"
             :version="historicalView.version"
             :all-versions="historicalTurnAllVersions"
             :can-regenerate="false"
             :is-last-turn="historicalView.subsequent_turns.length === 0"
             :is-historical-mode="true"
             :pane-role="paneRole"
+            :compact="compact"
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
             @switch-version="emit('switch-version', $event)"
@@ -200,14 +212,17 @@ onBeforeUnmount(() => observer?.disconnect());
             :key="sub.question_message_id"
             :branch-id="branch.id"
             :question-message-id="sub.question_message_id"
+            :question-version-id="sub.question_files?.question_version_id ?? sub.answer_version?.id ?? null"
             :question-text="sub.question_text"
             :question-created-at="sub.question_created_at"
+            :question-files="sub.question_files ?? null"
             :version="sub.answer_version"
             :all-versions="sub.answer_version ? [sub.answer_version] : []"
             :can-regenerate="false"
             :is-last-turn="idx === historicalView.subsequent_turns.length - 1"
             :is-historical-mode="true"
             :pane-role="paneRole"
+            :compact="compact"
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
             @switch-version="emit('switch-version', $event)"
@@ -238,8 +253,10 @@ onBeforeUnmount(() => observer?.disconnect());
             :key="turn.question_message_id"
             :branch-id="branch.id"
             :question-message-id="turn.question_message_id"
+            :question-version-id="turn.question_version_id"
             :question-text="turn.question_text"
             :question-created-at="turn.question_created_at"
+            :question-files="turn.question_files ?? null"
             :version="
               turn.answer_versions.find((v) => v.id === turn.active_answer_version_id) ??
               turn.answer_versions[turn.answer_versions.length - 1] ??
@@ -251,6 +268,7 @@ onBeforeUnmount(() => observer?.disconnect());
             :is-last-turn="idx === branch.turns.length - 1"
             :is-historical-mode="false"
             :pane-role="paneRole"
+            :compact="compact"
             :active-run="
               activeRun && activeRun.message_id === turn.question_message_id ? activeRun : null
             "

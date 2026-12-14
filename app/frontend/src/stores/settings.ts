@@ -32,6 +32,7 @@ export interface LocalUiPreferences {
   chatWidth: number;
   sendShortcut: SendShortcut;
   workspaceViewMode: WorkspaceViewMode;
+  materialsDrawerOpen: boolean;
 }
 
 const PREFS_STORAGE_KEY = 'curiotree.ui.prefs.v1';
@@ -60,6 +61,7 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   chatWidth: 760,
   sendShortcut: 'enter',
   workspaceViewMode: 'single',
+  materialsDrawerOpen: false,
 };
 
 function readLocalPrefs(): LocalUiPreferences {
@@ -97,6 +99,10 @@ function readLocalPrefs(): LocalUiPreferences {
         parsed.workspaceViewMode === 'dual' || parsed.workspaceViewMode === 'single'
           ? parsed.workspaceViewMode
           : DEFAULT_LOCAL_PREFS.workspaceViewMode,
+      materialsDrawerOpen:
+        typeof parsed.materialsDrawerOpen === 'boolean'
+          ? parsed.materialsDrawerOpen
+          : DEFAULT_LOCAL_PREFS.materialsDrawerOpen,
     };
   } catch {
     return { ...DEFAULT_LOCAL_PREFS };
@@ -219,6 +225,15 @@ export const useSettingsStore = defineStore('settings', () => {
     setWorkspaceViewMode(localPrefs.value.workspaceViewMode === 'dual' ? 'single' : 'dual');
   }
 
+  function setMaterialsDrawerOpen(open: boolean): void {
+    localPrefs.value.materialsDrawerOpen = open;
+    persistLocalPrefs();
+  }
+
+  function toggleMaterialsDrawer(): void {
+    setMaterialsDrawerOpen(!localPrefs.value.materialsDrawerOpen);
+  }
+
   function resetLocalPreferences(): void {
     localPrefs.value = { ...DEFAULT_LOCAL_PREFS };
     persistLocalPrefs();
@@ -226,11 +241,19 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const availableModels = computed<ModelCapability[]>(() => capabilities.value?.models ?? []);
 
+  const filesCapability = computed(() => capabilities.value?.files ?? null);
+
+  const isFileUploadEnabled = computed<boolean>(() =>
+    Boolean(filesCapability.value && filesCapability.value.enabled),
+  );
+
   const selectedModelCapability = computed<ModelCapability | null>(() => {
     const modelId = globalSettings.value.model ?? capabilities.value?.default_model ?? null;
     if (!modelId) return null;
     return availableModels.value.find((m) => m.id === modelId) ?? null;
   });
+
+  const selectedModelFilesCapability = computed(() => selectedModelCapability.value?.files ?? null);
 
   const needsFirstUseConfirmation = computed<boolean>(
     () => !globalSettings.value.first_use_confirmed,
@@ -492,7 +515,10 @@ export const useSettingsStore = defineStore('settings', () => {
     isCreatingBackup,
     isRestoringBackup,
     availableModels,
+    filesCapability,
+    isFileUploadEnabled,
     selectedModelCapability,
+    selectedModelFilesCapability,
     needsFirstUseConfirmation,
     hasEffortMismatch,
     isSelectedModelUnavailable,
@@ -507,6 +533,8 @@ export const useSettingsStore = defineStore('settings', () => {
     setSendShortcut,
     setWorkspaceViewMode,
     toggleWorkspaceViewMode,
+    setMaterialsDrawerOpen,
+    toggleMaterialsDrawer,
     resetLocalPreferences,
     getModelCapabilityById,
     isEffortValidForModel,

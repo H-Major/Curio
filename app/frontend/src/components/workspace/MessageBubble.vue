@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-vue-next';
+import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
@@ -19,20 +20,31 @@ import {
   ThrottledRenderController,
   applyHighlightsToDom,
   extractAnchorFromRange,
+  parseAttachmentCitationHref,
+  resolveEffectivePreviewKind,
 } from '@/engine';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import { pushToast } from '@/lib/toast';
 import { copyToClipboard, formatDateTime } from '@/lib/utils';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
-import type { AnchorInput, AnchorRecord, MessageVersionDetail, RunSnapshot } from '@/types/api';
+import type {
+  AnchorInput,
+  AnchorRecord,
+  Attachment,
+  MessageVersionDetail,
+  QuestionFiles,
+  RunSnapshot,
+} from '@/types/api';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 
 const props = withDefaults(
   defineProps<{
     branchId: string;
     questionMessageId: string;
+    questionVersionId?: string | null;
     questionText: string;
     questionCreatedAt: string;
+    questionFiles?: QuestionFiles | null;
     version: MessageVersionDetail | null;
     allVersions?: MessageVersionDetail[];
     canRegenerate?: boolean;
@@ -41,8 +53,11 @@ const props = withDefaults(
     isHistoricalMode?: boolean;
     activeRun?: RunSnapshot | null;
     paneRole?: 'primary' | 'parent';
+    compact?: boolean;
   }>(),
   {
+    questionVersionId: null,
+    questionFiles: null,
     allVersions: () => [],
     canRegenerate: false,
     regenerateDisabledReason: null,
@@ -50,6 +65,7 @@ const props = withDefaults(
     isHistoricalMode: false,
     activeRun: null,
     paneRole: 'primary',
+    compact: false,
   },
 );
 
@@ -76,13 +92,29 @@ const settingsStore = useSettingsStore();
 const runStore = useRunStore();
 const branchStore = useBranchStore();
 
+const questionBubbleRef = ref<HTMLElement | null>(null);
 const contentEl = ref<HTMLElement | null>(null);
 const renderedHtml = ref('');
 const copied = ref(false);
 const showDetails = ref(false);
 const degradedJumpAnchor = ref<AnchorRecord | null>(null);
 const activeFlashAnchorId = ref<string | null>(null);
+const questionFlashing = ref(false);
 let flashClearTimer: ReturnType<typeof setTimeout> | null = null;
+let questionFlashTimer: ReturnType<typeof setTimeout> | null = null;
+
+const effectiveQuestionFiles = computed<QuestionFiles | null>(() => {
+  if (props.activeRun?.question_files) return props.activeRun.question_files;
+  return props.questionFiles ?? null;
+});
+
+const effectiveQuestionVersionId = computed<string | null>(
+  () =>
+    effectiveQuestionFiles.value?.question_version_id ??
+    props.questionVersionId ??
+    props.version?.id ??
+    null,
+);
 
 // 仅本次重新生成使用的临时模型/档位（不修改全局设置，对齐 PRD §5.8 AC-24）
 const regenModel = ref<string | null>(null);
@@ -202,7 +234,9 @@ function syncHighlightsAndSeq() {
         activeFlashAnchorId.value = null;
         flashClearTimer = null;
       }, 1500);
-      report.flashElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof report.flashElement.scrollIntoView === 'function') {
+        report.flashElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     } else {
       activeFlashAnchorId.value = null;
       degradedJumpAnchor.value = jump.anchor;
@@ -237,9 +271,40 @@ onBeforeUnmount(() => {
     clearTimeout(flashClearTimer);
     flashClearTimer = null;
   }
+  if (questionFlashTimer) {
+    clearTimeout(questionFlashTimer);
+    questionFlashTimer = null;
+  }
   renderController?.dispose();
   renderController = null;
 });
+
+// 跨祖先/同分支「定位来源问题」一次性滚动与柔和闪烁高亮
+watch(
+  () => branchStore.questionHighlightTarget,
+  (target) => {
+    if (
+      !target ||
+      target.branchId !== props.branchId ||
+      target.messageId !== props.questionMessageId
+    ) {
+      return;
+    }
+    void nextTick(() => {
+      branchStore.clearQuestionHighlight();
+      if (typeof questionBubbleRef.value?.scrollIntoView === 'function') {
+        questionBubbleRef.value.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      questionFlashing.value = true;
+      if (questionFlashTimer) clearTimeout(questionFlashTimer);
+      questionFlashTimer = setTimeout(() => {
+        questionFlashing.value = false;
+        questionFlashTimer = null;
+      }, 1600);
+    });
+  },
+  { immediate: true },
+);
 
 watch(
   [effectiveRawText, isStreamingRun, () => settingsStore.resolvedTheme],
@@ -287,9 +352,108 @@ function handleRegenModelChange(modelId: string) {
   }
 }
 
+function handlePreviewQuestionAttachment(payload: {
+  attachment: Attachment;
+  rect: { top: number; left: number; width: number; height: number };
+}) {
+  const versionId = effectiveQuestionVersionId.value;
+  if (!versionId) return;
+  branchStore.openAttachmentPreview({
+    branchId: props.branchId,
+    attachment: payload.attachment,
+    contextQuery: { version_id: versionId },
+    sourceLabel: props.isHistoricalMode ? '历史版本原问题附件' : '本轮提问附带资料',
+    canFocusInTarget: !props.isHistoricalMode,
+    targetComposerBranchId: props.branchId,
+    targetIsChildDrawer: false,
+    isHistorical: props.isHistoricalMode,
+    anchorRect: payload.rect,
+  });
+}
+
+async function handleCitationClick(
+  citationHref: string,
+  rect: { top: number; left: number; width: number; height: number },
+) {
+  const parsed = parseAttachmentCitationHref(citationHref);
+  if (!parsed) return;
+  const versionId = effectiveQuestionVersionId.value;
+  if (!versionId) return;
+
+  // 严格按该问题所属版本校验授权清单，禁止绕过或凭文件 ID 越权打开
+  const auth =
+    branchStore.getCachedMaterials(props.branchId, { version_id: versionId }) ??
+    (await branchStore.loadBranchAttachments(props.branchId, { version_id: versionId }));
+  if (!auth) return;
+
+  const matched = auth.items.find(
+    (item) => item.attachment_id.toLowerCase() === parsed.attachmentId,
+  );
+  if (!matched) {
+    // 越权引用不产生打开操作，不泄露未授权文件是否存在
+    return;
+  }
+
+  if (matched.availability === 'missing') {
+    pushToast(`「${matched.name}」原件已缺失，无法打开查看。`, { variant: 'warning' });
+    return;
+  }
+
+  const effectiveKind = resolveEffectivePreviewKind(matched.preview_kind, matched.media_type);
+  if (effectiveKind === 'none') {
+    branchStore.openAttachmentPreview({
+      branchId: props.branchId,
+      attachment: matched,
+      contextQuery: { version_id: versionId },
+      sourceLabel: '回答引用资料',
+      canFocusInTarget: !props.isHistoricalMode,
+      targetComposerBranchId: props.branchId,
+      targetIsChildDrawer: false,
+      isHistorical: props.isHistoricalMode,
+      anchorRect: rect,
+      citation: parsed,
+    });
+    return;
+  }
+
+  branchStore.openAttachmentViewer({
+    branchId: props.branchId,
+    attachment: matched,
+    contextQuery: { version_id: versionId },
+    citation: parsed,
+    canFocusInTarget: !props.isHistoricalMode,
+    targetComposerBranchId: props.branchId,
+    targetIsChildDrawer: false,
+    isHistorical: props.isHistoricalMode,
+  });
+}
+
 function handleContentClick(event: MouseEvent) {
   const target = event.target as HTMLElement | null;
   if (!target) return;
+
+  // 1. 优先拦截回答内合法 Markdown 附件引用 #ct-file/{attachment_id}
+  const citationLink = target.closest('a[data-ct-file-href]') as HTMLAnchorElement | null;
+  if (citationLink) {
+    event.preventDefault();
+    if (isStreamingRun.value) return;
+    const rawHref = citationLink.getAttribute('data-ct-file-href') ?? '';
+    const r = citationLink.getBoundingClientRect();
+    void handleCitationClick(rawHref, {
+      top: r.top,
+      left: r.left,
+      width: r.width,
+      height: r.height,
+    });
+    return;
+  }
+
+  // 非法或被拦截的 #ct-file 引用禁用默认跳转
+  const invalidCitation = target.closest('a[data-invalid-citation="true"]');
+  if (invalidCitation) {
+    event.preventDefault();
+    return;
+  }
 
   const anchorEl = target.closest('[data-anchor-ids]') as HTMLElement | null;
   if (!anchorEl) return;
@@ -367,14 +531,28 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
 
 <template>
   <article class="space-y-3" :data-message-id="questionMessageId" :data-version-id="version?.id">
-    <!-- 用户提问气泡（暖纸对称气泡，紧凑偏右） -->
-    <div class="flex justify-end">
+    <!-- 用户提问气泡（暖纸对称气泡，紧凑偏右）+ 本轮新增附件卡片 -->
+    <div ref="questionBubbleRef" class="flex flex-col items-end">
       <div
-        class="max-w-[85%] rounded-[var(--radius-lg)] border border-[var(--accent-primary)]/35 bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] ring-1 ring-[var(--accent-primary)]/10 shadow-[var(--shadow-bubble)]"
+        data-testid="question-bubble"
+        :data-question-flashing="String(questionFlashing)"
+        class="max-w-[85%] rounded-[var(--radius-lg)] border bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] shadow-[var(--shadow-bubble)] transition-[box-shadow,border-color] duration-200 motion-reduce:transition-none"
+        :class="
+          questionFlashing
+            ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/45'
+            : 'border-[var(--accent-primary)]/35 ring-1 ring-[var(--accent-primary)]/10'
+        "
         style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
       >
         <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
       </div>
+
+      <MessageAttachmentStrip
+        v-if="effectiveQuestionFiles && effectiveQuestionFiles.attachments.length > 0"
+        :attachments="effectiveQuestionFiles.attachments"
+        :compact="compact"
+        @preview="handlePreviewQuestionAttachment"
+      />
     </div>
 
     <!-- AI 回答气泡（宽卡片铺满阅读区宽度） -->

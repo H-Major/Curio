@@ -633,6 +633,29 @@
   transform: translateY(4px) scale(0.975);
 }
 
+/* 回答内合法 Markdown 附件引用链接与非法引用降级样式 */
+.curio-file-citation {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0 2px;
+  transition: background-color 140ms var(--ease-standard);
+}
+
+.curio-file-citation:hover {
+  background-color: var(--accent-primary-soft);
+}
+
+a[data-invalid-citation='true'] {
+  color: inherit;
+  text-decoration: none;
+  cursor: text;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

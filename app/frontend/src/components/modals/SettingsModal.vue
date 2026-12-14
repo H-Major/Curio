@@ -637,7 +637,7 @@ async function handleConfirmRestore() {
             <div>
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">应用内完整备份与恢复</h3>
               <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
-                备份包含全部学习树、分支、新旧回答版本、选区锚点与双向跳转关系。
+                备份包含全部学习树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
               </p>
             </div>
             <Button
@@ -678,9 +678,22 @@ async function handleConfirmRestore() {
                   <Badge :variant="item.compatible ? 'success' : 'danger'">
                     {{ item.compatible ? `兼容 v${item.schema_version}` : '版本不兼容' }}
                   </Badge>
+                  <Badge v-if="item.format" variant="default">
+                    {{ item.format === 'sqlite_v1' ? '旧版单库（无附件）' : '整套备份（含附件）' }}
+                  </Badge>
                 </div>
                 <p class="text-[11px] text-[var(--text-secondary)]">
-                  {{ item.tree_count }} 棵树 · {{ item.branch_count }} 个分支 · {{ formatBytes(item.size_bytes) }}
+                  {{ item.tree_count }} 棵树 · {{ item.branch_count }} 个分支
+                  <template v-if="typeof item.attachment_count === 'number'">
+                    · {{ item.attachment_count }} 份附件
+                  </template>
+                  <span
+                    v-if="typeof item.missing_count === 'number' && item.missing_count > 0"
+                    class="font-medium text-[var(--status-danger)]"
+                  >
+                    （缺失 {{ item.missing_count }} 份）
+                  </span>
+                  · {{ formatBytes(item.size_bytes) }}
                   <span v-if="item.note"> · {{ item.note }}</span>
                 </p>
               </div>
@@ -703,10 +716,10 @@ async function handleConfirmRestore() {
     <ConfirmDialog
       :open="restoreCandidate !== null"
       title="确认恢复学习数据备份"
-      description="恢复后将用所选备份完整替换当前的全部学习树、分支、问答历史、消息版本及选区锚点，当前尚未备份的变更会被覆盖。取消不会修改任何数据。"
+      description="恢复后将用所选备份完整替换当前的数据库与全部附件副本（含学习树、分支、问答历史、草稿及原件），当前尚未备份的变更会被覆盖。取消不会修改任何数据。"
       :detail="
         restoreCandidate
-          ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支）。恢复成功后将清空本地缓存、重建实时连接并重新加载学习树。`
+          ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支 / 整套大小 ${formatBytes(restoreCandidate.size_bytes)} / ${restoreCandidate.attachment_count ?? 0} 份附件${(restoreCandidate.missing_count ?? 0) > 0 ? `，其中缺失 ${restoreCandidate.missing_count} 份` : ''}）。${restoreCandidate.format === 'sqlite_v1' ? '该备份为旧版无附件单库格式，恢复后附件集将为空。' : ''}恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载学习树与草稿。`
           : ''
       "
       confirm-label="确认覆盖恢复"

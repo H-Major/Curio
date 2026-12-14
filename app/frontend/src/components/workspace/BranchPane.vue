@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { AlertCircle, Loader2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useTreeStore } from '@/stores';
-import type { AnchorInput, AnchorRecord, BranchSourceInfo } from '@/types/api';
+import type { AnchorInput, AnchorRecord, BranchSourceInfo, DraftRecord } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
 import MessageList from './MessageList.vue';
@@ -43,10 +43,14 @@ const emit = defineEmits<{
   ];
   reload: [branchId: string];
   'focus-model-picker': [];
+  'open-materials': [];
+  'activate-pane': [];
+  'resume-child-draft': [draft: DraftRecord];
 }>();
 
 const branchStore = useBranchStore();
 const treeStore = useTreeStore();
+const composerRef = ref<InstanceType<typeof Composer> | null>(null);
 
 const branch = computed(() => branchStore.branchesById[props.branchId] ?? null);
 const childBranches = computed(() => treeStore.childrenMap[props.branchId] ?? []);
@@ -102,6 +106,10 @@ function handleValidSelection(payload: {
     rect: payload.rect,
   });
 }
+
+defineExpose({
+  focusComposer: () => composerRef.value?.focus(),
+});
 </script>
 
 <template>
@@ -178,9 +186,14 @@ function handleValidSelection(payload: {
       <!-- 历史只读态隐藏输入框，返回当前路径自动恢复草稿 -->
       <Composer
         v-if="!isHistorical"
+        ref="composerRef"
         :branch-id="branchId"
         :compact="isDualPane"
+        :pane-role="paneRole"
         @focus-model-picker="emit('focus-model-picker')"
+        @open-materials="emit('open-materials')"
+        @activate-pane="emit('activate-pane')"
+        @resume-child-draft="emit('resume-child-draft', $event)"
       />
     </div>
   </section>

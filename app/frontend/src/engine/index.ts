@@ -6,3 +6,4 @@ export * from './anchorLocator';
 export * from './highlightSegments';
 export * from './domHighlighter';
 export * from './panoramaLayout';
+export * from './attachmentRules';

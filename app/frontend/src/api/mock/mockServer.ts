@@ -1,6 +1,16 @@
 import { ApiError } from '@/api/errors';
-import type { CurioApiClient } from '@/api/http';
+import type {
+  AttachmentContentResult,
+  CurioApiClient,
+  UploadContentOptions,
+  UploadDeleteResult,
+  UploadMutationResult,
+} from '@/api/http';
 import type { CurioWsClient, WsEventListener, WsStateListener } from '@/api/ws';
+import {
+  DEFAULT_MAX_FILE_BYTES,
+  DEFAULT_MAX_NEW_FILES,
+} from '@/engine/attachmentRules';
 import {
   NORMALIZATION_VERSION,
   codePointLength,
@@ -11,26 +21,35 @@ import { projectBranchPreview } from '@/lib/branchPreview';
 import { generateUuid } from '@/lib/utils';
 import type {
   AnchorRecord,
+  ApiErrorCode,
   ApprovalReplyRequest,
   ApprovalReplyResponse,
   AsyncRequestStatus,
+  AttachmentAvailability,
+  AttachmentContextQuery,
   BackupRecord,
+  BranchAttachmentsResponse,
   BranchDetail,
   BranchTurn,
   CancelRunRequest,
   CapabilitiesResponse,
   CreateChildBranchAccepted,
   CreateChildBranchRequest,
+  CreateDraftRequest,
   CreateTreeRequest,
   CreateTreeResponse,
+  DraftRecord,
+  FilesCapability,
   GlobalSettings,
   MessageVersionDetail,
+  PatchDraftRequest,
   PatchGlobalSettingsRequest,
   RegenerateAccepted,
   RegenerateMessageRequest,
   RenameBranchResponse,
   RenameRequest,
   RenameTreeResponse,
+  ReserveUploadRequest,
   RestoreBackupRequest,
   RestoreBackupResponse,
   RetryRunAccepted,
@@ -40,15 +59,28 @@ import type {
   TreeDetail,
   TreeExportPayload,
   TreeSummary,
+  UploadRecord,
   UsageSnapshot,
   VersionLookupResponse,
 } from '@/types/api';
 import type { WsConnectionState, WsServerEvent } from '@/types/ws';
 import {
+  buildAttachmentDto,
+  buildQuestionFilesDto,
+  cleanupOrphanAttachmentsAndBlobs,
+  computeAuthorizedMaterials,
+  countBackupAttachments,
+  findDraftByScope,
+  normalizeMockExtension,
+  reconcileDraftState,
+  resolveMediaAndPreview,
+} from './mockAttachments';
+import {
   type MockBranchRecord,
   type MockDbState,
   buildBranchNodeSummary,
   buildUsageSnapshot,
+  createDefaultCapabilities,
   createSeedState,
 } from './seedData';
 
@@ -86,6 +118,7 @@ export interface MockServerOptions {
   chunkIntervalMs?: number;
   prepareDelayMs?: number;
   approvalTimeoutMs?: number;
+  uploadStepDelayMs?: number;
 }
 
 function nowIso(): string {
@@ -98,6 +131,7 @@ export class MockCurioServer {
   private readonly chunkIntervalMs: number;
   private readonly prepareDelayMs: number;
   private readonly approvalTimeoutMs: number;
+  private readonly uploadStepDelayMs: number;
 
   private readonly idempotencyStore = new Map<string, IdempotencyEntry>();
   private readonly asyncRequests = new Map<string, PendingAsyncRequest>();
@@ -107,6 +141,9 @@ export class MockCurioServer {
   private readonly stateListeners = new Set<WsStateListener>();
   private wsState: WsConnectionState = 'disconnected';
   private nextDropCount = 0;
+  private nextUploadFailCode: ApiErrorCode | null = null;
+  private dropResponseAfterUploadOnce = false;
+  private dropResponseAfterSubmitOnce = false;
 
   public readonly api: CurioApiClient;
   public readonly ws: CurioWsClient;
@@ -116,6 +153,7 @@ export class MockCurioServer {
     this.chunkIntervalMs = options.chunkIntervalMs ?? 70;
     this.prepareDelayMs = options.prepareDelayMs ?? 450;
     this.approvalTimeoutMs = options.approvalTimeoutMs ?? 30_000;
+    this.uploadStepDelayMs = options.uploadStepDelayMs ?? 35;
     this.state = this.loadState();
 
     this.api = this.createApiClient();
@@ -131,6 +169,19 @@ export class MockCurioServer {
           if (parsed && parsed.trees && parsed.branches && parsed.versions) {
             parsed.settings.auxiliary_model ??= null;
             parsed.settings.auxiliary_effort ??= null;
+            parsed.blobs ??= {};
+            parsed.attachments ??= {};
+            parsed.drafts ??= {};
+            parsed.question_files_by_qv ??= {};
+            if (!parsed.capabilities.files) {
+              const defaults = createDefaultCapabilities();
+              parsed.capabilities.files = defaults.files;
+              for (const m of parsed.capabilities.models) {
+                if (!m.files) {
+                  m.files = defaults.models.find((dm) => dm.id === m.id)?.files;
+                }
+              }
+            }
             return parsed;
           }
         }
@@ -174,6 +225,35 @@ export class MockCurioServer {
    */
   public dropNextWsTaskEvents(count: number): void {
     this.nextDropCount = count;
+  }
+
+  public setBlobAvailability(attachmentId: string, availability: AttachmentAvailability): void {
+    const att = this.state.attachments[attachmentId];
+    if (!att) return;
+    const blob = this.state.blobs[att.blob_id];
+    if (!blob) return;
+    blob.availability = availability;
+    this.saveState();
+  }
+
+  public setFilesCapability(files: FilesCapability | undefined): void {
+    this.state.capabilities = {
+      ...this.state.capabilities,
+      files,
+    };
+    this.saveState();
+  }
+
+  public failNextUpload(code: ApiErrorCode): void {
+    this.nextUploadFailCode = code;
+  }
+
+  public dropNextUploadResponseAfterReady(): void {
+    this.dropResponseAfterUploadOnce = true;
+  }
+
+  public dropNextSubmitResponseAfterAccept(): void {
+    this.dropResponseAfterSubmitOnce = true;
   }
 
   /**
@@ -421,6 +501,7 @@ export class MockCurioServer {
         regenerate_disabled_reason: regenCheck.reason,
         active_answer_version_id: t.active_answer_version_id,
         answer_versions: versions,
+        question_files: buildQuestionFilesDto(this.state, t.question_version_id),
       };
     });
 
@@ -524,13 +605,19 @@ export class MockCurioServer {
     }, this.prepareDelayMs);
   }
 
-  private buildSimulatedAnswerChunks(question: string, branchTitle: string, sourceQuote?: string): string[] {
+  private buildSimulatedAnswerChunks(
+    question: string,
+    branchTitle: string,
+    sourceQuote?: string,
+    citedAttachment?: { attachment_id: string; name: string; preview_kind: string } | null,
+  ): string[] {
     const intro = sourceQuote
       ? `针对你在父分支选中的片段「**${sourceQuote}**」，结合问题「${question}」，我们在子分支「${branchTitle}」中展开深入拆解：\n\n`
       : `关于「${question}」，结合当前分支「${branchTitle}」的上下文脉络，可以从以下三个维度理解 💡：\n\n`;
 
-    const body1 =
-      '1. **核心机制**：将复杂问题分解为可局部验证的子结构，每层只保留必要的前置语境，避免无关分支信息干扰推理。\n';
+    const body1 = citedAttachment
+      ? `1. **核心机制**：结合参考资料 [${citedAttachment.name} 第 2-4 行](#ct-file/${citedAttachment.attachment_id}?line_start=2&line_end=4)，将复杂问题分解为可局部验证的子结构，每层只保留必要的前置语境。\n`
+      : '1. **核心机制**：将复杂问题分解为可局部验证的子结构，每层只保留必要的前置语境，避免无关分支信息干扰推理。\n';
     const body2 =
       '2. **形式化表达**：常见递归关系可写作 $f(n) = f(n-1) + g(n)$，在树形展开中每条路径的时间与空间复杂度彼此独立。\n\n';
     const body3 =
@@ -544,6 +631,7 @@ export class MockCurioServer {
   private startRunSimulation(params: {
     branch: MockBranchRecord;
     questionMessageId: string;
+    questionVersionId: string;
     questionText: string;
     answerVersion: MessageVersionDetail;
     isRegenerate: boolean;
@@ -551,6 +639,7 @@ export class MockCurioServer {
     sourceQuote?: string;
   }): RunSnapshot {
     const runId = `run-${generateUuid().slice(0, 8)}`;
+    const questionFiles = buildQuestionFilesDto(this.state, params.questionVersionId);
     const snapshot: RunSnapshot = {
       branch_id: params.branch.id,
       run_id: runId,
@@ -566,6 +655,7 @@ export class MockCurioServer {
       model: params.answerVersion.model,
       effort: params.answerVersion.effort,
       updated_at: nowIso(),
+      question_files: questionFiles,
     };
 
     params.answerVersion.run_id = runId;
@@ -588,7 +678,18 @@ export class MockCurioServer {
             : null;
     const simulateCancelRace = q.includes('[取消竞争]');
 
-    const chunks = this.buildSimulatedAnswerChunks(q, params.branch.title, params.sourceQuote);
+    const citedAtt =
+      questionFiles.attachments.find((a) => a.availability === 'available') ??
+      (questionFiles.focus_attachment_ids.length > 0
+        ? buildAttachmentDto(this.state, questionFiles.focus_attachment_ids[0])
+        : null);
+
+    const chunks = this.buildSimulatedAnswerChunks(
+      q,
+      params.branch.title,
+      params.sourceQuote,
+      citedAtt && citedAtt.availability === 'available' ? citedAtt : null,
+    );
 
     const sim: ActiveSimulation = {
       runId,
@@ -810,6 +911,7 @@ export class MockCurioServer {
             answer_version: st.active_answer_version_id
               ? structuredClone(this.state.versions[st.active_answer_version_id] ?? null)
               : null,
+            question_files: buildQuestionFilesDto(this.state, st.question_version_id),
           }));
         }
         branch.turns[turnIdx].active_answer_version_id = version.id;
@@ -937,6 +1039,138 @@ export class MockCurioServer {
       }
     }
     return result;
+  }
+
+  private validateAndPrepareDraftSubmission(params: {
+    branchId: string;
+    kind: 'question' | 'child';
+    draft_id?: string;
+    draft_revision?: number;
+    attachment_ids?: string[];
+    focus_attachment_ids?: string[];
+    forkVersionId?: string;
+  }): { draft: DraftRecord | null; attachmentIds: string[]; focusIds: string[] } {
+    const providedCount = [
+      params.draft_id !== undefined,
+      params.draft_revision !== undefined,
+      params.attachment_ids !== undefined,
+      params.focus_attachment_ids !== undefined,
+    ].filter(Boolean).length;
+
+    if (providedCount === 0) {
+      return { draft: null, attachmentIds: [], focusIds: [] };
+    }
+    if (providedCount !== 4) {
+      throw new ApiError(422, {
+        code: 'INVALID_ATTACHMENT_INPUT',
+        message: '提交草稿附件时必须同时提供 draft_id、draft_revision、attachment_ids 与 focus_attachment_ids。',
+        retryable: false,
+      });
+    }
+
+    const draft = this.state.drafts[params.draft_id!];
+    if (!draft || draft.branch_id !== params.branchId || draft.kind !== params.kind) {
+      throw new ApiError(404, {
+        code: 'NOT_FOUND',
+        message: '目标草稿不存在或归属不匹配。',
+        retryable: false,
+      });
+    }
+    reconcileDraftState(this.state, draft);
+
+    if (draft.is_stale) {
+      throw new ApiError(409, {
+        code: 'HISTORICAL_VERSION_READ_ONLY',
+        message: '该草稿来源回答已离开当前路径，仅供回看或丢弃。',
+        retryable: false,
+      });
+    }
+    if (draft.preparing_request_id) {
+      throw new ApiError(409, {
+        code: 'DRAFT_LOCKED',
+        message: '当前草稿正在准备提交中，请稍候。',
+        retryable: false,
+      });
+    }
+    if (draft.draft_revision !== params.draft_revision) {
+      throw new ApiError(409, {
+        code: 'DRAFT_CONFLICT',
+        message: '草稿版本已更新，请重新同步后再提交。',
+        retryable: true,
+      });
+    }
+
+    const notReady = draft.uploads.some((u) => u.state !== 'ready');
+    if (notReady) {
+      throw new ApiError(409, {
+        code: 'ATTACHMENT_NOT_READY',
+        message: '草稿中仍有未就绪或失败的附件，请等待完成或先处理。',
+        retryable: false,
+      });
+    }
+
+    const readyIds = draft.uploads
+      .map((u) => u.attachment?.attachment_id)
+      .filter((id): id is string => Boolean(id));
+    const reqAttIds = params.attachment_ids!;
+    const reqFocusIds = params.focus_attachment_ids!;
+
+    if (new Set(reqAttIds).size !== reqAttIds.length || new Set(reqFocusIds).size !== reqFocusIds.length) {
+      throw new ApiError(422, {
+        code: 'INVALID_ATTACHMENT_INPUT',
+        message: '附件或重点列表包含重复 ID。',
+        retryable: false,
+      });
+    }
+
+    if (
+      reqAttIds.length !== readyIds.length ||
+      !reqAttIds.every((id) => readyIds.includes(id))
+    ) {
+      throw new ApiError(422, {
+        code: 'INVALID_ATTACHMENT_INPUT',
+        message: 'attachment_ids 必须恰好等于当前草稿的全部就绪附件。',
+        retryable: false,
+      });
+    }
+
+    // 检查新增附件均无缺失
+    for (const id of reqAttIds) {
+      const dto = buildAttachmentDto(this.state, id);
+      if (!dto || dto.availability === 'missing') {
+        throw new ApiError(410, {
+          code: 'ATTACHMENT_MISSING',
+          message: '草稿中存在原件缺失的新增附件，请移除后再提交。',
+          retryable: false,
+        });
+      }
+    }
+
+    const inherited = computeAuthorizedMaterials(
+      this.state,
+      params.branchId,
+      params.forkVersionId ? { fork_version_id: params.forkVersionId } : { draft_id: draft.draft_id },
+    );
+    const allowedFocusSet = new Set<string>([...reqAttIds, ...inherited.items.map((i) => i.attachment_id)]);
+    for (const fid of reqFocusIds) {
+      if (!allowedFocusSet.has(fid)) {
+        throw new ApiError(422, {
+          code: 'INVALID_ATTACHMENT_INPUT',
+          message: '包含无权作为本轮重点的附件。',
+          retryable: false,
+        });
+      }
+      const dto = buildAttachmentDto(this.state, fid);
+      if (!dto || dto.availability === 'missing') {
+        throw new ApiError(410, {
+          code: 'ATTACHMENT_MISSING',
+          message: '所选本轮重点资料原件缺失，请取消重点后再提交。',
+          retryable: false,
+        });
+      }
+    }
+
+    return { draft, attachmentIds: [...reqAttIds], focusIds: [...reqFocusIds] };
   }
 
   private cancelActiveRunInBranch(branchId: string): void {
@@ -1082,6 +1316,9 @@ export class MockCurioServer {
           this.cancelActiveRunInBranch(bid);
           delete this.state.branches[bid];
           delete this.state.usage_by_branch[bid];
+          for (const [did, d] of Object.entries(this.state.drafts)) {
+            if (d.branch_id === bid) delete this.state.drafts[did];
+          }
         }
         for (const [aid, anchor] of Object.entries(this.state.anchors)) {
           if (tree.branch_ids.includes(anchor.child_branch_id)) {
@@ -1089,6 +1326,7 @@ export class MockCurioServer {
           }
         }
         delete this.state.trees[treeId];
+        cleanupOrphanAttachmentsAndBlobs(this.state);
         this.saveState();
       },
 
@@ -1163,12 +1401,16 @@ export class MockCurioServer {
           this.cancelActiveRunInBranch(id);
           delete this.state.branches[id];
           delete this.state.usage_by_branch[id];
+          for (const [did, d] of Object.entries(this.state.drafts)) {
+            if (d.branch_id === id) delete this.state.drafts[did];
+          }
         }
         for (const [aid, anchor] of Object.entries(this.state.anchors)) {
           if (subtreeSet.has(anchor.child_branch_id)) {
             delete this.state.anchors[aid];
           }
         }
+        cleanupOrphanAttachmentsAndBlobs(this.state);
 
         if (tree) {
           tree.branch_ids = tree.branch_ids.filter((id) => !subtreeSet.has(id));
@@ -1214,7 +1456,17 @@ export class MockCurioServer {
         }
         const turn = branch.turns.find((t) => t.answer_version_ids.includes(versionId));
         const isHistorical = !this.isVersionOnCurrentPath(branch, versionId);
-        const subsequentTurns = structuredClone(this.state.historical_subsequent[versionId] ?? []);
+        const subsequentTurns = structuredClone(this.state.historical_subsequent[versionId] ?? []).map(
+          (st) => ({
+            ...st,
+            question_files:
+              st.question_files ??
+              buildQuestionFilesDto(this.state, `qv-hist-${st.question_message_id}`),
+          }),
+        );
+        const qFiles = turn
+          ? buildQuestionFilesDto(this.state, turn.question_version_id)
+          : buildQuestionFilesDto(this.state, `qv-hist-${versionId}`);
         return {
           version: {
             ...structuredClone(version),
@@ -1227,6 +1479,7 @@ export class MockCurioServer {
           question_text: turn?.question_text ?? null,
           question_created_at: turn?.question_created_at ?? null,
           subsequent_turns: subsequentTurns,
+          question_files: qFiles,
         };
       },
 
@@ -1235,7 +1488,13 @@ export class MockCurioServer {
         req: CreateChildBranchRequest,
         idempotencyKey: string,
       ): Promise<CreateChildBranchAccepted> => {
-        const fingerprint = JSON.stringify({ branchId, req });
+        const normalizedReq = {
+          ...req,
+          focus_attachment_ids: req.focus_attachment_ids
+            ? [...req.focus_attachment_ids].sort()
+            : undefined,
+        };
+        const fingerprint = JSON.stringify({ branchId, req: normalizedReq });
         const cached = this.checkIdempotency<CreateChildBranchAccepted>(idempotencyKey, fingerprint);
         if (cached) return cached;
 
@@ -1274,6 +1533,16 @@ export class MockCurioServer {
             retryable: false,
           });
         }
+
+        const { draft, attachmentIds, focusIds } = this.validateAndPrepareDraftSubmission({
+          branchId,
+          kind: 'child',
+          draft_id: req.draft_id,
+          draft_revision: req.draft_revision,
+          attachment_ids: req.attachment_ids,
+          focus_attachment_ids: req.focus_attachment_ids,
+          forkVersionId: sourceVersion.id,
+        });
 
         // 校验 Unicode 码点区间与原文
         const sliced = sliceByCodePoints(
@@ -1314,6 +1583,12 @@ export class MockCurioServer {
           request_id: requestId,
           status: 'preparing',
         };
+        if (draft) {
+          draft.preparing_request_id = requestId;
+          draft.draft_revision += 1;
+          draft.updated_at = nowIso();
+          this.saveState();
+        }
         this.saveIdempotency(idempotencyKey, fingerprint, accepted);
 
         const pending: PendingAsyncRequest = {
@@ -1327,8 +1602,18 @@ export class MockCurioServer {
         this.asyncRequests.set(requestId, pending);
 
         pending.timer = setTimeout(() => {
+          const unlockDraft = () => {
+            if (draft && this.state.drafts[draft.draft_id]) {
+              this.state.drafts[draft.draft_id].preparing_request_id = null;
+              this.state.drafts[draft.draft_id].draft_revision += 1;
+              this.state.drafts[draft.draft_id].updated_at = nowIso();
+              this.saveState();
+            }
+          };
+
           // 模拟摘要失败或准备期间版本过期
           if (req.question.includes('[摘要失败]')) {
+            unlockDraft();
             pending.status = {
               request_id: requestId,
               status: 'failed',
@@ -1341,6 +1626,7 @@ export class MockCurioServer {
             return;
           }
           if (!this.state.branches[branchId] || !this.isVersionOnCurrentPath(parent, sourceVersion.id)) {
+            unlockDraft();
             pending.status = {
               request_id: requestId,
               status: 'failed',
@@ -1419,6 +1705,15 @@ export class MockCurioServer {
           this.state.anchors[newAnchorId] = anchorRecord;
           this.state.versions[aVerId] = answerVersion;
           this.state.branches[newBranchId] = newBranch;
+          if (attachmentIds.length > 0 || focusIds.length > 0) {
+            this.state.question_files_by_qv[qVerId] = {
+              attachment_ids: attachmentIds,
+              focus_attachment_ids: focusIds,
+            };
+          }
+          if (draft) {
+            delete this.state.drafts[draft.draft_id];
+          }
           if (!req.title.trim()) this.simulateTitle(newBranchId, req.question);
           this.state.usage_by_branch[newBranchId] = {
             generation: 1,
@@ -1434,6 +1729,7 @@ export class MockCurioServer {
           const run = this.startRunSimulation({
             branch: newBranch,
             questionMessageId: qMsgId,
+            questionVersionId: qVerId,
             questionText: req.question.trim(),
             answerVersion,
             isRegenerate: false,
@@ -1478,7 +1774,13 @@ export class MockCurioServer {
         req: SubmitQuestionRequest,
         idempotencyKey: string,
       ): Promise<SubmitQuestionAccepted> => {
-        const fingerprint = JSON.stringify({ branchId, req });
+        const normalizedReq = {
+          ...req,
+          focus_attachment_ids: req.focus_attachment_ids
+            ? [...req.focus_attachment_ids].sort()
+            : undefined,
+        };
+        const fingerprint = JSON.stringify({ branchId, req: normalizedReq });
         const cached = this.checkIdempotency<SubmitQuestionAccepted>(idempotencyKey, fingerprint);
         if (cached) return cached;
 
@@ -1497,6 +1799,15 @@ export class MockCurioServer {
             retryable: false,
           });
         }
+
+        const { draft, attachmentIds, focusIds } = this.validateAndPrepareDraftSubmission({
+          branchId,
+          kind: 'question',
+          draft_id: req.draft_id,
+          draft_revision: req.draft_revision,
+          attachment_ids: req.attachment_ids,
+          focus_attachment_ids: req.focus_attachment_ids,
+        });
 
         if (req.question.includes('[超限]') || req.question.length > 4000) {
           throw new ApiError(422, {
@@ -1541,6 +1852,15 @@ export class MockCurioServer {
         };
 
         this.state.versions[aVerId] = answerVersion;
+        if (attachmentIds.length > 0 || focusIds.length > 0) {
+          this.state.question_files_by_qv[qVerId] = {
+            attachment_ids: attachmentIds,
+            focus_attachment_ids: focusIds,
+          };
+        }
+        if (draft) {
+          delete this.state.drafts[draft.draft_id];
+        }
         if (!branch.turns.length && branch.updated_at === branch.created_at) {
           this.simulateTitle(branch.id, req.question);
         }
@@ -1556,6 +1876,7 @@ export class MockCurioServer {
         const run = this.startRunSimulation({
           branch,
           questionMessageId: qMsgId,
+          questionVersionId: qVerId,
           questionText: req.question.trim(),
           answerVersion,
           isRegenerate: false,
@@ -1570,6 +1891,14 @@ export class MockCurioServer {
           answer_version_id: aVerId,
         };
         this.saveIdempotency(idempotencyKey, fingerprint, accepted);
+        if (this.dropResponseAfterSubmitOnce) {
+          this.dropResponseAfterSubmitOnce = false;
+          throw new ApiError(0, {
+            code: 'NETWORK_ERROR',
+            message: '提交响应丢失，请重试（同幂等键不会重复创建问题）。',
+            retryable: true,
+          });
+        }
         return accepted;
       },
 
@@ -1642,6 +1971,7 @@ export class MockCurioServer {
         const run = this.startRunSimulation({
           branch: targetBranch,
           questionMessageId: messageId,
+          questionVersionId: turn.question_version_id,
           questionText: turn.question_text,
           answerVersion,
           isRegenerate: true,
@@ -1703,6 +2033,7 @@ export class MockCurioServer {
         const newRun = this.startRunSimulation({
           branch,
           questionMessageId: turn.question_message_id,
+          questionVersionId: turn.question_version_id,
           questionText: cleanQuestion,
           answerVersion: version,
           isRegenerate: false,
@@ -1898,16 +2229,54 @@ export class MockCurioServer {
           .filter((b): b is MockBranchRecord => Boolean(b))
           .map((b) => {
             const detail = this.buildBranchDetail(b.id);
+            const versions: NonNullable<TreeExportPayload['branches'][number]['versions']> = [];
+            for (const turn of b.turns) {
+              versions.push({
+                id: turn.question_version_id,
+                message_id: turn.question_message_id,
+                role: 'user',
+                version_index: 1,
+                raw_text: turn.question_text,
+                created_at: turn.question_created_at,
+                question_files: buildQuestionFilesDto(this.state, turn.question_version_id),
+              });
+              for (const avId of turn.answer_version_ids) {
+                const av = this.state.versions[avId];
+                if (!av) continue;
+                versions.push({
+                  id: av.id,
+                  message_id: av.message_id,
+                  role: 'assistant',
+                  version_index: av.version_index,
+                  raw_text: av.raw_text,
+                  created_at: av.created_at,
+                });
+                const histSubs = this.state.historical_subsequent[avId] ?? [];
+                for (const sub of histSubs) {
+                  const qvId = sub.question_files?.question_version_id ?? `qv-hist-${sub.question_message_id}`;
+                  versions.push({
+                    id: qvId,
+                    message_id: sub.question_message_id,
+                    role: 'user',
+                    version_index: 1,
+                    raw_text: sub.question_text,
+                    created_at: sub.question_created_at,
+                    question_files: sub.question_files ?? buildQuestionFilesDto(this.state, qvId),
+                  });
+                }
+              }
+            }
             return {
               id: b.id,
               parent_branch_id: b.parent_branch_id,
               title: b.title,
               source_anchor: detail.source?.anchor ?? null,
               turns: detail.turns,
+              versions,
             };
           });
         return {
-          export_version: 1,
+          export_version: 2,
           exported_at: nowIso(),
           tree: structuredClone(tree.summary),
           branches,
@@ -1923,16 +2292,37 @@ export class MockCurioServer {
       createBackup: async (): Promise<BackupRecord> => {
         const { backups: _existing, ...snapshot } = this.state;
         const clonedSnapshot = structuredClone(snapshot);
-        const serializedSize = new Blob([JSON.stringify(clonedSnapshot)]).size;
+        // 未完成上传不复制，快照内占位恢复为失败
+        for (const draft of Object.values(clonedSnapshot.drafts)) {
+          for (const up of draft.uploads) {
+            if (up.state === 'reserved' || up.state === 'uploading') {
+              up.state = 'failed';
+              up.error = {
+                code: 'UPLOAD_INTERRUPTED',
+                message: '备份时上传尚未完成，请重新选择或移除。',
+                retryable: false,
+              };
+            }
+          }
+        }
+        const counts = countBackupAttachments(clonedSnapshot);
+        const blobBytes = Object.values(clonedSnapshot.blobs).reduce(
+          (sum, b) => sum + (b.availability === 'available' ? b.size_bytes : 0),
+          0,
+        );
+        const serializedSize = new Blob([JSON.stringify(clonedSnapshot)]).size + blobBytes;
         const record: BackupRecord = {
           id: `backup-${generateUuid().slice(0, 8)}`,
           created_at: nowIso(),
-          schema_version: '1.0',
+          schema_version: '0004',
           compatible: true,
           tree_count: Object.keys(clonedSnapshot.trees).length,
           branch_count: Object.keys(clonedSnapshot.branches).length,
           size_bytes: serializedSize,
-          note: `手动备份（${Object.keys(clonedSnapshot.trees).length} 棵树 / ${Object.keys(clonedSnapshot.branches).length} 个分支）`,
+          format: 'bundle_v2',
+          attachment_count: counts.attachment_count,
+          missing_count: counts.missing_count,
+          note: `整套备份（${Object.keys(clonedSnapshot.trees).length} 棵树 / ${counts.attachment_count} 份附件）`,
         };
         this.state.backups.unshift({ record, snapshot: clonedSnapshot });
         this.saveState();
@@ -1956,15 +2346,651 @@ export class MockCurioServer {
         }
         this.clearAllTimers();
         const existingBackups = this.state.backups;
+        const restoredSnapshot = structuredClone(found.snapshot);
+        if (found.record.format === 'sqlite_v1') {
+          restoredSnapshot.blobs = {};
+          restoredSnapshot.attachments = {};
+          restoredSnapshot.drafts = {};
+          restoredSnapshot.question_files_by_qv = {};
+        }
         this.state = {
-          ...structuredClone(found.snapshot),
+          ...restoredSnapshot,
           backups: existingBackups,
         };
         this.saveState();
+        const counts = countBackupAttachments(restoredSnapshot);
         return {
           restored_backup_id: backupId,
           restored_at: nowIso(),
           tree_count: Object.keys(this.state.trees).length,
+          attachment_count: counts.attachment_count,
+          missing_count: counts.missing_count,
+        };
+      },
+
+      listBranchDrafts: async (branchId: string): Promise<DraftRecord[]> => {
+        if (!this.state.branches[branchId]) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
+        }
+        const list = Object.values(this.state.drafts)
+          .filter((d) => d.branch_id === branchId)
+          .map((d) => structuredClone(reconcileDraftState(this.state, d)))
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        this.saveState();
+        return list;
+      },
+
+      createBranchDraft: async (branchId: string, req: CreateDraftRequest): Promise<DraftRecord> => {
+        const branch = this.state.branches[branchId];
+        if (!branch) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
+        }
+        if (req.kind === 'child') {
+          if (!req.anchor) {
+            throw new ApiError(422, {
+              code: 'INVALID_ANCHOR',
+              message: '子分支草稿必须提供完整的选区锚点。',
+              retryable: false,
+            });
+          }
+          const ver = this.state.versions[req.anchor.message_version_id];
+          if (!ver || ver.branch_id !== branchId || ver.status !== 'completed') {
+            throw new ApiError(422, {
+              code: 'INVALID_ANCHOR',
+              message: '选区来源回答无效。',
+              retryable: false,
+            });
+          }
+          if (!this.isVersionOnCurrentPath(branch, ver.id)) {
+            throw new ApiError(409, {
+              code: 'HISTORICAL_VERSION_READ_ONLY',
+              message: '来源回答属于历史只读版本。',
+              retryable: false,
+            });
+          }
+        }
+
+        const existing = findDraftByScope(this.state, branchId, req.kind, req.anchor);
+        if (existing) {
+          reconcileDraftState(this.state, existing);
+          this.saveState();
+          return structuredClone(existing);
+        }
+
+        const now = nowIso();
+        const draft: DraftRecord = {
+          draft_id: generateUuid(),
+          branch_id: branchId,
+          kind: req.kind,
+          anchor: req.kind === 'child' && req.anchor ? { ...req.anchor } : null,
+          question: '',
+          title: '',
+          model: null,
+          effort: null,
+          focus_attachment_ids: [],
+          uploads: [],
+          draft_revision: 1,
+          updated_at: now,
+          preparing_request_id: null,
+          is_stale: false,
+        };
+        this.state.drafts[draft.draft_id] = draft;
+        this.saveState();
+        return structuredClone(draft);
+      },
+
+      getDraft: async (draftId: string): Promise<DraftRecord> => {
+        const draft = this.state.drafts[draftId];
+        if (!draft) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+        }
+        reconcileDraftState(this.state, draft);
+        this.saveState();
+        return structuredClone(draft);
+      },
+
+      patchDraft: async (
+        draftId: string,
+        req: PatchDraftRequest,
+        draftRevision: number,
+      ): Promise<DraftRecord> => {
+        const draft = this.state.drafts[draftId];
+        if (!draft) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+        }
+        reconcileDraftState(this.state, draft);
+        if (draft.is_stale) {
+          throw new ApiError(409, {
+            code: 'HISTORICAL_VERSION_READ_ONLY',
+            message: '草稿来源已离开当前路径，仅可回看或丢弃。',
+            retryable: false,
+          });
+        }
+        if (draft.preparing_request_id) {
+          throw new ApiError(409, {
+            code: 'DRAFT_LOCKED',
+            message: '当前草稿正在准备提交中，无法编辑。',
+            retryable: false,
+          });
+        }
+        if (draft.draft_revision !== draftRevision) {
+          throw new ApiError(409, {
+            code: 'DRAFT_CONFLICT',
+            message: '草稿版本已更新，请重新同步。',
+            retryable: true,
+          });
+        }
+
+        if (req.focus_attachment_ids !== undefined) {
+          const uniqueFocus = Array.from(new Set(req.focus_attachment_ids));
+          const inherited = computeAuthorizedMaterials(this.state, draft.branch_id, {
+            draft_id: draft.draft_id,
+          });
+          const allowed = new Set<string>(
+            inherited.items
+              .filter((i) => i.availability === 'available')
+              .map((i) => i.attachment_id),
+          );
+          for (const up of draft.uploads) {
+            if (up.state === 'ready' && up.attachment && up.attachment.availability === 'available') {
+              allowed.add(up.attachment.attachment_id);
+            }
+          }
+          for (const fid of uniqueFocus) {
+            if (!allowed.has(fid)) {
+              const rawDto = buildAttachmentDto(this.state, fid);
+              if (rawDto && rawDto.availability === 'missing') {
+                throw new ApiError(410, {
+                  code: 'ATTACHMENT_MISSING',
+                  message: '原件已缺失，不能设为本轮重点。',
+                  retryable: false,
+                });
+              }
+              throw new ApiError(422, {
+                code: 'INVALID_ATTACHMENT_INPUT',
+                message: '包含无权点名的重点附件。',
+                retryable: false,
+              });
+            }
+          }
+          draft.focus_attachment_ids = uniqueFocus;
+        }
+
+        if (req.question !== undefined) draft.question = req.question;
+        if (req.title !== undefined) draft.title = draft.kind === 'child' ? req.title : '';
+        if (req.model !== undefined) draft.model = req.model;
+        if (req.effort !== undefined) draft.effort = req.effort;
+
+        draft.draft_revision += 1;
+        draft.updated_at = nowIso();
+        this.saveState();
+        return structuredClone(draft);
+      },
+
+      deleteDraft: async (draftId: string, draftRevision: number): Promise<void> => {
+        const draft = this.state.drafts[draftId];
+        if (!draft) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+        }
+        if (draft.preparing_request_id) {
+          throw new ApiError(409, {
+            code: 'DRAFT_LOCKED',
+            message: '当前草稿正在准备提交中，无法取消删除。',
+            retryable: false,
+          });
+        }
+        if (draft.draft_revision !== draftRevision) {
+          throw new ApiError(409, {
+            code: 'DRAFT_CONFLICT',
+            message: '草稿版本已更新，请重新同步后再取消。',
+            retryable: true,
+          });
+        }
+        delete this.state.drafts[draftId];
+        cleanupOrphanAttachmentsAndBlobs(this.state);
+        this.saveState();
+      },
+
+      reserveDraftUpload: async (
+        draftId: string,
+        uploadId: string,
+        req: ReserveUploadRequest,
+      ): Promise<UploadMutationResult> => {
+        const filesCap = this.state.capabilities.files;
+        if (!filesCap || !filesCap.enabled) {
+          throw new ApiError(415, {
+            code: 'UNSUPPORTED_FILE_TYPE',
+            message: '当前环境未启用文件处理能力。',
+            retryable: false,
+          });
+        }
+        const draft = this.state.drafts[draftId];
+        if (!draft) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+        }
+        reconcileDraftState(this.state, draft);
+        if (draft.is_stale) {
+          throw new ApiError(409, {
+            code: 'HISTORICAL_VERSION_READ_ONLY',
+            message: '草稿来源已失效，无法上传附件。',
+            retryable: false,
+          });
+        }
+        if (draft.preparing_request_id) {
+          throw new ApiError(409, {
+            code: 'DRAFT_LOCKED',
+            message: '草稿准备提交中，已冻结上传。',
+            retryable: false,
+          });
+        }
+
+        // 同 upload_id 幂等检查
+        const existing = draft.uploads.find((u) => u.upload_id === uploadId);
+        if (existing) {
+          if (existing.name === req.name && existing.size_bytes === req.size_bytes) {
+            return {
+              upload: structuredClone(existing),
+              draftRevision: draft.draft_revision,
+            };
+          }
+          throw new ApiError(409, {
+            code: 'KEY_CONFLICT',
+            message: '上传 ID 冲突且参数不同。',
+            retryable: false,
+          });
+        }
+
+        const cleanName = req.name.trim();
+        const hasCtrl = Array.from(cleanName).some((ch) => ch.charCodeAt(0) < 32);
+        if (!cleanName || /[\\/]/.test(cleanName) || hasCtrl) {
+          throw new ApiError(422, {
+            code: 'INVALID_FILE',
+            message: '文件名不合法，不能包含路径分隔符或控制字符。',
+            retryable: false,
+          });
+        }
+        if (req.size_bytes <= 0) {
+          throw new ApiError(422, {
+            code: 'EMPTY_FILE',
+            message: '不支持上传 0 字节空文件。',
+            retryable: false,
+          });
+        }
+        const maxBytes = filesCap.max_file_bytes ?? DEFAULT_MAX_FILE_BYTES;
+        if (req.size_bytes > maxBytes) {
+          throw new ApiError(413, {
+            code: 'FILE_TOO_LARGE',
+            message: `单份文件超过 ${Math.round(maxBytes / (1024 * 1024))} MiB 上限。`,
+            retryable: false,
+          });
+        }
+        const ext = normalizeMockExtension(cleanName);
+        if (!ext || !filesCap.extensions.includes(ext)) {
+          throw new ApiError(415, {
+            code: 'UNSUPPORTED_FILE_TYPE',
+            message: `当前不支持上传 .${ext || '未知'} 格式文件。`,
+            retryable: false,
+          });
+        }
+
+        const maxFiles = filesCap.max_new_files ?? DEFAULT_MAX_NEW_FILES;
+        const activeSlots = draft.uploads.filter(
+          (u) => u.state === 'reserved' || u.state === 'uploading' || u.state === 'ready',
+        ).length;
+        if (activeSlots >= maxFiles) {
+          throw new ApiError(422, {
+            code: 'TOO_MANY_FILES',
+            message: `单轮最多新增 ${maxFiles} 份资料。`,
+            retryable: false,
+          });
+        }
+
+        const upload: UploadRecord = {
+          upload_id: uploadId,
+          name: cleanName,
+          size_bytes: req.size_bytes,
+          state: 'reserved',
+          attachment: null,
+          error: null,
+        };
+        draft.uploads.push(upload);
+        draft.draft_revision += 1;
+        draft.updated_at = nowIso();
+        this.saveState();
+        return {
+          upload: structuredClone(upload),
+          draftRevision: draft.draft_revision,
+        };
+      },
+
+      uploadDraftContent: async (
+        draftId: string,
+        uploadId: string,
+        file: Blob,
+        options: UploadContentOptions = {},
+      ): Promise<UploadMutationResult> => {
+        const draft = this.state.drafts[draftId];
+        if (!draft) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+        }
+        const upload = draft.uploads.find((u) => u.upload_id === uploadId);
+        if (!upload) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标上传占位不存在。', retryable: false });
+        }
+        if (upload.state !== 'reserved') {
+          throw new ApiError(409, {
+            code: 'UPLOAD_CONFLICT',
+            message: '该上传占位已非待传输状态。',
+            retryable: false,
+          });
+        }
+
+        upload.state = 'uploading';
+        const total = file.size || upload.size_bytes;
+
+        const waitStep = (ms: number) =>
+          new Promise<void>((resolve, reject) => {
+            if (options.signal?.aborted) {
+              reject(
+                new ApiError(0, {
+                  code: 'UPLOAD_INTERRUPTED',
+                  message: '上传已取消',
+                  retryable: false,
+                }),
+              );
+              return;
+            }
+            const timer = setTimeout(() => {
+              options.signal?.removeEventListener('abort', onAbort);
+              resolve();
+            }, ms);
+            const onAbort = () => {
+              clearTimeout(timer);
+              reject(
+                new ApiError(0, {
+                  code: 'UPLOAD_INTERRUPTED',
+                  message: '上传已取消',
+                  retryable: false,
+                }),
+              );
+            };
+            options.signal?.addEventListener('abort', onAbort, { once: true });
+          });
+
+        try {
+          for (const ratio of [0.35, 0.72, 1]) {
+            await waitStep(this.uploadStepDelayMs);
+            options.onProgress?.(Math.round(total * ratio), total);
+          }
+        } catch (err) {
+          // 取消时若占位还在且未 ready，标为 failed(UPLOAD_INTERRUPTED)，由调用方 DELETE 清理
+          if (draft.uploads.includes(upload) && upload.state === 'uploading') {
+            upload.state = 'failed';
+            upload.error = {
+              code: 'UPLOAD_INTERRUPTED',
+              message: '上传已取消',
+              retryable: false,
+            };
+            draft.draft_revision += 1;
+            this.saveState();
+          }
+          throw err;
+        }
+
+        // 并发取消先完成时，迟到写入绝不复活已删占位
+        if (!this.state.drafts[draftId] || !draft.uploads.includes(upload)) {
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '该上传占位已被取消移除。',
+            retryable: false,
+          });
+        }
+
+        if (file.size !== upload.size_bytes) {
+          upload.state = 'failed';
+          upload.error = {
+            code: 'SIZE_MISMATCH',
+            message: '实际上传字节数与预留声明不符。',
+            retryable: false,
+          };
+          draft.draft_revision += 1;
+          this.saveState();
+          throw new ApiError(422, upload.error);
+        }
+
+        const forcedFail =
+          this.nextUploadFailCode ??
+          (upload.name.includes('[损坏]')
+            ? 'INVALID_FILE'
+            : upload.name.includes('[加密]')
+              ? 'ENCRYPTED_FILE'
+              : upload.name.includes('[失败]')
+                ? 'STORAGE_FULL'
+                : null);
+        if (this.nextUploadFailCode) {
+          this.nextUploadFailCode = null;
+        }
+        if (forcedFail) {
+          const statusMap: Partial<Record<ApiErrorCode, number>> = {
+            STORAGE_FULL: 507,
+            INVALID_FILE: 422,
+            ENCRYPTED_FILE: 422,
+            FILE_TOO_LARGE: 413,
+            UNSUPPORTED_FILE_TYPE: 415,
+          };
+          const errPayload = {
+            code: forcedFail,
+            message:
+              forcedFail === 'ENCRYPTED_FILE'
+                ? '文件已加密或受密码保护，无法读取。'
+                : forcedFail === 'INVALID_FILE'
+                  ? '文件头或内容损坏，校验未通过。'
+                  : '上传保存失败，可点击重试或移除。',
+            retryable: forcedFail === 'STORAGE_FULL',
+          };
+          upload.state = 'failed';
+          upload.error = errPayload;
+          draft.draft_revision += 1;
+          draft.updated_at = nowIso();
+          this.saveState();
+          throw new ApiError(statusMap[forcedFail] ?? 422, errPayload);
+        }
+
+        const ext = normalizeMockExtension(upload.name);
+        const { media_type, preview_kind } = resolveMediaAndPreview(ext);
+        const blobId = `blob-${generateUuid()}`;
+        const attachmentId = generateUuid();
+
+        // 仅对小于 2 MiB 的真实文本/小图片读入内容，避免大模拟 File（如 100 MiB）占用内存
+        let textContent: string | undefined;
+        let base64Content: string | undefined;
+        if (file.size <= 2 * 1024 * 1024 && typeof file.arrayBuffer === 'function') {
+          try {
+            if (preview_kind === 'text') {
+              textContent = await file.text();
+            } else if (preview_kind === 'image' || preview_kind === 'pdf') {
+              const buf = await file.arrayBuffer();
+              const bytes = new Uint8Array(buf);
+              let binary = '';
+              for (let i = 0; i < bytes.length; i += 1) {
+                binary += String.fromCharCode(bytes[i]);
+              }
+              if (typeof btoa === 'function') {
+                base64Content = btoa(binary);
+              }
+            }
+          } catch {
+            // 测试中模拟的大对象或无实际字节的 File 保持空正文即可
+          }
+        } else if (preview_kind === 'text') {
+          textContent = `[模拟大文本文件 ${upload.name}，大小 ${upload.size_bytes} 字节]`;
+        }
+
+        this.state.blobs[blobId] = {
+          id: blobId,
+          size_bytes: upload.size_bytes,
+          media_type,
+          availability: 'available',
+          text_content: textContent,
+          base64_content: base64Content,
+        };
+        this.state.attachments[attachmentId] = {
+          attachment_id: attachmentId,
+          blob_id: blobId,
+          name: upload.name,
+          extension: ext,
+          media_type,
+          size_bytes: upload.size_bytes,
+          preview_kind,
+          created_at: nowIso(),
+        };
+
+        const dto = buildAttachmentDto(this.state, attachmentId)!;
+        upload.state = 'ready';
+        upload.attachment = dto;
+        upload.error = null;
+        draft.draft_revision += 1;
+        draft.updated_at = nowIso();
+        this.saveState();
+
+        if (this.dropResponseAfterUploadOnce) {
+          this.dropResponseAfterUploadOnce = false;
+          throw new ApiError(0, {
+            code: 'NETWORK_ERROR',
+            message: '上传响应丢失，正在核对草稿状态。',
+            retryable: true,
+          });
+        }
+
+        return {
+          upload: structuredClone(upload),
+          draftRevision: draft.draft_revision,
+        };
+      },
+
+      deleteDraftUpload: async (draftId: string, uploadId: string): Promise<UploadDeleteResult> => {
+        const draft = this.state.drafts[draftId];
+        if (!draft) {
+          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+        }
+        if (draft.preparing_request_id) {
+          throw new ApiError(409, {
+            code: 'DRAFT_LOCKED',
+            message: '草稿准备提交中，无法移除附件。',
+            retryable: false,
+          });
+        }
+        const idx = draft.uploads.findIndex((u) => u.upload_id === uploadId);
+        if (idx >= 0) {
+          const [removed] = draft.uploads.splice(idx, 1);
+          if (removed.attachment) {
+            draft.focus_attachment_ids = draft.focus_attachment_ids.filter(
+              (id) => id !== removed.attachment?.attachment_id,
+            );
+          }
+          draft.draft_revision += 1;
+          draft.updated_at = nowIso();
+          cleanupOrphanAttachmentsAndBlobs(this.state);
+          this.saveState();
+        }
+        return { draftRevision: draft.draft_revision };
+      },
+
+      getBranchAttachments: async (
+        branchId: string,
+        query?: AttachmentContextQuery,
+      ): Promise<BranchAttachmentsResponse> => {
+        return computeAuthorizedMaterials(this.state, branchId, query);
+      },
+
+      getAttachmentContent: async (
+        branchId: string,
+        attachmentId: string,
+        query?: AttachmentContextQuery,
+        signal?: AbortSignal,
+      ): Promise<AttachmentContentResult> => {
+        if (signal?.aborted) {
+          throw new ApiError(0, {
+            code: 'NETWORK_ERROR',
+            message: '预览请求已取消',
+            retryable: false,
+          });
+        }
+        const authList = computeAuthorizedMaterials(this.state, branchId, query);
+        const allowedIds = new Set<string>(authList.items.map((i) => i.attachment_id));
+
+        // 仅 draft_id 模式额外允许该草稿自身的 ready 原件
+        if (query && 'draft_id' in query && query.draft_id) {
+          const draft = this.state.drafts[query.draft_id];
+          if (draft && draft.branch_id === branchId) {
+            for (const up of draft.uploads) {
+              if (up.state === 'ready' && up.attachment) {
+                allowedIds.add(up.attachment.attachment_id);
+              }
+            }
+          }
+        }
+
+        if (!allowedIds.has(attachmentId)) {
+          throw new ApiError(403, {
+            code: 'PERMISSION_DENIED',
+            message: '当前路径或版本无权访问该资料。',
+            retryable: false,
+          });
+        }
+
+        const att = this.state.attachments[attachmentId];
+        const blobRec = att ? this.state.blobs[att.blob_id] : null;
+        if (!att || !blobRec || blobRec.availability === 'missing') {
+          throw new ApiError(410, {
+            code: 'ATTACHMENT_MISSING',
+            message: '该资料原件已缺失，无法打开预览。',
+            retryable: false,
+          });
+        }
+
+        if (att.preview_kind === 'none') {
+          throw new ApiError(415, {
+            code: 'PREVIEW_UNAVAILABLE',
+            message: '该格式不支持站内直接预览，可点击「向 Harness 提问」将其设为本轮重点。',
+            retryable: false,
+          });
+        }
+
+        if (att.preview_kind === 'text') {
+          const text = blobRec.text_content ?? `[${att.name}]`;
+          return {
+            blob: new Blob([text], { type: 'text/plain;charset=utf-8' }),
+            contentType: 'text/plain',
+          };
+        }
+
+        if (blobRec.base64_content && typeof atob === 'function') {
+          const binary = atob(blobRec.base64_content);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          return {
+            blob: new Blob([bytes], { type: att.media_type }),
+            contentType: att.media_type,
+          };
+        }
+
+        // 兜底合成安全可读样例字节
+        if (att.preview_kind === 'pdf') {
+          const minimalPdf = '%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF';
+          return {
+            blob: new Blob([minimalPdf], { type: 'application/pdf' }),
+            contentType: 'application/pdf',
+          };
+        }
+
+        return {
+          blob: new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], {
+            type: att.media_type,
+          }),
+          contentType: att.media_type,
         };
       },
     };
