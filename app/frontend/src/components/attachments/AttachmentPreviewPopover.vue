@@ -41,7 +41,9 @@ const effectiveKind = computed(() => {
   const p = preview.value;
   if (!p) return 'none';
   if (p.attachment.availability === 'missing' || degradedToNonPreview.value) return 'none';
-  return resolveEffectivePreviewKind(p.attachment.preview_kind, p.attachment.media_type);
+  return resolveEffectivePreviewKind(p.attachment.preview_kind, p.attachment.media_type, {
+    pdfSupported: typeof navigator !== 'undefined' ? navigator.pdfViewerEnabled : undefined,
+  });
 });
 
 const positionStyle = computed(() => {
@@ -84,7 +86,9 @@ async function loadLightweightPreview() {
     return;
   }
 
-  const kind = resolveEffectivePreviewKind(p.attachment.preview_kind, p.attachment.media_type);
+  const kind = resolveEffectivePreviewKind(p.attachment.preview_kind, p.attachment.media_type, {
+    pdfSupported: typeof navigator !== 'undefined' ? navigator.pdfViewerEnabled : undefined,
+  });
   if (kind === 'none' || kind === 'pdf') {
     // PDF 不在微型浮层里内嵌，点击「打开」进入隔离只读查看器
     return;

@@ -1,9 +1,11 @@
+import DOMPurify from 'dompurify';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ThrottledRenderController,
   extractPlainTextFromMarkdown,
   renderMarkdownAsync,
   renderMarkdownSync,
+  sanitizeRenderedHtml,
 } from '@/engine';
 
 describe('markdown rendering engine & single-block fallback', () => {
@@ -175,5 +177,62 @@ describe('markdown rendering engine & single-block fallback', () => {
     expect(cappedBlock.fallbackCount).toBe(1);
     expect(cappedBlock.html).toContain('公式数量超出单条上限（源码）');
     expect(cappedBlock.html).toContain('curio-fallback-block');
+  });
+
+  it('preserves scoped Mermaid SVG styles while stripping unsafe CSS and non-Mermaid style tags', async () => {
+    const md = ['```mermaid', 'flowchart LR', '  A --> B', '```'].join('\n');
+    const mockSvg = [
+      '<svg id="curio-mermaid-1" viewBox="0 0 200 80">',
+      '<style>',
+      '@import url("https://evil.test/leak.css");',
+      '@keyframes dash{to{stroke-dashoffset:0;}}',
+      'body { background: red; }',
+      '#curio-mermaid-10 .node rect { fill: red; }',
+      '#curio-mermaid-1 + div { display: none; }',
+      '#curio-mermaid-1.flowchart ~ div { display: none; }',
+      '#curio-mermaid-1 { font-size: 16px; fill: #ccc; }',
+      '#curio-mermaid-1 .flowchart-link { stroke: lightgrey; fill: none; background: url(https://evil.test/bg.png); }',
+      '#curio-mermaid-1 .node rect { fill: url(#curio-mermaid-1-gradient); stroke: #ccc; }',
+      '#curio-mermaid-1 .escaped { background: u\\72l(https://evil.test/esc.png); }',
+      '</style>',
+      '<path class="flowchart-link" d="M0 0 L100 0" style="stroke-width: 1; background: url(https://evil.test/inline.png)"></path>',
+      '</svg>',
+    ].join('');
+
+    const res = await renderMarkdownAsync(md, {
+      theme: 'dark',
+      mermaidRenderer: async () => mockSvg,
+    });
+
+    expect(res.fallbackCount).toBe(0);
+    expect(res.html).toContain('<style>');
+    expect(res.html).toContain('@keyframes dash{to{stroke-dashoffset:0}}');
+    expect(res.html).toContain('#curio-mermaid-1{font-size:16px;fill:#ccc}');
+    expect(res.html).toContain('#curio-mermaid-1 .flowchart-link{stroke:lightgrey;fill:none}');
+    expect(res.html).toContain(
+      '#curio-mermaid-1 .node rect{fill:url(#curio-mermaid-1-gradient);stroke:#ccc}',
+    );
+    expect(res.html).toContain('style="stroke-width:1"');
+    expect(res.html).not.toContain('evil.test');
+    expect(res.html).not.toContain('@import');
+    expect(res.html).not.toContain('body{');
+    expect(res.html).not.toContain('#curio-mermaid-10');
+    expect(res.html).not.toContain('+ div');
+    expect(res.html).not.toContain('display:none');
+
+    // 非 Mermaid 容器内的 <style> 必须被移除
+    const cleanedHtml = sanitizeRenderedHtml(
+      '<p>正文</p><style>body{display:none}</style><svg id="other"><style>#other{fill:red}</style></svg>',
+    );
+    expect(cleanedHtml).toContain('<p>正文</p>');
+    expect(cleanedHtml).not.toContain('<style');
+    expect(cleanedHtml).not.toContain('display:none');
+
+    // 独立 DOMPurify 实例不得污染全局单例（Mermaid 内部净化裸 SVG 时依赖全局 DOMPurify）
+    const bareMermaidSvg = DOMPurify.sanitize(
+      '<svg id="curio-mermaid-9"><style>#curio-mermaid-9{fill:#ccc;}</style><rect /></svg>',
+      { USE_PROFILES: { svg: true } },
+    );
+    expect(bareMermaidSvg).toContain('<style>#curio-mermaid-9{fill:#ccc;}</style>');
   });
 });

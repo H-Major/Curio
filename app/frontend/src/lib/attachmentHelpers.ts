@@ -209,3 +209,8 @@ export async function readBlobAsText(blob: Blob): Promise<string> {
   }
   return '';
 }
+
+export async function hasPdfMagicHeader(blob: Blob): Promise<boolean> {
+  const head = await readBlobAsText(blob.slice(0, 1024));
+  return head.includes('%PDF-');
+}
