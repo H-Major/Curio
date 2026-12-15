@@ -1,13 +1,16 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="96" height="96" />
   <h1>CurioTree · 好奇树</h1>
-  <p><strong>本地运行的分支式 AI 学习应用：划选回答开分支追问，随时回到原文。</strong></p>
+  <p><strong>本地运行的非线性 AI 学习工具：一键划词，层层深度追问，脉络清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
     <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
+  </p>
+  <p>
+    <a href="README.en.md">English</a> | <b>简体中文</b>
   </p>
   <p>
     <a href="#快速开始">快速开始</a> ·
