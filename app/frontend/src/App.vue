@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CodexLogin from '@/components/CodexLogin.vue';
 import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '@/components/layout/AppShell.vue';
@@ -332,7 +333,8 @@ onBeforeUnmount(() => {
     </template>
 
     <template #main>
-      <RouterView />
+      <CodexLogin v-if="!settingsOpen" />
+      <div class="min-h-0 flex-1"><RouterView /></div>
     </template>
   </AppShell>
 

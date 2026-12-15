@@ -18,11 +18,10 @@
 
 ```powershell
 .\setup.ps1
-codex login
 ```
 
 <details>
-<summary>未全局安装 <code>codex</code> 时使用内置程序登录</summary>
+<summary>可选的 Windows 命令行登录方式</summary>
 
 ```powershell
 .\.local\windows\node\node.exe .\app\backend\node_modules\@openai\codex\bin\codex.js login
@@ -34,10 +33,9 @@ codex login
 
 ```bash
 ./setup.sh
-codex login
 ```
 
-> 若找不到 `codex` 命令，见[项目内 Codex 登录方法](app/backend/README.md#接入-codex)。
+首次使用 Codex 时，先启动服务，在电脑上打开 Local 地址，点击「登录 Codex」。按浏览器提示完成授权，页面会自动检测连接。若浏览器没有自动打开，可点击「手动打开登录页」。首次提问前在侧栏确认模型和思考强度。
 
 ---
 

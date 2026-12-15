@@ -2203,6 +2203,7 @@ export class MockCurioServer {
         return structuredClone(this.state.capabilities);
       },
 
+      codexLogin: async () => ({ state: 'failed', url: null }),
       checkConnection: async (): Promise<CapabilitiesResponse> => {
         const codexPath = this.state.settings.codex_path.trim();
         const unreachable = codexPath.includes('invalid') || codexPath.includes('missing');

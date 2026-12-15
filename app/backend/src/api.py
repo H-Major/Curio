@@ -32,6 +32,7 @@ from attachments import (
 from codex import CodexAcpProvider
 from commands import recover, request_status
 from db import ROOT, Database, Fault, Settings, migrate, require
+from login import CodexLogin
 from maintenance import Backups, export, preferences
 from providers import FakeAgentProvider
 from reader_broker import ReaderBroker
@@ -71,6 +72,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     jobs = Scheduler(db, provider, store=store, broker=broker, tool_env=tool_env)
     hosts = {f"{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (cfg.port, 5173)}
     origins = {"http://" + host for host in hosts}
+    local_origins = origins.copy()
+    login = CodexLogin()
     origins.update(f"http://{address}:5173" for address in cfg.lan_addresses)
     cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg, store)
@@ -108,6 +111,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         try:
             yield
         finally:
+            await login.cancel()
             flush.cancel()
             quota.cancel()
             reaper.cancel()
@@ -577,6 +581,24 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     @router.get("/capabilities", response_model=c.CapabilitiesResponse)
     async def capabilities():
         return provider.caps
+
+    @router.post("/connection/login/{action}", response_model=c.LoginStatus)
+    async def sign_in(action: str, request: Request, response: Response):
+        require(
+            isinstance(provider, CodexAcpProvider)
+            and request.headers.get("origin") in local_origins
+            and request.headers.get("x-curio-remote", "0") == "0",
+            "PERMISSION_DENIED", 403,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        if action == "start":
+            require(provider.caps["auth_status"] != "authenticated", "BRANCH_BUSY")
+            login.start()
+        elif action == "cancel":
+            await login.cancel()
+        else:
+            require(action == "status", "NOT_FOUND", 404)
+        return {"state": login.state, "url": login.url}
 
     @router.post("/connection/check", response_model=c.CapabilitiesResponse)
     async def check():

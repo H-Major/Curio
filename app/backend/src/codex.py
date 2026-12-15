@@ -447,6 +447,11 @@ class CodexAcpProvider(AgentProvider):
         finally:
             if sid:
                 await self.release(sid)
+        if self.caps["auth_status"] == "unauthenticated" or (
+            self.caps["auth_status"] == "unknown" and self.auth_revision is None
+        ):
+            self.caps["auth_status"] = "unauthenticated"
+            self.caps["connection_message"] = "请先登录 Codex，登录后即可提问。"
         return self.caps
 
     async def refresh(self):

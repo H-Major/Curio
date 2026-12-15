@@ -22,7 +22,7 @@
 
 一键启动器检测本机非回环 IPv4，将对应的 5173 来源加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:8000`。网络地址变化后重新启动以刷新列表。
 
-默认后端使用 Fake。已登录 Codex CLI 后，可从根目录执行 `CURIOTREE_PROVIDER=codex ./dev.sh` 接入真实模型。
+默认后端使用 Fake。可从根目录执行 `CURIOTREE_PROVIDER=codex ./dev.sh` 接入真实模型。
 
 `dev.sh` 和 `dev.ps1` 均启用 Uvicorn 自动重载。修改 `app/backend/src/` 下的 Python 文件后，监控进程替换后端工作进程，Vite 继续运行。同一次启动的本地会话凭据在重载间保持有效，浏览器可重新连接 WebSocket。进行中的任务可能中断。修改依赖或启动参数后需要重新运行脚本。
 
@@ -40,6 +40,8 @@ uv run python src/main.py
 单 Worker 监听 `http://127.0.0.1:8000`，启动时自动迁移。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。若存在 `../frontend/dist/` 会同源托管。正式构建需用 `VITE_USE_MOCK=false pnpm build`。
 
 ## 接入 Codex
+
+启动后，在本机页面点击「登录 Codex」，由 CLI 打开授权页。授权完成后自动检测连接。局域网设备在电脑完成登录后点击「重新检测」。
 
 已运行 `./setup.sh` 时无需另装适配器。如系统没有 Codex 命令，可在仓库根目录执行 `PATH="$PWD/.local/node/bin:$PATH" app/backend/node_modules/.bin/codex login` 完成登录。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
 
