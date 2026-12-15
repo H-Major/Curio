@@ -1,3 +1,5 @@
+import os
+
 import codex
 
 
@@ -103,3 +105,40 @@ async def test_codex_open_evicts_broken_client_and_retries_once(monkeypatch):
     assert stale.close_called is True
     assert len(created) == 1
     assert provider.clients[True] is created[0]
+
+
+def test_codex_binary_prefers_backend_local_over_path(tmp_path, monkeypatch):
+    backend = tmp_path / "app/backend"
+    local_dir = backend / "node_modules/.bin"
+    path_dir = tmp_path / "global/bin"
+    local_dir.mkdir(parents=True)
+    path_dir.mkdir(parents=True)
+    suffix = ".cmd" if os.name == "nt" else ""
+    local_codex = local_dir / f"codex{suffix}"
+    global_codex = path_dir / f"codex{suffix}"
+    manual_codex = tmp_path / f"manual/codex{suffix}"
+    manual_codex.parent.mkdir(parents=True)
+    for item in (local_codex, global_codex, manual_codex):
+        item.write_text("echo ok\n")
+        item.chmod(0o755)
+    monkeypatch.setattr(codex, "ROOT", backend)
+    monkeypatch.setenv("PATH", str(path_dir))
+    assert os.path.normcase(codex.codex_binary({})) == os.path.normcase(str(local_codex))
+    assert os.path.normcase(codex.codex_binary({"codex_path": str(manual_codex)})) == os.path.normcase(
+        str(manual_codex)
+    )
+    local_codex.unlink()
+    assert os.path.normcase(codex.codex_binary({})) == os.path.normcase(str(global_codex))
+
+
+def test_environment_preserves_windows_temp_vars(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEMP", str(tmp_path / "temp"))
+    monkeypatch.setenv("TMP", str(tmp_path / "tmp"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    monkeypatch.setenv("SECRET_SHOULD_NOT_LEAK", "1")
+    env = codex.environment(tmp_path / "home", False, str(tmp_path / "codex"), tmp_path / "missing.json")
+    assert "SECRET_SHOULD_NOT_LEAK" not in env
+    if os.name == "nt":
+        assert env["TEMP"] == str(tmp_path / "temp")
+        assert env["TMP"] == str(tmp_path / "tmp")
+        assert env["USERPROFILE"] == str(tmp_path / "profile")

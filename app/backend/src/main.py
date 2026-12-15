@@ -1,6 +1,7 @@
 import argparse
 import os
 import secrets
+import sys
 from pathlib import Path
 
 import uvicorn
@@ -31,6 +32,7 @@ if __name__ == "__main__":
         factory=True,
         reload=reload,
         reload_dirs=[str(Path(__file__).resolve().parent)] if reload else None,
+        loop="asyncio:ProactorEventLoop" if sys.platform == "win32" else "auto",
         host="127.0.0.1",
         port=Settings().port,
         workers=1,

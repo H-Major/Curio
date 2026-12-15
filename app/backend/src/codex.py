@@ -54,20 +54,23 @@ def environment(home, search, codex, auth: Path):
         "web_search": "live" if search else "disabled",
         "features": dict.fromkeys(FEATURES, False),
     }
+    allowed = {
+        "PATH",
+        "HOME",
+        "USER",
+        "LANG",
+        "SYSTEMROOT",
+        "SSL_CERT_FILE",
+        "NODE_EXTRA_CA_CERTS",
+    }
+    if os.name == "nt":
+        allowed.update(
+            ("TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "COMSPEC", "PATHEXT")
+        )
     env = {
         k: v
         for k, v in os.environ.items()
-        if k.lower().endswith("_proxy")
-        or k
-        in (
-            "PATH",
-            "HOME",
-            "USER",
-            "LANG",
-            "SYSTEMROOT",
-            "SSL_CERT_FILE",
-            "NODE_EXTRA_CA_CERTS",
-        )
+        if k.lower().endswith("_proxy") or k.upper() in allowed
     }
     return dict(
         **env,
@@ -139,6 +142,22 @@ def adapter_path(prefs) -> str | None:
     return shutil.which("codex-acp", path=os.pathsep.join(dirs))
 
 
+def codex_binary(prefs) -> str:
+    explicit = prefs.get("codex_path")
+    if explicit:
+        path = explicit
+    else:
+        local_node_bin = str(ROOT / "node_modules" / ".bin")
+        path = shutil.which("codex", path=local_node_bin) or shutil.which("codex")
+        if not path:
+            local_bin = Path.home() / ".local" / "bin" / "codex"
+            if local_bin.is_file() and os.access(local_bin, os.X_OK):
+                path = str(local_bin)
+    if not path or not Path(path).is_absolute():
+        raise OSError
+    return path
+
+
 class Client:
     def __init__(self, search, provider):
         self.search = search
@@ -195,16 +214,6 @@ class Client:
         self.cwd = root / "empty"
         self.cwd.mkdir()
 
-        def binary(key, name):
-            path = prefs.get(key) or shutil.which(name)
-            if not path and not prefs.get(key):
-                local_bin = Path.home() / ".local" / "bin" / name
-                if local_bin.is_file() and os.access(local_bin, os.X_OK):
-                    path = str(local_bin)
-            if not path or not Path(path).is_absolute():
-                raise OSError
-            return path
-
         self.proc = await asyncio.create_subprocess_exec(
             prefs["acp_adapter_path"],
             stdin=-1,
@@ -212,9 +221,9 @@ class Client:
             stderr=asyncio.subprocess.DEVNULL,
             cwd=self.cwd,
             env=environment(
-                root / "home", self.search, binary("codex_path", "codex"), self.provider.auth_file
+                root / "home", self.search, codex_binary(prefs), self.provider.auth_file
             ),
-            start_new_session=True,
+            start_new_session=os.name == "posix",
             limit=2**23,
         )
         conn: Any = acp.connect_to_agent(
@@ -251,15 +260,28 @@ class Client:
             if os.name == "posix":
                 with suppress(ProcessLookupError):
                     os.killpg(self.proc.pid, signal.SIGTERM)
+                try:
+                    await asyncio.wait_for(self.proc.wait(), 2)
+                except TimeoutError:
+                    self.proc.kill()
+                    await self.proc.wait()
             elif self.proc.returncode is None:
-                self.proc.terminate()
-            try:
-                await asyncio.wait_for(self.proc.wait(), 2)
-            except TimeoutError:
-                self.proc.kill()
-                await self.proc.wait()
+                with suppress(OSError):
+                    killer = await asyncio.create_subprocess_exec(
+                        "taskkill.exe",
+                        "/PID",
+                        str(self.proc.pid),
+                        "/T",
+                        "/F",
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    await asyncio.wait_for(killer.wait(), 5)
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(self.proc.wait(), 2)
         if hasattr(self, "tmp"):
-            self.tmp.cleanup()
+            with suppress(OSError):
+                self.tmp.cleanup()
 
 
 def auth_revision(auth_file: Path):
