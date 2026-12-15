@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CodexLogin from '@/components/CodexLogin.vue';
 import { computed, ref, watch } from 'vue';
 import {
   ArchiveRestore,
@@ -684,6 +685,7 @@ async function handleConfirmRestore() {
 
         <!-- 4. Codex 连接 -->
         <section v-else-if="activeTab === 'connection'" class="space-y-4">
+          <CodexLogin />
           <div class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -699,7 +701,7 @@ async function handleConfirmRestore() {
               <Button
                 variant="outline"
                 size="xs"
-                :disabled="settingsStore.isCheckingConnection"
+                :disabled="settingsStore.isCheckingConnection || settingsStore.loginPending"
                 @click="handleRecheckConnection"
               >
                 <RefreshCw

@@ -61,7 +61,13 @@ export interface AttachmentContentResult {
   contentType: string;
 }
 
+export interface LoginStatus {
+  state: 'idle' | 'pending' | 'complete' | 'expired' | 'failed';
+  url: string | null;
+}
+
 export interface CurioApiClient {
+  codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus>;
   listTrees(): Promise<TreeSummary[]>;
   createTree(req: CreateTreeRequest): Promise<CreateTreeResponse>;
   getTree(treeId: string): Promise<TreeDetail>;
@@ -345,8 +351,12 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.get('/capabilities'));
   }
 
+  codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus> {
+    return this.request(() => this.http.post('/connection/login/' + action, {}));
+  }
+
   checkConnection(): Promise<CapabilitiesResponse> {
-    return this.request(() => this.http.post('/connection/check', {}));
+    return this.request(() => this.http.post('/connection/check', {}, { timeout: 60_000 }));
   }
 
   getBranchUsage(branchId: string): Promise<UsageSnapshot> {

@@ -30,6 +30,14 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
+        configure(proxy) {
+          proxy.on('proxyReq', (outgoing, incoming) => {
+            const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
+              incoming.socket.remoteAddress ?? '',
+            );
+            outgoing.setHeader('X-Curio-Remote', local ? '0' : '1');
+          });
+        },
       },
     },
   },

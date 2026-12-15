@@ -465,6 +465,11 @@ class ModelCapability(Contract):
     files: ModelFilesCapability | None = None
 
 
+class LoginStatus(Contract):
+    state: Literal["idle", "pending", "complete", "expired", "failed"]
+    url: str | None
+
+
 class CapabilitiesResponse(Contract):
     connection_status: Literal["connected", "disconnected", "error"]
     connection_message: str | None

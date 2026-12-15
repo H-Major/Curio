@@ -16,6 +16,7 @@ import {
   isMarkdownThemeId,
   type MarkdownThemeId,
 } from '@/lib/markdownTheme';
+import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
 import type {
   BackupRecord,
@@ -493,11 +494,72 @@ export const useSettingsStore = defineStore('settings', () => {
     });
   }
 
+  const loginPending = ref(false);
+  const loginUrl = ref<string | null>(null);
+  const loginMessage = ref('');
+  let loginAttempt = 0;
+
+  async function cancelLogin() {
+    loginAttempt++;
+    loginUrl.value = null;
+    try {
+      await getApiClient().codexLogin('cancel');
+      loginMessage.value = '';
+    } catch {
+      loginMessage.value = '无法取消登录，请检查本地服务。';
+    } finally {
+      loginPending.value = false;
+    }
+  }
+
+  async function startLogin() {
+    if (loginPending.value || isCheckingConnection.value) return;
+    loginPending.value = true;
+    loginMessage.value = '';
+    const attempt = ++loginAttempt;
+    const api = getApiClient();
+    try {
+      let status = await api.codexLogin('start');
+      while (attempt === loginAttempt && status.state === 'pending') {
+        loginUrl.value = status.url;
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        if (attempt !== loginAttempt) return;
+        status = await api.codexLogin('status');
+      }
+      if (attempt !== loginAttempt) return;
+      loginUrl.value = null;
+      if (status.state !== 'complete') {
+        loginMessage.value = status.state === 'expired'
+          ? '登录已超时，请重新登录。'
+          : '登录未完成，请关闭其他 Codex 登录窗口后重试。';
+        return;
+      }
+      const caps = await recheckConnection();
+      if (caps.auth_status === 'authenticated' && caps.connection_status === 'connected') {
+        pushToast('Codex 已登录', { variant: 'success' });
+      } else {
+        loginMessage.value = '暂未确认登录，请重新检测。';
+      }
+    } catch {
+      loginMessage.value = '登录检测失败，请检查本地服务后重新检测。';
+    } finally {
+      if (attempt === loginAttempt) {
+        loginPending.value = false;
+        loginUrl.value = null;
+      }
+    }
+  }
+
   async function recheckConnection(): Promise<CapabilitiesResponse> {
     isCheckingConnection.value = true;
     try {
       const res = await getApiClient().checkConnection();
       capabilities.value = res;
+      loginMessage.value = '';
+      if (!globalSettings.value.first_use_confirmed && !globalSettings.value.model && res.default_model) {
+        globalSettings.value.model = res.default_model;
+        globalSettings.value.effort = res.default_effort;
+      }
       return res;
     } finally {
       isCheckingConnection.value = false;
@@ -552,6 +614,11 @@ export const useSettingsStore = defineStore('settings', () => {
     backups,
     isInitialized,
     isCheckingConnection,
+    loginPending,
+    loginMessage,
+    loginUrl,
+    startLogin,
+    cancelLogin,
     isSavingSettings,
     isLoadingBackups,
     isCreatingBackup,

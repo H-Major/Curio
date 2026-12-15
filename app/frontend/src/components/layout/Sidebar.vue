@@ -81,7 +81,7 @@ async function handleConfirmFirstUse() {
       <!-- 2. 模型及思考强度设置 -->
       <div data-testid="sidebar-model-effort-section" class="space-y-1.5">
         <Alert
-          v-if="settingsStore.needsFirstUseConfirmation"
+          v-if="settingsStore.needsFirstUseConfirmation && settingsStore.capabilities?.auth_status !== 'unauthenticated'"
           variant="info"
           class="flex-col items-stretch gap-1.5 px-2.5 py-2"
         >
