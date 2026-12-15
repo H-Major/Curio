@@ -24,6 +24,7 @@
 
 以[真实 P0 报告](../../技术验证/Codex-ACP-P0技术验证报告.md)为对应版本的实测依据。修改 [codex.py](../../../app/backend/src/codex.py) 时复核下列约束。
 
+- 首次启用 Codex 时创建数据目录下的 `codex-login/`，从本机 CLI 的 CODEX_HOME（默认 ~/.codex）一次性复制可读的 auth.json，实际认证结果由 ACP 核验。网页登录以应用目录为 CODEX_HOME。ACP 每次仅从应用目录复制认证文件到隔离目录。退出只移除应用副本并关闭 ACP 会话，保留空目录以阻止重启再次导入。凭据排除在备份、导出与 Git 之外。
 - 保留独立空工作目录、空 ClientCapabilities、受控 CODEX_HOME 与显式 CODEX_CONFIG 限制。保留必要代理环境，不写用户全局配置。拒绝通用读写、终端和未授权工具，审批超时或断线拒批。附件仅用协商的图片输入或专用受限 MCP。
 - 认证启动阶段允许短暂 unknown。创建会话遇到失效客户端时剔除并重连一次，不能据此自动重发用户问题。跨模型切换前校验动态档位，禁止静默回退。
 - SDK 1.1.0 适配启用不稳定协议。账号使用 quota/status 及 quota/status_update，按 PT5H 和 P7D 独立换算剩余量。窗口使用 usage_update 的 used 与 size。缓存规则见[低开销余量刷新](../后端架构设计.md#低开销余量刷新)。

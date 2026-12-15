@@ -105,6 +105,7 @@ export interface CurioApiClient {
   getSettings(): Promise<GlobalSettings>;
   patchSettings(req: PatchGlobalSettingsRequest): Promise<GlobalSettings>;
   getCapabilities(): Promise<CapabilitiesResponse>;
+  logoutCodex(): Promise<CapabilitiesResponse>;
   checkConnection(): Promise<CapabilitiesResponse>;
   getBranchUsage(branchId: string): Promise<UsageSnapshot>;
   exportTree(treeId: string): Promise<TreeExportPayload>;
@@ -353,6 +354,10 @@ export class RealHttpClient implements CurioApiClient {
 
   codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus> {
     return this.request(() => this.http.post('/connection/login/' + action, {}));
+  }
+
+  logoutCodex(): Promise<CapabilitiesResponse> {
+    return this.request(() => this.http.post('/connection/logout', {}));
   }
 
   checkConnection(): Promise<CapabilitiesResponse> {

@@ -21,7 +21,7 @@
 ```
 
 <details>
-<summary>可选的 Windows 命令行登录方式</summary>
+<summary>可选：首次启动前在 Windows 登录本机 CLI</summary>
 
 ```powershell
 .\.local\windows\node\node.exe .\app\backend\node_modules\@openai\codex\bin\codex.js login
@@ -35,7 +35,9 @@
 ./setup.sh
 ```
 
-首次使用 Codex 时，先启动服务，在电脑上打开 Local 地址，点击「登录 Codex」。按浏览器提示完成授权，页面会自动检测连接。若浏览器没有自动打开，可点击「手动打开登录页」。首次提问前在侧栏确认模型和思考强度。
+首次以 Codex 模式启动时，CurioTree 会尝试复制本机 Codex CLI 已有的文件凭据。认证成功即可使用。若需登录，在电脑上打开 Local 地址，点击「登录 Codex」。按浏览器提示完成授权，页面会自动检测连接。若浏览器没有自动打开，可点击「手动打开登录页」。首次提问前在侧栏确认模型和思考强度。
+
+在启动服务的电脑上打开「设置 → Codex 连接 → 退出登录」。确认后仅退出 CurioTree，按钮随即切换为「登录」。重启后仍保持退出，本机 CLI 可继续使用自己的登录凭据。
 
 ---
 

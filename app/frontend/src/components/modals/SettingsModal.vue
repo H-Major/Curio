@@ -685,7 +685,6 @@ async function handleConfirmRestore() {
 
         <!-- 4. Codex 连接 -->
         <section v-else-if="activeTab === 'connection'" class="space-y-4">
-          <CodexLogin />
           <div class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -698,19 +697,22 @@ async function handleConfirmRestore() {
                   认证：{{ authBadge.label }}
                 </Badge>
               </div>
-              <Button
-                variant="outline"
-                size="xs"
-                :disabled="settingsStore.isCheckingConnection || settingsStore.loginPending"
-                @click="handleRecheckConnection"
-              >
-                <RefreshCw
-                  :size="13"
-                  :stroke-width="1.75"
-                  :class="settingsStore.isCheckingConnection ? 'animate-spin' : ''"
-                />
-                {{ settingsStore.isCheckingConnection ? '检测中…' : '重新检测' }}
-              </Button>
+              <div class="flex flex-wrap items-center gap-2">
+                <CodexLogin in-settings />
+                <Button
+                  variant="outline"
+                  size="xs"
+                  :disabled="settingsStore.isCheckingConnection || settingsStore.loginPending || settingsStore.signingOut"
+                  @click="handleRecheckConnection"
+                >
+                  <RefreshCw
+                    :size="13"
+                    :stroke-width="1.75"
+                    :class="settingsStore.isCheckingConnection ? 'animate-spin' : ''"
+                  />
+                  {{ settingsStore.isCheckingConnection ? '检测中…' : '重新检测' }}
+                </Button>
+              </div>
             </div>
 
             <p class="text-xs text-[var(--text-secondary)]">
@@ -723,7 +725,7 @@ async function handleConfirmRestore() {
               <span v-if="settingsStore.capabilities?.checked_at">
                 上次检测：{{ formatDateTime(settingsStore.capabilities.checked_at) }}
               </span>
-              <span>凭据由本机 Harness 管理，不写入 CurioTree</span>
+              <span>CurioTree 独立保存登录状态，退出仅影响本应用</span>
             </div>
           </div>
 

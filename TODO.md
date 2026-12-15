@@ -40,10 +40,14 @@ ok 请修改markdown显示功能：
 
 ok 支持在代码块、数学公式或图表区域划词创建子分支。
 
+ok Markdown 的 mermaid 代码块 Mermaid 流程图渲染有问题
+
 请你将 Harness 无关的上下文管理机制 写成文档，并弄一个问卷向我提问需要协助你完善的内容。
 
-若电脑未安装 codex opencode等harness，用户在设置界面可以点击自助安装，并以最傻瓜的方式帮助用户登录/配apikey（opencode可能要配apikey）
+ok 在设置界面codex设置界面 添加一个退出登录按钮，允许用户退出登录codex。 退出成功后，应该改为显示“登录”按钮
 
-okMarkdown 的 `mermaid` 代码块 Mermaid 流程图渲染有问题
+侧边索引（方便同一个会话节点中在各个聊天之间跳转）
+
+接入 antigravity、opencode（opencode比较复杂要设计一下）
 
 *用户可自开发（通过提示词让接入的harness帮忙自定义功能，直接改代码）

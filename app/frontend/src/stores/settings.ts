@@ -1,5 +1,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { ApiError } from '@/api/errors';
+import { useUsageStore } from './usage';
 import { getApiClient } from '@/api/transport';
 import {
   ACCENT_PRESETS,
@@ -499,6 +501,26 @@ export const useSettingsStore = defineStore('settings', () => {
   const loginMessage = ref('');
   let loginAttempt = 0;
 
+  const signingOut = ref(false);
+
+  async function logoutCodex() {
+    if (signingOut.value || loginPending.value || isCheckingConnection.value) return;
+    signingOut.value = true;
+    try {
+      capabilities.value = await getApiClient().logoutCodex();
+      loginMessage.value = '';
+      useUsageStore().resetAll();
+      pushToast('已退出 Codex', { variant: 'success' });
+    } catch (err) {
+      const busy = err instanceof ApiError && err.code === 'BRANCH_BUSY';
+      pushToast(busy ? '还有任务正在进行，请完成后再退出登录。' : '退出失败，请重新检测后重试。', {
+        variant: 'danger',
+      });
+    } finally {
+      signingOut.value = false;
+    }
+  }
+
   async function cancelLogin() {
     loginAttempt++;
     loginUrl.value = null;
@@ -614,6 +636,8 @@ export const useSettingsStore = defineStore('settings', () => {
     backups,
     isInitialized,
     isCheckingConnection,
+    signingOut,
+    logoutCodex,
     loginPending,
     loginMessage,
     loginUrl,

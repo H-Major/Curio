@@ -5,6 +5,7 @@ import asyncio
 
 from codex import CodexAcpProvider
 from db import Database, Settings, guard
+from login import initialize_credentials
 from maintenance import Backups, preferences
 from titles import apply, generate, source
 
@@ -13,6 +14,7 @@ async def main():
     guard()
     cfg = Settings()
     db = Database(cfg)
+    initialize_credentials(cfg.codex_home)
     provider = CodexAcpProvider()
     try:
         prefs = await db.read(preferences)

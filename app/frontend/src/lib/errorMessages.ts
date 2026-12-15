@@ -10,6 +10,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INPUT_TOO_LONG: '当前问题与引用内容超出模型窗口上限，请缩短输入后再试。',
   UNSUPPORTED_EFFORT: '当前所选模型不支持该思考强度，请重新选择有效档位。',
   MODEL_UNAVAILABLE: '当前配置的模型不可用或被 Harness 拒绝，请重新选择、重试连接或确认改用默认组合。',
+  LOGOUT_FAILED: '退出 Codex 失败，请重新检测后重试。',
   CODEX_UNREACHABLE: '无法连接 Codex，请检查连接与认证状态后手动重试。',
   SEARCH_UNAVAILABLE: '联网搜索不可用，本轮已结束，请稍后手动重试。',
   SUMMARY_FAILED: '父分支历史摘要整理失败，已保留选文与草稿，可重试创建。',
