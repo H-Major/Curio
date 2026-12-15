@@ -123,13 +123,14 @@ check_existing_instance() {
 check_existing_instance
 
 port_info=$(node "$frontend_dir/dev-server.mjs" --pick-ports)
-port_lines=$(printf '%s' "$port_info" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(d.addresses));console.log(d.backendPort);console.log(d.frontendPort);console.log(d.preferredBackendPort);console.log(d.preferredFrontendPort)")
+port_lines=$(printf '%s' "$port_info" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(d.addresses));console.log(d.backendPort);console.log(d.frontendPort);console.log(d.preferredBackendPort);console.log(d.preferredFrontendPort);console.log(d.codexCallbackPortFree ? '1' : '0')")
 {
     IFS= read -r CURIOTREE_LAN_ADDRESSES
     IFS= read -r backend_port
     IFS= read -r frontend_port
     IFS= read -r pref_backend_port
     IFS= read -r pref_frontend_port
+    IFS= read -r codex_port_free
 } <<EOF
 $port_lines
 EOF
@@ -141,6 +142,9 @@ app_url="http://127.0.0.1:${frontend_port}/"
 
 if [ "$backend_port" != "$pref_backend_port" ] || [ "$frontend_port" != "$pref_frontend_port" ]; then
     echo "提示：默认端口已被占用，已自动切换为后端 ${backend_port}、前端 ${frontend_port}。"
+fi
+if [ "$provider" = 'codex' ] && [ "$codex_port_free" != 1 ]; then
+    echo "警告：Codex 登录回调端口 1455 当前被占用，若需新登录 Codex 将自动回退设备代码授权（或先关闭占用 1455 的进程）。"
 fi
 
 write_state_file() {

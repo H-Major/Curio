@@ -8,7 +8,7 @@
 ./scripts/linux/setup.sh
 ```
 
-脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐（macOS 位于 `.local/macos/`，Windows 位于 `.local/windows/`）。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，安装本地 Codex ACP 2.14.1 并检查 CLI。可重复运行，不需要 sudo，不修改全局包或 shell 配置。首次配置或依赖更新后运行即可。
+脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐（macOS 位于 `.local/macos/`，Windows 位于 `.local/windows/`）。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，安装本地 Codex ACP 2.14.1 并检查 CLI。可重复运行，不需要 sudo，不修改全局包或 shell 配置；在 WSL2 与原生 Windows 下若检测到 Codex OAuth 回调端口 `1455` 被 Windows 动态端口排除范围占用，会自动弹出 Windows UAC 提权窗口将动态端口起始范围调整为 `49152` 并重启 WinNAT（设置 `CURIOTREE_NO_PORT_FIX=1` 可跳过）。首次配置或依赖更新后运行即可。
 
 ## 一行命令启动前后端
 
@@ -20,7 +20,7 @@
 
 支持传入 `--silent`（或 `CURIOTREE_SILENT=1`，Windows 为 `-Silent`）以后台静默模式启动，不占用或弹出终端窗口，并可通过 `./scripts/linux/stop.sh`（macOS 为 `./scripts/macos/stop.sh`，Windows 为 `.\scripts\windows\stop.ps1`）一键停止；另提供双击直达浏览器入口 `scripts/linux/open-curiotree.sh`、`scripts/macos/open-curiotree.command` 与 `scripts/windows/open-curiotree.vbs`。
 
-默认打开 http://127.0.0.1:5173 。若 `8000` 或 `5173` 已被占用，启动器会通过 `app/frontend/dev-server.mjs --pick-ports` 自动顺延至空闲端口并输出实际地址（如需禁止自动顺延可设置 `CURIOTREE_STRICT_PORT=1`）；实际端口和 URL 会写入运行态文件，供重复启动检查、`open-curiotree.*` 与 `stop.*` 复用。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问后端端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。
+默认打开 http://127.0.0.1:5173 。若 `8000` 或 `5173` 已被占用，启动器会通过 `app/frontend/dev-server.mjs --pick-ports` 自动顺延至空闲端口并输出实际地址（如需禁止自动顺延可设置 `CURIOTREE_STRICT_PORT=1`）；在 Codex 模式下会先检查 `1455` 回调端口，若被 Windows 动态端口保留段占用则自动弹窗提权释放（同一次 Windows 开机内如已调整但仍被会话锁定则提示重启生效并继续启动）；实际端口和 URL 会写入运行态文件，供重复启动检查、`open-curiotree.*` 与 `stop.*` 复用。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问后端端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。
 
 一键启动器检测本机非回环 IPv4，将对应的前端端口来源（默认 5173，跟随 `CURIOTREE_FRONTEND_PORT`）加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:<CURIOTREE_PORT>`。网络地址变化后重新启动以刷新列表。
 

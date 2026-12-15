@@ -115,6 +115,10 @@ check_existing_instance() {
 
 check_existing_instance
 
+if [[ "$provider" == 'codex' ]]; then
+    "$script_dir/ensure-codex-port.sh" --stage dev
+fi
+
 port_info=$(node "$frontend_dir/dev-server.mjs" --pick-ports)
 port_lines=$(printf '%s' "$port_info" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(d.addresses));console.log(d.backendPort);console.log(d.frontendPort);console.log(d.preferredBackendPort);console.log(d.preferredFrontendPort)")
 {

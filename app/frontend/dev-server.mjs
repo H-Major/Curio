@@ -101,6 +101,7 @@ if (process.argv.includes('--addresses')) {
     new Set([backendPort]),
     strict,
   );
+  const codexCallbackPortFree = await canListen(1455, '127.0.0.1');
 
   console.log(
     JSON.stringify({
@@ -109,6 +110,7 @@ if (process.argv.includes('--addresses')) {
       frontendPort,
       preferredBackendPort,
       preferredFrontendPort,
+      codexCallbackPortFree,
     }),
   );
 } else {

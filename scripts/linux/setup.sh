@@ -6,12 +6,15 @@ root=$(cd -- "$script_dir/../.." && pwd)
 cd -- "$root"
 
 use_cn=${CURIOTREE_CN_MIRROR:-0}
+fix_windows_port=${CURIOTREE_FIX_WINDOWS_PORT:-0}
 for arg in "$@"; do
     case "$arg" in
         --cn) use_cn=1 ;;
+        --fix-windows-port) fix_windows_port=1 ;;
         -h|--help)
-            echo "用法: $0 [--cn]"
-            echo "  --cn  使用中国大陆镜像源加速下载（也可直接运行 ./scripts/linux/setup-cn.sh）"
+            echo "用法: $0 [--cn] [--fix-windows-port]"
+            echo "  --cn                使用中国大陆镜像源加速下载（也可直接运行 ./scripts/linux/setup-cn.sh）"
+            echo "  --fix-windows-port  WSL 下若 1455 端口被 Windows 占用，直接弹窗提权调整动态端口范围"
             exit 0 ;;
         *)
             echo "未知参数: $arg" >&2
@@ -177,4 +180,11 @@ echo '  -> 校验 codex-acp 与 codex CLI 可执行状态...'
 test -x app/backend/node_modules/.bin/codex-acp
 node --check "$adapter/dist/index.js"
 app/backend/node_modules/.bin/codex --version
+
+echo '[5/5] 检查并尝试释放 Codex 回调端口 1455'
+if [[ "$fix_windows_port" == 1 ]]; then
+    "$script_dir/ensure-codex-port.sh" --stage setup --force
+else
+    "$script_dir/ensure-codex-port.sh" --stage setup
+fi
 echo '配置完成。运行 ./scripts/linux/dev.sh 启动服务，或双击 ./scripts/linux/open-curiotree.sh 直接打开 Web App。'

@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import platform
 import re
 import shutil
 import signal
@@ -26,12 +25,6 @@ PORT_ERROR_MARKERS = (
     b"os error 10048",
     b"failed to bind",
 )
-
-
-def is_wsl() -> bool:
-    if os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP"):
-        return True
-    return "microsoft" in platform.release().lower()
 
 
 def host_codex_home() -> Path:
@@ -96,9 +89,6 @@ def device_login_command() -> list[str]:
         "-c",
         'cli_auth_credentials_store="file"',
     ]
-
-
-_DEFAULT_LOGIN_COMMAND = login_command
 
 
 class CodexLogin:
@@ -172,15 +162,8 @@ class CodexLogin:
     async def run(self):
         try:
             async with asyncio.timeout(300):
-                prefer_device = is_wsl() and login_command is _DEFAULT_LOGIN_COMMAND
-                cmd = device_login_command() if prefer_device else login_command()
-                rc, saw_port_error = await self._run_command(cmd)
-                if (
-                    rc != 0
-                    and not prefer_device
-                    and not self.url
-                    and saw_port_error
-                ):
+                rc, saw_port_error = await self._run_command(login_command())
+                if rc != 0 and not self.url and saw_port_error:
                     self.url = None
                     self.code = None
                     rc, _ = await self._run_command(device_login_command())

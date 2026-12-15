@@ -77,6 +77,10 @@ try {
     $env:UV_PROJECT_ENVIRONMENT = "$backend\.venv"
     $env:CURIOTREE_PROVIDER = $Provider.ToLowerInvariant()
 
+    if ($env:CURIOTREE_PROVIDER -eq 'codex') {
+        & (Join-Path $PSScriptRoot 'ensure-codex-port.ps1') -Stage dev
+    }
+
     $portInfoRaw = & $node "$frontend\dev-server.mjs" --pick-ports
     if ($LASTEXITCODE -ne 0) { throw 'Unable to select free ports or detect network addresses.' }
     $portInfo = $portInfoRaw | ConvertFrom-Json

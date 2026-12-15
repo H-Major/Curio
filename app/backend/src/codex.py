@@ -480,6 +480,58 @@ class CodexAcpProvider(AgentProvider):
             self.caps["connection_message"] = "请先登录 Codex，登录后即可提问。"
         return self.caps
 
+    async def probe_auth(self, prefs, auth_file: Path) -> bool:
+        if not auth_file.is_file():
+            return False
+        if "check" in self.__dict__:
+            saved_file, saved_caps, saved_rev = (
+                self.auth_file,
+                self.caps,
+                self.auth_revision,
+            )
+            self.auth_file = auth_file
+            try:
+                caps = await self.check(prefs)
+                return caps.get("auth_status") == "authenticated"
+            finally:
+                self.auth_file = saved_file
+                self.caps = saved_caps
+                self.auth_revision = saved_rev
+
+        path = adapter_path(prefs)
+        if not path:
+            return False
+        probe = CodexAcpProvider(self.tool_env)
+        probe.auth_file = auth_file
+        probe.prefs = {**prefs, "acp_adapter_path": path}
+        c = Client(False, probe)
+        sid = None
+        try:
+            async with asyncio.timeout(20):
+                await c.start(probe.prefs)
+                auth = "unknown"
+                for _ in range(20):
+                    auth = (await c.conn.auth_status()).state
+                    if auth != "unknown":
+                        break
+                    await asyncio.sleep(0.1)
+                if auth == "unknown":
+                    auth = c.auth
+                if auth != "authenticated":
+                    return False
+                s = await asyncio.wait_for(
+                    c.conn.new_session(cwd=str(c.cwd), mcp_servers=[]), 15
+                )
+                sid = s.session_id
+                return True
+        except Exception:  # noqa: BLE001 - sanitize all probe failures
+            return False
+        finally:
+            if sid:
+                with suppress(Exception):
+                    await asyncio.wait_for(c.conn.close_session(session_id=sid), 3)
+            await c.close()
+
     async def signed_out(self):
         self.auth_revision = None
         self.caps = capabilities({}, None, None, "unauthenticated", "disconnected",

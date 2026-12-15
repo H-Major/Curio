@@ -247,7 +247,10 @@ def test_reuse_rejected_when_host_token_invalid_until_updated(tmp_path, monkeypa
         base_url=origin,
         headers={"origin": origin},
     ) as client:
-        assert client.get("/api/v1/capabilities").json()["host_login_available"] is True
+        # Expired/invalid host token must already report host_login_available=False before prompting
+        caps = client.get("/api/v1/capabilities").raise_for_status().json()
+        assert caps["auth_status"] == "unauthenticated"
+        assert caps["host_login_available"] is False
         res = client.post("/api/v1/connection/reuse").raise_for_status().json()
         assert res["auth_status"] == "unauthenticated"
         assert res["auth_mode"] == "app"
@@ -270,7 +273,6 @@ def test_device_auth_fallback_and_ansi_parsing(tmp_path, monkeypatch):
         return provider.caps
 
     monkeypatch.setattr(provider, "check", check)
-    monkeypatch.setattr(login, "is_wsl", lambda: False)
 
     def port_blocked_cmd():
         return [

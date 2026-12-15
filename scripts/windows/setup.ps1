@@ -166,6 +166,7 @@ try {
     Write-Host '  -> Verifying codex-acp and codex CLI...'
     Invoke-CurioTool "$tools\node\node.exe" @('--check', "$adapter\dist\index.js")
     Invoke-CurioTool "$bin\codex.cmd" @('--version')
+    & (Join-Path $PSScriptRoot 'ensure-codex-port.ps1') -Stage setup
     Write-Host 'Ready. Sign in to Codex if needed, then run .\scripts\windows\dev.ps1 or double-click scripts\windows\open-curiotree.vbs.'
 } finally {
     Pop-Location
