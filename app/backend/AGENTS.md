@@ -25,7 +25,7 @@ app/backend/
 
 ## 联调入口
 
-- 保持从仓库根目录执行 `./dev.sh` 即可一行启动前后端。调整启动命令、端口或代理时，同步更新启动器和后端 README，验证 HTTP、WebSocket 代理及退出清理。
+- 保持从仓库根目录执行 `./scripts/linux/dev.sh`（及 macOS `./scripts/macos/dev.sh`、Windows `.\scripts\windows\dev.ps1`）即可一行启动前后端。调整启动命令、端口或代理时，同步更新启动器和后端 README，验证 HTTP、WebSocket 代理及退出清理。
 - Codex 模式在启动和重新检测时必须自动定位已安装的 codex-acp，遵循手动绝对路径、系统 PATH、后端本地安装、ACP 验证目录的优先级。禁止将自动发现的机器路径写回设置。
 
 ## 流式显示

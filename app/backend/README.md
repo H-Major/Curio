@@ -2,29 +2,31 @@
 
 ## 一键配置环境
 
-在仓库根目录执行，适用于 Linux / WSL2 的 x86_64 与 aarch64，需 Bash 4.3+、curl、tar、gzip、sha256sum、setsid 及联网下载权限。
+在仓库根目录执行，按操作系统分别位于 `scripts/linux/`、`scripts/macos/`、`scripts/windows/`，中国大陆网络可使用对应 `-cn` 镜像加速脚本（如 `./scripts/linux/setup-cn.sh`）。以 Linux / WSL2 为例，需 Bash 4.3+、curl、tar、gzip、sha256sum、setsid 及联网下载权限：
 
 ```bash
-./setup.sh
+./scripts/linux/setup.sh
 ```
 
-脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，安装本地 Codex ACP 2.14.1 并检查 CLI。可重复运行，不需要 sudo，不修改全局包或 shell 配置。首次配置或依赖更新后运行即可。
+脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐（macOS 位于 `.local/macos/`，Windows 位于 `.local/windows/`）。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，安装本地 Codex ACP 2.14.1 并检查 CLI。可重复运行，不需要 sudo，不修改全局包或 shell 配置。首次配置或依赖更新后运行即可。
 
 ## 一行命令启动前后端
 
-在仓库根目录运行，启动器自动使用上述工具。
+在仓库根目录运行，启动器自动使用上述工具（macOS 为 `./scripts/macos/dev.sh`，Windows 为 `.\scripts\windows\dev.ps1`）：
 
 ```bash
-./dev.sh
+./scripts/linux/dev.sh
 ```
 
-打开 http://127.0.0.1:5173 。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问 8000 端口的 HTTP 和 WebSocket。按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。两个端口均需空闲。
+支持传入 `--silent`（或 `CURIOTREE_SILENT=1`，Windows 为 `-Silent`）以后台静默模式启动，不占用或弹出终端窗口，并可通过 `./scripts/linux/stop.sh`（macOS 为 `./scripts/macos/stop.sh`，Windows 为 `.\scripts\windows\stop.ps1`）一键停止；另提供双击直达浏览器入口 `scripts/linux/open-curiotree.sh`、`scripts/macos/open-curiotree.command` 与 `scripts/windows/open-curiotree.vbs`。
+
+打开 http://127.0.0.1:5173 。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问 8000 端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。两个端口均需空闲。
 
 一键启动器检测本机非回环 IPv4，将对应的 5173 来源加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:8000`。网络地址变化后重新启动以刷新列表。
 
-默认后端使用 Fake。可从根目录执行 `CURIOTREE_PROVIDER=codex ./dev.sh` 接入真实模型。
+启动脚本默认接入 Codex；仅在需要离线模拟服务时，可传入 `CURIOTREE_PROVIDER=fake ./scripts/linux/dev.sh`（或 `.\scripts\windows\dev.ps1 -Provider fake`）。单独在 `app/backend/` 执行 `python src/main.py` 时默认仍为 Fake，可通过 `CURIOTREE_PROVIDER=codex` 切换。
 
-`dev.sh` 和 `dev.ps1` 均启用 Uvicorn 自动重载。修改 `app/backend/src/` 下的 Python 文件后，监控进程替换后端工作进程，Vite 继续运行。同一次启动的本地会话凭据在重载间保持有效，浏览器可重新连接 WebSocket。进行中的任务可能中断。修改依赖或启动参数后需要重新运行脚本。
+`scripts/linux/dev.sh`、`scripts/macos/dev.sh` 和 `scripts/windows/dev.ps1` 均启用 Uvicorn 自动重载。修改 `app/backend/src/` 下的 Python 文件后，监控进程替换后端工作进程，Vite 继续运行。同一次启动的本地会话凭据在重载间保持有效，浏览器可重新连接 WebSocket。进行中的任务可能中断。修改依赖或启动参数后需要重新运行脚本。
 
 ## 单独启动后端
 
@@ -43,7 +45,7 @@ uv run python src/main.py
 
 启动后，在本机页面点击「登录 Codex」，由 CLI 打开授权页。授权完成后自动检测连接。局域网设备在电脑完成登录后点击「重新检测」。
 
-已运行 `./setup.sh` 时无需另装适配器。若希望在首次启动前登录本机 CLI，可在仓库根目录执行 `PATH="$PWD/.local/node/bin:$PATH" app/backend/node_modules/.bin/codex login` 完成登录。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
+已运行 `./scripts/linux/setup.sh`（或对应平台配置脚本）时无需另装适配器。若希望在首次启动前登录本机 CLI，可在仓库根目录执行 `PATH="$PWD/.local/node/bin:$PATH" app/backend/node_modules/.bin/codex login` 完成登录（macOS 替换为 `.local/macos/node/bin`）。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
 
 1. 系统 PATH 中的绝对目录。
 2. 仓库内 `app/backend/node_modules/.bin/`。
