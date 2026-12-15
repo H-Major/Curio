@@ -43,7 +43,7 @@ uv run python src/main.py
 
 启动后，在本机页面点击「登录 Codex」，由 CLI 打开授权页。授权完成后自动检测连接。局域网设备在电脑完成登录后点击「重新检测」。
 
-已运行 `./setup.sh` 时无需另装适配器。如系统没有 Codex 命令，可在仓库根目录执行 `PATH="$PWD/.local/node/bin:$PATH" app/backend/node_modules/.bin/codex login` 完成登录。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
+已运行 `./setup.sh` 时无需另装适配器。若希望在首次启动前登录本机 CLI，可在仓库根目录执行 `PATH="$PWD/.local/node/bin:$PATH" app/backend/node_modules/.bin/codex login` 完成登录。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
 
 1. 系统 PATH 中的绝对目录。
 2. 仓库内 `app/backend/node_modules/.bin/`。
@@ -58,7 +58,7 @@ npm install --no-save --no-package-lock @agentclientprotocol/codex-acp@2.14.1
 CURIOTREE_PROVIDER=codex uv run python src/main.py
 ```
 
-也可以在设置中填写可信程序的绝对路径后重新检测。程序仅从用户的 Codex 目录复制认证文件到临时隔离目录，不修改全局配置。重启、恢复或切换搜索策略时如无可复用的会话，按本地版本路径重建。不同 Provider 共用数据目录时，已保存的模型若不可用，需重新选择并确认。
+也可以在设置中填写可信程序的绝对路径后重新检测。首次启动 Codex 模式时，应用创建数据目录下的 `codex-login/`，仅在创建时尝试导入 `CODEX_HOME/auth.json`（默认 `~/.codex/auth.json`）。系统钥匙串中的凭据需通过页面重新登录。此后网页登录和 ACP 只使用应用凭据。退出清除应用副本并保留目录，重启不会自动导入。重启、恢复或切换搜索策略时如无可复用的会话，按本地版本路径重建。不同 Provider 共用数据目录时，已保存的模型若不可用，需重新选择并确认。
 
 ## 入口和约定
 

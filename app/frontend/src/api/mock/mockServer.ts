@@ -2203,6 +2203,7 @@ export class MockCurioServer {
         return structuredClone(this.state.capabilities);
       },
 
+      logoutCodex: async () => { throw new Error('模拟模式无需退出登录'); },
       codexLogin: async () => ({ state: 'failed', url: null }),
       checkConnection: async (): Promise<CapabilitiesResponse> => {
         const codexPath = this.state.settings.codex_path.trim();

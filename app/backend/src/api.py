@@ -32,7 +32,7 @@ from attachments import (
 from codex import CodexAcpProvider
 from commands import recover, request_status
 from db import ROOT, Database, Fault, Settings, migrate, require
-from login import CodexLogin
+from login import CodexLogin, initialize_credentials
 from maintenance import Backups, export, preferences
 from providers import FakeAgentProvider
 from reader_broker import ReaderBroker
@@ -73,7 +73,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     hosts = {f"{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (cfg.port, 5173)}
     origins = {"http://" + host for host in hosts}
     local_origins = origins.copy()
-    login = CodexLogin()
+    login = CodexLogin(cfg.codex_home)
     origins.update(f"http://{address}:5173" for address in cfg.lan_addresses)
     cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg, store)
@@ -87,6 +87,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         jobs.stopping = False
         prefs = await db.call(recover)
         await store.startup_sweep(db)
+        if isinstance(provider, CodexAcpProvider):
+            initialize_credentials(login.home)
+            provider.auth_file = login.home / "auth.json"
         await broker.start()
         await provider.check(prefs)
 
@@ -582,14 +585,19 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     async def capabilities():
         return provider.caps
 
-    @router.post("/connection/login/{action}", response_model=c.LoginStatus)
-    async def sign_in(action: str, request: Request, response: Response):
+    def require_local_codex(request: Request) -> CodexAcpProvider:
+        if not isinstance(provider, CodexAcpProvider):
+            raise Fault("PERMISSION_DENIED", 403)
         require(
-            isinstance(provider, CodexAcpProvider)
-            and request.headers.get("origin") in local_origins
+            request.headers.get("origin") in local_origins
             and request.headers.get("x-curio-remote", "0") == "0",
             "PERMISSION_DENIED", 403,
         )
+        return provider
+
+    @router.post("/connection/login/{action}", response_model=c.LoginStatus)
+    async def sign_in(action: str, request: Request, response: Response):
+        require_local_codex(request)
         response.headers["Cache-Control"] = "no-store"
         if action == "start":
             require(provider.caps["auth_status"] != "authenticated", "BRANCH_BUSY")
@@ -600,23 +608,46 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             require(action == "status", "NOT_FOUND", 404)
         return {"state": login.state, "url": login.url}
 
+    def require_idle():
+        require(
+            not jobs.jobs and not jobs.preparing and not jobs.title_tasks,
+            "BRANCH_BUSY",
+        )
+
+    async def invalidate_sessions():
+        await db.call(lambda d: d.execute("update sessions set state='stale'"))
+        jobs.sessions.live.clear()
+        jobs.sessions.auth_sigs.clear()
+        jobs.sessions.session_tokens.clear()
+        broker.revoke_all()
+        for b, ctx in jobs.sessions.context.items():
+            ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
+            jobs.sessions.push(b)
+
+    @router.post("/connection/logout", response_model=c.CapabilitiesResponse)
+    async def sign_out(request: Request):
+        codex = require_local_codex(request)
+        async with jobs.gate:
+            require(login.state != "pending", "BRANCH_BUSY")
+            if provider.caps["auth_status"] == "unauthenticated":
+                return provider.caps
+            require(provider.caps["auth_status"] == "authenticated", "CODEX_UNREACHABLE", 503)
+            require_idle()
+            login.logout()
+            try:
+                await invalidate_sessions()
+            finally:
+                await login.cancel()
+                await codex.signed_out()
+            return provider.caps
+
     @router.post("/connection/check", response_model=c.CapabilitiesResponse)
     async def check():
         async with jobs.gate:
             prefs = await settings()
             if isinstance(provider, CodexAcpProvider) and provider.needs_restart(prefs):
-                require(
-                    not jobs.jobs and not jobs.preparing and not jobs.title_tasks,
-                    "BRANCH_BUSY",
-                )
-                await db.call(lambda d: d.execute("update sessions set state='stale'"))
-                jobs.sessions.live.clear()
-                jobs.sessions.auth_sigs.clear()
-                jobs.sessions.session_tokens.clear()
-                broker.revoke_all()
-                for b, ctx in jobs.sessions.context.items():
-                    ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
-                    jobs.sessions.push(b)
+                require_idle()
+                await invalidate_sessions()
             return await provider.check(prefs)
 
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)

@@ -471,6 +471,7 @@ class LoginStatus(Contract):
 
 
 class CapabilitiesResponse(Contract):
+    supports_logout: bool = False
     connection_status: Literal["connected", "disconnected", "error"]
     connection_message: str | None
     auth_status: Literal["authenticated", "unauthenticated", "unknown"]

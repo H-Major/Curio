@@ -12,6 +12,7 @@ export type ApiErrorCode =
   | 'INPUT_TOO_LONG'
   | 'UNSUPPORTED_EFFORT'
   | 'MODEL_UNAVAILABLE'
+  | 'LOGOUT_FAILED'
   | 'CODEX_UNREACHABLE'
   | 'SEARCH_UNAVAILABLE'
   | 'SUMMARY_FAILED'
@@ -485,6 +486,7 @@ export interface CapabilitiesResponse {
   connection_status: 'connected' | 'disconnected' | 'error';
   connection_message: string | null;
   auth_status: 'authenticated' | 'unauthenticated' | 'unknown';
+  supports_logout?: boolean;
   auth_account: string | null;
   default_model: string | null;
   default_effort: string | null;

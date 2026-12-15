@@ -8,6 +8,7 @@ def error(code):
         return None
     messages = {
         "SEARCH_UNAVAILABLE": "联网搜索不可用",
+        "LOGOUT_FAILED": "退出 Codex 失败，请重新检测后重试",
         "CODEX_UNREACHABLE": "无法连接 Codex",
         "HAS_DESCENDANT_ANCHOR": "该轮或后续问答已有子分支，请继续提问",
         "HISTORICAL_VERSION_READ_ONLY": "历史版本只读",

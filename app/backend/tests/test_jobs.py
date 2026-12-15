@@ -86,9 +86,12 @@ def test_isolated_configuration(tmp_path, monkeypatch):
     global_home.mkdir()
     (global_home / "config.toml").write_text("unrelated")
     (global_home / "auth.json").write_text("{}")
+    app_auth = tmp_path / "app-auth"
+    app_auth.write_text("app")
     for enabled in (True, False):
         home = tmp_path / str(enabled)
-        env = environment(home, enabled, "codex")
+        env = environment(home, enabled, "codex", app_auth)
+        assert (home / "auth.json").read_text() == "app"
         assert env["HTTPS_PROXY"] == "local-proxy" and len(FEATURES) == 10
         cfg = json.loads(env["CODEX_CONFIG"])
         assert cfg["features"] == dict.fromkeys(FEATURES, False)

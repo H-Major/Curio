@@ -38,6 +38,10 @@ class Settings(BaseSettings):
         return self.data / "learning.sqlite3"
 
     @property
+    def codex_home(self) -> Path:
+        return self.data.absolute() / "codex-login"
+
+    @property
     def attachments_dir(self):
         return self.data / "attachments"
 

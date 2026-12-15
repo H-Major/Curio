@@ -37,9 +37,8 @@ FEATURES = (
 )
 
 
-def environment(home, search, codex):
+def environment(home, search, codex, auth: Path):
     home.mkdir(mode=0o700)
-    auth = Path.home() / ".codex/auth.json"
     if auth.is_file():
         dst = home / "auth.json"
         shutil.copyfile(auth, dst)
@@ -48,6 +47,7 @@ def environment(home, search, codex):
         'sandbox_mode = "read-only"\napproval_policy = "on-request"\nproject_doc_max_bytes = 0\n'
     )
     config = {
+        "cli_auth_credentials_store": "file",
         "sandbox_mode": "read-only",
         "approval_policy": "on-request",
         "project_doc_max_bytes": 0,
@@ -211,7 +211,9 @@ class Client:
             stdout=-1,
             stderr=asyncio.subprocess.DEVNULL,
             cwd=self.cwd,
-            env=environment(root / "home", self.search, binary("codex_path", "codex")),
+            env=environment(
+                root / "home", self.search, binary("codex_path", "codex"), self.provider.auth_file
+            ),
             start_new_session=True,
             limit=2**23,
         )
@@ -260,9 +262,9 @@ class Client:
             self.tmp.cleanup()
 
 
-def auth_revision():
+def auth_revision(auth_file: Path):
     try:
-        stat = (Path.home() / ".codex/auth.json").stat()
+        stat = auth_file.stat()
         return stat.st_mtime_ns, stat.st_size, stat.st_ino
     except OSError:
         return None
@@ -276,6 +278,7 @@ class CodexAcpProvider(AgentProvider):
         self.bindings = {}
         self.lock = asyncio.Lock()
         self.prefs = {}
+        self.auth_file = Settings().codex_home / "auth.json"
         self.auth_revision = None
         self.quota_epoch = 0
         self.meters = {}
@@ -378,7 +381,7 @@ class CodexAcpProvider(AgentProvider):
 
     def needs_restart(self, prefs):
         return (
-            self.auth_revision != auth_revision()
+            self.auth_revision != auth_revision(self.auth_file)
             or self.prefs.get("codex_path") != prefs.get("codex_path")
             or self.prefs.get("acp_adapter_path") != adapter_path(prefs)
         )
@@ -386,7 +389,7 @@ class CodexAcpProvider(AgentProvider):
     async def check(self, prefs):
         if self.needs_restart(prefs):
             await self.close()
-        self.auth_revision = auth_revision()
+        self.auth_revision = auth_revision(self.auth_file)
         path = adapter_path(prefs)
         self.prefs = {**prefs, "acp_adapter_path": path}
         if not path:
@@ -447,11 +450,21 @@ class CodexAcpProvider(AgentProvider):
         finally:
             if sid:
                 await self.release(sid)
+        self.caps["supports_logout"] = True
         if self.caps["auth_status"] == "unauthenticated" or (
             self.caps["auth_status"] == "unknown" and self.auth_revision is None
         ):
             self.caps["auth_status"] = "unauthenticated"
             self.caps["connection_message"] = "请先登录 Codex，登录后即可提问。"
+        return self.caps
+
+    async def signed_out(self):
+        self.auth_revision = None
+        self.caps = capabilities({}, None, None, "unauthenticated", "disconnected",
+                                 files=default_files_capability(False))
+        self.caps["supports_logout"] = True
+        self.caps["connection_message"] = "请先登录 Codex，登录后即可提问。"
+        await self.close()
         return self.caps
 
     async def refresh(self):
