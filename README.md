@@ -81,3 +81,11 @@
 
 > [!NOTE]
 > macOS 平台脚本暂未经实机环境完整验证；同时在 Windows 与 WSL2 中使用时，请各自保留独立工作副本。
+
+---
+
+## 许可证
+
+本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 进行**源码可用（source-available）**授权，禁止商业使用；商业用途需另行取得授权。详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+
+Copyright 2026 H-Major
