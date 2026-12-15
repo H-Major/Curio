@@ -5,8 +5,8 @@ import asyncio
 
 from codex import CodexAcpProvider
 from db import Database, Settings, guard
-from login import initialize_credentials
-from maintenance import Backups, preferences
+from login import has_valid_host_credentials, host_auth_file, initialize_credentials
+from maintenance import Backups, codex_auth_mode, preferences
 from titles import apply, generate, source
 
 
@@ -16,6 +16,10 @@ async def main():
     db = Database(cfg)
     initialize_credentials(cfg.codex_home)
     provider = CodexAcpProvider()
+    if await db.read(codex_auth_mode) == "reuse" and has_valid_host_credentials(
+        cfg.codex_home
+    ):
+        provider.auth_file = host_auth_file()
     try:
         prefs = await db.read(preferences)
         rows = await db.read(

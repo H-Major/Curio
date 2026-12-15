@@ -470,6 +470,7 @@ class ModelCapability(Contract):
 class LoginStatus(Contract):
     state: Literal["idle", "pending", "complete", "expired", "failed"]
     url: str | None
+    code: str | None = None
 
 
 class CapabilitiesResponse(Contract):
@@ -484,6 +485,8 @@ class CapabilitiesResponse(Contract):
     supported_usage_fields: UsageFields
     files: FilesCapability | None = None
     lan_urls: list[str] = Field(default_factory=list)
+    host_login_available: bool = False
+    auth_mode: Literal["app", "reuse"] = "app"
     checked_at: str
 
 

@@ -2204,7 +2204,19 @@ export class MockCurioServer {
       },
 
       logoutCodex: async () => { throw new Error('模拟模式无需退出登录'); },
-      codexLogin: async () => ({ state: 'failed', url: null }),
+      codexLogin: async () => ({ state: 'failed', url: null, code: null }),
+      reuseHostLogin: async (): Promise<CapabilitiesResponse> => {
+        this.state.capabilities = {
+          ...this.state.capabilities,
+          connection_status: 'connected',
+          connection_message: '已复用本机 Codex CLI 登录凭据',
+          auth_status: 'authenticated',
+          auth_mode: 'reuse',
+          checked_at: nowIso(),
+        };
+        this.saveState();
+        return structuredClone(this.state.capabilities);
+      },
       checkConnection: async (): Promise<CapabilitiesResponse> => {
         const codexPath = this.state.settings.codex_path.trim();
         const unreachable = codexPath.includes('invalid') || codexPath.includes('missing');

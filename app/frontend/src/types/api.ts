@@ -499,6 +499,8 @@ export interface CapabilitiesResponse {
   };
   files?: FilesCapability;
   lan_urls?: string[];
+  host_login_available?: boolean;
+  auth_mode?: 'app' | 'reuse';
   checked_at: string;
 }
 

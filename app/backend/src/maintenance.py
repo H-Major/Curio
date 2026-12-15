@@ -45,6 +45,24 @@ def preferences(d, patch=None):
     return current
 
 
+def codex_auth_mode(d, mode: str | None = None) -> str:
+    current = json.loads(
+        d.value("select value_json from settings where key='codex_auth'")
+        or '{"mode":"app"}'
+    ).get("mode", "app")
+    if current not in ("app", "reuse"):
+        current = "app"
+    if mode is not None:
+        if mode not in ("app", "reuse"):
+            raise ValueError(f"Unsupported codex auth mode: {mode}")
+        d.execute(
+            "insert or replace into settings values('codex_auth',?)",
+            json.dumps({"mode": mode}),
+        )
+        return mode
+    return current
+
+
 def export(d, t):
     d.get("trees", t)
     data = {

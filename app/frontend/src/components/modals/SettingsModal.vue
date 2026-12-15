@@ -732,7 +732,7 @@ async function handleConfirmRestore() {
                 <Button
                   variant="outline"
                   size="xs"
-                  :disabled="settingsStore.isCheckingConnection || settingsStore.loginPending || settingsStore.signingOut"
+                  :disabled="settingsStore.isCheckingConnection || settingsStore.loginPending || settingsStore.signingOut || settingsStore.reusingHostLogin"
                   @click="handleRecheckConnection"
                 >
                   <RefreshCw
@@ -755,7 +755,13 @@ async function handleConfirmRestore() {
               <span v-if="settingsStore.capabilities?.checked_at">
                 上次检测：{{ formatDateTime(settingsStore.capabilities.checked_at) }}
               </span>
-              <span>CurioTree 独立保存登录状态，退出仅影响本应用</span>
+              <span>
+                {{
+                  settingsStore.capabilities?.auth_mode === 'reuse'
+                    ? '当前直接使用本机 Codex CLI 凭据，退出仅断开本应用'
+                    : 'CurioTree 独立保存登录状态，退出仅影响本应用'
+                }}
+              </span>
             </div>
           </div>
 

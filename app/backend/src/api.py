@@ -29,11 +29,16 @@ from attachments import (
     ToolEnv,
     sniff_and_validate,
 )
-from codex import CodexAcpProvider
+from codex import CodexAcpProvider, auth_revision
 from commands import recover, request_status
 from db import ROOT, Database, Fault, Settings, migrate, require
-from login import CodexLogin, initialize_credentials
-from maintenance import Backups, export, preferences
+from login import (
+    CodexLogin,
+    has_valid_host_credentials,
+    host_auth_file,
+    initialize_credentials,
+)
+from maintenance import Backups, codex_auth_mode, export, preferences
 from providers import FakeAgentProvider
 from reader_broker import ReaderBroker
 from scheduler import Scheduler
@@ -83,11 +88,21 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     ]
     origins.update(lan_urls)
     lan_access_enabled = True
+    current_auth_mode = "app"
+    rejected_host_revision = None
     remote_sockets: set[asyncio.Queue] = set()
     cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg, store)
 
     refresh_requested = asyncio.Event()
+
+    def sync_provider_auth_file(mode: str) -> str:
+        if isinstance(provider, CodexAcpProvider):
+            if mode == "reuse" and has_valid_host_credentials(login.home):
+                provider.auth_file = host_auth_file()
+                return "reuse"
+            provider.auth_file = login.home / "auth.json"
+        return "app"
 
     @asynccontextmanager
     async def lifespan(app):
@@ -95,14 +110,28 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         await asyncio.to_thread(migrate, cfg.path)
         jobs.stopping = False
         prefs = await db.call(recover)
-        nonlocal lan_access_enabled
+        nonlocal lan_access_enabled, current_auth_mode, rejected_host_revision
         lan_access_enabled = bool(prefs.get("lan_access_enabled", True))
         await store.startup_sweep(db)
         if isinstance(provider, CodexAcpProvider):
             initialize_credentials(login.home)
-            provider.auth_file = login.home / "auth.json"
+            saved_mode = await db.read(codex_auth_mode)
+            current_auth_mode = sync_provider_auth_file(saved_mode)
+            if saved_mode == "reuse" and current_auth_mode != "reuse":
+                await db.call(codex_auth_mode, "app")
         await broker.start()
         await provider.check(prefs)
+        if (
+            isinstance(provider, CodexAcpProvider)
+            and current_auth_mode == "reuse"
+            and provider.caps.get("auth_status") != "authenticated"
+        ):
+            rejected_host_revision = auth_revision(host_auth_file())
+            current_auth_mode = await db.call(codex_auth_mode, "app")
+            provider.auth_file = login.home / "auth.json"
+            provider.caps["connection_message"] = (
+                "本机已有 Codex 登录已失效，请新建独立凭据或重新登录。"
+            )
 
         async def refresh_quota():
             while True:
@@ -622,7 +651,18 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         return result
 
     def capabilities_payload():
-        return {**provider.caps, "lan_urls": lan_urls}
+        host_available = False
+        if isinstance(provider, CodexAcpProvider) and has_valid_host_credentials(
+            login.home
+        ):
+            host_rev = auth_revision(host_auth_file())
+            host_available = host_rev is not None and host_rev != rejected_host_revision
+        return {
+            **provider.caps,
+            "lan_urls": lan_urls,
+            "auth_mode": current_auth_mode,
+            "host_login_available": host_available,
+        }
 
     @router.get("/capabilities", response_model=c.CapabilitiesResponse)
     async def capabilities():
@@ -640,12 +680,16 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         response.headers["Cache-Control"] = "no-store"
         if action == "start":
             require(provider.caps["auth_status"] != "authenticated", "BRANCH_BUSY")
+            nonlocal current_auth_mode
+            if isinstance(provider, CodexAcpProvider):
+                current_auth_mode = await db.call(codex_auth_mode, "app")
+                provider.auth_file = login.home / "auth.json"
             login.start()
         elif action == "cancel":
             await login.cancel()
         else:
             require(action == "status", "NOT_FOUND", 404)
-        return {"state": login.state, "url": login.url}
+        return {"state": login.state, "url": login.url, "code": login.code}
 
     def require_idle():
         require(
@@ -663,6 +707,30 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
             jobs.sessions.push(b)
 
+    @router.post("/connection/reuse", response_model=c.CapabilitiesResponse)
+    async def reuse_host_login(request: Request):
+        codex = require_local_codex(request)
+        async with jobs.gate:
+            require(login.state != "pending", "BRANCH_BUSY")
+            require_idle()
+            require(has_valid_host_credentials(login.home), "CODEX_UNREACHABLE", 503)
+            nonlocal current_auth_mode, rejected_host_revision
+            codex.auth_file = host_auth_file()
+            prefs = await settings()
+            await codex.check(prefs)
+            if codex.caps["auth_status"] == "authenticated":
+                rejected_host_revision = None
+                current_auth_mode = await db.call(codex_auth_mode, "reuse")
+                await invalidate_sessions()
+            else:
+                rejected_host_revision = auth_revision(host_auth_file())
+                codex.auth_file = login.home / "auth.json"
+                current_auth_mode = await db.call(codex_auth_mode, "app")
+                codex.caps["connection_message"] = (
+                    "本机已有 Codex 登录已失效，请新建独立凭据或重新登录。"
+                )
+            return capabilities_payload()
+
     @router.post("/connection/logout", response_model=c.CapabilitiesResponse)
     async def sign_out(request: Request):
         codex = require_local_codex(request)
@@ -673,6 +741,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             require(provider.caps["auth_status"] == "authenticated", "CODEX_UNREACHABLE", 503)
             require_idle()
             login.logout()
+            nonlocal current_auth_mode
+            current_auth_mode = await db.call(codex_auth_mode, "app")
+            codex.auth_file = login.home / "auth.json"
             try:
                 await invalidate_sessions()
             finally:
@@ -684,10 +755,27 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     async def check():
         async with jobs.gate:
             prefs = await settings()
-            if isinstance(provider, CodexAcpProvider) and provider.needs_restart(prefs):
-                require_idle()
-                await invalidate_sessions()
+            nonlocal current_auth_mode, rejected_host_revision
+            if isinstance(provider, CodexAcpProvider):
+                saved_mode = await db.read(codex_auth_mode)
+                current_auth_mode = sync_provider_auth_file(saved_mode)
+                if saved_mode == "reuse" and current_auth_mode != "reuse":
+                    await db.call(codex_auth_mode, "app")
+                if provider.needs_restart(prefs):
+                    require_idle()
+                    await invalidate_sessions()
             await provider.check(prefs)
+            if (
+                isinstance(provider, CodexAcpProvider)
+                and current_auth_mode == "reuse"
+                and provider.caps.get("auth_status") != "authenticated"
+            ):
+                rejected_host_revision = auth_revision(host_auth_file())
+                current_auth_mode = await db.call(codex_auth_mode, "app")
+                provider.auth_file = login.home / "auth.json"
+                provider.caps["connection_message"] = (
+                    "本机已有 Codex 登录已失效，请新建独立凭据或重新登录。"
+                )
             return capabilities_payload()
 
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)
@@ -732,8 +820,13 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                         queue.get_nowait()
                     queue.put_nowait(None)
                 restored_prefs = await settings()
-                nonlocal lan_access_enabled
+                nonlocal lan_access_enabled, current_auth_mode
                 lan_access_enabled = bool(restored_prefs.get("lan_access_enabled", True))
+                if isinstance(provider, CodexAcpProvider):
+                    saved_mode = await db.read(codex_auth_mode)
+                    current_auth_mode = sync_provider_auth_file(saved_mode)
+                    if saved_mode == "reuse" and current_auth_mode != "reuse":
+                        await db.call(codex_auth_mode, "app")
                 await provider.check(restored_prefs)
                 return result
             finally:

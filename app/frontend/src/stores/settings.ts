@@ -503,17 +503,21 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const loginPending = ref(false);
   const loginUrl = ref<string | null>(null);
+  const loginCode = ref<string | null>(null);
   const loginMessage = ref('');
+  const reusingHostLogin = ref(false);
+  const reusePromptHandled = ref(false);
   let loginAttempt = 0;
 
   const signingOut = ref(false);
 
   async function logoutCodex() {
-    if (signingOut.value || loginPending.value || isCheckingConnection.value) return;
+    if (signingOut.value || loginPending.value || isCheckingConnection.value || reusingHostLogin.value) return;
     signingOut.value = true;
     try {
       capabilities.value = await getApiClient().logoutCodex();
       loginMessage.value = '';
+      reusePromptHandled.value = true;
       useUsageStore().resetAll();
       pushToast('已退出 Codex', { variant: 'success' });
     } catch (err) {
@@ -526,9 +530,43 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  function dismissReusePrompt() {
+    reusePromptHandled.value = true;
+  }
+
+  async function reuseHostCodexLogin(): Promise<CapabilitiesResponse | null> {
+    if (reusingHostLogin.value || loginPending.value || signingOut.value || isCheckingConnection.value) {
+      return capabilities.value;
+    }
+    reusingHostLogin.value = true;
+    loginMessage.value = '';
+    reusePromptHandled.value = true;
+    try {
+      const res = await getApiClient().reuseHostLogin();
+      capabilities.value = res;
+      if (res.auth_status === 'authenticated') {
+        if (!globalSettings.value.first_use_confirmed && !globalSettings.value.model && res.default_model) {
+          globalSettings.value.model = res.default_model;
+          globalSettings.value.effort = res.default_effort;
+        }
+        pushToast('已使用本机 Codex 登录凭据', { variant: 'success' });
+      } else {
+        loginMessage.value = res.connection_message || '本机 Codex 登录已失效，请新建独立凭据。';
+      }
+      return res;
+    } catch (err) {
+      loginMessage.value = err instanceof Error ? err.message : '复用本机登录失败，请重试或新建凭据。';
+      pushToast(loginMessage.value, { variant: 'danger' });
+      return null;
+    } finally {
+      reusingHostLogin.value = false;
+    }
+  }
+
   async function cancelLogin() {
     loginAttempt++;
     loginUrl.value = null;
+    loginCode.value = null;
     try {
       await getApiClient().codexLogin('cancel');
       loginMessage.value = '';
@@ -540,21 +578,35 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function startLogin() {
-    if (loginPending.value || isCheckingConnection.value) return;
+    if (loginPending.value || isCheckingConnection.value || reusingHostLogin.value) return;
+    reusePromptHandled.value = true;
     loginPending.value = true;
     loginMessage.value = '';
     const attempt = ++loginAttempt;
     const api = getApiClient();
+    let openedUrl = false;
     try {
       let status = await api.codexLogin('start');
       while (attempt === loginAttempt && status.state === 'pending') {
         loginUrl.value = status.url;
-        await new Promise(resolve => setTimeout(resolve, 1500));
+        loginCode.value = status.code ?? null;
+        if (status.url && !status.code && !openedUrl) {
+          openedUrl = true;
+          if (typeof window !== 'undefined' && typeof window.open === 'function') {
+            try {
+              window.open(status.url, '_blank', 'noopener,noreferrer');
+            } catch {
+              // 忽略浏览器弹窗拦截，页面仍保留手动打开链接
+            }
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, status.url ? 1500 : 500));
         if (attempt !== loginAttempt) return;
         status = await api.codexLogin('status');
       }
       if (attempt !== loginAttempt) return;
       loginUrl.value = null;
+      loginCode.value = null;
       if (status.state !== 'complete') {
         loginMessage.value = status.state === 'expired'
           ? '登录已超时，请重新登录。'
@@ -573,6 +625,7 @@ export const useSettingsStore = defineStore('settings', () => {
       if (attempt === loginAttempt) {
         loginPending.value = false;
         loginUrl.value = null;
+        loginCode.value = null;
       }
     }
   }
@@ -646,6 +699,11 @@ export const useSettingsStore = defineStore('settings', () => {
     loginPending,
     loginMessage,
     loginUrl,
+    loginCode,
+    reusingHostLogin,
+    reusePromptHandled,
+    dismissReusePrompt,
+    reuseHostCodexLogin,
     startLogin,
     cancelLogin,
     isSavingSettings,

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { nextTick } from 'vue';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -9,6 +9,7 @@ import { setTransportForTest } from '@/api/transport';
 import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import TreeSelector from '@/components/layout/TreeSelector.vue';
+import CodexLogin from '@/components/CodexLogin.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
@@ -710,6 +711,121 @@ describe('accent theme color customization', () => {
 
       wrapper.unmount();
     } finally {
+      setTransportForTest(null);
+    }
+  });
+
+  it('CodexLogin prompts to reuse host credentials when unauthenticated and supports reuse or fresh login', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    mock.state.capabilities.auth_status = 'unauthenticated';
+    mock.state.capabilities.host_login_available = true;
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const store = useSettingsStore();
+      await store.init();
+
+      const wrapper = mount(CodexLogin, {
+        global: { stubs: { Teleport: true } },
+      });
+      await flushPromises();
+      await nextTick();
+
+      expect(wrapper.text()).toContain('检测到本机已有 Codex 登录');
+      expect(wrapper.text()).toContain('是否直接使用？');
+      expect(wrapper.text()).toContain('如果直接使用，当本机已有的 Codex CLI 登录凭据失效时会影响 CurioTree。');
+      expect(wrapper.text()).not.toContain('不复制凭据文件');
+      const confirmBtn = wrapper.findAll('button').find((b) => b.text().includes('是，直接使用'));
+      expect(confirmBtn).toBeDefined();
+      await confirmBtn!.trigger('click');
+      await flushPromises();
+      await nextTick();
+
+      expect(store.capabilities?.auth_status).toBe('authenticated');
+      expect(store.capabilities?.auth_mode).toBe('reuse');
+      expect(wrapper.text()).not.toContain('检测到本机已有 Codex 登录');
+      wrapper.unmount();
+    } finally {
+      setTransportForTest(null);
+    }
+
+    // Declining reuse closes prompt and triggers new login in app directory
+    setActivePinia(createPinia());
+    const mock2 = new MockCurioServer({ persist: false });
+    mock2.state.capabilities.auth_status = 'unauthenticated';
+    mock2.state.capabilities.host_login_available = true;
+    let startedLogin = 0;
+    const origCodexLogin = mock2.api.codexLogin.bind(mock2.api);
+    mock2.api.codexLogin = async (action) => {
+      if (action === 'start') startedLogin += 1;
+      return origCodexLogin(action);
+    };
+    setTransportForTest({ api: mock2.api, ws: mock2.ws });
+    try {
+      const store2 = useSettingsStore();
+      await store2.init();
+      const wrapper2 = mount(CodexLogin, {
+        global: { stubs: { Teleport: true } },
+      });
+      await flushPromises();
+      await nextTick();
+
+      const declineBtn = wrapper2.findAll('button').find((b) => b.text().includes('否，新建凭据'));
+      expect(declineBtn).toBeDefined();
+      await declineBtn!.trigger('click');
+      await flushPromises();
+
+      expect(startedLogin).toBe(1);
+      expect(store2.reusePromptHandled).toBe(true);
+      wrapper2.unmount();
+    } finally {
+      setTransportForTest(null);
+    }
+  });
+
+  it('CodexLogin displays device auth code and opens authorization page on user click', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    mock.state.capabilities.auth_status = 'unauthenticated';
+    mock.state.capabilities.host_login_available = false;
+    let polls = 0;
+    mock.api.codexLogin = async (action) => {
+      if (action === 'cancel') return { state: 'idle', url: null, code: null };
+      polls += 1;
+      if (polls === 1) return { state: 'pending', url: null, code: null };
+      if (polls === 2) {
+        return { state: 'pending', url: 'https://auth.openai.com/codex/device', code: '37HP-61IC0' };
+      }
+      return { state: 'complete', url: null, code: null };
+    };
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const store = useSettingsStore();
+      await store.init();
+      const wrapper = mount(CodexLogin, {
+        global: { stubs: { Teleport: true } },
+      });
+      await flushPromises();
+      await nextTick();
+
+      await wrapper.get('[data-testid="codex-login-btn"]').trigger('click');
+      await flushPromises();
+      await new Promise((r) => setTimeout(r, 600));
+      await flushPromises();
+      await nextTick();
+
+      expect(wrapper.get('[data-testid="codex-device-code"]').text()).toBe('37HP-61IC0');
+      await wrapper.get('[data-testid="codex-copy-open-btn"]').trigger('click');
+      expect(openSpy).toHaveBeenCalledWith(
+        'https://auth.openai.com/codex/device',
+        '_blank',
+        'noopener,noreferrer',
+      );
+
+      await wrapper.findAll('button').find((b) => b.text().trim() === '取消')!.trigger('click');
+      await flushPromises();
+      wrapper.unmount();
+    } finally {
+      openSpy.mockRestore();
       setTransportForTest(null);
     }
   });

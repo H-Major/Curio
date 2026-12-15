@@ -290,6 +290,8 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
       source_extensions: ['py', 'ts'],
     },
     lan_urls: [],
+    host_login_available: false,
+    auth_mode: 'app',
     checked_at: '2026-12-14T00:00:00.000Z',
   };
 }

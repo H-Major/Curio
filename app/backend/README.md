@@ -60,7 +60,7 @@ npm install --no-save --no-package-lock @agentclientprotocol/codex-acp@2.14.1
 CURIOTREE_PROVIDER=codex uv run python src/main.py
 ```
 
-也可以在设置中填写可信程序的绝对路径后重新检测。首次启动 Codex 模式时，应用创建数据目录下的 `codex-login/`，仅在创建时尝试导入 `CODEX_HOME/auth.json`（默认 `~/.codex/auth.json`）。系统钥匙串中的凭据需通过页面重新登录。此后网页登录和 ACP 只使用应用凭据。退出清除应用副本并保留目录，重启不会自动导入。重启、恢复或切换搜索策略时如无可复用的会话，按本地版本路径重建。不同 Provider 共用数据目录时，已保存的模型若不可用，需重新选择并确认。
+也可以在设置中填写可信程序的绝对路径后重新检测。首次启动 Codex 模式时，应用创建数据目录下的独立 `codex-login/`，不自动复制本机 `CODEX_HOME/auth.json`（默认 `~/.codex/auth.json`）。若未登录且本机检测到有效 CLI 凭据，本机页面会询问是否直接复用：选择复用则直接读取本机 `auth.json`（不复制副本），选择否或在无本机凭据时则在 `codex-login/` 中发起网页登录新建独立凭据。退出仅清除应用副本并切回独立模式，不影响本机 CLI。重启、恢复或切换搜索策略时如无可复用的会话，按本地版本路径重建。不同 Provider 共用数据目录时，已保存的模型若不可用，需重新选择并确认。
 
 ## 入口和约定
 
