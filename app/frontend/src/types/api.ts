@@ -358,6 +358,7 @@ export interface GlobalSettings {
   codex_path: string;
   acp_adapter_path: string;
   response_verbosity: ResponseVerbosity;
+  lan_access_enabled: boolean;
 }
 
 export type PatchGlobalSettingsRequest = Partial<GlobalSettings>;
@@ -497,6 +498,7 @@ export interface CapabilitiesResponse {
     week: boolean;
   };
   files?: FilesCapability;
+  lan_urls?: string[];
   checked_at: string;
 }
 

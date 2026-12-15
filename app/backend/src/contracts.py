@@ -31,6 +31,7 @@ class Patch(Contract):
     codex_path: str = ""
     acp_adapter_path: str = ""
     response_verbosity: ResponseVerbosity = "balanced"
+    lan_access_enabled: bool = True
 
 
 class ApiErrorPayload(Contract):
@@ -431,6 +432,7 @@ class GlobalSettings(Contract):
     codex_path: str
     acp_adapter_path: str
     response_verbosity: ResponseVerbosity = "balanced"
+    lan_access_enabled: bool = True
 
 
 class EffortOption(Contract):
@@ -481,6 +483,7 @@ class CapabilitiesResponse(Contract):
     models: list[ModelCapability]
     supported_usage_fields: UsageFields
     files: FilesCapability | None = None
+    lan_urls: list[str] = Field(default_factory=list)
     checked_at: str
 
 

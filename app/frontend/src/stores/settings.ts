@@ -148,6 +148,7 @@ export const useSettingsStore = defineStore('settings', () => {
     codex_path: '',
     acp_adapter_path: '',
     response_verbosity: 'balanced',
+    lan_access_enabled: true,
   });
   const capabilities = ref<CapabilitiesResponse | null>(null);
   const backups = ref<BackupRecord[]>([]);
@@ -476,6 +477,10 @@ export const useSettingsStore = defineStore('settings', () => {
     return patchGlobalSettings({ response_verbosity: verbosity });
   }
 
+  async function setLanAccessEnabled(enabled: boolean): Promise<GlobalSettings> {
+    return patchGlobalSettings({ lan_access_enabled: enabled });
+  }
+
   async function updateProgramPaths(codexPath: string, acpAdapterPath: string): Promise<GlobalSettings> {
     return patchGlobalSettings({
       codex_path: codexPath.trim(),
@@ -681,6 +686,7 @@ export const useSettingsStore = defineStore('settings', () => {
     useHarnessDefaultCombo,
     setSearchEnabled,
     setResponseVerbosity,
+    setLanAccessEnabled,
     updateProgramPaths,
     resetGlobalSettingsToDefault,
     recheckConnection,

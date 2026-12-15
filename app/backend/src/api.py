@@ -74,7 +74,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     origins = {"http://" + host for host in hosts}
     local_origins = origins.copy()
     login = CodexLogin(cfg.codex_home)
-    origins.update(f"http://{address}:5173" for address in cfg.lan_addresses)
+    lan_urls = [f"http://{address}:5173" for address in cfg.lan_addresses]
+    origins.update(lan_urls)
+    lan_access_enabled = True
+    remote_sockets: set[asyncio.Queue] = set()
     cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg, store)
 
@@ -86,6 +89,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         await asyncio.to_thread(migrate, cfg.path)
         jobs.stopping = False
         prefs = await db.call(recover)
+        nonlocal lan_access_enabled
+        lan_access_enabled = bool(prefs.get("lan_access_enabled", True))
         await store.startup_sweep(db)
         if isinstance(provider, CodexAcpProvider):
             initialize_credentials(login.home)
@@ -135,10 +140,31 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         },
     )
 
+    def is_remote_request(req) -> bool:
+        return req.headers.get("x-curio-remote", "0") != "0"
+
+    def allowed_origins() -> set[str]:
+        return origins if lan_access_enabled else local_origins
+
+    def close_remote_sockets() -> None:
+        for q in list(remote_sockets):
+            while not q.empty():
+                q.get_nowait()
+            with suppress(asyncio.QueueFull):
+                q.put_nowait(None)
+
+    def is_local_origin_request(request: Request) -> bool:
+        return (
+            request.headers.get("origin") in local_origins
+            and not is_remote_request(request)
+        )
+
     def local(req):
+        if not lan_access_enabled and is_remote_request(req):
+            return False
         return (
             req.headers.get("host") in hosts
-            and req.headers.get("origin") in (None, *origins)
+            and req.headers.get("origin") in (None, *allowed_origins())
             and req.headers.get("sec-fetch-site") in (None, "same-origin", "none")
         )
 
@@ -551,8 +577,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         return await db.read(preferences)
 
     @router.patch("/settings", response_model=c.GlobalSettings)
-    async def patch(body: c.Patch):
+    async def patch(body: c.Patch, request: Request):
         patch_data = body.model_dump(exclude_unset=True)
+        if "lan_access_enabled" in patch_data:
+            require(is_local_origin_request(request), "PERMISSION_DENIED", 403)
 
         def update(d):
             merged = preferences(d) | patch_data
@@ -579,20 +607,25 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                     )
             return preferences(d, patch_data)
 
-        return await db.call(update)
+        result = await db.call(update)
+        nonlocal lan_access_enabled
+        prev_lan = lan_access_enabled
+        lan_access_enabled = bool(result.get("lan_access_enabled", True))
+        if prev_lan and not lan_access_enabled:
+            close_remote_sockets()
+        return result
+
+    def capabilities_payload():
+        return {**provider.caps, "lan_urls": lan_urls}
 
     @router.get("/capabilities", response_model=c.CapabilitiesResponse)
     async def capabilities():
-        return provider.caps
+        return capabilities_payload()
 
     def require_local_codex(request: Request) -> CodexAcpProvider:
         if not isinstance(provider, CodexAcpProvider):
             raise Fault("PERMISSION_DENIED", 403)
-        require(
-            request.headers.get("origin") in local_origins
-            and request.headers.get("x-curio-remote", "0") == "0",
-            "PERMISSION_DENIED", 403,
-        )
+        require(is_local_origin_request(request), "PERMISSION_DENIED", 403)
         return provider
 
     @router.post("/connection/login/{action}", response_model=c.LoginStatus)
@@ -630,7 +663,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         async with jobs.gate:
             require(login.state != "pending", "BRANCH_BUSY")
             if provider.caps["auth_status"] == "unauthenticated":
-                return provider.caps
+                return capabilities_payload()
             require(provider.caps["auth_status"] == "authenticated", "CODEX_UNREACHABLE", 503)
             require_idle()
             login.logout()
@@ -639,7 +672,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             finally:
                 await login.cancel()
                 await codex.signed_out()
-            return provider.caps
+            return capabilities_payload()
 
     @router.post("/connection/check", response_model=c.CapabilitiesResponse)
     async def check():
@@ -648,7 +681,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             if isinstance(provider, CodexAcpProvider) and provider.needs_restart(prefs):
                 require_idle()
                 await invalidate_sessions()
-            return await provider.check(prefs)
+            await provider.check(prefs)
+            return capabilities_payload()
 
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)
     async def usage(id: str):
@@ -691,7 +725,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                     while not queue.empty():
                         queue.get_nowait()
                     queue.put_nowait(None)
-                await provider.check(await settings())
+                restored_prefs = await settings()
+                nonlocal lan_access_enabled
+                lan_access_enabled = bool(restored_prefs.get("lan_access_enabled", True))
+                await provider.check(restored_prefs)
                 return result
             finally:
                 jobs.stopping = False
@@ -700,15 +737,20 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     async def socket(ws: WebSocket):
         if (
             not local(ws)
-            or ws.headers.get("origin") not in origins
+            or ws.headers.get("origin") not in allowed_origins()
             or not authenticated(ws)
         ):
             await ws.close(code=1008)
             return
+        is_remote_ws = (
+            is_remote_request(ws) or ws.headers.get("origin") not in local_origins
+        )
         await ws.accept()
         q = asyncio.Queue(512)
         ids = set()
         jobs.listeners[q] = ids
+        if is_remote_ws:
+            remote_sockets.add(q)
 
         async def sender():
             while event := await q.get():
@@ -741,6 +783,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             with suppress(RuntimeError):
                 await ws.close(code=1008)
         finally:
+            remote_sockets.discard(q)
             jobs.listeners.pop(q, None)
             jobs.disconnect()
             for task in tasks:

@@ -1,3 +1,4 @@
+import type { ClientRequest, IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
@@ -7,6 +8,13 @@ import tailwindcss from '@tailwindcss/vite';
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
   version: string;
 };
+
+function attachRemoteHeader(outgoing: ClientRequest, incoming: IncomingMessage) {
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
+    incoming.socket.remoteAddress ?? '',
+  );
+  outgoing.setHeader('X-Curio-Remote', local ? '0' : '1');
+}
 
 export default defineConfig({
   define: {
@@ -26,17 +34,15 @@ export default defineConfig({
         target: 'ws://127.0.0.1:8000',
         ws: true,
         changeOrigin: true,
+        configure(proxy) {
+          proxy.on('proxyReqWs', attachRemoteHeader);
+        },
       },
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
         configure(proxy) {
-          proxy.on('proxyReq', (outgoing, incoming) => {
-            const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
-              incoming.socket.remoteAddress ?? '',
-            );
-            outgoing.setHeader('X-Curio-Remote', local ? '0' : '1');
-          });
+          proxy.on('proxyReq', attachRemoteHeader);
         },
       },
     },

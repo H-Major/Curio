@@ -870,3 +870,113 @@ def test_rich_selection_upgrade_and_child_drafts(tmp_path):
             assert draft.raise_for_status().json()["anchor"]["exact_text"] == quote
             child = create_child(ui, a)
             assert ui.branch(child)["source"]["anchor"]["exact_text"] == quote
+
+
+def test_lan_access_toggle_and_persisted_gating(tmp_path):
+    from ipaddress import IPv4Address
+
+    from fastapi.testclient import TestClient
+
+    from api import build
+
+    local_origin = "http://127.0.0.1:5173"
+    lan_origin = "http://192.168.1.10:5173"
+    ws_url = "ws://127.0.0.1:5173/api/v1/ws"
+
+    def make_app():
+        return build(Settings(data=tmp_path, lan_addresses=[IPv4Address("192.168.1.10")]))
+
+    with TestClient(make_app(), base_url=local_origin, headers={"origin": local_origin}) as local_client:
+        caps = local_client.get("/api/v1/capabilities").raise_for_status().json()
+        assert caps["lan_urls"] == [lan_origin]
+        assert local_client.get("/api/v1/settings").raise_for_status().json()["lan_access_enabled"] is True
+
+        # Fresh LAN client (separate cookie jar, no with-block so lifespan stays alive)
+        lan_client = TestClient(local_client.app, base_url=local_origin)
+        lan_headers = {"origin": lan_origin, "x-curio-remote": "1"}
+        lan_get_headers = {"x-curio-remote": "1"}
+        assert lan_client.get("/api/v1/settings", headers=lan_get_headers).status_code == 200
+        # Remote clients cannot toggle lan_access_enabled
+        assert (
+            lan_client.patch(
+                "/api/v1/settings",
+                json={"lan_access_enabled": False},
+                headers=lan_headers,
+            ).status_code
+            == 403
+        )
+        assert (
+            lan_client.patch(
+                "/api/v1/settings",
+                json={"lan_access_enabled": False},
+                headers={"origin": local_origin, "x-curio-remote": "1"},
+            ).status_code
+            == 403
+        )
+        # Non-host settings remain editable from LAN while enabled
+        assert (
+            lan_client.patch(
+                "/api/v1/settings",
+                json={"response_verbosity": "concise"},
+                headers=lan_headers,
+            ).status_code
+            == 200
+        )
+
+        # Open a remote WebSocket, then disable LAN access locally and verify immediate disconnect
+        with lan_client.websocket_connect(
+            ws_url,
+            headers={"origin": lan_origin, "x-curio-remote": "1"},
+        ) as remote_ws:
+            remote_ws.send_json({"type": "subscribe", "branch_ids": []})
+            assert remote_ws.receive_json()["type"] == "subscribed"
+
+            disabled = local_client.patch(
+                "/api/v1/settings", json={"lan_access_enabled": False}
+            )
+            assert disabled.status_code == 200
+            assert disabled.json()["lan_access_enabled"] is False
+
+            with pytest.raises(WebSocketDisconnect):
+                remote_ws.receive_json()
+
+        # Remote GET (even without Origin) and Origin-bearing requests are rejected
+        assert lan_client.get("/api/v1/settings", headers=lan_get_headers).status_code == 403
+        assert lan_client.get("/api/v1/trees", headers=lan_get_headers).status_code == 403
+        assert (
+            lan_client.patch(
+                "/api/v1/settings",
+                json={"response_verbosity": "balanced"},
+                headers=lan_headers,
+            ).status_code
+            == 403
+        )
+        with pytest.raises(WebSocketDisconnect), lan_client.websocket_connect(
+            ws_url, headers={"origin": lan_origin, "x-curio-remote": "1"}
+        ):
+            pass
+        # Fresh unauthenticated LAN client cannot bootstrap either
+        fresh_lan = TestClient(local_client.app, base_url=local_origin)
+        assert fresh_lan.get("/api/v1/settings", headers=lan_get_headers).status_code == 403
+        # Local client remains unaffected
+        assert local_client.get("/api/v1/settings").status_code == 200
+
+    # Restart app and verify persisted lan_access_enabled=False blocks LAN immediately
+    with TestClient(make_app(), base_url=local_origin, headers={"origin": local_origin}) as restarted:
+        assert restarted.get("/api/v1/settings").raise_for_status().json()["lan_access_enabled"] is False
+        assert restarted.get("/api/v1/settings", headers={"x-curio-remote": "1"}).status_code == 403
+        with pytest.raises(WebSocketDisconnect), restarted.websocket_connect(
+            ws_url, headers={"origin": lan_origin, "x-curio-remote": "1"}
+        ):
+            pass
+
+        # Re-enable locally and verify LAN works again immediately
+        enabled = restarted.patch("/api/v1/settings", json={"lan_access_enabled": True})
+        assert enabled.status_code == 200
+        assert enabled.json()["lan_access_enabled"] is True
+        assert restarted.get("/api/v1/settings", headers={"x-curio-remote": "1"}).status_code == 200
+        with restarted.websocket_connect(
+            ws_url, headers={"origin": lan_origin, "x-curio-remote": "1"}
+        ) as remote_ws:
+            remote_ws.send_json({"type": "subscribe", "branch_ids": []})
+            assert remote_ws.receive_json()["type"] == "subscribed"

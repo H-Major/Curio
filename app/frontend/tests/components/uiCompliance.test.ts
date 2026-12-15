@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -663,6 +664,49 @@ describe('accent theme color customization', () => {
 
       await store.resetGlobalSettingsToDefault();
       expect(store.globalSettings.response_verbosity).toBe('balanced');
+
+      wrapper.unmount();
+    } finally {
+      setTransportForTest(null);
+    }
+  });
+
+  it('SettingsModal network tab displays lan_urls and toggles lan_access_enabled', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    mock.state.capabilities.lan_urls = ['http://192.168.1.10:5173'];
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const store = useSettingsStore();
+      await store.init();
+      expect(store.globalSettings.lan_access_enabled).toBe(true);
+
+      const wrapper = mount(SettingsModal, {
+        props: { open: true },
+        global: { stubs: { Teleport: true } },
+      });
+
+      await wrapper.findAll('nav button').find((b) => b.text().includes('局域网访问'))!.trigger('click');
+      await flushPromises();
+
+      const urlsBox = wrapper.get('[data-testid="lan-urls-box"]');
+      expect(urlsBox.text()).toContain('http://192.168.1.10:5173');
+      expect(urlsBox.text()).toContain('已开放');
+
+      const switchBtn = wrapper.get('[data-testid="lan-access-switch"]');
+      expect(switchBtn.attributes('aria-checked')).toBe('true');
+      await switchBtn.trigger('click');
+      await flushPromises();
+      await nextTick();
+
+      expect(store.globalSettings.lan_access_enabled).toBe(false);
+      expect(wrapper.get('[data-testid="lan-access-switch"]').attributes('aria-checked')).toBe('false');
+      expect(wrapper.get('[data-testid="lan-urls-box"]').text()).toContain('已关闭');
+
+      await wrapper.get('[data-testid="lan-access-switch"]').trigger('click');
+      await flushPromises();
+      await nextTick();
+      expect(store.globalSettings.lan_access_enabled).toBe(true);
+      expect(wrapper.get('[data-testid="lan-access-switch"]').attributes('aria-checked')).toBe('true');
 
       wrapper.unmount();
     } finally {

@@ -289,6 +289,7 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
       extensions: [...ALL_TARGET_FILE_EXTENSIONS],
       source_extensions: ['py', 'ts'],
     },
+    lan_urls: [],
     checked_at: '2026-12-14T00:00:00.000Z',
   };
 }
@@ -304,6 +305,7 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     codex_path: '/usr/local/bin/codex',
     acp_adapter_path: 'npx @agentclientprotocol/codex-acp',
     response_verbosity: 'balanced',
+    lan_access_enabled: true,
   };
 }
 

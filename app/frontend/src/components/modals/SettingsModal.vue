@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   Check,
   CheckCircle2,
+  Copy,
   Cpu,
   Database,
   Keyboard,
@@ -17,8 +18,10 @@ import {
   RotateCcw,
   Save,
   Sun,
+  Wifi,
   XCircle,
 } from 'lucide-vue-next';
+import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Dialog from '@/components/ui/Dialog.vue';
@@ -56,7 +59,7 @@ const emit = defineEmits<{
   'restored-backup': [];
 }>();
 
-type SettingsTab = 'appearance' | 'input' | 'model' | 'connection' | 'data';
+type SettingsTab = 'appearance' | 'input' | 'model' | 'connection' | 'network' | 'data';
 
 const settingsStore = useSettingsStore();
 const activeTab = ref<SettingsTab>('appearance');
@@ -71,6 +74,7 @@ const navItems: Array<{ id: SettingsTab; label: string }> = [
   { id: 'input', label: '输入' },
   { id: 'model', label: '模型与搜索' },
   { id: 'connection', label: 'Codex 连接' },
+  { id: 'network', label: '局域网访问' },
   { id: 'data', label: '数据备份与恢复' },
 ];
 
@@ -135,6 +139,13 @@ const authBadge = computed(() => {
   return { variant: 'default' as const, label: '未知' };
 });
 
+const isLocalClient = computed(() => {
+  if (typeof window === 'undefined') return true;
+  return ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+});
+
+const lanUrls = computed(() => settingsStore.capabilities?.lan_urls ?? []);
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -176,6 +187,24 @@ async function handleSelectVerbosity(verbosity: ResponseVerbosity) {
     await settingsStore.setResponseVerbosity(verbosity);
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '更新回答详略度失败', { variant: 'danger' });
+  }
+}
+
+async function handleToggleLanAccess(enabled: boolean) {
+  try {
+    await settingsStore.setLanAccessEnabled(enabled);
+    pushToast(enabled ? '已开放局域网访问' : '已关闭局域网访问', { variant: 'info' });
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '更新局域网访问开关失败', { variant: 'danger' });
+  }
+}
+
+async function handleCopyLanUrl(url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    pushToast('已复制局域网访问地址', { variant: 'success' });
+  } catch {
+    pushToast('复制失败，请手动复制地址', { variant: 'warning' });
   }
 }
 
@@ -245,6 +274,7 @@ async function handleConfirmRestore() {
           <Keyboard v-else-if="item.id === 'input'" :size="15" :stroke-width="1.75" />
           <Cpu v-else-if="item.id === 'model'" :size="15" :stroke-width="1.75" />
           <PlugZap v-else-if="item.id === 'connection'" :size="15" :stroke-width="1.75" />
+          <Wifi v-else-if="item.id === 'network'" :size="15" :stroke-width="1.75" />
           <Database v-else :size="15" :stroke-width="1.75" />
           {{ item.label }}
         </button>
@@ -763,7 +793,71 @@ async function handleConfirmRestore() {
           </div>
         </section>
 
-        <!-- 5. 数据备份与恢复 -->
+        <!-- 5. 局域网访问 -->
+        <section v-else-if="activeTab === 'network'" class="space-y-4">
+          <div class="flex items-start justify-between gap-4">
+            <div class="space-y-1">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">开放局域网访问</h3>
+              <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
+                开启后，同一局域网设备可通过下方地址访问当前工作区；关闭后立即拦截新的局域网接口请求并断开已连接的局域网实时同步（仅限本机浏览器修改）。
+              </p>
+            </div>
+            <Switch
+              data-testid="lan-access-switch"
+              :model-value="settingsStore.globalSettings.lan_access_enabled"
+              :disabled="settingsStore.isSavingSettings || !isLocalClient"
+              aria-label="切换局域网访问"
+              @update:model-value="handleToggleLanAccess"
+            />
+          </div>
+
+          <p
+            v-if="!isLocalClient"
+            data-testid="lan-access-local-only-hint"
+            class="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-secondary)]"
+          >
+            当前正通过非本机地址访问，为防止误断连接，局域网访问开关仅可在启动服务的本机浏览器中修改。
+          </p>
+
+          <Alert variant="warning" class="text-xs">
+            <span>
+              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有学习树（Codex 登录与退出仍仅限本机执行）；关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
+            </span>
+          </Alert>
+
+          <Separator />
+
+          <div data-testid="lan-urls-box" class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">可用局域网地址</h3>
+              <Badge :variant="settingsStore.globalSettings.lan_access_enabled ? 'success' : 'default'">
+                {{ settingsStore.globalSettings.lan_access_enabled ? '已开放' : '已关闭' }}
+              </Badge>
+            </div>
+
+            <p
+              v-if="lanUrls.length === 0"
+              class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] px-3.5 py-4 text-center text-xs text-[var(--text-muted)]"
+            >
+              未检测到非回环 IPv4 局域网地址，当前仅本机可访问。
+            </p>
+            <div v-else class="space-y-2">
+              <div
+                v-for="url in lanUrls"
+                :key="url"
+                class="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2"
+              >
+                <code class="truncate font-mono text-xs text-[var(--text-primary)]">{{ url }}</code>
+                <Button variant="ghost" size="xs" @click="handleCopyLanUrl(url)">
+                  <Copy :size="13" :stroke-width="1.75" />
+                  复制
+                </Button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 数据备份与恢复 -->
         <section v-else-if="activeTab === 'data'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>

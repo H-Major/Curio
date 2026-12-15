@@ -30,6 +30,7 @@ def preferences(d, patch=None):
         "codex_path": "",
         "acp_adapter_path": "",
         "response_verbosity": "balanced",
+        "lan_access_enabled": True,
     }
     current.update(
         json.loads(
