@@ -1,29 +1,118 @@
 <div align="center">
-  <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="80" height="80" />
+  <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="96" height="96" />
   <h1>CurioTree · 好奇树</h1>
-  <p>本地分支式 AI 学习应用 — 划选回答开分支追问，随时回到原文。</p>
+  <p><strong>本地运行的分支式 AI 学习应用：划选回答开分支追问，随时回到原文。</strong></p>
   <p>
-    <a href="#1-环境配置">环境配置</a> ·
-    <a href="#2-启动服务与打开应用">启动服务与打开应用</a>
+    <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-green.svg" />
+    <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
+    <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
+    <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
+  </p>
+  <p>
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#功能特性">功能特性</a> ·
+    <a href="#常见问题">常见问题</a> ·
+    <a href="#文档">文档</a> ·
+    <a href="#参与贡献">参与贡献</a>
   </p>
 </div>
 
 ---
 
-## 1. 环境配置
+## 简介
 
-所有环境配置与启动脚本按操作系统存放在 `scripts/linux/`、`scripts/macos/`、`scripts/windows/`。首次使用或依赖更新后，在项目根目录执行对应脚本（中国大陆网络可使用 `-cn` 镜像加速版）：
+向 AI 提一个复杂问题，回答里往往藏着好几个陌生概念；追问之后，新回答又冒出新的盲区。学习天然是**递归的树**，而普通聊天界面只给你一条越拉越长的线。
 
-### Windows（PowerShell）
+CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就能为它单独开一个分支追问；分支之间上下文相互隔离，也能随时一键跳回原文位置。数据全部保存在本机，单用户使用，无需注册账号。
 
-```powershell
-.\scripts\windows\setup.ps1
-# 或使用中国大陆镜像源加速下载：
-.\scripts\windows\setup-cn.ps1
+## 功能特性
+
+- **划词开分支**：选中回答中的任意文本即可就地追问，原文自动高亮并保留双向跳转。
+- **精准的上下文隔离**：每个分支只继承它所源自的那一段语境，不被其他支路干扰。
+- **富文本渲染**：Markdown、代码高亮、数学公式、Mermaid 图表，且都支持区内划词。
+- **单 / 双层视图**：左侧同时查看上一层对话，并可在上一层继续提问或再开分支。
+- **全景图**：以整棵树的视角预览所有分支，快速定位与跳转。
+- **文件处理**：拖拽文件到输入框上传，仅对上传后的提问及其后代分支可见。
+- **流式输出**：支持取消、重新生成（保留历史版本）、多分支并发提问与断线重连。
+- **节点自动命名**：由辅助模型在后台生成简短标题，也可手动改名。
+- **本地优先**：学习树可导出为 JSON；支持应用内备份与恢复。数据不上传到任何第三方服务（模型请求除外）。
+
+## 快速开始
+
+### 前置要求
+
+- 一个可用的 **Codex** 账号（或使用离线模拟模式体验界面，无需账号）。
+- 能联网下载依赖。其余工具（`uv`、Node.js、`pnpm`、Python 3.12、Codex ACP 适配器）由配置脚本自动补齐到仓库的 `.local/` 目录，无需 `sudo`，不修改全局环境。
+- Linux / WSL2 需 Bash 4.3+、`curl`、`tar`、`gzip`、`sha256sum`、`setsid`。
+
+### 1. 获取代码并配置环境
+
+```bash
+git clone https://github.com/H-Major/CurioTree.git
+cd CurioTree
 ```
 
+按操作系统执行对应脚本（中国大陆网络使用 `-cn` 镜像加速版，可重复运行）：
+
+| 平台                  | 默认源                          | 中国大陆镜像                       |
+| --------------------- | ------------------------------- | ---------------------------------- |
+| Linux / WSL2          | `./scripts/linux/setup.sh`    | `./scripts/linux/setup-cn.sh`    |
+| macOS                 | `./scripts/macos/setup.sh`    | `./scripts/macos/setup-cn.sh`    |
+| Windows（PowerShell） | `.\scripts\windows\setup.ps1` | `.\scripts\windows\setup-cn.ps1` |
+
+### 2. 启动并打开应用
+
+**推荐：双击一键打开。** 服务未运行时会先在后台静默启动，再自动打开浏览器：
+
+- **Windows**：双击 `scripts\windows\open-curiotree.vbs`
+- **macOS**：双击 `scripts/macos/open-curiotree.command`
+- **Linux / WSL2**：运行 `./scripts/linux/open-curiotree.sh`
+
+**或使用命令行**（默认端口 `8000` / `5173`，被占用时自动顺延）：
+
+| 平台         | 前台启动                      | 后台静默启动                          | 停止后台服务                   |
+| ------------ | ----------------------------- | ------------------------------------- | ------------------------------ |
+| Linux / WSL2 | `./scripts/linux/dev.sh`    | `./scripts/linux/dev.sh --silent`   | `./scripts/linux/stop.sh`    |
+| macOS        | `./scripts/macos/dev.sh`    | `./scripts/macos/dev.sh --silent`   | `./scripts/macos/stop.sh`    |
+| Windows      | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
+
+启动后终端会打印 `Local:   http://127.0.0.1:5173/`，在浏览器中打开即可。前台模式按 `Ctrl+C` 停止。
+
+> [!TIP]
+> 只想先看看界面？追加 `--provider fake`（Windows 为 `-Provider fake`）即可使用离线模拟服务，不发送任何远程请求。
+
+### 3. 登录 Codex
+
+首次使用时，在**运行服务的电脑**上打开 Local 地址，点击「登录 Codex」并按浏览器提示完成授权，页面会自动检测连接。随后在侧栏确认模型与思考强度，即可提出第一个问题。
+
+若本机已有有效的 `~/.codex/auth.json`，页面会询问你：
+
+- **直接复用**：直接读取本机凭据（不复制副本）。此后本机 CLI 凭据失效会影响 CurioTree。
+- **新建独立凭据**：保存在数据目录的 `codex-login/`，与本机 CLI 互不影响。
+
+浏览器未自动打开时，可点击「手动打开登录页」；回调端口不可用时会自动切换为设备授权，展示一次性授权码与「复制授权码并打开登录页」入口。如需退出，在「设置 → Codex 连接 → 退出登录」，仅影响 CurioTree，重启后保持退出状态。
+
+## 常见问题
+
 <details>
-<summary>可选：首次启动前在 Windows 登录本机 CLI</summary>
+<summary><b>如何在手机或同一局域网的其他电脑上使用？</b></summary>
+
+前台启动时，终端会在 `Local:` 下一行以 `Network:` 列出局域网地址，在其他设备上打开即可。登录 Codex 仍需在服务所在电脑完成。局域网访问沿用单用户模式，同一网络中能访问该端口的设备共享学习记录和设置，请仅在可信网络使用，并可在「设置」中随时关闭「局域网访问」。Windows 防火墙拦截时，请允许 Node.js 通过专用网络；WSL2 默认 NAT 下打印的是虚拟机地址，局域网访问请使用 Windows 原生启动器。
+
+</details>
+
+<details>
+<summary><b>修改代码后需要重启吗？</b></summary>
+
+开发脚本会监听 `app/backend/src/` 下的 Python 文件，保存后后端自动重启，Vite 保持运行。重载会短暂断开连接，并可能中断正在生成的回答。修改启动参数、环境变量或依赖后，请手动重启脚本。
+
+</details>
+
+<details>
+<summary><b>Windows 上登录 Codex 失败 / 端口 1455 被占用？</b></summary>
+
+配置与启动脚本在 Windows（含 WSL2）检测到 OAuth 回调端口 `1455` 被系统动态端口范围占用时，会弹出 UAC 提权窗口调整范围并重启 WinNAT（设置 `CURIOTREE_NO_PORT_FIX=1` 可跳过）。若仍无法回调，页面会自动回退到设备授权。如需在首次启动前手动登录，可执行：
 
 ```powershell
 .\.local\windows\node\node.exe .\app\backend\node_modules\@openai\codex\bin\codex.js login
@@ -31,61 +120,39 @@
 
 </details>
 
-### macOS（Apple Silicon / Intel）
+<details>
+<summary><b>数据存放在哪里？可以备份吗？</b></summary>
 
-```bash
-./scripts/macos/setup.sh
-# 或使用中国大陆镜像源加速下载：
-./scripts/macos/setup-cn.sh
-```
+数据保存在 `platformdirs` 的 CurioTree 用户数据目录，可用环境变量 `CURIOTREE_DATA` 指定其他本地目录（切勿让多个进程共享同一目录）。应用内支持手动备份与恢复；备份包含私人学习记录，请妥善保管。
 
-### Linux / WSL2（Bash）
-
-```bash
-./scripts/linux/setup.sh
-# 或使用中国大陆镜像源加速下载：
-./scripts/linux/setup-cn.sh
-```
-
-首次启动时，CurioTree 会尝试复制本机 Codex CLI 已有的文件凭据。认证成功即可使用。若需登录，在电脑上打开 Local 地址，点击「登录 Codex」。按浏览器提示完成授权，页面会自动检测连接。若浏览器没有自动打开，可点击「手动打开登录页」。首次提问前在侧栏确认模型和思考强度。
-
-在启动服务的电脑上打开「设置 → Codex 连接 → 退出登录」。确认后仅退出 CurioTree，按钮随即切换为「登录」。重启后仍保持退出，本机 CLI 可继续使用自己的登录凭据。
-
----
-
-## 2. 启动服务与打开应用
-
-### 方式一：双击一键打开 Web App（推荐）
-
-完成环境配置后，可直接双击（或运行）对应脚本；若服务尚未启动会先在后台静默启动，随后自动打开浏览器：
-
-- **Windows**：双击 `scripts\windows\open-curiotree.vbs`（无黑色终端弹窗）
-- **macOS**：在 Finder 中双击 `scripts/macos/open-curiotree.command`
-- **Linux / WSL2**：运行或双击 `./scripts/linux/open-curiotree.sh`
-
-### 方式二：命令行启动与停止服务
-
-确保 `5173` 与 `8000` 端口空闲，在项目根目录执行：
-
-| 平台 | 前台启动 | 后台静默启动（无终端窗口） | 停止后台服务 |
-| --- | --- | --- | --- |
-| Windows | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
-| macOS | `./scripts/macos/dev.sh` | `./scripts/macos/dev.sh --silent` | `./scripts/macos/stop.sh` |
-| Linux / WSL2 | `./scripts/linux/dev.sh` | `./scripts/linux/dev.sh --silent` | `./scripts/linux/stop.sh` |
-
-前台启动时终端先显示 `Local:   http://127.0.0.1:5173/`，下一行起用 `Network:` 列出检测到的局域网 IPv4 地址。在同一局域网的手机或电脑上打开对应的 Network 地址。按 `Ctrl+C` 停止服务。
-
-局域网访问沿用单用户模式，同一网络上能访问 5173 的设备共享学习记录和设置，请在可信网络中使用。Windows 上如防火墙拦截，可允许 Node.js 通过专用网络。WSL2 默认 NAT 下打印的是虚拟机地址，局域网访问请使用 Windows 原生启动器。
-
-开发脚本自动监听 `app/backend/src/` 下的 Python 文件。保存修改后，后端自动重启，Vite 保持运行。重载会短暂断开连接，并可能中断正在生成的回答。修改启动参数、环境变量或依赖后，请手动重启开发脚本。
+</details>
 
 > [!NOTE]
-> macOS 平台脚本暂未经实机环境完整验证；同时在 Windows 与 WSL2 中使用时，请各自保留独立工作副本。
+> macOS 脚本暂未经实机完整验证；同时在 Windows 与 WSL2 中使用时，请各自保留独立的工作副本。
 
----
+## 文档
+
+| 想了解                       | 阅读                                            |
+| ---------------------------- | ----------------------------------------------- |
+| 产品定位与功能范围           | [产品需求文档](docs/产品设计/产品需求文档.md)    |
+| 系统整体架构                 | [系统总体设计](docs/系统设计/系统总体设计.md)    |
+| 后端：启动、Codex 接入、验证 | [app/backend/README.md](app/backend/README.md)   |
+| 前端：Mock 模式、目录与命令  | [app/frontend/README.md](app/frontend/README.md) |
+| 全部文档导航                 | [docs/AGENTS.md](docs/AGENTS.md)                 |
+| 当前进展与已知问题           | [项目状态](docs/docs-for-agents/项目状态.md)     |
+
+## 技术栈
+
+- **前端**：Vue 3、TypeScript、Pinia、Vue Router、Tailwind CSS v4、shadcn-vue、Vite
+- **后端**：Python 3.12、FastAPI、SQLAlchemy、Alembic、SQLite
+- **AI 接入**：Codex（通过 ACP 适配器），并提供离线 Fake 模拟 Provider
+
+## 参与贡献
+
+欢迎提交 Issue 与 Pull Request！开发流程、提交规范与验证命令请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证
 
-本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 进行**源码可用（source-available）**授权，禁止商业使用；商业用途需另行取得授权。详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+本项目基于 [PolyForm Noncommercial License 1.0.0](LICENSE) 进行**源码可用（source-available）**授权，禁止商业使用；商业用途需另行取得授权。详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
 Copyright 2026 H-Major
