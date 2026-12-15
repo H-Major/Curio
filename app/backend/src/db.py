@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     approval_timeout: PositiveFloat = 30
     budget: PositiveInt = 200000
     port: int = 8000
+    frontend_port: int = 5173
     lan_addresses: list[IPv4Address] = Field(default_factory=list)
     tools_dir: Path | None = None
     tessdata_dir: Path | None = None

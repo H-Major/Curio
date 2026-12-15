@@ -28,9 +28,9 @@ Mock 模式内置丰富演示与验证场景：
 VITE_USE_MOCK=false pnpm dev
 ```
 
-开发模式下 Vite 自动将 `/api` 与 `/api/v1/ws` 代理至 `127.0.0.1:8000`（也可通过 `VITE_API_BASE_URL` 自定义基址）。
+开发模式下 Vite 默认监听 `5173`（可通过 `CURIOTREE_FRONTEND_PORT` 覆盖），并将 `/api` 与 `/api/v1/ws` 代理至 `127.0.0.1:${CURIOTREE_PORT:-8000}`（也可通过 `VITE_API_BASE_URL` 自定义基址）。
 
-根目录一键启动器使用浏览器当前地址建立同源 HTTP 和 WebSocket 连接。局域网设备可打开启动时打印的 Network 地址。单独运行 `pnpm dev` 使用 Vite 的本机监听配置。
+根目录一键启动器会自动探测可用前后端端口并注入环境变量（默认 `8000` / `5173`，被占用时自动顺延），使用浏览器当前地址建立同源 HTTP 和 WebSocket 连接。局域网设备可打开启动时打印的 Network 地址。单独运行 `pnpm dev` 使用 Vite 的本机监听配置。
 
 ## 校验与构建命令
 

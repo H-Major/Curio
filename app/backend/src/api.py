@@ -70,11 +70,17 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         else CodexAcpProvider(tool_env)
     )
     jobs = Scheduler(db, provider, store=store, broker=broker, tool_env=tool_env)
-    hosts = {f"{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (cfg.port, 5173)}
+    hosts = {
+        f"{h}:{p}"
+        for h in ("localhost", "127.0.0.1")
+        for p in {cfg.port, cfg.frontend_port}
+    }
     origins = {"http://" + host for host in hosts}
     local_origins = origins.copy()
     login = CodexLogin(cfg.codex_home)
-    lan_urls = [f"http://{address}:5173" for address in cfg.lan_addresses]
+    lan_urls = [
+        f"http://{address}:{cfg.frontend_port}" for address in cfg.lan_addresses
+    ]
     origins.update(lan_urls)
     lan_access_enabled = True
     remote_sockets: set[asyncio.Queue] = set()

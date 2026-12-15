@@ -20,9 +20,9 @@
 
 支持传入 `--silent`（或 `CURIOTREE_SILENT=1`，Windows 为 `-Silent`）以后台静默模式启动，不占用或弹出终端窗口，并可通过 `./scripts/linux/stop.sh`（macOS 为 `./scripts/macos/stop.sh`，Windows 为 `.\scripts\windows\stop.ps1`）一键停止；另提供双击直达浏览器入口 `scripts/linux/open-curiotree.sh`、`scripts/macos/open-curiotree.command` 与 `scripts/windows/open-curiotree.vbs`。
 
-打开 http://127.0.0.1:5173 。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问 8000 端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。两个端口均需空闲。
+默认打开 http://127.0.0.1:5173 。若 `8000` 或 `5173` 已被占用，启动器会通过 `app/frontend/dev-server.mjs --pick-ports` 自动顺延至空闲端口并输出实际地址（如需禁止自动顺延可设置 `CURIOTREE_STRICT_PORT=1`）；实际端口和 URL 会写入运行态文件，供重复启动检查、`open-curiotree.*` 与 `stop.*` 复用。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问后端端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。
 
-一键启动器检测本机非回环 IPv4，将对应的 5173 来源加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:8000`。网络地址变化后重新启动以刷新列表。
+一键启动器检测本机非回环 IPv4，将对应的前端端口来源（默认 5173，跟随 `CURIOTREE_FRONTEND_PORT`）加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:<CURIOTREE_PORT>`。网络地址变化后重新启动以刷新列表。
 
 启动脚本默认接入 Codex；仅在需要离线模拟服务时，可传入 `CURIOTREE_PROVIDER=fake ./scripts/linux/dev.sh`（或 `.\scripts\windows\dev.ps1 -Provider fake`）。单独在 `app/backend/` 执行 `python src/main.py` 时默认仍为 Fake，可通过 `CURIOTREE_PROVIDER=codex` 切换。
 

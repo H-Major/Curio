@@ -980,3 +980,45 @@ def test_lan_access_toggle_and_persisted_gating(tmp_path):
         ) as remote_ws:
             remote_ws.send_json({"type": "subscribe", "branch_ids": []})
             assert remote_ws.receive_json()["type"] == "subscribed"
+
+
+def test_custom_backend_and_frontend_ports(tmp_path):
+    from ipaddress import IPv4Address
+
+    from fastapi.testclient import TestClient
+
+    from api import build
+
+    frontend_origin = "http://127.0.0.1:5299"
+    lan_origin = "http://192.168.1.10:5299"
+    app = build(
+        Settings(
+            data=tmp_path,
+            port=8123,
+            frontend_port=5299,
+            lan_addresses=[IPv4Address("192.168.1.10")],
+        )
+    )
+    with TestClient(app, base_url=frontend_origin, headers={"origin": frontend_origin}) as client:
+        caps = client.get("/api/v1/capabilities").raise_for_status().json()
+        assert caps["lan_urls"] == [lan_origin]
+        assert client.get("/api/v1/settings").status_code == 200
+        assert (
+            client.get(
+                "/api/v1/settings",
+                headers={"origin": "http://127.0.0.1:5173"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get(
+                "/api/v1/settings",
+                headers={"origin": lan_origin, "x-curio-remote": "1"},
+            ).status_code
+            == 200
+        )
+        with client.websocket_connect(
+            "ws://127.0.0.1:5299/api/v1/ws", headers={"origin": frontend_origin}
+        ) as ws:
+            ws.send_json({"type": "subscribe", "branch_ids": []})
+            assert ws.receive_json()["type"] == "subscribed"

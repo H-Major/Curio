@@ -9,6 +9,14 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
   version: string;
 };
 
+function parsePort(raw: string | undefined, fallback: number): number {
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : fallback;
+}
+
+const backendPort = parsePort(process.env.CURIOTREE_PORT, 8000);
+const frontendPort = parsePort(process.env.CURIOTREE_FRONTEND_PORT, 5173);
+
 function attachRemoteHeader(outgoing: ClientRequest, incoming: IncomingMessage) {
   const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
     incoming.socket.remoteAddress ?? '',
@@ -28,10 +36,10 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: frontendPort,
     proxy: {
       '/api/v1/ws': {
-        target: 'ws://127.0.0.1:8000',
+        target: `ws://127.0.0.1:${backendPort}`,
         ws: true,
         changeOrigin: true,
         configure(proxy) {
@@ -39,7 +47,7 @@ export default defineConfig({
         },
       },
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: `http://127.0.0.1:${backendPort}`,
         changeOrigin: true,
         configure(proxy) {
           proxy.on('proxyReq', attachRemoteHeader);
