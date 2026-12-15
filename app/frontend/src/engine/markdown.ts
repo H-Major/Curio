@@ -61,6 +61,16 @@ const ALLOWED_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 let shikiPromise: Promise<HighlighterCore> | null = null;
 let mermaidInitializedTheme: 'light' | 'dark' | null = null;
 let mermaidRenderCounter = 0;
+let mermaidRenderQueue: Promise<unknown> = Promise.resolve();
+
+const MERMAID_SVG_ID_RE = /^curio-mermaid-\d+$/;
+const CSS_PROP_NAME_RE = /^(?:--|-?[a-zA-Z])[a-zA-Z0-9-]*$/;
+const CSS_KEYFRAME_NAME_RE = /^[a-zA-Z0-9_-]+$/;
+const CSS_KEYFRAME_STOP_RE = /^(?:from|to|\d+(?:\.\d+)?%)$/i;
+const CSS_SAFE_FRAGMENT_URL_RE = /^#[a-zA-Z0-9_.:-]+$/;
+const FORBIDDEN_CSS_PROPS = new Set(['behavior', '-moz-binding']);
+const DANGEROUS_CSS_VALUE_RE =
+  /(?:@import|expression\s*\(|javascript:|vbscript:|image-set\s*\(|cross-fade\s*\()/i;
 
 function escapeHtml(raw: string): string {
   return raw
@@ -303,23 +313,29 @@ async function renderMermaidDiagram(code: string, theme: 'light' | 'dark'): Prom
   if (typeof document === 'undefined' || typeof SVGElement === 'undefined') {
     throw new Error('Mermaid requires browser SVG environment');
   }
-  const mermaidModule = await import('mermaid');
-  const mermaid = mermaidModule.default;
-  if (mermaidInitializedTheme !== theme) {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      // Native SVG labels survive sanitization without allowing foreignObject.
-      htmlLabels: false,
-      theme: theme === 'dark' ? 'dark' : 'neutral',
-      suppressErrorRendering: true,
-    });
-    mermaidInitializedTheme = theme;
-  }
-  mermaidRenderCounter += 1;
-  const renderId = `curio-mermaid-${mermaidRenderCounter}`;
-  const { svg } = await mermaid.render(renderId, code.trim());
-  return svg;
+  const run = async (): Promise<string> => {
+    const mermaidModule = await import('mermaid');
+    const mermaid = mermaidModule.default;
+    if (mermaidInitializedTheme !== theme) {
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        // Native SVG labels survive sanitization without allowing foreignObject.
+        htmlLabels: false,
+        flowchart: { htmlLabels: false },
+        theme: theme === 'dark' ? 'dark' : 'neutral',
+        suppressErrorRendering: true,
+      });
+      mermaidInitializedTheme = theme;
+    }
+    mermaidRenderCounter += 1;
+    const renderId = `curio-mermaid-${mermaidRenderCounter}`;
+    const { svg } = await mermaid.render(renderId, code.trim());
+    return svg;
+  };
+  const task = mermaidRenderQueue.then(run, run);
+  mermaidRenderQueue = task.catch(() => undefined);
+  return task;
 }
 
 function canRenderWithKatex(expr: string, displayMode: boolean): boolean {
@@ -602,12 +618,298 @@ export function stripMathBlocksForPlainText(lfMarkdown: string): string {
   return out;
 }
 
-let domPurifyHooked = false;
+function stripCssComments(css: string): string {
+  let out = '';
+  let quote: string | null = null;
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i];
+    if (quote) {
+      out += ch;
+      if (ch === quote && css[i - 1] !== '\\') {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      if (end === -1) break;
+      out += ' ';
+      i = end + 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
 
-function ensureDomPurifyHooks(): void {
-  if (domPurifyHooked) return;
-  domPurifyHooked = true;
-  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+function splitCssTopLevel(text: string, delimiter: string): string[] {
+  const parts: string[] = [];
+  let quote: string | null = null;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let start = 0;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote && text[i - 1] !== '\\') {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')' && parenDepth > 0) {
+      parenDepth -= 1;
+    } else if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']' && bracketDepth > 0) {
+      bracketDepth -= 1;
+    } else if (ch === delimiter && parenDepth === 0 && bracketDepth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function hasOnlySafeFragmentUrls(value: string): boolean {
+  const regex = /url\s*\(/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(value)) !== null) {
+    let i = match.index + match[0].length;
+    let quote: string | null = null;
+    let closeIdx = -1;
+    while (i < value.length) {
+      const ch = value[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ')') {
+        closeIdx = i;
+        break;
+      }
+      i += 1;
+    }
+    if (closeIdx === -1) return false;
+    let inner = value.slice(match.index + match[0].length, closeIdx).trim();
+    if (
+      inner.length >= 2 &&
+      ((inner.startsWith('"') && inner.endsWith('"')) ||
+        (inner.startsWith("'") && inner.endsWith("'")))
+    ) {
+      inner = inner.slice(1, -1).trim();
+    }
+    if (!CSS_SAFE_FRAGMENT_URL_RE.test(inner)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sanitizeCssDeclarations(rawDecls: string): string {
+  const cleaned = stripCssComments(rawDecls);
+  const safeDecls: string[] = [];
+
+  for (const rawDecl of splitCssTopLevel(cleaned, ';')) {
+    const trimmed = rawDecl.trim();
+    if (!trimmed) continue;
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const prop = trimmed.slice(0, colonIdx).trim();
+    const val = trimmed.slice(colonIdx + 1).trim();
+    if (!prop || !val) continue;
+    if (!CSS_PROP_NAME_RE.test(prop) || FORBIDDEN_CSS_PROPS.has(prop.toLowerCase())) continue;
+    if (
+      val.includes('<') ||
+      val.includes('\\') ||
+      val.includes('{') ||
+      val.includes('}') ||
+      val.includes('/*') ||
+      val.includes('*/')
+    ) {
+      continue;
+    }
+    if (DANGEROUS_CSS_VALUE_RE.test(val)) continue;
+    if (!hasOnlySafeFragmentUrls(val)) continue;
+    safeDecls.push(`${prop}:${val}`);
+  }
+
+  return safeDecls.join(';');
+}
+
+function isScopedMermaidSelector(selector: string, svgId: string): boolean {
+  const trimmed = selector.trim();
+  if (!trimmed || trimmed.includes('<') || trimmed.includes('\\')) return false;
+  const prefix = `#${svgId}`;
+  if (!trimmed.startsWith(prefix)) return false;
+  let i = prefix.length;
+  if (i === trimmed.length) return true;
+  if (!/^[\s.:#[>]/.test(trimmed[i])) return false;
+
+  // 跳过根 SVG 自身的复合选择器（类、属性、伪类），检查首个组合器不能为兄弟组合器 (+/~)
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let quote: string | null = null;
+  while (i < trimmed.length) {
+    const ch = trimmed[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')' && parenDepth > 0) {
+      parenDepth -= 1;
+    } else if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']' && bracketDepth > 0) {
+      bracketDepth -= 1;
+    } else if (parenDepth === 0 && bracketDepth === 0) {
+      if (ch === '+' || ch === '~') return false;
+      if (ch === '>') return true;
+      if (/\s/.test(ch)) {
+        const afterWs = trimmed.slice(i).trimStart();
+        return !afterWs.startsWith('+') && !afterWs.startsWith('~');
+      }
+    }
+    i += 1;
+  }
+  return parenDepth === 0 && bracketDepth === 0 && quote === null;
+}
+
+function extractCssBlocks(css: string): Array<{ prelude: string; body: string }> {
+  const blocks: Array<{ prelude: string; body: string }> = [];
+  let quote: string | null = null;
+  let depth = 0;
+  let start = 0;
+  let prelude = '';
+  let bodyStart = 0;
+
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i];
+    if (quote) {
+      if (ch === quote && css[i - 1] !== '\\') {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (depth === 0) {
+      if (ch === ';') {
+        start = i + 1;
+      } else if (ch === '{') {
+        prelude = css.slice(start, i).trim();
+        bodyStart = i + 1;
+        depth = 1;
+      }
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        blocks.push({ prelude, body: css.slice(bodyStart, i) });
+        start = i + 1;
+      }
+    }
+  }
+
+  return blocks;
+}
+
+function sanitizeMermaidSvgCss(rawCss: string, svgId: string): string {
+  if (!MERMAID_SVG_ID_RE.test(svgId)) return '';
+  const cleaned = stripCssComments(rawCss);
+  const safeRules: string[] = [];
+
+  for (const { prelude, body } of extractCssBlocks(cleaned)) {
+    if (!prelude || prelude.includes('<') || prelude.includes('\\')) continue;
+
+    if (prelude.startsWith('@')) {
+      const kfMatch = /^@keyframes\s+([a-zA-Z0-9_-]+)$/i.exec(prelude);
+      if (!kfMatch || !CSS_KEYFRAME_NAME_RE.test(kfMatch[1])) continue;
+      const safeSteps: string[] = [];
+      for (const step of extractCssBlocks(body)) {
+        const stops = step.prelude
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => CSS_KEYFRAME_STOP_RE.test(s));
+        if (stops.length === 0) continue;
+        const safeStepBody = sanitizeCssDeclarations(step.body);
+        if (!safeStepBody) continue;
+        safeSteps.push(`${stops.join(',')}{${safeStepBody}}`);
+      }
+      if (safeSteps.length > 0) {
+        safeRules.push(`@keyframes ${kfMatch[1]}{${safeSteps.join('')}}`);
+      }
+      continue;
+    }
+
+    const safeSelectors = splitCssTopLevel(prelude, ',')
+      .map((s) => s.trim())
+      .filter((s) => isScopedMermaidSelector(s, svgId));
+    if (safeSelectors.length === 0) continue;
+
+    const safeBody = sanitizeCssDeclarations(body);
+    if (!safeBody) continue;
+
+    safeRules.push(`${safeSelectors.join(',')}{${safeBody}}`);
+  }
+
+  return safeRules.join('');
+}
+
+let purifierInstance: ReturnType<typeof DOMPurify> | null = null;
+
+/**
+ * 创建独立 DOMPurify 实例，避免在全局单例上注册钩子影响 Mermaid 内部的 DOMPurify 净化流程。
+ */
+function getMarkdownPurifier(): ReturnType<typeof DOMPurify> {
+  if (purifierInstance) return purifierInstance;
+  const instance = typeof window !== 'undefined' ? DOMPurify(window) : DOMPurify;
+  instance.addHook('afterSanitizeElements', (node) => {
+    if (node.nodeType !== 1) return;
+    const el = node as Element;
+    if (el.tagName.toLowerCase() !== 'style') return;
+    const parent =
+      el.parentNode && el.parentNode.nodeType === 1 ? (el.parentNode as Element) : null;
+    const svgId = parent?.tagName.toLowerCase() === 'svg' ? (parent.getAttribute('id') ?? '') : '';
+    const isMermaidSvg =
+      MERMAID_SVG_ID_RE.test(svgId) && parent?.closest('.curio-mermaid-block') !== null;
+    if (!isMermaidSvg) {
+      el.remove();
+      return;
+    }
+    const safeCss = sanitizeMermaidSvgCss(el.textContent ?? '', svgId);
+    if (!safeCss) {
+      el.remove();
+      return;
+    }
+    el.textContent = safeCss;
+  });
+  instance.addHook('afterSanitizeAttributes', (node) => {
+    if (node.nodeType === 1 && node.hasAttribute('style')) {
+      const safeInlineStyle = sanitizeCssDeclarations(node.getAttribute('style') ?? '');
+      if (safeInlineStyle) {
+        node.setAttribute('style', safeInlineStyle);
+      } else {
+        node.removeAttribute('style');
+      }
+    }
     if (node.tagName === 'A') {
       const href = node.getAttribute('href') ?? '';
       if (href.trim().startsWith('#ct-file/')) {
@@ -640,13 +942,15 @@ function ensureDomPurifyHooks(): void {
       }
     }
   });
+  purifierInstance = instance;
+  return instance;
 }
 
 export function sanitizeRenderedHtml(dirtyHtml: string): string {
-  ensureDomPurifyHooks();
-  return DOMPurify.sanitize(dirtyHtml, {
+  return getMarkdownPurifier().sanitize(dirtyHtml, {
     USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'img', 'form', 'input', 'style'],
+    // 允许 Mermaid SVG 内部的 <style> 经 afterSanitizeElements 钩子做作用域净化，其余 <style> 一律移除
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'img', 'form', 'input'],
     FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus'],
     ADD_ATTR: [
       'target',

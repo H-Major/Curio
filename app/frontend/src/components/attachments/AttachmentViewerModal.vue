@@ -10,7 +10,7 @@ import {
 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { formatFileSize, resolveEffectivePreviewKind } from '@/engine/attachmentRules';
-import { readBlobAsText } from '@/lib/attachmentHelpers';
+import { hasPdfMagicHeader, readBlobAsText } from '@/lib/attachmentHelpers';
 import { useBranchStore } from '@/stores';
 import AttachmentTypeIcon from './AttachmentTypeIcon.vue';
 
@@ -42,7 +42,9 @@ const effectiveKind = computed(() => {
   const v = viewer.value;
   if (!v) return 'none';
   if (v.attachment.availability === 'missing' || degradedPreview.value) return 'none';
-  return resolveEffectivePreviewKind(v.attachment.preview_kind, v.attachment.media_type);
+  return resolveEffectivePreviewKind(v.attachment.preview_kind, v.attachment.media_type, {
+    pdfSupported: typeof navigator !== 'undefined' ? navigator.pdfViewerEnabled : undefined,
+  });
 });
 
 const citationSummary = computed<string | null>(() => {
@@ -92,7 +94,9 @@ async function loadViewerContent() {
     return;
   }
 
-  const kind = resolveEffectivePreviewKind(v.attachment.preview_kind, v.attachment.media_type);
+  const kind = resolveEffectivePreviewKind(v.attachment.preview_kind, v.attachment.media_type, {
+    pdfSupported: typeof navigator !== 'undefined' ? navigator.pdfViewerEnabled : undefined,
+  });
   if (kind === 'none') {
     degradedPreview.value = true;
     return;
@@ -144,8 +148,19 @@ async function loadViewerContent() {
         });
       }
     } else if (kind === 'image' || kind === 'pdf') {
-      const url = URL.createObjectURL(res.blob);
-      objectUrl.value = branchStore.trackObjectUrl(url);
+      const normalizedMime = res.contentType.split(';')[0].trim().toLowerCase();
+      if (kind === 'pdf') {
+        if (normalizedMime !== 'application/pdf' || !(await hasPdfMagicHeader(res.blob))) {
+          degradedPreview.value = true;
+          return;
+        }
+        const safePdfBlob = new Blob([res.blob], { type: 'application/pdf' });
+        const url = URL.createObjectURL(safePdfBlob);
+        objectUrl.value = branchStore.trackObjectUrl(url);
+      } else {
+        const url = URL.createObjectURL(res.blob);
+        objectUrl.value = branchStore.trackObjectUrl(url);
+      }
       if (v.citation) {
         if (kind === 'image' && (v.citation.page || v.citation.lineStart || v.citation.sheet || v.citation.chapter)) {
           locateNotice.value = '已打开原图片，图片暂不支持细粒度坐标定位。';
@@ -346,7 +361,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 3. PDF 受控只读查看 -->
+          <!-- 3. PDF 受控只读查看（已校验 MIME 与 %PDF- 魔数并以严格 application/pdf Blob 承载；移除 sandbox="" 避免浏览器内置 PDF 插件被阻止） -->
           <div
             v-else-if="effectiveKind === 'pdf' && pdfViewerSrc"
             class="flex h-full flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
@@ -354,7 +369,7 @@ onBeforeUnmount(() => {
             <iframe
               :src="pdfViewerSrc"
               :title="viewer.attachment.name"
-              sandbox=""
+              data-testid="viewer-pdf-iframe"
               referrerpolicy="no-referrer"
               class="h-full w-full border-0"
             />

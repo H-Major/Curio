@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -305,5 +305,82 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
 
     wrapper.unmount();
     host.remove();
+  });
+
+  it('opens uploaded PDF in viewer iframe without blocking sandbox attribute and degrades invalid PDF bytes', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let blobSeq = 0;
+    URL.createObjectURL = () => `blob:http://127.0.0.1/test-pdf-${++blobSeq}`;
+    URL.revokeObjectURL = () => {};
+
+    const treeStore = useTreeStore();
+    const branchStore = useBranchStore();
+
+    const trees = await treeStore.fetchTrees();
+    const rootId = trees[0].root_branch_id;
+    await treeStore.loadTree(trees[0].id);
+
+    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    try {
+      await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
+      await flushPromises();
+
+      // 上传一份合法 PDF 到当前分支草稿
+      const pdfFile = new File(['%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n'], 'lecture.pdf', {
+        type: 'application/pdf',
+      });
+      await branchStore.enqueueQuestionFiles(rootId, [pdfFile]);
+      await waitUntil(() => {
+        const slot = branchStore.getQuestionDraft(rootId);
+        return slot.uploads.some((u) => u.state === 'ready' && u.attachment);
+      });
+
+      const slot = branchStore.getQuestionDraft(rootId);
+      const readyPdf = slot.uploads.find((u) => u.state === 'ready' && u.attachment)!;
+      branchStore.openAttachmentViewer({
+        branchId: rootId,
+        attachment: readyPdf.attachment!,
+        contextQuery: { draft_id: slot.draftId! },
+        citation: {
+          attachmentId: readyPdf.attachment!.attachment_id,
+          page: 2,
+        },
+      });
+      await flushPromises();
+      await waitUntil(() => Boolean(document.body.querySelector('[data-testid="viewer-pdf-iframe"]')));
+
+      const iframe = document.body.querySelector(
+        '[data-testid="viewer-pdf-iframe"]',
+      ) as HTMLIFrameElement;
+      expect(iframe.getAttribute('sandbox')).toBeNull();
+      expect(iframe.getAttribute('src')).toMatch(/^blob:.*#page=2$/);
+      branchStore.closeAttachmentViewer();
+      await flushPromises();
+
+      // 伪造非 PDF 字节时应降级为不可预览，不挂载 iframe
+      const spy = vi.spyOn(mock.api, 'getAttachmentContent').mockResolvedValueOnce({
+        blob: new Blob(['<html><script>alert(1)</script></html>'], { type: 'application/pdf' }),
+        contentType: 'application/pdf',
+      });
+      branchStore.openAttachmentViewer({
+        branchId: rootId,
+        attachment: readyPdf.attachment!,
+        contextQuery: { draft_id: slot.draftId! },
+      });
+      await flushPromises();
+      await waitUntil(() =>
+        Boolean(document.body.querySelector('[data-testid="viewer-ask-harness-fallback"]')),
+      );
+      expect(document.body.querySelector('[data-testid="viewer-pdf-iframe"]')).toBeNull();
+      spy.mockRestore();
+
+      branchStore.closeAttachmentViewer();
+    } finally {
+      wrapper.unmount();
+      host.remove();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   });
 });

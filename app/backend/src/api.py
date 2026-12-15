@@ -168,7 +168,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         response.headers["X-Frame-Options"] = "DENY"
         if req.url.path == "/":
             response.headers["Content-Security-Policy"] = (
-                "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'"
+                "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"
             )
         return response
 
