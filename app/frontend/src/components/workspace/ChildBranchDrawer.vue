@@ -497,7 +497,7 @@ defineExpose({
         ref="cardRef"
         role="dialog"
         aria-modal="false"
-        aria-label="深入学习 · 新建子分支"
+        aria-label="深入探索 · 新建子分支"
         data-testid="child-branch-popover"
         :data-placement="computedPosition.placement"
         class="fixed z-50 flex max-h-[min(620px,calc(100vh-24px))] w-[min(476px,calc(100vw-24px))] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] ring-1 ring-[var(--accent-primary)]/15"
@@ -517,7 +517,7 @@ defineExpose({
             </span>
             <div class="min-w-0">
               <h2 class="truncate text-xs font-semibold text-[var(--text-primary)]">
-                深入学习 · 新建子分支
+                深入探索 · 新建子分支
               </h2>
               <p
                 v-if="parentBranchTitle"

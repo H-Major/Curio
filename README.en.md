@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="96" height="96" />
   <h1>CurioTree</h1>
-  <p><strong>A local-first, non-linear AI workspace: highlight to branch out, dive deeper, and never lose the thread.</strong></p>
+  <p><strong>A local-first, non-linear AI workspace: highlight to branch out, explore threads in parallel, and never lose the big picture.</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
     <img alt="Version" src="https://img.shields.io/badge/version-0.2.4-green.svg" />
@@ -26,20 +26,20 @@
 
 ## Introduction
 
-Ask an AI a complex question and the answer often hides several unfamiliar concepts; follow up, and the new answer opens new blind spots. Learning is naturally a **recursive tree**, yet ordinary chat UIs only give you one ever-growing line.
+Researching an unfamiliar field, breaking down a technical design, debugging code, refining a long piece of writing: every complex question you ask an AI spawns new sub-questions and leads. Real thinking naturally **branches like a tree**, yet ordinary chat UIs only give you one ever-growing line, where side threads bury the main one.
 
-CurioTree organizes conversations as a tree. **Select any passage** in an answer and open a dedicated branch to dig into it. Branches keep their contexts isolated from each other, and you can jump back to the original passage in one click. All data stays on your machine; it is a single-user app and needs no account.
+CurioTree organizes conversations as a tree. **Select any passage** in an answer and open a dedicated branch to dig into it. Branches keep their contexts isolated, so several lines of thought can move forward in parallel, and you can jump back to the original passage in one click. With projects, file attachments and per-branch model settings, it serves as an everyday AI workspace for research, learning, development, writing and other knowledge work. All data stays on your machine; it is a single-user app and needs no account.
 
 ## Features
 
-- **Branch from selection**: select any text in an answer to ask follow-ups in place. The source is highlighted with two-way navigation.
+- **Branch from selection**: select any text in an answer to open a new thread in place. The source is highlighted with two-way navigation.
 - **Precise context isolation**: each branch inherits only the context it was derived from, unaffected by sibling branches.
 - **Rich rendering**: Markdown, syntax-highlighted code, math formulas and Mermaid diagrams, all supporting in-block selection.
 - **Single / dual-pane view**: view the parent conversation side by side, keep asking there, or open further branches.
 - **Panorama**: preview the whole tree at a glance and jump to any branch.
 - **File handling**: drag files into the input box. They are visible only to the questions asked after the upload and their descendant branches.
 - **Streaming output**: cancel, regenerate (history versions are kept), concurrent questions across branches, and automatic reconnection.
-- **Projects and trees**. Choose or add a project in the top left. Use **+** below it to create a tree. Expand several trees together and drag the handles to reorder projects or roots.
+- **Projects and conversation trees**. Group work by topic into projects. Choose or add a project in the top left. Use **+** below it to create a conversation tree. Expand several trees together and drag the handles to reorder projects or roots.
 - **Node actions**. Right-click, long-press, or use Shift+F10 to rename or delete a node. A root shares its tree’s name and can move the whole tree to another project. An auxiliary model can name child branches.
 - **Archiving**. Use the project’s **…** menu to archive it. Restore or delete it from Settings under archived content. You have five seconds to undo an archive, a project deletion, or a whole-tree deletion.
 - **Local data**. Export all visible trees in a project as one JSON file, including version history and attachment names. Use the full backup in Settings to preserve drafts and original files.
@@ -109,7 +109,7 @@ If the browser does not open automatically, click "手动打开登录页" (Open 
 <details>
 <summary><b>How do I use it from a phone or another computer on the same LAN?</b></summary>
 
-In foreground mode the terminal lists LAN addresses on the `Network:` line below `Local:`. Open one on another device. Codex sign-in must still be completed on the host computer. LAN access keeps the single-user model: every device that can reach the port shares the same learning records and settings, so use it only on trusted networks; you can turn "LAN access" off any time in Settings. On Windows, allow Node.js through the firewall on private networks if blocked. Under WSL2's default NAT the printed address is the VM's, so use the native Windows launcher for LAN access.
+In foreground mode the terminal lists LAN addresses on the `Network:` line below `Local:`. Open one on another device. Codex sign-in must still be completed on the host computer. LAN access keeps the single-user model: every device that can reach the port shares the same conversation history and settings, so use it only on trusted networks; you can turn "LAN access" off any time in Settings. On Windows, allow Node.js through the firewall on private networks if blocked. Under WSL2's default NAT the printed address is the VM's, so use the native Windows launcher for LAN access.
 
 </details>
 
@@ -134,7 +134,7 @@ When the setup and launch scripts on Windows (including WSL2) detect that the OA
 <details>
 <summary><b>Where is my data stored? Can I back it up?</b></summary>
 
-Data lives in the CurioTree user data directory resolved by `platformdirs`; set the `CURIOTREE_DATA` environment variable to use another local directory (never share one directory between multiple processes). Manual backup and restore are available in the app. Backups contain your private learning records, so keep them safe.
+Data lives in the CurioTree user data directory resolved by `platformdirs`; set the `CURIOTREE_DATA` environment variable to use another local directory (never share one directory between multiple processes). Manual backup and restore are available in the app. Backups contain your private conversation history, so keep them safe.
 
 </details>
 

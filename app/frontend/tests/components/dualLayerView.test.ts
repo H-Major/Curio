@@ -235,10 +235,10 @@ describe('single and dual-layer workspace view', () => {
     });
     await flushPromises();
 
-    // 点击划词浮条「深入学习 / 新建子分支」
+    // 点击划词浮条「深入探索 / 新建子分支」
     const createTrigger = wrapper
       .findAll('button')
-      .find((btn) => btn.text().includes('深入学习 / 新建子分支'));
+      .find((btn) => btn.text().includes('深入探索 / 新建子分支'));
     expect(createTrigger).toBeDefined();
     await createTrigger!.trigger('click');
     await flushPromises();

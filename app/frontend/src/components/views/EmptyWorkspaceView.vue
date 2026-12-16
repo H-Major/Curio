@@ -30,7 +30,7 @@ const workspaceActions = inject<{
         <Menu v-if="workspaceActions?.isMobile.value" :size="18" :stroke-width="1.75" />
         <PanelLeftOpen v-else :size="18" :stroke-width="1.75" />
       </Button>
-      <span class="text-xs font-medium text-[var(--text-secondary)]">CurioTree 学习空间</span>
+      <span class="text-xs font-medium text-[var(--text-secondary)]">CurioTree 工作台</span>
     </header>
 
     <div class="flex flex-1 items-center justify-center p-6">
@@ -46,18 +46,18 @@ const workspaceActions = inject<{
           欢迎来到 CurioTree（好奇树）
         </h1>
         <p class="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-          点击左侧 ＋ 新建学习树。一个项目可以容纳多棵树，随时切换学习主题。
+          点击左侧 ＋ 新建对话树。一个项目可以容纳多棵树，随时切换工作主题。
         </p>
 
         <div class="mt-6 flex flex-col gap-2.5">
           <Button class="w-full" @click="workspaceActions?.openCreateTree()">
             <Plus :size="16" :stroke-width="1.75" />
-            新建学习树
+            新建对话树
           </Button>
 
           <div v-if="treeStore.trees.length > 0" class="pt-2 text-left">
             <p class="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">
-              或继续已有学习树
+              或继续已有对话树
             </p>
             <div class="space-y-1">
               <button

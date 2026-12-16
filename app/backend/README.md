@@ -67,7 +67,7 @@ CURIOTREE_PROVIDER=codex uv run python src/main.py
 - `src/api.py` 和 `contracts.py` 定义 REST、WS、本机会话和静态资源。API 前缀为 `/api/v1`。首次 GET 首页、settings、projects、trees 或 capabilities 获取 HttpOnly SameSite=Strict Cookie。写入、详情与 WS 均需同一 Cookie。WS 必须携带本地 Origin。首次发送前通过 PATCH settings 确认模型和强度。
 - `db.py`、`migrations/` 管理 SQLite。手动迁移用 `uv run alembic upgrade head`。`records.py` 管理树、锚点和版本，`context.py` 负责规范化和输入预算。
 - `commands.py` 定义事务，`scheduler.py` 调度准备、生成和推送，`sessions.py` 管理会话与用量。`providers.py` 定义接口和 Fake，`codex.py` 封装 SDK 1.1.0、专用搜索与额度协议。
-- `maintenance.py` 管理设置、在线备份和恢复。备份包含私人学习记录与程序路径，仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
+- `maintenance.py` 管理设置、在线备份和恢复。备份包含私人对话记录与程序路径，仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
 - 配置项见 `.env.example`，变量需导出到终端。输入预算按 UTF-8 字节保守估算，取配置上限与已知窗口 80% 的较小值。子节点创建使用设置中指定的分支摘要服务。会话失效且合法历史超限时由本轮问答模型压缩。每次最多 12 次调用、累计 300 秒。
 
 ## 项目与升级

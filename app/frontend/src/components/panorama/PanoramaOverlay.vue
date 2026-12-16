@@ -719,20 +719,20 @@ onBeforeUnmount(() => {
         v-if="open"
         data-testid="panorama-overlay"
         role="region"
-        aria-label="学习树全景图"
+        aria-label="对话树全景图"
         class="fixed inset-0 z-50 flex flex-col overflow-hidden curio-panorama-grid text-[var(--text-primary)] select-none"
       >
         <!-- 顶部悬浮栏：左树名与统计 / 中折叠式搜索框 / 右关闭返回按钮 -->
         <header
           class="pointer-events-none fixed top-0 right-0 left-0 z-[65] flex items-center justify-between gap-3 px-4 py-3"
         >
-          <!-- 左侧学习树标题胶囊 -->
+          <!-- 左侧对话树标题胶囊 -->
           <div
             class="pointer-events-auto flex min-w-0 items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)]/92 px-3 py-1.5 shadow-[var(--shadow-popover)] backdrop-blur-md"
           >
             <FolderTree :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--accent-primary)]" />
             <span class="max-w-[220px] truncate text-xs font-semibold text-[var(--text-primary)]">
-              {{ currentTree?.title ?? '学习树全景图' }}
+              {{ currentTree?.title ?? '对话树全景图' }}
             </span>
             <span class="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
               {{ branches.length }} 个节点
@@ -1037,7 +1037,7 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="xs"
             data-testid="panorama-fit-all"
-            title="适应画布展示整棵学习树"
+            title="适应画布展示整棵对话树"
             @click="fitToTree"
           >
             <Maximize2 :size="13" :stroke-width="1.75" />

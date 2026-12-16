@@ -70,7 +70,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <p class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-            {{ approval.description || '学习模式仅允许对已启用能力进行单次授权，超时或断线默认拒绝。' }}
+            {{ approval.description || '问答模式仅允许对已启用能力进行单次授权，超时或断线默认拒绝。' }}
           </p>
         </div>
       </div>

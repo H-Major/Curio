@@ -199,7 +199,7 @@ export const useTreeStore = defineStore('tree', () => {
     const work = (async () => {
       for (let attempt = 0; attempt < 4; attempt++) {
         const detail = await getApiClient().getTree(treeId);
-        if (epoch.get(treeId) !== requested) throw new Error('学习树已关闭');
+        if (epoch.get(treeId) !== requested) throw new Error('对话树已关闭');
         directory.check(detail);
         if (
           detail.catalog_revision < directory.revision ||
@@ -212,7 +212,7 @@ export const useTreeStore = defineStore('tree', () => {
         cacheRoots([{ ...meta, root, branch_count: branches.length }]);
         return detail;
       }
-      throw new Error('学习树正在更新，请重试');
+      throw new Error('对话树正在更新，请重试');
     })()
       .catch((err) => {
         if (epoch.get(treeId) === requested) errors.value[treeId] = err.message;
@@ -239,7 +239,7 @@ export const useTreeStore = defineStore('tree', () => {
       { kind: 'create_tree', body: { project_id: pid, title, harness_id: harnessId } },
       version,
     );
-    if (!res.tree || !res.root_branch) throw new Error('学习树已不可用');
+    if (!res.tree || !res.root_branch) throw new Error('对话树已不可用');
     expandedBranchIds.value[res.root_branch.id] = true;
     cacheRoots([res.tree]);
     persist(res.tree.id);

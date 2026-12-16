@@ -81,7 +81,7 @@ onBeforeUnmount(() => {
     >
       <Button size="xs" @click="emit('create-child')">
         <GitBranchPlus :size="14" :stroke-width="1.75" />
-        深入学习 / 新建子分支
+        深入探索 / 新建子分支
       </Button>
     </div>
   </Teleport>

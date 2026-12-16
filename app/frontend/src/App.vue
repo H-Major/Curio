@@ -52,9 +52,9 @@ const busy = ref(false),
   legacy = ref(''),
   nameError = ref('');
 const labels = {
-  'create-tree': '新建学习树',
+  'create-tree': '新建对话树',
   'create-project': '添加项目',
-  'rename-tree': '重命名学习树',
+  'rename-tree': '重命名对话树',
   'rename-project': '重命名项目',
   'rename-branch': '重命名分支',
 };
@@ -75,12 +75,12 @@ const deleting = ref<{ id: string; title: string; count: number; revision: numbe
 const exporting = ref<Project | null>(null);
 const impact = ref<Impact | null>(null);
 const archiving = computed(() => impact.value?.action === 'archive_project');
-const impactName = computed(() => (impact.value?.tree_id ? '学习树' : '项目'));
+const impactName = computed(() => (impact.value?.tree_id ? '对话树' : '项目'));
 const impactText = computed(() => {
   const v = impact.value;
   if (!v) return '';
   const subject = v.tree_id
-    ? '项目「' + v.project_title + '」中的学习树「' + v.tree_title + '」'
+    ? '项目「' + v.project_title + '」中的对话树「' + v.tree_title + '」'
     : '项目「' + v.project_title + '」';
   return (
     subject +
@@ -487,7 +487,7 @@ function selectNode(id: string) {
     v-if="exporting"
     open
     title="导出项目"
-    :description="'导出「' + exporting.title + '」中全部学习树的 JSON 文件？'"
+    :description="'导出「' + exporting.title + '」中全部对话树的 JSON 文件？'"
     detail="包括问答历史版本和附件名称。请确认分享范围。文件不含附件原件和草稿，无法用于整库恢复。"
     confirm-label="确认导出"
     :danger="false"
@@ -511,7 +511,7 @@ function selectNode(id: string) {
               ? '已归档项目'
               : op.kind === 'delete_project'
                 ? '已删除项目'
-                : '已删除学习树'
+                : '已删除对话树'
           }}「{{ op.target_title }}」</span
         >
         <button

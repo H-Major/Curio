@@ -1,6 +1,6 @@
 # Codex ACP 附件专项实验
 
-使用当前仓库的 ACP SDK 和学习模式配置，通过真实 Codex 读取专门生成的样例。需要本机已登录的 Codex CLI 和 `experiments/acp-verify/node_modules/.bin/codex-acp`。运行会消耗模型额度。样例、权限清单、读取记录和隔离认证副本都位于临时目录。终端只输出模型、耗时、标记命中和工具结果分类。
+使用当前仓库的 ACP SDK 和问答模式配置，通过真实 Codex 读取专门生成的样例。需要本机已登录的 Codex CLI 和 `experiments/acp-verify/node_modules/.bin/codex-acp`。运行会消耗模型额度。样例、权限清单、读取记录和隔离认证副本都位于临时目录。终端只输出模型、耗时、标记命中和工具结果分类。
 
 ## 复现
 

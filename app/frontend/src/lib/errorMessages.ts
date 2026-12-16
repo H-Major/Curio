@@ -1,7 +1,7 @@
 import type { ApiErrorCode, ApiErrorPayload } from '@/types/api';
 
 export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
-  LIBRARY_CHANGED: '学习库已切换，请刷新页面',
+  LIBRARY_CHANGED: '数据库已切换，请刷新页面',
   VALIDATION_ERROR: '请检查名称、项目和请求条件',
   CATALOG_CONFLICT: '项目列表已更新，请刷新后重试',
   IMPACT_CHANGED: '影响范围已变化，请重新确认',
@@ -37,7 +37,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   SUMMARY_NO_PROGRESS: '摘要无法继续缩短',
   SUMMARY_CANCELLED: '压缩已取消，输入已保留',
   SUMMARY_FAILED: '父分支历史摘要整理失败，已保留选文与草稿，可重试创建。',
-  PERMISSION_DENIED: '当前学习模式禁止执行该未授权操作。',
+  PERMISSION_DENIED: '当前问答模式禁止执行该未授权操作。',
   NOT_FOUND: '目标资源不存在或已被删除。',
   DRAFT_CONFLICT: '草稿已在其他位置更新，已为您重新同步最新状态，保留未同步文本。',
   DRAFT_LOCKED: '当前草稿正在准备提交中，请稍候。',

@@ -127,7 +127,7 @@ defineExpose({
       data-testid="desktop-sidebar"
       class="relative flex h-full min-w-[240px] shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)]"
       :style="{ width: `${sidebarWidth}px` }"
-      aria-label="学习树与分支导航"
+      aria-label="对话树与分支导航"
     >
       <div class="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
         <BrandBadge />
@@ -168,7 +168,7 @@ defineExpose({
         />
         <aside
           class="relative z-10 flex h-full w-[280px] max-w-[84vw] flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]"
-          aria-label="学习树与分支导航抽屉"
+          aria-label="对话树与分支导航抽屉"
         >
           <div class="flex items-center justify-between px-3 pt-2.5 pb-1">
             <BrandBadge />

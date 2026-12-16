@@ -25,7 +25,7 @@ const sort = useSort('trees');
       v-if="treeStore.trees.length === 0"
       class="px-2 py-4 text-center text-xs text-[var(--text-muted)]"
     >
-      暂无学习树
+      暂无对话树
     </div>
     <div v-else class="min-w-max space-y-0.5 pb-4">
       <BranchTreeNode

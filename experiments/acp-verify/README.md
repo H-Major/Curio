@@ -21,7 +21,7 @@ npm install
 .venv/bin/python verify_acp.py --mode zero-quota
 ```
 
-验证内容：`initialize` 能力协商、`auth/status`、`quota/status`（实时 5h / Week 额度）、`session/new`、全量动态模型与思考强度切换及不兼容档位行为、非法模型/档位拒绝、`session/resume`、学习模式 `CODEX_CONFIG` 与独立 `CODEX_HOME` 启动校验，以及 `T13` 上下文隔离与超限逻辑。
+验证内容：`initialize` 能力协商、`auth/status`、`quota/status`（实时 5h / Week 额度）、`session/new`、全量动态模型与思考强度切换及不兼容档位行为、非法模型/档位拒绝、`session/resume`、问答模式 `CODEX_CONFIG` 与独立 `CODEX_HOME` 启动校验，以及 `T13` 上下文隔离与超限逻辑。
 
 ### 2. 完整实测（含真实 Prompt 轮次，需 5h 额度可用）
 

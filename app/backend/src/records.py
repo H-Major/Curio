@@ -7,7 +7,7 @@ def error(code):
     if not code:
         return None
     messages = {
-        "LIBRARY_CHANGED": "学习库已切换，请刷新页面",
+        "LIBRARY_CHANGED": "数据库已切换，请刷新页面",
         "VALIDATION_ERROR": "请检查名称、项目和请求条件",
         "CATALOG_CONFLICT": "项目列表已更新，请刷新后重试",
         "IMPACT_CHANGED": "影响范围已变化，请重新确认",

@@ -326,7 +326,7 @@ export function createSeedState(): MockDbState {
   const t5 = '2026-12-13T09:35:00.000Z';
   const t6 = '2026-12-13T09:42:00.000Z';
 
-  // Tree 1: 7 层深递归学习树（验证无限缩进横向滚动 + 超 4 层折叠面包屑 + 重叠锚点 + 历史只读版本 + 锚点定位失效降级）
+  // Tree 1: 7 层深递归对话树（验证无限缩进横向滚动 + 超 4 层折叠面包屑 + 重叠锚点 + 历史只读版本 + 锚点定位失效降级）
   const rootAnswer1Raw = [
     '在理解现代编程语言的执行机制时，递归不仅仅是一种语法技巧 🌱，更直接关联到编译器的核心设计。',
     '',
@@ -1081,7 +1081,7 @@ export function createSeedState(): MockDbState {
           format: 'bundle_v2',
           attachment_count: 2,
           missing_count: 0,
-          note: '初始示例学习数据整套备份',
+          note: '初始示例应用数据整套备份',
         },
         snapshot: structuredClone(baseState),
       },

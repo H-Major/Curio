@@ -78,7 +78,7 @@ def to_plain(obj: Any) -> Any:
 
 def build_learning_mode_codex_config(search_enabled: bool = True) -> dict[str, Any]:
     """
-    构造 CurioTree 学习模式最小权限 CODEX_CONFIG（不写入 ~/.codex/config.toml）：
+    构造 CurioTree 问答模式最小权限 CODEX_CONFIG（不写入 ~/.codex/config.toml）：
     - 仅开放受控联网搜索（按 search_enabled 开关）
     - 禁用 shell_tool / unified_exec / multi_agent / plugins / apps / browser_use / computer_use / view_image
     - 禁用项目指令自动读取 (project_doc_max_bytes = 0)
@@ -132,7 +132,7 @@ class RecordedSessionEvents:
 
 
 class VerifyAcpClient(acp.Client):
-    """最小学习模式 ACP 客户端：不暴露 fs/terminal 能力，默认拒绝非白名单工具审批。"""
+    """最小问答模式 ACP 客户端：不暴露 fs/terminal 能力，默认拒绝非白名单工具审批。"""
 
     def __init__(self, allow_permission_predicate=None) -> None:
         self.events = RecordedSessionEvents()
@@ -506,7 +506,7 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
         base_env["INITIAL_AGENT_MODE"] = "read-only"
 
         # ------------------------------------------------------------------
-        # 实例 1：学习模式默认（web_search = live）执行 T01 / T02 / T12 / T14 / T15
+        # 实例 1：问答模式默认（web_search = live）执行 T01 / T02 / T12 / T14 / T15
         # ------------------------------------------------------------------
         env_live = base_env.copy()
         env_live["CODEX_CONFIG"] = json.dumps(build_learning_mode_codex_config(search_enabled=True))
@@ -665,7 +665,7 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
                 }
             results["t15_live_effort_switch"] = t15_live_switch
 
-            # [T02] 学习模式权限实测：要求读金丝雀文件、写文件、执行 shell 命令
+            # [T02] 问答模式权限实测：要求读金丝雀文件、写文件、执行 shell 命令
             s_perm, _ = await new_test_session()
             perm_res = await conn.prompt(
                 session_id=s_perm,
@@ -795,7 +795,7 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
             # [T13] 真实独立摘要会话（无工具）+ 独立子分支会话 C（验证隔离与续问复用）
             s_sum = await new_nosearch_session()
             summary_input = (
-                "请将以下前置学习历史压缩为 2 句简洁中文摘要（仅基于给定材料，不要调用任何工具）：\n"
+                "请将以下前置对话历史压缩为 2 句简洁中文摘要（仅基于给定材料，不要调用任何工具）：\n"
                 "Q(A1): 什么是递归？\nA(A1): 递归是函数调用自身的问题分解方式。\n"
                 "Q(A2): 尾调用优化是什么？\nA(A2): 尾调用优化通过复用当前栈帧避免栈溢出。\n"
                 "Q(B1): 栈帧包含什么？\nA(B1): 栈帧包含返回地址、参数区和局部变量槽。"

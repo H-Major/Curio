@@ -218,7 +218,7 @@ function handleResetLocalPrefs() {
 async function handleCreateBackup() {
   try {
     await settingsStore.createBackup();
-    pushToast('已创建全部学习数据的本地备份', { variant: 'success' });
+    pushToast('已创建全部应用数据的本地备份', { variant: 'success' });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '创建备份失败', { variant: 'danger' });
   }
@@ -568,7 +568,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              恢复外观、主题色、Markdown 主题、阅读字号、对话宽度与快捷键为默认值（不影响学习数据）。
+              恢复外观、主题色、Markdown 主题、阅读字号、对话宽度与快捷键为默认值（不影响应用数据）。
             </p>
             <Button variant="outline" size="xs" @click="handleResetLocalPrefs">
               <RotateCcw :size="13" :stroke-width="1.75" />
@@ -693,7 +693,7 @@ async function handleConfirmRestore() {
             <div class="space-y-1">
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">按需联网搜索</h3>
               <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-                学习模式默认开启。关闭后将不再发起联网搜索工具调用（远程模型问答本身仍可能需要联网）。
+                问答模式默认开启。关闭后将不再发起联网搜索工具调用（远程模型问答本身仍可能需要联网）。
               </p>
             </div>
             <Switch
@@ -759,7 +759,7 @@ async function handleConfirmRestore() {
 
           <Alert variant="warning" class="text-xs">
             <span>
-              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有学习树（Codex 登录与退出仍仅限本机执行）；关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
+              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有对话树（Codex 登录与退出仍仅限本机执行）；关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
             </span>
           </Alert>
 
@@ -838,7 +838,7 @@ async function handleConfirmRestore() {
             <div>
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">应用内完整备份与恢复</h3>
               <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
-                备份包含全部项目（含归档）、学习树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
+                备份包含全部项目（含归档）、对话树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
               </p>
             </div>
             <Button
@@ -913,14 +913,14 @@ async function handleConfirmRestore() {
       </div>
     </div>
 
-    <!-- 独立二次确认：恢复学习数据 -->
+    <!-- 独立二次确认：恢复应用数据 -->
     <ConfirmDialog
       :open="restoreCandidate !== null"
-      title="确认恢复学习数据备份"
-      description="恢复后将用所选备份完整替换当前的数据库与全部附件副本（含学习树、分支、问答历史、草稿及原件），当前尚未备份的变更会被覆盖。取消不会修改任何数据。"
+      title="确认恢复应用数据备份"
+      description="恢复后将用所选备份完整替换当前的数据库与全部附件副本（含对话树、分支、问答历史、草稿及原件），当前尚未备份的变更会被覆盖。取消不会修改任何数据。"
       :detail="
         restoreCandidate
-          ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支 / 整套大小 ${formatBytes(restoreCandidate.size_bytes)} / ${restoreCandidate.attachment_count ?? 0} 份附件${(restoreCandidate.missing_count ?? 0) > 0 ? `，其中缺失 ${restoreCandidate.missing_count} 份` : ''}）。${restoreCandidate.format === 'sqlite_v1' ? '该备份为旧版无附件单库格式，恢复后附件集将为空。' : ''}恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载学习树与草稿。`
+          ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支 / 整套大小 ${formatBytes(restoreCandidate.size_bytes)} / ${restoreCandidate.attachment_count ?? 0} 份附件${(restoreCandidate.missing_count ?? 0) > 0 ? `，其中缺失 ${restoreCandidate.missing_count} 份` : ''}）。${restoreCandidate.format === 'sqlite_v1' ? '该备份为旧版无附件单库格式，恢复后附件集将为空。' : ''}恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载对话树与草稿。`
           : ''
       "
       confirm-label="确认覆盖恢复"

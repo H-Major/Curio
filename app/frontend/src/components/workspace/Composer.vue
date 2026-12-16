@@ -642,7 +642,7 @@ defineExpose({
                 activeRun
                   ? '正在生成回答…'
                   : isExpanded
-                    ? '输入你的问题，继续沿当前分支深入学习…'
+                    ? '输入你的问题，继续沿当前分支深入探索…'
                     : '点击输入问题…'
               "
               class="min-w-0 flex-1 border-0 bg-transparent text-[13px] leading-5 shadow-none transition-[height,padding] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus:border-0"

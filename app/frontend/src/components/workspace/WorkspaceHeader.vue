@@ -219,7 +219,7 @@ function toggleViewMode() {
       type="button"
       data-testid="open-panorama-button"
       :disabled="!canOpenPanorama"
-      :title="canOpenPanorama ? '打开当前学习树全景图' : '正在加载当前会话'"
+      :title="canOpenPanorama ? '打开当前对话树全景图' : '正在加载当前会话'"
       aria-label="全景图"
       class="inline-flex h-7 w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[var(--accent-primary)]/70 transition-colors hover:bg-[var(--border-default)] hover:text-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
       @click="emit('open-panorama')"

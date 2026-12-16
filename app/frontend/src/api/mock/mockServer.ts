@@ -818,7 +818,7 @@ export class MockCurioServer {
         run_id: run.run_id,
         branch_id: run.branch_id,
         capability: 'web_search',
-        description: '请求单次联网搜索以核验最新参考资料（学习模式仅开放受控搜索）。',
+        description: '请求单次联网搜索以核验最新参考资料（问答模式仅开放受控搜索）。',
         expires_at: expiresAt,
       };
       run.updated_at = nowIso();
@@ -854,7 +854,7 @@ export class MockCurioServer {
       const messages: Record<NonNullable<ActiveSimulation['failWithCode']>, string> = {
         SEARCH_UNAVAILABLE: '联网搜索不可用，本轮已结束，请稍后手动重试。',
         CODEX_UNREACHABLE: '无法连接 Codex，本轮已结束，保留已生成部分并等待手动重试。',
-        PERMISSION_DENIED: '学习模式禁止执行未授权工具，已中止该操作。',
+        PERMISSION_DENIED: '问答模式禁止执行未授权工具，已中止该操作。',
       };
       this.finishRunAsFailed(sim, run, branch, version, {
         code: sim.failWithCode,
@@ -1597,7 +1597,7 @@ export class MockCurioServer {
         if (!tree) {
           throw new ApiError(404, {
             code: 'NOT_FOUND',
-            message: '目标学习树不存在。',
+            message: '目标对话树不存在。',
             retryable: false,
           });
         }
@@ -1678,7 +1678,7 @@ export class MockCurioServer {
         if (branch.parent_branch_id === null) {
           throw new ApiError(403, {
             code: 'PERMISSION_DENIED',
-            message: '根分支仅允许通过学习树删除入口删除。',
+            message: '根分支仅允许通过对话树删除入口删除。',
             retryable: false,
           });
         }
@@ -1686,7 +1686,7 @@ export class MockCurioServer {
         if (tree && tree.summary.revision !== revision) {
           throw new ApiError(409, {
             code: 'REVISION_CONFLICT',
-            message: '学习树版本已变化，请刷新后再次确认删除。',
+            message: '对话树版本已变化，请刷新后再次确认删除。',
             retryable: true,
           });
         }

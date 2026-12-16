@@ -389,7 +389,7 @@ describe('UI design spec self-check compliance', () => {
       );
       sidebar.vm.$emit('rename-branch', useTreeStore().trees[0].root);
       await nextTick();
-      expect(body.find('[aria-label="重命名学习树"]').exists()).toBe(true);
+      expect(body.find('[aria-label="重命名对话树"]').exists()).toBe(true);
       expect(body.find(picker).exists()).toBe(false);
     } finally {
       wrapper.unmount();
@@ -1110,10 +1110,10 @@ describe('sidebar minimum width and floating tooltip', () => {
     const wrapper = mount(TreeSelector);
     const switcherRow = wrapper.get('[data-testid="tree-switcher-row"]');
     const actionsRow = wrapper.get('[data-testid="tree-actions-row"]');
-    const createBtn = actionsRow.get('button[aria-label="新建学习树"]');
+    const createBtn = actionsRow.get('button[aria-label="新建对话树"]');
     expect(actionsRow.findAll('button')).toHaveLength(1);
     expect(switcherRow.find('button[aria-label="切换项目"]').exists()).toBe(true);
-    expect(switcherRow.find('button[aria-label="新建学习树"]').exists()).toBe(false);
+    expect(switcherRow.find('button[aria-label="新建对话树"]').exists()).toBe(false);
     expect(createBtn.classes()).toContain('shrink-0');
 
     expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);

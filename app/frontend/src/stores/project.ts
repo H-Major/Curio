@@ -65,7 +65,7 @@ export const useProjectStore = defineStore('project', () => {
   function check(s: CatalogSnapshot) {
     if (libraryId.value && libraryId.value !== s.library_id) {
       window.location.replace('/');
-      throw new Error('学习库已切换，正在重新加载');
+      throw new Error('数据库已切换，正在重新加载');
     }
     if (!libraryId.value) {
       libraryId.value = s.library_id;
@@ -146,7 +146,7 @@ export const useProjectStore = defineStore('project', () => {
       tree.cacheRoots(data.trees);
       return data.trees;
     }
-    throw new Error('学习树已更新，请重试');
+    throw new Error('对话树已更新，请重试');
   }
   function invalidate(version?: { library_id: string; catalog_revision: number }) {
     if (version && libraryId.value && version.library_id !== libraryId.value) {

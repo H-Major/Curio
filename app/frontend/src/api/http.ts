@@ -242,7 +242,7 @@ export class RealHttpClient implements CurioApiClient {
     const snapshot = await this.listProjects();
     if (this.library && snapshot.library_id !== this.library) {
       window.location.replace('/');
-      throw new Error('学习库已切换，正在重新加载');
+      throw new Error('数据库已切换，正在重新加载');
     }
   }
   listTrees(projectId: string): Promise<TreeList> {
