@@ -24,7 +24,6 @@ const emit = defineEmits<{
   'select-branch': [branchId: string];
   'rename-branch': [branch: BranchNodeSummary];
   'delete-branch': [branch: BranchNodeSummary];
-  'open-panorama': [];
   'open-settings': [];
 }>();
 
@@ -55,7 +54,6 @@ async function handleConfirmFirstUse() {
       @rename-tree="(treeId, title) => emit('rename-tree', treeId, title)"
       @export-tree="emit('export-tree', $event)"
       @delete-tree="(treeId, title, count) => emit('delete-tree', treeId, title, count)"
-      @open-panorama="emit('open-panorama')"
     />
 
     <BranchTree

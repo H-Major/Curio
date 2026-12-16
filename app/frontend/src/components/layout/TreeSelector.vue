@@ -19,7 +19,6 @@ const emit = defineEmits<{
   'rename-tree': [treeId: string, currentTitle: string];
   'export-tree': [treeId: string];
   'delete-tree': [treeId: string, title: string, branchCount: number];
-  'open-panorama': [];
 }>();
 
 const treeStore = useTreeStore();
@@ -99,8 +98,8 @@ const currentSummary = computed(() => {
       </DropdownMenu>
     </div>
 
-    <!-- 第二行：左侧放置新建（+）与操作菜单（…），最右侧放置 1.5 宽高比主题色全景图按钮 -->
-    <div data-testid="tree-actions-row" class="flex items-center justify-between gap-1.5">
+    <!-- 第二行：新建与学习树操作 -->
+    <div data-testid="tree-actions-row" class="flex items-center gap-1.5">
       <div class="flex items-center gap-1.5">
         <Button
           variant="ghost"
@@ -166,41 +165,6 @@ const currentSummary = computed(() => {
           </template>
         </DropdownMenu>
       </div>
-
-      <!-- 全景图按钮（宽高比 1.5：42×28px，浅色底 + 浅主题色横向树形全景图标） -->
-      <button
-        type="button"
-        data-testid="open-panorama-button"
-        :disabled="!currentSummary"
-        :title="currentSummary ? '打开当前学习树全景图' : '请先选择或创建学习树'"
-        aria-label="全景图"
-        class="inline-flex h-7 w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[var(--accent-primary)]/70 transition-colors hover:bg-[var(--border-default)] hover:text-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
-        @click="currentSummary && emit('open-panorama')"
-      >
-        <svg
-          width="21"
-          height="14"
-          viewBox="0 0 24 16"
-          fill="none"
-          aria-hidden="true"
-          class="shrink-0"
-        >
-          <path
-            d="M3.5 8H7.5M7.5 8C9.2 8 9.2 4.5 11.2 4.5M7.5 8C9.2 8 9.2 11.5 11.2 11.5M12.5 4.5H15.2M15.2 4.5C16.7 4.5 16.7 2.8 18.8 2.8M15.2 4.5C16.7 4.5 16.7 6.5 18.8 6.5M12.5 11.5H15.2M15.2 11.5C16.7 11.5 16.7 9.8 18.8 9.8M15.2 11.5C16.7 11.5 16.7 13.5 18.8 13.5"
-            stroke="currentColor"
-            stroke-width="1.35"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <circle cx="3.2" cy="8" r="1.5" fill="currentColor" />
-          <circle cx="11.8" cy="4.5" r="1.35" fill="currentColor" />
-          <circle cx="11.8" cy="11.5" r="1.35" fill="currentColor" />
-          <circle cx="19.6" cy="2.8" r="1.15" fill="currentColor" />
-          <circle cx="19.6" cy="6.5" r="1.15" fill="currentColor" />
-          <circle cx="19.6" cy="9.8" r="1.15" fill="currentColor" />
-          <circle cx="19.6" cy="13.5" r="1.15" fill="currentColor" />
-        </svg>
-      </button>
     </div>
   </div>
 </template>

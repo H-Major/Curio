@@ -61,6 +61,10 @@ const deleteConfirm = ref<{
   loading: false,
 });
 
+const activeTreeId = computed<string | null>(() =>
+  typeof route.params.treeId === 'string' ? route.params.treeId : null,
+);
+
 const activeBranchId = computed<string | null>(() =>
   typeof route.params.branchId === 'string' ? route.params.branchId : null,
 );
@@ -261,6 +265,9 @@ provide('workspaceActions', {
   isMobile: isMobileRef,
   isSidebarCollapsed: isSidebarCollapsedRef,
   openSidebar,
+  openPanorama: () => {
+    if (activeTreeId.value) panoramaOpen.value = true;
+  },
   closeMobileSidebar: () => {
     mobileDrawerOpen.value = false;
   },
@@ -321,10 +328,6 @@ onBeforeUnmount(() => {
         "
         @rename-branch="openRenameBranchModal"
         @delete-branch="openDeleteBranchConfirm"
-        @open-panorama="
-          panoramaOpen = !panoramaOpen;
-          closeMobile();
-        "
         @open-settings="
           settingsOpen = true;
           closeMobile();
@@ -341,12 +344,12 @@ onBeforeUnmount(() => {
   <!-- 全景图全屏覆盖浮层（横向暖纸感树形导览、预览、折叠搜索与右键管理） -->
   <PanoramaOverlay
     v-model:open="panoramaOpen"
-    :tree-id="treeStore.currentTreeId"
+    :tree-id="activeTreeId"
     :active-branch-id="activeBranchId"
     @select-branch="
       (branchId) => {
-        if (treeStore.currentTreeId) {
-          navigateToBranch(treeStore.currentTreeId, branchId);
+        if (activeTreeId) {
+          navigateToBranch(activeTreeId, branchId);
         }
       }
     "

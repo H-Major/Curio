@@ -13,6 +13,7 @@ const props = withDefaults(
     isSidebarCollapsed: boolean;
     viewMode?: WorkspaceViewMode;
     hasParentBranch?: boolean;
+    canOpenPanorama?: boolean;
   }>(),
   {
     viewMode: 'single',
@@ -22,6 +23,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'open-sidebar': [];
+  'open-panorama': [];
   'select-branch': [branchId: string];
   'update:viewMode': [mode: WorkspaceViewMode];
 }>();
@@ -211,6 +213,40 @@ function toggleViewMode() {
       >
         <Columns2 :size="14" :stroke-width="1.75" />
       </span>
+    </button>
+
+    <button
+      type="button"
+      data-testid="open-panorama-button"
+      :disabled="!canOpenPanorama"
+      :title="canOpenPanorama ? '打开当前学习树全景图' : '正在加载当前会话'"
+      aria-label="全景图"
+      class="inline-flex h-7 w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[var(--accent-primary)]/70 transition-colors hover:bg-[var(--border-default)] hover:text-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+      @click="emit('open-panorama')"
+    >
+      <svg
+        width="21"
+        height="14"
+        viewBox="0 0 24 16"
+        fill="none"
+        aria-hidden="true"
+        class="shrink-0"
+      >
+        <path
+          d="M3.5 8H7.5M7.5 8C9.2 8 9.2 4.5 11.2 4.5M7.5 8C9.2 8 9.2 11.5 11.2 11.5M12.5 4.5H15.2M15.2 4.5C16.7 4.5 16.7 2.8 18.8 2.8M15.2 4.5C16.7 4.5 16.7 6.5 18.8 6.5M12.5 11.5H15.2M15.2 11.5C16.7 11.5 16.7 9.8 18.8 9.8M15.2 11.5C16.7 11.5 16.7 13.5 18.8 13.5"
+          stroke="currentColor"
+          stroke-width="1.35"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <circle cx="3.2" cy="8" r="1.5" fill="currentColor" />
+        <circle cx="11.8" cy="4.5" r="1.35" fill="currentColor" />
+        <circle cx="11.8" cy="11.5" r="1.35" fill="currentColor" />
+        <circle cx="19.6" cy="2.8" r="1.15" fill="currentColor" />
+        <circle cx="19.6" cy="6.5" r="1.15" fill="currentColor" />
+        <circle cx="19.6" cy="9.8" r="1.15" fill="currentColor" />
+        <circle cx="19.6" cy="13.5" r="1.15" fill="currentColor" />
+      </svg>
     </button>
   </header>
 </template>

@@ -47,6 +47,7 @@ const workspaceActions = inject<{
   isMobile: { value: boolean };
   isSidebarCollapsed: { value: boolean };
   openSidebar: () => void;
+  openPanorama: () => void;
   closeMobileSidebar?: () => void;
 }>('workspaceActions');
 
@@ -493,12 +494,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <!-- 顶部面包屑导航 + 右上角单/双层视图切换 -->
+    <!-- 顶部面包屑导航 + 右上角视图切换与全景图 -->
     <WorkspaceHeader
       :ancestor-path="ancestorPath"
       :is-mobile="isMobile"
       :is-sidebar-collapsed="workspaceActions?.isSidebarCollapsed.value ?? false"
       :view-mode="viewMode"
+      :can-open-panorama="currentBranch?.tree_id === treeId"
       :has-parent-branch="Boolean(parentBranchId)"
       @open-sidebar="
         mobileMaterialsOpen = false;
@@ -506,6 +508,7 @@ onBeforeUnmount(() => {
       "
       @select-branch="navigateBranch"
       @update:view-mode="handleUpdateViewMode"
+      @open-panorama="workspaceActions?.openPanorama()"
     />
 
     <!-- 工作区主体：单层/双层对话区 + 右侧可折叠资料栏 -->

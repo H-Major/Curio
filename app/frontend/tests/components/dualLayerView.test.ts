@@ -44,6 +44,7 @@ describe('single and dual-layer workspace view', () => {
         isSidebarCollapsed: false,
         viewMode: 'single',
         hasParentBranch: true,
+        canOpenPanorama: true,
       },
     });
 
@@ -53,6 +54,9 @@ describe('single and dual-layer workspace view', () => {
     expect(toggleBtn.attributes('data-view-mode')).toBe('single');
     expect(toggleBtn.attributes('aria-pressed')).toBe('false');
     expect(toggleBtn.attributes('disabled')).toBeUndefined();
+    const panoramaBtn = wrapper.get('[data-testid="open-panorama-button"]');
+    expect(toggleBtn.element.nextElementSibling).toBe(panoramaBtn.element);
+    expect(panoramaBtn.classes()).toContain('w-[42px]');
 
     // 点击控件内单层图标区域也会直接切换为双层（无需精准点到双层图标）
     await wrapper.get('[data-testid="view-mode-single"]').trigger('click');
@@ -69,6 +73,9 @@ describe('single and dual-layer workspace view', () => {
     await wrapper.setProps({ isMobile: true });
     expect(toggleBtn.attributes('disabled')).toBeDefined();
     expect(toggleBtn.attributes('data-view-mode')).toBe('single');
+    expect(panoramaBtn.attributes('disabled')).toBeUndefined();
+    await panoramaBtn.trigger('click');
+    expect(wrapper.emitted('open-panorama')).toHaveLength(1);
     wrapper.unmount();
   });
 
