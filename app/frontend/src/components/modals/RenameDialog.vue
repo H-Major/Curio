@@ -58,6 +58,7 @@ function handleSubmit() {
         :disabled="loading"
         autofocus
       />
+      <slot />
     </form>
 
     <template #footer>

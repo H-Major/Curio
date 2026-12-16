@@ -58,6 +58,7 @@ export interface SelectionDraft {
 
 export interface ChildDrawerState {
   open: boolean;
+  harnessId: string;
   parentBranchId: string | null;
   anchor: AnchorInput | null;
   anchorRect: { top: number; left: number; width: number; height: number } | null;
@@ -101,6 +102,7 @@ export interface ModelRecoveryBanner {
 function createEmptyDrawer(): ChildDrawerState {
   return {
     open: false,
+    harnessId: '',
     parentBranchId: null,
     anchor: null,
     anchorRect: null,
@@ -1844,6 +1846,7 @@ export const useBranchStore = defineStore('branch', () => {
 
     childDrawer.value = {
       open: true,
+      harnessId: settingsStore.activeHarnessId,
       parentBranchId,
       anchor,
       anchorRect: anchorRect ? { ...anchorRect } : null,
@@ -1883,6 +1886,7 @@ export const useBranchStore = defineStore('branch', () => {
 
     childDrawer.value = {
       open: true,
+      harnessId: settingsStore.activeHarnessId,
       parentBranchId: draft.branch_id,
       anchor: draft.anchor
         ? {
@@ -1945,6 +1949,14 @@ export const useBranchStore = defineStore('branch', () => {
       const immediate = patch.model !== undefined || patch.effort !== undefined;
       scheduleChildDraftPatch(immediate);
     }
+  }
+
+  function setChildDrawerHarness(id: string): void {
+    const drawer = childDrawer.value;
+    if (drawer.status === 'preparing' || drawer.isStale || drawer.harnessId === id) return;
+    if (!useSettingsStore().availableHarnessIds.includes(id)) return;
+    drawer.harnessId = id;
+    drawer.idempotencyKey = createIdempotencyKey('child');
   }
 
   function setChildDrawerVerbosity(verbosity: ResponseVerbosity): void {
@@ -2251,6 +2263,7 @@ export const useBranchStore = defineStore('branch', () => {
         childDrawer.value.parentBranchId!,
         {
           revision,
+          harness_id: childDrawer.value.harnessId,
           title: childDrawer.value.title.trim(),
           anchor: childDrawer.value.anchor!,
           question,
@@ -2481,6 +2494,7 @@ export const useBranchStore = defineStore('branch', () => {
     openChildDrawer,
     openChildDrawerFromSavedDraft,
     updateChildDrawerField,
+    setChildDrawerHarness,
     setChildDrawerVerbosity,
     closeChildDrawer,
     cancelChildDrawerDraft,

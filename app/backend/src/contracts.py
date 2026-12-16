@@ -22,6 +22,7 @@ class UsageFields(Contract):
 
 
 class Patch(Contract):
+    hidden_models: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
     auxiliary_model: str | None = None
     auxiliary_effort: str | None = None
     model: str | None = None
@@ -82,6 +83,7 @@ class TreeDetail(Contract):
 
 
 class CreateTreeRequest(Contract):
+    harness_id: str | None = None
     title: str = Field(pattern=r"\S")
 
 
@@ -348,6 +350,7 @@ class _DraftTupleMixin(Contract):
 
 
 class CreateChildBranchRequest(_DraftTupleMixin):
+    harness_id: str | None = None
     revision: int
     title: str = ""
     anchor: AnchorInput
@@ -423,6 +426,7 @@ class ApprovalReplyResponse(Contract):
 
 
 class GlobalSettings(Contract):
+    hidden_models: list[str] = Field(default_factory=list)
     auxiliary_model: str | None
     auxiliary_effort: str | None
     model: str | None
@@ -474,6 +478,7 @@ class LoginStatus(Contract):
 
 
 class CapabilitiesResponse(Contract):
+    harness_id: str
     supports_logout: bool = False
     connection_status: Literal["connected", "disconnected", "error"]
     connection_message: str | None

@@ -446,7 +446,12 @@ defineExpose({
             <RefreshCw :size="12" :stroke-width="1.75" />
             {{ settingsStore.isCheckingConnection ? '检测中…' : '重试连接' }}
           </Button>
-          <Button variant="subtle" size="xs" @click="confirmUseDefaultOpen = true">
+          <Button
+            v-if="!settingsStore.harnessDefaultHidden"
+            variant="subtle"
+            size="xs"
+            @click="confirmUseDefaultOpen = true"
+          >
             改用 Harness 默认组合
           </Button>
         </div>

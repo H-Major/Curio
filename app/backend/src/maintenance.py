@@ -22,6 +22,7 @@ SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, *ATTACHMENT_VERSIONS)
 def preferences(d, patch=None):
     current = {
         "model": None,
+        "hidden_models": [],
         "auxiliary_model": None,
         "auxiliary_effort": None,
         "effort": None,

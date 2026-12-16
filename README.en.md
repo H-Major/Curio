@@ -94,7 +94,7 @@ If a valid `~/.codex/auth.json` exists on the machine, the app asks you to choos
 - **Reuse it**: read the local credentials directly (no copy is made). If the local CLI credentials become invalid, CurioTree is affected too.
 - **Create separate credentials**: stored under `codex-login/` in the data directory, independent of the local CLI.
 
-If the browser does not open automatically, click "手动打开登录页" (Open login page manually). If the callback port is unavailable, the app falls back to device authorization and shows a one-time code with a "copy code and open login page" button. To sign out, use Settings → Codex connection → Sign out; this only affects CurioTree and persists across restarts.
+If the browser does not open automatically, click "手动打开登录页" (Open login page manually). If the callback port is unavailable, the app falls back to device authorization and shows a one-time code with a "copy code and open login page" button. To sign out, use Settings → Harness settings → Codex → Sign out. This only affects CurioTree and persists across restarts.
 
 > [!NOTE]
 > The UI is currently in Chinese; the quoted labels above are shown in their original form.

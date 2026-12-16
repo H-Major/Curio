@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import App from '@/App.vue';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import AppShell from '@/components/layout/AppShell.vue';
@@ -301,6 +303,44 @@ describe('UI design spec self-check compliance', () => {
     expect(wrapper.text()).toContain('四层');
   });
 
+  it('submits the active Harness on tree creation and hides the picker on rename', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    const create = vi.spyOn(mock.api, 'createTree');
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    const component = { template: '<div />' };
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { name: 'home', path: '/', component },
+        { name: 'branch', path: '/trees/:treeId/branches/:branchId', component },
+      ],
+    });
+    await router.push('/');
+    const wrapper = mount(App, { global: { plugins: [router] } });
+    try {
+      await flushPromises();
+      const body = new DOMWrapper(document.body);
+      const sidebar = wrapper.getComponent(Sidebar);
+      sidebar.vm.$emit('create-tree');
+      await nextTick();
+      const picker = '[data-testid="harness-picker-trigger"]';
+      expect(body.get(picker).text()).toBe('Codex');
+      await body.get(picker).trigger('click');
+      await body.get('[data-testid="harness-option-codex"]').trigger('click');
+      await body.get('form input').setValue('根分支');
+      await body.get('form').trigger('submit');
+      await flushPromises();
+      expect(create).toHaveBeenCalledWith({ title: '根分支', harness_id: 'codex' });
+      sidebar.vm.$emit('rename-tree', 'tree-id', '根分支');
+      await nextTick();
+      expect(body.find('[aria-label="重命名学习树"]').exists()).toBe(true);
+      expect(body.find(picker).exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+      setTransportForTest(null);
+    }
+  });
+
   it('ChildBranchDrawer freezes inputs and blocks Escape close during preparing state', async () => {
     const branchStore = useBranchStore();
     branchStore.openChildDrawer('b-root', {
@@ -326,6 +366,8 @@ describe('UI design spec self-check compliance', () => {
     expect(wrapper.find('[data-testid="drawer-preparing-banner"]').exists()).toBe(true);
     const textarea = wrapper.find('textarea');
     expect(textarea.attributes('disabled')).toBeDefined();
+
+    expect(wrapper.get('[data-testid="harness-picker-trigger"]').attributes('disabled')).toBeDefined();
 
     // Esc 在 preparing 期间不可关闭抽屉
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -696,6 +738,42 @@ describe('accent theme color customization', () => {
       await store.resetGlobalSettingsToDefault();
       expect(store.globalSettings.response_verbosity).toBe('balanced');
 
+      wrapper.unmount();
+    } finally {
+      setTransportForTest(null);
+    }
+  });
+
+  it('groups Codex under Harness settings and retains pending edits across tabs', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const settings = useSettingsStore();
+      await settings.init();
+      const wrapper = mount(SettingsModal, { props: { open: true } });
+      const dialog = new DOMWrapper(document.body).get('[role="dialog"][aria-label="设置"]');
+      const group = dialog.get('[aria-controls="harness-settings-tabs"]');
+      const child = dialog.get('#harness-settings-tabs button');
+      expect(group.text()).toBe('Harness 设置');
+      expect(group.attributes('aria-expanded')).toBe('false');
+      expect(child.isVisible()).toBe(false);
+      await group.trigger('click');
+      expect(group.attributes('aria-expanded')).toBe('true');
+      expect(child.text()).toBe('Codex');
+      expect(child.isVisible()).toBe(true);
+      await child.trigger('click');
+      expect(dialog.text()).toContain('重新检测');
+      const path = 'input[placeholder*="/bin/codex"]';
+      await dialog.get(path).setValue('/example/bin/codex');
+      await group.trigger('click');
+      expect(child.isVisible()).toBe(false);
+      await dialog.findAll('nav button').find((b) => b.text() === '输入')!.trigger('click');
+      await group.trigger('click');
+      await child.trigger('click');
+      expect((dialog.get(path).element as HTMLInputElement).value).toBe('/example/bin/codex');
+      await dialog.findAll('button').find((b) => b.text() === '保存路径')!.trigger('click');
+      await flushPromises();
+      expect(settings.globalSettings.codex_path).toBe('/example/bin/codex');
       wrapper.unmount();
     } finally {
       setTransportForTest(null);
@@ -1430,6 +1508,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       const branchStore = useBranchStore();
       await settingsStore.init();
       await settingsStore.confirmFirstUse('gpt-6-luna', 'low');
+      await settingsStore.setModelVisible('gpt-5.4', false);
       const trees = await treeStore.fetchTrees();
       const rootId = trees[0].root_branch_id;
       await treeStore.loadTree(trees[0].id);
@@ -1484,16 +1563,34 @@ describe('sidebar minimum width and floating tooltip', () => {
         .findAll('[data-testid$="-picker-trigger"]')
         .map((el) => el.attributes('data-testid'));
       expect(childOptionTriggers).toEqual([
+        'harness-picker-trigger',
         'model-picker-trigger',
         'effort-picker-trigger',
         'verbosity-picker-trigger',
       ]);
+      await childOptionsRow.get('[data-testid="model-picker-trigger"]').trigger('click');
+      expect(childOptionsRow.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
+      await childOptionsRow.get('[data-testid="model-picker-trigger"]').trigger('click');
+      const harness = childOptionsRow.get('[data-testid="harness-picker-trigger"]');
+      expect(harness.text()).toBe('Codex');
+      const key = branchStore.childDrawer.idempotencyKey;
+      await harness.trigger('click');
+      const options = childOptionsRow.findAll('[role="menuitemradio"]');
+      expect(options.map((opt) => opt.text())).toEqual(['Codex']);
+      expect(options[0].attributes('aria-checked')).toBe('true');
+      await options[0].trigger('click');
+      expect(harness.attributes('aria-expanded')).toBe('false');
+      expect(branchStore.childDrawer.idempotencyKey).toBe(key);
+      expect(branchStore.childDrawer.model).toBe('gpt-6-luna');
+      expect(branchStore.childDrawer.effort).toBe('low');
+      const createChild = vi.spyOn(mock.api, 'createChildBranch');
       await childDrawerWrapper.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
       await childDrawerWrapper.get('[data-testid="verbosity-option-detailed"]').trigger('click');
       expect(branchStore.childDrawer.responseVerbosity).toBe('detailed');
       branchStore.updateChildDrawerField({ question: '新建分支详尽追问' });
       const created = await branchStore.submitChildDrawer();
       expect(created?.runId).toBeTruthy();
+      expect(createChild.mock.calls[0][1].harness_id).toBe('codex');
       expect(mock.runVerbosityById[created!.runId!]).toBe('detailed');
       childDrawerWrapper.unmount();
 
@@ -1512,6 +1609,9 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       await bubble.get('button[aria-label="重新生成模型选项"]').trigger('click');
       await flushPromises();
+      await bubble.get('[data-testid="model-picker-trigger"]').trigger('click');
+      expect(bubble.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
+      await bubble.get('[data-testid="model-picker-trigger"]').trigger('click');
       await bubble.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
       await bubble.get('[data-testid="verbosity-option-concise"]').trigger('click');
       await bubble.get('[data-testid="confirm-custom-regenerate"]').trigger('click');

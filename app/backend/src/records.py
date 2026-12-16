@@ -14,6 +14,8 @@ def error(code):
         "HISTORICAL_VERSION_READ_ONLY": "历史版本只读",
         "INPUT_TOO_LONG": "请缩短问题或选文",
         "SUMMARY_FAILED": "摘要生成失败",
+        "HARNESS_UNAVAILABLE": "所选 Harness 不可用，请刷新后重新选择",
+        "MODEL_VISIBILITY_CONFLICT": "请先更换默认或辅助模型，或重新勾选要使用的模型",
         "MODEL_UNAVAILABLE": "模型不可用，请重新选择",
         "UNSUPPORTED_EFFORT": "模型与思考强度不兼容",
         "BRANCH_BUSY": "分支忙，请稍后再试",

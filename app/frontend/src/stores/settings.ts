@@ -138,7 +138,9 @@ function readLocalPrefs(): LocalUiPreferences {
 
 export const useSettingsStore = defineStore('settings', () => {
   const localPrefs = ref<LocalUiPreferences>(readLocalPrefs());
+  const savedModel = ref<string | null>(null);
   const globalSettings = ref<GlobalSettings>({
+    hidden_models: [],
     model: null,
     effort: null,
     auxiliary_model: null,
@@ -279,7 +281,25 @@ export const useSettingsStore = defineStore('settings', () => {
     persistLocalPrefs();
   }
 
-  const availableModels = computed<ModelCapability[]>(() => capabilities.value?.models ?? []);
+  // 当前服务仅启用一个 Harness。旧版本能力响应未携带标识时沿用 Codex。
+  const activeHarnessId = computed(() => capabilities.value?.harness_id ?? 'codex');
+  const availableHarnessIds = computed(() => [activeHarnessId.value]);
+  const allModels = computed<ModelCapability[]>(() => capabilities.value?.models ?? []);
+  const hiddenModels = computed(() => new Set(globalSettings.value.hidden_models));
+  const availableModels = computed(() => allModels.value.filter((m) => !hiddenModels.value.has(m.id)));
+  const harnessDefaultHidden = computed(() => isModelHidden(capabilities.value?.default_model));
+  const savedDefaultModel = computed(() => savedModel.value ?? capabilities.value?.default_model);
+
+  function isModelHidden(id: string | null | undefined): boolean {
+    return !!id && hiddenModels.value.has(id);
+  }
+
+  async function setModelVisible(id: string, visible: boolean) {
+    const hidden = new Set(hiddenModels.value);
+    if (visible) hidden.delete(id);
+    else hidden.add(id);
+    await patchGlobalSettings({ hidden_models: [...hidden] });
+  }
 
   const filesCapability = computed(() => capabilities.value?.files ?? null);
 
@@ -309,7 +329,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const isSelectedModelUnavailable = computed<boolean>(() => {
     const cap = selectedModelCapability.value;
-    if (!cap) return false;
+    if (!cap) return harnessDefaultHidden.value && !globalSettings.value.model;
     return !cap.available;
   });
 
@@ -344,22 +364,24 @@ export const useSettingsStore = defineStore('settings', () => {
     return cap.efforts.some((e) => e.value === effort);
   }
 
+  function prefillDefault() {
+    const caps = capabilities.value;
+    const current = globalSettings.value;
+    if (!current.first_use_confirmed && !current.model && caps?.default_model && !harnessDefaultHidden.value) {
+      current.model = caps.default_model;
+      current.effort = caps.default_effort;
+    }
+  }
+
   async function init(): Promise<void> {
     applyLocalPrefsToDom();
     bindSystemThemeListener();
     const api = getApiClient();
     const [settingsRes, capsRes] = await Promise.all([api.getSettings(), api.getCapabilities()]);
+    savedModel.value = settingsRes.model;
     globalSettings.value = settingsRes;
     capabilities.value = capsRes;
-
-    // 首次使用时若服务端尚未写入默认组合且能力列表提供了默认组合，前端先预填展示（仍需用户确认后才能发送）
-    if (!settingsRes.first_use_confirmed && !settingsRes.model && capsRes.default_model) {
-      globalSettings.value = {
-        ...settingsRes,
-        model: capsRes.default_model,
-        effort: capsRes.default_effort,
-      };
-    }
+    prefillDefault();
     isInitialized.value = true;
   }
 
@@ -367,7 +389,15 @@ export const useSettingsStore = defineStore('settings', () => {
     isSavingSettings.value = true;
     try {
       const updated = await getApiClient().patchSettings(patch);
-      globalSettings.value = updated;
+      // 修改展示范围等其他设置时，保留尚待选择有效档位的本地模型。
+      const pending = hasEffortMismatch.value && !('model' in patch || 'effort' in patch)
+        ? globalSettings.value.model
+        : null;
+      savedModel.value = updated.model;
+      globalSettings.value = pending && !updated.hidden_models.includes(pending)
+        ? { ...updated, model: pending, effort: null }
+        : updated;
+      prefillDefault();
       return updated;
     } finally {
       isSavingSettings.value = false;
@@ -392,7 +422,7 @@ export const useSettingsStore = defineStore('settings', () => {
    */
   async function selectGlobalModel(modelId: string): Promise<void> {
     const cap = getModelCapabilityById(modelId);
-    if (!cap) return;
+    if (!cap?.available) return;
 
     if (!cap.supports_effort) {
       await patchGlobalSettings({
@@ -460,6 +490,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function useHarnessDefaultCombo(): Promise<GlobalSettings> {
+    if (harnessDefaultHidden.value) throw new Error('请先在 Codex 设置中勾选 Harness 默认模型。');
     const defaultModel = capabilities.value?.default_model ?? null;
     const defaultEffort = capabilities.value?.default_effort ?? null;
     return patchGlobalSettings({
@@ -492,8 +523,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const defaultModel = capabilities.value?.default_model ?? null;
     const defaultEffort = capabilities.value?.default_effort ?? null;
     return patchGlobalSettings({
-      model: defaultModel,
-      effort: defaultEffort,
+      ...(!harnessDefaultHidden.value && defaultModel ? { model: defaultModel, effort: defaultEffort } : {}),
       auxiliary_model: null,
       auxiliary_effort: null,
       search_enabled: true,
@@ -545,10 +575,7 @@ export const useSettingsStore = defineStore('settings', () => {
       const res = await getApiClient().reuseHostLogin();
       capabilities.value = res;
       if (res.auth_status === 'authenticated') {
-        if (!globalSettings.value.first_use_confirmed && !globalSettings.value.model && res.default_model) {
-          globalSettings.value.model = res.default_model;
-          globalSettings.value.effort = res.default_effort;
-        }
+        prefillDefault();
         pushToast('已使用本机 Codex 登录凭据', { variant: 'success' });
       } else {
         loginMessage.value = res.connection_message || '本机 Codex 登录已失效，请新建独立凭据。';
@@ -636,10 +663,7 @@ export const useSettingsStore = defineStore('settings', () => {
       const res = await getApiClient().checkConnection();
       capabilities.value = res;
       loginMessage.value = '';
-      if (!globalSettings.value.first_use_confirmed && !globalSettings.value.model && res.default_model) {
-        globalSettings.value.model = res.default_model;
-        globalSettings.value.effort = res.default_effort;
-      }
+      prefillDefault();
       return res;
     } finally {
       isCheckingConnection.value = false;
@@ -710,7 +734,14 @@ export const useSettingsStore = defineStore('settings', () => {
     isLoadingBackups,
     isCreatingBackup,
     isRestoringBackup,
+    activeHarnessId,
+    availableHarnessIds,
+    allModels,
     availableModels,
+    savedDefaultModel,
+    isModelHidden,
+    harnessDefaultHidden,
+    setModelVisible,
     filesCapability,
     isFileUploadEnabled,
     selectedModelCapability,

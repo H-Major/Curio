@@ -6,6 +6,7 @@ import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import RenameDialog from '@/components/modals/RenameDialog.vue';
+import HarnessPicker from '@/components/workspace/HarnessPicker.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
 import PanoramaOverlay from '@/components/panorama/PanoramaOverlay.vue';
@@ -28,6 +29,7 @@ const settingsOpen = ref(false);
 const panoramaOpen = ref(false);
 
 // 新建/重命名弹窗状态
+const newTreeHarnessId = ref('');
 const renameModal = ref<{
   open: boolean;
   mode: 'create-tree' | 'rename-tree' | 'rename-branch';
@@ -82,6 +84,7 @@ function navigateToBranch(treeId: string, branchId: string) {
 }
 
 function openCreateTreeModal() {
+  newTreeHarnessId.value = settingsStore.activeHarnessId;
   renameModal.value = {
     open: true,
     mode: 'create-tree',
@@ -118,7 +121,7 @@ async function handleRenameOrCreateSubmit(name: string) {
   renameModal.value.loading = true;
   try {
     if (renameModal.value.mode === 'create-tree') {
-      const created = await treeStore.createTree(name);
+      const created = await treeStore.createTree(name, newTreeHarnessId.value);
       renameModal.value.open = false;
       pushToast(`已创建学习树「${created.tree.title}」`, { variant: 'success' });
       navigateToBranch(created.tree.id, created.root_branch.id);
@@ -372,7 +375,12 @@ onBeforeUnmount(() => {
     :placeholder="renameModal.mode === 'create-tree' ? '例如：深入理解分布式系统' : '请输入新名称'"
     :loading="renameModal.loading"
     @submit="handleRenameOrCreateSubmit"
-  />
+  >
+    <div v-if="renameModal.mode === 'create-tree'" class="flex items-center gap-2">
+      <span class="text-xs font-medium text-[var(--text-secondary)]">Harness</span>
+      <HarnessPicker v-model="newTreeHarnessId" :disabled="renameModal.loading" />
+    </div>
+  </RenameDialog>
 
   <!-- 删除确认弹窗（清晰标明受影响后代分支数量 / 整树删除范围） -->
   <ConfirmDialog

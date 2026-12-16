@@ -306,6 +306,8 @@ def auth_rejected(exc: Exception) -> bool:
 
 
 class CodexAcpProvider(AgentProvider):
+    harness_id = "codex"
+
     def __init__(self, tool_env: ToolEnv | None = None):
         super().__init__()
         self.tool_env = tool_env or ToolEnv.detect(Settings())

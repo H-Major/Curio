@@ -9,6 +9,8 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INVALID_ANCHOR: '所选原文区间无法在目标回答中唯一匹配，请重新划词。',
   INPUT_TOO_LONG: '当前问题与引用内容超出模型窗口上限，请缩短输入后再试。',
   UNSUPPORTED_EFFORT: '当前所选模型不支持该思考强度，请重新选择有效档位。',
+  HARNESS_UNAVAILABLE: '所选 Harness 不可用，请刷新后重新选择。',
+  MODEL_VISIBILITY_CONFLICT: '请先更换默认或辅助模型，或重新勾选要使用的模型。',
   MODEL_UNAVAILABLE: '当前配置的模型不可用或被 Harness 拒绝，请重新选择、重试连接或确认改用默认组合。',
   LOGOUT_FAILED: '退出 Codex 失败，请重新检测后重试。',
   CODEX_UNREACHABLE: '无法连接 Codex，请检查连接与认证状态后手动重试。',

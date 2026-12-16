@@ -76,7 +76,7 @@ class Browser:
         assert self.wait("runs/" + r["run_id"])["status"] == "completed"
         return r
 
-    def child(self, r, q, code=202, title=None):
+    def child(self, r, q, code=202, title=None, *, harness_id=None):
         b = r["branch_id"]
         a = {
             "message_version_id": r["answer_version_id"],
@@ -94,6 +94,8 @@ class Browser:
             title=q if title is None else title,
             anchor=a,
         )
+        if harness_id is not None:
+            data["harness_id"] = harness_id
         result = self.post(f"branches/{b}/children", data, code)
         if code != 202:
             return result
@@ -122,6 +124,20 @@ def ui(tmp_path):
     with Browser(tmp_path) as browser:
         browser.confirm()
         yield browser
+
+
+def test_creation_checks_active_harness(ui):
+    harness = ui.get("capabilities")["harness_id"]
+    assert harness == "fake"
+    rejected = ui.post("trees", {"title": "T", "harness_id": "codex"}, 422)
+    assert rejected["code"] == "HARNESS_UNAVAILABLE"
+    assert ui.get("trees") == []
+    root = ui.post("trees", {"title": "T", "harness_id": harness}, 201)["root_branch"]
+    answer = ui.ask(root["id"], "A")
+    rejected = ui.child(answer, "B", 422, harness_id="codex")
+    assert rejected["code"] == "HARNESS_UNAVAILABLE"
+    assert ui.get("trees")[0]["branch_count"] == 1
+    assert ui.child(answer, "B", harness_id=harness)["status"] == "ready"
 
 
 def test_recursive_isolation_and_delete(ui):
@@ -613,6 +629,36 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
         pytest.raises(sqlite3.IntegrityError),
     ):
         conn.execute("update message_versions set body='changed' where id=?", (v,))
+
+
+def test_hidden_models_persist_and_protect_both_defaults(tmp_path):
+    with Browser(tmp_path) as ui:
+        assert ui.get("settings")["hidden_models"] == []
+        blocked = ui.http.patch("settings", json={"hidden_models": [COMBO["model"]]})
+        assert blocked.status_code == 422
+        assert blocked.json()["code"] == "MODEL_VISIBILITY_CONFLICT"
+        ui.confirm()
+        ui.http.patch("settings", json={"auxiliary_model": "fixed"}).raise_for_status()
+        before = ui.get("settings")
+        for model in ("fixed", COMBO["model"]):
+            blocked = ui.http.patch(
+                "settings", json={"hidden_models": [model], "search_enabled": False}
+            )
+            assert blocked.status_code == 422
+            assert ui.get("settings") == before
+        ui.http.patch("settings", json={"auxiliary_model": None}).raise_for_status()
+        hidden = {"hidden_models": ["fixed", "fixed"]}
+        saved = ui.http.patch("settings", json=hidden).raise_for_status().json()
+        assert saved["hidden_models"] == ["fixed"]
+        for patch in ({"model": "fixed", "effort": None}, {"auxiliary_model": "fixed"}):
+            assert ui.http.patch("settings", json=patch).status_code == 422
+
+    with Browser(tmp_path) as ui:
+        assert ui.get("settings") == saved
+        assert "fixed" in [m["id"] for m in ui.get("capabilities")["models"]]
+        ui.http.patch("settings", json={"hidden_models": []}).raise_for_status()
+        ui.http.patch("settings", json={"model": "fixed", "effort": None}).raise_for_status()
+        ui.http.patch("settings", json={"hidden_models": [COMBO["model"]]}).raise_for_status()
 
 
 def test_auxiliary_model_preference(tmp_path):

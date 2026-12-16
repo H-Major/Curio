@@ -76,6 +76,8 @@ def capabilities(
 
 
 class AgentProvider(ABC):
+    harness_id: str
+
     def __init__(self):
         self.caps = capabilities({}, None, None, "unknown", "disconnected")
         self.on_quota = lambda pool, h, w: None
@@ -151,6 +153,8 @@ class AgentProvider(ABC):
 
 
 class FakeAgentProvider(AgentProvider):
+    harness_id = "fake"
+
     def __init__(self, tool_env: Any = None):
         super().__init__()
         self.tool_env = tool_env

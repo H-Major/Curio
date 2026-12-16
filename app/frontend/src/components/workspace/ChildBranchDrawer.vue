@@ -32,10 +32,11 @@ import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
 import { useBranchStore, useSettingsStore } from '@/stores';
 import type { Attachment } from '@/types/api';
+import HarnessPicker from './HarnessPicker.vue';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 import VerbosityPicker from './VerbosityPicker.vue';
 
-const CARD_ESTIMATED_WIDTH = 408;
+const CARD_ESTIMATED_WIDTH = 476;
 const CARD_ESTIMATED_HEIGHT = 460;
 const VIEWPORT_MARGIN = 12;
 
@@ -116,7 +117,7 @@ const effortMismatch = computed(() => {
 
 const modelUnavailable = computed(() => {
   const cap = settingsStore.getModelCapabilityById(drawer.value.model);
-  return Boolean(cap && !cap.available);
+  return settingsStore.isModelHidden(drawer.value.model) || Boolean(cap && !cap.available);
 });
 
 const hasMissingFocus = computed(() =>
@@ -495,7 +496,7 @@ defineExpose({
         aria-label="深入学习 · 新建子分支"
         data-testid="child-branch-popover"
         :data-placement="computedPosition.placement"
-        class="fixed z-50 flex max-h-[min(620px,calc(100vh-24px))] w-[min(408px,calc(100vw-24px))] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] ring-1 ring-[var(--accent-primary)]/15"
+        class="fixed z-50 flex max-h-[min(620px,calc(100vh-24px))] w-[min(476px,calc(100vw-24px))] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] ring-1 ring-[var(--accent-primary)]/15"
         :style="cardStyle"
         @paste="handlePaste"
       >
@@ -776,16 +777,23 @@ defineExpose({
               />
             </div>
 
-            <!-- 模型 · 思考强度 · 回答详略度（同行单排） -->
+            <!-- 创建前选择问答 Harness，窄屏分两行显示 -->
             <div class="space-y-1">
               <label class="block text-xs font-medium text-[var(--text-secondary)]">
-                模型 · 思考强度 · 回答详略度
+                Harness · 模型 · 思考强度 · 回答详略度
               </label>
               <div
                 data-testid="child-branch-options-row"
-                class="flex flex-wrap items-center gap-1.5"
+                class="grid grid-cols-2 items-center justify-items-start gap-2 min-[500px]:flex min-[500px]:flex-wrap"
               >
+                <HarnessPicker
+                  :model-value="drawer.harnessId"
+                  :disabled="isPreparing || isStale"
+                  @update:model-value="branchStore.setChildDrawerHarness"
+                />
                 <ModelEffortPicker
+                  embedded
+                  :model-align="viewport.width < 500 ? 'right' : 'left'"
                   :model="drawer.model"
                   :effort="drawer.effort"
                   :disabled="isPreparing || isStale"
@@ -794,7 +802,6 @@ defineExpose({
                   @update:model="handleModelChange"
                   @update:effort="handleEffortChange"
                 />
-                <span class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
                 <VerbosityPicker
                   :model-value="drawer.responseVerbosity"
                   :disabled="isPreparing || isStale"

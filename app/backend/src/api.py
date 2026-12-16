@@ -307,8 +307,13 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     async def trees():
         return await db.read(records.summaries)
 
+    def check_harness(harness_id: str | None):
+        # 旧客户端省略该字段时仍使用启动时的唯一执行方。
+        require(harness_id is None or harness_id == provider.harness_id, "HARNESS_UNAVAILABLE", 422)
+
     @router.post("/trees", status_code=201, response_model=c.CreateTreeResponse)
     async def create(body: c.CreateTreeRequest):
+        check_harness(body.harness_id)
         result = await db.call(records.create, body.title)
         jobs.changed(result["tree"]["id"], 1)
         return result
@@ -362,6 +367,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         response_model=c.CreateChildBranchAccepted,
     )
     async def child(id: str, body: c.CreateChildBranchRequest, key: Key):
+        check_harness(body.harness_id)
         return await jobs.submit(
             "children", id, body.model_dump(exclude_none=True), key
         )
@@ -645,7 +651,17 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             require(is_local_origin_request(request), "PERMISSION_DENIED", 403)
 
         def update(d):
+            if "hidden_models" in patch_data:
+                patch_data["hidden_models"] = list(dict.fromkeys(patch_data["hidden_models"]))
             merged = preferences(d) | patch_data
+            if {"hidden_models", "model", "auxiliary_model"} & patch_data.keys():
+                default = merged["model"] or provider.caps.get("default_model")
+                require(
+                    default not in merged["hidden_models"]
+                    and merged["auxiliary_model"] not in merged["hidden_models"],
+                    "MODEL_VISIBILITY_CONFLICT",
+                    422,
+                )
             if {"auxiliary_model", "auxiliary_effort"} & patch_data.keys():
                 if merged["auxiliary_model"] is None:
                     require(
@@ -689,6 +705,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             host_available = host_probe_cache[3]
         return {
             **provider.caps,
+            "harness_id": provider.harness_id,
             "lan_urls": lan_urls,
             "auth_mode": current_auth_mode,
             "host_login_available": host_available,

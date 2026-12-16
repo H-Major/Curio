@@ -189,6 +189,7 @@ const currentVersionPos = computed(() => {
 });
 
 const regenEffortMismatch = computed(() => {
+  if (settingsStore.isModelHidden(regenModel.value)) return true;
   const cap = settingsStore.getModelCapabilityById(regenModel.value);
   if (!cap || !cap.supports_effort) return false;
   if (!regenEffort.value) return true;
@@ -558,11 +559,11 @@ function handleSelectionCheck() {
 
 function resolveModelLabel(modelId: string | null): string {
   if (!modelId) return '未知 / Harness 默认';
-  return settingsStore.getModelCapabilityById(modelId)?.label ?? modelId;
+  return settingsStore.allModels.find((m) => m.id === modelId)?.label ?? modelId;
 }
 
 function resolveEffortLabel(modelId: string | null, effort: string | null): string {
-  const cap = settingsStore.getModelCapabilityById(modelId);
+  const cap = settingsStore.allModels.find((m) => m.id === modelId);
   if (cap && !cap.supports_effort) return '模型默认（不可调）';
   if (!effort) return '未知 / 模型默认';
   return cap?.efforts.find((e) => e.value === effort)?.label ?? effort;

@@ -13,14 +13,18 @@ const props = withDefaults(
     compact?: boolean;
     auxiliary?: boolean;
     stacked?: boolean;
+    embedded?: boolean;
     menuSide?: 'top' | 'bottom';
+    modelAlign?: 'left' | 'right';
   }>(),
   {
     disabled: false,
     compact: false,
     auxiliary: false,
     stacked: false,
+    embedded: false,
     menuSide: 'bottom',
+    modelAlign: 'left',
   },
 );
 
@@ -32,6 +36,7 @@ const emit = defineEmits<{
 const settingsStore = useSettingsStore();
 
 const models = computed(() => settingsStore.availableModels);
+const hidden = computed(() => settingsStore.isModelHidden(props.model));
 
 const activeModelCap = computed(() => models.value.find((m) => m.id === props.model) ?? null);
 
@@ -40,7 +45,7 @@ const modelMenuDisabled = computed(
 );
 
 const effortDisabled = computed(() => {
-  if (props.disabled) return true;
+  if (props.disabled || hidden.value) return true;
   if (!activeModelCap.value) return !!props.auxiliary;
   return !activeModelCap.value.supports_effort;
 });
@@ -59,6 +64,7 @@ const effortDisabledReason = computed(
 );
 
 const displayModelLabel = computed(() => {
+  if (hidden.value) return '请重选模型';
   if (activeModelCap.value) {
     return `${activeModelCap.value.label}${!activeModelCap.value.available ? '（不可用）' : ''}`;
   }
@@ -69,8 +75,9 @@ const displayModelLabel = computed(() => {
 });
 
 const displayEffortLabel = computed(() => {
+  if (hidden.value) return '请先选择模型';
   if (activeModelCap.value && !activeModelCap.value.supports_effort) {
-    return '模型默认（不可调）';
+    return '模型默认';
   }
   if (activeModelCap.value) {
     const matched = activeModelCap.value.efforts.find((opt) => opt.value === props.effort);
@@ -97,13 +104,15 @@ function selectEffort(nextEffort: string | null, close: () => void) {
     :class="
       stacked
         ? 'flex w-full flex-col divide-y divide-[var(--border-default)]/60 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]/90'
-        : 'inline-flex flex-wrap items-center gap-1.5'
+        : embedded
+          ? 'contents'
+          : 'inline-flex flex-wrap items-center gap-1.5'
     "
   >
     <!-- 模型选择（与 WebApp DropdownMenu 统一的纸感菜单） -->
     <DropdownMenu
       :side="menuSide"
-      align="left"
+      :align="modelAlign"
       :disabled="modelMenuDisabled"
       :wrapper-class="stacked ? 'block w-full' : 'inline-block'"
       :class="stacked ? 'w-full min-w-[200px]' : 'w-56'"
@@ -195,16 +204,16 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             type="button"
             role="menuitem"
             :data-testid="`model-option-${m.id}`"
-            :disabled="auxiliary && !m.available"
+            :disabled="!m.available"
             class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
             :class="
-              auxiliary && !m.available
+              !m.available
                 ? 'cursor-not-allowed text-[var(--text-muted)] opacity-55'
                 : model === m.id
                   ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
                   : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
             "
-            @click="!(auxiliary && !m.available) && selectModel(m.id, close)"
+            @click="selectModel(m.id, close)"
           >
             <span class="truncate">{{ m.label }}{{ !m.available ? '（不可用）' : '' }}</span>
             <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
@@ -213,7 +222,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       </template>
     </DropdownMenu>
 
-    <span v-if="!stacked" class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
+    <span v-if="!stacked && !embedded" class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
 
     <!-- 思考强度选择（与 WebApp DropdownMenu 统一的纸感菜单） -->
     <Tooltip
@@ -308,6 +317,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
           ? 'inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-[var(--status-warning)]'
           : 'inline-flex items-center gap-1 text-[11px] font-medium text-[var(--status-warning)]'
       "
+      class="order-last col-span-full"
       role="status"
     >
       <AlertCircle :size="12" :stroke-width="1.75" />

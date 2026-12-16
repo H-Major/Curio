@@ -155,8 +155,8 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
-  async function createTree(title: string): Promise<CreateTreeResponse> {
-    const res = await getApiClient().createTree({ title });
+  async function createTree(title: string, harnessId?: string): Promise<CreateTreeResponse> {
+    const res = await getApiClient().createTree({ title, harness_id: harnessId });
     await fetchTrees();
     await loadTree(res.tree.id);
     expandedBranchIds.value[res.root_branch.id] = true;

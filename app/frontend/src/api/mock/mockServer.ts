@@ -169,12 +169,14 @@ export class MockCurioServer {
         if (raw) {
           const parsed = JSON.parse(raw) as MockDbState;
           if (parsed && parsed.trees && parsed.branches && parsed.versions) {
+            parsed.settings.hidden_models ??= [];
             parsed.settings.auxiliary_model ??= null;
             parsed.settings.auxiliary_effort ??= null;
             parsed.blobs ??= {};
             parsed.attachments ??= {};
             parsed.drafts ??= {};
             parsed.question_files_by_qv ??= {};
+            parsed.capabilities.harness_id ??= 'codex';
             if (!parsed.capabilities.files) {
               const defaults = createDefaultCapabilities();
               parsed.capabilities.files = defaults.files;
@@ -537,6 +539,16 @@ export class MockCurioServer {
           ? structuredClone(activeRun)
           : null,
     };
+  }
+
+  private checkHarness(harnessId?: string): void {
+    if (harnessId != null && harnessId !== this.state.capabilities.harness_id) {
+      throw new ApiError(422, {
+        code: 'HARNESS_UNAVAILABLE',
+        message: '所选 Harness 不可用，请刷新后重新选择。',
+        retryable: false,
+      });
+    }
   }
 
   private validateModelAndEffort(model: string | null, effort: string | null): {
@@ -1204,6 +1216,7 @@ export class MockCurioServer {
       },
 
       createTree: async (req: CreateTreeRequest): Promise<CreateTreeResponse> => {
+        this.checkHarness(req.harness_id);
         const title = req.title.trim() || '新学习树';
         const now = nowIso();
         const treeId = `tree-${generateUuid().slice(0, 8)}`;
@@ -1495,6 +1508,7 @@ export class MockCurioServer {
         req: CreateChildBranchRequest,
         idempotencyKey: string,
       ): Promise<CreateChildBranchAccepted> => {
+        this.checkHarness(req.harness_id);
         const normalizedReq = {
           ...req,
           focus_attachment_ids: req.focus_attachment_ids
@@ -2177,6 +2191,20 @@ export class MockCurioServer {
           ...this.state.settings,
           ...req,
         };
+        if (req.hidden_models || req.model !== undefined || req.auxiliary_model !== undefined) {
+          next.hidden_models = [...new Set(next.hidden_models)];
+          const model = next.model ?? this.state.capabilities.default_model;
+          if (
+            (model && next.hidden_models.includes(model)) ||
+            (next.auxiliary_model && next.hidden_models.includes(next.auxiliary_model))
+          ) {
+            throw new ApiError(422, {
+              code: 'MODEL_VISIBILITY_CONFLICT',
+              message: '请先更换默认或辅助模型，或重新勾选要使用的模型。',
+              retryable: false,
+            });
+          }
+        }
         if (req.auxiliary_model !== undefined || req.auxiliary_effort !== undefined) {
           const { auxiliary_model: model, auxiliary_effort: effort } = next;
           const resolved = model === null ? null : this.validateModelAndEffort(model, effort);
@@ -2366,6 +2394,7 @@ export class MockCurioServer {
         this.clearAllTimers();
         const existingBackups = this.state.backups;
         const restoredSnapshot = structuredClone(found.snapshot);
+        restoredSnapshot.settings.hidden_models ??= [];
         if (found.record.format === 'sqlite_v1') {
           restoredSnapshot.blobs = {};
           restoredSnapshot.attachments = {};

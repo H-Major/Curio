@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import CodexLogin from '@/components/CodexLogin.vue';
 import { computed, ref, watch } from 'vue';
 import {
   ArchiveRestore,
   Check,
-  CheckCircle2,
+  ChevronDown,
   Copy,
   Cpu,
   Database,
@@ -14,12 +13,9 @@ import {
   Palette,
   Pipette,
   PlugZap,
-  RefreshCw,
   RotateCcw,
-  Save,
   Sun,
   Wifi,
-  XCircle,
 } from 'lucide-vue-next';
 import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -29,8 +25,8 @@ import Input from '@/components/ui/Input.vue';
 import Separator from '@/components/ui/Separator.vue';
 import Slider from '@/components/ui/Slider.vue';
 import Switch from '@/components/ui/Switch.vue';
-import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
+import CodexSettings from './CodexSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
@@ -59,24 +55,31 @@ const emit = defineEmits<{
   'restored-backup': [];
 }>();
 
-type SettingsTab = 'appearance' | 'input' | 'model' | 'connection' | 'network' | 'data';
+const navItems = [
+  { id: 'appearance', label: '外观与阅读', icon: Palette },
+  { id: 'input', label: '输入', icon: Keyboard },
+  { id: 'model', label: '模型与搜索', icon: Cpu },
+  { id: 'harness', label: 'Harness 设置', icon: PlugZap },
+  { id: 'network', label: '局域网访问', icon: Wifi },
+  { id: 'data', label: '数据备份与恢复', icon: Database },
+] as const;
+
+const harnessTabs = [{ id: 'codex', label: 'Codex', panel: CodexSettings }] as const;
+type NavId = (typeof navItems)[number]['id'];
+type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs)[number]['id'];
 
 const settingsStore = useSettingsStore();
 const activeTab = ref<SettingsTab>('appearance');
+const harnessExpanded = ref(false);
+const activeHarnessTab = computed(() => harnessTabs.find((tab) => tab.id === activeTab.value));
 
-const codexPathInput = ref('');
-const acpPathInput = ref('');
+function selectGroup(id: NavId) {
+  if (id === 'harness') harnessExpanded.value = !harnessExpanded.value;
+  else activeTab.value = id;
+}
+
 const customAccentHexInput = ref(settingsStore.localPrefs.customAccentColor);
 const restoreCandidate = ref<BackupRecord | null>(null);
-
-const navItems: Array<{ id: SettingsTab; label: string }> = [
-  { id: 'appearance', label: '外观与阅读' },
-  { id: 'input', label: '输入' },
-  { id: 'model', label: '模型与搜索' },
-  { id: 'connection', label: 'Codex 连接' },
-  { id: 'network', label: '局域网访问' },
-  { id: 'data', label: '数据备份与恢复' },
-];
 
 const themeOptions: Array<{ value: ThemeMode; label: string }> = [
   { value: 'dark', label: '深色' },
@@ -88,8 +91,6 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
-      codexPathInput.value = settingsStore.globalSettings.codex_path;
-      acpPathInput.value = settingsStore.globalSettings.acp_adapter_path;
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
       void settingsStore.loadBackups();
     }
@@ -125,20 +126,6 @@ function handleCustomHexCommit() {
   customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
 }
 
-const connectionBadge = computed(() => {
-  const status = settingsStore.capabilities?.connection_status;
-  if (status === 'connected') return { variant: 'success' as const, label: '已连接' };
-  if (status === 'error') return { variant: 'danger' as const, label: '连接异常' };
-  return { variant: 'danger' as const, label: '未连接' };
-});
-
-const authBadge = computed(() => {
-  const status = settingsStore.capabilities?.auth_status;
-  if (status === 'authenticated') return { variant: 'success' as const, label: '已认证' };
-  if (status === 'unauthenticated') return { variant: 'warning' as const, label: '未认证' };
-  return { variant: 'default' as const, label: '未知' };
-});
-
 const isLocalClient = computed(() => {
   if (typeof window === 'undefined') return true;
   return ['127.0.0.1', 'localhost'].includes(window.location.hostname);
@@ -150,27 +137,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-async function handleSavePaths() {
-  try {
-    await settingsStore.updateProgramPaths(codexPathInput.value, acpPathInput.value);
-    pushToast('程序路径已保存', { variant: 'success' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '保存路径失败', { variant: 'danger' });
-  }
-}
-
-async function handleRecheckConnection() {
-  try {
-    await settingsStore.updateProgramPaths(codexPathInput.value, acpPathInput.value);
-    const res = await settingsStore.recheckConnection();
-    pushToast(res.connection_message || '连接检测完成', {
-      variant: res.connection_status === 'connected' ? 'success' : 'danger',
-    });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '连接检测失败', { variant: 'danger' });
-  }
 }
 
 async function handleToggleSearch(enabled: boolean) {
@@ -258,26 +224,49 @@ async function handleConfirmRestore() {
         aria-label="设置分组"
         class="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:w-44 sm:flex-col sm:border-r sm:border-[var(--border-default)] sm:pr-3 sm:pb-0"
       >
-        <button
-          v-for="item in navItems"
-          :key="item.id"
-          type="button"
-          class="flex shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium transition-colors"
-          :class="
-            activeTab === item.id
-              ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-          "
-          @click="activeTab = item.id"
-        >
-          <Palette v-if="item.id === 'appearance'" :size="15" :stroke-width="1.75" />
-          <Keyboard v-else-if="item.id === 'input'" :size="15" :stroke-width="1.75" />
-          <Cpu v-else-if="item.id === 'model'" :size="15" :stroke-width="1.75" />
-          <PlugZap v-else-if="item.id === 'connection'" :size="15" :stroke-width="1.75" />
-          <Wifi v-else-if="item.id === 'network'" :size="15" :stroke-width="1.75" />
-          <Database v-else :size="15" :stroke-width="1.75" />
-          {{ item.label }}
-        </button>
+        <div v-for="item in navItems" :key="item.id" class="shrink-0">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors"
+            :class="
+              activeTab === item.id || (item.id === 'harness' && activeHarnessTab && !harnessExpanded)
+                ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+            "
+            :aria-expanded="item.id === 'harness' ? harnessExpanded : undefined"
+            :aria-controls="item.id === 'harness' ? 'harness-settings-tabs' : undefined"
+            @click="selectGroup(item.id)"
+          >
+            <component :is="item.icon" :size="15" :stroke-width="1.75" />
+            {{ item.label }}
+            <ChevronDown
+              v-if="item.id === 'harness'"
+              :size="13"
+              class="ml-auto transition-transform"
+              :class="{ 'rotate-180': harnessExpanded }"
+            />
+          </button>
+          <div
+            v-if="item.id === 'harness'"
+            v-show="harnessExpanded"
+            id="harness-settings-tabs"
+            class="mt-1 ml-4 space-y-1 border-l border-[var(--border-default)] pl-2"
+          >
+            <button
+              v-for="tab in harnessTabs"
+              :key="tab.id"
+              type="button"
+              :aria-current="activeTab === tab.id ? 'page' : undefined"
+              class="block w-full rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium transition-colors"
+              :class="activeTab === tab.id
+                ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'"
+              @click="activeTab = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+        </div>
       </nav>
 
       <!-- 右侧内容面板 -->
@@ -611,22 +600,13 @@ async function handleConfirmRestore() {
 
         <!-- 3. 模型与搜索 -->
         <section v-else-if="activeTab === 'model'" class="space-y-5">
-          <div class="space-y-2">
-            <h3 class="text-sm font-semibold text-[var(--text-primary)]">全局默认模型与思考强度</h3>
-            <p class="text-xs text-[var(--text-secondary)]">
-              在此或对话输入区、新建子分支抽屉中选定有效组合后，将立即同步到所有学习树的后续提问，不影响排队中或运行中的任务。
-            </p>
-            <div class="pt-1">
-              <ModelEffortPicker
-                :model="settingsStore.globalSettings.model"
-                :effort="settingsStore.globalSettings.effort"
-                @update:model="settingsStore.selectGlobalModel($event)"
-                @update:effort="settingsStore.selectGlobalEffort($event)"
-              />
-            </div>
-          </div>
-
-          <Separator />
+          <button
+            type="button"
+            class="text-left text-xs text-[var(--accent-primary)] hover:underline"
+            @click="harnessExpanded = true; activeTab = 'codex'"
+          >
+            前往 Codex 设置，管理展示的模型和默认组合
+          </button>
           <AuxiliaryModelSettings />
           <Separator />
 
@@ -699,7 +679,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              将全局默认模型、思考强度、回答详略度与搜索开关恢复为 Harness 默认值，并清空辅助模型与思考强度。
+              恢复回答详略度和搜索默认值，清空辅助组合。若 Harness 默认模型已勾选，同时恢复默认模型与思考强度。
             </p>
             <Button
               variant="outline"
@@ -713,94 +693,13 @@ async function handleConfirmRestore() {
           </div>
         </section>
 
-        <!-- 4. Codex 连接 -->
-        <section v-else-if="activeTab === 'connection'" class="space-y-4">
-          <div class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <Badge :variant="connectionBadge.variant">
-                  <CheckCircle2 v-if="connectionBadge.variant === 'success'" :size="12" />
-                  <XCircle v-else :size="12" />
-                  连接：{{ connectionBadge.label }}
-                </Badge>
-                <Badge :variant="authBadge.variant">
-                  认证：{{ authBadge.label }}
-                </Badge>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <CodexLogin in-settings />
-                <Button
-                  variant="outline"
-                  size="xs"
-                  :disabled="settingsStore.isCheckingConnection || settingsStore.loginPending || settingsStore.signingOut || settingsStore.reusingHostLogin"
-                  @click="handleRecheckConnection"
-                >
-                  <RefreshCw
-                    :size="13"
-                    :stroke-width="1.75"
-                    :class="settingsStore.isCheckingConnection ? 'animate-spin' : ''"
-                  />
-                  {{ settingsStore.isCheckingConnection ? '检测中…' : '重新检测' }}
-                </Button>
-              </div>
-            </div>
-
-            <p class="text-xs text-[var(--text-secondary)]">
-              {{ settingsStore.capabilities?.connection_message || '点击「重新检测」核验本地 Codex 与 ACP 适配器状态。' }}
-            </p>
-            <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--text-muted)]">
-              <span v-if="settingsStore.capabilities?.auth_account">
-                账号：{{ settingsStore.capabilities.auth_account }}
-              </span>
-              <span v-if="settingsStore.capabilities?.checked_at">
-                上次检测：{{ formatDateTime(settingsStore.capabilities.checked_at) }}
-              </span>
-              <span>
-                {{
-                  settingsStore.capabilities?.auth_mode === 'reuse'
-                    ? '当前直接使用本机 Codex CLI 凭据，退出仅断开本应用'
-                    : 'CurioTree 独立保存登录状态，退出仅影响本应用'
-                }}
-              </span>
-            </div>
-          </div>
-
-          <div class="space-y-3">
-            <div class="space-y-1">
-              <label class="block text-xs font-medium text-[var(--text-secondary)]">
-                Codex 程序路径
-              </label>
-              <Input
-                v-model="codexPathInput"
-                placeholder="例如 /usr/local/bin/codex"
-              />
-            </div>
-
-            <div class="space-y-1">
-              <label class="block text-xs font-medium text-[var(--text-secondary)]">
-                ACP 适配器路径 / 命令
-              </label>
-              <Input
-                v-model="acpPathInput"
-                placeholder="例如 npx @agentclientprotocol/codex-acp"
-              />
-            </div>
-
-            <div class="flex justify-end">
-              <Button
-                size="sm"
-                :disabled="settingsStore.isSavingSettings"
-                @click="handleSavePaths"
-              >
-                <Save :size="14" :stroke-width="1.75" />
-                保存路径
-              </Button>
-            </div>
-          </div>
-        </section>
+        <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
+        <KeepAlive>
+          <component :is="activeHarnessTab.panel" v-if="activeHarnessTab" />
+        </KeepAlive>
 
         <!-- 5. 局域网访问 -->
-        <section v-else-if="activeTab === 'network'" class="space-y-4">
+        <section v-if="activeTab === 'network'" class="space-y-4">
           <div class="flex items-start justify-between gap-4">
             <div class="space-y-1">
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">开放局域网访问</h3>

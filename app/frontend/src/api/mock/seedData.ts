@@ -191,6 +191,7 @@ const NATIVE_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
 
 export function createDefaultCapabilities(): CapabilitiesResponse {
   return {
+    harness_id: 'codex',
     connection_status: 'connected',
     connection_message: '本地 Codex ACP 适配器连接正常',
     auth_status: 'authenticated',
@@ -298,6 +299,7 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
 
 export function createDefaultGlobalSettings(): GlobalSettings {
   return {
+    hidden_models: [],
     model: 'gpt-6-luna',
     effort: 'low',
     auxiliary_model: null,

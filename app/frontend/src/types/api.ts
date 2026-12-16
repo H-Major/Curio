@@ -11,6 +11,8 @@ export type ApiErrorCode =
   | 'INVALID_ANCHOR'
   | 'INPUT_TOO_LONG'
   | 'UNSUPPORTED_EFFORT'
+  | 'HARNESS_UNAVAILABLE'
+  | 'MODEL_VISIBILITY_CONFLICT'
   | 'MODEL_UNAVAILABLE'
   | 'LOGOUT_FAILED'
   | 'CODEX_UNREACHABLE'
@@ -98,6 +100,7 @@ export interface TreeDetail {
 }
 
 export interface CreateTreeRequest {
+  harness_id?: string;
   title: string;
 }
 
@@ -264,6 +267,7 @@ export interface VersionLookupResponse {
 }
 
 export interface CreateChildBranchRequest {
+  harness_id?: string;
   revision: number;
   title: string;
   anchor: AnchorInput;
@@ -349,6 +353,7 @@ export interface ApprovalReplyResponse {
 export type ResponseVerbosity = 'concise' | 'balanced' | 'detailed';
 
 export interface GlobalSettings {
+  hidden_models: string[];
   auxiliary_model: string | null;
   auxiliary_effort: string | null;
   model: string | null;
@@ -484,6 +489,7 @@ export interface ModelCapability {
 }
 
 export interface CapabilitiesResponse {
+  harness_id: string;
   connection_status: 'connected' | 'disconnected' | 'error';
   connection_message: string | null;
   auth_status: 'authenticated' | 'unauthenticated' | 'unknown';

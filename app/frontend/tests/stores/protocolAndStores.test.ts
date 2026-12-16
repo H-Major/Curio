@@ -1,4 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils';
+import CodexModelSettings from '@/components/modals/CodexModelSettings.vue';
+import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import AuxiliaryModelSettings from '@/components/modals/AuxiliaryModelSettings.vue';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -257,6 +259,85 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     await settingsStore.restoreBackup(backup.id);
     await treeStore.fetchTrees();
     expect(treeStore.trees.length).toBe(initialCount);
+  });
+
+  it('默认全选，保护已保存和正在选择的组合，隐藏项跨入口、重载及备份恢复生效', async () => {
+    const settings = useSettingsStore();
+    await settings.init();
+    const panel = mount(CodexModelSettings);
+    const checkbox = (id: string) => panel.get<HTMLInputElement>(`[data-testid="model-visible-${id}"]`);
+    const main = 'gpt-6-luna';
+    const alternate = 'gpt-5.4';
+    const fixed = 'codex-mini-fast';
+    expect(panel.findAll('input:checked')).toHaveLength(settings.allModels.length);
+    expect(checkbox(main).element.disabled).toBe(true);
+    await settings.patchGlobalSettings({ auxiliary_model: fixed, auxiliary_effort: null });
+    expect(checkbox(fixed).element.disabled).toBe(true);
+    await expect(settings.setModelVisible(fixed, false)).rejects.toMatchObject({
+      code: 'MODEL_VISIBILITY_CONFLICT',
+    });
+    await panel.get('[data-testid="model-picker-trigger"]').trigger('click');
+    await panel.get(`[data-testid="model-option-${alternate}"]`).trigger('click');
+    expect(settings.hasEffortMismatch).toBe(true);
+    expect(checkbox(main).element.disabled).toBe(true);
+    expect(checkbox(alternate).element.disabled).toBe(true);
+    await checkbox('gpt-legacy-offline').setValue(false);
+    await flushPromises();
+    expect(settings.globalSettings.model).toBe(alternate);
+    expect(settings.hasEffortMismatch).toBe(true);
+    await panel.get('[data-testid="effort-picker-trigger"]').trigger('click');
+    await panel.get('[data-testid="effort-option-medium"]').trigger('click');
+    await flushPromises();
+    expect(checkbox(main).element.disabled).toBe(false);
+    await checkbox(main).setValue(false);
+    await flushPromises();
+    expect(settings.availableModels.map((m) => m.id)).toEqual([alternate, fixed]);
+    await expect(settings.useHarnessDefaultCombo()).rejects.toThrow('勾选');
+    const backup = await settings.createBackup();
+    await settings.resetGlobalSettingsToDefault();
+    expect(settings.globalSettings.model).toBe(alternate);
+    expect(checkbox(fixed).element.disabled).toBe(false);
+    await checkbox(main).setValue(true);
+    await flushPromises();
+    expect(settings.isModelHidden(main)).toBe(false);
+    await settings.restoreBackup(backup.id);
+    expect(settings.globalSettings).toMatchObject({
+      model: alternate,
+      effort: 'medium',
+      auxiliary_model: fixed,
+    });
+    await settings.init();
+    expect(checkbox(main).element.checked).toBe(false);
+    const auxiliary = mount(AuxiliaryModelSettings);
+    const stale = mount(ModelEffortPicker, { props: { model: main, effort: 'low' } });
+    expect(stale.get('[data-testid="model-picker-trigger"]').text()).toBe('请重选模型');
+    expect(stale.get('[data-testid="effort-picker-trigger"]').attributes('disabled')).toBeDefined();
+    for (const wrapper of [panel, auxiliary, stale]) {
+      await wrapper.get('[data-testid="model-picker-trigger"]').trigger('click');
+      expect(wrapper.find(`[data-testid="model-option-${main}"]`).exists()).toBe(false);
+      expect(wrapper.find(`[data-testid="model-option-${alternate}"]`).exists()).toBe(true);
+      wrapper.unmount();
+    }
+  });
+
+  it('保留首次预选，默认显示新发现的模型', async () => {
+    const settings = useSettingsStore();
+    mockServer.state.settings.model = null;
+    mockServer.state.settings.effort = null;
+    await settings.init();
+    await settings.setModelVisible('gpt-5.4', false);
+    expect(settings.globalSettings).toMatchObject({
+      model: 'gpt-6-luna',
+      effort: 'low',
+      first_use_confirmed: false,
+    });
+    mockServer.state.capabilities.models.push({
+      ...mockServer.state.capabilities.models[0],
+      id: 'new-model',
+    });
+    await settings.recheckConnection();
+    expect(settings.availableModels.some((model) => model.id === 'new-model')).toBe(true);
+    expect(settings.isModelHidden('gpt-5.4')).toBe(true);
   });
 
   it('独立保存辅助模型和有效档位，切换固定档及恢复默认时清空强度', async () => {
