@@ -15,7 +15,7 @@
   <p>
     <a href="#quick-start">Quick Start</a> ·
     <a href="#features">Features</a> ·
-    <a href="版本更新.md">Changelog (Chinese)</a> ·
+    <a href="CHANGELOG.md">Changelog (Chinese)</a> ·
     <a href="#faq">FAQ</a> ·
     <a href="#documentation">Documentation</a> ·
     <a href="#contributing">Contributing</a>
