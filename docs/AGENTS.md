@@ -14,7 +14,7 @@
 | 文件、上传、Esc 关闭草稿 | [文件 PRD](产品设计/文件处理PRD.md)、[UI §4.9](系统设计/UI设计规范.md#49-文件处理)、[前端 §6](系统设计/前端架构设计.md#6-文件处理架构设计)、[接口 §6.2](系统设计/接口设计.md#62-草稿作用域与恢复) | [分支 Store](../app/frontend/src/stores/branch.ts)、[草稿](../app/backend/src/drafts.py)，FE-FP-01～13，先核对[待决差异](docs-for-agents/开发计划.md#待决差异) |
 | 附件读取、授权与备份 | [后端 §6](系统设计/后端架构设计.md#6-文件处理)、[数据库 §5](系统设计/数据库设计.md#5-文件处理)、[接口 §6](系统设计/接口设计.md#6-文件处理) | [读取代理](../app/backend/src/reader_broker.py)、[备份](../app/backend/src/maintenance.py)，FP-01～09、T07、T17 |
 | 全景图 | [全景图 PRD](产品设计/全景图PRD.md)、[预览接口](系统设计/接口设计.md#全景图预览)、[UI](系统设计/UI设计规范.md) §4.8 | [布局](../app/frontend/src/engine/panoramaLayout.ts)、[预览](../app/backend/src/preview.py)，PN 系列、T09 |
-| Harness、会话与 OpenCode 评估 | [上下文管理](系统设计/专题设计/上下文管理.md)、[Harness 接入](系统设计/专题设计/Harness接入与会话管理.md)、[验证索引](技术验证/验证状态索引.md) | [AgentProvider](../app/backend/src/providers.py)，按适配器复核 T01、T02、T12～15。OpenCode 仅为候选 |
+| Harness、会话与 OpenCode 评估 | [上下文管理](系统设计/专题设计/上下文管理.md)、[Harness 接入](系统设计/专题设计/Harness接入与会话管理.md)、[验证索引](技术验证/验证状态索引.md) | [AgentProvider](../app/backend/src/providers.py)，按适配器复核 T01、T02、T12～15。[OpenCode 接入与设置](系统设计/专题设计/OpenCode接入与设置.md)需求已确认，待实施，验收 AC-21b、OC-01～06 |
 | 节点绑定 Harness 与跨节点上下文 | [专项 PRD](产品设计/Harness无关的上下文管理PRD.md) · [上下文设计](系统设计/专题设计/上下文管理.md) | HB-01～14、AC-09、AC-13、AC-21a、AC-22、AC-29，交互和迁移见专项 PRD §2～3 |
 
 ## 冲突与维护
