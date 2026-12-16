@@ -54,6 +54,36 @@ describe('UI design spec self-check compliance', () => {
     setActivePinia(createPinia());
   });
 
+  it('UsageBar follows window support across quota updates and preserves real zero', async () => {
+    const store = useUsageStore();
+    const wrapper = mount(UsageBar, { props: { showContext: false, stacked: true } });
+    async function update(seq: number, five_hour: boolean, percent: number | null) {
+      store.applyUsageSnapshot({
+        branch_id: 'b',
+        generation: 1,
+        context: { seq, remaining_percent: null },
+        quota: {
+          pool_id: 'another-harness',
+          seq,
+          supported_usage_fields: { context: true, five_hour, week: true },
+          five_hour_percent: percent,
+          week_percent: 75,
+        },
+      });
+      await nextTick();
+    }
+    await update(2, false, null);
+    await update(1, true, 87);
+    expect(wrapper.find('[data-testid="usage-item-five_hour"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="usage-item-week"]').text()).toContain('75%');
+    await update(3, true, null);
+    expect(wrapper.get('[data-testid="usage-item-five_hour"]').text()).toContain('暂不可用');
+    await update(4, true, 0);
+    expect(wrapper.get('[data-testid="usage-item-five_hour"]').text()).toContain('0%');
+    await update(5, false, 10);
+    expect(wrapper.find('[data-testid="usage-item-five_hour"]').exists()).toBe(false);
+  });
+
   it('UsageBar renders normal, <20% warning, <10% danger, 0%, and null 暂不可用 states accurately', async () => {
     const usageStore = useUsageStore();
     usageStore.applyUsageSnapshot({

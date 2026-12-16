@@ -96,6 +96,7 @@ class Sessions:
     def update_quota(self, pool, h, w):
         self.quota = {
             "pool_id": pool,
+            "supported_usage_fields": dict(self.provider.caps["supported_usage_fields"]),
             "seq": self.quota["seq"] + 1,
             "five_hour_percent": h,
             "week_percent": w,

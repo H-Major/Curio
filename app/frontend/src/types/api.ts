@@ -511,6 +511,7 @@ export interface ContextUsage {
 }
 
 export interface QuotaUsage {
+  supported_usage_fields?: CapabilitiesResponse['supported_usage_fields'] | null;
   pool_id: string;
   seq: number;
   five_hour_percent: number | null;

@@ -69,12 +69,12 @@ async function handleConfirmFirstUse() {
       class="shrink-0 space-y-2 border-t border-[var(--border-default)]/80 px-2.5 pt-2.5 pb-2"
     >
       <!-- 1. 5h 与 Week 剩余额度 -->
-      <div
+      <UsageBar
+        :show-context="false"
+        stacked
         data-testid="sidebar-usage-section"
         class="rounded-[var(--radius-md)] border border-[var(--border-default)]/70 bg-[var(--bg-canvas)]/70 px-2.5 py-2"
-      >
-        <UsageBar :show-context="false" stacked />
-      </div>
+      />
 
       <!-- 2. 模型及思考强度设置 -->
       <div data-testid="sidebar-model-effort-section" class="space-y-1.5">

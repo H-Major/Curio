@@ -1144,6 +1144,7 @@ export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageS
     },
     quota: {
       pool_id: state.quota.pool_id,
+      supported_usage_fields: { ...state.capabilities.supported_usage_fields },
       seq: state.quota.seq,
       five_hour_percent: state.quota.five_hour_percent,
       week_percent: state.quota.week_percent,

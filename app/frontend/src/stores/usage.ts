@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient } from '@/api/transport';
-import type { UsageSnapshot } from '@/types/api';
+import type { QuotaUsage, UsageSnapshot } from '@/types/api';
 
 interface BranchContextEntry {
   last_remaining_percent?: number | null;
@@ -10,12 +10,7 @@ interface BranchContextEntry {
   remaining_percent: number | null;
 }
 
-interface QuotaPoolState {
-  pool_id: string | null;
-  seq: number;
-  five_hour_percent: number | null;
-  week_percent: number | null;
-}
+type QuotaPoolState = Omit<QuotaUsage, 'pool_id'> & { pool_id: string | null };
 
 export const useUsageStore = defineStore('usage', () => {
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
@@ -48,12 +43,7 @@ export const useUsageStore = defineStore('usage', () => {
       snapshot.quota.pool_id !== quota.value.pool_id ||
       snapshot.quota.seq >= quota.value.seq
     ) {
-      quota.value = {
-        pool_id: snapshot.quota.pool_id,
-        seq: snapshot.quota.seq,
-        five_hour_percent: snapshot.quota.five_hour_percent,
-        week_percent: snapshot.quota.week_percent,
-      };
+      quota.value = { ...snapshot.quota };
     }
   }
 

@@ -70,35 +70,52 @@ def environment(home, search, codex, auth: Path):
     )
 
 
-def readings(data):
-    pool = next((x for x in data.get("pools", []) if x.get("poolId") == "codex"), {})
+WINDOW_FIELDS = {"PT5H": "five_hour", "P7D": "week"}
+
+
+def quota_meters(data):
+    pools = data.get("pools") if isinstance(data, dict) else None
+    if not isinstance(pools, list):
+        return []
+    for pool in pools:
+        if not isinstance(pool, dict) or pool.get("poolId") != "codex":
+            continue
+        meters = pool.get("meters")
+        if pool.get("state") in ("available", "exhausted") and isinstance(meters, list):
+            return meters
+    return []
+
+
+def readings(meters):
     values = {}
     now = datetime.now(UTC)
-    if pool.get("state") == "available":
-        for meter in pool.get("meters", []):
-            used = meter.get("usedPercent")
-            reset = meter.get("resetsAt")
-            try:
-                ttl = (
-                    min(180, (datetime.fromisoformat(reset) - now).total_seconds())
-                    if reset
-                    else 180
-                )
-                if ttl <= 0:
-                    continue
-            except (TypeError, ValueError):
+    for meter in meters:
+        if not isinstance(meter, dict):
+            continue
+        used = meter.get("usedPercent")
+        reset = meter.get("resetsAt")
+        try:
+            ttl = (
+                min(180, (datetime.fromisoformat(reset) - now).total_seconds())
+                if reset
+                else 180
+            )
+            if ttl <= 0:
                 continue
-            if (
-                type(used) in (int, float)
-                and 0 <= used <= 100
-                and meter.get("window") in ("PT5H", "P7D")
-            ):
-                values[meter["window"]] = (100 - used, ttl)
+        except (TypeError, ValueError):
+            continue
+        if (
+            isinstance(used, (int, float))
+            and not isinstance(used, bool)
+            and 0 <= used <= 100
+            and meter.get("window") in tuple(WINDOW_FIELDS)
+        ):
+            values[meter["window"]] = (100 - used, ttl)
     return values
 
 
 def quota(data):
-    values = {k: v for k, (v, _) in readings(data).items()}
+    values = {k: v for k, (v, _) in readings(quota_meters(data)).items()}
     return "codex", values.get("PT5H"), values.get("P7D")
 
 
@@ -304,15 +321,40 @@ class CodexAcpProvider(AgentProvider):
         self.auth_revision = None
         self.quota_epoch = 0
         self.meters = {}
+        self.quota_windows = None
         self.expiry = None
         self.next_refresh = 0
         self.refresh_lock = asyncio.Lock()
 
-    def publish_quota(self, data):
+    def sync_usage_fields(self):
+        if self.quota_windows is not None:
+            self.caps["supported_usage_fields"].update(
+                {
+                    field: key in self.quota_windows
+                    for key, field in WINDOW_FIELDS.items()
+                }
+            )
+
+    def publish_quota(self, data, *, complete=False):
         loop = asyncio.get_running_loop()
-        fresh = readings(data)
-        if not fresh:
+        meters = quota_meters(data)
+        fresh = readings(meters)
+        declared = {
+            m["window"]
+            for m in meters
+            if isinstance(m, dict) and m.get("window") in tuple(WINDOW_FIELDS)
+        }
+        if not declared:
             return
+        # Only a full, well-formed status can remove a window. Pushes may be partial.
+        if complete and all(
+            isinstance(m, dict) and isinstance(m.get("window"), str) for m in meters
+        ):
+            self.quota_windows = declared
+            self.meters = {k: v for k, v in self.meters.items() if k in declared}
+        elif self.quota_windows is not None:
+            self.quota_windows.update(declared)
+        self.sync_usage_fields()
         self.quota_epoch += 1
         for key, (value, ttl) in fresh.items():
             self.meters[key] = (value, loop.time() + ttl)
@@ -328,7 +370,7 @@ class CodexAcpProvider(AgentProvider):
             deadline = min(end for _, end in self.meters.values())
             self.expiry = loop.call_at(deadline, self.broadcast_quota)
         self.on_quota(
-            "codex", *(self.meters.get(key, (None,))[0] for key in ("PT5H", "P7D"))
+            "codex", *(self.meters.get(key, (None,))[0] for key in WINDOW_FIELDS)
         )
 
     def rotation_due(self, *, force=False):
@@ -509,6 +551,7 @@ class CodexAcpProvider(AgentProvider):
                     files=files_cap,
                     model_files=model_files,
                 )
+                self.sync_usage_fields()
                 await self.refresh()
         except Exception as exc:  # noqa: BLE001 - sanitize SDK and transport failures
             if auth_rejected(exc):
@@ -607,8 +650,8 @@ class CodexAcpProvider(AgentProvider):
                     c.conn._conn.send_request("quota/status", {}), 6
                 )
                 if epoch == self.quota_epoch:
-                    self.publish_quota(data)
-                if len(self.meters) == 2:
+                    self.publish_quota(data, complete=True)
+                if self.quota_windows and self.quota_windows <= self.meters.keys():
                     self.next_refresh = loop.time() + 30
             except Exception as exc:  # noqa: BLE001 - retain unexpired readings
                 # Refresh outside the quota lock on the next idle pass.
@@ -697,6 +740,8 @@ class CodexAcpProvider(AgentProvider):
         self.quota_epoch += 1
         self.next_refresh = 0
         self.meters.clear()
+        self.quota_windows = None
+        self.caps["supported_usage_fields"].update(dict.fromkeys(WINDOW_FIELDS.values(), True))
         self.broadcast_quota()
         self.clients.clear()
         self.bindings.clear()

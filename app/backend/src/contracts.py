@@ -497,6 +497,7 @@ class ContextUsage(Contract):
 
 
 class QuotaUsage(Contract):
+    supported_usage_fields: UsageFields | None = None
     pool_id: str
     seq: int
     five_hour_percent: float | None

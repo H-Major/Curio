@@ -181,3 +181,40 @@ async def test_quota_refresh_coalesces_and_preserves_valid_meters():
     assert events[-1] == ("codex", 80, None)
     await provider.close()
     assert events[-1] == ("codex", None, None)
+
+
+async def test_quota_windows_follow_status_not_plan_or_reading():
+    from codex import CodexAcpProvider
+    from contracts import QuotaUsage
+    from sessions import Sessions
+
+    provider = CodexAcpProvider()
+    sessions = Sessions(provider, lambda _: None)
+    week = {"window": "P7D", "usedPercent": 10}
+    hours = {"window": "PT5H", "usedPercent": 100}
+    pool = {"poolId": "codex", "state": "available", "meters": [week]}
+    data = {"pools": [pool]}
+    provider.publish_quota(data, complete=True)
+    quota = QuotaUsage.model_validate(sessions.quota)
+    assert quota.supported_usage_fields and not quota.supported_usage_fields.five_hour
+    assert quota.week_percent == 90
+    assert not provider.caps["supported_usage_fields"]["five_hour"]
+    pool["state"] = "unavailable"
+    provider.publish_quota(data, complete=True)
+    assert not provider.caps["supported_usage_fields"]["five_hour"]
+    pool.update(state="exhausted", meters=[hours])
+    provider.publish_quota(data)
+    assert sessions.quota["five_hour_percent"] == 0
+    assert sessions.quota["week_percent"] == 90
+    assert sessions.quota["supported_usage_fields"]["five_hour"]
+    pool.update(state="available", meters=[week, {"window": "PT5H"}])
+    provider.publish_quota(data, complete=True)
+    provider.meters["PT5H"] = (0, 0)
+    provider.broadcast_quota()
+    assert sessions.quota["five_hour_percent"] is None
+    assert sessions.quota["supported_usage_fields"]["five_hour"]
+    pool["meters"] = [week]
+    provider.publish_quota(data, complete=True)
+    assert not sessions.quota["supported_usage_fields"]["five_hour"]
+    await provider.close()
+    assert provider.quota_windows is None

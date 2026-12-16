@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useUsageStore } from '@/stores';
+import { useSettingsStore, useUsageStore } from '@/stores';
 
 const props = withDefaults(
   defineProps<{
@@ -16,6 +16,7 @@ const props = withDefaults(
 );
 
 const usageStore = useUsageStore();
+const settingsStore = useSettingsStore();
 
 interface UsageMetric {
   key: 'context' | 'five_hour' | 'week';
@@ -44,7 +45,8 @@ const metrics = computed<UsageMetric[]>(() => {
       percent: usageStore.quota.week_percent,
     },
   );
-  return list;
+  const fields = usageStore.quota.supported_usage_fields ?? settingsStore.capabilities?.supported_usage_fields;
+  return list.filter(({ key }) => fields?.[key] !== false);
 });
 
 type UsageLevel = 'unavailable' | 'danger' | 'warning' | 'caution' | 'normal';
@@ -76,6 +78,7 @@ function textColorClass(level: UsageLevel): string {
 
 <template>
   <div
+    v-if="metrics.length"
     :class="
       stacked
         ? 'flex flex-col gap-2 text-[11px] leading-none'

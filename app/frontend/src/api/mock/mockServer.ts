@@ -874,6 +874,7 @@ export class MockCurioServer {
       },
       quota: {
         pool_id: this.state.quota.pool_id,
+        supported_usage_fields: { ...this.state.capabilities.supported_usage_fields },
         seq: this.state.quota.seq,
         five_hour_percent: this.state.quota.five_hour_percent,
         week_percent: this.state.quota.week_percent,
