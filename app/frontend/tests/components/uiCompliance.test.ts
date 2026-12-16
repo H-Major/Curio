@@ -32,7 +32,7 @@ import {
   playLayerSlideTransition,
   resolveLayerTransitionDirection,
 } from '@/lib/layerTransition';
-import { useBranchStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
+import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
 function makeNode(id: string, title: string, depth: number, parentId: string | null): BranchNodeSummary {
@@ -355,7 +355,7 @@ describe('UI design spec self-check compliance', () => {
 
   it('submits the active Harness on tree creation and hides the picker on rename', async () => {
     const mock = new MockCurioServer({ persist: false });
-    const create = vi.spyOn(mock.api, 'createTree');
+    const create = vi.spyOn(mock.api, 'catalog');
     setTransportForTest({ api: mock.api, ws: mock.ws });
     const component = { template: '<div />' };
     const router = createRouter({
@@ -380,13 +380,84 @@ describe('UI design spec self-check compliance', () => {
       await body.get('form input').setValue('根分支');
       await body.get('form').trigger('submit');
       await flushPromises();
-      expect(create).toHaveBeenCalledWith({ title: '根分支', harness_id: 'codex' });
-      sidebar.vm.$emit('rename-tree', 'tree-id', '根分支');
+      expect(create).toHaveBeenCalledWith(
+        {
+          kind: 'create_tree',
+          body: { project_id: 'default', title: '根分支', harness_id: 'codex' },
+        },
+        expect.anything(),
+      );
+      sidebar.vm.$emit('rename-branch', useTreeStore().trees[0].root);
       await nextTick();
       expect(body.find('[aria-label="重命名学习树"]').exists()).toBe(true);
       expect(body.find(picker).exists()).toBe(false);
     } finally {
       wrapper.unmount();
+      setTransportForTest(null);
+    }
+  });
+
+  it('expands a sidebar destination and toggles the current root or branch without navigating', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest(mock);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          name: 'branch',
+          path: '/trees/:treeId/branches/:branchId',
+          component: { template: '<div />' },
+        },
+      ],
+    });
+    await router.push('/trees/tree-raft/branches/b-raft-root');
+    const wrapper = mount(App, { global: { plugins: [router] } });
+    const row = (id: string) => wrapper.find('#branch-row-' + id);
+    const title = (id: string) => row(id).get('button:not([aria-label])');
+    const click = async (id: string) => {
+      await title(id).trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.params.branchId).toBe(id);
+      expect(title(id).attributes('aria-current')).toBe('page');
+    };
+    try {
+      await flushPromises();
+      const push = vi.spyOn(router, 'push');
+      await row('b-raft-root').get('[aria-label="展开子分支"]').trigger('click');
+      await row('b-root').get('[draggable]').trigger('click');
+      expect(push).not.toHaveBeenCalled();
+      expect(row('b-tco').exists()).toBe(false);
+
+      await click('b-root');
+      expect(router.currentRoute.value.params.treeId).toBe('tree-recursion');
+      expect(row('b-tco').exists()).toBe(true);
+      await row('b-tco').get('[aria-label="折叠子分支"]').trigger('click');
+      expect(row('b-stack').exists()).toBe(false);
+      await click('b-tco');
+      expect(row('b-stack').exists()).toBe(true);
+      await click('b-tco');
+      expect(row('b-stack').exists()).toBe(false);
+      await click('b-tco');
+      expect(row('b-stack').exists()).toBe(true);
+      await click('b-tco');
+      expect(row('b-stack').exists()).toBe(false);
+      expect(push).toHaveBeenCalledTimes(2);
+
+      await click('b-root');
+      expect(row('b-tco').exists()).toBe(true);
+      await click('b-root');
+      expect(row('b-tco').exists()).toBe(false);
+      await click('b-root');
+      expect(row('b-tco').exists()).toBe(true);
+      expect(push).toHaveBeenCalledTimes(3);
+      expect(row('b-tco').get('[aria-expanded]').attributes('aria-expanded')).toBe('false');
+      await click('b-raft-election');
+      await click('b-raft-election');
+      expect(push).toHaveBeenCalledTimes(4);
+      expect(row('b-tco').exists()).toBe(true);
+    } finally {
+      wrapper.unmount();
+      mock.clearAllTimers();
       setTransportForTest(null);
     }
   });
@@ -1021,34 +1092,34 @@ describe('sidebar minimum width and floating tooltip', () => {
     wrapper2.unmount();
   });
 
-  it('TreeSelector keeps switcher flexible and prevents + / ... buttons from shrinking or overflowing', () => {
-    const treeStore = useTreeStore();
-    treeStore.trees = [
+  it('TreeSelector keeps the project row flexible and only + in the second row', () => {
+    const directory = useProjectStore();
+    directory.projects = [
       {
-        id: 't1',
-        title: '这是一个非常非常长的学习树标题用于验证不会挤压按钮',
-        root_branch_id: 'b1',
-        revision: 1,
-        branch_count: 3,
-        created_at: '2026-12-14T00:00:00.000Z',
-        updated_at: '2026-12-14T00:00:00.000Z',
+        id: 'p1',
+        title: '非常长的项目名称'.repeat(12),
+        state: 'active',
+        tree_count: 0,
+        branch_count: 0,
+        created_at: '',
+        updated_at: '',
+        archived_at: null,
       },
     ];
-    treeStore.currentTreeId = 't1';
-
+    directory.currentId = 'p1';
     const wrapper = mount(TreeSelector);
     const switcherRow = wrapper.get('[data-testid="tree-switcher-row"]');
     const actionsRow = wrapper.get('[data-testid="tree-actions-row"]');
     const createBtn = actionsRow.get('button[aria-label="新建学习树"]');
-    const moreBtn = actionsRow.get('button[aria-label="学习树操作"]');
-    expect(switcherRow.find('button[aria-label="切换学习树"]').exists()).toBe(true);
+    expect(actionsRow.findAll('button')).toHaveLength(1);
+    expect(switcherRow.find('button[aria-label="切换项目"]').exists()).toBe(true);
     expect(switcherRow.find('button[aria-label="新建学习树"]').exists()).toBe(false);
     expect(createBtn.classes()).toContain('shrink-0');
-    expect(moreBtn.classes()).toContain('shrink-0');
+
     expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
 
-    // 学习树选择器独占一行且允许收缩截断
-    const switcherWrapper = switcherRow.get('button[aria-label="切换学习树"]').element.parentElement
+    // 项目选择器独占一行且允许收缩截断
+    const switcherWrapper = switcherRow.get('button[aria-label="切换项目"]').element.parentElement
       ?.parentElement;
     expect(switcherWrapper?.className).toContain('min-w-0');
     expect(switcherWrapper?.className).toContain('flex-1');
@@ -1104,9 +1175,17 @@ describe('sidebar minimum width and floating tooltip', () => {
     host.remove();
   });
 
-  it('Composer stays compact when idle and expands on click/focus or non-empty draft', async () => {
+  it('Composer stays compact when idle and expands on click/focus or non-empty draft', async ({ onTestFinished }) => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest(mock);
+    const branches = useBranchStore();
+    onTestFinished(() => {
+      branches.resetAll();
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    });
     const wrapper = mount(Composer, {
-      props: { branchId: 'b-composer-test' },
+      props: { branchId: 'b-root' },
     });
 
     // 初始未点击且无草稿：收起为单行紧凑悬浮胶囊

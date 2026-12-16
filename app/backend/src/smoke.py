@@ -24,8 +24,19 @@ if __name__ == "__main__":
             client.patch(
                 "settings", json=dict(**combo, first_use_confirmed=True)
             ).raise_for_status()
+            catalog = client.get("projects").raise_for_status().json()
+            client.headers.update(
+                {
+                    "X-Library-Id": catalog["library_id"],
+                    "X-Catalog-Revision": str(catalog["catalog_revision"]),
+                }
+            )
             b = (
-                client.post("trees", json={"title": "Smoke"})
+                client.post(
+                    "trees",
+                    json={"title": "Smoke", "project_id": catalog["projects"][0]["id"]},
+                    headers={"Idempotency-Key": uid()},
+                )
                 .raise_for_status()
                 .json()["root_branch"]["id"]
             )

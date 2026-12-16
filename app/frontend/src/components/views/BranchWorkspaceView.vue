@@ -204,7 +204,9 @@ async function loadParentBranch(targetParentId: string) {
       setCurrent: false,
     });
   } catch (err) {
-    parentLoadError.value = err instanceof Error ? err.message : '加载上一层分支失败';
+    if (parentBranchId.value === targetParentId) {
+      parentLoadError.value = err instanceof Error ? err.message : '加载上一层分支失败';
+    }
   }
 }
 
@@ -217,7 +219,8 @@ async function syncRouteTarget(treeId: string, branchId: string) {
     if (treeStore.currentTreeId !== treeId || !treeStore.treeDetailsById[treeId]) {
       await treeStore.loadTree(treeId);
     }
-    if (!treeStore.hasBranch(branchId)) {
+    if (props.treeId !== treeId || props.branchId !== branchId) return;
+    if (!treeStore.treeDetailsById[treeId]?.branches.some((b) => b.id === branchId)) {
       const fallbackRoot = treeStore.treeDetailsById[treeId]?.root_branch_id;
       if (fallbackRoot && fallbackRoot !== branchId) {
         await router.replace({
@@ -232,17 +235,8 @@ async function syncRouteTarget(treeId: string, branchId: string) {
     treeStore.expandAncestors(branchId);
     await branchStore.loadBranch(branchId, { setCurrent: true });
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '加载分支失败';
-    // 若树或分支不存在则回退到首页
-    if (treeStore.trees.length > 0) {
-      const first = treeStore.trees[0];
-      if (first.id !== treeId) {
-        await router.replace({
-          name: 'branch',
-          params: { treeId: first.id, branchId: first.root_branch_id },
-        });
-        return;
-      }
+    if (props.treeId === treeId && props.branchId === branchId) {
+      loadError.value = err instanceof Error ? err.message : '加载分支失败';
     }
   }
 }

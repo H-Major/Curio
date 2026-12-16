@@ -7,6 +7,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/components/views/EmptyWorkspaceView.vue'),
   },
   {
+    path: '/projects/:projectId',
+    name: 'project',
+    component: () => import('@/components/views/EmptyWorkspaceView.vue'),
+  },
+  {
     path: '/trees/:treeId/branches/:branchId',
     name: 'branch',
     component: () => import('@/components/views/BranchWorkspaceView.vue'),

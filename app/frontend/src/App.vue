@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { computed, provide, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import CodexLogin from '@/components/CodexLogin.vue';
-import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
 import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
@@ -10,404 +10,519 @@ import HarnessPicker from '@/components/workspace/HarnessPicker.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
 import PanoramaOverlay from '@/components/panorama/PanoramaOverlay.vue';
+import Dialog from '@/components/ui/Dialog.vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
-import type { BranchNodeSummary } from '@/types/api';
+import {
+  useBranchStore,
+  useRunStore,
+  useSettingsStore,
+  useTreeStore,
+  useUsageStore,
+  useProjectStore,
+} from '@/stores';
+import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api';
+import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
+import { useWorkspace } from '@/composables/useWorkspace';
 
-const route = useRoute();
 const router = useRouter();
-
-const settingsStore = useSettingsStore();
-const treeStore = useTreeStore();
-const branchStore = useBranchStore();
-const runStore = useRunStore();
-const usageStore = useUsageStore();
-
+const settings = useSettingsStore(),
+  trees = useTreeStore(),
+  branches = useBranchStore();
+const projects = useProjectStore(),
+  runs = useRunStore(),
+  usage = useUsageStore();
 const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
-const mobileDrawerOpen = ref(false);
-const settingsOpen = ref(false);
-const panoramaOpen = ref(false);
-
-// 新建/重命名弹窗状态
-const newTreeHarnessId = ref('');
-const renameModal = ref<{
-  open: boolean;
-  mode: 'create-tree' | 'rename-tree' | 'rename-branch';
-  targetId: string;
+const mobileDrawerOpen = ref(false),
+  settingsOpen = ref(false),
+  panoramaOpen = ref(false),
+  startArchived = ref(false);
+const { confirmed, failure, retry } = useWorkspace(
+  () => {
+    panoramaOpen.value = false;
+  },
+  () => {
+    startArchived.value = true;
+    settingsOpen.value = true;
+  },
+);
+const activeTreeId = computed(() => trees.currentTreeId);
+const activeBranchId = computed(() => String(confirmed.value?.params.branchId ?? '') || null);
+const busy = ref(false),
+  harness = ref(''),
+  legacy = ref(''),
+  nameError = ref('');
+const labels = {
+  'create-tree': '新建学习树',
+  'create-project': '添加项目',
+  'rename-tree': '重命名学习树',
+  'rename-project': '重命名项目',
+  'rename-branch': '重命名分支',
+};
+const rename = ref<{
+  mode: keyof typeof labels;
+  id: string;
   title: string;
-  initialValue: string;
-  loading: boolean;
-}>({
-  open: false,
-  mode: 'create-tree',
-  targetId: '',
-  title: '',
-  initialValue: '',
-  loading: false,
+  revision: number;
+} | null>(null);
+const move = ref<{
+  id: string;
+  title: string;
+  from: string;
+  revision: number;
+  version: number;
+} | null>(null);
+const deleting = ref<{ id: string; title: string; count: number; revision: number } | null>(null);
+const exporting = ref<Project | null>(null);
+const impact = ref<Impact | null>(null);
+const archiving = computed(() => impact.value?.action === 'archive_project');
+const impactName = computed(() => (impact.value?.tree_id ? '学习树' : '项目'));
+const impactText = computed(() => {
+  const v = impact.value;
+  if (!v) return '';
+  const subject = v.tree_id
+    ? '项目「' + v.project_title + '」中的学习树「' + v.tree_title + '」'
+    : '项目「' + v.project_title + '」';
+  return (
+    subject +
+    '包含 ' +
+    v.tree_count +
+    ' 棵树、' +
+    v.branch_count +
+    ' 个节点（含根节点）。' +
+    (archiving.value
+      ? '归档将保留内容与已提交的问答，可从设置中恢复。'
+      : '涉及 ' +
+        v.draft_count +
+        ' 份草稿和 ' +
+        v.attachment_count +
+        ' 份附件，将停止 ' +
+        v.active_run_count +
+        ' 个未结束任务。')
+  );
 });
-
-// 级联删除分支 / 删除学习树二次确认弹窗状态
-const deleteConfirm = ref<{
-  open: boolean;
-  mode: 'tree' | 'branch';
-  targetId: string;
-  targetTitle: string;
-  affectedCount: number;
-  loading: boolean;
-}>({
-  open: false,
-  mode: 'branch',
-  targetId: '',
-  targetTitle: '',
-  affectedCount: 0,
-  loading: false,
-});
-
-const activeTreeId = computed<string | null>(() =>
-  typeof route.params.treeId === 'string' ? route.params.treeId : null,
-);
-
-const activeBranchId = computed<string | null>(() =>
-  typeof route.params.branchId === 'string' ? route.params.branchId : null,
-);
-
-const isMobileRef = computed(() => appShellRef.value?.isMobile ?? false);
-const isSidebarCollapsedRef = computed(() => appShellRef.value?.isCollapsed ?? false);
-
-function openSidebar() {
-  appShellRef.value?.expandSidebar();
+function error(e: unknown) {
+  const message = e instanceof Error ? e.message : '操作失败，请重试';
+  pushToast(message, { variant: 'danger' });
+  return message;
 }
-
 function navigateToBranch(treeId: string, branchId: string) {
   mobileDrawerOpen.value = false;
+  if (activeBranchId.value === branchId) trees.expandAncestors(branchId);
   void router.push({ name: 'branch', params: { treeId, branchId } });
 }
-
-function openCreateTreeModal() {
-  newTreeHarnessId.value =
-    settingsStore.globalSettings.last_root_harness_id ?? settingsStore.activeHarnessId;
-  renameModal.value = {
-    open: true,
-    mode: 'create-tree',
-    targetId: '',
-    title: '新建学习树',
-    initialValue: '',
-    loading: false,
-  };
+function selectProject(projectId: string) {
+  mobileDrawerOpen.value = false;
+  if (projects.currentId !== projectId)
+    void router.push({ name: 'project', params: { projectId } });
 }
-
-function openRenameTreeModal(treeId: string, currentTitle: string) {
-  renameModal.value = {
-    open: true,
-    mode: 'rename-tree',
-    targetId: treeId,
-    title: '重命名学习树',
-    initialValue: currentTitle,
-    loading: false,
-  };
+function openName(mode: keyof typeof labels, id = '', title = '', revision = projects.revision) {
+  nameError.value = legacy.value = '';
+  rename.value = { mode, id, title, revision };
+  if (mode === 'create-tree')
+    harness.value = settings.globalSettings.last_root_harness_id ?? settings.activeHarnessId;
+  if (mode === 'rename-tree')
+    void trees
+      .legacyTitles(id)
+      .then((v) => {
+        if (rename.value?.id === id && v.tree_title && v.root_title !== v.tree_title)
+          legacy.value = '迁移前的树名「' + v.tree_title + '」，根标题「' + v.root_title + '」';
+      })
+      .catch(error);
 }
-
-function openRenameBranchModal(branch: BranchNodeSummary) {
-  renameModal.value = {
-    open: true,
-    mode: 'rename-branch',
-    targetId: branch.id,
-    title: '重命名分支',
-    initialValue: branch.title,
-    loading: false,
-  };
+function createTree() {
+  if (projects.currentId) openName('create-tree', projects.currentId);
 }
-
-async function handleRenameOrCreateSubmit(name: string) {
-  renameModal.value.loading = true;
+function renameBranch(node: BranchNodeSummary) {
+  const root = !node.parent_branch_id;
+  openName(
+    root ? 'rename-tree' : 'rename-branch',
+    root ? node.tree_id : node.id,
+    node.title,
+    trees.summaries[node.tree_id].revision,
+  );
+}
+async function saveName(title: string) {
+  const form = rename.value;
+  if (!form || busy.value) return;
+  busy.value = true;
   try {
-    if (renameModal.value.mode === 'create-tree') {
-      const created = await treeStore.createTree(name, newTreeHarnessId.value);
-      settingsStore.globalSettings.last_root_harness_id =
-        created.root_branch.harness_id ?? newTreeHarnessId.value;
-      renameModal.value.open = false;
-      pushToast(`已创建学习树「${created.tree.title}」`, { variant: 'success' });
-      navigateToBranch(created.tree.id, created.root_branch.id);
-    } else if (renameModal.value.mode === 'rename-tree') {
-      await treeStore.renameTree(renameModal.value.targetId, name);
-      renameModal.value.open = false;
-      pushToast('学习树已重命名', { variant: 'success' });
-    } else {
-      await treeStore.renameBranch(renameModal.value.targetId, name);
-      await branchStore.refreshBranchIfLoaded(renameModal.value.targetId);
-      renameModal.value.open = false;
-      pushToast('分支已重命名', { variant: 'success' });
+    switch (form.mode) {
+      case 'create-tree': {
+        const { tree, root_branch } = await trees.createTree(
+          title,
+          harness.value,
+          form.id,
+          form.revision,
+        );
+        settings.globalSettings.last_root_harness_id = root_branch.harness_id ?? harness.value;
+        navigateToBranch(tree.id, root_branch.id);
+        break;
+      }
+      case 'create-project': {
+        const result = await projects.command({ kind: 'create_project', title }, form.revision);
+        if (result.project) selectProject(result.project.id);
+        break;
+      }
+      case 'rename-project':
+        await projects.command({ kind: 'rename_project', id: form.id, title }, form.revision);
+        break;
+      case 'rename-tree':
+        await trees.renameTree(form.id, title, form.revision);
+        if (trees.summaries[form.id])
+          await branches.refreshBranchIfLoaded(trees.summaries[form.id].root_branch_id);
+        break;
+      case 'rename-branch':
+        await trees.renameBranch(form.id, title, form.revision);
+        await branches.refreshBranchIfLoaded(form.id);
     }
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '操作失败，请重试', { variant: 'danger' });
+    rename.value = null;
+  } catch (e) {
+    nameError.value = e instanceof Error ? e.message : '操作失败，请重试';
+    if ((e as { code: string }).code === 'CATALOG_CONFLICT') {
+      await projects.refresh().catch(error);
+      form.revision = projects.revision;
+    }
+    if ((e as { code: string }).code === 'REVISION_CONFLICT') {
+      const tid = form.mode === 'rename-tree' ? form.id : trees.getBranchById(form.id)?.tree_id;
+      if (tid)
+        await trees
+          .loadTree(tid)
+          .then((t) => {
+            form.revision = t.revision;
+          })
+          .catch(error);
+    }
   } finally {
-    renameModal.value.loading = false;
+    busy.value = false;
   }
 }
-
-async function handleExportTree(treeId: string) {
+async function preview(kind: ImpactKind, id: string) {
+  if (busy.value) return;
+  busy.value = true;
   try {
-    const payload = await treeStore.exportTree(treeId);
-    const json = JSON.stringify(payload, null, 2);
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    const current = kind === 'delete_tree' ? activeTreeId.value : projects.currentId;
+    if (id === current) {
+      for (const branch of [branches.currentBranchId, branches.secondaryBranchId]) {
+        if (branch) await branches.flushQuestionDraftSync(branch);
+      }
+    }
+    impact.value = await projects.impact(kind, id);
+  } catch (e) {
+    error(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function confirmImpact() {
+  const view = impact.value;
+  if (!view || busy.value) return;
+  busy.value = true;
+  try {
+    await projects.command({ kind: 'confirm', impact: view });
+    if (
+      (view.tree_id && view.tree_id === activeTreeId.value) ||
+      (!view.tree_id && view.project_id === projects.currentId)
+    )
+      panoramaOpen.value = false;
+    impact.value = null;
+  } catch (e) {
+    error(e);
+    impact.value = null;
+    if (['IMPACT_CHANGED', 'REVISION_CONFLICT'].includes((e as { code: string }).code)) {
+      await projects
+        .impact(view.action, view.tree_id ?? view.project_id)
+        .then((v) => {
+          impact.value = v;
+        })
+        .catch(error);
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+function deleteBranch(node: BranchNodeSummary) {
+  if (!node.parent_branch_id) return void preview('delete_tree', node.tree_id);
+  deleting.value = {
+    id: node.id,
+    title: node.title,
+    count: trees.getDescendantCount(node.id),
+    revision: trees.treeDetailsById[node.tree_id].revision,
+  };
+}
+async function confirmBranch() {
+  const target = deleting.value;
+  if (!target || busy.value) return;
+  busy.value = true;
+  try {
+    const { treeId, parentBranchId, deletedIds } = await trees.deleteBranch(
+      target.id,
+      target.revision,
+    );
+    runs.markBranchesDeleted(deletedIds);
+    branches.removeDeletedBranches(deletedIds);
+    usage.removeBranchContext(deletedIds);
+    if (parentBranchId) {
+      if (activeBranchId.value && deletedIds.includes(activeBranchId.value))
+        await router.replace({ name: 'branch', params: { treeId, branchId: parentBranchId } });
+      await branches.refreshBranchIfLoaded(parentBranchId);
+    }
+  } catch (e) {
+    error(e);
+  } finally {
+    deleting.value = null;
+    busy.value = false;
+  }
+}
+async function moveTree(to: string) {
+  const target = move.value;
+  if (!target || busy.value) return;
+  busy.value = true;
+  try {
+    await projects.command(
+      { kind: 'move_tree', id: target.id, from: target.from, to, revision: target.revision },
+      target.version,
+    );
+  } catch (e) {
+    error(e);
+  } finally {
+    busy.value = false;
+    move.value = null;
+  }
+}
+async function download() {
+  if (!exporting.value || busy.value) return;
+  busy.value = true;
+  try {
+    const project = await projects.exportProject(exporting.value.id);
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(project)], { type: 'application/json;charset=utf-8' }),
+    );
     const link = document.createElement('a');
-    const safeTitle = payload.tree.title.replace(/[\\/:*?"<>|]/g, '_');
     link.href = url;
-    link.download = `curiotree-${safeTitle}-${payload.tree.id}.json`;
-    document.body.appendChild(link);
+    link.download = 'curiotree-project-' + project.project.id + '.json';
     link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    pushToast(`已导出「${payload.tree.title}」JSON 文件`, { variant: 'success' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '导出单树 JSON 失败', { variant: 'danger' });
-  }
-}
-
-function openDeleteTreeConfirm(treeId: string, title: string, branchCount: number) {
-  deleteConfirm.value = {
-    open: true,
-    mode: 'tree',
-    targetId: treeId,
-    targetTitle: title,
-    affectedCount: branchCount,
-    loading: false,
-  };
-}
-
-function openDeleteBranchConfirm(branch: BranchNodeSummary) {
-  const descendantCount = treeStore.getDescendantCount(branch.id);
-  deleteConfirm.value = {
-    open: true,
-    mode: 'branch',
-    targetId: branch.id,
-    targetTitle: branch.title,
-    affectedCount: descendantCount,
-    loading: false,
-  };
-}
-
-async function handleConfirmDelete() {
-  deleteConfirm.value.loading = true;
-  try {
-    if (deleteConfirm.value.mode === 'tree') {
-      const targetTreeId = deleteConfirm.value.targetId;
-      const oldBranches = treeStore.treeDetailsById[targetTreeId]?.branches.map((b) => b.id) ?? [];
-      await treeStore.deleteTree(targetTreeId);
-      runStore.markBranchesDeleted(oldBranches);
-      branchStore.removeDeletedBranches(oldBranches);
-      usageStore.removeBranchContext(oldBranches);
-      deleteConfirm.value.open = false;
-      pushToast(`已删除学习树「${deleteConfirm.value.targetTitle}」`, { variant: 'success' });
-
-      const nextTree = treeStore.trees[0];
-      if (nextTree) {
-        await router.replace({
-          name: 'branch',
-          params: { treeId: nextTree.id, branchId: nextTree.root_branch_id },
-        });
-      } else {
-        await router.replace({ name: 'home' });
-      }
-    } else {
-      const { treeId, parentBranchId, deletedIds } = await treeStore.deleteBranch(
-        deleteConfirm.value.targetId,
-      );
-      runStore.markBranchesDeleted(deletedIds);
-      branchStore.removeDeletedBranches(deletedIds);
-      usageStore.removeBranchContext(deletedIds);
-      if (parentBranchId) {
-        await branchStore.refreshBranchIfLoaded(parentBranchId);
-      }
-      deleteConfirm.value.open = false;
-      pushToast(`已删除分支「${deleteConfirm.value.targetTitle}」及关联子树`, {
-        variant: 'success',
-      });
-
-      // 若当前视图在被删子树内，自动切回被删节点的直接父分支
-      if (activeBranchId.value && deletedIds.includes(activeBranchId.value)) {
-        if (parentBranchId) {
-          await router.replace({
-            name: 'branch',
-            params: { treeId, branchId: parentBranchId },
-          });
-        } else {
-          await router.replace({ name: 'home' });
-        }
-      }
-    }
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '删除失败，请刷新后确认', { variant: 'danger' });
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exporting.value = null;
+  } catch (e) {
+    error(e);
   } finally {
-    deleteConfirm.value.loading = false;
+    busy.value = false;
   }
 }
-
-/**
- * 恢复备份成功后：清空全部 Pinia 缓存、重建 WS 连接、拉取新树列表并重定向路由
- */
-async function handleBackupRestored() {
-  treeStore.resetAll();
-  branchStore.resetAll();
-  usageStore.resetAll();
-  runStore.resetAllAndReconnect();
-
-  const trees = await treeStore.fetchTrees();
-  pushToast('已成功恢复备份并重置本地状态', { variant: 'success' });
-
-  if (trees.length > 0) {
-    await treeStore.loadTree(trees[0].id);
-    await router.replace({
-      name: 'branch',
-      params: { treeId: trees[0].id, branchId: trees[0].root_branch_id },
-    });
-  } else {
-    await router.replace({ name: 'home' });
+const projectAction: CatalogActions['project'] = (action, p) => {
+  if (action === 'create') return openName('create-project');
+  if (!p || busy.value) return;
+  switch (action) {
+    case 'rename':
+      openName('rename-project', p.id, p.title);
+      break;
+    case 'archive':
+      void preview('archive_project', p.id);
+      break;
+    case 'delete':
+      void preview('delete_project', p.id);
+      break;
+    case 'restore':
+      busy.value = true;
+      void projects
+        .command({ kind: 'restore_project', id: p.id })
+        .catch(error)
+        .finally(() => {
+          busy.value = false;
+        });
+      break;
+    case 'export':
+      exporting.value = p;
+      break;
   }
-}
-
+};
+provide(catalogActionsKey, {
+  project: projectAction,
+  selectProject,
+  move(node) {
+    const t = trees.summaries[node.tree_id];
+    move.value = {
+      id: t.id,
+      title: t.title,
+      from: t.project_id,
+      revision: t.revision,
+      version: projects.revision,
+    };
+  },
+});
 provide('workspaceActions', {
-  isMobile: isMobileRef,
-  isSidebarCollapsed: isSidebarCollapsedRef,
-  openSidebar,
+  isMobile: computed(() => appShellRef.value?.isMobile ?? false),
+  isSidebarCollapsed: computed(() => appShellRef.value?.isCollapsed ?? false),
+  openSidebar: () => appShellRef.value?.expandSidebar(),
   openPanorama: () => {
     if (activeTreeId.value) panoramaOpen.value = true;
   },
   closeMobileSidebar: () => {
     mobileDrawerOpen.value = false;
   },
-  openCreateTree: openCreateTreeModal,
+  openCreateTree: createTree,
   navigateToBranch,
 });
-
-async function bootstrapApp() {
-  settingsStore.applyLocalPrefsToDom();
-  runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
-  runStore.initWs();
-
-  try {
-    await Promise.all([settingsStore.init(), treeStore.fetchTrees()]);
-    if (route.name === 'home' && treeStore.trees.length > 0) {
-      const first = treeStore.trees[0];
-      await router.replace({
-        name: 'branch',
-        params: { treeId: first.id, branchId: first.root_branch_id },
-      });
-    }
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '初始化应用数据失败', { variant: 'danger' });
-  }
+function restored() {
+  runs.disposeWs();
+  window.location.replace('/');
 }
-
-onMounted(() => {
-  void bootstrapApp();
-});
-
-onBeforeUnmount(() => {
-  runStore.disposeWs();
-});
+function selectNode(id: string) {
+  const node = trees.getBranchById(id);
+  if (node) navigateToBranch(node.tree_id, id);
+}
 </script>
-
 <template>
   <AppShell ref="appShellRef" v-model:mobile-drawer-open="mobileDrawerOpen">
     <template #sidebar="{ closeMobile }">
       <Sidebar
         :active-branch-id="activeBranchId"
-        @select-tree="
-          (treeId, rootId) => {
-            navigateToBranch(treeId, rootId);
-            closeMobile();
-          }
-        "
-        @create-tree="openCreateTreeModal"
-        @rename-tree="openRenameTreeModal"
-        @export-tree="handleExportTree"
-        @delete-tree="openDeleteTreeConfirm"
-        @select-branch="
-          (branchId) => {
-            if (treeStore.currentTreeId) {
-              navigateToBranch(treeStore.currentTreeId, branchId);
-              closeMobile();
-            }
-          }
-        "
-        @rename-branch="openRenameBranchModal"
-        @delete-branch="openDeleteBranchConfirm"
+        @create-tree="createTree"
+        @select-branch="selectNode"
+        @rename-branch="renameBranch"
+        @delete-branch="deleteBranch"
         @open-settings="
+          startArchived = false;
           settingsOpen = true;
           closeMobile();
         "
       />
     </template>
-
     <template #main>
       <CodexLogin v-if="!settingsOpen" />
-      <div class="min-h-0 flex-1"><RouterView /></div>
+      <div v-if="failure" class="m-auto space-y-3 text-center text-sm text-[var(--text-secondary)]">
+        <p>{{ failure }}</p>
+        <button class="text-[var(--accent-primary)]" @click="retry">重新加载</button>
+      </div>
+      <div v-else-if="confirmed" class="min-h-0 flex-1"><RouterView :route="confirmed" /></div>
+      <p v-else class="m-auto text-xs text-[var(--text-muted)]">正在打开项目…</p>
     </template>
   </AppShell>
-
-  <!-- 全景图全屏覆盖浮层（横向暖纸感树形导览、预览、折叠搜索与右键管理） -->
   <PanoramaOverlay
     v-model:open="panoramaOpen"
     :tree-id="activeTreeId"
     :active-branch-id="activeBranchId"
-    @select-branch="
-      (branchId) => {
-        if (activeTreeId) {
-          navigateToBranch(activeTreeId, branchId);
-        }
-      }
-    "
-    @rename-branch="openRenameBranchModal"
-    @delete-branch="openDeleteBranchConfirm"
+    @select-branch="selectNode"
+    @rename-branch="renameBranch"
+    @delete-branch="deleteBranch"
   />
-
-  <!-- 设置弹窗（居中 Dialog，关闭后停留在当前对话） -->
   <SettingsModal
     v-model:open="settingsOpen"
-    @restored-backup="handleBackupRestored"
+    :start-archived="startArchived"
+    @restored-backup="restored"
   />
-
-  <!-- 新建 / 重命名弹窗 -->
   <RenameDialog
-    v-model:open="renameModal.open"
-    :title="renameModal.title"
-    :initial-value="renameModal.initialValue"
-    :submit-label="renameModal.mode === 'create-tree' ? '创建' : '保存'"
-    :placeholder="renameModal.mode === 'create-tree' ? '例如：深入理解分布式系统' : '请输入新名称'"
-    :loading="renameModal.loading"
-    @submit="handleRenameOrCreateSubmit"
+    v-if="rename"
+    open
+    :title="labels[rename.mode]"
+    :initial-value="rename.title"
+    :submit-label="rename.mode.startsWith('create') ? '创建' : '保存'"
+    :placeholder="rename.mode.includes('project') ? '请输入项目名称' : '请输入名称'"
+    :loading="busy"
+    @update:open="rename = null"
+    @submit="saveName"
   >
-    <div v-if="renameModal.mode === 'create-tree'" class="flex items-center gap-2">
-      <span class="text-xs font-medium text-[var(--text-secondary)]">Harness</span>
-      <HarnessPicker v-model="newTreeHarnessId" :disabled="renameModal.loading" />
+    <div v-if="rename.mode === 'create-tree'" class="flex items-center gap-2">
+      <span class="text-xs font-medium text-[var(--text-secondary)]">Harness</span
+      ><HarnessPicker v-model="harness" :disabled="busy" />
     </div>
+    <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
+    <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">{{ nameError }}</p>
   </RenameDialog>
-
-  <!-- 删除确认弹窗（清晰标明受影响后代分支数量 / 整树删除范围） -->
+  <Dialog
+    v-if="move"
+    open
+    title="移动到项目"
+    max-width-class="max-w-sm"
+    :description="'将「' + move.title + '」及其全部分支移到所选项目。'"
+    :prevent-close="busy"
+    @update:open="move = null"
+  >
+    <p v-if="projects.projects.length < 2" class="text-sm text-[var(--text-secondary)]">
+      请先添加其他项目。
+    </p>
+    <button
+      v-for="p in projects.projects.filter((p) => p.id !== move?.from)"
+      :key="p.id"
+      class="block w-full truncate rounded px-3 py-2 text-left text-sm hover:bg-[var(--bg-subtle)]"
+      :disabled="busy"
+      @click="moveTree(p.id)"
+    >
+      {{ p.title }}
+    </button>
+  </Dialog>
   <ConfirmDialog
-    v-model:open="deleteConfirm.open"
-    :title="deleteConfirm.mode === 'tree' ? '确认删除学习树' : '确认删除分支子树'"
-    :description="
-      deleteConfirm.mode === 'tree'
-        ? `确定要永久删除学习树「${deleteConfirm.targetTitle}」吗？该操作会删除根分支及全部后代分支与对话历史。`
-        : deleteConfirm.affectedCount > 0
-          ? `分支「${deleteConfirm.targetTitle}」包含 ${deleteConfirm.affectedCount} 个后代分支，确认后将级联删除整棵子树（共 ${deleteConfirm.affectedCount + 1} 个分支）并取消其中所有未结束任务。`
-          : `确定要删除分支「${deleteConfirm.targetTitle}」吗？该分支上的对话记录及父分支对应高亮将被一并移除。`
-    "
+    v-if="impact"
+    open
+    :title="(archiving ? '确认归档' : '确认删除') + impactName"
+    :description="impactText"
     :detail="
-      deleteConfirm.mode === 'tree'
-        ? `受影响节点数：共 ${deleteConfirm.affectedCount} 个分支。删除后不可直接撤销（可通过数据备份恢复）。`
-        : deleteConfirm.affectedCount > 0
-          ? `受影响后代分支数量：${deleteConfirm.affectedCount} 个。若当前正位于被删子树中，将自动切回其直接父分支。`
-          : '若当前正位于该分支中，删除后将自动切回其直接父分支。'
+      archiving
+        ? '归档后 5 秒内可直接撤销，之后仍可从「已归档内容」恢复。'
+        : '5 秒内可撤销，之后将永久清理。撤销不会重启已停止的任务。'
     "
-    :confirm-label="deleteConfirm.mode === 'tree' ? '确认删除整棵树' : '确认级联删除'"
-    :danger="true"
-    :loading="deleteConfirm.loading"
-    @confirm="handleConfirmDelete"
+    :confirm-label="archiving ? '确认归档' : '确认删除'"
+    :loading="busy"
+    @update:open="impact = null"
+    @confirm="confirmImpact"
   />
-
+  <ConfirmDialog
+    v-if="deleting"
+    open
+    title="确认删除分支子树"
+    :description="
+      '将永久删除「' +
+      deleting.title +
+      '」及其 ' +
+      deleting.count +
+      ' 个后代分支，取消未结束的任务并移除对应高亮。'
+    "
+    detail="该操作无法撤销。"
+    confirm-label="确认级联删除"
+    :loading="busy"
+    @update:open="deleting = null"
+    @confirm="confirmBranch"
+  />
+  <ConfirmDialog
+    v-if="exporting"
+    open
+    title="导出项目"
+    :description="'导出「' + exporting.title + '」中全部学习树的 JSON 文件？'"
+    detail="包括问答历史版本和附件名称。请确认分享范围。文件不含附件原件和草稿，无法用于整库恢复。"
+    confirm-label="确认导出"
+    :danger="false"
+    :loading="busy"
+    @update:open="exporting = null"
+    @confirm="download"
+  />
+  <Teleport to="body">
+    <div
+      aria-live="polite"
+      class="pointer-events-none fixed top-4 left-1/2 z-[100] flex max-h-[60vh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto"
+    >
+      <div
+        v-for="op in projects.operations"
+        :key="op.id"
+        class="pointer-events-auto flex items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+      >
+        <span class="min-w-0 truncate"
+          >{{
+            op.kind === 'archive_project'
+              ? '已归档项目'
+              : op.kind === 'delete_project'
+                ? '已删除项目'
+                : '已删除学习树'
+          }}「{{ op.target_title }}」</span
+        >
+        <button
+          class="shrink-0 rounded px-2 py-1 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+          :disabled="projects.undoing.has(op.id) || (busy && impact?.project_id === op.target_id)"
+          @click="projects.undo(op.id)"
+        >
+          撤销
+        </button>
+      </div>
+    </div>
+  </Teleport>
   <ToastContainer />
 </template>

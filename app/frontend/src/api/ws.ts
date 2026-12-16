@@ -41,6 +41,8 @@ export class RealWsClient implements CurioWsClient {
   private reconnectAttempt = 0;
   private manualDisconnect = false;
 
+  constructor(private readonly refreshSession?: () => Promise<void>) {}
+
   getState(): WsConnectionState {
     return this.state;
   }
@@ -55,7 +57,10 @@ export class RealWsClient implements CurioWsClient {
 
   connect(): void {
     this.manualDisconnect = false;
-    if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
     this.clearReconnectTimer();
@@ -66,6 +71,7 @@ export class RealWsClient implements CurioWsClient {
     this.socket = ws;
 
     ws.onopen = () => {
+      if (this.socket !== ws) return;
       this.reconnectAttempt = 0;
       this.setState('connected');
       if (this.desiredBranches.size > 0) {
@@ -74,6 +80,7 @@ export class RealWsClient implements CurioWsClient {
     };
 
     ws.onmessage = (evt) => {
+      if (this.socket !== ws) return;
       try {
         const parsed = JSON.parse(String(evt.data)) as WsServerEvent;
         for (const listener of this.eventListeners) {
@@ -89,6 +96,7 @@ export class RealWsClient implements CurioWsClient {
     };
 
     ws.onclose = () => {
+      if (this.socket !== ws) return;
       this.socket = null;
       if (this.manualDisconnect) {
         this.setState('disconnected');
@@ -179,9 +187,17 @@ export class RealWsClient implements CurioWsClient {
     this.setState('reconnecting');
     const delay = Math.min(8000, 600 * 2 ** this.reconnectAttempt);
     this.reconnectAttempt += 1;
-    this.reconnectTimer = setTimeout(() => {
-      this.connect();
+    const timer = setTimeout(async () => {
+      // A full restart rotates the HttpOnly cookie. Revalidate the library before
+      // resubscribing, and ignore this attempt if another connection replaced it.
+      try {
+        await this.refreshSession?.();
+        if (this.reconnectTimer === timer) this.connect();
+      } catch {
+        if (this.reconnectTimer === timer) this.scheduleReconnect();
+      }
     }, delay);
+    this.reconnectTimer = timer;
   }
 
   private clearReconnectTimer() {

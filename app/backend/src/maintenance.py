@@ -9,13 +9,16 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from attachments import BlobStore, compute_file_sha256, verify_file_sha256
 from db import Fault, migrate, now, require, uid
-from records import PathView, batch_question_files, summaries
+from lifecycle import pending, validate
+from project_export import connection
 
 LEGACY_VERSIONS = ("0001", "0002", "0003")
-CURRENT_SCHEMA_VERSION = "0007"
-ATTACHMENT_VERSIONS = ("0004", "0005", "0006", CURRENT_SCHEMA_VERSION)
+CURRENT_SCHEMA_VERSION = "0008"
+ATTACHMENT_VERSIONS = ("0004", "0005", "0006", "0007", CURRENT_SCHEMA_VERSION)
 SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, *ATTACHMENT_VERSIONS)
 
 
@@ -67,42 +70,16 @@ def codex_auth_mode(d, mode: str | None = None) -> str:
     return current
 
 
-def export(d, t):
-    d.get("trees", t)
-    data = {
-        "export_version": 2,
-        "exported_at": now(),
-        "tree": next(x for x in summaries(d) if x["id"] == t),
-        "branches": [],
-    }
-    for b in d.rows("select * from branches where tree_id=?", t):
-        p = PathView(d, b["id"])
-        user_qvs = [v for v, item in p.versions.items() if item["role"] == "user"]
-        qfiles_map = batch_question_files(d, user_qvs)
-        versions_out = []
-        for v, item in p.versions.items():
-            entry = dict(
-                **p.detail(v),
-                predecessor_version_id=item["predecessor_version_id"],
-            )
-            if item["role"] == "user":
-                entry["question_files"] = qfiles_map[v]
-            versions_out.append(entry)
-        data["branches"].append(
-            {
-                "id": b["id"],
-                "title": b["title"],
-                "parent_branch_id": b["parent_id"],
-                "summary": b["summary"],
-                "active_tip_id": p.tip,
-                "source_anchor": next(
-                    (a for a in p.anchors if a["child_branch_id"] == b["id"]), None
-                ),
-                "turns": p.turns(),
-                "versions": versions_out,
-            }
+def prepare_snapshot(path, restore=False):
+    with connection(path, write=True) as d:
+        validate(d)
+        require(not pending(d), "PENDING_DELETIONS")
+        d.execute(
+            "update catalog_operations set state='superseded' where state='open' and kind='archive_project'"
         )
-    return data
+        if restore:
+            d.execute("delete from catalog_commands")
+            d.execute("update catalog_state set library_id=?", uid())
 
 
 def copy_db(src: Path, dst: Path):
@@ -180,9 +157,19 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
     except (OSError, json.JSONDecodeError):
         raise Fault("INVALID_BACKUP", 422) from None
 
-    require(manifest.get("format") == "bundle_v2", "INVALID_BACKUP", 422)
+    require(
+        isinstance(manifest, dict) and manifest.get("format") == "bundle_v2",
+        "INVALID_BACKUP",
+        422,
+    )
     db_info = manifest.get("db") or {}
-    db_file = bundle_dir / str(db_info.get("file", "learning.sqlite3"))
+    require(
+        isinstance(db_info, dict)
+        and db_info.get("file", "learning.sqlite3") == "learning.sqlite3",
+        "INVALID_BACKUP",
+        422,
+    )
+    db_file = bundle_dir / "learning.sqlite3"
     require(
         db_file.parent == bundle_dir and db_file.is_file() and not db_file.is_symlink(),
         "INVALID_BACKUP",
@@ -196,13 +183,21 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
     blobs_list = manifest.get("blobs", [])
     missing_ids = manifest.get("missing_blob_ids", [])
     require(
-        isinstance(blobs_list, list) and isinstance(missing_ids, list),
+        isinstance(blobs_list, list)
+        and isinstance(missing_ids, list)
+        and all(isinstance(entry, dict) for entry in blobs_list)
+        and all(isinstance(i, str) for i in missing_ids),
         "INVALID_BACKUP",
         422,
     )
 
     db_meta = inspect_sqlite(db_file, verify=verify, allow_v4=True)
 
+    require(
+        manifest.get("schema_version") == db_meta["schema_version"],
+        "INVALID_BACKUP",
+        422,
+    )
     if verify:
         require(
             db_file.stat().st_size == db_info.get("size_bytes")
@@ -210,7 +205,7 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
             "INVALID_BACKUP",
             422,
         )
-        listed_names: set[str] = set()
+        listed: dict[str, tuple[str, int]] = {}
         for entry in blobs_list:
             bid = str(entry.get("id", ""))
             require(
@@ -218,7 +213,8 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
                 "INVALID_BACKUP",
                 422,
             )
-            listed_names.add(bid)
+            require(bid not in listed, "INVALID_BACKUP", 422)
+            listed[bid] = (entry.get("sha256"), entry.get("size_bytes"))
             obj_path = objects_dir / bid
             require(
                 obj_path.is_file()
@@ -229,7 +225,7 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
                 422,
             )
         actual_names = {p.name for p in objects_dir.iterdir()}
-        require(actual_names == listed_names, "INVALID_BACKUP", 422)
+        require(actual_names == set(listed), "INVALID_BACKUP", 422)
 
         # Verify DB referenced blobs match manifest (no missing undeclared or extra blobs)
         if db_meta["schema_version"] in ATTACHMENT_VERSIONS:
@@ -241,16 +237,17 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
                        FROM attachment_blobs b
                        JOIN attachments a ON a.blob_id=b.id"""
                 ).fetchall()
-                expected_avail = {r[0] for r in ref_rows if r[3] == "available"}
+                expected_avail = {
+                    r[0]: (r[1], r[2]) for r in ref_rows if r[3] == "available"
+                }
                 expected_missing = {r[0] for r in ref_rows if r[3] != "available"}
                 require(
-                    listed_names == expected_avail
-                    and set(missing_ids) == expected_missing,
+                    listed == expected_avail and set(missing_ids) == expected_missing,
                     "INVALID_BACKUP",
                     422,
                 )
         else:
-            require(not listed_names and not missing_ids, "INVALID_BACKUP", 422)
+            require(not listed and not missing_ids, "INVALID_BACKUP", 422)
 
     total_size = manifest_path.stat().st_size + db_file.stat().st_size
     for p in objects_dir.iterdir():
@@ -280,6 +277,9 @@ def _copy_dir_objects(src_dir: Path, dst_dir: Path) -> None:
             dst = dst_dir / p.name
             shutil.copy2(p, dst)
             os.chmod(dst, 0o400)
+            require(
+                verify_file_sha256(dst, compute_file_sha256(p)), "INVALID_BACKUP", 422
+            )
 
 
 def _rmtree_writable(path: Path) -> None:
@@ -311,17 +311,34 @@ class Backups:
         """If a previous restore crashed mid-swap, roll back to the consistent pre-restore copy."""
         if not self.journal_path.is_file():
             return
-        try:
-            journal = json.loads(self.journal_path.read_text(encoding="utf-8"))
-            rb_db = Path(journal["rollback_db"])
-            rb_objs = Path(journal["rollback_objects"])
-            if rb_db.is_file():
-                rb_db.replace(self.path)
-            if rb_objs.is_dir():
-                _rmtree_writable(self.store.objects_dir)
-                rb_objs.replace(self.store.objects_dir)
-        finally:
-            self.journal_path.unlink(missing_ok=True)
+        journal = json.loads(self.journal_path.read_text(encoding="utf-8"))
+        rb_db = Path(journal["rollback_db"])
+        rb_objs = Path(journal["rollback_objects"])
+        require(
+            rb_db == self.path.with_suffix(".rollback")
+            and rb_objs.parent == self.store.root
+            and rb_objs.name.startswith(".rollback-objects-")
+            and rb_objs.is_dir()
+            and _safe_no_symlinks(rb_objs),
+            "INVALID_BACKUP",
+            422,
+        )
+        inspect_sqlite(rb_db, True)
+        # Leave both rollback sources intact until both replacements succeed.
+        restored = self.path.with_suffix(".recovering")
+        restored.unlink(missing_ok=True)
+        copy_db(rb_db, restored)
+        for suffix in ("-wal", "-shm"):
+            Path(str(self.path) + suffix).unlink(missing_ok=True)
+        restored.replace(self.path)
+        _rmtree_writable(self.store.objects_dir)
+        require(not self.store.objects_dir.exists(), "INVALID_BACKUP", 422)
+        self.store.ensure_dirs()
+        _copy_dir_objects(rb_objs, self.store.objects_dir)
+        inspect_sqlite(self.path, True)
+        self.journal_path.unlink()
+        rb_db.unlink(missing_ok=True)
+        _rmtree_writable(rb_objs)
 
     def create(self) -> dict[str, Any]:
         backup_id = uid()
@@ -337,6 +354,11 @@ class Backups:
             stage_objs.mkdir(parents=True, exist_ok=True, mode=0o700)
             stage_db = stage_dir / "learning.sqlite3"
             copy_db(self.path, stage_db)
+            if (
+                inspect_sqlite(stage_db, True)["schema_version"]
+                == CURRENT_SCHEMA_VERSION
+            ):
+                prepare_snapshot(stage_db)
 
             with closing(
                 sqlite3.connect(stage_db.as_uri() + "?mode=ro", uri=True)
@@ -399,6 +421,7 @@ class Backups:
                 json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
+            _inspect_bundle(stage_dir, verify=True)
             os.replace(stage_dir, final_dir)
             return _inspect_bundle(final_dir, verify=False)
         except BaseException:
@@ -442,6 +465,7 @@ class Backups:
         rollback_objs = self.store.root / f".rollback-objects-{uid()[:8]}"
 
         async with db.lock:
+            require(not await db.transact(pending, write=False), "PENDING_DELETIONS")
             try:
                 # Save a pre-restore backup first (best-effort; ignore if existing DB lacks intact blobs)
                 with suppress(Fault, OSError, sqlite3.Error):
@@ -477,14 +501,21 @@ class Backups:
                     att_count = 0
                     miss_count = 0
                     tree_count = upgraded["tree_count"]
+                await asyncio.to_thread(prepare_snapshot, stage_db, True)
             except Fault:
                 stage_db.unlink(missing_ok=True)
                 _rmtree_writable(stage_objs)
                 raise
-            except (sqlite3.Error, TypeError, OSError):
+            except (sqlite3.Error, SQLAlchemyError, RuntimeError, TypeError, OSError):
                 stage_db.unlink(missing_ok=True)
                 _rmtree_writable(stage_objs)
                 raise Fault("INVALID_BACKUP", 422) from None
+            finally:
+                # The original backup is retained. Do not leave a second copy of
+                # the old schema next to a migrated staging database.
+                stage_db.with_name(stage_db.name + ".pre-migration").unlink(
+                    missing_ok=True
+                )
 
             await db.engine.dispose()
             require(
@@ -503,7 +534,8 @@ class Backups:
                 _copy_dir_objects, self.store.objects_dir, rollback_objs
             )
 
-            self.journal_path.write_text(
+            temp_journal = self.journal_path.with_suffix(".tmp")
+            temp_journal.write_text(
                 json.dumps(
                     {
                         "rollback_db": str(rollback_db),
@@ -513,6 +545,7 @@ class Backups:
                 encoding="utf-8",
             )
 
+            temp_journal.replace(self.journal_path)
             try:
                 stage_db.replace(self.path)
                 _rmtree_writable(self.store.objects_dir)
@@ -523,12 +556,7 @@ class Backups:
                 await asyncio.to_thread(inspect_sqlite, self.path, True, allow_v4=True)
             except BaseException:
                 await db.engine.dispose()
-                if rollback_db.is_file():
-                    rollback_db.replace(self.path)
-                if rollback_objs.is_dir():
-                    _rmtree_writable(self.store.objects_dir)
-                    rollback_objs.replace(self.store.objects_dir)
-                self.journal_path.unlink(missing_ok=True)
+                await asyncio.to_thread(self.recover_interrupted_restore)
                 stage_db.unlink(missing_ok=True)
                 _rmtree_writable(stage_objs)
                 raise

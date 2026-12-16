@@ -19,7 +19,10 @@ async def test_jobs(tmp_path):
     fake = FakeAgentProvider()
     jobs = Scheduler(db, fake)
     await db.call(preferences, {"first_use_confirmed": True})
-    a, b = [(await db.call(create, t,"fake"))["root_branch"]["id"] for t in "AB"]
+    def root(d,title):
+        tid=create(d,d.value("select id from projects"),title,"fake")
+        return d.value("select id from branches where tree_id=?",tid)
+    a,b=[await db.call(root,t) for t in "AB"]
     data = {
         "question": "Q",
         "tip_version_id": None,
@@ -112,7 +115,10 @@ async def test_queue_freeze_and_running_cancel(tmp_path):
         {"model": "gpt-6-luna", "effort": "low", "first_use_confirmed": True},
     )
     provider.delay = 0.04
-    a, b = [(await db.call(create, t,"fake"))["root_branch"]["id"] for t in "AB"]
+    def root(d,title):
+        tid=create(d,d.value("select id from projects"),title,"fake")
+        return d.value("select id from branches where tree_id=?",tid)
+    a,b=[await db.call(root,t) for t in "AB"]
 
     async def submit(i):
         return (

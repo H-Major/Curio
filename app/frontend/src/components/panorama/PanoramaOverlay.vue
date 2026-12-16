@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import NodeMenu from '@/components/layout/NodeMenu.vue';
+import { vNodeMenu } from '@/composables/nodeMenu';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   ChevronDown,
@@ -8,11 +10,9 @@ import {
   FolderTree,
   Maximize2,
   Minus,
-  Pencil,
   Plus,
   RotateCcw,
   Search,
-  Trash2,
   UnfoldHorizontal,
   X,
 } from 'lucide-vue-next';
@@ -30,7 +30,7 @@ import {
   getAncestorIdSet,
 } from '@/engine/panoramaLayout';
 import { loadPanoramaTreeState, savePanoramaTreeState } from '@/lib/panoramaStorage';
-import { useBranchStore, useRunStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 import PanoramaHoverCard from './PanoramaHoverCard.vue';
 import PanoramaMinimap from './PanoramaMinimap.vue';
@@ -50,6 +50,8 @@ const emit = defineEmits<{
 }>();
 
 const treeStore = useTreeStore();
+const directory = useProjectStore();
+const storageKey = (id: string) => directory.libraryId ? directory.libraryId + '.' + id : id;
 const branchStore = useBranchStore();
 const runStore = useRunStore();
 
@@ -223,7 +225,7 @@ function measureStage() {
 
 function persistTreeState() {
   if (!props.treeId) return;
-  savePanoramaTreeState(props.treeId, {
+  savePanoramaTreeState(storageKey(props.treeId), {
     viewport: viewport.value,
     collapsedIds: Array.from(collapsedIds.value),
     manualOffsets: manualOffsets.value,
@@ -620,7 +622,7 @@ function initializeForTree(treeId: string) {
   contextMenu.value = null;
   clearAndCollapseSearch();
 
-  const saved = loadPanoramaTreeState(treeId);
+  const saved = loadPanoramaTreeState(storageKey(treeId), treeId);
   collapsedIds.value = new Set(saved.collapsedIds);
   manualOffsets.value = saved.manualOffsets;
 
@@ -888,6 +890,7 @@ onBeforeUnmount(() => {
             <div
               v-for="item in layout.nodes"
               :key="item.branch.id"
+              v-node-menu
               :data-testid="`panorama-node-${item.branch.id}`"
               :data-current="String(item.branch.id === activeBranchId)"
               :data-selected="String(item.branch.id === selectedBranchId)"
@@ -914,6 +917,7 @@ onBeforeUnmount(() => {
                 'hover:border-[var(--accent-primary)] hover:shadow-[var(--shadow-popover)]',
                 isNodeDimmed(item.branch.id) ? 'opacity-35' : 'opacity-100',
               ]"
+              tabindex="0"
               @mousedown="handleNodeMouseDown($event, item)"
               @click.stop="handleNodeClick(item.branch.id)"
               @dblclick.stop="handleNodeDblClick(item.branch.id)"
@@ -1120,44 +1124,14 @@ onBeforeUnmount(() => {
           "
         />
 
-        <!-- 节点右键菜单（重命名 & 红色警示删除非根分支） -->
-        <div
+        <NodeMenu
           v-if="contextMenu"
-          data-testid="panorama-context-menu"
-          role="menu"
-          :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
-          class="fixed z-[75] w-40 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs shadow-[var(--shadow-popover)]"
-          @mousedown.stop
-          @click.stop
-        >
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="panorama-ctx-rename"
-            class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-            @click="
-              emit('rename-branch', contextMenu.node);
-              contextMenu = null;
-            "
-          >
-            <Pencil :size="13" :stroke-width="1.75" />
-            重命名节点
-          </button>
-          <button
-            v-if="contextMenu.node.parent_branch_id !== null"
-            type="button"
-            role="menuitem"
-            data-testid="panorama-ctx-delete"
-            class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)]"
-            @click="
-              emit('delete-branch', contextMenu.node);
-              contextMenu = null;
-            "
-          >
-            <Trash2 :size="13" :stroke-width="1.75" />
-            删除分支
-          </button>
-        </div>
+          :key="contextMenu.node.id"
+          v-bind="contextMenu"
+          @rename="emit('rename-branch', $event)"
+          @delete="emit('delete-branch', $event)"
+          @close="contextMenu = null"
+        />
       </div>
     </Transition>
   </Teleport>

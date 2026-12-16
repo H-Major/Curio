@@ -79,6 +79,7 @@ export interface MockTreeRecord {
 }
 
 export interface MockDbState {
+  catalog?: import('./catalog').MockCatalog;
   trees: Record<string, MockTreeRecord>;
   branches: Record<string, MockBranchRecord>;
   versions: Record<string, MessageVersionDetail>;
@@ -905,6 +906,8 @@ export function createSeedState(): MockDbState {
   const trees: Record<string, MockTreeRecord> = {
     'tree-recursion': {
       summary: {
+        project_id: 'default',
+        root: buildBranchNodeSummary(branches['b-root'], {}, anchors),
         id: 'tree-recursion',
         title: '递归与编译器优化',
         root_branch_id: 'b-root',
@@ -928,6 +931,8 @@ export function createSeedState(): MockDbState {
     },
     'tree-raft': {
       summary: {
+        project_id: 'default',
+        root: buildBranchNodeSummary(branches['b-raft-root'], {}, anchors),
         id: 'tree-raft',
         title: '分布式一致性与 Raft',
         root_branch_id: 'b-raft-root',

@@ -16,7 +16,7 @@ function keyFor(treeId: string): string {
   return `${STORAGE_PREFIX}.${treeId}`;
 }
 
-export function loadPanoramaTreeState(treeId: string): PersistedPanoramaTreeState {
+export function loadPanoramaTreeState(treeId: string, legacy?: string): PersistedPanoramaTreeState {
   const empty: PersistedPanoramaTreeState = {
     viewport: null,
     collapsedIds: [],
@@ -24,7 +24,14 @@ export function loadPanoramaTreeState(treeId: string): PersistedPanoramaTreeStat
   };
   if (typeof localStorage === 'undefined' || !treeId) return empty;
   try {
-    const raw = localStorage.getItem(keyFor(treeId));
+    let raw = localStorage.getItem(keyFor(treeId));
+    if (!raw && legacy && treeId !== legacy) {
+      raw = localStorage.getItem(keyFor(legacy));
+      if (raw) {
+        localStorage.setItem(keyFor(treeId), raw);
+        localStorage.removeItem(keyFor(legacy));
+      }
+    }
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as Partial<PersistedPanoramaTreeState>;
     const vp = parsed.viewport;

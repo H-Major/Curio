@@ -4,7 +4,7 @@ import { ApiError } from '@/api/errors';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { DEFAULT_MAX_FILE_BYTES } from '@/engine/attachmentRules';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 
 function makeMockFile(name: string, sizeBytes: number, content = 'sample', type = 'text/plain'): File {
   const file = new File([content], name, { type });
@@ -396,10 +396,14 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
       code: 'ATTACHMENT_MISSING',
     });
 
-    // 单树导出为 export_version=2，仅含元数据不含原件字节
-    const exported = await treeStore.exportTree(treeId);
-    expect(exported.export_version).toBe(2);
-    expect(exported.branches[0].versions?.some((v) => v.role === 'user' && v.question_files)).toBe(true);
+    // 项目导出为 export_version=3，仅含元数据不含原件字节
+    const exported = await useProjectStore().exportProject(treeStore.summaries[treeId].project_id);
+    expect(exported.export_version).toBe(3);
+    expect(
+      exported.trees
+        .find((t) => t.id === treeId)!
+        .branches[0].versions?.some((v) => v.role === 'user' && v.question_files),
+    ).toBe(true);
     expect(JSON.stringify(exported)).not.toContain('def factorial_tail');
 
     // 创建含附件与草稿的 bundle_v2 备份

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { useSort } from '@/composables/useSort';
 import { useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 import BranchTreeNode from './BranchTreeNode.vue';
@@ -15,20 +15,24 @@ const emit = defineEmits<{
 }>();
 
 const treeStore = useTreeStore();
-const roots = computed(() => treeStore.childrenMap['__root__'] ?? []);
+const sort = useSort('trees');
 </script>
 
 <template>
   <!-- 支持纵横双向滚动，深层缩进绝不截断挤压 -->
   <div class="min-h-0 flex-1 overflow-auto px-2 py-2" aria-label="分支树">
-    <div v-if="roots.length === 0" class="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
-      当前暂无分支
+    <div
+      v-if="treeStore.trees.length === 0"
+      class="px-2 py-4 text-center text-xs text-[var(--text-muted)]"
+    >
+      暂无学习树
     </div>
     <div v-else class="min-w-max space-y-0.5 pb-4">
       <BranchTreeNode
-        v-for="root in roots"
-        :key="root.id"
-        :node="root"
+        v-for="tree in treeStore.trees"
+        :key="tree.id"
+        :sort="sort"
+        :node="treeStore.getBranchById(tree.root_branch_id) ?? tree.root"
         :depth="0"
         :active-branch-id="activeBranchId"
         @select="emit('select', $event)"

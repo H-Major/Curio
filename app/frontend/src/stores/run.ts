@@ -1,12 +1,13 @@
+import { useProjectStore } from './project';
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient, getWsClient } from '@/api/transport';
-import type { ActiveRunBrief, RunSnapshot, VisibleRunStatus } from '@/types/api';
+import type { ActiveRunBrief, BranchDetail, RunSnapshot, VisibleRunStatus } from '@/types/api';
 import type { WsConnectionState, WsServerEvent, WsTaskEvent } from '@/types/ws';
 import { useTreeStore } from './tree';
 import { useUsageStore } from './usage';
 
-export type BranchRefreshHook = (branchId: string) => Promise<void> | void;
+export type BranchRefreshHook = (branchId: string, request?: Promise<BranchDetail>) => Promise<void> | void;
 
 export const useRunStore = defineStore('run', () => {
   const wsState = ref<WsConnectionState>('disconnected');
@@ -213,9 +214,12 @@ export const useRunStore = defineStore('run', () => {
     }
     const usageStore = useUsageStore();
     try {
+      // One post-subscription snapshot for both the stream and the visible conversation.
+      const request = getApiClient().getBranch(branchId);
       const [detail] = await Promise.all([
-        getApiClient().getBranch(branchId),
+        request,
         usageStore.fetchBranchUsage(branchId),
+        branchRefreshHook?.(branchId, request),
       ]);
       if (knownDeletedBranchIds.value[branchId]) return;
 
@@ -227,9 +231,6 @@ export const useRunStore = defineStore('run', () => {
         if (prevRunId) {
           await resyncRunSnapshot(prevRunId);
         }
-      }
-      if (branchRefreshHook) {
-        await branchRefreshHook(branchId);
       }
     } catch {
       // 分支可能已删除，丢弃其缓冲事件
@@ -251,6 +252,10 @@ export const useRunStore = defineStore('run', () => {
     const treeStore = useTreeStore();
     const usageStore = useUsageStore();
 
+    if (event.type === 'catalog.changed') {
+      useProjectStore().invalidate(event);
+      return;
+    }
     if (event.type === 'subscribed') {
       for (const branchId of event.branch_ids) {
         if (knownDeletedBranchIds.value[branchId]) continue;
@@ -264,15 +269,18 @@ export const useRunStore = defineStore('run', () => {
     }
 
     if (event.type === 'tree.changed') {
-      void treeStore.handleTreeChanged(event.tree_id, event.revision).then(() => {
-        if (branchRefreshHook && treeStore.currentTreeId === event.tree_id) {
-          for (const branchId of subscribedBranchSet) {
-            if (treeStore.hasBranch(branchId)) {
-              void branchRefreshHook(branchId);
+      void treeStore
+        .handleTreeChanged(event.tree_id, event.revision)
+        .then(() => {
+          if (branchRefreshHook && treeStore.currentTreeId === event.tree_id) {
+            for (const branchId of subscribedBranchSet) {
+              if (treeStore.hasBranch(branchId)) {
+                void branchRefreshHook(branchId);
+              }
             }
           }
-        }
-      });
+        })
+        .catch(() => useProjectStore().invalidate());
       return;
     }
 
@@ -287,6 +295,12 @@ export const useRunStore = defineStore('run', () => {
       return;
     }
 
+    if (
+      event.type !== 'run.delta' &&
+      event.type !== 'run.status' &&
+      event.type !== 'approval.requested'
+    )
+      return;
     // 任务事件（run.delta / run.status / approval.requested）
     if (knownDeletedBranchIds.value[event.branch_id]) return;
 
@@ -313,6 +327,7 @@ export const useRunStore = defineStore('run', () => {
           // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。
           useUsageStore().resetAll();
         }
+        if (next === 'connected') useProjectStore().invalidate();
         wsState.value = next;
       });
     }

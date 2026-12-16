@@ -1,0 +1,235 @@
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
+import {
+  useBranchStore,
+  useTreeStore,
+  useRunStore,
+  useProjectStore,
+  useSettingsStore,
+  useUsageStore,
+} from '@/stores';
+import { adjacent } from '@/engine/catalog';
+import { pushToast } from '@/lib/toast';
+
+export function useWorkspace(closePanorama: () => void, showArchive: () => void) {
+  const router = useRouter(),
+    projects = useProjectStore(),
+    trees = useTreeStore(),
+    branches = useBranchStore();
+  const runs = useRunStore(),
+    usage = useUsageStore(),
+    settings = useSettingsStore();
+  const confirmed = shallowRef<RouteLocationNormalizedLoaded>();
+  const failure = ref('');
+  let syncedInvalidation = -1;
+  let generation = 0,
+    ready = false,
+    disposed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const branchPath = (treeId: string, branchId: string) => ({
+    name: 'branch',
+    params: { treeId, branchId },
+  });
+  function forget(id: string) {
+    const ids = trees.treeDetailsById[id]?.branches.map((n) => n.id) ?? [];
+    runs.markBranchesDeleted(ids);
+    branches.removeDeletedBranches(ids);
+    usage.removeBranchContext(ids);
+    trees.evict(id);
+  }
+  async function sync(navigating = false) {
+    const seq = ++generation;
+    const route = router.currentRoute.value;
+    const stale = () => disposed || seq !== generation || router.currentRoute.value !== route;
+    const tid = String(route.params.treeId ?? ''),
+      bid = String(route.params.branchId ?? '');
+    const oldPid = projects.currentId,
+      oldProjects = projects.projects.map((p) => p.id),
+      oldTrees = trees.trees.map((t) => t.id);
+    const intent = navigating || confirmed.value?.fullPath !== route.fullPath;
+    const previous = branches.currentBranchId;
+    try {
+      if (intent && previous && previous !== bid)
+        void branches.flushQuestionDraftSync(previous).catch(() => {});
+      // A confirmed, up-to-date topology already proves membership on a local jump.
+      // External links, reconnects and WS invalidations must still resolve against the server.
+      const cached = trees.treeDetailsById[tid];
+      const local =
+        intent &&
+        confirmed.value?.params.treeId === tid &&
+        syncedInvalidation === projects.invalidation &&
+        runs.wsState === 'connected' &&
+        cached?.project_id === oldPid &&
+        cached.catalog_revision === projects.revision &&
+        cached.branches.some((n) => n.id === bid);
+      const invalidation = projects.invalidation;
+      if (!local) await projects.refresh();
+      if (stale()) return;
+      if (projects.archiveOpen) void projects.refreshArchive();
+      const available = projects.projects.map((p) => p.id);
+      let pid = String(route.params.projectId ?? '');
+      let detail = tid ? trees.treeDetailsById[tid] : undefined;
+      let hidden = false;
+      if (tid) {
+        try {
+          if (
+            !detail ||
+            detail.catalog_revision < projects.revision ||
+            detail.project_id !== oldPid ||
+            !intent
+          )
+            detail = await trees.loadTree(tid);
+          pid = detail.project_id;
+        } catch (e) {
+          if (stale()) return;
+          const code = (e as { code?: string }).code;
+          if (!['PROJECT_ARCHIVED', 'PENDING_DELETE', 'NOT_FOUND'].includes(code ?? '')) throw e;
+          hidden = true;
+          if (intent) {
+            pushToast(e instanceof Error ? e.message : '链接已失效', { variant: 'warning' });
+            if (code === 'PROJECT_ARCHIVED') showArchive();
+          }
+          detail = undefined;
+          pid = oldPid;
+        }
+      }
+      if (stale()) return;
+      if (!available.includes(pid)) {
+        if (route.params.projectId && intent) {
+          await projects.refreshArchive();
+          if (stale()) return;
+          if (projects.archived.some((p) => p.id === pid)) showArchive();
+          pushToast('项目已归档或删除，已返回可用项目', { variant: 'warning' });
+        }
+        const recent = projects.last();
+        pid = oldPid
+          ? adjacent(oldProjects, oldPid, available)
+          : recent && available.includes(recent)
+            ? recent
+            : available[0];
+      }
+      const rows = local ? trees.trees : await projects.list(pid);
+      if (stale()) return;
+      // Recheck membership if a move raced the two snapshots.
+      if (detail && !rows.some((t) => t.id === tid)) {
+        projects.invalidate();
+        return;
+      }
+      const members = new Set(rows.map((t) => t.id));
+      for (const cached of Object.values(trees.treeDetailsById)) {
+        if (
+          !available.includes(cached.project_id) ||
+          (cached.project_id === pid && !members.has(cached.id))
+        ) {
+          if ((cached.id === tid && hidden) || !available.includes(cached.project_id))
+            forget(cached.id);
+          else
+            void trees.loadTree(cached.id).catch((e) => {
+              if (['PROJECT_ARCHIVED', 'NOT_FOUND', 'PENDING_DELETE'].includes(e.code))
+                forget(cached.id);
+            });
+        }
+      }
+      if (hidden || (trees.currentTreeId && trees.currentTreeId !== tid)) closePanorama();
+      for (const row of rows) {
+        const cached = trees.treeDetailsById[row.id];
+        if (
+          row.id !== tid &&
+          ((row.branch_count > 1 && trees.isExpanded(row.root_branch_id)) || cached) &&
+          (!cached || row.revision > cached.revision)
+        ) {
+          void trees
+            .loadTree(row.id)
+            .then((d) => {
+              for (const n of d.branches) delete runs.knownDeletedBranchIds[n.id];
+            })
+            .catch(() => {});
+        }
+      }
+      if (!detail && rows.length) {
+        const recent = projects.recent(pid);
+        const next =
+          hidden && pid === oldPid ? adjacent(oldTrees, tid, [...members]) : recent?.treeId;
+        const row = rows.find((t) => t.id === next) ?? rows[0];
+        const remembered =
+          recent &&
+          row.id === recent.treeId &&
+          typeof recent.branchId === 'string' &&
+          !(hidden && pid === oldPid);
+        await router.replace(branchPath(row.id, remembered ? recent.branchId : row.root_branch_id));
+        return;
+      }
+      if (detail) {
+        const node = detail.branches.find((n) => n.id === bid);
+        if (!node) {
+          pushToast('该节点不属于这棵树或已被删除', { variant: 'warning' });
+          await router.replace(branchPath(tid, detail.root_branch_id));
+          return;
+        }
+        for (const n of detail.branches) delete runs.knownDeletedBranchIds[n.id];
+        if (intent || oldPid !== pid) projects.remember(pid, { treeId: tid, branchId: bid });
+        trees.activate(tid);
+        if (intent) {
+          trees.expandAncestors(bid);
+          void nextTick(() =>
+            document
+              .getElementById('branch-row-' + bid)
+              ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
+          );
+        }
+      } else {
+        if (route.params.projectId !== pid) {
+          await router.replace({ name: 'project', params: { projectId: pid } });
+          return;
+        }
+        if (intent || oldPid !== pid) projects.remember(pid);
+        trees.activate(null);
+        branches.currentBranchId = null;
+        branches.setSecondaryBranch(null);
+        branches.syncActiveSubscriptions();
+      }
+      syncedInvalidation = invalidation;
+      confirmed.value = route;
+      failure.value = '';
+    } catch (e) {
+      if (!stale()) failure.value = e instanceof Error ? e.message : '加载项目失败';
+    }
+  }
+  function schedule() {
+    if (!ready) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void sync(), 35);
+  }
+  function visible() {
+    if (document.visibilityState === 'visible') schedule();
+  }
+  watch(() => projects.invalidation, schedule);
+  watch(router.currentRoute, () => {
+    if (ready) void sync(true);
+  });
+  async function start() {
+    try {
+      settings.applyLocalPrefsToDom();
+      runs.setBranchRefreshHook((id, request) => branches.refreshBranchIfLoaded(id, request));
+      await Promise.all([settings.init(), router.isReady()]);
+      if (disposed) return;
+      ready = true;
+      runs.initWs();
+      await sync(true);
+    } catch (e) {
+      failure.value = e instanceof Error ? e.message : '初始化失败';
+    }
+  }
+  onMounted(() => {
+    document.addEventListener('visibilitychange', visible);
+    void start();
+  });
+  onBeforeUnmount(() => {
+    disposed = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', visible);
+    projects.dispose();
+    runs.disposeWs();
+  });
+  return { confirmed, failure, retry: () => (ready ? sync(true) : start()) };
+}

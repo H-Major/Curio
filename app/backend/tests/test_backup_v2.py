@@ -1,9 +1,10 @@
-"""Export v2, bundle_v2 backup/restore, legacy sqlite_v1 migration restore, tamper rejection, and busy gates."""
+"""Project export v3, bundle_v2 backup/restore, legacy sqlite_v1 migration restore, tamper rejection, and busy gates."""
 
 import sqlite3
 import time
 from contextlib import closing
 
+import catalog_client as catalog
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -17,7 +18,7 @@ ORIGIN = "http://127.0.0.1:8000"
 COMBO = {"model": "gpt-6-luna", "effort": "low"}
 
 
-def test_export_v2_bundle_backup_restore_and_legacy_sqlite_v1(tmp_path):
+def test_export_v3_bundle_backup_restore_and_legacy_sqlite_v1(tmp_path):
     agent = FakeAgentProvider()
     agent.delay = 0.001
     cfg = Settings(data=tmp_path, provider="fake", flush_interval=0.03)
@@ -26,7 +27,7 @@ def test_export_v2_bundle_backup_restore_and_legacy_sqlite_v1(tmp_path):
     with TestClient(app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}) as http:
         http.get("settings").raise_for_status()
         http.patch("settings", json=dict(**COMBO, first_use_confirmed=True)).raise_for_status()
-        created = http.post("trees", json={"title": "备份测试树"}).json()
+        created = catalog.create(http,"备份测试树")
         tree_id = created["tree"]["id"]
         branch_id = created["root_branch"]["id"]
 
@@ -64,10 +65,12 @@ def test_export_v2_bundle_backup_restore_and_legacy_sqlite_v1(tmp_path):
         http.put(f"drafts/{d2['draft_id']}/uploads/{u2}", json={"name": "draft.md", "size_bytes": len(draft_bytes)})
         http.put(f"drafts/{d2['draft_id']}/uploads/{u2}/content", content=draft_bytes)
 
-        # 1. Single-tree export v2: metadata only, no raw bytes, no drafts
-        exp = http.get(f"trees/{tree_id}/export").json()
-        assert exp["export_version"] == 2
-        assert exp["branches"][0]["turns"][0]["question_files"]["attachments"][0]["attachment_id"] == att_id
+        pid=catalog.workspace(http)
+        assert http.get(f"trees/{tree_id}/export").status_code==404
+        project=http.get(f"projects/{pid}/export").json()
+        assert project["export_version"]==3 and project["kind"]=="project"
+        exp=project["trees"][0]
+        assert "turns" not in exp["branches"][0]
         user_vers = [v for v in exp["branches"][0]["versions"] if v["role"] == "user"]
         assert user_vers[0]["question_files"]["attachments"][0]["attachment_id"] == att_id
         assert "UNIQUE_BACKUP_CONTENT_12345" not in str(exp)
@@ -94,14 +97,17 @@ def test_export_v2_bundle_backup_restore_and_legacy_sqlite_v1(tmp_path):
             app.state.store.leases.release("dummy-lease")
 
         # Delete the tree, then restore bundle_v2 -> tree, draft, and physical blob are all restored!
-        tree_rev = http.get(f"trees/{tree_id}").json()["revision"]
-        assert http.delete(f"trees/{tree_id}", headers={"If-Match": str(tree_rev)}).status_code == 204
-        assert http.get("trees").json() == []
-
+        op=catalog.delete(http,tree_id)
+        assert not http.get(f"trees?project_id={pid}").json()["trees"]
+        assert http.post("backups").json()["code"]=="PENDING_DELETIONS"
+        catalog.undo(http,op)
+        old_library=http.headers["X-Library-Id"]
         res_v2 = http.post(f"backups/{b_rec['id']}/restore", json={"confirm": True}).json()
         assert res_v2["attachment_count"] == 2
         assert res_v2["missing_count"] == 0
-        assert len(http.get("trees").json()) == 1
+        assert http.post("backups").json()["code"]=="LIBRARY_CHANGED"
+        assert catalog.workspace(http)==pid and old_library!=http.headers["X-Library-Id"]
+        assert len(http.get(f"trees?project_id={pid}").json()["trees"])==1
         assert http.get(f"branches/{branch_id}/attachments/{att_id}/content").content == payload_bytes
         restored_drafts = http.get(f"branches/{branch_id}/drafts").json()
         assert len(restored_drafts) == 1 and restored_drafts[0]["uploads"][0]["name"] == "draft.md"
@@ -134,6 +140,6 @@ def test_export_v2_bundle_backup_restore_and_legacy_sqlite_v1(tmp_path):
         res_legacy = http.post(f"backups/{legacy_id}/restore", json={"confirm": True}).json()
         assert res_legacy["attachment_count"] == 0
         assert res_legacy["missing_count"] == 0
-        assert http.get("trees").json()[0]["title"] == "旧版树"
+        assert http.get(f"trees?project_id={catalog.workspace(http)}").json()["trees"][0]["title"] == "旧版树"
         # Old physical blobs MUST NOT remain after restoring sqlite_v1
         assert list(app.state.store.objects_dir.iterdir()) == []

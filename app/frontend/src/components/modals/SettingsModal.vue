@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCatalogActions } from '@/composables/useCatalogActions';
 import { computed, ref, watch } from 'vue';
 import {
   ArchiveRestore,
@@ -32,7 +33,7 @@ import CodexSettings from './CodexSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
-import { useSettingsStore } from '@/stores';
+import { useProjectStore, useSettingsStore } from '@/stores';
 import {
   ACCENT_PRESETS,
   CHAT_WIDTH_MAX,
@@ -50,6 +51,7 @@ import type { BackupRecord } from '@/types/api';
 
 const props = defineProps<{
   open: boolean;
+  startArchived?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -63,6 +65,7 @@ const navItems = [
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
   { id: 'network', label: '局域网访问', icon: Wifi },
+  { id: 'archive', label: '已归档内容', icon: ArchiveRestore },
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
@@ -82,6 +85,15 @@ type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number
 
 const settingsStore = useSettingsStore();
 const activeTab = ref<SettingsTab>('appearance');
+const directory = useProjectStore();
+const actions = useCatalogActions();
+watch(
+  () => props.open && activeTab.value === 'archive',
+  (open) => {
+    directory.archiveOpen = open;
+    if (open) void directory.refreshArchive();
+  },
+);
 const harnessExpanded = ref(false);
 const activeHarnessTab = computed(() =>
   harnessTabs.value.find((tab) => tab.id === activeTab.value),
@@ -105,6 +117,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
+      if (props.startArchived) activeTab.value = 'archive';
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
       void settingsStore.loadBackups();
     }
@@ -782,18 +795,55 @@ async function handleConfirmRestore() {
           </div>
         </section>
 
-        <!-- 6. 数据备份与恢复 -->
+        <section v-else-if="activeTab === 'archive'" class="space-y-4">
+          <h3 class="text-sm font-semibold">已归档内容</h3>
+          <p class="text-xs text-[var(--text-secondary)]">
+            归档项目会一直保留。恢复后即可在侧栏切换到该项目。
+          </p>
+          <button
+            v-if="directory.archiveError"
+            class="text-sm text-[var(--status-danger)]"
+            @click="directory.refreshArchive"
+          >
+            {{ directory.archiveError }} · 点击重试
+          </button>
+          <p v-else-if="!directory.archived.length" class="text-sm text-[var(--text-muted)]">
+            {{ directory.archiveLoading ? '正在读取…' : '暂无已归档项目' }}
+          </p>
+          <div
+            v-for="p in directory.archived"
+            :key="p.id"
+            class="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 text-sm"
+          >
+            <div class="min-w-0 flex-1 basis-36">
+              <p class="truncate font-medium" :title="p.title">{{ p.title }}</p>
+              <p class="mt-1 text-xs text-[var(--text-muted)]">
+                {{ p.tree_count }} 棵树 · {{ p.branch_count }} 个节点 ·
+                {{ p.archived_at && formatDateTime(p.archived_at) }}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" @click="actions?.project('restore', p)">恢复</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="text-[var(--status-danger)]"
+              @click="actions?.project('delete', p)"
+              >删除</Button
+            >
+          </div>
+        </section>
+        <!-- 数据备份与恢复 -->
         <section v-else-if="activeTab === 'data'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">应用内完整备份与恢复</h3>
               <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
-                备份包含全部学习树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
+                备份包含全部项目（含归档）、学习树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
               </p>
             </div>
             <Button
               size="sm"
-              :disabled="settingsStore.isCreatingBackup"
+              :disabled="directory.pendingDeletes > 0 || settingsStore.isCreatingBackup"
               @click="handleCreateBackup"
             >
               <Database :size="14" :stroke-width="1.75" />
@@ -801,8 +851,8 @@ async function handleConfirmRestore() {
             </Button>
           </div>
 
+          <p v-if="directory.pendingDeletes" class="text-xs text-[var(--status-warning)]">删除处理中，请在撤销或清理完成后备份或恢复。</p>
           <Separator />
-
           <div class="space-y-2">
             <div
               v-if="settingsStore.isLoadingBackups"
@@ -851,7 +901,7 @@ async function handleConfirmRestore() {
               <Button
                 variant="outline"
                 size="xs"
-                :disabled="!item.compatible || settingsStore.isRestoringBackup"
+                :disabled="directory.pendingDeletes > 0 || !item.compatible || settingsStore.isRestoringBackup"
                 @click="restoreCandidate = item"
               >
                 <ArchiveRestore :size="13" :stroke-width="1.75" />

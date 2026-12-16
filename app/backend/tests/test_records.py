@@ -2,7 +2,7 @@ import pytest
 
 from context import first, fit, normalize, rebuild, selection
 from db import Database, Fault, Settings, migrate
-from maintenance import Backups, export
+from maintenance import Backups
 from records import create, remove, summaries
 
 
@@ -31,20 +31,21 @@ async def test_backup(tmp_path):
     migrate(cfg.path)
     db = Database(cfg)
     backups = Backups(cfg)
-    t = (await db.call(create, "T"))["tree"]["id"]
-    data = await db.call(export, t)
+    pid=await db.read(lambda d:d.value("select id from projects"))
+    await db.call(create,pid,"T")
+    data=await db.read(summaries,pid)
     item = backups.create()
-    await db.call(remove, "trees", t, 1)
-    assert not await db.call(summaries)
+    await db.call(remove, "trees", data[0]["id"], 1)
+    assert not await db.call(summaries,pid)
 
     def fail(d):
         raise ValueError
 
     with pytest.raises(ValueError):
         await backups.restore(db, item["id"], fail)
-    assert not await db.call(summaries)
-    await backups.restore(db, item["id"], summaries)
-    assert (await db.call(export, t))["branches"] == data["branches"]
+    assert not await db.call(summaries,pid)
+    await backups.restore(db, item["id"], lambda d:summaries(d,pid))
+    assert await db.read(summaries,pid)==data
     await db.engine.dispose()
 
 

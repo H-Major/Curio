@@ -166,7 +166,7 @@ class FakeAgentProvider(AgentProvider):
         self.delay = 0.015
         self.failure = None
         self.context_full_once = False
-        self.summary_delay = None
+        self.summary_delay: float | None = None
         self.summary_failure = False
         self.approval = False
         self.cite_attachments = False

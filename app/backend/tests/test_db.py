@@ -16,7 +16,7 @@ async def test_integrity(tmp_path):
         assert d.value("pragma journal_mode") == "wal" and d.value(
             "pragma foreign_keys"
         )
-        d.execute("insert into trees values('t','T',1,'','')")
+        d.execute("insert into trees(id,title,created_at,updated_at,project_id,position) select 't','T','','',id,0 from projects")
 
         def node(i, parent=None):
             d.insert(

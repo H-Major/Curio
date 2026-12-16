@@ -46,7 +46,7 @@ const workspaceActions = inject<{
           欢迎来到 CurioTree（好奇树）
         </h1>
         <p class="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-          围绕核心主题开启递归学习：在已完成回答的正文、代码、公式或图表中划选陌生概念，逐层创建上下文隔离的子分支，并随时双向回溯原语境。
+          点击左侧 ＋ 新建学习树。一个项目可以容纳多棵树，随时切换学习主题。
         </p>
 
         <div class="mt-6 flex flex-col gap-2.5">

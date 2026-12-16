@@ -10,6 +10,23 @@ codex-login/
 *.db
 *-wal
 *-shm
+learning.sqlite3.pre-migration
+learning.stage
+learning.stage.pre-migration
+learning.rollback
+learning.recovering
+.migration-*
+.restore-journal.json
+.restore-journal.tmp
+.project-*.json
+curiotree-project-*.json
+backups/*/manifest.json
+backups/*/objects/
+attachments/objects/
+attachments/.tmp/
+attachments/quarantine/
+attachments/.rollback-objects-*/
+attachments/.stage-objects-*/
 
 # Python
 .venv/

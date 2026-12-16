@@ -89,6 +89,7 @@ function stopResize() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
   if (event.key === 'Escape' && isMobile.value && props.mobileDrawerOpen) {
     closeMobileDrawer();
   }

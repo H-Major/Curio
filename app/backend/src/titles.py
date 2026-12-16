@@ -33,7 +33,13 @@ async def generate(provider, row, model, effort):
 
 def apply(d, row, title):
     t = row["tree_id"]
-    if d.value("select title from branches where id=?", row["id"]) != row["title"]:
+    if (
+        d.value(
+            "select title from branches where id=? and parent_id is not null and tree_id in (select t.id from trees t join projects p on t.project_id=p.id where p.state='active' and t.state='active')",
+            row["id"],
+        )
+        != row["title"]
+    ):
         return None
     info = bump(d, t, d.get("trees", t)["revision"])
     d.update("branches", row["id"], title=title, updated_at=info["updated_at"])

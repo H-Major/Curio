@@ -3,6 +3,7 @@
 import io
 import zipfile
 
+import catalog_client as catalog
 from fastapi.testclient import TestClient
 
 from api import build
@@ -71,7 +72,7 @@ class ClientHelper:
         self.http.__exit__(*args)
 
     def create_root(self, title="测试树") -> tuple[str, str]:
-        res = self.http.post("trees", json={"title": title}).json()
+        res = catalog.create(self.http,title)
         return res["tree"]["id"], res["root_branch"]["id"]
 
     def upload_file(self, draft_id: str, name: str, data: bytes) -> tuple[dict, int]:

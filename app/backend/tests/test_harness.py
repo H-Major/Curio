@@ -135,7 +135,7 @@ def test_cancel_and_hidden_summary(tmp_path):
             if snap["compression"]:
                 break
             time.sleep(0.005)
-        assert snap["compression"]["calls_used"] == 1
+        assert ui.get("requests/" + rid)["compression"]["calls_used"] == 1
         assert (
             ui.post(f"requests/{rid}/cancel", {}, 200)["error"]["code"]
             == "SUMMARY_CANCELLED"
@@ -153,8 +153,8 @@ def test_rebuild_uses_current_model(tmp_path):
         ui.http.patch("settings", json={"branch_summary": None}).raise_for_status()
         calls = []
 
-        async def summarize(text, model, effort):
-            calls.append((model, effort))
+        async def summarize(text, m, e):
+            calls.append((m, e))
             return "short"
 
         ui.agent.summarize = summarize

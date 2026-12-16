@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-describe('communication layer, mock server, and 5-domain stores', () => {
+describe('communication layer, mock server, and 6-domain stores', () => {
   let mockServer: MockCurioServer;
 
   beforeEach(() => {
@@ -46,6 +46,7 @@ describe('communication layer, mock server, and 5-domain stores', () => {
 
     await treeStore.fetchTrees();
     await treeStore.loadTree('tree-recursion');
+    treeStore.activate('tree-recursion');
     await branchStore.loadBranch('b-ast');
     await wait(30);
 
@@ -89,6 +90,7 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     await settingsStore.confirmFirstUse();
     runStore.initWs();
     await treeStore.loadTree('tree-recursion');
+    treeStore.activate('tree-recursion');
     await branchStore.loadBranch('b-tco-frame');
 
     branchStore.setDraft('b-tco-frame', '普通问题验证取消竞争');
@@ -125,6 +127,7 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
 
     await treeStore.loadTree('tree-recursion');
+    treeStore.activate('tree-recursion');
     await branchStore.loadBranch('b-tco-frame');
     await wait(30);
 
@@ -163,6 +166,7 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     runStore.initWs();
 
     await treeStore.loadTree('tree-recursion');
+    treeStore.activate('tree-recursion');
     await branchStore.loadBranch('b-root');
 
     const rootVer = branchStore.currentBranch!.turns[0].answer_versions[0];
@@ -262,10 +266,16 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     const backup = await settingsStore.createBackup();
     await treeStore.fetchTrees();
     const initialCount = treeStore.trees.length;
-    await treeStore.deleteTree('tree-raft');
+    const projects = useProjectStore();
+    const impact = await projects.impact('delete_tree', 'tree-raft');
+    const { operation } = await projects.command({ kind: 'confirm', impact });
+    await treeStore.fetchTrees();
     expect(treeStore.trees.length).toBe(initialCount - 1);
 
+    await projects.undo(operation!.id);
     await settingsStore.restoreBackup(backup.id);
+    projects.libraryId = '';
+    projects.revision = 0;
     await treeStore.fetchTrees();
     expect(treeStore.trees.length).toBe(initialCount);
   });

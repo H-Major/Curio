@@ -23,7 +23,7 @@ def _alembic_cfg(path):
 
 def test_migration_0004_constraints_and_downgrade_guard(tmp_path):
     db_path = tmp_path / "learning.sqlite3"
-    migrate(db_path)
+    command.upgrade(_alembic_cfg(db_path),"0007")
 
     with closing(sqlite3.connect(db_path)) as con:
         con.execute("pragma foreign_keys=on")
@@ -35,7 +35,7 @@ def test_migration_0004_constraints_and_downgrade_guard(tmp_path):
     command.downgrade(_alembic_cfg(db_path), "0003")
     with closing(sqlite3.connect(db_path)) as con:
         assert con.execute("select version_num from alembic_version").fetchone()[0] == "0003"
-    command.upgrade(_alembic_cfg(db_path), "head")
+    command.upgrade(_alembic_cfg(db_path), "0007")
 
     # Insert an attachment_blob and verify destructive downgrade is refused
     with closing(sqlite3.connect(db_path)) as con, con:
@@ -55,8 +55,9 @@ async def test_triggers_recovery_expiry_and_lease_gc(tmp_path):
     store = BlobStore(cfg)
 
     try:
-        tree_res = await db.call(records.create, "DB测试树")
-        branch_id = tree_res["root_branch"]["id"]
+        pid=await db.read(lambda d:d.value("select id from projects"))
+        tid=await db.call(records.create,pid,"DB测试树")
+        branch_id=(await db.read(records.tree,tid))["root_branch_id"]
 
         # Create question + assistant version
         def setup_versions(d):

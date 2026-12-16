@@ -1,3 +1,17 @@
+import {
+  count,
+  directory,
+  exportTreeData,
+  failure,
+  getProject,
+  getTree,
+  ordered,
+  preview,
+  project,
+  roots,
+  snapshot,
+} from './catalog';
+import type {CatalogResult,CatalogOperation,Project} from '@/types/api'
 import { ApiError } from '@/api/errors';
 import type {
   AttachmentContentResult,
@@ -37,7 +51,6 @@ import type {
   CreateChildBranchRequest,
   CreateDraftRequest,
   CreateTreeRequest,
-  CreateTreeResponse,
   DraftRecord,
   FilesCapability,
   GlobalSettings,
@@ -49,7 +62,6 @@ import type {
   ResponseVerbosity,
   RenameBranchResponse,
   RenameRequest,
-  RenameTreeResponse,
   ReserveUploadRequest,
   RestoreBackupRequest,
   RestoreBackupResponse,
@@ -58,7 +70,6 @@ import type {
   SubmitQuestionAccepted,
   SubmitQuestionRequest,
   TreeDetail,
-  TreeExportPayload,
   TreeSummary,
   UploadRecord,
   UsageSnapshot,
@@ -110,6 +121,7 @@ interface ActiveSimulation {
 }
 
 interface PendingAsyncRequest {
+  treeId: string;
   status: AsyncRequestStatus;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -157,6 +169,7 @@ export class MockCurioServer {
     this.approvalTimeoutMs = options.approvalTimeoutMs ?? 30_000;
     this.uploadStepDelayMs = options.uploadStepDelayMs ?? 35;
     this.state = this.loadState();
+    directory(this.state);
 
     this.api = this.createApiClient();
     this.ws = this.createWsClient();
@@ -296,6 +309,17 @@ export class MockCurioServer {
   }
 
   private emitWsEvent(event: WsServerEvent): void {
+    if (event.type === 'tree.changed') {
+      const cat = directory(this.state);
+      cat.revision++;
+      this.emitWsEvent({
+        type: 'catalog.changed',
+        library_id: cat.library,
+        catalog_revision: cat.revision,
+        project_ids: [],
+        tree_ids: [event.tree_id],
+      });
+    }
     if (this.wsState !== 'connected') return;
     if (
       event.type === 'run.delta' ||
@@ -464,7 +488,10 @@ export class MockCurioServer {
 
   private getLivingAnchorsForVersion(versionId: string): AnchorRecord[] {
     return Object.values(this.state.anchors)
-      .filter((a) => a.message_version_id === versionId && Boolean(this.state.branches[a.child_branch_id]))
+      .filter(
+        (a) =>
+          a.message_version_id === versionId && Boolean(this.state.branches[a.child_branch_id]),
+      )
       .map((a) => ({
         ...a,
         child_branch_title: this.state.branches[a.child_branch_id]?.title ?? a.child_branch_title,
@@ -472,6 +499,7 @@ export class MockCurioServer {
   }
 
   private buildBranchDetail(branchId: string): BranchDetail {
+    if (this.state.branches[branchId]) getTree(this.state, this.state.branches[branchId].tree_id);
     const branch = this.state.branches[branchId];
     if (!branch) {
       throw new ApiError(404, {
@@ -482,10 +510,10 @@ export class MockCurioServer {
     }
     const tree = this.state.trees[branch.tree_id];
     const sourceAnchor = branch.source_anchor_id
-      ? this.state.anchors[branch.source_anchor_id] ?? null
+      ? (this.state.anchors[branch.source_anchor_id] ?? null)
       : null;
     const parentBranch = branch.parent_branch_id
-      ? this.state.branches[branch.parent_branch_id] ?? null
+      ? (this.state.branches[branch.parent_branch_id] ?? null)
       : null;
 
     const turns: BranchTurn[] = branch.turns.map((t, idx) => {
@@ -512,7 +540,7 @@ export class MockCurioServer {
 
     const lastTurn = branch.turns[branch.turns.length - 1];
     const tipVersionId = lastTurn?.active_answer_version_id ?? null;
-    const activeRun = branch.active_run_id ? this.state.runs[branch.active_run_id] ?? null : null;
+    const activeRun = branch.active_run_id ? (this.state.runs[branch.active_run_id] ?? null) : null;
 
     return {
       id: branch.id,
@@ -555,7 +583,10 @@ export class MockCurioServer {
     }
   }
 
-  private validateModelAndEffort(model: string | null, effort: string | null): {
+  private validateModelAndEffort(
+    model: string | null,
+    effort: string | null,
+  ): {
     resolvedModel: string;
     resolvedEffort: string | null;
   } {
@@ -582,7 +613,8 @@ export class MockCurioServer {
       return { resolvedModel: modelCap.id, resolvedEffort: null };
     }
 
-    const chosenEffort = effort ?? (modelCap.id === caps.default_model ? caps.default_effort : null);
+    const chosenEffort =
+      effort ?? (modelCap.id === caps.default_model ? caps.default_effort : null);
     if (!chosenEffort || !modelCap.efforts.some((e) => e.value === chosenEffort)) {
       throw new ApiError(422, {
         code: 'UNSUPPORTED_EFFORT',
@@ -595,6 +627,7 @@ export class MockCurioServer {
   }
 
   private ensureBranchIdle(branch: MockBranchRecord): void {
+    getTree(this.state, branch.tree_id);
     if (!branch.active_run_id) return;
     const active = this.state.runs[branch.active_run_id];
     if (
@@ -612,15 +645,18 @@ export class MockCurioServer {
   private simulateTitle(branchId: string, question: string) {
     if (!this.state.settings.auxiliary_model) return;
     const branch = this.state.branches[branchId];
+    if (!branch.parent_branch_id) return;
     const original = branch.title;
     setTimeout(() => {
       if (this.state.branches[branchId] !== branch || branch.title !== original) return;
       const tree = this.state.trees[branch.tree_id];
       if (!tree) return;
-      void this.api.renameBranch(branchId, {
-        title: sliceByCodePoints(question.trim(), 0, 10),
-        revision: tree.summary.revision,
-      });
+      void this.api
+        .renameBranch(branchId, {
+          title: sliceByCodePoints(question.trim(), 0, 10),
+          revision: tree.summary.revision,
+        })
+        .catch(() => {});
     }, this.prepareDelayMs);
   }
 
@@ -854,9 +890,12 @@ export class MockCurioServer {
         scheduleNext();
       } else {
         // 完成任务
-        sim.timer = setTimeout(() => {
-          this.finishRunAsCompleted(sim, run, branch, version);
-        }, sim.simulateCancelRace ? 350 : this.chunkIntervalMs);
+        sim.timer = setTimeout(
+          () => {
+            this.finishRunAsCompleted(sim, run, branch, version);
+          },
+          sim.simulateCancelRace ? 350 : this.chunkIntervalMs,
+        );
       }
     }
   }
@@ -922,7 +961,9 @@ export class MockCurioServer {
 
     // 若是重新生成，原回答及其独有后续问答转为只读，当前路径原子切换至新版本
     if (sim.isRegenerate) {
-      const turnIdx = branch.turns.findIndex((t) => t.question_message_id === sim.questionMessageId);
+      const turnIdx = branch.turns.findIndex(
+        (t) => t.question_message_id === sim.questionMessageId,
+      );
       if (turnIdx >= 0) {
         const prevVersionId = sim.previousActiveVersionId;
         const removedSubsequent = branch.turns.slice(turnIdx + 1);
@@ -1086,7 +1127,8 @@ export class MockCurioServer {
     if (providedCount !== 4) {
       throw new ApiError(422, {
         code: 'INVALID_ATTACHMENT_INPUT',
-        message: '提交草稿附件时必须同时提供 draft_id、draft_revision、attachment_ids 与 focus_attachment_ids。',
+        message:
+          '提交草稿附件时必须同时提供 draft_id、draft_revision、attachment_ids 与 focus_attachment_ids。',
         retryable: false,
       });
     }
@@ -1138,7 +1180,10 @@ export class MockCurioServer {
     const reqAttIds = params.attachment_ids!;
     const reqFocusIds = params.focus_attachment_ids!;
 
-    if (new Set(reqAttIds).size !== reqAttIds.length || new Set(reqFocusIds).size !== reqFocusIds.length) {
+    if (
+      new Set(reqAttIds).size !== reqAttIds.length ||
+      new Set(reqFocusIds).size !== reqFocusIds.length
+    ) {
       throw new ApiError(422, {
         code: 'INVALID_ATTACHMENT_INPUT',
         message: '附件或重点列表包含重复 ID。',
@@ -1146,10 +1191,7 @@ export class MockCurioServer {
       });
     }
 
-    if (
-      reqAttIds.length !== readyIds.length ||
-      !reqAttIds.every((id) => readyIds.includes(id))
-    ) {
+    if (reqAttIds.length !== readyIds.length || !reqAttIds.every((id) => readyIds.includes(id))) {
       throw new ApiError(422, {
         code: 'INVALID_ATTACHMENT_INPUT',
         message: 'attachment_ids 必须恰好等于当前草稿的全部就绪附件。',
@@ -1172,9 +1214,14 @@ export class MockCurioServer {
     const inherited = computeAuthorizedMaterials(
       this.state,
       params.branchId,
-      params.forkVersionId ? { fork_version_id: params.forkVersionId } : { draft_id: draft.draft_id },
+      params.forkVersionId
+        ? { fork_version_id: params.forkVersionId }
+        : { draft_id: draft.draft_id },
     );
-    const allowedFocusSet = new Set<string>([...reqAttIds, ...inherited.items.map((i) => i.attachment_id)]);
+    const allowedFocusSet = new Set<string>([
+      ...reqAttIds,
+      ...inherited.items.map((i) => i.attachment_id),
+    ]);
     for (const fid of reqFocusIds) {
       if (!allowedFocusSet.has(fid)) {
         throw new ApiError(422, {
@@ -1208,71 +1255,345 @@ export class MockCurioServer {
     }
   }
 
+  private visibleBranch(id: string) {
+    const branch = this.state.branches[id];
+    if (!branch) failure('NOT_FOUND');
+    getTree(this.state, branch.tree_id);
+    return branch;
+  }
+  private freezeTree(id: string, remove: boolean) {
+    for (const [key, pending] of this.asyncRequests) {
+      if (pending.treeId === id && pending.status.status === 'preparing')
+        void this.api.cancelPreparation(key);
+    }
+    for (const draft of Object.values(this.state.drafts)) {
+      if (this.state.branches[draft.branch_id]?.tree_id !== id) continue;
+      for (const upload of draft.uploads) {
+        if (upload.state !== 'reserved' && upload.state !== 'uploading') continue;
+        upload.state = 'failed';
+        upload.error = { code: 'UPLOAD_INTERRUPTED', message: '上传已中断', retryable: false };
+        draft.draft_revision++;
+      }
+    }
+    if (remove)
+      for (const bid of this.state.trees[id].branch_ids) this.cancelActiveRunInBranch(bid);
+  }
+  private newTree(req: CreateTreeRequest) {
+    this.checkHarness(req.harness_id);
+    const title = req.title.trim();
+    if (!title) failure('VALIDATION_ERROR');
+    const now = nowIso();
+    const treeId = `tree-${generateUuid().slice(0, 8)}`;
+    const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
+
+    this.state.settings.last_root_harness_id = this.state.capabilities.harness_id;
+    const rootBranch: MockBranchRecord = {
+      next_model: this.state.settings.model ?? this.state.capabilities.default_model,
+      next_effort: this.state.settings.model
+        ? this.state.settings.effort
+        : this.state.capabilities.default_effort,
+      id: rootBranchId,
+      tree_id: treeId,
+      parent_branch_id: null,
+      source_anchor_id: null,
+      title,
+      depth: 0,
+      session_generation: 1,
+      created_at: now,
+      updated_at: now,
+      turns: [],
+      active_run_id: null,
+      last_visible_status: null,
+    };
+
+    const summary: TreeSummary = {
+      project_id: req.project_id,
+      root: buildBranchNodeSummary(rootBranch, this.state.runs, this.state.anchors),
+      id: treeId,
+      title,
+      root_branch_id: rootBranchId,
+      revision: 1,
+      branch_count: 1,
+      created_at: now,
+      updated_at: now,
+    };
+
+    this.state.branches[rootBranchId] = rootBranch;
+    this.state.trees[treeId] = { summary, branch_ids: [rootBranchId] };
+    this.state.usage_by_branch[rootBranchId] = {
+      generation: 1,
+      seq: 1,
+      remaining_percent: 100,
+    };
+    return summary;
+  }
+  private purge(treeId: string) {
+    const tree = this.state.trees[treeId];
+    if (!tree) return;
+    const c = directory(this.state);
+    c.order[tree.summary.project_id] = c.order[tree.summary.project_id].filter(
+      (id) => id !== treeId,
+    );
+    for (const bid of tree.branch_ids) {
+      for (const turn of this.state.branches[bid].turns) {
+        delete this.state.question_files_by_qv[turn.question_version_id];
+        for (const av of turn.answer_version_ids) {
+          delete this.state.versions[av];
+          delete this.state.historical_subsequent[av];
+        }
+      }
+    }
+    for (const bid of tree.branch_ids) {
+      this.cancelActiveRunInBranch(bid);
+      delete this.state.branches[bid];
+      delete this.state.usage_by_branch[bid];
+      for (const [did, d] of Object.entries(this.state.drafts)) {
+        if (d.branch_id === bid) delete this.state.drafts[did];
+      }
+    }
+    for (const [aid, anchor] of Object.entries(this.state.anchors)) {
+      if (tree.branch_ids.includes(anchor.child_branch_id)) {
+        delete this.state.anchors[aid];
+      }
+    }
+    delete this.state.trees[treeId];
+    cleanupOrphanAttachmentsAndBlobs(this.state);
+  }
+  private sweepCatalog() {
+    const c = directory(this.state);
+    for (const op of [...c.ops]) {
+      if (Date.parse(op.expires_at) > Date.now()) continue;
+      c.ops = c.ops.filter((o) => o.id !== op.id);
+      if (op.kind === 'delete_tree') this.purge(op.target_id);
+      if (op.kind === 'delete_project') {
+        for (const id of c.order[op.project_id]) this.purge(id);
+        delete c.order[op.project_id];
+        c.projects = c.projects.filter((p) => p.id !== op.project_id);
+      }
+      c.revision++;
+      this.saveState();
+    }
+    return c;
+  }
   private createApiClient(): CurioApiClient {
+    const results = new Map<string, { hash: string; value: CatalogResult }>();
     return {
-      listTrees: async (): Promise<TreeSummary[]> => {
-        return Object.values(this.state.trees)
-          .map((t) => ({
-            ...structuredClone(t.summary),
-            branch_count: t.branch_ids.filter((id) => Boolean(this.state.branches[id])).length,
-          }))
-          .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-      },
-
-      createTree: async (req: CreateTreeRequest): Promise<CreateTreeResponse> => {
-        this.checkHarness(req.harness_id);
-        const title = req.title.trim() || '新学习树';
-        const now = nowIso();
-        const treeId = `tree-${generateUuid().slice(0, 8)}`;
-        const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
-
-        this.state.settings.last_root_harness_id = this.state.capabilities.harness_id;
-        const rootBranch: MockBranchRecord = {
-          next_model: this.state.settings.model ?? this.state.capabilities.default_model,
-          next_effort: this.state.settings.model
-            ? this.state.settings.effort
-            : this.state.capabilities.default_effort,
-          id: rootBranchId,
-          tree_id: treeId,
-          parent_branch_id: null,
-          source_anchor_id: null,
-          title,
-          depth: 0,
-          session_generation: 1,
-          created_at: now,
-          updated_at: now,
-          turns: [],
-          active_run_id: null,
-          last_visible_status: null,
-        };
-
-        const summary: TreeSummary = {
-          id: treeId,
-          title,
-          root_branch_id: rootBranchId,
-          revision: 1,
-          branch_count: 1,
-          created_at: now,
-          updated_at: now,
-        };
-
-        this.state.branches[rootBranchId] = rootBranch;
-        this.state.trees[treeId] = { summary, branch_ids: [rootBranchId] };
-        this.state.usage_by_branch[rootBranchId] = {
-          generation: 1,
-          seq: 1,
-          remaining_percent: 100,
-        };
-        this.saveState();
-
+      setLibrary: () => {},
+      listProjects: async (state = 'active') => {
+        const c = this.sweepCatalog();
+        const projects = c.projects
+          .filter(
+            (p) =>
+              p.state === state &&
+              !c.ops.some((o) => o.target_id === p.id && o.kind === 'delete_project'),
+          )
+          .map((p) => count(this.state, p));
         return {
-          tree: structuredClone(summary),
-          root_branch: buildBranchNodeSummary(rootBranch, this.state.runs, this.state.anchors),
+          ...snapshot(this.state),
+          projects,
+          operations: structuredClone(c.ops),
+          pending_delete_count: c.ops.filter((o) => o.kind !== 'archive_project').length,
         };
       },
-
+      listTrees: async (pid) => {
+        this.sweepCatalog();
+        getProject(this.state, pid);
+        return { ...snapshot(this.state), project_id: pid, trees: roots(this.state, pid) };
+      },
+      legacyTitles: async (id) => {
+        getTree(this.state, id);
+        return directory(this.state).legacy[id] ?? { tree_title: null, root_title: null };
+      },
+      impact: async (kind, id) => preview(this.state, kind, id),
+      exportProject: async (pid) => {
+        const { id, title } = getProject(this.state, pid);
+        return {
+          kind: 'project',
+          export_version: 3,
+          exported_at: nowIso(),
+          project: { id, title },
+          trees: roots(this.state, pid).map((t) => exportTreeData(this.state, t)),
+        };
+      },
+      catalog: async (action, cond) => {
+        const c = this.sweepCatalog(),
+          s = this.state;
+        if (cond.library !== c.library) failure('LIBRARY_CHANGED');
+        const old = results.get(cond.key),
+          hash = JSON.stringify([action, cond]);
+        if (old) {
+          if (old.hash !== hash) failure('KEY_CONFLICT');
+          const prev = old.value;
+          const owner =
+            c.projects.find((x) => x.id === prev.project?.id && x.state === 'active') ?? null;
+          const pid = prev.tree && s.trees[prev.tree.id]?.summary.project_id;
+          const tree =
+            pid && c.projects.some((x) => x.id === pid && x.state === 'active')
+              ? (roots(s, pid).find((x) => x.id === prev.target_id) ?? null)
+              : null;
+          const operation =
+            prev.operation &&
+            (c.ops.find((o) => o.id === prev.operation?.id) ?? {
+              ...prev.operation,
+              state:
+                prev.operation.state === 'undone' ? ('undone' as const) : ('superseded' as const),
+            });
+          return {
+            ...prev,
+            ...snapshot(s),
+            project: owner ? count(s, owner) : null,
+            tree,
+            root_branch: tree?.root ?? null,
+            operation,
+            replayed: true,
+          };
+        }
+        if (
+          !['rename_tree', 'confirm', 'undo'].includes(action.kind) &&
+          cond.revision !== c.revision
+        )
+          failure('CATALOG_CONFLICT');
+        let t: TreeSummary | null = null,
+          p: Project | null = null,
+          op: CatalogOperation | null = null;
+        const now = nowIso();
+        const active = c.projects.filter((x) => x.state === 'active').map((x) => x.id);
+        switch (action.kind) {
+          case 'create_project':
+          case 'rename_project': {
+            const title = action.title.trim();
+            if (!title) failure('VALIDATION_ERROR');
+            if (
+              c.projects.some(
+                (x) =>
+                  x.title.normalize().toLowerCase() === title.normalize().toLowerCase() &&
+                  (action.kind === 'create_project' || x.id !== action.id),
+              )
+            )
+              failure('PROJECT_TITLE_TAKEN');
+            if (action.kind === 'create_project') {
+              p = project(title);
+              c.projects.unshift(p);
+              c.order[p.id] = [];
+            } else {
+              p = getProject(s, action.id);
+              p.title = title;
+            }
+            break;
+          }
+          case 'create_tree':
+            getProject(s, action.body.project_id);
+            t = this.newTree(action.body);
+            c.order[t.project_id].unshift(t.id);
+            break;
+          case 'rename_tree':
+          case 'move_tree': {
+            t = getTree(s, action.id).summary;
+            if (
+              t.revision !== (action.kind === 'move_tree' ? action.revision : action.body.revision)
+            )
+              failure('REVISION_CONFLICT');
+            if (action.kind === 'rename_tree') {
+              s.branches[t.root_branch_id].title = t.title = action.body.title.trim();
+            } else {
+              getProject(s, action.to);
+              if (t.project_id !== action.from || action.from === action.to)
+                failure('INVALID_PROJECT_STATE');
+              c.order[action.from] = c.order[action.from].filter((id) => id !== action.id);
+              c.order[action.to].unshift(action.id);
+              t.project_id = action.to;
+            }
+            t.revision++;
+            break;
+          }
+          case 'tree_order':
+            getProject(s, action.id);
+            c.order[action.id] = ordered(
+              c.order[action.id],
+              roots(s, action.id).map((x) => x.id),
+              action.ids,
+              (x) => x,
+            );
+            break;
+          case 'project_order':
+            c.projects = ordered(c.projects, active, action.ids, (x) => x.id);
+            break;
+          case 'restore_project': {
+            p = getProject(s, action.id, true);
+            if (p.state !== 'archived') failure('INVALID_PROJECT_STATE');
+            p.state = 'active';
+            p.archived_at = null;
+            c.ops = c.ops.filter((o) => o.target_id !== action.id);
+            break;
+          }
+          case 'undo': {
+            const known = c.ops.find((o) => o.id === action.id);
+            if (!known) failure('OPERATION_CLOSED');
+            c.ops = c.ops.filter((o) => o.id !== action.id);
+            op = { ...known, state: 'undone' };
+            if (op.kind === 'archive_project') {
+              const owner = getProject(s, op.project_id, true);
+              owner.state = 'active';
+              owner.archived_at = null;
+            }
+            if (op.kind === 'delete_tree') s.trees[op.target_id].summary.revision++;
+            break;
+          }
+          case 'confirm': {
+            const v = action.impact,
+              id = v.tree_id ?? v.project_id;
+            if (preview(s, v.action, id).impact_digest !== v.impact_digest)
+              failure('IMPACT_CHANGED');
+            if (v.action === 'archive_project') {
+              if (active.length === 1) failure('LAST_ACTIVE_PROJECT');
+              if (c.ops.some((o) => o.project_id === id && o.kind === 'delete_tree'))
+                failure('PENDING_DELETIONS');
+              const owner = getProject(s, id);
+              owner.state = 'archived';
+              owner.archived_at = now;
+            } else {
+              if (v.tree_id) s.trees[v.tree_id].summary.revision++;
+            }
+            for (const tid of v.tree_id ? [v.tree_id] : c.order[id])
+              this.freezeTree(tid, v.action !== 'archive_project');
+            c.ops = c.ops.filter((o) => o.target_id !== id);
+            op = {
+              kind: v.action,
+              id: generateUuid(),
+              target_id: id,
+              target_title: v.tree_title ?? v.project_title,
+              project_id: v.project_id,
+              state: 'open',
+              created_at: now,
+              expires_at: new Date(Date.now() + 5000).toISOString(),
+            };
+            c.ops.push(op);
+          }
+        }
+        c.revision++;
+        this.saveState();
+        this.emitWsEvent({
+          type: 'catalog.changed',
+          library_id: c.library,
+          catalog_revision: c.revision,
+          project_ids: [],
+          tree_ids: t ? [t.id] : [],
+        });
+        const tree = t ? (roots(s, t.project_id).find((x) => x.id === t?.id) ?? null) : null;
+        const value = {
+          ...snapshot(s),
+          replayed: false,
+          tree,
+          root_branch: tree?.root ?? null,
+          project: p ? count(s, p) : null,
+          operation: op,
+          target_id: t?.id ?? p?.id ?? op?.target_id ?? ('id' in action ? action.id : c.library),
+        };
+        results.set(cond.key, { hash, value: structuredClone(value) });
+        return value;
+      },
       getTree: async (treeId: string): Promise<TreeDetail> => {
-        const tree = this.state.trees[treeId];
+        const tree = getTree(this.state, treeId);
         if (!tree) {
           throw new ApiError(404, {
             code: 'NOT_FOUND',
@@ -1285,6 +1606,8 @@ export class MockCurioServer {
           .filter((b): b is MockBranchRecord => Boolean(b))
           .map((b) => buildBranchNodeSummary(b, this.state.runs, this.state.anchors));
         return {
+          ...snapshot(this.state),
+          project_id: tree.summary.project_id,
           id: tree.summary.id,
           title: tree.summary.title,
           root_branch_id: tree.summary.root_branch_id,
@@ -1295,74 +1618,14 @@ export class MockCurioServer {
         };
       },
 
-      renameTree: async (treeId: string, req: RenameRequest): Promise<RenameTreeResponse> => {
-        const tree = this.state.trees[treeId];
-        if (!tree) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标学习树不存在。', retryable: false });
-        }
-        if (tree.summary.revision !== req.revision) {
-          throw new ApiError(409, {
-            code: 'REVISION_CONFLICT',
-            message: '树版本已更新，请刷新后重试重命名。',
-            retryable: true,
-          });
-        }
-        const now = nowIso();
-        tree.summary.title = req.title.trim() || tree.summary.title;
-        tree.summary.revision += 1;
-        tree.summary.updated_at = now;
-        this.saveState();
-
-        this.emitWsEvent({
-          type: 'tree.changed',
-          tree_id: treeId,
-          revision: tree.summary.revision,
-          reason: 'tree_renamed',
-        });
-
-        return {
-          id: treeId,
-          title: tree.summary.title,
-          revision: tree.summary.revision,
-          updated_at: now,
-        };
-      },
-
-      deleteTree: async (treeId: string, revision: number): Promise<void> => {
-        const tree = this.state.trees[treeId];
-        if (!tree) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标学习树不存在。', retryable: false });
-        }
-        if (tree.summary.revision !== revision) {
-          throw new ApiError(409, {
-            code: 'REVISION_CONFLICT',
-            message: '学习树版本已变更，已刷新状态，请再次确认删除。',
-            retryable: true,
-          });
-        }
-
-        for (const bid of tree.branch_ids) {
-          this.cancelActiveRunInBranch(bid);
-          delete this.state.branches[bid];
-          delete this.state.usage_by_branch[bid];
-          for (const [did, d] of Object.entries(this.state.drafts)) {
-            if (d.branch_id === bid) delete this.state.drafts[did];
-          }
-        }
-        for (const [aid, anchor] of Object.entries(this.state.anchors)) {
-          if (tree.branch_ids.includes(anchor.child_branch_id)) {
-            delete this.state.anchors[aid];
-          }
-        }
-        delete this.state.trees[treeId];
-        cleanupOrphanAttachmentsAndBlobs(this.state);
-        this.saveState();
-      },
-
       renameBranch: async (branchId: string, req: RenameRequest): Promise<RenameBranchResponse> => {
-        const branch = this.state.branches[branchId];
+        const branch = this.visibleBranch(branchId);
         if (!branch) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标分支不存在。',
+            retryable: false,
+          });
         }
         const tree = this.state.trees[branch.tree_id];
         if (tree && tree.summary.revision !== req.revision) {
@@ -1374,6 +1637,7 @@ export class MockCurioServer {
         }
         const now = nowIso();
         branch.title = req.title.trim() || branch.title;
+        if (!branch.parent_branch_id) tree.summary.title = branch.title;
         branch.updated_at = now;
         if (branch.source_anchor_id && this.state.anchors[branch.source_anchor_id]) {
           this.state.anchors[branch.source_anchor_id].child_branch_title = branch.title;
@@ -1403,9 +1667,13 @@ export class MockCurioServer {
       },
 
       deleteBranch: async (branchId: string, revision: number): Promise<void> => {
-        const branch = this.state.branches[branchId];
+        const branch = this.visibleBranch(branchId);
         if (!branch) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标分支不存在。',
+            retryable: false,
+          });
         }
         if (branch.parent_branch_id === null) {
           throw new ApiError(403, {
@@ -1475,7 +1743,7 @@ export class MockCurioServer {
             retryable: false,
           });
         }
-        const branch = this.state.branches[version.branch_id];
+        const branch = this.visibleBranch(version.branch_id);
         if (!branch) {
           throw new ApiError(404, {
             code: 'NOT_FOUND',
@@ -1485,14 +1753,14 @@ export class MockCurioServer {
         }
         const turn = branch.turns.find((t) => t.answer_version_ids.includes(versionId));
         const isHistorical = !this.isVersionOnCurrentPath(branch, versionId);
-        const subsequentTurns = structuredClone(this.state.historical_subsequent[versionId] ?? []).map(
-          (st) => ({
-            ...st,
-            question_files:
-              st.question_files ??
-              buildQuestionFilesDto(this.state, `qv-hist-${st.question_message_id}`),
-          }),
-        );
+        const subsequentTurns = structuredClone(
+          this.state.historical_subsequent[versionId] ?? [],
+        ).map((st) => ({
+          ...st,
+          question_files:
+            st.question_files ??
+            buildQuestionFilesDto(this.state, `qv-hist-${st.question_message_id}`),
+        }));
         const qFiles = turn
           ? buildQuestionFilesDto(this.state, turn.question_version_id)
           : buildQuestionFilesDto(this.state, `qv-hist-${versionId}`);
@@ -1525,12 +1793,19 @@ export class MockCurioServer {
             : undefined,
         };
         const fingerprint = JSON.stringify({ branchId, req: normalizedReq });
-        const cached = this.checkIdempotency<CreateChildBranchAccepted>(idempotencyKey, fingerprint);
+        const cached = this.checkIdempotency<CreateChildBranchAccepted>(
+          idempotencyKey,
+          fingerprint,
+        );
         if (cached) return cached;
 
-        const parent = this.state.branches[branchId];
+        const parent = this.visibleBranch(branchId);
         if (!parent) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '父分支不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '父分支不存在。',
+            retryable: false,
+          });
         }
         const tree = this.state.trees[parent.tree_id];
         if (!tree || tree.summary.revision !== req.revision || req.question.includes('[冲突]')) {
@@ -1579,8 +1854,10 @@ export class MockCurioServer {
         const { start_offset, end_offset, exact_text, normalization_version } = req.anchor;
         if (
           normalization_version !== NORMALIZATION_VERSION ||
-          start_offset < 0 || end_offset <= start_offset ||
-          end_offset > codePointLength(text) || !exact_text.trim() ||
+          start_offset < 0 ||
+          end_offset <= start_offset ||
+          end_offset > codePointLength(text) ||
+          !exact_text.trim() ||
           sliceByCodePoints(text, start_offset, end_offset) !== exact_text
         ) {
           throw new ApiError(422, {
@@ -1600,7 +1877,10 @@ export class MockCurioServer {
         }
 
         // 校验模型与档位
-        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(req.model, req.effort);
+        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
+          req.model,
+          req.effort,
+        );
 
         const requestId = `req-${generateUuid().slice(0, 8)}`;
         const accepted: CreateChildBranchAccepted = {
@@ -1616,6 +1896,7 @@ export class MockCurioServer {
         this.saveIdempotency(idempotencyKey, fingerprint, accepted);
 
         const pending: PendingAsyncRequest = {
+          treeId: tree.summary.id,
           status: {
             request_id: requestId,
             status: 'preparing',
@@ -1649,7 +1930,10 @@ export class MockCurioServer {
             };
             return;
           }
-          if (!this.state.branches[branchId] || !this.isVersionOnCurrentPath(parent, sourceVersion.id)) {
+          if (
+            !this.state.branches[branchId] ||
+            !this.isVersionOnCurrentPath(parent, sourceVersion.id)
+          ) {
             unlockDraft();
             pending.status = {
               request_id: requestId,
@@ -1671,8 +1955,7 @@ export class MockCurioServer {
           const aVerId = `va-${generateUuid().slice(0, 8)}`;
 
           const branchTitle =
-            req.title.trim() ||
-            sliceByCodePoints(req.anchor.exact_text, 0, 18) + '…';
+            req.title.trim() || sliceByCodePoints(req.anchor.exact_text, 0, 18) + '…';
 
           const anchorRecord: AnchorRecord = {
             ...req.anchor,
@@ -1785,7 +2068,7 @@ export class MockCurioServer {
       },
 
       savePreference: async (id, req) => {
-        const branch = this.state.branches[id];
+        const branch = this.visibleBranch(id);
         if ((branch.preference_revision ?? 1) !== req.preference_revision)
           throw new ApiError(409, {
             code: 'PREFERENCE_CONFLICT',
@@ -1846,9 +2129,13 @@ export class MockCurioServer {
         const cached = this.checkIdempotency<SubmitQuestionAccepted>(idempotencyKey, fingerprint);
         if (cached) return cached;
 
-        const branch = this.state.branches[branchId];
+        const branch = this.visibleBranch(branchId);
         if (!branch) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标分支不存在。',
+            retryable: false,
+          });
         }
         this.ensureBranchIdle(branch);
 
@@ -1887,7 +2174,10 @@ export class MockCurioServer {
           });
         }
 
-        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(req.model, req.effort);
+        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
+          req.model,
+          req.effort,
+        );
 
         const now = nowIso();
         const qMsgId = `m-${generateUuid().slice(0, 8)}`;
@@ -1978,7 +2268,11 @@ export class MockCurioServer {
           b.turns.some((t) => t.question_message_id === messageId),
         );
         if (!targetBranch) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标问题不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标问题不存在。',
+            retryable: false,
+          });
         }
         this.ensureBranchIdle(targetBranch);
 
@@ -2058,11 +2352,19 @@ export class MockCurioServer {
 
         const oldRun = this.state.runs[runId];
         if (!oldRun) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标执行任务不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标执行任务不存在。',
+            retryable: false,
+          });
         }
         const branch = this.state.branches[oldRun.branch_id];
         if (!branch) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标分支不存在。',
+            retryable: false,
+          });
         }
         this.ensureBranchIdle(branch);
 
@@ -2090,9 +2392,9 @@ export class MockCurioServer {
         version.effort = resolvedEffort;
 
         // 去掉失败触发关键字以便重试时正常完成
-        const cleanQuestion = turn.question_text
-          .replace(/\[(?:失败|断网|断连|权限)\]/g, '')
-          .trim() || turn.question_text;
+        const cleanQuestion =
+          turn.question_text.replace(/\[(?:失败|断网|断连|权限)\]/g, '').trim() ||
+          turn.question_text;
 
         const newRun = this.startRunSimulation({
           branch,
@@ -2278,7 +2580,9 @@ export class MockCurioServer {
         return structuredClone(this.state.capabilities);
       },
 
-      logoutCodex: async () => { throw new Error('模拟模式无需退出登录'); },
+      logoutCodex: async () => {
+        throw new Error('模拟模式无需退出登录');
+      },
       codexLogin: async () => ({ state: 'failed', url: null, code: null }),
       reuseHostLogin: async (): Promise<CapabilitiesResponse> => {
         this.state.capabilities = {
@@ -2312,70 +2616,6 @@ export class MockCurioServer {
         return buildUsageSnapshot(this.state, branchId);
       },
 
-      exportTree: async (treeId: string): Promise<TreeExportPayload> => {
-        const tree = this.state.trees[treeId];
-        if (!tree) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标学习树不存在。', retryable: false });
-        }
-        const branches = tree.branch_ids
-          .map((id) => this.state.branches[id])
-          .filter((b): b is MockBranchRecord => Boolean(b))
-          .map((b) => {
-            const detail = this.buildBranchDetail(b.id);
-            const versions: NonNullable<TreeExportPayload['branches'][number]['versions']> = [];
-            for (const turn of b.turns) {
-              versions.push({
-                id: turn.question_version_id,
-                message_id: turn.question_message_id,
-                role: 'user',
-                version_index: 1,
-                raw_text: turn.question_text,
-                created_at: turn.question_created_at,
-                question_files: buildQuestionFilesDto(this.state, turn.question_version_id),
-              });
-              for (const avId of turn.answer_version_ids) {
-                const av = this.state.versions[avId];
-                if (!av) continue;
-                versions.push({
-                  id: av.id,
-                  message_id: av.message_id,
-                  role: 'assistant',
-                  version_index: av.version_index,
-                  raw_text: av.raw_text,
-                  created_at: av.created_at,
-                });
-                const histSubs = this.state.historical_subsequent[avId] ?? [];
-                for (const sub of histSubs) {
-                  const qvId = sub.question_files?.question_version_id ?? `qv-hist-${sub.question_message_id}`;
-                  versions.push({
-                    id: qvId,
-                    message_id: sub.question_message_id,
-                    role: 'user',
-                    version_index: 1,
-                    raw_text: sub.question_text,
-                    created_at: sub.question_created_at,
-                    question_files: sub.question_files ?? buildQuestionFilesDto(this.state, qvId),
-                  });
-                }
-              }
-            }
-            return {
-              id: b.id,
-              parent_branch_id: b.parent_branch_id,
-              title: b.title,
-              source_anchor: detail.source?.anchor ?? null,
-              turns: detail.turns,
-              versions,
-            };
-          });
-        return {
-          export_version: 2,
-          exported_at: nowIso(),
-          tree: structuredClone(tree.summary),
-          branches,
-        };
-      },
-
       listBackups: async (): Promise<BackupRecord[]> => {
         return this.state.backups
           .map((b) => structuredClone(b.record))
@@ -2383,8 +2623,11 @@ export class MockCurioServer {
       },
 
       createBackup: async (): Promise<BackupRecord> => {
+        if (this.sweepCatalog().ops.some((o) => o.kind !== 'archive_project'))
+          failure('PENDING_DELETIONS');
         const { backups: _existing, ...snapshot } = this.state;
         const clonedSnapshot = structuredClone(snapshot);
+        if (clonedSnapshot.catalog) clonedSnapshot.catalog.ops = [];
         // 未完成上传不复制，快照内占位恢复为失败
         for (const draft of Object.values(clonedSnapshot.drafts)) {
           for (const up of draft.uploads) {
@@ -2407,7 +2650,7 @@ export class MockCurioServer {
         const record: BackupRecord = {
           id: `backup-${generateUuid().slice(0, 8)}`,
           created_at: nowIso(),
-          schema_version: '0004',
+          schema_version: '0008',
           compatible: true,
           tree_count: Object.keys(clonedSnapshot.trees).length,
           branch_count: Object.keys(clonedSnapshot.branches).length,
@@ -2433,9 +2676,15 @@ export class MockCurioServer {
             retryable: false,
           });
         }
+        if (this.sweepCatalog().ops.some((o) => o.kind !== 'archive_project'))
+          failure('PENDING_DELETIONS');
         const found = this.state.backups.find((b) => b.record.id === backupId);
         if (!found) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标备份记录不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标备份记录不存在。',
+            retryable: false,
+          });
         }
         this.clearAllTimers();
         const existingBackups = this.state.backups;
@@ -2451,6 +2700,8 @@ export class MockCurioServer {
           ...restoredSnapshot,
           backups: existingBackups,
         };
+        directory(this.state).library = generateUuid();
+        results.clear();
         this.saveState();
         const counts = countBackupAttachments(restoredSnapshot);
         return {
@@ -2463,9 +2714,7 @@ export class MockCurioServer {
       },
 
       listBranchDrafts: async (branchId: string): Promise<DraftRecord[]> => {
-        if (!this.state.branches[branchId]) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
-        }
+        this.visibleBranch(branchId);
         const list = Object.values(this.state.drafts)
           .filter((d) => d.branch_id === branchId)
           .map((d) => structuredClone(reconcileDraftState(this.state, d)))
@@ -2474,10 +2723,17 @@ export class MockCurioServer {
         return list;
       },
 
-      createBranchDraft: async (branchId: string, req: CreateDraftRequest): Promise<DraftRecord> => {
-        const branch = this.state.branches[branchId];
+      createBranchDraft: async (
+        branchId: string,
+        req: CreateDraftRequest,
+      ): Promise<DraftRecord> => {
+        const branch = this.visibleBranch(branchId);
         if (!branch) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标分支不存在。',
+            retryable: false,
+          });
         }
         if (req.kind === 'child') {
           if (!req.anchor) {
@@ -2535,8 +2791,13 @@ export class MockCurioServer {
 
       getDraft: async (draftId: string): Promise<DraftRecord> => {
         const draft = this.state.drafts[draftId];
+        if (draft) this.visibleBranch(draft.branch_id);
         if (!draft) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标草稿不存在。',
+            retryable: false,
+          });
         }
         reconcileDraftState(this.state, draft);
         this.saveState();
@@ -2549,8 +2810,13 @@ export class MockCurioServer {
         draftRevision: number,
       ): Promise<DraftRecord> => {
         const draft = this.state.drafts[draftId];
+        if (draft) this.visibleBranch(draft.branch_id);
         if (!draft) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标草稿不存在。',
+            retryable: false,
+          });
         }
         reconcileDraftState(this.state, draft);
         if (draft.is_stale) {
@@ -2586,7 +2852,11 @@ export class MockCurioServer {
               .map((i) => i.attachment_id),
           );
           for (const up of draft.uploads) {
-            if (up.state === 'ready' && up.attachment && up.attachment.availability === 'available') {
+            if (
+              up.state === 'ready' &&
+              up.attachment &&
+              up.attachment.availability === 'available'
+            ) {
               allowed.add(up.attachment.attachment_id);
             }
           }
@@ -2624,8 +2894,13 @@ export class MockCurioServer {
 
       deleteDraft: async (draftId: string, draftRevision: number): Promise<void> => {
         const draft = this.state.drafts[draftId];
+        if (draft) this.visibleBranch(draft.branch_id);
         if (!draft) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标草稿不存在。',
+            retryable: false,
+          });
         }
         if (draft.preparing_request_id) {
           throw new ApiError(409, {
@@ -2660,8 +2935,13 @@ export class MockCurioServer {
           });
         }
         const draft = this.state.drafts[draftId];
+        if (draft) this.visibleBranch(draft.branch_id);
         if (!draft) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标草稿不存在。',
+            retryable: false,
+          });
         }
         reconcileDraftState(this.state, draft);
         if (draft.is_stale) {
@@ -2765,12 +3045,21 @@ export class MockCurioServer {
         options: UploadContentOptions = {},
       ): Promise<UploadMutationResult> => {
         const draft = this.state.drafts[draftId];
+        if (draft) this.visibleBranch(draft.branch_id);
         if (!draft) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标草稿不存在。',
+            retryable: false,
+          });
         }
         const upload = draft.uploads.find((u) => u.upload_id === uploadId);
         if (!upload) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标上传占位不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标上传占位不存在。',
+            retryable: false,
+          });
         }
         if (upload.state !== 'reserved') {
           throw new ApiError(409, {
@@ -2833,7 +3122,11 @@ export class MockCurioServer {
         }
 
         // 并发取消先完成时，迟到写入绝不复活已删占位
-        if (!this.state.drafts[draftId] || !draft.uploads.includes(upload)) {
+        if (
+          !this.state.drafts[draftId] ||
+          !draft.uploads.includes(upload) ||
+          upload.state !== 'uploading'
+        ) {
           throw new ApiError(404, {
             code: 'NOT_FOUND',
             message: '该上传占位已被取消移除。',
@@ -2965,8 +3258,13 @@ export class MockCurioServer {
 
       deleteDraftUpload: async (draftId: string, uploadId: string): Promise<UploadDeleteResult> => {
         const draft = this.state.drafts[draftId];
+        if (draft) this.visibleBranch(draft.branch_id);
         if (!draft) {
-          throw new ApiError(404, { code: 'NOT_FOUND', message: '目标草稿不存在。', retryable: false });
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标草稿不存在。',
+            retryable: false,
+          });
         }
         if (draft.preparing_request_id) {
           throw new ApiError(409, {

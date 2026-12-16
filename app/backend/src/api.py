@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import (
     APIRouter,
+    Depends,
     FastAPI,
     Header,
     Query,
@@ -19,9 +20,12 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+import catalog
 import contracts as c
 import drafts
+import lifecycle
 import preview
+import project_export
 import records
 from attachments import (
     STREAM_CHUNK_BYTES,
@@ -30,15 +34,15 @@ from attachments import (
     sniff_and_validate,
 )
 from codex import CodexAcpProvider, auth_revision
-from commands import defaults, recover
-from db import ROOT, Database, Fault, Settings, migrate, require
+from commands import recover
+from db import ROOT, Database, Fault, Settings, access_check, migrate, require, uid
 from login import (
     CodexLogin,
     has_valid_host_credentials,
     host_auth_file,
     initialize_credentials,
 )
-from maintenance import Backups, codex_auth_mode, export, preferences
+from maintenance import Backups, codex_auth_mode, preferences
 from providers import FakeAgentProvider
 from reader_broker import ReaderBroker
 from scheduler import Scheduler
@@ -47,6 +51,16 @@ Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=25
 Match = Annotated[int, Header(alias="If-Match")]
 
 ATTACHMENT_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+
+
+class ProjectDownload(FileResponse):
+    """Remove the private export even if a client disconnects during transmission."""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            Path(self.path).unlink(missing_ok=True)
 
 
 def failure(code, status):
@@ -75,6 +89,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     jobs = Scheduler(
         db, provider, adapters=adapters, store=store, broker=broker, tool_env=tool_env
     )
+    db.publish = jobs.emit
+    wake = asyncio.Event()
+    readers = set()
+    exports = cfg.data / "exports"
     hosts = {
         f"{h}:{p}"
         for h in ("localhost", "127.0.0.1")
@@ -147,7 +165,12 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         await asyncio.to_thread(backups.recover_interrupted_restore)
         await asyncio.to_thread(migrate, cfg.path)
         jobs.stopping = False
+        await db.read(lifecycle.validate)
         prefs = await db.call(recover)
+        await lifecycle.sweep(jobs)
+        exports.mkdir(mode=0o700, exist_ok=True)
+        for stale in exports.glob(".project-*.json"):
+            stale.unlink(missing_ok=True)
         nonlocal lan_access_enabled, current_auth_mode, host_probe_cache
         lan_access_enabled = bool(prefs.get("lan_access_enabled", True))
         await store.startup_sweep(db)
@@ -196,6 +219,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                     with suppress(Exception):
                         await db.call(drafts.expire_stale_uploads, cfg.upload_timeout)
 
+        scanner = asyncio.create_task(lifecycle.worker(jobs, wake))
         flush = asyncio.create_task(jobs.flush())
         quota = asyncio.create_task(refresh_quota())
         reaper = asyncio.create_task(expire_uploads())
@@ -203,10 +227,11 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             yield
         finally:
             await login.cancel()
+            scanner.cancel()
             flush.cancel()
             quota.cancel()
             reaper.cancel()
-            await asyncio.gather(flush, quota, reaper, return_exceptions=True)
+            await asyncio.gather(scanner, flush, quota, reaper, return_exceptions=True)
             await jobs.stop()
             await broker.close()
             await db.engine.dispose()
@@ -215,7 +240,22 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     app.state.jobs = jobs
     app.state.store = store
     app.state.broker = broker
-    router = APIRouter(
+
+    async def library_header(library: Annotated[str, Header(alias="X-Library-Id")]):
+        require(library, "LIBRARY_CHANGED")
+
+    class WorkspaceRouter(APIRouter):
+        def add_api_route(self, path, endpoint, **kwargs):
+            if not path.startswith(("/settings", "/connection")) and set(
+                kwargs.get("methods") or ()
+            ) & {"POST", "PUT", "PATCH", "DELETE"}:
+                kwargs["dependencies"] = [
+                    *(kwargs.get("dependencies") or ()),
+                    Depends(library_header),
+                ]
+            return super().add_api_route(path, endpoint, **kwargs)
+
+    router = WorkspaceRouter(
         prefix="/api/v1",
         responses={
             s: {"model": c.ApiErrorPayload}
@@ -257,9 +297,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
     @app.middleware("http")
     async def security(req, call_next):
-        branch_page = (
-            req.method == "GET"
-            and req.url.path.startswith("/trees/")
+        branch_page = req.method == "GET" and (
+            req.url.path.startswith("/projects/")
+            or req.url.path.startswith("/trees/")
             and "/branches/" in req.url.path
         )
         bootstrap = (
@@ -271,6 +311,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 "/api/v1/settings",
                 "/api/v1/capabilities",
                 "/api/v1/trees",
+                "/api/v1/projects",
                 "/docs",
                 "/openapi.json",
             )
@@ -279,10 +320,24 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             return failure("PERMISSION_DENIED", 403)
         if jobs.stopping:
             return failure("BRANCH_BUSY", 409)
+        check = (
+            catalog.workspace_guard(
+                req.url.path, req.method, req.headers.get("x-library-id")
+            )
+            if req.url.path.startswith("/api/v1/")
+            else None
+        )
+        token = access_check.set(check)
         try:
+            if check and req.method not in ("GET", "HEAD"):
+                await db.read(lambda d: None)
             response = await call_next(req)
+        except Fault as exc:
+            return failure(exc.code, exc.status)
         except Exception:  # noqa: BLE001 - never expose or log provider/SQL payloads
             return failure("UNKNOWN_ERROR", 500)
+        finally:
+            access_check.reset(token)
         if bootstrap:
             response.set_cookie("curio", cookie, httponly=True, samesite="strict")
         if _is_attachment_content_path(req.url.path) and response.status_code == 200:
@@ -325,7 +380,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 for e in errs
             ):
                 return failure("INVALID_ATTACHMENT_INPUT", 422)
-        return failure("UNKNOWN_ERROR", 422)
+        return failure("VALIDATION_ERROR", 422)
 
     @app.exception_handler(HTTPException)
     async def http_error(req, exc):
@@ -333,53 +388,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             "NOT_FOUND" if exc.status_code == 404 else "UNKNOWN_ERROR", exc.status_code
         )
 
-    @router.get("/trees", response_model=list[c.TreeSummary])
-    async def trees():
-        return await db.read(records.summaries)
-
-    @router.post("/trees", status_code=201, response_model=c.CreateTreeResponse)
-    async def create(
-        body: c.CreateTreeRequest,
-        key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
-    ):
-        def save(d):
-            import hashlib
-
-            digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
-            if key and (old := d.rows("select * from root_keys where key=?", key)):
-                require(old[0]["payload_hash"] == digest, "KEY_CONFLICT")
-                tree = records.tree(d, old[0]["tree_id"])
-                nodes = tree.pop("branches")
-                return {
-                    "root_branch": next(n for n in nodes if not n["parent_branch_id"]),
-                    "tree": dict(**tree, branch_count=len(nodes)),
-                }
-            h = body.harness_id
-            if h is None:
-                h = "fake" if set(jobs.providers) == {"fake"} else "codex"
-            target = jobs.resolve(h)
-            require(
-                target.caps["connection_status"] == "connected"
-                and target.caps["auth_status"] == "authenticated",
-                "HARNESS_UNAVAILABLE",
-                422,
-            )
-            prefs = preferences(d, {"last_root_harness_id": h})
-            result = records.create(
-                d, body.title, h, *defaults(target, prefs, provider)
-            )
-            if key:
-                d.insert(
-                    "root_keys",
-                    key=key,
-                    payload_hash=digest,
-                    tree_id=result["tree"]["id"],
-                )
-            return result
-
-        result = await db.call(save)
-        jobs.changed(result["tree"]["id"], result["tree"]["revision"])
-        return result
+    catalog.register(router, jobs, wake)
 
     @router.patch("/branches/{id}/preferences", response_model=c.NodePreference)
     async def preference(id: str, body: c.NodePreference):
@@ -412,26 +421,14 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     async def tree(id: str):
         return await db.read(records.tree, id, jobs.pending)
 
-    async def rename(table, i, body):
-        data = await db.call(records.rename, table, i, body.title, body.revision)
-        if table == "branches" and i in jobs.title_tasks:
-            jobs.title_tasks[i].cancel()
-        jobs.changed(data["tree_id"], data["revision"])
-        if table == "trees":
-            data.pop("tree_id")
-        return data
-
-    @router.patch("/trees/{id}", response_model=c.RenameTreeResponse)
-    async def rename_tree(id: str, body: c.RenameRequest):
-        return await rename("trees", id, body)
-
     @router.patch("/branches/{id}", response_model=c.RenameBranchResponse)
     async def rename_branch(id: str, body: c.RenameRequest):
-        return await rename("branches", id, body)
-
-    @router.delete("/trees/{id}", status_code=204)
-    async def delete_tree(id: str, revision: Match):
-        await jobs.delete("trees", id, revision)
+        data = await db.call(records.rename, "branches", id, body.title, body.revision)
+        if id in jobs.title_tasks:
+            jobs.title_tasks[id].cancel()
+        if data["revision"] != body.revision:
+            jobs.changed(data["tree_id"], data["revision"])
+        return data
 
     @router.delete("/branches/{id}", status_code=204)
     async def delete_branch(id: str, revision: Match):
@@ -1003,9 +1000,35 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 await jobs.providers[h].refresh()
         return await db.read(jobs.usage, id)
 
-    @router.get("/trees/{id}/export", response_model=c.TreeExportPayload)
+    async def protected_read(fn, *args, on_cancel=None):
+        async with jobs.gate:
+            await db.read(lambda d: None)
+            task = asyncio.create_task(asyncio.to_thread(fn, *args))
+            readers.add(task)
+            task.add_done_callback(readers.discard)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # A cancelled HTTP request cannot stop an already running file writer.
+            if on_cancel:
+                task.add_done_callback(on_cancel)
+            raise
+
+    @router.get("/projects/{id}/export", response_class=FileResponse)
     async def download(id: str):
-        return await db.read(export, id)
+        dest = exports / f".project-{uid()}.json"
+        await protected_read(
+            project_export.export,
+            cfg.path,
+            id,
+            dest,
+            on_cancel=lambda _: dest.unlink(missing_ok=True),
+        )
+        return ProjectDownload(
+            dest,
+            media_type="application/json",
+            filename=f"curiotree-project-{id}.json",
+        )
 
     @router.get("/backups", response_model=list[c.BackupRecord])
     async def listing():
@@ -1013,12 +1036,15 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
     @router.post("/backups", response_model=c.BackupRecord)
     async def backup():
-        async with jobs.gate:
-            return await asyncio.to_thread(backups.create)
+        return await protected_read(backups.create)
 
     @router.post("/backups/{id}/restore", response_model=c.RestoreBackupResponse)
     async def restore(id: str, body: c.RestoreBackupRequest):
         async with jobs.gate:
+            require(not readers and not jobs.retiring, "BRANCH_BUSY")
+            require(not await db.read(lifecycle.pending), "PENDING_DELETIONS")
+            # Only this restore may replace the library while holding the gate.
+            access_check.set(None)
             require(
                 not jobs.jobs
                 and not jobs.preparing
@@ -1032,6 +1058,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             try:
                 result = await backups.restore(db, id, recover)
                 await jobs.stop()
+                wake.set()
                 for queue in jobs.listeners:
                     while not queue.empty():
                         queue.get_nowait()
@@ -1080,6 +1107,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
         async def sender():
             while event := await q.get():
+                if "branch_id" in event and event["branch_id"] not in ids:
+                    continue
                 await ws.send_json(
                     c.server_events.validate_python(event).model_dump(
                         exclude_unset=True
@@ -1091,7 +1120,20 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             while True:
                 msg = c.client_events.validate_json(await ws.receive_text())
                 if msg.type == "subscribe":
-                    ids.update(msg.branch_ids)
+
+                    def visible(d, msg=msg):
+                        return {
+                            bid
+                            for bid in msg.branch_ids
+                            if d.value(
+                                """select 1 from branches b join trees t on b.tree_id=t.id
+                            join projects p on t.project_id=p.id where b.id=? and p.state='active' and t.state='active'""",
+                                bid,
+                            )
+                        }
+
+                    async with db.lock:
+                        ids.update(await db.transact(visible, write=False))
                     q.put_nowait({"type": "subscribed", "branch_ids": sorted(ids)})
                     refresh_requested.set()
                 else:
@@ -1121,6 +1163,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     dist = ROOT.parent / "frontend/dist"
     if dist.is_dir():
 
+        @app.get("/projects/{project_id}", include_in_schema=False)
         @app.get("/trees/{tree_id}/branches/{branch_id}", include_in_schema=False)
         async def branch_page():
             return FileResponse(dist / "index.html")

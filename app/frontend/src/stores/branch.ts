@@ -133,6 +133,14 @@ function isDraftUnsupportedError(err: unknown): boolean {
 }
 
 export const useBranchStore = defineStore('branch', () => {
+  // An archive/delete can be undone before old fetches return. Invalidate their generation.
+  const scopeEpoch = new Map<string, number>();
+  const snapshotSeq = new Map<string, number>();
+  function nextSnapshot(id: string) {
+    const seq = (snapshotSeq.get(id) ?? 0) + 1;
+    snapshotSeq.set(id, seq);
+    return () => snapshotSeq.get(id) === seq;
+  }
   const branchesById = ref<Record<string, BranchDetail>>({});
   const previewsById = ref<Record<string, BranchPreview>>({});
   const previewLoadingById = ref<Record<string, boolean>>({});
@@ -404,11 +412,12 @@ export const useBranchStore = defineStore('branch', () => {
     if (existing) return existing;
 
     previewLoadingById.value[branchId] = true;
+    const epoch = scopeEpoch.get(branchId);
     const req = getApiClient()
       .getBranchPreview(branchId)
       .then((preview) => {
         const treeStore = useTreeStore();
-        if (!treeStore.hasBranch(branchId)) {
+        if (epoch !== scopeEpoch.get(branchId) || !treeStore.hasBranch(branchId)) {
           return null;
         }
         previewsById.value[branchId] = preview;
@@ -416,6 +425,7 @@ export const useBranchStore = defineStore('branch', () => {
       })
       .catch(() => null)
       .finally(() => {
+        if (epoch !== scopeEpoch.get(branchId)) return;
         inflightPreviewRequests.delete(branchId);
         previewLoadingById.value[branchId] = false;
       });
@@ -486,6 +496,11 @@ export const useBranchStore = defineStore('branch', () => {
 
   function invalidateMaterialsForBranch(branchId: string): void {
     const prefix = `${branchId}|`;
+    for (const key of materialsReqSeq.keys())
+      if (key.startsWith(prefix)) {
+        materialsReqSeq.set(key, (materialsReqSeq.get(key) ?? 0) + 1);
+        delete materialsLoadingByKey.value[key];
+      }
     for (const key of Object.keys(materialsByKey.value)) {
       if (key.startsWith(prefix)) {
         delete materialsByKey.value[key];
@@ -517,7 +532,10 @@ export const useBranchStore = defineStore('branch', () => {
     prunedFocusCount: number;
   }> {
     try {
+      const epoch = scopeEpoch.get(branchId);
       const drafts = await getApiClient().listBranchDrafts(branchId);
+      if (epoch !== scopeEpoch.get(branchId))
+        return { questionDraft: null, childDrafts: [], prunedFocusCount: 0 };
       const qDraft = drafts.find((d) => d.kind === 'question') ?? null;
       const cDrafts = drafts.filter((d) => d.kind === 'child');
       childDraftsByParent.value[branchId] = cDrafts;
@@ -1510,7 +1528,9 @@ export const useBranchStore = defineStore('branch', () => {
     }
     try {
       const api = getApiClient();
+      const valid = nextSnapshot(branchId);
       const detail = await api.getBranch(branchId);
+      if (!valid()) return detail;
       branchesById.value[branchId] = detail;
       delete previewsById.value[branchId];
 
@@ -1519,7 +1539,7 @@ export const useBranchStore = defineStore('branch', () => {
         runStore.applyRunSnapshot(detail.active_run);
       }
 
-      syncActiveSubscriptions([branchId]);
+      syncActiveSubscriptions(currentBranchId.value === branchId ? [branchId] : []);
 
       const usageStore = useUsageStore();
       void usageStore.fetchBranchUsage(branchId);
@@ -1535,7 +1555,10 @@ export const useBranchStore = defineStore('branch', () => {
     }
   }
 
-  async function refreshBranchIfLoaded(branchId: string): Promise<void> {
+  async function refreshBranchIfLoaded(
+    branchId: string,
+    request?: Promise<BranchDetail>,
+  ): Promise<void> {
     if (
       !branchesById.value[branchId] &&
       currentBranchId.value !== branchId &&
@@ -1544,7 +1567,9 @@ export const useBranchStore = defineStore('branch', () => {
       return;
     }
     try {
-      const detail = await getApiClient().getBranch(branchId);
+      const valid = nextSnapshot(branchId);
+      const detail = await (request ?? getApiClient().getBranch(branchId));
+      if (!valid()) return;
       branchesById.value[branchId] = detail;
       delete previewsById.value[branchId];
       if (detail.active_run) {
@@ -2365,6 +2390,9 @@ export const useBranchStore = defineStore('branch', () => {
   function removeDeletedBranches(branchIds: string[]): void {
     const deletedSet = new Set(branchIds);
     for (const id of branchIds) {
+      scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);
+      nextSnapshot(id);
+      inflightPreviewRequests.delete(id);
       const slot = questionDraftsByBranch.value[id];
       if (slot) {
         for (const up of slot.uploads) {

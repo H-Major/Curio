@@ -23,9 +23,10 @@ function initTransport(): CurioTransport {
       ws: mock.ws,
     };
   } else {
+    const api = new RealHttpClient();
     activeTransport = {
-      api: new RealHttpClient(),
-      ws: new RealWsClient(),
+      api,
+      ws: new RealWsClient(() => api.refreshSession()),
     };
   }
   return activeTransport;

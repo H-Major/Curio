@@ -11,11 +11,7 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'select-tree': [treeId: string, rootBranchId: string];
   'create-tree': [];
-  'rename-tree': [treeId: string, title: string];
-  'export-tree': [treeId: string];
-  'delete-tree': [treeId: string, title: string, branchCount: number];
   'select-branch': [branchId: string];
   'rename-branch': [branch: BranchNodeSummary];
   'delete-branch': [branch: BranchNodeSummary];
@@ -29,18 +25,11 @@ const wsStatusLabel = computed(() => {
   if (runStore.wsState === 'reconnecting' || runStore.wsState === 'connecting') return '正在重连…';
   return '离线';
 });
-
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <TreeSelector
-      @select-tree="(treeId, rootId) => emit('select-tree', treeId, rootId)"
-      @create-tree="emit('create-tree')"
-      @rename-tree="(treeId, title) => emit('rename-tree', treeId, title)"
-      @export-tree="emit('export-tree', $event)"
-      @delete-tree="(treeId, title, count) => emit('delete-tree', treeId, title, count)"
-    />
+    <TreeSelector @create-tree="emit('create-tree')" />
 
     <BranchTree
       :active-branch-id="activeBranchId"

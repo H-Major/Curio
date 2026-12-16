@@ -3,6 +3,7 @@
 import hashlib
 import io
 
+import catalog_client as catalog
 import pytest
 from docx import Document
 from fastapi.testclient import TestClient
@@ -161,7 +162,7 @@ def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_p
         http.patch(
             "settings", json=dict(**COMBO, first_use_confirmed=True, search_enabled=True)
         ).raise_for_status()
-        b = http.post("trees", json={"title": "会话隔离"}).json()["root_branch"]["id"]
+        b = catalog.create(http,"会话隔离")["root_branch"]["id"]
 
         def wait_run(rid):
             import time

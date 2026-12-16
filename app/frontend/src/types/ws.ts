@@ -71,7 +71,14 @@ export interface WsUsageUpdatedEvent {
 
 export type WsTaskEvent = WsRunDeltaEvent | WsRunStatusEvent | WsApprovalRequestedEvent;
 
-export type WsServerEvent =
+export interface WsCatalogChangedEvent {
+  type:'catalog.changed'
+  library_id:string
+  catalog_revision:number
+  project_ids:string[]
+  tree_ids:string[]
+}
+export type WsServerEvent = WsCatalogChangedEvent |
   WsSubscribedEvent | WsTaskEvent | WsTreeChangedEvent | WsUsageUpdatedEvent;
 
 export type WsConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';

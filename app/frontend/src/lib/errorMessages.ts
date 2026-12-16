@@ -1,6 +1,19 @@
 import type { ApiErrorCode, ApiErrorPayload } from '@/types/api';
 
 export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
+  LIBRARY_CHANGED: '学习库已切换，请刷新页面',
+  VALIDATION_ERROR: '请检查名称、项目和请求条件',
+  CATALOG_CONFLICT: '项目列表已更新，请刷新后重试',
+  IMPACT_CHANGED: '影响范围已变化，请重新确认',
+  INVALID_ORDER: '排序项目不完整或不属于同一组',
+  PROJECT_TITLE_TAKEN: '已有同名项目，请检查项目列表及设置中的已归档内容。若刚删除，请等待清理完成',
+  LAST_ACTIVE_PROJECT: '请先新建或恢复另一个项目',
+  INVALID_PROJECT_STATE: '项目当前状态不允许此操作',
+  PROJECT_ARCHIVED: '项目已归档，可前往设置中的已归档内容恢复',
+  PENDING_DELETE: '内容已删除，撤销期内可恢复',
+  PENDING_DELETIONS: '有内容正在删除，请稍后重试',
+  OPERATION_CLOSED: '操作已撤销或已失效',
+  UNDO_EXPIRED: '撤销时间已过',
   HISTORICAL_VERSION_READ_ONLY: '当前查看的是历史只读版本，请返回当前路径后再决定是否提交。',
   BRANCH_BUSY: '当前分支仍有正在执行的任务，请等待完成或先取消当前任务。',
   HAS_DESCENDANT_ANCHOR: '该轮或后续问答已有子分支，请继续提问。',

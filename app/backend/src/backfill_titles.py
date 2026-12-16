@@ -26,7 +26,7 @@ async def main():
             lambda d: [
                 source(d, r["id"])
                 for r in d.rows(
-                    "select id from branches where exists(select 1 from messages where branch_id=branches.id and role='user')"
+                    "select id from branches where parent_id is not null and tree_id in (select t.id from trees t join projects p on t.project_id=p.id where t.state='active' and p.state='active') and exists(select 1 from messages where branch_id=branches.id and role='user')"
                 )
             ]
         )

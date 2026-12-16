@@ -1,3 +1,4 @@
+import { useProjectStore } from './project';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { ApiError } from '@/api/errors';
@@ -7,15 +8,26 @@ import type {
   BranchNodeSummary,
   CreateTreeResponse,
   TreeDetail,
-  TreeExportPayload,
   TreeSummary,
   VisibleRunStatus,
 } from '@/types/api';
 
 export const useTreeStore = defineStore('tree', () => {
-  const trees = ref<TreeSummary[]>([]);
+  const directory = useProjectStore();
+  const summaries = ref<Record<string, TreeSummary>>({});
+  const trees = computed(() =>
+    (directory.order[directory.currentId] ?? []).map((id) => summaries.value[id]).filter(Boolean),
+  );
+  const errors = ref<Record<string, string>>({});
+  const pending = new Map<string, Promise<TreeDetail>>();
+  const epoch = new Map<string, number>();
+  const restored = new Set<string>();
   const treeDetailsById = ref<Record<string, TreeDetail>>({});
-  const currentTreeId = ref<string | null>(null);
+  const selected = ref<string | null>(null);
+  const currentTreeId = computed(() => selected.value);
+  function activate(id: string | null) {
+    selected.value = id;
+  }
   const expandedBranchIds = ref<Record<string, boolean>>({});
 
   const isLoadingList = ref(false);
@@ -33,14 +45,13 @@ export const useTreeStore = defineStore('tree', () => {
         map[b.id] = b;
       }
     }
+    for (const t of trees.value) map[t.root_branch_id] = t.root;
     return map;
   });
 
   const childrenMap = computed<Record<string, BranchNodeSummary[]>>(() => {
     const map: Record<string, BranchNodeSummary[]> = {};
-    const detail = currentTree.value;
-    if (!detail) return map;
-    for (const branch of detail.branches) {
+    for (const branch of Object.values(branchesById.value)) {
       const key = branch.parent_branch_id ?? '__root__';
       if (!map[key]) map[key] = [];
       map[key].push(branch);
@@ -63,13 +74,13 @@ export const useTreeStore = defineStore('tree', () => {
     while (cur && !visited.has(cur.id)) {
       visited.add(cur.id);
       path.unshift(cur);
-      cur = cur.parent_branch_id ? branchesById.value[cur.parent_branch_id] ?? null : null;
+      cur = cur.parent_branch_id ? (branchesById.value[cur.parent_branch_id] ?? null) : null;
     }
     return path;
   }
 
   function getDescendantIds(branchId: string): string[] {
-    const detail = currentTree.value;
+    const detail = treeDetailsById.value[branchesById.value[branchId]?.tree_id];
     if (!detail) return [];
     const byParent: Record<string, string[]> = {};
     for (const b of detail.branches) {
@@ -102,106 +113,150 @@ export const useTreeStore = defineStore('tree', () => {
 
   function expandAncestors(branchId: string): void {
     const ancestors = getAncestorPath(branchId);
-    for (const node of ancestors) {
+    for (const node of ancestors.slice(0, -1)) {
       expandedBranchIds.value[node.id] = true;
     }
+    if (ancestors.length > 1) persist(ancestors[0].tree_id);
   }
 
   function isExpanded(branchId: string): boolean {
-    return expandedBranchIds.value[branchId] ?? true;
+    return (
+      expandedBranchIds.value[branchId] ?? Boolean(branchesById.value[branchId]?.parent_branch_id)
+    );
   }
 
-  function toggleExpand(branchId: string): void {
-    expandedBranchIds.value[branchId] = !isExpanded(branchId);
+  function storage(id: string) {
+    return 'curiotree.expanded.' + directory.libraryId + '.' + id;
   }
-
-  async function fetchTrees(): Promise<TreeSummary[]> {
+  function persist(id: string) {
+    const nodes = treeDetailsById.value[id]?.branches ?? [summaries.value[id]?.root];
+    if (!nodes[0]) return;
+    try {
+      localStorage.setItem(
+        storage(id),
+        JSON.stringify(
+          Object.fromEntries(
+            nodes
+              .filter((n) => n.id in expandedBranchIds.value)
+              .map((n) => [n.id, expandedBranchIds.value[n.id]]),
+          ),
+        ),
+      );
+    } catch {
+      /* in memory */
+    }
+  }
+  function cacheRoots(rows: TreeSummary[]) {
+    for (const t of rows) {
+      if (!summaries.value[t.id] || summaries.value[t.id].revision <= t.revision)
+        summaries.value[t.id] = t;
+      if (restored.has(t.id)) continue;
+      restored.add(t.id);
+      try {
+        const saved = JSON.parse(localStorage.getItem(storage(t.id)) ?? '{}');
+        for (const [id, value] of Object.entries(saved))
+          if (typeof value === 'boolean') expandedBranchIds.value[id] = value;
+      } catch {
+        /* ignore corrupt storage */
+      }
+    }
+  }
+  function toggleExpand(id: string) {
+    expandedBranchIds.value[id] = !isExpanded(id);
+    const t = branchesById.value[id]?.tree_id;
+    if (!t) return;
+    if (treeDetailsById.value[t]) persist(t);
+    else if (isExpanded(id))
+      void loadTree(t)
+        .then(() => persist(t))
+        .catch(() => {});
+  }
+  async function fetchTrees() {
     isLoadingList.value = true;
     try {
-      const list = await getApiClient().listTrees();
-      trees.value = list;
-      return list;
+      await directory.refresh();
+      const pid = directory.currentId || directory.projects[0].id;
+      const rows = await directory.list(pid);
+      directory.currentId = pid;
+      return rows;
     } finally {
       isLoadingList.value = false;
     }
   }
-
-  async function loadTree(treeId: string): Promise<TreeDetail> {
+  function evict(id: string) {
+    epoch.set(id, (epoch.get(id) ?? 0) + 1);
+    pending.delete(id);
+    delete treeDetailsById.value[id];
+    delete summaries.value[id];
+    delete errors.value[id];
+  }
+  function loadTree(treeId: string): Promise<TreeDetail> {
+    const existing = pending.get(treeId);
+    if (existing) return existing;
+    const requested = epoch.get(treeId);
     isLoadingTree.value = true;
-    try {
-      const detail = await getApiClient().getTree(treeId);
-      treeDetailsById.value[treeId] = detail;
-      currentTreeId.value = treeId;
-
-      // 同步列表中的概要信息
-      const idx = trees.value.findIndex((t) => t.id === treeId);
-      const summary: TreeSummary = {
-        id: detail.id,
-        title: detail.title,
-        root_branch_id: detail.root_branch_id,
-        revision: detail.revision,
-        branch_count: detail.branches.length,
-        created_at: detail.created_at,
-        updated_at: detail.updated_at,
-      };
-      if (idx >= 0) {
-        trees.value[idx] = summary;
-      } else {
-        trees.value.unshift(summary);
+    delete errors.value[treeId];
+    const work = (async () => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const detail = await getApiClient().getTree(treeId);
+        if (epoch.get(treeId) !== requested) throw new Error('学习树已关闭');
+        directory.check(detail);
+        if (
+          detail.catalog_revision < directory.revision ||
+          detail.revision < (summaries.value[treeId]?.revision ?? 0)
+        )
+          continue;
+        treeDetailsById.value[treeId] = detail;
+        const { branches, ...meta } = detail;
+        const root = branches.find((b) => b.id === detail.root_branch_id)!;
+        cacheRoots([{ ...meta, root, branch_count: branches.length }]);
+        return detail;
       }
-      return detail;
-    } finally {
-      isLoadingTree.value = false;
-    }
+      throw new Error('学习树正在更新，请重试');
+    })()
+      .catch((err) => {
+        if (epoch.get(treeId) === requested) errors.value[treeId] = err.message;
+        throw err;
+      })
+      .finally(() => {
+        if (epoch.get(treeId) === requested) pending.delete(treeId);
+        isLoadingTree.value = pending.size > 0;
+      });
+    pending.set(treeId, work);
+    return work;
   }
-
-  async function createTree(title: string, harnessId?: string): Promise<CreateTreeResponse> {
-    const res = await getApiClient().createTree({ title, harness_id: harnessId });
-    await fetchTrees();
-    await loadTree(res.tree.id);
+  async function createTree(
+    title: string,
+    harnessId?: string,
+    pid = directory.currentId,
+    version?: number,
+  ): Promise<CreateTreeResponse> {
+    if (!pid) {
+      await fetchTrees();
+      pid = directory.currentId;
+    }
+    const res = await directory.command(
+      { kind: 'create_tree', body: { project_id: pid, title, harness_id: harnessId } },
+      version,
+    );
+    if (!res.tree || !res.root_branch) throw new Error('学习树已不可用');
     expandedBranchIds.value[res.root_branch.id] = true;
-    return res;
+    cacheRoots([res.tree]);
+    persist(res.tree.id);
+    return { tree: res.tree, root_branch: res.root_branch };
   }
-
-  async function renameTree(treeId: string, title: string): Promise<void> {
-    const detail = treeDetailsById.value[treeId];
-    const summary = trees.value.find((t) => t.id === treeId);
-    const revision = detail?.revision ?? summary?.revision ?? 1;
-    try {
-      await getApiClient().renameTree(treeId, { title, revision });
-      await loadTree(treeId);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
-        await loadTree(treeId);
-      }
-      throw err;
-    }
+  async function renameTree(id: string, title: string, revision: number) {
+    await directory.command({ kind: 'rename_tree', id, body: { title, revision } });
+    if (treeDetailsById.value[id]) await loadTree(id);
   }
-
-  async function deleteTree(treeId: string): Promise<void> {
-    const detail = treeDetailsById.value[treeId];
-    const summary = trees.value.find((t) => t.id === treeId);
-    const revision = detail?.revision ?? summary?.revision ?? 1;
-    try {
-      await getApiClient().deleteTree(treeId, revision);
-      delete treeDetailsById.value[treeId];
-      trees.value = trees.value.filter((t) => t.id !== treeId);
-      if (currentTreeId.value === treeId) {
-        currentTreeId.value = trees.value[0]?.id ?? null;
-      }
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
-        await loadTree(treeId);
-      }
-      throw err;
-    }
+  function legacyTitles(id: string) {
+    return getApiClient().legacyTitles(id);
   }
-
-  async function renameBranch(branchId: string, title: string): Promise<void> {
+  async function renameBranch(branchId: string, title: string, expected?: number): Promise<void> {
     const branch = branchesById.value[branchId];
     const treeId = branch?.tree_id ?? currentTreeId.value;
     if (!treeId) return;
-    const revision = treeDetailsById.value[treeId]?.revision ?? 1;
+    const revision = expected ?? treeDetailsById.value[treeId]?.revision ?? 1;
     try {
       await getApiClient().renameBranch(branchId, { title, revision });
       await loadTree(treeId);
@@ -213,7 +268,10 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
-  async function deleteBranch(branchId: string): Promise<{
+  async function deleteBranch(
+    branchId: string,
+    expected?: number,
+  ): Promise<{
     treeId: string;
     parentBranchId: string | null;
     deletedIds: string[];
@@ -227,7 +285,7 @@ export const useTreeStore = defineStore('tree', () => {
         retryable: false,
       });
     }
-    const revision = treeDetailsById.value[treeId]?.revision ?? 1;
+    const revision = expected ?? treeDetailsById.value[treeId]?.revision ?? 1;
     const deletedIds = [branchId, ...getDescendantIds(branchId)];
     const parentBranchId = branch.parent_branch_id;
     try {
@@ -242,13 +300,9 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
-  async function exportTree(treeId: string): Promise<TreeExportPayload> {
-    return getApiClient().exportTree(treeId);
-  }
-
   async function handleTreeChanged(treeId: string, revision: number): Promise<void> {
     const cached = treeDetailsById.value[treeId];
-    if (!cached || revision > cached.revision) {
+    if (cached && revision > cached.revision) {
       await loadTree(treeId);
     }
   }
@@ -258,6 +312,11 @@ export const useTreeStore = defineStore('tree', () => {
     activeRun: ActiveRunBrief | null,
     lastVisibleStatus?: VisibleRunStatus | null,
   ): void {
+    const root = trees.value.find((t) => t.root_branch_id === branchId)?.root;
+    if (root) {
+      root.active_run = activeRun;
+      if (lastVisibleStatus !== undefined) root.last_visible_status = lastVisibleStatus;
+    }
     for (const detail of Object.values(treeDetailsById.value)) {
       const target = detail.branches.find((b) => b.id === branchId);
       if (target) {
@@ -271,9 +330,11 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   function resetAll(): void {
-    trees.value = [];
+    for (const id of pending.keys()) evict(id);
+    restored.clear();
+    summaries.value = {};
     treeDetailsById.value = {};
-    currentTreeId.value = null;
+    activate(null);
     expandedBranchIds.value = {};
   }
 
@@ -300,10 +361,15 @@ export const useTreeStore = defineStore('tree', () => {
     loadTree,
     createTree,
     renameTree,
-    deleteTree,
+    activate,
+    errors,
+    evict,
+    cacheRoots,
+    summaries,
+    legacyTitles,
     renameBranch,
     deleteBranch,
-    exportTree,
+
     handleTreeChanged,
     updateBranchRunStatus,
     resetAll,

@@ -4,7 +4,7 @@ from contextlib import closing
 from alembic import context
 from sqlalchemy import URL, create_engine, event
 
-from db import Settings, guard, setup
+from db import Settings, guard, setup, uid
 
 guard()
 path = context.config.attributes.get("path") or Settings().path
@@ -19,13 +19,27 @@ with engine.connect() as conn:
             "select count(*) from sqlite_master where type='table'"
         ).scalar()
     ):
-        with (
-            closing(sqlite3.connect(path)) as src,
-            closing(
-                sqlite3.connect(path.with_name(path.name + ".pre-migration"))
-            ) as dst,
-        ):
-            src.backup(dst)
+        version = context.get_context().get_current_revision()
+        if version not in {f"{i:04}" for i in range(1, 8)}:
+            raise RuntimeError("Unknown learning database version")
+        temp = path.with_name(f".migration-{uid()}")
+        try:
+            with (
+                closing(sqlite3.connect(path)) as src,
+                closing(sqlite3.connect(temp)) as dst,
+            ):
+                src.backup(dst)
+                dst.execute("pragma journal_mode=delete")
+                if (
+                    dst.execute("select version_num from alembic_version").fetchone()
+                    != (version,)
+                    or dst.execute("pragma integrity_check").fetchone() != ("ok",)
+                    or dst.execute("pragma foreign_key_check").fetchone()
+                ):
+                    raise RuntimeError("Invalid migration backup")
+            temp.replace(path.with_name(path.name + ".pre-migration"))
+        finally:
+            temp.unlink(missing_ok=True)
     conn.commit()
     with context.begin_transaction():
         conn.exec_driver_sql("BEGIN IMMEDIATE")

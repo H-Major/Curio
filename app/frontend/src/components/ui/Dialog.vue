@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue';
+import { onBeforeUnmount, onMounted, watch, ref } from 'vue';
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 
@@ -31,8 +31,11 @@ function requestClose() {
   emit('close');
 }
 
+const layer = ref<HTMLElement>();
 function handleKeydown(event: KeyboardEvent) {
-  if (!props.open) return;
+  if (!props.open || event.defaultPrevented) return;
+  const layers = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+  if (layers[layers.length - 1] !== layer.value) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     requestClose();
@@ -67,6 +70,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="open"
+      ref="layer"
       class="fixed inset-0 z-[80] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"

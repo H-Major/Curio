@@ -246,7 +246,7 @@ describe('PanoramaOverlay component interactions', () => {
     await flushPromises();
     expect(wrapper.find(`[data-testid="panorama-node-${grandChild.id}"]`).exists()).toBe(true);
 
-    // 6. 右键菜单：非根分支同时提供重命名与红色警示删除；根分支仅提供重命名
+    // 6. 右键菜单：非根分支同时提供重命名与红色警示删除；根分支提供整树删除
     await wrapper.get(`[data-testid="panorama-node-${childBranch.id}"]`).trigger('contextmenu');
     await flushPromises();
     expect(wrapper.find('[data-testid="panorama-ctx-rename"]').exists()).toBe(true);
@@ -257,7 +257,7 @@ describe('PanoramaOverlay component interactions', () => {
     await wrapper.get(`[data-testid="panorama-node-${rootBranch.id}"]`).trigger('contextmenu');
     await flushPromises();
     expect(wrapper.find('[data-testid="panorama-ctx-rename"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="panorama-ctx-delete"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="panorama-ctx-delete"]').exists()).toBe(true);
 
     // 7. 缩放并持久化视口，双击节点触发关闭并跳转进入对话
     await wrapper.get('button[aria-label="放大画布"]').trigger('click');

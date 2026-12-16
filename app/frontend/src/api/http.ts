@@ -1,4 +1,14 @@
-import { createIdempotencyKey } from './idempotency';
+import type {
+  CatalogCommand,
+  CatalogConditions,
+  CatalogResult,
+  Directory,
+  Impact,
+  ImpactKind,
+  TreeList,
+  LegacyTitles,
+  ProjectExport,
+} from '@/types/api';
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { ApiError, normalizeApiError, normalizeErrorCode } from './errors';
@@ -17,8 +27,6 @@ import type {
   CreateChildBranchAccepted,
   CreateChildBranchRequest,
   CreateDraftRequest,
-  CreateTreeRequest,
-  CreateTreeResponse,
   DraftRecord,
   GlobalSettings,
   PatchDraftRequest,
@@ -27,7 +35,6 @@ import type {
   RegenerateMessageRequest,
   RenameBranchResponse,
   RenameRequest,
-  RenameTreeResponse,
   ReserveUploadRequest,
   RestoreBackupRequest,
   RestoreBackupResponse,
@@ -36,8 +43,6 @@ import type {
   SubmitQuestionAccepted,
   SubmitQuestionRequest,
   TreeDetail,
-  TreeExportPayload,
-  TreeSummary,
   UploadRecord,
   UsageSnapshot,
   VersionLookupResponse,
@@ -71,11 +76,14 @@ export interface LoginStatus {
 export interface CurioApiClient {
   codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus>;
   reuseHostLogin(): Promise<CapabilitiesResponse>;
-  listTrees(): Promise<TreeSummary[]>;
-  createTree(req: CreateTreeRequest): Promise<CreateTreeResponse>;
+  setLibrary(id: string): void;
+  listProjects(state?: 'active' | 'archived'): Promise<Directory>;
+  listTrees(projectId: string): Promise<TreeList>;
+  legacyTitles(id: string): Promise<LegacyTitles>;
+  impact(kind: ImpactKind, id: string): Promise<Impact>;
+  catalog(action: CatalogCommand, conditions: CatalogConditions): Promise<CatalogResult>;
+  exportProject(id: string): Promise<ProjectExport>;
   getTree(treeId: string): Promise<TreeDetail>;
-  renameTree(treeId: string, req: RenameRequest): Promise<RenameTreeResponse>;
-  deleteTree(treeId: string, revision: number): Promise<void>;
 
   renameBranch(branchId: string, req: RenameRequest): Promise<RenameBranchResponse>;
   deleteBranch(branchId: string, revision: number): Promise<void>;
@@ -116,7 +124,6 @@ export interface CurioApiClient {
   logoutCodex(): Promise<CapabilitiesResponse>;
   checkConnection(): Promise<CapabilitiesResponse>;
   getBranchUsage(branchId: string): Promise<UsageSnapshot>;
-  exportTree(treeId: string): Promise<TreeExportPayload>;
 
   listBackups(): Promise<BackupRecord[]>;
   createBackup(): Promise<BackupRecord>;
@@ -203,7 +210,9 @@ export class RealHttpClient implements CurioApiClient {
     });
   }
 
-  private async requestWithResponse<T>(fn: () => Promise<AxiosResponse<T>>): Promise<AxiosResponse<T>> {
+  private async requestWithResponse<T>(
+    fn: () => Promise<AxiosResponse<T>>,
+  ): Promise<AxiosResponse<T>> {
     try {
       return await fn();
     } catch (err) {
@@ -220,35 +229,86 @@ export class RealHttpClient implements CurioApiClient {
     }
   }
 
-  async listTrees(): Promise<TreeSummary[]> {
-    const data = await this.request<TreeSummary[] | { trees: TreeSummary[] }>(() =>
-      this.http.get('/trees'),
-    );
-    return Array.isArray(data) ? data : (data.trees ?? []);
+  private library = '';
+  setLibrary(id: string) {
+    this.library = id;
+    this.http.defaults.headers.common['X-Library-Id'] = id;
   }
 
-  createTree(req: CreateTreeRequest): Promise<CreateTreeResponse> {
+  listProjects(state: 'active' | 'archived' = 'active'): Promise<Directory> {
+    return this.request(() => this.http.get('/projects', { params: { state } }));
+  }
+  async refreshSession(): Promise<void> {
+    const snapshot = await this.listProjects();
+    if (this.library && snapshot.library_id !== this.library) {
+      window.location.replace('/');
+      throw new Error('学习库已切换，正在重新加载');
+    }
+  }
+  listTrees(projectId: string): Promise<TreeList> {
+    return this.request(() => this.http.get('/trees', { params: { project_id: projectId } }));
+  }
+  legacyTitles(id: string): Promise<LegacyTitles> {
+    return this.request(() => this.http.get('/trees/' + encodeURIComponent(id) + '/legacy-titles'));
+  }
+  impact(action: ImpactKind, id: string): Promise<Impact> {
+    const type = action === 'delete_tree' ? 'trees' : 'projects';
     return this.request(() =>
-      this.http.post('/trees', req, {
-        headers: { 'Idempotency-Key': createIdempotencyKey('tree') },
-      }),
+      this.http.get('/' + type + '/' + encodeURIComponent(id) + '/impact', { params: { action } }),
     );
+  }
+  exportProject(id: string): Promise<ProjectExport> {
+    return this.request(() =>
+      this.http.get('/projects/' + encodeURIComponent(id) + '/export', { timeout: 0 }),
+    );
+  }
+  catalog(action: CatalogCommand, conditions: CatalogConditions): Promise<CatalogResult> {
+    const headers: Record<string, string> = {
+      'Idempotency-Key': conditions.key,
+      'X-Library-Id': conditions.library,
+    };
+    const id = 'id' in action ? encodeURIComponent(action.id) : '';
+    const send = (method: string, url: string, data?: unknown) =>
+      this.request<CatalogResult>(() => this.http.request({ method, url, data, headers }));
+    if (action.kind === 'undo') return send('post', '/catalog-operations/' + id + '/undo');
+    if (action.kind === 'rename_tree') return send('patch', '/trees/' + id, action.body);
+    if (action.kind === 'confirm') {
+      const view = action.impact;
+      headers['X-Impact-Digest'] = view.impact_digest;
+      if (view.tree_id) {
+        headers['If-Match'] = String(view.tree_revision);
+        return send('delete', '/trees/' + encodeURIComponent(view.tree_id));
+      }
+      const path = '/projects/' + encodeURIComponent(view.project_id);
+      return view.action === 'archive_project'
+        ? send('post', path + '/archive')
+        : send('delete', path);
+    }
+    headers['X-Catalog-Revision'] = String(conditions.revision);
+    switch (action.kind) {
+      case 'create_project':
+        return send('post', '/projects', { title: action.title });
+      case 'rename_project':
+        return send('patch', '/projects/' + id, { title: action.title });
+      case 'project_order':
+        return send('put', '/projects/order', { project_ids: action.ids });
+      case 'tree_order':
+        return send('put', '/projects/' + id + '/tree-order', { tree_ids: action.ids });
+      case 'create_tree':
+        return send('post', '/trees', action.body);
+      case 'restore_project':
+        return send('post', '/projects/' + id + '/restore');
+      case 'move_tree':
+        headers['If-Match'] = String(action.revision);
+        return send('post', '/trees/' + id + '/move', {
+          source_project_id: action.from,
+          target_project_id: action.to,
+        });
+    }
   }
 
   getTree(treeId: string): Promise<TreeDetail> {
     return this.request(() => this.http.get(`/trees/${encodeURIComponent(treeId)}`));
-  }
-
-  renameTree(treeId: string, req: RenameRequest): Promise<RenameTreeResponse> {
-    return this.request(() => this.http.patch(`/trees/${encodeURIComponent(treeId)}`, req));
-  }
-
-  async deleteTree(treeId: string, revision: number): Promise<void> {
-    await this.request(() =>
-      this.http.delete(`/trees/${encodeURIComponent(treeId)}`, {
-        headers: { 'If-Match': String(revision) },
-      }),
-    );
   }
 
   renameBranch(branchId: string, req: RenameRequest): Promise<RenameBranchResponse> {
@@ -395,10 +455,6 @@ export class RealHttpClient implements CurioApiClient {
 
   getBranchUsage(branchId: string): Promise<UsageSnapshot> {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}/usage`));
-  }
-
-  exportTree(treeId: string): Promise<TreeExportPayload> {
-    return this.request(() => this.http.get(`/trees/${encodeURIComponent(treeId)}/export`));
   }
 
   async listBackups(): Promise<BackupRecord[]> {
@@ -554,9 +610,9 @@ export class RealHttpClient implements CurioApiClient {
           return;
         }
 
-        const errData = (parsedBody && typeof parsedBody === 'object'
-          ? parsedBody
-          : {}) as Partial<ApiErrorPayload>;
+        const errData = (
+          parsedBody && typeof parsedBody === 'object' ? parsedBody : {}
+        ) as Partial<ApiErrorPayload>;
         const code = normalizeErrorCode(errData.code, status);
         reject(
           new ApiError(status, {
@@ -573,6 +629,7 @@ export class RealHttpClient implements CurioApiClient {
 
       xhr.open('PUT', url, true);
       xhr.withCredentials = true;
+      xhr.setRequestHeader('X-Library-Id', this.library);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.send(file);
     });

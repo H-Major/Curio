@@ -9,7 +9,7 @@ from context import (
     rebuild,
     with_response_verbosity,
 )
-from db import ACTIVE, now, require, uid
+from db import ACTIVE, Fault, now, require, uid
 from maintenance import preferences
 from records import (
     PathView,
@@ -210,6 +210,7 @@ def admit(d, scheduler, op, i, data, key):
     default_verbosity = prefs.get("response_verbosity") or "balanced"
     if op == "retry":
         r = d.get("runs", i)
+        require(r.get("harness_id") in (None, owner), "HARNESS_MISMATCH", 422)
         b = r["branch_id"]
         q, target = r["question_version_id"], r["target"]
         combo = r["model"], r["effort"], r["search_enabled"]
@@ -227,8 +228,6 @@ def admit(d, scheduler, op, i, data, key):
         verbosity = data.get("response_verbosity") or default_verbosity
     if op != "retry":
         scheduler.check_visible(provider, prefs, combo[0])
-    else:
-        require(r.get("harness_id") in (None, owner), "HARNESS_MISMATCH", 422)
     provider.validate(*combo[:2])
     budget = scheduler.budget(combo[0], provider)
     p = PathView(d, b)
@@ -252,6 +251,7 @@ def admit(d, scheduler, op, i, data, key):
     )
     if op == "children":
         history, source_info = p.validate(data["anchor"])
+        d.update("requests", req, revision=data["revision"])
         require(
             d.get("trees", p.b["tree_id"])["revision"] == data["revision"],
             "REVISION_CONFLICT",
@@ -302,6 +302,7 @@ def admit(d, scheduler, op, i, data, key):
             room = check_child_prompt(d, trial, provider, budget)
             d.execute("ROLLBACK TO child_budget")
             d.execute("RELEASE child_budget")
+            d.events.clear()  # trial tree changes were rolled back
         return accepted(d, d.get("requests", req)), (
             b,
             child_data,
@@ -351,7 +352,11 @@ def admit(d, scheduler, op, i, data, key):
             )
     require(q)
     run = enqueue(d, req, b, q, target, combo, verbosity)
-    if op == "questions" and p.b["created_at"] == p.b["updated_at"]:
+    if (
+        op == "questions"
+        and p.b["parent_id"]
+        and p.b["created_at"] == p.b["updated_at"]
+    ):
         schedule_title(d, run, prefs)
     return accepted(d, d.get("requests", req)), run
 
@@ -383,7 +388,7 @@ def commit_child(d, req, b, data, combo, summary, sid):
             expected_request_id=req,
         )
     t = p.b["tree_id"]
-    info = bump(d, t, data["revision"])
+    info = bump(d, t, d.get("requests", req)["revision"])
     child = uid()
     d.insert(
         "branches",
@@ -450,6 +455,8 @@ def check_child_prompt(d, r, provider, budget):
                     "FILE_READER_UNAVAILABLE",
                     422,
                 )
+    if not isinstance(text, str):
+        raise Fault("INPUT_TOO_LONG", 422)
     return budget - len(text.encode()) - 2048 * len(images)
 
 
@@ -527,6 +534,7 @@ def plan(
         ocr_ready=ocr_ready,
     )
 
+    history, tail = [], ""
     if not previous and p.source:
         prompt = first(p.b["summary"], p.source, q["body"], materials_block)
     elif sid:

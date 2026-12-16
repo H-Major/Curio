@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import logging
+from contextvars import Context
 from datetime import UTC, datetime, timedelta
 
 import commands as cmd
@@ -55,6 +56,7 @@ class Scheduler:
         self.preparing = {}
         self.pending = {}
         self.listeners = {}
+        self.retiring = set()
         self.stopping = False
         self.gate = asyncio.Lock()
 
@@ -300,7 +302,9 @@ class Scheduler:
                         )
                     self.preparing[req] = (
                         work[0],
-                        asyncio.create_task(self.prepare(req, *work)),
+                        asyncio.create_task(
+                            self.prepare(req, *work), context=Context()
+                        ),
                     )
                 else:
                     self.queue(work)
@@ -308,6 +312,7 @@ class Scheduler:
 
     async def prepare(self, req, b, data, combo, history, room):
         sid = None
+        provider = self.provider
         try:
             provider = self.resolve(data["harness_id"])
 
@@ -322,7 +327,8 @@ class Scheduler:
                 config = data["branch_summary"]
                 require(config, "SUMMARY_NOT_CONFIGURED", 422)
                 service = self.providers.get(config["harness_id"])
-                require(service, "SUMMARY_UNAVAILABLE", 503)
+                if not service:
+                    raise Fault("SUMMARY_UNAVAILABLE", 503)
                 model = config["model"]
                 cap = next(
                     (
@@ -332,9 +338,10 @@ class Scheduler:
                     ),
                     None,
                 )
+                if not cap:
+                    raise Fault("SUMMARY_UNAVAILABLE", 503)
                 require(
-                    cap
-                    and service.caps["connection_status"] == "connected"
+                    service.caps["connection_status"] == "connected"
                     and service.caps["auth_status"] == "authenticated",
                     "SUMMARY_UNAVAILABLE",
                     503,
@@ -408,11 +415,11 @@ class Scheduler:
     def queue(self, r):
         i = r["id"]
         self.runs[i] = r
-        self.jobs[i] = asyncio.create_task(self.execute(r))
+        self.jobs[i] = asyncio.create_task(self.execute(r), context=Context())
         job = r.pop("title_job", None)
         if job:
             b = r["branch_id"]
-            task = asyncio.create_task(self.name_branch(*job))
+            task = asyncio.create_task(self.name_branch(*job), context=Context())
             self.title_tasks[b] = task
             task.add_done_callback(lambda _: self.title_tasks.pop(b, None))
 
@@ -593,13 +600,18 @@ class Scheduler:
                     mcp_servers.append(cfg)
             sid = await provider.open(effective_search, mcp_servers=mcp_servers)
             try:
-                gen = await self.db.call(bind, b, sid, tip, int(effective_search))
+                async with self.db.lock:
+                    require(r["id"] in self.runs, "INTERRUPTED")
+                    gen = await self.db.transact(
+                        bind, b, sid, tip, int(effective_search)
+                    )
             except BaseException:
                 self.broker.revoke_session_token(session_token)
                 await provider.release(sid)
                 raise
             sessions.attach(b, sid, gen, auth_sig=auth_sig, session_token=session_token)
 
+        require(r["id"] in self.runs, "INTERRUPTED")
         # Activate per-run reader grant right before generating, revoke unconditionally in finally
         gen_cur = sessions.context.get(b, {}).get("generation", 1)
         if has_materials and session_token:
@@ -650,6 +662,8 @@ class Scheduler:
     async def execute(self, r):
         i, b = r["id"], r["branch_id"]
         status = "completed"
+        sessions = self.sessions
+        provider = self.provider
         try:
             provider = self.resolve(r["harness_id"])
             sessions = self.pools[r["harness_id"]]
@@ -718,6 +732,7 @@ class Scheduler:
             await provider.release(sid)
 
     async def cancel(self, i, seq):
+        provider = self.provider
         self.broker.revoke_run(i)
         async with self.db.lock:
             r = self.runs.get(i)
@@ -813,7 +828,54 @@ class Scheduler:
             await self.store.gc_pending_blobs(self.db)
             self.changed(t, revision)
 
+    def isolate(self, branches, upload_ids, remove):
+        """Detach old handles under db.lock. Never release a replacement session."""
+        for ids in self.listeners.values():
+            ids.difference_update(branches)
+        self.disconnect()
+        for upload in upload_ids:
+            self.store.cancel_upload(upload)
+        tasks = []
+        for req, (branch, task) in list(self.preparing.items()):
+            if branch in branches:
+                tasks.append(task)
+                self.preparing.pop(req, None)
+        for b in branches:
+            if b in self.title_tasks:
+                tasks.append(self.title_tasks[b])
+        releases = []
+        if remove:
+            for rid, run in list(self.runs.items()):
+                if run["branch_id"] in branches:
+                    self.runs.pop(rid)
+                    self.broker.revoke_run(rid)
+                    tasks.append(self.jobs.pop(rid))
+            for b in branches:
+                self.broker.revoke_branch(b)
+                for pool in self.pools.values():
+                    sid = pool.live.pop(b, None)
+                    pool.auth_sigs.pop(b, None)
+                    pool.context.pop(b, None)
+                    self.broker.revoke_session_token(pool.session_tokens.pop(b, None))
+                    if sid:
+                        releases.append((pool.provider, sid))
+        for task in tasks:
+            task.cancel()
+
+        async def drain():
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(
+                *(provider.release(sid) for provider, sid in releases),
+                return_exceptions=True,
+            )
+
+        if tasks or releases:
+            retired = asyncio.create_task(drain(), context=Context())
+            self.retiring.add(retired)
+            retired.add_done_callback(self.retiring.discard)
+
     async def stop(self):
+        await asyncio.gather(*self.retiring, return_exceptions=True)
         self.broker.revoke_all()
         self.store.cancel_all_uploads()
         async with self.db.lock:

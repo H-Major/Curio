@@ -9,7 +9,7 @@ cd app/frontend
 pnpm install
 ```
 
-### 1. Mock 模式启动（无需后端，完整模拟 HTTP + WS 协议）
+### 1. Mock 模式启动（无需后端，模拟 HTTP 与 WS）
 
 复制 `.env.example` 为 `.env.local`（默认 `VITE_USE_MOCK=true`），或直接在命令中注入环境变量：
 
@@ -18,6 +18,7 @@ VITE_USE_MOCK=true pnpm dev
 ```
 
 Mock 模式内置丰富演示与验证场景：
+- 默认项目含多棵树。支持项目和整树操作，Mock 使用浏览器数据和模拟时间。迁移、持久清理、多页面同步和恢复崩溃测试需关闭 Mock 接入隔离后端。
 - 7 层递归学习树（含侧栏无限缩进横向滚动与超 4 层折叠面包屑）、重叠锚点角标、历史只读版本及「原文定位失效」降级示例；
 - 不同分支预置多档实时余量（正常 `68%`、`< 20%`、`< 10%`、`0%` 及「暂不可用」）；
 - 在输入框中输入特定关键词可触发协议边界场景：`[审批]`（工具单次授权与超时）、`[断网]`（`SEARCH_UNAVAILABLE`）、`[断连]`（`CODEX_UNREACHABLE`）、`[模型不可用]`（三项恢复操作）、`[超限]`（`422 INPUT_TOO_LONG`）；在新建子分支抽屉中输入 `[摘要失败]` 可触发 `202 preparing -> failed (SUMMARY_FAILED)` 并保留草稿。
@@ -41,11 +42,17 @@ pnpm test        # Vitest 单元测试与组件/Store 集成测试
 pnpm build       # 生产构建（输出至 dist/）
 ```
 
+## 项目导航
+
+[useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，保留原分支地址。`project` 按库保存访问位置，管理目录版本、归档和撤销。`tree` 按 ID 合并拓扑请求，展开只取节点结构。组件通过 [NodeMenu](src/components/layout/NodeMenu.vue) 和 [useSort](src/composables/useSort.ts) 共用根操作和排序。协议回归见 [catalog.test.ts](tests/stores/catalog.test.ts)。
+
+更新前后端后刷新旧标签页。断线后先通过项目列表重新取得本机会话并校验库身份，再恢复 WebSocket 订阅。整库恢复会改变库身份，页面重新初始化。
+
 ## 目录说明
 
 - `src/components/ui/`：`shadcn-vue` 基础原语（仅通过语义化 CSS 变量定制）
 - `src/components/{layout,workspace,modals,views}/`：视图与业务组件层（仅依赖 Store 与引擎，不直连通信层）
-- `src/stores/`：Pinia 5 域状态层（`tree`、`branch`、`run`、`usage`、`settings`）
+- `src/stores/`：Pinia 六个模块（`project`、`tree`、`branch`、`run`、`usage`、`settings`）
 - `src/api/`：HTTP 客户端、WS 管理器及可切换 Mock 适配器（`src/api/mock/`）
 - `src/engine/`：纯 TypeScript 富文本渲染与选区/锚点高亮引擎（零 Vue/Pinia 依赖）
 - `tests/`：前端单元测试（引擎、Store 协议、核心 UI 规范）

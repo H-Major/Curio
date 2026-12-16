@@ -1,5 +1,7 @@
 import asyncio
 import sqlite3
+from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from ipaddress import IPv4Address
 from pathlib import Path
@@ -91,9 +93,29 @@ def migrate(path):
     command.upgrade(cfg, "head")
 
 
+# Per HTTP request. Background jobs get a fresh context and check their own run IDs.
+access_check: ContextVar[Callable | None] = ContextVar("access_check", default=None)
+
+
 class Query:
     def __init__(self, session):
         self.conn = session.connection()
+        self.events = []
+
+    def catalog_changed(self, projects=(), trees=()):
+        if not self.events:
+            self.execute("update catalog_state set catalog_revision=catalog_revision+1")
+            self.events.append(
+                dict(
+                    type="catalog.changed",
+                    **self.one("select library_id,catalog_revision from catalog_state"),
+                    project_ids=[],
+                    tree_ids=[],
+                )
+            )
+        event_data = self.events[0]
+        for key, ids in (("project_ids", projects), ("tree_ids", trees)):
+            event_data[key] = list(dict.fromkeys([*event_data[key], *ids]))
 
     def execute(self, sql, *args):
         return self.conn.exec_driver_sql(sql, args)
@@ -142,6 +164,7 @@ class Database:
     def __init__(self, cfg):
         self.cfg = cfg
         self.lock = asyncio.Lock()
+        self.publish: Callable | None = None
         self.engine = create_async_engine(
             URL.create("sqlite+aiosqlite", database=str(cfg.path)),
             pool_size=3,
@@ -155,9 +178,15 @@ class Database:
             def run(s):
                 db = Query(s)
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-                return fn(db, *args)
+                if guard_request := access_check.get():
+                    guard_request(db)
+                return fn(db, *args), db.events
 
-            return await session.run_sync(run)
+            result, events = await session.run_sync(run)
+        if self.publish:
+            for change in events:
+                self.publish(change)
+        return result
 
     async def call(self, fn, *args):
         async with self.lock:

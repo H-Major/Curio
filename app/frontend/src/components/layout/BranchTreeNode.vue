@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import { ChevronDown, ChevronRight, GripVertical, MoreHorizontal } from 'lucide-vue-next';
+import NodeMenu from './NodeMenu.vue';
+import { vNodeMenu } from '@/composables/nodeMenu';
+import type { useSort } from '@/composables/useSort';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
 const props = defineProps<{
   node: BranchNodeSummary;
+  sort?: ReturnType<typeof useSort>;
   depth: number;
   activeBranchId: string | null;
 }>();
@@ -21,7 +25,11 @@ const treeStore = useTreeStore();
 const contextMenuPos = ref<{ x: number; y: number } | null>(null);
 
 const children = computed(() => treeStore.childrenMap[props.node.id] ?? []);
-const hasChildren = computed(() => children.value.length > 0);
+const hasChildren = computed(
+  () =>
+    children.value.length > 0 ||
+    (!props.depth && treeStore.summaries[props.node.tree_id]?.branch_count > 1),
+);
 const expanded = computed(() => treeStore.isExpanded(props.node.id));
 const isActive = computed(() => props.activeBranchId === props.node.id);
 const isRoot = computed(() => props.node.parent_branch_id === null);
@@ -32,7 +40,10 @@ const statusIndicator = computed<'approval' | 'running' | 'danger' | null>(() =>
     if (activeRun.has_pending_approval) return 'approval';
     return 'running';
   }
-  if (props.node.last_visible_status === 'failed' || props.node.last_visible_status === 'interrupted') {
+  if (
+    props.node.last_visible_status === 'failed' ||
+    props.node.last_visible_status === 'interrupted'
+  ) {
     return 'danger';
   }
   return null;
@@ -47,6 +58,13 @@ const statusLabel = computed(() => {
   return '';
 });
 
+function selectNode() {
+  if (hasChildren.value && (isActive.value || !expanded.value)) {
+    treeStore.toggleExpand(props.node.id);
+  }
+  if (!isActive.value) emit('select', props.node.id);
+}
+
 function openContextMenu(event: MouseEvent) {
   contextMenuPos.value = { x: event.clientX, y: event.clientY };
 }
@@ -54,38 +72,24 @@ function openContextMenu(event: MouseEvent) {
 function closeContextMenu() {
   contextMenuPos.value = null;
 }
-
-function onGlobalClick() {
-  if (contextMenuPos.value) closeContextMenu();
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && contextMenuPos.value) {
-    closeContextMenu();
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('click', onGlobalClick);
-  window.addEventListener('keydown', onKeydown);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('click', onGlobalClick);
-  window.removeEventListener('keydown', onKeydown);
-});
 </script>
 
 <template>
   <div class="select-none">
     <div
-      class="group relative flex items-center gap-1 rounded-[var(--radius-md)] py-1.5 pr-2 text-xs transition-colors duration-150"
-      :class="
+      :id="'branch-row-' + node.id"
+      v-node-menu
+      class="group relative flex cursor-pointer items-center gap-1 rounded-[var(--radius-md)] py-1.5 pr-2 text-xs transition-colors duration-150"
+      :class="[
+        sort?.border(node.tree_id),
         isActive
           ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-      "
-      :style="{ paddingLeft: `${8 + depth * 16}px` }"
+          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+      ]"
+      :style="{ paddingLeft: `${(depth ? 21 : 4) + depth * 16}px` }"
+      @dragover="sort?.over(node.tree_id, $event)"
+      @drop.prevent="sort?.drop(node.tree_id)"
+      @click="selectNode"
       @contextmenu.prevent="openContextMenu"
     >
       <!-- 当前节点左侧强调条 -->
@@ -95,12 +99,23 @@ onBeforeUnmount(() => {
         aria-hidden="true"
       />
 
+      <span
+        v-if="isRoot"
+        draggable="true"
+        title="拖动排序"
+        class="cursor-grab text-[var(--text-muted)] opacity-40 group-hover:opacity-100"
+        @click.stop
+        @dragstart="sort?.start(node.tree_id, $event)"
+        @dragend="sort?.clear"
+        ><GripVertical :size="13"
+      /></span>
       <!-- 展开/折叠按钮 -->
       <button
         v-if="hasChildren"
         type="button"
         class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--border-default)]/50 hover:text-[var(--text-primary)]"
         :aria-label="expanded ? '折叠子分支' : '展开子分支'"
+        :aria-expanded="expanded"
         @click.stop="treeStore.toggleExpand(node.id)"
       >
         <ChevronDown v-if="expanded" :size="14" :stroke-width="1.75" />
@@ -124,10 +139,10 @@ onBeforeUnmount(() => {
       <!-- 分支标题（单行显示 + Tooltip 完整标题） -->
       <button
         type="button"
-        class="flex min-w-[112px] flex-1 items-center gap-1.5 text-left"
-        @click="emit('select', node.id)"
+        class="flex min-w-[84px] flex-1 items-center gap-1.5 text-left"
+        :aria-current="isActive ? 'page' : undefined"
       >
-        <Tooltip :text="node.title" position="right" class="min-w-0 max-w-[180px]">
+        <Tooltip :text="node.title" position="right" class="min-w-0 max-w-[145px]">
           <span class="block truncate whitespace-nowrap">
             {{ node.title }}
           </span>
@@ -147,69 +162,33 @@ onBeforeUnmount(() => {
         />
       </button>
 
-      <!-- 悬停操作按钮 -->
-      <div
-        class="ml-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+      <button
+        type="button"
+        class="shrink-0 rounded px-1 py-1 text-[var(--text-muted)] opacity-0 hover:bg-[var(--bg-surface)] group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+        :aria-label="node.title + ' 的节点操作'"
+        @click.stop="openContextMenu"
       >
-        <button
-          type="button"
-          class="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
-          title="重命名分支"
-          aria-label="重命名分支"
-          @click.stop="emit('rename', node)"
-        >
-          <Pencil :size="13" :stroke-width="1.75" />
-        </button>
-        <button
-          v-if="!isRoot"
-          type="button"
-          class="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--status-danger-soft)] hover:text-[var(--status-danger)]"
-          title="删除分支"
-          aria-label="删除分支"
-          @click.stop="emit('delete', node)"
-        >
-          <Trash2 :size="13" :stroke-width="1.75" />
-        </button>
-      </div>
+        <MoreHorizontal :size="15" />
+      </button>
     </div>
-
-    <!-- 右键上下文菜单 -->
     <Teleport to="body">
-      <div
+      <NodeMenu
         v-if="contextMenuPos"
-        role="menu"
-        class="fixed z-50 w-40 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs shadow-[var(--shadow-popover)]"
-        :style="{ left: `${contextMenuPos.x}px`, top: `${contextMenuPos.y}px` }"
-        @click.stop
-      >
-        <button
-          type="button"
-          role="menuitem"
-          class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-          @click="
-            emit('rename', node);
-            closeContextMenu();
-          "
-        >
-          <Pencil :size="13" :stroke-width="1.75" />
-          重命名分支
-        </button>
-        <button
-          v-if="!isRoot"
-          type="button"
-          role="menuitem"
-          class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)]"
-          @click="
-            emit('delete', node);
-            closeContextMenu();
-          "
-        >
-          <Trash2 :size="13" :stroke-width="1.75" />
-          删除分支
-        </button>
-      </div>
+        :key="contextMenuPos.x + '-' + contextMenuPos.y"
+        v-bind="contextMenuPos"
+        :node="node"
+        @close="closeContextMenu"
+        @rename="emit('rename', $event)"
+        @delete="emit('delete', $event)"
+      />
     </Teleport>
-
+    <button
+      v-if="expanded && isRoot && treeStore.errors[node.tree_id]"
+      class="ml-8 p-1 text-xs text-[var(--status-danger)]"
+      @click="treeStore.loadTree(node.tree_id).catch(() => {})"
+    >
+      加载失败，点击重试
+    </button>
     <!-- 递归渲染子分支（不设缩进上限） -->
     <div v-if="hasChildren && expanded" class="mt-0.5 space-y-0.5">
       <BranchTreeNode

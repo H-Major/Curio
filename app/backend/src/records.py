@@ -7,6 +7,19 @@ def error(code):
     if not code:
         return None
     messages = {
+        "LIBRARY_CHANGED": "学习库已切换，请刷新页面",
+        "VALIDATION_ERROR": "请检查名称、项目和请求条件",
+        "CATALOG_CONFLICT": "项目列表已更新，请刷新后重试",
+        "IMPACT_CHANGED": "影响范围已变化，请重新确认",
+        "INVALID_ORDER": "排序项目不完整或不属于同一组",
+        "PROJECT_TITLE_TAKEN": "已有同名项目，请检查项目列表及设置中的已归档内容。若刚删除，请等待清理完成",
+        "LAST_ACTIVE_PROJECT": "请先新建或恢复另一个项目",
+        "INVALID_PROJECT_STATE": "项目当前状态不允许此操作",
+        "PROJECT_ARCHIVED": "项目已归档，可前往设置中的已归档内容恢复",
+        "PENDING_DELETE": "内容已删除，撤销期内可恢复",
+        "PENDING_DELETIONS": "有内容正在删除，请稍后重试",
+        "OPERATION_CLOSED": "操作已撤销或已失效",
+        "UNDO_EXPIRED": "撤销时间已过",
         "SEARCH_UNAVAILABLE": "联网搜索不可用",
         "LOGOUT_FAILED": "退出 Codex 失败，请重新检测后重试",
         "CODEX_UNREACHABLE": "无法连接 Codex",
@@ -168,19 +181,71 @@ def generation(d, b):
     )
 
 
-def summaries(d):
-    return d.rows("""select t.*,max(case when parent_id is null then b.id end) root_branch_id,count(*) branch_count
-    from trees t join branches b on b.tree_id=t.id group by t.id order by t.updated_at desc""")
+def snapshot(d):
+    return dict(
+        **d.one("select library_id,catalog_revision from catalog_state"),
+        server_time=now(),
+    )
+
+
+def require_tree(d, t):
+    row = d.one(
+        """select t.*,p.state project_state from trees t join projects p on p.id=t.project_id where t.id=?""",
+        t,
+    )
+    require(row["project_state"] != "archived", "PROJECT_ARCHIVED")
+    require(row["state"] == row["project_state"] == "active", "PENDING_DELETE")
+    return row
+
+
+def summaries(d, project_id, pending=(), tree_id=None):
+    trees = d.rows(
+        """select t.id,t.title,t.project_id,t.created_at,t.updated_at,t.revision,
+        (select count(*) from branches where tree_id=t.id) branch_count
+        from trees t join projects p on p.id=t.project_id
+        where p.state='active' and t.state='active' and t.project_id=? and (? is null or t.id=?) order by t.position""",
+        project_id,
+        tree_id,
+        tree_id,
+    )
+    if not trees:
+        return []
+    roots = {
+        n["tree_id"]: n
+        for n in nodes_for(
+            d,
+            """b.parent_id is null and b.tree_id in
+        (select id from trees where project_id=? and state='active' and (? is null or id=?))""",
+            pending,
+            project_id,
+            tree_id,
+            tree_id,
+        )
+    }
+    for row in trees:
+        root = roots[row["id"]]
+        row.update(root=root, root_branch_id=root["id"])
+    return trees
 
 
 def tree(d, t, pending=()):
-    data = d.get("trees", t)
+    data = require_tree(d, t)
+    for k in ("state", "project_state", "position"):
+        del data[k]
+    nodes = nodes_for(d, "b.tree_id=?", pending, t)
+    root = next(n for n in nodes if not n["parent_branch_id"])
+    return dict(**data, **snapshot(d), root_branch_id=root["id"], branches=nodes)
+
+
+def nodes_for(d, condition, pending, *params):
     nodes = d.rows(
         """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,a.message_version_id source_message_version_id,
     r.id run_id,r.status,r.cancelled_by_user from branches b left join anchors a on a.child_branch_id=b.id
     left join runs r on r.id=(select id from runs where branch_id=b.id order by created_at desc limit 1)
-    where b.tree_id=? order by b.created_at""",
-        t,
+    where """
+        + condition
+        + " order by b.created_at,b.rowid",
+        *params,
     )
     for n in nodes:
         status = visible(n)
@@ -198,15 +263,16 @@ def tree(d, t, pending=()):
             if execution in ("queued", "running", "cancelling")
             else None
         )
-        if not n["parent_branch_id"]:
-            data["root_branch_id"] = n["id"]
-    return dict(**data, branches=nodes)
+    return nodes
 
 
-def create(d, title, harness_id="codex", model=None, effort=None):
+def create(d, project_id, title, harness_id="codex", model=None, effort=None):
+    require(d.get("projects", project_id)["state"] == "active", "INVALID_PROJECT_STATE")
+    d.execute("update trees set position=-position-1 where project_id=?", project_id)
+    d.execute("update trees set position=-position where project_id=?", project_id)
     t, b, ts = uid(), uid(), now()
     fields = {"title": title, "created_at": ts, "updated_at": ts}
-    d.insert("trees", id=t, **fields)
+    d.insert("trees", id=t, project_id=project_id, position=0, **fields)
     d.insert(
         "branches",
         id=b,
@@ -216,11 +282,8 @@ def create(d, title, harness_id="codex", model=None, effort=None):
         next_effort=effort,
         **fields,
     )
-    data = tree(d, t)
-    return {
-        "root_branch": data.pop("branches")[0],
-        "tree": dict(**data, branch_count=1),
-    }
+    d.catalog_changed([project_id], [t])
+    return t
 
 
 def bump(d, t, revision):
@@ -234,13 +297,36 @@ def bump(d, t, revision):
         ).rowcount,
         "REVISION_CONFLICT",
     )
+    d.catalog_changed([d.get("trees", t)["project_id"]], [t])
     return {"revision": revision + 1, "updated_at": ts}
 
 
 def rename(d, table, i, title, revision):
-    t = d.get(table, i).get("tree_id", i)
+    obj = d.get(table, i)
+    t = obj.get("tree_id", i)
+    tree = require_tree(d, t)
+    title = title.strip()
+    require(bool(title), "VALIDATION_ERROR", 422)
+    require(tree["revision"] == revision, "REVISION_CONFLICT")
+    if obj["title"] == title:
+        return {
+            "id": i,
+            "title": title,
+            "tree_id": t,
+            "revision": revision,
+            "updated_at": obj["updated_at"],
+        }
     info = bump(d, t, revision)
-    d.update(table, i, title=title, updated_at=info["updated_at"])
+    if table == "trees" or not obj["parent_id"]:
+        d.update("trees", t, title=title, updated_at=info["updated_at"])
+        d.execute(
+            "update branches set title=?,updated_at=? where tree_id=? and parent_id is null",
+            title,
+            info["updated_at"],
+            t,
+        )
+    else:
+        d.update(table, i, title=title, updated_at=info["updated_at"])
     return dict(id=i, title=title, tree_id=t, **info)
 
 

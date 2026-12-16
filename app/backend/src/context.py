@@ -173,7 +173,7 @@ def _check_summary(source, summary):
 
 
 async def compress(
-    history, room, budget, summarize, report=lambda _: None, *, timeout=300
+    history, room, budget, summarize, report=lambda _: None, *, timeout: float=300
 ):
     if not history:
         return ""

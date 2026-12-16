@@ -1,5 +1,6 @@
 import time
 
+import catalog_client as catalog
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -30,19 +31,30 @@ class Browser:
     def __enter__(self):
         self.http.__enter__()
         self.get("settings")
+        self.pid=catalog.workspace(self.http)
+        self.revisions={}
         return self
 
     def __exit__(self, *args):
         self.http.__exit__(*args)
 
     def get(self, url):
+        if url=="trees":
+            return self.get(f"trees?project_id={self.pid}")["trees"]
         return self.http.get(url).raise_for_status().json()
 
     def post(self, url, payload=None, status=202, key=None):
+        headers={"Idempotency-Key": key or uid()}
+        if url=="trees" and status!=403:
+            rev=self.revisions.setdefault(headers["Idempotency-Key"],str(self.get("projects")["catalog_revision"]))
+            headers["X-Catalog-Revision"]=rev
+            payload=dict(project_id=self.pid,**(payload or {}))
         res = self.http.post(
-            url, json=payload or {}, headers={"Idempotency-Key": key or uid()}
+            url, json=payload or {}, headers=headers
         )
         assert res.status_code == status, res.text
+        if url.endswith("/restore") and res.is_success:
+            self.pid=catalog.workspace(self.http)
         return res.json()
 
     def wait(self, url):
@@ -222,16 +234,18 @@ def test_versions_backup_and_restore(ui):
     assert "Q3" not in ui.agent.calls[-2][-1]
     ui.root()
     t = ui.branch(a)["tree_id"]
-    data = ui.get(f"trees/{t}/export")
+    data = ui.get(f"projects/{ui.pid}/export")["trees"][1]
     assert len(data["branches"]) == 2 and "provider_session_id" not in str(data)
     backup = ui.post("backups", status=200)["id"]
     assert ui.get("backups")[0]["compatible"]
-    assert ui.http.delete("trees/" + t, headers={"If-Match": "2"}).status_code == 204
+    op=catalog.delete(ui.http,t)
     url = "backups/" + backup + "/restore"
     ui.post(url, {"confirm": False}, 422)
     assert len(ui.get("trees")) == 1
+    assert ui.post(url,{"confirm":True},409)["code"]=="PENDING_DELETIONS"
+    catalog.undo(ui.http,op)
     assert ui.post(url, {"confirm": True}, 200)["tree_count"] == 2
-    assert ui.get(f"trees/{t}/export")["branches"] == data["branches"]
+    assert ui.get(f"projects/{ui.pid}/export")["trees"][1]["branches"] == data["branches"]
     assert ui.get("versions/" + a3["answer_version_id"])["is_historical"]
     assert ui.branch(b)["source"]["anchor"]["exact_text"] == "递归"
     ui.ask(b, "after")
@@ -419,11 +433,12 @@ def test_revision_and_recalculation(ui):
     t = ui.branch(a)["tree_id"]
     with ui.http.websocket_connect(WS) as ws:
         assert (
-            ui.http.patch("trees/" + t, json={"title": "new", "revision": 1}).json()[
+            ui.http.patch("trees/" + t, json={"title": "new", "revision": 1},headers={"Idempotency-Key":uid()}).json()["tree"][
                 "revision"
             ]
             == 2
         )
+        assert ws.receive_json()["type"] == "catalog.changed"
         assert ws.receive_json()["type"] == "tree.changed"
     assert (
         ui.http.patch("branches/" + a, json={"title": "A", "revision": 1}).status_code
@@ -574,6 +589,14 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
             "update message_versions set normalized_text=? where id=?", (raw, v)
         )
         conn.execute(ddl)
+        for trigger in ("tree_owner_update","tree_owner_insert"):
+            conn.execute(f"drop trigger {trigger}")
+        for index in ("tree_position","tree_list"):
+            conn.execute(f"drop index {index}")
+        for column in ("state","position","project_id"):
+            conn.execute(f"alter table trees drop column {column}")
+        for table in ("tree_legacy_titles","projects","catalog_commands","catalog_operations","catalog_state"):
+            conn.execute(f"drop table {table}")
         for tbl in (
             "question_focus",
             "question_attachments",
@@ -692,11 +715,7 @@ def test_background_titles(ui):
     ).raise_for_status()
     root = ui.root()
     first = ui.ask(root, "树的遍历方式")
-    for _ in range(100):
-        if ui.branch(root)["title"] == "树的遍历方式":
-            break
-        time.sleep(0.01)
-    assert ui.branch(root)["title"] == "树的遍历方式"
+    assert ui.branch(root)["title"] == "T"
     result = ui.child(first, "递归终止条件", title="")
     child = result["branch_id"]
     for _ in range(100):
@@ -898,6 +917,14 @@ def test_rich_selection_upgrade_and_child_drafts(tmp_path):
             ("前🌱后\n末", v),
         )
         conn.execute(ddl)
+        for trigger in ("tree_owner_update","tree_owner_insert"):
+            conn.execute(f"drop trigger {trigger}")
+        for index in ("tree_position","tree_list"):
+            conn.execute(f"drop index {index}")
+        for column in ("state","position","project_id"):
+            conn.execute(f"alter table trees drop column {column}")
+        for table in ("tree_legacy_titles","projects","catalog_commands","catalog_operations","catalog_state"):
+            conn.execute(f"drop table {table}")
         conn.execute("update alembic_version set version_num='0005'")
 
     with Browser(tmp_path) as ui:

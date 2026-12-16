@@ -77,16 +77,6 @@ class ApiErrorPayload(Contract):
     details: dict | None = None
 
 
-class TreeSummary(Contract):
-    id: str
-    title: str
-    root_branch_id: str
-    revision: int
-    branch_count: int
-    created_at: str
-    updated_at: str
-
-
 class ActiveRunBrief(Contract):
     run_id: str
     status: RunExecutionStatus
@@ -108,7 +98,105 @@ class BranchNodeSummary(Contract):
     last_visible_status: VisibleRunStatus | None
 
 
-class TreeDetail(Contract):
+class CatalogSnapshot(Contract):
+    library_id: str
+    catalog_revision: int
+    server_time: str
+
+
+class Project(Contract):
+    id: str
+    title: str
+    state: Literal["active", "archived"]
+    archived_at: str | None
+    tree_count: int
+    branch_count: int
+    created_at: str
+    updated_at: str
+
+
+class CatalogOperation(Contract):
+    id: str
+    kind: Literal["archive_project", "delete_project", "delete_tree"]
+    target_id: str
+    project_id: str
+    target_title: str | None
+    state: Literal["open", "superseded", "expired", "undone", "finalized"]
+    created_at: str
+    expires_at: str
+
+
+class Projects(CatalogSnapshot):
+    projects: list[Project]
+    operations: list[CatalogOperation]
+    pending_delete_count: int
+
+
+class TreeSummary(Contract):
+    project_id: str
+    root: BranchNodeSummary
+    id: str
+    title: str
+    root_branch_id: str
+    revision: int
+    branch_count: int
+    created_at: str
+    updated_at: str
+
+
+class Trees(CatalogSnapshot):
+    project_id: str
+    trees: list[TreeSummary]
+
+
+class LegacyTitles(Contract):
+    tree_title: str | None
+    root_title: str | None
+
+
+class Impact(CatalogSnapshot):
+    action: Literal["archive_project", "delete_project", "delete_tree"]
+    project_id: str
+    project_title: str
+    tree_id: str | None
+    tree_title: str | None
+    tree_revision: int | None
+    tree_count: int
+    branch_count: int
+    draft_count: int
+    attachment_count: int
+    active_run_count: int
+    impact_digest: str
+
+
+class CatalogResult(CatalogSnapshot):
+    replayed: bool
+    target_id: str
+    project: Project | None
+    tree: TreeSummary | None
+    root_branch: BranchNodeSummary | None
+    operation: CatalogOperation | None
+
+
+class ProjectOrder(Contract):
+    project_ids: list[str]
+
+
+class TreeOrder(Contract):
+    tree_ids: list[str]
+
+
+class MoveTree(Contract):
+    source_project_id: str
+    target_project_id: str
+
+
+class ProjectTitle(Contract):
+    title: str = Field(pattern=r"\S")
+
+
+class TreeDetail(CatalogSnapshot):
+    project_id: str
     id: str
     title: str
     root_branch_id: str
@@ -119,25 +207,14 @@ class TreeDetail(Contract):
 
 
 class CreateTreeRequest(Contract):
+    project_id: str
     harness_id: str | None = None
     title: str = Field(pattern=r"\S")
-
-
-class CreateTreeResponse(Contract):
-    tree: TreeSummary
-    root_branch: BranchNodeSummary
 
 
 class RenameRequest(Contract):
     title: str = Field(pattern=r"\S")
     revision: int
-
-
-class RenameTreeResponse(Contract):
-    id: str
-    title: str
-    revision: int
-    updated_at: str
 
 
 class RenameBranchResponse(Contract):
@@ -577,24 +654,6 @@ class UsageSnapshot(Contract):
     quota: QuotaUsage
 
 
-class ExportBranch(Contract):
-    id: str
-    parent_branch_id: str | None
-    title: str
-    source_anchor: AnchorRecord | None
-    turns: list[BranchTurn]
-    summary: str
-    active_tip_id: str | None
-    versions: list[dict]
-
-
-class TreeExportPayload(Contract):
-    export_version: int
-    exported_at: str
-    tree: TreeSummary
-    branches: list[ExportBranch]
-
-
 class BackupRecord(Contract):
     id: str
     created_at: str
@@ -667,6 +726,14 @@ class WsApprovalRequestedEvent(Contract):
     expires_at: str
 
 
+class WsCatalogChangedEvent(Contract):
+    type: Literal["catalog.changed"]
+    library_id: str
+    catalog_revision: int
+    project_ids: list[str]
+    tree_ids: list[str]
+
+
 class WsTreeChangedEvent(Contract):
     type: Literal["tree.changed"]
     tree_id: str
@@ -692,6 +759,7 @@ server_events = TypeAdapter(
         | WsRunStatusEvent
         | WsApprovalRequestedEvent
         | WsTreeChangedEvent
+        | WsCatalogChangedEvent
         | WsUsageUpdatedEvent,
         Field(discriminator="type"),
     ]

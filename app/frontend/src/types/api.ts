@@ -3,6 +3,20 @@
  */
 
 export type ApiErrorCode =
+  | 'LIBRARY_CHANGED'
+  | 'VALIDATION_ERROR'
+  | 'CATALOG_CONFLICT'
+  | 'IMPACT_CHANGED'
+  | 'INVALID_ORDER'
+  | 'PROJECT_TITLE_TAKEN'
+  | 'LAST_ACTIVE_PROJECT'
+  | 'INVALID_PROJECT_STATE'
+  | 'PROJECT_ARCHIVED'
+  | 'PENDING_DELETE'
+  | 'PENDING_DELETIONS'
+  | 'OPERATION_CLOSED'
+  | 'UNDO_EXPIRED'
+
   | 'HISTORICAL_VERSION_READ_ONLY'
   | 'BRANCH_BUSY'
   | 'HAS_DESCENDANT_ANCHOR'
@@ -61,7 +75,85 @@ export type RunExecutionStatus =
 
 export type VisibleRunStatus = RunExecutionStatus;
 
+export interface CatalogSnapshot {
+  library_id: string;
+  catalog_revision: number;
+  server_time: string;
+}
+export interface Project {
+  id: string;
+  title: string;
+  state: 'active' | 'archived';
+  archived_at: string | null;
+  tree_count: number;
+  branch_count: number;
+  created_at: string;
+  updated_at: string;
+}
+export type ImpactKind = 'archive_project' | 'delete_project' | 'delete_tree';
+export interface CatalogOperation {
+  id: string;
+  kind: ImpactKind;
+  target_id: string;
+  project_id: string;
+  target_title: string | null;
+  state: 'open' | 'undone' | 'expired' | 'superseded' | 'finalized';
+  created_at: string;
+  expires_at: string;
+}
+export interface Directory extends CatalogSnapshot {
+  projects: Project[];
+  operations: CatalogOperation[];
+  pending_delete_count: number;
+}
+export interface Impact extends CatalogSnapshot {
+  action: ImpactKind;
+  project_id: string;
+  project_title: string;
+  tree_id: string | null;
+  tree_title: string | null;
+  tree_revision: number | null;
+  tree_count: number;
+  branch_count: number;
+  draft_count: number;
+  attachment_count: number;
+  active_run_count: number;
+  impact_digest: string;
+}
+export interface CatalogResult extends CatalogSnapshot {
+  target_id: string;
+  replayed: boolean;
+  project: Project | null;
+  tree: TreeSummary | null;
+  root_branch: BranchNodeSummary | null;
+  operation: CatalogOperation | null;
+}
+export type CatalogCommand =
+  | { kind: 'create_project'; title: string }
+  | { kind: 'rename_project'; id: string; title: string }
+  | { kind: 'project_order'; ids: string[] }
+  | { kind: 'tree_order'; id: string; ids: string[] }
+  | { kind: 'move_tree'; id: string; from: string; to: string; revision: number }
+  | { kind: 'create_tree'; body: CreateTreeRequest }
+  | { kind: 'rename_tree'; id: string; body: RenameRequest }
+  | { kind: 'confirm'; impact: Impact }
+  | { kind: 'restore_project' | 'undo'; id: string };
+export interface CatalogConditions {
+  revision: number;
+  library: string;
+  key: string;
+}
+export interface TreeList extends CatalogSnapshot {
+  project_id: string;
+  trees: TreeSummary[];
+}
+export interface LegacyTitles {
+  tree_title: string | null;
+  root_title: string | null;
+}
 export interface TreeSummary {
+  project_id:string;
+  root:BranchNodeSummary;
   id: string;
   title: string;
   root_branch_id: string;
@@ -92,7 +184,8 @@ export interface BranchNodeSummary {
   last_visible_status: VisibleRunStatus | null;
 }
 
-export interface TreeDetail {
+export interface TreeDetail extends CatalogSnapshot {
+  project_id:string;
   id: string;
   title: string;
   root_branch_id: string;
@@ -103,6 +196,7 @@ export interface TreeDetail {
 }
 
 export interface CreateTreeRequest {
+  project_id:string;
   harness_id?: string;
   title: string;
 }
@@ -115,13 +209,6 @@ export interface CreateTreeResponse {
 export interface RenameRequest {
   title: string;
   revision: number;
-}
-
-export interface RenameTreeResponse {
-  id: string;
-  title: string;
-  revision: number;
-  updated_at: string;
 }
 
 export interface RenameBranchResponse {
@@ -571,20 +658,37 @@ export interface TreeExportVersion {
   version_index: number;
   raw_text: string;
   created_at: string;
-  question_files?: QuestionFiles;
+  branch_id: string;
+  normalized_text: string;
+  normalization_version: number;
+  predecessor_version_id: string | null;
+  status: VisibleRunStatus;
+  harness_id: string | null;
+  model: string | null;
+  effort: string | null;
+  search_enabled: boolean | null;
+  question_files: QuestionFiles | null;
 }
 
-export interface TreeExportPayload {
-  export_version: number;
+export interface ProjectExport {
+  export_version: 3;
+  kind: 'project';
   exported_at: string;
-  tree: TreeSummary;
+  project: Pick<Project, 'id' | 'title'>;
+  trees: ExportedTree[];
+}
+export interface ExportedTree {
+  id:string
+  title:string
+  root_branch_id:string
   branches: Array<{
     id: string;
     parent_branch_id: string | null;
     title: string;
     source_anchor: AnchorRecord | null;
-    turns: BranchTurn[];
-    versions?: TreeExportVersion[];
+    summary:string;
+    active_tip_id:string|null;
+    versions: TreeExportVersion[];
   }>;
 }
 

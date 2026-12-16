@@ -1,0 +1,266 @@
+import type {
+  CatalogOperation,
+  Project,
+  LegacyTitles,
+  ImpactKind,
+  Impact,
+  TreeExportVersion,
+  MessageVersionDetail,
+  TreeSummary,
+  ApiErrorCode,
+} from '@/types/api';
+import { ApiError, DEFAULT_ERROR_MESSAGES } from '@/api/errors';
+import { generateUuid } from '@/lib/utils';
+import { anchorTextFromMarkdown } from '@/engine/textModel';
+import { buildQuestionFilesDto } from './mockAttachments';
+import { type MockDbState, buildBranchNodeSummary } from './seedData';
+
+export interface MockCatalog {
+  library: string;
+  revision: number;
+  projects: Project[];
+  order: Record<string, string[]>;
+  legacy: Record<string, LegacyTitles>;
+  ops: CatalogOperation[];
+}
+
+export function failure(code: ApiErrorCode): never {
+  throw new ApiError(
+    code === 'NOT_FOUND' ? 404 : ['VALIDATION_ERROR', 'INVALID_ORDER'].includes(code) ? 422 : 409,
+    {
+      code,
+      message: DEFAULT_ERROR_MESSAGES[code],
+      retryable: false,
+    },
+  );
+}
+export function project(title: string, id = generateUuid()): Project {
+  const now = new Date().toISOString();
+  return {
+    id,
+    title,
+    state: 'active',
+    archived_at: null,
+    tree_count: 0,
+    branch_count: 0,
+    created_at: now,
+    updated_at: now,
+  };
+}
+export function directory(s: MockDbState) {
+  if (!s.catalog) {
+    const p = project('默认项目', 'default');
+    const legacy: MockCatalog['legacy'] = {};
+    for (const { summary: t } of Object.values(s.trees)) {
+      t.project_id = p.id;
+      const root = s.branches[t.root_branch_id];
+      legacy[t.id] = { tree_title: t.title, root_title: root.title };
+      root.title = t.title;
+    }
+    s.catalog = {
+      library: generateUuid(),
+      revision: 1,
+      projects: [p],
+      order: { [p.id]: Object.keys(s.trees) },
+      ops: [],
+      legacy,
+    };
+  }
+  return s.catalog;
+}
+export function snapshot(s: MockDbState) {
+  const c = directory(s);
+  return {
+    library_id: c.library,
+    catalog_revision: c.revision,
+    server_time: new Date().toISOString(),
+  };
+}
+export function getProject(s: MockDbState, id: string, archived = false) {
+  const c = directory(s);
+  const p = c.projects.find((p) => p.id === id);
+  if (!p) failure('NOT_FOUND');
+  if (c.ops.some((o) => o.kind === 'delete_project' && o.target_id === id))
+    failure('PENDING_DELETE');
+  if (!archived && p.state === 'archived') failure('PROJECT_ARCHIVED');
+  return p;
+}
+export function getTree(s: MockDbState, id: string) {
+  const tree = s.trees[id];
+  if (!tree) failure('NOT_FOUND');
+  getProject(s, tree.summary.project_id);
+  if (directory(s).ops.some((o) => o.kind === 'delete_tree' && o.target_id === id))
+    failure('PENDING_DELETE');
+  return tree;
+}
+export function roots(s: MockDbState, pid: string): TreeSummary[] {
+  const c = directory(s);
+  return (c.order[pid] ?? [])
+    .filter((id) => !c.ops.some((o) => o.kind === 'delete_tree' && o.target_id === id))
+    .map((id) => {
+      const { summary: t, branch_ids } = s.trees[id];
+      return {
+        ...t,
+        branch_count: branch_ids.length,
+        root: buildBranchNodeSummary(s.branches[t.root_branch_id], s.runs, s.anchors),
+      };
+    });
+}
+export function count(s: MockDbState, p: Project) {
+  const trees = roots(s, p.id);
+  return {
+    ...p,
+    tree_count: trees.length,
+    branch_count: trees.reduce((n, t) => n + t.branch_count, 0),
+  };
+}
+export function preview(s: MockDbState, action: ImpactKind, id: string): Impact {
+  const t = action === 'delete_tree' ? getTree(s, id).summary : null;
+  const p = getProject(s, t?.project_id ?? id, action === 'delete_project');
+  if ((action === 'delete_project') !== (p.state === 'archived')) failure('INVALID_PROJECT_STATE');
+  const trees = t ? [t] : roots(s, p.id);
+  const nodes = trees.flatMap((t) => s.trees[t.id].branch_ids);
+  const drafts = Object.values(s.drafts).filter((d) => nodes.includes(d.branch_id));
+  const runs = Object.values(s.runs).filter((r) => nodes.includes(r.branch_id));
+  const impact_digest = JSON.stringify([
+    action,
+    p.id,
+    p.title,
+    trees.map((t) => [t.id, t.revision]),
+    nodes,
+    drafts.map((d) => [d.draft_id, d.draft_revision]),
+    runs.map((r) => [r.run_id, r.status]),
+  ]);
+  return {
+    ...snapshot(s),
+    action,
+    project_id: p.id,
+    project_title: p.title,
+    tree_id: t?.id ?? null,
+    tree_title: t?.title ?? null,
+    tree_revision: t?.revision ?? null,
+    tree_count: trees.length,
+    branch_count: nodes.length,
+    draft_count: drafts.length,
+    attachment_count:
+      drafts.flatMap((d) => d.uploads.filter((u) => u.attachment)).length +
+      nodes.flatMap((id) =>
+        s.branches[id].turns.flatMap(
+          (t) => s.question_files_by_qv[t.question_version_id]?.attachment_ids ?? [],
+        ),
+      ).length,
+    active_run_count: nodes.filter((id) => s.branches[id].active_run_id).length,
+    impact_digest,
+  };
+}
+export function ordered<T>(all: T[], visible: string[], ids: string[], idOf: (item: T) => string) {
+  if (JSON.stringify([...visible].sort()) !== JSON.stringify([...ids].sort()))
+    failure('INVALID_ORDER');
+  let i = 0;
+  const map = new Map(all.map((item) => [idOf(item), item]));
+  return all.map((item) => (visible.includes(idOf(item)) ? map.get(ids[i++])! : item));
+}
+export function exportTreeData(s: MockDbState, tree: TreeSummary) {
+  const branches = s.trees[tree.id].branch_ids.map((id) => {
+    const node = s.branches[id],
+      versions: TreeExportVersion[] = [];
+    let tip: string | null = null;
+    function question(
+      qid: string,
+      mid: string,
+      text: string,
+      created: string,
+      pred: string | null,
+    ) {
+      versions.push({
+        id: qid,
+        message_id: mid,
+        branch_id: id,
+        role: 'user',
+        version_index: 1,
+        predecessor_version_id: pred,
+        raw_text: text,
+        normalized_text: anchorTextFromMarkdown(text),
+        normalization_version: 1,
+        created_at: created,
+        status: 'completed',
+        model: null,
+        effort: null,
+        harness_id: null,
+        search_enabled: null,
+        question_files: buildQuestionFilesDto(s, qid),
+      });
+    }
+    function answer(v: MessageVersionDetail | undefined | null, pred: string) {
+      if (v?.status !== 'completed' || versions.some((x) => x.id === v.id)) return;
+      const {
+        id,
+        message_id,
+        branch_id,
+        role,
+        version_index,
+        raw_text,
+        normalized_text,
+        normalization_version,
+        created_at,
+        status,
+        model,
+        effort,
+        search_enabled,
+      } = v;
+      versions.push({
+        id,
+        message_id,
+        branch_id,
+        role,
+        version_index,
+        raw_text,
+        normalized_text,
+        normalization_version,
+        created_at,
+        status,
+        model,
+        effort,
+        search_enabled,
+        harness_id: v.harness_id ?? null,
+        predecessor_version_id: pred,
+        question_files: null,
+      });
+    }
+    for (const turn of node.turns) {
+      question(
+        turn.question_version_id,
+        turn.question_message_id,
+        turn.question_text,
+        turn.question_created_at,
+        tip,
+      );
+      for (const aid of turn.answer_version_ids) {
+        answer(s.versions[aid], turn.question_version_id);
+        let pred = aid;
+        for (const sub of s.historical_subsequent[aid] ?? []) {
+          const qid =
+            sub.question_files?.question_version_id ?? 'qv-hist-' + sub.question_message_id;
+          question(qid, sub.question_message_id, sub.question_text, sub.question_created_at, pred);
+          answer(sub.answer_version, qid);
+          pred = sub.answer_version?.id ?? qid;
+        }
+      }
+      if (
+        turn.active_answer_version_id &&
+        s.versions[turn.active_answer_version_id]?.status === 'completed'
+      )
+        tip = turn.active_answer_version_id;
+    }
+    return {
+      id,
+      title: node.title,
+      parent_branch_id: node.parent_branch_id,
+      source_anchor: node.source_anchor_id ? s.anchors[node.source_anchor_id] : null,
+      versions,
+      active_tip_id: tip,
+      summary: '',
+    };
+  });
+  return { id: tree.id, title: tree.title, root_branch_id: tree.root_branch_id, branches };
+}
