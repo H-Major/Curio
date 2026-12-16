@@ -5,17 +5,24 @@ import { useSettingsStore, useUsageStore } from '@/stores';
 const props = withDefaults(
   defineProps<{
     branchId?: string | null;
+    harnessId?: string;
+    mode?: 'all' | 'expanded' | 'collapsed';
     showContext?: boolean;
     stacked?: boolean;
   }>(),
   {
     branchId: null,
+    harnessId: undefined,
+    mode: 'all',
     showContext: true,
     stacked: false,
   },
 );
 
 const usageStore = useUsageStore();
+const pool = computed(() =>
+  props.branchId ? usageStore.quotaFor(props.branchId) : usageStore.quota,
+);
 const settingsStore = useSettingsStore();
 
 interface UsageMetric {
@@ -26,10 +33,10 @@ interface UsageMetric {
 
 const metrics = computed<UsageMetric[]>(() => {
   const list: UsageMetric[] = [];
-  if (props.showContext) {
+  if (props.mode === 'all' && props.showContext) {
     list.push({
       key: 'context',
-      label: '上下文剩余',
+      label: '上下文',
       percent: usageStore.getContextRemaining(props.branchId),
     });
   }
@@ -37,16 +44,27 @@ const metrics = computed<UsageMetric[]>(() => {
     {
       key: 'five_hour',
       label: '5h 剩余',
-      percent: usageStore.quota.five_hour_percent,
+      percent: pool.value.five_hour_percent,
     },
     {
       key: 'week',
       label: 'Week 剩余',
-      percent: usageStore.quota.week_percent,
+      percent: pool.value.week_percent,
     },
   );
-  const fields = usageStore.quota.supported_usage_fields ?? settingsStore.capabilities?.supported_usage_fields;
-  return list.filter(({ key }) => fields?.[key] !== false);
+  const fields =
+    pool.value.supported_usage_fields ??
+    settingsStore.harness(props.harnessId)?.supported_usage_fields;
+  const supported = list.filter(({ key }) => fields?.[key] !== false);
+  if (props.mode === 'all' || !supported.length) return supported;
+
+  // 先比较原始读数，再按显示精度取整。相等时保留排在前面的 5h。
+  let lowest: UsageMetric | undefined;
+  for (const item of supported) {
+    if (item.percent === null || !Number.isFinite(item.percent)) continue;
+    if (item.percent < (lowest?.percent ?? Infinity)) lowest = item;
+  }
+  return lowest ? [lowest] : [{ ...supported[0], label: '额度', percent: null }];
 });
 
 type UsageLevel = 'unavailable' | 'danger' | 'warning' | 'caution' | 'normal';
@@ -58,6 +76,18 @@ function getLevel(percent: number | null): UsageLevel {
   if (percent < 25) return 'warning';
   if (percent < 50) return 'caution';
   return 'normal';
+}
+
+function trackClass(percent: number): string {
+  if (props.mode === 'collapsed') {
+    return percent === 0
+      ? 'h-1.5 w-14 border border-[var(--status-danger-muted)]'
+      : 'h-1.5 w-14 bg-[var(--border-default)]';
+  }
+  const size = props.stacked ? 'h-1.5 w-12' : 'h-1 w-10';
+  if (percent === 0) return `${size} border border-[var(--status-danger)] bg-transparent`;
+  const background = props.stacked ? 'bg-[var(--border-default)]/55' : 'bg-[var(--bg-subtle)]';
+  return `${size} border border-transparent ${background}`;
 }
 
 function barColorClass(level: UsageLevel): string {
@@ -84,7 +114,7 @@ function textColorClass(level: UsageLevel): string {
         ? 'flex flex-col gap-2 text-[11px] leading-none'
         : 'flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] leading-none'
     "
-    aria-label="实时上下文与额度余量"
+    :aria-label="mode === 'all' ? '实时上下文与额度余量' : '剩余额度'"
   >
     <template v-for="(item, idx) in metrics" :key="item.key">
       <span v-if="idx > 0 && !stacked" class="text-[var(--border-default)]" aria-hidden="true">|</span>
@@ -97,32 +127,33 @@ function textColorClass(level: UsageLevel): string {
         :data-testid="`usage-item-${item.key}`"
         :data-level="getLevel(item.percent)"
       >
-        <span class="shrink-0 text-[var(--text-secondary)]">{{ item.label }}</span>
+        <span v-if="mode !== 'collapsed'" class="shrink-0 text-[var(--text-secondary)]">
+          {{ item.label }}
+        </span>
 
         <span class="inline-flex shrink-0 items-center gap-2">
           <template v-if="item.percent === null">
-            <span class="text-[var(--text-muted)]" data-testid="usage-value">暂不可用</span>
+            <span
+              v-if="mode === 'collapsed'"
+              class="h-1.5 w-14 rounded-full border border-dashed border-[var(--text-muted)]"
+              role="img"
+              aria-label="额度暂不可用"
+            />
+            <span v-else class="text-[var(--text-muted)]" data-testid="usage-value">暂不可用</span>
           </template>
 
           <template v-else>
             <span
+              v-if="mode !== 'collapsed'"
               class="tabular-nums"
               :class="textColorClass(getLevel(item.percent))"
               data-testid="usage-value"
             >
               {{ Math.round(item.percent) }}%
             </span>
-            <!-- 迷你胶囊进度条：真实零值展示红色空条 -->
             <span
-              class="inline-block overflow-hidden rounded-full border"
-              :class="[
-                stacked ? 'h-1.5 w-12' : 'h-1 w-10',
-                item.percent === 0
-                  ? 'border-[var(--status-danger)] bg-transparent'
-                  : stacked
-                    ? 'border-transparent bg-[var(--border-default)]/55'
-                    : 'border-transparent bg-[var(--bg-subtle)]',
-              ]"
+              class="inline-block overflow-hidden rounded-full"
+              :class="trackClass(item.percent)"
               role="progressbar"
               :aria-label="item.label"
               :aria-valuenow="Math.round(item.percent)"
@@ -132,7 +163,10 @@ function textColorClass(level: UsageLevel): string {
               <span
                 v-if="item.percent > 0"
                 class="block h-full rounded-full transition-all duration-150"
-                :class="barColorClass(getLevel(item.percent))"
+                :class="[
+                  barColorClass(getLevel(item.percent)),
+                  mode === 'collapsed' && 'opacity-65',
+                ]"
                 :style="{ width: `${Math.min(100, Math.max(0, item.percent))}%` }"
               />
             </span>

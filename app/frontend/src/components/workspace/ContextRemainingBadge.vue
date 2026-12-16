@@ -79,10 +79,10 @@ const pillClass = computed<string>(() => {
     :data-historical="String(historical)"
     :title="
       percent === null
-        ? '当前分支上下文剩余：暂不可用'
+        ? '上下文暂不可用'
         : historical
           ? '上次会话的实测剩余量，等待当前会话上报'
-          : `当前分支上下文剩余 ${roundedPercent}%`
+          : `上下文 ${roundedPercent}%`
     "
   >
     <!-- 环形微缩进度圈（与底部 5h/Week 水平胶囊进度条视觉区分） -->
@@ -111,7 +111,7 @@ const pillClass = computed<string>(() => {
       viewBox="0 0 16 16"
       fill="none"
       role="progressbar"
-      aria-label="上下文剩余"
+      aria-label="上下文"
       :aria-valuenow="roundedPercent"
       aria-valuemin="0"
       aria-valuemax="100"

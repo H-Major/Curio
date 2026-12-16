@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { Check, ChevronDown, SlidersHorizontal } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/stores/settings';
@@ -10,13 +10,15 @@ const props = withDefaults(
     modelValue: ResponseVerbosity;
     disabled?: boolean;
     compact?: boolean;
+    composer?: boolean;
     menuSide?: 'top' | 'bottom';
-    align?: 'left' | 'right';
+    align?: 'left' | 'right' | 'auto';
     tabindex?: number;
   }>(),
   {
     disabled: false,
     compact: false,
+    composer: false,
     menuSide: 'top',
     align: 'left',
     tabindex: 0,
@@ -33,6 +35,16 @@ const currentOption = computed(
     RESPONSE_VERBOSITY_OPTIONS[1],
 );
 
+const autoAlign = ref<'left' | 'right'>('right');
+
+function measureMenu(event: MouseEvent) {
+  if (props.align !== 'auto') return;
+  // 换行后控件可能靠近视口左侧，按菜单实际宽度（w-56）预留空间。
+  const trigger = event.currentTarget as HTMLButtonElement;
+  const menuWidth = 14 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  autoAlign.value = trigger.getBoundingClientRect().right < menuWidth ? 'left' : 'right';
+}
+
 function selectOption(value: ResponseVerbosity, close: () => void) {
   emit('update:modelValue', value);
   close();
@@ -42,7 +54,7 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
 <template>
   <DropdownMenu
     :side="menuSide"
-    :align="align"
+    :align="align === 'auto' ? autoAlign : align"
     :disabled="disabled"
     wrapper-class="inline-block"
     class="w-56"
@@ -57,10 +69,17 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
         :aria-expanded="open"
         aria-haspopup="menu"
         :title="`回答详略度：${currentOption.label}`"
-        class="inline-flex h-7 cursor-pointer items-center justify-between gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)]/60 hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+        class="inline-flex h-7 cursor-pointer items-center justify-between gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+        :class="
+          composer
+            ? 'text-[var(--composer-picker-text)]'
+            : 'font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60'
+        "
+        @click="measureMenu"
       >
         <span class="inline-flex min-w-0 items-center gap-1">
           <SlidersHorizontal
+            v-if="!composer"
             :size="12"
             :stroke-width="1.75"
             class="shrink-0 text-[var(--text-muted)]"

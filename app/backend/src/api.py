@@ -15,7 +15,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
@@ -30,7 +30,7 @@ from attachments import (
     sniff_and_validate,
 )
 from codex import CodexAcpProvider, auth_revision
-from commands import recover, request_status
+from commands import defaults, recover
 from db import ROOT, Database, Fault, Settings, migrate, require
 from login import (
     CodexLogin,
@@ -46,9 +46,7 @@ from scheduler import Scheduler
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
 Match = Annotated[int, Header(alias="If-Match")]
 
-ATTACHMENT_CONTENT_CSP = (
-    "sandbox; default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
-)
+ATTACHMENT_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
 
 
 def failure(code, status):
@@ -63,7 +61,7 @@ def _is_attachment_content_path(path: str) -> bool:
     )
 
 
-def build(cfg=None, provider=None, *, session_cookie: str | None = None):
+def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = None):
     cfg = cfg or Settings()
     tool_env = ToolEnv.detect(cfg)
     store = BlobStore(cfg)
@@ -74,7 +72,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         if cfg.provider == "fake"
         else CodexAcpProvider(tool_env)
     )
-    jobs = Scheduler(db, provider, store=store, broker=broker, tool_env=tool_env)
+    jobs = Scheduler(
+        db, provider, adapters=adapters, store=store, broker=broker, tool_env=tool_env
+    )
     hosts = {
         f"{h}:{p}"
         for h in ("localhost", "127.0.0.1")
@@ -106,7 +106,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             provider.auth_file = login.home / "auth.json"
         return "app"
 
-    def current_host_probe_key(prefs: dict) -> tuple[tuple[int, int, int] | None, str, str]:
+    def current_host_probe_key(
+        prefs: dict,
+    ) -> tuple[tuple[int, int, int] | None, str, str]:
         return (
             auth_revision(host_auth_file()),
             str(prefs.get("codex_path", "")),
@@ -127,6 +129,19 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         host_probe_cache = (*key, valid)
         return valid
 
+    async def probe(target, prefs):
+        try:
+            await target.check(prefs)
+        except Exception:  # noqa: BLE001 - isolate adapter startup failures
+            target.caps.update(
+                connection_status="error",
+                auth_status="unknown",
+                connection_message="连接检测失败",
+            )
+        jobs.pools[target.harness_id].quota["supported_usage_fields"] = target.caps[
+            "supported_usage_fields"
+        ]
+
     @asynccontextmanager
     async def lifespan(app):
         await asyncio.to_thread(backups.recover_interrupted_restore)
@@ -143,7 +158,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             if saved_mode == "reuse" and current_auth_mode != "reuse":
                 await db.call(codex_auth_mode, "app")
         await broker.start()
-        await provider.check(prefs)
+        await asyncio.gather(*(probe(p, prefs) for p in jobs.providers.values()))
         if isinstance(provider, CodexAcpProvider):
             if (
                 current_auth_mode == "reuse"
@@ -164,9 +179,15 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                     await asyncio.wait_for(refresh_requested.wait(), 60)
                 refresh_requested.clear()
                 if jobs.listeners and not jobs.stopping:
-                    if isinstance(provider, CodexAcpProvider) and login.state != "pending":
+                    if (
+                        isinstance(provider, CodexAcpProvider)
+                        and login.state != "pending"
+                    ):
                         await jobs.maintain_credentials()
-                    await provider.refresh()
+                    await asyncio.gather(
+                        *(p.refresh() for p in jobs.providers.values()),
+                        return_exceptions=True,
+                    )
 
         async def expire_uploads():
             while True:
@@ -216,9 +237,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                 q.put_nowait(None)
 
     def is_local_origin_request(request: Request) -> bool:
-        return (
-            request.headers.get("origin") in local_origins
-            and not is_remote_request(request)
+        return request.headers.get("origin") in local_origins and not is_remote_request(
+            request
         )
 
     def local(req):
@@ -237,13 +257,23 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
     @app.middleware("http")
     async def security(req, call_next):
-        bootstrap = req.method == "GET" and req.url.path in (
-            "/",
-            "/api/v1/settings",
-            "/api/v1/capabilities",
-            "/api/v1/trees",
-            "/docs",
-            "/openapi.json",
+        branch_page = (
+            req.method == "GET"
+            and req.url.path.startswith("/trees/")
+            and "/branches/" in req.url.path
+        )
+        bootstrap = (
+            branch_page
+            or req.method == "GET"
+            and req.url.path
+            in (
+                "/",
+                "/api/v1/settings",
+                "/api/v1/capabilities",
+                "/api/v1/trees",
+                "/docs",
+                "/openapi.json",
+            )
         )
         if not local(req) or not (bootstrap or authenticated(req)):
             return failure("PERMISSION_DENIED", 403)
@@ -261,7 +291,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             return response
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Frame-Options"] = "DENY"
-        if req.url.path == "/":
+        if req.url.path == "/" or branch_page:
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"
             )
@@ -307,16 +337,76 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     async def trees():
         return await db.read(records.summaries)
 
-    def check_harness(harness_id: str | None):
-        # 旧客户端省略该字段时仍使用启动时的唯一执行方。
-        require(harness_id is None or harness_id == provider.harness_id, "HARNESS_UNAVAILABLE", 422)
-
     @router.post("/trees", status_code=201, response_model=c.CreateTreeResponse)
-    async def create(body: c.CreateTreeRequest):
-        check_harness(body.harness_id)
-        result = await db.call(records.create, body.title)
-        jobs.changed(result["tree"]["id"], 1)
+    async def create(
+        body: c.CreateTreeRequest,
+        key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
+    ):
+        def save(d):
+            import hashlib
+
+            digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+            if key and (old := d.rows("select * from root_keys where key=?", key)):
+                require(old[0]["payload_hash"] == digest, "KEY_CONFLICT")
+                tree = records.tree(d, old[0]["tree_id"])
+                nodes = tree.pop("branches")
+                return {
+                    "root_branch": next(n for n in nodes if not n["parent_branch_id"]),
+                    "tree": dict(**tree, branch_count=len(nodes)),
+                }
+            h = body.harness_id
+            if h is None:
+                h = "fake" if set(jobs.providers) == {"fake"} else "codex"
+            target = jobs.resolve(h)
+            require(
+                target.caps["connection_status"] == "connected"
+                and target.caps["auth_status"] == "authenticated",
+                "HARNESS_UNAVAILABLE",
+                422,
+            )
+            prefs = preferences(d, {"last_root_harness_id": h})
+            result = records.create(
+                d, body.title, h, *defaults(target, prefs, provider)
+            )
+            if key:
+                d.insert(
+                    "root_keys",
+                    key=key,
+                    payload_hash=digest,
+                    tree_id=result["tree"]["id"],
+                )
+            return result
+
+        result = await db.call(save)
+        jobs.changed(result["tree"]["id"], result["tree"]["revision"])
         return result
+
+    @router.patch("/branches/{id}/preferences", response_model=c.NodePreference)
+    async def preference(id: str, body: c.NodePreference):
+        def update(d):
+            node = d.get("branches", id)
+            target = jobs.resolve(node["harness_id"])
+            require(
+                body.preference_revision == node["preference_revision"],
+                "PREFERENCE_CONFLICT",
+            )
+            jobs.check_visible(target, preferences(d), body.model)
+            target.validate(body.model, body.effort)
+            revision = body.preference_revision + 1
+            d.update(
+                "branches",
+                id,
+                next_model=body.model,
+                next_effort=body.effort,
+                preference_revision=revision,
+            )
+            return {
+                "model": body.model,
+                "effort": body.effort,
+                "preference_revision": revision,
+            }
+
+        return await db.call(update)
 
     @router.get("/trees/{id}", response_model=c.TreeDetail)
     async def tree(id: str):
@@ -367,14 +457,17 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         response_model=c.CreateChildBranchAccepted,
     )
     async def child(id: str, body: c.CreateChildBranchRequest, key: Key):
-        check_harness(body.harness_id)
         return await jobs.submit(
             "children", id, body.model_dump(exclude_none=True), key
         )
 
     @router.get("/requests/{id}", response_model=c.AsyncRequestStatus)
     async def request(id: str):
-        return await db.read(request_status, id)
+        return await db.read(jobs.request, id)
+
+    @router.post("/requests/{id}/cancel", response_model=c.AsyncRequestStatus)
+    async def cancel_prepare(id: str):
+        return await jobs.cancel_request(id)
 
     @router.post(
         "/branches/{id}/questions",
@@ -399,8 +492,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         return await rerun("regenerate", id, body.model_dump(exclude_unset=True), key)
 
     @router.post("/runs/{id}/retry", status_code=202, response_model=c.RetryRunAccepted)
-    async def retry(id: str, key: Key):
-        return await rerun("retry", id, {}, key)
+    async def retry(id: str, key: Key, body: c.HarnessOverride | None = None):
+        return await rerun(
+            "retry", id, body.model_dump(exclude_none=True) if body else {}, key
+        )
 
     @router.post("/runs/{id}/cancel", response_model=c.RunSnapshot)
     async def cancel(id: str, body: c.CancelRunRequest):
@@ -418,8 +513,15 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     # File handling §6 routes: drafts, 3-phase uploads, materials & content
     # =========================================================================
 
-    def _allowed_extensions() -> list[str]:
-        files_cap = provider.caps.get("files") or {}
+    async def _allowed_extensions(draft_id) -> list[str]:
+        def owner(d):
+            draft = d.get("drafts", draft_id)
+            return (
+                draft["harness_id"]
+                or d.get("branches", draft["branch_id"])["harness_id"]
+            )
+
+        files_cap = jobs.resolve(await db.read(owner)).caps.get("files") or {}
         if not files_cap.get("enabled"):
             raise Fault("UNSUPPORTED_FILE_TYPE", 415)
         return list(files_cap.get("extensions") or [])
@@ -455,16 +557,14 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             store.cancel_upload(uid_item)
         await store.gc_pending_blobs(db)
 
-    @router.put(
-        "/drafts/{draft_id}/uploads/{upload_id}", response_model=c.UploadRecord
-    )
+    @router.put("/drafts/{draft_id}/uploads/{upload_id}", response_model=c.UploadRecord)
     async def reserve_upload_route(
         draft_id: str,
         upload_id: str,
         body: c.ReserveUploadRequest,
         response: Response,
     ):
-        allowed = _allowed_extensions()
+        allowed = await _allowed_extensions(draft_id)
         upload_dto, draft_rev, created = await db.call(
             drafts.reserve_upload,
             draft_id,
@@ -487,7 +587,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         req: Request,
         response: Response,
     ):
-        allowed = _allowed_extensions()
+        allowed = await _allowed_extensions(draft_id)
         declared_size, ext, clean_name = await db.call(
             drafts.begin_upload_content, draft_id, upload_id, allowed
         )
@@ -549,9 +649,7 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             store.unregister_upload(upload_id)
 
     @router.delete("/drafts/{draft_id}/uploads/{upload_id}", status_code=204)
-    async def delete_upload_route(
-        draft_id: str, upload_id: str, response: Response
-    ):
+    async def delete_upload_route(draft_id: str, upload_id: str, response: Response):
         store.cancel_upload(upload_id)
         draft_rev, _ = await db.call(drafts.delete_upload, draft_id, upload_id)
         await store.gc_pending_blobs(db)
@@ -652,7 +750,34 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
         def update(d):
             if "hidden_models" in patch_data:
-                patch_data["hidden_models"] = list(dict.fromkeys(patch_data["hidden_models"]))
+                patch_data["hidden_models"] = list(
+                    dict.fromkeys(patch_data["hidden_models"])
+                )
+            if "harness_preferences" in patch_data:
+                current = preferences(d)["harness_preferences"]
+                for h, value in patch_data["harness_preferences"].items():
+                    target = jobs.resolve(h)
+                    target.validate(value["model"], value["effort"])
+                    require(
+                        value["model"] not in value["hidden_models"],
+                        "MODEL_VISIBILITY_CONFLICT",
+                        422,
+                    )
+                    if target is provider:
+                        patch_data.update(value)
+                patch_data["harness_preferences"] = (
+                    current | patch_data["harness_preferences"]
+                )
+            if config := patch_data.get("branch_summary"):
+                target = jobs.resolve(config["harness_id"])
+                require(
+                    any(
+                        m["id"] == config["model"] and m["available"]
+                        for m in target.caps["models"]
+                    ),
+                    "SUMMARY_UNAVAILABLE",
+                    422,
+                )
             merged = preferences(d) | patch_data
             if {"hidden_models", "model", "auxiliary_model"} & patch_data.keys():
                 default = merged["model"] or provider.caps.get("default_model")
@@ -671,8 +796,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                     provider.validate(
                         merged["auxiliary_model"], merged["auxiliary_effort"]
                     )
-            if {"model", "effort", "first_use_confirmed"} & patch_data.keys() and (
-                merged["model"] or merged["effort"] or merged["first_use_confirmed"]
+            if {"model", "effort"} & patch_data.keys() and (
+                merged["model"] is not None or merged["effort"] is not None
             ):
                 provider.validate(merged["model"], merged["effort"])
             for key in ("codex_path", "acp_adapter_path"):
@@ -706,6 +831,9 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         return {
             **provider.caps,
             "harness_id": provider.harness_id,
+            "harnesses": [
+                dict(p.caps, harness_id=h) for h, p in jobs.providers.items()
+            ],
             "lan_urls": lan_urls,
             "auth_mode": current_auth_mode,
             "host_login_available": host_available,
@@ -754,16 +882,28 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
 
     def require_idle():
         require(
-            not jobs.jobs and not jobs.preparing and not jobs.title_tasks,
+            not jobs.busy(provider.harness_id),
             "BRANCH_BUSY",
         )
 
     async def invalidate_sessions():
-        await db.call(lambda d: d.execute("update sessions set state='stale'"))
+        await db.call(
+            lambda d: d.execute(
+                "update sessions set state='stale' where harness_id=?",
+                provider.harness_id,
+            )
+        )
+        for token in jobs.sessions.session_tokens.values():
+            broker.revoke_session_token(token)
+        jobs.sessions.quota.update(
+            seq=jobs.sessions.quota["seq"] + 1,
+            pool_id=provider.harness_id + ":pending",
+            five_hour_percent=None,
+            week_percent=None,
+        )
         jobs.sessions.live.clear()
         jobs.sessions.auth_sigs.clear()
         jobs.sessions.session_tokens.clear()
-        broker.revoke_all()
         for b, ctx in jobs.sessions.context.items():
             ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
             jobs.sessions.push(b)
@@ -799,7 +939,11 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
             require(login.state != "pending", "BRANCH_BUSY")
             if provider.caps["auth_status"] == "unauthenticated":
                 return capabilities_payload()
-            require(provider.caps["auth_status"] == "authenticated", "CODEX_UNREACHABLE", 503)
+            require(
+                provider.caps["auth_status"] == "authenticated",
+                "CODEX_UNREACHABLE",
+                503,
+            )
             require_idle()
             login.logout()
             nonlocal current_auth_mode, host_probe_cache
@@ -830,7 +974,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                 if provider.needs_restart(prefs):
                     require_idle()
                     await invalidate_sessions()
-            await provider.check(prefs)
+            await asyncio.gather(
+                probe(provider, prefs),
+                *(probe(p, prefs) for p in adapters if not jobs.busy(p.harness_id)),
+            )
             if isinstance(provider, CodexAcpProvider):
                 if (
                     current_auth_mode == "reuse"
@@ -851,8 +998,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
         if jobs.listeners:
             refresh_requested.set()
         else:
-            await provider.refresh()
-        return await db.read(jobs.sessions.snapshot, id)
+            h = await db.read(lambda d: d.get("branches", id)["harness_id"])
+            if h in jobs.providers:
+                await jobs.providers[h].refresh()
+        return await db.read(jobs.usage, id)
 
     @router.get("/trees/{id}/export", response_model=c.TreeExportPayload)
     async def download(id: str):
@@ -889,14 +1038,18 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                     queue.put_nowait(None)
                 restored_prefs = await settings()
                 nonlocal lan_access_enabled, current_auth_mode, host_probe_cache
-                lan_access_enabled = bool(restored_prefs.get("lan_access_enabled", True))
+                lan_access_enabled = bool(
+                    restored_prefs.get("lan_access_enabled", True)
+                )
                 host_probe_cache = None
                 if isinstance(provider, CodexAcpProvider):
                     saved_mode = await db.read(codex_auth_mode)
                     current_auth_mode = sync_provider_auth_file(saved_mode)
                     if saved_mode == "reuse" and current_auth_mode != "reuse":
                         await db.call(codex_auth_mode, "app")
-                await provider.check(restored_prefs)
+                await asyncio.gather(
+                    *(probe(p, restored_prefs) for p in jobs.providers.values())
+                )
                 if (
                     isinstance(provider, CodexAcpProvider)
                     and provider.caps.get("auth_status") != "authenticated"
@@ -967,5 +1120,10 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     app.include_router(router)
     dist = ROOT.parent / "frontend/dist"
     if dist.is_dir():
+
+        @app.get("/trees/{tree_id}/branches/{branch_id}", include_in_schema=False)
+        async def branch_page():
+            return FileResponse(dist / "index.html")
+
         app.mount("/", StaticFiles(directory=dist, html=True))
     return app

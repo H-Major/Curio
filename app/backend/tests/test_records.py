@@ -19,7 +19,9 @@ def test_selection():
     selection(v, a)
     with pytest.raises(Fault):
         selection(v, dict(a, start_offset=4, end_offset=8, exact_text="链接 右"))
-    assert rebuild(["x" * 50, "recent"], "", "q", 10) == "recent\n\nq"
+    assert rebuild(["recent"], "", "q", 10) == "recent\n\nq"
+    with pytest.raises(Fault, match="INPUT_TOO_LONG"):
+        rebuild(["x" * 50, "recent"], "", "q", 10)
     with pytest.raises(Fault):
         fit(first("", ("q", "a", "x"), "z"), 10)
 

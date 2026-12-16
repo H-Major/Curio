@@ -64,7 +64,7 @@ class ClientHelper:
     def __enter__(self):
         self.http.__enter__()
         self.http.get("settings").raise_for_status()
-        self.http.patch("settings", json=dict(**COMBO, first_use_confirmed=True)).raise_for_status()
+        self.http.patch("settings", json=dict(**COMBO, first_use_confirmed=True,branch_summary={"harness_id":"fake","model":COMBO["model"]})).raise_for_status()
         return self
 
     def __exit__(self, *args):
@@ -329,6 +329,18 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         # Trigger SUMMARY_FAILED -> draft preserved & unlocked
         ui.agent.summary_failure = True
         tree_rev = ui.http.get(f"trees/{tree_id}").json()["revision"]
+        # B01: bare text fits, inherited files and image allowance do not.
+        ui.agent.windows[COMBO["model"]] = 2000
+        over = ui.http.post(
+            f"branches/{branch_a}/children",
+            json=dict(**COMBO,revision=tree_rev,anchor=anchor_a2,question="C 首问",
+                draft_id=cid,draft_revision=rev_c,attachment_ids=[h_id],focus_attachment_ids=[py_id,h_id]),
+            headers={"Idempotency-Key":uid()},
+        )
+        assert over.status_code == 422 and over.json()["code"]=="INPUT_TOO_LONG"
+        assert ui.http.get(f"trees/{tree_id}").json()["revision"]==tree_rev
+        assert ui.http.get(f"drafts/{cid}").json()["draft_revision"]==rev_c
+        ui.agent.windows.clear()
         req_fail = ui.http.post(
             f"branches/{branch_a}/children",
             json=dict(

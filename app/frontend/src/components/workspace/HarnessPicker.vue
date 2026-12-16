@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { Check, ChevronDown } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import { harnessLabel } from '@/lib/harnessLabel';
 import { useSettingsStore } from '@/stores';
 
 defineProps<{ modelValue: string; disabled?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [id: string] }>();
 const settings = useSettingsStore();
-
-const labels: Record<string, string> = { codex: 'Codex', fake: 'Fake' };
 </script>
 
 <template>
@@ -17,12 +16,12 @@ const labels: Record<string, string> = { codex: 'Codex', fake: 'Fake' };
         type="button"
         data-testid="harness-picker-trigger"
         :disabled="disabled"
-        :aria-label="`选择 Harness，当前为 ${labels[modelValue] ?? modelValue}`"
+        :aria-label="`选择 Harness，当前为 ${harnessLabel(modelValue)}`"
         :aria-expanded="open"
         aria-haspopup="menu"
         class="flex h-7 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {{ labels[modelValue] ?? modelValue }}
+        {{ harnessLabel(modelValue) }}
         <ChevronDown
           :size="13"
           :stroke-width="1.75"
@@ -50,7 +49,7 @@ const labels: Record<string, string> = { codex: 'Codex', fake: 'Fake' };
           close();
         "
       >
-        {{ labels[id] ?? id }}
+        {{ harnessLabel(id) }}
         <Check v-if="id === modelValue" :size="13" :stroke-width="2" />
       </button>
     </template>

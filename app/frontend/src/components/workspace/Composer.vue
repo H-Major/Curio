@@ -20,7 +20,11 @@ import {
   generateClipboardImageName,
 } from '@/engine/attachmentRules';
 import { hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
+import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
+import ModelEffortPicker from './ModelEffortPicker.vue';
+import CompressionProgress from './CompressionProgress.vue';
+import UsageBar from './UsageBar.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import type { Attachment } from '@/types/api';
@@ -41,7 +45,6 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  'focus-model-picker': [];
   'open-materials': [];
   'activate-pane': [];
 }>();
@@ -74,10 +77,52 @@ const activeRun = computed(() => runStore.getActiveRunForBranch(props.branchId))
 const pendingApproval = computed(() => activeRun.value?.pending_approval ?? null);
 const branchError = computed(() => branchStore.branchActionError[props.branchId] ?? null);
 
-const filesEnabled = computed(() => settingsStore.isFileUploadEnabled);
-const acceptAttr = computed(() =>
-  buildAcceptAttribute(settingsStore.filesCapability?.extensions ?? []),
+const saved = computed(() => branchStore.combo(props.branchId));
+const pendingModel = ref<string | null>(null);
+const saving = ref(false);
+watch(
+  () => props.branchId,
+  () => {
+    pendingModel.value = null;
+  },
 );
+const selected = computed(() =>
+  pendingModel.value ? { ...saved.value, model: pendingModel.value, effort: null } : saved.value,
+);
+const caps = computed(() => settingsStore.harness(saved.value.harnessId));
+const currentCap = computed(() =>
+  settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === selected.value.model),
+);
+const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
+const mismatch = computed(
+  () =>
+    !!currentCap.value?.supports_effort &&
+    !currentCap.value.efforts.some((e) => e.value === selected.value.effort),
+);
+async function selectCombo(model: string | null, effort: string | null) {
+  if (!model) return false;
+  const cap = settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === model);
+  if (!cap?.available) return false;
+  if (cap.supports_effort && !cap.efforts.some((e) => e.value === effort)) {
+    pendingModel.value = model;
+    return false;
+  }
+  saving.value = true;
+  try {
+    await branchStore.saveCombo(props.branchId, model, cap.supports_effort ? effort : null);
+    pendingModel.value = null;
+    if (settingsStore.needsFirstUseConfirmation)
+      await settingsStore.patchGlobalSettings({ first_use_confirmed: true });
+    return true;
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '保存模型失败', { variant: 'danger' });
+    return false;
+  } finally {
+    saving.value = false;
+  }
+}
+const filesEnabled = computed(() => !!caps.value?.files?.enabled);
+const acceptAttr = computed(() => buildAcceptAttribute(caps.value?.files?.extensions ?? []));
 
 const hasAttachmentsOrFocus = computed(
   () => draftSlot.value.uploads.length > 0 || draftSlot.value.focusAttachmentIds.length > 0,
@@ -94,7 +139,7 @@ const isExpanded = computed(
 );
 
 const showModelRecovery = computed(() => {
-  if (settingsStore.isSelectedModelUnavailable) return true;
+  if (unavailable.value) return true;
   const banner = branchStore.modelRecoveryBanner;
   return Boolean(banner && banner.branchId === props.branchId);
 });
@@ -155,8 +200,10 @@ function handleBoxFocusOut(event: FocusEvent) {
 const isModelBlocked = computed(
   () =>
     settingsStore.needsFirstUseConfirmation ||
-    settingsStore.hasEffortMismatch ||
-    settingsStore.isSelectedModelUnavailable,
+    mismatch.value ||
+    saving.value ||
+    unavailable.value ||
+    !selected.value.model,
 );
 
 const hasMissingFocus = computed(() =>
@@ -354,13 +401,20 @@ async function handleRetryConnection() {
   }
 }
 
-function focusModelPicker() {
-  emit('focus-model-picker');
+async function focusModelPicker() {
+  expandAndFocus();
+  await nextTick();
+  const trigger = composerBoxRef.value?.querySelector<HTMLButtonElement>(
+    '[data-testid="model-picker-trigger"]',
+  );
+  trigger?.focus();
+  trigger?.click();
 }
 
 async function confirmSwitchToHarnessDefault() {
   try {
-    await settingsStore.useHarnessDefaultCombo();
+    if (!(await selectCombo(caps.value?.default_model ?? null, caps.value?.default_effort ?? null)))
+      return;
     branchStore.clearModelRecoveryBanner();
     confirmUseDefaultOpen.value = false;
     pushToast('已切换为 Harness 默认组合', { variant: 'success' });
@@ -447,7 +501,9 @@ defineExpose({
             {{ settingsStore.isCheckingConnection ? '检测中…' : '重试连接' }}
           </Button>
           <Button
-            v-if="!settingsStore.harnessDefaultHidden"
+            v-if="
+              settingsStore.modelsFor(saved.harnessId).some((m) => m.id === caps?.default_model)
+            "
             variant="subtle"
             size="xs"
             @click="confirmUseDefaultOpen = true"
@@ -500,6 +556,52 @@ defineExpose({
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
         >
+          <div
+            v-if="isExpanded"
+            class="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 py-1 text-xs"
+            @mousedown.prevent
+            @click.stop
+          >
+            <span class="text-[var(--text-muted)]" data-testid="composer-harness">
+              {{ harnessLabel(saved.harnessId) }}
+            </span>
+            <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
+            <div class="inline-flex min-w-0 items-center gap-1.5">
+              <ModelEffortPicker
+                :harness-id="saved.harnessId"
+                :model="selected.model"
+                :effort="selected.effort"
+                compact
+                light-text
+                menu-side="top"
+                :disabled="saving"
+                @update:model="selectCombo($event, selected.effort)"
+                @update:effort="selectCombo(selected.model, $event)"
+              />
+              <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
+              <VerbosityPicker
+                :model-value="branchStore.getQuestionVerbosity(branchId)"
+                :disabled="isSubmitting"
+                compact
+                composer
+                align="auto"
+                menu-side="top"
+                @update:model-value="branchStore.setQuestionVerbosity(branchId, $event)"
+              />
+            </div>
+            <Button
+              v-if="settingsStore.needsFirstUseConfirmation"
+              size="xs"
+              :disabled="saving || unavailable || mismatch"
+              @click="selectCombo(selected.model, selected.effort)"
+              >确认当前组合</Button
+            >
+          </div>
+          <CompressionProgress
+            v-if="activeRun?.compression"
+            :state="activeRun.compression"
+            @cancel="handleCancelRun"
+          />
           <!-- 隐藏的多文件选择器（按服务端开放后缀动态生成 accept） -->
           <input
             ref="fileInputRef"
@@ -529,7 +631,7 @@ defineExpose({
             />
           </div>
 
-          <!-- 顶行：输入框 +（收起态右侧的）上下文徽章 -->
+          <!-- 顶行：收起时显示当前节点的 Harness 与额度条 -->
           <div class="flex items-center gap-2">
             <Textarea
               ref="textareaRef"
@@ -554,12 +656,14 @@ defineExpose({
               @keydown="handleTextareaKeydown"
             />
 
-            <div
-              v-if="!isExpanded"
-              class="flex shrink-0 items-center gap-1.5"
-              @click.stop
-            >
-              <ContextRemainingBadge :branch-id="branchId" />
+            <div v-if="!isExpanded" class="flex shrink-0 items-center gap-1.5">
+              <span
+                class="max-w-20 truncate text-[11px] text-[var(--text-secondary)]"
+                data-testid="composer-harness"
+              >
+                {{ harnessLabel(saved.harnessId) }}
+              </span>
+              <UsageBar :branch-id="branchId" :harness-id="saved.harnessId" mode="collapsed" />
 
               <Button
                 v-if="activeRun"
@@ -573,7 +677,7 @@ defineExpose({
             </div>
           </div>
 
-          <!-- 底部操作栏：回形针多选 / 可用资料 N / 上下文剩余 / 发送 -->
+          <!-- 底部操作栏：回形针多选 / 可用资料 N / 额度 / 上下文 / 发送 -->
           <div
             data-testid="composer-expanded-footer"
             :data-visible="String(isExpanded)"
@@ -625,25 +729,24 @@ defineExpose({
                     <span>可用资料 {{ availableMaterialsCount }}</span>
                   </button>
 
-                  <!-- 回答详略选择 -->
-                  <VerbosityPicker
-                    v-if="isExpanded"
-                    :model-value="branchStore.getQuestionVerbosity(branchId)"
-                    :disabled="activeRun !== null || isSubmitting"
-                    :compact="compact"
-                    :tabindex="isExpanded ? 0 : -1"
-                    menu-side="top"
-                    @update:model-value="branchStore.setQuestionVerbosity(branchId, $event)"
-                  />
-
                   <span v-if="!compact" class="text-[11px] text-[var(--text-muted)]">
                     {{ shortcutHint }}
                   </span>
                 </div>
 
-                <div data-testid="composer-right-actions" class="flex items-center gap-2">
-                  <!-- 展开态上下文剩余标识：紧邻取消生成/发送按钮左侧 -->
-                  <ContextRemainingBadge v-if="isExpanded" :branch-id="branchId" />
+                <div
+                  data-testid="composer-right-actions"
+                  class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2"
+                >
+                  <template v-if="isExpanded">
+                    <UsageBar
+                      data-testid="composer-quota"
+                      :branch-id="branchId"
+                      :harness-id="saved.harnessId"
+                      mode="expanded"
+                    />
+                    <ContextRemainingBadge :branch-id="branchId" />
+                  </template>
                   <Button
                     v-if="activeRun"
                     variant="destructiveOutline"
@@ -677,8 +780,8 @@ defineExpose({
     <ConfirmDialog
       v-model:open="confirmUseDefaultOpen"
       title="确认改用 Harness 默认组合"
-      description="确认后将把全局默认模型与思考强度切换为当前 Harness 报告的默认组合，您的草稿将继续保留，不会自动发送。"
-      :detail="`目标默认组合：${settingsStore.capabilities?.default_model ?? 'Harness 默认'} · ${settingsStore.capabilities?.default_effort ?? '默认档位'}`"
+      description="确认后将把本节点的模型与思考强度切换为当前 Harness 报告的默认组合，您的草稿将继续保留，不会自动发送。"
+      :detail="`目标默认组合：${caps?.default_model ?? 'Harness 默认'} · ${caps?.default_effort ?? '默认档位'}`"
       confirm-label="确认切换"
       :danger="false"
       @confirm="confirmSwitchToHarnessDefault"

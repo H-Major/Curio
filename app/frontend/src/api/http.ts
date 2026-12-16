@@ -1,3 +1,4 @@
+import { createIdempotencyKey } from './idempotency';
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { ApiError, normalizeApiError, normalizeErrorCode } from './errors';
@@ -78,6 +79,11 @@ export interface CurioApiClient {
 
   renameBranch(branchId: string, req: RenameRequest): Promise<RenameBranchResponse>;
   deleteBranch(branchId: string, revision: number): Promise<void>;
+  savePreference(
+    id: string,
+    req: import('@/types/api').NodePreference,
+  ): Promise<import('@/types/api').NodePreference>;
+  cancelPreparation(id: string): Promise<AsyncRequestStatus>;
   getBranch(branchId: string): Promise<BranchDetail>;
   getBranchPreview(branchId: string): Promise<BranchPreview>;
   getVersion(versionId: string): Promise<VersionLookupResponse>;
@@ -222,7 +228,11 @@ export class RealHttpClient implements CurioApiClient {
   }
 
   createTree(req: CreateTreeRequest): Promise<CreateTreeResponse> {
-    return this.request(() => this.http.post('/trees', req));
+    return this.request(() =>
+      this.http.post('/trees', req, {
+        headers: { 'Idempotency-Key': createIdempotencyKey('tree') },
+      }),
+    );
   }
 
   getTree(treeId: string): Promise<TreeDetail> {
@@ -253,6 +263,19 @@ export class RealHttpClient implements CurioApiClient {
     );
   }
 
+  savePreference(
+    id: string,
+    req: import('@/types/api').NodePreference,
+  ): Promise<import('@/types/api').NodePreference> {
+    return this.request(() =>
+      this.http.patch('/branches/' + encodeURIComponent(id) + '/preferences', req),
+    );
+  }
+  cancelPreparation(id: string): Promise<AsyncRequestStatus> {
+    return this.request(() =>
+      this.http.post('/requests/' + encodeURIComponent(id) + '/cancel', {}),
+    );
+  }
   getBranch(branchId: string): Promise<BranchDetail> {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}`));
   }

@@ -21,8 +21,43 @@ class UsageFields(Contract):
     week: bool
 
 
+class Combo(Contract):
+    model: str
+    effort: str | None
+
+
+class NodePreference(Combo):
+    preference_revision: int
+
+
+class Defaults(Combo):
+    hidden_models: list[str]
+
+
+class SummaryConfig(Contract):
+    harness_id: str
+    model: str
+
+
+class Compression(Contract):
+    phase: Literal["batch", "merge", "validate"]
+    completed_batches: int
+    total_batches: int
+    calls_used: int
+    elapsed_ms: int
+    progress: int
+
+
+class HarnessOverride(Contract):
+    harness_id: str | None = None
+
+
 class Patch(Contract):
-    hidden_models: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
+    branch_summary: SummaryConfig | None = None
+    harness_preferences: dict[str, Defaults] = Field(default_factory=dict)
+    hidden_models: list[Annotated[str, Field(min_length=1)]] = Field(
+        default_factory=list
+    )
     auxiliary_model: str | None = None
     auxiliary_effort: str | None = None
     model: str | None = None
@@ -60,6 +95,7 @@ class ActiveRunBrief(Contract):
 
 
 class BranchNodeSummary(Contract):
+    harness_id: str
     id: str
     tree_id: str
     parent_branch_id: str | None
@@ -171,6 +207,7 @@ class UploadRecord(Contract):
 
 
 class DraftRecord(Contract):
+    harness_id: str | None = None
     draft_id: str
     branch_id: str
     kind: Literal["question", "child"]
@@ -193,6 +230,7 @@ class CreateDraftRequest(Contract):
 
 
 class PatchDraftRequest(Contract):
+    harness_id: str | None = None
     question: str | None = None
     title: str | None = None
     model: str | None = None
@@ -213,6 +251,8 @@ class BranchAttachmentsResponse(Contract):
 
 
 class RunSnapshot(Contract):
+    compression: Compression | None = None
+    harness_id: str | None = None
     branch_id: str
     run_id: str
     message_id: str
@@ -231,6 +271,7 @@ class RunSnapshot(Contract):
 
 
 class MessageVersionDetail(Contract):
+    harness_id: str | None = None
     id: str
     message_id: str
     branch_id: str
@@ -268,6 +309,10 @@ class BranchSourceInfo(Contract):
 
 
 class BranchDetail(Contract):
+    harness_id: str
+    next_model: str | None
+    next_effort: str | None
+    preference_revision: int
     id: str
     tree_id: str
     parent_branch_id: str | None
@@ -339,9 +384,14 @@ class _DraftTupleMixin(Contract):
         )
         present = sum(v is not None for v in vals)
         if present not in (0, 4):
-            raise ValueError("draft_id, draft_revision, attachment_ids, focus_attachment_ids must all be provided together")
+            raise ValueError(
+                "draft_id, draft_revision, attachment_ids, focus_attachment_ids must all be provided together"
+            )
         if present == 4:
-            assert self.attachment_ids is not None and self.focus_attachment_ids is not None
+            assert (
+                self.attachment_ids is not None
+                and self.focus_attachment_ids is not None
+            )
             if len(self.attachment_ids) != len(set(self.attachment_ids)):
                 raise ValueError("duplicate attachment_ids")
             if len(self.focus_attachment_ids) != len(set(self.focus_attachment_ids)):
@@ -355,8 +405,8 @@ class CreateChildBranchRequest(_DraftTupleMixin):
     title: str = ""
     anchor: AnchorInput
     question: str = Field(pattern=r"\S")
-    model: str | None
-    effort: str | None
+    model: str | None = None
+    effort: str | None = None
     response_verbosity: ResponseVerbosity | None = None
 
 
@@ -366,6 +416,8 @@ class CreateChildBranchAccepted(Contract):
 
 
 class AsyncRequestStatus(Contract):
+    seq: int = 0
+    compression: Compression | None = None
     request_id: str
     status: Literal["preparing", "ready", "failed"]
     stage_message: str | None = None
@@ -377,10 +429,11 @@ class AsyncRequestStatus(Contract):
 
 
 class SubmitQuestionRequest(_DraftTupleMixin):
+    harness_id: str | None = None
     question: str = Field(pattern=r"\S")
     tip_version_id: str | None
-    model: str | None
-    effort: str | None
+    model: str | None = None
+    effort: str | None = None
     response_verbosity: ResponseVerbosity | None = None
 
 
@@ -393,6 +446,7 @@ class SubmitQuestionAccepted(Contract):
 
 
 class RegenerateMessageRequest(Contract):
+    harness_id: str | None = None
     answer_version_id: str
     model: str | None = None
     effort: str | None = None
@@ -426,6 +480,9 @@ class ApprovalReplyResponse(Contract):
 
 
 class GlobalSettings(Contract):
+    branch_summary: SummaryConfig | None = None
+    harness_preferences: dict[str, Defaults]
+    last_root_harness_id: str | None
     hidden_models: list[str] = Field(default_factory=list)
     auxiliary_model: str | None
     auxiliary_effort: str | None
@@ -477,7 +534,7 @@ class LoginStatus(Contract):
     code: str | None = None
 
 
-class CapabilitiesResponse(Contract):
+class HarnessCapabilities(Contract):
     harness_id: str
     supports_logout: bool = False
     connection_status: Literal["connected", "disconnected", "error"]
@@ -493,6 +550,10 @@ class CapabilitiesResponse(Contract):
     host_login_available: bool = False
     auth_mode: Literal["app", "reuse"] = "app"
     checked_at: str
+
+
+class CapabilitiesResponse(HarnessCapabilities):
+    harnesses: list[HarnessCapabilities] = Field(default_factory=list)
 
 
 class ContextUsage(Contract):
@@ -584,6 +645,7 @@ class WsRunDeltaEvent(Contract):
 
 
 class WsRunStatusEvent(Contract):
+    compression: Compression | None = None
     type: Literal["run.status"]
     branch_id: str
     run_id: str

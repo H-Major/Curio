@@ -19,6 +19,7 @@
   --text-primary: #1f1d1a;
   --text-secondary: #6b655d;
   --text-muted: #9a9389;
+  --composer-picker-text: var(--text-secondary);
 
   --border-default: #e5e1d8;
 
@@ -86,6 +87,7 @@
   --text-primary: #eae6df;
   --text-secondary: #9c958b;
   --text-muted: #6e6860;
+  --composer-picker-text: color-mix(in srgb, var(--text-primary) 70%, var(--text-secondary));
 
   --border-default: #33302b;
 

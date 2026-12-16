@@ -56,6 +56,9 @@ export interface MockTurnRecord {
 }
 
 export interface MockBranchRecord {
+  next_model?: string | null;
+  next_effort?: string | null;
+  preference_revision?: number;
   id: string;
   tree_id: string;
   parent_branch_id: string | null;

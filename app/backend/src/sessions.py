@@ -1,3 +1,5 @@
+import hashlib
+
 from db import now, uid
 from records import generation
 
@@ -10,6 +12,7 @@ def bind(d, b, sid, tip, search):
         id=uid(),
         branch_id=b,
         provider_session_id=sid,
+        harness_id=d.get("branches", b)["harness_id"],
         path_tip_id=tip,
         state="active",
         generation=n,
@@ -28,7 +31,8 @@ class Sessions:
         self.session_tokens = {}
         self.context = {}
         self.quota = {
-            "pool_id": "codex",
+            "pool_id": provider.harness_id + ":pending",
+            "supported_usage_fields": provider.caps.get("supported_usage_fields"),
             "seq": 0,
             "five_hour_percent": None,
             "week_percent": None,
@@ -42,7 +46,12 @@ class Sessions:
             self.session_tokens[b] = session_token
         else:
             self.session_tokens.pop(b, None)
-        self.context[b] = {"seq": 0, "remaining_percent": None, "generation": gen}
+        self.context[b] = {
+            "seq": 0,
+            "remaining_percent": None,
+            "generation": gen,
+            "account": self.provider.caps.get("auth_account"),
+        }
         self.push(b)
 
     def snapshot(self, d, b):
@@ -95,8 +104,14 @@ class Sessions:
 
     def update_quota(self, pool, h, w):
         self.quota = {
-            "pool_id": pool,
-            "supported_usage_fields": dict(self.provider.caps["supported_usage_fields"]),
+            "pool_id": self.provider.harness_id
+            + ":"
+            + hashlib.sha256(
+                str((self.provider.caps.get("auth_account"), pool)).encode()
+            ).hexdigest()[:24],
+            "supported_usage_fields": dict(
+                self.provider.caps["supported_usage_fields"]
+            ),
             "seq": self.quota["seq"] + 1,
             "five_hour_percent": h,
             "week_percent": w,

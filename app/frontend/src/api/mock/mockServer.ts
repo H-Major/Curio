@@ -521,6 +521,10 @@ export class MockCurioServer {
       title: branch.title,
       revision: tree?.summary.revision ?? 1,
       session_generation: branch.session_generation,
+      harness_id: this.state.capabilities.harness_id,
+      next_model: branch.next_model,
+      next_effort: branch.next_effort,
+      preference_revision: branch.preference_revision ?? 1,
       current_tip_version_id: tipVersionId,
       source:
         sourceAnchor && parentBranch
@@ -1222,7 +1226,12 @@ export class MockCurioServer {
         const treeId = `tree-${generateUuid().slice(0, 8)}`;
         const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
 
+        this.state.settings.last_root_harness_id = this.state.capabilities.harness_id;
         const rootBranch: MockBranchRecord = {
+          next_model: this.state.settings.model ?? this.state.capabilities.default_model,
+          next_effort: this.state.settings.model
+            ? this.state.settings.effort
+            : this.state.capabilities.default_effort,
           id: rootBranchId,
           tree_id: treeId,
           parent_branch_id: null,
@@ -1694,6 +1703,8 @@ export class MockCurioServer {
           };
 
           const newBranch: MockBranchRecord = {
+            next_model: resolvedModel,
+            next_effort: resolvedEffort,
             id: newBranchId,
             tree_id: parent.tree_id,
             parent_branch_id: parent.id,
@@ -1773,6 +1784,41 @@ export class MockCurioServer {
         return accepted;
       },
 
+      savePreference: async (id, req) => {
+        const branch = this.state.branches[id];
+        if ((branch.preference_revision ?? 1) !== req.preference_revision)
+          throw new ApiError(409, {
+            code: 'PREFERENCE_CONFLICT',
+            message: '请刷新节点',
+            retryable: false,
+          });
+        this.validateModelAndEffort(req.model, req.effort);
+        branch.preference_revision = req.preference_revision + 1;
+        branch.next_model = req.model;
+        branch.next_effort = req.effort;
+        this.saveState();
+        return { ...req, preference_revision: branch.preference_revision };
+      },
+      cancelPreparation: async (id) => {
+        const pending = this.asyncRequests.get(id);
+        if (!pending) throw new Error('未知请求');
+        if (pending.status.status === 'preparing') {
+          if (pending.timer) clearTimeout(pending.timer);
+          for (const draft of Object.values(this.state.drafts)) {
+            if (draft.preparing_request_id === id) {
+              draft.preparing_request_id = null;
+              draft.draft_revision++;
+            }
+          }
+          pending.status = {
+            request_id: id,
+            status: 'failed',
+            error: { code: 'SUMMARY_CANCELLED', message: '已取消压缩', retryable: true },
+          };
+          this.saveState();
+        }
+        return structuredClone(pending.status);
+      },
       getRequest: async (requestId: string): Promise<AsyncRequestStatus> => {
         const entry = this.asyncRequests.get(requestId);
         if (!entry) {
@@ -2566,6 +2612,7 @@ export class MockCurioServer {
 
         if (req.question !== undefined) draft.question = req.question;
         if (req.title !== undefined) draft.title = draft.kind === 'child' ? req.title : '';
+        if (req.harness_id && draft.kind === 'child') draft.harness_id = req.harness_id;
         if (req.model !== undefined) draft.model = req.model;
         if (req.effort !== undefined) draft.effort = req.effort;
 

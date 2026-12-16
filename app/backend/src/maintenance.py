@@ -14,8 +14,8 @@ from db import Fault, migrate, now, require, uid
 from records import PathView, batch_question_files, summaries
 
 LEGACY_VERSIONS = ("0001", "0002", "0003")
-CURRENT_SCHEMA_VERSION = "0006"
-ATTACHMENT_VERSIONS = ("0004", "0005", CURRENT_SCHEMA_VERSION)
+CURRENT_SCHEMA_VERSION = "0007"
+ATTACHMENT_VERSIONS = ("0004", "0005", "0006", CURRENT_SCHEMA_VERSION)
 SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, *ATTACHMENT_VERSIONS)
 
 
@@ -23,6 +23,9 @@ def preferences(d, patch=None):
     current = {
         "model": None,
         "hidden_models": [],
+        "branch_summary": None,
+        "last_root_harness_id": None,
+        "harness_preferences": {},
         "auxiliary_model": None,
         "auxiliary_effort": None,
         "effort": None,
@@ -125,7 +128,9 @@ def _safe_no_symlinks(root: Path) -> bool:
     return True
 
 
-def inspect_sqlite(path: Path, verify: bool = False, *, allow_v4: bool = True) -> dict[str, Any]:
+def inspect_sqlite(
+    path: Path, verify: bool = False, *, allow_v4: bool = True
+) -> dict[str, Any]:
     require(path.is_file() and not path.is_symlink(), "NOT_FOUND", 404)
     allowed = SUPPORTED_VERSIONS if allow_v4 else LEGACY_VERSIONS
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as con:
@@ -161,9 +166,15 @@ inspect = inspect_sqlite
 
 
 def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
-    require(bundle_dir.is_dir() and _safe_no_symlinks(bundle_dir), "INVALID_BACKUP", 422)
+    require(
+        bundle_dir.is_dir() and _safe_no_symlinks(bundle_dir), "INVALID_BACKUP", 422
+    )
     manifest_path = bundle_dir / "manifest.json"
-    require(manifest_path.is_file() and not manifest_path.is_symlink(), "INVALID_BACKUP", 422)
+    require(
+        manifest_path.is_file() and not manifest_path.is_symlink(),
+        "INVALID_BACKUP",
+        422,
+    )
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -178,11 +189,17 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
         422,
     )
     objects_dir = bundle_dir / "objects"
-    require(objects_dir.is_dir() and not objects_dir.is_symlink(), "INVALID_BACKUP", 422)
+    require(
+        objects_dir.is_dir() and not objects_dir.is_symlink(), "INVALID_BACKUP", 422
+    )
 
     blobs_list = manifest.get("blobs", [])
     missing_ids = manifest.get("missing_blob_ids", [])
-    require(isinstance(blobs_list, list) and isinstance(missing_ids, list), "INVALID_BACKUP", 422)
+    require(
+        isinstance(blobs_list, list) and isinstance(missing_ids, list),
+        "INVALID_BACKUP",
+        422,
+    )
 
     db_meta = inspect_sqlite(db_file, verify=verify, allow_v4=True)
 
@@ -216,7 +233,9 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
 
         # Verify DB referenced blobs match manifest (no missing undeclared or extra blobs)
         if db_meta["schema_version"] in ATTACHMENT_VERSIONS:
-            with closing(sqlite3.connect(db_file.as_uri() + "?mode=ro", uri=True)) as con:
+            with closing(
+                sqlite3.connect(db_file.as_uri() + "?mode=ro", uri=True)
+            ) as con:
                 ref_rows = con.execute(
                     """SELECT DISTINCT b.id, b.sha256, b.size_bytes, b.state
                        FROM attachment_blobs b
@@ -225,7 +244,8 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
                 expected_avail = {r[0] for r in ref_rows if r[3] == "available"}
                 expected_missing = {r[0] for r in ref_rows if r[3] != "available"}
                 require(
-                    listed_names == expected_avail and set(missing_ids) == expected_missing,
+                    listed_names == expected_avail
+                    and set(missing_ids) == expected_missing,
                     "INVALID_BACKUP",
                     422,
                 )
@@ -318,8 +338,12 @@ class Backups:
             stage_db = stage_dir / "learning.sqlite3"
             copy_db(self.path, stage_db)
 
-            with closing(sqlite3.connect(stage_db.as_uri() + "?mode=ro", uri=True)) as con:
-                ver = con.execute("select version_num from alembic_version").fetchone()[0]
+            with closing(
+                sqlite3.connect(stage_db.as_uri() + "?mode=ro", uri=True)
+            ) as con:
+                ver = con.execute("select version_num from alembic_version").fetchone()[
+                    0
+                ]
                 if ver in ATTACHMENT_VERSIONS:
                     ref_rows = con.execute(
                         """SELECT DISTINCT b.id, b.sha256, b.size_bytes, b.state
@@ -475,7 +499,9 @@ class Backups:
             rollback_db.unlink(missing_ok=True)
             _rmtree_writable(rollback_objs)
             await asyncio.to_thread(copy_db, self.path, rollback_db)
-            await asyncio.to_thread(_copy_dir_objects, self.store.objects_dir, rollback_objs)
+            await asyncio.to_thread(
+                _copy_dir_objects, self.store.objects_dir, rollback_objs
+            )
 
             self.journal_path.write_text(
                 json.dumps(

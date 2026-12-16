@@ -24,7 +24,9 @@ class Scheduler:
     until the terminal transaction commits and hands reads back to SQLite.
     """
 
-    def __init__(self, db, provider, *, store=None, broker=None, tool_env=None):
+    def __init__(
+        self, db, provider, *, adapters=(), store=None, broker=None, tool_env=None
+    ):
         self.db = db
         self.provider = provider
         self.cfg = db.cfg
@@ -33,8 +35,19 @@ class Scheduler:
         self.broker = broker or ReaderBroker(
             self.store, self.tool_env, timeout=self.cfg.reader_timeout
         )
-        self.sessions = Sessions(provider, self.emit)
-        self.limit = asyncio.Semaphore(self.cfg.concurrency)
+        self.providers = {p.harness_id: p for p in (provider, *adapters)}
+        if len(self.providers) != 1 + len(adapters):
+            raise ValueError("Duplicate harness id")
+        self.pools = {h: Sessions(p, self.emit) for h, p in self.providers.items()}
+        self.sessions = self.pools[provider.harness_id]
+        self.limits = {
+            h: asyncio.Semaphore(
+                self.cfg.harness_concurrency.get(h, self.cfg.concurrency)
+            )
+            for h, p in self.providers.items()
+        }
+        self.progress = {}
+        self.prepare_owners = {}
         self.runs = {}
         self.jobs = {}
         self.title_tasks = {}
@@ -86,6 +99,8 @@ class Scheduler:
             else None,
             "pending_approval": self.pending[i][0] if i in self.pending else None,
             "error": error(r["error_code"]),
+            "harness_id": r.get("harness_id"),
+            "compression": r.get("compression"),
             "model": r["model"],
             "effort": r["effort"],
             "question_files": qfiles,
@@ -107,6 +122,7 @@ class Scheduler:
                         "visible_status",
                         "completed_version_id",
                         "error",
+                        "compression",
                     )
                 },
             )
@@ -172,12 +188,77 @@ class Scheduler:
                 return {"approval_id": i, "decision": decision, "resolved_at": now()}
         raise Fault("PERMISSION_DENIED", 403)
 
-    def budget(self, m):
-        return min(self.cfg.budget, int(self.provider.windows.get(m, 258400) * 0.8))
+    def resolve(self, h):
+        require(h in self.providers, "HARNESS_UNAVAILABLE", 422)
+        return self.providers[h]
+
+    def check_visible(self, p, prefs, model):
+        defaults = (
+            prefs
+            if p is self.provider
+            else prefs["harness_preferences"].get(p.harness_id, {})
+        )
+        require(
+            model not in defaults.get("hidden_models", []), "MODEL_UNAVAILABLE", 503
+        )
+
+    def usage(self, d, b):
+        h = d.get("branches", b)["harness_id"]
+        if h in self.pools:
+            return self.pools[h].snapshot(d, b)
+        return {
+            "branch_id": b,
+            "generation": 0,
+            "context": {"seq": 0, "remaining_percent": None},
+            "quota": {
+                "pool_id": h,
+                "seq": 0,
+                "five_hour_percent": None,
+                "week_percent": None,
+            },
+        }
+
+    def request(self, d, i):
+        result = cmd.request_status(d, i)
+        if result["status"] == "preparing":
+            result.update(self.progress.get(i, {}))
+        return result
+
+    async def cancel_request(self, i):
+        async with self.db.lock:
+
+            def cancel(d):
+                result = cmd.request_status(d, i)
+                if result["status"] == "preparing":
+                    d.update(
+                        "requests", i, state="failed", error_code="SUMMARY_CANCELLED"
+                    )
+                    cmd.unlock_child_draft(d, i)
+                return cmd.request_status(d, i)
+
+            result = await self.db.transact(cancel)
+            if result["status"] == "failed" and i in self.preparing:
+                self.preparing.pop(i)[1].cancel()
+                self.prepare_owners.pop(i, None)
+                self.progress.pop(i, None)
+            return result
+
+    def budget(self, m, provider=None):
+        return min(
+            self.cfg.budget,
+            int((provider or self.provider).windows.get(m, 258400) * 0.8),
+        )
+
+    def busy(self, h):
+        return (
+            any(r["harness_id"] == h for r in self.runs.values())
+            or any(h in self.prepare_owners.get(i, ()) for i in self.preparing)
+            or (h == self.provider.harness_id and bool(self.title_tasks))
+        )
 
     async def maintain_credentials(self, *, reconnect=False):
         async with self.gate:
-            if self.jobs or self.preparing or self.title_tasks or self.stopping:
+            if self.busy(self.provider.harness_id) or self.stopping:
                 return
             prefs = await self.db.read(preferences)
             caps = self.provider.caps
@@ -202,8 +283,7 @@ class Scheduler:
             require(not self.stopping, "BRANCH_BUSY")
             result, work = await self.db.transact(
                 cmd.admit,
-                self.provider,
-                self.budget(data.get("model")),
+                self,
                 op,
                 i,
                 data,
@@ -212,6 +292,12 @@ class Scheduler:
             if work:
                 if op == "children":
                     req = result["request_id"]
+                    payload = work[1]
+                    self.prepare_owners[req] = {payload["harness_id"]}
+                    if work[3] and payload["branch_summary"]:
+                        self.prepare_owners[req].add(
+                            payload["branch_summary"]["harness_id"]
+                        )
                     self.preparing[req] = (
                         work[0],
                         asyncio.create_task(self.prepare(req, *work)),
@@ -223,41 +309,71 @@ class Scheduler:
     async def prepare(self, req, b, data, combo, history, room):
         sid = None
         try:
-            async with self.limit, asyncio.timeout(180):
-                try:
+            provider = self.resolve(data["harness_id"])
+
+            def report(progress):
+                self.progress[req] = {
+                    "seq": self.progress.get(req, {}).get("seq", 0) + 1,
+                    "compression": progress,
+                }
+
+            summary = ""
+            if history:
+                config = data["branch_summary"]
+                require(config, "SUMMARY_NOT_CONFIGURED", 422)
+                service = self.providers.get(config["harness_id"])
+                require(service, "SUMMARY_UNAVAILABLE", 503)
+                model = config["model"]
+                cap = next(
+                    (
+                        m
+                        for m in service.caps["models"]
+                        if m["id"] == model and m["available"]
+                    ),
+                    None,
+                )
+                require(
+                    cap
+                    and service.caps["connection_status"] == "connected"
+                    and service.caps["auth_status"] == "authenticated",
+                    "SUMMARY_UNAVAILABLE",
+                    503,
+                )
+                effort = cap["efforts"][0]["value"] if cap["efforts"] else None
+                async with self.limits[service.harness_id]:
                     summary = await compress(
                         history,
                         room,
-                        self.budget(combo[0]),
-                        lambda x: self.provider.summarize(x, *combo[:2]),
+                        self.budget(model, service) - 128,
+                        lambda x: service.summarize(x, model, effort),
+                        report,
                     )
-                except Exception as exc:
-                    if isinstance(exc, Fault) and exc.code == "INPUT_TOO_LONG":
-                        raise
-                    raise Fault("SUMMARY_FAILED", 503) from None
+            async with asyncio.timeout(180):
+                fork_vid = data["anchor"]["message_version_id"]
+                inherited, _ = await self.db.read(
+                    lambda d: drafts.compute_materials(d, b, fork_version_id=fork_vid)
+                )
+                if not data.get("attachment_ids") and not inherited["items"]:
+                    sid = await provider.open(combo[2])
 
-                # Do not open an un-scoped session during preparation when attachments are present;
-                # prompt() opens the attachment-authorized session only after atomic binding commits.
-                has_atts = bool(data.get("attachment_ids"))
-                if not has_atts:
-                    fork_vid = data["anchor"]["message_version_id"]
-                    inherited, _ = await self.db.read(
-                        lambda d: drafts.compute_materials(d, b, fork_version_id=fork_vid)
-                    )
-                    has_atts = bool(inherited["items"])
+            def commit(d):
+                require(
+                    d.get("requests", req)["state"] == "preparing", "SUMMARY_CANCELLED"
+                )
+                provider.validate(*combo[:2])
+                result = cmd.commit_child(d, req, b, data, combo, summary, sid)
+                cmd.check_child_prompt(
+                    d, result[0], provider, self.budget(combo[0], provider)
+                )
+                return result
 
-                if not has_atts:
-                    sid = await self.provider.open(combo[2])
-
-                async with self.db.lock:
-                    r, t, revision = await self.db.transact(
-                        cmd.commit_child, req, b, data, combo, summary, sid
-                    )
-                    if sid:
-                        self.sessions.attach(r["branch_id"], sid, 1)
-                        sid = None
-                    self.queue(r)
-                    self.changed(t, revision)
+            async with self.db.lock:
+                r, t, revision = await self.db.transact(commit)
+                if sid:
+                    self.pools[provider.harness_id].attach(r["branch_id"], sid, 1)
+                    sid = None
+                self.queue(r)
+                self.changed(t, revision)
         except Exception as exc:  # contain provider errors at the job boundary
             if isinstance(exc, Fault):
                 code = exc.code
@@ -276,14 +392,18 @@ class Scheduler:
                 )
 
             def fail_req(d):
+                if d.get("requests", req)["state"] != "preparing":
+                    return
                 d.update("requests", req, state="failed", error_code=code)
                 cmd.unlock_child_draft(d, req)
 
             await self.db.call(fail_req)
         finally:
+            self.prepare_owners.pop(req, None)
             self.preparing.pop(req, None)
+            self.progress.pop(req, None)
             if sid:
-                await self.provider.release(sid)
+                await provider.release(sid)
 
     def queue(self, r):
         i = r["id"]
@@ -298,7 +418,7 @@ class Scheduler:
 
     async def name_branch(self, row, model, effort):
         try:
-            async with self.title_slot:
+            async with self.title_slot, self.limits[self.provider.harness_id]:
                 title = await titles.generate(self.provider, row, model, effort)
             # Let in-flight child creation commit with its original tree revision.
             while self.preparing:
@@ -363,9 +483,11 @@ class Scheduler:
 
     async def prompt(self, r, force=False):
         b = r["branch_id"]
-        budget = self.budget(r["model"])
-        files_cap = self.provider.caps.get("files") or {}
-        model_files = self.provider.model_files(r["model"])
+        provider = self.resolve(r["harness_id"])
+        sessions = self.pools[r["harness_id"]]
+        budget = self.budget(r["model"], provider)
+        files_cap = provider.caps.get("files") or {}
+        model_files = provider.model_files(r["model"])
         native_exts = tuple(model_files.get("native_image_extensions") or ())
         reader_ready = bool(files_cap.get("reader_ready", False))
         ocr_ready = bool(files_cap.get("ocr_ready", False))
@@ -382,8 +504,11 @@ class Scheduler:
             lambda d: cmd.plan(
                 d,
                 r,
-                self.sessions.live.get(b),
-                self.sessions.auth_sigs.get(b),
+                sessions.live.get(b)
+                if sessions.context.get(b, {}).get("account")
+                == provider.caps.get("auth_account")
+                else None,
+                sessions.auth_sigs.get(b),
                 budget,
                 force,
                 native_image_exts=native_exts,
@@ -393,9 +518,9 @@ class Scheduler:
         )
 
         has_materials = bool(internal_materials)
-        session_token = self.sessions.session_tokens.get(b) if sid else None
+        session_token = sessions.session_tokens.get(b) if sid else None
 
-        if not sid or not self.provider.valid(sid) or (has_materials and not session_token):
+        if not sid or not provider.valid(sid) or (has_materials and not session_token):
             if sid:
                 (
                     _,
@@ -418,7 +543,47 @@ class Scheduler:
                         ocr_ready=ocr_ready,
                     )
                 )
-            await self.sessions.drop(b, self.broker)
+            if isinstance(text, tuple):
+                history, room, required = text
+
+                def report(progress):
+                    r["compression"] = progress
+                    self.tick(r)
+                    self.status(r)
+
+                try:
+                    summary = await compress(
+                        history,
+                        room,
+                        budget - 128,
+                        lambda x: provider.summarize(x, r["model"], r["effort"]),
+                        report,
+                    )
+                    current = await self.db.read(
+                        lambda d: cmd.plan(
+                            d,
+                            r,
+                            None,
+                            None,
+                            self.budget(r["model"], provider),
+                            True,
+                            native_image_exts=native_exts,
+                            reader_ready=reader_ready,
+                            ocr_ready=ocr_ready,
+                        )
+                    )
+                    require(
+                        current[1] == text and current[4] == auth_sig,
+                        "REVISION_CONFLICT",
+                    )
+                    r["rebuilt_with_summary"] = True
+                    text = summary + "\n\n" + required
+                    report(dict(r["compression"], progress=100))
+                finally:
+                    r["compression"] = None
+                    self.tick(r)
+                    self.status(r)
+            await sessions.drop(b, self.broker)
             mcp_servers = []
             session_token = None
             if has_materials:
@@ -426,19 +591,17 @@ class Scheduler:
                 cfg = self.broker.mcp_server_config(session_token)
                 if cfg:
                     mcp_servers.append(cfg)
-            sid = await self.provider.open(effective_search, mcp_servers=mcp_servers)
+            sid = await provider.open(effective_search, mcp_servers=mcp_servers)
             try:
                 gen = await self.db.call(bind, b, sid, tip, int(effective_search))
             except BaseException:
                 self.broker.revoke_session_token(session_token)
-                await self.provider.release(sid)
+                await provider.release(sid)
                 raise
-            self.sessions.attach(
-                b, sid, gen, auth_sig=auth_sig, session_token=session_token
-            )
+            sessions.attach(b, sid, gen, auth_sig=auth_sig, session_token=session_token)
 
         # Activate per-run reader grant right before generating, revoke unconditionally in finally
-        gen_cur = self.sessions.context.get(b, {}).get("generation", 1)
+        gen_cur = sessions.context.get(b, {}).get("generation", 1)
         if has_materials and session_token:
             grants = [
                 AuthorizedBlob(
@@ -461,13 +624,13 @@ class Scheduler:
         )
 
         try:
-            await self.provider.generate(
+            await provider.generate(
                 sid,
                 r["model"],
                 r["effort"],
                 text,
                 lambda x: self.delta(r, x),
-                lambda u, s: self.sessions.update_context(b, sid, u, s),
+                lambda u, s: sessions.update_context(b, sid, u, s),
                 lambda: self.approve(r),
                 images=images,
             )
@@ -476,6 +639,8 @@ class Scheduler:
                 force
                 or exc.code not in ("CONTEXT_FULL", "SESSION_LOST")
                 or r["partial_text"]
+                or isinstance(text, tuple)
+                or r.get("rebuilt_with_summary")
             ):
                 raise
             await self.prompt(r, True)
@@ -486,7 +651,9 @@ class Scheduler:
         i, b = r["id"], r["branch_id"]
         status = "completed"
         try:
-            async with self.limit:
+            provider = self.resolve(r["harness_id"])
+            sessions = self.pools[r["harness_id"]]
+            async with self.limits[r["harness_id"]]:
                 async with self.db.lock:
                     if i not in self.runs:
                         return
@@ -528,7 +695,7 @@ class Scheduler:
             if r["cancelled_by_user"]:
                 status = "cancelled"
             final = dict(r, status=status)
-            final["remaining_percent"] = self.sessions.context.get(b, {}).get(
+            final["remaining_percent"] = sessions.context.get(b, {}).get(
                 "remaining_percent"
             )
             self.tick(final)
@@ -537,18 +704,18 @@ class Scheduler:
             self.runs.pop(i, None)
             self.status(final)
             if status != "completed":
-                sid = self.sessions.live.pop(b, None)
-                self.sessions.auth_sigs.pop(b, None)
-                tok = self.sessions.session_tokens.pop(b, None)
+                sid = sessions.live.pop(b, None)
+                sessions.auth_sigs.pop(b, None)
+                tok = sessions.session_tokens.pop(b, None)
                 self.broker.revoke_session_token(tok)
-                if b in self.sessions.context:
-                    ctx = self.sessions.context[b]
+                if b in sessions.context:
+                    ctx = sessions.context[b]
                     ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
-                    self.sessions.push(b)
+                    sessions.push(b)
             else:
                 sid = None
         if sid:
-            await self.provider.release(sid)
+            await provider.release(sid)
 
     async def cancel(self, i, seq):
         self.broker.revoke_run(i)
@@ -557,14 +724,16 @@ class Scheduler:
             if not r:
                 r, changed = await self.db.transact(cmd.late_cancel, i, seq)
                 if changed:
+                    sessions = self.pools.get(r["harness_id"], self.sessions)
+                    provider = sessions.provider
                     self.status(r)
-                    sid = self.sessions.live.pop(r["branch_id"], None)
-                    self.sessions.auth_sigs.pop(r["branch_id"], None)
-                    tok = self.sessions.session_tokens.pop(r["branch_id"], None)
+                    sid = sessions.live.pop(r["branch_id"], None)
+                    sessions.auth_sigs.pop(r["branch_id"], None)
+                    tok = sessions.session_tokens.pop(r["branch_id"], None)
                     self.broker.revoke_session_token(tok)
-                    if ctx := self.sessions.context.get(r["branch_id"]):
+                    if ctx := sessions.context.get(r["branch_id"]):
                         ctx.update(seq=ctx["seq"] + 1, remaining_percent=None)
-                        self.sessions.push(r["branch_id"])
+                        sessions.push(r["branch_id"])
                 else:
                     sid = None
             else:
@@ -599,7 +768,7 @@ class Scheduler:
                 sid = None
             result = self.snapshot(r)
         if sid:
-            await self.provider.release(sid)
+            await provider.release(sid)
         return result
 
     async def delete(self, table, i, rev):
@@ -638,8 +807,9 @@ class Scheduler:
                 t, revision, _ = await self.db.transact(remove, table, i, rev)
             await asyncio.gather(*tasks, return_exceptions=True)
             for b in ids:
-                await self.sessions.drop(b, self.broker)
-                self.sessions.context.pop(b, None)
+                for pool in self.pools.values():
+                    await pool.drop(b, self.broker)
+                    pool.context.pop(b, None)
             await self.store.gc_pending_blobs(self.db)
             self.changed(t, revision)
 
@@ -656,5 +826,10 @@ class Scheduler:
         self.jobs.clear()
         self.runs.clear()
         self.preparing.clear()
-        await self.provider.close()
-        self.sessions = Sessions(self.provider, self.emit)
+        self.prepare_owners.clear()
+        self.progress.clear()
+        await asyncio.gather(
+            *(p.close() for p in self.providers.values()), return_exceptions=True
+        )
+        self.pools = {h: Sessions(p, self.emit) for h, p in self.providers.items()}
+        self.sessions = self.pools[self.provider.harness_id]

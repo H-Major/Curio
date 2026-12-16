@@ -14,14 +14,14 @@ COMBO = {"model": "gpt-6-luna", "effort": "low"}
 
 
 class Browser:
-    def __init__(self, path):
+    def __init__(self, path, adapters=()):
         self.agent = FakeAgentProvider()
         self.agent.delay = 0.002
         self.app = build(
             Settings(
                 data=path, provider="fake", approval_timeout=0.15, flush_interval=0.03
             ),
-            self.agent,
+            self.agent, adapters=adapters,
         )
         self.http = TestClient(
             self.app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}
@@ -115,7 +115,7 @@ class Browser:
 
     def confirm(self):
         self.http.patch(
-            "settings", json=dict(**COMBO, first_use_confirmed=True)
+            "settings", json=dict(**COMBO, first_use_confirmed=True,branch_summary={"harness_id":"fake","model":COMBO["model"]})
         ).raise_for_status()
 
 

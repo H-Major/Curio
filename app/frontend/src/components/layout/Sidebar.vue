@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CheckCircle2, Settings } from 'lucide-vue-next';
-import Alert from '@/components/ui/Alert.vue';
-import Button from '@/components/ui/Button.vue';
-import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
-import UsageBar from '@/components/workspace/UsageBar.vue';
-import { pushToast } from '@/lib/toast';
-import { useRunStore, useSettingsStore } from '@/stores';
+import { Settings } from 'lucide-vue-next';
+import { useRunStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 import BranchTree from './BranchTree.vue';
 import TreeSelector from './TreeSelector.vue';
@@ -28,7 +23,6 @@ const emit = defineEmits<{
 }>();
 
 const runStore = useRunStore();
-const settingsStore = useSettingsStore();
 
 const wsStatusLabel = computed(() => {
   if (runStore.wsState === 'connected') return '实时连接正常';
@@ -36,14 +30,6 @@ const wsStatusLabel = computed(() => {
   return '离线';
 });
 
-async function handleConfirmFirstUse() {
-  try {
-    await settingsStore.confirmFirstUse();
-    pushToast('已确认默认模型与思考强度', { variant: 'success' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '确认默认组合失败', { variant: 'danger' });
-  }
-}
 </script>
 
 <template>
@@ -63,47 +49,10 @@ async function handleConfirmFirstUse() {
       @delete="emit('delete-branch', $event)"
     />
 
-    <!-- 侧栏底部功能区：从上到下依次为 剩余额度 / 模型思考设置 / 设置 -->
     <div
       data-testid="sidebar-bottom-panel"
       class="shrink-0 space-y-2 border-t border-[var(--border-default)]/80 px-2.5 pt-2.5 pb-2"
     >
-      <!-- 1. 5h 与 Week 剩余额度 -->
-      <UsageBar
-        :show-context="false"
-        stacked
-        data-testid="sidebar-usage-section"
-        class="rounded-[var(--radius-md)] border border-[var(--border-default)]/70 bg-[var(--bg-canvas)]/70 px-2.5 py-2"
-      />
-
-      <!-- 2. 模型及思考强度设置 -->
-      <div data-testid="sidebar-model-effort-section" class="space-y-1.5">
-        <Alert
-          v-if="settingsStore.needsFirstUseConfirmation && settingsStore.capabilities?.auth_status !== 'unauthenticated'"
-          variant="info"
-          class="flex-col items-stretch gap-1.5 px-2.5 py-2"
-        >
-          <div class="flex items-start gap-1.5 text-[11px] leading-snug">
-            <CheckCircle2 :size="13" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--accent-primary)]" />
-            <span class="min-w-0 text-[var(--text-secondary)]">
-              首次使用请确认：{{ settingsStore.effectiveModelLabel }} · {{ settingsStore.effectiveEffortLabel }}
-            </span>
-          </div>
-          <Button size="xs" class="w-full" @click="handleConfirmFirstUse">
-            确认当前组合
-          </Button>
-        </Alert>
-
-        <ModelEffortPicker
-          :model="settingsStore.globalSettings.model"
-          :effort="settingsStore.globalSettings.effort"
-          stacked
-          menu-side="top"
-          @update:model="settingsStore.selectGlobalModel($event)"
-          @update:effort="settingsStore.selectGlobalEffort($event)"
-        />
-      </div>
-
       <!-- 3. 设置入口 -->
       <div data-testid="sidebar-settings-section" class="pt-0.5">
         <button

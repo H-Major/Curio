@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     data: Path = user_data_path("CurioTree")
     provider: Literal["fake", "codex"] = "fake"
     concurrency: PositiveInt = 3
+    harness_concurrency: dict[str, PositiveInt] = {}
     flush_interval: PositiveFloat = 0.2
     approval_timeout: PositiveFloat = 30
     budget: PositiveInt = 200000

@@ -1,3 +1,7 @@
+import asyncio
+import re
+import time
+
 from db import Fault, require
 from selectable import normalize, selectable
 
@@ -60,9 +64,15 @@ def format_materials_block(
         if avail != "available":
             channel = "原件缺失（不可读取）"
         elif aid in native_set:
-            channel = "已随本轮消息原生图片输入" + ("（亦支持 read_attachment ocr=true）" if ocr_ready else "")
+            channel = "已随本轮消息原生图片输入" + (
+                "（亦支持 read_attachment ocr=true）" if ocr_ready else ""
+            )
         elif reader_ready:
-            channel = "可调用 read_attachment 工具按需只读" + ("（支持 ocr=true）" if ocr_ready and ext in ("pdf", "png", "jpg", "jpeg", "webp") else "")
+            channel = "可调用 read_attachment 工具按需只读" + (
+                "（支持 ocr=true）"
+                if ocr_ready and ext in ("pdf", "png", "jpg", "jpeg", "webp")
+                else ""
+            )
         else:
             channel = "当前读取通道不可用"
         lines.append(
@@ -109,29 +119,117 @@ def pair(q, a):
     return f"问题：{q}\n回答：{a}"
 
 
-async def compress(history, room, budget, summarize):
+def _groups(items, budget):
+    """Keep ordered, contiguous record slices. Do not split a UTF-8 character."""
+    groups = []
+    used = 0
+    for index, item in enumerate(items):
+        raw = item.encode()
+        offset = 0
+        while offset < len(raw):
+            require(len(groups) <= 12, "SUMMARY_CALL_LIMIT", 422)
+            if len(raw) - offset > budget:
+                end = offset + budget
+                while end > offset and raw[end] & 0xC0 == 0x80:
+                    end -= 1
+                require(end > offset, "INPUT_TOO_LONG", 422)
+            else:
+                end = len(raw)
+            # Each interval is relative to its source record, also on merge passes.
+            if not groups or used + 1 + end - offset > budget:
+                groups.append([])
+                used = 0
+            groups[-1].append((index, offset, end))
+            used += end - offset + 1
+            offset = end
+    encoded = [item.encode() for item in items]
+    return [
+        "\n".join(encoded[i][lo:hi].decode() for i, lo, hi in spans) for spans in groups
+    ]
+
+
+# Fail closed on a changed or lost measurement, especially across corrections.
+_MEASUREMENT = re.compile(
+    r"(?<![\d.])[-+]?\d+(?:\.\d+)?[ \t]*(?:ms|s|kg|mg|km|mm|cm|m|Hz|MHz|GHz|MiB|GiB|MB|GB|°C|%|毫秒|秒|分钟|小时)(?![a-zA-Z])"
+)
+_CORRECTION = re.compile(
+    r"更正|改为|修正|而非|不是|否定|取消|不再|不得|禁止|不能|无需|不允许"
+)
+
+
+def _check_summary(source, summary):
+    def values(text):
+        return [re.sub(r"\s+", "", m.group()) for m in _MEASUREMENT.finditer(text)]
+
+    before = values(source)
+    after = values(summary)
+    require(set(before) == set(after), "SUMMARY_FAILED", 503)
+    if before and _CORRECTION.search(source):
+        require(
+            _CORRECTION.search(summary) and before[-1] == after[-1],
+            "SUMMARY_FAILED",
+            503,
+        )
+
+
+async def compress(
+    history, room, budget, summarize, report=lambda _: None, *, timeout=300
+):
     if not history:
         return ""
-    require(room > 0, "INPUT_TOO_LONG", 422)
-    groups = []
-    for item in history:
-        fit(item, budget)
-        if groups and len((groups[-1] + "\n" + item).encode()) <= budget:
-            groups[-1] += "\n" + item
-        else:
-            groups.append(item)
+    require(room > 0 and budget > 0, "INPUT_TOO_LONG", 422)
+    start = time.monotonic()
+    batches = _groups(history, budget)
+    calls = done = 0
+
+    def update(phase, progress):
+        report(
+            {
+                "phase": phase,
+                "completed_batches": done,
+                "total_batches": len(batches),
+                "calls_used": calls,
+                "elapsed_ms": int(1000 * (time.monotonic() - start)),
+                "progress": int(progress),
+            }
+        )
+
+    async def reduce_batch(text, phase, progress):
+        nonlocal calls
+        require(calls < 12, "SUMMARY_CALL_LIMIT", 422)
+        calls += 1
+        update(phase, progress)
+        result = await summarize(text)
+        require(result and result.strip(), "SUMMARY_FAILED", 503)
+        _check_summary(text, result)
+        return result.strip()
+
     try:
-        parts = [await summarize(x) for x in groups]
-        require(all(x.strip() for x in parts), "SUMMARY_FAILED", 503)
-        merged = "\n".join(parts)
-        if len(parts) > 1 and len(merged.encode()) <= budget:
-            merged = await summarize(merged)
-        result = merged.encode()[:room].decode(errors="ignore")
-        require(result.strip(), "INPUT_TOO_LONG", 422)
-        return result
-    except Fault:
-        raise
-    except (TimeoutError, OSError, ValueError):
+        async with asyncio.timeout(timeout):
+            parts = []
+            for batch in batches:
+                parts.append(
+                    await reduce_batch(batch, "batch", 80 * done / len(batches))
+                )
+                done += 1
+            progress = 80
+            merged = "\n".join(parts)
+            while len(merged.encode()) > room:
+                previous = len(merged.encode())
+                reduced = []
+                for group in _groups(parts, budget):
+                    reduced.append(await reduce_batch(group, "merge", progress))
+                    progress += (98 - progress) / 2
+                parts = reduced
+                merged = "\n".join(parts)
+                require(len(merged.encode()) < previous, "SUMMARY_NO_PROGRESS", 422)
+            update("validate", 99)
+            require(time.monotonic() - start < timeout, "SUMMARY_TIMEOUT", 503)
+            _check_summary("\n".join(history), merged)
+            return fit(merged, room)
+    except TimeoutError:
+        raise Fault("SUMMARY_TIMEOUT", 503) from None
+    except (OSError, ValueError):
         raise Fault("SUMMARY_FAILED", 503) from None
 
 
@@ -141,10 +239,4 @@ def rebuild(history, quote, q, budget, materials_block: str = ""):
         tail_parts.append(materials_block)
     tail_parts.append(f"划词片段\n{quote}\n本次提问\n{q}" if quote else q)
     end = "\n\n".join(tail_parts)
-    fit(end, budget)
-    for item in reversed(history):
-        candidate = item + "\n\n" + end
-        if len(candidate.encode()) > budget:
-            break
-        end = candidate
-    return end
+    return fit("\n\n".join([*history, end]), budget)

@@ -17,6 +17,14 @@ export type ApiErrorCode =
   | 'LOGOUT_FAILED'
   | 'CODEX_UNREACHABLE'
   | 'SEARCH_UNAVAILABLE'
+  | 'PREFERENCE_CONFLICT'
+  | 'HARNESS_MISMATCH'
+  | 'SUMMARY_NOT_CONFIGURED'
+  | 'SUMMARY_UNAVAILABLE'
+  | 'SUMMARY_CALL_LIMIT'
+  | 'SUMMARY_TIMEOUT'
+  | 'SUMMARY_NO_PROGRESS'
+  | 'SUMMARY_CANCELLED'
   | 'SUMMARY_FAILED'
   | 'PERMISSION_DENIED'
   | 'NOT_FOUND'
@@ -49,13 +57,7 @@ export interface ApiErrorPayload {
 }
 
 export type RunExecutionStatus =
-  | 'queued'
-  | 'running'
-  | 'cancelling'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
-  | 'interrupted';
+  'queued' | 'running' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
 export type VisibleRunStatus = RunExecutionStatus;
 
@@ -77,6 +79,7 @@ export interface ActiveRunBrief {
 }
 
 export interface BranchNodeSummary {
+  harness_id?: string | null;
   id: string;
   tree_id: string;
   parent_branch_id: string | null;
@@ -156,6 +159,8 @@ export interface PendingApproval {
 }
 
 export interface RunSnapshot {
+  compression?: Compression | null;
+  harness_id?: string | null;
   branch_id: string;
   run_id: string;
   message_id: string;
@@ -174,6 +179,7 @@ export interface RunSnapshot {
 }
 
 export interface MessageVersionDetail {
+  harness_id?: string | null;
   id: string;
   message_id: string;
   branch_id: string;
@@ -211,6 +217,10 @@ export interface BranchSourceInfo {
 }
 
 export interface BranchDetail {
+  next_model?: string | null;
+  next_effort?: string | null;
+  preference_revision?: number;
+  harness_id?: string | null;
   id: string;
   tree_id: string;
   parent_branch_id: string | null;
@@ -287,6 +297,7 @@ export interface CreateChildBranchAccepted {
 }
 
 export interface AsyncRequestStatus {
+  compression?: Compression | null;
   request_id: string;
   status: 'preparing' | 'ready' | 'failed';
   stage_message?: string | null;
@@ -352,7 +363,26 @@ export interface ApprovalReplyResponse {
 
 export type ResponseVerbosity = 'concise' | 'balanced' | 'detailed';
 
+export interface Compression {
+  phase: 'batch' | 'merge' | 'validate';
+  completed_batches: number;
+  total_batches: number;
+  calls_used: number;
+  elapsed_ms: number;
+  progress: number;
+}
+export interface NodePreference {
+  model: string;
+  effort: string | null;
+  preference_revision: number;
+}
 export interface GlobalSettings {
+  last_root_harness_id?: string | null;
+  branch_summary?: { harness_id: string; model: string } | null;
+  harness_preferences?: Record<
+    string,
+    { model: string; effort: string | null; hidden_models: string[] }
+  >;
   hidden_models: string[];
   auxiliary_model: string | null;
   auxiliary_effort: string | null;
@@ -422,6 +452,7 @@ export interface UploadRecord {
 }
 
 export interface DraftRecord {
+  harness_id?: string | null;
   draft_id: string;
   branch_id: string;
   kind: DraftKind;
@@ -444,6 +475,7 @@ export interface CreateDraftRequest {
 }
 
 export interface PatchDraftRequest {
+  harness_id?: string | null;
   question?: string;
   title?: string;
   model?: string | null;
@@ -489,6 +521,7 @@ export interface ModelCapability {
 }
 
 export interface CapabilitiesResponse {
+  harnesses?: CapabilitiesResponse[];
   harness_id: string;
   connection_status: 'connected' | 'disconnected' | 'error';
   connection_message: string | null;

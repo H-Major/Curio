@@ -434,16 +434,6 @@ function handleOpenCreateDrawer() {
   window.getSelection()?.removeAllRanges();
 }
 
-function handleFocusModelPicker() {
-  workspaceActions?.openSidebar();
-  void nextTick(() => {
-    const triggerEl = document.querySelector<HTMLElement>(
-      '[data-testid="sidebar-model-effort-section"] [data-testid="model-picker-trigger"]',
-    );
-    triggerEl?.focus();
-  });
-}
-
 function handleChildBranchCreated(result: { treeId: string; branchId: string; runId: string | null }) {
   pushToast('已创建子分支并开始回答首问', { variant: 'success' });
   void router.push({
@@ -539,7 +529,6 @@ onBeforeUnmount(() => {
                 @open-anchor-popover="anchorPopover = $event"
                 @valid-selection="handleValidSelection"
                 @reload="loadParentBranch"
-                @focus-model-picker="handleFocusModelPicker"
                 @activate-pane="branchStore.setActiveComposerPane('parent')"
                 @open-materials="handleOpenMaterialsForPane('parent')"
               />
@@ -570,7 +559,6 @@ onBeforeUnmount(() => {
               @open-anchor-popover="anchorPopover = $event"
               @valid-selection="handleValidSelection"
               @reload="syncRouteTarget(treeId, branchId)"
-              @focus-model-picker="handleFocusModelPicker"
               @activate-pane="branchStore.setActiveComposerPane('current')"
               @open-materials="handleOpenMaterialsForPane('current')"
             />
@@ -587,7 +575,6 @@ onBeforeUnmount(() => {
             @open-anchor-popover="anchorPopover = $event"
             @valid-selection="handleValidSelection"
             @reload="syncRouteTarget(treeId, branchId)"
-            @focus-model-picker="handleFocusModelPicker"
             @activate-pane="branchStore.setActiveComposerPane('current')"
             @open-materials="handleOpenMaterialsForPane('current')"
           />

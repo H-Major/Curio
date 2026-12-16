@@ -32,6 +32,8 @@ import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
 import { useBranchStore, useSettingsStore } from '@/stores';
 import type { Attachment } from '@/types/api';
+import BranchSummarySettings from '../modals/BranchSummarySettings.vue';
+import CompressionProgress from './CompressionProgress.vue';
 import HarnessPicker from './HarnessPicker.vue';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 import VerbosityPicker from './VerbosityPicker.vue';
@@ -69,9 +71,11 @@ let resizeObserver: ResizeObserver | null = null;
 const drawer = computed(() => branchStore.childDrawer);
 const isPreparing = computed(() => drawer.value.status === 'preparing');
 const isStale = computed(() => drawer.value.isStale);
-const filesEnabled = computed(() => settingsStore.isFileUploadEnabled);
+const filesEnabled = computed(
+  () => settingsStore.harness(drawer.value.harnessId)?.files?.enabled ?? false,
+);
 const acceptAttr = computed(() =>
-  buildAcceptAttribute(settingsStore.filesCapability?.extensions ?? []),
+  buildAcceptAttribute(settingsStore.harness(drawer.value.harnessId)?.files?.extensions ?? []),
 );
 
 const hasDraftContent = computed(() =>
@@ -109,15 +113,19 @@ const inheritedMaterials = computed(() => inheritedMaterialsResp.value?.items ??
 const inheritedAvailableCount = computed(() => inheritedMaterialsResp.value?.available_count ?? 0);
 
 const effortMismatch = computed(() => {
-  const cap = settingsStore.getModelCapabilityById(drawer.value.model);
+  const cap = settingsStore
+    .modelsFor(drawer.value.harnessId)
+    .find((m) => m.id === drawer.value.model);
   if (!cap || !cap.supports_effort) return false;
   if (!drawer.value.effort) return true;
   return !cap.efforts.some((e) => e.value === drawer.value.effort);
 });
 
 const modelUnavailable = computed(() => {
-  const cap = settingsStore.getModelCapabilityById(drawer.value.model);
-  return settingsStore.isModelHidden(drawer.value.model) || Boolean(cap && !cap.available);
+  const cap = settingsStore
+    .modelsFor(drawer.value.harnessId)
+    .find((m) => m.id === drawer.value.model);
+  return !cap?.available;
 });
 
 const hasMissingFocus = computed(() =>
@@ -417,10 +425,10 @@ function handlePreviewChildAttachment(payload: {
 }
 
 async function handleModelChange(modelId: string) {
-  const cap = settingsStore.getModelCapabilityById(modelId);
+  const cap = settingsStore.modelsFor(drawer.value.harnessId).find((m) => m.id === modelId);
   if (cap && !cap.supports_effort) {
     branchStore.updateChildDrawerField({ model: modelId, effort: null });
-    await settingsStore.selectGlobalCombo(modelId, null);
+
     return;
   }
   const currentEffort = drawer.value.effort;
@@ -429,14 +437,10 @@ async function handleModelChange(modelId: string) {
     model: modelId,
     effort: valid ? currentEffort : null,
   });
-  await settingsStore.selectGlobalModel(modelId);
 }
 
 async function handleEffortChange(effort: string | null) {
   branchStore.updateChildDrawerField({ effort });
-  if (drawer.value.model) {
-    await settingsStore.selectGlobalCombo(drawer.value.model, effort);
-  }
 }
 
 async function handleSubmit() {
@@ -562,9 +566,13 @@ defineExpose({
               </div>
             </Alert>
 
-            <!-- 准备态冻结横幅 -->
+            <CompressionProgress
+              v-if="isPreparing && drawer.compression"
+              :state="drawer.compression"
+              @cancel="branchStore.cancelPreparation()"
+            />
             <Alert
-              v-if="isPreparing"
+              v-if="isPreparing && !drawer.compression"
               variant="info"
               class="items-center"
               data-testid="drawer-preparing-banner"
@@ -594,6 +602,16 @@ defineExpose({
                 <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                   已保留选文、草稿与附件，未创建空分支，可调整后重试。
                 </p>
+                <details
+                  v-if="
+                    ['SUMMARY_NOT_CONFIGURED', 'SUMMARY_UNAVAILABLE', 'SUMMARY_FAILED'].includes(
+                      drawer.error.code,
+                    )
+                  "
+                >
+                  <summary class="cursor-pointer">设置分支摘要</summary>
+                  <BranchSummarySettings />
+                </details>
               </div>
             </Alert>
 
@@ -792,6 +810,7 @@ defineExpose({
                   @update:model-value="branchStore.setChildDrawerHarness"
                 />
                 <ModelEffortPicker
+                  :harness-id="drawer.harnessId"
                   embedded
                   :model-align="viewport.width < 500 ? 'right' : 'left'"
                   :model="drawer.model"

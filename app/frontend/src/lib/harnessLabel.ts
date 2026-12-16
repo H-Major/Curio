@@ -1,0 +1,5 @@
+export function harnessLabel(id: string): string {
+  if (id === 'codex') return 'Codex';
+  if (id === 'fake') return 'Fake';
+  return id;
+}

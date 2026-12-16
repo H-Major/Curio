@@ -172,8 +172,15 @@ describe('single and dual-layer workspace view', () => {
     expect(currentPane.get('[data-testid="pane-node-title"]').text()).toBe(childBranch.title);
     expect(currentPane.text()).not.toContain('源自「');
 
-    // 验证底部状态栏已取消不显示，而上下文剩余仍在双层面板各自独立显示
+    // 上下文只在对应面板展开时显示。
     expect(wrapper.find('[data-testid="workspace-status-bar"]').exists()).toBe(false);
+    for (const pane of [parentPane, currentPane]) {
+      expect(pane.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
+      await pane.get('textarea').trigger('focusin');
+      const toolbar = pane.get('[data-testid="composer-harness"]').element.parentElement!;
+      expect(toolbar.querySelector('[data-testid="verbosity-picker-trigger"]')).toBeTruthy();
+      expect(pane.findAll('[data-testid="verbosity-picker-trigger"]')).toHaveLength(1);
+    }
     expect(
       parentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
     ).toBe(rootBranch.id);

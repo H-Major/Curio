@@ -283,7 +283,28 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // 当前服务仅启用一个 Harness。旧版本能力响应未携带标识时沿用 Codex。
   const activeHarnessId = computed(() => capabilities.value?.harness_id ?? 'codex');
-  const availableHarnessIds = computed(() => [activeHarnessId.value]);
+  const availableHarnessIds = computed(
+    () => capabilities.value?.harnesses?.map((h) => h.harness_id) ?? [activeHarnessId.value],
+  );
+  function harness(id?: string | null) {
+    if (!id || id === activeHarnessId.value) return capabilities.value;
+    return capabilities.value?.harnesses?.find((h) => h.harness_id === id) ?? null;
+  }
+  function defaultsFor(id: string) {
+    const pref =
+      id === activeHarnessId.value
+        ? globalSettings.value
+        : globalSettings.value.harness_preferences?.[id];
+    const caps = harness(id);
+    return pref?.model
+      ? { model: pref.model, effort: pref.effort }
+      : { model: caps?.default_model ?? null, effort: caps?.default_effort ?? null };
+  }
+  function modelsFor(id?: string | null) {
+    if (!id || id === activeHarnessId.value) return availableModels.value;
+    const hidden = globalSettings.value.harness_preferences?.[id]?.hidden_models ?? [];
+    return harness(id)?.models.filter((m) => !hidden.includes(m.id)) ?? [];
+  }
   const allModels = computed<ModelCapability[]>(() => capabilities.value?.models ?? []);
   const hiddenModels = computed(() => new Set(globalSettings.value.hidden_models));
   const availableModels = computed(() => allModels.value.filter((m) => !hiddenModels.value.has(m.id)));
@@ -736,6 +757,9 @@ export const useSettingsStore = defineStore('settings', () => {
     isRestoringBackup,
     activeHarnessId,
     availableHarnessIds,
+    harness,
+    defaultsFor,
+    modelsFor,
     allModels,
     availableModels,
     savedDefaultModel,

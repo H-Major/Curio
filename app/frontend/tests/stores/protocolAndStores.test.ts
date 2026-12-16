@@ -226,6 +226,15 @@ describe('communication layer, mock server, and 5-domain stores', () => {
     expect(usageStore.getContextRemaining('b1')).toBe(60);
     expect(usageStore.quota.five_hour_percent).toBe(44);
     expect(usageStore.quota.week_percent).toBeNull();
+    usageStore.applyUsageSnapshot({
+      branch_id: 'b3',
+      generation: 1,
+      context: { seq: 1, remaining_percent: 90 },
+      quota: { pool_id: 'p2', seq: 1, five_hour_percent: 15, week_percent: 21 },
+    });
+    expect(usageStore.quotaFor('b1').five_hour_percent).toBe(44);
+    expect(usageStore.quotaFor('b2').five_hour_percent).toBe(44);
+    expect(usageStore.quotaFor('b3').five_hour_percent).toBe(15);
   });
 
   it('enforces model/effort compatibility rules and backup restore', async () => {

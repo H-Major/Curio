@@ -84,7 +84,8 @@ function navigateToBranch(treeId: string, branchId: string) {
 }
 
 function openCreateTreeModal() {
-  newTreeHarnessId.value = settingsStore.activeHarnessId;
+  newTreeHarnessId.value =
+    settingsStore.globalSettings.last_root_harness_id ?? settingsStore.activeHarnessId;
   renameModal.value = {
     open: true,
     mode: 'create-tree',
@@ -122,6 +123,8 @@ async function handleRenameOrCreateSubmit(name: string) {
   try {
     if (renameModal.value.mode === 'create-tree') {
       const created = await treeStore.createTree(name, newTreeHarnessId.value);
+      settingsStore.globalSettings.last_root_harness_id =
+        created.root_branch.harness_id ?? newTreeHarnessId.value;
       renameModal.value.open = false;
       pushToast(`已创建学习树「${created.tree.title}」`, { variant: 'success' });
       navigateToBranch(created.tree.id, created.root_branch.id);

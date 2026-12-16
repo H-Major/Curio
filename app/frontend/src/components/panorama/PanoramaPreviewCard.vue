@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 function statusMeta(status: VisibleRunStatus | null | undefined): {
   label: string;
-  variant: 'accent' | 'warning' | 'danger' | 'neutral';
+  variant: 'accent' | 'warning' | 'danger';
 } | null {
   if (!status || status === 'completed') return null;
   if (status === 'queued') return { label: '排队中', variant: 'accent' };

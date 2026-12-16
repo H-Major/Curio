@@ -13,6 +13,14 @@ def error(code):
         "HAS_DESCENDANT_ANCHOR": "该轮或后续问答已有子分支，请继续提问",
         "HISTORICAL_VERSION_READ_ONLY": "历史版本只读",
         "INPUT_TOO_LONG": "请缩短问题或选文",
+        "SUMMARY_NOT_CONFIGURED": "请在设置中选择分支摘要 Harness 和模型",
+        "SUMMARY_UNAVAILABLE": "分支摘要服务不可用，请检查配置或连接",
+        "SUMMARY_TIMEOUT": "压缩超过 5 分钟，已停止",
+        "SUMMARY_CALL_LIMIT": "已达到 12 次摘要调用上限",
+        "SUMMARY_CANCELLED": "压缩已取消",
+        "SUMMARY_NO_PROGRESS": "摘要未能进一步缩短，请调整模型后重试",
+        "PREFERENCE_CONFLICT": "此节点的模型已更新，请刷新后重选",
+        "HARNESS_MISMATCH": "无法更换已绑定的 Harness",
         "SUMMARY_FAILED": "摘要生成失败",
         "HARNESS_UNAVAILABLE": "所选 Harness 不可用，请刷新后重新选择",
         "MODEL_VISIBILITY_CONFLICT": "请先更换默认或辅助模型，或重新勾选要使用的模型",
@@ -168,7 +176,7 @@ def summaries(d):
 def tree(d, t, pending=()):
     data = d.get("trees", t)
     nodes = d.rows(
-        """select b.id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,a.message_version_id source_message_version_id,
+        """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,a.message_version_id source_message_version_id,
     r.id run_id,r.status,r.cancelled_by_user from branches b left join anchors a on a.child_branch_id=b.id
     left join runs r on r.id=(select id from runs where branch_id=b.id order by created_at desc limit 1)
     where b.tree_id=? order by b.created_at""",
@@ -195,11 +203,19 @@ def tree(d, t, pending=()):
     return dict(**data, branches=nodes)
 
 
-def create(d, title):
+def create(d, title, harness_id="codex", model=None, effort=None):
     t, b, ts = uid(), uid(), now()
     fields = {"title": title, "created_at": ts, "updated_at": ts}
     d.insert("trees", id=t, **fields)
-    d.insert("branches", id=b, tree_id=t, **fields)
+    d.insert(
+        "branches",
+        id=b,
+        tree_id=t,
+        harness_id=harness_id,
+        next_model=model,
+        next_effort=effort,
+        **fields,
+    )
     data = tree(d, t)
     return {
         "root_branch": data.pop("branches")[0],
@@ -409,6 +425,7 @@ class PathView:
             "raw_text": item["body"],
             "normalized_text": item["normalized_text"],
             "normalization_version": 1,
+            "harness_id": r.get("harness_id"),
             "model": r.get("model"),
             "effort": r.get("effort"),
             "search_enabled": bool(r.get("search_enabled")),
@@ -487,6 +504,15 @@ class PathView:
             "parent_branch_id": b["parent_id"],
             "title": b["title"],
             "revision": self.d.get("trees", b["tree_id"])["revision"],
+            **{
+                k: b[k]
+                for k in (
+                    "harness_id",
+                    "next_model",
+                    "next_effort",
+                    "preference_revision",
+                )
+            },
             "session_generation": generation(self.d, b["id"]),
             "current_tip_version_id": self.tip,
             "source": source,

@@ -33,6 +33,7 @@ export interface WsRunDeltaEvent {
 
 export interface WsRunStatusEvent {
   type: 'run.status';
+  compression?: import('./api').Compression | null;
   branch_id: string;
   run_id: string;
   seq: number;
@@ -71,9 +72,6 @@ export interface WsUsageUpdatedEvent {
 export type WsTaskEvent = WsRunDeltaEvent | WsRunStatusEvent | WsApprovalRequestedEvent;
 
 export type WsServerEvent =
-  | WsSubscribedEvent
-  | WsTaskEvent
-  | WsTreeChangedEvent
-  | WsUsageUpdatedEvent;
+  WsSubscribedEvent | WsTaskEvent | WsTreeChangedEvent | WsUsageUpdatedEvent;
 
 export type WsConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';

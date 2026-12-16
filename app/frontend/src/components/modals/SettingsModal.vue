@@ -25,7 +25,9 @@ import Input from '@/components/ui/Input.vue';
 import Separator from '@/components/ui/Separator.vue';
 import Slider from '@/components/ui/Slider.vue';
 import Switch from '@/components/ui/Switch.vue';
+import BranchSummarySettings from './BranchSummarySettings.vue';
 import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
+import HarnessDefaults from './HarnessDefaults.vue';
 import CodexSettings from './CodexSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
@@ -64,14 +66,26 @@ const navItems = [
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
-const harnessTabs = [{ id: 'codex', label: 'Codex', panel: CodexSettings }] as const;
+const harnessTabs = computed(() => [
+  { id: 'codex' as const, label: 'Codex', panel: CodexSettings, props: {} },
+  ...settingsStore.availableHarnessIds
+    .filter((id) => id !== settingsStore.activeHarnessId)
+    .map((id) => ({
+      id: `provider-${id}` as const,
+      label: id,
+      panel: HarnessDefaults,
+      props: { harnessId: id },
+    })),
+]);
 type NavId = (typeof navItems)[number]['id'];
-type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs)[number]['id'];
+type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number]['id'];
 
 const settingsStore = useSettingsStore();
 const activeTab = ref<SettingsTab>('appearance');
 const harnessExpanded = ref(false);
-const activeHarnessTab = computed(() => harnessTabs.find((tab) => tab.id === activeTab.value));
+const activeHarnessTab = computed(() =>
+  harnessTabs.value.find((tab) => tab.id === activeTab.value),
+);
 
 function selectGroup(id: NavId) {
   if (id === 'harness') harnessExpanded.value = !harnessExpanded.value;
@@ -608,6 +622,7 @@ async function handleConfirmRestore() {
             前往 Codex 设置，管理展示的模型和默认组合
           </button>
           <AuxiliaryModelSettings />
+          <BranchSummarySettings />
           <Separator />
 
           <div class="space-y-2.5">
@@ -695,7 +710,12 @@ async function handleConfirmRestore() {
 
         <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
         <KeepAlive>
-          <component :is="activeHarnessTab.panel" v-if="activeHarnessTab" />
+          <component
+            :is="activeHarnessTab.panel"
+            v-if="activeHarnessTab"
+            :key="activeHarnessTab.id"
+            v-bind="activeHarnessTab.props"
+          />
         </KeepAlive>
 
         <!-- 5. 局域网访问 -->

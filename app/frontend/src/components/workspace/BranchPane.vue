@@ -42,7 +42,7 @@ const emit = defineEmits<{
     },
   ];
   reload: [branchId: string];
-  'focus-model-picker': [];
+
   'open-materials': [];
   'activate-pane': [];
 }>();
@@ -194,7 +194,6 @@ defineExpose({
         :branch-id="branchId"
         :compact="isDualPane"
         :pane-role="paneRole"
-        @focus-model-picker="emit('focus-model-picker')"
         @open-materials="emit('open-materials')"
         @activate-pane="emit('activate-pane')"
       />

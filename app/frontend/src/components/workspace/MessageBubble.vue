@@ -189,8 +189,15 @@ const currentVersionPos = computed(() => {
 });
 
 const regenEffortMismatch = computed(() => {
-  if (settingsStore.isModelHidden(regenModel.value)) return true;
-  const cap = settingsStore.getModelCapabilityById(regenModel.value);
+  if (
+    !settingsStore
+      .modelsFor(branchStore.combo(props.branchId).harnessId)
+      .some((m) => m.id === regenModel.value)
+  )
+    return true;
+  const cap = settingsStore
+    .modelsFor(branchStore.combo(props.branchId).harnessId)
+    .find((m) => m.id === regenModel.value);
   if (!cap || !cap.supports_effort) return false;
   if (!regenEffort.value) return true;
   return !cap.efforts.some((e) => e.value === regenEffort.value);
@@ -355,14 +362,16 @@ async function handleCopy() {
 }
 
 function initRegenPickerDefaults() {
-  regenModel.value = settingsStore.globalSettings.model;
-  regenEffort.value = settingsStore.globalSettings.effort;
+  regenModel.value = branchStore.combo(props.branchId).model;
+  regenEffort.value = branchStore.combo(props.branchId).effort;
   regenVerbosity.value = settingsStore.globalSettings.response_verbosity;
 }
 
 function handleRegenModelChange(modelId: string) {
   regenModel.value = modelId;
-  const cap = settingsStore.getModelCapabilityById(modelId);
+  const cap = settingsStore
+    .modelsFor(branchStore.combo(props.branchId).harnessId)
+    .find((m) => m.id === modelId);
   if (cap && !cap.supports_effort) {
     regenEffort.value = null;
   } else if (cap && regenEffort.value && !cap.efforts.some((e) => e.value === regenEffort.value)) {
@@ -559,11 +568,16 @@ function handleSelectionCheck() {
 
 function resolveModelLabel(modelId: string | null): string {
   if (!modelId) return '未知 / Harness 默认';
-  return settingsStore.allModels.find((m) => m.id === modelId)?.label ?? modelId;
+  return (
+    (settingsStore.harness(props.version?.harness_id)?.models ?? []).find((m) => m.id === modelId)
+      ?.label ?? modelId
+  );
 }
 
 function resolveEffortLabel(modelId: string | null, effort: string | null): string {
-  const cap = settingsStore.allModels.find((m) => m.id === modelId);
+  const cap = (settingsStore.harness(props.version?.harness_id)?.models ?? []).find(
+    (m) => m.id === modelId,
+  );
   if (cap && !cap.supports_effort) return '模型默认（不可调）';
   if (!effort) return '未知 / 模型默认';
   return cap?.efforts.find((e) => e.value === effort)?.label ?? effort;
@@ -722,8 +736,8 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
               data-testid="regenerate-button"
               @click="
                 emit('regenerate', {
-                  model: settingsStore.globalSettings.model,
-                  effort: settingsStore.globalSettings.effort,
+                  model: branchStore.combo(props.branchId).model,
+                  effort: branchStore.combo(props.branchId).effort,
                   responseVerbosity: settingsStore.globalSettings.response_verbosity,
                 })
               "
@@ -756,6 +770,7 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
                     </p>
                   </div>
                   <ModelEffortPicker
+                    :harness-id="branchStore.combo(branchId).harnessId"
                     :model="regenModel"
                     :effort="regenEffort"
                     compact
@@ -841,8 +856,17 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
         v-if="showDetails && version"
         class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] text-[var(--text-secondary)]"
       >
-        <span>模型：<strong class="font-medium text-[var(--text-primary)]">{{ resolveModelLabel(version.model) }}</strong></span>
-        <span>思考强度：<strong class="font-medium text-[var(--text-primary)]">{{ resolveEffortLabel(version.model, version.effort) }}</strong></span>
+        <span>Harness · {{ version.harness_id ?? '未知' }}</span
+        ><span
+          >模型：<strong class="font-medium text-[var(--text-primary)]">{{
+            resolveModelLabel(version.model)
+          }}</strong></span
+        >
+        <span
+          >思考强度：<strong class="font-medium text-[var(--text-primary)]">{{
+            resolveEffortLabel(version.model, version.effort)
+          }}</strong></span
+        >
         <span>联网搜索：{{ version.search_enabled ? '已开启' : '已关闭' }}</span>
         <span>版本：v{{ version.version_index }}</span>
         <span>生成时间：{{ formatDateTime(version.created_at) }}</span>

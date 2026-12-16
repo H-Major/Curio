@@ -119,6 +119,7 @@ def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
     d.insert(
         "runs",
         id=rid,
+        harness_id=d.get("branches", b)["harness_id"],
         question_version_id=q,
         branch_id=b,
         previous_tip=d.get("branches", b)["active_tip_id"],
@@ -166,7 +167,18 @@ def _extract_draft_tuple(data):
     )
 
 
-def admit(d, provider, budget, op, i, data, key):
+def defaults(provider, prefs, primary):
+    configured = (
+        prefs
+        if provider is primary
+        else prefs["harness_preferences"].get(provider.harness_id, {})
+    )
+    if configured.get("model"):
+        return configured["model"], configured["effort"]
+    return provider.caps["default_model"], provider.caps["default_effort"]
+
+
+def admit(d, scheduler, op, i, data, key):
     digest = _canonical_payload(op, i, data)
     old = d.rows("select * from requests where key=?", key)
     if old:
@@ -174,9 +186,27 @@ def admit(d, provider, budget, op, i, data, key):
         return accepted(d, old[0]), None
     prefs = preferences(d)
     require(prefs["first_use_confirmed"], "MODEL_UNAVAILABLE", 503)
+    b = (
+        d.get("runs", i)["branch_id"]
+        if op == "retry"
+        else d.get("messages", i)["branch_id"]
+        if op == "regenerate"
+        else i
+    )
+    node = d.get("branches", b)
+    owner = node["harness_id"]
+    selected = data.get("harness_id")
+    require(
+        op == "children" or selected is None or selected == owner,
+        "HARNESS_MISMATCH",
+        422,
+    )
+    provider = scheduler.resolve(owner if selected is None else selected)
+    default = defaults(provider, prefs, scheduler.provider)
+    if provider.harness_id == owner and node["next_model"]:
+        default = node["next_model"], node["next_effort"]
     target = None
     q = None
-    b = i
     default_verbosity = prefs.get("response_verbosity") or "balanced"
     if op == "retry":
         r = d.get("runs", i)
@@ -190,12 +220,17 @@ def admit(d, provider, budget, op, i, data, key):
             target = data["answer_version_id"]
             q = d.value("select id from message_versions where message_id=?", i)
         combo = (
-            data.get("model", prefs["model"]),
-            data.get("effort", prefs["effort"]),
+            data.get("model", default[0]),
+            data.get("effort", None if "model" in data else default[1]),
             prefs["search_enabled"],
         )
         verbosity = data.get("response_verbosity") or default_verbosity
+    if op != "retry":
+        scheduler.check_visible(provider, prefs, combo[0])
+    else:
+        require(r.get("harness_id") in (None, owner), "HARNESS_MISMATCH", 422)
     provider.validate(*combo[:2])
+    budget = scheduler.budget(combo[0], provider)
     p = PathView(d, b)
     req = uid()
     d.insert(
@@ -203,6 +238,13 @@ def admit(d, provider, budget, op, i, data, key):
         id=req,
         key=key,
         payload_hash=digest,
+        execution_json=json.dumps(
+            {
+                "harness_id": provider.harness_id,
+                "combo": combo,
+                "summary": prefs["branch_summary"] if op == "children" else None,
+            }
+        ),
         operation=op,
         parent_id=b,
         state="preparing",
@@ -243,9 +285,30 @@ def admit(d, provider, budget, op, i, data, key):
                 budget,
             ).encode()
         )
-        child_data = dict(data)
+        child_data = dict(
+            data, harness_id=provider.harness_id, branch_summary=prefs["branch_summary"]
+        )
         child_data["response_verbosity"] = verbosity
-        return accepted(d, d.get("requests", req)), (b, child_data, combo, history, room)
+        # Use the same attachment binding, permissions and prompt as the final
+        # transaction. Roll back before releasing the DB lock for any model calls.
+        if (
+            dtuple
+            or drafts.compute_materials(
+                d, b, fork_version_id=data["anchor"]["message_version_id"]
+            )[0]["items"]
+        ):
+            d.execute("SAVEPOINT child_budget")
+            trial, _, _ = commit_child(d, req, b, child_data, combo, "", None)
+            room = check_child_prompt(d, trial, provider, budget)
+            d.execute("ROLLBACK TO child_budget")
+            d.execute("RELEASE child_budget")
+        return accepted(d, d.get("requests", req)), (
+            b,
+            child_data,
+            combo,
+            history,
+            room,
+        )
     require(not active(d, b), "BRANCH_BUSY")
     if op == "retry":
         r = d.get("runs", i)
@@ -325,6 +388,9 @@ def commit_child(d, req, b, data, combo, summary, sid):
     d.insert(
         "branches",
         id=child,
+        harness_id=data["harness_id"],
+        next_model=combo[0],
+        next_effort=combo[1],
         tree_id=t,
         parent_id=b,
         title=data["title"].strip()
@@ -350,11 +416,41 @@ def commit_child(d, req, b, data, combo, summary, sid):
     if sid:
         bind(d, child, sid, None, combo[2])
     d.update("requests", req, revision=info["revision"])
-    verbosity = data.get("response_verbosity") or preferences(d).get("response_verbosity") or "balanced"
+    verbosity = (
+        data.get("response_verbosity")
+        or preferences(d).get("response_verbosity")
+        or "balanced"
+    )
     run = enqueue(d, req, child, q, None, combo, verbosity)
     if not data["title"].strip():
         schedule_title(d, run, preferences(d))
     return run, t, info["revision"]
+
+
+def check_child_prompt(d, r, provider, budget):
+    files = provider.caps.get("files") or {}
+    caps = provider.model_files(r["model"])
+    _, text, _, _, _, materials, images = plan(
+        d,
+        r,
+        None,
+        None,
+        budget,
+        native_image_exts=caps["native_image_extensions"],
+        reader_ready=files.get("reader_ready", False),
+        ocr_ready=files.get("ocr_ready", False),
+    )
+    if materials:
+        require(files.get("enabled"), "FILE_READER_UNAVAILABLE", 422)
+        for key, m in materials.items():
+            if m["blob_state"] == "available" and key not in images:
+                require(
+                    files.get("reader_ready")
+                    and m["extension"] in caps["readable_extensions"],
+                    "FILE_READER_UNAVAILABLE",
+                    422,
+                )
+    return budget - len(text.encode()) - 2048 * len(images)
 
 
 def plan(
@@ -436,16 +532,26 @@ def plan(
     elif sid:
         prompt = f"{materials_block}\n\n{q['body']}" if materials_block else q["body"]
     else:
-        prompt = rebuild(p.history(previous), p.quote, q["body"], budget, materials_block)
+        history = p.history(previous)
+        tail = rebuild([], p.quote, q["body"], budget, materials_block)
+        prompt = "\n\n".join([*history, tail])
 
     effective_verbosity = (
-        r.get("response_verbosity") or preferences(d).get("response_verbosity") or "balanced"
+        r.get("response_verbosity")
+        or preferences(d).get("response_verbosity")
+        or "balanced"
     )
+    budget -= 2048 * len(native_image_ids)
     prompt = with_response_verbosity(prompt, effective_verbosity)
+    if not sid and not (not previous and p.source) and len(prompt.encode()) > budget:
+        required = with_response_verbosity(tail, effective_verbosity)
+        room = budget - len(required.encode()) - 2
+        require(room > 0 and history, "INPUT_TOO_LONG", 422)
+        prompt = (history, room, required)
 
     return (
         sid,
-        fit(prompt, budget),
+        fit(prompt, budget) if isinstance(prompt, str) else prompt,
         previous,
         effective_search,
         auth_sig,

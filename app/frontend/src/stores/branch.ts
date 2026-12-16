@@ -78,6 +78,7 @@ export interface ChildDrawerState {
   idempotencyKey: string;
   requestId: string | null;
   status: 'idle' | 'preparing' | 'failed';
+  compression?: import('@/types/api').Compression | null;
   stageMessage: string;
   error: ApiErrorPayload | null;
 }
@@ -697,6 +698,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (!preserveUnsyncedText || !drawer.hasUnsyncedText) {
       drawer.question = serverDraft.question;
       drawer.title = serverDraft.title;
+      if (serverDraft.harness_id) drawer.harnessId = serverDraft.harness_id;
       if (serverDraft.model !== null) drawer.model = serverDraft.model;
       if (serverDraft.effort !== null || serverDraft.model !== null) {
         drawer.effort = serverDraft.effort;
@@ -733,7 +735,10 @@ export const useBranchStore = defineStore('branch', () => {
 
   function scheduleQuestionDraftPatch(branchId: string, immediate = false): void {
     const settingsStore = useSettingsStore();
-    if (!settingsStore.isFileUploadEnabled && !questionDraftsByBranch.value[branchId]?.draftId) {
+    if (
+      !settingsStore.harness(combo(branchId).harnessId)?.files?.enabled &&
+      !questionDraftsByBranch.value[branchId]?.draftId
+    ) {
       return;
     }
     const timerKey = `q:${branchId}`;
@@ -883,7 +888,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (!drawer.open || !drawer.parentBranchId || !drawer.anchor || drawer.isStale) return;
     if (drawer.status === 'preparing') return;
     const settingsStore = useSettingsStore();
-    if (!settingsStore.isFileUploadEnabled && !drawer.draftId) {
+    if (!settingsStore.harness(drawer.harnessId)?.files?.enabled && !drawer.draftId) {
       return;
     }
 
@@ -950,13 +955,18 @@ export const useBranchStore = defineStore('branch', () => {
         const patch: PatchDraftRequest = {
           question: cur.question,
           title: cur.title,
+          harness_id: cur.harnessId,
           model: cur.model,
           effort: cur.effort,
           focus_attachment_ids: [...cur.focusAttachmentIds],
         };
         const updated = await getApiClient().patchDraft(cur.draftId, patch, cur.draftRevision);
         const editedDuringPatch =
-          childDrawer.value.question !== patch.question || childDrawer.value.title !== patch.title;
+          childDrawer.value.question !== patch.question ||
+          childDrawer.value.title !== patch.title ||
+          childDrawer.value.harnessId !== patch.harness_id ||
+          childDrawer.value.model !== patch.model ||
+          childDrawer.value.effort !== patch.effort;
         const focusEditedDuringPatch =
           JSON.stringify(childDrawer.value.focusAttachmentIds) !==
           JSON.stringify(patch.focus_attachment_ids);
@@ -987,6 +997,7 @@ export const useBranchStore = defineStore('branch', () => {
                 const retryPatch: PatchDraftRequest = {
                   question: childDrawer.value.question,
                   title: childDrawer.value.title,
+                  harness_id: childDrawer.value.harnessId,
                   model: childDrawer.value.model,
                   effort: childDrawer.value.effort,
                   focus_attachment_ids: [...childDrawer.value.focusAttachmentIds],
@@ -1206,7 +1217,7 @@ export const useBranchStore = defineStore('branch', () => {
     const { accepted, rejected } = validateCandidateFiles(
       files,
       activeCount,
-      settingsStore.filesCapability,
+      settingsStore.harness(combo(branchId).harnessId)?.files ?? null,
     );
 
     if (accepted.length > 0) {
@@ -1354,7 +1365,7 @@ export const useBranchStore = defineStore('branch', () => {
     const { accepted, rejected } = validateCandidateFiles(
       files,
       activeCount,
-      settingsStore.filesCapability,
+      settingsStore.harness(drawer.harnessId)?.files ?? null,
     );
 
     if (accepted.length > 0) {
@@ -1585,10 +1596,40 @@ export const useBranchStore = defineStore('branch', () => {
     void loadBranchAttachments(targetId);
   }
 
+  function combo(id: string) {
+    const branch = branchesById.value[id],
+      settings = useSettingsStore();
+    const harnessId = branch?.harness_id ?? settings.activeHarnessId;
+    const selection = branch?.next_model
+      ? { model: branch.next_model, effort: branch.next_effort ?? null }
+      : settings.defaultsFor(harnessId);
+    return { harnessId, ...selection };
+  }
+  async function saveCombo(id: string, model: string, effort: string | null) {
+    const branch = branchesById.value[id];
+    if (!branch) return;
+    const saved = await getApiClient().savePreference(id, {
+      model,
+      effort,
+      preference_revision: branch.preference_revision ?? 1,
+    });
+    const current = branchesById.value[id];
+    if (current && (current.preference_revision ?? 0) < saved.preference_revision) {
+      Object.assign(current, {
+        next_model: saved.model,
+        next_effort: saved.effort,
+        preference_revision: saved.preference_revision,
+      });
+    }
+    clearModelRecoveryBanner();
+  }
+  async function cancelPreparation() {
+    if (childDrawer.value.requestId)
+      await getApiClient().cancelPreparation(childDrawer.value.requestId);
+  }
   async function submitQuestion(branchId: string): Promise<void> {
     const branch = branchesById.value[branchId];
     if (!branch) return;
-    const settingsStore = useSettingsStore();
     const runStore = useRunStore();
     const slot = ensureQuestionSlot(branchId);
     const question = slot.question.trim();
@@ -1654,8 +1695,8 @@ export const useBranchStore = defineStore('branch', () => {
       reqBody = {
         question,
         tip_version_id: branch.current_tip_version_id,
-        model: settingsStore.globalSettings.model,
-        effort: settingsStore.globalSettings.effort,
+        model: combo(branchId).model,
+        effort: combo(branchId).effort,
         response_verbosity: getQuestionVerbosity(branchId),
         ...(draftPayload ?? {}),
       };
@@ -1749,8 +1790,8 @@ export const useBranchStore = defineStore('branch', () => {
     const runStore = useRunStore();
     branchActionError.value[branchId] = null;
 
-    const model = override ? override.model : settingsStore.globalSettings.model;
-    const effort = override ? override.effort : settingsStore.globalSettings.effort;
+    const model = override ? override.model : combo(branchId).model;
+    const effort = override ? override.effort : combo(branchId).effort;
     const responseVerbosity =
       override?.responseVerbosity ?? settingsStore.globalSettings.response_verbosity;
 
@@ -1846,7 +1887,7 @@ export const useBranchStore = defineStore('branch', () => {
 
     childDrawer.value = {
       open: true,
-      harnessId: settingsStore.activeHarnessId,
+      harnessId: combo(parentBranchId).harnessId,
       parentBranchId,
       anchor,
       anchorRect: anchorRect ? { ...anchorRect } : null,
@@ -1854,8 +1895,8 @@ export const useBranchStore = defineStore('branch', () => {
       draftRevision: 0,
       title: '',
       question: '',
-      model: settingsStore.globalSettings.model,
-      effort: settingsStore.globalSettings.effort,
+      model: combo(parentBranchId).model,
+      effort: combo(parentBranchId).effort,
       responseVerbosity: settingsStore.globalSettings.response_verbosity,
       focusAttachmentIds: [],
       uploads: [],
@@ -1871,7 +1912,7 @@ export const useBranchStore = defineStore('branch', () => {
     };
 
     // 仅在文件能力启用时预拉取该分叉点可继承的资料清单（fork_version_id，排除父分支后续轮次）
-    if (settingsStore.isFileUploadEnabled) {
+    if (settingsStore.harness(childDrawer.value.harnessId)?.files?.enabled) {
       void loadBranchAttachments(parentBranchId, { fork_version_id: anchor.message_version_id });
     }
   }
@@ -1886,7 +1927,7 @@ export const useBranchStore = defineStore('branch', () => {
 
     childDrawer.value = {
       open: true,
-      harnessId: settingsStore.activeHarnessId,
+      harnessId: draft.harness_id ?? combo(draft.branch_id).harnessId,
       parentBranchId: draft.branch_id,
       anchor: draft.anchor
         ? {
@@ -1904,8 +1945,8 @@ export const useBranchStore = defineStore('branch', () => {
       draftRevision: draft.draft_revision,
       title: draft.title,
       question: draft.question,
-      model: draft.model ?? settingsStore.globalSettings.model,
-      effort: draft.model !== null ? draft.effort : settingsStore.globalSettings.effort,
+      model: draft.model ?? combo(draft.branch_id).model,
+      effort: draft.model !== null ? draft.effort : combo(draft.branch_id).effort,
       responseVerbosity: settingsStore.globalSettings.response_verbosity,
       focusAttachmentIds: [...draft.focus_attachment_ids],
       uploads: draft.uploads.map((u) => mapServerUploadToClient(u)),
@@ -1927,10 +1968,11 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function updateChildDrawerField(
-    patch: Partial<Pick<ChildDrawerState, 'title' | 'question' | 'model' | 'effort'>>,
+    patch: Partial<Pick<ChildDrawerState, 'title' | 'question' | 'model' | 'effort' | 'harnessId'>>,
   ): void {
     if (childDrawer.value.status === 'preparing' || childDrawer.value.isStale) return;
     const contentChanged =
+      (patch.harnessId !== undefined && patch.harnessId !== childDrawer.value.harnessId) ||
       (patch.title !== undefined && patch.title !== childDrawer.value.title) ||
       (patch.question !== undefined && patch.question !== childDrawer.value.question) ||
       (patch.model !== undefined && patch.model !== childDrawer.value.model) ||
@@ -1955,8 +1997,7 @@ export const useBranchStore = defineStore('branch', () => {
     const drawer = childDrawer.value;
     if (drawer.status === 'preparing' || drawer.isStale || drawer.harnessId === id) return;
     if (!useSettingsStore().availableHarnessIds.includes(id)) return;
-    drawer.harnessId = id;
-    drawer.idempotencyKey = createIdempotencyKey('child');
+    updateChildDrawerField({ harnessId: id, ...useSettingsStore().defaultsFor(id) });
   }
 
   function setChildDrawerVerbosity(verbosity: ResponseVerbosity): void {
@@ -2110,9 +2151,13 @@ export const useBranchStore = defineStore('branch', () => {
         }
         try {
           const statusRes = await getApiClient().getRequest(reqId);
+          if (childDrawer.value.requestId !== reqId) {
+            resolve(null);
+            return;
+          }
+          childDrawer.value.compression = statusRes.compression;
           if (statusRes.status === 'preparing') {
-            childDrawer.value.stageMessage =
-              statusRes.stage_message || '正在整理上下文并创建分支…';
+            childDrawer.value.stageMessage = statusRes.stage_message || '正在整理上下文并创建分支…';
             pollTimer = setTimeout(poll, 220);
             return;
           }
@@ -2488,6 +2533,9 @@ export const useBranchStore = defineStore('branch', () => {
     refreshBranchIfLoaded,
     openVersionView,
     exitHistoricalView,
+    combo,
+    saveCombo,
+    cancelPreparation,
     submitQuestion,
     regenerateTurn,
     retryRun,

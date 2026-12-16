@@ -68,7 +68,7 @@ CURIOTREE_PROVIDER=codex uv run python src/main.py
 - `db.py`、`migrations/` 管理 SQLite。手动迁移用 `uv run alembic upgrade head`。`records.py` 管理树、锚点和版本，`context.py` 负责规范化和输入预算。
 - `commands.py` 定义事务，`scheduler.py` 调度准备、生成和推送，`sessions.py` 管理会话与用量。`providers.py` 定义接口和 Fake，`codex.py` 封装 SDK 1.1.0、专用搜索与额度协议。
 - `maintenance.py` 管理设置、导出、在线备份和恢复。备份包含私人学习记录与程序路径，仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
-- 配置项见 `.env.example`，变量需导出到终端。输入预算按 UTF-8 字节保守估算，取配置上限与已知窗口 80% 的较小值。摘要仅用于新建分支，超长时仅缩短摘要。
+- 配置项见 `.env.example`，变量需导出到终端。输入预算按 UTF-8 字节保守估算，取配置上限与已知窗口 80% 的较小值。子节点创建使用设置中指定的分支摘要服务。会话失效且合法历史超限时由本轮问答模型压缩。每次最多 12 次调用、累计 300 秒。
 
 ## 验证
 
@@ -90,6 +90,8 @@ Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.j
 ## 划词与旧数据
 
 划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块和 Mermaid 图表支持区内划词，定位文本按[接口约定](../../docs/系统设计/接口设计.md#子分支请求示例)追加各自源码。图片仍不可选，禁止跨区域划词。首次启动自动执行 0006 刷新旧回答定位缓存。
+
+[0007](migrations/versions/harness.py) 将原无归属节点补为 Codex，保存每个节点独立的模型与强度。服务默认加载一个适配器，`build(provider=primary, adapters=(other,))` 可注册其他独立适配器。每个执行方默认使用 `CURIOTREE_CONCURRENCY` 个名额。可导出 `CURIOTREE_HARNESS_CONCURRENCY='{"codex":2}'` 单独覆盖。隔离测试见 [test_harness.py](tests/test_harness.py)。
 
 启动时 Alembic 0002 自动备份旧库并重建规范化文本，保留消息原文、版本 ID 和已有锚点。恢复 0001 备份时先升级临时副本，再替换当前库。无需重新生成旧回答。
 

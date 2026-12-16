@@ -23,7 +23,7 @@ async def test_integrity(tmp_path):
                 "branches",
                 id=i,
                 tree_id="t",
-                parent_id=parent,
+                harness_id="codex",parent_id=parent,
                 title=i,
                 created_at="",
                 updated_at="",

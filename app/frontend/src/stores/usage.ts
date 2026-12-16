@@ -14,6 +14,19 @@ type QuotaPoolState = Omit<QuotaUsage, 'pool_id'> & { pool_id: string | null };
 
 export const useUsageStore = defineStore('usage', () => {
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
+  const pools = ref<Record<string, QuotaUsage>>({});
+  const branchPool = ref<Record<string, string>>({});
+  function quotaFor(id: string) {
+    return (
+      pools.value[branchPool.value[id]] ?? {
+        pool_id: null,
+        seq: -1,
+        five_hour_percent: null,
+        week_percent: null,
+        supported_usage_fields: undefined,
+      }
+    );
+  }
   const quota = ref<QuotaPoolState>({
     pool_id: null,
     seq: -1,
@@ -37,6 +50,10 @@ export const useUsageStore = defineStore('usage', () => {
       };
     }
 
+    const key = snapshot.quota.pool_id;
+    const prior = pools.value[key];
+    if (!prior || prior.seq <= snapshot.quota.seq) pools.value[key] = snapshot.quota;
+    branchPool.value[snapshot.branch_id] = key;
     // 2. 按 pool_id + quota.seq 跨节点共享合并 5h 与 Week 额度
     if (
       quota.value.pool_id === null ||
@@ -65,11 +82,14 @@ export const useUsageStore = defineStore('usage', () => {
   function removeBranchContext(branchIds: string[]): void {
     for (const id of branchIds) {
       delete contextByBranch.value[id];
+      delete branchPool.value[id];
     }
   }
 
   function resetAll(): void {
     contextByBranch.value = {};
+    branchPool.value = {};
+    pools.value = {};
     quota.value = {
       pool_id: null,
       seq: -1,
@@ -81,6 +101,7 @@ export const useUsageStore = defineStore('usage', () => {
   return {
     contextByBranch,
     quota,
+    quotaFor,
     applyUsageSnapshot,
     fetchBranchUsage,
     getContextRemaining,

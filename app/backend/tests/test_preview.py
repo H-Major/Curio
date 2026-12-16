@@ -206,7 +206,7 @@ def test_late_cancel_and_constant_queries(ui):
 def test_queued_and_cancel_without_output(ui):
     import asyncio
 
-    ui.app.state.jobs.limit = asyncio.Semaphore(0)
+    ui.app.state.jobs.limits["fake"] = asyncio.Semaphore(0)
     b = ui.root()
     run = ui.submit(b, "排队")["run_id"]
     p = preview(ui, b)

@@ -9,8 +9,10 @@ const props = withDefaults(
   defineProps<{
     model: string | null;
     effort: string | null;
+    harnessId?: string;
     disabled?: boolean;
     compact?: boolean;
+    lightText?: boolean;
     auxiliary?: boolean;
     stacked?: boolean;
     embedded?: boolean;
@@ -18,8 +20,10 @@ const props = withDefaults(
     modelAlign?: 'left' | 'right';
   }>(),
   {
+    harnessId: undefined,
     disabled: false,
     compact: false,
+    lightText: false,
     auxiliary: false,
     stacked: false,
     embedded: false,
@@ -35,8 +39,14 @@ const emit = defineEmits<{
 
 const settingsStore = useSettingsStore();
 
-const models = computed(() => settingsStore.availableModels);
-const hidden = computed(() => settingsStore.isModelHidden(props.model));
+const triggerStyle = computed(() =>
+  props.lightText
+    ? 'border-[var(--border-default)] text-[var(--composer-picker-text)]'
+    : 'border-[var(--border-default)] text-[var(--text-primary)]',
+);
+
+const models = computed(() => settingsStore.modelsFor(props.harnessId));
+const hidden = computed(() => !!props.model && !models.value.some((m) => m.id === props.model));
 
 const activeModelCap = computed(() => models.value.find((m) => m.id === props.model) ?? null);
 
@@ -135,7 +145,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             !stacked &&
               (activeModelCap && !activeModelCap.available
                 ? 'border-[var(--status-danger)] text-[var(--status-danger)]'
-                : 'border-[var(--border-default)] text-[var(--text-primary)]'),
+                : triggerStyle),
             stacked &&
               (activeModelCap && !activeModelCap.available
                 ? 'text-[var(--status-danger)]'
@@ -224,6 +234,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
 
     <span v-if="!stacked && !embedded" class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
 
+
     <!-- 思考强度选择（与 WebApp DropdownMenu 统一的纸感菜单） -->
     <Tooltip
       :text="activeModelCap && !activeModelCap.supports_effort ? effortDisabledReason : ''"
@@ -256,7 +267,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
               !stacked &&
                 (effortMismatch
                   ? 'border-[var(--status-warning)] font-medium text-[var(--status-warning)]'
-                  : 'border-[var(--border-default)] text-[var(--text-primary)]'),
+                  : triggerStyle),
               stacked &&
                 (effortMismatch
                   ? 'font-medium text-[var(--status-warning)]'

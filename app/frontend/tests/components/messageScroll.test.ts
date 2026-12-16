@@ -111,7 +111,8 @@ it('consumes a parent jump once, scrolls once on new turn, and never jumps to bo
       run_id: 'r-scroll-1',
       branch_id: 'parent',
       message_id: 'next',
-      question_version_id: 'qv-next',
+      pending_approval: null,
+      updated_at: new Date().toISOString(),
       answer_version_id: 'av-next',
       visible_status: 'running',
       seq: 1,
@@ -119,8 +120,8 @@ it('consumes a parent jump once, scrolls once on new turn, and never jumps to bo
       error: null,
       model: 'gpt-6-luna',
       effort: 'low',
-      search_enabled: false,
-      can_cancel: true,
+      status: 'running',
+      completed_version_id: null,
     });
     await flushPromises();
     resize();
@@ -133,7 +134,8 @@ it('consumes a parent jump once, scrolls once on new turn, and never jumps to bo
       run_id: 'r-scroll-1',
       branch_id: 'parent',
       message_id: 'next',
-      question_version_id: 'qv-next',
+      pending_approval: null,
+      updated_at: new Date().toISOString(),
       answer_version_id: 'av-next',
       visible_status: 'completed',
       seq: 2,
@@ -141,8 +143,8 @@ it('consumes a parent jump once, scrolls once on new turn, and never jumps to bo
       error: null,
       model: 'gpt-6-luna',
       effort: 'low',
-      search_enabled: false,
-      can_cancel: false,
+      status: 'completed',
+      completed_version_id: 'av-next',
     });
     await flushPromises();
     resize();

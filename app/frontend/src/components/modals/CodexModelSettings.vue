@@ -42,7 +42,7 @@ async function changeVisibility(id: string, event: Event) {
         @update:effort="save(settings.selectGlobalEffort($event))"
       />
       <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-        选定有效组合后自动保存，用于后续提问，不影响正在生成的回答。
+        保存后用于新建根节点和切换创建目标时的初始选择，已有节点保持各自的组合。
       </p>
     </div>
 
@@ -54,7 +54,7 @@ async function changeVisibility(id: string, event: Event) {
         </span>
       </legend>
       <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-        只有勾选的模型会出现在选择菜单中。隐藏默认模型前请先改选，标题辅助模型可在「模型与搜索」中更换。
+        勾选范围用于问答和标题，分支摘要可选全部模型。隐藏默认模型前请先改选，标题辅助模型可在「模型与搜索」中更换。
       </p>
       <div
         v-if="models.length"

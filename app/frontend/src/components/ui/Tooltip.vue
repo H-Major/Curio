@@ -4,7 +4,7 @@ import { clamp, cn } from '@/lib/utils';
 
 interface Props {
   text: string;
-  position?: 'top' | 'bottom' | 'right';
+  position?: 'top' | 'bottom' | 'right' | 'left';
   disabled?: boolean;
   class?: string;
 }
@@ -39,8 +39,11 @@ function updatePosition() {
   let left = rect.left;
   let top = rect.top;
 
-  if (props.position === 'right') {
-    left = rect.right + OFFSET_X;
+  if (props.position === 'right' || props.position === 'left') {
+    left =
+      props.position === 'left'
+        ? Math.max(VIEWPORT_PADDING, rect.left - tipWidth - OFFSET_X)
+        : rect.right + OFFSET_X;
     if (tipWidth > 0 && left + tipWidth > vw - VIEWPORT_PADDING) {
       left = Math.max(VIEWPORT_PADDING, vw - tipWidth - VIEWPORT_PADDING);
     }

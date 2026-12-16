@@ -59,7 +59,7 @@ export const useTreeStore = defineStore('tree', () => {
   function getAncestorPath(branchId: string): BranchNodeSummary[] {
     const path: BranchNodeSummary[] = [];
     const visited = new Set<string>();
-    let cur = branchesById.value[branchId] ?? null;
+    let cur: BranchNodeSummary | null = branchesById.value[branchId] ?? null;
     while (cur && !visited.has(cur.id)) {
       visited.add(cur.id);
       path.unshift(cur);
