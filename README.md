@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="96" height="96" />
   <h1>CurioTree · 好奇树</h1>
-  <p><strong>本地运行的非线性 AI 学习工具：一键划词，层层深度追问，脉络清晰。</strong></p>
+  <p><strong>本地运行的非线性 AI 工作台：一键划词，层层深度探索，脉络清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
     <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-green.svg" />

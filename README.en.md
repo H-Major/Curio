@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="96" height="96" />
   <h1>CurioTree</h1>
-  <p><strong>A local, branch-based AI learning app: select text in an answer to open a follow-up branch, and jump back to the source at any time.</strong></p>
+  <p><strong>A local-first, non-linear AI workspace: highlight to branch out, dive deeper, and never lose the thread.</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
     <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-green.svg" />
@@ -58,10 +58,10 @@ cd CurioTree
 
 Run the script for your OS (safe to re-run). Users in mainland China can use the `-cn` mirror variants for faster downloads:
 
-| Platform | Default | Mainland China mirror |
-| --- | --- | --- |
-| Linux / WSL2 | `./scripts/linux/setup.sh` | `./scripts/linux/setup-cn.sh` |
-| macOS | `./scripts/macos/setup.sh` | `./scripts/macos/setup-cn.sh` |
+| Platform             | Default                         | Mainland China mirror              |
+| -------------------- | ------------------------------- | ---------------------------------- |
+| Linux / WSL2         | `./scripts/linux/setup.sh`    | `./scripts/linux/setup-cn.sh`    |
+| macOS                | `./scripts/macos/setup.sh`    | `./scripts/macos/setup-cn.sh`    |
 | Windows (PowerShell) | `.\scripts\windows\setup.ps1` | `.\scripts\windows\setup-cn.ps1` |
 
 ### 2. Start and open the app
@@ -74,11 +74,11 @@ Run the script for your OS (safe to re-run). Users in mainland China can use the
 
 **Or use the command line** (default ports `8000` / `5173`; the next free ports are picked automatically if occupied):
 
-| Platform | Foreground | Silent background | Stop background services |
-| --- | --- | --- | --- |
-| Linux / WSL2 | `./scripts/linux/dev.sh` | `./scripts/linux/dev.sh --silent` | `./scripts/linux/stop.sh` |
-| macOS | `./scripts/macos/dev.sh` | `./scripts/macos/dev.sh --silent` | `./scripts/macos/stop.sh` |
-| Windows | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
+| Platform     | Foreground                    | Silent background                     | Stop background services       |
+| ------------ | ----------------------------- | ------------------------------------- | ------------------------------ |
+| Linux / WSL2 | `./scripts/linux/dev.sh`    | `./scripts/linux/dev.sh --silent`   | `./scripts/linux/stop.sh`    |
+| macOS        | `./scripts/macos/dev.sh`    | `./scripts/macos/dev.sh --silent`   | `./scripts/macos/stop.sh`    |
+| Windows      | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
 
 The terminal prints `Local:   http://127.0.0.1:5173/`; open it in your browser. In foreground mode, press `Ctrl+C` to stop.
 
@@ -105,12 +105,14 @@ If the browser does not open automatically, click "手动打开登录页" (Open 
 <summary><b>How do I use it from a phone or another computer on the same LAN?</b></summary>
 
 In foreground mode the terminal lists LAN addresses on the `Network:` line below `Local:`. Open one on another device. Codex sign-in must still be completed on the host computer. LAN access keeps the single-user model: every device that can reach the port shares the same learning records and settings, so use it only on trusted networks; you can turn "LAN access" off any time in Settings. On Windows, allow Node.js through the firewall on private networks if blocked. Under WSL2's default NAT the printed address is the VM's, so use the native Windows launcher for LAN access.
+
 </details>
 
 <details>
 <summary><b>Do I need to restart after editing code?</b></summary>
 
 The dev scripts watch Python files under `app/backend/src/`; the backend restarts on save while Vite keeps running. A reload briefly drops connections and may interrupt an answer being generated. After changing startup arguments, environment variables or dependencies, restart the script manually.
+
 </details>
 
 <details>
@@ -121,12 +123,14 @@ When the setup and launch scripts on Windows (including WSL2) detect that the OA
 ```powershell
 .\.local\windows\node\node.exe .\app\backend\node_modules\@openai\codex\bin\codex.js login
 ```
+
 </details>
 
 <details>
 <summary><b>Where is my data stored? Can I back it up?</b></summary>
 
 Data lives in the CurioTree user data directory resolved by `platformdirs`; set the `CURIOTREE_DATA` environment variable to use another local directory (never share one directory between multiple processes). Manual backup and restore are available in the app. Backups contain your private learning records, so keep them safe.
+
 </details>
 
 > [!NOTE]
@@ -136,14 +140,14 @@ Data lives in the CurioTree user data directory resolved by `platformdirs`; set 
 
 Most project documents are written in Chinese.
 
-| To learn about | Read |
-| --- | --- |
-| Product positioning and scope | [Product requirements](docs/产品设计/产品需求文档.md) |
-| Overall architecture | [System design](docs/系统设计/系统总体设计.md) |
-| Backend: startup, Codex integration, checks | [app/backend/README.md](app/backend/README.md) |
-| Frontend: mock mode, layout, commands | [app/frontend/README.md](app/frontend/README.md) |
-| Full documentation index | [docs/AGENTS.md](docs/AGENTS.md) |
-| Current progress and known issues | [Project status](docs/docs-for-agents/项目状态.md) |
+| To learn about                              | Read                                                 |
+| ------------------------------------------- | ---------------------------------------------------- |
+| Product positioning and scope               | [Product requirements](docs/产品设计/产品需求文档.md) |
+| Overall architecture                        | [System design](docs/系统设计/系统总体设计.md)        |
+| Backend: startup, Codex integration, checks | [app/backend/README.md](app/backend/README.md)        |
+| Frontend: mock mode, layout, commands       | [app/frontend/README.md](app/frontend/README.md)      |
+| Full documentation index                    | [docs/AGENTS.md](docs/AGENTS.md)                      |
+| Current progress and known issues           | [Project status](docs/docs-for-agents/项目状态.md)    |
 
 ## Tech Stack
 
