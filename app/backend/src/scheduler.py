@@ -175,17 +175,28 @@ class Scheduler:
     def budget(self, m):
         return min(self.cfg.budget, int(self.provider.windows.get(m, 258400) * 0.8))
 
-    async def submit(self, op, i, data, key):
-        if (
-            op in ("questions", "children", "regenerate", "retry")
-            and hasattr(self.provider, "needs_restart")
-            and (
-                self.provider.caps.get("connection_status") != "connected"
-                or self.provider.caps.get("auth_status") != "authenticated"
-            )
-        ):
+    async def maintain_credentials(self, *, reconnect=False):
+        async with self.gate:
+            if self.jobs or self.preparing or self.title_tasks or self.stopping:
+                return
             prefs = await self.db.read(preferences)
-            await self.provider.check(prefs)
+            caps = self.provider.caps
+            disconnected = (
+                caps["connection_status"] != "connected"
+                or caps["auth_status"] != "authenticated"
+            )
+            if (
+                self.provider.needs_restart(prefs)
+                or self.provider.rotation_due()
+                or (reconnect and disconnected)
+            ):
+                await self.provider.check(prefs)
+
+    async def submit(self, op, i, data, key):
+        if op in ("questions", "children", "regenerate", "retry") and hasattr(
+            self.provider, "rotation_due"
+        ):
+            await self.maintain_credentials(reconnect=True)
 
         async with self.gate, self.db.lock:
             require(not self.stopping, "BRANCH_BUSY")

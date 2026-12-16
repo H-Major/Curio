@@ -83,6 +83,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
     origins = {"http://" + host for host in hosts}
     local_origins = origins.copy()
     login = CodexLogin(cfg.codex_home)
+    if isinstance(provider, CodexAcpProvider):
+        provider.app_auth_file = login.home / "auth.json"
     lan_urls = [
         f"http://{address}:{cfg.frontend_port}" for address in cfg.lan_addresses
     ]
@@ -162,6 +164,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                     await asyncio.wait_for(refresh_requested.wait(), 60)
                 refresh_requested.clear()
                 if jobs.listeners and not jobs.stopping:
+                    if isinstance(provider, CodexAcpProvider) and login.state != "pending":
+                        await jobs.maintain_credentials()
                     await provider.refresh()
 
         async def expire_uploads():
@@ -804,6 +808,8 @@ def build(cfg=None, provider=None, *, session_cookie: str | None = None):
                 current_auth_mode = sync_provider_auth_file(saved_mode)
                 if saved_mode == "reuse" and current_auth_mode != "reuse":
                     await db.call(codex_auth_mode, "app")
+                if provider.rotation_due():
+                    require_idle()
                 if provider.needs_restart(prefs):
                     require_idle()
                     await invalidate_sessions()

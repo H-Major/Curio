@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import signal
 import tempfile
@@ -20,6 +21,13 @@ from acp.schema import (
 )
 
 from attachments import ToolEnv
+from credentials import (
+    auth_revision,
+    isolated_env,
+    refresh_account,
+    refresh_due,
+    snapshot,
+)
 from db import ROOT, Fault, Settings, require
 from providers import AgentProvider, capabilities, default_files_capability
 
@@ -41,8 +49,7 @@ def environment(home, search, codex, auth: Path):
     home.mkdir(mode=0o700)
     if auth.is_file():
         dst = home / "auth.json"
-        shutil.copyfile(auth, dst)
-        dst.chmod(0o400)
+        snapshot(auth, dst)
     (home / "config.toml").write_text(
         'sandbox_mode = "read-only"\napproval_policy = "on-request"\nproject_doc_max_bytes = 0\n'
     )
@@ -54,26 +61,8 @@ def environment(home, search, codex, auth: Path):
         "web_search": "live" if search else "disabled",
         "features": dict.fromkeys(FEATURES, False),
     }
-    allowed = {
-        "PATH",
-        "HOME",
-        "USER",
-        "LANG",
-        "SYSTEMROOT",
-        "SSL_CERT_FILE",
-        "NODE_EXTRA_CA_CERTS",
-    }
-    if os.name == "nt":
-        allowed.update(
-            ("TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "COMSPEC", "PATHEXT")
-        )
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k.lower().endswith("_proxy") or k.upper() in allowed
-    }
     return dict(
-        **env,
+        **isolated_env(),
         CODEX_HOME=str(home),
         CODEX_PATH=codex,
         CODEX_CONFIG=json.dumps(config),
@@ -209,6 +198,7 @@ class Client:
                 self.errors[session_id] = "SEARCH_UNAVAILABLE"
 
     async def start(self, prefs):
+        self.revision = auth_revision(self.provider.auth_file)
         self.tmp = tempfile.TemporaryDirectory(prefix="curiotree-")
         root = Path(self.tmp.name)
         self.cwd = root / "empty"
@@ -284,12 +274,18 @@ class Client:
                 self.tmp.cleanup()
 
 
-def auth_revision(auth_file: Path):
-    try:
-        stat = auth_file.stat()
-        return stat.st_mtime_ns, stat.st_size, stat.st_ino
-    except OSError:
-        return None
+def auth_rejected(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return bool(re.search(r"\b401\b", message)) or any(
+        marker in message
+        for marker in (
+            "authentication required",
+            "unauthorized",
+            "invalid_grant",
+            "refresh_token_reused",
+            "refresh_token_expired",
+        )
+    )
 
 
 class CodexAcpProvider(AgentProvider):
@@ -300,7 +296,11 @@ class CodexAcpProvider(AgentProvider):
         self.bindings = {}
         self.lock = asyncio.Lock()
         self.prefs = {}
-        self.auth_file = Settings().codex_home / "auth.json"
+        self.app_auth_file = Settings().codex_home / "auth.json"
+        self.auth_file = self.app_auth_file
+        self.rotation_lock = asyncio.Lock()
+        self.rotation_attempt = None
+        self.rotation_retry = None
         self.auth_revision = None
         self.quota_epoch = 0
         self.meters = {}
@@ -331,14 +331,53 @@ class CodexAcpProvider(AgentProvider):
             "codex", *(self.meters.get(key, (None,))[0] for key in ("PT5H", "P7D"))
         )
 
+    def rotation_due(self, *, force=False):
+        path = self.auth_file
+        if path != self.app_auth_file:
+            return False
+        revision = auth_revision(path)
+        if self.rotation_attempt:
+            previous, deadline = self.rotation_attempt
+            if previous == revision and asyncio.get_running_loop().time() < deadline:
+                return False
+        retry = self.rotation_retry and self.rotation_retry[0] == revision
+        return refresh_due(path, force=force or bool(retry))
+
+    async def rotate(self, revision, *, force=False):
+        async with self.rotation_lock:
+            path = self.auth_file
+            if revision != auth_revision(path):
+                return auth_revision(path) is not None
+            if not self.rotation_due(force=force):
+                return False
+            loop = asyncio.get_running_loop()
+            delay = 60
+            if self.rotation_retry and self.rotation_retry[0] == revision:
+                delay = max(60, min(3600, self.rotation_retry[1] * 2))
+            self.rotation_retry = None
+            try:
+                await refresh_account(path.parent)
+            except (OSError, ValueError, TimeoutError):
+                self.rotation_retry = (revision, delay)
+            current = auth_revision(path)
+            changed = current is not None and current != revision
+            if changed:
+                self.rotation_retry = None
+            self.rotation_attempt = (current, loop.time() + (60 if changed else delay))
+            return changed
+
     async def client(self, search):
         search_key = bool(search)
         async with self.lock:
             c = self.clients.get(search_key)
-            if c and c.proc.returncode is None:
+            if c and c.proc.returncode is None and c.revision == auth_revision(self.auth_file):
                 return c
             if c:
-                await c.close()
+                if c.callbacks:
+                    # Retire after the last concurrent answer has finished.
+                    self.clients.pop(search_key)
+                else:
+                    await c.close()
             c = Client(search_key, self)
             try:
                 await asyncio.wait_for(c.start(self.prefs), 15)
@@ -359,7 +398,10 @@ class CodexAcpProvider(AgentProvider):
                 await removed.close()
 
     def valid(self, sid):
-        return sid in self.bindings and self.bindings[sid][0].proc.returncode is None
+        if sid not in self.bindings:
+            return False
+        c = self.bindings[sid][0]
+        return c.proc.returncode is None and c.revision == auth_revision(self.auth_file)
 
     async def open(self, search, *, mcp_servers=None):
         search_key = bool(search)
@@ -386,6 +428,10 @@ class CodexAcpProvider(AgentProvider):
                 return s.session_id
             except Exception as exc:  # evict dead ACP client and retry once
                 last_exc = exc
+                if auth_rejected(exc):
+                    if attempt or not await self.rotate(c.revision, force=True):
+                        raise
+                    continue
                 await self._evict_client(search_key, c)
                 if attempt == 1:
                     raise
@@ -409,6 +455,8 @@ class CodexAcpProvider(AgentProvider):
         )
 
     async def check(self, prefs):
+        if self.rotation_due():
+            await self.rotate(auth_revision(self.auth_file))
         if self.needs_restart(prefs):
             await self.close()
         self.auth_revision = auth_revision(self.auth_file)
@@ -433,6 +481,8 @@ class CodexAcpProvider(AgentProvider):
                         break
                     await asyncio.sleep(0.1)
                 sid = await self.open(c.search)
+                c = self.bindings[sid][0]
+                self.auth_revision = c.revision
                 auth = (await c.conn.auth_status()).state
                 if auth == "unknown":
                     auth = c.auth
@@ -460,7 +510,9 @@ class CodexAcpProvider(AgentProvider):
                     model_files=model_files,
                 )
                 await self.refresh()
-        except Exception:  # noqa: BLE001 - sanitize all SDK and transport failures
+        except Exception as exc:  # noqa: BLE001 - sanitize SDK and transport failures
+            if auth_rejected(exc):
+                auth = "unauthenticated"
             self.caps = capabilities(
                 {},
                 None,
@@ -558,7 +610,10 @@ class CodexAcpProvider(AgentProvider):
                     self.publish_quota(data)
                 if len(self.meters) == 2:
                     self.next_refresh = loop.time() + 30
-            except Exception:  # noqa: BLE001 - transient transport failure; keep unexpired readings
+            except Exception as exc:  # noqa: BLE001 - retain unexpired readings
+                # Refresh outside the quota lock on the next idle pass.
+                if auth_rejected(exc) and self.auth_revision and not self.rotation_retry:
+                    self.rotation_retry = (self.auth_revision, 0)
                 return
 
     async def generate(
@@ -567,6 +622,7 @@ class CodexAcpProvider(AgentProvider):
         self.validate(model, effort)
         c, opts = self.bindings[sid]
         c.callbacks[sid] = (delta, usage, approve, model)
+        dispatched = False
         try:
             try:
                 opts = await self.switch(sid, option(opts, "model"), model)
@@ -591,6 +647,7 @@ class CodexAcpProvider(AgentProvider):
                         type="image", data=img["data"], mime_type=img["mime_type"]
                     )
                 )
+            dispatched = True
             res = await c.conn.prompt(session_id=sid, prompt=blocks)
             if sid in c.errors:
                 raise Fault(c.errors[sid], 503)
@@ -602,6 +659,14 @@ class CodexAcpProvider(AgentProvider):
         except Fault:
             raise
         except Exception as exc:  # noqa: BLE001 - sanitize all SDK and transport failures
+            if auth_rejected(exc):
+                if await self.rotate(c.revision, force=True):
+                    # Never replay a prompt once handed to the transport.
+                    code = "CODEX_UNREACHABLE" if dispatched else "SESSION_LOST"
+                    raise Fault(code, 503) from None
+                self.caps["auth_status"] = "unauthenticated"
+                self.caps["connection_status"] = "disconnected"
+                self.caps["connection_message"] = "请重新登录 Codex。"
             msg = str(exc).lower()
             code = c.errors.get(
                 sid,
@@ -614,6 +679,8 @@ class CodexAcpProvider(AgentProvider):
             raise Fault(code, 503) from None
         finally:
             c.callbacks.pop(sid, None)
+            if not c.callbacks and c not in self.clients.values():
+                await c.close()
             c.errors.pop(sid, None)
             c.searches = {k for k in c.searches if k[0] != sid}
 
