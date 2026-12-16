@@ -1,54 +1,151 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import Button from '@/components/ui/Button.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
+import { harnessLabel } from '@/lib/harnessLabel';
+import { GO_WARNING, historicalModel, sourceKey, sourceLabel } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
+import type { TitleConfig } from '@/types/api';
 
 const settings = useSettingsStore();
-const pending = ref<string | null>(null);
-const model = computed(() => pending.value ?? settings.globalSettings.auxiliary_model);
-watch(
-  () => settings.globalSettings,
-  () => {
-    pending.value = null;
-  },
+const saved = computed<TitleConfig | null>(() => {
+  const s = settings.globalSettings;
+  if (s.title_config) return s.title_config;
+  return s.auxiliary_model
+    ? { harness_id: settings.activeHarnessId, model: s.auxiliary_model, effort: s.auxiliary_effort }
+    : null;
+});
+const harness = ref('');
+const source = ref('');
+const model = ref<string | null>(null);
+const effort = ref<string | null>(null);
+const isOpenCode = computed(() => harness.value === 'opencode');
+const models = computed(() => settings.modelsFor(harness.value));
+const sources = computed(() =>
+  Array.from(new Map(models.value.map((m) => [sourceKey(m), sourceLabel(m)]))),
+);
+const selected = computed(() => models.value.find((m) => m.id === model.value));
+const valid = computed(() => {
+  const cap = selected.value;
+  return (
+    cap?.available &&
+    (!isOpenCode.value || (source.value && sourceKey(cap) === source.value)) &&
+    (!cap.supports_effort || cap.efforts.some((e) => e.value === effort.value))
+  );
+});
+const active = computed(
+  () =>
+    saved.value &&
+    settings.modelsFor(saved.value.harness_id).find((m) => m.id === saved.value?.model),
 );
 
-async function save(id: string | null, effort: string | null) {
-  try {
-    await settings.patchGlobalSettings({ auxiliary_model: id, auxiliary_effort: effort });
-  } catch (err) {
-    pending.value = null;
-    pushToast(err instanceof Error ? err.message : '辅助模型设置保存失败', { variant: 'danger' });
-  }
+function selectModel(id = '') {
+  model.value = id || null;
+  effort.value = null;
 }
 
-function selectModel(id: string) {
-  const cap = settings.getModelCapabilityById(id);
-  const effort = settings.globalSettings.auxiliary_effort;
-  if (cap?.supports_effort && !cap.efforts.some((e) => e.value === effort)) {
-    pending.value = id;
-    return;
+function restore() {
+  harness.value = saved.value?.harness_id ?? settings.activeHarnessId;
+  source.value =
+    isOpenCode.value && saved.value
+      ? [saved.value.connection_id, saved.value.source].join(':')
+      : '';
+  model.value = saved.value?.model ?? null;
+  effort.value = saved.value?.effort ?? null;
+}
+watch(saved, restore, { immediate: true });
+
+async function save(clear = false) {
+  if (!clear && (!valid.value || !selected.value)) return;
+  const cap = selected.value;
+  const config: TitleConfig | null =
+    clear || !cap
+      ? null
+      : {
+          harness_id: harness.value,
+          model: cap.id,
+          effort: effort.value,
+          ...(isOpenCode.value ? { source: cap.source, connection_id: cap.connection_id } : {}),
+        };
+  try {
+    await settings.patchGlobalSettings({ title_config: config });
+    restore();
+    pushToast(config ? '已保存标题辅助' : '已清空标题辅助', { variant: 'success' });
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '标题辅助保存失败', { variant: 'danger' });
   }
-  return save(id || null, cap?.supports_effort ? effort : null);
 }
 </script>
 
 <template>
-  <div class="space-y-2">
-    <h3 class="text-sm font-semibold text-[var(--text-primary)]">辅助模型与思考强度</h3>
-    <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-      请选用轻量、低消耗的模型，建议搭配较低的思考强度。辅助模型会根据节点首问在后台生成约 10 字的关键词标题。未设置时保留原有标题或选文摘要。
+  <section class="space-y-2 text-xs">
+    <h3 class="text-sm font-semibold text-[var(--text-primary)]">标题辅助</h3>
+    <p class="leading-relaxed text-[var(--text-secondary)]">
+      保存后，后台会将节点首问发给所选模型生成约 10
+      字的标题，可能额外计费。建议使用轻量模型。未设置或调用失败时保留原名。
     </p>
-    <div class="pt-1">
+    <p v-if="saved && !active?.available" class="text-[var(--status-warning)]">
+      {{ historicalModel(saved.model) }} 不可用，已暂停自动命名。请重新连接或改选。
+    </p>
+    <p v-else class="text-[var(--text-muted)]">
+      当前{{ saved ? '使用 ' + harnessLabel(saved.harness_id) + ' · ' + active?.label : '未设置' }}
+    </p>
+    <div class="flex flex-wrap items-center gap-2">
+      <select
+        v-model="harness"
+        aria-label="标题 Harness"
+        class="rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
+        @change="
+          source = '';
+          selectModel();
+        "
+      >
+        <option v-for="id in settings.configuredHarnessIds" :key="id" :value="id">
+          {{ harnessLabel(id) }}
+        </option>
+      </select>
+      <select
+        v-if="isOpenCode"
+        v-model="source"
+        aria-label="标题来源"
+        class="max-w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
+        @change="selectModel()"
+      >
+        <option value="">选择来源</option>
+        <option v-for="[id, label] in sources" :key="id" :value="id">{{ label }}</option>
+      </select>
       <ModelEffortPicker
         auxiliary
+        :harness-id="harness"
+        :source="isOpenCode ? source : undefined"
         :model="model"
-        :effort="pending ? null : settings.globalSettings.auxiliary_effort"
-        :disabled="settings.isSavingSettings"
+        :effort="effort"
+        :disabled="settings.isSavingSettings || (isOpenCode && !source)"
         @update:model="selectModel"
-        @update:effort="save(model, $event)"
+        @update:effort="effort = $event"
       />
     </div>
-  </div>
+    <p v-if="isOpenCode && !sources.length" class="text-[var(--text-secondary)]">
+      请先在 OpenCode 设置中连接服务并勾选要展示的模型。
+    </p>
+    <p v-if="selected?.source === 'go'" class="text-[var(--status-warning)]">{{ GO_WARNING }}</p>
+    <div class="flex gap-2">
+      <Button
+        data-testid="save-title-assistant"
+        size="xs"
+        :disabled="!valid || settings.isSavingSettings"
+        @click="save()"
+        >保存标题辅助</Button
+      >
+      <Button
+        v-if="saved"
+        size="xs"
+        variant="ghost"
+        :disabled="settings.isSavingSettings"
+        @click="save(true)"
+        >清空</Button
+      >
+    </div>
+  </section>
 </template>

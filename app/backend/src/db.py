@@ -95,6 +95,16 @@ def migrate(path):
 
 # Per HTTP request. Background jobs get a fresh context and check their own run IDs.
 access_check: ContextVar[Callable | None] = ContextVar("access_check", default=None)
+remote_request: ContextVar[bool] = ContextVar("remote_request", default=False)
+
+
+def execution_context():
+    """Background work inherits only the actual originating device, not DB guards."""
+    from contextvars import Context
+
+    ctx = Context()
+    ctx.run(remote_request.set, remote_request.get())
+    return ctx
 
 
 class Query:

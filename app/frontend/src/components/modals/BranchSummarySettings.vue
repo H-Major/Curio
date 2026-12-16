@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useSettingsStore } from '@/stores';
+import { harnessLabel } from '@/lib/harnessLabel';
+import { historicalModel, modelDetails } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 const settings = useSettingsStore();
 const current = computed(() => settings.globalSettings.branch_summary);
+const currentModel = computed(() =>
+  settings.harness(current.value?.harness_id)?.models.find((m) => m.id === current.value?.model),
+);
 const harness = ref(current.value?.harness_id ?? settings.activeHarnessId);
 async function update(model: string) {
   try {
@@ -28,8 +33,8 @@ async function update(model: string) {
         aria-label="摘要 Harness"
         class="rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
       >
-        <option v-for="id in settings.availableHarnessIds" :key="id" :value="id">
-          {{ id === 'codex' ? 'Codex' : id }}
+        <option v-for="id in settings.configuredHarnessIds" :key="id" :value="id">
+          {{ harnessLabel(id) }}
         </option>
       </select>
       <select
@@ -46,13 +51,16 @@ async function update(model: string) {
           :value="model.id"
           :disabled="!model.available"
         >
-          {{ model.label }}
+          {{ model.label }}{{ model.native_id ? ' · ' + modelDetails(model) : '' }}
         </option>
       </select>
       <button v-if="current" class="text-xs" @click="update('')">清空</button>
     </div>
-    <p v-if="current && current.harness_id !== harness" class="text-xs">
-      选择模型后保存，当前仍使用 {{ current.harness_id }} · {{ current.model }}
+    <p v-if="current && !currentModel?.available" class="text-xs text-[var(--status-warning)]">
+      原摘要模型 {{ historicalModel(current.model) }} 不可用。请重新连接或改选模型。
+    </p>
+    <p v-else-if="current && current.harness_id !== harness" class="text-xs">
+      选择模型后保存，当前仍使用 {{ harnessLabel(current.harness_id) }} · {{ currentModel?.label }}
     </p>
   </section>
 </template>

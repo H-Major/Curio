@@ -24,6 +24,7 @@ import catalog
 import contracts as c
 import drafts
 import lifecycle
+import model_settings
 import preview
 import project_export
 import records
@@ -35,7 +36,17 @@ from attachments import (
 )
 from codex import CodexAcpProvider, auth_revision
 from commands import recover
-from db import ROOT, Database, Fault, Settings, access_check, migrate, require, uid
+from db import (
+    ROOT,
+    Database,
+    Fault,
+    Settings,
+    access_check,
+    migrate,
+    remote_request,
+    require,
+    uid,
+)
 from login import (
     CodexLogin,
     has_valid_host_credentials,
@@ -43,6 +54,8 @@ from login import (
     initialize_credentials,
 )
 from maintenance import Backups, codex_auth_mode, preferences
+from opencode import routes as opencode_routes
+from opencode.provider import OpenCodeAcpProvider
 from providers import FakeAgentProvider
 from reader_broker import ReaderBroker
 from scheduler import Scheduler
@@ -86,6 +99,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if cfg.provider == "fake"
         else CodexAcpProvider(tool_env)
     )
+    oc = next((p for p in adapters if p.harness_id == "opencode"), None)
+    if oc is None:
+        oc = OpenCodeAcpProvider(cfg.data)
+        adapters = (*adapters, oc)
     jobs = Scheduler(
         db, provider, adapters=adapters, store=store, broker=broker, tool_env=tool_env
     )
@@ -264,7 +281,13 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     )
 
     def is_remote_request(req) -> bool:
-        return req.headers.get("x-curio-remote", "0") != "0"
+        return (
+            req.headers.get("x-curio-remote", "0") != "0"
+            or req.headers.get("origin") not in (None, *local_origins)
+            or not req.client
+            or req.client.host
+            not in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "testclient")
+        )
 
     def allowed_origins() -> set[str]:
         return origins if lan_access_enabled else local_origins
@@ -327,6 +350,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             if req.url.path.startswith("/api/v1/")
             else None
         )
+        origin_token = remote_request.set(is_remote_request(req))
         token = access_check.set(check)
         try:
             if check and req.method not in ("GET", "HEAD"):
@@ -338,6 +362,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             return failure("UNKNOWN_ERROR", 500)
         finally:
             access_check.reset(token)
+            remote_request.reset(origin_token)
         if bootstrap:
             response.set_cookie("curio", cookie, httponly=True, samesite="strict")
         if _is_attachment_content_path(req.url.path) and response.status_code == 200:
@@ -389,6 +414,20 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         )
 
     catalog.register(router, jobs, wake)
+    if isinstance(oc, OpenCodeAcpProvider):
+        oc.lan_allowed = lambda: lan_access_enabled
+        # Same-origin browser GETs may omit Origin. Mutations always require
+        # an explicit local Origin in addition to the authenticated session.
+        opencode_routes.register(
+            router,
+            jobs,
+            oc,
+            lambda request: (
+                not is_remote_request(request)
+                if request.method == "GET"
+                else is_local_origin_request(request)
+            ),
+        )
 
     @router.patch("/branches/{id}/preferences", response_model=c.NodePreference)
     async def preference(id: str, body: c.NodePreference):
@@ -415,7 +454,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 "preference_revision": revision,
             }
 
-        return await db.call(update)
+        result = await db.call(update)
+        if "opencode" in jobs.pools and id in jobs.pools["opencode"].context:
+            jobs.pools["opencode"].select(id, body.model)
+        return result
 
     @router.get("/trees/{id}", response_model=c.TreeDetail)
     async def tree(id: str):
@@ -742,61 +784,13 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     @router.patch("/settings", response_model=c.GlobalSettings)
     async def patch(body: c.Patch, request: Request):
         patch_data = body.model_dump(exclude_unset=True)
-        if "lan_access_enabled" in patch_data:
+        if "lan_access_enabled" in patch_data or "opencode" in patch_data.get(
+            "harness_preferences", {}
+        ):
             require(is_local_origin_request(request), "PERMISSION_DENIED", 403)
 
         def update(d):
-            if "hidden_models" in patch_data:
-                patch_data["hidden_models"] = list(
-                    dict.fromkeys(patch_data["hidden_models"])
-                )
-            if "harness_preferences" in patch_data:
-                current = preferences(d)["harness_preferences"]
-                for h, value in patch_data["harness_preferences"].items():
-                    target = jobs.resolve(h)
-                    target.validate(value["model"], value["effort"])
-                    require(
-                        value["model"] not in value["hidden_models"],
-                        "MODEL_VISIBILITY_CONFLICT",
-                        422,
-                    )
-                    if target is provider:
-                        patch_data.update(value)
-                patch_data["harness_preferences"] = (
-                    current | patch_data["harness_preferences"]
-                )
-            if config := patch_data.get("branch_summary"):
-                target = jobs.resolve(config["harness_id"])
-                require(
-                    any(
-                        m["id"] == config["model"] and m["available"]
-                        for m in target.caps["models"]
-                    ),
-                    "SUMMARY_UNAVAILABLE",
-                    422,
-                )
-            merged = preferences(d) | patch_data
-            if {"hidden_models", "model", "auxiliary_model"} & patch_data.keys():
-                default = merged["model"] or provider.caps.get("default_model")
-                require(
-                    default not in merged["hidden_models"]
-                    and merged["auxiliary_model"] not in merged["hidden_models"],
-                    "MODEL_VISIBILITY_CONFLICT",
-                    422,
-                )
-            if {"auxiliary_model", "auxiliary_effort"} & patch_data.keys():
-                if merged["auxiliary_model"] is None:
-                    require(
-                        merged["auxiliary_effort"] is None, "UNSUPPORTED_EFFORT", 422
-                    )
-                else:
-                    provider.validate(
-                        merged["auxiliary_model"], merged["auxiliary_effort"]
-                    )
-            if {"model", "effort"} & patch_data.keys() and (
-                merged["model"] is not None or merged["effort"] is not None
-            ):
-                provider.validate(merged["model"], merged["effort"])
+            model_settings.update_models(jobs, preferences(d), patch_data)
             for key in ("codex_path", "acp_adapter_path"):
                 if patch_data.get(key):
                     require(
@@ -825,12 +819,19 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             and host_probe_cache[0] == auth_revision(host_auth_file())
         ):
             host_available = host_probe_cache[3]
+        harnesses = []
+        for h, adapter in jobs.providers.items():
+            caps = dict(adapter.caps, harness_id=h)
+            if h == "opencode" and remote_request.get():
+                caps["models"] = [
+                    dict(m, available=m["available"] and m.get("lan_enabled", False))
+                    for m in caps["models"]
+                ]
+            harnesses.append(caps)
         return {
             **provider.caps,
             "harness_id": provider.harness_id,
-            "harnesses": [
-                dict(p.caps, harness_id=h) for h, p in jobs.providers.items()
-            ],
+            "harnesses": harnesses,
             "lan_urls": lan_urls,
             "auth_mode": current_auth_mode,
             "host_login_available": host_available,
@@ -973,7 +974,11 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                     await invalidate_sessions()
             await asyncio.gather(
                 probe(provider, prefs),
-                *(probe(p, prefs) for p in adapters if not jobs.busy(p.harness_id)),
+                *(
+                    probe(p, prefs)
+                    for p in adapters
+                    if p is not oc and not jobs.busy(p.harness_id)
+                ),
             )
             if isinstance(provider, CodexAcpProvider):
                 if (
@@ -998,7 +1003,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             h = await db.read(lambda d: d.get("branches", id)["harness_id"])
             if h in jobs.providers:
                 await jobs.providers[h].refresh()
-        return await db.read(jobs.usage, id)
+        snapshot = await db.read(jobs.usage, id)
+        if remote_request.get() and isinstance(oc, OpenCodeAcpProvider):
+            return oc.remote_usage(snapshot)
+        return snapshot
 
     async def protected_read(fn, *args, on_cancel=None):
         async with jobs.gate:
@@ -1109,6 +1117,12 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             while event := await q.get():
                 if "branch_id" in event and event["branch_id"] not in ids:
                     continue
+                if (
+                    is_remote_ws
+                    and "quota" in event
+                    and isinstance(oc, OpenCodeAcpProvider)
+                ):
+                    event = oc.remote_usage(event)
                 await ws.send_json(
                     c.server_events.validate_python(event).model_dump(
                         exclude_unset=True

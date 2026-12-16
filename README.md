@@ -4,7 +4,7 @@
   <p><strong>本地运行的非线性 AI 工作台：划词即开分支，多线并行深入，脉络始终清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.4-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.5-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -28,7 +28,7 @@
 
 调研陌生领域、拆解技术方案、排查代码问题、推敲长文写作……向 AI 提出的复杂问题，回答里总会牵出新的子问题和线索。真实的思考过程天然是**发散的树**，而普通聊天界面只给你一条越拉越长的线：旁支一多，主线就被淹没。
 
-CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就能为它单独开一个分支深入；分支之间上下文相互隔离，多条思路可以并行推进，也能随时一键跳回原文位置。配合项目管理、文件附件与多模型配置，它适合作为研究、学习、开发、写作等各类知识工作的日常 AI 工作台。数据全部保存在本机，单用户使用，无需注册账号。
+CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就能为它单独开一个分支深入；分支之间上下文相互隔离，多条思路可以并行推进，也能随时一键跳回原文位置。配合项目管理、文件附件与多模型配置，它适合作为研究、学习、开发、写作等各类知识工作的日常 AI 工作台。对话库保存在本机，CurioTree 本身无需注册。使用远程模型时，本次问题和所需的历史、引用或摘要会发送给你选择的服务。
 
 ## 功能特性
 
@@ -50,11 +50,11 @@ CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.2.5** | 2026-12-17 | 接入 OpenCode，可按连接配置模型、授权与额度；产品定位调整为通用 AI 工作台。 |
 | **v0.2.4** | 2026-12-16 | 一个项目可管理多棵对话树，支持跨项目移动、归档和撤销。导出范围从单棵树改为整个项目。 |
 | **v0.2.3** | 2026-12-16 | 每个节点固定使用创建时选择的 Harness。新分支预选父节点配置，模型和思考强度可单独调整。 |
 | **v0.2.2** | 2026-12-15 | 支持从富文本中精确划词开分支，在设置中登录或退出 Codex。修复 PDF 预览和 Mermaid 图表样式问题。 |
 | **v0.2.1** | 2026-12-14 | 提问时可添加文件附件，也可设置回答详略度。 |
-| **v0.2.0** | 2026-12-14 | 划词后可在选区旁直接输入分支问题，浮层随屏幕空间调整位置。 |
 
 [查看完整版本更新与升级说明](CHANGELOG.md)
 
@@ -62,7 +62,7 @@ CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就
 
 ### 前置要求
 
-- 一个可用的 **Codex** 账号（或使用离线模拟模式体验界面，无需账号）。
+- 使用 **Codex** 需要可用账号。Linux / WSL2 也可选择 **OpenCode**。只体验界面可使用 Fake。
 - 能联网下载依赖。其余工具（`uv`、Node.js、`pnpm`、Python 3.12、Codex ACP 适配器）由配置脚本自动补齐到仓库的 `.local/` 目录，无需 `sudo`，不修改全局环境。
 - Linux / WSL2 需 Bash 4.3+、`curl`、`tar`、`gzip`、`sha256sum`、`setsid`。
 
@@ -100,11 +100,13 @@ cd CurioTree
 启动后终端会打印 `Local:   http://127.0.0.1:5173/`，在浏览器中打开即可。前台模式按 `Ctrl+C` 停止。
 
 > [!TIP]
-> 只想先看看界面？追加 `--provider fake`（Windows 为 `-Provider fake`）即可使用离线模拟服务，不发送任何远程请求。
+> 只想先看看界面？追加 `--provider fake`（Windows 为 `-Provider fake`）即可用 Fake 模拟主服务。已单独启用的 OpenCode 仍可联网。
 
-### 3. 登录 Codex
+### 3. 选择问答服务
 
-首次使用时，在**运行服务的电脑**上打开 Local 地址，点击「登录 Codex」并按浏览器提示完成授权，页面会自动检测连接。随后在侧栏确认模型与思考强度，即可提出第一个问题。
+#### 使用 Codex
+
+首次使用时，在**运行服务的电脑**上打开 Local 地址，点击「登录 Codex」并按浏览器提示完成授权，页面会自动检测连接。随后新建对话树，在输入框确认模型与思考强度，即可提出第一个问题。
 
 若本机已有有效的 `~/.codex/auth.json`，页面会询问你：
 
@@ -113,12 +115,22 @@ cd CurioTree
 
 浏览器未自动打开时，可点击「手动打开登录页」；回调端口不可用时会自动切换为设备授权，展示一次性授权码与「复制授权码并打开登录页」入口。如需退出，在「设置 → Harness 设置 → Codex → 退出登录」，仅影响 CurioTree，重启后保持退出状态。
 
+#### 使用 OpenCode
+
+目前支持在 Linux / WSL2 运行后端，需安装 `bubblewrap` 并允许创建隔离环境。原生 Windows 和 macOS 暂不开放此通路。
+
+1. 在运行服务的电脑上打开 Local 地址，进入**设置 → Harness 设置 → OpenCode**。检测不到程序时可一键安装到应用目录，也可指定可信的 OpenCode 2.x 独立程序绝对路径。
+2. 选择免费试用、连接 OpenCode 账户（设备授权或工作区 Key），或添加供应商。可以按名称或 ID 搜索国内外供应商，也可填写可信的 OpenAI 兼容服务地址。凭据由应用专属的 OpenCode 环境保存，与个人 CLI 分开。
+3. 在「问答模型」中选定来源，点击「设为默认」，按需选择思考强度。新建对话树时选择 OpenCode。其他模型可手动勾选展示。标题辅助和分支摘要需要分别配置。
+
+免费额度有限，避免提交敏感内容。Go 超限后可能扣工作区余额，取决于 Console 的 `Use balance` 设置。Zen 按工作区余额计费，直连模型按供应商规则计费。检测到模型不代表已有权限。OpenCode 当前仅支持文本问答，搜索和附件暂未开放。详见[接入与设置](docs/系统设计/专题设计/OpenCode接入与设置.md)。
+
 ## 常见问题
 
 <details>
 <summary><b>如何在手机或同一局域网的其他电脑上使用？</b></summary>
 
-前台启动时，终端会在 `Local:` 下一行以 `Network:` 列出局域网地址，在其他设备上打开即可。登录 Codex 仍需在服务所在电脑完成。局域网访问沿用单用户模式，同一网络中能访问该端口的设备共享对话记录和设置，请仅在可信网络使用，并可在「设置」中随时关闭「局域网访问」。Windows 防火墙拦截时，请允许 Node.js 通过专用网络；WSL2 默认 NAT 下打印的是虚拟机地址，局域网访问请使用 Windows 原生启动器。
+前台启动时，终端会在 `Local:` 下一行以 `Network:` 列出局域网地址，在其他设备上打开即可。登录 Codex 和管理 OpenCode 连接仍需在服务所在电脑完成。OpenCode 默认只允许本机调用，需要逐条连接开启「允许局域网使用」。局域网访问沿用单用户模式，同一网络中能访问该端口的设备共享对话记录和设置，请仅在可信网络使用，并可在「设置」中随时关闭「局域网访问」。Windows 防火墙拦截时，请允许 Node.js 通过专用网络；WSL2 默认 NAT 下打印的是虚拟机地址，局域网访问请使用 Windows 原生启动器。
 
 </details>
 
@@ -156,7 +168,7 @@ cd CurioTree
 | ---------------------------- | ----------------------------------------------- |
 | 产品定位与功能范围           | [产品需求文档](docs/产品设计/产品需求文档.md)    |
 | 系统整体架构                 | [系统总体设计](docs/系统设计/系统总体设计.md)    |
-| 后端：启动、Codex 接入、验证 | [app/backend/README.md](app/backend/README.md)   |
+| 后端启动、问答服务接入和验证 | [app/backend/README.md](app/backend/README.md)   |
 | 前端：Mock 模式、目录与命令  | [app/frontend/README.md](app/frontend/README.md) |
 | 全部文档导航                 | [docs/AGENTS.md](docs/AGENTS.md)                 |
 | 当前进展与已知问题           | [项目状态](docs/docs-for-agents/项目状态.md)     |
@@ -165,7 +177,7 @@ cd CurioTree
 
 - **前端**：Vue 3、TypeScript、Pinia、Vue Router、Tailwind CSS v4、shadcn-vue、Vite
 - **后端**：Python 3.12、FastAPI、SQLAlchemy、Alembic、SQLite
-- **AI 接入**：Codex（通过 ACP 适配器），并提供离线 Fake 模拟 Provider
+- **AI 接入**：Codex 和 OpenCode（ACP），并提供离线 Fake 模拟 Provider
 
 ## 参与贡献
 

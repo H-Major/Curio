@@ -1,3 +1,4 @@
+import type { OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 import type {
   CatalogCommand,
   CatalogConditions,
@@ -74,6 +75,7 @@ export interface LoginStatus {
 }
 
 export interface CurioApiClient {
+  opencode(command: OpenCodeCommand): Promise<OpenCodeState>;
   codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus>;
   reuseHostLogin(): Promise<CapabilitiesResponse>;
   setLibrary(id: string): void;
@@ -431,6 +433,33 @@ export class RealHttpClient implements CurioApiClient {
 
   patchSettings(req: PatchGlobalSettingsRequest): Promise<GlobalSettings> {
     return this.request(() => this.http.patch('/settings', req));
+  }
+
+  opencode(cmd: OpenCodeCommand): Promise<OpenCodeState> {
+    const base = '/connection/opencode';
+    const timeout = cmd.action === 'install' ? 0 : 120_000;
+    switch (cmd.action) {
+      case 'status':
+        return this.request(() => this.http.get(base, { timeout }));
+      case 'check':
+      case 'install':
+        return this.request(() => this.http.post(base + '/' + cmd.action, {}, { timeout }));
+      case 'program':
+        return this.request(() => this.http.patch(base + '/program', cmd.data, { timeout }));
+      case 'login':
+      case 'connect':
+        return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout }));
+      case 'cancel':
+        return this.request(() => this.http.delete(base + '/login', { timeout }));
+      case 'share':
+        return this.request(() =>
+          this.http.patch(base + '/connections/' + encodeURIComponent(cmd.id), { enabled: cmd.enabled }),
+        );
+      case 'disconnect':
+        return this.request(() =>
+          this.http.delete(base + '/connections/' + encodeURIComponent(cmd.id), { timeout }),
+        );
+    }
   }
 
   getCapabilities(): Promise<CapabilitiesResponse> {

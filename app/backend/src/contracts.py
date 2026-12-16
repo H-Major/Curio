@@ -19,6 +19,7 @@ class UsageFields(Contract):
     context: bool
     five_hour: bool
     week: bool
+    monthly: bool = False
 
 
 class Combo(Contract):
@@ -30,8 +31,17 @@ class NodePreference(Combo):
     preference_revision: int
 
 
-class Defaults(Combo):
-    hidden_models: list[str]
+class Defaults(Contract):
+    model: str | None
+    effort: str | None
+    hidden_models: list[str] = Field(default_factory=list)
+    visible_models: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class TitleConfig(Combo):
+    harness_id: str
+    source: str | None = None
+    connection_id: str | None = None
 
 
 class SummaryConfig(Contract):
@@ -53,6 +63,7 @@ class HarnessOverride(Contract):
 
 
 class Patch(Contract):
+    title_config: TitleConfig | None = None
     branch_summary: SummaryConfig | None = None
     harness_preferences: dict[str, Defaults] = Field(default_factory=dict)
     hidden_models: list[Annotated[str, Field(min_length=1)]] = Field(
@@ -557,6 +568,7 @@ class ApprovalReplyResponse(Contract):
 
 
 class GlobalSettings(Contract):
+    title_config: TitleConfig | None = None
     branch_summary: SummaryConfig | None = None
     harness_preferences: dict[str, Defaults]
     last_root_harness_id: str | None
@@ -603,6 +615,15 @@ class ModelCapability(Contract):
     effort_disabled_reason: str | None = None
     available: bool
     files: ModelFilesCapability | None = None
+    connection_id: str | None = None
+    connection_label: str | None = None
+    source: str | None = None
+    native_id: str | None = None
+    billing: str | None = None
+    pool_id: str | None = None
+    supported_usage_fields: UsageFields | None = None
+    context_window: int | None = None
+    lan_enabled: bool = False
 
 
 class LoginStatus(Contract):
@@ -613,6 +634,7 @@ class LoginStatus(Contract):
 
 class HarnessCapabilities(Contract):
     harness_id: str
+    search_available: bool = True
     supports_logout: bool = False
     connection_status: Literal["connected", "disconnected", "error"]
     connection_message: str | None
@@ -645,6 +667,9 @@ class QuotaUsage(Contract):
     seq: int
     five_hour_percent: float | None
     week_percent: float | None
+    monthly_percent: float | None = None
+    resets_at: dict[str, int] = Field(default_factory=dict)
+    expires_at: dict[str, int] = Field(default_factory=dict)
 
 
 class UsageSnapshot(Contract):

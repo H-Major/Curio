@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FREE_WARNING, GO_WARNING } from '@/lib/opencode';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   AlertTriangle,
@@ -121,12 +122,10 @@ const effortMismatch = computed(() => {
   return !cap.efforts.some((e) => e.value === drawer.value.effort);
 });
 
-const modelUnavailable = computed(() => {
-  const cap = settingsStore
-    .modelsFor(drawer.value.harnessId)
-    .find((m) => m.id === drawer.value.model);
-  return !cap?.available;
-});
+const selectedModel = computed(() => settingsStore
+  .modelsFor(drawer.value.harnessId)
+  .find((m) => m.id === drawer.value.model));
+const modelUnavailable = computed(() => !selectedModel.value?.available);
 
 const hasMissingFocus = computed(() =>
   hasMissingAttachmentInMaterials(
@@ -144,6 +143,11 @@ const sendGate = computed(() =>
       availability: u.attachment?.availability,
     })),
     hasMissingFocus: hasMissingFocus.value,
+    filesBlockedMessage:
+      drawer.value.harnessId === 'opencode' &&
+      (inheritedMaterials.value.length || drawer.value.uploads.length || drawer.value.focusAttachmentIds.length)
+        ? 'OpenCode 当前只支持文本。此分支含有附件，请改选支持附件的服务，或移除本次新增的附件。'
+        : undefined,
     isStale: isStale.value,
     isPreparing: isPreparing.value,
     isModelBlocked: effortMismatch.value || modelUnavailable.value,
@@ -830,6 +834,12 @@ defineExpose({
                   @update:model-value="branchStore.setChildDrawerVerbosity($event)"
                 />
               </div>
+              <p v-if="sendGate.reasonCode === 'FILES_UNSUPPORTED'" role="alert" class="text-xs leading-relaxed text-[var(--status-warning)]">
+                {{ sendGate.message }}
+              </p>
+              <p v-if="selectedModel?.source === 'go' || selectedModel?.source === 'free'" class="text-xs leading-relaxed text-[var(--status-warning)]">
+                {{ selectedModel.source === 'go' ? GO_WARNING : FREE_WARNING }}
+              </p>
             </div>
           </div>
         </AttachmentDropZone>

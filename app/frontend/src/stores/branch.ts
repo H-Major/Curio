@@ -93,6 +93,11 @@ export interface JumpHighlightTarget {
   targetPane?: JumpTargetPane;
 }
 
+function needsModelRecovery(code: ApiErrorCode): boolean {
+  return ['MODEL_UNAVAILABLE', 'UNSUPPORTED_EFFORT', 'OPENCODE_CHANGED', 'OPENCODE_AUTH',
+    'OPENCODE_ACCESS', 'OPENCODE_UNAVAILABLE', 'OPENCODE_EMPTY'].includes(code);
+}
+
 export interface ModelRecoveryBanner {
   branchId: string;
   code: ApiErrorCode;
@@ -1788,7 +1793,7 @@ export const useBranchStore = defineStore('branch', () => {
               true,
             );
           }
-        } else if (apiErr.code === 'MODEL_UNAVAILABLE' || apiErr.code === 'UNSUPPORTED_EFFORT') {
+        } else if (needsModelRecovery(apiErr.code)) {
           modelRecoveryBanner.value = {
             branchId,
             code: apiErr.code,
@@ -1845,7 +1850,7 @@ export const useBranchStore = defineStore('branch', () => {
             silent: true,
             setCurrent: branchId === currentBranchId.value,
           });
-        } else if (apiErr.code === 'MODEL_UNAVAILABLE' || apiErr.code === 'UNSUPPORTED_EFFORT') {
+        } else if (needsModelRecovery(apiErr.code)) {
           modelRecoveryBanner.value = {
             branchId,
             code: apiErr.code,
@@ -1869,7 +1874,7 @@ export const useBranchStore = defineStore('branch', () => {
       const apiErr = err instanceof ApiError ? err : null;
       if (apiErr) {
         branchActionError.value[branchId] = apiErr.toPayload();
-        if (apiErr.code === 'MODEL_UNAVAILABLE' || apiErr.code === 'UNSUPPORTED_EFFORT') {
+        if (needsModelRecovery(apiErr.code)) {
           modelRecoveryBanner.value = {
             branchId,
             code: apiErr.code,
@@ -2366,7 +2371,7 @@ export const useBranchStore = defineStore('branch', () => {
             silent: true,
             setCurrent: childDrawer.value.parentBranchId === currentBranchId.value,
           });
-        } else if (err.code === 'MODEL_UNAVAILABLE' || err.code === 'UNSUPPORTED_EFFORT') {
+        } else if (needsModelRecovery(err.code)) {
           modelRecoveryBanner.value = {
             branchId: childDrawer.value.parentBranchId!,
             code: err.code,

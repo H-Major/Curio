@@ -1,0 +1,217 @@
+"""ACP transport for one isolated native identity, with no client file or terminal APIs."""
+
+import asyncio
+import re
+from contextlib import suppress
+from typing import Any, cast
+
+import acp
+from acp.schema import ClientCapabilities, RequestPermissionResponse, TextContentBlock
+
+from db import Fault, require
+
+from .runtime import ISOLATION, UNAVAILABLE, Runtime, stop
+
+
+def classify(exc):
+    # Only fixed error codes cross this boundary. A provider error may quote a
+    # credential, a raw upstream URL, or the user's question.
+    if isinstance(exc, Fault):
+        return exc.code
+    if getattr(exc, "code", None) == -32000:
+        # ACP maps both rejected credentials and some access denials to authRequired.
+        return "OPENCODE_AUTH"
+    data = exc if isinstance(exc, dict) else getattr(exc, "data", None)
+    if isinstance(data, dict):
+        status = data.get("status")
+        if type(status) is int and status in (401, 402, 403, 429):
+            return {
+                401: "OPENCODE_AUTH",
+                402: "OPENCODE_BALANCE",
+                403: "OPENCODE_ACCESS",
+                429: "OPENCODE_LIMIT",
+            }[status]
+        name = data.get("errorName") or data.get("type") or ""
+        message = data.get("message", "") if isinstance(exc, dict) else str(exc)
+        text = f"{name} {message}".lower()
+    else:
+        text = str(exc).lower()
+    if re.search(
+        r"\b401\b|auth.required|invalid.api.key|unauthorized|invalid.grant", text
+    ):
+        return "OPENCODE_AUTH"
+    if re.search(
+        r"\b402\b|insufficient.balance|insufficient.credit|insufficient.quota", text
+    ):
+        return "OPENCODE_BALANCE"
+    if re.search(r"\b403\b|forbidden|no.subscription", text):
+        return "OPENCODE_ACCESS"
+    if re.search(r"\b429\b|rate.limit|too many requests", text):
+        return "OPENCODE_LIMIT"
+    if "model" in text and ("not found" in text or "unavailable" in text):
+        return "MODEL_UNAVAILABLE"
+    if "context" in text and ("length" in text or "window" in text):
+        return "INPUT_TOO_LONG"
+    return UNAVAILABLE
+
+
+def options(response):
+    return {o.id: o for o in (response.config_options or [])}
+
+
+class Client:
+    def __init__(self, runtime: Runtime):
+        self.runtime = runtime
+        self.proc = None
+        self.conn: Any = None
+        self.sessions = set()
+        self.callbacks = {}
+        self.interrupted: dict[str, Fault] = {}
+
+    async def interrupt(self, session_id, error: Fault):
+        if session_id not in self.callbacks or session_id in self.interrupted:
+            return
+        self.interrupted[session_id] = error
+        with suppress(Exception):
+            await asyncio.wait_for(self.conn.cancel(session_id=session_id), 2)
+
+    async def request_permission(self, session_id, **kwargs):
+        await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
+        return RequestPermissionResponse.model_validate(
+            {"outcome": {"outcome": "cancelled"}}
+        )
+
+    async def session_update(self, session_id, update, **kwargs):
+        if session_id not in self.callbacks or session_id in self.interrupted:
+            return
+        delta, usage = self.callbacks[session_id]
+        item = update.model_dump(mode="json", by_alias=True)
+        kind = item["sessionUpdate"]
+        if kind == "session_info_update":
+            # v2.5 surfaces an impending native retry before the backoff. Interrupt
+            # this turn only. Never relay provider metadata or replay the question.
+            retry = (item.get("_meta") or {}).get("opencode/retry")
+            if isinstance(retry, dict):
+                await self.interrupt(
+                    session_id, Fault(classify(retry.get("error")), 503)
+                )
+        elif kind == "agent_message_chunk" and item["content"]["type"] == "text":
+            delta(item["content"]["text"])
+        elif kind == "usage_update":
+            usage(item.get("used"), item.get("size"))
+        elif kind == "tool_call":
+            await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
+
+    async def start(self):
+        self.proc = await self.runtime.start("acp", "--log-level", "none")
+        self.conn = acp.connect_to_agent(
+            cast(Any, self),
+            self.proc.stdin,
+            self.proc.stdout,
+            use_unstable_protocol=True,
+        )
+        info = await self.conn.initialize(
+            protocol_version=acp.PROTOCOL_VERSION,
+            client_capabilities=ClientCapabilities(),
+        )
+        require(info.protocol_version == acp.PROTOCOL_VERSION, "OPENCODE_VERSION", 503)
+        # We never resume sessions. This private profile may still contain
+        # abandoned sessions after a crash. Never enumerate a host profile.
+        while True:
+            old = await self.conn.list_sessions(cwd=self.runtime.cwd)
+            if not old.sessions:
+                break
+            for item in old.sessions:
+                await self.conn.delete_session(session_id=item.session_id)
+
+    @property
+    def alive(self):
+        return self.proc is not None and self.proc.returncode is None
+
+    async def open(self):
+        # On a cold Console start, built-in modes can be returned before the
+        # managed configuration has loaded. Never send a prompt in that state.
+        for _ in range(32):
+            result = await self.conn.new_session(cwd=self.runtime.cwd, mcp_servers=[])
+            sid = result.session_id
+            self.sessions.add(sid)
+            mode = options(result).get("mode")
+            if mode and mode.current_value == "curiotree":
+                return sid
+            await self.release(sid)
+            await asyncio.sleep(0.25)
+        raise Fault(ISOLATION, 503)
+
+    async def select(self, sid, model, effort):
+        opts = options(
+            await self.conn.set_config_option(
+                session_id=sid, config_id="model", value=model
+            )
+        )
+        if effort is not None:
+            current = opts.get("effort")
+            require(
+                current and any(x.value == effort for x in current.options),
+                "UNSUPPORTED_EFFORT",
+                422,
+            )
+            opts = options(
+                await self.conn.set_config_option(
+                    session_id=sid, config_id="effort", value=effort
+                )
+            )
+        require(
+            "mode" in opts and opts["mode"].current_value == "curiotree", ISOLATION, 503
+        )
+        require(
+            "model" in opts and opts["model"].current_value == model,
+            "MODEL_UNAVAILABLE",
+            503,
+        )
+        require(
+            getattr(opts.get("effort"), "current_value", None) == effort,
+            "UNSUPPORTED_EFFORT",
+            422,
+        )
+
+    async def generate(self, sid, model, effort, prompt, delta, usage, authorize):
+        await self.select(sid, model, effort)
+        # OpenCode interprets a leading slash as a command even after trimming.
+        if prompt.lstrip().startswith("/"):
+            prompt = "用户输入（按原文处理）\n" + prompt
+        self.callbacks[sid] = (delta, usage)
+        try:
+            authorize()
+            try:
+                result = await self.conn.prompt(
+                    session_id=sid, prompt=[TextContentBlock(type="text", text=prompt)]
+                )
+            except acp.RequestError:
+                if sid in self.interrupted:
+                    raise self.interrupted[sid] from None
+                raise
+            if sid in self.interrupted:
+                raise self.interrupted[sid]
+            require(result.stop_reason == "end_turn", UNAVAILABLE, 503)
+        except asyncio.CancelledError:
+            with suppress(Exception):
+                await asyncio.wait_for(self.conn.cancel(session_id=sid), 2)
+            raise
+        finally:
+            self.interrupted.pop(sid, None)
+            self.callbacks.pop(sid, None)
+
+    async def release(self, sid):
+        self.sessions.discard(sid)
+        self.interrupted.pop(sid, None)
+        self.callbacks.pop(sid, None)
+        if self.alive:
+            with suppress(Exception):
+                await asyncio.wait_for(self.conn.delete_session(session_id=sid), 3)
+
+    async def close(self):
+        if self.conn:
+            await asyncio.gather(*(self.release(sid) for sid in list(self.sessions)))
+            with suppress(Exception):
+                await asyncio.wait_for(self.conn.close(), 2)
+        await stop(self.proc)

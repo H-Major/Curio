@@ -1,0 +1,447 @@
+"""Fixed local management operations. No generic CLI or HTTP proxy is exposed."""
+
+import asyncio
+import re
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import Request
+from pydantic import Field, SecretStr
+
+from contracts import Contract, LoginStatus, QuotaUsage
+from db import Fault, execution_context, require, uid
+
+from .installer import RELEASE, install, progress
+from .models import PROVIDERS, SAFE_ID, endpoint
+from .provider import OpenCodeAcpProvider
+from .runtime import UNAVAILABLE, Manager, locate, sandbox_program
+
+BASE = "/connection/opencode"
+
+
+class Program(Contract):
+    path: str | None = Field(default=None, max_length=1024)
+    enabled: bool | None = None
+
+
+class Connect(Contract):
+    kind: Literal["free", "console", "provider", "custom"]
+    provider: str = ""
+    alias: str = Field(default="", max_length=64)
+    base_url: str = Field(default="", max_length=512)
+    model_id: str = Field(default="", max_length=256)
+    replace_id: str | None = None
+    key: SecretStr | None = Field(default=None, max_length=8192)
+
+
+class Share(Contract):
+    enabled: bool
+
+
+class ConnectionInfo(Contract):
+    id: str
+    alias: str
+    kind: str
+    method: str
+    provider: str
+    base_url: str | None
+    model_id: str | None
+    lan_enabled: bool
+    error: str | None
+    checked_at: str | None
+    last_success: dict[str, str]
+    last_call_error: str | None
+    go: str
+    quota: QuotaUsage | None
+    budgets: list[dict]
+    nodes: int
+
+
+class State(Contract):
+    local: bool
+    version: str | None
+    install_version: str
+    installing: bool
+    downloaded: int
+    download_size: int
+    path: str
+    enabled: bool
+    error: str | None
+    connections: list[ConnectionInfo]
+    providers: dict[str, str]
+    login: LoginStatus
+
+
+def make_profile(data: Connect, oauth=False):
+    kind = data.kind
+    key = data.key.get_secret_value().strip() if data.key else ""
+    require(not any(ord(x) < 32 for x in key), "VALIDATION_ERROR", 422)
+    if key:
+        require(
+            not any(
+                key in value for value in (data.base_url, data.alias, data.model_id)
+            ),
+            "VALIDATION_ERROR",
+            422,
+        )
+    profile: dict = {
+        "id": uid(),
+        "kind": kind,
+        "lan_enabled": False,
+        "provider": "opencode",
+        "method": "oauth" if oauth else "key" if key else "anonymous",
+    }
+    if kind == "custom":
+        require(SAFE_ID.fullmatch(data.model_id), "VALIDATION_ERROR", 422)
+        url = endpoint(data.base_url)
+        label = urlsplit(url).netloc
+        profile.update(base_url=url, model_id=data.model_id, provider="ct-custom")
+    else:
+        require(not data.base_url and not data.model_id, "VALIDATION_ERROR", 422)
+        if kind == "provider":
+            require(data.provider in PROVIDERS and key, "VALIDATION_ERROR", 422)
+            label = PROVIDERS[data.provider]
+            profile["provider"] = data.provider
+        elif kind == "console":
+            require(oauth or key, "VALIDATION_ERROR", 422)
+            label = "OpenCode 工作区"
+        else:
+            require(not key, "VALIDATION_ERROR", 422)
+            label = "免费试用"
+    alias = " ".join(data.alias.split())
+    profile["alias"] = alias or label
+    return profile, key
+
+
+def register(router, jobs, service: OpenCodeAcpProvider, is_local):
+    login = LoginStatus(state="idle", url=None)
+
+    installing = False
+
+    async def state(request):
+        local = is_local(request)
+        rows = await jobs.db.read(
+            lambda d: d.rows(
+                "select next_model,count(*) n from branches where harness_id='opencode' group by next_model"
+            )
+        )
+        connections = []
+        for c in service.connections.values():
+            nodes = sum(
+                r["n"]
+                for r in rows
+                if (r["next_model"] or "").startswith(f"oc:{c.id}:")
+            )
+            connections.append(
+                ConnectionInfo.model_validate(dict(c.describe(local), nodes=nodes))
+            )
+        downloaded, total = progress(service.root) if local else (0, 0)
+        return State(
+            local=local,
+            version=service.version,
+            install_version=RELEASE,
+            installing=installing,
+            downloaded=downloaded,
+            download_size=total,
+            path=service.path if local else "",
+            enabled=service.enabled,
+            error=service.program_error,
+            connections=connections,
+            providers=PROVIDERS,
+            login=login if local else LoginStatus(state="idle", url=None),
+        )
+
+    @router.get(BASE, response_model=State)
+    async def status(request: Request):
+        return await state(request)
+
+    def authorize(request):
+        require(is_local(request), "PERMISSION_DENIED", 403)
+
+    @asynccontextmanager
+    async def operation(request, *, code=UNAVAILABLE):
+        authorize(request)
+        require(
+            not service.operation.locked()
+            and not (service.login and not service.login.done()),
+            "OPENCODE_BUSY",
+        )
+        async with service.operation:
+            try:
+                yield
+            except Fault:
+                raise
+            except Exception:  # noqa: BLE001 - never expose native authentication errors
+                raise Fault(code, 503) from None
+
+    def idle(c=None):
+        busy = (
+            jobs.busy("opencode")
+            if c is None
+            else jobs.using_model(lambda model: (model or "").startswith(f"oc:{c.id}:"))
+        )
+        require(not busy and not jobs.stopping, "OPENCODE_BUSY")
+
+    async def drop(c):
+        pool = jobs.pools["opencode"]
+        for b, sid in list(pool.live.items()):
+            entry = service.bindings.get(sid)
+            if entry and entry[0] is c:
+                await pool.drop(b, jobs.broker)
+        await c.close()
+
+    async def reload():
+        try:
+            await service.detect()
+        except Fault as exc:
+            service.program_error = exc.code
+            service.version = None
+            service.sync()
+            return
+        if service.enabled:
+            await service.reload()
+        service.sync()
+
+    @router.post(BASE + "/check", response_model=State)
+    async def check(request: Request):
+        async with operation(request):
+            await reload()
+        return await state(request)
+
+    @router.post(BASE + "/install", response_model=State)
+    async def install_program(request: Request):
+        nonlocal installing
+        async with operation(request, code="OPENCODE_INSTALL"):
+            sandbox_program()
+            require(
+                not service.root.is_symlink()
+                and not (service.root / "bin").is_symlink(),
+                "OPENCODE_ISOLATION",
+                503,
+            )
+            installing = True
+            try:
+                if service.program_error == "OPENCODE_VERSION" or not locate(
+                    service.root, service.path
+                ):
+                    await asyncio.to_thread(install, service.root)
+                    service.path = ""
+                await reload()
+                if not service.program_error:
+                    service.save()
+            finally:
+                installing = False
+        return await state(request)
+
+    @router.patch(BASE + "/program", response_model=State)
+    async def program(request: Request, body: Program):
+        async with operation(request):
+            if body.path:
+                require(
+                    Path(body.path).is_absolute() and "\x00" not in body.path,
+                    "VALIDATION_ERROR",
+                    422,
+                )
+            idle()
+            previous = (
+                service.path,
+                service.enabled,
+                service.version,
+                service.program_error,
+            )
+            binary = getattr(service, "binary", Path("opencode"))
+            if body.path is not None or body.enabled:
+                await service.detect(body.path)
+            async with jobs.gate:
+                try:
+                    idle()
+                    if body.path is not None:
+                        service.path = body.path
+                    if body.enabled is not None:
+                        service.enabled = body.enabled
+                    service.save()
+                except BaseException:
+                    (
+                        service.path,
+                        service.enabled,
+                        service.version,
+                        service.program_error,
+                    ) = previous
+                    service.binary = binary
+                    service.sync()
+                    raise
+                for c in list(service.connections.values()):
+                    await drop(c)
+                    c.retired = False
+            if service.enabled:
+                await service.reload()
+        return await state(request)
+
+    def replacement(profile, replace_id):
+        old = service.connections.get(replace_id)
+        if replace_id:
+            require(old and profile["kind"] == old.profile["kind"], "OPENCODE_CHANGED")
+            idle(old)
+        for c in service.connections.values():
+            if c is old:
+                continue
+            saved = c.profile
+            if (
+                saved["kind"] == profile["kind"]
+                and saved["provider"] == profile["provider"]
+            ):
+                require(
+                    profile["kind"] == "custom"
+                    and profile["base_url"] != saved["base_url"],
+                    "OPENCODE_CHANGED",
+                )
+        return old
+
+    async def device_login(c):
+        # Keep this native server alive only for this OAuth attempt.
+        nonlocal login
+        async with asyncio.timeout(600), Manager(c.runtime) as api:
+            await api.ready("opencode")
+            path = "integration/opencode/connect/oauth"
+            attempt = await api.request(path, {"methodID": "device"}) or {}
+            require(
+                isinstance(attempt, dict) and attempt["mode"] == "auto",
+                "OPENCODE_CONNECT",
+                503,
+            )
+            url = urlsplit(attempt["url"])
+            token = attempt["attemptID"]
+            require(
+                url.scheme == "https"
+                and url.netloc == "opencode.ai"
+                and re.fullmatch(r"con_[a-zA-Z0-9]+", token),
+                "OPENCODE_CONNECT",
+                503,
+            )
+            code = re.search(r"Enter code: ([A-Za-z0-9-]+)", attempt["instructions"])
+            login = LoginStatus(
+                state="pending", url=attempt["url"], code=code[1] if code else None
+            )
+            while True:
+                await asyncio.sleep(1.5)
+                status = await api.request(path + "/" + token) or {}
+                if status["status"] == "complete":
+                    return
+                if status["status"] == "expired":
+                    raise TimeoutError
+                require(status["status"] == "pending", "OPENCODE_CONNECT", 503)
+
+    async def add(data, oauth=False):
+        profile, key = make_profile(data, oauth)
+        # A credential operation cannot silently reactivate other disabled profiles.
+        require(service.enabled or not service.connections, UNAVAILABLE, 409)
+        old = replacement(profile, data.replace_id)
+        await service.detect()
+        c = service.connection(profile)
+        try:
+            c.configure()
+            if oauth:
+                await device_login(c)
+            elif key:
+                await c.connect_key(key)
+            await c.check()
+            async with jobs.gate:
+                require(not jobs.stopping, "OPENCODE_BUSY")
+                if old:
+                    idle(old)
+                    service.connections.pop(old.id)
+                service.connections[c.id] = c
+                enabled = service.enabled
+                service.enabled = True
+                try:
+                    service.save()
+                except BaseException:
+                    service.connections.pop(c.id)
+                    if old:
+                        service.connections[old.id] = old
+                    service.enabled = enabled
+                    raise
+        except BaseException:
+            await c.dispose()
+            raise
+        if old:
+            await drop(old)
+            await old.dispose()
+        service.on_usage()
+
+    @router.post(BASE + "/connect", response_model=State)
+    async def connect(request: Request, body: Connect):
+        async with operation(request, code="OPENCODE_CONNECT"):
+            await add(body)
+        return await state(request)
+
+    async def login_task(data):
+        nonlocal login
+        try:
+            await add(data, True)
+            login = LoginStatus(state="complete", url=None)
+        except TimeoutError:
+            login = LoginStatus(state="expired", url=None)
+        except asyncio.CancelledError:
+            login = LoginStatus(state="idle", url=None)
+        except Exception:  # noqa: BLE001 - never expose native authentication errors
+            login = LoginStatus(state="failed", url=None)
+
+    @router.post(BASE + "/login", response_model=State)
+    async def start_login(request: Request, body: Connect):
+        nonlocal login
+        async with operation(request):
+            require(
+                body.kind == "console" and body.key is None, "VALIDATION_ERROR", 422
+            )
+            replacement(make_profile(body, True)[0], body.replace_id)
+            login = LoginStatus(state="pending", url=None)
+            service.login = asyncio.create_task(
+                login_task(body), context=execution_context()
+            )
+        return await state(request)
+
+    @router.delete(BASE + "/login", response_model=State)
+    async def cancel_login(request: Request):
+        nonlocal login
+        authorize(request)
+        if service.login and not service.login.done():
+            service.login.cancel()
+            with suppress(asyncio.CancelledError):
+                await service.login
+        login = LoginStatus(state="idle", url=None)
+        return await state(request)
+
+    @router.patch(BASE + "/connections/{id}", response_model=State)
+    async def share(request: Request, id: str, body: Share):
+        async with operation(request):
+            require(id in service.connections, "NOT_FOUND", 404)
+            c = service.connections[id]
+            previous = c.profile["lan_enabled"]
+            c.profile["lan_enabled"] = body.enabled
+            try:
+                service.save()
+            except BaseException:
+                c.profile["lan_enabled"] = previous
+                raise
+            service.on_usage()
+        return await state(request)
+
+    @router.delete(BASE + "/connections/{id}", response_model=State)
+    async def disconnect(request: Request, id: str):
+        async with operation(request), jobs.gate:
+            require(id in service.connections, "NOT_FOUND", 404)
+            c = service.connections[id]
+            idle(c)
+            service.connections.pop(id)
+            try:
+                service.save()
+            except BaseException:
+                service.connections[id] = c
+                raise
+            await drop(c)
+            await c.dispose()
+            service.on_usage()
+        return await state(request)

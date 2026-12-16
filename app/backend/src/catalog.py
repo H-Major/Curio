@@ -187,21 +187,26 @@ def project_title(d, pid, title):
 def create_tree(d, jobs, body):
     h = body.get("harness_id")
     if h is None:
-        h = "fake" if set(jobs.providers) == {"fake"} else "codex"
+        h = "fake" if set(jobs.providers) - {"opencode"} == {"fake"} else "codex"
     target = jobs.resolve(h)
-    require(
-        target.caps["connection_status"] == "connected"
-        and target.caps["auth_status"] == "authenticated",
-        "HARNESS_UNAVAILABLE",
-        422,
-    )
     prefs = preferences(d, {"last_root_harness_id": h})
+    combo = defaults(target, prefs, jobs.provider)
+    if h == "opencode":
+        jobs.check_visible(target, prefs, combo[0])
+        target.validate(*combo)
+    else:
+        require(
+            target.caps["connection_status"] == "connected"
+            and target.caps["auth_status"] == "authenticated",
+            "HARNESS_UNAVAILABLE",
+            422,
+        )
     return records.create(
         d,
         body["project_id"],
         body["title"].strip(),
         h,
-        *defaults(target, prefs, jobs.provider),
+        *combo,
     )
 
 

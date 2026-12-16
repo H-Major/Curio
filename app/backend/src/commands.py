@@ -9,7 +9,7 @@ from context import (
     rebuild,
     with_response_verbosity,
 )
-from db import ACTIVE, Fault, now, require, uid
+from db import ACTIVE, Fault, now, remote_request, require, uid
 from maintenance import preferences
 from records import (
     PathView,
@@ -185,7 +185,6 @@ def admit(d, scheduler, op, i, data, key):
         require(old[0]["payload_hash"] == digest, "KEY_CONFLICT")
         return accepted(d, old[0]), None
     prefs = preferences(d)
-    require(prefs["first_use_confirmed"], "MODEL_UNAVAILABLE", 503)
     b = (
         d.get("runs", i)["branch_id"]
         if op == "retry"
@@ -202,6 +201,8 @@ def admit(d, scheduler, op, i, data, key):
         422,
     )
     provider = scheduler.resolve(owner if selected is None else selected)
+    if provider.harness_id != "opencode":
+        require(prefs["first_use_confirmed"], "MODEL_UNAVAILABLE", 503)
     default = defaults(provider, prefs, scheduler.provider)
     if provider.harness_id == owner and node["next_model"]:
         default = node["next_model"], node["next_effort"]
@@ -223,7 +224,7 @@ def admit(d, scheduler, op, i, data, key):
         combo = (
             data.get("model", default[0]),
             data.get("effort", None if "model" in data else default[1]),
-            prefs["search_enabled"],
+            prefs["search_enabled"] and provider.caps.get("search_available", True),
         )
         verbosity = data.get("response_verbosity") or default_verbosity
     if op != "retry":
@@ -232,6 +233,15 @@ def admit(d, scheduler, op, i, data, key):
     budget = scheduler.budget(combo[0], provider)
     p = PathView(d, b)
     req = uid()
+    title = prefs["title_config"]
+    if title is None and prefs["auxiliary_model"]:
+        title = {
+            "harness_id": scheduler.provider.harness_id,
+            "model": prefs["auxiliary_model"],
+            "effort": prefs["auxiliary_effort"],
+        }
+    if op not in ("children", "questions") or data.get("title", "").strip():
+        title = None
     d.insert(
         "requests",
         id=req,
@@ -241,6 +251,8 @@ def admit(d, scheduler, op, i, data, key):
             {
                 "harness_id": provider.harness_id,
                 "combo": combo,
+                "remote": remote_request.get(),
+                "title": title,
                 "summary": prefs["branch_summary"] if op == "children" else None,
             }
         ),
@@ -286,7 +298,10 @@ def admit(d, scheduler, op, i, data, key):
             ).encode()
         )
         child_data = dict(
-            data, harness_id=provider.harness_id, branch_summary=prefs["branch_summary"]
+            data,
+            harness_id=provider.harness_id,
+            branch_summary=prefs["branch_summary"],
+            title_config=title,
         )
         child_data["response_verbosity"] = verbosity
         # Use the same attachment binding, permissions and prompt as the final
@@ -351,23 +366,25 @@ def admit(d, scheduler, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
     require(q)
+    if not (provider.caps.get("files") or {}).get("enabled"):
+        require(
+            not drafts.compute_materials(d, b, version_id=q)[0]["items"],
+            "FILE_READER_UNAVAILABLE",
+            422,
+        )
     run = enqueue(d, req, b, q, target, combo, verbosity)
     if (
         op == "questions"
         and p.b["parent_id"]
         and p.b["created_at"] == p.b["updated_at"]
     ):
-        schedule_title(d, run, prefs)
+        schedule_title(d, run, title)
     return accepted(d, d.get("requests", req)), run
 
 
-def schedule_title(d, run, prefs):
-    if prefs["auxiliary_model"]:
-        run["title_job"] = (
-            source(d, run["branch_id"]),
-            prefs["auxiliary_model"],
-            prefs["auxiliary_effort"],
-        )
+def schedule_title(d, run, title):
+    if title:
+        run["title_job"] = (source(d, run["branch_id"]), title)
 
 
 def commit_child(d, req, b, data, combo, summary, sid):
@@ -428,7 +445,7 @@ def commit_child(d, req, b, data, combo, summary, sid):
     )
     run = enqueue(d, req, child, q, None, combo, verbosity)
     if not data["title"].strip():
-        schedule_title(d, run, preferences(d))
+        schedule_title(d, run, data.get("title_config"))
     return run, t, info["revision"]
 
 

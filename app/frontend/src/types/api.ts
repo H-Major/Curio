@@ -1,3 +1,5 @@
+import type { OpenCodeSource } from './opencode';
+
 /**
  * CurioTree HTTP API 契约类型（严格遵循 接口设计 V1.0 snake_case 约定）
  */
@@ -29,6 +31,21 @@ export type ApiErrorCode =
   | 'MODEL_VISIBILITY_CONFLICT'
   | 'MODEL_UNAVAILABLE'
   | 'LOGOUT_FAILED'
+  | 'OPENCODE_MISSING'
+  | 'OPENCODE_UNAVAILABLE'
+  | 'OPENCODE_VERSION'
+  | 'OPENCODE_INSTALL'
+  | 'OPENCODE_PLATFORM'
+  | 'OPENCODE_ISOLATION'
+  | 'OPENCODE_ENDPOINT'
+  | 'OPENCODE_CHANGED'
+  | 'OPENCODE_CONNECT'
+  | 'OPENCODE_AUTH'
+  | 'OPENCODE_EMPTY'
+  | 'OPENCODE_ACCESS'
+  | 'OPENCODE_LIMIT'
+  | 'OPENCODE_BALANCE'
+  | 'OPENCODE_BUSY'
   | 'CODEX_UNREACHABLE'
   | 'SEARCH_UNAVAILABLE'
   | 'PREFERENCE_CONFLICT'
@@ -463,13 +480,26 @@ export interface NodePreference {
   effort: string | null;
   preference_revision: number;
 }
+export interface TitleConfig {
+  harness_id: string;
+  model: string;
+  effort: string | null;
+  source?: OpenCodeSource | null;
+  connection_id?: string | null;
+}
+
+export interface HarnessPreferences {
+  model: string | null;
+  effort: string | null;
+  hidden_models: string[];
+  visible_models?: Record<string, string[]>;
+}
+
 export interface GlobalSettings {
+  title_config?: TitleConfig | null;
   last_root_harness_id?: string | null;
   branch_summary?: { harness_id: string; model: string } | null;
-  harness_preferences?: Record<
-    string,
-    { model: string; effort: string | null; hidden_models: string[] }
-  >;
+  harness_preferences?: Record<string, HarnessPreferences>;
   hidden_models: string[];
   auxiliary_model: string | null;
   auxiliary_effort: string | null;
@@ -598,6 +628,15 @@ export type AttachmentContextQuery =
   | { version_id?: undefined; fork_version_id?: undefined; draft_id?: undefined };
 
 export interface ModelCapability {
+  supported_usage_fields?: CapabilitiesResponse['supported_usage_fields'] | null;
+  connection_id?: string | null;
+  connection_label?: string | null;
+  native_id?: string | null;
+  billing?: 'free' | 'paid' | 'unknown' | 'provider' | null;
+  source?: OpenCodeSource | null;
+  pool_id?: string | null;
+  context_window?: number | null;
+  lan_enabled?: boolean;
   id: string;
   label: string;
   supports_effort: boolean;
@@ -609,6 +648,7 @@ export interface ModelCapability {
 
 export interface CapabilitiesResponse {
   harnesses?: CapabilitiesResponse[];
+  search_available?: boolean;
   harness_id: string;
   connection_status: 'connected' | 'disconnected' | 'error';
   connection_message: string | null;
@@ -622,6 +662,7 @@ export interface CapabilitiesResponse {
     context: boolean;
     five_hour: boolean;
     week: boolean;
+    monthly?: boolean;
   };
   files?: FilesCapability;
   lan_urls?: string[];
@@ -642,6 +683,9 @@ export interface QuotaUsage {
   seq: number;
   five_hour_percent: number | null;
   week_percent: number | null;
+  monthly_percent?: number | null;
+  resets_at?: Record<string, number>;
+  expires_at?: Record<string, number>;
 }
 
 export interface UsageSnapshot {

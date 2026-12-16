@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import type { OpenCodeCommand } from '@/types/opencode';
 import { ApiError } from '@/api/errors';
 import { useUsageStore } from './usage';
 import { getApiClient } from '@/api/transport';
@@ -28,6 +29,11 @@ import type {
   PatchGlobalSettingsRequest,
   ResponseVerbosity,
 } from '@/types/api';
+
+// 认证命令含一次性凭据，在状态层直接发送，避免 Pinia action 记录参数。
+export function manageOpenCode(command: OpenCodeCommand) {
+  return getApiClient().opencode(command);
+}
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type SendShortcut = 'enter' | 'ctrl_enter';
@@ -281,10 +287,18 @@ export const useSettingsStore = defineStore('settings', () => {
     persistLocalPrefs();
   }
 
-  // 当前服务仅启用一个 Harness。旧版本能力响应未携带标识时沿用 Codex。
+  // 首选服务保留旧版设置字段。其他服务按 Harness 读取独立的默认与展示范围。
   const activeHarnessId = computed(() => capabilities.value?.harness_id ?? 'codex');
-  const availableHarnessIds = computed(
+  const configuredHarnessIds = computed(
     () => capabilities.value?.harnesses?.map((h) => h.harness_id) ?? [activeHarnessId.value],
+  );
+  const availableHarnessIds = computed(() =>
+    configuredHarnessIds.value.filter((id) => {
+      if (id !== 'opencode') return true;
+      const { model, effort } = defaultsFor(id);
+      const cap = modelsFor(id).find((m) => m.id === model);
+      return cap?.available && (!cap.supports_effort || cap.efforts.some((e) => e.value === effort));
+    }),
   );
   function harness(id?: string | null) {
     if (!id || id === activeHarnessId.value) return capabilities.value;
@@ -302,7 +316,12 @@ export const useSettingsStore = defineStore('settings', () => {
   }
   function modelsFor(id?: string | null) {
     if (!id || id === activeHarnessId.value) return availableModels.value;
-    const hidden = globalSettings.value.harness_preferences?.[id]?.hidden_models ?? [];
+    const prefs = globalSettings.value.harness_preferences?.[id];
+    if (id === 'opencode') {
+      const shown = prefs?.visible_models;
+      return harness(id)?.models.filter((m) => m.connection_id && shown?.[m.connection_id]?.includes(m.id)) ?? [];
+    }
+    const hidden = prefs?.hidden_models ?? [];
     return harness(id)?.models.filter((m) => !hidden.includes(m.id)) ?? [];
   }
   const allModels = computed<ModelCapability[]>(() => capabilities.value?.models ?? []);
@@ -545,8 +564,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const defaultEffort = capabilities.value?.default_effort ?? null;
     return patchGlobalSettings({
       ...(!harnessDefaultHidden.value && defaultModel ? { model: defaultModel, effort: defaultEffort } : {}),
-      auxiliary_model: null,
-      auxiliary_effort: null,
+      title_config: null,
       search_enabled: true,
       response_verbosity: 'balanced',
     });
@@ -678,9 +696,20 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  async function recheckConnection(): Promise<CapabilitiesResponse> {
+  async function refreshCapabilities(): Promise<CapabilitiesResponse> {
+    const res = await getApiClient().getCapabilities();
+    capabilities.value = res;
+    return res;
+  }
+
+  async function recheckConnection(id?: string): Promise<CapabilitiesResponse> {
     isCheckingConnection.value = true;
     try {
+      if (id === 'opencode') {
+        const api = getApiClient();
+        if ((await api.opencode({ action: 'status' })).local) await api.opencode({ action: 'check' });
+        return await refreshCapabilities();
+      }
       const res = await getApiClient().checkConnection();
       capabilities.value = res;
       loginMessage.value = '';
@@ -756,7 +785,9 @@ export const useSettingsStore = defineStore('settings', () => {
     isCreatingBackup,
     isRestoringBackup,
     activeHarnessId,
+    configuredHarnessIds,
     availableHarnessIds,
+    refreshCapabilities,
     harness,
     defaultsFor,
     modelsFor,

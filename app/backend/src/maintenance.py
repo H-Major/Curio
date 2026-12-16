@@ -27,6 +27,7 @@ def preferences(d, patch=None):
         "model": None,
         "hidden_models": [],
         "branch_summary": None,
+        "title_config": None,
         "last_root_harness_id": None,
         "harness_preferences": {},
         "auxiliary_model": None,

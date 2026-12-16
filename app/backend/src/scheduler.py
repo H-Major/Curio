@@ -9,7 +9,7 @@ import drafts
 import titles
 from attachments import BlobStore, ToolEnv
 from context import compress
-from db import Fault, now, require, uid
+from db import Fault, execution_context, now, require, uid
 from maintenance import preferences
 from reader_broker import AuthorizedBlob, ReaderBroker
 from records import batch_question_files, error, remove, subtree, visible
@@ -49,10 +49,12 @@ class Scheduler:
         }
         self.progress = {}
         self.prepare_owners = {}
+        self.prepare_models = {}
+        self.title_configs = {}
         self.runs = {}
         self.jobs = {}
         self.title_tasks = {}
-        self.title_slot = asyncio.Semaphore(1)
+        self.title_slots = {h: asyncio.Semaphore(1) for h in self.providers}
         self.preparing = {}
         self.pending = {}
         self.listeners = {}
@@ -200,6 +202,16 @@ class Scheduler:
             if p is self.provider
             else prefs["harness_preferences"].get(p.harness_id, {})
         )
+        if p.harness_id == "opencode":
+            require(
+                model
+                and any(
+                    model in ids for ids in defaults.get("visible_models", {}).values()
+                ),
+                "MODEL_UNAVAILABLE",
+                503,
+            )
+            return
         require(
             model not in defaults.get("hidden_models", []), "MODEL_UNAVAILABLE", 503
         )
@@ -242,6 +254,7 @@ class Scheduler:
             if result["status"] == "failed" and i in self.preparing:
                 self.preparing.pop(i)[1].cancel()
                 self.prepare_owners.pop(i, None)
+                self.prepare_models.pop(i, None)
                 self.progress.pop(i, None)
             return result
 
@@ -255,7 +268,20 @@ class Scheduler:
         return (
             any(r["harness_id"] == h for r in self.runs.values())
             or any(h in self.prepare_owners.get(i, ()) for i in self.preparing)
-            or (h == self.provider.harness_id and bool(self.title_tasks))
+            or any(
+                self.title_configs.get(b, {}).get(
+                    "harness_id", self.provider.harness_id
+                )
+                == h
+                for b in self.title_tasks
+            )
+        )
+
+    def using_model(self, matches):
+        return (
+            any(matches(r["model"]) for r in self.runs.values())
+            or any(matches(m) for items in self.prepare_models.values() for m in items)
+            or any(matches(c["model"]) for c in self.title_configs.values())
         )
 
     async def maintain_credentials(self, *, reconnect=False):
@@ -276,10 +302,18 @@ class Scheduler:
                 await self.provider.check(prefs)
 
     async def submit(self, op, i, data, key):
-        if op in ("questions", "children", "regenerate", "retry") and hasattr(
-            self.provider, "rotation_due"
-        ):
-            await self.maintain_credentials(reconnect=True)
+        if hasattr(self.provider, "rotation_due"):
+
+            def owner(d):
+                if op == "retry":
+                    return d.get("runs", i)["harness_id"]
+                if op == "children" and data.get("harness_id"):
+                    return data["harness_id"]
+                b = d.get("messages", i)["branch_id"] if op == "regenerate" else i
+                return d.get("branches", b)["harness_id"]
+
+            if await self.db.read(owner) == self.provider.harness_id:
+                await self.maintain_credentials(reconnect=True)
 
         async with self.gate, self.db.lock:
             require(not self.stopping, "BRANCH_BUSY")
@@ -296,14 +330,19 @@ class Scheduler:
                     req = result["request_id"]
                     payload = work[1]
                     self.prepare_owners[req] = {payload["harness_id"]}
+                    self.prepare_models[req] = {work[2][0]}
+                    if title := payload.get("title_config"):
+                        self.prepare_models[req].add(title["model"])
+                        self.prepare_owners[req].add(title["harness_id"])
                     if work[3] and payload["branch_summary"]:
+                        self.prepare_models[req].add(payload["branch_summary"]["model"])
                         self.prepare_owners[req].add(
                             payload["branch_summary"]["harness_id"]
                         )
                     self.preparing[req] = (
                         work[0],
                         asyncio.create_task(
-                            self.prepare(req, *work), context=Context()
+                            self.prepare(req, *work), context=execution_context()
                         ),
                     )
                 else:
@@ -340,14 +379,24 @@ class Scheduler:
                 )
                 if not cap:
                     raise Fault("SUMMARY_UNAVAILABLE", 503)
-                require(
-                    service.caps["connection_status"] == "connected"
-                    and service.caps["auth_status"] == "authenticated",
-                    "SUMMARY_UNAVAILABLE",
-                    503,
+                efforts = [option["value"] for option in cap["efforts"]]
+                effort = (
+                    "default"
+                    if "default" in efforts
+                    else efforts[0]
+                    if efforts
+                    else None
                 )
-                effort = cap["efforts"][0]["value"] if cap["efforts"] else None
                 async with self.limits[service.harness_id]:
+                    if service.harness_id != "opencode":
+                        require(
+                            service.caps["connection_status"] == "connected"
+                            and service.caps["auth_status"] == "authenticated",
+                            "SUMMARY_UNAVAILABLE",
+                            503,
+                        )
+                    service.validate(model, effort)
+                    provider.validate(*combo[:2])
                     summary = await compress(
                         history,
                         room,
@@ -361,7 +410,7 @@ class Scheduler:
                     lambda d: drafts.compute_materials(d, b, fork_version_id=fork_vid)
                 )
                 if not data.get("attachment_ids") and not inherited["items"]:
-                    sid = await provider.open(combo[2])
+                    sid = await provider.open_for(combo[0], combo[2])
 
             def commit(d):
                 require(
@@ -377,11 +426,13 @@ class Scheduler:
             async with self.db.lock:
                 r, t, revision = await self.db.transact(commit)
                 if sid:
-                    self.pools[provider.harness_id].attach(r["branch_id"], sid, 1)
+                    self.pools[provider.harness_id].attach(
+                        r["branch_id"], sid, 1, model=r["model"]
+                    )
                     sid = None
                 self.queue(r)
                 self.changed(t, revision)
-        except Exception as exc:  # contain provider errors at the job boundary
+        except Exception as exc:  # noqa: BLE001 - sanitize errors at the job boundary
             if isinstance(exc, Fault):
                 code = exc.code
                 logger.warning(
@@ -391,8 +442,12 @@ class Scheduler:
                     code,
                 )
             else:
-                code = "CODEX_UNREACHABLE"
-                logger.exception(
+                code = (
+                    "OPENCODE_UNAVAILABLE"
+                    if provider.harness_id == "opencode"
+                    else "CODEX_UNREACHABLE"
+                )
+                logger.error(
                     "Child branch prepare failed unexpectedly request_id=%s branch_id=%s",
                     req,
                     b,
@@ -407,6 +462,7 @@ class Scheduler:
             await self.db.call(fail_req)
         finally:
             self.prepare_owners.pop(req, None)
+            self.prepare_models.pop(req, None)
             self.preparing.pop(req, None)
             self.progress.pop(req, None)
             if sid:
@@ -415,18 +471,33 @@ class Scheduler:
     def queue(self, r):
         i = r["id"]
         self.runs[i] = r
-        self.jobs[i] = asyncio.create_task(self.execute(r), context=Context())
+        self.jobs[i] = asyncio.create_task(self.execute(r), context=execution_context())
         job = r.pop("title_job", None)
         if job:
             b = r["branch_id"]
-            task = asyncio.create_task(self.name_branch(*job), context=Context())
+            task = asyncio.create_task(
+                self.name_branch(*job), context=execution_context()
+            )
             self.title_tasks[b] = task
-            task.add_done_callback(lambda _: self.title_tasks.pop(b, None))
+            self.title_configs[b] = job[1]
 
-    async def name_branch(self, row, model, effort):
+            def finished(task):
+                if self.title_tasks.get(b) is task:
+                    self.title_tasks.pop(b, None)
+                    self.title_configs.pop(b, None)
+
+            task.add_done_callback(finished)
+
+    async def name_branch(self, row, config):
         try:
-            async with self.title_slot, self.limits[self.provider.harness_id]:
-                title = await titles.generate(self.provider, row, model, effort)
+            target = self.resolve(config["harness_id"])
+            async with (
+                self.title_slots[target.harness_id],
+                self.limits[target.harness_id],
+            ):
+                title = await titles.generate(
+                    target, row, config["model"], config["effort"]
+                )
             # Let in-flight child creation commit with its original tree revision.
             while self.preparing:
                 await asyncio.gather(
@@ -491,6 +562,7 @@ class Scheduler:
     async def prompt(self, r, force=False):
         b = r["branch_id"]
         provider = self.resolve(r["harness_id"])
+        provider.validate(r["model"], r["effort"])
         sessions = self.pools[r["harness_id"]]
         budget = self.budget(r["model"], provider)
         files_cap = provider.caps.get("files") or {}
@@ -527,7 +599,11 @@ class Scheduler:
         has_materials = bool(internal_materials)
         session_token = sessions.session_tokens.get(b) if sid else None
 
-        if not sid or not provider.valid(sid) or (has_materials and not session_token):
+        if (
+            not sid
+            or not provider.compatible(sid, r["model"])
+            or (has_materials and not session_token)
+        ):
             if sid:
                 (
                     _,
@@ -598,7 +674,9 @@ class Scheduler:
                 cfg = self.broker.mcp_server_config(session_token)
                 if cfg:
                     mcp_servers.append(cfg)
-            sid = await provider.open(effective_search, mcp_servers=mcp_servers)
+            sid = await provider.open_for(
+                r["model"], effective_search, mcp_servers=mcp_servers
+            )
             try:
                 async with self.db.lock:
                     require(r["id"] in self.runs, "INTERRUPTED")
@@ -609,7 +687,14 @@ class Scheduler:
                 self.broker.revoke_session_token(session_token)
                 await provider.release(sid)
                 raise
-            sessions.attach(b, sid, gen, auth_sig=auth_sig, session_token=session_token)
+            sessions.attach(
+                b,
+                sid,
+                gen,
+                auth_sig=auth_sig,
+                session_token=session_token,
+                model=r["model"],
+            )
 
         require(r["id"] in self.runs, "INTERRUPTED")
         # Activate per-run reader grant right before generating, revoke unconditionally in finally
@@ -681,7 +766,7 @@ class Scheduler:
                     await self.prompt(r)
         except asyncio.CancelledError:
             status = "cancelled"
-        except Exception as exc:  # contain provider errors at the job boundary
+        except Exception as exc:  # noqa: BLE001 - sanitize errors at the job boundary
             status = "failed"
             if isinstance(exc, Fault):
                 r["error_code"] = exc.code
@@ -692,8 +777,12 @@ class Scheduler:
                     exc.code,
                 )
             else:
-                r["error_code"] = "CODEX_UNREACHABLE"
-                logger.exception(
+                r["error_code"] = (
+                    "OPENCODE_UNAVAILABLE"
+                    if provider.harness_id == "opencode"
+                    else "CODEX_UNREACHABLE"
+                )
+                logger.error(
                     "Run failed unexpectedly run_id=%s branch_id=%s",
                     i,
                     b,
@@ -825,6 +914,7 @@ class Scheduler:
                 for pool in self.pools.values():
                     await pool.drop(b, self.broker)
                     pool.context.pop(b, None)
+                    pool.selected.pop(b, None)
             await self.store.gc_pending_blobs(self.db)
             self.changed(t, revision)
 
@@ -840,6 +930,9 @@ class Scheduler:
             if branch in branches:
                 tasks.append(task)
                 self.preparing.pop(req, None)
+                self.prepare_models.pop(req, None)
+                self.prepare_owners.pop(req, None)
+                self.progress.pop(req, None)
         for b in branches:
             if b in self.title_tasks:
                 tasks.append(self.title_tasks[b])
@@ -856,6 +949,7 @@ class Scheduler:
                     sid = pool.live.pop(b, None)
                     pool.auth_sigs.pop(b, None)
                     pool.context.pop(b, None)
+                    pool.selected.pop(b, None)
                     self.broker.revoke_session_token(pool.session_tokens.pop(b, None))
                     if sid:
                         releases.append((pool.provider, sid))
@@ -889,6 +983,8 @@ class Scheduler:
         self.runs.clear()
         self.preparing.clear()
         self.prepare_owners.clear()
+        self.prepare_models.clear()
+        self.title_configs.clear()
         self.progress.clear()
         await asyncio.gather(
             *(p.close() for p in self.providers.values()), return_exceptions=True

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, watchEffect } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient } from '@/api/transport';
 import type { QuotaUsage, UsageSnapshot } from '@/types/api';
@@ -12,13 +12,48 @@ interface BranchContextEntry {
 
 type QuotaPoolState = Omit<QuotaUsage, 'pool_id'> & { pool_id: string | null };
 
+// 服务端快照失效或窗口重置时停止显示旧值，即使此时 WS 已离线。
+export function useQuotaValue(snapshot: () => QuotaPoolState | null) {
+  const clock = ref(Date.now());
+  const deadline = (field: string) =>
+    Math.min(
+      snapshot()?.expires_at?.[field] ?? Infinity,
+      snapshot()?.resets_at?.[field] ?? Infinity,
+    );
+  watchEffect((cleanup) => {
+    const now = Math.max(clock.value, Date.now());
+    const end = Math.min(...['five_hour', 'week', 'monthly'].map(deadline).filter((t) => t > now));
+    if (!Number.isFinite(end)) return;
+    const timer = setTimeout(
+      () => {
+        clock.value = Date.now();
+      },
+      Math.min(end - now, 2_147_483_647),
+    );
+    cleanup(() => clearTimeout(timer));
+  });
+  return (field: 'five_hour' | 'week' | 'monthly') => {
+    const reading =
+      snapshot()?.[
+        (field + '_percent') as 'five_hour_percent' | 'week_percent' | 'monthly_percent'
+      ];
+    return reading != null &&
+      Number.isFinite(reading) &&
+      reading >= 0 &&
+      reading <= 100 &&
+      deadline(field) > Math.max(clock.value, Date.now())
+      ? reading
+      : null;
+  };
+}
+
 export const useUsageStore = defineStore('usage', () => {
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
   const pools = ref<Record<string, QuotaUsage>>({});
   const branchPool = ref<Record<string, string>>({});
-  function quotaFor(id: string) {
+  function quotaFor(id: string, expected?: string | null): QuotaPoolState {
     return (
-      pools.value[branchPool.value[id]] ?? {
+      pools.value[expected ?? branchPool.value[id]] ?? {
         pool_id: null,
         seq: -1,
         five_hour_percent: null,
@@ -33,6 +68,11 @@ export const useUsageStore = defineStore('usage', () => {
     five_hour_percent: null,
     week_percent: null,
   });
+
+  function applyQuota(next: QuotaUsage) {
+    const prior = pools.value[next.pool_id];
+    if (!prior || prior.seq <= next.seq) pools.value[next.pool_id] = next;
+  }
 
   function applyUsageSnapshot(snapshot: UsageSnapshot): void {
     // 1. 按 branch_id + generation + context.seq 严格合并节点上下文余量
@@ -51,9 +91,9 @@ export const useUsageStore = defineStore('usage', () => {
     }
 
     const key = snapshot.quota.pool_id;
-    const prior = pools.value[key];
-    if (!prior || prior.seq <= snapshot.quota.seq) pools.value[key] = snapshot.quota;
-    branchPool.value[snapshot.branch_id] = key;
+    applyQuota(snapshot.quota);
+    if (!existingCtx || snapshot.generation >= existingCtx.generation)
+      branchPool.value[snapshot.branch_id] = key;
     // 2. 按 pool_id + quota.seq 跨节点共享合并 5h 与 Week 额度
     if (
       quota.value.pool_id === null ||
@@ -102,6 +142,7 @@ export const useUsageStore = defineStore('usage', () => {
     contextByBranch,
     quota,
     quotaFor,
+    applyQuota,
     applyUsageSnapshot,
     fetchBranchUsage,
     getContextRemaining,

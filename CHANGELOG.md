@@ -6,6 +6,17 @@
 
 ## [未发布]
 
+## [0.2.5] - 2026-12-17
+
+### 新增
+
+- 接入可选 OpenCode Harness，支持在设置中管理连接、模型与授权，并独立配置问答、分支摘要和标题模型。当前支持 Linux / WSL2，附件和联网搜索尚未开放。
+- 支持按连接显示可用额度，以及控制局域网设备的调用权限。
+
+### 变更
+
+- 产品定位调整为通用 AI 工作台，界面使用“对话树”等术语。
+
 ## [0.2.4] - 2026-12-16
 
 > **升级提示**　建议先做整库备份。更新后重启服务并刷新已打开的页面。旧树会自动归入「默认项目」，原链接仍可用。请勿用旧版程序打开升级后的数据库。
@@ -127,7 +138,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.4-multi-tree-projects...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.5-opencode-integration...main
+[0.2.5]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.4-multi-tree-projects...dev-v0.2.5-opencode-integration
 [0.2.4]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.3...dev-v0.2.4-multi-tree-projects
 [0.2.3]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.2...dev-v0.2.3
 [0.2.2]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.1...dev-v0.2.2

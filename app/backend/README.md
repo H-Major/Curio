@@ -30,7 +30,7 @@
 
 ## 单独启动后端
 
-以下命令在 `app/backend/` 执行。默认使用 Fake，不发送远程请求。数据保存在 platformdirs 的 CurioTree 用户数据目录，可用 `CURIOTREE_DATA` 指定独立本地目录。切勿让多个进程共享同一个数据目录。
+以下命令在 `app/backend/` 执行。默认主服务为 Fake，模拟回答在本地完成。已启用的 OpenCode 仍可联网。数据保存在 platformdirs 的 CurioTree 用户数据目录，可用 `CURIOTREE_DATA` 指定独立本地目录。切勿让多个进程共享同一个数据目录。
 
 ```bash
 uv sync --python 3.12
@@ -61,6 +61,18 @@ CURIOTREE_PROVIDER=codex uv run python src/main.py
 ```
 
 也可以在设置中填写可信程序的绝对路径后重新检测。首次启动 Codex 模式时，应用创建数据目录下的独立 `codex-login/`，不自动复制本机 `CODEX_HOME/auth.json`（默认 `~/.codex/auth.json`）。若未登录且本机检测到有效 CLI 凭据，本机页面会询问是否直接复用：选择复用则直接读取本机 `auth.json`（不复制副本），选择否或在无本机凭据时则在 `codex-login/` 中发起网页登录新建独立凭据。退出仅清除应用副本并切回独立模式，不影响本机 CLI。重启、恢复或切换搜索策略时如无可复用的会话，按本地版本路径重建。不同 Provider 共用数据目录时，已保存的模型若不可用，需重新选择并确认。
+
+## 接入 OpenCode
+
+作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端需要 Linux / WSL2、可用的 `/usr/bin/bwrap` 或 `/bin/bwrap` 与独立的 OpenCode 2.x 可执行文件。可在页面按需安装已固定校验值的 2.5.1。
+
+[适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。请勿把个人 CLI 目录或凭据复制进去。
+
+默认测试不需要安装 OpenCode。下列命令需在 `app/backend` 执行，且 `opencode` 在 PATH 中。测试在临时目录用真实程序和本地模拟供应商验证流式、取消、并发与重启。外层命名空间阻断外网，只有回环网卡时才执行占位 Key 的供应商目录与档位测试。
+
+```bash
+CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent -- .venv/bin/python -m pytest -q tests/test_opencode_native.py
+```
 
 ## 入口和约定
 
@@ -98,7 +110,7 @@ Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.j
 
 划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块和 Mermaid 图表支持区内划词，定位文本按[接口约定](../../docs/系统设计/接口设计.md#子分支请求示例)追加各自源码。图片仍不可选，禁止跨区域划词。首次启动自动执行 0006 刷新旧回答定位缓存。
 
-[0007](migrations/versions/harness.py) 将原无归属节点补为 Codex，保存每个节点独立的模型与强度。服务默认加载一个适配器，`build(provider=primary, adapters=(other,))` 可注册其他独立适配器。每个执行方默认使用 `CURIOTREE_CONCURRENCY` 个名额。可导出 `CURIOTREE_HARNESS_CONCURRENCY='{"codex":2}'` 单独覆盖。隔离测试见 [test_harness.py](tests/test_harness.py)。
+[0007](migrations/versions/harness.py) 将原无归属节点补为 Codex，保存每个节点独立的模型与强度。服务默认加载一个主适配器和可选的 OpenCode，`build(provider=primary, adapters=(other,))` 可注册其他独立适配器。每个执行方默认使用 `CURIOTREE_CONCURRENCY` 个名额。可导出 `CURIOTREE_HARNESS_CONCURRENCY='{"codex":2}'` 单独覆盖。隔离测试见 [test_harness.py](tests/test_harness.py)。
 
 启动时 Alembic 0002 自动备份旧库并重建规范化文本，保留消息原文、版本 ID 和已有锚点。恢复 0001 备份时先升级临时副本，再替换当前库。无需重新生成旧回答。
 

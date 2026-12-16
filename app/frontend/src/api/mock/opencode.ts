@@ -1,0 +1,215 @@
+import { generateUuid } from '@/lib/utils';
+import { sourceNames } from '@/lib/opencode';
+import type {
+  CapabilitiesResponse,
+  GlobalSettings,
+  ModelCapability,
+  QuotaUsage,
+} from '@/types/api';
+import type {
+  OpenCodeCommand,
+  OpenCodeConnection,
+  OpenCodeSource,
+  OpenCodeState,
+} from '@/types/opencode';
+import type { MockDbState } from './seedData';
+import { failure } from './catalog';
+
+function initial(): OpenCodeState {
+  return {
+    local: true,
+    enabled: false,
+    path: '',
+    version: '2.5.1',
+    install_version: '2.5.1',
+    installing: false,
+    downloaded: 0,
+    download_size: 0,
+    error: null,
+    login: { state: 'idle', url: null },
+    connections: [],
+    providers: {
+      openai: 'OpenAI',
+      anthropic: 'Anthropic',
+      google: 'Google Gemini',
+      deepseek: 'DeepSeek',
+      'alibaba-cn': '通义千问',
+      zhipuai: '智谱',
+      'moonshotai-cn': '月之暗面',
+      alibaba: '通义千问（国际）',
+      moonshotai: 'Moonshot AI（国际）',
+      zai: 'Z.AI（国际）',
+    },
+  };
+}
+
+function models(c: OpenCodeConnection, enabled: boolean): ModelCapability[] {
+  const entries: [OpenCodeSource, string, string][] =
+    c.kind === 'console'
+      ? [
+          ['go', 'opencode-go/kimi-k3', 'Kimi K3'],
+          ['zen', 'opencode/kimi-k3', 'Kimi K3'],
+          ['free', 'opencode/trial', '试用模型'],
+        ]
+      : c.kind === 'free'
+        ? [
+            ['free', 'opencode/trial', '试用模型'],
+            ['free', 'opencode/trial-2', '轻量模型'],
+          ]
+        : [[c.kind, c.provider + '/' + (c.model_id ?? 'chat'), c.model_id ?? 'Chat']];
+  return entries.map(([source, native_id, label]) => {
+    const billing =
+      source === 'free' ? 'free' : source === 'go' || source === 'zen' ? 'paid' : 'provider';
+    const name = c.kind === 'provider' || c.kind === 'custom' ? c.alias : sourceNames[source];
+    const efforts =
+      source === 'go' || source === 'zen'
+        ? [
+            { value: 'default', label: '模型默认' },
+            { value: 'high', label: '高' },
+          ]
+        : [];
+    return {
+      id: ['oc', c.id, source, billing, native_id].join(':'),
+      label: label + '（' + name + '）',
+      source,
+      native_id,
+      billing,
+      supported_usage_fields: {
+        context: true,
+        five_hour: source === 'go',
+        week: source === 'go',
+        monthly: source === 'go',
+      },
+      connection_id: c.id,
+      connection_label: c.alias,
+      lan_enabled: c.lan_enabled,
+      available: enabled,
+      supports_effort: !!efforts.length,
+      efforts,
+      pool_id: 'opencode:' + c.id + ':' + source,
+    };
+  });
+}
+
+export function openCodeCaps(db: MockDbState): CapabilitiesResponse {
+  const state = db.opencode ?? initial();
+  return {
+    harness_id: 'opencode',
+    search_available: false,
+    connection_status: state.enabled ? 'connected' : 'disconnected',
+    connection_message: state.enabled ? null : '请在 Harness 设置中连接 OpenCode',
+    checked_at: new Date().toISOString(),
+    auth_status: 'unknown',
+    auth_account: null,
+    default_model: null,
+    default_effort: null,
+    models: state.connections.flatMap((c) => models(c, state.enabled)),
+    supported_usage_fields: { context: true, five_hour: false, week: false, monthly: false },
+  };
+}
+
+export function mockCapabilities(db: MockDbState): CapabilitiesResponse {
+  const primary = db.capabilities;
+  return structuredClone({ ...primary, harnesses: [primary, openCodeCaps(db)] });
+}
+
+export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeState {
+  const state = (db.opencode ??= initial());
+  if (cmd.action === 'program') Object.assign(state, cmd.data);
+  if (cmd.action === 'check') {
+    for (const c of state.connections) c.checked_at = new Date().toISOString();
+  }
+  if (cmd.action === 'cancel') state.login = { state: 'idle', url: null };
+  if (cmd.action === 'disconnect' || cmd.action === 'share') {
+    const c = state.connections.find((c) => c.id === cmd.id);
+    if (!c) failure('NOT_FOUND');
+    if (cmd.action === 'share') c.lan_enabled = cmd.enabled;
+    else state.connections = state.connections.filter((item) => item !== c);
+  }
+  if (cmd.action === 'connect' || cmd.action === 'login') {
+    const { kind, replace_id, alias } = cmd.data;
+    const data = cmd.action === 'connect' ? cmd.data : undefined;
+    const provider = data?.provider ?? (kind === 'custom' ? 'ct-custom' : 'opencode');
+    const id = generateUuid();
+    const connections = state.connections.filter((c) => c.id !== replace_id);
+    if (
+      connections.some(
+        (c) =>
+          c.kind === kind &&
+          c.provider === provider &&
+          (kind !== 'custom' || c.base_url === data?.base_url),
+      )
+    )
+      failure('OPENCODE_CHANGED');
+    if (cmd.action === 'login') state.login = { state: 'complete', url: null };
+    const now = Date.now();
+    const quota: QuotaUsage | null =
+      kind === 'console'
+        ? {
+            pool_id: 'opencode:' + id + ':go',
+            seq: 1,
+            five_hour_percent: 42,
+            week_percent: 67,
+            monthly_percent: 18,
+            supported_usage_fields: { context: true, five_hour: true, week: true, monthly: true },
+            resets_at: { five_hour: now + 3600000, week: now + 86400000, monthly: now + 604800000 },
+          }
+        : null;
+    // 仅保存模拟状态，任何连接凭据都不进入 Mock 的持久数据。
+    connections.push({
+      id,
+      provider,
+      kind,
+      alias:
+        alias ||
+        state.providers[provider] ||
+        (kind === 'free' ? '免费试用' : kind === 'custom' ? '兼容服务' : '模拟工作区'),
+      base_url: data?.base_url ?? null,
+      model_id: data?.model_id ?? null,
+      lan_enabled: false,
+      method: cmd.action === 'login' ? 'oauth' : data?.key ? 'key' : 'anonymous',
+      error: null,
+      checked_at: new Date().toISOString(),
+      last_success: {},
+      last_call_error: null,
+      go: quota ? 'present' : 'unknown',
+      budgets: [],
+      nodes: 0,
+      quota,
+    });
+    state.connections = connections;
+    state.enabled = true;
+  }
+  for (const c of state.connections) {
+    c.nodes = Object.values(db.branches).filter((b) =>
+      b.next_model?.startsWith('oc:' + c.id + ':'),
+    ).length;
+  }
+  return structuredClone(state);
+}
+
+export function validateMockPreferences(db: MockDbState, next: GlobalSettings) {
+  const title = next.title_config;
+  const prefs = next.harness_preferences?.opencode;
+  const caps = openCodeCaps(db);
+  if (prefs?.model) {
+    const m = caps.models.find((m) => m.id === prefs.model);
+    if (prefs.model !== db.settings.harness_preferences?.opencode?.model) {
+      if (!m?.available || !m.connection_id) failure('OPENCODE_CHANGED');
+      const ids = ((prefs.visible_models ??= {})[m.connection_id] ??= []);
+      if (!ids.includes(m.id)) ids.push(m.id);
+    }
+    if (m?.connection_id && !prefs.visible_models?.[m.connection_id]?.includes(m.id))
+      failure('MODEL_VISIBILITY_CONFLICT');
+  }
+  if (title?.harness_id === 'opencode') {
+    if (
+      !title.connection_id ||
+      !prefs?.visible_models?.[title.connection_id]?.includes(title.model)
+    )
+      failure('MODEL_VISIBILITY_CONFLICT');
+    const m = caps.models.find((m) => m.id === title.model);
+    if (!m || m.connection_id !== title.connection_id || m.source !== title.source)
+      failure('OPENCODE_CHANGED');
+  }
+}

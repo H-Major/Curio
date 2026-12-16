@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useCatalogActions } from '@/composables/useCatalogActions';
-import { computed, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import {
   ArchiveRestore,
   Check,
@@ -69,10 +69,12 @@ const navItems = [
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
+const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
 const harnessTabs = computed(() => [
   { id: 'codex' as const, label: 'Codex', panel: CodexSettings, props: {} },
-  ...settingsStore.availableHarnessIds
-    .filter((id) => id !== settingsStore.activeHarnessId)
+  { id: 'opencode' as const, label: 'OpenCode', panel: OpenCodeSettings, props: {} },
+  ...settingsStore.configuredHarnessIds
+    .filter((id) => id !== settingsStore.activeHarnessId && id !== 'opencode')
     .map((id) => ({
       id: `provider-${id}` as const,
       label: id,
@@ -97,6 +99,20 @@ watch(
 const harnessExpanded = ref(false);
 const activeHarnessTab = computed(() =>
   harnessTabs.value.find((tab) => tab.id === activeTab.value),
+);
+const navigation = ref<HTMLElement>();
+watch(
+  [harnessExpanded, activeTab],
+  ([expanded, tab], [, previousTab]) => {
+    const nav = navigation.value;
+    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+    // 窄屏横向导航，展开分组时露出子项，切换页面时跟随选中项。
+    const selector = tab === previousTab && expanded
+      ? '#harness-settings-tabs'
+      : '[aria-current="page"]';
+    nav.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  },
+  { flush: 'post' },
 );
 
 function selectGroup(id: NavId) {
@@ -248,19 +264,21 @@ async function handleConfirmRestore() {
     <div class="flex flex-col gap-5 sm:min-h-[420px] sm:flex-row">
       <!-- 左侧分组导航 -->
       <nav
+        ref="navigation"
         aria-label="设置分组"
         class="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:w-44 sm:flex-col sm:border-r sm:border-[var(--border-default)] sm:pr-3 sm:pb-0"
       >
-        <div v-for="item in navItems" :key="item.id" class="shrink-0">
+        <div v-for="item in navItems" :key="item.id" class="flex shrink-0 items-center sm:block">
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors"
+            class="flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors sm:w-full"
             :class="
               activeTab === item.id || (item.id === 'harness' && activeHarnessTab && !harnessExpanded)
                 ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
             "
             :aria-expanded="item.id === 'harness' ? harnessExpanded : undefined"
+            :aria-current="activeTab === item.id || (item.id === 'harness' && activeHarnessTab && !harnessExpanded) ? 'page' : undefined"
             :aria-controls="item.id === 'harness' ? 'harness-settings-tabs' : undefined"
             @click="selectGroup(item.id)"
           >
@@ -277,14 +295,14 @@ async function handleConfirmRestore() {
             v-if="item.id === 'harness'"
             v-show="harnessExpanded"
             id="harness-settings-tabs"
-            class="mt-1 ml-4 space-y-1 border-l border-[var(--border-default)] pl-2"
+            class="ml-1 flex gap-1 border-l border-[var(--border-default)] pl-2 sm:mt-1 sm:ml-4 sm:flex-col"
           >
             <button
               v-for="tab in harnessTabs"
               :key="tab.id"
               type="button"
-              :aria-current="activeTab === tab.id ? 'page' : undefined"
-              class="block w-full rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium transition-colors"
+              :aria-current="harnessExpanded && activeTab === tab.id ? 'page' : undefined"
+              class="block rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors sm:w-full"
               :class="activeTab === tab.id
                 ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'"
@@ -634,6 +652,13 @@ async function handleConfirmRestore() {
           >
             前往 Codex 设置，管理展示的模型和默认组合
           </button>
+          <button
+            type="button"
+            class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
+            @click="harnessExpanded = true; activeTab = 'opencode'"
+          >
+            前往 OpenCode 设置，连接账户、添加供应商和选择模型
+          </button>
           <AuxiliaryModelSettings />
           <BranchSummarySettings />
           <Separator />
@@ -707,7 +732,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              恢复回答详略度和搜索默认值，清空辅助组合。若 Harness 默认模型已勾选，同时恢复默认模型与思考强度。
+              恢复回答详略度和搜索默认值，清空标题辅助。若 Harness 默认模型已勾选，同时恢复默认模型与思考强度。
             </p>
             <Button
               variant="outline"
@@ -759,7 +784,7 @@ async function handleConfirmRestore() {
 
           <Alert variant="warning" class="text-xs">
             <span>
-              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有对话树（Codex 登录与退出仍仅限本机执行）；关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
+              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有对话树。Codex 登录与退出、OpenCode 连接管理仅限本机。OpenCode 每条连接还需单独允许局域网使用，包括免费模型。关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
             </span>
           </Alert>
 

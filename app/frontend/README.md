@@ -33,6 +33,10 @@ VITE_USE_MOCK=false pnpm dev
 
 根目录一键启动器会自动探测可用前后端端口并注入环境变量（默认 `8000` / `5173`，被占用时自动顺延），使用浏览器当前地址建立同源 HTTP 和 WebSocket 连接。局域网设备可打开启动时打印的 Network 地址。单独运行 `pnpm dev` 使用 Vite 的本机监听配置。
 
+## OpenCode 设置
+
+入口为「设置 → Harness 设置 → OpenCode」或「模型与搜索」下的快捷入口。[独立面板](src/components/modals/opencode/OpenCodeSettings.vue)使用[管理契约](src/types/opencode.ts)，密码仅在本机表单提交时传给专用接口。问答展示按连接保存，分支摘要和标题辅助分别配置。Mock 只模拟状态，调试时勿填真实凭据。详见[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)。
+
 ## 校验与构建命令
 
 ```bash

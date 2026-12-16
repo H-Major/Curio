@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
+import { useQuotaValue } from '@/stores/usage';
 import { useSettingsStore, useUsageStore } from '@/stores';
 
 const props = withDefaults(
   defineProps<{
     branchId?: string | null;
     harnessId?: string;
+    modelId?: string | null;
     mode?: 'all' | 'expanded' | 'collapsed';
     showContext?: boolean;
     stacked?: boolean;
@@ -13,6 +15,7 @@ const props = withDefaults(
   {
     branchId: null,
     harnessId: undefined,
+    modelId: null,
     mode: 'all',
     showContext: true,
     stacked: false,
@@ -20,13 +23,28 @@ const props = withDefaults(
 );
 
 const usageStore = useUsageStore();
-const pool = computed(() =>
-  props.branchId ? usageStore.quotaFor(props.branchId) : usageStore.quota,
-);
 const settingsStore = useSettingsStore();
+const selected = computed(() =>
+  settingsStore.harness(props.harnessId)?.models.find((m) => m.id === props.modelId),
+);
+const go = computed(() => selected.value?.source === 'go');
+const pool = computed(() => {
+  if (props.harnessId === 'opencode' && props.modelId) {
+    return usageStore.quotaFor(props.branchId ?? '', selected.value?.pool_id ?? 'opencode:pending');
+  }
+  return props.branchId ? usageStore.quotaFor(props.branchId) : usageStore.quota;
+});
+const value = useQuotaValue(() => pool.value);
+watch(
+  () => props.mode === 'expanded' && go.value && props.branchId,
+  (branchId) => {
+    if (branchId) void usageStore.fetchBranchUsage(branchId);
+  },
+  { immediate: true },
+);
 
 interface UsageMetric {
-  key: 'context' | 'five_hour' | 'week';
+  key: 'context' | 'five_hour' | 'week' | 'monthly';
   label: string;
   percent: number | null;
 }
@@ -44,27 +62,35 @@ const metrics = computed<UsageMetric[]>(() => {
     {
       key: 'five_hour',
       label: '5h 剩余',
-      percent: pool.value.five_hour_percent,
+      percent: value('five_hour'),
     },
     {
       key: 'week',
       label: 'Week 剩余',
-      percent: pool.value.week_percent,
+      percent: value('week'),
     },
   );
   const fields =
     pool.value.supported_usage_fields ??
+    selected.value?.supported_usage_fields ??
     settingsStore.harness(props.harnessId)?.supported_usage_fields;
+  const includeMonth = props.harnessId === 'opencode' && fields?.monthly === true;
+  if (includeMonth) {
+    list.push({ key: 'monthly', label: '月剩余', percent: value('monthly') });
+  }
   const supported = list.filter(({ key }) => fields?.[key] !== false);
   if (props.mode === 'all' || !supported.length) return supported;
 
   // 先比较原始读数，再按显示精度取整。相等时保留排在前面的 5h。
   let lowest: UsageMetric | undefined;
   for (const item of supported) {
-    if (item.percent === null || !Number.isFinite(item.percent)) continue;
+    if (item.percent === null) continue;
     if (item.percent < (lowest?.percent ?? Infinity)) lowest = item;
   }
-  return lowest ? [lowest] : [{ ...supported[0], label: '额度', percent: null }];
+  if (!lowest) return [{ ...supported[0], label: '额度', percent: null }];
+  if (!includeMonth) return [lowest];
+  const name = { context: '上下文', five_hour: '5 小时', week: '周', monthly: '月' }[lowest.key];
+  return [{ ...lowest, label: name + '额度最低' }];
 });
 
 type UsageLevel = 'unavailable' | 'danger' | 'warning' | 'caution' | 'normal';
@@ -117,7 +143,9 @@ function textColorClass(level: UsageLevel): string {
     :aria-label="mode === 'all' ? '实时上下文与额度余量' : '剩余额度'"
   >
     <template v-for="(item, idx) in metrics" :key="item.key">
-      <span v-if="idx > 0 && !stacked" class="text-[var(--border-default)]" aria-hidden="true">|</span>
+      <span v-if="idx > 0 && !stacked" class="text-[var(--border-default)]" aria-hidden="true"
+        >|</span
+      >
       <div
         :class="
           stacked

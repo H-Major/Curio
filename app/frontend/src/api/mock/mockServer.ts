@@ -1,3 +1,4 @@
+import { mockCapabilities, mockOpenCode, openCodeCaps, validateMockPreferences } from './opencode';
 import {
   count,
   directory,
@@ -549,7 +550,7 @@ export class MockCurioServer {
       title: branch.title,
       revision: tree?.summary.revision ?? 1,
       session_generation: branch.session_generation,
-      harness_id: this.state.capabilities.harness_id,
+      harness_id: branch.harness_id ?? this.state.capabilities.harness_id,
       next_model: branch.next_model,
       next_effort: branch.next_effort,
       preference_revision: branch.preference_revision ?? 1,
@@ -574,6 +575,7 @@ export class MockCurioServer {
   }
 
   private checkHarness(harnessId?: string): void {
+    if (harnessId === 'opencode' && this.state.opencode?.enabled) return;
     if (harnessId != null && harnessId !== this.state.capabilities.harness_id) {
       throw new ApiError(422, {
         code: 'HARNESS_UNAVAILABLE',
@@ -586,11 +588,13 @@ export class MockCurioServer {
   private validateModelAndEffort(
     model: string | null,
     effort: string | null,
+    harnessId = this.state.capabilities.harness_id,
   ): {
     resolvedModel: string;
     resolvedEffort: string | null;
   } {
-    const caps = this.state.capabilities;
+    this.checkHarness(harnessId);
+    const caps = harnessId === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
     if (caps.connection_status !== 'connected') {
       throw new ApiError(503, {
         code: 'CODEX_UNREACHABLE',
@@ -609,6 +613,8 @@ export class MockCurioServer {
       });
     }
 
+    if (harnessId === 'opencode' && !this.state.settings.harness_preferences?.opencode
+      ?.visible_models?.[modelCap.connection_id ?? '']?.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
     if (!modelCap.supports_effort) {
       return { resolvedModel: modelCap.id, resolvedEffort: null };
     }
@@ -698,7 +704,9 @@ export class MockCurioServer {
     this.runVerbosityById[runId] =
       params.responseVerbosity ?? this.state.settings.response_verbosity ?? 'balanced';
     const questionFiles = buildQuestionFilesDto(this.state, params.questionVersionId);
+    params.answerVersion.harness_id = params.branch.harness_id ?? this.state.capabilities.harness_id;
     const snapshot: RunSnapshot = {
+      harness_id: params.answerVersion.harness_id,
       branch_id: params.branch.id,
       run_id: runId,
       message_id: params.questionMessageId,
@@ -914,27 +922,13 @@ export class MockCurioServer {
     }
     this.state.usage_by_branch[branchId] = ctx;
 
-    this.state.quota.seq += 1;
-    if (this.state.quota.five_hour_percent !== null) {
-      this.state.quota.five_hour_percent = Math.max(0, this.state.quota.five_hour_percent - 1);
+    if (branch.harness_id !== 'opencode') {
+      this.state.quota.seq += 1;
+      if (this.state.quota.five_hour_percent !== null) {
+        this.state.quota.five_hour_percent = Math.max(0, this.state.quota.five_hour_percent - 1);
+      }
     }
-
-    this.emitWsEvent({
-      type: 'usage.updated',
-      branch_id: branchId,
-      generation: ctx.generation,
-      context: {
-        seq: ctx.seq,
-        remaining_percent: ctx.remaining_percent,
-      },
-      quota: {
-        pool_id: this.state.quota.pool_id,
-        supported_usage_fields: { ...this.state.capabilities.supported_usage_fields },
-        seq: this.state.quota.seq,
-        five_hour_percent: this.state.quota.five_hour_percent,
-        week_percent: this.state.quota.week_percent,
-      },
-    });
+    this.emitWsEvent({ type: 'usage.updated', ...buildUsageSnapshot(this.state, branchId) });
   }
 
   private finishRunAsCompleted(
@@ -1286,12 +1280,14 @@ export class MockCurioServer {
     const treeId = `tree-${generateUuid().slice(0, 8)}`;
     const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
 
-    this.state.settings.last_root_harness_id = this.state.capabilities.harness_id;
+    const harness = req.harness_id ?? this.state.capabilities.harness_id;
+    const defaults = harness === 'opencode' ? this.state.settings.harness_preferences?.opencode : this.state.settings;
+    if (harness === 'opencode') this.validateModelAndEffort(defaults?.model ?? null, defaults?.effort ?? null, harness);
+    this.state.settings.last_root_harness_id = harness;
     const rootBranch: MockBranchRecord = {
-      next_model: this.state.settings.model ?? this.state.capabilities.default_model,
-      next_effort: this.state.settings.model
-        ? this.state.settings.effort
-        : this.state.capabilities.default_effort,
+      harness_id: harness,
+      next_model: defaults?.model ?? this.state.capabilities.default_model,
+      next_effort: defaults?.model ? defaults.effort : this.state.capabilities.default_effort,
       id: rootBranchId,
       tree_id: treeId,
       parent_branch_id: null,
@@ -1880,6 +1876,7 @@ export class MockCurioServer {
         const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
           req.model,
           req.effort,
+          req.harness_id,
         );
 
         const requestId = `req-${generateUuid().slice(0, 8)}`;
@@ -1986,6 +1983,7 @@ export class MockCurioServer {
           };
 
           const newBranch: MockBranchRecord = {
+            harness_id: req.harness_id ?? this.state.capabilities.harness_id,
             next_model: resolvedModel,
             next_effort: resolvedEffort,
             id: newBranchId,
@@ -2075,7 +2073,7 @@ export class MockCurioServer {
             message: '请刷新节点',
             retryable: false,
           });
-        this.validateModelAndEffort(req.model, req.effort);
+        this.validateModelAndEffort(req.model, req.effort, branch.harness_id);
         branch.preference_revision = req.preference_revision + 1;
         branch.next_model = req.model;
         branch.next_effort = req.effort;
@@ -2177,6 +2175,7 @@ export class MockCurioServer {
         const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
           req.model,
           req.effort,
+          branch.harness_id,
         );
 
         const now = nowIso();
@@ -2296,8 +2295,9 @@ export class MockCurioServer {
         }
 
         const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
-          req.model ?? this.state.settings.model,
-          req.effort ?? this.state.settings.effort,
+          req.model ?? targetBranch.next_model ?? this.state.settings.model,
+          req.model ? req.effort ?? null : targetBranch.next_effort ?? null,
+          targetBranch.harness_id,
         );
 
         const now = nowIso();
@@ -2379,7 +2379,8 @@ export class MockCurioServer {
 
         const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
           oldRun.model ?? this.state.settings.model,
-          oldRun.effort ?? this.state.settings.effort,
+          oldRun.effort ?? null,
+          branch.harness_id,
         );
 
         // 原样重试：复写或替换为同一问题的最新尝试，不重复建分支或首问
@@ -2535,10 +2536,21 @@ export class MockCurioServer {
       },
 
       patchSettings: async (req: PatchGlobalSettingsRequest): Promise<GlobalSettings> => {
-        const next: GlobalSettings = {
+        const next: GlobalSettings = JSON.parse(JSON.stringify({
           ...this.state.settings,
           ...req,
-        };
+          ...(req.harness_preferences && {
+            harness_preferences: { ...this.state.settings.harness_preferences, ...req.harness_preferences },
+          }),
+        }));
+        if (req.title_config !== undefined) {
+          const title = req.title_config;
+          const primary = title?.harness_id === this.state.capabilities.harness_id;
+          next.auxiliary_model = primary ? title.model : null;
+          next.auxiliary_effort = primary ? title.effort : null;
+          if (title) this.validateModelAndEffort(title.model, title.effort, title.harness_id);
+        }
+        if (req.harness_preferences || req.title_config) validateMockPreferences(this.state, next);
         if (req.hidden_models || req.model !== undefined || req.auxiliary_model !== undefined) {
           next.hidden_models = [...new Set(next.hidden_models)];
           const model = next.model ?? this.state.capabilities.default_model;
@@ -2576,9 +2588,12 @@ export class MockCurioServer {
         return structuredClone(next);
       },
 
-      getCapabilities: async (): Promise<CapabilitiesResponse> => {
-        return structuredClone(this.state.capabilities);
+      opencode: async (cmd) => {
+        const result = mockOpenCode(this.state, cmd);
+        this.saveState();
+        return result;
       },
+      getCapabilities: async () => mockCapabilities(this.state),
 
       logoutCodex: async () => {
         throw new Error('模拟模式无需退出登录');
@@ -2594,7 +2609,7 @@ export class MockCurioServer {
           checked_at: nowIso(),
         };
         this.saveState();
-        return structuredClone(this.state.capabilities);
+        return mockCapabilities(this.state);
       },
       checkConnection: async (): Promise<CapabilitiesResponse> => {
         const codexPath = this.state.settings.codex_path.trim();
@@ -2609,7 +2624,7 @@ export class MockCurioServer {
           checked_at: nowIso(),
         };
         this.saveState();
-        return structuredClone(this.state.capabilities);
+        return mockCapabilities(this.state);
       },
 
       getBranchUsage: async (branchId: string): Promise<UsageSnapshot> => {

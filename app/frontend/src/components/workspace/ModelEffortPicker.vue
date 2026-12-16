@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
+import { modelDetails, sourceKey } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 
 const props = withDefaults(
@@ -10,6 +11,7 @@ const props = withDefaults(
     model: string | null;
     effort: string | null;
     harnessId?: string;
+    source?: string;
     disabled?: boolean;
     compact?: boolean;
     lightText?: boolean;
@@ -21,6 +23,7 @@ const props = withDefaults(
   }>(),
   {
     harnessId: undefined,
+    source: undefined,
     disabled: false,
     compact: false,
     lightText: false,
@@ -45,7 +48,10 @@ const triggerStyle = computed(() =>
     : 'border-[var(--border-default)] text-[var(--text-primary)]',
 );
 
-const models = computed(() => settingsStore.modelsFor(props.harnessId));
+const models = computed(() => {
+  const all = settingsStore.modelsFor(props.harnessId);
+  return props.source === undefined ? all : all.filter((m) => sourceKey(m) === props.source);
+});
 const hidden = computed(() => !!props.model && !models.value.some((m) => m.id === props.model));
 
 const activeModelCap = computed(() => models.value.find((m) => m.id === props.model) ?? null);
@@ -172,6 +178,12 @@ function selectEffort(nextEffort: string | null, close: () => void) {
 
       <template #default="{ close }">
         <div class="max-h-56 overflow-y-auto py-0.5">
+          <p
+            v-if="harnessId === 'opencode' && !auxiliary"
+            class="max-w-72 px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]"
+          >
+            切换来源后，新服务会收到本节点当前路径所需的历史、引用和摘要。重新生成仅发送目标回答之前的内容。
+          </p>
           <button
             v-if="auxiliary"
             type="button"
@@ -225,7 +237,12 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             "
             @click="selectModel(m.id, close)"
           >
-            <span class="truncate">{{ m.label }}{{ !m.available ? '（不可用）' : '' }}</span>
+            <span class="min-w-0" :class="m.native_id ? 'max-w-72 break-all whitespace-normal' : 'truncate'">
+              {{ m.label }}{{ !m.available ? '（不可用）' : '' }}
+              <span v-if="m.native_id" class="mt-0.5 block text-[11px] text-[var(--text-secondary)]">
+                {{ modelDetails(m) }}
+              </span>
+            </span>
             <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
           </button>
         </div>

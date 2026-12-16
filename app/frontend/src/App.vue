@@ -389,7 +389,7 @@ function selectNode(id: string) {
       />
     </template>
     <template #main>
-      <CodexLogin v-if="!settingsOpen" />
+      <CodexLogin v-if="!settingsOpen && (!activeBranchId || branches.combo(activeBranchId).harnessId !== 'opencode')" />
       <div v-if="failure" class="m-auto space-y-3 text-center text-sm text-[var(--text-secondary)]">
         <p>{{ failure }}</p>
         <button class="text-[var(--accent-primary)]" @click="retry">重新加载</button>
@@ -426,6 +426,9 @@ function selectNode(id: string) {
       <span class="text-xs font-medium text-[var(--text-secondary)]">Harness</span
       ><HarnessPicker v-model="harness" :disabled="busy" />
     </div>
+    <p v-if="rename.mode === 'create-tree' && harness === 'opencode' && !settings.availableHarnessIds.includes(harness)" class="text-xs text-[var(--status-warning)]">
+      上次使用的 OpenCode 暂不可用。请先在设置中连接并选择默认模型，或改选其他 Harness。
+    </p>
     <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
     <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">{{ nameError }}</p>
   </RenameDialog>

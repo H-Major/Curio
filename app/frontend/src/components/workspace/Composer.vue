@@ -20,6 +20,7 @@ import {
   generateClipboardImageName,
 } from '@/engine/attachmentRules';
 import { hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
+import { FREE_WARNING, GO_WARNING } from '@/lib/opencode';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import ModelEffortPicker from './ModelEffortPicker.vue';
@@ -93,6 +94,13 @@ const caps = computed(() => settingsStore.harness(saved.value.harnessId));
 const currentCap = computed(() =>
   settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === selected.value.model),
 );
+const needsConfirmation = computed(() => saved.value.harnessId !== 'opencode' && settingsStore.needsFirstUseConfirmation);
+const recovery = computed(() => saved.value.harnessId === 'opencode'
+  ? settingsStore.defaultsFor('opencode')
+  : { model: caps.value?.default_model ?? null, effort: caps.value?.default_effort ?? null });
+const recoveryModel = computed(() =>
+  settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === recovery.value.model && m.available),
+);
 const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
 const mismatch = computed(
   () =>
@@ -111,7 +119,7 @@ async function selectCombo(model: string | null, effort: string | null) {
   try {
     await branchStore.saveCombo(props.branchId, model, cap.supports_effort ? effort : null);
     pendingModel.value = null;
-    if (settingsStore.needsFirstUseConfirmation)
+    if (needsConfirmation.value)
       await settingsStore.patchGlobalSettings({ first_use_confirmed: true });
     return true;
   } catch (err) {
@@ -199,7 +207,7 @@ function handleBoxFocusOut(event: FocusEvent) {
 
 const isModelBlocked = computed(
   () =>
-    settingsStore.needsFirstUseConfirmation ||
+    needsConfirmation.value ||
     mismatch.value ||
     saving.value ||
     unavailable.value ||
@@ -224,6 +232,9 @@ const sendGate = computed(() =>
     hasMissingFocus: hasMissingFocus.value,
     isStale: draftSlot.value.isStale,
     isBranchBusy: activeRun.value !== null,
+    filesBlockedMessage: saved.value.harnessId === 'opencode' && (hasAttachmentsOrFocus.value || inheritedMaterials.value.length)
+      ? 'OpenCode 当前只支持文本。请移除本次新增的附件，或在支持附件的节点继续提问。'
+      : undefined,
     isModelBlocked: isModelBlocked.value,
     isSubmitting: isSubmitting.value,
   }),
@@ -389,12 +400,13 @@ async function handleApprovalReply(decision: 'allow_once' | 'deny') {
 
 async function handleRetryConnection() {
   try {
-    const res = await settingsStore.recheckConnection();
-    if (res.connection_status === 'connected') {
+    await settingsStore.recheckConnection(saved.value.harnessId);
+    const res = caps.value;
+    if (res?.connection_status === 'connected' && !unavailable.value) {
       branchStore.clearModelRecoveryBanner();
       pushToast('连接检测正常', { variant: 'success' });
     } else {
-      pushToast(res.connection_message || '仍无法连接 Codex', { variant: 'danger' });
+      pushToast(res?.connection_message || '所选模型仍不可用，请检查 Harness 设置', { variant: 'danger' });
     }
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '重试连接失败', { variant: 'danger' });
@@ -413,7 +425,7 @@ async function focusModelPicker() {
 
 async function confirmSwitchToHarnessDefault() {
   try {
-    if (!(await selectCombo(caps.value?.default_model ?? null, caps.value?.default_effort ?? null)))
+    if (!(await selectCombo(recovery.value.model, recovery.value.effort)))
       return;
     branchStore.clearModelRecoveryBanner();
     confirmUseDefaultOpen.value = false;
@@ -501,9 +513,7 @@ defineExpose({
             {{ settingsStore.isCheckingConnection ? '检测中…' : '重试连接' }}
           </Button>
           <Button
-            v-if="
-              settingsStore.modelsFor(saved.harnessId).some((m) => m.id === caps?.default_model)
-            "
+            v-if="recoveryModel"
             variant="subtle"
             size="xs"
             @click="confirmUseDefaultOpen = true"
@@ -590,13 +600,19 @@ defineExpose({
               />
             </div>
             <Button
-              v-if="settingsStore.needsFirstUseConfirmation"
+              v-if="needsConfirmation"
               size="xs"
               :disabled="saving || unavailable || mismatch"
               @click="selectCombo(selected.model, selected.effort)"
               >确认当前组合</Button
             >
           </div>
+          <p v-if="isExpanded && sendGate.reasonCode === 'FILES_UNSUPPORTED'" role="alert" class="px-1 pb-1 text-xs leading-relaxed text-[var(--status-warning)]">
+            {{ sendGate.message }}
+          </p>
+          <p v-if="isExpanded && (currentCap?.source === 'go' || currentCap?.source === 'free')" class="px-1 pb-1 text-xs leading-relaxed text-[var(--status-warning)]">
+            {{ currentCap.source === 'go' ? GO_WARNING : FREE_WARNING }}
+          </p>
           <CompressionProgress
             v-if="activeRun?.compression"
             :state="activeRun.compression"
@@ -663,7 +679,7 @@ defineExpose({
               >
                 {{ harnessLabel(saved.harnessId) }}
               </span>
-              <UsageBar :branch-id="branchId" :harness-id="saved.harnessId" mode="collapsed" />
+              <UsageBar :branch-id="branchId" :harness-id="saved.harnessId" :model-id="selected.model" mode="collapsed" />
 
               <Button
                 v-if="activeRun"
@@ -743,6 +759,7 @@ defineExpose({
                       data-testid="composer-quota"
                       :branch-id="branchId"
                       :harness-id="saved.harnessId"
+                      :model-id="selected.model"
                       mode="expanded"
                     />
                     <ContextRemainingBadge :branch-id="branchId" />
@@ -781,7 +798,7 @@ defineExpose({
       v-model:open="confirmUseDefaultOpen"
       title="确认改用 Harness 默认组合"
       description="确认后将把本节点的模型与思考强度切换为当前 Harness 报告的默认组合，您的草稿将继续保留，不会自动发送。"
-      :detail="`目标默认组合：${caps?.default_model ?? 'Harness 默认'} · ${caps?.default_effort ?? '默认档位'}`"
+      :detail="`目标默认组合：${recoveryModel?.label ?? 'Harness 默认'} · ${recovery.effort ?? '默认档位'}`"
       confirm-label="确认切换"
       :danger="false"
       @confirm="confirmSwitchToHarnessDefault"

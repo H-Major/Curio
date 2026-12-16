@@ -1,0 +1,144 @@
+"""Validate the complete model selection before writing a single settings update."""
+
+from db import require
+
+
+def opencode_defaults(service, defaults, previous):
+    model, effort = defaults["model"], defaults["effort"]
+    require(not defaults.get("hidden_models"), "VALIDATION_ERROR", 422)
+    visible = defaults.setdefault("visible_models", previous.get("visible_models", {}))
+    for conn, choices in visible.items():
+        old = previous.get("visible_models", {}).get(conn, [])
+        for choice in set(choices) - set(old):
+            connection, _ = service.resolve(choice)
+            require(connection.id == conn, "MODEL_UNAVAILABLE", 422)
+        visible[conn] = list(dict.fromkeys(choices))
+    if not model:
+        require(effort is None, "UNSUPPORTED_EFFORT", 422)
+        return
+    if (model, effort) != (previous.get("model"), previous.get("effort")):
+        service.validate(model, effort)
+        conn, _ = service.resolve(model)
+        if model not in visible.setdefault(conn.id, []):
+            visible[conn.id].append(model)
+    require(
+        any(model in ids for ids in visible.values()), "MODEL_VISIBILITY_CONFLICT", 422
+    )
+
+
+def update_models(jobs, current, patch):
+    primary = jobs.provider
+    if "hidden_models" in patch:
+        patch["hidden_models"] = list(dict.fromkeys(patch["hidden_models"]))
+    if "harness_preferences" in patch:
+        prior = current["harness_preferences"]
+        for h, value in patch["harness_preferences"].items():
+            service = jobs.resolve(h)
+            if h == "opencode":
+                opencode_defaults(service, value, prior.get(h, {}))
+                continue
+            service.validate(value["model"], value["effort"])
+            require(not value.get("visible_models"), "VALIDATION_ERROR", 422)
+            require(
+                value["model"] not in value.get("hidden_models", []),
+                "MODEL_VISIBILITY_CONFLICT",
+                422,
+            )
+            if service is primary:
+                patch.update(
+                    {
+                        k: value[k]
+                        for k in ("model", "effort", "hidden_models")
+                        if k in value
+                    }
+                )
+        patch["harness_preferences"] = prior | patch["harness_preferences"]
+
+    if config := patch.get("branch_summary"):
+        target = jobs.resolve(config["harness_id"])
+        if target.harness_id == "opencode":
+            target.resolve(config["model"])
+        require(
+            any(
+                m["id"] == config["model"] and m["available"]
+                for m in target.caps["models"]
+            ),
+            "SUMMARY_UNAVAILABLE",
+            422,
+        )
+
+    legacy = {"auxiliary_model", "auxiliary_effort"} & patch.keys()
+    if "title_config" in patch:
+        require(not legacy, "VALIDATION_ERROR", 422)
+        title = patch["title_config"]
+        if title:
+            service = jobs.resolve(title["harness_id"])
+            service.validate(title["model"], title["effort"])
+            if title["harness_id"] == "opencode":
+                conn, item = service.resolve(title["model"])
+                require(
+                    title.get("connection_id") == conn.id
+                    and title.get("source") == item["source"],
+                    "OPENCODE_CHANGED",
+                    409,
+                )
+            else:
+                require(
+                    not title.get("connection_id") and not title.get("source"),
+                    "VALIDATION_ERROR",
+                    422,
+                )
+        primary_title = (
+            title if title and title["harness_id"] == primary.harness_id else {}
+        )
+        patch.update(
+            auxiliary_model=primary_title.get("model"),
+            auxiliary_effort=primary_title.get("effort"),
+        )
+    elif legacy:
+        previous = current.get("title_config")
+        require(
+            not previous or previous["harness_id"] == primary.harness_id,
+            "HARNESS_MISMATCH",
+            422,
+        )
+        merged = current | patch
+        model, effort = merged["auxiliary_model"], merged["auxiliary_effort"]
+        if model is None:
+            require(effort is None, "UNSUPPORTED_EFFORT", 422)
+        else:
+            primary.validate(model, effort)
+        patch["title_config"] = (
+            {"harness_id": primary.harness_id, "model": model, "effort": effort}
+            if model and previous
+            else None
+        )
+
+    merged = current | patch
+    if {"hidden_models", "model", "auxiliary_model"} & patch.keys():
+        default = merged["model"] or primary.caps.get("default_model")
+        require(
+            default not in merged["hidden_models"]
+            and merged["auxiliary_model"] not in merged["hidden_models"],
+            "MODEL_VISIBILITY_CONFLICT",
+            422,
+        )
+    if {"model", "effort"} & patch.keys() and (
+        merged["model"] is not None or merged["effort"] is not None
+    ):
+        primary.validate(merged["model"], merged["effort"])
+    title = merged.get("title_config")
+    if title and ("title_config" in patch or "harness_preferences" in patch):
+        h = title["harness_id"]
+        prefs = (
+            merged
+            if h == primary.harness_id
+            else merged["harness_preferences"].get(h, {})
+        )
+        visible = (
+            title["model"]
+            in prefs.get("visible_models", {}).get(title.get("connection_id"), [])
+            if h == "opencode"
+            else title["model"] not in prefs.get("hidden_models", [])
+        )
+        require(visible, "MODEL_VISIBILITY_CONFLICT", 422)

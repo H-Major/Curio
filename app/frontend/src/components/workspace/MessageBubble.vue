@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { historicalModel } from '@/lib/opencode';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   AlertTriangle,
@@ -570,7 +571,7 @@ function resolveModelLabel(modelId: string | null): string {
   if (!modelId) return '未知 / Harness 默认';
   return (
     (settingsStore.harness(props.version?.harness_id)?.models ?? []).find((m) => m.id === modelId)
-      ?.label ?? modelId
+      ?.label ?? historicalModel(modelId)
   );
 }
 

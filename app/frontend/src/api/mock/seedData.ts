@@ -56,6 +56,7 @@ export interface MockTurnRecord {
 }
 
 export interface MockBranchRecord {
+  harness_id?: string;
   next_model?: string | null;
   next_effort?: string | null;
   preference_revision?: number;
@@ -79,6 +80,7 @@ export interface MockTreeRecord {
 }
 
 export interface MockDbState {
+  opencode?: import('@/types/opencode').OpenCodeState;
   catalog?: import('./catalog').MockCatalog;
   trees: Record<string, MockTreeRecord>;
   branches: Record<string, MockBranchRecord>;
@@ -1120,6 +1122,7 @@ export function buildBranchNodeSummary(
 
   return {
     id: branch.id,
+    harness_id: branch.harness_id,
     tree_id: branch.tree_id,
     parent_branch_id: branch.parent_branch_id,
     source_message_version_id: sourceAnchor?.message_version_id ?? null,
@@ -1145,6 +1148,14 @@ export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageS
     seq: 1,
     remaining_percent: null,
   };
+  const branch = state.branches[branchId];
+  const [, connection, source] = branch?.next_model?.split(':') ?? [];
+  const account = state.opencode?.connections.find((c) => c.id === connection);
+  const quota = source === 'go' && account?.quota ? account.quota : {
+    pool_id: ['opencode', connection, source].join(':'),
+    seq: 0, five_hour_percent: null, week_percent: null,
+    supported_usage_fields: { context: true, five_hour: false, week: false, monthly: false },
+  };
   return {
     branch_id: branchId,
     generation: ctx.generation,
@@ -1152,7 +1163,7 @@ export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageS
       seq: ctx.seq,
       remaining_percent: ctx.remaining_percent,
     },
-    quota: {
+    quota: branch?.harness_id === 'opencode' ? structuredClone(quota) : {
       pool_id: state.quota.pool_id,
       supported_usage_fields: { ...state.capabilities.supported_usage_fields },
       seq: state.quota.seq,

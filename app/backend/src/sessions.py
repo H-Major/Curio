@@ -30,6 +30,7 @@ class Sessions:
         self.auth_sigs = {}
         self.session_tokens = {}
         self.context = {}
+        self.selected = {}
         self.quota = {
             "pool_id": provider.harness_id + ":pending",
             "supported_usage_fields": provider.caps.get("supported_usage_fields"),
@@ -38,9 +39,20 @@ class Sessions:
             "week_percent": None,
         }
         provider.on_quota = self.update_quota
+        provider.on_usage = self.refresh_pools
 
-    def attach(self, b, sid, gen, auth_sig=frozenset(), session_token=None):
+    def refresh_pools(self):
+        for b in self.context:
+            self.push(b)
+
+    def select(self, b, model):
+        self.selected[b] = model
+        if b in self.context:
+            self.push(b)
+
+    def attach(self, b, sid, gen, auth_sig=frozenset(), session_token=None, model=None):
         self.live[b] = sid
+        self.selected.setdefault(b, model)
         self.auth_sigs[b] = auth_sig
         if session_token is not None:
             self.session_tokens[b] = session_token
@@ -55,7 +67,7 @@ class Sessions:
         self.push(b)
 
     def snapshot(self, d, b):
-        d.get("branches", b)
+        self.selected[b] = d.get("branches", b)["next_model"]
         gen = generation(d, b)
         if b not in self.context:
             last = d.value(
@@ -85,7 +97,9 @@ class Sessions:
                 if ctx.get("generation") == gen
                 else None,
             },
-            "quota": self.quota,
+            "quota": self.provider.quota_for(self.selected.get(b))
+            if hasattr(self.provider, "quota_for")
+            else self.quota,
         }
 
     def push(self, b):
