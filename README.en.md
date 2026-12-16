@@ -4,7 +4,7 @@
   <p><strong>A local-first, non-linear AI workspace: highlight to branch out, dive deeper, and never lose the thread.</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.4-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -15,6 +15,7 @@
   <p>
     <a href="#quick-start">Quick Start</a> ·
     <a href="#features">Features</a> ·
+    <a href="版本更新.md">Changelog (Chinese)</a> ·
     <a href="#faq">FAQ</a> ·
     <a href="#documentation">Documentation</a> ·
     <a href="#contributing">Contributing</a>
@@ -38,8 +39,12 @@ CurioTree organizes conversations as a tree. **Select any passage** in an answer
 - **Panorama**: preview the whole tree at a glance and jump to any branch.
 - **File handling**: drag files into the input box. They are visible only to the questions asked after the upload and their descendant branches.
 - **Streaming output**: cancel, regenerate (history versions are kept), concurrent questions across branches, and automatic reconnection.
-- **Auto-titled nodes**: an auxiliary model generates short titles in the background; you can also rename manually.
-- **Local first**: export a tree as JSON; in-app backup and restore. Nothing is uploaded to third-party services (model requests aside).
+- **Projects and trees**. Choose or add a project in the top left. Use **+** below it to create a tree. Expand several trees together and drag the handles to reorder projects or roots.
+- **Node actions**. Right-click, long-press, or use Shift+F10 to rename or delete a node. A root shares its tree’s name and can move the whole tree to another project. An auxiliary model can name child branches.
+- **Archiving**. Use the project’s **…** menu to archive it. Restore or delete it from Settings under archived content. You have five seconds to undo an archive, a project deletion, or a whole-tree deletion.
+- **Local data**. Export all visible trees in a project as one JSON file, including version history and attachment names. Use the full backup in Settings to preserve drafts and original files.
+
+**Upgrading from an earlier version**. Back up first, restart the updated service and refresh open tabs. Existing trees move into “默认项目” (Default Project) with their links intact. Use each root’s menu to regroup them. Keep older application versions away from the upgraded database.
 
 ## Quick Start
 

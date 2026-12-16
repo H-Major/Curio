@@ -4,7 +4,7 @@
   <p><strong>本地运行的非线性 AI 工作台：一键划词，层层深度探索，脉络清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.3-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.4-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -15,6 +15,7 @@
   <p>
     <a href="#快速开始">快速开始</a> ·
     <a href="#功能特性">功能特性</a> ·
+    <a href="版本更新.md">版本更新</a> ·
     <a href="#常见问题">常见问题</a> ·
     <a href="#文档">文档</a> ·
     <a href="#参与贡献">参与贡献</a>
@@ -38,8 +39,12 @@ CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就
 - **全景图**：以整棵树的视角预览所有分支，快速定位与跳转。
 - **文件处理**：拖拽文件到输入框上传，仅对上传后的提问及其后代分支可见。
 - **流式输出**：支持取消、重新生成（保留历史版本）、多分支并发提问与断线重连。
-- **节点自动命名**：由辅助模型在后台生成简短标题，也可手动改名。
-- **本地优先**：学习树可导出为 JSON；支持应用内备份与恢复。数据不上传到任何第三方服务（模型请求除外）。
+- **项目与学习树**　左上角切换或添加项目，第二行「＋」新建学习树。多棵树能同时展开，拖动项目行或树根左侧的手柄排序。
+- **节点管理**　根标题与树名同步，子分支可由辅助模型自动命名。右键或长按节点可改名、删除，根菜单还可将整树移到其他项目。键盘可用 Shift+F10。
+- **项目归档**　从项目右侧「…」归档，再到「设置 → 已归档内容」恢复或删除。归档、删除项目及删除整树后，页面顶部提供 5 秒撤销。
+- **本地数据**　项目菜单可将项目内全部可见树导出为一个 JSON，含历史版本和附件名称。文件原件和草稿留在本地，完整恢复请使用设置中的整库备份。
+
+**旧版升级**　建议先备份，更新后重启服务并刷新已打开的页面。首次启动会把全部旧树放入「默认项目」，保留原链接。需要分组时从根菜单选择「移动到项目」。请勿让旧程序打开升级后的库。
 
 ## 快速开始
 
