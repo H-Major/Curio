@@ -1,159 +1,332 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { expect, it, vi } from 'vitest';
-import MessageList from '@/components/workspace/MessageList.vue';
+import { nextTick } from 'vue';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import BranchPane from '@/components/workspace/BranchPane.vue';
+import Composer from '@/components/workspace/Composer.vue';
 import { useBranchStore, useRunStore } from '@/stores';
-import type { AnchorRecord, BranchDetail } from '@/types/api';
+import type { AnchorRecord, BranchDetail, RunSnapshot } from '@/types/api';
 
-it('consumes a parent jump once, scrolls once on new turn, and never jumps to bottom during or after completion', async () => {
+const anchor: AnchorRecord = {
+  id: 'a',
+  message_version_id: 'v',
+  child_branch_id: 'child',
+  child_branch_title: '子分支',
+  created_at: '',
+  exact_text: '递归',
+  start_offset: 0,
+  end_offset: 2,
+  prefix: '',
+  suffix: '',
+  normalization_version: 1,
+};
+const branch: BranchDetail = {
+  id: 'parent',
+  tree_id: 'tree',
+  title: '父分支',
+  parent_branch_id: null,
+  revision: 1,
+  session_generation: 1,
+  source: null,
+  active_run: null,
+  current_tip_version_id: 'v',
+  turns: [
+    {
+      question_message_id: 'q',
+      question_version_id: 'qv',
+      question_text: '问题',
+      question_created_at: '',
+      can_regenerate: false,
+      regenerate_disabled_reason: null,
+      active_answer_version_id: 'v',
+      answer_versions: [
+        {
+          id: 'v',
+          message_id: 'answer',
+          branch_id: 'parent',
+          role: 'assistant',
+          version_index: 1,
+          raw_text: '递归',
+          normalized_text: '递归',
+          normalization_version: 1,
+          model: null,
+          effort: null,
+          search_enabled: false,
+          status: 'completed',
+          error: null,
+          run_id: null,
+          created_at: '',
+          anchors: [anchor],
+        },
+      ],
+    },
+  ],
+};
+const run: RunSnapshot = {
+  run_id: 'r-scroll-1',
+  branch_id: branch.id,
+  message_id: 'next',
+  pending_approval: null,
+  updated_at: '',
+  answer_version_id: 'av-next',
+  visible_status: 'running',
+  seq: 1,
+  text: '长回答段落一',
+  error: null,
+  model: 'gpt-6-luna',
+  effort: 'low',
+  status: 'running',
+  completed_version_id: null,
+};
+
+const button = '[data-testid="scroll-to-bottom-button"]';
+const resize = new WeakMap<Element, () => void>();
+const jump = vi.fn();
+const previous = HTMLElement.prototype.scrollIntoView;
+enableAutoUnmount(afterEach);
+
+beforeEach(() => {
   setActivePinia(createPinia());
-  const store = useBranchStore();
-  const runStore = useRunStore();
-  const anchor: AnchorRecord = {
-    id: 'a',
-    message_version_id: 'v',
-    child_branch_id: 'child',
-    child_branch_title: '子分支',
-    created_at: '',
-    exact_text: '递归',
-    start_offset: 0,
-    end_offset: 2,
-    prefix: '',
-    suffix: '',
-    normalization_version: 1,
-  };
-  const branch: BranchDetail = {
-    id: 'parent',
-    tree_id: 'tree',
-    title: '父分支',
-    parent_branch_id: null,
-    revision: 1,
-    session_generation: 1,
-    source: null,
-    active_run: null,
-    current_tip_version_id: 'v',
-    turns: [
-      {
-        question_message_id: 'q',
-        question_version_id: 'qv',
-        question_text: '问题',
-        question_created_at: '',
-        can_regenerate: false,
-        regenerate_disabled_reason: null,
-        active_answer_version_id: 'v',
-        answer_versions: [
-          {
-            id: 'v',
-            message_id: 'answer',
-            branch_id: 'parent',
-            role: 'assistant',
-            version_index: 1,
-            raw_text: '递归',
-            normalized_text: '递归',
-            normalization_version: 1,
-            model: null,
-            effort: null,
-            search_enabled: false,
-            status: 'completed',
-            error: null,
-            run_id: null,
-            created_at: '',
-            anchors: [anchor],
-          },
-        ],
-      },
-    ],
-  };
-  const jump = vi.fn();
-  const previous = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = jump;
-  let resize = () => {};
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      constructor(cb: () => void) {
-        resize = cb;
+      constructor(private callback: () => void) {}
+      observe(el: Element) {
+        resize.set(el, this.callback);
       }
-      observe() {}
       disconnect() {}
     },
   );
+});
+
+afterEach(() => {
+  HTMLElement.prototype.scrollIntoView = previous;
+  vi.unstubAllGlobals();
+});
+
+async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 'single') {
+  const store = useBranchStore();
+  store.branchesById[id] = { ...structuredClone(branch), id };
+  const pane = mount(BranchPane, {
+    attachTo: document.body,
+    props: { branchId: id, role },
+    global: { stubs: { SourceAnchorBar: true } },
+  });
+  const viewport = pane.get<HTMLElement>('.overflow-y-auto');
+  const el = viewport.element;
+  let height = 1500;
+  Object.defineProperty(el, 'scrollHeight', { get: () => height, configurable: true });
+  Object.defineProperty(el, 'clientHeight', { value: 400 });
+  await flushPromises();
+  const layout = async (newHeight: number) => {
+    height = newHeight;
+    resize.get(el.firstElementChild!)!();
+    await nextTick();
+  };
+  const scroll = async (top: number) => {
+    el.scrollTop = top;
+    await viewport.trigger('scroll');
+  };
+  const send = async () => {
+    const composer = pane.getComponent(Composer);
+    composer.vm.$emit('submitting', id, true);
+    await addTurn();
+    composer.vm.$emit('submitting', id, false);
+    await nextTick();
+  };
+  return { pane, el, layout, scroll, send };
+}
+
+async function addTurn() {
+  const detail = useBranchStore().branchesById[branch.id];
+  detail.turns.push({
+    ...branch.turns[0],
+    question_message_id: run.message_id,
+    active_answer_version_id: run.answer_version_id,
+    answer_versions: [
+      {
+        ...branch.turns[0].answer_versions[0],
+        id: run.answer_version_id,
+        run_id: run.run_id,
+        status: 'running',
+        raw_text: '',
+        anchors: [],
+      },
+    ],
+  });
+  detail.active_run = run;
+  useRunStore().applyRunSnapshot(run);
+  await flushPromises();
+}
+
+async function complete() {
+  useRunStore().applyRunSnapshot({
+    ...run,
+    text: '长回答段落一\n\n长回答末尾',
+    seq: 2,
+    status: 'completed',
+    visible_status: 'completed',
+    completed_version_id: run.answer_version_id,
+  });
+  await flushPromises();
+}
+
+it('consumes a parent jump once and preserves the reading position when sending off the bottom', async () => {
+  const store = useBranchStore();
   store.jumpHighlightTarget = { branchId: branch.id, versionId: 'v', anchor, timestamp: 1 };
-  const wrapper = mount(MessageList, { props: { branch, historicalView: null } });
-  try {
-    await flushPromises();
-    expect(store.jumpHighlightTarget).toBeNull();
-    expect(wrapper.find('.curio-anchor-flash').exists()).toBe(true);
-    const viewport = wrapper.get('.overflow-y-auto');
-    expect(viewport.element.firstElementChild?.className).toContain('pb-52');
-    const el = viewport.element as HTMLElement;
-    Object.defineProperty(el, 'scrollHeight', { value: 1500, configurable: true });
-    Object.defineProperty(el, 'clientHeight', { value: 400, configurable: true });
-    el.scrollTo = vi.fn();
-    await wrapper.setProps({ branch: structuredClone(branch) });
-    resize();
-    expect(el.scrollTop).toBe(0);
+  const { pane, el, layout, scroll, send } = await openPane();
+  expect(store.jumpHighlightTarget).toBeNull();
+  expect(pane.find('.curio-anchor-flash').exists()).toBe(true);
+  expect(el.firstElementChild?.className).toContain('pb-52');
+  await layout(1500);
+  expect(el.scrollTop).toBe(0);
+  await scroll(1090);
+  expect(pane.get(button).attributes('aria-label')).toBe('回到底部');
+  expect(pane.get(button).find('.curio-status-pulse').exists()).toBe(false);
+  await send();
+  await layout(2100);
+  expect(el.scrollTop).toBe(1090);
+  expect(pane.get(button).findAll('.curio-status-pulse')).toHaveLength(3);
+  await complete();
+  await layout(2400);
+  expect(el.scrollTop).toBe(1090);
+  expect(pane.get(button).find('.curio-status-pulse').exists()).toBe(false);
+  expect(pane.get(button).get('svg').classes()).not.toContain('hidden');
+  await pane.get(button).trigger('click');
+  expect(el.scrollTop).toBe(2000);
+  expect(pane.find(button).exists()).toBe(false);
+  expect(jump).toHaveBeenCalledOnce();
+});
 
-    // 提交新问题仅触发一次初始定位，不开启生成期间/完毕后的自动跳底
-    const updated = structuredClone(branch);
-    updated.turns.push({
-      ...branch.turns[0],
-      question_message_id: 'next',
-      answer_versions: [],
-      active_answer_version_id: null,
-    });
-    await wrapper.setProps({ branch: updated });
-    expect(el.scrollTo).toHaveBeenCalledOnce();
+it.each(['', '未发送的草稿'])(
+  'collapses the focused composer and jumps in one click with draft "%s"',
+  async (draft) => {
+    useBranchStore().getQuestionDraft(branch.id).question = draft;
+    const { pane, el, scroll } = await openPane();
+    await scroll(200);
+    const composer = pane.get('[data-testid="composer-section"]');
+    const input = pane.get<HTMLTextAreaElement>('textarea').element;
+    input.focus();
+    await nextTick();
+    expect(composer.attributes('data-expanded')).toBe('true');
 
-    // 模拟用户正在浏览某一部分（如 scrollTop = 100），且运行中任务扩展与完成后均不得跳到末尾
-    el.scrollTop = 100;
-    runStore.applyRunSnapshot({
-      run_id: 'r-scroll-1',
-      branch_id: 'parent',
-      message_id: 'next',
-      pending_approval: null,
-      updated_at: new Date().toISOString(),
-      answer_version_id: 'av-next',
-      visible_status: 'running',
-      seq: 1,
-      text: '长回答段落一',
-      error: null,
-      model: 'gpt-6-luna',
-      effort: 'low',
-      status: 'running',
-      completed_version_id: null,
-    });
-    await flushPromises();
-    resize();
-    await flushPromises();
-    expect(el.scrollTop).toBe(100);
-    expect(wrapper.find('[data-testid="scroll-to-bottom-button"]').exists()).toBe(true);
+    // 按下时不能先转移焦点，否则输入区收起会让按钮在松开前移出指针。
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    pane.get(button).element.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(el.scrollTop).toBe(200);
+    await pane.get(button).trigger('click');
+    expect(el.scrollTop).toBe(1100);
+    expect(pane.find(button).exists()).toBe(false);
+    expect(document.activeElement).not.toBe(input);
+    expect(composer.attributes('data-expanded')).toBe('false');
 
-    // 回答生成完毕后同样停留在用户当前浏览位置，绝不直接跳转到回答末尾
-    runStore.applyRunSnapshot({
-      run_id: 'r-scroll-1',
-      branch_id: 'parent',
-      message_id: 'next',
-      pending_approval: null,
-      updated_at: new Date().toISOString(),
-      answer_version_id: 'av-next',
-      visible_status: 'completed',
-      seq: 2,
-      text: '长回答段落一\n\n长回答末尾',
-      error: null,
-      model: 'gpt-6-luna',
-      effort: 'low',
-      status: 'completed',
-      completed_version_id: 'av-next',
-    });
-    await flushPromises();
-    resize();
-    expect(el.scrollTop).toBe(100);
-    expect(el.scrollTo).toHaveBeenCalledOnce();
-    expect(jump).toHaveBeenCalledOnce();
-  } finally {
-    wrapper.unmount();
-    HTMLElement.prototype.scrollIntoView = previous;
-    vi.unstubAllGlobals();
-  }
+    input.focus();
+    await nextTick();
+    expect(composer.attributes('data-expanded')).toBe('true');
+    expect(input.value).toBe(draft);
+  },
+);
+
+it('follows actual height changes, pauses on manual scroll and resumes on click', async () => {
+  const { pane, el, layout, scroll, send } = await openPane();
+  expect(el.scrollTop).toBe(1100);
+  await scroll(500);
+  await scroll(1099.5);
+  await send();
+  await layout(1800);
+  expect(el.scrollTop).toBe(1400);
+  await scroll(1400); // 程序自身的 scroll 事件
+  await layout(1900);
+  expect(el.scrollTop).toBe(1500);
+  expect(pane.find(button).exists()).toBe(false);
+
+  await scroll(1470);
+  await layout(2400);
+  expect(el.scrollTop).toBe(1470);
+  expect(useBranchStore().getScrollTop(branch.id)).toBe(1470);
+  expect(pane.get(button).findAll('.curio-status-pulse')).toHaveLength(3);
+  await pane.get(button).trigger('click');
+  expect(el.scrollTop).toBe(2000);
+  await layout(2800);
+  expect(el.scrollTop).toBe(2400);
+  await complete();
+  useBranchStore().branchesById[branch.id].active_run = null;
+  await nextTick();
+  await layout(2900); // 生成结束后展开详情，不再跟随布局变化。
+  expect(el.scrollTop).toBe(2400);
+  expect(pane.find(button).exists()).toBe(true);
+  expect(jump).not.toHaveBeenCalled();
+});
+
+it('respects scroll before the send response, including a pending scroll event', async () => {
+  const { pane, el, layout, send } = await openPane();
+  const pending = send();
+  el.scrollTop = 690;
+  await pending;
+  await layout(2250);
+  expect(el.scrollTop).toBe(690);
+  expect(pane.find(button).exists()).toBe(true);
+});
+
+it('follows a final batch arriving before the next resize notification only while pinned', async () => {
+  const { el, send } = await openPane();
+  await send();
+  Object.defineProperty(el, 'scrollHeight', { value: 2680 });
+  useBranchStore().branchesById[branch.id].active_run = null;
+  await complete();
+  expect(el.scrollTop).toBe(2280);
+});
+
+it('accepts a click during submission and releases the position if submission fails', async () => {
+  const { el, pane, layout, scroll } = await openPane();
+  await scroll(500);
+  const composer = pane.getComponent(Composer);
+  composer.vm.$emit('submitting', branch.id, true);
+  await pane.get(button).trigger('click');
+  await layout(1750);
+  expect(el.scrollTop).toBe(1350);
+  composer.vm.$emit('submitting', branch.id, false);
+  await nextTick();
+  await layout(1900);
+  expect(el.scrollTop).toBe(1350);
+});
+
+it('keeps the streamed text while waiting for the final branch snapshot', async () => {
+  const { pane, el, layout, send, scroll } = await openPane();
+  await send();
+  await layout(2800);
+  await scroll(2050);
+  expect(pane.text()).toContain(run.text);
+  await complete();
+  expect(pane.text()).toContain('长回答末尾');
+  const detail = useBranchStore().branchesById[branch.id];
+  detail.active_run = null;
+  const version = detail.turns[1].answer_versions[0];
+  version.status = 'completed';
+  version.raw_text = '最终版本';
+  await flushPromises();
+  expect(pane.text()).toContain('最终版本');
+  await layout(2950);
+  expect(el.scrollTop).toBe(2050);
+  expect(jump).not.toHaveBeenCalled();
+});
+
+it('keeps saved positions and the two panes independent', async () => {
+  useBranchStore().setScrollTop('child', 450);
+  const parent = await openPane(branch.id, 'parent');
+  const child = await openPane('child', 'current');
+  await parent.send();
+  await parent.layout(2100);
+  await child.layout(1900);
+  expect(parent.el.scrollTop).toBe(1700);
+  expect(child.el.scrollTop).toBe(450);
+  expect(child.pane.get(button).find('.curio-status-pulse').exists()).toBe(false);
+  await parent.scroll(800);
+  await child.pane.get(button).trigger('click');
+  await parent.layout(2300);
+  expect(parent.el.scrollTop).toBe(800);
+  expect(child.el.scrollTop).toBe(1500);
 });

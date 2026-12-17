@@ -27,6 +27,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  'collapse-composer': [];
   'jump-child': [branchId: string];
   'open-anchor-popover': [
     payload: {
@@ -57,24 +58,20 @@ const branchStore = useBranchStore();
 const runStore = useRunStore();
 
 const scrollContainer = ref<HTMLElement | null>(null);
-const isNearBottomViewport = ref(true);
-
-const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id));
-
-const isHistorical = computed(() => Boolean(props.historicalView?.is_historical));
-
 const conversation = ref<HTMLElement | null>(null);
-let observer: ResizeObserver | undefined;
-let pendingInitialStickBranchId: string | null = null;
-let initialStickTimer: ReturnType<typeof setTimeout> | null = null;
+const atBottom = ref(true);
+const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id));
+const isHistorical = computed(() => Boolean(props.historicalView?.is_historical));
+const generating = computed(() => !!activeRun.value && !isHistorical.value);
+const submitting = ref(false);
+const awaitingAnswer = computed(
+  () => !isHistorical.value && (submitting.value || !!activeRun.value || !!props.branch.active_run),
+);
 
-function clearInitialStick() {
-  pendingInitialStickBranchId = null;
-  if (initialStickTimer) {
-    clearTimeout(initialStickTimer);
-    initialStickTimer = null;
-  }
-}
+let observer: ResizeObserver | undefined;
+
+// 跟随时记住上次对齐的位置，只有首次打开静止会话的排版等待有时间限制。
+let follow: { top: number; until?: number } | null = null;
 
 // 匹配历史版本所属问题轮次的全部版本列表，方便在版本间切换回当前路径
 const historicalTurnAllVersions = computed(() => {
@@ -86,30 +83,63 @@ const historicalTurnAllVersions = computed(() => {
   return turn?.answer_versions ?? [hist.version];
 });
 
-function isNearBottom(el: HTMLElement): boolean {
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 84;
+function bottomOf(el: HTMLElement) {
+  return Math.max(0, el.scrollHeight - el.clientHeight);
+}
+
+function onSubmitting(branchId: string, pending: boolean) {
+  if (branchId !== props.branch.id) return;
+  submitting.value = pending;
+  const el = scrollContainer.value;
+  if (!pending || !el) return;
+  // 在草稿同步、网络请求与新问题插入之前测量。scrollTop 可包含小数。
+  atBottom.value = bottomOf(el) - el.scrollTop <= 1;
+  follow = atBottom.value ? { top: el.scrollTop } : null;
+}
+
+function scrollToBottom() {
+  const el = scrollContainer.value;
+  if (!el) return;
+  el.scrollTop = bottomOf(el);
+  follow = awaitingAnswer.value ? { top: el.scrollTop } : null;
+  atBottom.value = true;
+}
+
+function handleReturnToBottom() {
+  scrollToBottom();
+  emit('collapse-composer');
+}
+
+function syncPosition() {
+  const el = scrollContainer.value;
+  if (!el) return;
+  const bottom = bottomOf(el);
+  atBottom.value = bottom - el.scrollTop <= 1;
+  if (!follow) return;
+
+  // 滚轮、拖动、触控和键盘都可能先于 scroll 事件改变位置。自身滚动产生的延迟事件不打断跟随。
+  if (
+    (follow.until !== undefined && performance.now() > follow.until) ||
+    (!atBottom.value && Math.abs(el.scrollTop - follow.top) > 1)
+  ) {
+    follow = null;
+    return;
+  }
+  if (!atBottom.value) {
+    el.scrollTop = bottom;
+    atBottom.value = true;
+  }
+  follow.top = el.scrollTop;
 }
 
 function handleScroll() {
   const el = scrollContainer.value;
   if (!el) return;
-  clearInitialStick();
-  isNearBottomViewport.value = isNearBottom(el);
+  syncPosition();
   branchStore.setScrollTop(props.branch.id, el.scrollTop);
   if (branchStore.activeSelection?.branchId === props.branch.id) {
     branchStore.clearActiveSelection();
   }
-}
-
-function scrollToBottom(smooth = true) {
-  const el = scrollContainer.value;
-  if (!el) return;
-  clearInitialStick();
-  isNearBottomViewport.value = true;
-  el.scrollTo({
-    top: el.scrollHeight,
-    behavior: smooth ? 'smooth' : 'auto',
-  });
 }
 
 function matchesJumpTarget(target: JumpHighlightTarget | null, branchId: string): boolean {
@@ -118,108 +148,59 @@ function matchesJumpTarget(target: JumpHighlightTarget | null, branchId: string)
   return targetPane === 'any' || targetPane === props.paneRole;
 }
 
-// 收到指向当前面板的回跳定位或来源问题定位时，取消首次进入对齐避免覆盖定位
-watch(
-  () => [branchStore.jumpHighlightTarget, branchStore.questionHighlightTarget] as const,
-  ([jumpTarget, qTarget]) => {
-    if (
-      matchesJumpTarget(jumpTarget, props.branch.id) ||
-      (qTarget && qTarget.branchId === props.branch.id)
-    ) {
-      clearInitialStick();
-    }
-  },
-  { immediate: true },
+const locating = computed(
+  () =>
+    matchesJumpTarget(branchStore.jumpHighlightTarget, props.branch.id) ||
+    branchStore.questionHighlightTarget?.branchId === props.branch.id,
 );
 
-// 一旦出现生成中任务，停止首次加载自动对齐，避免流式增长或生成完毕时跳到回答末尾
+watch([locating, isHistorical], ([jumping, historical]) => {
+  if (jumping || historical) follow = null;
+});
+
+// 最后一批正文可能与终态在同一帧提交。仅原本跟随的面板处理这次排版，随后解除跟随。
 watch(
-  activeRun,
-  (run) => {
-    if (run) {
-      clearInitialStick();
-    }
+  awaitingAnswer,
+  (pending) => {
+    if (pending || !follow) return;
+    syncPosition();
+    follow = null;
   },
-  { immediate: true },
+  { flush: 'post' },
 );
 
-// 切换分支时恢复滚动位置
+// 主动定位优先于滚动恢复。跟随状态只属于当前面板和分支。
 watch(
   () => props.branch.id,
   (branchId) => {
-    clearInitialStick();
-    // 回跳或来源问题定位时由目标气泡负责滚动，不再恢复上次滚动位置或对齐底部。
-    if (
-      matchesJumpTarget(branchStore.jumpHighlightTarget, branchId) ||
-      branchStore.questionHighlightTarget?.branchId === branchId
-    ) {
-      return;
-    }
+    submitting.value = false;
+    follow = null;
+    if (locating.value) return;
     void nextTick(() => {
-      if (props.branch.id !== branchId) return;
-      if (
-        matchesJumpTarget(branchStore.jumpHighlightTarget, branchId) ||
-        branchStore.questionHighlightTarget?.branchId === branchId
-      ) {
-        return;
-      }
       const el = scrollContainer.value;
-      if (!el) return;
+      if (!el || props.branch.id !== branchId || locating.value) return;
       if (branchStore.hasSavedScrollTop(branchId)) {
         el.scrollTop = branchStore.getScrollTop(branchId);
-        isNearBottomViewport.value = isNearBottom(el);
-      } else {
-        el.scrollTop = el.scrollHeight;
-        isNearBottomViewport.value = true;
-        if (!activeRun.value) {
-          pendingInitialStickBranchId = branchId;
-          initialStickTimer = setTimeout(() => {
-            if (pendingInitialStickBranchId === branchId) {
-              clearInitialStick();
-            }
-          }, 500);
-        }
+        syncPosition();
+      } else if (!isHistorical.value) {
+        scrollToBottom();
+        // 首屏异步渲染的图表和代码高亮可能在 nextTick 之后才撑开正文。
+        if (!awaitingAnswer.value) follow = { top: el.scrollTop, until: performance.now() + 1500 };
       }
     });
   },
   { immediate: true },
 );
 
-// 新问题提交后定位到新问题一次，但不在后续流式输出或回答完成时强行拉到底部
-watch(
-  [() => props.branch.id, () => props.branch.turns.length],
-  ([id, count], [previousId, previousCount]) => {
-    if (id === previousId && count > previousCount && !isHistorical.value) {
-      scrollToBottom(false);
-    }
-  },
-  { flush: 'post' },
-);
-
-// 仅在首次打开静止分支的短暂初始渲染窗口内对齐底部；生成中与生成完毕后绝不主动改写用户视口位置
+// 依据实际排版高度跟随节流渲染的 Markdown，无需对每个增量发起动画。
 onMounted(() => {
-  if (!conversation.value || typeof ResizeObserver === 'undefined') return;
-  observer = new ResizeObserver(() => {
-    const el = scrollContainer.value;
-    if (!el) return;
-    if (
-      pendingInitialStickBranchId === props.branch.id &&
-      !activeRun.value &&
-      !isHistorical.value
-    ) {
-      el.scrollTop = el.scrollHeight;
-      isNearBottomViewport.value = true;
-      return;
-    }
-    isNearBottomViewport.value = isNearBottom(el);
-  });
+  if (!scrollContainer.value || !conversation.value || typeof ResizeObserver === 'undefined') return;
+  observer = new ResizeObserver(syncPosition);
   observer.observe(conversation.value);
+  observer.observe(scrollContainer.value);
 });
 
-onBeforeUnmount(() => {
-  clearInitialStick();
-  observer?.disconnect();
-});
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
@@ -341,21 +322,39 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 流式输出且用户未处于底部时，提供手动一键回到底部按钮 -->
-    <div
-      v-if="activeRun && !isNearBottomViewport"
-      class="pointer-events-none absolute right-0 bottom-16 left-0 z-10 flex justify-center"
-    >
+    <!-- 与输入区共用定位容器，展开、换行和审批提示均不会遮住回底按钮。 -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+      <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
       <Button
+        v-if="!atBottom"
         variant="secondary"
-        size="xs"
+        size="icon"
         data-testid="scroll-to-bottom-button"
-        class="pointer-events-auto shadow-[var(--shadow-popover)]"
-        @click="scrollToBottom(true)"
+        aria-label="回到底部"
+        class="group pointer-events-auto mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+        @mousedown.left.prevent
+        @click="handleReturnToBottom"
       >
-        <ArrowDown :size="13" :stroke-width="1.75" />
-        正在生成，回到底部
+        <span
+          v-if="generating"
+          aria-hidden="true"
+          class="flex gap-0.5 group-hover:hidden group-focus-visible:hidden"
+        >
+          <span
+            v-for="i in 3"
+            :key="i"
+            class="curio-status-pulse h-1 w-1 rounded-full bg-current"
+            :style="{ animationDelay: `${(i - 3) * 180}ms` }"
+          />
+        </span>
+        <ArrowDown
+          aria-hidden="true"
+          :size="18"
+          :stroke-width="2"
+          :class="{ 'hidden group-hover:block group-focus-visible:block': generating }"
+        />
       </Button>
+      <slot :on-submitting="onSubmitting" />
     </div>
   </div>
 </template>

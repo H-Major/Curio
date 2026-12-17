@@ -145,6 +145,12 @@ const effectiveRawText = computed(() => {
   if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
     return props.activeRun.text || props.version?.raw_text || '';
   }
+  // 终态事件早于分支详情时，避免退回发送时的短正文，导致浏览器收缩滚动范围。
+  const version = props.version;
+  if (version?.run_id && ['queued', 'running', 'cancelling'].includes(version.status)) {
+    const snapshot = runStore.runsById[version.run_id];
+    if (snapshot?.answer_version_id === version.id) return snapshot.text || version.raw_text;
+  }
   return props.version?.raw_text ?? '';
 });
 

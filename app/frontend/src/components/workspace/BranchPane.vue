@@ -173,20 +173,21 @@ defineExpose({
     </div>
 
     <!-- 对话流与悬浮于对话内容之上的输入区 -->
-    <div v-else-if="branch" class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      <MessageList
-        :branch="branch"
-        :historical-view="historicalView"
-        :compact="isDualPane"
-        :pane-role="paneRole"
-        @jump-child="emit('jump-child', $event)"
-        @open-anchor-popover="emit('open-anchor-popover', $event)"
-        @valid-selection="handleValidSelection"
-        @switch-version="handleSwitchVersion"
-        @regenerate="handleRegenerate"
-        @retry="handleRetryRun"
-      />
-
+    <MessageList
+      v-else-if="branch"
+      v-slot="{ onSubmitting }"
+      :branch="branch"
+      :historical-view="historicalView"
+      :compact="isDualPane"
+      :pane-role="paneRole"
+      @collapse-composer="composerRef?.collapse()"
+      @jump-child="emit('jump-child', $event)"
+      @open-anchor-popover="emit('open-anchor-popover', $event)"
+      @valid-selection="handleValidSelection"
+      @switch-version="handleSwitchVersion"
+      @regenerate="handleRegenerate"
+      @retry="handleRetryRun"
+    >
       <!-- 历史只读态隐藏输入框，返回当前路径自动恢复草稿 -->
       <Composer
         v-if="!isHistorical"
@@ -194,9 +195,10 @@ defineExpose({
         :branch-id="branchId"
         :compact="isDualPane"
         :pane-role="paneRole"
+        @submitting="onSubmitting"
         @open-materials="emit('open-materials')"
         @activate-pane="emit('activate-pane')"
       />
-    </div>
+    </MessageList>
   </section>
 </template>

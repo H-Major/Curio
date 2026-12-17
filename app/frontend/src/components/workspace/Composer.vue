@@ -47,6 +47,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  submitting: [branchId: string, pending: boolean];
   'open-materials': [];
   'activate-pane': [];
 }>();
@@ -58,7 +59,7 @@ const runStore = useRunStore();
 const isSubmitting = ref(false);
 const isApproving = ref(false);
 const confirmUseDefaultOpen = ref(false);
-const isFocused = ref(false);
+const expansion = ref<'auto' | 'editing' | 'collapsed'>('auto');
 const isDragActive = ref(false);
 const composerBoxRef = ref<HTMLElement | null>(null);
 const textareaRef = ref<InstanceType<typeof Textarea> | null>(null);
@@ -175,16 +176,13 @@ const hasAttachmentsOrFocus = computed(
   () => draftSlot.value.uploads.length > 0 || draftSlot.value.focusAttachmentIds.length > 0,
 );
 
-// 未点击且无草稿/附件/拖入时收起为超紧凑单行，点击/聚焦、拖入或存在文本/附件/重点草稿时保持展开
-const isExpanded = computed(
-  () =>
-    activeRun.value === null &&
-    (firstQuestion.value ||
-      isFocused.value ||
-      isDragActive.value ||
-      draft.value.trim().length > 0 ||
-      hasAttachmentsOrFocus.value),
-);
+// 普通失焦时草稿保持展开。主动回到底部只收起输入区，重新编辑时恢复草稿。
+const isExpanded = computed(() => {
+  if (activeRun.value) return false;
+  if (isDragActive.value || expansion.value === 'editing') return true;
+  if (expansion.value === 'collapsed') return false;
+  return firstQuestion.value || draft.value.trim().length > 0 || hasAttachmentsOrFocus.value;
+});
 
 const showModelRecovery = computed(() => {
   if (unavailable.value) return true;
@@ -214,14 +212,14 @@ watch(
     if (prevId) {
       void branchStore.flushQuestionDraftSync(prevId);
     }
-    isFocused.value = false;
+    expansion.value = 'auto';
     isDragActive.value = false;
   },
 );
 
 function expandAndFocus() {
   if (activeRun.value !== null) return;
-  isFocused.value = true;
+  expansion.value = 'editing';
   emit('activate-pane');
   void nextTick(() => {
     textareaRef.value?.focus();
@@ -230,7 +228,7 @@ function expandAndFocus() {
 
 function handleBoxFocusIn() {
   if (activeRun.value !== null) return;
-  isFocused.value = true;
+  expansion.value = 'editing';
   emit('activate-pane');
 }
 
@@ -239,10 +237,19 @@ function handleBoxFocusOut(event: FocusEvent) {
   if (nextTarget && composerBoxRef.value?.contains(nextTarget)) {
     return;
   }
-  isFocused.value = false;
+  expansion.value = 'auto';
   if (!isSubmitting.value && draftSlot.value.hasUnsyncedText) {
     void branchStore.flushQuestionDraftSync(props.branchId);
   }
+}
+
+function collapse() {
+  if (!isExpanded.value) return;
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && composerBoxRef.value?.contains(focused)) {
+    focused.blur();
+  }
+  expansion.value = 'collapsed';
 }
 
 const isModelBlocked = computed(
@@ -299,7 +306,7 @@ function handleIncomingFiles(files: readonly File[]) {
     return;
   }
   emit('activate-pane');
-  isFocused.value = true;
+  expansion.value = 'editing';
   const { rejected } = branchStore.enqueueQuestionFiles(props.branchId, files);
   if (rejected.length > 0) {
     const first = rejected[0];
@@ -396,16 +403,19 @@ async function handleSend() {
     }
     return;
   }
+  const branchId = props.branchId;
+  emit('submitting', branchId, true);
   isSubmitting.value = true;
   try {
-    await branchStore.submitQuestion(props.branchId);
-    isFocused.value = false;
+    await branchStore.submitQuestion(branchId);
+    expansion.value = 'auto';
     textareaRef.value?.el?.blur();
   } catch (err) {
     const message = err instanceof Error ? err.message : '发送提问失败';
     pushToast(message, { variant: 'danger' });
   } finally {
     isSubmitting.value = false;
+    emit('submitting', branchId, false);
   }
 }
 
@@ -476,7 +486,7 @@ async function confirmSwitchToHarnessDefault() {
 function handleTextareaKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
   if (event.key === 'Escape' && !draft.value.trim() && !hasAttachmentsOrFocus.value) {
-    isFocused.value = false;
+    expansion.value = 'auto';
     textareaRef.value?.el?.blur();
     return;
   }
@@ -494,6 +504,7 @@ function handleTextareaKeydown(event: KeyboardEvent) {
 
 defineExpose({
   focus: expandAndFocus,
+  collapse,
 });
 </script>
 
@@ -503,7 +514,7 @@ defineExpose({
     data-testid="composer-section"
     :data-expanded="String(isExpanded)"
     :data-branch-id="branchId"
-    class="pointer-events-none absolute inset-x-0 bottom-0 z-20"
+    class="pointer-events-none relative"
     :class="compact ? 'px-3 pb-2.5' : 'px-4 pb-3 sm:px-6'"
   >
     <div
