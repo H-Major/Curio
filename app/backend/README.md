@@ -97,7 +97,7 @@ CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v3，替代单树导出。恢复使用整库备份。
-- 升级前先在旧版备份并停止其他进程。首次启动自动执行 [0008](migrations/versions/projects.py)，创建「默认项目」并保留旧树顺序、链接、节点绑定及原始标题。兼容 0001～0003 单库和 0004～0008 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
+- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0009 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
 
 ## 验证
@@ -127,6 +127,6 @@ Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.j
 
 ### 节点标题
 
-在「设置 → 模型与搜索」选择辅助模型和思考强度。根标题与树名同步。非根节点首问会在后台生成标题，创建时填写自定义标题可跳过。可通过侧栏或全景图中的节点菜单改名。
+在「设置 → 模型与搜索」选择辅助模型和思考强度。「新建会话」首问受理后用首问开头暂命名，已配置的标题辅助模型在后台生成标题并同步树名与根标题。手动命名优先。非根节点首问会在后台生成标题，创建时填写自定义标题可跳过。可通过侧栏或全景图中的节点菜单改名。
 
 如需批量覆盖所有已有首问的非根节点标题（包括手动标题），停止服务，在本目录执行 `uv run python src/backfill_titles.py --replace-all`。该操作会调用真实 Codex 并消耗额度，逐个处理首问和来源选文。全部生成成功后先在线备份，再以单个事务更新。日常启动无需执行。

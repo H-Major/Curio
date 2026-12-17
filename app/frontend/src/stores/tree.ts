@@ -6,6 +6,7 @@ import { getApiClient } from '@/api/transport';
 import type {
   ActiveRunBrief,
   BranchNodeSummary,
+  CreateTreeRequest,
   CreateTreeResponse,
   TreeDetail,
   TreeSummary,
@@ -235,10 +236,21 @@ export const useTreeStore = defineStore('tree', () => {
       await fetchTrees();
       pid = directory.currentId;
     }
-    const res = await directory.command(
-      { kind: 'create_tree', body: { project_id: pid, title, harness_id: harnessId } },
-      version,
-    );
+    return requestTree({ project_id: pid, title, harness_id: harnessId }, version);
+  }
+  async function openSession(pid: string, harnessId: string) {
+    const body = { project_id: pid, title: '新建会话', harness_id: harnessId, reuse_blank: true };
+    try {
+      return await requestTree(body);
+    } catch (err) {
+      // Another tab may already have created the blank session.
+      if (!(err instanceof ApiError) || err.code !== 'CATALOG_CONFLICT') throw err;
+      await directory.refresh();
+      return requestTree(body);
+    }
+  }
+  async function requestTree(body: CreateTreeRequest, version?: number) {
+    const res = await directory.command({ kind: 'create_tree', body }, version);
     if (!res.tree || !res.root_branch) throw new Error('对话树已不可用');
     expandedBranchIds.value[res.root_branch.id] = true;
     cacheRoots([res.tree]);
@@ -360,6 +372,7 @@ export const useTreeStore = defineStore('tree', () => {
     fetchTrees,
     loadTree,
     createTree,
+    openSession,
     renameTree,
     activate,
     errors,

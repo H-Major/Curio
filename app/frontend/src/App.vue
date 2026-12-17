@@ -6,7 +6,6 @@ import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import RenameDialog from '@/components/modals/RenameDialog.vue';
-import HarnessPicker from '@/components/workspace/HarnessPicker.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
 import PanoramaOverlay from '@/components/panorama/PanoramaOverlay.vue';
@@ -48,11 +47,9 @@ const { confirmed, failure, retry } = useWorkspace(
 const activeTreeId = computed(() => trees.currentTreeId);
 const activeBranchId = computed(() => String(confirmed.value?.params.branchId ?? '') || null);
 const busy = ref(false),
-  harness = ref(''),
   legacy = ref(''),
   nameError = ref('');
 const labels = {
-  'create-tree': '新建对话树',
   'create-project': '添加项目',
   'rename-tree': '重命名对话树',
   'rename-project': '重命名项目',
@@ -118,8 +115,6 @@ function selectProject(projectId: string) {
 function openName(mode: keyof typeof labels, id = '', title = '', revision = projects.revision) {
   nameError.value = legacy.value = '';
   rename.value = { mode, id, title, revision };
-  if (mode === 'create-tree')
-    harness.value = settings.globalSettings.last_root_harness_id ?? settings.activeHarnessId;
   if (mode === 'rename-tree')
     void trees
       .legacyTitles(id)
@@ -129,8 +124,23 @@ function openName(mode: keyof typeof labels, id = '', title = '', revision = pro
       })
       .catch(error);
 }
-function createTree() {
-  if (projects.currentId) openName('create-tree', projects.currentId);
+async function createTree() {
+  const pid = projects.currentId;
+  if (!pid || busy.value) return;
+  const route = router.currentRoute.value;
+  busy.value = true;
+  try {
+    const last = settings.globalSettings.last_root_harness_id;
+    const harness =
+      last && settings.availableHarnessIds.includes(last) ? last : settings.activeHarnessId;
+    const { tree, root_branch } = await trees.openSession(pid, harness);
+    if (projects.currentId !== pid || router.currentRoute.value !== route) return;
+    navigateToBranch(tree.id, root_branch.id);
+  } catch (e) {
+    error(e);
+  } finally {
+    busy.value = false;
+  }
 }
 function renameBranch(node: BranchNodeSummary) {
   const root = !node.parent_branch_id;
@@ -147,17 +157,6 @@ async function saveName(title: string) {
   busy.value = true;
   try {
     switch (form.mode) {
-      case 'create-tree': {
-        const { tree, root_branch } = await trees.createTree(
-          title,
-          harness.value,
-          form.id,
-          form.revision,
-        );
-        settings.globalSettings.last_root_harness_id = root_branch.harness_id ?? harness.value;
-        navigateToBranch(tree.id, root_branch.id);
-        break;
-      }
       case 'create-project': {
         const result = await projects.command({ kind: 'create_project', title }, form.revision);
         if (result.project) selectProject(result.project.id);
@@ -422,13 +421,6 @@ function selectNode(id: string) {
     @update:open="rename = null"
     @submit="saveName"
   >
-    <div v-if="rename.mode === 'create-tree'" class="flex items-center gap-2">
-      <span class="text-xs font-medium text-[var(--text-secondary)]">Harness</span
-      ><HarnessPicker v-model="harness" :disabled="busy" />
-    </div>
-    <p v-if="rename.mode === 'create-tree' && harness === 'opencode' && !settings.availableHarnessIds.includes(harness)" class="text-xs text-[var(--status-warning)]">
-      上次使用的 OpenCode 暂不可用。请先在设置中连接并选择默认模型，或改选其他 Harness。
-    </p>
     <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
     <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">{{ nameError }}</p>
   </RenameDialog>

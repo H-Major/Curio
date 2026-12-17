@@ -379,7 +379,7 @@ def test_restart_cleanup_and_retry(tmp_path):
         assert ui.post("backups", status=200)["tree_count"] == 0
 
 
-@pytest.mark.parametrize("version", [f"{i:04}" for i in range(1, 9)])
+@pytest.mark.parametrize("version", [f"{i:04}" for i in range(1, 10)])
 def test_empty_backup_versions(tmp_path, version):
     cfg = Settings(data=tmp_path)
     backups = Backups(cfg)
@@ -548,3 +548,89 @@ async def test_disconnect_and_write_failure_leave_no_export(tmp_path, monkeypatc
             disconnected,
         )
     assert not dest.exists()
+
+
+def test_blank_session_reuse_is_project_scoped_and_atomic(ui):
+    pid = add(ui, "B")
+    body = {"project_id": ui.pid, "title": "新建会话", "reuse_blank": True}
+    req = headers(ui)
+
+    def click(_):
+        return ui.http.post(
+            "trees", json=body, headers={**req, "Idempotency-Key": uid()}
+        )
+
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(click, range(2)))
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    tree = ui.get("trees")[0]
+    rev = ui.get("projects")["catalog_revision"]
+    result = ui.post("trees", {"title": "新建会话", "reuse_blank": True}, 201)
+    assert result["tree"]["id"] == tree["id"]
+    assert result["catalog_revision"] == rev
+    assert len(ui.get("trees")) == 1
+    second = ui.http.post(
+        "trees", json={**body, "project_id": pid}, headers=headers(ui)
+    )
+    assert second.raise_for_status().json()["tree"]["id"] != tree["id"]
+    ui.ask(tree["root_branch_id"], "我的首问\n  继续提问")
+    saved = ui.get("trees")[0]
+    assert saved["title"] == saved["root"]["title"] == "我的首问 继续提问"
+    assert (
+        ui.post("trees", {"title": "新建会话", "reuse_blank": True}, 201)["tree"]["id"]
+        != tree["id"]
+    )
+    with (
+        closing(sqlite3.connect(ui.app.state.jobs.cfg.path)) as con,
+        pytest.raises(sqlite3.IntegrityError, match="immutable harness"),
+    ):
+        con.execute(
+            "update branches set harness_id='other' where id=?",
+            (tree["root_branch_id"],),
+        )
+
+
+@pytest.mark.parametrize("outcome", ["generated", "failed", "manual"])
+def test_blank_session_title_fallback_and_manual_override(ui, monkeypatch, outcome):
+    import asyncio
+
+    release = Event()
+    calls = []
+
+    async def generate(prompt, model, effort):
+        calls.append((model, effort))
+        while not release.is_set():
+            await asyncio.sleep(0.005)
+        if outcome == "failed":
+            raise RuntimeError("unavailable")
+        return "递归原理"
+
+    monkeypatch.setattr(ui.agent, "private_prompt", generate)
+    ui.http.patch(
+        "settings", json={"auxiliary_model": "fixed", "auxiliary_effort": None}
+    ).raise_for_status()
+    tree = ui.post("trees", {"title": "新建会话", "reuse_blank": True}, 201)["tree"]
+    root = tree["root_branch_id"]
+    question = "请用一个简短的例子解释递归原理和如何终止递归调用"
+    try:
+        ui.ask(root, question)
+        current = ui.branch(root)
+        assert current["title"] == question[:20]
+        if outcome == "manual":
+            ui.http.patch(
+                "trees/" + tree["id"],
+                json={"revision": current["revision"], "title": "我的标题"},
+                headers=headers(ui),
+            ).raise_for_status()
+    finally:
+        release.set()
+    for _ in range(100):
+        if root not in ui.app.state.jobs.title_tasks:
+            break
+        time.sleep(0.01)
+    assert root not in ui.app.state.jobs.title_tasks
+    expected = {"generated": "递归原理", "failed": question[:20], "manual": "我的标题"}
+    ui.ask(root, "第二个问题")
+    saved = ui.get("trees")[0]
+    assert saved["title"] == saved["root"]["title"] == expected[outcome]
+    assert calls == [("fixed", None)]

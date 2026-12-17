@@ -477,7 +477,17 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     async def preference(id: str, body: c.NodePreference):
         def update(d):
             node = d.get("branches", id)
-            target = jobs.resolve(node["harness_id"])
+            harness = (
+                body.harness_id if body.harness_id is not None else node["harness_id"]
+            )
+            if harness != node["harness_id"]:
+                require(
+                    node["parent_id"] is None
+                    and not d.value("select 1 from messages where branch_id=?", id),
+                    "HARNESS_MISMATCH",
+                    422,
+                )
+            target = jobs.resolve(harness)
             require(
                 body.preference_revision == node["preference_revision"],
                 "PREFERENCE_CONFLICT",
@@ -488,19 +498,26 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             d.update(
                 "branches",
                 id,
+                harness_id=harness,
                 next_model=body.model,
                 next_effort=body.effort,
                 preference_revision=revision,
             )
             return {
+                "harness_id": harness,
                 "model": body.model,
                 "effort": body.effort,
                 "preference_revision": revision,
             }
 
         result = await db.call(update)
-        if "opencode" in jobs.pools and id in jobs.pools["opencode"].context:
-            jobs.pools["opencode"].select(id, body.model)
+        for harness, pool in jobs.pools.items():
+            if harness != result["harness_id"]:
+                # A blank root may still be subscribed to its previous quota pool.
+                pool.context.pop(id, None)
+                pool.selected.pop(id, None)
+            elif id in pool.context:
+                pool.select(id, body.model)
         return result
 
     @router.get("/trees/{id}", response_model=c.TreeDetail)

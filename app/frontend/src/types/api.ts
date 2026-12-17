@@ -219,6 +219,7 @@ export interface TreeDetail extends CatalogSnapshot {
 
 export interface CreateTreeRequest {
   project_id:string;
+  reuse_blank?: boolean;
   harness_id?: string;
   title: string;
 }
@@ -419,6 +420,7 @@ export interface AsyncRequestStatus {
 }
 
 export interface SubmitQuestionRequest {
+  harness_id?: string;
   question: string;
   tip_version_id: string | null;
   model: string | null;
@@ -482,6 +484,7 @@ export interface Compression {
   progress: number;
 }
 export interface NodePreference {
+  harness_id?: string;
   model: string;
   effort: string | null;
   preference_revision: number;

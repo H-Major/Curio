@@ -2,7 +2,7 @@
 
 import asyncio
 
-from records import bump
+from records import rename
 
 
 def source(d, b):
@@ -35,12 +35,16 @@ def apply(d, row, title):
     t = row["tree_id"]
     if (
         d.value(
-            "select title from branches where id=? and parent_id is not null and tree_id in (select t.id from trees t join projects p on t.project_id=p.id where p.state='active' and t.state='active')",
+            """select b.title from branches b join trees t on t.id=b.tree_id
+               join projects p on p.id=t.project_id
+               where b.id=? and t.id=? and p.state='active' and t.state='active'""",
             row["id"],
+            t,
         )
         != row["title"]
     ):
         return None
-    info = bump(d, t, d.get("trees", t)["revision"])
-    d.update("branches", row["id"], title=title, updated_at=info["updated_at"])
-    return info["revision"]
+    # The same transaction updates both names for roots and only the node for children.
+    return rename(d, "branches", row["id"], title, d.get("trees", t)["revision"])[
+        "revision"
+    ]

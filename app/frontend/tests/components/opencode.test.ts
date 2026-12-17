@@ -9,12 +9,13 @@ import SettingsModal from '@/components/modals/SettingsModal.vue';
 import ModelCatalog from '@/components/modals/opencode/ModelCatalog.vue';
 import AuxiliaryModelSettings from '@/components/modals/AuxiliaryModelSettings.vue';
 import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
+import Composer from '@/components/workspace/Composer.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import { buildMaterialsCacheKey } from '@/lib/attachmentHelpers';
 import { sourceKey } from '@/lib/opencode';
-import { useBranchStore, useSettingsStore, useUsageStore } from '@/stores';
+import { useBranchStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 import type { ModelCapability, QuotaUsage } from '@/types/api';
 
 function button(wrapper: VueWrapper | DOMWrapper<HTMLElement>, label: string) {
@@ -70,6 +71,44 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
       },
     });
   }
+
+  it('在空白根会话切换 Harness 并保留首问，提交后锁定，下一棵树独立创建', async () => {
+    const { go } = await connect();
+    await choose(go, [go]);
+    const trees = useTreeStore();
+    const branches = useBranchStore();
+    await trees.fetchTrees();
+    const session = await trees.openSession('default', 'codex');
+    const id = session.root_branch.id;
+    await branches.loadBranch(id);
+    const composer = mount(Composer, { props: { branchId: id } });
+    try {
+      expect(composer.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
+      await composer.get('textarea').setValue('这是我的第一问');
+      await composer.get('[data-testid="harness-picker-trigger"]').trigger('click');
+      await composer.get('[data-testid="harness-option-opencode"]').trigger('click');
+      await flushPromises();
+      expect(branches.combo(id)).toMatchObject({ harnessId: 'opencode', model: go.id });
+      expect(branches.getDraft(id)).toBe('这是我的第一问');
+      expect((await trees.openSession('default', 'codex')).root_branch.id).toBe(id);
+      expect((await server.api.getBranch(id)).harness_id).toBe('opencode');
+      const submit = vi.spyOn(server.api, 'submitQuestion');
+      await branches.submitQuestion(id);
+      expect(submit).toHaveBeenCalledWith(
+        id, expect.objectContaining({ harness_id: 'opencode', model: go.id }), expect.any(String),
+      );
+      expect(settings.globalSettings.last_root_harness_id).toBe('opencode');
+      expect(composer.find('[data-testid="harness-picker-trigger"]').exists()).toBe(false);
+      expect((await server.api.getBranch(id)).title).toBe('这是我的第一问');
+      await expect(branches.saveCombo(id, 'gpt-6-luna', 'low', 'codex')).rejects.toMatchObject({
+        code: 'HARNESS_MISMATCH',
+      });
+      expect((await trees.openSession('default', 'opencode')).root_branch.id).not.toBe(id);
+    } finally {
+      composer.unmount();
+      branches.resetAll();
+    }
+  });
 
   it('暂停远端调用时清除旧额度和迟到结果，保留模型选择，恢复后重新读取', async () => {
     const { go, q } = await connect();

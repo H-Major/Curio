@@ -1647,16 +1647,31 @@ export const useBranchStore = defineStore('branch', () => {
       : settings.defaultsFor(harnessId);
     return { harnessId, ...selection };
   }
-  async function saveCombo(id: string, model: string, effort: string | null) {
+  function canChooseHarness(id: string) {
+    const branch = branchesById.value[id];
+    return branch?.parent_branch_id === null && !branch.turns.length && !branch.active_run;
+  }
+  async function saveCombo(id: string, model: string, effort: string | null, harnessId?: string) {
     const branch = branchesById.value[id];
     if (!branch) return;
     const saved = await getApiClient().savePreference(id, {
+      ...(harnessId ? { harness_id: harnessId } : {}),
       model,
       effort,
       preference_revision: branch.preference_revision ?? 1,
     });
     const current = branchesById.value[id];
     if (current && (current.preference_revision ?? 0) < saved.preference_revision) {
+      if (saved.harness_id && current.harness_id !== saved.harness_id) {
+        current.harness_id = saved.harness_id;
+        const usage = useUsageStore();
+        usage.removeBranchContext([id]);
+        void usage.fetchBranchUsage(id);
+      }
+      const slot = ensureQuestionSlot(id);
+      slot.lastSubmissionRequest = null;
+      slot.lastSubmissionFingerprint = null;
+      slot.lastIdempotencyKey = null;
       Object.assign(current, {
         next_model: saved.model,
         next_effort: saved.effort,
@@ -1736,6 +1751,7 @@ export const useBranchStore = defineStore('branch', () => {
 
       reqBody = {
         question,
+        ...(canChooseHarness(branchId) ? { harness_id: combo(branchId).harnessId } : {}),
         tip_version_id: branch.current_tip_version_id,
         model: combo(branchId).model,
         effort: combo(branchId).effort,
@@ -1764,6 +1780,9 @@ export const useBranchStore = defineStore('branch', () => {
 
     try {
       const accepted = await getApiClient().submitQuestion(branchId, reqBody, idempotencyKey);
+      if (reqBody.harness_id) {
+        useSettingsStore().globalSettings.last_root_harness_id = reqBody.harness_id;
+      }
 
       // 提交成功：草稿已消费，清空普通草稿槽并释放本地文件句柄
       for (const up of currentSlot.uploads) {
@@ -1787,7 +1806,7 @@ export const useBranchStore = defineStore('branch', () => {
           s.lastSubmissionFingerprint = null;
           s.lastSubmissionRequest = null;
         }
-        if (apiErr.code === 'HISTORICAL_VERSION_READ_ONLY') {
+        if (apiErr.code === 'HISTORICAL_VERSION_READ_ONLY' || apiErr.code === 'HARNESS_MISMATCH') {
           await loadBranch(branchId, {
             silent: true,
             setCurrent: branchId === currentBranchId.value,
@@ -2586,6 +2605,7 @@ export const useBranchStore = defineStore('branch', () => {
     exitHistoricalView,
     combo,
     saveCombo,
+    canChooseHarness,
     cancelPreparation,
     submitQuestion,
     regenerateTurn,

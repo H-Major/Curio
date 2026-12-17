@@ -106,7 +106,7 @@ async function save(clear = false) {
   <section class="space-y-2 text-xs">
     <h3 class="text-sm font-semibold text-[var(--text-primary)]">标题辅助</h3>
     <p class="leading-relaxed text-[var(--text-secondary)]">
-      后台会将未命名子分支的首问发给所选模型，生成约 10 字的标题，可能额外计费。建议使用轻量模型。
+      后台会将「新建会话」和未命名子分支的首问发给所选模型，生成约 10 字的标题，可能额外计费。未设置时，新会话用首问开头命名。
     </p>
     <p v-if="saved && !active?.available" class="text-[var(--status-warning)]">
       {{ historicalModel(saved.model) }} 不可用，已暂停自动命名。请重新连接或改选。

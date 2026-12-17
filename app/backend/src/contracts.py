@@ -29,6 +29,7 @@ class Combo(Contract):
 
 class NodePreference(Combo):
     preference_revision: int
+    harness_id: str | None = None
 
 
 class Defaults(Contract):
@@ -223,6 +224,7 @@ class CreateTreeRequest(Contract):
     project_id: str
     harness_id: str | None = None
     title: str = Field(pattern=r"\S")
+    reuse_blank: bool = False
 
 
 class RenameRequest(Contract):

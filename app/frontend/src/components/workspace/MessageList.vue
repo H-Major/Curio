@@ -291,11 +291,8 @@ onBeforeUnmount(() => {
               <Sparkles :size="20" :stroke-width="1.75" />
             </div>
             <h2 class="text-base font-semibold text-[var(--text-primary)]">
-              开始探索「{{ branch.title }}」
+              {{ branch.title === '新建会话' ? '想聊点什么？' : `开始探索「${branch.title}」` }}
             </h2>
-            <p class="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
-              在下方输入你的第一个问题。收到 AI 回答后，可以划选正文中的任意陌生概念，递归创建独立子分支深入钻研。
-            </p>
           </div>
 
           <MessageBubble

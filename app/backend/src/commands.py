@@ -19,6 +19,7 @@ from records import (
     bump,
     error,
     question,
+    rename,
     run_row,
     version,
     visible,
@@ -243,6 +244,8 @@ def admit(d, scheduler, op, i, data, key):
     budget = scheduler.budget(combo[0], provider)
     p = PathView(d, b)
     req = uid()
+    first_root = op == "questions" and node["parent_id"] is None and not p.versions
+    name_root = first_root and node["title"] == "新建会话"
     title = prefs["title_config"]
     if title is None and prefs["auxiliary_model"]:
         title = {
@@ -250,7 +253,7 @@ def admit(d, scheduler, op, i, data, key):
             "model": prefs["auxiliary_model"],
             "effort": prefs["auxiliary_effort"],
         }
-    if op not in ("children", "questions") or data.get("title", "").strip():
+    if not name_root and (op != "children" or data.get("title", "").strip()):
         title = None
     summary = summary_for(prefs) if op == "children" else None
     d.insert(
@@ -366,6 +369,13 @@ def admit(d, scheduler, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
         rebuild([], p.quote, data["question"], budget)
+        if first_root:
+            preferences(d, {"last_root_harness_id": owner})
+            if name_root:
+                # Persist a fallback even if the optional title task never finishes.
+                tree = d.get("trees", node["tree_id"])
+                label = " ".join(data["question"].split())[:20].rstrip()
+                rename(d, "trees", tree["id"], label, tree["revision"])
         q = question(d, b, data["question"], p.tip)
         if dtuple is not None:
             draft_id, _, att_ids, focus_ids = dtuple
@@ -380,11 +390,7 @@ def admit(d, scheduler, op, i, data, key):
     _, materials = drafts.compute_materials(d, b, version_id=q)
     check_materials(provider, combo[0], materials)
     run = enqueue(d, req, b, q, target, combo, verbosity, has_materials=bool(materials))
-    if (
-        op == "questions"
-        and p.b["parent_id"]
-        and p.b["created_at"] == p.b["updated_at"]
-    ):
+    if name_root:
         schedule_title(d, run, title)
     return accepted(d, d.get("requests", req)), run
 

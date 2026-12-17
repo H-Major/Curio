@@ -650,9 +650,8 @@ export class MockCurioServer {
   }
 
   private simulateTitle(branchId: string, question: string) {
-    if (!this.state.settings.auxiliary_model) return;
+    if (!this.state.settings.title_config && !this.state.settings.auxiliary_model) return;
     const branch = this.state.branches[branchId];
-    if (!branch.parent_branch_id) return;
     const original = branch.title;
     setTimeout(() => {
       if (this.state.branches[branchId] !== branch || branch.title !== original) return;
@@ -660,7 +659,7 @@ export class MockCurioServer {
       if (!tree) return;
       void this.api
         .renameBranch(branchId, {
-          title: sliceByCodePoints(question.trim(), 0, 10),
+          title: sliceByCodePoints(question.trim().replace(/\s+/g, ' '), 0, 10),
           revision: tree.summary.revision,
         })
         .catch(() => {});
@@ -1283,8 +1282,10 @@ export class MockCurioServer {
 
     const harness = req.harness_id ?? this.state.capabilities.harness_id;
     const defaults = harness === 'opencode' ? this.state.settings.harness_preferences?.opencode : this.state.settings;
-    if (harness === 'opencode') this.validateModelAndEffort(defaults?.model ?? null, defaults?.effort ?? null, harness);
-    this.state.settings.last_root_harness_id = harness;
+    if (!req.reuse_blank) {
+      if (harness === 'opencode') this.validateModelAndEffort(defaults?.model ?? null, defaults?.effort ?? null, harness);
+      this.state.settings.last_root_harness_id = harness;
+    }
     const rootBranch: MockBranchRecord = {
       harness_id: harness,
       next_model: defaults?.model ?? this.state.capabilities.default_model,
@@ -1450,6 +1451,7 @@ export class MockCurioServer {
           cond.revision !== c.revision
         )
           failure('CATALOG_CONFLICT');
+        let reused = false;
         let t: TreeSummary | null = null,
           p: Project | null = null,
           op: CatalogOperation | null = null;
@@ -1480,6 +1482,17 @@ export class MockCurioServer {
           }
           case 'create_tree':
             getProject(s, action.body.project_id);
+            if (action.body.reuse_blank) {
+              if (action.body.title !== '新建会话') failure('VALIDATION_ERROR');
+              const blank = roots(s, action.body.project_id).find(
+                (tree) => tree.title === '新建会话' && !s.branches[tree.root_branch_id].turns.length,
+              );
+              if (blank) {
+                t = blank;
+                reused = true;
+                break;
+              }
+            }
             t = this.newTree(action.body);
             c.order[t.project_id].unshift(t.id);
             break;
@@ -1567,15 +1580,17 @@ export class MockCurioServer {
             c.ops.push(op);
           }
         }
-        c.revision++;
-        this.saveState();
-        this.emitWsEvent({
-          type: 'catalog.changed',
-          library_id: c.library,
-          catalog_revision: c.revision,
-          project_ids: [],
-          tree_ids: t ? [t.id] : [],
-        });
+        if (!reused) {
+          c.revision++;
+          this.saveState();
+          this.emitWsEvent({
+            type: 'catalog.changed',
+            library_id: c.library,
+            catalog_revision: c.revision,
+            project_ids: [],
+            tree_ids: t ? [t.id] : [],
+          });
+        }
         const tree = t ? (roots(s, t.project_id).find((x) => x.id === t?.id) ?? null) : null;
         const value = {
           ...snapshot(s),
@@ -2070,18 +2085,23 @@ export class MockCurioServer {
 
       savePreference: async (id, req) => {
         const branch = this.visibleBranch(id);
+        const owner = branch.harness_id ?? this.state.capabilities.harness_id;
+        const harness = req.harness_id ?? owner;
+        if (owner !== harness && (branch.parent_branch_id || branch.turns.length))
+          failure('HARNESS_MISMATCH');
         if ((branch.preference_revision ?? 1) !== req.preference_revision)
           throw new ApiError(409, {
             code: 'PREFERENCE_CONFLICT',
             message: '请刷新节点',
             retryable: false,
           });
-        this.validateModelAndEffort(req.model, req.effort, branch.harness_id);
+        this.validateModelAndEffort(req.model, req.effort, harness);
+        branch.harness_id = harness;
         branch.preference_revision = req.preference_revision + 1;
         branch.next_model = req.model;
         branch.next_effort = req.effort;
         this.saveState();
-        return { ...req, preference_revision: branch.preference_revision };
+        return { ...req, harness_id: harness, preference_revision: branch.preference_revision };
       },
       cancelPreparation: async (id) => {
         const pending = this.asyncRequests.get(id);
@@ -2139,6 +2159,8 @@ export class MockCurioServer {
           });
         }
         this.ensureBranchIdle(branch);
+        const owner = branch.harness_id ?? this.state.capabilities.harness_id;
+        if (req.harness_id && req.harness_id !== owner) failure('HARNESS_MISMATCH');
 
         const lastTurn = branch.turns[branch.turns.length - 1];
         const currentTip = lastTurn?.active_answer_version_id ?? null;
@@ -2216,8 +2238,26 @@ export class MockCurioServer {
         if (draft) {
           delete this.state.drafts[draft.draft_id];
         }
-        if (!branch.turns.length && branch.updated_at === branch.created_at) {
-          this.simulateTitle(branch.id, req.question);
+        if (!branch.turns.length && !branch.parent_branch_id) {
+          this.state.settings.last_root_harness_id = owner;
+          if (branch.title === '新建会话') {
+            const tree = this.state.trees[branch.tree_id].summary;
+            const title = sliceByCodePoints(req.question.trim().replace(/\s+/g, ' '), 0, 20).trimEnd();
+            if (title && title !== branch.title) {
+              tree.title = branch.title = title;
+              tree.updated_at = branch.updated_at = now;
+              tree.revision++;
+              const c = directory(this.state);
+              this.emitWsEvent({
+                type: 'catalog.changed',
+                library_id: c.library,
+                catalog_revision: ++c.revision,
+                project_ids: [tree.project_id],
+                tree_ids: [tree.id],
+              });
+            }
+            this.simulateTitle(branch.id, req.question);
+          }
         }
         branch.turns.push({
           question_message_id: qMsgId,

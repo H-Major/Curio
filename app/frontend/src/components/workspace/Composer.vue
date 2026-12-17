@@ -24,6 +24,7 @@ import { FREE_WARNING, GO_WARNING } from '@/lib/opencode';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import ModelEffortPicker from './ModelEffortPicker.vue';
+import HarnessPicker from './HarnessPicker.vue';
 import CompressionProgress from './CompressionProgress.vue';
 import UsageBar from './UsageBar.vue';
 import { pushToast } from '@/lib/toast';
@@ -79,6 +80,16 @@ const pendingApproval = computed(() => activeRun.value?.pending_approval ?? null
 const branchError = computed(() => branchStore.branchActionError[props.branchId] ?? null);
 
 const saved = computed(() => branchStore.combo(props.branchId));
+const firstQuestion = computed(() => branchStore.canChooseHarness(props.branchId));
+watch(
+  () => firstQuestion.value && props.branchId,
+  (id) => {
+    if (id && window.matchMedia?.('(pointer: fine)').matches) {
+      void nextTick(() => textareaRef.value?.focus());
+    }
+  },
+  { immediate: true },
+);
 const pendingModel = ref<string | null>(null);
 const saving = ref(false);
 watch(
@@ -107,6 +118,25 @@ const mismatch = computed(
     !!currentCap.value?.supports_effort &&
     !currentCap.value.efforts.some((e) => e.value === selected.value.effort),
 );
+async function selectHarness(id: string) {
+  if (id === saved.value.harnessId || saving.value || isSubmitting.value) return;
+  const { model, effort } = settingsStore.defaultsFor(id);
+  if (!model) {
+    pushToast('请先在设置中选择该 Harness 的默认模型。', { variant: 'warning' });
+    return;
+  }
+  const branchId = props.branchId;
+  saving.value = true;
+  try {
+    await branchStore.saveCombo(branchId, model, effort, id);
+    if (branchId === props.branchId) pendingModel.value = null;
+  } catch (err) {
+    await branchStore.refreshBranchIfLoaded(branchId);
+    pushToast(err instanceof Error ? err.message : '切换 Harness 失败', { variant: 'danger' });
+  } finally {
+    saving.value = false;
+  }
+}
 async function selectCombo(model: string | null, effort: string | null) {
   if (!model) return false;
   const cap = settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === model);
@@ -149,7 +179,8 @@ const hasAttachmentsOrFocus = computed(
 const isExpanded = computed(
   () =>
     activeRun.value === null &&
-    (isFocused.value ||
+    (firstQuestion.value ||
+      isFocused.value ||
       isDragActive.value ||
       draft.value.trim().length > 0 ||
       hasAttachmentsOrFocus.value),
@@ -579,10 +610,16 @@ defineExpose({
             @mousedown.prevent
             @click.stop
           >
-            <span class="text-[var(--text-muted)]" data-testid="composer-harness">
+            <HarnessPicker
+              v-if="firstQuestion"
+              :model-value="saved.harnessId"
+              :disabled="saving || isSubmitting"
+              @update:model-value="selectHarness"
+            />
+            <span v-else class="text-[var(--text-muted)]" data-testid="composer-harness">
               {{ harnessLabel(saved.harnessId) }}
             </span>
-            <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
+            <span v-if="!firstQuestion" class="text-[var(--text-muted)]" aria-hidden="true">·</span>
             <div class="inline-flex min-w-0 items-center gap-1.5">
               <ModelEffortPicker
                 :harness-id="saved.harnessId"
@@ -591,7 +628,7 @@ defineExpose({
                 compact
                 light-text
                 menu-side="top"
-                :disabled="saving"
+                :disabled="saving || isSubmitting"
                 @update:model="selectCombo($event, selected.effort)"
                 @update:effort="selectCombo(selected.model, $event)"
               />
@@ -668,7 +705,9 @@ defineExpose({
                 activeRun
                   ? '正在生成回答…'
                   : isExpanded
-                    ? '输入你的问题，继续沿当前分支深入探索…'
+                    ? firstQuestion
+                      ? '输入你的第一个问题…'
+                      : '输入你的问题，继续沿当前分支深入探索…'
                     : '点击输入问题…'
               "
               class="min-w-0 flex-1 border-0 bg-transparent p-1 shadow-none transition-[height,padding] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus:border-0"

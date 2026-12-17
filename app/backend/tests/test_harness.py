@@ -264,3 +264,40 @@ async def test_summary_rejects_lost_correction():
 
     with pytest.raises(Fault, match="SUMMARY_FAILED"):
         await compress(["延迟为 5 ms，后更正为 3 ms"], 120, 120, outdated)
+
+
+def test_blank_session_harness_locks_on_first_accepted_question(tmp_path):
+    other = adapter("second")
+    body = {"title": "新建会话", "reuse_blank": True, "harness_id": "fake"}
+    with Browser(tmp_path, (other,)) as ui:
+        ui.confirm()
+        root = ui.post("trees", body, 201)["root_branch"]["id"]
+        assert ui.get("settings")["last_root_harness_id"] is None
+        path = f"branches/{root}/preferences"
+        ui.get(f"branches/{root}/usage")
+        pref = {**COMBO, "harness_id": "second", "preference_revision": 1}
+        assert (
+            ui.http.patch(path, json=pref)
+            .raise_for_status()
+            .json()["preference_revision"]
+            == 2
+        )
+        assert ui.http.patch(path, json=pref).status_code == 409
+        assert ui.post("trees", body, 201)["root_branch"]["harness_id"] == "second"
+        assert ui.get("settings")["last_root_harness_id"] is None
+        stale = {"tip_version_id": None, "question": "stale", "harness_id": "fake"}
+        assert (
+            ui.post(f"branches/{root}/questions", stale, 422)["code"]
+            == "HARNESS_MISMATCH"
+        )
+        assert ui.branch(root)["turns"] == []
+        ui.app.state.jobs.limits["second"] = asyncio.Semaphore(0)
+        run = ui.submit(root, "新建会话")
+        assert ui.get("settings")["last_root_harness_id"] == "second"
+        assert ui.get("runs/" + run["run_id"])["harness_id"] == "second"
+        change = {**COMBO, "harness_id": "fake", "preference_revision": 2}
+        assert ui.http.patch(path, json=change).json()["code"] == "HARNESS_MISMATCH"
+        ui.post("runs/" + run["run_id"] + "/cancel", {"displayed_seq": 0}, 200)
+        assert ui.http.patch(path, json=change).json()["code"] == "HARNESS_MISMATCH"
+        assert ui.post("trees", body, 201)["root_branch"]["id"] != root
+        assert not ui.agent.calls and not other.calls

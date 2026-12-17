@@ -353,7 +353,7 @@ describe('UI design spec self-check compliance', () => {
     expect(wrapper.text()).toContain('四层');
   });
 
-  it('submits the active Harness on tree creation and hides the picker on rename', async () => {
+  it('opens one reusable blank session without a dialog and keeps renaming independent', async () => {
     const mock = new MockCurioServer({ persist: false });
     const create = vi.spyOn(mock.api, 'catalog');
     setTransportForTest({ api: mock.api, ws: mock.ws });
@@ -371,22 +371,31 @@ describe('UI design spec self-check compliance', () => {
       await flushPromises();
       const body = new DOMWrapper(document.body);
       const sidebar = wrapper.getComponent(Sidebar);
-      sidebar.vm.$emit('create-tree');
-      await nextTick();
       const picker = '[data-testid="harness-picker-trigger"]';
-      expect(body.get(picker).text()).toBe('Codex');
-      await body.get(picker).trigger('click');
-      await body.get('[data-testid="harness-option-codex"]').trigger('click');
-      await body.get('form input').setValue('根分支');
-      await body.get('form').trigger('submit');
+      sidebar.vm.$emit('create-tree');
+      sidebar.vm.$emit('create-tree');
       await flushPromises();
+      expect(body.find('form').exists()).toBe(false);
+      expect(create).toHaveBeenCalledTimes(1);
       expect(create).toHaveBeenCalledWith(
         {
           kind: 'create_tree',
-          body: { project_id: 'default', title: '根分支', harness_id: 'codex' },
+          body: { project_id: 'default', title: '新建会话', harness_id: 'codex', reuse_blank: true },
         },
         expect.anything(),
       );
+      const tree = useTreeStore().trees[0];
+      expect(tree.title).toBe('新建会话');
+      expect(router.currentRoute.value.params.branchId).toBe(tree.root_branch_id);
+      const branches = useBranchStore();
+      await branches.loadBranch(tree.root_branch_id);
+      branches.setDraft(tree.root_branch_id, '保留草稿');
+      sidebar.vm.$emit('create-tree');
+      await flushPromises();
+      expect(router.currentRoute.value.params.branchId).toBe(tree.root_branch_id);
+      expect(branches.getDraft(tree.root_branch_id)).toBe('保留草稿');
+      expect(useTreeStore().trees.filter((t) => t.title === '新建会话')).toHaveLength(1);
+      branches.resetAll();
       sidebar.vm.$emit('rename-branch', useTreeStore().trees[0].root);
       await nextTick();
       expect(body.find('[aria-label="重命名对话树"]').exists()).toBe(true);
