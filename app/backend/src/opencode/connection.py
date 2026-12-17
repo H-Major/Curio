@@ -18,6 +18,8 @@ class Connection:
     def __init__(self, runtime: Runtime, profile: dict):
         self.runtime = runtime
         self.profile = profile
+        # Profiles saved before per-provider switches were all active.
+        self.profile.setdefault("enabled", True)
         self.id = profile["id"]
         self.models = {}
         self.lock = asyncio.Lock()
@@ -31,6 +33,10 @@ class Connection:
         self.error = None
         self.last_call_error = None
         self.retired = False
+
+    @property
+    def enabled(self) -> bool:
+        return self.profile["enabled"]
 
     def configure(self):
         write_private(
@@ -120,10 +126,10 @@ class Connection:
             self.last_check = time.monotonic()
 
     async def refresh_usage(self):
-        if not self.poll_usage or self.retired or self.error:
+        if not self.enabled or not self.poll_usage or self.retired or self.error:
             return
         async with self.lock:
-            if self.retired or time.monotonic() < self.next_usage:
+            if not self.enabled or self.retired or time.monotonic() < self.next_usage:
                 return
             self.next_usage = time.monotonic() + 10
             try:
@@ -160,13 +166,14 @@ class Connection:
 
     def describe(self, local):
         profile = self.profile
-        show_usage = local or profile["lan_enabled"]
+        show_usage = self.enabled and (local or profile["lan_enabled"])
         return {
             "id": self.id,
             "kind": profile["kind"],
             "alias": profile["alias"],
             "method": profile["method"],
             "provider": profile["provider"],
+            "enabled": self.enabled,
             "lan_enabled": profile["lan_enabled"],
             "base_url": profile.get("base_url") if local else None,
             "model_id": profile.get("model_id"),

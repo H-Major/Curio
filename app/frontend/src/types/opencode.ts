@@ -11,6 +11,7 @@ export interface OpenCodeConnection {
   alias: string;
   base_url: string | null;
   model_id: string | null;
+  enabled: boolean;
   lan_enabled: boolean;
   error: ApiErrorCode | null;
   checked_at: string | null;
@@ -63,5 +64,5 @@ export type OpenCodeCommand =
   | { action: 'program'; data: { enabled?: boolean; path?: string } }
   | { action: 'connect'; data: OpenCodeConnect }
   | { action: 'login'; data: { kind: 'console'; replace_id?: string; alias?: string } }
-  | { action: 'share'; id: string; enabled: boolean }
+  | { action: 'share' | 'activate'; id: string; enabled: boolean }
   | { action: 'disconnect'; id: string };

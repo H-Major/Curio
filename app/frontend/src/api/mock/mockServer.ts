@@ -2550,7 +2550,8 @@ export class MockCurioServer {
           next.auxiliary_effort = primary ? title.effort : null;
           if (title) this.validateModelAndEffort(title.model, title.effort, title.harness_id);
         }
-        if (req.harness_preferences || req.title_config) validateMockPreferences(this.state, next);
+        if (req.harness_preferences || req.title_config || req.branch_summary)
+          validateMockPreferences(this.state, next, req);
         if (req.hidden_models || req.model !== undefined || req.auxiliary_model !== undefined) {
           next.hidden_models = [...new Set(next.hidden_models)];
           const model = next.model ?? this.state.capabilities.default_model;

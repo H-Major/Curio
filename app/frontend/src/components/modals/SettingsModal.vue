@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useCatalogActions } from '@/composables/useCatalogActions';
-import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import {
   ArchiveRestore,
   Check,
@@ -32,6 +32,7 @@ import HarnessDefaults from './HarnessDefaults.vue';
 import CodexSettings from './CodexSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
+import { openCodePages, type OpenCodePage } from '@/lib/opencode';
 import { formatDateTime } from '@/lib/utils';
 import { useProjectStore, useSettingsStore } from '@/stores';
 import {
@@ -70,16 +71,17 @@ const navItems = [
 ] as const;
 
 const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
+const openCodePage = ref<OpenCodePage>('connection');
+const openCodeExpanded = ref(true);
 const harnessTabs = computed(() => [
-  { id: 'codex' as const, label: 'Codex', panel: CodexSettings, props: {} },
-  { id: 'opencode' as const, label: 'OpenCode', panel: OpenCodeSettings, props: {} },
+  { id: 'codex' as const, label: 'Codex' },
+  { id: 'opencode' as const, label: 'OpenCode' },
   ...settingsStore.configuredHarnessIds
     .filter((id) => id !== settingsStore.activeHarnessId && id !== 'opencode')
     .map((id) => ({
       id: `provider-${id}` as const,
       label: id,
-      panel: HarnessDefaults,
-      props: { harnessId: id },
+      harnessId: id,
     })),
 ]);
 type NavId = (typeof navItems)[number]['id'];
@@ -96,29 +98,57 @@ watch(
     if (open) void directory.refreshArchive();
   },
 );
-const harnessExpanded = ref(false);
+const harnessExpanded = ref(true);
 const activeHarnessTab = computed(() =>
   harnessTabs.value.find((tab) => tab.id === activeTab.value),
 );
+const currentNav = computed(() => {
+  if (activeHarnessTab.value && !harnessExpanded.value) return 'harness';
+  if (activeTab.value === 'opencode' && openCodeExpanded.value) return openCodePage.value;
+  return activeTab.value;
+});
 const navigation = ref<HTMLElement>();
-watch(
-  [harnessExpanded, activeTab],
-  ([expanded, tab], [, previousTab]) => {
-    const nav = navigation.value;
-    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
-    // 窄屏横向导航，展开分组时露出子项，切换页面时跟随选中项。
-    const selector = tab === previousTab && expanded
-      ? '#harness-settings-tabs'
-      : '[aria-current="page"]';
-    nav.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  },
-  { flush: 'post' },
-);
-
-function selectGroup(id: NavId) {
-  if (id === 'harness') harnessExpanded.value = !harnessExpanded.value;
-  else activeTab.value = id;
+const content = ref<HTMLElement>();
+watch([activeTab, openCodePage], () => {
+  if (content.value) content.value.scrollTop = 0;
+});
+function revealNav(selector = '[aria-current="page"]') {
+  const nav = navigation.value;
+  const target = nav?.querySelector<HTMLElement>(selector);
+  if (!nav || !target) return;
+  const group = target.closest<HTMLElement>('#opencode-settings-group');
+  const fits = group && group.offsetWidth <= nav.clientWidth && group.offsetHeight <= nav.clientHeight;
+  (fits ? group : target).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
+watch(currentNav, () => revealNav(), { flush: 'post' });
+// 重开设置或桌面切换到窄屏横向导航时，当前子项也应可见。
+watch(navigation, (nav, _, cleanup) => {
+  if (!nav || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => revealNav());
+  observer.observe(nav);
+  cleanup(() => observer.disconnect());
+});
+
+function toggleSection(section: 'harness' | 'opencode') {
+  const expanded = section === 'harness' ? harnessExpanded : openCodeExpanded;
+  expanded.value = !expanded.value;
+  if (expanded.value && !activeHarnessTab.value) {
+    void nextTick(() => revealNav('#' + section + '-settings-tabs'));
+  }
+}
+
+function selectOpenCode(page: OpenCodePage) {
+  harnessExpanded.value = openCodeExpanded.value = true;
+  activeTab.value = 'opencode';
+  openCodePage.value = page;
+}
+
+const tabClass = (selected: boolean) => [
+  'flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors max-[360px]:gap-1 max-[360px]:px-1.5 sm:w-full',
+  selected
+    ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+];
 
 const customAccentHexInput = ref(settingsStore.localPrefs.customAccentColor);
 const restoreCandidate = ref<BackupRecord | null>(null);
@@ -133,6 +163,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
+      harnessExpanded.value = openCodeExpanded.value = true;
       if (props.startArchived) activeTab.value = 'archive';
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
       void settingsStore.loadBackups();
@@ -259,28 +290,24 @@ async function handleConfirmRestore() {
     title="设置"
     description="偏好修改立即保存，关闭后保持在当前对话位置"
     max-width-class="max-w-3xl"
+    class="h-[min(680px,90dvh)]"
     @update:open="emit('update:open', $event)"
   >
-    <div class="flex flex-col gap-5 sm:min-h-[420px] sm:flex-row">
+    <div class="flex h-full flex-col gap-4 sm:flex-row sm:gap-5">
       <!-- 左侧分组导航 -->
       <nav
         ref="navigation"
         aria-label="设置分组"
-        class="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:w-44 sm:flex-col sm:border-r sm:border-[var(--border-default)] sm:pr-3 sm:pb-0"
+        class="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-r sm:border-[var(--border-default)] sm:pr-3 sm:pb-0"
       >
         <div v-for="item in navItems" :key="item.id" class="flex shrink-0 items-center sm:block">
           <button
             type="button"
-            class="flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors sm:w-full"
-            :class="
-              activeTab === item.id || (item.id === 'harness' && activeHarnessTab && !harnessExpanded)
-                ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-            "
+            :class="tabClass(currentNav === item.id)"
             :aria-expanded="item.id === 'harness' ? harnessExpanded : undefined"
-            :aria-current="activeTab === item.id || (item.id === 'harness' && activeHarnessTab && !harnessExpanded) ? 'page' : undefined"
+            :aria-current="currentNav === item.id ? 'page' : undefined"
             :aria-controls="item.id === 'harness' ? 'harness-settings-tabs' : undefined"
-            @click="selectGroup(item.id)"
+            @click="item.id === 'harness' ? toggleSection('harness') : activeTab = item.id"
           >
             <component :is="item.icon" :size="15" :stroke-width="1.75" />
             {{ item.label }}
@@ -297,25 +324,52 @@ async function handleConfirmRestore() {
             id="harness-settings-tabs"
             class="ml-1 flex gap-1 border-l border-[var(--border-default)] pl-2 sm:mt-1 sm:ml-4 sm:flex-col"
           >
-            <button
-              v-for="tab in harnessTabs"
-              :key="tab.id"
-              type="button"
-              :aria-current="harnessExpanded && activeTab === tab.id ? 'page' : undefined"
-              class="block rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors sm:w-full"
-              :class="activeTab === tab.id
-                ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'"
-              @click="activeTab = tab.id"
-            >
-              {{ tab.label }}
-            </button>
+            <template v-for="tab in harnessTabs" :key="tab.id">
+              <div
+                v-if="tab.id === 'opencode'"
+                id="opencode-settings-group"
+                class="flex items-center gap-1 sm:flex-col sm:items-stretch"
+              >
+                <button
+                  type="button"
+                  aria-controls="opencode-settings-tabs"
+                  :aria-expanded="openCodeExpanded"
+                  :aria-current="currentNav === tab.id ? 'page' : undefined"
+                  :class="tabClass(currentNav === tab.id)"
+                  @click="toggleSection('opencode')"
+                >
+                  {{ tab.label }}
+                  <ChevronDown :size="13" class="ml-auto transition-transform" :class="{ 'rotate-180': openCodeExpanded }" />
+                </button>
+                <div
+                  v-show="openCodeExpanded"
+                  id="opencode-settings-tabs"
+                  class="ml-1 flex gap-1 border-l border-[var(--border-default)] pl-2 sm:ml-4 sm:flex-col"
+                >
+                  <button
+                    v-for="(label, page) in openCodePages"
+                    :key="page"
+                    type="button"
+                    :aria-current="currentNav === page ? 'page' : undefined"
+                    :class="tabClass(currentNav === page)"
+                    @click="selectOpenCode(page)"
+                  >{{ label }}</button>
+                </div>
+              </div>
+              <button
+                v-else
+                type="button"
+                :aria-current="currentNav === tab.id ? 'page' : undefined"
+                :class="tabClass(currentNav === tab.id)"
+                @click="activeTab = tab.id"
+              >{{ tab.label }}</button>
+            </template>
           </div>
         </div>
       </nav>
 
       <!-- 右侧内容面板 -->
-      <div class="min-w-0 flex-1 space-y-5">
+      <div ref="content" class="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-0.5 pb-1 sm:pr-2">
         <!-- 1. 外观与阅读 -->
         <section v-if="activeTab === 'appearance'" class="space-y-5">
           <div class="space-y-2">
@@ -655,9 +709,9 @@ async function handleConfirmRestore() {
           <button
             type="button"
             class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="harnessExpanded = true; activeTab = 'opencode'"
+            @click="selectOpenCode(settingsStore.harness('opencode')?.models.length ? 'models' : 'connection')"
           >
-            前往 OpenCode 设置，连接账户、添加供应商和选择模型
+            前往 OpenCode 设置，管理连接、提供商和模型
           </button>
           <AuxiliaryModelSettings />
           <BranchSummarySettings />
@@ -748,11 +802,16 @@ async function handleConfirmRestore() {
 
         <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
         <KeepAlive>
-          <component
-            :is="activeHarnessTab.panel"
-            v-if="activeHarnessTab"
+          <CodexSettings v-if="activeTab === 'codex'" />
+          <OpenCodeSettings
+            v-else-if="activeTab === 'opencode'"
+            :page="openCodePage"
+            @navigate="selectOpenCode"
+          />
+          <HarnessDefaults
+            v-else-if="activeHarnessTab && 'harnessId' in activeHarnessTab"
             :key="activeHarnessTab.id"
-            v-bind="activeHarnessTab.props"
+            :harness-id="activeHarnessTab.harnessId"
           />
         </KeepAlive>
 

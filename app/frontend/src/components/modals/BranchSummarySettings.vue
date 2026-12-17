@@ -6,8 +6,13 @@ import { historicalModel, modelDetails } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 const settings = useSettingsStore();
 const current = computed(() => settings.globalSettings.branch_summary);
-const currentModel = computed(() =>
-  settings.harness(current.value?.harness_id)?.models.find((m) => m.id === current.value?.model),
+function summaryModels(id: string) {
+  return id === 'opencode' ? settings.modelsFor(id) : settings.harness(id)?.models;
+}
+const currentModel = computed(
+  () =>
+    current.value &&
+    summaryModels(current.value.harness_id)?.find((m) => m.id === current.value?.model),
 );
 const harness = ref(current.value?.harness_id ?? settings.activeHarnessId);
 async function update(model: string) {
@@ -38,7 +43,7 @@ async function update(model: string) {
         </option>
       </select>
       <select
-        :value="current?.harness_id === harness ? current.model : ''"
+        :value="current?.harness_id === harness && currentModel ? current.model : ''"
         aria-label="分支摘要模型"
         class="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
         :disabled="settings.isSavingSettings"
@@ -46,7 +51,7 @@ async function update(model: string) {
       >
         <option value="">未设置</option>
         <option
-          v-for="model in settings.harness(harness)?.models"
+          v-for="model in summaryModels(harness)"
           :key="model.id"
           :value="model.id"
           :disabled="!model.available"
@@ -56,7 +61,13 @@ async function update(model: string) {
       </select>
       <button v-if="current" class="text-xs" @click="update('')">清空</button>
     </div>
-    <p v-if="current && !currentModel?.available" class="text-xs text-[var(--status-warning)]">
+    <p
+      v-if="current?.harness_id === 'opencode' && !currentModel"
+      class="text-xs text-[var(--status-warning)]"
+    >
+      原摘要模型已隐藏或提供商不可用。请在 OpenCode 设置中恢复，或改选摘要模型。
+    </p>
+    <p v-else-if="current && !currentModel?.available" class="text-xs text-[var(--status-warning)]">
       原摘要模型 {{ historicalModel(current.model) }} 不可用。请重新连接或改选模型。
     </p>
     <p v-else-if="current && current.harness_id !== harness" class="text-xs">

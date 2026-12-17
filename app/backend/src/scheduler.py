@@ -11,6 +11,7 @@ from attachments import BlobStore, ToolEnv
 from context import compress
 from db import Fault, execution_context, now, require, uid
 from maintenance import preferences
+from model_settings import opencode_visible
 from reader_broker import AuthorizedBlob, ReaderBroker
 from records import batch_question_files, error, remove, subtree, visible
 from sessions import Sessions, bind
@@ -197,21 +198,14 @@ class Scheduler:
         return self.providers[h]
 
     def check_visible(self, p, prefs, model):
+        if p.harness_id == "opencode":
+            require(opencode_visible(prefs, model), "MODEL_UNAVAILABLE", 503)
+            return
         defaults = (
             prefs
             if p is self.provider
             else prefs["harness_preferences"].get(p.harness_id, {})
         )
-        if p.harness_id == "opencode":
-            require(
-                model
-                and any(
-                    model in ids for ids in defaults.get("visible_models", {}).values()
-                ),
-                "MODEL_UNAVAILABLE",
-                503,
-            )
-            return
         require(
             model not in defaults.get("hidden_models", []), "MODEL_UNAVAILABLE", 503
         )

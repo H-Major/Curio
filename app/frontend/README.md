@@ -35,7 +35,7 @@ VITE_USE_MOCK=false pnpm dev
 
 ## OpenCode 设置
 
-入口为「设置 → Harness 设置 → OpenCode」或「模型与搜索」下的快捷入口。[独立面板](src/components/modals/opencode/OpenCodeSettings.vue)使用[管理契约](src/types/opencode.ts)，密码仅在本机表单提交时传给专用接口。问答展示按连接保存，分支摘要和标题辅助分别配置。Mock 只模拟状态，调试时勿填真实凭据。详见[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)。
+「设置 → Harness 设置 → OpenCode」默认展开为连接、提供商和模型。[独立面板](src/components/modals/opencode/OpenCodeSettings.vue)按需加载，在子页间保留程序路径和检测进度。[提供商](src/components/modals/opencode/ProviderSettings.vue)分别控制启停和局域网授权，密码仅在本机表单提交时传给[专用接口](src/types/opencode.ts)。[模型目录](src/components/modals/opencode/ModelCatalog.vue)从完整能力中按提供商分组，各 OpenCode 模型选择器统一读取 `settings.modelsFor('opencode')`。Mock 只模拟状态，调试时勿填真实凭据。详见[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)。
 
 ## 校验与构建命令
 

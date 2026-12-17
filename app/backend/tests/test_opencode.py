@@ -11,6 +11,7 @@ import pytest
 from test_api import WS, Browser, subscribe
 
 from db import Fault, now, uid
+from maintenance import preferences
 from opencode import runtime
 from opencode.client import Client
 from opencode.connection import Connection
@@ -227,6 +228,15 @@ def test_pricing_visibility_and_credentials(tmp_path, native):
         )
         assert (
             ui.http.patch(
+                "settings",
+                json={
+                    "branch_summary": {"harness_id": "opencode", "model": hidden["id"]}
+                },
+            ).json()["code"]
+            == "MODEL_VISIBILITY_CONFLICT"
+        )
+        assert (
+            ui.http.patch(
                 "settings", json={"title_config": {**title(go), "source": "zen"}}
             ).status_code
             == 409
@@ -235,7 +245,7 @@ def test_pricing_visibility_and_credentials(tmp_path, native):
             "settings",
             json={
                 "title_config": title(go),
-                "branch_summary": {"harness_id": "opencode", "model": hidden["id"]},
+                "branch_summary": {"harness_id": "opencode", "model": go["id"]},
             },
         ).raise_for_status()
         assert (
@@ -313,6 +323,123 @@ def test_disable_restart_and_reenable_preserve_custom_selection(tmp_path, native
         assert ui.branch(b)["next_model"] == caps(ui)["models"][0]["id"] == m["id"]
         assert ui.wait("runs/" + send(ui, b, "恢复")["run_id"])["status"] == "completed"
         assert len(native.calls) == 1
+
+
+def test_provider_switch_survives_restart_without_changing_grants(tmp_path, native):
+    with Browser(tmp_path) as ui:
+        go = add(ui)[3]
+        (free,) = add(ui, "free")
+        default(ui, go, {free["connection_id"]: [free["id"]]}).raise_for_status()
+        set_lan(ui, go)
+        b = tree(ui)
+        result = send(ui, b, "工作区")
+        assert ui.wait("runs/" + result["run_id"])["status"] == "completed"
+        path = ROOT + "/connections/" + go["connection_id"] + "/activation"
+        off = {"enabled": False}
+        assert ui.http.patch(path, json=off, headers=REMOTE).status_code == 403
+        state = ui.http.patch(path, json=off).raise_for_status().json()
+        account, other = state["connections"]
+        assert not account["enabled"] and account["lan_enabled"]
+        assert (
+            account["quota"] is None and other["enabled"] and not other["lan_enabled"]
+        )
+        assert ui.get(f"branches/{b}/usage")["quota"]["monthly_percent"] is None
+        assert [m["id"] for m in caps(ui)["models"]] == [free["id"]]
+        assert send(ui, b, "已停用", 503)["code"] == "OPENCODE_UNAVAILABLE"
+        assert ui.branch(b)["next_model"] == go["id"]
+        assert len(native.calls) == 1
+        other_run = send(ui, b, "继续", model=free["id"])
+        assert ui.wait("runs/" + other_run["run_id"])["status"] == "completed"
+        assert native.calls[-1][1] == free["native_id"]
+
+    with Browser(tmp_path) as ui:
+        ui.post(ROOT + "/check", {}, 200)
+        account = ui.get(ROOT)["connections"][0]
+        assert not account["enabled"] and account["checked_at"] is None
+        assert [m["id"] for m in caps(ui)["models"]] == [free["id"]]
+        state = ui.http.patch(path, json={"enabled": True}).raise_for_status().json()
+        account = state["connections"][0]
+        assert account["id"] == go["connection_id"] and account["checked_at"]
+        assert account["enabled"] and account["lan_enabled"]
+        assert ui.branch(tree(ui))["next_model"] == go["id"]
+        assert len(native.calls) == 2
+
+
+def test_activation_failure_keeps_old_state_and_no_grants(
+    tmp_path, native, monkeypatch
+):
+    with Browser(tmp_path) as ui:
+        (free,) = add(ui, "free")
+        path = ROOT + "/connections/" + free["connection_id"]
+        with monkeypatch.context() as patch:
+            patch.setattr(OpenCodeAcpProvider, "save", Mock(side_effect=OSError(KEY)))
+            res = ui.http.patch(path + "/activation", json={"enabled": False})
+            assert res.status_code == 503 and KEY not in res.text
+            assert ui.get(ROOT)["connections"][0]["enabled"]
+            assert caps(ui)["models"][0]["available"]
+        ui.http.patch(path + "/activation", json={"enabled": False}).raise_for_status()
+        monkeypatch.setattr(Connection, "check", AsyncMock(side_effect=OSError(KEY)))
+        res = ui.http.patch(path + "/activation", json={"enabled": True})
+        assert res.status_code == 503 and KEY not in res.text
+        account = ui.get(ROOT)["connections"][0]
+        assert not account["enabled"] and not account["lan_enabled"]
+        assert not caps(ui)["models"]
+        assert ui.http.delete(path).raise_for_status().json()["connections"] == []
+
+
+def test_summary_visibility_and_atomic_clear(tmp_path, native):
+    with Browser(tmp_path) as ui:
+        zen, other, _, go, _ = add(ui)
+        config = {"harness_id": "opencode", "model": other["id"]}
+        default(ui, go, {go["connection_id"]: [other["id"]]}).raise_for_status()
+        ui.http.patch("settings", json={"branch_summary": config}).raise_for_status()
+        assert default(ui, zen, {}).json()["code"] == "MODEL_VISIBILITY_CONFLICT"
+        assert ui.get("settings")["branch_summary"] == config
+        response = ui.http.patch(
+            "settings",
+            json={
+                "harness_preferences": {
+                    "opencode": {
+                        "model": go["id"],
+                        "effort": None,
+                        "visible_models": {go["connection_id"]: [go["id"]]},
+                    }
+                },
+                "branch_summary": None,
+            },
+        )
+        assert response.raise_for_status().json()["branch_summary"] is None
+
+
+def test_legacy_connection_and_hidden_summary_are_not_lost(tmp_path, native):
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        zen, _, _, go, _ = add(ui)
+        default(ui, go).raise_for_status()
+        summary = {"harness_id": "opencode", "model": zen["id"]}
+        # Simulate settings accepted by the old version, including a hidden
+        # summary model that has never been selected for ordinary questions.
+        assert ui.http.portal is not None
+        ui.http.portal.call(
+            ui.app.state.jobs.db.call,
+            lambda d: preferences(d, {"branch_summary": summary}),
+        )
+    path = tmp_path / "opencode-home" / "connections.json"
+    manifest = json.loads(path.read_text())
+    manifest["connections"][0].pop("enabled")
+    path.write_text(json.dumps(manifest))
+    with Browser(tmp_path) as ui:
+        assert ui.get(ROOT)["connections"][0]["enabled"]
+        assert ui.get("settings")["branch_summary"] == summary
+        root = ui.root()
+        ui.ask(root, "保留历史")
+        second = ui.ask(root, "分叉来源")
+        failure = ui.child(second, "不得发给隐藏模型")
+        assert failure["error"]["code"] == "SUMMARY_NOT_CONFIGURED"
+        assert not native.calls
+        default(ui, go, {go["connection_id"]: [go["id"], zen["id"]]}).raise_for_status()
+        assert ui.child(second, "重新启用摘要")["status"] == "ready"
+        assert [call[1] for call in native.calls] == [zen["native_id"]]
 
 
 def test_free_selection_cannot_become_paid_at_dispatch(tmp_path, native, monkeypatch):
@@ -480,6 +607,13 @@ def test_lan_authority_after_queue(tmp_path, native):
         r = send(ui, b, "queued")
         del ui.http.headers["X-Curio-Remote"]
         assert (
+            ui.http.patch(
+                ROOT + "/connections/" + go["connection_id"] + "/activation",
+                json={"enabled": False},
+            ).json()["code"]
+            == "OPENCODE_BUSY"
+        )
+        assert (
             ui.http.delete(ROOT + "/connections/" + go["connection_id"]).status_code
             == 409
         )
@@ -500,7 +634,7 @@ def test_protected_summary_and_optional_title(tmp_path, native):
         ui.confirm()
         go = add(ui)[3]
         other = add(ui, "provider", provider="google")[0]
-        default(ui, go).raise_for_status()
+        default(ui, go, {other["connection_id"]: [other["id"]]}).raise_for_status()
         root = ui.root()
         r1 = ui.ask(root, "第一步")
         r2 = ui.ask(root, "第二步")

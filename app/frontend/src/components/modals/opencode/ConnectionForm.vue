@@ -6,16 +6,16 @@ import { GO_WARNING } from '@/lib/opencode';
 import type { OpenCodeCommand, OpenCodeConnection, OpenCodeState } from '@/types/opencode';
 
 const props = defineProps<{
-  account: boolean;
+  provider: string;
   replacing?: OpenCodeConnection;
   state: OpenCodeState;
   busy: boolean;
+  error?: string;
   submit: (command: OpenCodeCommand) => Promise<boolean>;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const provider = ref(
-  props.replacing?.kind === 'custom' ? 'custom' : (props.replacing?.provider ?? ''),
-);
+const account = computed(() => props.provider === 'console');
+const custom = computed(() => props.provider === 'custom');
 const alias = ref(props.replacing?.alias ?? '');
 const baseURL = ref(props.replacing?.base_url ?? '');
 const modelId = ref(props.replacing?.model_id ?? '');
@@ -23,14 +23,6 @@ const useKey = ref(props.replacing?.method === 'key');
 const password = ref<HTMLInputElement | null>(null);
 const form = ref<HTMLFormElement>();
 const confirmed = ref(false);
-const custom = computed(() => !props.account && provider.value === 'custom');
-const providerQuery = ref('');
-const choices = computed(() => {
-  const query = providerQuery.value.trim().toLowerCase();
-  return Object.entries(props.state.providers).filter(([id, name]) =>
-    (name + ' ' + id).toLowerCase().includes(query),
-  );
-});
 function destination(value: string) {
   try {
     const url = new URL(value);
@@ -49,14 +41,15 @@ const target = computed(() => destination(baseURL.value.trim()));
 const host = computed(() => target.value?.host);
 const duplicate = computed(
   () =>
-    !props.account &&
-    !props.replacing &&
-    props.state.connections.some((c) =>
-      custom.value
-        ? c.kind === 'custom' &&
-          c.base_url &&
-          destination(c.base_url)?.address === target.value?.address
-        : c.provider === provider.value,
+    !account.value &&
+    props.state.connections.some(
+      (c) =>
+        c.id !== props.replacing?.id &&
+        (custom.value
+          ? c.kind === 'custom' &&
+            c.base_url &&
+            destination(c.base_url)?.address === target.value?.address
+          : c.provider === props.provider),
     ),
 );
 
@@ -64,16 +57,16 @@ function clear() {
   if (password.value) password.value.value = '';
   confirmed.value = false;
 }
-watch([baseURL, provider, useKey], clear, { flush: 'sync' });
+watch([baseURL, useKey], clear, { flush: 'sync' });
 watch(host, (_, previous) => {
   if (previous && alias.value === previous) alias.value = '';
 });
-watch(providerQuery, () => {
-  if (!choices.value.some(([id]) => id === provider.value) && !custom.value) provider.value = '';
-});
+
 onMounted(() => {
-  form.value?.focus({ preventScroll: true });
-  form.value?.scrollIntoView?.({ block: 'nearest' });
+  const first = form.value?.querySelector<HTMLInputElement>(
+    'input[type="url"],input[type="radio"]:checked',
+  );
+  (first ?? password.value)?.focus({ preventScroll: true });
 });
 onDeactivated(clear);
 onBeforeUnmount(clear);
@@ -81,7 +74,7 @@ onBeforeUnmount(clear);
 async function connect() {
   if (props.busy || duplicate.value || (custom.value && (!host.value || !confirmed.value))) return;
   const options = { alias: alias.value.trim(), replace_id: props.replacing?.id };
-  if (props.account && !useKey.value) {
+  if (account.value && !useKey.value) {
     if (await props.submit({ action: 'login', data: { kind: 'console', ...options } }))
       emit('close');
     return;
@@ -94,12 +87,12 @@ async function connect() {
     data: {
       ...options,
       key,
-      kind: props.account ? 'console' : custom.value ? 'custom' : 'provider',
+      kind: account.value ? 'console' : custom.value ? 'custom' : 'provider',
       ...(custom.value
         ? { base_url: baseURL.value.trim(), model_id: modelId.value.trim() }
-        : props.account
+        : account.value
           ? {}
-          : { provider: provider.value }),
+          : { provider: props.provider }),
     },
   });
   if (success) emit('close');
@@ -107,16 +100,7 @@ async function connect() {
 </script>
 
 <template>
-  <form
-    ref="form"
-    tabindex="-1"
-    class="space-y-3 rounded-lg border border-[var(--border-default)] p-3 text-xs"
-    autocomplete="off"
-    @submit.prevent="connect"
-  >
-    <h4 class="text-sm font-medium">
-      {{ replacing ? '替换 ' + replacing.alias : account ? '连接 OpenCode 账户' : '添加供应商' }}
-    </h4>
+  <form ref="form" class="space-y-3 text-xs" autocomplete="off" @submit.prevent="connect">
     <template v-if="account">
       <p class="leading-relaxed text-[var(--text-secondary)]">
         在授权页选择工作区，或填写该工作区的 Key。Go 订阅与 Zen 按量模型共用此连接。{{ GO_WARNING }}
@@ -126,29 +110,6 @@ async function connect() {
         <label><input v-model="useKey" type="radio" :value="true" /> 工作区 API Key</label>
       </div>
     </template>
-    <div v-else class="space-y-1">
-      <label class="block" for="oc-provider">供应商</label>
-      <input
-        v-if="!replacing"
-        v-model="providerQuery"
-        type="search"
-        aria-label="搜索供应商"
-        placeholder="搜索供应商名称或 ID"
-        :disabled="busy"
-        class="block w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
-      />
-      <select
-        id="oc-provider"
-        v-model="provider"
-        required
-        :disabled="!!replacing || busy"
-        class="block w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
-      >
-        <option value="" disabled>请选择供应商</option>
-        <option v-for="[id, name] in choices" :key="id" :value="id">{{ name }}</option>
-        <option value="custom">自定义 OpenAI 兼容服务</option>
-      </select>
-    </div>
     <template v-if="custom">
       <label class="block space-y-1">
         <span>Base URL</span>
@@ -169,9 +130,9 @@ async function connect() {
       </p>
     </template>
     <p v-if="duplicate" role="alert" class="text-[var(--status-warning)]">
-      此供应商已有连接。如需更换账号，请使用原连接的「替换」。
+      此提供商已有连接。如需更换账号，请使用原连接的「替换」。
     </p>
-    <template v-else-if="account || provider">
+    <template v-else>
       <label class="block space-y-1">
         <span>{{ account ? '工作区别名' : '连接别名' }}（可选）</span>
         <Input v-model="alias" maxlength="64" placeholder="方便识别费用来源，请勿填写密钥" />
@@ -200,15 +161,14 @@ async function connect() {
         环境保存。读取模型目录不会试发问题，仍需在首次使用时确认权限与费用。
       </p>
     </template>
+    <p v-if="error" role="alert" class="leading-relaxed text-[var(--status-danger)]">{{ error }}</p>
     <div class="flex flex-wrap gap-2">
       <Button
         size="sm"
         type="submit"
-        :disabled="
-          busy || duplicate || (!account && !provider) || (custom && (!confirmed || !host))
-        "
+        :disabled="busy || duplicate || (custom && (!confirmed || !host))"
       >
-        {{ account && !useKey ? '获取授权码' : '连接并读取模型' }}
+        {{ busy ? '正在连接…' : account && !useKey ? '获取授权码' : '连接并读取模型' }}
       </Button>
       <Button size="sm" variant="ghost" :disabled="busy" @click="emit('close')">取消</Button>
     </div>

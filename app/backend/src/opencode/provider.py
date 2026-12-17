@@ -48,6 +48,7 @@ class OpenCodeAcpProvider(AgentProvider):
                 lan_enabled=c.profile["lan_enabled"],
             )
             for c in self.connections.values()
+            if c.enabled
             for m in c.models.values()
         }
         self.windows = {
@@ -125,17 +126,20 @@ class OpenCodeAcpProvider(AgentProvider):
         self.sync()
         return self.caps
 
+    async def probe(self, c: Connection):
+        async with self.probes:
+            c.runtime.binary = self.binary
+            c.configure()
+            await c.check()
+
     async def reload(self):
         async def one(c):
             try:
-                async with self.probes:
-                    c.runtime.binary = self.binary
-                    c.configure()
-                    await c.check()
+                await self.probe(c)
             except Exception as exc:  # noqa: BLE001 - sanitize provider data at the adapter boundary
                 c.error = exc.code if isinstance(exc, Fault) else UNAVAILABLE
 
-        await asyncio.gather(*(one(c) for c in list(self.connections.values())))
+        await asyncio.gather(*(one(c) for c in self.connections.values() if c.enabled))
         self.sync()
         self.on_usage()
 
@@ -147,6 +151,11 @@ class OpenCodeAcpProvider(AgentProvider):
         )
         item = self.models.get(model)
         if not item:
+            if model and any(
+                not c.enabled and model.startswith(f"oc:{c.id}:")
+                for c in self.connections.values()
+            ):
+                raise Fault(UNAVAILABLE, 503)
             raise Fault("OPENCODE_CHANGED", 409)
         connection = self.connections[item["connection_id"]]
         require(
@@ -183,7 +192,7 @@ class OpenCodeAcpProvider(AgentProvider):
         if harness != self.harness_id:
             return snapshot
         c = self.connections.get(pool.partition(":")[0])
-        if c and c.profile["lan_enabled"] and self.lan_allowed():
+        if c and c.enabled and c.profile["lan_enabled"] and self.lan_allowed():
             return snapshot
         return dict(
             snapshot,

@@ -876,6 +876,9 @@ describe('accent theme color customization', () => {
       const group = dialog.get('[aria-controls="harness-settings-tabs"]');
       const child = dialog.get('#harness-settings-tabs button');
       expect(group.text()).toBe('Harness 设置');
+      expect(group.attributes('aria-expanded')).toBe('true');
+      expect(child.isVisible()).toBe(true);
+      await group.trigger('click');
       expect(group.attributes('aria-expanded')).toBe('false');
       expect(child.isVisible()).toBe(false);
       await group.trigger('click');

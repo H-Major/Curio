@@ -36,7 +36,7 @@ class Connect(Contract):
     key: SecretStr | None = Field(default=None, max_length=8192)
 
 
-class Share(Contract):
+class Toggle(Contract):
     enabled: bool
 
 
@@ -46,6 +46,7 @@ class ConnectionInfo(Contract):
     kind: str
     method: str
     provider: str
+    enabled: bool
     base_url: str | None
     model_id: str | None
     lan_enabled: bool
@@ -109,7 +110,7 @@ def make_profile(data: Connect, oauth=False):
             label = "OpenCode 工作区"
         else:
             require(not key, "VALIDATION_ERROR", 422)
-            label = "免费试用"
+            label = "OpenCode Free"
     alias = " ".join(data.alias.split())
     profile["alias"] = alias or label
     return profile, key
@@ -338,6 +339,8 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
         # A credential operation cannot silently reactivate other disabled profiles.
         require(service.enabled or not service.connections, UNAVAILABLE, 409)
         old = replacement(profile, data.replace_id)
+        if old:
+            profile["enabled"] = old.enabled
         await service.detect()
         c = service.connection(profile)
         try:
@@ -414,8 +417,41 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
         login = LoginStatus(state="idle", url=None)
         return await state(request)
 
+    @router.patch(BASE + "/connections/{id}/activation", response_model=State)
+    async def activate(request: Request, id: str, body: Toggle):
+        # This switch must never grant LAN access, including for older clients.
+        async with operation(request):
+            require(id in service.connections, "NOT_FOUND", 404)
+            c = service.connections[id]
+            if c.enabled != body.enabled:
+                if body.enabled:
+                    require(
+                        service.enabled
+                        and service.version
+                        and not service.program_error,
+                        UNAVAILABLE,
+                        503,
+                    )
+                    # Keep the old identity unpublished until its own probe succeeds.
+                    await service.probe(c)
+                async with jobs.gate:
+                    idle(c)
+                    previous = c.enabled
+                    c.profile["enabled"] = body.enabled
+                    try:
+                        service.save()
+                    except BaseException:
+                        c.profile["enabled"] = previous
+                        service.sync()
+                        raise
+                    if not body.enabled:
+                        await drop(c)
+                        c.retired = False
+                service.on_usage()
+        return await state(request)
+
     @router.patch(BASE + "/connections/{id}", response_model=State)
-    async def share(request: Request, id: str, body: Share):
+    async def share(request: Request, id: str, body: Toggle):
         async with operation(request):
             require(id in service.connections, "NOT_FOUND", 404)
             c = service.connections[id]

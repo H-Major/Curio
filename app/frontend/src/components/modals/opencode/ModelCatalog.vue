@@ -1,26 +1,40 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
-import { Check, LockKeyhole, Search } from 'lucide-vue-next';
+import { computed, nextTick, onDeactivated, ref, watch } from 'vue';
+import { ArrowRight, Check, ChevronDown, Search } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { billingLabel, historicalModel, sourceNames } from '@/lib/opencode';
+import {
+  billingLabel,
+  historicalModel,
+  openCodeUses,
+  providerId,
+  providerName,
+  sourceNames,
+} from '@/lib/opencode';
 import { formatDateTime } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
-import type { HarnessPreferences, ModelCapability } from '@/types/api';
+import type { HarnessPreferences, ModelCapability, PatchGlobalSettingsRequest } from '@/types/api';
 import type { OpenCodeConnection } from '@/types/opencode';
+import ConfirmDialog from '../ConfirmDialog.vue';
+import ProviderIcon from './ProviderIcon.vue';
 
 const props = defineProps<{
   connections: OpenCodeConnection[];
+  providers: Record<string, string>;
   disabled: boolean;
+  readonly?: boolean;
 }>();
+const emit = defineEmits<{ providers: [] }>();
 const settings = useSettingsStore();
 const root = ref<HTMLElement>();
+const filters = ref<HTMLElement>();
 const query = ref('');
-const connectionId = ref('');
 const source = ref('');
 const shownOnly = ref(false);
+const collapsed = ref(new Set<string>());
 const pending = ref('');
 const effort = ref<string | null>(null);
+const hiding = ref<ModelCapability[]>([]);
 const prefs = computed<HarnessPreferences>(
   () =>
     settings.globalSettings.harness_preferences?.opencode ?? {
@@ -32,64 +46,88 @@ const prefs = computed<HarnessPreferences>(
 const all = computed(() => settings.harness('opencode')?.models ?? []);
 const shown = computed(() => new Set(settings.modelsFor('opencode').map((m) => m.id)));
 const active = computed(() => all.value.find((m) => m.id === prefs.value.model));
-const busy = computed(() => props.disabled || settings.isSavingSettings);
+const busy = computed(() => props.disabled || props.readonly || settings.isSavingSettings);
 const sources = computed(() =>
   Array.from(new Set(all.value.flatMap((m) => (m.source ? [m.source] : [])))),
 );
+const filtering = computed(() => !!(query.value.trim() || source.value || shownOnly.value));
+
+function groupName(c: OpenCodeConnection) {
+  const brand = c.kind === 'console' ? 'OpenCode' : props.providers[c.provider];
+  const name = providerName(c);
+  return brand && !name.startsWith(brand) ? brand + ' · ' + name : name;
+}
+
 const groups = computed(() => {
   const text = query.value.trim().toLowerCase();
   return props.connections
-    .filter((c) => !connectionId.value || c.id === connectionId.value)
-    .map((c) => ({
-      connection: c,
-      models: all.value.filter(
+    .map((c) => {
+      const name = groupName(c);
+      const models = all.value.filter(
         (m) =>
           m.connection_id === c.id &&
           (!shownOnly.value || shown.value.has(m.id)) &&
           (!source.value || source.value === m.source) &&
-          [m.label, m.native_id, c.alias, billingLabel(m)].join(' ').toLowerCase().includes(text),
-      ),
-    }))
+          [m.label, m.native_id, name, billingLabel(m)].join(' ').toLowerCase().includes(text),
+      );
+      return {
+        connection: c,
+        name,
+        models,
+        visible: models.filter((m) => shown.value.has(m.id)).length,
+        expanded: filtering.value || !collapsed.value.has(c.id),
+      };
+    })
     .filter((g) => g.models.length);
 });
-const filtered = computed(() => groups.value.flatMap((g) => g.models));
 
-function protectedBy(id: string) {
-  const roles = [];
-  if (id === prefs.value.model) roles.push('默认');
-  if (id === settings.globalSettings.title_config?.model) roles.push('标题辅助');
-  return roles.join('、');
+function toggleGroup(id: string) {
+  if (collapsed.value.has(id)) collapsed.value.delete(id);
+  else collapsed.value.add(id);
 }
 
 function view(id: string) {
-  connectionId.value = id;
-  source.value = query.value = pending.value = '';
+  collapsed.value.delete(id);
+  query.value = source.value = pending.value = '';
   shownOnly.value = false;
   void nextTick(() => {
-    root.value?.focus({ preventScroll: true });
-    root.value?.scrollIntoView?.({ block: 'start' });
+    const heading = root.value?.querySelector<HTMLElement>('[id="provider-models-' + id + '"]');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: 'start' });
   });
 }
 defineExpose({ view });
 watch(sources, (list) => {
-  // Losing the last model of a source also removes the filter control.
   if (!list.some((s) => s === source.value)) source.value = '';
 });
 watch(
-  () => props.connections,
-  (list) => {
-    if (!list.some((c) => c.id === connectionId.value)) connectionId.value = '';
+  [query, source, shownOnly],
+  () => {
+    // 从长目录中间开始筛选时，先看到第一组命中项。
+    const first = root.value?.querySelector('[data-model-group]');
+    if (
+      first &&
+      filters.value &&
+      first.getBoundingClientRect().top < filters.value.getBoundingClientRect().bottom
+    ) {
+      first.scrollIntoView?.({ block: 'start' });
+    }
   },
+  { flush: 'post' },
 );
+onDeactivated(() => {
+  hiding.value = [];
+});
 
-async function save(update: Partial<HarnessPreferences>) {
+async function save(update: Partial<HarnessPreferences>, other: PatchGlobalSettingsRequest = {}) {
   if (busy.value) return;
   try {
     await settings.patchGlobalSettings({
+      ...other,
       harness_preferences: { opencode: { ...prefs.value, ...update } },
     });
     pending.value = '';
-    if (update.model) pushToast('已设为 OpenCode 默认模型并在问答中展示', { variant: 'success' });
+    if (update.model) pushToast('已设为 OpenCode 默认模型', { variant: 'success' });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '模型设置保存失败', { variant: 'danger' });
   }
@@ -101,48 +139,85 @@ function choose(model: ModelCapability) {
   effort.value = model.id === prefs.value.model ? prefs.value.effort : null;
 }
 
-async function toggle(models: ModelCapability[], visible: boolean, event?: Event) {
-  const byConnection = { ...prefs.value.visible_models };
+const uses = computed(() => openCodeUses(settings.globalSettings));
+const roleLabels = computed(() => {
+  const labels = new Map<string, string[]>();
+  for (const { id, label } of uses.value) {
+    if (id) labels.set(id, [...(labels.get(id) ?? []), label]);
+  }
+  return labels;
+});
+const affected = computed(() =>
+  uses.value.filter(({ id }) => hiding.value.some((m) => m.id === id)),
+);
+
+async function toggle(models: ModelCapability[], visible: boolean) {
+  const changed = models.filter((m) =>
+    visible ? m.available && !shown.value.has(m.id) : shown.value.has(m.id),
+  );
+  if (busy.value || hiding.value.length || !changed.length) return;
+  if (!visible && changed.some((m) => roleLabels.value.has(m.id))) {
+    hiding.value = changed;
+    return;
+  }
+  await setVisible(changed, visible);
+}
+
+async function setVisible(models: ModelCapability[], visible: boolean) {
+  // 单行与批量操作都限定在同一提供商内，保留其他提供商的展示范围。
+  const connection = models[0]?.connection_id;
+  if (!connection) return;
+  const ids = new Set(prefs.value.visible_models?.[connection]);
   for (const m of models) {
-    if (!m.connection_id || (visible ? !m.available : protectedBy(m.id))) continue;
-    const ids = new Set(byConnection[m.connection_id]);
     if (visible) ids.add(m.id);
     else ids.delete(m.id);
-    byConnection[m.connection_id] = Array.from(ids);
   }
-  await save({ visible_models: byConnection });
-  if (event?.target instanceof HTMLInputElement)
-    event.target.checked = shown.value.has(models[0].id);
+  // 用户确认后，在同一次设置写入中清空涉及的用途。
+  const clear = affected.value.map(({ key }) => key);
+  await save(
+    {
+      visible_models: { ...prefs.value.visible_models, [connection]: [...ids] },
+      ...(clear.includes('default') && { model: null, effort: null }),
+    },
+    {
+      ...(clear.includes('title') && { title_config: null }),
+      ...(clear.includes('summary') && { branch_summary: null }),
+    },
+  );
+  hiding.value = [];
+}
+
+async function onCheck(m: ModelCapability, event: Event) {
+  const input = event.target as HTMLInputElement;
+  await toggle([m], input.checked);
+  input.checked = shown.value.has(m.id);
 }
 </script>
 
 <template>
-  <section
-    ref="root"
-    tabindex="-1"
-    class="space-y-2 text-xs outline-none"
-    aria-label="OpenCode 模型目录"
-  >
-    <div class="flex flex-wrap items-center justify-between gap-1">
-      <h3 class="text-sm font-semibold">问答模型</h3>
-      <span class="text-[var(--text-muted)]">已展示 {{ shown.size }} / {{ all.length }}</span>
-    </div>
-    <p class="leading-relaxed text-[var(--text-secondary)]">
-      设为默认后会自动勾选，已有节点保留原组合。勾选其他模型后可在问答和标题辅助中选择。分支摘要可使用全部可用模型。
+  <section ref="root" class="space-y-3 text-xs" aria-label="OpenCode 模型目录">
+    <p v-if="connections.length" class="leading-relaxed text-[var(--text-secondary)]">
+      取消勾选后，所有模型选择器都会隐藏该模型，包括标题辅助和分支摘要。
     </p>
     <div
-      class="flex flex-wrap items-center justify-between gap-1 rounded-md bg-[var(--bg-subtle)] px-2 py-1.5"
+      v-if="connections.length || prefs.model"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-3 py-2"
     >
-      <span v-if="active?.available" class="break-all">
-        默认使用 {{ active.label }} ·
-        {{ active.efforts.find((e) => e.value === prefs.effort)?.label ?? '模型默认' }}
-      </span>
-      <span v-else-if="prefs.model" class="break-all text-[var(--status-warning)]">
-        原默认模型 {{ historicalModel(prefs.model) }} 不可用，请重连或改选。
-      </span>
-      <span v-else>请先为新节点选择一个默认模型。</span>
+      <div class="min-w-0 flex-1 basis-36 space-y-1">
+        <h4 class="font-medium">默认问答</h4>
+        <p v-if="active?.available" class="break-all text-[var(--text-secondary)]">
+          {{ active.label }} ·
+          {{ active.efforts.find((e) => e.value === prefs.effort)?.label ?? '模型默认' }}
+        </p>
+        <p v-else-if="prefs.model" class="break-all text-[var(--status-warning)]">
+          {{ historicalModel(prefs.model) }} 不可用，请启用提供商或改选。
+        </p>
+        <p v-else class="text-[var(--text-secondary)]">
+          设为默认后会自动勾选，新建对话树时即可选择 OpenCode。
+        </p>
+      </div>
       <Button
-        v-if="prefs.model"
+        v-if="prefs.model && !readonly"
         size="xs"
         variant="ghost"
         :disabled="busy"
@@ -150,109 +225,158 @@ async function toggle(models: ModelCapability[], visible: boolean, event?: Event
         >清空默认</Button
       >
     </div>
-    <div class="flex flex-wrap items-center gap-1.5">
-      <label
-        class="flex h-8 min-w-32 flex-1 items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 focus-within:border-[var(--accent-primary)]"
-      >
-        <Search :size="13" aria-hidden="true" />
-        <input
-          v-model="query"
-          aria-label="搜索 OpenCode 模型"
-          type="search"
-          class="min-w-0 flex-1 outline-none"
-          placeholder="搜索名称或 ID"
-        />
-      </label>
-      <select
-        v-if="connections.length > 1"
-        v-model="connectionId"
-        aria-label="筛选连接"
-        class="h-8 max-w-36 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-1"
-      >
-        <option value="">全部连接</option>
-        <option v-for="c in connections" :key="c.id" :value="c.id">{{ c.alias }}</option>
-      </select>
-      <select
-        v-if="sources.length > 1"
-        v-model="source"
-        aria-label="筛选来源"
-        class="h-8 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-1"
-      >
-        <option value="">全部来源</option>
-        <option v-for="s in sources" :key="s" :value="s">{{ sourceNames[s] }}</option>
-      </select>
+    <div
+      v-if="!connections.length"
+      class="space-y-3 rounded-lg border border-dashed border-[var(--border-default)] px-4 py-10 text-center"
+    >
+      <p class="text-[var(--text-secondary)]">暂无模型，先添加或启用一个提供商。</p>
+      <Button v-if="!readonly" variant="outline" size="sm" @click="emit('providers')">
+        前往提供商 <ArrowRight :size="13" />
+      </Button>
     </div>
-    <div class="flex flex-wrap items-center gap-1">
-      <label class="mr-auto flex items-center gap-1"
-        ><input v-model="shownOnly" type="checkbox" /> 只看已展示</label
-      >
-      <Button
-        size="xs"
-        variant="ghost"
-        :disabled="busy || !filtered.some((m) => m.available && !shown.has(m.id))"
-        @click="toggle(filtered, true)"
-        >展示筛选结果</Button
-      >
-      <Button
-        size="xs"
-        variant="ghost"
-        :disabled="busy || !filtered.some((m) => shown.has(m.id) && !protectedBy(m.id))"
-        @click="toggle(filtered, false)"
-        >隐藏未锁定项</Button
-      >
+    <div v-else ref="filters" class="sticky -top-px z-10 space-y-2 bg-[var(--bg-surface)] py-1.5">
+      <div class="flex items-center gap-2">
+        <label
+          class="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 focus-within:border-[var(--accent-primary)]"
+        >
+          <Search :size="14" class="shrink-0 text-[var(--text-muted)]" />
+          <input
+            v-model="query"
+            aria-label="搜索 OpenCode 模型"
+            type="search"
+            class="min-w-0 flex-1 outline-none"
+            placeholder="搜索名称或 ID"
+          />
+        </label>
+        <select
+          v-if="sources.length > 1"
+          v-model="source"
+          aria-label="筛选来源"
+          class="h-8 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-1"
+        >
+          <option value="">全部来源</option>
+          <option v-for="s in sources" :key="s" :value="s">{{ sourceNames[s] }}</option>
+        </select>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-1.5 text-[var(--text-secondary)]">
+        <span>已展示 {{ shown.size }} / {{ all.length }}</span>
+        <label class="flex items-center gap-1.5"
+          ><input
+            v-model="shownOnly"
+            type="checkbox"
+            class="accent-[var(--accent-primary)]"
+          />只看已展示</label
+        >
+      </div>
     </div>
-    <p v-if="!groups.length" class="py-3 text-center text-[var(--text-muted)]">
+    <p
+      v-if="connections.length && !groups.length"
+      class="py-4 text-center text-[var(--text-muted)]"
+    >
       {{ all.length ? '无匹配模型，请更改筛选条件。' : '暂无可用模型，请重新检测连接。' }}
     </p>
-    <div v-else class="max-h-96 overflow-y-auto rounded-md border border-[var(--border-default)]">
-      <div v-for="{ connection, models } in groups" :key="connection.id">
-        <h4 class="break-all bg-[var(--bg-subtle)] px-2.5 py-1.5 font-semibold">
-          {{ connection.alias }} · {{ models.length }}
-        </h4>
-        <div
-          v-for="m in models"
-          :key="m.id"
-          class="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-[var(--border-default)] p-2.5 last:border-b-0"
+    <section
+      v-for="group in groups"
+      :key="group.connection.id"
+      :aria-label="group.name + ' 模型'"
+      data-model-group
+      class="scroll-mt-20 space-y-1.5"
+    >
+      <div
+        class="sticky top-[calc(4.25rem-1px)] z-[1] flex items-center justify-between gap-1.5 bg-[var(--bg-surface)] py-1"
+      >
+        <button
+          :id="'provider-models-' + group.connection.id"
+          type="button"
+          :aria-expanded="group.expanded"
+          :aria-disabled="filtering"
+          class="flex min-w-0 flex-1 scroll-mt-20 items-center gap-2 text-left max-[360px]:gap-1"
+          @click="!filtering && toggleGroup(group.connection.id)"
         >
-          <label class="flex min-w-32 flex-1 items-start gap-2">
-            <input
-              type="checkbox"
-              class="mt-0.5 shrink-0 accent-[var(--accent-primary)]"
-              :checked="shown.has(m.id)"
-              :disabled="busy || !m.available || !!protectedBy(m.id)"
-              :aria-label="'展示 ' + m.label"
-              @change="toggle([m], ($event.target as HTMLInputElement).checked, $event)"
-            />
-            <span class="min-w-0 space-y-0.5 break-all">
-              <span class="block font-medium"
-                >{{ m.label }}{{ m.available ? '' : ' · 不可用' }}</span
-              >
-              <span class="block text-[11px] text-[var(--text-secondary)]"
-                >{{ billingLabel(m) }} · {{ m.native_id }}</span
-              >
-              <span
-                v-if="connection.last_success[m.id]"
-                class="block text-[11px] text-[var(--text-muted)]"
-              >
-                上次成功 {{ formatDateTime(connection.last_success[m.id]) }}
-              </span>
-              <span
-                v-if="protectedBy(m.id)"
-                class="flex items-center gap-1 text-[var(--accent-primary)]"
-              >
-                <LockKeyhole :size="10" />{{ protectedBy(m.id) }}使用中
-              </span>
+          <ProviderIcon
+            :provider="providerId(group.connection)"
+            :name="group.name"
+            class="max-[360px]:hidden"
+          />
+          <span
+            class="line-clamp-2 min-w-0 text-sm font-medium [overflow-wrap:anywhere]"
+            :title="group.name"
+            >{{ group.name }}</span
+          >
+          <span class="text-[var(--text-muted)]">{{ group.models.length }}</span>
+          <ChevronDown
+            v-if="!filtering"
+            :size="13"
+            class="shrink-0 text-[var(--text-secondary)]"
+            :class="{ '-rotate-90': !group.expanded }"
+          />
+        </button>
+        <div v-if="!readonly && group.expanded" class="flex items-center">
+          <Button
+            size="xs"
+            variant="ghost"
+            :disabled="busy || !group.models.some((m) => m.available && !shown.has(m.id))"
+            @click="toggle(group.models, true)"
+            >全选</Button
+          >
+          <Button
+            size="xs"
+            variant="ghost"
+            :disabled="busy || !group.visible"
+            @click="toggle(group.models, false)"
+            >全不选</Button
+          >
+        </div>
+      </div>
+      <div
+        v-if="group.expanded"
+        class="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)]"
+      >
+        <div
+          v-for="m in group.models"
+          :key="m.id"
+          class="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2.5 hover:bg-[var(--bg-subtle)]"
+        >
+          <label
+            :for="'oc-visible-' + m.id"
+            class="min-w-0 flex-1 cursor-pointer space-y-0.5 [overflow-wrap:anywhere]"
+          >
+            <span class="block font-medium">{{ m.label }}{{ m.available ? '' : ' · 不可用' }}</span>
+            <span class="block text-[11px] text-[var(--text-secondary)]"
+              >{{ m.native_id }} · {{ billingLabel(m) }}</span
+            >
+            <span
+              v-if="group.connection.last_success[m.id]"
+              class="block text-[11px] text-[var(--text-muted)]"
+            >
+              上次成功 {{ formatDateTime(group.connection.last_success[m.id]) }}
+            </span>
+            <span
+              v-if="roleLabels.has(m.id)"
+              class="block text-[11px] text-[var(--accent-primary)]"
+            >
+              {{ roleLabels.get(m.id)?.join(' · ') }}
             </span>
           </label>
           <Button
-            v-if="m.id !== pending && (m.id !== prefs.model || m.supports_effort)"
+            v-if="!readonly && m.id !== pending && (m.id !== prefs.model || m.supports_effort)"
             size="xs"
-            :variant="prefs.model ? 'outline' : 'subtle'"
+            variant="ghost"
             :disabled="busy || !m.available"
             @click="choose(m)"
-            >{{ m.id === prefs.model ? '修改强度' : '设为默认' }}</Button
           >
-          <div v-if="m.id === pending" class="flex w-full flex-wrap items-center gap-1 pl-5">
+            {{ m.id === prefs.model ? '修改强度' : '设为默认' }}
+          </Button>
+          <input
+            :id="'oc-visible-' + m.id"
+            type="checkbox"
+            :checked="shown.has(m.id)"
+            :disabled="busy || (!m.available && !shown.has(m.id))"
+            :aria-label="'展示 ' + m.label"
+            class="size-4 shrink-0 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
+            @change="onCheck(m, $event)"
+          />
+          <div v-if="m.id === pending" class="flex w-full flex-wrap items-center gap-1">
             <select
               v-model="effort"
               aria-label="默认思考强度"
@@ -271,6 +395,24 @@ async function toggle(models: ModelCapability[], visible: boolean, event?: Event
           </div>
         </div>
       </div>
-    </div>
+    </section>
+    <ConfirmDialog
+      :open="!!hiding.length"
+      :danger="false"
+      :loading="busy"
+      :title="
+        hiding.length === 1
+          ? '隐藏「' + hiding[0].label + '」？'
+          : '隐藏 ' + hiding.length + ' 个模型？'
+      "
+      :description="
+        '同时清空' +
+        affected.map((u) => u.label).join('、') +
+        '设置。已有节点保留原选择，发送前需改选或重新勾选。'
+      "
+      confirm-label="清空并隐藏"
+      @update:open="!$event && (hiding = [])"
+      @confirm="setVisible(hiding, false)"
+    />
   </section>
 </template>

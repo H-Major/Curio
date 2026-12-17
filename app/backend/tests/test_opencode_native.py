@@ -177,6 +177,16 @@ def test_native_chat_and_failures(tmp_path, upstream):
         history = json.dumps(requests[-1][0]["messages"], ensure_ascii=False)
         assert "/init" in history and "暂停" not in history
 
+        switch = ROOT + "/connections/" + m["connection_id"] + "/activation"
+        ui.http.patch(switch, json={"enabled": False}).raise_for_status()
+        assert not caps(ui)["models"]
+        assert send(ui, b, "停用", 503)["code"] == "OPENCODE_UNAVAILABLE"
+        assert len(requests) == 3
+        ui.http.patch(switch, json={"enabled": True}).raise_for_status()
+        assert caps(ui)["models"][0]["id"] == m["id"]
+        assert result(ui, send(ui, b, "恢复后继续"))["text"] == "中文回答"
+        assert len(requests) == 4 and requests[-1][1]
+
         for code, expected in (
             (401, "OPENCODE_AUTH"),
             (402, "OPENCODE_BALANCE"),

@@ -451,6 +451,12 @@ export class RealHttpClient implements CurioApiClient {
         return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout }));
       case 'cancel':
         return this.request(() => this.http.delete(base + '/login', { timeout }));
+      case 'activate':
+        return this.request(() => this.http.patch(
+          base + '/connections/' + encodeURIComponent(cmd.id) + '/activation',
+          { enabled: cmd.enabled },
+          { timeout },
+        ));
       case 'share':
         return this.request(() =>
           this.http.patch(base + '/connections/' + encodeURIComponent(cmd.id), { enabled: cmd.enabled }),

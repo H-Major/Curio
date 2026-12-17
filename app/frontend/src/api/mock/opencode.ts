@@ -103,7 +103,9 @@ export function openCodeCaps(db: MockDbState): CapabilitiesResponse {
     auth_account: null,
     default_model: null,
     default_effort: null,
-    models: state.connections.flatMap((c) => models(c, state.enabled)),
+    models: state.connections
+      .filter((c) => c.enabled !== false)
+      .flatMap((c) => models(c, state.enabled)),
     supported_usage_fields: { context: true, five_hour: false, week: false, monthly: false },
   };
 }
@@ -115,16 +117,21 @@ export function mockCapabilities(db: MockDbState): CapabilitiesResponse {
 
 export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeState {
   const state = (db.opencode ??= initial());
+  for (const c of state.connections) c.enabled ??= true;
   if (cmd.action === 'program') Object.assign(state, cmd.data);
   if (cmd.action === 'check') {
-    for (const c of state.connections) c.checked_at = new Date().toISOString();
+    for (const c of state.connections) if (c.enabled) c.checked_at = new Date().toISOString();
   }
   if (cmd.action === 'cancel') state.login = { state: 'idle', url: null };
-  if (cmd.action === 'disconnect' || cmd.action === 'share') {
+  if (cmd.action === 'disconnect' || cmd.action === 'share' || cmd.action === 'activate') {
     const c = state.connections.find((c) => c.id === cmd.id);
     if (!c) failure('NOT_FOUND');
     if (cmd.action === 'share') c.lan_enabled = cmd.enabled;
-    else state.connections = state.connections.filter((item) => item !== c);
+    else if (cmd.action === 'activate') {
+      if (cmd.enabled && !state.enabled) failure('OPENCODE_UNAVAILABLE');
+      c.enabled = cmd.enabled;
+      if (cmd.enabled) c.checked_at = new Date().toISOString();
+    } else state.connections = state.connections.filter((item) => item !== c);
   }
   if (cmd.action === 'connect' || cmd.action === 'login') {
     const { kind, replace_id, alias } = cmd.data;
@@ -163,9 +170,10 @@ export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeSta
       alias:
         alias ||
         state.providers[provider] ||
-        (kind === 'free' ? '免费试用' : kind === 'custom' ? '兼容服务' : '模拟工作区'),
+        (kind === 'free' ? 'OpenCode Free' : kind === 'custom' ? '兼容服务' : '模拟工作区'),
       base_url: data?.base_url ?? null,
       model_id: data?.model_id ?? null,
+      enabled: state.connections.find((c) => c.id === replace_id)?.enabled ?? true,
       lan_enabled: false,
       method: cmd.action === 'login' ? 'oauth' : data?.key ? 'key' : 'anonymous',
       error: null,
@@ -185,10 +193,22 @@ export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeSta
       b.next_model?.startsWith('oc:' + c.id + ':'),
     ).length;
   }
-  return structuredClone(state);
+  const snapshot = structuredClone(state);
+  for (const c of snapshot.connections) {
+    if (!c.enabled) {
+      c.quota = null;
+      c.budgets = [];
+      c.go = 'unknown';
+    }
+  }
+  return snapshot;
 }
 
-export function validateMockPreferences(db: MockDbState, next: GlobalSettings) {
+export function validateMockPreferences(
+  db: MockDbState,
+  next: GlobalSettings,
+  patch: Partial<GlobalSettings>,
+) {
   const title = next.title_config;
   const prefs = next.harness_preferences?.opencode;
   const caps = openCodeCaps(db);
@@ -209,7 +229,21 @@ export function validateMockPreferences(db: MockDbState, next: GlobalSettings) {
     )
       failure('MODEL_VISIBILITY_CONFLICT');
     const m = caps.models.find((m) => m.id === title.model);
-    if (!m || m.connection_id !== title.connection_id || m.source !== title.source)
+    if (
+      patch.title_config &&
+      (!m || m.connection_id !== title.connection_id || m.source !== title.source)
+    )
       failure('OPENCODE_CHANGED');
+  }
+  const summary = next.branch_summary;
+  if (summary?.harness_id === 'opencode') {
+    const visible = (s: GlobalSettings) =>
+      Object.values(s.harness_preferences?.opencode?.visible_models ?? {}).some((ids) =>
+        ids.includes(summary.model),
+      );
+    if ((patch.branch_summary || visible(db.settings)) && !visible(next))
+      failure('MODEL_VISIBILITY_CONFLICT');
+    if (patch.branch_summary && !caps.models.some((m) => m.id === summary.model && m.available))
+      failure('SUMMARY_UNAVAILABLE');
   }
 }

@@ -11,6 +11,7 @@ from context import (
 )
 from db import ACTIVE, Fault, now, remote_request, require, uid
 from maintenance import preferences
+from model_settings import summary_for
 from records import (
     PathView,
     active,
@@ -242,6 +243,7 @@ def admit(d, scheduler, op, i, data, key):
         }
     if op not in ("children", "questions") or data.get("title", "").strip():
         title = None
+    summary = summary_for(prefs) if op == "children" else None
     d.insert(
         "requests",
         id=req,
@@ -253,7 +255,7 @@ def admit(d, scheduler, op, i, data, key):
                 "combo": combo,
                 "remote": remote_request.get(),
                 "title": title,
-                "summary": prefs["branch_summary"] if op == "children" else None,
+                "summary": summary,
             }
         ),
         operation=op,
@@ -300,7 +302,7 @@ def admit(d, scheduler, op, i, data, key):
         child_data = dict(
             data,
             harness_id=provider.harness_id,
-            branch_summary=prefs["branch_summary"],
+            branch_summary=summary,
             title_config=title,
         )
         child_data["response_verbosity"] = verbosity

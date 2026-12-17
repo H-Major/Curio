@@ -3,6 +3,24 @@
 from db import require
 
 
+def opencode_visible(prefs, model):
+    defaults = prefs["harness_preferences"].get("opencode", {})
+    return any(model in ids for ids in defaults.get("visible_models", {}).values())
+
+
+def summary_for(prefs):
+    # Older settings could select a hidden OpenCode model for summaries.
+    # Preserve that preference, but don't send new history until it is visible.
+    config = prefs["branch_summary"]
+    if (
+        config
+        and config["harness_id"] == "opencode"
+        and not opencode_visible(prefs, config["model"])
+    ):
+        return None
+    return config
+
+
 def opencode_defaults(service, defaults, previous):
     model, effort = defaults["model"], defaults["effort"]
     require(not defaults.get("hidden_models"), "VALIDATION_ERROR", 422)
@@ -115,6 +133,11 @@ def update_models(jobs, current, patch):
         )
 
     merged = current | patch
+    if merged["branch_summary"] and (
+        "branch_summary" in patch
+        or ("harness_preferences" in patch and summary_for(current))
+    ):
+        require(summary_for(merged), "MODEL_VISIBILITY_CONFLICT", 422)
     if {"hidden_models", "model", "auxiliary_model"} & patch.keys():
         default = merged["model"] or primary.caps.get("default_model")
         require(
