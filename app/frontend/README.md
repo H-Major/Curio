@@ -33,6 +33,18 @@ VITE_USE_MOCK=false pnpm dev
 
 根目录一键启动器会自动探测可用前后端端口并注入环境变量（默认 `8000` / `5173`，被占用时自动顺延），使用浏览器当前地址建立同源 HTTP 和 WebSocket 连接。局域网设备可打开启动时打印的 Network 地址。单独运行 `pnpm dev` 使用 Vite 的本机监听配置。
 
+### 端口映射与连接复用
+
+UU 等工具只需转发前端端口，保持两端端口相同。[启动器](dev-server.mjs)和 `pnpm dev` 共用 [Vite 配置](vite.config.ts)。普通 `/api` 响应按 [RFC 9110 §7.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.1) 去掉上游逐跳头和 `Connection` 点名的字段，再流式转发。Node 按客户端请求决定能否复用连接，开发服务器的 [HTTP 空闲超时](https://nodejs.org/api/http.html#serverkeepalivetimeout)设为 60 秒。`/api/v1/ws` 独立处理协议升级。原有会话 Cookie、Origin 和来源检查保持不变。
+
+在 Linux 客户端一次运行以下命令，两个接口应依次输出 `200 new=1` 和 `200 new=0`。第二个 0 表示复用了前一条 TCP 连接。浏览器打开页面后，侧栏应显示「在线」。[回归测试](tests/viteProxy.test.ts)可用 `pnpm test tests/viteProxy.test.ts` 单独运行。
+
+```bash
+curl --noproxy '*' --http1.1 -sS --max-time 15 -w '%{http_code} new=%{num_connects}\n' \
+  -o /dev/null http://127.0.0.1:5173/api/v1/projects \
+  -o /dev/null http://127.0.0.1:5173/api/v1/capabilities
+```
+
 ## Codex 设置
 
 「设置 → Harness 设置 → Codex」默认展开为[连接](src/components/modals/CodexConnectionSettings.vue)和[模型](src/components/modals/CodexModelSettings.vue)。前者通过[本机接口](src/types/codex.ts)管理已验证程序、ACP 连接组件和登录。程序路径仅保存在当前本机表单与后端本机偏好中。[连接页](src/composables/useCodexConnection.ts)只在可见时查询状态，[下载进度](src/components/modals/ProgramProgress.vue)按实际字节更新。后者管理默认组合及模型展示范围。「模型与搜索」中的快捷入口直接打开模型页。没有可用服务时，空白会话提供两个连接入口。参见[专项测试](tests/components/codexConnection.test.ts)。

@@ -24,6 +24,8 @@
 
 一键启动器检测本机非回环 IPv4，将对应的前端端口来源（默认 5173，跟随 `CURIOTREE_FRONTEND_PORT`）加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:<CURIOTREE_PORT>`。网络地址变化后重新启动以刷新列表。
 
+端口映射只转发前端端口。FastAPI 可以在返回响应后关闭与 Vite 的连接，浏览器与 Vite 的 HTTP 连接由前端单独管理。无需更改后端监听地址、超时或允许来源。见[前端验证方法](../frontend/README.md#端口映射与连接复用)。
+
 启动脚本默认接入 Codex；仅在需要离线模拟服务时，可传入 `CURIOTREE_PROVIDER=fake ./scripts/linux/dev.sh`（或 `.\scripts\windows\dev.ps1 -Provider fake`）。单独在 `app/backend/` 执行 `python src/main.py` 时默认仍为 Fake，可通过 `CURIOTREE_PROVIDER=codex` 切换。
 
 `scripts/linux/dev.sh`、`scripts/macos/dev.sh` 和 `scripts/windows/dev.ps1` 均启用 Uvicorn 自动重载。修改 `app/backend/src/` 下的 Python 文件后，监控进程替换后端工作进程，Vite 继续运行。同一次启动的本地会话凭据在重载间保持有效，浏览器可重新连接 WebSocket。进行中的任务可能中断。修改依赖或启动参数后需要重新运行脚本。

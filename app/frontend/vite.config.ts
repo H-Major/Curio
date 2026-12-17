@@ -1,4 +1,4 @@
-import type { ClientRequest, IncomingMessage } from 'node:http';
+import type { ClientRequest, IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
@@ -24,11 +24,52 @@ function attachRemoteHeader(outgoing: ClientRequest, incoming: IncomingMessage) 
   outgoing.setHeader('X-Curio-Remote', local ? '0' : '1');
 }
 
+const hopByHopHeaders = [
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+];
+
+function forwardApiResponse(upstream: IncomingMessage, req: IncomingMessage, res: ServerResponse) {
+  if (res.destroyed) {
+    upstream.destroy();
+    return;
+  }
+
+  // Connection can name additional hop-by-hop fields (RFC 9110 §7.6.1).
+  const headers = { ...upstream.headers };
+  for (const name of headers.connection?.split(',') ?? []) {
+    delete headers[name.trim().toLowerCase()];
+  }
+  for (const name of hopByHopHeaders) delete headers[name];
+
+  // Node chooses framing and persistence for the client. Never reuse a truncated response.
+  if (req.httpVersion === '1.0') res.shouldKeepAlive = false;
+  res.writeHead(upstream.statusCode ?? 502, upstream.statusMessage, headers);
+  upstream.once('error', () => res.destroy());
+  upstream.pipe(res);
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
-  plugins: [vue(), tailwindcss()],
+  plugins: [
+    vue(),
+    tailwindcss(),
+    {
+      name: 'curiotree-http-keep-alive',
+      configureServer({ httpServer }) {
+        if (httpServer && 'keepAliveTimeout' in httpServer) httpServer.keepAliveTimeout = 60_000;
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -49,8 +90,11 @@ export default defineConfig({
       '/api': {
         target: `http://127.0.0.1:${backendPort}`,
         changeOrigin: true,
+        // http-proxy would otherwise recreate Connection after the proxyRes hook.
+        selfHandleResponse: true,
         configure(proxy) {
           proxy.on('proxyReq', attachRemoteHeader);
+          proxy.on('proxyRes', forwardApiResponse);
         },
       },
     },

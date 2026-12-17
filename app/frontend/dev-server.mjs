@@ -117,6 +117,7 @@ if (process.argv.includes('--addresses')) {
   process.env.VITE_API_BASE_URL = '';
   process.env.VITE_USE_MOCK = 'false';
   const { createServer } = await import('vite');
+  // Inherit HTTP keep-alive and WebSocket forwarding from vite.config.ts, as in pnpm dev.
   const server = await createServer({
     server: {
       host: addresses.length ? '0.0.0.0' : '127.0.0.1',
