@@ -52,7 +52,7 @@ ok 修改代码：为扩展多Harness做准备，首先修改设置界面，”C
 
 ok Codex设置里，可勾选展示使用的模型（默认全都勾选）（不勾选的则在各个模型选择的地方都看不到），要设置默认模型与思考强度。
 
-根据opencode的特点分析opencode如何接入、harness设置中的opencode设置页面如何规划
+ok 根据opencode的特点分析opencode如何接入、harness设置中的opencode设置页面如何规划
 
 # 项目重构
 

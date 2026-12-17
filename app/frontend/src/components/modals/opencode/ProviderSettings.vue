@@ -158,7 +158,7 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
         </h4>
         <Button
           v-if="state.local"
-          variant="outline"
+          variant="subtle"
           size="xs"
           :disabled="busy"
           @click="
