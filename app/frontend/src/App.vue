@@ -21,6 +21,7 @@ import {
 } from '@/stores';
 import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api';
 import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
+import { openConnectionKey, type ConnectionPage } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
 
 const router = useRouter();
@@ -35,11 +36,18 @@ const mobileDrawerOpen = ref(false),
   settingsOpen = ref(false),
   panoramaOpen = ref(false),
   startArchived = ref(false);
+const connectionTarget = ref<ConnectionPage>();
+provide(openConnectionKey, (target) => {
+  startArchived.value = false;
+  connectionTarget.value = target;
+  settingsOpen.value = true;
+});
 const { confirmed, failure, retry } = useWorkspace(
   () => {
     panoramaOpen.value = false;
   },
   () => {
+    connectionTarget.value = undefined;
     startArchived.value = true;
     settingsOpen.value = true;
   },
@@ -132,7 +140,9 @@ async function createTree() {
   try {
     const last = settings.globalSettings.last_root_harness_id;
     const harness =
-      last && settings.availableHarnessIds.includes(last) ? last : settings.activeHarnessId;
+      last && settings.askableHarnessIds.includes(last)
+        ? last
+        : (settings.askableHarnessIds[0] ?? settings.activeHarnessId);
     const { tree, root_branch } = await trees.openSession(pid, harness);
     if (projects.currentId !== pid || router.currentRoute.value !== route) return;
     navigateToBranch(tree.id, root_branch.id);
@@ -381,6 +391,7 @@ function selectNode(id: string) {
         @rename-branch="renameBranch"
         @delete-branch="deleteBranch"
         @open-settings="
+          connectionTarget = undefined;
           startArchived = false;
           settingsOpen = true;
           closeMobile();
@@ -388,7 +399,10 @@ function selectNode(id: string) {
       />
     </template>
     <template #main>
-      <CodexLogin v-if="!settingsOpen && (!activeBranchId || branches.combo(activeBranchId).harnessId !== 'opencode')" />
+      <CodexLogin
+        v-if="!settingsOpen && activeBranchId && branches.branchesById[activeBranchId]
+          && !branches.canChooseHarness(activeBranchId) && branches.combo(activeBranchId).harnessId === 'codex'"
+      />
       <div v-if="failure" class="m-auto space-y-3 text-center text-sm text-[var(--text-secondary)]">
         <p>{{ failure }}</p>
         <button class="text-[var(--accent-primary)]" @click="retry">重新加载</button>
@@ -408,6 +422,7 @@ function selectNode(id: string) {
   <SettingsModal
     v-model:open="settingsOpen"
     :start-archived="startArchived"
+    :connection-target="connectionTarget"
     @restored-backup="restored"
   />
   <RenameDialog

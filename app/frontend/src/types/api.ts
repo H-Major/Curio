@@ -51,6 +51,12 @@ export type ApiErrorCode =
   | 'OPENCODE_BALANCE'
   | 'OPENCODE_BUSY'
   | 'OPENCODE_EFFORT_IN_USE'
+  | 'PROGRAM_MISSING'
+  | 'PROGRAM_INCOMPATIBLE'
+  | 'PROGRAM_CHANGED'
+  | 'PROGRAM_PERMISSION'
+  | 'PROGRAM_TIMEOUT'
+  | 'PROGRAM_SETTINGS'
   | 'CODEX_UNREACHABLE'
   | 'SEARCH_UNAVAILABLE'
   | 'PREFERENCE_CONFLICT'
@@ -522,7 +528,7 @@ export interface GlobalSettings {
   lan_access_enabled: boolean;
 }
 
-export type PatchGlobalSettingsRequest = Partial<GlobalSettings>;
+export type PatchGlobalSettingsRequest = Partial<Omit<GlobalSettings, 'codex_path' | 'acp_adapter_path'>>;
 
 export interface EffortOption {
   value: string;

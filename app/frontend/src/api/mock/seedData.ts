@@ -313,8 +313,8 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     auxiliary_effort: null,
     first_use_confirmed: false,
     search_enabled: true,
-    codex_path: '/usr/local/bin/codex',
-    acp_adapter_path: 'npx @agentclientprotocol/codex-acp',
+    codex_path: '',
+    acp_adapter_path: '',
     response_verbosity: 'balanced',
     lan_access_enabled: true,
   };

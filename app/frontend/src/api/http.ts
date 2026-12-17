@@ -1,4 +1,5 @@
 import type { LocalOpenCodeProvider, OpenCodeCommand, OpenCodeState } from '@/types/opencode';
+import type { CodexCommand, CodexState } from '@/types/codex';
 import type { SandboxCommand, SandboxState } from '@/types/sandbox';
 import type {
   CatalogCommand,
@@ -76,6 +77,7 @@ export interface LoginStatus {
 }
 
 export interface CurioApiClient {
+  codex(command: CodexCommand): Promise<CodexState>;
   sandbox(command: SandboxCommand): Promise<SandboxState>;
   localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]>;
   opencode(command: OpenCodeCommand): Promise<OpenCodeState>;
@@ -442,6 +444,17 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.post('/connection/opencode/local-providers', {}));
   }
 
+  codex(cmd: CodexCommand): Promise<CodexState> {
+    const base = '/connection/codex';
+    if (cmd.action === 'status') return this.request(() => this.http.get(base));
+    const url = base + '/' + cmd.action;
+    const options = { timeout: 120_000 };
+    if (cmd.action === 'program' || cmd.action === 'download-source') {
+      return this.request(() => this.http.patch(url, cmd.data, options));
+    }
+    return this.request(() => this.http.post(url, cmd.data, options));
+  }
+
   sandbox(cmd: SandboxCommand): Promise<SandboxState> {
     const base = '/security/sandbox';
     if (cmd.action === 'status') return this.request(() => this.http.get(base));
@@ -509,7 +522,7 @@ export class RealHttpClient implements CurioApiClient {
   }
 
   checkConnection(): Promise<CapabilitiesResponse> {
-    return this.request(() => this.http.post('/connection/check', {}, { timeout: 60_000 }));
+    return this.request(() => this.http.post('/connection/check', {}, { timeout: 120_000 }));
   }
 
   getBranchUsage(branchId: string): Promise<UsageSnapshot> {

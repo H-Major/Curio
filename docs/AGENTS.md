@@ -15,7 +15,7 @@
 | 附件读取、授权与备份 | [后端 §6](系统设计/后端架构设计.md#6-文件处理)、[数据库 §5](系统设计/数据库设计.md#5-文件处理)、[接口 §6](系统设计/接口设计.md#6-文件处理) | [读取代理](../app/backend/src/reader_broker.py)、[备份](../app/backend/src/maintenance.py)，FP-01～09、T07、T17 |
 | 全景图 | [全景图 PRD](产品设计/全景图PRD.md)、[预览接口](系统设计/接口设计.md#全景图预览)、[UI](系统设计/UI设计规范.md) §4.8 | [布局](../app/frontend/src/engine/panoramaLayout.ts)、[预览](../app/backend/src/preview.py)，PN 系列、T09 |
 | Harness、会话与 OpenCode 接入 | [上下文管理](系统设计/专题设计/上下文管理.md)、[Harness 接入](系统设计/专题设计/Harness接入与会话管理.md)、[验证索引](技术验证/验证状态索引.md) | [AgentProvider](../app/backend/src/providers.py)，按适配器复核 T01、T02、T12～15。[OpenCode 接入与设置](系统设计/专题设计/OpenCode接入与设置.md)已实现首版，按 AC-21b、OC-01～06 区分模拟与真实验收 |
-| 项目配置与 Codex 程序复用 | [专项 PRD V1.0](产品设计/Codex本机复用与按需安装PRD.md) · [后端](系统设计/后端架构设计.md#codex-程序选择与安装) · [接口](系统设计/接口设计.md#codex-程序管理) · [存储](系统设计/数据库设计.md#codex-本机程序设置) | AC-20a、CX-01～08 待实施。按[答卷决策](docs-for-agents/开发日志/2026-12-17-15-Codex本机复用与按需安装需求.md#答卷决策记录)核对三端配置和连接页，WSL 仅使用当前发行版内的 Codex |
+| 项目配置与 Codex 程序复用 | [专项 PRD V1.0](产品设计/Codex本机复用与按需安装PRD.md) · [后端](系统设计/后端架构设计.md#codex-程序选择与安装) · [接口](系统设计/接口设计.md#codex-程序管理) · [存储](系统设计/数据库设计.md#codex-本机程序设置) | [AC-20a、CX-01～08 已实施，发布待验](技术验证/Codex本机复用与按需安装验证.md)。按[答卷决策](docs-for-agents/开发日志/2026-12-17-15-Codex本机复用与按需安装需求.md#答卷决策记录)核对三端配置和连接页，WSL 仅使用当前发行版内的 Codex |
 | Harness 沙箱与安全设置 | [专项 PRD V1.0](产品设计/Harness沙箱与安全设置PRD.md) · [后端](系统设计/后端架构设计.md#harness-沙箱策略) · [接口](系统设计/接口设计.md#harness-安全设置) · [存储](系统设计/数据库设计.md#harness-安全设置) | AC-21c、HS-01～08 已接入，按[平台验证记录](技术验证/Harness沙箱与安全设置验证.md)补发布验收。附件解析按 [S01](系统设计/后端架构设计.md#63-agentprovider-与隔离验收) 单独验收 |
 | 节点绑定 Harness 与跨节点上下文 | [专项 PRD](产品设计/Harness无关的上下文管理PRD.md) · [上下文设计](系统设计/专题设计/上下文管理.md) | HB-01～14、AC-09、AC-13、AC-21a、AC-22、AC-29，交互和迁移见专项 PRD §2～3 |
 

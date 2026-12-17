@@ -2,6 +2,7 @@ import sys
 import time
 from ipaddress import IPv4Address
 
+import pytest
 from fastapi.testclient import TestClient
 
 import login
@@ -9,6 +10,8 @@ from api import build
 from codex import CodexAcpProvider
 from db import Settings
 from providers import capabilities
+
+pytestmark = pytest.mark.usefixtures("verified_programs")
 
 
 def test_login_local_only_and_single_process(tmp_path, monkeypatch):
@@ -26,7 +29,8 @@ def test_login_local_only_and_single_process(tmp_path, monkeypatch):
     )
     calls = []
 
-    def command():
+    def command(selection):
+        assert selection.valid()
         calls.append(1)
         return [
             sys.executable,
@@ -214,7 +218,9 @@ def test_reuse_host_credentials_directly_and_persists(tmp_path, monkeypatch):
         assert not (data_dir / "codex-login/auth.json").exists()
 
         # Logout disconnects CurioTree without deleting host CLI auth.json
-        logged_out = restarted.post("/api/v1/connection/logout").raise_for_status().json()
+        logged_out = (
+            restarted.post("/api/v1/connection/logout").raise_for_status().json()
+        )
         assert logged_out["auth_status"] == "unauthenticated"
         assert logged_out["auth_mode"] == "app"
         assert logged_out["host_login_available"] is True
@@ -234,10 +240,15 @@ def test_reuse_rejected_when_host_token_invalid_until_updated(tmp_path, monkeypa
     provider = CodexAcpProvider()
 
     async def check(prefs):
-        if provider.auth_file.is_file() and "fresh-token" in provider.auth_file.read_text():
+        if (
+            provider.auth_file.is_file()
+            and "fresh-token" in provider.auth_file.read_text()
+        ):
             provider.caps = capabilities({"demo": ["low"]}, "demo", "low")
         else:
-            provider.caps = capabilities({}, None, None, "unauthenticated", "disconnected")
+            provider.caps = capabilities(
+                {}, None, None, "unauthenticated", "disconnected"
+            )
         provider.caps["supports_logout"] = True
         return provider.caps
 
@@ -255,7 +266,10 @@ def test_reuse_rejected_when_host_token_invalid_until_updated(tmp_path, monkeypa
         assert res["auth_status"] == "unauthenticated"
         assert res["auth_mode"] == "app"
         assert res["host_login_available"] is False
-        assert provider.auth_file.resolve() == (data_dir / "codex-login/auth.json").resolve()
+        assert (
+            provider.auth_file.resolve()
+            == (data_dir / "codex-login/auth.json").resolve()
+        )
 
         # Once host CLI updates its auth.json, host_login_available becomes True again
         host_auth.write_text('{"tokens":{"refresh_token":"fresh-token-2"}}')
@@ -274,7 +288,8 @@ def test_device_auth_fallback_and_ansi_parsing(tmp_path, monkeypatch):
 
     monkeypatch.setattr(provider, "check", check)
 
-    def port_blocked_cmd():
+    def port_blocked_cmd(selection):
+        assert selection.valid()
         return [
             sys.executable,
             "-u",
@@ -285,7 +300,8 @@ def test_device_auth_fallback_and_ansi_parsing(tmp_path, monkeypatch):
             ),
         ]
 
-    def device_cmd():
+    def device_cmd(selection):
+        assert selection.valid()
         return [
             sys.executable,
             "-u",
@@ -303,7 +319,9 @@ def test_device_auth_fallback_and_ansi_parsing(tmp_path, monkeypatch):
     app = build(Settings(data=tmp_path), provider)
     with TestClient(app, base_url=origin, headers={"origin": origin}) as client:
         client.get("/api/v1/settings").raise_for_status()
-        assert client.post("/api/v1/connection/login/start").json()["state"] == "pending"
+        assert (
+            client.post("/api/v1/connection/login/start").json()["state"] == "pending"
+        )
         result = {}
         for _ in range(100):
             result = client.post("/api/v1/connection/login/status").json()

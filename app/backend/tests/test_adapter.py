@@ -1,46 +1,60 @@
 import os
 
 import codex
+from codex_programs import discovery, probe
+from codex_programs.manager import Programs
+from codex_programs.models import Paths
+from codex_programs.paths import CLI, PACKAGE, TRIPLE
 
 
-def test_adapter_priority(tmp_path, monkeypatch):
-    backend = tmp_path / "app/backend"
-    monkeypatch.setattr(codex, "ROOT", backend)
+def executable(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"stub")
+    path.chmod(0o755)
+    return path
+
+
+async def test_adapter_priority(tmp_path, monkeypatch):
+    async def validate(path):
+        return "2.14.1", None
+
+    monkeypatch.setattr(probe, "check_adapter", validate)
+    monkeypatch.setattr(discovery, "EXPERIMENT", tmp_path / "experiment")
+    monkeypatch.setattr(discovery, "LEGACY", tmp_path / "legacy")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", ".")
-    paths = [
-        tmp_path / "experiments/acp-verify/node_modules/.bin/codex-acp",
-        backend / "node_modules/.bin/codex-acp",
-        tmp_path / "bin/codex-acp",
-        tmp_path / "custom/adapter",
-    ]
-    for path in [tmp_path / "codex-acp", *paths]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-    assert codex.adapter_path({}) is None
-    (tmp_path / "codex-acp").chmod(0o755)
-    assert codex.adapter_path({}) is None
+    name = "codex-acp.exe" if os.name == "nt" else "codex-acp"
+    executable(tmp_path / name)
+    prefs = discovery.Preferences()
+
+    async def detected():
+        result = await discovery.discover(tmp_path, prefs, "adapter")
+        return result.selected.path if result.selected else None
+
+    assert not await detected()
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
-    for path in paths[:3]:
-        path.chmod(0o755)
-        assert codex.adapter_path({"acp_adapter_path": ""}) == str(path)
-    manual = {"acp_adapter_path": str(paths[-1])}
-    assert codex.adapter_path(manual) is None
-    paths[-1].chmod(0o755)
-    assert codex.adapter_path(manual) == str(paths[-1])
+    for path in [
+        discovery.EXPERIMENT / discovery.NPM_ADAPTER,
+        discovery.LEGACY / discovery.NPM_ADAPTER,
+        tmp_path / "bin" / name,
+    ]:
+        executable(path)
+        assert await detected() == path.resolve()
+    path = executable(tmp_path / "custom/adapter")
+    prefs.adapter = (await discovery.inspect(path, "adapter", "manual")).pin()
+    assert await detected() == path.resolve()
+    path.unlink()
+    assert not await detected()
 
 
-async def test_missing_adapter_recheck(tmp_path, monkeypatch):
-    monkeypatch.setattr(codex, "ROOT", tmp_path / "app/backend")
-    monkeypatch.setenv("PATH", str(tmp_path))
+async def test_missing_adapter_recheck(verified_programs):
     provider = codex.CodexAcpProvider()
     prefs = {"acp_adapter_path": "", "search_enabled": True}
     result = await provider.check(prefs)
     assert result["connection_status"] == "disconnected"
     assert "codex-acp" in result["connection_message"]
     assert not provider.needs_restart(prefs)
-    binary = tmp_path / "codex-acp"
-    binary.touch(mode=0o755)
+    provider.selection = verified_programs
     assert provider.needs_restart(prefs)
     assert prefs["acp_adapter_path"] == ""
 
@@ -107,28 +121,45 @@ async def test_codex_open_evicts_broken_client_and_retries_once(monkeypatch):
     assert provider.clients[True] is created[0]
 
 
-def test_codex_binary_prefers_backend_local_over_path(tmp_path, monkeypatch):
-    backend = tmp_path / "app/backend"
-    local_dir = backend / "node_modules/.bin"
-    path_dir = tmp_path / "global/bin"
-    local_dir.mkdir(parents=True)
-    path_dir.mkdir(parents=True)
-    suffix = ".cmd" if os.name == "nt" else ""
-    local_codex = local_dir / f"codex{suffix}"
-    global_codex = path_dir / f"codex{suffix}"
-    manual_codex = tmp_path / f"manual/codex{suffix}"
-    manual_codex.parent.mkdir(parents=True)
-    for item in (local_codex, global_codex, manual_codex):
-        item.write_text("echo ok\n")
-        item.chmod(0o755)
-    monkeypatch.setattr(codex, "ROOT", backend)
-    monkeypatch.setenv("PATH", str(path_dir))
-    assert os.path.normcase(codex.codex_binary({})) == os.path.normcase(str(local_codex))
-    assert os.path.normcase(codex.codex_binary({"codex_path": str(manual_codex)})) == os.path.normcase(
-        str(manual_codex)
+async def test_codex_prefers_manual_then_path_then_app_then_desktop_then_legacy(
+    tmp_path, monkeypatch
+):
+    async def validate(path):
+        return "1.2.3"
+
+    async def desktop():
+        return [tmp_path / "desktop"]
+
+    async def check_signature(path):
+        return None
+
+    monkeypatch.setattr(discovery, "LEGACY", tmp_path / "legacy")
+    monkeypatch.setattr(discovery, "desktops", desktop)
+    monkeypatch.setattr(discovery, "verify_desktop", check_signature)
+    monkeypatch.setattr(probe, "check_cli", validate)
+    monkeypatch.setattr(discovery, "cli_locations", lambda: [tmp_path / CLI])
+    executable(discovery.LEGACY / "@openai/codex/bin/codex.js")
+    executable(
+        discovery.LEGACY / f"@openai/codex-{PACKAGE}/vendor" / TRIPLE / "bin" / CLI
     )
-    local_codex.unlink()
-    assert os.path.normcase(codex.codex_binary({})) == os.path.normcase(str(global_codex))
+    service = Programs(tmp_path)
+    await service.check()
+    assert service.program.source == "legacy"
+    executable(next(discovery.desktop_entries(tmp_path / "desktop")))
+    await service.check()
+    assert service.program.source == "desktop"
+    service.prefs.cli_release = "a" * 32
+    executable(discovery.release_entry(service.root, "cli", service.prefs.cli_release))
+    await service.check()
+    assert service.program.source == "app"
+    executable(tmp_path / CLI)
+    await service.check()
+    assert service.program.source == "path"
+    manual = executable(tmp_path / "手动 安装" / CLI)
+    await service.set_paths(Paths(codex_path=str(manual)))
+    assert service.program.source == "manual"
+    await service.set_paths(Paths(codex_path=""))
+    assert service.program.source == "path" and not service.prefs.cli
 
 
 def test_environment_preserves_windows_temp_vars(tmp_path, monkeypatch):
@@ -136,7 +167,9 @@ def test_environment_preserves_windows_temp_vars(tmp_path, monkeypatch):
     monkeypatch.setenv("TMP", str(tmp_path / "tmp"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
     monkeypatch.setenv("SECRET_SHOULD_NOT_LEAK", "1")
-    env = codex.environment(tmp_path / "home", False, str(tmp_path / "codex"), tmp_path / "missing.json")
+    env = codex.environment(
+        tmp_path / "home", False, str(tmp_path / "codex"), tmp_path / "missing.json"
+    )
     assert "SECRET_SHOULD_NOT_LEAK" not in env
     if os.name == "nt":
         assert env["TEMP"] == str(tmp_path / "temp")

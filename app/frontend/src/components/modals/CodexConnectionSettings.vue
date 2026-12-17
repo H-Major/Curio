@@ -1,160 +1,323 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { ArrowRight, CheckCircle2, RefreshCw, Save, XCircle } from 'lucide-vue-next';
+import { computed } from 'vue';
+import { ArrowRight, CheckCircle2, ChevronRight, CircleAlert, RefreshCw } from 'lucide-vue-next';
 import CodexLogin from '@/components/CodexLogin.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
-import { pushToast } from '@/lib/toast';
+import { useCodexConnection } from '@/composables/useCodexConnection';
 import { formatDateTime } from '@/lib/utils';
-import { useSettingsStore } from '@/stores';
+import CodexInstall from './CodexInstall.vue';
 
 const emit = defineEmits<{ models: [] }>();
-const settingsStore = useSettingsStore();
-const codexPathInput = ref(settingsStore.globalSettings.codex_path);
-const acpPathInput = ref(settingsStore.globalSettings.acp_adapter_path);
-
-const connectionBadge = computed(() => {
-  const status = settingsStore.capabilities?.connection_status;
-  if (status === 'connected') return { variant: 'success' as const, label: '已连接' };
-  if (status === 'error') return { variant: 'danger' as const, label: '连接异常' };
-  return { variant: 'danger' as const, label: '未连接' };
+const {
+  settings,
+  state,
+  local,
+  programInput,
+  adapterInput,
+  disabled,
+  detecting,
+  installing,
+  run,
+  error,
+  unavailable,
+} = useCodexConnection();
+const ready = computed(() => state.value?.program.status === 'ready');
+const canConnect = computed(() => ready.value && state.value?.adapter.status === 'ready');
+const caps = computed(() => settings.capabilities);
+const authenticated = computed(() => caps.value?.auth_status === 'authenticated');
+const askable = computed(() => settings.askableHarnessIds.includes('codex'));
+const origin = {
+  path: '本机 CLI',
+  desktop: '桌面端内置程序',
+  app: 'CurioTree 专用',
+  legacy: '项目已有程序',
+  manual: '手动指定',
+  experiment: 'ACP 验证目录',
+};
+const status = {
+  ready: '可用',
+  missing: '未找到',
+  incompatible: '不兼容',
+  restricted: '无访问权限',
+  changed: '文件已变化',
+  timeout: '检测超时',
+};
+const example = computed(() => {
+  if (state.value?.platform === 'windows') return '例如 C:\\Tools\\Codex\\codex.exe';
+  if (state.value?.platform === 'macos') return '例如 /Applications/Codex.app';
+  return '例如 /usr/local/bin/codex';
 });
-
-const authBadge = computed(() => {
-  const status = settingsStore.capabilities?.auth_status;
-  if (status === 'authenticated') return { variant: 'success' as const, label: '已认证' };
-  if (status === 'unauthenticated') return { variant: 'warning' as const, label: '未认证' };
-  return { variant: 'default' as const, label: '未知' };
+const guidance = computed(() => {
+  const current = state.value;
+  if (!current) return '';
+  if (current.program.error === 'PROGRAM_SETTINGS')
+    return '请检查 Codex 设置与独立登录目录是否可访问、是否与本机登录目录冲突。修复后重启服务。';
+  if (current.mode === 'manual' && !ready.value)
+    return '已保留失效的手动路径。请重新指定程序、确认替代项或恢复自动检测。';
+  if (current.program.status === 'timeout')
+    return '部分程序检测超时，可能还有未识别的副本。请重新检测或指定路径。';
+  if (current.program.status === 'restricted')
+    return '部分位置无访问权限，可能还有未识别的副本。请检查权限或指定其他路径。';
+  if (current.program.status === 'incompatible')
+    return '未找到兼容版本。请升级已有程序、指定其他路径或按需安装。';
+  if (!ready.value)
+    return current.platform === 'wsl2'
+      ? '未在当前 WSL 中找到可用的 Codex。请指定 WSL 内的 Linux 程序路径，或下载安装 Linux 版。'
+      : '已检查本机 CLI 和桌面端。若安装在其他位置，可在下方指定路径。';
+  if (!canConnect.value) return '已找到 Codex。准备好 ACP 连接组件即可继续，无需重装 CLI。';
+  return '';
 });
-
-async function handleSavePaths() {
-  try {
-    await settingsStore.updateProgramPaths(codexPathInput.value, acpPathInput.value);
-    pushToast('程序路径已保存', { variant: 'success' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '保存路径失败', { variant: 'danger' });
-  }
-}
-
-async function handleRecheckConnection() {
-  try {
-    await settingsStore.updateProgramPaths(codexPathInput.value, acpPathInput.value);
-    const res = await settingsStore.recheckConnection();
-    pushToast(res.connection_message || '连接检测完成', {
-      variant: res.connection_status === 'connected' ? 'success' : 'danger',
-    });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '连接检测失败', { variant: 'danger' });
-  }
-}
 </script>
 
 <template>
-  <section class="space-y-4 text-[var(--text-primary)]">
+  <section
+    class="min-w-0 space-y-4 text-xs leading-relaxed text-[var(--text-primary)]"
+    data-testid="codex-connection"
+  >
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-base font-semibold">
         <span class="font-normal text-[var(--text-muted)]">Codex / </span>连接
       </h3>
-      <Button
-        v-if="settingsStore.allModels.length"
-        variant="outline"
-        size="xs"
-        @click="emit('models')"
-      >
-        查看模型 <ArrowRight :size="13" />
-      </Button>
-    </header>
-    <div
-      class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <Badge :variant="connectionBadge.variant">
-            <CheckCircle2 v-if="connectionBadge.variant === 'success'" :size="12" />
-            <XCircle v-else :size="12" />
-            连接：{{ connectionBadge.label }}
-          </Badge>
-          <Badge :variant="authBadge.variant"> 认证：{{ authBadge.label }} </Badge>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <CodexLogin in-settings />
-          <Button
-            variant="outline"
-            size="xs"
-            :disabled="
-              settingsStore.isCheckingConnection ||
-              settingsStore.loginPending ||
-              settingsStore.signingOut ||
-              settingsStore.reusingHostLogin
-            "
-            @click="handleRecheckConnection"
-          >
-            <RefreshCw
-              :size="13"
-              :stroke-width="1.75"
-              :class="settingsStore.isCheckingConnection ? 'animate-spin' : ''"
-            />
-            {{ settingsStore.isCheckingConnection ? '检测中…' : '重新检测' }}
-          </Button>
-        </div>
-      </div>
-
-      <p class="text-xs text-[var(--text-secondary)]">
-        {{
-          settingsStore.capabilities?.connection_message ||
-          '点击「重新检测」核验本地 Codex 与 ACP 适配器状态。'
-        }}
-      </p>
-      <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--text-muted)]">
-        <span v-if="settingsStore.capabilities?.auth_account">
-          账号：{{ settingsStore.capabilities.auth_account }}
-        </span>
-        <span v-if="settingsStore.capabilities?.checked_at">
-          上次检测：{{ formatDateTime(settingsStore.capabilities.checked_at) }}
-        </span>
-        <span>
-          {{
-            settingsStore.capabilities?.auth_mode === 'reuse'
-              ? '当前直接使用本机 Codex CLI 凭据，退出仅断开本应用'
-              : 'CurioTree 独立保存登录状态，退出仅影响本应用'
-          }}
-        </span>
-      </div>
-    </div>
-
-    <div class="space-y-3">
-      <div class="space-y-1">
-        <label
-          for="codex-program-path"
-          class="block text-xs font-medium text-[var(--text-secondary)]"
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="local && settings.activeHarnessId === 'codex'"
+          variant="outline"
+          size="xs"
+          :disabled="disabled || installing"
+          @click="run({ action: 'check' })"
         >
-          Codex 程序路径
-        </label>
-        <Input
-          id="codex-program-path"
-          v-model="codexPathInput"
-          placeholder="例如 /usr/local/bin/codex"
-        />
-      </div>
-
-      <div class="space-y-1">
-        <label for="codex-acp-path" class="block text-xs font-medium text-[var(--text-secondary)]">
-          ACP 适配器路径 / 命令
-        </label>
-        <Input
-          id="codex-acp-path"
-          v-model="acpPathInput"
-          placeholder="例如 npx @agentclientprotocol/codex-acp"
-        />
-      </div>
-
-      <div class="flex justify-end">
-        <Button size="sm" :disabled="settingsStore.isSavingSettings" @click="handleSavePaths">
-          <Save :size="14" :stroke-width="1.75" />
-          保存路径
+          <RefreshCw
+            :size="13"
+            :class="settings.isCheckingConnection ? 'motion-safe:animate-spin' : ''"
+          />
+          {{ settings.isCheckingConnection ? '检测中…' : '重新检测' }}
+        </Button>
+        <Button
+          v-if="local && settings.activeHarnessId === 'codex' && settings.allModels.length"
+          variant="outline"
+          size="xs"
+          @click="emit('models')"
+        >
+          查看模型 <ArrowRight :size="13" />
         </Button>
       </div>
-    </div>
+    </header>
+    <p v-if="!local" class="text-[var(--text-secondary)]">
+      {{ askable ? 'Codex 可提问。' : 'Codex 暂不可用。' }}请在运行 CurioTree 的电脑上配置。
+    </p>
+    <p v-else-if="settings.activeHarnessId !== 'codex'">
+      当前正在使用模拟服务，请以 Codex 模式启动后配置。
+    </p>
+    <template v-else>
+      <p v-if="error || unavailable" role="alert" class="text-[var(--status-danger)]">
+        {{ error || '暂时无法获取进度，正在重连。' }}
+      </p>
+      <p v-if="!state && !error" role="status">正在读取本机程序状态…</p>
+      <template v-if="state">
+        <div
+          class="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <CheckCircle2 v-if="ready" :size="16" class="text-[var(--status-success)]" />
+            <CircleAlert v-else :size="16" class="text-[var(--status-warning)]" />
+            <span class="text-sm font-medium">
+              {{
+                ready
+                  ? 'Codex ' + state.program.version
+                  : 'Codex 程序' + status[state.program.status]
+              }}
+            </span>
+            <Badge v-if="state.program.source" variant="accent">{{
+              origin[state.program.source]
+            }}</Badge>
+            <Badge v-if="state.platform === 'wsl2'">WSL · Linux</Badge>
+          </div>
+          <p
+            v-if="state.program.path"
+            class="break-all font-mono text-[11px] text-[var(--text-secondary)]"
+          >
+            {{ state.program.path }}
+          </p>
+          <p v-if="guidance" class="text-[var(--text-secondary)]">{{ guidance }}</p>
+          <div
+            v-for="candidate in state.candidates"
+            :key="candidate.candidate_id"
+            class="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-surface)] p-2.5"
+          >
+            <div class="min-w-0 flex-1 basis-44">
+              <span class="font-medium"
+                >{{ origin[candidate.source] }} · {{ candidate.version }}</span
+              >
+              <p class="mt-1 break-all font-mono text-[11px] text-[var(--text-secondary)]">
+                {{ candidate.path }}
+              </p>
+            </div>
+            <Button
+              size="xs"
+              :disabled="disabled || installing"
+              @click="run({ action: 'select', data: { candidate_id: candidate.candidate_id } })"
+              >改用此程序</Button
+            >
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
+            ACP 连接组件
+            <Badge :variant="state.adapter.status === 'ready' ? 'success' : 'warning'">
+              {{ state.adapter.version || status[state.adapter.status] }}
+            </Badge>
+            <span
+              v-if="state.installation.stage === 'completed' && canConnect"
+              role="status"
+              class="text-[var(--status-success)]"
+              >安装完成，复检通过</span
+            >
+          </div>
+          <p v-if="detecting" role="status">正在检测程序和连接组件…</p>
+          <CodexInstall
+            v-else
+            :state="state"
+            :disabled="disabled"
+            :installing="installing"
+            @command="run"
+          />
+        </div>
+
+        <div v-if="canConnect" class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h4 class="text-sm font-medium">账号与服务</h4>
+              <Badge :variant="authenticated ? 'success' : 'warning'">{{
+                authenticated
+                  ? '已认证'
+                  : caps?.auth_status === 'unauthenticated'
+                    ? '未认证'
+                    : '认证状态未知'
+              }}</Badge>
+              <Badge v-if="askable" variant="success">可提问</Badge>
+            </div>
+            <CodexLogin v-if="!detecting" in-settings />
+          </div>
+          <p v-if="caps?.connection_message && !askable" class="text-[var(--text-secondary)]">
+            {{ caps.connection_message }}
+          </p>
+          <p v-else-if="authenticated && !askable" class="text-[var(--text-secondary)]">
+            暂时没有可用模型，请检查模型设置和网络后重新检测。
+          </p>
+          <p v-if="authenticated" class="text-[var(--text-secondary)]">
+            {{ caps?.auth_account || '' }}
+            {{
+              caps?.auth_mode === 'reuse'
+                ? '正在使用本机登录，退出仅断开本应用。'
+                : '使用 CurioTree 独立登录，退出仅影响本应用。'
+            }}
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="codex-program-path" class="text-sm font-medium">指定本机程序</label>
+            <Button
+              v-if="state.mode === 'manual' || state.program.pending_path"
+              size="xs"
+              variant="ghost"
+              :disabled="disabled || installing"
+              @click="run({ action: 'program', data: { codex_path: '' } })"
+              >恢复自动检测</Button
+            >
+          </div>
+          <p v-if="state.program.pending_path" class="text-[var(--status-warning)]">
+            这是旧版保存的路径，请检测并确认后使用。
+          </p>
+          <form
+            class="flex flex-wrap items-center gap-2"
+            @submit.prevent="
+              programInput.trim() &&
+              run({ action: 'program', data: { codex_path: programInput.trim() } })
+            "
+          >
+            <Input
+              id="codex-program-path"
+              v-model="programInput"
+              class="min-w-0 flex-1 basis-48"
+              :placeholder="example"
+              :disabled="disabled || installing"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              :disabled="!programInput.trim() || disabled || installing"
+              >检测并使用</Button
+            >
+          </form>
+          <p class="text-[var(--text-muted)]">
+            {{
+              state.platform === 'wsl2'
+                ? '仅支持当前 WSL 发行版内的 Linux 程序绝对路径。'
+                : '填写受信任的 Codex 程序或桌面端安装目录的绝对路径。'
+            }}
+          </p>
+        </div>
+
+        <details
+          class="group border-t border-[var(--border-default)] pt-3"
+          :open="!!state.adapter.pending_path || (!!state.adapter.manual_path && !canConnect)"
+        >
+          <summary class="flex cursor-pointer list-none items-center gap-1.5 font-medium">
+            <ChevronRight :size="14" class="group-open:rotate-90" />高级设置 · ACP 连接组件
+          </summary>
+          <div class="mt-3 space-y-2">
+            <p
+              v-if="state.adapter.path"
+              class="break-all font-mono text-[11px] text-[var(--text-secondary)]"
+            >
+              {{ state.adapter.path }}
+            </p>
+            <p v-if="state.adapter.pending_path" class="text-[var(--status-warning)]">
+              旧版路径须检测后才会生效。
+            </p>
+            <label for="codex-acp-path" class="block">ACP 适配器绝对路径</label>
+            <form
+              class="flex flex-wrap items-center gap-2"
+              @submit.prevent="
+                adapterInput.trim() &&
+                run({ action: 'program', data: { acp_adapter_path: adapterInput.trim() } })
+              "
+            >
+              <Input
+                id="codex-acp-path"
+                v-model="adapterInput"
+                class="min-w-0 flex-1 basis-48"
+                placeholder="填写 codex-acp 的完整路径"
+                :disabled="disabled || installing"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                :disabled="disabled || installing || !adapterInput.trim()"
+                >检测并使用组件</Button
+              >
+            </form>
+            <Button
+              v-if="state.adapter.manual_path || state.adapter.pending_path"
+              variant="ghost"
+              size="xs"
+              :disabled="disabled || installing"
+              @click="run({ action: 'program', data: { acp_adapter_path: '' } })"
+              >恢复组件自动检测</Button
+            >
+          </div>
+        </details>
+        <p v-if="caps?.checked_at" class="text-[11px] text-[var(--text-muted)]">
+          上次连接检测 {{ formatDateTime(caps.checked_at) }}
+        </p>
+      </template>
+    </template>
   </section>
 </template>

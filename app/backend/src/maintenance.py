@@ -22,6 +22,25 @@ ATTACHMENT_VERSIONS = ("0004", "0005", "0006", "0007", "0008", CURRENT_SCHEMA_VE
 SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, *ATTACHMENT_VERSIONS)
 
 
+PROGRAM_PATHS = ("codex_path", "acp_adapter_path")
+
+
+def remove_program_paths(d, programs=None):
+    """One-time migration only. Restores and backup copies drop paths unconditionally."""
+    saved = json.loads(d.value("select value_json from settings where key='global'") or "{}")
+    if not any(key in saved for key in PROGRAM_PATHS):
+        return
+    if programs is not None:
+        try:
+            programs.import_legacy(saved)
+        except Fault:
+            return  # Preserve the old values for migration retry, never delegate execution.
+    for key in PROGRAM_PATHS:
+        saved.pop(key, None)
+    d.execute("pragma secure_delete=on")
+    d.execute("update settings set value_json=? where key='global'", json.dumps(saved))
+
+
 def preferences(d, patch=None):
     current = {
         "model": None,
@@ -35,8 +54,6 @@ def preferences(d, patch=None):
         "effort": None,
         "first_use_confirmed": False,
         "search_enabled": True,
-        "codex_path": "",
-        "acp_adapter_path": "",
         "response_verbosity": "balanced",
         "lan_access_enabled": True,
     }
@@ -50,7 +67,7 @@ def preferences(d, patch=None):
         d.execute(
             "insert or replace into settings values('global',?)", json.dumps(current)
         )
-    return current
+    return dict(current, codex_path="", acp_adapter_path="")
 
 
 def codex_auth_mode(d, mode: str | None = None) -> str:
@@ -71,8 +88,13 @@ def codex_auth_mode(d, mode: str | None = None) -> str:
     return current
 
 
-def prepare_snapshot(path, restore=False):
+def prepare_snapshot(path, restore=False, auth_mode="app"):
     with connection(path, write=True) as d:
+        remove_program_paths(d)
+        # Consent to reuse a machine's account cannot come from another library.
+        d.execute("delete from settings where key='codex_auth'")
+        if restore:
+            codex_auth_mode(d, auth_mode)
         validate(d)
         require(not pending(d), "PENDING_DELETIONS")
         d.execute(
@@ -502,7 +524,8 @@ class Backups:
                     att_count = 0
                     miss_count = 0
                     tree_count = upgraded["tree_count"]
-                await asyncio.to_thread(prepare_snapshot, stage_db, True)
+                auth_mode = await db.transact(codex_auth_mode, write=False)
+                await asyncio.to_thread(prepare_snapshot, stage_db, True, auth_mode)
             except Fault:
                 stage_db.unlink(missing_ok=True)
                 _rmtree_writable(stage_objs)

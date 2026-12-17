@@ -151,23 +151,16 @@ try {
     Invoke-CurioTool $pnpm (@('--dir', $frontend, 'install', '--frozen-lockfile') + $pnpmFlags)
     Invoke-CurioTool "$tools\node\node.exe" @("$frontend\node_modules\vite\bin\vite.js", '--version')
 
-    Write-Host '[4/4] Installing and verifying Codex ACP'
-    $adapter = "$backend\node_modules\@agentclientprotocol\codex-acp"
-    $bin = "$backend\node_modules\.bin"
-    if (!(Test-Path -LiteralPath "$adapter\package.json") -or
-        !(Test-Path -LiteralPath "$bin\codex-acp.cmd") -or
-        !(Test-Path -LiteralPath "$bin\codex.cmd") -or
-        (Get-Content -LiteralPath "$adapter\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version -ne '2.14.1') {
-        Write-Host '  -> Installing @agentclientprotocol/codex-acp@2.14.1...'
-        Invoke-CurioTool $npm (@('install', '--prefix', $backend, '@agentclientprotocol/codex-acp@2.14.1') + $flags)
-    } else {
-        Write-Host '  -> Codex ACP 2.14.1 already installed, skipping.'
+    Write-Host '[4/4] Preparing the Codex adapter only (no CLI installation)'
+    Push-Location -LiteralPath $backend
+    try {
+        Invoke-CurioTool "$tools\uv\uv.exe" @('run', '--no-sync', 'python', 'src\prepare_codex.py')
+    } catch {
+        Write-Warning 'Adapter unavailable. You can still start CurioTree and retry in Codex connection settings.'
+    } finally {
+        Pop-Location
     }
-    Write-Host '  -> Verifying codex-acp and codex CLI...'
-    Invoke-CurioTool "$tools\node\node.exe" @('--check', "$adapter\dist\index.js")
-    Invoke-CurioTool "$bin\codex.cmd" @('--version')
-    & (Join-Path $PSScriptRoot 'ensure-codex-port.ps1') -Stage setup
-    Write-Host 'Ready. Sign in to Codex if needed, then run .\scripts\windows\dev.ps1 or double-click scripts\windows\open-curiotree.vbs.'
+    Write-Host 'Ready. Run .\scripts\windows\dev.ps1 or double-click scripts\windows\open-curiotree.vbs.'
 } finally {
     Pop-Location
     $env:Path = $oldPath

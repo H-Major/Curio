@@ -4,6 +4,7 @@ import argparse
 import asyncio
 
 from codex import CodexAcpProvider
+from codex_programs.manager import Programs
 from db import Database, Settings, guard
 from login import has_valid_host_credentials, host_auth_file, initialize_credentials
 from maintenance import Backups, codex_auth_mode, preferences
@@ -16,6 +17,9 @@ async def main():
     db = Database(cfg)
     initialize_credentials(cfg.codex_home)
     provider = CodexAcpProvider()
+    programs = Programs(cfg.data)
+    await programs.check()
+    provider.selection = programs.selection
     if await db.read(codex_auth_mode) == "reuse" and has_valid_host_credentials(
         cfg.codex_home
     ):

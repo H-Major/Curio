@@ -4,12 +4,12 @@ import asyncio
 import json
 import os
 import re
-import shutil
-import signal
-from contextlib import suppress
 from pathlib import Path
 
-from db import ROOT, Fault
+from codex_programs.manager import Selection
+from codex_programs.paths import allowed, isolated_env
+from codex_programs.probe import stop_process
+from db import Fault
 
 ANSI_RE = re.compile(rb"\x1b\[[0-9;]*[A-Za-z]")
 OAUTH_URL_RE = re.compile(
@@ -28,7 +28,8 @@ PORT_ERROR_MARKERS = (
 
 
 def host_codex_home() -> Path:
-    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+    return home if allowed(home) else Path.home() / ".codex"
 
 
 def host_auth_file() -> Path:
@@ -37,8 +38,13 @@ def host_auth_file() -> Path:
 
 def has_valid_host_credentials(app_home: Path | None = None) -> bool:
     path = host_auth_file()
+    if not allowed(path):
+        return False
     try:
-        if app_home is not None and path.resolve() == (app_home / "auth.json").resolve():
+        if app_home is not None and (
+            not allowed(app_home / "auth.json")
+            or path.resolve() == (app_home / "auth.json").resolve()
+        ):
             return False
         if not path.is_file():
             return False
@@ -62,28 +68,22 @@ def has_valid_host_credentials(app_home: Path | None = None) -> bool:
 def initialize_credentials(home: Path) -> None:
     """Ensure CurioTree uses an isolated Codex directory without importing CLI credentials."""
     cli_home = host_codex_home()
-    if home.is_symlink() or home.resolve() == cli_home.resolve():
+    if (
+        not allowed(home / "auth.json")
+        or home.is_symlink()
+        or (allowed(cli_home) and home.resolve() == cli_home.resolve())
+    ):
         raise RuntimeError("CurioTree requires a separate Codex login directory")
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
-def _codex_cli_command() -> list[str]:
-    # Never execute a path supplied by an HTTP client for account sign-in.
-    script = ROOT / "node_modules/@openai/codex/bin/codex.js"
-    node = shutil.which("node")
-    if script.is_file() and node:
-        return [node, str(script)]
-    binary = shutil.which("codex") or str(Path.home() / ".local/bin/codex")
-    return [binary]
+def login_command(selection: Selection) -> list[str]:
+    return [*selection.command(), "login", "-c", 'cli_auth_credentials_store="file"']
 
 
-def login_command() -> list[str]:
-    return [*_codex_cli_command(), "login", "-c", 'cli_auth_credentials_store="file"']
-
-
-def device_login_command() -> list[str]:
+def device_login_command(selection: Selection) -> list[str]:
     return [
-        *_codex_cli_command(),
+        *selection.command(),
         "login",
         "--device-auth",
         "-c",
@@ -107,13 +107,13 @@ class CodexLogin:
         except OSError:
             raise Fault("LOGOUT_FAILED", 503) from None
 
-    def start(self):
+    def start(self, selection: Selection):
         if self.task and not self.task.done():
             return
         self.url = None
         self.code = None
         self.state = "pending"
-        self.task = asyncio.create_task(self.run())
+        self.task = asyncio.create_task(self.run(selection))
 
     async def cancel(self):
         if self.task and not self.task.done():
@@ -127,9 +127,11 @@ class CodexLogin:
         proc = None
         saw_port_error = False
         try:
+            if not allowed(self.home / "auth.json"):
+                raise PermissionError
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
-                env={**os.environ, "CODEX_HOME": str(self.home)},
+                env={**isolated_env(), "CODEX_HOME": str(self.home)},
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
@@ -159,37 +161,19 @@ class CodexLogin:
             if proc and proc.returncode is None:
                 await stop_process(proc)
 
-    async def run(self):
+    async def run(self, selection: Selection):
         try:
             async with asyncio.timeout(300):
-                rc, saw_port_error = await self._run_command(login_command())
+                rc, saw_port_error = await self._run_command(login_command(selection))
                 if rc != 0 and not self.url and saw_port_error:
                     self.url = None
                     self.code = None
-                    rc, _ = await self._run_command(device_login_command())
+                    rc, _ = await self._run_command(device_login_command(selection))
                 self.state = "complete" if rc == 0 else "failed"
         except TimeoutError:
             self.state = "expired"
-        except (OSError, ValueError):
+        except (OSError, ValueError, Fault):
             self.state = "failed"
         finally:
             self.url = None
             self.code = None
-
-
-async def stop_process(proc: asyncio.subprocess.Process):
-    with suppress(ProcessLookupError):
-        if os.name == "nt":
-            killer = await asyncio.create_subprocess_exec(
-                "taskkill.exe",
-                "/PID",
-                str(proc.pid),
-                "/T",
-                "/F",
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            await killer.wait()
-        else:
-            os.killpg(proc.pid, signal.SIGKILL)
-        await proc.wait()

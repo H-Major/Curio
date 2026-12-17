@@ -45,7 +45,7 @@ if [[ "$provider" != 'codex' && "$provider" != 'fake' ]]; then
 fi
 
 export CURIOTREE_PROVIDER="$provider"
-export PATH="$root/.local/uv:$root/.local/node/bin:$PATH:$backend_dir/node_modules/.bin"
+export PATH="$root/.local/uv:$root/.local/node/bin:$PATH"
 export UV_PROJECT_ENVIRONMENT="$backend_dir/.venv"
 
 for tool in uv node setsid curl; do
@@ -66,14 +66,12 @@ read_state_file() {
     state_backend=""
     state_frontend=""
     state_backend_port=""
-    state_frontend_port=""
     state_url=""
     while IFS='=' read -r k v; do
         case "$k" in
             backend) state_backend="$v" ;;
             frontend) state_frontend="$v" ;;
             backend_port) state_backend_port="$v" ;;
-            frontend_port) state_frontend_port="$v" ;;
             url) state_url="$v" ;;
         esac
     done <"$file"
@@ -114,10 +112,6 @@ check_existing_instance() {
 }
 
 check_existing_instance
-
-if [[ "$provider" == 'codex' ]]; then
-    "$script_dir/ensure-codex-port.sh" --stage dev
-fi
 
 port_info=$(node "$frontend_dir/dev-server.mjs" --pick-ports)
 port_lines=$(printf '%s' "$port_info" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(d.addresses));console.log(d.backendPort);console.log(d.frontendPort);console.log(d.preferredBackendPort);console.log(d.preferredFrontendPort)")

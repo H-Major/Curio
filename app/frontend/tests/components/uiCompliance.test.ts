@@ -900,6 +900,7 @@ describe('accent theme color customization', () => {
       expect(child.text()).toBe('Codex');
       expect(child.isVisible()).toBe(true);
       await connection.trigger('click');
+      await flushPromises();
       expect(selected()).toEqual(['连接']);
       expect(dialog.text()).toContain('重新检测');
       expect(dialog.find('[data-testid="codex-model-settings"]').exists()).toBe(false);
@@ -928,10 +929,16 @@ describe('accent theme color customization', () => {
       await connection.trigger('click');
       expect((dialog.get(path).element as HTMLInputElement).value).toBe('/example/bin/codex');
       expect(dialog.get<HTMLInputElement>('#codex-acp-path').element.value).toBe('/example/bin/acp');
-      await dialog.findAll('button').find((b) => b.text() === '保存路径')!.trigger('click');
       await flushPromises();
-      expect(settings.globalSettings.codex_path).toBe('/example/bin/codex');
-      expect(settings.globalSettings.acp_adapter_path).toBe('/example/bin/acp');
+      await dialog.findAll('form')[0].trigger('submit');
+      await flushPromises();
+      await dialog.findAll('form')[1].trigger('submit');
+      await flushPromises();
+      const saved = await mock.api.codex({ action: 'status' });
+      expect(saved.program.manual_path).toBe('/example/bin/codex');
+      expect(saved.adapter.manual_path).toBe('/example/bin/acp');
+      expect(settings.globalSettings.codex_path).toBe('');
+      expect(settings.globalSettings.acp_adapter_path).toBe('');
       await dialog.get(path).setValue('/unsaved');
       await child.trigger('click');
       await wrapper.setProps({ open: false });
@@ -960,6 +967,7 @@ describe('accent theme color customization', () => {
       expect(dialog.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
       await dialog.findAll('button').find((b) => b.text() === '前往连接')!.trigger('click');
       expect(dialog.get('#codex-settings-tabs [aria-current="page"]').text()).toBe('连接');
+      await flushPromises();
       expect(dialog.text()).toContain('未认证');
       expect(dialog.text()).toContain('重新检测');
       expect(dialog.find('[data-testid="codex-model-settings"]').exists()).toBe(false);
@@ -1027,6 +1035,9 @@ describe('accent theme color customization', () => {
       await flushPromises();
       await nextTick();
 
+      expect(wrapper.text()).not.toContain('是否直接使用？');
+      await wrapper.get('[data-testid="codex-login-btn"]').trigger('click');
+      await flushPromises();
       expect(wrapper.text()).toContain('检测到本机已有 Codex 登录');
       expect(wrapper.text()).toContain('是否直接使用？');
       expect(wrapper.text()).toContain('如果直接使用，当本机已有的 Codex CLI 登录凭据失效时会影响 CurioTree。');
@@ -1066,13 +1077,16 @@ describe('accent theme color customization', () => {
       await flushPromises();
       await nextTick();
 
+      expect(wrapper2.text()).not.toContain('是否直接使用？');
+      await wrapper2.get('[data-testid="codex-login-btn"]').trigger('click');
+      await flushPromises();
       const declineBtn = wrapper2.findAll('button').find((b) => b.text().includes('否，新建凭据'));
       expect(declineBtn).toBeDefined();
       await declineBtn!.trigger('click');
       await flushPromises();
 
       expect(startedLogin).toBe(1);
-      expect(store2.reusePromptHandled).toBe(true);
+      expect(wrapper2.text()).not.toContain('检测到本机已有 Codex 登录');
       wrapper2.unmount();
     } finally {
       setTransportForTest(null);

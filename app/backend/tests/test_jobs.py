@@ -152,12 +152,13 @@ async def test_queue_freeze_and_running_cancel(tmp_path):
     await db.engine.dispose()
 
 
-async def test_quota_refresh_coalesces_and_preserves_valid_meters():
+async def test_quota_refresh_coalesces_and_preserves_valid_meters(verified_programs):
     from unittest.mock import AsyncMock
 
     from codex import CodexAcpProvider
 
     provider = CodexAcpProvider()
+    provider.selection = verified_programs
     events = []
     provider.on_quota = lambda pool, h, w: events.append((pool, h, w))
     meters = [

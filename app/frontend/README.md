@@ -35,7 +35,7 @@ VITE_USE_MOCK=false pnpm dev
 
 ## Codex 设置
 
-「设置 → Harness 设置 → Codex」默认展开为[连接](src/components/modals/CodexConnectionSettings.vue)和[模型](src/components/modals/CodexModelSettings.vue)。前者管理登录、检测和程序路径，后者管理默认组合及模型展示范围。「模型与搜索」中的快捷入口直接打开模型页。
+「设置 → Harness 设置 → Codex」默认展开为[连接](src/components/modals/CodexConnectionSettings.vue)和[模型](src/components/modals/CodexModelSettings.vue)。前者通过[本机接口](src/types/codex.ts)管理已验证程序、ACP 连接组件和登录。程序路径仅保存在当前本机表单与后端本机偏好中。[连接页](src/composables/useCodexConnection.ts)只在可见时查询状态，[下载进度](src/components/modals/CodexInstall.vue)按实际字节更新。后者管理默认组合及模型展示范围。「模型与搜索」中的快捷入口直接打开模型页。没有可用服务时，空白会话提供两个连接入口。参见[专项测试](tests/components/codexConnection.test.ts)。
 
 ## OpenCode 设置
 

@@ -6,15 +6,13 @@ root=$(cd -- "$script_dir/../.." && pwd)
 cd -- "$root"
 
 use_cn=${CURIOTREE_CN_MIRROR:-0}
-fix_windows_port=${CURIOTREE_FIX_WINDOWS_PORT:-0}
 for arg in "$@"; do
     case "$arg" in
         --cn) use_cn=1 ;;
-        --fix-windows-port) fix_windows_port=1 ;;
+        --fix-windows-port) echo "已改为登录时自动处理端口冲突，无需调整 Windows 网络。" ;;
         -h|--help)
-            echo "用法: $0 [--cn] [--fix-windows-port]"
+            echo "用法: $0 [--cn]"
             echo "  --cn                使用中国大陆镜像源加速下载（也可直接运行 ./scripts/linux/setup-cn.sh）"
-            echo "  --fix-windows-port  WSL 下若 1455 端口被 Windows 占用，直接弹窗提权调整动态端口范围"
             exit 0 ;;
         *)
             echo "未知参数: $arg" >&2
@@ -80,7 +78,7 @@ install_archive() {
         return 1
     fi
     echo "  -> 解压安装 $name 到 $tools/$name"
-    rm -rf -- "$tmp/$name" "$tools/$name"
+    rm -rf -- "${tmp:?}/${name:?}" "${tools:?}/${name:?}"
     mkdir "$tmp/$name"
     tar -xzf "$tmp/archive.tar.gz" --strip-components=1 -C "$tmp/$name"
     mv -T "$tmp/$name" "$tools/$name"
@@ -114,8 +112,8 @@ hash -r
 npm_extra_flags=()
 pnpm_extra_flags=()
 if [[ -n "${npm_config_registry:-}" ]]; then
-    npm_extra_flags+=(--registry="$npm_config_registry")
-    pnpm_extra_flags+=(--registry="$npm_config_registry")
+    npm_extra_flags+=("--registry=$npm_config_registry")
+    pnpm_extra_flags+=("--registry=$npm_config_registry")
 fi
 
 pnpm_spec=$(node -p 'require("./app/frontend/package.json").packageManager')
@@ -167,24 +165,8 @@ echo '  -> 执行 pnpm install...'
 pnpm --dir app/frontend install --frozen-lockfile "${pnpm_extra_flags[@]}"
 echo "  -> Vite 就绪: $(app/frontend/node_modules/.bin/vite --version)"
 
-echo '[4/4] 安装并校验 Codex ACP'
-adapter=app/backend/node_modules/@agentclientprotocol/codex-acp
-if [[ ! -x app/backend/node_modules/.bin/codex-acp || ! -x app/backend/node_modules/.bin/codex ]] ||
-    [[ $(node -p "require('./$adapter/package.json').version" 2>/dev/null || true) != 2.14.1 ]]; then
-    echo '  -> 安装 @agentclientprotocol/codex-acp@2.14.1...'
-    npm install --prefix app/backend --no-save --no-package-lock --no-audit --no-fund "${npm_extra_flags[@]}" @agentclientprotocol/codex-acp@2.14.1
-else
-    echo '  -> Codex ACP 2.14.1 已就绪，跳过安装'
-fi
-echo '  -> 校验 codex-acp 与 codex CLI 可执行状态...'
-test -x app/backend/node_modules/.bin/codex-acp
-node --check "$adapter/dist/index.js"
-app/backend/node_modules/.bin/codex --version
-
-echo '[5/5] 检查并尝试释放 Codex 回调端口 1455'
-if [[ "$fix_windows_port" == 1 ]]; then
-    "$script_dir/ensure-codex-port.sh" --stage setup --force
-else
-    "$script_dir/ensure-codex-port.sh" --stage setup
+echo '[4/4] 准备 Codex 连接组件（不安装 Codex 或 OpenCode CLI）'
+if ! (cd app/backend && uv run --no-sync python src/prepare_codex.py); then
+    echo '  -> 暂时无法准备连接组件，仍可正常启动。稍后可在 Codex 连接页重试。' >&2
 fi
 echo '配置完成。运行 ./scripts/linux/dev.sh 启动服务，或双击 ./scripts/linux/open-curiotree.sh 直接打开 Web App。'

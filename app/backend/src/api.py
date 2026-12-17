@@ -35,6 +35,8 @@ from attachments import (
     sniff_and_validate,
 )
 from codex import CodexAcpProvider, auth_revision
+from codex_programs import routes as program_routes
+from codex_programs.manager import Programs
 from commands import recover
 from db import (
     ROOT,
@@ -53,7 +55,13 @@ from login import (
     host_auth_file,
     initialize_credentials,
 )
-from maintenance import Backups, codex_auth_mode, preferences
+from maintenance import (
+    PROGRAM_PATHS,
+    Backups,
+    codex_auth_mode,
+    preferences,
+    remove_program_paths,
+)
 from opencode import routes as opencode_routes
 from opencode.provider import OpenCodeAcpProvider
 from providers import FakeAgentProvider
@@ -122,6 +130,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     }
     origins = {"http://" + host for host in hosts}
     local_origins = origins.copy()
+    programs = Programs(cfg.data)
     login = CodexLogin(cfg.codex_home)
     if isinstance(provider, CodexAcpProvider):
         provider.app_auth_file = login.home / "auth.json"
@@ -154,9 +163,27 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
     sandbox.on_change = sandbox_changed
 
+    def use_programs():
+        if not isinstance(provider, CodexAcpProvider):
+            return
+        provider.selection = programs.selection
+        provider.program_problem = None
+        if programs.load_error:
+            provider.program_problem = "请检查本机 Codex 设置与独立登录目录，修复后重启服务。"
+        elif programs.candidates:
+            provider.program_problem = "已选的 Codex 路径失效，请在连接页确认替代程序。"
+        elif not programs.selection.cli:
+            provider.program_problem = (
+                "未找到可用的 Codex，请在连接页指定本机程序或按需安装。"
+            )
+        elif not programs.selection.adapter:
+            provider.program_problem = "请在连接页准备 Codex 连接组件（codex-acp）。"
+
     def sync_provider_auth_file(mode: str) -> str:
         if isinstance(provider, CodexAcpProvider):
-            if mode == "reuse" and has_valid_host_credentials(login.home):
+            if mode == "reuse" and (
+                not programs.selection.valid() or has_valid_host_credentials(login.home)
+            ):
                 provider.auth_file = host_auth_file()
                 return "reuse"
             provider.auth_file = login.home / "auth.json"
@@ -167,13 +194,17 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     ) -> tuple[tuple[int, int, int] | None, str, str]:
         return (
             auth_revision(host_auth_file()),
-            str(prefs.get("codex_path", "")),
-            str(prefs.get("acp_adapter_path", "")),
+            str(programs.revision),
+            str(host_auth_file()),
         )
 
     async def refresh_host_probe(prefs: dict, *, force: bool = False) -> bool:
         nonlocal host_probe_cache
-        if not isinstance(provider, CodexAcpProvider):
+        if (
+            not isinstance(provider, CodexAcpProvider)
+            or not programs.selection.valid()
+            or remote_request.get()
+        ):
             return False
         if not has_valid_host_credentials(login.home):
             host_probe_cache = None
@@ -204,6 +235,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         await asyncio.to_thread(migrate, cfg.path)
         jobs.stopping = False
         await db.read(lifecycle.validate)
+        if isinstance(provider, CodexAcpProvider):
+            await db.call(remove_program_paths, programs)
         prefs = await db.call(recover)
         await lifecycle.sweep(jobs)
         exports.mkdir(mode=0o700, exist_ok=True)
@@ -213,7 +246,13 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         lan_access_enabled = bool(prefs.get("lan_access_enabled", True))
         await store.startup_sweep(db)
         if isinstance(provider, CodexAcpProvider):
-            initialize_credentials(login.home)
+            try:
+                initialize_credentials(login.home)
+            except (OSError, RuntimeError):
+                # A conflicting or inaccessible login directory blocks only Codex.
+                programs.block()
+            await programs.check()
+            use_programs()
             saved_mode = await db.read(codex_auth_mode)
             current_auth_mode = sync_provider_auth_file(saved_mode)
             if saved_mode == "reuse" and current_auth_mode != "reuse":
@@ -225,7 +264,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if isinstance(provider, CodexAcpProvider):
             if (
                 current_auth_mode == "reuse"
-                and provider.caps.get("auth_status") != "authenticated"
+                and programs.selection.valid()
+                and provider.caps.get("auth_status") == "unauthenticated"
             ):
                 host_probe_cache = (*current_host_probe_key(prefs), False)
                 current_auth_mode = await db.call(codex_auth_mode, "app")
@@ -253,6 +293,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                     if (
                         isinstance(provider, CodexAcpProvider)
                         and login.state != "pending"
+                        and not remote_only
                     ):
                         await jobs.maintain_credentials()
                     token = remote_request.set(remote_only)
@@ -276,6 +317,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         quota = asyncio.create_task(refresh_quota())
         reaper = asyncio.create_task(expire_uploads())
         sandbox_monitor = asyncio.create_task(security_page.watch())
+        program_monitor = asyncio.create_task(connection_page.watch())
         try:
             yield
         finally:
@@ -285,9 +327,17 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             quota.cancel()
             reaper.cancel()
             sandbox_monitor.cancel()
+            program_monitor.cancel()
             await asyncio.gather(
-                scanner, flush, quota, reaper, sandbox_monitor, return_exceptions=True
+                scanner,
+                flush,
+                quota,
+                reaper,
+                sandbox_monitor,
+                program_monitor,
+                return_exceptions=True,
             )
+            await connection_page.close()
             await security_page.close()
             await jobs.stop()
             await broker.close()
@@ -845,6 +895,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     @router.patch("/settings", response_model=c.GlobalSettings)
     async def patch(body: c.Patch, request: Request):
         patch_data = body.model_dump(exclude_unset=True)
+        require(
+            not set(PROGRAM_PATHS).intersection(patch_data), "PERMISSION_DENIED", 403
+        )
         if "lan_access_enabled" in patch_data or "opencode" in patch_data.get(
             "harness_preferences", {}
         ):
@@ -852,14 +905,6 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
         def update(d):
             model_settings.update_models(jobs, preferences(d), patch_data)
-            for key in ("codex_path", "acp_adapter_path"):
-                if patch_data.get(key):
-                    require(
-                        Path(patch_data[key]).is_absolute()
-                        and "\x00" not in patch_data[key],
-                        "PERMISSION_DENIED",
-                        403,
-                    )
             return preferences(d, patch_data)
 
         result = await db.call(update)
@@ -874,8 +919,11 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
     def capabilities_payload():
         host_available = False
+        remote = remote_request.get()
         if (
-            isinstance(provider, CodexAcpProvider)
+            not remote
+            and programs.selection.valid()
+            and isinstance(provider, CodexAcpProvider)
             and provider.caps.get("auth_status") != "authenticated"
             and has_valid_host_credentials(login.home)
             and host_probe_cache is not None
@@ -885,7 +933,14 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         harnesses = []
         for h, adapter in jobs.providers.items():
             caps = dict(adapter.caps, harness_id=h)
-            if h == "opencode" and remote_request.get():
+            if h == "codex" and remote:
+                caps.update(
+                    auth_account=None,
+                    supports_logout=False,
+                    host_login_available=False,
+                    auth_mode="app",
+                )
+            if h == "opencode" and remote:
                 allowed = lan_access_enabled and (
                     not isinstance(oc, OpenCodeAcpProvider) or oc.target.lan_allowed
                 )
@@ -900,18 +955,22 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 ]
             harnesses.append(caps)
         return {
-            **provider.caps,
+            **next(
+                caps for caps in harnesses if caps["harness_id"] == provider.harness_id
+            ),
             "harness_id": provider.harness_id,
             "harnesses": harnesses,
             "lan_urls": lan_urls,
-            "auth_mode": current_auth_mode,
+            "auth_mode": "app" if remote else current_auth_mode,
             "host_login_available": host_available,
         }
 
     @router.get("/capabilities", response_model=c.CapabilitiesResponse)
     async def capabilities():
         if (
-            isinstance(provider, CodexAcpProvider)
+            not remote_request.get()
+            and programs.selection.valid()
+            and isinstance(provider, CodexAcpProvider)
             and provider.caps.get("auth_status") != "authenticated"
         ):
             if not has_valid_host_credentials(login.home):
@@ -934,15 +993,17 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
     @router.post("/connection/login/{action}", response_model=c.LoginStatus)
     async def sign_in(action: str, request: Request, response: Response):
-        require_local_codex(request)
+        codex = require_local_codex(request)
         response.headers["Cache-Control"] = "no-store"
         if action == "start":
-            require(provider.caps["auth_status"] != "authenticated", "BRANCH_BUSY")
-            nonlocal current_auth_mode
-            if isinstance(provider, CodexAcpProvider):
+            async with jobs.gate:
+                require_idle()
+                require(programs.selection.valid(), "CODEX_UNREACHABLE", 503)
+                require(provider.caps["auth_status"] != "authenticated", "BRANCH_BUSY")
+                nonlocal current_auth_mode
                 current_auth_mode = await db.call(codex_auth_mode, "app")
-                provider.auth_file = login.home / "auth.json"
-            login.start()
+                codex.auth_file = login.home / "auth.json"
+                login.start(programs.selection)
         elif action == "cancel":
             await login.cancel()
         else:
@@ -983,7 +1044,11 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         async with jobs.gate:
             require(login.state != "pending", "BRANCH_BUSY")
             require_idle()
-            require(has_valid_host_credentials(login.home), "CODEX_UNREACHABLE", 503)
+            require(
+                programs.selection.valid() and has_valid_host_credentials(login.home),
+                "CODEX_UNREACHABLE",
+                503,
+            )
             nonlocal current_auth_mode, host_probe_cache
             codex.auth_file = host_auth_file()
             prefs = await settings()
@@ -1027,43 +1092,59 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             await refresh_host_probe(await settings(), force=True)
             return capabilities_payload()
 
+    async def reconcile_programs():
+        """Called under the scheduler gate after validation, never during download."""
+        nonlocal current_auth_mode, host_probe_cache
+        if not isinstance(provider, CodexAcpProvider):
+            return
+        prefs = await settings()
+        host_probe_cache = None
+        use_programs()
+        saved_mode = await db.read(codex_auth_mode)
+        current_auth_mode = sync_provider_auth_file(saved_mode)
+        if saved_mode == "reuse" and current_auth_mode != "reuse":
+            await db.call(codex_auth_mode, "app")
+        if provider.needs_restart(prefs):
+            await invalidate_sessions()
+        await probe(provider, prefs)
+        if (
+            programs.selection.valid()
+            and provider.caps.get("auth_status") == "unauthenticated"
+        ):
+            if current_auth_mode == "reuse":
+                host_probe_cache = (*current_host_probe_key(prefs), False)
+                current_auth_mode = await db.call(codex_auth_mode, "app")
+                provider.auth_file = login.home / "auth.json"
+                provider.caps["connection_message"] = (
+                    "本机已有 Codex 登录已失效，请新建独立凭据或重新登录。"
+                )
+            else:
+                await refresh_host_probe(prefs, force=True)
+        capabilities_changed()
+
+    connection_page = program_routes.register(
+        router, programs, jobs, login, local_management, reconcile_programs
+    )
+    app.state.codex_connection = connection_page
+
     @router.post("/connection/check", response_model=c.CapabilitiesResponse)
-    async def check():
+    async def check(request: Request):
         async with jobs.gate:
-            prefs = await settings()
-            nonlocal current_auth_mode, host_probe_cache
-            host_probe_cache = None
             if isinstance(provider, CodexAcpProvider):
-                saved_mode = await db.read(codex_auth_mode)
-                current_auth_mode = sync_provider_auth_file(saved_mode)
-                if saved_mode == "reuse" and current_auth_mode != "reuse":
-                    await db.call(codex_auth_mode, "app")
-                if provider.rotation_due():
-                    require_idle()
-                if provider.needs_restart(prefs):
-                    require_idle()
-                    await invalidate_sessions()
+                require_local_codex(request)
+                connection_page.require_idle()
+                await programs.check()
+                await reconcile_programs()
+            else:
+                await probe(provider, await settings())
+            prefs = await settings()
             await asyncio.gather(
-                probe(provider, prefs),
                 *(
                     probe(p, prefs)
                     for p in adapters
                     if p is not oc and not jobs.busy(p.harness_id)
-                ),
+                )
             )
-            if isinstance(provider, CodexAcpProvider):
-                if (
-                    current_auth_mode == "reuse"
-                    and provider.caps.get("auth_status") != "authenticated"
-                ):
-                    host_probe_cache = (*current_host_probe_key(prefs), False)
-                    current_auth_mode = await db.call(codex_auth_mode, "app")
-                    provider.auth_file = login.home / "auth.json"
-                    provider.caps["connection_message"] = (
-                        "本机已有 Codex 登录已失效，请新建独立凭据或重新登录。"
-                    )
-                elif provider.caps.get("auth_status") != "authenticated":
-                    await refresh_host_probe(prefs, force=True)
             return capabilities_payload()
 
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)
@@ -1149,6 +1230,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 )
                 host_probe_cache = None
                 if isinstance(provider, CodexAcpProvider):
+                    await programs.check()
+                    use_programs()
                     saved_mode = await db.read(codex_auth_mode)
                     current_auth_mode = sync_provider_auth_file(saved_mode)
                     if saved_mode == "reuse" and current_auth_mode != "reuse":

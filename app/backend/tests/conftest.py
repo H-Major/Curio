@@ -1,0 +1,24 @@
+"""Credential/ACP protocol tests use stable files, never the developer's CLI."""
+
+import pytest
+
+from codex_programs.discovery import Program
+from codex_programs.manager import Programs, Selection
+from codex_programs.paths import fingerprint
+
+
+@pytest.fixture
+def verified_programs(tmp_path, monkeypatch):
+    def component(name):
+        file = tmp_path / ("sample-" + name)
+        file.write_bytes(b"stub")
+        file.chmod(0o700)
+        return Program(file, file.resolve(), "path", "1.2.3", fingerprint(file))
+
+    pair = Selection(component("cli"), component("adapter"))
+
+    async def check(self):
+        self.selection = pair
+
+    monkeypatch.setattr(Programs, "check", check)
+    return pair

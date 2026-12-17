@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
+import type { CodexCommand } from '@/types/codex';
 import type { OpenCodeCommand } from '@/types/opencode';
 import type { SandboxCommand } from '@/types/sandbox';
 import { ApiError } from '@/api/errors';
@@ -39,6 +40,11 @@ export function listLocalOpenCodeProviders() {
 // 认证命令含一次性凭据，在状态层直接发送，避免 Pinia action 记录参数。
 export function manageOpenCode(command: OpenCodeCommand) {
   return getApiClient().opencode(command);
+}
+
+// Keep local paths and candidate IDs out of global settings, state snapshots and backups.
+export function manageCodex(command: CodexCommand) {
+  return getApiClient().codex(command);
 }
 
 export function manageSandbox(command: SandboxCommand) {
@@ -321,6 +327,17 @@ export const useSettingsStore = defineStore('settings', () => {
       return cap?.available && (!cap.supports_effort || cap.efforts.some((e) => e.value === effort));
     }),
   );
+  const askableHarnessIds = computed(() =>
+    configuredHarnessIds.value.filter((id) => {
+      const caps = harness(id);
+      // OpenCode reports credentials per provider and may have a free connection.
+      return (
+        caps?.connection_status === 'connected' &&
+        (id !== 'codex' || caps.auth_status === 'authenticated') &&
+        modelsFor(id).some((model) => model.available)
+      );
+    }),
+  );
   function harness(id?: string | null) {
     if (!id || id === activeHarnessId.value) return capabilities.value;
     return capabilities.value?.harnesses?.find((h) => h.harness_id === id) ?? null;
@@ -573,13 +590,6 @@ export const useSettingsStore = defineStore('settings', () => {
     return patchGlobalSettings({ lan_access_enabled: enabled });
   }
 
-  async function updateProgramPaths(codexPath: string, acpAdapterPath: string): Promise<GlobalSettings> {
-    return patchGlobalSettings({
-      codex_path: codexPath.trim(),
-      acp_adapter_path: acpAdapterPath.trim(),
-    });
-  }
-
   async function resetGlobalSettingsToDefault(): Promise<GlobalSettings> {
     const defaultModel = capabilities.value?.default_model ?? null;
     const defaultEffort = capabilities.value?.default_effort ?? null;
@@ -596,7 +606,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const loginCode = ref<string | null>(null);
   const loginMessage = ref('');
   const reusingHostLogin = ref(false);
-  const reusePromptHandled = ref(false);
   let loginAttempt = 0;
 
   const signingOut = ref(false);
@@ -607,7 +616,6 @@ export const useSettingsStore = defineStore('settings', () => {
     try {
       capabilities.value = await getApiClient().logoutCodex();
       loginMessage.value = '';
-      reusePromptHandled.value = true;
       useUsageStore().resetAll();
       pushToast('已退出 Codex', { variant: 'success' });
     } catch (err) {
@@ -620,17 +628,12 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  function dismissReusePrompt() {
-    reusePromptHandled.value = true;
-  }
-
   async function reuseHostCodexLogin(): Promise<CapabilitiesResponse | null> {
     if (reusingHostLogin.value || loginPending.value || signingOut.value || isCheckingConnection.value) {
       return capabilities.value;
     }
     reusingHostLogin.value = true;
     loginMessage.value = '';
-    reusePromptHandled.value = true;
     try {
       const res = await getApiClient().reuseHostLogin();
       capabilities.value = res;
@@ -666,7 +669,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function startLogin() {
     if (loginPending.value || isCheckingConnection.value || reusingHostLogin.value) return;
-    reusePromptHandled.value = true;
     loginPending.value = true;
     loginMessage.value = '';
     const attempt = ++loginAttempt;
@@ -721,7 +723,10 @@ export const useSettingsStore = defineStore('settings', () => {
   async function refreshCapabilities(): Promise<CapabilitiesResponse> {
     const revision = ++refreshRevision;
     const res = await getApiClient().getCapabilities();
-    if (revision === refreshRevision) capabilities.value = res;
+    if (revision === refreshRevision) {
+      capabilities.value = res;
+      prefillDefault();
+    }
     return res;
   }
 
@@ -798,8 +803,6 @@ export const useSettingsStore = defineStore('settings', () => {
     loginUrl,
     loginCode,
     reusingHostLogin,
-    reusePromptHandled,
-    dismissReusePrompt,
     reuseHostCodexLogin,
     startLogin,
     cancelLogin,
@@ -810,6 +813,7 @@ export const useSettingsStore = defineStore('settings', () => {
     activeHarnessId,
     configuredHarnessIds,
     availableHarnessIds,
+    askableHarnessIds,
     refreshCapabilities,
     harness,
     defaultsFor,
@@ -854,7 +858,6 @@ export const useSettingsStore = defineStore('settings', () => {
     setSearchEnabled,
     setResponseVerbosity,
     setLanAccessEnabled,
-    updateProgramPaths,
     resetGlobalSettingsToDefault,
     recheckConnection,
     loadBackups,

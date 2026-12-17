@@ -39,8 +39,9 @@ def test_snapshot_and_due(tmp_path, monkeypatch):
     assert not credentials.refresh_due(source, force=True)
 
 
-async def test_cli_refresh_persists_once(tmp_path, monkeypatch):
+async def test_cli_refresh_persists_once(tmp_path, monkeypatch, verified_programs):
     provider = codex.CodexAcpProvider()
+    provider.selection = verified_programs
     path = tmp_path / "auth.json"
     provider.app_auth_file = provider.auth_file = path
     write_auth(path)
@@ -63,7 +64,7 @@ for method in ['initialize','account/read']:
     print(json.dumps({'id':req['id'],'result':{}}),flush=True)
 """
     monkeypatch.setattr(
-        credentials, "_codex_cli_command", lambda: [sys.executable, "-c", script]
+        type(verified_programs), "command", lambda self: [sys.executable, "-c", script]
     )
     assert all(await asyncio.gather(*(provider.rotate(revision) for _ in range(3))))
     assert (tmp_path / "calls").read_text() == "1"
@@ -71,8 +72,11 @@ for method in ['initialize','account/read']:
     assert not await provider.rotate(credentials.auth_revision(path), force=True)
 
 
-async def test_unauthorized_recovers_with_new_snapshot(tmp_path, monkeypatch):
+async def test_unauthorized_recovers_with_new_snapshot(
+    tmp_path, monkeypatch, verified_programs
+):
     provider = codex.CodexAcpProvider()
+    provider.selection = verified_programs
     path = tmp_path / "auth.json"
     provider.app_auth_file = provider.auth_file = path
     write_auth(path, last=datetime.now(UTC).isoformat())
@@ -90,7 +94,8 @@ async def test_unauthorized_recovers_with_new_snapshot(tmp_path, monkeypatch):
             raise RuntimeError("workspace routing discovery unauthorized (401)")
         return SimpleNamespace(session_id="ok", model_dump=lambda **_: {})
 
-    async def rotate(home):
+    async def rotate(home, selection):
+        assert selection is verified_programs
         write_auth(home / "auth.json", "updated", datetime.now(UTC).isoformat())
 
     async def close(self):
@@ -105,8 +110,11 @@ async def test_unauthorized_recovers_with_new_snapshot(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("host", [True, False])
-async def test_rejected_login_preserves_credentials(tmp_path, monkeypatch, host):
+async def test_rejected_login_preserves_credentials(
+    tmp_path, monkeypatch, verified_programs, host
+):
     provider = codex.CodexAcpProvider()
+    provider.selection = verified_programs
     path = tmp_path / "auth.json"
     provider.auth_file = path
     if not host:
@@ -115,7 +123,8 @@ async def test_rejected_login_preserves_credentials(tmp_path, monkeypatch, host)
     original = path.read_bytes()
     calls = []
 
-    async def failed(home):
+    async def failed(home, selection):
+        assert selection is verified_programs
         calls.append(home)
         raise TimeoutError
 
@@ -134,7 +143,6 @@ async def test_rejected_login_preserves_credentials(tmp_path, monkeypatch, host)
         )
 
     monkeypatch.setattr(codex, "refresh_account", failed)
-    monkeypatch.setattr(codex, "adapter_path", lambda prefs: "adapter")
     monkeypatch.setattr(provider, "client", client)
     caps = await provider.check({"search_enabled": False})
     assert caps["auth_status"] == "unauthenticated"
@@ -142,8 +150,11 @@ async def test_rejected_login_preserves_credentials(tmp_path, monkeypatch, host)
     assert path.read_bytes() == original
 
 
-async def test_refresh_after_dispatch_never_replays(tmp_path, monkeypatch):
+async def test_refresh_after_dispatch_never_replays(
+    tmp_path, monkeypatch, verified_programs
+):
     provider = codex.CodexAcpProvider()
+    provider.selection = verified_programs
     path = tmp_path / "auth.json"
     provider.app_auth_file = provider.auth_file = path
     write_auth(path)
@@ -157,7 +168,8 @@ async def test_refresh_after_dispatch_never_replays(tmp_path, monkeypatch):
         calls.append("sent")
         raise RuntimeError("401 unauthorized")
 
-    async def rotate(home):
+    async def rotate(home, selection):
+        assert selection is verified_programs
         write_auth(home / "auth.json", "rotated")
 
     client = codex.Client(False, provider)
@@ -175,14 +187,18 @@ async def test_refresh_after_dispatch_never_replays(tmp_path, monkeypatch):
     assert "rotated" in path.read_text()
 
 
-async def test_timeout_backoff_retries_fresh_but_rejected_token(tmp_path, monkeypatch):
+async def test_timeout_backoff_retries_fresh_but_rejected_token(
+    tmp_path, monkeypatch, verified_programs
+):
     provider = codex.CodexAcpProvider()
+    provider.selection = verified_programs
     path = tmp_path / "auth.json"
     provider.auth_file = provider.app_auth_file = path
     write_auth(path, last=datetime.now(UTC).isoformat())
     revision = credentials.auth_revision(path)
 
-    async def timeout(home):
+    async def timeout(home, selection):
+        assert selection is verified_programs
         raise TimeoutError
 
     monkeypatch.setattr(codex, "refresh_account", timeout)

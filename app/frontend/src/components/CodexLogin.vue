@@ -1,44 +1,22 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref } from 'vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import { Copy, LogIn, LogOut } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useSettingsStore } from '@/stores';
 import { pushToast } from '@/lib/toast';
+import { localClient } from '@/composables/useConnectionSettings';
 
-const props = defineProps<{ inSettings?: boolean }>();
+defineProps<{ inSettings?: boolean }>();
 const confirmLogout = ref(false);
 const showReusePrompt = ref(false);
 const settings = useSettingsStore();
-const local = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+const local = localClient();
 
-watch(
-  () => [
-    props.inSettings,
-    local,
-    settings.isInitialized,
-    settings.capabilities?.auth_status,
-    settings.capabilities?.host_login_available,
-    settings.loginPending,
-    settings.reusePromptHandled,
-  ],
-  ([inSettingsVal, isLocal, initialized, authStatus, hostAvail, pending, handled]) => {
-    if (
-      !inSettingsVal &&
-      isLocal &&
-      initialized &&
-      authStatus === 'unauthenticated' &&
-      hostAvail &&
-      !pending &&
-      !handled
-    ) {
-      showReusePrompt.value = true;
-    } else if (authStatus === 'authenticated') {
-      showReusePrompt.value = false;
-    }
-  },
-  { immediate: true },
-);
+function signIn() {
+  if (settings.capabilities?.host_login_available) showReusePrompt.value = true;
+  else void settings.startLogin();
+}
 
 async function confirmReuse() {
   await settings.reuseHostCodexLogin();
@@ -47,15 +25,7 @@ async function confirmReuse() {
 
 async function declineReuseAndCreateNew() {
   showReusePrompt.value = false;
-  settings.dismissReusePrompt();
   await settings.startLogin();
-}
-
-function handlePromptOpenChange(open: boolean) {
-  showReusePrompt.value = open;
-  if (!open) {
-    settings.dismissReusePrompt();
-  }
 }
 
 async function signOut() {
@@ -106,7 +76,7 @@ function copyCodeAndOpen() {
     role="status"
   >
     <template v-if="!local">
-      请在启动服务的电脑上打开 Local 地址登录 Codex，再点重新检测。
+      请在运行 CurioTree 的电脑上登录 Codex。
     </template>
     <template v-else-if="settings.loginPending">
       <span v-if="settings.isCheckingConnection">正在连接 Codex…</span>
@@ -138,44 +108,24 @@ function copyCodeAndOpen() {
         <Button variant="ghost" size="xs" @click="settings.cancelLogin">取消</Button>
       </template>
     </template>
-    <template v-else-if="settings.capabilities?.host_login_available">
-      <span>{{ settings.loginMessage || (inSettings ? '检测到本机已有 Codex 登录' : '检测到本机已有 Codex 登录，可直接使用或新建独立凭据。') }}</span>
-      <Button
-        data-testid="codex-reuse-btn"
-        :size="inSettings ? 'xs' : 'sm'"
-        :disabled="settings.isCheckingConnection || settings.reusingHostLogin"
-        @click="settings.reuseHostCodexLogin"
-      >
-        {{ settings.reusingHostLogin ? '验证中…' : '直接使用本机登录' }}
-      </Button>
-      <Button
-        data-testid="codex-login-btn"
-        variant="outline"
-        :size="inSettings ? 'xs' : 'sm'"
-        :disabled="settings.isCheckingConnection || settings.reusingHostLogin"
-        @click="settings.startLogin"
-      >
-        <LogIn :size="15" />新建独立登录
-      </Button>
-    </template>
     <template v-else>
       {{ settings.loginMessage || (inSettings ? '' : '登录 Codex 后即可开始提问。') }}
       <Button
         data-testid="codex-login-btn"
         :size="inSettings ? 'xs' : 'sm'"
         :disabled="settings.isCheckingConnection || settings.reusingHostLogin"
-        @click="settings.startLogin"
+        @click="signIn"
       >
         <LogIn :size="15" />{{ inSettings ? '登录' : '登录 Codex' }}
       </Button>
     </template>
-    <Button v-if="!inSettings && !settings.loginPending" variant="ghost" size="xs" :disabled="settings.isCheckingConnection || settings.reusingHostLogin" @click="recheck">
+    <Button v-if="local && !inSettings && !settings.loginPending" variant="ghost" size="xs" :disabled="settings.isCheckingConnection || settings.reusingHostLogin" @click="recheck">
       {{ settings.isCheckingConnection ? '检测中…' : '重新检测' }}
     </Button>
 
     <ConfirmDialog
-      v-if="!inSettings"
-      :open="showReusePrompt"
+      v-if="local"
+      v-model:open="showReusePrompt"
       title="检测到本机已有 Codex 登录"
       description="检测到当前电脑上已有可用的 Codex CLI 登录凭据，是否直接使用？"
       detail="如果直接使用，当本机已有的 Codex CLI 登录凭据失效时会影响 CurioTree。"
@@ -183,7 +133,6 @@ function copyCodeAndOpen() {
       cancel-label="否，新建凭据"
       :danger="false"
       :loading="settings.reusingHostLogin"
-      @update:open="handlePromptOpenChange"
       @confirm="confirmReuse"
       @cancel="declineReuseAndCreateNew"
     />

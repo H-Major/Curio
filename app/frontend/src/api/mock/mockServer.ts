@@ -1,3 +1,4 @@
+import { codexMock } from './codex';
 import { sandboxMock } from './sandbox';
 import { mockCapabilities, mockLocalProviders, mockOpenCode, openCodeCaps, validateMockPreferences } from './opencode';
 import {
@@ -2582,6 +2583,7 @@ export class MockCurioServer {
       },
 
       patchSettings: async (req: PatchGlobalSettingsRequest): Promise<GlobalSettings> => {
+        if ('codex_path' in req || 'acp_adapter_path' in req) failure('PERMISSION_DENIED');
         const next: GlobalSettings = JSON.parse(JSON.stringify({
           ...this.state.settings,
           ...req,
@@ -2636,6 +2638,7 @@ export class MockCurioServer {
       },
 
       localOpenCodeProviders: async () => mockLocalProviders(this.state),
+      codex: codexMock(),
       sandbox: sandboxMock(),
       opencode: async (cmd) => {
         const result = mockOpenCode(this.state, cmd);
@@ -2661,15 +2664,11 @@ export class MockCurioServer {
         return mockCapabilities(this.state);
       },
       checkConnection: async (): Promise<CapabilitiesResponse> => {
-        const codexPath = this.state.settings.codex_path.trim();
-        const unreachable = codexPath.includes('invalid') || codexPath.includes('missing');
         this.state.capabilities = {
           ...this.state.capabilities,
-          connection_status: unreachable ? 'disconnected' : 'connected',
-          connection_message: unreachable
-            ? '未在指定路径找到可执行的 Codex 程序，请核对路径设置。'
-            : '本地 Codex ACP 适配器检测通过，可正常收发问答与受控搜索。',
-          auth_status: unreachable ? 'unauthenticated' : 'authenticated',
+          connection_status: 'connected',
+          connection_message: '本地 Codex ACP 适配器检测通过，可正常收发问答与受控搜索。',
+          auth_status: 'authenticated',
           checked_at: nowIso(),
         };
         this.saveState();

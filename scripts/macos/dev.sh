@@ -46,7 +46,7 @@ if [ "$provider" != 'codex' ] && [ "$provider" != 'fake' ]; then
 fi
 
 export CURIOTREE_PROVIDER="$provider"
-export PATH="$tools/uv:$tools/node/bin:$PATH:$backend_dir/node_modules/.bin"
+export PATH="$tools/uv:$tools/node/bin:$PATH"
 export UV_PROJECT_ENVIRONMENT="$backend_dir/.venv"
 
 for tool in uv node curl; do
@@ -73,14 +73,12 @@ read_state_file() {
     state_backend=""
     state_frontend=""
     state_backend_port=""
-    state_frontend_port=""
     state_url=""
     while IFS='=' read -r k v; do
         case "$k" in
             backend) state_backend="$v" ;;
             frontend) state_frontend="$v" ;;
             backend_port) state_backend_port="$v" ;;
-            frontend_port) state_frontend_port="$v" ;;
             url) state_url="$v" ;;
         esac
     done <"$1"
@@ -123,14 +121,13 @@ check_existing_instance() {
 check_existing_instance
 
 port_info=$(node "$frontend_dir/dev-server.mjs" --pick-ports)
-port_lines=$(printf '%s' "$port_info" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(d.addresses));console.log(d.backendPort);console.log(d.frontendPort);console.log(d.preferredBackendPort);console.log(d.preferredFrontendPort);console.log(d.codexCallbackPortFree ? '1' : '0')")
+port_lines=$(printf '%s' "$port_info" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(d.addresses));console.log(d.backendPort);console.log(d.frontendPort);console.log(d.preferredBackendPort);console.log(d.preferredFrontendPort)")
 {
     IFS= read -r CURIOTREE_LAN_ADDRESSES
     IFS= read -r backend_port
     IFS= read -r frontend_port
     IFS= read -r pref_backend_port
     IFS= read -r pref_frontend_port
-    IFS= read -r codex_port_free
 } <<EOF
 $port_lines
 EOF
@@ -142,9 +139,6 @@ app_url="http://127.0.0.1:${frontend_port}/"
 
 if [ "$backend_port" != "$pref_backend_port" ] || [ "$frontend_port" != "$pref_frontend_port" ]; then
     echo "提示：默认端口已被占用，已自动切换为后端 ${backend_port}、前端 ${frontend_port}。"
-fi
-if [ "$provider" = 'codex' ] && [ "$codex_port_free" != 1 ]; then
-    echo "警告：Codex 登录回调端口 1455 当前被占用，若需新登录 Codex 将自动回退设备代码授权（或先关闭占用 1455 的进程）。"
 fi
 
 write_state_file() {
@@ -159,8 +153,8 @@ backend=""
 frontend=""
 cleanup() {
     trap '' INT TERM HUP
-    [ -n "$frontend" ] && kill -TERM "$frontend" 2>/dev/null || true
-    [ -n "$backend" ] && kill -TERM "$backend" 2>/dev/null || true
+    if [ -n "$frontend" ]; then kill -TERM "$frontend" 2>/dev/null || true; fi
+    if [ -n "$backend" ]; then kill -TERM "$backend" 2>/dev/null || true; fi
     wait 2>/dev/null || true
     rm -f -- "$runtime_file"
 }
@@ -171,8 +165,8 @@ if [ "$silent" = 1 ]; then
     frontend_log="$log_dir/frontend.log"
 
     cleanup_silent_on_fail() {
-        [ -n "$frontend" ] && kill -TERM "$frontend" 2>/dev/null || true
-        [ -n "$backend" ] && kill -TERM "$backend" 2>/dev/null || true
+        if [ -n "$frontend" ]; then kill -TERM "$frontend" 2>/dev/null || true; fi
+        if [ -n "$backend" ]; then kill -TERM "$backend" 2>/dev/null || true; fi
         rm -f -- "$pid_file" "$runtime_file"
     }
     trap cleanup_silent_on_fail ERR

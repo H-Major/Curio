@@ -55,6 +55,7 @@ import type { BackupRecord } from '@/types/api';
 const props = defineProps<{
   open: boolean;
   startArchived?: boolean;
+  connectionTarget?: 'codex' | 'opencode';
 }>();
 
 const emit = defineEmits<{
@@ -170,6 +171,7 @@ watch(
     if (isOpen) {
       expanded.harness = expanded.codex = expanded.opencode = true;
       if (props.startArchived) activeTab.value = 'archive';
+      else if (props.connectionTarget) selectPage(props.connectionTarget, 'connection');
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
       void settingsStore.loadBackups();
     }

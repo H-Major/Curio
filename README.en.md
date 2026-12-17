@@ -50,8 +50,8 @@ CurioTree organizes conversations as a tree. **Select any passage** in an answer
 
 ### Prerequisites
 
-- A **Codex** account (or use the offline simulation mode to try the UI without one).
-- Internet access to download dependencies. The setup scripts install everything else (`uv`, Node.js, `pnpm`, Python 3.12, the Codex ACP adapter) into the repository's `.local/` directory. No `sudo` is needed and global environments are left untouched.
+- A Codex account or an OpenCode provider for live requests. You can also explore the workspace without either CLI.
+- Internet access to download dependencies. Both setup variants prepare the runtime tools and a standalone Codex ACP adapter. Neither installs Codex CLI or OpenCode CLI. No `sudo` is required.
 - Linux / WSL2 requires Bash 4.3+, `curl`, `tar`, `gzip`, `sha256sum` and `setsid`.
 
 ### 1. Clone and set up the environment
@@ -90,19 +90,15 @@ The terminal prints `Local:   http://127.0.0.1:5173/`; open it in your browser. 
 > [!TIP]
 > Just want to look around? Append `--provider fake` (`-Provider fake` on Windows) to use the offline simulated provider, which sends no remote requests.
 
-### 3. Sign in to Codex
+### 3. Connect a service
 
-On first use, open the Local address **on the computer running the services**, click "登录 Codex" (Sign in to Codex) and follow the browser prompts. The page detects the connection automatically. Then confirm the model and reasoning effort in the sidebar and ask your first question.
+Open the Local address on the computer running CurioTree. With no service connected, a blank conversation offers "配置 Codex" and "配置 OpenCode" next to the composer. You can still read history and edit a draft. Return to the draft and send it when ready.
 
-If a valid `~/.codex/auth.json` exists on the machine, the app asks you to choose:
-
-- **Reuse it**: read the local credentials directly (no copy is made). If the local CLI credentials become invalid, CurioTree is affected too.
-- **Create separate credentials**: stored under `codex-login/` in the data directory, independent of the local CLI.
-
-If the browser does not open automatically, click "手动打开登录页" (Open login page manually). If the callback port is unavailable, the app falls back to device authorization and shows a one-time code with a "copy code and open login page" button. To sign out, use Settings → Harness settings → Codex → Sign out. This only affects CurioTree and persists across restarts.
-
-> [!NOTE]
-> The UI is currently in Chinese; the quoted labels above are shown in their original form.
+1. Open Settings → Harness settings → Codex → Connection. CurioTree looks for a local CLI, its own private installation, the desktop app's embedded Codex, then a copy left by an older setup. WSL uses only Linux programs and credentials in the current distribution.
+2. If discovery fails, enter a trusted absolute path and select "检测并使用", or choose "下载安装 Codex CLI". The download is resumable and leaves your global PATH intact. Automatic mode starts with the official registry and compares a domestic mirror on slow or interrupted transfers. You can also prioritize the mirror or use the official registry exclusively.
+3. If only the adapter is missing, select "准备连接组件". If a manually selected program changes, confirm the replacement or return to automatic detection.
+4. Click "登录" to sign in. You can reuse a valid local login or create separate credentials in `codex-login/`. Signing out only affects CurioTree. Choose the model and reasoning effort on the Models tab.
+5. For OpenCode, open its Connection tab to detect or install the program, add a provider, and select a default model.
 
 ## FAQ
 
@@ -123,11 +119,7 @@ The dev scripts watch Python files under `app/backend/src/`; the backend restart
 <details>
 <summary><b>Sign-in fails on Windows / port 1455 is occupied?</b></summary>
 
-When the setup and launch scripts on Windows (including WSL2) detect that the OAuth callback port `1455` falls in the system's dynamic port exclusion range, they show a UAC prompt to adjust the range and restart WinNAT (set `CURIOTREE_NO_PORT_FIX=1` to skip). If the callback still fails, the page falls back to device authorization. To sign in manually before the first launch:
-
-```powershell
-.\.local\windows\node\node.exe .\app\backend\node_modules\@openai\codex\bin\codex.js login
-```
+Setup and startup leave Windows network settings intact. The callback is needed only during interactive sign-in. If the browser stays closed, select "手动打开登录页". If the callback port is busy, CurioTree switches to device authorization. Click "复制授权码并打开登录页" and enter the one-time code.
 
 </details>
 

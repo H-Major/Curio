@@ -8,7 +8,7 @@
 ./scripts/linux/setup.sh
 ```
 
-脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐（macOS 位于 `.local/macos/`，Windows 位于 `.local/windows/`）。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，安装本地 Codex ACP 2.14.1 并检查 CLI。可重复运行，不需要 sudo，不修改全局包或 shell 配置；在 WSL2 与原生 Windows 下若检测到 Codex OAuth 回调端口 `1455` 被 Windows 动态端口排除范围占用，会自动弹出 Windows UAC 提权窗口将动态端口起始范围调整为 `49152` 并重启 WinNAT（设置 `CURIOTREE_NO_PORT_FIX=1` 可跳过）。首次配置或依赖更新后运行即可。
+脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐（macOS 位于 `.local/macos/`，Windows 位于 `.local/windows/`）。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，最后执行 [prepare_codex.py](src/prepare_codex.py)。仅复用或下载独立 ACP 连接组件，普通及 `-cn` 配置均不安装 Codex CLI 或 OpenCode CLI。连接组件准备失败可先启动，稍后在连接页重试。
 
 ## 一行命令启动前后端
 
@@ -20,7 +20,7 @@
 
 支持传入 `--silent`（或 `CURIOTREE_SILENT=1`，Windows 为 `-Silent`）以后台静默模式启动，不占用或弹出终端窗口，并可通过 `./scripts/linux/stop.sh`（macOS 为 `./scripts/macos/stop.sh`，Windows 为 `.\scripts\windows\stop.ps1`）一键停止；另提供双击直达浏览器入口 `scripts/linux/open-curiotree.sh`、`scripts/macos/open-curiotree.command` 与 `scripts/windows/open-curiotree.vbs`。
 
-默认打开 http://127.0.0.1:5173 。若 `8000` 或 `5173` 已被占用，启动器会通过 `app/frontend/dev-server.mjs --pick-ports` 自动顺延至空闲端口并输出实际地址（如需禁止自动顺延可设置 `CURIOTREE_STRICT_PORT=1`）；在 Codex 模式下会先检查 `1455` 回调端口，若被 Windows 动态端口保留段占用则自动弹窗提权释放（同一次 Windows 开机内如已调整但仍被会话锁定则提示重启生效并继续启动）；实际端口和 URL 会写入运行态文件，供重复启动检查、`open-curiotree.*` 与 `stop.*` 复用。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问后端端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。
+默认打开 http://127.0.0.1:5173 。若 `8000` 或 `5173` 已被占用，启动器会通过 `app/frontend/dev-server.mjs --pick-ports` 自动顺延至空闲端口并输出实际地址（如需禁止自动顺延可设置 `CURIOTREE_STRICT_PORT=1`）。实际端口和 URL 会写入运行态文件，供重复启动检查、`open-curiotree.*` 与 `stop.*` 复用。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问后端端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。
 
 一键启动器检测本机非回环 IPv4，将对应的前端端口来源（默认 5173，跟随 `CURIOTREE_FRONTEND_PORT`）加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:<CURIOTREE_PORT>`。网络地址变化后重新启动以刷新列表。
 
@@ -43,24 +43,12 @@ uv run python src/main.py
 
 ## 接入 Codex
 
-启动后，在本机页面点击「登录 Codex」，由 CLI 打开授权页。授权完成后自动检测连接。局域网设备在电脑完成登录后点击「重新检测」。
+[配置与使用](../../README.md#使用-codex)均在运行服务的电脑上完成。配置及启动不处理 OAuth 端口。仅点击登录时尝试网页授权，回调端口被占用时回退设备码。局域网设备只读取脱敏的能力状态。
 
-已运行 `./scripts/linux/setup.sh`（或对应平台配置脚本）时无需另装适配器。若希望在首次启动前登录本机 CLI，可在仓库根目录执行 `PATH="$PWD/.local/node/bin:$PATH" app/backend/node_modules/.bin/codex login` 完成登录（macOS 替换为 `.local/macos/node/bin`）。将设置中的 ACP 适配器路径留空，后端会在启动和点击「重新检测」时依次查找以下位置，使用首个可执行的 codex-acp。
-
-1. 系统 PATH 中的绝对目录。
-2. 仓库内 `app/backend/node_modules/.bin/`。
-3. 仓库内 `experiments/acp-verify/node_modules/.bin/`。
-
-自动定位只在运行时生效，设置框保持空白。手动指定的绝对路径优先，路径无效时会提示修正，清空后重新检测即可恢复自动定位。仅使用可信来源安装的程序。
-
-已有可用适配器时无需重复安装或修改 PATH。若未找到，可在 `app/backend/` 安装已验证版本后点击「重新检测」，或直接启动后端。
-
-```bash
-npm install --no-save --no-package-lock @agentclientprotocol/codex-acp@2.14.1
-CURIOTREE_PROVIDER=codex uv run python src/main.py
-```
-
-也可以在设置中填写可信程序的绝对路径后重新检测。首次启动 Codex 模式时，应用创建数据目录下的独立 `codex-login/`，不自动复制本机 `CODEX_HOME/auth.json`（默认 `~/.codex/auth.json`）。若未登录且本机检测到有效 CLI 凭据，本机页面会询问是否直接复用：选择复用则直接读取本机 `auth.json`（不复制副本），选择否或在无本机凭据时则在 `codex-login/` 中发起网页登录新建独立凭据。退出仅清除应用副本并切回独立模式，不影响本机 CLI。重启、恢复或切换搜索策略时如无可复用的会话，按本地版本路径重建。不同 Provider 共用数据目录时，已保存的模型若不可用，需重新选择并确认。
+- [检测](src/codex_programs/discovery.py)优先使用已确认的手动路径。自动查找顺序为本机 CLI、应用专用 CLI、桌面端内置程序、旧项目副本。WSL 仅接受当前发行版内的 Linux 程序。路径失效后需要确认候选或恢复自动检测。
+- ACP 组件按手动绝对路径、系统 PATH、CurioTree 本地安装（专用目录及旧后端依赖）、`experiments/acp-verify` 验证目录的顺序查找。连接页的高级设置可以指定路径。独立准备命令为 `uv run --no-sync python src/prepare_codex.py`，需 Node.js 在 PATH 内。直接通过 npm 安装适配器会连带下载 CLI。
+- 在 `CURIOTREE_DATA/codex-programs/` 下按系统、架构及 WSL 发行版隔离 [偏好](src/codex_programs/manager.py)、缓存和安装文件。[可信清单](src/codex_programs/artifacts.py)固定 CLI 0.178.0、ACP 2.14.1 及完整包长度和摘要。更新清单还需核对 [入口校验](src/codex_programs/probe.py)和[平台验证](../../docs/技术验证/Codex本机复用与按需安装验证.md)。
+- 登录、凭据刷新、问答和后台任务共用同一套已验证程序。独立登录目录为 `codex-login/`。仅在主动登录且本机凭据可用时询问是否复用。退出只影响应用。切换程序后旧会话和授权失效，保留历史与节点归属。详见[本机接口](../../docs/系统设计/接口设计.md#codex-程序管理)。
 
 ## 接入 OpenCode
 
@@ -90,7 +78,7 @@ CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare
 - `src/api.py` 和 `contracts.py` 定义 REST、WS、本机会话和静态资源。API 前缀为 `/api/v1`。首次 GET 首页、settings、projects、trees 或 capabilities 获取 HttpOnly SameSite=Strict Cookie。写入、详情与 WS 均需同一 Cookie。WS 必须携带本地 Origin。首次发送前通过 PATCH settings 确认模型和强度。
 - `db.py`、`migrations/` 管理 SQLite。手动迁移用 `uv run alembic upgrade head`。`records.py` 管理树、锚点和版本，`context.py` 负责规范化和输入预算。
 - `commands.py` 定义事务，`scheduler.py` 调度准备、生成和推送，`sessions.py` 管理会话与用量。`providers.py` 定义接口和 Fake，`codex.py` 封装 SDK 1.1.0、专用搜索与额度协议。
-- `maintenance.py` 管理设置、在线备份和恢复。备份包含私人对话记录与程序路径，仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
+- `maintenance.py` 管理设置、在线备份和恢复。备份包含私人对话，排除本机程序路径、安装文件及账号复用授权。仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
 - 配置项见 `.env.example`，变量需导出到终端。输入预算按 UTF-8 字节保守估算，取配置上限与已知窗口 80% 的较小值。子节点创建使用设置中指定的分支摘要服务。会话失效且合法历史超限时由本轮问答模型压缩。每次最多 12 次调用、累计 300 秒。
 
 ## 项目与升级
@@ -109,7 +97,16 @@ uv run pytest
 uv run python src/schema.py
 ```
 
-Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.json。pytest 使用临时库和 Fake。真实冒烟会消耗一次模型调用，在适配器可用时执行 `CURIOTREE_PROVIDER=codex uv run python src/smoke.py`，仅输出状态、分片计数与余量。
+Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.json。默认单测使用临时库和模拟服务。Linux 或 WSL2 可用本机已安装的程序进行[离线流式验证](tests/test_codex_native.py)。将下列两个示例替换为当前系统下可信程序和组件的绝对路径，分别验证 CLI 和桌面端内置程序。测试只连接回环模拟服务，使用临时凭据。
+
+```bash
+CURIOTREE_TEST_CODEX=/path/to/codex \
+CURIOTREE_TEST_CODEX_ACP=/path/to/package/dist/index.js \
+uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent \
+  -- .venv/bin/python -m pytest -q -rs tests/test_codex_native.py
+```
+
+真实问答验收请在隔离的应用数据目录中主动登录并提问，会消耗模型额度。`src/smoke.py` 使用临时库，无法自动继承当前工作台的程序选择和登录授权。
 
 ## 流式回答验收
 

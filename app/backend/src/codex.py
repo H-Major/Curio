@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import re
-import shutil
 import signal
 import tempfile
 from contextlib import suppress
@@ -21,14 +20,15 @@ from acp.schema import (
 )
 
 from attachments import ToolEnv
+from codex_programs.manager import Selection
+from codex_programs.paths import allowed, isolated_env
 from credentials import (
     auth_revision,
-    isolated_env,
     refresh_account,
     refresh_due,
     snapshot,
 )
-from db import ROOT, Fault, Settings, require
+from db import Fault, Settings, require
 from providers import AgentProvider, capabilities, default_files_capability
 
 FEATURES = (
@@ -47,6 +47,8 @@ FEATURES = (
 
 def environment(home, search, codex, auth: Path):
     home.mkdir(mode=0o700)
+    if not allowed(auth):
+        raise PermissionError
     if auth.is_file():
         dst = home / "auth.json"
         snapshot(auth, dst)
@@ -137,33 +139,6 @@ def values(opt):
     return [v["value"] for g in opt.get("options", []) for v in g.get("options", [g])]
 
 
-def adapter_path(prefs) -> str | None:
-    """Resolve at startup/recheck only. Never persist a machine-specific fallback."""
-    explicit = prefs.get("acp_adapter_path")
-    if explicit:
-        return shutil.which(explicit) if Path(explicit).is_absolute() else None
-    dirs = [entry for entry in os.get_exec_path() if Path(entry).is_absolute()]
-    for folder in (ROOT, ROOT.parents[1] / "experiments" / "acp-verify"):
-        dirs.append(str(folder / "node_modules" / ".bin"))
-    return shutil.which("codex-acp", path=os.pathsep.join(dirs))
-
-
-def codex_binary(prefs) -> str:
-    explicit = prefs.get("codex_path")
-    if explicit:
-        path = explicit
-    else:
-        local_node_bin = str(ROOT / "node_modules" / ".bin")
-        path = shutil.which("codex", path=local_node_bin) or shutil.which("codex")
-        if not path:
-            local_bin = Path.home() / ".local" / "bin" / "codex"
-            if local_bin.is_file() and os.access(local_bin, os.X_OK):
-                path = str(local_bin)
-    if not path or not Path(path).is_absolute():
-        raise OSError
-    return path
-
-
 class Client:
     def __init__(self, search, provider):
         self.search = search
@@ -222,13 +197,13 @@ class Client:
         self.cwd.mkdir()
 
         self.proc = await asyncio.create_subprocess_exec(
-            prefs["acp_adapter_path"],
+            *self.provider.selection.adapter_command(),
             stdin=-1,
             stdout=-1,
             stderr=asyncio.subprocess.DEVNULL,
             cwd=self.cwd,
             env=environment(
-                root / "home", self.search, codex_binary(prefs), self.provider.auth_file
+                root / "home", self.search, self.provider.selection.command()[0], self.provider.auth_file
             ),
             start_new_session=os.name == "posix",
             limit=2**23,
@@ -317,6 +292,10 @@ class CodexAcpProvider(AgentProvider):
         self.bindings = {}
         self.lock = asyncio.Lock()
         self.prefs = {}
+        self.selection = Selection()
+        self.applied = Selection()
+        self.applied_auth_file = None
+        self.program_problem: str | None = None
         self.app_auth_file = Settings().codex_home / "auth.json"
         self.auth_file = self.app_auth_file
         self.rotation_lock = asyncio.Lock()
@@ -398,7 +377,7 @@ class CodexAcpProvider(AgentProvider):
 
     def rotation_due(self, *, force=False):
         path = self.auth_file
-        if path != self.app_auth_file:
+        if not self.selection.valid() or path != self.app_auth_file:
             return False
         revision = auth_revision(path)
         if self.rotation_attempt:
@@ -421,8 +400,8 @@ class CodexAcpProvider(AgentProvider):
                 delay = max(60, min(3600, self.rotation_retry[1] * 2))
             self.rotation_retry = None
             try:
-                await refresh_account(path.parent)
-            except (OSError, ValueError, TimeoutError):
+                await refresh_account(path.parent, self.selection)
+            except (OSError, ValueError, TimeoutError, Fault):
                 self.rotation_retry = (revision, delay)
             current = auth_revision(path)
             changed = current is not None and current != revision
@@ -434,6 +413,7 @@ class CodexAcpProvider(AgentProvider):
     async def client(self, search):
         search_key = bool(search)
         async with self.lock:
+            require(self.selection.valid(), "CODEX_UNREACHABLE", 503)
             c = self.clients.get(search_key)
             if c and c.proc.returncode is None and c.revision == auth_revision(self.auth_file):
                 return c
@@ -463,7 +443,7 @@ class CodexAcpProvider(AgentProvider):
                 await removed.close()
 
     def valid(self, sid):
-        if sid not in self.bindings:
+        if sid not in self.bindings or not self.selection.valid():
             return False
         c = self.bindings[sid][0]
         return c.proc.returncode is None and c.revision == auth_revision(self.auth_file)
@@ -515,24 +495,26 @@ class CodexAcpProvider(AgentProvider):
     def needs_restart(self, prefs):
         return (
             self.auth_revision != auth_revision(self.auth_file)
-            or self.prefs.get("codex_path") != prefs.get("codex_path")
-            or self.prefs.get("acp_adapter_path") != adapter_path(prefs)
+            or self.applied_auth_file != self.auth_file
+            or self.applied != self.selection
+            or (self.applied.ready and not self.applied.valid())
         )
 
     async def check(self, prefs):
+        if self.selection != self.applied or self.applied_auth_file != self.auth_file:
+            self.rotation_attempt = self.rotation_retry = None
         if self.rotation_due():
             await self.rotate(auth_revision(self.auth_file))
         if self.needs_restart(prefs):
             await self.close()
         self.auth_revision = auth_revision(self.auth_file)
-        path = adapter_path(prefs)
-        self.prefs = {**prefs, "acp_adapter_path": path}
-        if not path:
+        self.applied_auth_file = self.auth_file
+        self.applied = self.selection
+        self.prefs = dict(prefs)
+        if not self.selection.valid():
             self.caps = capabilities({}, None, None, "unknown", "disconnected")
-            self.caps["connection_message"] = (
-                "指定的 ACP 适配器不可执行，请检查路径或清空后重新检测。"
-                if prefs.get("acp_adapter_path")
-                else "未找到 codex-acp，请安装 ACP 适配器或指定可执行文件路径后重新检测。"
+            self.caps["connection_message"] = self.program_problem or (
+                "请在 Codex 连接页检测本机程序和 codex-acp 连接组件。"
             )
             return self.caps
         auth = "unknown"
@@ -593,7 +575,7 @@ class CodexAcpProvider(AgentProvider):
         return self.caps
 
     async def probe_auth(self, prefs, auth_file: Path) -> bool:
-        if not auth_file.is_file():
+        if not allowed(auth_file) or not auth_file.is_file():
             return False
         if "check" in self.__dict__:
             saved_file, saved_caps, saved_rev = (
@@ -610,12 +592,12 @@ class CodexAcpProvider(AgentProvider):
                 self.caps = saved_caps
                 self.auth_revision = saved_rev
 
-        path = adapter_path(prefs)
-        if not path:
+        if not self.selection.valid():
             return False
         probe = CodexAcpProvider(self.tool_env)
         probe.auth_file = auth_file
-        probe.prefs = {**prefs, "acp_adapter_path": path}
+        probe.prefs = dict(prefs)
+        probe.selection = self.selection
         c = Client(False, probe)
         sid = None
         try:
@@ -656,6 +638,8 @@ class CodexAcpProvider(AgentProvider):
     async def refresh(self):
         # HTTP reads, subscriptions and the periodic refresh share one account query.
         async with self.refresh_lock:
+            if not self.selection.valid():
+                return
             loop = asyncio.get_running_loop()
             if loop.time() < self.next_refresh:
                 return
@@ -690,6 +674,7 @@ class CodexAcpProvider(AgentProvider):
         activity=None,
     ):
         self.validate(model, effort)
+        require(self.selection.valid(), "CODEX_UNREACHABLE", 503)
         c, opts = self.bindings[sid]
         c.callbacks[sid] = (delta, usage, approve, model)
         dispatched = False

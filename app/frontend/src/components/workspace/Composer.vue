@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, inject, nextTick, ref, watch } from 'vue';
 import {
   AlertTriangle,
   Files,
@@ -21,6 +21,7 @@ import {
 } from '@/engine/attachmentRules';
 import { attachmentAccess, hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
 import { FREE_WARNING, GO_WARNING } from '@/lib/opencode';
+import { localClient, openConnectionKey } from '@/composables/useConnectionSettings';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import ModelEffortPicker from './ModelEffortPicker.vue';
@@ -82,6 +83,16 @@ const branchError = computed(() => branchStore.branchActionError[props.branchId]
 
 const saved = computed(() => branchStore.combo(props.branchId));
 const firstQuestion = computed(() => branchStore.canChooseHarness(props.branchId));
+const openConnection = inject(openConnectionKey, null);
+const local = localClient();
+const showSetup = computed(() => settingsStore.isInitialized && firstQuestion.value &&
+  !settingsStore.askableHarnessIds.length && settingsStore.activeHarnessId !== 'fake');
+const repairTarget = computed(() => {
+  const id = saved.value.harnessId;
+  return !firstQuestion.value && settingsStore.isInitialized && !activeRun.value &&
+    (id === 'codex' || id === 'opencode') && !settingsStore.askableHarnessIds.includes(id)
+    ? id : null;
+});
 watch(
   () => firstQuestion.value && props.branchId,
   (id) => {
@@ -185,6 +196,7 @@ const isExpanded = computed(() => {
 });
 
 const showModelRecovery = computed(() => {
+  if (showSetup.value || repairTarget.value) return false;
   if (unavailable.value) return true;
   const banner = branchStore.modelRecoveryBanner;
   return Boolean(banner && banner.branchId === props.branchId);
@@ -193,6 +205,8 @@ const showModelRecovery = computed(() => {
 const hasFloatingBanner = computed(() =>
   Boolean(
     pendingApproval.value ||
+      showSetup.value ||
+      repairTarget.value ||
       showModelRecovery.value ||
       branchError.value ||
       draftSlot.value.syncError,
@@ -254,6 +268,8 @@ function collapse() {
 
 const isModelBlocked = computed(
   () =>
+    showSetup.value ||
+    !!repairTarget.value ||
     needsConfirmation.value ||
     mismatch.value ||
     saving.value ||
@@ -531,6 +547,27 @@ defineExpose({
         />
       </div>
 
+      <div
+        v-if="showSetup || repairTarget"
+        data-testid="harness-setup"
+        class="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-secondary)] shadow-[var(--shadow-popover)]"
+      >
+        <span v-if="!local">请在运行 CurioTree 的电脑上配置{{ repairTarget ? ' ' + harnessLabel(repairTarget) : '问答服务' }}。</span>
+        <template v-else-if="repairTarget">
+          <span>当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。</span>
+          <Button variant="subtle" size="xs" @click="openConnection?.(repairTarget)">
+            配置 {{ harnessLabel(repairTarget) }}
+          </Button>
+        </template>
+        <template v-else>
+          <span>配置一个问答服务即可发送，草稿会保留。</span>
+          <div class="flex flex-wrap gap-2">
+            <Button variant="subtle" size="xs" @click="openConnection?.('codex')">配置 Codex</Button>
+            <Button variant="subtle" size="xs" @click="openConnection?.('opencode')">配置 OpenCode</Button>
+          </div>
+        </template>
+      </div>
+
       <!-- 2. 模型不可用 / 被 Harness 拒绝的三项恢复操作栏 -->
       <Alert
         v-if="showModelRecovery"
@@ -655,7 +692,7 @@ defineExpose({
               />
             </div>
             <Button
-              v-if="needsConfirmation"
+              v-if="needsConfirmation && selected.model && !showSetup && !repairTarget"
               size="xs"
               :disabled="saving || unavailable || mismatch"
               @click="selectCombo(selected.model, selected.effort)"

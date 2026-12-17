@@ -83,7 +83,7 @@ install_archive() {
         return 1
     fi
     echo "  -> 解压安装 $name 到 $tools/$name"
-    rm -rf -- "$tmp/$name" "$tools/$name"
+    rm -rf -- "${tmp:?}/${name:?}" "${tools:?}/${name:?}"
     mkdir -p "$tmp/$name"
     tar -xzf "$tmp/archive.tar.gz" --strip-components=1 -C "$tmp/$name"
     mv -- "$tmp/$name" "$tools/$name"
@@ -172,21 +172,8 @@ else
 fi
 echo "  -> Vite 就绪: $(app/frontend/node_modules/.bin/vite --version)"
 
-echo '[4/4] 安装并校验 Codex ACP'
-adapter=app/backend/node_modules/@agentclientprotocol/codex-acp
-adapter_ver=$(node -p "try{require('./$adapter/package.json').version}catch{''}" 2>/dev/null || true)
-if [ ! -x app/backend/node_modules/.bin/codex-acp ] || [ ! -x app/backend/node_modules/.bin/codex ] || [ "$adapter_ver" != 2.14.1 ]; then
-    echo '  -> 安装 @agentclientprotocol/codex-acp@2.14.1...'
-    if [ -n "${npm_config_registry:-}" ]; then
-        npm install --prefix app/backend --no-save --no-package-lock --no-audit --no-fund --registry="$npm_config_registry" @agentclientprotocol/codex-acp@2.14.1
-    else
-        npm install --prefix app/backend --no-save --no-package-lock --no-audit --no-fund @agentclientprotocol/codex-acp@2.14.1
-    fi
-else
-    echo '  -> Codex ACP 2.14.1 已就绪，跳过安装'
+echo '[4/4] 准备 Codex 连接组件（不安装 Codex 或 OpenCode CLI）'
+if ! (cd app/backend && uv run --no-sync python src/prepare_codex.py); then
+    echo '  -> 暂时无法准备连接组件，仍可正常启动。稍后可在 Codex 连接页重试。' >&2
 fi
-echo '  -> 校验 codex-acp 与 codex CLI 可执行状态...'
-test -x app/backend/node_modules/.bin/codex-acp
-node --check "$adapter/dist/index.js"
-app/backend/node_modules/.bin/codex --version
 echo '配置完成。运行 ./scripts/macos/dev.sh 启动服务，或双击 scripts/macos/open-curiotree.command 直接打开 Web App。'

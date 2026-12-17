@@ -7,10 +7,15 @@ import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from login import _codex_cli_command, host_auth_file, stop_process
+from codex_programs.manager import Selection
+from codex_programs.paths import allowed, isolated_env
+from codex_programs.probe import stop_process
+from login import host_auth_file
 
 
 def auth_revision(auth_file: Path):
+    if not allowed(auth_file):
+        return None
     try:
         stat = auth_file.stat()
         return stat.st_mtime_ns, stat.st_size, stat.st_ino
@@ -20,6 +25,8 @@ def auth_revision(auth_file: Path):
 
 def snapshot(source: Path, target: Path):
     # ACP workers must never race to redeem the same rotating refresh token.
+    if not allowed(source):
+        raise PermissionError
     raw = source.read_bytes()
     try:
         data = json.loads(raw)
@@ -35,7 +42,14 @@ def snapshot(source: Path, target: Path):
 
 def refresh_due(path: Path, *, force=False) -> bool:
     try:
-        if path.is_symlink() or path.resolve() == host_auth_file().resolve():
+        if (
+            not allowed(path)
+            or path.is_symlink()
+            or (
+                allowed(host_auth_file())
+                and path.resolve() == host_auth_file().resolve()
+            )
+        ):
             return False
         data = json.loads(path.read_bytes())
         if not isinstance(data, dict) or data.get("OPENAI_API_KEY"):
@@ -51,40 +65,13 @@ def refresh_due(path: Path, *, force=False) -> bool:
         return False
 
 
-def isolated_env():
-    allowed = {
-        "PATH",
-        "HOME",
-        "USER",
-        "LANG",
-        "SYSTEMROOT",
-        "SSL_CERT_FILE",
-        "NODE_EXTRA_CA_CERTS",
-    }
-    if os.name == "nt":
-        allowed.update(
-            (
-                "TEMP",
-                "TMP",
-                "USERPROFILE",
-                "LOCALAPPDATA",
-                "APPDATA",
-                "COMSPEC",
-                "PATHEXT",
-            )
-        )
-    return {
-        k: v
-        for k, v in os.environ.items()
-        if k.lower().endswith("_proxy") or k.upper() in allowed
-    }
-
-
-async def refresh_account(home: Path):
+async def refresh_account(home: Path, selection: Selection):
+    if not allowed(home / "auth.json"):
+        raise PermissionError
     # Use Codex's own file locking and persistence. No ACP paths, prompts or tools.
     with tempfile.TemporaryDirectory(prefix="curiotree-auth-") as cwd:
         proc = await asyncio.create_subprocess_exec(
-            *_codex_cli_command(),
+            *selection.command(),
             "app-server",
             "-c",
             'cli_auth_credentials_store="file"',
