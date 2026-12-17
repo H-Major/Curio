@@ -135,6 +135,7 @@ export function useCodexConnection() {
     programInput,
     adapterInput,
     disabled,
+    versionBusy: busy,
     detecting,
     installing,
     run,

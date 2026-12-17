@@ -9,7 +9,11 @@ from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from codex_programs.paths import data_root
 from db import Fault, execution_context, now, remote_request, require, uid
+from harness_versions import storage
+from harness_versions.catalog import Catalog
+from harness_versions.models import File, History, Source
 from private_files import is_link, write_private
 from providers import AgentProvider, capabilities, default_files_capability
 from reader_broker import ReaderBroker
@@ -48,10 +52,17 @@ class OpenCodeAcpProvider(AgentProvider):
         broker: ReaderBroker | None = None,
         *,
         sandbox: Sandbox | None = None,
+        catalog: Catalog | None = None,
     ):
         super().__init__()
         self.broker = broker
         self.root = data.absolute() / "opencode-home"
+        self.catalog = catalog or Catalog(data)
+        self.scope = data_root(data).name
+        self.histories: dict[str, History] = {}
+        self.history = History()
+        self.managed: File | None = None
+        self.source: Source = "auto"
         self.manifest = self.root / "connections.json"
         self.profiles = self.root / "profiles"
         self.path = ""
@@ -75,6 +86,10 @@ class OpenCodeAcpProvider(AgentProvider):
         self.login: asyncio.Task | None = None
         self.sync()
 
+    @property
+    def revoked(self):
+        return bool(self.version and ("opencode", self.version) in self.catalog.denied)
+
     def shared(self, c: Connection) -> bool:
         return bool(
             self.target.lan_allowed
@@ -82,6 +97,7 @@ class OpenCodeAcpProvider(AgentProvider):
             and self.enabled
             and self.version
             and not self.program_error
+            and not self.revoked
             and not c.retired
             and self.connections.get(c.id) is c
             and c.enabled
@@ -90,6 +106,7 @@ class OpenCodeAcpProvider(AgentProvider):
         )
 
     def authorize(self, c: Connection):
+        require(not self.revoked, "VERSION_REVOKED", 503)
         if remote_request.get():
             require(self.shared(c), "PERMISSION_DENIED", 403)
 
@@ -114,7 +131,12 @@ class OpenCodeAcpProvider(AgentProvider):
                         await client.close()
 
     def sync(self):
-        usable = self.enabled and self.version and not self.program_error
+        usable = (
+            self.enabled
+            and self.version
+            and not self.program_error
+            and not self.revoked
+        )
         tools = bool(
             usable
             and self.version
@@ -178,6 +200,11 @@ class OpenCodeAcpProvider(AgentProvider):
             {
                 "enabled": self.enabled,
                 "path": self.path,
+                "download_source": self.source,
+                "programs": {
+                    k: v.model_dump()
+                    for k, v in {**self.histories, self.scope: self.history}.items()
+                },
                 "connections": [c.profile for c in self.connections.values()],
             },
         )
@@ -205,18 +232,48 @@ class OpenCodeAcpProvider(AgentProvider):
 
     async def detect(self, path=None):
         require(not is_link(self.root), "OPENCODE_ISOLATION", 503)
-        binary = locate(self.root, self.path if path is None else path)
+        chosen = self.path if path is None else path
+        current = self.history.current.files.get("opencode") if not chosen else None
+        managed = None
+        if current:
+            managed = await asyncio.to_thread(
+                storage.identify, self.root, self.catalog, "opencode", current.directory
+            )
+            require(managed == current, "INSTALL_INTEGRITY", 503)
+            binary = storage.entry(self.root, "opencode", current.directory)
+        else:
+            binary = locate(self.root, chosen)
+            if (
+                binary
+                and not chosen
+                and binary == storage.entry(self.root, "opencode", "legacy")
+            ):
+                managed = await asyncio.to_thread(
+                    storage.identify, self.root, self.catalog, "opencode", "legacy"
+                )
         if not binary:
             raise Fault("OPENCODE_MISSING", 503)
         # A failed attempt to change the CLI must leave the old selection intact.
         candidate = Target(self.target.owner, self.harness_id)
         await candidate.select(binary)
-        version = await Runtime(binary, self.root / "probe", target=candidate).version()
+        if managed and ("opencode", managed.package.version) in self.catalog.denied:
+            version = managed.package.version
+        else:
+            version = await Runtime(
+                binary, self.root / "probe", target=candidate
+            ).version()
+        if managed:
+            require(managed.package.version == version, "INSTALL_INTEGRITY", 503)
+        if path is not None:
+            require(
+                ("opencode", version) not in self.catalog.denied, "VERSION_REVOKED", 422
+            )
         require(not candidate.changed, "OPENCODE_CHANGED", 409)
         await self.target.select(binary)
         self.binary = binary
         self.version = version
-        self.program_error = None
+        self.managed = managed
+        self.program_error = "VERSION_REVOKED" if self.revoked else None
         return binary
 
     def connection(self, profile):
@@ -244,6 +301,24 @@ class OpenCodeAcpProvider(AgentProvider):
         saved = json.loads(self.manifest.read_text(encoding="utf-8"))
         self.path = saved.get("path", "")
         self.enabled = bool(saved["enabled"])
+        source = saved.get("download_source", "auto")
+        if source in ("auto", "domestic_first", "official"):
+            self.source = source
+        self.histories = {
+            k: History.model_validate(v) for k, v in saved.get("programs", {}).items()
+        }
+        self.history = self.histories.get(self.scope, History())
+        if not self.enabled and not self.path:
+            current = self.history.current.files.get("opencode")
+            directory = current.directory if current else "legacy"
+            known = await asyncio.to_thread(
+                storage.identify, self.root, self.catalog, "opencode", directory
+            )
+            if known and (current is None or known == current):
+                self.managed = known
+                self.binary = storage.entry(self.root, "opencode", directory)
+                self.version = known.package.version
+                self.program_error = "VERSION_REVOKED" if self.revoked else None
         if self.enabled:
             try:
                 await self.detect()
@@ -278,6 +353,7 @@ class OpenCodeAcpProvider(AgentProvider):
         self.on_capabilities()
 
     def resolve(self, model):
+        require(not self.revoked, "VERSION_REVOKED", 503)
         require(
             self.enabled and not self.program_error,
             self.program_error or UNAVAILABLE,
@@ -338,7 +414,12 @@ class OpenCodeAcpProvider(AgentProvider):
         )
 
     async def refresh(self):
-        if self.enabled and not self.program_error and not self.operation.locked():
+        if (
+            self.enabled
+            and not self.program_error
+            and not self.revoked
+            and not self.operation.locked()
+        ):
             await asyncio.gather(
                 *(
                     c.refresh_usage()
@@ -383,6 +464,7 @@ class OpenCodeAcpProvider(AgentProvider):
         item = self.bindings.get(sid)
         return bool(
             item
+            and not self.revoked
             and item.plan == self.target.plan
             and not self.target.changed
             and not item.connection.retired

@@ -100,6 +100,12 @@ Open the Local address on the computer running CurioTree. With no service connec
 4. Click "登录" to sign in. You can reuse a valid local login or create separate credentials in `codex-login/`. Signing out only affects CurioTree. Choose the model and reasoning effort on the Models tab.
 5. For OpenCode, open its Connection tab to detect or install the program, add a provider, and select a default model.
 
+### Updating Codex and OpenCode
+
+Open either Connection tab on the host computer. Both tabs share one automatic check per 24 hours. Select "检查更新" to check again. A check only fetches the signed version list. If a first install finds that a package is gone or incompatible, CurioTree can try up to two approved alternatives.
+
+Select "更新到推荐版" to update a program installed by CurioTree. If the program is busy, you can cancel while waiting for the switch. Select "换回上一个版本" to restore the previous local combination when available. Update programs you installed yourself through their original channels.
+
 ## FAQ
 
 <details>

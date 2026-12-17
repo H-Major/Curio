@@ -136,7 +136,10 @@ async def test_queue_freeze_and_running_cancel(tmp_path):
         )["run_id"]
 
     one, two = await submit(a), await submit(b)
-    await asyncio.sleep(0.06)
+    # Wait for the actual first chunk, including on a busy release-test runner.
+    async with asyncio.timeout(3):
+        while not jobs.runs[one]["partial_text"]:
+            await asyncio.sleep(0.005)
     assert jobs.runs[two]["status"] == "queued" and jobs.runs[one]["partial_text"]
     await db.call(
         preferences, {"model": "fixed", "effort": None, "search_enabled": False}

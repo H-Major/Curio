@@ -173,8 +173,17 @@ watch(
       if (props.startArchived) activeTab.value = 'archive';
       else if (props.connectionTarget) selectPage(props.connectionTarget, 'connection');
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
-      void settingsStore.loadBackups();
     }
+  },
+);
+
+// 等待本机会话就绪，进入备份分组时再读列表。
+watch(
+  () => props.open && activeTab.value === 'data' && settingsStore.isInitialized,
+  (visible) => {
+    if (visible) void settingsStore.loadBackups().catch((err) => {
+      pushToast(err instanceof Error ? err.message : '读取备份列表失败', { variant: 'danger' });
+    });
   },
 );
 

@@ -1,15 +1,17 @@
-"""Release verification and retry paths. No network or host installation required."""
+"""Signed OpenCode archives, including the legacy GitHub layout. No real network."""
 
 import hashlib
 import io
 import tarfile
 import zipfile
-from contextlib import contextmanager
 
 import httpx
 import pytest
 
 from db import Fault
+from harness_versions import download, files, staging
+from harness_versions import metadata as md
+from harness_versions.models import Installation
 from opencode import installer, runtime
 
 
@@ -19,7 +21,6 @@ def archive(name):
     if name.endswith(".zip"):
         with zipfile.ZipFile(stream, "w") as z:
             z.writestr(installer.EXE, data)
-            z.writestr("unrelated", b"ignored")
     else:
         with tarfile.open(fileobj=stream, mode="w:gz") as tar:
             item = tarfile.TarInfo("./" + installer.EXE)
@@ -28,106 +29,91 @@ def archive(name):
     return stream.getvalue()
 
 
+def artifact(data, platform="linux-x64"):
+    return files.Artifact(
+        "opencode",
+        md.Package(
+            version="2.5.1",
+            origin="github",
+            size=len(data),
+            checksum=hashlib.sha256(data).hexdigest(),
+            mirror=False,
+            entry=hashlib.sha256(b"test executable").hexdigest(),
+        ),
+        platform,
+    )
+
+
 @pytest.mark.parametrize("name", ["linux-x64.tar.gz", "darwin-arm64.zip"])
 @pytest.mark.parametrize("partial", [False, True])
-def test_resume_and_verify(monkeypatch, tmp_path, name, partial):
+async def test_resume_and_verify(monkeypatch, tmp_path, name, partial):
     data = archive(name)
+    item = artifact(data, name.split(".")[0])
     monkeypatch.setattr(installer, "archive_name", lambda: name)
-    monkeypatch.setitem(
-        installer.ARCHIVES, name, (len(data), hashlib.sha256(data).hexdigest())
-    )
-    dest = tmp_path / "bin" / installer.EXE
-    dest.parent.mkdir()
-    dest.write_bytes(b"original")
-    package = dest.with_name(f"{installer.RELEASE}-{name}.part")
-    package.write_bytes(data[:10])
-    assert installer.progress(tmp_path) == (10, len(data))
-    requests = []
+    old = tmp_path / "bin" / installer.EXE
+    old.parent.mkdir()
+    old.write_bytes(b"original")
+    calls = []
 
-    @contextmanager
-    def stream(method, url, headers, **kwargs):
-        requests.append(headers.get("Range"))
-        assert requests[-1] == "bytes=10-"
-        assert url.endswith("opencode-" + name)
-        yield httpx.Response(
+    def handler(request):
+        assert request.url.host == "github.com" and str(request.url).endswith(
+            "opencode-" + name
+        )
+        calls.append(request.headers.get("Range"))
+        return httpx.Response(
             206 if partial else 200,
             headers={"Content-Range": f"bytes 10-{len(data) - 1}/{len(data)}"}
             if partial
             else {},
             content=data[10:] if partial else data,
-            request=httpx.Request(method, url),
         )
 
-    monkeypatch.setattr(httpx, "stream", stream)
-    if partial:
-        package.write_bytes(b"x" * 10)
-        with pytest.raises(Fault, match="OPENCODE_INSTALL"):
-            installer.install(tmp_path)
-        assert not package.exists()
-        assert dest.read_bytes() == b"original"
-        package.write_bytes(data[:10])
-    assert installer.install(tmp_path) == dest
-    assert dest.read_bytes() == b"test executable"
-    assert list(dest.parent.iterdir()) == [dest]
+    with files.open_cache(tmp_path, item) as f:
+        f.write(data[:10])
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await download.download(client, item, f, "auto", Installation())
+        assert item.valid(f)
+        staging.unpack(f, tmp_path / "new", item)
+    assert calls == [f"bytes=10-{len(data) - 1}"]
+    assert (tmp_path / "new" / installer.EXE).read_bytes() == b"test executable"
+    assert old.read_bytes() == b"original"
 
 
-def test_install_rejects_wrong_range(monkeypatch, tmp_path):
-    package = tmp_path / "download.part"
-    package.write_bytes(b"start")
-
-    @contextmanager
-    def stream(method, url, **kwargs):
-        yield httpx.Response(
-            206,
-            headers={"Content-Range": "bytes 0-3/4"},
-            content=b"oops",
-            request=httpx.Request(method, url),
-        )
-
-    monkeypatch.setattr(httpx, "stream", stream)
-    with pytest.raises(Fault, match="OPENCODE_INSTALL"):
-        installer.download(package, "linux-x64.tar.gz")
-    assert package.read_bytes() == b"start"
-
-
-def test_resume_after_transient_network_error(monkeypatch, tmp_path):
+@pytest.mark.parametrize("error", ["oversize", "partial", "redirect", "wrong-range"])
+async def test_bad_request_does_not_execute_or_overwrite(monkeypatch, tmp_path, error):
     data = archive("linux-x64.tar.gz")
-    name = "linux-test.tar.gz"
-    package = tmp_path / "download.part"
-    monkeypatch.setitem(
-        installer.ARCHIVES, name, (len(data), hashlib.sha256(data).hexdigest())
-    )
+    item = artifact(data)
+    stream = io.BytesIO(data[:5])
     offsets = []
 
-    def receive(file, name, total, start):
-        offsets.append(start)
-        if not start:
-            file.write_bytes(data[:10])
-            raise httpx.ReadError("interrupted")
-        with file.open("ab") as out:
-            out.write(data[start:])
+    async def skip(*args):
+        pass
 
-    monkeypatch.setattr(installer, "transfer", receive)
-    installer.download(package, name)
-    assert offsets == [0, 10]
-    assert package.read_bytes() == data
+    monkeypatch.setattr(download.asyncio, "sleep", skip)
 
+    def handler(req):
+        offsets.append(req.headers.get("range"))
+        assert req.url.host == "github.com"
+        if error == "redirect":
+            return httpx.Response(
+                302, headers={"Location": "https://untrusted.invalid/"}
+            )
+        if error == "partial":
+            raise httpx.ReadTimeout("unavailable")
+        if error == "wrong-range":
+            return httpx.Response(
+                206, headers={"Content-Range": "bytes 1-2/9"}, content=b"xx"
+            )
+        return httpx.Response(200, content=data + b"!")
 
-def test_retry_is_bounded_and_keeps_partial_download(monkeypatch, tmp_path):
-    package = tmp_path / "download.part"
-    package.write_bytes(b"start")
-    offsets = []
-
-    def fail(file, name, total, start):
-        offsets.append(start)
-        raise httpx.ReadTimeout("unavailable")
-
-    monkeypatch.setattr(installer, "transfer", fail)
-    monkeypatch.setattr(installer.time, "sleep", lambda _: None)
-    with pytest.raises(Fault, match="OPENCODE_INSTALL"):
-        installer.download(package, "linux-x64.tar.gz")
-    assert offsets == [5, 5, 5]
-    assert package.read_bytes() == b"start"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(
+            Fault,
+            match="INSTALL_INTEGRITY" if error == "oversize" else "INSTALL_NETWORK",
+        ):
+            await download.download(client, item, stream, "auto", Installation())
+    assert 1 <= len(offsets) <= 6
+    assert stream.getvalue() == (b"" if error == "oversize" else data[:5])
 
 
 def test_linux_npm_locator_never_executes_launcher(monkeypatch, tmp_path):
@@ -146,34 +132,75 @@ def test_linux_npm_locator_never_executes_launcher(monkeypatch, tmp_path):
     assert runtime.locate(tmp_path, str(launcher)) == binary
 
 
-def test_segmented_download_writes_in_order_and_resumes_one_slice(
-    monkeypatch, tmp_path
-):
+async def test_segmented_download_writes_in_order_and_resumes_one_slice(monkeypatch):
     data = bytes(range(120))
-    name = "linux-test.tar.gz"
-    package = tmp_path / "download.part"
-    package.write_bytes(data[:5])
+    stream = io.BytesIO(data[:5])
     ranges = []
-    monkeypatch.setattr(installer, "SEGMENT", 16)
-    monkeypatch.setitem(
-        installer.ARCHIVES, name, (len(data), hashlib.sha256(data).hexdigest())
-    )
+    monkeypatch.setattr(download, "SEGMENT", 16)
 
-    @contextmanager
-    def stream(method, url, headers, **kwargs):
-        start, end = map(int, headers["Range"].removeprefix("bytes=").split("-"))
+    def handler(request):
+        start, end = map(
+            int, request.headers["Range"].removeprefix("bytes=").split("-")
+        )
         ranges.append((start, end))
         assert 5 <= start <= end < len(data)
-        yield httpx.Response(
+        return httpx.Response(
             206,
             headers={"Content-Range": f"bytes {start}-{end}/{len(data)}"},
             content=data[start : start + 7 if start == 21 else end + 1],
-            request=httpx.Request(method, url),
         )
 
-    monkeypatch.setattr(httpx, "stream", stream)
-    monkeypatch.setattr(httpx.Client, "stream", staticmethod(stream))
-    installer.download(package, name)
-    assert package.read_bytes() == data
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await download.download(
+            client, artifact(data), stream, "official", Installation()
+        )
+    assert stream.getvalue() == data
     assert (21, 36) in ranges and (28, 36) in ranges
     assert all(end - start < 16 for start, end in ranges)
+
+
+@pytest.mark.parametrize("extra", ["package/bin", "package/other", "package/../unsafe"])
+def test_npm_directory_records_are_not_files(tmp_path, extra):
+    """The macOS/Windows npm archives list package/ and package/bin/."""
+    binary = b"verified binary"
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        for name in ("package", extra):
+            entry = tarfile.TarInfo(name)
+            entry.type = tarfile.DIRTYPE
+            tar.addfile(entry)
+        exe = tarfile.TarInfo("package/bin/" + installer.EXE)
+        exe.size = len(binary)
+        tar.addfile(exe, io.BytesIO(binary))
+    import base64
+
+    pkg = md.Package(
+        version="2.5.1",
+        origin="npm",
+        size=len(raw.getvalue()),
+        entry=hashlib.sha256(binary).hexdigest(),
+        checksum=base64.b64encode(hashlib.sha512(raw.getvalue()).digest()).decode(),
+        mirror=True,
+    )
+    item = files.Artifact("opencode", pkg, md.system())
+    folder = tmp_path / "new"
+    if extra == "package/bin":
+        staging.unpack(raw, folder, item)
+        assert (folder / installer.EXE).read_bytes() == binary
+    else:
+        with pytest.raises(Fault, match="INSTALL_INTEGRITY"):
+            staging.unpack(raw, folder, item)
+        assert not (folder / installer.EXE).exists()
+
+
+def test_existing_github_prefix_migrates_only_at_start(tmp_path):
+    data = archive("linux-x64.tar.gz")
+    item = artifact(data)
+    old = tmp_path / "bin/2.5.1-linux-x64.tar.gz.part"
+    old.parent.mkdir()
+    old.write_bytes(data[:10])
+    assert files.cached_bytes(tmp_path, item) == 10 and old.is_file()
+    with files.open_cache(tmp_path, item) as stream:
+        assert stream.read() == data[:10]
+    assert not old.exists()
+    assert files.cache_file(tmp_path, item).read_bytes() == data[:10]

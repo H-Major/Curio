@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { ArrowRight, CheckCircle2, ChevronRight, CircleAlert, RefreshCw } from 'lucide-vue-next';
 import CodexLogin from '@/components/CodexLogin.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -8,6 +8,8 @@ import Input from '@/components/ui/Input.vue';
 import { useCodexConnection } from '@/composables/useCodexConnection';
 import { formatDateTime } from '@/lib/utils';
 import CodexInstall from './CodexInstall.vue';
+import ProgramVersions from './ProgramVersions.vue';
+import DownloadLine from './DownloadLine.vue';
 
 const emit = defineEmits<{ models: [] }>();
 const {
@@ -17,6 +19,7 @@ const {
   programInput,
   adapterInput,
   disabled,
+  versionBusy,
   detecting,
   installing,
   run,
@@ -24,7 +27,15 @@ const {
   unavailable,
 } = useCodexConnection();
 const ready = computed(() => state.value?.program.status === 'ready');
-const canConnect = computed(() => ready.value && state.value?.adapter.status === 'ready');
+const blocked = ref(false);
+const advanced = ref<HTMLElement>();
+const adapterOnly = computed(
+  () =>
+    ready.value && state.value?.program.source !== 'app' && state.value?.adapter.source === 'app',
+);
+const canConnect = computed(
+  () => !blocked.value && ready.value && state.value?.adapter.status === 'ready',
+);
 const caps = computed(() => settings.capabilities);
 const authenticated = computed(() => caps.value?.auth_status === 'authenticated');
 const askable = computed(() => settings.askableHarnessIds.includes('codex'));
@@ -52,6 +63,7 @@ const example = computed(() => {
 const guidance = computed(() => {
   const current = state.value;
   if (!current) return '';
+  if (blocked.value) return '当前版本已停用，请检查下方的版本信息。';
   if (current.program.error === 'PROGRAM_SETTINGS')
     return '请检查 Codex 设置与独立登录目录是否可访问、是否与本机登录目录冲突。修复后重启服务。';
   if (current.mode === 'manual' && !ready.value)
@@ -120,7 +132,11 @@ const guidance = computed(() => {
           class="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <CheckCircle2 v-if="ready" :size="16" class="text-[var(--status-success)]" />
+            <CheckCircle2
+              v-if="ready && !blocked"
+              :size="16"
+              class="text-[var(--status-success)]"
+            />
             <CircleAlert v-else :size="16" class="text-[var(--status-warning)]" />
             <span class="text-sm font-medium">
               {{
@@ -166,21 +182,34 @@ const guidance = computed(() => {
             <Badge :variant="state.adapter.status === 'ready' ? 'success' : 'warning'">
               {{ state.adapter.version || status[state.adapter.status] }}
             </Badge>
-            <span
-              v-if="state.installation.stage === 'completed' && canConnect"
-              role="status"
-              class="text-[var(--status-success)]"
-              >安装完成，复检通过</span
-            >
           </div>
           <p v-if="detecting" role="status">正在检测程序和连接组件…</p>
           <CodexInstall
             v-else
             :state="state"
-            :disabled="disabled"
+            :disabled="installing ? versionBusy : disabled"
             :installing="installing"
             @command="run"
           />
+          <ProgramVersions
+            harness="codex"
+            :state="state"
+            :installing="installing"
+            :disabled="versionBusy"
+            :controls="adapterOnly ? advanced : undefined"
+            @blocked="blocked = $event"
+            @refresh="run({ action: 'status' }, true)"
+          >
+            <template #line>
+              <DownloadLine
+                v-if="ready && state.adapter.status === 'ready'"
+                name="Codex"
+                :source="state.download_source"
+                :disabled="disabled"
+                @change="run({ action: 'download-source', data: { download_source: $event } })"
+              />
+            </template>
+          </ProgramVersions>
         </div>
 
         <div v-if="canConnect" class="space-y-2.5">
@@ -270,6 +299,7 @@ const guidance = computed(() => {
             <ChevronRight :size="14" class="group-open:rotate-90" />高级设置 · ACP 连接组件
           </summary>
           <div class="mt-3 space-y-2">
+            <div ref="advanced" />
             <p
               v-if="state.adapter.path"
               class="break-all font-mono text-[11px] text-[var(--text-secondary)]"

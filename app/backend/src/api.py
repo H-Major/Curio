@@ -49,6 +49,7 @@ from db import (
     require,
     uid,
 )
+from harness_versions.catalog import Catalog
 from login import (
     CodexLogin,
     has_valid_host_credentials,
@@ -109,9 +110,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if cfg.provider == "fake"
         else CodexAcpProvider(tool_env)
     )
+    versions = Catalog(cfg.data)
     oc = next((p for p in adapters if p.harness_id == "opencode"), None)
     if oc is None:
-        oc = OpenCodeAcpProvider(cfg.data, broker)
+        oc = OpenCodeAcpProvider(cfg.data, broker, catalog=versions)
         adapters = (*adapters, oc)
     sandbox = (
         oc.target.owner if isinstance(oc, OpenCodeAcpProvider) else Sandbox(cfg.data)
@@ -130,7 +132,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     }
     origins = {"http://" + host for host in hosts}
     local_origins = origins.copy()
-    programs = Programs(cfg.data)
+    programs = Programs(cfg.data, versions)
     login = CodexLogin(cfg.codex_home)
     if isinstance(provider, CodexAcpProvider):
         provider.app_auth_file = login.home / "auth.json"
@@ -168,7 +170,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             return
         provider.selection = programs.selection
         provider.program_problem = None
-        if programs.load_error:
+        if programs.selection.blocked:
+            provider.program_problem = "当前程序已停用，请在连接页选择可用版本。"
+        elif programs.load_error:
             provider.program_problem = "请检查本机 Codex 设置与独立登录目录，修复后重启服务。"
         elif programs.candidates:
             provider.program_problem = "已选的 Codex 路径失效，请在连接页确认替代程序。"
@@ -338,6 +342,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 return_exceptions=True,
             )
             await connection_page.close()
+            if oc_page:
+                await oc_page.close()
+            await versions.close()
             await security_page.close()
             await jobs.stop()
             await broker.close()
@@ -516,12 +523,32 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     security_page = sandbox_routes.register(
         router, sandbox, broker, provider, local_management
     )
+    oc_page = None
     if isinstance(oc, OpenCodeAcpProvider):
+        oc.catalog = versions
         oc.lan_allowed = lambda: lan_access_enabled
         oc.on_capabilities = capabilities_changed
         # Same-origin browser GETs may omit Origin. Mutations always require
         # an explicit local Origin in addition to the authenticated session.
-        opencode_routes.register(router, jobs, oc, local_management)
+        oc_page = opencode_routes.register(router, jobs, oc, local_management)
+        app.state.opencode_versions = oc_page
+
+    def revocations_changed():
+        # Retire eligibility, not in-flight work. No login, model call or reselection.
+        if isinstance(provider, CodexAcpProvider) and programs.selection.blocked:
+            provider.program_problem = "当前程序已停用，请在连接页选择可用版本。"
+            provider.caps.update(
+                connection_status="disconnected",
+                connection_message=provider.program_problem,
+            )
+            for model in provider.caps["models"]:
+                model["available"] = False
+        if isinstance(oc, OpenCodeAcpProvider) and oc.revoked:
+            oc.program_error = "VERSION_REVOKED"
+            oc.sync()
+        capabilities_changed()
+
+    versions.notify = revocations_changed
 
     @router.patch("/branches/{id}/preferences", response_model=c.NodePreference)
     async def preference(id: str, body: c.NodePreference):

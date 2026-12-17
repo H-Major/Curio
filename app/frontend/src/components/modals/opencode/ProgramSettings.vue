@@ -2,17 +2,29 @@
 import { computed } from 'vue';
 import { ArrowRight, CircleCheck, CircleAlert, Download, Terminal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import ProgramVersions from '../ProgramVersions.vue';
+import ProgramProgress from '../ProgramProgress.vue';
+import DownloadLine from '../DownloadLine.vue';
 import Input from '@/components/ui/Input.vue';
 import Switch from '@/components/ui/Switch.vue';
 import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import type { OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 
-const props = defineProps<{ state: OpenCodeState; busy: boolean; ready: boolean }>();
+const props = defineProps<{
+  state: OpenCodeState;
+  busy: boolean;
+  versionBusy?: boolean;
+  ready: boolean;
+}>();
 const path = defineModel<string>('path', { required: true });
 const emit = defineEmits<{ run: [cmd: OpenCodeCommand]; providers: [] }>();
 const activeCount = computed(() => props.state.connections.filter((c) => c.enabled).length);
+const missing = computed(
+  () => props.state.error === 'OPENCODE_MISSING' || props.state.error === 'OPENCODE_VERSION',
+);
 const status = computed(() => {
   const s = props.state;
+  if (!s.local) return s.enabled && !s.error ? '已启用' : '暂不可用';
   if (s.error) return '程序不可用';
   if (!s.version) return '等待检测';
   if (!s.enabled && s.connections.length) return '已停用';
@@ -61,28 +73,59 @@ const status = computed(() => {
         {{ DEFAULT_ERROR_MESSAGES[state.error] }}
       </p>
       <template v-if="state.local">
-        <div v-if="state.download_size && (state.installing || state.downloaded)" class="space-y-1">
-          <progress
-            aria-label="OpenCode 安装包下载进度"
-            class="block h-1.5 w-full accent-[var(--accent-primary)]"
-            :value="state.downloaded"
-            :max="state.download_size"
-          />
-          <p class="text-[var(--text-secondary)]">
-            已下载 {{ (state.downloaded / 1048576).toFixed(1) }} /
-            {{ (state.download_size / 1048576).toFixed(1) }} MiB
-            {{ state.installing ? '' : '，重试会从上次中断处继续。' }}
-          </p>
-        </div>
-        <Button
-          v-if="state.error === 'OPENCODE_MISSING' || state.error === 'OPENCODE_VERSION'"
-          size="sm"
-          :disabled="busy"
-          @click="emit('run', { action: 'install' })"
+        <ProgramProgress
+          v-if="state.installation"
+          :job="state.installation"
+          :installing="state.installing"
+          :disabled="!!versionBusy"
+          @cancel="emit('run', { action: 'install/cancel', data: { task_id: $event } })"
+        />
+        <div
+          v-if="missing && !state.installing"
+          class="flex flex-wrap items-center justify-between gap-2"
         >
-          <Download :size="14" /> {{ state.downloaded ? '继续安装' : '一键安装' }} OpenCode
-          {{ state.install_version }}
-        </Button>
+          <Button
+            size="sm"
+            :disabled="busy || !state.install_version"
+            @click="emit('run', { action: 'install' })"
+          >
+            <Download :size="14" />
+            {{
+              state.installation?.stage === 'failed'
+                ? '重试安装'
+                : state.downloaded && state.downloaded < state.download_size
+                  ? '继续安装'
+                  : '一键安装'
+            }}
+            OpenCode
+            {{ state.install_version }}
+          </Button>
+          <DownloadLine
+            name="OpenCode"
+            :source="state.download_source ?? 'auto'"
+            :disabled="busy"
+            @change="emit('run', { action: 'download-source', data: { download_source: $event } })"
+          />
+        </div>
+        <ProgramVersions
+          harness="opencode"
+          :state="state"
+          :installing="state.installing"
+          :disabled="!!versionBusy"
+          @refresh="emit('run', { action: 'status' })"
+        >
+          <template #line>
+            <DownloadLine
+              v-if="!missing"
+              name="OpenCode"
+              :source="state.download_source ?? 'auto'"
+              :disabled="busy"
+              @change="
+                emit('run', { action: 'download-source', data: { download_source: $event } })
+              "
+            />
+          </template>
+        </ProgramVersions>
       </template>
       <p class="leading-relaxed text-[var(--text-secondary)]">
         使用应用独立环境，检测不会发送问题。{{

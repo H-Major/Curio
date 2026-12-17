@@ -5,8 +5,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from contracts import Contract
+from harness_versions.models import History, Installation, Source
 
-Source = Literal["auto", "domestic_first", "official"]
 Target = Literal["cli", "adapter"]
 Origin = Literal["path", "desktop", "app", "legacy", "manual", "experiment"]
 Mode = Literal["auto", "manual"]
@@ -21,6 +21,7 @@ class Preferences(Contract):
     cli: Pin | None = None
     adapter: Pin | None = None
     download_source: Source = "auto"
+    history: History = Field(default_factory=History)
     # Old database paths are suggestions only. Never use for discovery.
     pending_cli: str = ""
     pending_adapter: str = ""
@@ -45,29 +46,6 @@ class Candidate(Contract):
     path: str
     source: Origin
     version: str
-
-
-class Installation(Contract):
-    task_id: str | None = None
-    target: Target = "cli"
-    stage: Literal[
-        "idle",
-        "preparing",
-        "downloading",
-        "verifying",
-        "installing",
-        "checking",
-        "completed",
-        "failed",
-        "cancelled",
-    ] = "idle"
-    source: Literal["cache", "official", "domestic"] | None = None
-    downloaded: int = 0
-    total: int | None = None
-    cancellable: bool = False
-    restarted: bool = False
-    detail: Literal["reconnecting", "switching", "discarded"] | None = None
-    error: str | None = None
 
 
 class State(Contract):

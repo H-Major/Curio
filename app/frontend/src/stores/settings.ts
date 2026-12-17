@@ -1,3 +1,4 @@
+import type { Program, VersionCommand } from '@/types/versions';
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import type { CodexCommand } from '@/types/codex';
@@ -45,6 +46,11 @@ export function manageOpenCode(command: OpenCodeCommand) {
 // Keep local paths and candidate IDs out of global settings, state snapshots and backups.
 export function manageCodex(command: CodexCommand) {
   return getApiClient().codex(command);
+}
+
+// Version actions are bound to this machine and never persisted in Pinia.
+export function manageVersions(harness: Program, command: VersionCommand) {
+  return getApiClient().versions(harness, command);
 }
 
 export function manageSandbox(command: SandboxCommand) {

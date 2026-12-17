@@ -442,6 +442,10 @@ class CodexAcpProvider(AgentProvider):
             with suppress(Exception):
                 await removed.close()
 
+    def validate(self, m, e):
+        require(not self.selection.blocked, "VERSION_REVOKED", 503)
+        super().validate(m, e)
+
     def valid(self, sid):
         if sid not in self.bindings or not self.selection.valid():
             return False
@@ -702,6 +706,7 @@ class CodexAcpProvider(AgentProvider):
                         type="image", data=img["data"], mime_type=img["mime_type"]
                     )
                 )
+            require(not self.selection.blocked, "VERSION_REVOKED", 503)
             dispatched = True
             res = await c.conn.prompt(session_id=sid, prompt=blocks)
             if sid in c.errors:

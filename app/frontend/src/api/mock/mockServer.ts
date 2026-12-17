@@ -1,3 +1,4 @@
+import { versionsMock } from './versions';
 import { codexMock } from './codex';
 import { sandboxMock } from './sandbox';
 import { mockCapabilities, mockLocalProviders, mockOpenCode, openCodeCaps, validateMockPreferences } from './opencode';
@@ -1409,6 +1410,7 @@ export class MockCurioServer {
   }
   private createApiClient(): CurioApiClient {
     const results = new Map<string, { hash: string; value: CatalogResult }>();
+    const codex = codexMock();
     return {
       setLibrary: () => {},
       listProjects: async (state = 'active') => {
@@ -2659,7 +2661,8 @@ export class MockCurioServer {
       },
 
       localOpenCodeProviders: async () => mockLocalProviders(this.state),
-      codex: codexMock(),
+      codex,
+      versions: versionsMock(codex, async (cmd) => mockOpenCode(this.state, cmd)),
       sandbox: sandboxMock(),
       opencode: async (cmd) => {
         const result = mockOpenCode(this.state, cmd);

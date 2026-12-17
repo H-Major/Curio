@@ -8,20 +8,22 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import Request
+from fastapi import Depends, Request
 from pydantic import Field, SecretStr
 
+from codex_programs.models import Cancel, Line
 from contracts import Contract, LoginStatus, QuotaUsage
 from db import Fault, execution_context, require, uid
+from harness_versions import tasks
+from harness_versions.models import Installation, Source
 from maintenance import preferences
-from private_files import is_link
 
 from . import local_providers
 from .efforts import LEVEL_PATTERN, MAX_LEVELS
-from .installer import RELEASE, install, progress
 from .models import PROVIDERS, SAFE_ID, endpoint
 from .provider import OpenCodeAcpProvider
-from .runtime import UNAVAILABLE, Manager, locate
+from .runtime import UNAVAILABLE, Manager
+from .versions import Versions
 
 BASE = "/connection/opencode"
 
@@ -83,6 +85,8 @@ class State(Contract):
     installing: bool
     downloaded: int
     download_size: int
+    download_source: Source | None = None
+    installation: Installation | None = None
     path: str
     enabled: bool
     error: str | None
@@ -156,8 +160,6 @@ def make_profile(
 def register(router, jobs, service: OpenCodeAcpProvider, is_local):
     login = LoginStatus(state="idle", url=None)
 
-    installing = False
-
     async def state(request):
         local = is_local(request)
         rows = await jobs.db.read(
@@ -177,17 +179,31 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                     dict(c.describe(local, allow_remote=service.shared(c)), nodes=nodes)
                 )
             )
-        downloaded, total = progress(service.root) if local else (0, 0)
+        info = page.snapshot() if local else None
+        current = info.installation if info else None
+        if current and current.stage == "idle":
+            choices = page.plans().candidates("opencode")
+            if choices:
+                current.total, current.downloaded = choices[0].sizes(
+                    service.root, service.source
+                )
+                if 0 < current.downloaded < current.total:
+                    current.stage = "cancelled"
+                    current.source = "cache"
         return State(
             local=local,
-            version=service.version,
-            install_version=RELEASE,
-            installing=installing,
-            downloaded=downloaded,
-            download_size=total,
+            version=service.version if local else None,
+            install_version=info.recommended.get("opencode", "") if info else "",
+            installing=local and page.running,
+            downloaded=current.downloaded if current else 0,
+            download_size=current.total or 0 if current else 0,
+            download_source=service.source if local else None,
+            installation=current,
             path=service.path if local else "",
             enabled=service.enabled,
-            error=service.program_error,
+            error=service.program_error
+            if local or not service.program_error
+            else UNAVAILABLE,
             connections=connections,
             providers=PROVIDERS,
             login=login if local else LoginStatus(state="idle", url=None),
@@ -197,7 +213,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
     async def status(request: Request):
         return await state(request)
 
-    def authorize(request):
+    def authorize(request: Request):
         require(is_local(request), "PERMISSION_DENIED", 403)
 
     @asynccontextmanager
@@ -240,7 +256,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
             service.version = None
             service.sync()
             return
-        if service.enabled:
+        if service.enabled and not service.program_error:
             await service.reload()
         service.sync()
 
@@ -250,27 +266,39 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
             await reload()
         return await state(request)
 
-    @router.post(BASE + "/install", response_model=State)
-    async def install_program(request: Request):
-        nonlocal installing
-        async with operation(request, code="OPENCODE_INSTALL"):
-            require(
-                not is_link(service.root) and not is_link(service.root / "bin"),
-                "OPENCODE_ISOLATION",
-                503,
-            )
-            installing = True
+    page = Versions(jobs, service, drop)
+    tasks.register(router, page, "opencode", is_local)
+
+    @router.post(
+        BASE + "/install", response_model=State, dependencies=[Depends(authorize)]
+    )
+    async def install_program(request: Request, body: Contract | None = None):
+        page.start("opencode")
+        return await state(request)
+
+    @router.post(
+        BASE + "/install/cancel",
+        response_model=State,
+        dependencies=[Depends(authorize)],
+    )
+    async def cancel_install(request: Request, body: Cancel):
+        await page.request_cancel(body.task_id)
+        return await state(request)
+
+    @router.patch(
+        BASE + "/download-source",
+        response_model=State,
+        dependencies=[Depends(authorize)],
+    )
+    async def download_source(request: Request, body: Line):
+        async with operation(request):
+            previous = service.source
+            service.source = body.download_source
             try:
-                if service.program_error == "OPENCODE_VERSION" or not locate(
-                    service.root, service.path
-                ):
-                    await asyncio.to_thread(install, service.root)
-                    service.path = ""
-                await reload()
-                if not service.program_error:
-                    service.save()
-            finally:
-                installing = False
+                service.save()
+            except BaseException:
+                service.source = previous
+                raise
         return await state(request)
 
     @router.patch(BASE + "/program", response_model=State)
@@ -291,6 +319,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 service.target.binary,
                 service.target.program_id,
                 service.target.incompatible,
+                service.managed,
             )
             binary = getattr(service, "binary", Path("opencode"))
             if body.path is not None or body.enabled:
@@ -298,6 +327,8 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
             async with jobs.gate:
                 try:
                     idle()
+                    if body.enabled or body.path is not None:
+                        require(not service.revoked, "VERSION_REVOKED", 503)
                     if body.path is not None:
                         service.path = body.path
                     if body.enabled is not None:
@@ -312,6 +343,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                         service.target.binary,
                         service.target.program_id,
                         service.target.incompatible,
+                        service.managed,
                     ) = previous
                     service.binary = binary
                     service.target.invalidate()
@@ -320,7 +352,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 for c in list(service.connections.values()):
                     await drop(c)
                     c.retired = False
-            if service.enabled:
+            if service.enabled and not service.program_error:
                 await service.reload()
         return await state(request)
 
@@ -397,6 +429,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                     if field in old.profile and field not in profile:
                         profile[field] = old.profile[field]
         await service.detect()
+        require(not service.revoked, "VERSION_REVOKED", 503)
         c = service.connection(profile)
         try:
             c.configure()
@@ -490,6 +523,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
             require(
                 body.kind == "console" and body.key is None, "VALIDATION_ERROR", 422
             )
+            require(not service.revoked, "VERSION_REVOKED", 503)
             replacement(make_profile(body, True)[0], body.replace_id)
             login = LoginStatus(state="pending", url=None)
             service.login = asyncio.create_task(
@@ -621,3 +655,5 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
             await c.dispose()
             service.on_usage()
         return await state(request)
+
+    return page

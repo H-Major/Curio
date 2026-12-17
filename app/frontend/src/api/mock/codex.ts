@@ -1,3 +1,4 @@
+import { idleInstallation } from './versions';
 import type { CodexCommand, CodexState, CodexComponent } from '@/types/codex';
 import { ApiError } from '../errors';
 
@@ -26,18 +27,7 @@ export function codexMock() {
     cli_version: '0.178.0',
     cli_size: 159961158,
     adapter_size: 476994,
-    installation: {
-      task_id: null,
-      target: 'cli',
-      stage: 'idle',
-      downloaded: 0,
-      total: null,
-      source: null,
-      error: null,
-      detail: null,
-      cancellable: false,
-      restarted: false,
-    },
+    installation: idleInstallation('cli'),
   };
   return async (cmd: CodexCommand) => {
     if (cmd.action === 'download-source') state.download_source = cmd.data.download_source;

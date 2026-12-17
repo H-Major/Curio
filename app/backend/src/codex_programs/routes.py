@@ -1,14 +1,14 @@
 """Machine-local program management and one shared installation per server."""
 
 import asyncio
-from contextlib import AsyncExitStack, suppress
-from uuid import uuid4
+from contextlib import suppress
 
 from fastapi import APIRouter, Depends, Request
 
-from db import Fault, execution_context, require
+from db import Fault, require
+from harness_versions import tasks
+from harness_versions.models import History
 
-from . import installer
 from .manager import Programs
 from .models import (
     Cancel,
@@ -17,19 +17,18 @@ from .models import (
     Line,
     Paths,
     Select,
-    Source,
     State,
     Target,
 )
 
 
-class Connection:
+class Connection(tasks.Tasks):
     def __init__(self, programs: Programs, jobs, login, reconcile):
         self.programs = programs
-        self.jobs = jobs
+        super().__init__(jobs)
         self.login = login
-        self.reconcile = reconcile
-        self.task: asyncio.Task | None = None
+        self._reconcile = reconcile
+        self.checked = None
 
     def require_idle(self):
         require(
@@ -58,86 +57,49 @@ class Connection:
             return self.programs.state()
 
     @property
-    def running(self):
-        return bool(self.task and not self.task.done())
+    def progress(self):
+        return self.programs.progress
+
+    @progress.setter
+    def progress(self, value: Installation):
+        self.programs.progress = value
+
+    def plans(self):
+        return self.programs.plans()
+
+    def busy(self, *, locked=False):
+        return self.jobs.busy("codex") or self.login.state == "pending"
+
+    async def recheck(self, initial: bool):
+        self.require_idle()
+        await self.programs.check()
+        if (
+            self.jobs.provider.selection != self.programs.selection
+            or self.programs.candidates
+        ):
+            await self.reconcile()
+        if self.progress.target == "cli" and self.programs.candidates:
+            raise Fault("PROGRAM_CHANGED")
+
+    async def validate(self, history: History):
+        self.checked = await self.programs.validate(history)
+
+    async def commit(self, history: History):
+        assert self.checked
+        self.programs.publish(history, self.checked)
+        self.checked = None
+
+    async def reconcile(self):
+        await self._reconcile()
 
     async def install(self, target: Target):
-        if not self.running:
-            self.require_idle()
-            progress = self.programs.prepare(target, uuid4().hex)
-            self.programs.progress = progress
-            self.task = asyncio.create_task(
-                self.run(progress, self.programs.prefs.download_source),
-                context=execution_context(),
-            )
+        require(not self.programs.load_error, "PROGRAM_SETTINGS", 503)
+        self.start(target)
         return self.programs.state()
-
-    async def run(self, progress: Installation, source: Source):
-        programs = self.programs
-        try:
-            async with self.jobs.gate:
-                self.require_idle()
-                await programs.check()
-                packages = programs.needed(progress.target)
-                if not packages:
-                    await self.reconcile()
-                    # Preflight found a program or requires confirmation. Nothing installed.
-                    progress.stage = "idle"
-                    progress.downloaded = 0
-                    progress.total = None
-                    return
-                if self.jobs.provider.selection != programs.selection:
-                    await self.reconcile()
-                start = (programs.prefs.cli, programs.prefs.adapter, programs.revision)
-            # No scheduler lock while waiting for network, disk or OS verification.
-            async with AsyncExitStack() as staging:
-                releases = await staging.enter_async_context(
-                    installer.staged(programs.root, packages, source, progress)
-                )
-                async with self.jobs.gate:
-                    self.require_idle()
-                    await programs.check()
-                    if start != (
-                        programs.prefs.cli,
-                        programs.prefs.adapter,
-                        programs.revision,
-                    ) or ("cli" in releases and not programs.needs_cli):
-                        await self.reconcile()
-                        raise Fault("PROGRAM_CHANGED")
-                    await programs.publish(releases)
-                    # Commit files before probing auth, while keeping the gate until
-                    # old sessions and authorizations have been invalidated.
-                    await staging.aclose()
-                    await self.reconcile()
-            progress.stage = "completed"
-        except asyncio.CancelledError:
-            progress.stage = "cancelled"
-            raise
-        except Exception as exc:  # noqa: BLE001 - do not expose OS, archive or HTTP details
-            progress.stage = "failed"
-            progress.error = installer.failure_code(exc)
-        finally:
-            progress.detail = None
-            progress.cancellable = False
 
     async def cancel(self, task_id: str | None):
-        progress = self.programs.progress
-        if (
-            self.task
-            and self.running
-            and progress.cancellable
-            and progress.task_id == task_id
-        ):
-            self.task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self.task
+        await self.request_cancel(task_id)
         return self.programs.state()
-
-    async def close(self):
-        await self.cancel(self.programs.progress.task_id)
-        if self.task:
-            with suppress(asyncio.CancelledError):
-                await self.task
 
     async def watch(self):
         """Invalidate a removed/replaced program even when no settings page is open."""
@@ -193,5 +155,11 @@ def register(router, programs, jobs, login, is_local, reconcile):
     async def cancel(body: Cancel):
         return await page.cancel(body.task_id)
 
+    tasks.register(
+        router,
+        page,
+        "codex",
+        lambda request: is_local(request) and jobs.provider.harness_id == "codex",
+    )
     router.include_router(routes)
     return page

@@ -1,0 +1,418 @@
+{
+  "signer": {
+    "generation": 1,
+    "public": "3e23041bfa853a48b40a360c4adcb0106ebefe26db421769dca5298915916ed0",
+    "expires": 1892114886
+  },
+  "authorization": "ea4a9c360087bfb79da571fe63486c8c1020486d2e77753814008feaeed68db80c20fff140c9891272b2df8e6660e69af11c6371519f331662e111938c638e0c",
+  "signed": {
+    "format": 1,
+    "revision": 1,
+    "issued": 1797420486,
+    "expires": 1813058886,
+    "releases": [
+      {
+        "platform": "linux-x64",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 159961158,
+          "origin": "npm",
+          "checksum": "B/+rnXGqC65TJO29PE38R2W/q+fdUe3l/+EMtStML5l2+0RHWO++8U2nOYMz26CYIeXO4b/m6eQluGbi9Upb+g==",
+          "entry": "fd1a66f8a2b9da897fab5da8918ed8fa34c821e16ab15c1ecf3dc82dce89d3f4",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "linux-x64",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 133651831,
+          "origin": "npm",
+          "checksum": "U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg==",
+          "entry": "68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 134247627,
+          "origin": "github",
+          "checksum": "44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def",
+          "entry": "68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b",
+          "mirror": false
+        }
+      },
+      {
+        "platform": "linux-arm64",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 162098182,
+          "origin": "npm",
+          "checksum": "gWK0bE5DGVbjihSwp/gC60ihEdEx+Sdyth1mR8xojzFkLIjG24qP+5wKHPCm18/yYvudQKiey0z9KxC+ZsY5kQ==",
+          "entry": "fc56ff3620a5b77ec2514f989311e9fcfd5ecef297d2bd8586fa88fa39ee3511",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "linux-arm64",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 131421417,
+          "origin": "npm",
+          "checksum": "2CZ0V0Fd5be4B1K+eh9B8UISg+LxifXlwsiOMGCCgZswYeqVrPLu7XbXA0+WYk/sAAC6sydUer8YJxoEJJwMpA==",
+          "entry": "4b96d3cd2390ee0479eb9214510a3885b144f7d61f25cbfe913afa12bb58efd3",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 132082464,
+          "origin": "github",
+          "checksum": "6afc1b953127381518082622e338aec53d4f11f4840d99c3123e3b8845f23372",
+          "entry": "4b96d3cd2390ee0479eb9214510a3885b144f7d61f25cbfe913afa12bb58efd3",
+          "mirror": false
+        }
+      },
+      {
+        "platform": "linux-x64-musl",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 159961158,
+          "origin": "npm",
+          "checksum": "B/+rnXGqC65TJO29PE38R2W/q+fdUe3l/+EMtStML5l2+0RHWO++8U2nOYMz26CYIeXO4b/m6eQluGbi9Upb+g==",
+          "entry": "fd1a66f8a2b9da897fab5da8918ed8fa34c821e16ab15c1ecf3dc82dce89d3f4",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "linux-x64-musl",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 133100755,
+          "origin": "npm",
+          "checksum": "ym2LEWxKoFodXdJgIjmRZWnPz8FqvtUklOC0/2+N8fhs7at9Fl7NAy3AkieOSZN8mU1807lnj3hqYhLxFtQPlw==",
+          "entry": "4e77633e05b47a658ed288f84cdbc3d7ee42e6fd5a4069321d00837802be6f9b",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 133692939,
+          "origin": "github",
+          "checksum": "f63eb18f629813fa5a79585c054964bbb85d28423a70ca2602d1949b43c16ed2",
+          "entry": "4e77633e05b47a658ed288f84cdbc3d7ee42e6fd5a4069321d00837802be6f9b",
+          "mirror": false
+        }
+      },
+      {
+        "platform": "linux-arm64-musl",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 162098182,
+          "origin": "npm",
+          "checksum": "gWK0bE5DGVbjihSwp/gC60ihEdEx+Sdyth1mR8xojzFkLIjG24qP+5wKHPCm18/yYvudQKiey0z9KxC+ZsY5kQ==",
+          "entry": "fc56ff3620a5b77ec2514f989311e9fcfd5ecef297d2bd8586fa88fa39ee3511",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "linux-arm64-musl",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 130342251,
+          "origin": "npm",
+          "checksum": "q80TCwZ7dhlTYmCz47F0RozkH4QrhYkhdgZ3cQS7WuzGjCXFGCyYTGKRh+RediW+xUtrhOS7Qa7E6quCl8jTKw==",
+          "entry": "750ab6d1e3b4dd9f1abe2bcd821fd45c972df17330779ec533cb04d9cbbd082f",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 130989675,
+          "origin": "github",
+          "checksum": "befa94dd732dbb13cfc10c01bb5c84cba25885ee82b4fa8edf656d6958ff96d7",
+          "entry": "750ab6d1e3b4dd9f1abe2bcd821fd45c972df17330779ec533cb04d9cbbd082f",
+          "mirror": false
+        }
+      },
+      {
+        "platform": "windows-x64",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 169649929,
+          "origin": "npm",
+          "checksum": "/U9I4O4fMDw6NHxvFhgtWnE0LVnQHIOz/dE8ktVFCH/K6dE/3AeDTa2/02KJ9/Itle7zxIyTjYepypJJmLnzAg==",
+          "entry": "6eec5fe53d543a96e588e4c21810824b31154770dea9dac1ad2c1d9c8a177c42",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "windows-x64",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 135801749,
+          "origin": "npm",
+          "checksum": "aug/JmAGpDIJHBx/eItDY7rlgP6ZVmxMJV+W0pn7Y7Ham6sHThJWrcLnpKD1D9U6dKt/XeEsQ+eHeGe46QLz+Q==",
+          "entry": "d0861603553b7c5d247c7ade3b012cfada9214fd3d12b48dc43c64299e33b049",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 135743746,
+          "origin": "github",
+          "checksum": "0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430",
+          "entry": "d0861603553b7c5d247c7ade3b012cfada9214fd3d12b48dc43c64299e33b049",
+          "mirror": false
+        }
+      },
+      {
+        "platform": "windows-arm64",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 157676187,
+          "origin": "npm",
+          "checksum": "Jjm78BUZa0emHO1MzFsmj/8M+rsmyUWcBvBJwILosu0CIqCZ894YyxEAI7Z/8a7Eebd1RgUgLJ8yNPoKOhfxCA==",
+          "entry": "e24b00bd63472fbe8fca688d9ebced45d3d08716631d16164e7b5b5413927f37",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "windows-arm64",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 128483571,
+          "origin": "npm",
+          "checksum": "jZDxsyRhuBMXEt6j3jkeiVBeqErd/DQoYCh2qDrkb7qfmSdUbnRB6YCyoCjAyzsoPYDoeCxLsXTsCjakEXi8eA==",
+          "entry": "1ba6747bb9fbaf84e32c01be917f30dbbca9f237357cd9c16b761faad45313e2",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 128420133,
+          "origin": "github",
+          "checksum": "a541edc0d6fd12d8ce5c3c768edbbeb92810dc0bb7b56e44b7909a2f3b8f759c",
+          "entry": "1ba6747bb9fbaf84e32c01be917f30dbbca9f237357cd9c16b761faad45313e2",
+          "mirror": false
+        }
+      },
+      {
+        "platform": "darwin-x64",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 155586237,
+          "origin": "npm",
+          "checksum": "mJ/DMpC5UqlqcO44b0x50dNb674Ml4UZA44b5CmqqCm+PFcHUdQLkwprXF/moj+6H0MFapPKN4DX6eF3kE65sA==",
+          "entry": "d5bad4527864a89b5052b9e688d3ef58c0e06ac0e5f67059446a3836cd5fba7b",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "darwin-x64",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 118510321,
+          "origin": "npm",
+          "checksum": "bZXX3uIV/1FHUwdE4nyiqDvD8d5o7CqGIKylB3TU5SxFA4C0dC1BnqBEP+N3t37Fv9T9ttv/oFI+gEQI1rrLGg==",
+          "entry": "2597d42cb7b5397ffa2616a1ddc169574b187d5bdc4aa8319d8f257ff3afb4d8",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 118561340,
+          "origin": "github",
+          "checksum": "efc0f085c91830c1de26c9022b1e0f4e620695a66f0ff4dc6070afa0236d14a2",
+          "entry": "2597d42cb7b5397ffa2616a1ddc169574b187d5bdc4aa8319d8f257ff3afb4d8",
+          "mirror": false
+        }
+      },
+      {
+        "platform": "darwin-arm64",
+        "harness": "codex",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "codex-acp-v1",
+        "program": {
+          "version": "0.178.0",
+          "size": 144187423,
+          "origin": "npm",
+          "checksum": "q28a5045JXJ76XC+YkT/YdBg3Ua9VkycXxhK2YEO41FeTWoFA/Vypsd2xpfp6//+k8oQp9c+Enhkb0IesB0yQg==",
+          "entry": "0c74a23811249746933bfb63fa345d14486cd88f199701b600ea503466e27532",
+          "mirror": true
+        },
+        "adapter": {
+          "version": "2.14.1",
+          "size": 476994,
+          "origin": "npm",
+          "checksum": "EMERhUTjDFSj1w/yt5f/dp3uSri+cn0qmrPpGE0ez5dDjdmDUouqGYKDJBcWwAcD1NXJ0CG4wspCilLct+hxuw==",
+          "entry": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc",
+          "mirror": true
+        },
+        "alternate": null
+      },
+      {
+        "platform": "darwin-arm64",
+        "harness": "opencode",
+        "app_from": "0.2.6",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "opencode-tools-v1",
+        "program": {
+          "version": "2.5.1",
+          "size": 118247088,
+          "origin": "npm",
+          "checksum": "MrYv7MmRl4WB5o2Vo/B4JrfRMR1pvb7ModuSb0uWBngZ8nS0ZxNKMsrTgKv/mcZEtIwAOXzNq6amQILneAsxVQ==",
+          "entry": "4f257ba99f62159f66a449b3142b094789a65b24cdfc6954aecb4d707dd3bd05",
+          "mirror": true
+        },
+        "adapter": null,
+        "alternate": {
+          "version": "2.5.1",
+          "size": 118286994,
+          "origin": "github",
+          "checksum": "f24bb17c7176a9064827b5098d953583aed4df89b01432ae99abfe3e6068e5ca",
+          "entry": "4f257ba99f62159f66a449b3142b094789a65b24cdfc6954aecb4d707dd3bd05",
+          "mirror": false
+        }
+      }
+    ],
+    "revoked": []
+  },
+  "signature": "4babfb5fea42560e76ac26302fb19173242751dd93697d99efba31f6a8908cb40ee38393e7df87d33c0d424bb427328d05d9eaae854d2a52b4cf43c905acbf0b"
+}

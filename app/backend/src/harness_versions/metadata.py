@@ -1,0 +1,247 @@
+"""Signed, data-only release metadata. Source URLs and commands stay in the client."""
+
+import base64
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from pydantic import Field, model_validator
+
+from codex_programs.paths import ARCH
+from contracts import Contract
+from db import ROOT, Fault, require
+
+Harness = Literal["codex", "opencode"]
+Component = Literal["cli", "adapter", "opencode"]
+Version = Annotated[
+    str,
+    Field(pattern=r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$"),
+]
+Platform = Annotated[
+    str, Field(pattern=r"^((darwin|windows)-(x64|arm64)|linux-(x64|arm64)(-musl)?)$")
+]
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Signature = Annotated[str, Field(pattern=r"^[0-9a-f]{128}$")]
+Number = Annotated[int, Field(gt=0, le=2**53 - 1)]
+Size = Annotated[int, Field(gt=0, le=512 * 1024**2)]
+EMBEDDED = Path(__file__).with_name("catalog.json")
+PUBLIC = Path(__file__).with_name("root.pub")
+MAX_SIZE = 1024**2
+CATALOG_URL = "https://raw.githubusercontent.com/H-Major/CurioTree/main/app/backend/src/harness_versions/catalog.json"
+KEY_DOMAIN = b"curiotree.harness.signer.v1\x00"
+LIST_DOMAIN = b"curiotree.harness.catalog.v1\x00"
+
+
+def system() -> str:
+    name = "windows" if sys.platform == "win32" else sys.platform
+    suffix = (
+        "-musl" if name == "linux" and any(Path("/lib").glob("ld-musl-*.so.1")) else ""
+    )
+    return f"{name}-{ARCH}{suffix}"
+
+
+def application() -> str:
+    # Same source as Vite's application version, not the backend package version.
+    value = json.loads((ROOT.parent / "frontend/package.json").read_bytes())["version"]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+        raise ValueError("version")
+    return value
+
+
+def semver(value: str) -> tuple[int, ...]:
+    return tuple(map(int, value.split(".")))
+
+
+def canonical(data) -> bytes:
+    return json.dumps(
+        data, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode()
+
+
+def digest(data) -> str:
+    return hashlib.sha256(canonical(data)).hexdigest()
+
+
+def strict_json(raw: bytes):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate field")
+        return obj
+
+    if len(raw) > MAX_SIZE:
+        raise ValueError("oversized metadata")
+    return json.loads(raw.decode(), object_pairs_hook=unique)
+
+
+class Package(Contract):
+    version: Version
+    size: Size
+    origin: Literal["npm", "github"]
+    checksum: str
+    entry: Digest
+    mirror: bool
+
+    @model_validator(mode="after")
+    def valid(self) -> Self:
+        if self.origin == "npm":
+            if len(base64.b64decode(self.checksum, validate=True)) != 64:
+                raise ValueError("expected npm integrity")
+        elif self.mirror or not re.fullmatch("[a-f0-9]{64}", self.checksum):
+            raise ValueError("expected release digest")
+        return self
+
+    @property
+    def key(self) -> str:
+        return (
+            base64.b64decode(self.checksum).hex()
+            if self.origin == "npm"
+            else self.checksum
+        )
+
+
+class Release(Contract):
+    platform: Platform
+    harness: Harness
+    app_from: Version
+    app_until: Version
+    data_format: Number
+    capability: Literal["codex-acp-v1", "opencode-tools-v1"]
+    program: Package
+    adapter: Package | None
+    # A second archive may use a different format, never a different executable.
+    alternate: Package | None = None
+
+    @model_validator(mode="after")
+    def valid(self) -> Self:
+        if semver(self.app_from) >= semver(self.app_until):
+            raise ValueError("empty app range")
+        if self.harness == "codex":
+            if (
+                self.adapter is None
+                or self.adapter.origin != "npm"
+                or self.program.origin != "npm"
+                or self.alternate
+                or self.capability != "codex-acp-v1"
+            ):
+                raise ValueError("incomplete pair")
+        else:
+            if (
+                self.adapter
+                or self.capability != "opencode-tools-v1"
+                or not (2, 5, 1) <= semver(self.program.version) < (3, 0, 0)
+            ):
+                raise ValueError("unsupported OpenCode")
+            if self.alternate and (
+                self.alternate.origin == self.program.origin
+                or self.alternate.version != self.program.version
+                or self.alternate.entry != self.program.entry
+            ):
+                raise ValueError("different programs")
+        return self
+
+    def supports(self, version: str) -> bool:
+        return semver(self.app_from) <= semver(version) < semver(self.app_until)
+
+    def components(self) -> dict[Component, Package]:
+        if self.adapter:
+            return {"cli": self.program, "adapter": self.adapter}
+        return {"opencode": self.program}
+
+
+class Revocation(Contract):
+    component: Component
+    version: Version
+    reason: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+
+class Manifest(Contract):
+    format: Literal[1]
+    revision: Number
+    issued: Number
+    expires: Number
+    releases: list[Release] = Field(max_length=256)
+    revoked: list[Revocation] = Field(max_length=1024)
+
+    @model_validator(mode="after")
+    def valid(self) -> Self:
+        if self.expires <= self.issued:
+            raise ValueError("expiration")
+        entries = {}
+        for release in self.releases:
+            for component, package in release.components().items():
+                key = (
+                    component,
+                    release.platform if component != "adapter" else "*",
+                    package.version,
+                )
+                if entries.setdefault(key, package.entry) != package.entry:
+                    raise ValueError("ambiguous executable")
+        if len(self.denied()) != len(self.revoked):
+            raise ValueError("duplicate revocation")
+        return self
+
+    def denied(self) -> dict[tuple[Component, str], str]:
+        return {(r.component, r.version): r.reason for r in self.revoked}
+
+
+class Signer(Contract):
+    generation: Number
+    public: Digest
+    expires: Number
+
+
+class Envelope(Contract):
+    signer: Signer
+    authorization: Signature
+    signed: Manifest
+    signature: Signature
+
+    def verify(self, root: bytes):
+        Ed25519PublicKey.from_public_bytes(root).verify(
+            bytes.fromhex(self.authorization),
+            KEY_DOMAIN + canonical(self.signer.model_dump()),
+        )
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(self.signer.public)).verify(
+            bytes.fromhex(self.signature),
+            LIST_DOMAIN + canonical(self.signed.model_dump()),
+        )
+        if self.signed.expires > self.signer.expires:
+            raise ValueError("certificate expires first")
+
+    def current(self, now: int):
+        return self.signed.issued <= now < self.signed.expires
+
+    def successor(self, old: "Envelope"):
+        require(
+            self.signer.generation >= old.signer.generation
+            and (
+                self.signer.generation != old.signer.generation
+                or self.signer.public == old.signer.public
+            )
+            and self.signed.revision >= old.signed.revision
+            and (
+                self.signed.revision != old.signed.revision or self.signed == old.signed
+            )
+            and old.signed.denied().keys() <= self.signed.denied().keys(),
+            "VERSION_STALE",
+            503,
+        )
+
+
+def verify(raw: bytes, root: bytes) -> Envelope:
+    try:
+        parsed = strict_json(raw)
+        envelope = Envelope.model_validate(parsed)
+        # Reject coercions, omitted fields or alternate encodings of typed values.
+        if canonical(envelope.model_dump()) != canonical(parsed):
+            raise ValueError
+        envelope.verify(root)
+        return envelope
+    except (ValueError, InvalidSignature, RecursionError, TypeError):
+        raise Fault("VERSION_INVALID", 503) from None

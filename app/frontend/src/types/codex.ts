@@ -1,4 +1,5 @@
-export type DownloadSource = 'auto' | 'domestic_first' | 'official';
+import type { DownloadSource, Installation } from './versions';
+export type { DownloadSource } from './versions';
 export type CodexTarget = 'cli' | 'adapter';
 type ProgramOrigin = 'path' | 'manual' | 'app' | 'desktop' | 'legacy' | 'experiment';
 
@@ -12,27 +13,7 @@ export interface CodexComponent {
   pending_path: string;
 }
 
-export interface CodexInstallation {
-  task_id: string | null;
-  target: CodexTarget;
-  stage:
-    | 'idle'
-    | 'preparing'
-    | 'downloading'
-    | 'verifying'
-    | 'installing'
-    | 'checking'
-    | 'completed'
-    | 'failed'
-    | 'cancelled';
-  source: 'cache' | 'official' | 'domestic' | null;
-  downloaded: number;
-  total: number | null;
-  cancellable: boolean;
-  restarted: boolean;
-  detail: 'switching' | 'reconnecting' | 'discarded' | null;
-  error: string | null;
-}
+export type CodexInstallation = Installation;
 
 export interface CodexState {
   platform: string;

@@ -1,3 +1,4 @@
+import type { DownloadSource, Installation } from './versions';
 import type { ApiErrorCode, QuotaUsage } from './api';
 
 export type OpenCodeSource = 'go' | 'zen' | 'free' | 'provider' | 'custom';
@@ -51,6 +52,8 @@ export interface OpenCodeState {
   installing: boolean;
   downloaded: number;
   download_size: number;
+  download_source: DownloadSource | null;
+  installation: Installation | null;
   path: string;
   error: ApiErrorCode | null;
   connections: OpenCodeConnection[];
@@ -74,6 +77,8 @@ export interface OpenCodeConnect {
 
 export type OpenCodeCommand =
   | { action: 'status' | 'check' | 'install' | 'cancel' }
+  | { action: 'install/cancel'; data: { task_id: string } }
+  | { action: 'download-source'; data: { download_source: DownloadSource } }
   | { action: 'program'; data: { enabled?: boolean; path?: string } }
   | { action: 'connect'; data: OpenCodeConnect }
   | { action: 'import'; id: string }

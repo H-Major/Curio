@@ -48,7 +48,8 @@ const busy = computed(
 );
 const ready = computed(
   () =>
-    !!state.value?.version &&
+    !!state.value &&
+    (state.value.local ? !!state.value.version : state.value.enabled) &&
     !state.value.error &&
     (state.value.enabled || !state.value.connections.length),
 );
@@ -70,7 +71,9 @@ watch(
 const progressLabel = {
   status: '正在读取连接…',
   check: '正在检测程序和模型…',
-  install: '正在下载、校验并安装…',
+  install: '正在准备安装…',
+  'download-source': '正在保存下载线路…',
+  'install/cancel': '正在取消…',
   program: '正在更新程序设置…',
   connect: '正在读取可用模型…',
   import: '正在导入提供商并检测模型…',
@@ -105,31 +108,49 @@ watch(
   { flush: 'post' },
 );
 
-// 安装期间只读取公开状态，关闭面板后允许重开继续查看。
+// The server owns downloads. Reading snapshots also catches another local window's task.
+let generation = 0;
 function trackDownload() {
   clearTimeout(timer);
-  if (!active) return;
-  timer = setTimeout(async () => {
-    const tracking = () =>
-      active && (progress.value === progressLabel.install || state.value?.installing);
-    if (!tracking()) return;
-    try {
-      const next = await manageOpenCode({ action: 'status' });
-      if (!tracking()) return;
-      state.value = next;
-      if (!next.installing && !progress.value) await settings.refreshCapabilities();
-    } catch {
-      // 安装请求负责报告最终结果。
-    }
-    if (tracking()) trackDownload();
-  }, 1500);
+  if (
+    !active ||
+    !state.value?.local ||
+    loginPending.value ||
+    (!state.value.installing && props.page !== 'connection')
+  )
+    return;
+  const ticket = ++generation;
+  timer = setTimeout(
+    async () => {
+      try {
+        const previous = state.value;
+        const next = await manageOpenCode({ action: 'status' });
+        if (!active || generation !== ticket || progress.value) return;
+        state.value = next;
+        if (path.value === previous?.path) path.value = next.path;
+        if (previous?.installing && !next.installing) await settings.refreshCapabilities();
+      } catch {
+        // Keep the last confirmed task visible through a transient connection loss.
+      } finally {
+        if (generation === ticket) trackDownload();
+      }
+    },
+    state.value.installing ? 350 : 5000,
+  );
 }
+
+watch(
+  () => props.page,
+  () => {
+    if (!loginPending.value) trackDownload();
+  },
+);
 
 async function run(command: OpenCodeCommand, polling = false): Promise<boolean> {
   if (progress.value) return false;
   clearTimeout(timer);
   if (!polling) progress.value = progressLabel[command.action];
-  if (command.action === 'install') trackDownload();
+  generation++;
   error.value = '';
   try {
     const previous = state.value;
@@ -139,12 +160,12 @@ async function run(command: OpenCodeCommand, polling = false): Promise<boolean> 
     if (
       !previous ||
       (command.action === 'program' && command.data.path !== undefined) ||
-      command.action === 'install'
+      command.action === 'install' ||
+      path.value === previous.path
     )
       path.value = next.path;
-    if (next.installing) {
-      trackDownload();
-    } else if (next.login.state === 'pending') {
+    if (next.installing && next.login.state !== 'pending') return true;
+    if (next.login.state === 'pending') {
       if (active) timer = setTimeout(() => void run({ action: 'status' }, true), 1500);
     } else {
       if (polling && next.login.state !== 'complete') {
@@ -177,17 +198,13 @@ async function run(command: OpenCodeCommand, polling = false): Promise<boolean> 
     return false;
   } finally {
     if (!polling) progress.value = '';
-    if (command.action === 'install') {
-      clearTimeout(timer);
-      if (state.value) state.value.installing = false;
-    }
+    if (!loginPending.value) trackDownload();
   }
 }
 
 async function activate() {
   if (active) return;
   active = true;
-  if (progress.value === progressLabel.install) trackDownload();
   if (!(await run({ action: 'status' }))) return;
   if (active && state.value?.local && !state.value.version && !state.value.error && !busy.value) {
     await run({ action: 'check' });
@@ -196,6 +213,7 @@ async function activate() {
 
 function deactivate() {
   active = false;
+  generation++;
   clearTimeout(timer);
   if (state.value) state.value.login = { state: 'idle', url: null };
 }
@@ -219,7 +237,10 @@ onBeforeUnmount(deactivate);
         :disabled="busy"
         @click="run({ action: 'check' })"
       >
-        <RefreshCw :size="12" :class="{ 'animate-spin': progress === progressLabel.check }" />
+        <RefreshCw
+          :size="12"
+          :class="{ 'motion-safe:animate-spin': progress === progressLabel.check }"
+        />
         {{ page === 'models' ? '刷新模型' : '重新检测' }}
       </Button>
     </header>
@@ -278,6 +299,7 @@ onBeforeUnmount(deactivate);
         v-model:path="path"
         :state="state"
         :busy="busy"
+        :version-busy="!!progress"
         :ready="ready"
         @run="run"
         @providers="emit('navigate', 'providers')"

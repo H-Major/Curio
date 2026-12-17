@@ -1,0 +1,313 @@
+<script setup lang="ts">
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
+import { ArrowUpCircle, RefreshCw, Undo2 } from 'lucide-vue-next';
+import Button from '@/components/ui/Button.vue';
+import { localClient } from '@/composables/useConnectionSettings';
+import { manageVersions } from '@/stores/settings';
+import { names, parts, size, versionMessages } from '@/lib/versions';
+import type { Program, VersionAction, VersionSnapshot } from '@/types/versions';
+import type { CodexState } from '@/types/codex';
+import type { OpenCodeState } from '@/types/opencode';
+
+const props = defineProps<{
+  harness: Program;
+  state: CodexState | OpenCodeState;
+  installing: boolean;
+  disabled: boolean;
+  controls?: HTMLElement;
+}>();
+const emit = defineEmits<{ refresh: []; blocked: [value: boolean] }>();
+const info = ref<VersionSnapshot>();
+const checking = ref(false);
+const submitting = ref(false);
+const message = ref('');
+const confirm = ref('');
+const locked = computed(
+  () => props.disabled || props.installing || checking.value || submitting.value,
+);
+const current = computed(() => Object.values(info.value?.current ?? {}));
+const revoked = computed(() => current.value.some((v) => v?.revoked));
+const managed = computed(() => current.value.some((v) => v?.managed));
+const external = computed(() => {
+  const c = info.value?.current;
+  if (c?.opencode && !c.opencode.managed) return 'OpenCode';
+  if (c?.cli && !c.cli.managed) return 'Codex';
+  return c?.adapter && !c.adapter.managed ? 'ACP 连接组件' : '';
+});
+const missing = computed(() =>
+  'program' in props.state
+    ? props.state.installable || props.state.adapter.status !== 'ready'
+    : ['OPENCODE_MISSING', 'OPENCODE_VERSION'].includes(props.state.error || ''),
+);
+const checked = computed(() => {
+  const stamp = info.value?.last_success;
+  return stamp
+    ? new Date(stamp * 1000).toLocaleString('zh-CN', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
+});
+let active = false;
+let pendingOpen = false;
+let sequence = 0;
+
+function accept(next: VersionSnapshot) {
+  if (confirm.value !== next.update?.action_id) confirm.value = '';
+  info.value = next;
+  emit('blocked', revoked.value);
+}
+
+async function read() {
+  if (!active || checking.value || submitting.value) return;
+  const ticket = ++sequence;
+  try {
+    const next = await manageVersions(props.harness, { action: 'status' });
+    if (active && ticket === sequence) accept(next);
+  } catch {
+    if (active && ticket === sequence) message.value = '暂时无法读取本机版本信息。';
+  }
+}
+
+async function check(trigger: 'open' | 'manual') {
+  if (!active || checking.value || submitting.value) return;
+  const ticket = ++sequence;
+  checking.value = true;
+  message.value = '';
+  try {
+    const next = await manageVersions(props.harness, { action: 'check', data: { trigger } });
+    if (active && ticket === sequence) {
+      accept(next);
+      const recommended =
+        'program' in props.state ? next.recommended.cli : next.recommended.opencode;
+      const initial =
+        'program' in props.state ? props.state.cli_version : props.state.install_version;
+      const blockedChange =
+        'local' in props.state && revoked.value !== (props.state.error === 'VERSION_REVOKED');
+      const changed =
+        recommended !== undefined ? recommended !== initial : !!next.unavailable && !!initial;
+      if (blockedChange || (missing.value && changed)) emit('refresh');
+    }
+  } catch {
+    if (active && ticket === sequence) message.value = '暂时无法检查更新，请稍后重试。';
+  } finally {
+    if (ticket === sequence) checking.value = false;
+  }
+}
+
+async function change(action: 'update' | 'rollback', target: VersionAction) {
+  if (!active || locked.value) return;
+  if (action === 'update' && !target.reversible && confirm.value !== target.action_id) {
+    confirm.value = target.action_id;
+    return;
+  }
+  const ticket = ++sequence;
+  submitting.value = true;
+  confirm.value = '';
+  message.value = '';
+  try {
+    const next = await manageVersions(props.harness, {
+      action,
+      data: { action_id: target.action_id },
+    });
+    if (active && ticket === sequence) {
+      accept(next);
+      emit('refresh');
+    }
+  } catch (err) {
+    if (active && ticket === sequence) {
+      message.value = err instanceof Error ? err.message : '操作未完成，请重新核对版本。';
+      submitting.value = false;
+      await read();
+      emit('refresh');
+    }
+  } finally {
+    if (ticket === sequence) submitting.value = false;
+  }
+}
+
+function onVisible() {
+  if (!active || !pendingOpen || document.visibilityState === 'hidden') return;
+  pendingOpen = false;
+  void check('open');
+}
+
+function enter() {
+  if (active || !localClient() || ('local' in props.state && !props.state.local)) return;
+  active = true;
+  pendingOpen = true;
+  document.addEventListener('visibilitychange', onVisible);
+  // Show verified local information while the metadata-only request is in flight.
+  const ticket = ++sequence;
+  void manageVersions(props.harness, { action: 'status' })
+    .then((next) => {
+      if (active && !info.value && ticket + 1 >= sequence) accept(next);
+    })
+    .catch(() => {});
+  onVisible();
+}
+
+function leave() {
+  active = false;
+  sequence++;
+  pendingOpen = false;
+  checking.value = false;
+  submitting.value = false;
+  confirm.value = '';
+  document.removeEventListener('visibilitychange', onVisible);
+}
+
+// State polling refreshes the local view only, including tasks started in a second window.
+watch(
+  () => props.state,
+  () => {
+    if (!props.installing) void read();
+  },
+);
+onMounted(enter);
+onActivated(enter);
+onDeactivated(leave);
+onBeforeUnmount(leave);
+</script>
+
+<template>
+  <div
+    class="min-w-0 space-y-2 border-t border-[var(--border-default)] pt-3 text-xs leading-relaxed"
+    data-testid="program-versions"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="space-y-0.5">
+        <h4 class="font-medium text-[var(--text-primary)]">版本更新</h4>
+        <p v-if="checked" class="text-[var(--text-muted)]">上次检查成功 {{ checked }}</p>
+        <p v-else class="text-[var(--text-muted)]">检查时只读取版本信息</p>
+      </div>
+      <Button size="xs" variant="outline" :disabled="locked" @click="check('manual')">
+        <RefreshCw :size="13" :class="checking ? 'motion-safe:animate-spin' : ''" />
+        {{ checking ? '检查中…' : '检查更新' }}
+      </Button>
+    </div>
+    <p v-if="message" role="alert" class="text-[var(--status-warning)]">{{ message }}</p>
+    <template v-if="info">
+      <p v-if="info.check_error && !message" role="status" class="text-[var(--status-warning)]">
+        暂时无法检查更新。{{
+          info.check_error === 'VERSION_NETWORK'
+            ? '请稍后重试。'
+            : versionMessages[info.check_error]
+        }}
+      </p>
+      <p
+        v-if="info.unavailable && info.unavailable !== info.check_error"
+        role="alert"
+        class="text-[var(--status-warning)]"
+      >
+        {{ versionMessages[info.unavailable] }}
+      </p>
+      <template v-for="(part, key) in info.current" :key="key">
+        <p v-if="part?.revoked" role="alert" class="text-[var(--status-danger)]">
+          {{ parts[key] }} {{ part.version }} 已停用。{{ part.revoked }}
+          {{ info.rollback ? '可换回上一个版本。' : '请更新或指定其他可用程序。' }}
+        </p>
+      </template>
+      <p v-if="external" class="text-[var(--text-secondary)]">
+        {{ external }} 由你自行安装，请通过原渠道更新。
+      </p>
+      <p v-if="managed && !external && !revoked" class="text-[var(--text-secondary)]">
+        由 CurioTree 安装
+        <template v-if="!info.unavailable && info.update_error">
+          · {{ versionMessages[info.update_error] }}</template
+        >
+        <template v-else-if="!info.update && !missing && names(info.recommended)">
+          · 推荐版 {{ names(info.recommended) }}</template
+        >
+      </p>
+      <p v-if="missing && !info.unavailable && !installing" class="text-[var(--text-secondary)]">
+        <template v-if="info.download_size">需下载约 {{ size(info.download_size) }}。</template>
+        <template v-else-if="names(info.recommended)">将核验本机缓存。</template>
+        {{
+          info.fallback_count
+            ? '推荐版下架或不兼容时，最多再试 ' + info.fallback_count + ' 个备用版。'
+            : '暂无备用版本。'
+        }}
+      </p>
+      <p
+        v-if="!info.mirror && !info.unavailable && (missing || info.update)"
+        class="text-[var(--text-muted)]"
+      >
+        暂无已验证的国内线路，将从官方源下载。
+      </p>
+      <p v-if="controls" class="text-[var(--text-muted)]">可在高级设置中管理 ACP 连接组件。</p>
+      <Teleport :to="controls || 'body'" :disabled="!controls">
+        <div v-if="!installing" class="space-y-2">
+          <p v-if="controls && !info.update" class="text-[var(--text-secondary)]">
+            ACP 连接组件由 CurioTree 安装{{
+              info.recommended.adapter ? '，推荐版 ' + info.recommended.adapter : ''
+            }}。
+          </p>
+          <div
+            v-if="info.update"
+            class="space-y-2 rounded-[var(--radius-md)] bg-[var(--bg-subtle)] p-2.5"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="space-y-1">
+                <p class="font-medium">推荐版 {{ names(info.update.versions) }}</p>
+                <p class="text-[var(--text-secondary)]">
+                  {{
+                    info.update.download_size
+                      ? '需下载约 ' + size(info.update.download_size)
+                      : '使用本机文件'
+                  }}
+                  · {{ info.update.reversible ? '更新后可换回当前版本' : '更新后无法换回当前版本' }}
+                </p>
+              </div>
+              <Button
+                v-if="!confirm"
+                size="sm"
+                :disabled="locked"
+                @click="change('update', info.update)"
+              >
+                <ArrowUpCircle :size="14" />更新到推荐版
+              </Button>
+            </div>
+            <div v-if="confirm" class="space-y-2">
+              <p role="alert" class="text-[var(--status-warning)]">
+                {{
+                  revoked
+                    ? '当前版本已停用，更新后不能再使用。'
+                    : '更新后的数据可能无法在当前版本打开。'
+                }}
+              </p>
+              <div class="flex flex-wrap justify-end gap-2">
+                <Button size="xs" variant="outline" @click="confirm = ''">取消</Button>
+                <Button size="xs" :disabled="locked" @click="change('update', info.update)"
+                  >确认更新</Button
+                >
+              </div>
+            </div>
+            <slot v-if="info.update.download_size" name="line" />
+          </div>
+          <div v-if="info.rollback" class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[var(--text-secondary)]"
+              >上一个版本 {{ names(info.rollback.versions) }}</span
+            >
+            <Button
+              size="xs"
+              variant="outline"
+              :disabled="locked || !!confirm"
+              @click="change('rollback', info.rollback)"
+            >
+              <Undo2 :size="13" />换回上一个版本
+            </Button>
+          </div>
+          <p
+            v-else-if="managed && info.rollback_error && !info.unavailable"
+            class="text-[var(--text-muted)]"
+          >
+            {{ versionMessages[info.rollback_error] }}
+          </p>
+        </div>
+      </Teleport>
+    </template>
+  </div>
+</template>

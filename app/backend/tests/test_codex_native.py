@@ -104,6 +104,10 @@ def offline_responses():
     reason="Set CURIOTREE_TEST_CODEX and CURIOTREE_TEST_CODEX_ACP for offline native tests",
 )
 async def test_verified_codex_stream(tmp_path, monkeypatch, offline_responses):
+    await verify_stream(tmp_path, monkeypatch, offline_responses)
+
+
+async def verify_stream(tmp_path, monkeypatch, offline_responses):
     url, key, calls = offline_responses
     for name in os.environ.copy():
         if name.lower().endswith("_proxy"):

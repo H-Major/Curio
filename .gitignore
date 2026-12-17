@@ -2,6 +2,9 @@
 /.local/
 codex-login/
 codex-programs/
+harness-versions/
+*.ed25519
+*.signing-key
 opencode-home/
 sandbox.json
 sandbox-cache/

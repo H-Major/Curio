@@ -13,13 +13,18 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from version_samples import Samples
 
-from codex_programs import artifacts, download, installer
+from codex_programs.artifacts import extract
 from codex_programs.discovery import Program
 from codex_programs.manager import Programs
 from codex_programs.models import Installation, Source, Target
 from codex_programs.routes import Connection
 from db import Fault
+from harness_versions import download
+from harness_versions import files as artifacts
+from harness_versions import metadata as md
+from harness_versions import staging as installer
 
 OFFICIAL = "registry.npmjs.org"
 MIRROR = "registry.npmmirror.com"
@@ -28,7 +33,24 @@ BODY = b"curiotree-verified" * 5000
 
 def artifact(content=BODY, target: Target = "cli"):
     digest = base64.b64encode(hashlib.sha512(content).digest()).decode()
-    return artifacts.Artifact(target, "file.tgz", len(content), digest)
+    package = md.Package(
+        version="1.0.0",
+        size=len(content),
+        checksum=digest,
+        entry=hashlib.sha256(content).hexdigest(),
+        origin="npm",
+        mirror=True,
+    )
+    return artifacts.Artifact(target, package, md.system())
+
+
+def use_packages(monkeypatch, tmp_path, cli, adapter=None):
+    samples = Samples(monkeypatch, tmp_path)
+    release = samples.initial[0]
+    release.program = cli.package
+    if adapter:
+        release.adapter = adapter.package
+    md.EMBEDDED.write_bytes(samples.signed([release]))
 
 
 class Stream(httpx.AsyncByteStream):
@@ -174,7 +196,7 @@ async def test_cancel_keeps_prefix_reopens_and_resumes_after_restart(
 ):
     paused = asyncio.Event()
     item = artifact()
-    monkeypatch.setattr(artifacts, "cli_package", lambda: item)
+    use_packages(monkeypatch, tmp_path, item)
 
     async def wait():
         paused.set()
@@ -229,8 +251,8 @@ async def test_single_task_cancellation_id_and_no_scheduler_lock_during_download
     sources = []
 
     @asynccontextmanager
-    async def waiting(folder, packages, source, progress):
-        assert [p.target for p in packages] == ["cli", "adapter"]
+    async def waiting(folder, catalog, release, packages, source, progress):
+        assert packages == ["cli", "adapter"]
         progress.cancellable = True
         progress.stage = "downloading"
         sources.append(source)
@@ -271,21 +293,23 @@ def archive(names: list[str]):
 async def test_failed_post_install_check_does_not_publish_or_delete_old_release(
     tmp_path, monkeypatch
 ):
+    samples = Samples(monkeypatch, tmp_path)
     service = Programs(tmp_path)
     old = service.root / "releases" / "old"
     old.mkdir(parents=True)
-    content = archive(["package/dist/index.js", "package/LICENSE"])
-    item = artifact(content, "adapter")
-    with artifacts.open_cache(service.root, item) as f:
-        f.write(content)
-
-    async def invalid(*args):
-        raise ValueError
-
-    monkeypatch.setattr(installer, "inspect", invalid)
+    release = samples.initial[0]
+    samples.cache(service.root, release)
     with pytest.raises(Fault, match="INSTALL_CHECK_FAILED"):
-        async with installer.staged(service.root, [item], "official", service.progress):
-            pytest.fail("no release should be accepted")
+        async with installer.staged(
+            service.root,
+            service.catalog,
+            release,
+            ["adapter"],
+            "official",
+            service.progress,
+        ):
+            raise Fault("INSTALL_CHECK_FAILED", 503)
+
     assert list(old.parent.iterdir()) == [old] and not service.settings.exists()
 
 
@@ -297,9 +321,7 @@ def test_no_paths_outside_archive_and_cache(tmp_path):
         r"package/sub\..\run",
     ):
         with pytest.raises(Fault, match="INSTALL_INTEGRITY"):
-            artifacts.extract(
-                io.BytesIO(archive([name])), tmp_path / os.urandom(6).hex()
-            )
+            extract(io.BytesIO(archive([name])), tmp_path / os.urandom(6).hex())
     assert not (tmp_path / "run").exists()
     if os.name != "nt":
         victim = tmp_path / "important"
@@ -340,26 +362,29 @@ async def test_install_recheck_reconciles_before_releasing_gate(
         calls.append("reconcile")
 
     @asynccontextmanager
-    async def staged(root, packages, source, progress):
+    async def staged(root, catalog, release, packages, source, progress):
         assert not jobs.gate.locked()
         calls.append("staged")
-        yield {"cli": "a" * 32}
+        yield {}
         calls.append("committed")
 
-    async def publish(releases):
+    def publish(releases, checked):
         assert jobs.gate.locked()
         calls.append("publish")
 
     monkeypatch.setattr(service, "check", check)
     monkeypatch.setattr(service, "publish", publish)
     monkeypatch.setattr(installer, "staged", staged)
-    monkeypatch.setattr(artifacts, "cli_package", lambda: artifact())
+    monkeypatch.setattr(service, "validate", AsyncMock(return_value=(None, None)))
     page = Connection(service, jobs, SimpleNamespace(state="idle"), reconcile)
     await page.install("cli")
     await page.close()
     if appears == "preflight":
         assert calls == ["check", "reconcile"]
-        assert service.progress.stage == "idle"
+        assert (
+            service.progress.stage == "failed"
+            and service.progress.error == "PROGRAM_CHANGED"
+        )
     elif appears == "downloading":
         assert calls == ["check", "staged", "check", "reconcile"]
         assert service.progress.stage == "failed"
@@ -377,11 +402,10 @@ async def test_install_recheck_reconciles_before_releasing_gate(
 
 
 async def test_preparing_retains_remaining_adapter_prefix(tmp_path, monkeypatch):
-    service = Programs(tmp_path)
     cli = artifact()
     adapter = artifact(BODY + b"adapter", "adapter")
-    monkeypatch.setattr(artifacts, "cli_package", lambda: cli)
-    monkeypatch.setattr(artifacts, "ADAPTER", adapter)
+    use_packages(monkeypatch, tmp_path, cli, adapter)
+    service = Programs(tmp_path)
     with artifacts.open_cache(service.root, cli) as f:
         f.write(BODY)
     with artifacts.open_cache(service.root, adapter) as f:
@@ -398,12 +422,13 @@ async def test_preparing_retains_remaining_adapter_prefix(tmp_path, monkeypatch)
 
 
 def test_no_package_for_unknown_architecture(tmp_path, monkeypatch):
-    monkeypatch.setattr(artifacts, "PACKAGE", "unsupported-arch")
+    monkeypatch.setattr(md, "system", lambda: "unsupported-arch")
     service = Programs(tmp_path)
     assert not service.state().installable
     with pytest.raises(Fault, match="INSTALL_UNSUPPORTED"):
         service.needed("cli")
-    assert service.needed("adapter") == [artifacts.ADAPTER]
+    with pytest.raises(Fault, match="INSTALL_UNSUPPORTED"):
+        service.needed("adapter")
 
 
 async def test_mirror_slow_after_good_sample_resumes_official_without_losing_bytes(
@@ -451,3 +476,31 @@ async def test_damaged_first_transfer_clears_bad_data_and_reports_restart(damage
     progress = await transfer(handler, "domestic_first")
     assert calls == [MIRROR, OFFICIAL]
     assert progress.restarted and progress.downloaded == len(BODY)
+
+
+async def test_late_slowdown_compares_routes_after_a_fast_initial_segment(monkeypatch):
+    now = 0
+    received = []
+    segment = 10000
+
+    def handler(req):
+        nonlocal now
+        start, end = map(int, req.headers["range"].removeprefix("bytes=").split("-"))
+        if start and req.url.host == OFFICIAL:
+            now = 8
+        if req.url.host == MIRROR:
+            received.append(start)
+        return httpx.Response(
+            206,
+            headers={"Content-Range": f"bytes {start}-{end}/{len(BODY)}"},
+            content=BODY[start : end + 1],
+        )
+
+    compare = AsyncMock(return_value="domestic")
+    monkeypatch.setattr(download, "SEGMENT", segment)
+    monkeypatch.setattr(download, "alternative", compare)
+    monkeypatch.setattr(download, "time", SimpleNamespace(monotonic=lambda: now))
+    progress = await transfer(handler)
+    compare.assert_awaited_once()
+    assert min(received) == segment * 2
+    assert progress.source == "domestic"

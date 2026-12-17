@@ -1,0 +1,76 @@
+# 如何审核 Codex 和 OpenCode 的推荐版
+
+[产品决定](../../docs/产品设计/Harness版本管理PRD.md#6-新版怎样成为推荐版) · [验收记录](../../docs/技术验证/Harness版本管理验证.md) · [工作流](../../.github/workflows/harness-versions.yml) · [当前签名清单](../../app/backend/src/harness_versions/catalog.json)
+
+**维护者决定哪些版本可以推荐，用户决定什么时候安装。** 测试任务没有签名权限。包括只改最后一位版本号的小更新在内，每次都要人工审核。只发布清单和公钥，测试包、缓存、报告草稿与私钥均不入库。
+
+## 1. 查看测试结果
+
+默认分支上的工作流每周二、周五 03:17 UTC 检查一次，也可在 Actions 手动运行。它从 npm 核对 Codex CLI 和 ACP，从 GitHub Releases 核对 OpenCode 正式版。复查当前下载地址，发现新版再按平台取包、核对长度与摘要、解压、比对程序入口、测试安装与恢复。旧地址失效不会自动停用任何程序。测试恢复时可用已经获批的同版本镜像或备用归档，完整性校验失败就停止。
+
+- 在本次运行的摘要查看各平台结果，下载 `maintainer-report` 查看 `summary.md` 和逐平台 JSON。报告保留 14 天，进入审核的测试结果最长有效 7 天。摘要返回失败也请看其他平台的独立结果。
+- 核对运行来源、代码提交、平台、版本组合、归档摘要、入口摘要、镜像、警告及四类证据。`passed` 仅表示可提交审核。`unchanged` 没有新版。`failed` 和 `pending` 均保留原推荐。失败时先修复原因或等待镜像同步，再重新测试。
+- 运行器覆盖 Linux glibc、Windows、macOS 的 x64 和 arm64。Linux musl 默认仅查地址和版本，需在对应系统独立验证。运行器不可用、缺少沙箱组件、测试跳过或无报告均不能当作通过。模拟服务结果不代表真实账号、地区或付费服务已验收。
+- 同一提交下，只有基线、平台、版本和文件重新核对一致才复用有效测试，复用不会延长时限。缓存与本次上传报告分开。来源探测和元数据遇到暂时的连接错误或 502～504 时最多请求三次，明确缺包、限流或校验错误不走这段重试。每次完成新版查询、归档核验及进入实测前都会记录进度。只从自己核对过的可信运行下载报告，报告本身没有发布签名。
+
+可在仓库根目录复查。以下为 Bash 示例，工作目录使用被 Git 忽略的 `.local/`。
+
+```bash
+mkdir -p .local/harness/reports
+uv run --frozen --project app/backend python -m scripts.harness list
+uv run --frozen --project app/backend python -m scripts.harness audit \
+  --output .local/harness/reports/linux-x64.json --platform linux-x64
+uv run --frozen --project app/backend python -m scripts.harness summary \
+  .local/harness/reports --output .local/harness/summary.md
+```
+
+默认只查元数据和现有地址。只查一个平台时，汇总会列出未测试平台并返回非零。要执行真实候选程序，在**无账号、无密钥的独立临时运行器**中给 `audit` 加 `--test`，平台必须和当前系统一致。准备 Python 3.12、uv、Node.js 22 和系统沙箱组件。Linux 使用 Bubblewrap 只读挂载和回环网络。可用 `--cache .local/harness/cache/linux-x64.json` 单独保存可复用结果。不要在签名电脑执行候选程序测试。
+
+## 2. 决定接受哪些组合
+
+在本地使用当前已发布的基线，解压可信报告到独立目录。逐项指定要接受的报告和程序。只审核其中一个程序时只写相应的 `--accept`。不批准就不加入，其他平台的原有条目保持不变。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness draft \
+  --output .local/harness/review.json \
+  --accept .local/harness/reports/linux-x64.json codex \
+  --accept .local/harness/reports/linux-x64.json opencode
+```
+
+命令不会覆盖已有文件。核对草稿中的基线、测试、撤下与停用项、适用范围、有效期和清单顺序，独立保存本次确认的 SHA-256。Codex 和 ACP 按组合审核。相同平台和应用范围内的原推荐依次成为备用，最多保留两个。只改镜像标记、替换同版本文件、主动降级、变更数据兼容性或扩大应用适用范围不能通过普通新版审核。涉及协议、目录或验证规则变化时，先调整客户端并补相应验证。
+
+其他操作也用 `draft --output 新文件`，可按需组合。执行后仍须按第 3 步审核和签名。
+
+| 操作 | 影响 |
+| --- | --- |
+| `--renew` | 不改变推荐，签发更高修订并续期 180 天。剩余 30 天以内会在工作流摘要提醒。提前确认签名密钥覆盖整个新周期 |
+| `--withdraw 组合摘要` | 用 `list` 显示的整组 SHA-256 从推荐和备用中撤下特定平台组合。已装的程序仍可用。适用于纠正错误推荐 |
+| `--revoke 组件 版本 "给用户看的停用原因"` | 仅限确认有严重问题。组件取 `cli`、`adapter` 或 `opencode`。对所有平台生效，移除包含该版本的组合，阻止用户用它发起新请求。已签发的停用记录不可删除 |
+
+普通 404、断网、额度不足或登录失效无需停用。撤下全部组合前，检查是否还有已验证的恢复路径。没有旧组合可用于恢复测试时，工作流只报告缺口，需单独补充受控验证。
+
+## 3. 签发与发布
+
+签名电脑只需仓库外的日常签名目录，包含 `authorization.json` 和对应的 `catalog-代次.ed25519`。在 POSIX 上目录仅限所有者访问，私钥权限设为 `0600`。在 Windows 上以 ACL 限制访问。示例中的 `KEY_DIR` 指向这个目录，`REVIEWED_SHA256` 是人工核对过的草稿摘要。不要把私钥内容放入命令、报告、日志、项目目录或 Actions。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness approve \
+  .local/harness/review.json --sha256 "$REVIEWED_SHA256" --keys "$KEY_DIR"
+git status --short -- app/backend/src/harness_versions/
+```
+
+审批时重新生成清单并复查基线与草稿，重新下载并核对拟批准文件的实际内容，不解压、不执行。草稿超过 24 小时、测试过期、基线变化、摘要不符或验证失败时，重新生成并审核。签发只写本地 `catalog.json`。首次变更还将初始清单保存为 `legacy.json`，用于识别旧安装，两份文件一同保留。
+
+复核变更并按项目发布流程合入公开的 `main`。客户端读取[固定地址](../../app/backend/src/harness_versions/metadata.py)所指的这份 JSON。发布后从另一份旧客户端点击「检查更新」，核对平台、修订、版本及上次成功时间，确认没有下载程序。发布地址不可达时继续用仍有效的内置或缓存清单。失败后通过更高修订纠正，勿用 Git 回退旧清单覆盖新修订。
+
+## 4. 密钥保管与轮换
+
+[公钥](../../app/backend/src/harness_versions/root.pub)随应用分发。将 `root.ed25519` 和受保护的备份离线保管，日常签名无需根私钥。签名授权有效期为三年，续期前核对 `signer.expires`。新授权必须覆盖新清单的整个有效期。
+
+在离线电脑上使用与发布版本一致的仓库和仅含匹配根私钥的独立目录，执行下面的命令。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness rotate --keys "$OFFLINE_DIR"
+```
+
+仅把新代次签名私钥与 `authorization.json` 安全转入日常签名目录。执行续期或新版审核，使用户收到新授权和更高修订。旧代次随后无法覆盖已接收新授权的用户。根密钥丢失或泄露时需通过可信的应用更新更换信任根。未联网的客户端无法得知新停用决定。

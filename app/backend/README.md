@@ -47,12 +47,16 @@ uv run python src/main.py
 
 - [检测](src/codex_programs/discovery.py)优先使用已确认的手动路径。自动查找顺序为本机 CLI、应用专用 CLI、桌面端内置程序、旧项目副本。WSL 仅接受当前发行版内的 Linux 程序。路径失效后需要确认候选或恢复自动检测。
 - ACP 组件按手动绝对路径、系统 PATH、CurioTree 本地安装（专用目录及旧后端依赖）、`experiments/acp-verify` 验证目录的顺序查找。连接页的高级设置可以指定路径。独立准备命令为 `uv run --no-sync python src/prepare_codex.py`，需 Node.js 在 PATH 内。直接通过 npm 安装适配器会连带下载 CLI。
-- 在 `CURIOTREE_DATA/codex-programs/` 下按系统、架构及 WSL 发行版隔离 [偏好](src/codex_programs/manager.py)、缓存和安装文件。[可信清单](src/codex_programs/artifacts.py)固定 CLI 0.178.0、ACP 2.14.1 及完整包长度和摘要。更新清单还需核对 [入口校验](src/codex_programs/probe.py)和[平台验证](../../docs/技术验证/Codex本机复用与按需安装验证.md)。
+- 在 `CURIOTREE_DATA/codex-programs/` 下按系统、架构及 WSL 发行版隔离 [偏好](src/codex_programs/manager.py)、缓存和安装文件。按[签名清单](src/harness_versions/catalog.json)选择当前平台的 CLI 与 ACP。校验归档和[实际入口](src/codex_programs/probe.py)，两者通过配对检查后再整组切换。
 - 登录、凭据刷新、问答和后台任务共用同一套已验证程序。独立登录目录为 `codex-login/`。仅在主动登录且本机凭据可用时询问是否复用。退出只影响应用。切换程序后旧会话和授权失效，保留历史与节点归属。详见[本机接口](../../docs/系统设计/接口设计.md#codex-程序管理)。
+
+## 程序安装与更新
+
+[版本管理](src/harness_versions/)在 `CURIOTREE_DATA/harness-versions/` 保存签名清单和检查时间。打开任一连接页时共用 24 小时自动检查间隔，用户可手动重查。安装、更新和恢复使用后台任务，更新只处理能核实归属的文件。清单不随项目迁移。升级代码时用 `uv sync --frozen` 安装新增的验签依赖。见[维护与签发](../../scripts/harness/README.md)和[平台测试](../../docs/技术验证/Harness版本管理验证.md)。
 
 ## 接入 OpenCode
 
-作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端需要独立的 OpenCode 2.x 可执行文件。可在页面按需安装已固定校验值的 2.5.1。
+作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端需要独立的 OpenCode 2.x 可执行文件。可在连接页按需安装清单内适配当前系统的版本。
 
 [适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
 

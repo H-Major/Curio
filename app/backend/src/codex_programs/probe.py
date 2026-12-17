@@ -14,10 +14,6 @@ from pathlib import Path
 
 from .paths import ARCH, safe_file, search_dirs
 
-ADAPTER_VERSION = "2.14.1"
-# SHA-256 of dist/index.js in the npm tarball pinned in artifacts.py.
-ADAPTER_HASH = "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc"
-
 
 def native(path: Path, *markers: bytes):
     """Check the binary format and architecture before any possible WSL interop."""
@@ -86,7 +82,11 @@ async def stop_process(proc: asyncio.subprocess.Process):
 
 
 async def run(
-    *args: str | Path, cwd: Path, payload: bytes = b"", initialize: bool = False
+    *args: str | Path,
+    cwd: Path,
+    payload: bytes = b"",
+    initialize: bool = False,
+    paired_cli: Path | None = None,
 ) -> bytes:
     env = {
         key: value
@@ -108,9 +108,14 @@ async def run(
         CODEX_DISABLE_UPDATE_CHECK="1",
         CODEX_PATH=str(cwd / "no-fallback"),
     )
-    if initialize:
+    if initialize or paired_cli:
         # This local stdio handshake never needs a remote service.
         env.update(HTTP_PROXY="http://127.0.0.1:0", HTTPS_PROXY="http://127.0.0.1:0")
+    if paired_cli:
+        env.update(
+            CODEX_PATH=str(paired_cli),
+            CODEX_CONFIG='{"sandbox_mode":"read-only","check_for_update_on_startup":false}',
+        )
     proc = await asyncio.create_subprocess_exec(
         *args,
         cwd=cwd,
@@ -127,7 +132,7 @@ async def run(
                 proc.stdin.write(payload)
                 await proc.stdin.drain()
             output = bytearray()
-            if initialize:
+            if initialize or paired_cli:
                 # EOF can stop App Server before it has read the first request.
                 # Complete the handshake in sequence, including the acknowledgement.
                 while line := await proc.stdout.readline():
@@ -136,6 +141,8 @@ async def run(
                         raise ValueError
                     reply = json.loads(line)
                     if isinstance(reply, dict) and reply.get("id") == 1:
+                        if paired_cli:
+                            return bytes(output)
                         proc.stdin.write(b'{"method":"initialized","params":{}}\n')
                         await proc.stdin.drain()
                         break
@@ -207,15 +214,20 @@ async def check_cli(path: Path) -> str:
         raise ValueError
 
 
-async def check_adapter(path: Path) -> tuple[str, Path | None]:
+async def check_adapter(
+    path: Path, entries: dict[str, str] | None = None
+) -> tuple[str, Path | None]:
     if path.suffix.lower() in {".js", ".mjs"}:
         with path.open("rb") as file:
-            if hashlib.file_digest(file, "sha256").hexdigest() != ADAPTER_HASH:
+            version = (entries or {}).get(
+                hashlib.file_digest(file, "sha256").hexdigest()
+            )
+            if not version:
                 raise ValueError
         node = node_runtime()
         with tempfile.TemporaryDirectory(prefix="curiotree-node-") as temp:
             await run(node, "--check", path, cwd=Path(temp))
-        return ADAPTER_VERSION, node
+        return version, node
     # A standalone release must support external CLI selection; never run wrappers.
     await asyncio.to_thread(native, path, b"CODEX_PATH", b"codex-acp", b"auth/status")
     with tempfile.TemporaryDirectory(prefix="curiotree-adapter-") as temp:
@@ -226,3 +238,31 @@ async def check_adapter(path: Path) -> tuple[str, Path | None]:
         if not match:
             raise ValueError
         return match[1].decode(), None
+
+
+async def check_pair(cli: Path, adapter: list[str]):
+    """An isolated ACP handshake, without copying credentials or sending prompts."""
+    request = {
+        "jsonrpc": "2.0",
+        "method": "initialize",
+        "id": 1,
+        "params": {"protocolVersion": 1, "clientCapabilities": {}},
+    }
+    with tempfile.TemporaryDirectory(prefix="curiotree-pair-") as folder:
+        raw = await run(
+            *adapter,
+            cwd=Path(folder),
+            payload=json.dumps(request).encode() + b"\n",
+            paired_cli=cli,
+        )
+    for line in raw.splitlines():
+        reply = json.loads(line)
+        if isinstance(reply, dict) and reply.get("id") == 1:
+            result = reply.get("result")
+            if (
+                isinstance(result, dict)
+                and result.get("protocolVersion") == 1
+                and isinstance(result.get("agentCapabilities"), dict)
+            ):
+                return
+    raise ValueError("incompatible ACP")

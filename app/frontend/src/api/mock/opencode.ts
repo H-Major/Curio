@@ -1,3 +1,4 @@
+import { idleInstallation } from './versions';
 import { generateUuid } from '@/lib/utils';
 import { effortPattern, effortPresets, openCodeUses, sourceNames } from '@/lib/opencode';
 import type {
@@ -26,6 +27,8 @@ function initial(): OpenCodeState {
     installing: false,
     downloaded: 0,
     download_size: 0,
+    download_source: 'auto',
+    installation: idleInstallation('opencode'),
     error: null,
     login: { state: 'idle', url: null },
     connections: [],
@@ -212,6 +215,16 @@ export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeSta
     });
   }
   if (cmd.action === 'program') Object.assign(state, cmd.data);
+  if (cmd.action === 'download-source') state.download_source = cmd.data.download_source;
+  if (cmd.action === 'install') {
+    state.error = null;
+    state.version = state.install_version;
+    state.installation = { ...idleInstallation('opencode'), task_id: 'mock-oc', stage: 'completed' };
+  }
+  if (cmd.action === 'install/cancel' && state.installation?.task_id === cmd.data.task_id && state.installation.cancellable) {
+    state.installing = false;
+    state.installation.stage = 'cancelled';
+  }
   if (cmd.action === 'efforts') {
     if (!state.local) failure('PERMISSION_DENIED');
     const { id, model, efforts } = cmd;

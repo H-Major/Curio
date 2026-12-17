@@ -1,0 +1,157 @@
+"""Read-only release directories, independently verifiable after a catalog changes."""
+
+import asyncio
+import shutil
+from contextlib import suppress
+from functools import lru_cache
+from pathlib import Path
+
+from codex_programs.paths import CLI, TRIPLE
+from db import Fault, require
+from opencode.installer import EXE
+from private_files import is_link
+
+from . import metadata as md
+from .catalog import Catalog
+from .files import Artifact, entry_digest, remove_complete
+from .models import File, History
+
+
+def entry(root: Path, component: md.Component, directory: str):
+    if component == "opencode" and directory == "legacy":
+        return root / "bin" / EXE
+    return executable(root / "releases" / directory, component)
+
+
+def executable(folder: Path, component: md.Component):
+    if component == "opencode":
+        return folder / EXE
+    package = folder / "package"
+    if component == "adapter":
+        return package / "dist/index.js"
+    return package / "vendor" / TRIPLE / "bin" / CLI
+
+
+def stored(directory: str, release: md.Release, package: md.Package):
+    return File(
+        directory=directory,
+        package=package,
+        data_format=release.data_format,
+        app_from=release.app_from,
+        app_until=release.app_until,
+    )
+
+
+def stamp(path: Path):
+    st = path.stat()
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+@lru_cache(maxsize=48)
+def _hash(path: Path, identity):
+    return entry_digest(path)
+
+
+def checked_digest(root: Path, path: Path):
+    require(path.is_relative_to(root) and not is_link(root), "INSTALL_INTEGRITY", 503)
+    for part in path.relative_to(root).parts:
+        root /= part
+        require(not is_link(root), "INSTALL_INTEGRITY", 503)
+    return _hash(path, stamp(path))
+
+
+def identify(
+    root: Path, catalog: Catalog, component: md.Component, directory: str
+) -> File | None:
+    """An old location or a version string alone never proves ownership."""
+    path = entry(root, component, directory)
+    harness: md.Harness = "opencode" if component == "opencode" else "codex"
+    try:
+        checksum = checked_digest(root, path)
+        proof = root / "releases" / directory / "receipt.json"
+        if directory != "legacy" and proof.exists():
+            if is_link(proof) or proof.stat().st_size > md.MAX_SIZE:
+                return None
+            # This proves an existing file was approved, never authorization to
+            # download it. Current revocations and app support are checked separately.
+            releases = md.verify(proof.read_bytes(), catalog.root).signed.releases
+        else:
+            releases = catalog.known(harness)
+        for release in releases:
+            if release.platform != catalog.platform or release.harness != harness:
+                continue
+            package = release.components().get(component)
+            if package and package.entry == checksum:
+                return stored(directory, release, package)
+    except (OSError, Fault, ValueError):
+        pass
+    return None
+
+
+async def verify_files(root: Path, catalog: Catalog, files: dict[md.Component, File]):
+    for component, file in files.items():
+        require(
+            (component, file.package.version) not in catalog.denied,
+            "VERSION_REVOKED",
+            503,
+        )
+        known = await asyncio.to_thread(
+            identify, root, catalog, component, file.directory
+        )
+        require(known == file, "INSTALL_INTEGRITY", 503)
+
+
+def contained(history: History):
+    return {
+        v.directory
+        for combo in (history.current, history.previous)
+        if combo
+        for v in combo.files.values()
+    }
+
+
+def cleanup(root: Path, old: History, new: History, catalog: Catalog):
+    """Only remove stale releases whose ownership can still be proved."""
+    keep = contained(new) | {"legacy"}
+    retained = {
+        file.package.entry
+        for combo in (new.current, new.previous)
+        if combo
+        for file in combo.files.values()
+    }
+    for combo in (old.current, old.previous):
+        if not combo:
+            continue
+        for component, file in combo.files.items():
+            if file.directory in keep or component in new.current.external:
+                continue
+            path = root / "releases" / file.directory
+            proof = path / "receipt.json"
+            if not (
+                proof.is_file()
+                and not is_link(proof)
+                and identify(root, catalog, component, file.directory) == file
+            ):
+                continue
+            if file.package.entry not in retained:
+                with suppress(OSError, Fault, ValueError):
+                    remove_complete(
+                        root, Artifact(component, file.package, catalog.platform)
+                    )
+                if component == "opencode":
+                    with suppress(OSError, Fault, ValueError):
+                        for release in md.verify(
+                            proof.read_bytes(), catalog.root
+                        ).signed.releases:
+                            if (
+                                release.platform == catalog.platform
+                                and release.program == file.package
+                                and release.alternate
+                            ):
+                                remove_complete(
+                                    root,
+                                    Artifact(
+                                        component, release.alternate, catalog.platform
+                                    ),
+                                )
+            shutil.rmtree(path, ignore_errors=True)

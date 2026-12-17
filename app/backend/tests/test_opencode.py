@@ -354,9 +354,13 @@ def test_pricing_visibility_and_credentials(tmp_path, native):
 def test_unavailable_sandbox_allows_local_install_and_version_check(
     tmp_path, monkeypatch, system
 ):
+    from version_samples import Samples
+
     from sandbox import policy
     from sandbox.models import Component
 
+    samples=Samples(monkeypatch,tmp_path)
+    samples.cache(tmp_path/"opencode-home",samples.initial[1])
     monkeypatch.setattr(policy, "host_platform", lambda: system)
     monkeypatch.setattr(
         policy,
@@ -367,7 +371,6 @@ def test_unavailable_sandbox_allows_local_install_and_version_check(
         ),
     )
     installed = []
-    selected = tmp_path / "opencode"
     launches = []
 
     async def version(self, plan, argv, password, *, probe):
@@ -379,20 +382,27 @@ def test_unavailable_sandbox_allows_local_install_and_version_check(
             stdin=None,
         )
 
-    def install(_):
+    async def verify(sandbox,binary,package):
         installed.append(True)
-        selected.touch()
+        target=policy.Target(sandbox,"opencode")
+        await target.select(binary)
+        assert await Runtime(binary,tmp_path/"verify",target=target).version()==package.version
+        return target
 
-    monkeypatch.setattr("opencode.routes.install", install)
-    monkeypatch.setattr("opencode.routes.locate", lambda *args: None)
-    monkeypatch.setattr(
-        "opencode.provider.locate",
-        lambda *args: selected if selected.exists() else None,
-    )
+    monkeypatch.setattr("opencode.versions.verify_program",verify)
+    monkeypatch.setattr("opencode.provider.locate",lambda *args: None)
     monkeypatch.setattr(Runtime, "_launch", version)
     with Browser(tmp_path) as ui:
         assert ui.post(ROOT + "/check", {}, 200)["error"] == "OPENCODE_MISSING"
-        assert ui.post(ROOT + "/install", {}, 200)["version"] == "2.5.1"
+        result=ui.post(ROOT + "/install",{},200)
+        assert result["installation"]["task_id"]
+        for _ in range(200):
+            result=ui.get(ROOT)
+            if not result["installing"]:
+                break
+            time.sleep(0.01)
+        assert result["installation"]["stage"]=="completed"
+        assert result["version"]=="2.5.1"
         assert ui.post(ROOT + "/check", {}, 200)["error"] is None
         assert installed == [True] and launches == ["direct", "direct"]
         assert ui.get("security/sandbox")["harnesses"][0]["lan_paused"]

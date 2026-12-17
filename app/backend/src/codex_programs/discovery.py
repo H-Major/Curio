@@ -9,7 +9,10 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from db import ROOT, Fault
+from db import ROOT, Fault, require
+from harness_versions import storage
+from harness_versions.catalog import Catalog
+from harness_versions.models import File
 
 from . import probe
 from .models import Component, Origin, Pin, Preferences, Target
@@ -31,10 +34,7 @@ EXPERIMENT = ROOT.parents[1] / "experiments/acp-verify/node_modules"
 
 
 def release_entry(root: Path, target: Target, release: str) -> Path:
-    package = root / "releases" / release / "package"
-    if target == "adapter":
-        return package / "dist/index.js"
-    return package / "vendor" / TRIPLE / "bin" / CLI
+    return storage.entry(root, target, release)
 
 
 def desktop_entries(folder: Path):
@@ -185,6 +185,7 @@ class Program:
     identity: str
     node: Path | None = None
     node_id: str = ""
+    managed: File | None = None
 
     def valid(self, target: Target) -> bool:
         try:
@@ -214,7 +215,14 @@ class Program:
 
 
 async def inspect(
-    entry: Path, target: Target, source: Origin, *, expected="", seen=None
+    entry: Path,
+    target: Target,
+    source: Origin,
+    *,
+    expected="",
+    seen=None,
+    catalog: Catalog | None = None,
+    managed: File | None = None,
 ) -> Program:
     path = resolve(entry, target)
     identity = fingerprint(path)
@@ -225,6 +233,11 @@ async def inspect(
             raise FileNotFoundError
         seen.add(identity)
     node = None
+    if managed and catalog and (target, managed.package.version) in catalog.denied:
+        # Retain the blocked selection for recovery without starting it.
+        return Program(
+            entry, path, source, managed.package.version, identity, managed=managed
+        )
     if target == "cli":
         if (
             source == "desktop"
@@ -234,9 +247,28 @@ async def inspect(
             await verify_desktop(path)
         version = await probe.check_cli(path)
     else:
-        version, node = await probe.check_adapter(path)
+        if catalog and path.suffix.lower() in {".js", ".mjs"}:
+            entries = {
+                r.adapter.entry: r.adapter.version
+                for r in catalog.known("codex")
+                if r.adapter
+            }
+            if managed:
+                entries[managed.package.entry] = managed.package.version
+            version, node = await probe.check_adapter(path, entries)
+        else:
+            version, node = await probe.check_adapter(path)
+    if managed:
+        require(version == managed.package.version, "INSTALL_VERSION_MISMATCH", 503)
     found = Program(
-        entry, path, source, version, identity, node, fingerprint(node) if node else ""
+        entry,
+        path,
+        source,
+        version,
+        identity,
+        node,
+        fingerprint(node) if node else "",
+        managed,
     )
     if not found.valid(target):
         raise Fault("PROGRAM_CHANGED")
@@ -291,7 +323,11 @@ def failure(exc: Exception, pin: Pin | None = None, pending="") -> Component:
     c = Component(manual_path=pin.path if pin else "", pending_path=pending)
     if isinstance(exc, TimeoutError):
         c.status, c.error = "timeout", "PROGRAM_TIMEOUT"
-    elif isinstance(exc, Fault) and exc.code == "PROGRAM_CHANGED":
+    elif isinstance(exc, Fault) and exc.code in {
+        "INSTALL_INTEGRITY",
+        "INSTALL_VERSION_MISMATCH",
+        "PROGRAM_CHANGED",
+    }:
         c.status, c.error = "changed", exc.code
     elif isinstance(exc, PermissionError):
         c.status, c.error = "restricted", "PROGRAM_PERMISSION"
@@ -310,15 +346,46 @@ class Result:
     alternatives: list[Program]
 
 
-async def discover(root: Path, prefs: Preferences, target: Target) -> Result:
+async def discover(
+    root: Path, prefs: Preferences, target: Target, catalog: Catalog | None = None
+) -> Result:
     pin = prefs.cli if target == "cli" else prefs.adapter
     pending = prefs.pending_cli if target == "cli" else prefs.pending_adapter
     invalid = Component(pending_path=pending)
     seen: set[str] = set()
+    stored = prefs.history.current.files.get(target)
+    if (
+        not pin
+        and catalog
+        and stored
+        and (target, stored.package.version) in catalog.denied
+    ):
+        # Keep the explicitly blocked installation selected. Discovering a new
+        # executable on PATH is not consent to switch programs.
+        try:
+            verified = await asyncio.to_thread(
+                storage.identify, root, catalog, target, stored.directory
+            )
+            require(verified == stored, "INSTALL_INTEGRITY", 503)
+            program = await inspect(
+                release_entry(root, target, stored.directory),
+                target,
+                "app",
+                catalog=catalog,
+                managed=stored,
+            )
+            return Result(program, program.component(None, pending), [])
+        except PROBE_ERRORS as exc:
+            return Result(None, failure(exc, pending=pending), [])
     if pin:
         try:
             program = await inspect(
-                Path(pin.path), target, "manual", expected=pin.identity, seen=seen
+                Path(pin.path),
+                target,
+                "manual",
+                expected=pin.identity,
+                seen=seen,
+                catalog=catalog,
             )
             return Result(program, program.component(pin, pending), [])
         except PROBE_ERRORS as exc:
@@ -330,7 +397,28 @@ async def discover(root: Path, prefs: Preferences, target: Target) -> Result:
         async with asyncio.timeout(15):
             async for entry, source in locations(root, prefs, target):
                 try:
-                    program = await inspect(entry, target, source, seen=seen)
+                    verified = None
+                    if source == "app" and catalog:
+                        directory = (
+                            prefs.cli_release
+                            if target == "cli"
+                            else prefs.adapter_release
+                        )
+                        assert directory
+                        verified = await asyncio.to_thread(
+                            storage.identify, root, catalog, target, directory
+                        )
+                        recorded = prefs.history.current.files.get(target)
+                        if recorded and recorded.directory == directory:
+                            require(recorded == verified, "INSTALL_INTEGRITY", 503)
+                    program = await inspect(
+                        entry,
+                        target,
+                        source,
+                        seen=seen,
+                        catalog=catalog,
+                        managed=verified,
+                    )
                 except FileNotFoundError:
                     continue
                 except PROBE_ERRORS as exc:
@@ -339,7 +427,8 @@ async def discover(root: Path, prefs: Preferences, target: Target) -> Result:
                     continue
                 if not pin:
                     return Result(program, program.component(None, pending), [])
-                alternatives.append(program)
+                if not catalog or (target, program.version) not in catalog.denied:
+                    alternatives.append(program)
     except PROBE_ERRORS as exc:
         if not pin:
             invalid = failure(exc, pending=pending)

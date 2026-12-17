@@ -1,3 +1,4 @@
+import type { Program, VersionCommand, VersionSnapshot } from '@/types/versions';
 import type { LocalOpenCodeProvider, OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 import type { CodexCommand, CodexState } from '@/types/codex';
 import type { SandboxCommand, SandboxState } from '@/types/sandbox';
@@ -77,6 +78,7 @@ export interface LoginStatus {
 }
 
 export interface CurioApiClient {
+  versions(harness: Program, command: VersionCommand): Promise<VersionSnapshot>;
   codex(command: CodexCommand): Promise<CodexState>;
   sandbox(command: SandboxCommand): Promise<SandboxState>;
   localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]>;
@@ -444,6 +446,12 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.post('/connection/opencode/local-providers', {}));
   }
 
+  versions(harness: Program, cmd: VersionCommand): Promise<VersionSnapshot> {
+    const base = '/connection/' + harness + '/versions';
+    if (cmd.action === 'status') return this.request(() => this.http.get(base));
+    return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout: 20_000 }));
+  }
+
   codex(cmd: CodexCommand): Promise<CodexState> {
     const base = '/connection/codex';
     if (cmd.action === 'status') return this.request(() => this.http.get(base));
@@ -466,15 +474,18 @@ export class RealHttpClient implements CurioApiClient {
 
   opencode(cmd: OpenCodeCommand): Promise<OpenCodeState> {
     const base = '/connection/opencode';
-    const timeout = cmd.action === 'install' ? 0 : 120_000;
+    const timeout = 120_000;
     switch (cmd.action) {
       case 'status':
         return this.request(() => this.http.get(base, { timeout }));
       case 'check':
       case 'install':
         return this.request(() => this.http.post(base + '/' + cmd.action, {}, { timeout }));
+      case 'install/cancel':
+        return this.request(() => this.http.post(base + '/install/cancel', cmd.data, { timeout }));
+      case 'download-source':
       case 'program':
-        return this.request(() => this.http.patch(base + '/program', cmd.data, { timeout }));
+        return this.request(() => this.http.patch(base + '/' + cmd.action, cmd.data, { timeout }));
       case 'import':
         return this.request(() => this.http.post(base + '/import', { id: cmd.id }, { timeout }));
       case 'efforts':

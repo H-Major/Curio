@@ -1,88 +1,76 @@
-"""Publish only checked releases. A failed attempt never replaces the active selection."""
-
-import asyncio
-import errno
-import shutil
-from contextlib import ExitStack, asynccontextmanager
-from pathlib import Path
-from uuid import uuid4
-
-import httpx
+"""Optional setup needs only ACP, without discovering or installing either CLI."""
 
 from db import Fault, require
+from harness_versions import staging, storage
+from harness_versions.models import Installation
+from harness_versions.tasks import RETRY
 
-from . import artifacts
-from .discovery import PROBE_ERRORS, inspect, release_entry
-from .download import download
-from .models import Installation, Source
-
-
-def failure_code(exc: Exception):
-    if isinstance(exc, Fault):
-        return exc.code
-    if isinstance(exc, PermissionError):
-        return "INSTALL_PERMISSION"
-    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
-        return "INSTALL_SPACE"
-    if isinstance(exc, (httpx.HTTPError, TimeoutError)):
-        return "INSTALL_NETWORK"
-    return "INSTALL_FAILED"
+from .discovery import discover
+from .manager import Programs
 
 
-@asynccontextmanager
-async def staged(
-    root: Path,
-    packages: list[artifacts.Artifact],
-    source: Source,
-    progress: Installation,
-):
-    """Hold descriptors from download to extraction and stage off the active path."""
-    artifacts.private_dir(root)
-    artifacts.private_dir(root / "releases")
-    progress.total = sum(item.size for item in packages)
-    # Keep the two packages independent, including when one was already cached.
-    folders: list[Path] = []
-    try:
-        with ExitStack() as stack:
-            streams = [
-                (item, stack.enter_context(artifacts.open_cache(root, item)))
-                for item in packages
-            ]
-            cached = [min(stream.seek(0, 2), item.size) for item, stream in streams]
-            base = sum(cached)
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(10, connect=6)
-            ) as client:
-                for (item, stream), count in zip(streams, cached, strict=True):
-                    # Include reusable prefixes of the remaining packages in every reading.
-                    base -= count
-                    await download(client, item, stream, source, progress, base)
-                    base += item.size
-            progress.cancellable = False
-            progress.stage = "installing"
-            progress.detail = None
-            releases = {}
-            for item, stream in streams:
-                folder = root / "releases" / uuid4().hex
-                folders.append(folder)
-                await asyncio.to_thread(artifacts.extract, stream, folder)
-                releases[item.target] = folder.name
-        progress.stage = "checking"
-        for target, name in releases.items():
-            try:
-                program = await inspect(
-                    release_entry(root, target, name), target, "app"
+async def prepare_adapter(programs: Programs):
+    require(not programs.load_error, "PROGRAM_SETTINGS", 503)
+    catalog = programs.catalog
+    existing = (
+        await discover(programs.root, programs.prefs, "adapter", catalog)
+    ).selected
+    if existing:
+        require(
+            ("adapter", existing.version) not in catalog.denied, "VERSION_REVOKED", 503
+        )
+        print("  -> Codex ACP ready (reused).")
+        return
+    require(not programs.prefs.adapter, "PROGRAM_CHANGED")
+    if catalog.unavailable:
+        await catalog.check("install")
+    plans = programs.plans()
+    choices = plans.candidates("adapter")
+    require(choices, catalog.unavailable or "INSTALL_UNSUPPORTED", 503)
+    for index, choice in enumerate(choices):
+        release = choice.release
+        assert release and release.adapter
+        print(
+            f"  -> Codex ACP {release.adapter.version} ({release.adapter.size} bytes)"
+        )
+        try:
+            async with staging.staged(
+                programs.root,
+                catalog,
+                release,
+                ["adapter"],
+                plans.source,
+                Installation(target="adapter"),
+            ) as selected:
+                await storage.verify_files(programs.root, catalog, selected)
+                # Preserve any independently installed CLI and its previous program.
+                history = programs.prefs.history.model_copy(deep=True)
+                history.current.files.update(selected)
+                updated = programs.prefs.model_copy(
+                    update={
+                        "adapter_release": selected["adapter"].directory,
+                        "history": history,
+                    }
                 )
-                version = (
-                    artifacts.CLI_VERSION
-                    if target == "cli"
-                    else artifacts.ADAPTER_VERSION
+                verified = await discover(programs.root, updated, "adapter", catalog)
+                if verified.status.error in (
+                    "INSTALL_INTEGRITY",
+                    "INSTALL_VERSION_MISMATCH",
+                ):
+                    raise Fault(verified.status.error, 503)
+                if verified.status.status == "incompatible":
+                    raise Fault("INSTALL_INCOMPATIBLE", 503)
+                require(
+                    verified.selected
+                    and verified.selected.managed == selected["adapter"],
+                    "INSTALL_CHECK_FAILED",
+                    503,
                 )
-                require(program.version == version, "INSTALL_CHECK_FAILED", 503)
-            except PROBE_ERRORS:
-                raise Fault("INSTALL_CHECK_FAILED", 503) from None
-        yield releases
-    except BaseException:
-        for folder in folders:
-            shutil.rmtree(folder, ignore_errors=True)
-        raise
+                catalog.ensure(catalog.revision)
+                programs.save(updated)
+            print("  -> Codex ACP ready.")
+            return
+        except Fault as exc:
+            if exc.code not in RETRY or index + 1 == len(choices):
+                raise
+            print(f"  -> {exc.code}. Trying the next approved adapter.")
