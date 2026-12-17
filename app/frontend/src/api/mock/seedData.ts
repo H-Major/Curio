@@ -81,6 +81,7 @@ export interface MockTreeRecord {
 
 export interface MockDbState {
   opencode?: import('@/types/opencode').OpenCodeState;
+  openCodeEfforts?: Record<string, string[]>;
   catalog?: import('./catalog').MockCatalog;
   trees: Record<string, MockTreeRecord>;
   branches: Record<string, MockBranchRecord>;

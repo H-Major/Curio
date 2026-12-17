@@ -128,9 +128,11 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(panel.emitted('navigate')).toEqual([['models']]);
     await panel.setProps({ page: 'models' });
     const first = all()[0];
+    expect(first.efforts.map((e) => e.value)).toEqual(['default', 'low', 'medium', 'high', 'xhigh', 'max']);
     await button(panel, '设为默认').trigger('click');
+    await button(panel, '保存默认').trigger('click');
     await flushPromises();
-    expect(settings.defaultsFor('opencode')).toEqual({ model: first.id, effort: null });
+    expect(settings.defaultsFor('opencode')).toEqual({ model: first.id, effort: 'default' });
     expect(settings.availableHarnessIds).toContain('opencode');
     expect(shown()).toEqual([first.id]);
     const search = panel.get('input[type="search"]');
@@ -147,6 +149,46 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(all().length).toBeGreaterThan(2);
     expect(shown()).toEqual([first.id]);
     expect(settings.globalSettings.first_use_confirmed).toBe(false);
+    panel.unmount();
+  });
+
+  it('OC-02 逐模型保存、恢复档位，保护当前默认，区分同名来源', async () => {
+    const { go, zen } = await connect();
+    await choose(go, [zen]);
+    const panel = mount(OpenCodeSettings, { props: { page: 'models' } });
+    await flushPromises();
+    const edit = () => panel.get('[aria-label="配置思考档位 ' + go.label + '"]').trigger('click');
+    const levels = (id: string) => all().find((m) => m.id === id)!.efforts.map((e) => e.value);
+    const click = (name: string) => button(panel, name).trigger('click');
+    await edit();
+    expect(button(panel, 'default').attributes('disabled')).toBeDefined();
+    await click('high');
+    await click('low');
+    const input = panel.get('[aria-label="新增思考档位"]');
+    await input.setValue('bad/id');
+    expect(button(panel, '添加').attributes('disabled')).toBeDefined();
+    await input.setValue('quick');
+    await click('添加');
+    await click('保存档位');
+    await flushPromises();
+    expect(levels(go.id)).toEqual(['default', 'low', 'quick']);
+    expect(levels(zen.id)).toEqual(['default', 'high']);
+    await click('修改强度');
+    await panel.get('[aria-label="默认思考强度"]').setValue('quick');
+    await click('保存默认');
+    await flushPromises();
+    await edit();
+    await click('恢复自动');
+    expect(panel.text()).toContain('请先更换默认问答');
+    expect(button(panel, '保存档位').attributes('disabled')).toBeDefined();
+    await click('取消');
+    await choose(go, [go, zen]);
+    await edit();
+    await click('恢复自动');
+    await click('保存档位');
+    await flushPromises();
+    expect(levels(go.id)).toEqual(['default', 'high']);
+    expect(all().find((m) => m.id === go.id)?.effort_source).toBe('native');
     panel.unmount();
   });
 
@@ -500,7 +542,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     const state = await server.api.opencode({ action: 'connect', data: { kind: 'free' } });
     await settings.refreshCapabilities();
     const catalog = mount(ModelCatalog, {
-      props: { connections: state.connections, providers: state.providers, disabled: false },
+      props: { connections: state.connections, providers: state.providers, disabled: false, submit: vi.fn() },
     });
     const filter = 'select[aria-label="筛选来源"]';
     await catalog.get(filter).setValue('go');

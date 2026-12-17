@@ -258,6 +258,68 @@ async def test_native_provider_import(tmp_path, upstream, monkeypatch):
         assert len(requests) == 1 and requests[0][1]
 
 
+def test_native_effort_selection_and_overrides(tmp_path, upstream, monkeypatch):
+    if {name for _, name in socket.if_nameindex()} != {"lo"}:
+        pytest.skip("Run with loopback only")
+    url, requests, _ = upstream
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    monkeypatch.delenv("OPENCODE_DB", raising=False)
+    entry = {
+        "package": "@opencode/ai/providers/openai-compatible",
+        "settings": {"baseURL": url},
+        "models": {
+            "test-model": {
+                "variants": [
+                    {
+                        "id": "fast",
+                        "settings": {"reasoningEffort": "low", "apiKey": KEY},
+                    },
+                    {"id": "deep", "body": {"reasoning_effort": "high", "other": KEY}},
+                ],
+            },
+            "another": {},
+        },
+    }
+    (cfg / "opencode.json").write_text(json.dumps({"providers": {"test": entry}}))
+    with Browser(tmp_path / "app") as ui:
+        ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
+        [choice] = ui.post(ROOT + "/local-providers", {}, 200)
+        ui.post(ROOT + "/import", {"id": choice["id"]}, 200)
+        models = {m["native_id"].split("/")[1]: m for m in caps(ui)["models"]}
+        m, other = models["test-model"], models["another"]
+        assert [o["value"] for o in m["efforts"]] == ["default", "fast", "deep"]
+        default(ui, m, {m["connection_id"]: [other["id"]]}).raise_for_status()
+        b = tree(ui)
+
+        def verify(model, effort, expected):
+            accepted = send(
+                ui, b, "测试 " + str(effort), model=model["id"], effort=effort
+            )
+            assert result(ui, accepted)["text"] == "中文回答"
+            body = requests[-1][0]
+            assert body["model"] == model["native_id"].split("/")[1]
+            assert body.get("reasoning_effort") == expected and KEY not in json.dumps(
+                body
+            )
+
+        verify(m, "deep", "high")
+        verify(m, "default", None)
+        for level in ("low", "medium", "high", "xhigh", "max", None):
+            verify(other, level, level)
+        path = ROOT + "/connections/" + m["connection_id"] + "/efforts"
+        ui.http.patch(
+            path, json={"model": m["id"], "efforts": ["default", "fast", "max"]}
+        ).raise_for_status()
+        verify(m, "fast", "low")
+        verify(m, "max", "max")
+        ui.http.patch(path, json={"model": m["id"], "efforts": None}).raise_for_status()
+        verify(m, "deep", "high")
+
+
 def test_native_import_console_and_oauth(tmp_path, monkeypatch):
     if {name for _, name in socket.if_nameindex()} != {"lo"}:
         pytest.skip("Run with loopback only")

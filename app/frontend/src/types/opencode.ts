@@ -77,6 +77,7 @@ export type OpenCodeCommand =
   | { action: 'program'; data: { enabled?: boolean; path?: string } }
   | { action: 'connect'; data: OpenCodeConnect }
   | { action: 'import'; id: string }
+  | { action: 'efforts'; id: string; model: string; efforts: string[] | null }
   | { action: 'login'; data: { kind: 'console'; replace_id?: string; alias?: string } }
   | { action: 'share' | 'activate'; id: string; enabled: boolean }
   | { action: 'disconnect'; id: string };

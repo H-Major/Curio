@@ -1,5 +1,5 @@
 import { generateUuid } from '@/lib/utils';
-import { sourceNames } from '@/lib/opencode';
+import { effortPattern, effortPresets, openCodeUses, sourceNames } from '@/lib/opencode';
 import type {
   CapabilitiesResponse,
   GlobalSettings,
@@ -44,7 +44,11 @@ function initial(): OpenCodeState {
   };
 }
 
-function models(c: OpenCodeConnection, enabled: boolean): ModelCapability[] {
+function models(
+  c: OpenCodeConnection,
+  enabled: boolean,
+  overrides: Record<string, string[]> = {},
+): ModelCapability[] {
   const entries: [OpenCodeSource, string, string][] =
     c.kind === 'console'
       ? [
@@ -62,15 +66,15 @@ function models(c: OpenCodeConnection, enabled: boolean): ModelCapability[] {
     const billing =
       source === 'free' ? 'free' : source === 'go' || source === 'zen' ? 'paid' : 'provider';
     const name = c.kind === 'provider' || c.kind === 'custom' ? c.alias : sourceNames[source];
-    const efforts =
-      source === 'go' || source === 'zen'
-        ? [
-            { value: 'default', label: '模型默认' },
-            { value: 'high', label: '高' },
-          ]
-        : [];
+    const id = ['oc', c.id, source, billing, native_id].join(':');
+    const native = source === 'go' || source === 'zen';
+    const base = native ? ['default', 'high'] : effortPresets;
+    const efforts = (overrides[id] ?? base).map((value) => ({
+      value,
+      label: value === 'default' ? '模型默认' : native && value === 'high' ? '高' : value,
+    }));
     return {
-      id: ['oc', c.id, source, billing, native_id].join(':'),
+      id,
       label: label + '（' + name + '）',
       source,
       native_id,
@@ -86,7 +90,9 @@ function models(c: OpenCodeConnection, enabled: boolean): ModelCapability[] {
       lan_enabled: c.lan_enabled,
       available: enabled,
       search_available: true,
-      supports_effort: !!efforts.length,
+      supports_effort: true,
+      effort_source: overrides[id] ? 'manual' : native ? 'native' : 'fallback',
+      original_efforts: overrides[id] ? base : null,
       efforts,
       pool_id: 'opencode:' + c.id + ':' + source,
     };
@@ -110,10 +116,14 @@ export function openCodeCaps(db: MockDbState): CapabilitiesResponse {
     default_effort: null,
     models: state.connections
       .filter((c) => c.enabled !== false)
-      .flatMap((c) => models(c, state.enabled))
+      .flatMap((c) => models(c, state.enabled, db.openCodeEfforts))
       .map((model) => ({
         ...model,
-        files: { vision: false, native_image_extensions: [], readable_extensions: files?.extensions ?? [] },
+        files: {
+          vision: false,
+          native_image_extensions: [],
+          readable_extensions: files?.extensions ?? [],
+        },
       })),
     supported_usage_fields: { context: true, five_hour: false, week: false, monthly: false },
   };
@@ -202,6 +212,29 @@ export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeSta
     });
   }
   if (cmd.action === 'program') Object.assign(state, cmd.data);
+  if (cmd.action === 'efforts') {
+    if (!state.local) failure('PERMISSION_DENIED');
+    const { id, model, efforts } = cmd;
+    const m = openCodeCaps(db).models.find((m) => m.connection_id === id && m.id === model);
+    if (!m?.available) failure('OPENCODE_CHANGED');
+    if (
+      efforts &&
+      (efforts[0] !== 'default' ||
+        efforts.length > 32 ||
+        new Set(efforts).size !== efforts.length ||
+        efforts.some((name) => !effortPattern.test(name)))
+    )
+      failure('UNSUPPORTED_EFFORT');
+    const allowed = efforts ?? m.original_efforts ?? m.efforts.map((e) => e.value);
+    if (
+      openCodeUses(db.settings).some(
+        (u) => u.id === model && u.effort && !allowed.includes(u.effort),
+      )
+    )
+      failure('OPENCODE_EFFORT_IN_USE');
+    if (efforts) (db.openCodeEfforts ??= {})[model] = efforts;
+    else delete db.openCodeEfforts?.[model];
+  }
   if (cmd.action === 'check') {
     for (const c of state.connections) if (c.enabled) c.checked_at = new Date().toISOString();
   }

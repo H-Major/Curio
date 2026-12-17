@@ -165,9 +165,16 @@ class Connection:
             client = self.clients.get(tool)
             if client is None or not client.alive:
                 runtime = Runtime(
-                    self.runtime.binary, self.runtime.directory, tool, reader_socket
+                    self.runtime.binary,
+                    self.runtime.directory,
+                    tool,
+                    reader_socket,
+                    session=True,
                 )
-                write_private(runtime.config_path, configuration(self.profile, tool))
+                write_private(
+                    runtime.config_path,
+                    configuration(self.profile, tool, models=self.models),
+                )
                 client = Client(runtime)
                 try:
                     async with asyncio.timeout(35):

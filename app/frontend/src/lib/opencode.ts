@@ -7,6 +7,8 @@ export const openCodePages = {
   models: '模型',
 } as const;
 export type OpenCodePage = keyof typeof openCodePages;
+export const effortPresets = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
+export const effortPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
 
 export function providerName(c: OpenCodeConnection) {
   return c.kind === 'free' ? 'OpenCode Free' : c.alias;
@@ -18,16 +20,23 @@ export function providerId(c: OpenCodeConnection) {
 
 export function openCodeUses(s: GlobalSettings) {
   return [
-    { key: 'default', label: '默认问答', id: s.harness_preferences?.opencode?.model },
+    {
+      key: 'default',
+      label: '默认问答',
+      id: s.harness_preferences?.opencode?.model,
+      effort: s.harness_preferences?.opencode?.effort,
+    },
     {
       key: 'title',
       label: '标题辅助',
       id: s.title_config?.harness_id === 'opencode' ? s.title_config.model : null,
+      effort: s.title_config?.effort,
     },
     {
       key: 'summary',
       label: '分支摘要',
       id: s.branch_summary?.harness_id === 'opencode' ? s.branch_summary.model : null,
+      effort: s.branch_summary?.effort,
     },
   ] as const;
 }

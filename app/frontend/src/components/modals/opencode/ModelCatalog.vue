@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onDeactivated, ref, watch } from 'vue';
-import { ArrowRight, Check, ChevronDown, Search } from 'lucide-vue-next';
+import { ArrowRight, Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import {
   billingLabel,
@@ -14,7 +14,8 @@ import { formatDateTime } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
 import type { HarnessPreferences, ModelCapability, PatchGlobalSettingsRequest } from '@/types/api';
-import type { OpenCodeConnection } from '@/types/opencode';
+import type { OpenCodeCommand, OpenCodeConnection } from '@/types/opencode';
+import EffortEditor from './EffortEditor.vue';
 import ConfirmDialog from '../ConfirmDialog.vue';
 import ProviderIcon from './ProviderIcon.vue';
 
@@ -22,6 +23,7 @@ const props = defineProps<{
   connections: OpenCodeConnection[];
   providers: Record<string, string>;
   disabled: boolean;
+  submit: (command: OpenCodeCommand) => Promise<boolean>;
   readonly?: boolean;
 }>();
 const emit = defineEmits<{ providers: [] }>();
@@ -33,6 +35,7 @@ const source = ref('');
 const shownOnly = ref(false);
 const collapsed = ref(new Set<string>());
 const pending = ref('');
+const editing = ref('');
 const effort = ref<string | null>(null);
 const hiding = ref<ModelCapability[]>([]);
 const prefs = computed<HarnessPreferences>(
@@ -87,6 +90,7 @@ function toggleGroup(id: string) {
 }
 
 function view(id: string) {
+  editing.value = '';
   collapsed.value.delete(id);
   query.value = source.value = pending.value = '';
   shownOnly.value = false;
@@ -134,9 +138,25 @@ async function save(update: Partial<HarnessPreferences>, other: PatchGlobalSetti
 }
 
 function choose(model: ModelCapability) {
+  editing.value = '';
   if (!model.supports_effort) return save({ model: model.id, effort: null });
   pending.value = model.id;
-  effort.value = model.id === prefs.value.model ? prefs.value.effort : null;
+  effort.value = model.id === prefs.value.model ? (prefs.value.effort ?? 'default') : 'default';
+}
+
+function edit(model: ModelCapability) {
+  pending.value = '';
+  editing.value = editing.value === model.id ? '' : model.id;
+}
+
+async function saveEfforts(model: ModelCapability, efforts: string[] | null) {
+  if (busy.value || !model.connection_id || editing.value !== model.id) return;
+  if (
+    await props.submit({ action: 'efforts', id: model.connection_id, model: model.id, efforts })
+  ) {
+    editing.value = '';
+    pushToast(efforts ? '已保存思考档位' : '已恢复自动档位', { variant: 'success' });
+  }
 }
 
 const uses = computed(() => openCodeUses(settings.globalSettings));
@@ -340,6 +360,7 @@ async function onCheck(m: ModelCapability, event: Event) {
           <label
             :for="'oc-visible-' + m.id"
             class="min-w-0 flex-1 cursor-pointer space-y-0.5 [overflow-wrap:anywhere]"
+            :class="{ 'max-sm:basis-full': !readonly }"
           >
             <span class="block font-medium">{{ m.label }}{{ m.available ? '' : ' · 不可用' }}</span>
             <span class="block text-[11px] text-[var(--text-secondary)]"
@@ -359,6 +380,17 @@ async function onCheck(m: ModelCapability, event: Event) {
             </span>
           </label>
           <Button
+            v-if="!readonly"
+            size="xs"
+            :variant="editing === m.id ? 'subtle' : 'ghost'"
+            :disabled="busy || !m.available"
+            :aria-label="'配置思考档位 ' + m.label"
+            :aria-expanded="editing === m.id"
+            @click="edit(m)"
+          >
+            <SlidersHorizontal :size="12" />档位
+          </Button>
+          <Button
             v-if="!readonly && m.id !== pending && (m.id !== prefs.model || m.supports_effort)"
             size="xs"
             variant="ghost"
@@ -373,8 +405,15 @@ async function onCheck(m: ModelCapability, event: Event) {
             :checked="shown.has(m.id)"
             :disabled="busy || (!m.available && !shown.has(m.id))"
             :aria-label="'展示 ' + m.label"
-            class="size-4 shrink-0 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
+            class="size-4 shrink-0 cursor-pointer accent-[var(--accent-primary)] max-sm:ml-auto disabled:cursor-not-allowed"
             @change="onCheck(m, $event)"
+          />
+          <EffortEditor
+            v-if="!readonly && editing === m.id"
+            :model="m"
+            :disabled="busy || !m.available"
+            @close="editing = ''"
+            @save="saveEfforts(m, $event)"
           />
           <div v-if="m.id === pending" class="flex w-full flex-wrap items-center gap-1">
             <select

@@ -200,8 +200,11 @@ class Client:
                 session_id=sid, config_id="model", value=model
             )
         )
-        if effort is not None:
-            current = opts.get("effort")
+        # Older profiles saved null when no controls were offered. Explicitly
+        # reset the ACP session so the previous turn's level never carries over.
+        current = opts.get("effort")
+        if current or effort not in (None, "default"):
+            effort = effort or "default"
             require(
                 current and any(x.value == effort for x in current.options),
                 "UNSUPPORTED_EFFORT",
@@ -221,7 +224,8 @@ class Client:
             503,
         )
         require(
-            getattr(opts.get("effort"), "current_value", None) == effort,
+            getattr(opts.get("effort"), "current_value", "default")
+            == (effort or "default"),
             "UNSUPPORTED_EFFORT",
             422,
         )

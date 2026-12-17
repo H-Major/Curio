@@ -453,6 +453,12 @@ export class RealHttpClient implements CurioApiClient {
         return this.request(() => this.http.patch(base + '/program', cmd.data, { timeout }));
       case 'import':
         return this.request(() => this.http.post(base + '/import', { id: cmd.id }, { timeout }));
+      case 'efforts':
+        return this.request(() => this.http.patch(
+          base + '/connections/' + encodeURIComponent(cmd.id) + '/efforts',
+          { model: cmd.model, efforts: cmd.efforts },
+          { timeout },
+        ));
       case 'login':
       case 'connect':
         return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout }));

@@ -74,6 +74,7 @@ const progressLabel = {
   program: '正在更新程序设置…',
   connect: '正在读取可用模型…',
   import: '正在导入提供商并检测模型…',
+  efforts: '正在保存模型档位…',
   login: '正在申请授权…',
   cancel: '正在取消授权…',
   share: '正在更新局域网权限…',
@@ -283,6 +284,7 @@ onBeforeUnmount(deactivate);
         v-else-if="!progress || enabledProviders.length"
         ref="catalog"
         :connections="enabledProviders"
+        :submit="run"
         :providers="state.providers"
         :disabled="busy || !ready || !state.local"
         :readonly="!state.local"

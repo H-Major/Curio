@@ -43,6 +43,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   OPENCODE_LIMIT: '请求受限，请稍后手动重试或改选模型',
   OPENCODE_BALANCE: '提供商额度不足，请检查账单或改选模型',
   OPENCODE_BUSY: '连接正在使用，请等待任务完成或先取消',
+  OPENCODE_EFFORT_IN_USE: '档位正用于默认问答、标题或分支摘要，请先更换对应强度',
   CODEX_UNREACHABLE: '无法连接 Codex，请检查连接与认证状态后手动重试。',
   SEARCH_UNAVAILABLE: '联网搜索不可用，本轮已结束，请稍后手动重试。',
   PREFERENCE_CONFLICT: '节点的模型选择已更新，请刷新后再试',

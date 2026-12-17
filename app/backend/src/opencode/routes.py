@@ -1,10 +1,11 @@
 """Fixed local management operations. No generic CLI or HTTP proxy is exposed."""
 
 import asyncio
+import json
 import re
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import Request
@@ -12,8 +13,10 @@ from pydantic import Field, SecretStr
 
 from contracts import Contract, LoginStatus, QuotaUsage
 from db import Fault, execution_context, require, uid
+from maintenance import preferences
 
 from . import local_providers
+from .efforts import LEVEL_PATTERN, MAX_LEVELS
 from .installer import RELEASE, install, progress
 from .models import PROVIDERS, SAFE_ID, endpoint
 from .provider import OpenCodeAcpProvider
@@ -39,6 +42,13 @@ class Connect(Contract):
 
 class Toggle(Contract):
     enabled: bool
+
+
+class EffortSettings(Contract):
+    model: str = Field(min_length=1, max_length=512)
+    efforts: list[Annotated[str, Field(pattern=LEVEL_PATTERN)]] | None = Field(
+        min_length=1, max_length=MAX_LEVELS
+    )
 
 
 class ImportProvider(Contract):
@@ -132,6 +142,13 @@ def make_profile(
             label = "OpenCode Free"
     alias = " ".join(data.alias.split())
     profile["alias"] = alias or label
+    if source and source.efforts:
+        # Variant names are visible in the model selector. Reject configurations
+        # that would accidentally expose a credential as a name or setting.
+        encoded = json.dumps(source.efforts)
+        for secret in (key, source.value.get("access"), source.value.get("refresh")):
+            require(not secret or secret not in encoded, "VALIDATION_ERROR", 422)
+        profile["imported_efforts"] = source.efforts
     return profile, key
 
 
@@ -364,6 +381,13 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 old.profile.get(k) == profile.get(k) for k in ("model_id", "base_url")
             ):
                 profile["model_ids"] = old.profile["model_ids"]
+            if all(
+                old.profile.get(k) == profile.get(k)
+                for k in ("provider", "model_id", "base_url")
+            ):
+                for field in ("imported_efforts", "effort_overrides"):
+                    if field in old.profile and field not in profile:
+                        profile[field] = old.profile[field]
         await service.detect()
         c = service.connection(profile)
         try:
@@ -474,6 +498,55 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
             with suppress(asyncio.CancelledError):
                 await service.login
         login = LoginStatus(state="idle", url=None)
+        return await state(request)
+
+    @router.patch(BASE + "/connections/{id}/efforts", response_model=State)
+    async def edit_efforts(request: Request, id: str, body: EffortSettings):
+        async with operation(request), jobs.gate:
+            c, model = service.resolve(body.model)
+            require(c.id == id, "OPENCODE_CHANGED", 409)
+            idle(c)
+            native = model["native_id"]
+            overrides = c.profile.get("effort_overrides", {}).copy()
+            if body.efforts is None:
+                overrides.pop(native, None)
+                selected = [e["value"] for e in c.models[body.model]["efforts"]]
+            else:
+                selected = body.efforts
+                require(
+                    selected[0] == "default" and len(set(selected)) == len(selected),
+                    "VALIDATION_ERROR",
+                    422,
+                )
+                overrides[native] = selected
+            # A concurrent /settings write must validate against the new list
+            # or be included in this check. Do not hold the DB lock during ACP I/O.
+            async with jobs.db.lock:
+                prefs = await jobs.db.transact(preferences, write=False)
+                for use in (
+                    prefs["harness_preferences"].get("opencode"),
+                    prefs["title_config"],
+                    prefs["branch_summary"],
+                ):
+                    if use and use.get("model") == body.model:
+                        require(
+                            (use.get("effort") or "default") in selected,
+                            "OPENCODE_EFFORT_IN_USE",
+                            409,
+                        )
+                old = c.profile
+                c.profile = dict(old, effort_overrides=overrides)
+                try:
+                    service.save()
+                except BaseException:
+                    c.profile = old
+                    service.sync()
+                    raise
+            # ACP processes mount immutable configs. Only restart this connection.
+            try:
+                await drop(c)
+            finally:
+                c.retired = False
         return await state(request)
 
     @router.patch(BASE + "/connections/{id}/activation", response_model=State)

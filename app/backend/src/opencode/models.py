@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 from db import Fault, require
 
+from .efforts import catalog_efforts
+
 PROVIDERS = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
@@ -132,12 +134,6 @@ def catalog(profile, raw):
             label += " · 免费"
         native = f"{provider}/{mid}"
         key = f"oc:{connection}:{source}:{rate}:{native}"
-        variants = [
-            x["id"]
-            for x in item.get("variants", [])
-            if SAFE_ID.fullmatch(x.get("id", ""))
-        ]
-        efforts = list(dict.fromkeys([*variants, "default"])) if variants else []
         limit = item.get("limit") or {}
         size = limit.get("input") or limit.get("context")
         if profile.get("base_url") or type(size) != int or size <= 0:
@@ -155,14 +151,10 @@ def catalog(profile, raw):
             "pool_id": f"opencode:{connection}:{source}",
             "context_window": size,
             "supported_usage_fields": fields(source == "go"),
-            "supports_effort": bool(efforts),
+            "supports_effort": True,
             "available": True,
             "supports_tools": caps.get("tools") is True,
-            "effort_disabled_reason": None if efforts else "模型不支持调整",
-            "efforts": [
-                {"value": e, "label": "模型默认" if e == "default" else e}
-                for e in efforts
-            ],
+            **catalog_efforts(profile, native, item),
             "files": {
                 "vision": False,
                 "native_image_extensions": [],

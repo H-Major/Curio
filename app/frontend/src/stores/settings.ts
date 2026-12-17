@@ -316,7 +316,7 @@ export const useSettingsStore = defineStore('settings', () => {
         : globalSettings.value.harness_preferences?.[id];
     const caps = harness(id);
     return pref?.model
-      ? { model: pref.model, effort: pref.effort }
+      ? { model: pref.model, effort: pref.effort ?? (id === 'opencode' ? 'default' : null) }
       : { model: caps?.default_model ?? null, effort: caps?.default_effort ?? null };
   }
   function modelsFor(id?: string | null) {

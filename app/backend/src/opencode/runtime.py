@@ -16,6 +16,7 @@ import httpx
 from db import Fault, require
 from reader_broker import MCP_PATH
 
+from .efforts import model_overlay
 from .installer import EXE, archive_name
 
 ISOLATION = "OPENCODE_ISOLATION"
@@ -89,7 +90,7 @@ def write_private(path: Path, data) -> None:
             name.unlink(missing_ok=True)
 
 
-def configuration(profile, tool=None):
+def configuration(profile, tool=None, *, models=None):
     """Separate, read-only policies for plain, web and attachment processes."""
     require(tool in (None, SEARCH, READER), ISOLATION, 503)
     permissions = [{"action": "*", "resource": "*", "effect": "deny"}]
@@ -166,7 +167,7 @@ def configuration(profile, tool=None):
                     model: {
                         "name": model,
                         "type": "chat",
-                        "variants": [],
+                        **model_overlay(profile, f"{profile['provider']}/{model}"),
                         "capabilities": {
                             "input": ["text"],
                             "output": ["text"],
@@ -177,6 +178,13 @@ def configuration(profile, tool=None):
                 },
             }
         }
+    if models is not None:
+        for entry in models.values():
+            native = entry["native_id"]
+            provider, mid = native.split("/", 1)
+            if overlay := model_overlay(profile, native, entry):
+                group = config.setdefault("providers", {}).setdefault(provider, {})
+                group.setdefault("models", {}).setdefault(mid, {}).update(overlay)
     return config
 
 
@@ -189,16 +197,22 @@ class Runtime:
         directory: Path,
         tool=None,
         reader_socket: Path | None = None,
+        *,
+        session: bool = False,
     ):
         self.binary = binary
         self.directory = directory
         self.tool = tool
         self.reader_socket = reader_socket
+        self.session = session
         self.cwd = {None: "/work", SEARCH: "/search", READER: "/attachments"}[tool]
 
     @property
     def config_path(self):
-        return self.directory / (f"{self.tool}.json" if self.tool else "config.json")
+        # Keep the management catalog independent of user-defined ACP presets.
+        return self.directory / (
+            f"{self.tool or 'plain'}.json" if self.session else "config.json"
+        )
 
     def command(self):
         env = {

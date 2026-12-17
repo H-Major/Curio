@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from contracts import Contract
 from db import Fault, require
 
+from .efforts import imported_options
 from .models import PROVIDERS, SAFE_ID, endpoint
 
 _PROVIDER = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
@@ -54,6 +55,7 @@ class Source:
     info: LocalProvider
     url: str = ""
     models: list[str] = field(default_factory=list)
+    efforts: dict[str, dict] = field(default_factory=dict)
     value: dict = field(default_factory=dict)
 
     def matches(self, saved: dict) -> bool:
@@ -154,6 +156,17 @@ def _accounts(data: Path, config: dict, selected: str):
             )
 
 
+def _uses_provider_connection(spec: dict) -> bool:
+    # Never move a model with its own destination or auth to the provider URL.
+    for settings in (spec, spec.get("settings", {}), spec.get("options", {})):
+        if not isinstance(settings, dict) or any(
+            settings.get(k)
+            for k in ("provider", "package", "baseURL", "apiKey", "headers")
+        ):
+            return False
+    return True
+
+
 def _source(pid: str, token: str, config, method, active, value) -> Source:
     console = pid in ("opencode", "opencode-go")
     name = {"opencode": "OpenCode", "opencode-go": "OpenCode Go"}.get(
@@ -175,6 +188,18 @@ def _source(pid: str, token: str, config, method, active, value) -> Source:
         return src
     package = config.get("package", config.get("npm"))
     base = settings.get("baseURL", config.get("api"))
+    models = config.get("models", {})
+    if not isinstance(models, dict) or len(models) > 256:
+        return src
+    eligible = {
+        mid: spec
+        for mid, spec in models.items()
+        if SAFE_ID.fullmatch(mid)
+        and isinstance(spec, dict)
+        and not spec.get("disabled")
+        and spec.get("type", "chat") == "chat"
+        and _uses_provider_connection(spec)
+    }
     if base or package:
         if (
             console
@@ -189,25 +214,16 @@ def _source(pid: str, token: str, config, method, active, value) -> Source:
             return src
         info.kind = "custom"
         info.destination = urlsplit(src.url).netloc
-        models = config.get("models")
-        if not isinstance(models, dict) or len(models) > 256:
-            return src
-        src.models = [
-            mid
-            for mid, spec in models.items()
-            if SAFE_ID.fullmatch(mid)
-            and isinstance(spec, dict)
-            and not spec.get("disabled")
-            and spec.get("type", "chat") == "chat"
-            and not spec.get("provider")
-            and not spec.get("package")
-            and not spec.get("settings")
-        ]
+        src.models = list(eligible)
         info.models = len(src.models)
         if not src.models:
             return src
     if settings.get("headers") or config.get("headers"):
         return src
+    provider = "ct-custom" if src.url else pid
+    for mid, spec in eligible.items():
+        if options := imported_options(spec, compatible=bool(src.url)):
+            src.efforts[f"{provider}/{mid}"] = options
     if method in ("api", "key"):
         info.method = "key"
     elif method == "oauth" and pid in _OAUTH and not src.url:

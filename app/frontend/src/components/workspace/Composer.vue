@@ -674,7 +674,7 @@ defineExpose({
               class="min-w-0 flex-1 border-0 bg-transparent p-1 shadow-none transition-[height,padding] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus:border-0"
               :class="
                 isExpanded
-                  ? [compact ? 'h-[58px]' : 'h-[72px]', 'overflow-y-auto text-[13px] leading-5']
+                  ? (compact ? 'h-[58px]' : 'h-[72px]') + ' overflow-y-auto text-[13px] leading-5'
                   : 'h-[30px] truncate text-[15px] leading-[22px]'
               "
               @keydown="handleTextareaKeydown"

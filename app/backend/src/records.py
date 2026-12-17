@@ -40,6 +40,7 @@ def error(code):
         "OPENCODE_LIMIT": "请求受限，请稍后手动重试或改选模型",
         "OPENCODE_BALANCE": "提供商额度不足，请检查账单或改选模型",
         "OPENCODE_BUSY": "连接正在使用，请等待任务完成或先取消",
+        "OPENCODE_EFFORT_IN_USE": "档位正用于默认问答、标题或分支摘要，请先更换对应强度",
         "HAS_DESCENDANT_ANCHOR": "该轮或后续问答已有子分支，请继续提问",
         "HISTORICAL_VERSION_READ_ONLY": "历史版本只读",
         "INPUT_TOO_LONG": "请缩短问题或选文",

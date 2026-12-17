@@ -724,7 +724,7 @@ export const useBranchStore = defineStore('branch', () => {
       if (serverDraft.harness_id) drawer.harnessId = serverDraft.harness_id;
       if (serverDraft.model !== null) drawer.model = serverDraft.model;
       if (serverDraft.effort !== null || serverDraft.model !== null) {
-        drawer.effort = serverDraft.effort;
+        drawer.effort = serverDraft.effort ?? (drawer.harnessId === 'opencode' ? 'default' : null);
       }
       drawer.hasUnsyncedText = false;
     }
@@ -1634,7 +1634,10 @@ export const useBranchStore = defineStore('branch', () => {
       settings = useSettingsStore();
     const harnessId = branch?.harness_id ?? settings.activeHarnessId;
     const selection = branch?.next_model
-      ? { model: branch.next_model, effort: branch.next_effort ?? null }
+      ? {
+          model: branch.next_model,
+          effort: branch.next_effort ?? (harnessId === 'opencode' ? 'default' : null),
+        }
       : settings.defaultsFor(harnessId);
     return { harnessId, ...selection };
   }
@@ -1956,11 +1959,13 @@ export const useBranchStore = defineStore('branch', () => {
   ): void {
     clearPollTimer();
     const settingsStore = useSettingsStore();
+    const parent = combo(draft.branch_id);
+    const harnessId = draft.harness_id ?? parent.harnessId;
     activeSelection.value = null;
 
     childDrawer.value = {
       open: true,
-      harnessId: draft.harness_id ?? combo(draft.branch_id).harnessId,
+      harnessId,
       parentBranchId: draft.branch_id,
       anchor: draft.anchor
         ? {
@@ -1978,8 +1983,8 @@ export const useBranchStore = defineStore('branch', () => {
       draftRevision: draft.draft_revision,
       title: draft.title,
       question: draft.question,
-      model: draft.model ?? combo(draft.branch_id).model,
-      effort: draft.model !== null ? draft.effort : combo(draft.branch_id).effort,
+      model: draft.model ?? parent.model,
+      effort: draft.model !== null ? (draft.effort ?? (harnessId === 'opencode' ? 'default' : null)) : parent.effort,
       responseVerbosity: settingsStore.globalSettings.response_verbosity,
       focusAttachmentIds: [...draft.focus_attachment_ids],
       uploads: draft.uploads.map((u) => mapServerUploadToClient(u)),

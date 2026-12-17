@@ -616,6 +616,8 @@ class ModelCapability(Contract):
     search_available: bool | None = None
     supports_effort: bool
     efforts: list[EffortOption]
+    effort_source: Literal["imported", "native", "fallback", "manual"] | None = None
+    original_efforts: list[str] | None = None
     effort_disabled_reason: str | None = None
     available: bool
     files: ModelFilesCapability | None = None

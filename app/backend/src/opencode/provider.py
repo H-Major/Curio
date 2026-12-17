@@ -15,6 +15,7 @@ from reader_broker import ReaderBroker
 
 from .client import Client, classify
 from .connection import Connection
+from .efforts import options, selected_levels
 from .models import GoUsage, fields
 from .runtime import (
     READER,
@@ -80,6 +81,10 @@ class OpenCodeAcpProvider(AgentProvider):
                 continue
             for entry in c.models.values():
                 model = entry.copy()
+                if model["native_id"] in c.profile.get("effort_overrides", {}):
+                    model["original_efforts"] = [o["value"] for o in entry["efforts"]]
+                    model["efforts"] = options(selected_levels(c.profile, entry))
+                    model["effort_source"] = "manual"
                 supports_tools = model.pop("supports_tools") and tools
                 model.update(
                     available=bool(usable and not c.error),
@@ -215,7 +220,7 @@ class OpenCodeAcpProvider(AgentProvider):
     def validate(self, m, e):
         _, item = self.resolve(m)
         require(
-            e in ([o["value"] for o in item["efforts"]] or [None]),
+            e is None or any(o["value"] == e for o in item["efforts"]),
             "UNSUPPORTED_EFFORT",
             422,
         )

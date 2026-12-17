@@ -70,7 +70,7 @@ function restore() {
       ? [saved.value.connection_id, saved.value.source].join(':')
       : '';
   model.value = saved.value?.model ?? null;
-  effort.value = saved.value?.effort ?? null;
+  effort.value = saved.value?.effort ?? (isOpenCode.value && model.value ? 'default' : null);
 }
 // Updating other settings also replaces the settings object. Keep an incomplete choice local.
 watch(

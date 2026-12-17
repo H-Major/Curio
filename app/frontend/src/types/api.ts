@@ -48,6 +48,7 @@ export type ApiErrorCode =
   | 'OPENCODE_LIMIT'
   | 'OPENCODE_BALANCE'
   | 'OPENCODE_BUSY'
+  | 'OPENCODE_EFFORT_IN_USE'
   | 'CODEX_UNREACHABLE'
   | 'SEARCH_UNAVAILABLE'
   | 'PREFERENCE_CONFLICT'
@@ -631,6 +632,8 @@ export type AttachmentContextQuery =
   | { version_id?: undefined; fork_version_id?: undefined; draft_id?: undefined };
 
 export interface ModelCapability {
+  effort_source?: 'imported' | 'native' | 'fallback' | 'manual' | null;
+  original_efforts?: string[] | null;
   search_available?: boolean | null;
   supported_usage_fields?: CapabilitiesResponse['supported_usage_fields'] | null;
   connection_id?: string | null;

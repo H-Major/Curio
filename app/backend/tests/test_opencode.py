@@ -993,7 +993,12 @@ def test_import_custom_config_and_legacy(tmp_path, native, local_oc):
     custom = {
         "npm": "@ai-sdk/openai-compatible",
         "options": {"baseURL": "https://example.org/api", "apiKey": KEY},
-        "models": {"same": {}, "extra": {}, "disabled": {"disabled": True}},
+        "models": {
+            "same": {},
+            "extra": {},
+            "disabled": {"disabled": True},
+            "other-host": {"settings": {"baseURL": "https://other.example"}},
+        },
     }
     config.write_text(
         '{\n// global\n"provider":' + json.dumps({"gateway": custom}) + ",\n}"
@@ -1013,6 +1018,170 @@ def test_import_custom_config_and_legacy(tmp_path, native, local_oc):
         state = ui.post(ROOT + "/import", {"id": console["id"]}, 200)
         assert [c["kind"] for c in state["connections"]] == ["custom", "console"]
         assert KEY not in json.dumps(state) and not native.calls
+
+
+def levels(model):
+    return [e["value"] for e in model["efforts"]]
+
+
+def test_effort_import_and_independent_overrides(tmp_path, native, local_oc):
+    spec = {
+        "npm": "@ai-sdk/openai-compatible",
+        "options": {"baseURL": "https://example.org/api", "apiKey": KEY},
+        "models": {
+            "same": {
+                "settings": {"reasoningEffort": "medium"},
+                "variants": {
+                    "quick": {"reasoningEffort": "low", "headers": {"test": KEY}},
+                    "slow": {"body": {"reasoning_effort": "high", "other": KEY}},
+                    "unsafe name": {},
+                    "removed": {"disabled": True},
+                },
+            },
+            "extra": {},
+        },
+    }
+    config = local_oc / "opencode.jsonc"
+    config.write_text("// user config\n" + json.dumps({"provider": {"gateway": spec}}))
+    app = tmp_path / "app"
+    with Browser(app) as ui:
+        [source] = ui.post(ROOT + "/local-providers", {}, 200)
+        ui.post(ROOT + "/import", {"id": source["id"]}, 200)
+        first, second = caps(ui)["models"]
+        assert first["effort_source"] == "imported"
+        assert levels(first) == ["default", "quick", "slow"]
+        assert second["effort_source"] == "fallback"
+        assert levels(second) == ["default", "low", "medium", "high", "xhigh", "max"]
+        path = ROOT + "/connections/" + first["connection_id"] + "/efforts"
+        patch = {"model": first["id"], "efforts": ["default", "quick", "minimal"]}
+        assert ui.http.patch(path, json=patch, headers=REMOTE).status_code == 403
+        for invalid in (
+            [],
+            ["low"],
+            ["default", "default"],
+            ["default", "a/b"],
+            ["default", "a" * 65],
+        ):
+            assert (
+                ui.http.patch(path, json=dict(patch, efforts=invalid)).status_code
+                == 422
+            )
+        assert (
+            ui.http.patch(ROOT + "/connections/other/efforts", json=patch).status_code
+            == 409
+        )
+        default(ui, first).raise_for_status()
+        ui.http.patch(path, json=patch).raise_for_status()
+        assert levels(caps(ui)["models"][1]) == levels(second)
+        assert not native.calls
+    manifest = (app / "opencode-home" / "connections.json").read_text()
+    assert KEY not in manifest
+    profile = json.loads(manifest)["connections"][0]
+    assert profile["imported_efforts"]["ct-custom/same"] == {
+        "body": {"reasoning_effort": "medium"},
+        "variants": {
+            "quick": {"body": {"reasoning_effort": "low"}},
+            "slow": {"body": {"reasoning_effort": "high"}},
+        },
+    }
+    config.unlink()
+    with Browser(app) as ui:
+        current = caps(ui)["models"][0]
+        assert (
+            current["effort_source"] == "manual" and levels(current) == patch["efforts"]
+        )
+        assert current["original_efforts"] == levels(first)
+        b = tree(ui)
+        assert (
+            send(ui, b, "档位已移除", 422, model=first["id"], effort="slow")["code"]
+            == "UNSUPPORTED_EFFORT"
+        )
+        assert (
+            ui.wait("runs/" + send(ui, b, "沿用旧设置")["run_id"])["status"]
+            == "completed"
+        )
+        ui.http.patch(path, json=dict(patch, efforts=None)).raise_for_status()
+        assert levels(caps(ui)["models"][0]) == levels(first)
+
+
+def test_effort_native_catalog_and_imported_capabilities(tmp_path, native, local_oc):
+    variants = {
+        "same": {"capabilities": {"reasoning": {"effort": ["low", "high", "low"]}}},
+        "extra": {
+            "variants": {
+                "detail": {"thinking": {"type": "enabled", "budgetTokens": 8192}}
+            }
+        },
+    }
+    entry = {"settings": {"apiKey": KEY}, "models": variants}
+    (local_oc / "opencode.json").write_text(
+        json.dumps({"providers": {"deepseek": entry}})
+    )
+    with Browser(tmp_path / "app") as ui:
+        [source] = ui.post(ROOT + "/local-providers", {}, 200)
+        ui.post(ROOT + "/import", {"id": source["id"]}, 200)
+        first, second, _ = caps(ui)["models"]
+        assert levels(first) == ["default", "low", "high"]
+        assert levels(second) == ["default", "detail"]
+    profile = {
+        "id": "test",
+        "provider": "deepseek",
+        "kind": "provider",
+        "alias": "test",
+        "lan_enabled": False,
+    }
+    models = catalog(
+        profile, [dict(raw("deepseek"), variants=[{"id": "auto"}, {"id": "auto"}])]
+    )
+    [item] = models.values()
+    assert item["effort_source"] == "native" and levels(item) == ["default", "auto"]
+    profile["effort_overrides"] = {"deepseek/same": ["default", "auto", "high"]}
+    cfg = configuration(profile, models=models)
+    assert cfg["providers"]["deepseek"]["models"]["same"]["variants"] == [
+        {"id": "high", "settings": {"reasoningEffort": "high"}}
+    ]
+
+
+def test_effort_guards_and_rollback(tmp_path, native, monkeypatch):
+    with Browser(tmp_path) as ui:
+        m = add(ui)[0]
+        default(ui, m).raise_for_status()
+        path = ROOT + "/connections/" + m["connection_id"] + "/efforts"
+        body = {"model": m["id"], "efforts": ["default"]}
+        for use in (
+            {"title_config": dict(title(m), effort="high")},
+            {
+                "title_config": None,
+                "branch_summary": {
+                    "harness_id": "opencode",
+                    "model": m["id"],
+                    "effort": "low",
+                },
+            },
+            {
+                "branch_summary": None,
+                "harness_preferences": {
+                    "opencode": {
+                        "model": m["id"],
+                        "effort": "medium",
+                        "visible_models": {m["connection_id"]: [m["id"]]},
+                    }
+                },
+            },
+        ):
+            ui.http.patch("settings", json=use).raise_for_status()
+            assert (
+                ui.http.patch(path, json=body).json()["code"]
+                == "OPENCODE_EFFORT_IN_USE"
+            )
+        default(ui, m, {m["connection_id"]: [m["id"]]}).raise_for_status()
+        with monkeypatch.context() as ctx:
+            ctx.setattr(ui.app.state.jobs, "using_model", lambda check: check(m["id"]))
+            assert ui.http.patch(path, json=body).json()["code"] == "OPENCODE_BUSY"
+        monkeypatch.setattr(OpenCodeAcpProvider, "save", Mock(side_effect=OSError(KEY)))
+        response = ui.http.patch(path, json=body)
+        assert response.status_code == 503 and KEY not in response.text
+        assert levels(caps(ui)["models"][0]) == levels(m)
 
 
 def test_import_untrusted_or_stale_source(tmp_path, native, local_oc, monkeypatch):
