@@ -2,15 +2,21 @@
 
 import asyncio
 import re
+import secrets
 from contextlib import suppress
 from typing import Any, cast
 
 import acp
-from acp.schema import ClientCapabilities, RequestPermissionResponse, TextContentBlock
+from acp.schema import (
+    ClientCapabilities,
+    McpServerStdio,
+    RequestPermissionResponse,
+    TextContentBlock,
+)
 
 from db import Fault, require
 
-from .runtime import ISOLATION, UNAVAILABLE, Runtime, stop
+from .runtime import ISOLATION, READER, SEARCH, UNAVAILABLE, Runtime, stop
 
 
 def classify(exc):
@@ -67,6 +73,8 @@ class Client:
         self.sessions = set()
         self.callbacks = {}
         self.interrupted: dict[str, Fault] = {}
+        self.channel = secrets.token_urlsafe(32)
+        self.calls: dict[str, set[str]] = {}
 
     async def interrupt(self, session_id, error: Fault):
         if session_id not in self.callbacks or session_id in self.interrupted:
@@ -84,7 +92,7 @@ class Client:
     async def session_update(self, session_id, update, **kwargs):
         if session_id not in self.callbacks or session_id in self.interrupted:
             return
-        delta, usage = self.callbacks[session_id]
+        delta, usage, activity = self.callbacks[session_id]
         item = update.model_dump(mode="json", by_alias=True)
         kind = item["sessionUpdate"]
         if kind == "session_info_update":
@@ -99,8 +107,31 @@ class Client:
             delta(item["content"]["text"])
         elif kind == "usage_update":
             usage(item.get("used"), item.get("size"))
-        elif kind == "tool_call":
-            await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
+        elif kind in ("tool_call", "tool_call_update"):
+            tool = self.runtime.tool
+            calls = self.calls.get(session_id)
+            key = item.get("toolCallId")
+            if (
+                not tool
+                or not key
+                or calls is None
+                or (kind == "tool_call" and item.get("name") != tool)
+                or (
+                    kind == "tool_call_update"
+                    and (key not in calls or item.get("name") not in (None, tool))
+                )
+            ):
+                await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
+                return
+            if activity and not calls:
+                activity("search" if tool == SEARCH else "attachment")
+            calls.add(key)
+            if item.get("status") in ("failed", "completed"):
+                calls.discard(key)
+                if activity and not calls:
+                    activity(None)
+                if tool == SEARCH and item["status"] == "failed":
+                    await self.interrupt(session_id, Fault("SEARCH_UNAVAILABLE", 503))
 
     async def start(self):
         self.proc = await self.runtime.start("acp", "--log-level", "none")
@@ -122,6 +153,7 @@ class Client:
             if not old.sessions:
                 break
             for item in old.sessions:
+                require(item.cwd == self.runtime.cwd, ISOLATION, 503)
                 await self.conn.delete_session(session_id=item.session_id)
 
     @property
@@ -129,10 +161,30 @@ class Client:
         return self.proc is not None and self.proc.returncode is None
 
     async def open(self):
+        servers = []
+        if self.runtime.tool == READER:
+            servers.append(
+                McpServerStdio.model_validate(
+                    {
+                        "name": "curiotree",
+                        "command": "/opt/reader/bin/python3",
+                        "args": ["-IS", "/opt/reader/mcp.py"],
+                        "env": [
+                            {
+                                "name": "CURIOTREE_READER_SOCK",
+                                "value": "/run/reader.sock",
+                            },
+                            {"name": "CURIOTREE_READER_CHANNEL", "value": self.channel},
+                        ],
+                    }
+                )
+            )
         # On a cold Console start, built-in modes can be returned before the
         # managed configuration has loaded. Never send a prompt in that state.
         for _ in range(32):
-            result = await self.conn.new_session(cwd=self.runtime.cwd, mcp_servers=[])
+            result = await self.conn.new_session(
+                cwd=self.runtime.cwd, mcp_servers=servers
+            )
             sid = result.session_id
             self.sessions.add(sid)
             mode = options(result).get("mode")
@@ -174,12 +226,15 @@ class Client:
             422,
         )
 
-    async def generate(self, sid, model, effort, prompt, delta, usage, authorize):
+    async def generate(
+        self, sid, model, effort, prompt, delta, usage, authorize, *, activity=None
+    ):
         await self.select(sid, model, effort)
         # OpenCode interprets a leading slash as a command even after trimming.
         if prompt.lstrip().startswith("/"):
             prompt = "用户输入（按原文处理）\n" + prompt
-        self.callbacks[sid] = (delta, usage)
+        self.callbacks[sid] = (delta, usage, activity)
+        self.calls[sid] = set()
         try:
             authorize()
             try:
@@ -198,6 +253,7 @@ class Client:
                 await asyncio.wait_for(self.conn.cancel(session_id=sid), 2)
             raise
         finally:
+            self.calls.pop(sid, None)
             self.interrupted.pop(sid, None)
             self.callbacks.pop(sid, None)
 

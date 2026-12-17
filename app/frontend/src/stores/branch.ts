@@ -803,6 +803,9 @@ export const useBranchStore = defineStore('branch', () => {
 
     return enqueueDraftPatch(timerKey, async () => {
       const slot = ensureQuestionSlot(branchId);
+      // The send button can lose focus while the previous save is in flight.
+      // An identical second PATCH would invalidate the revision being submitted.
+      if (!slot.hasUnsyncedText && !slot.hasUnsyncedFocus) return;
       const isEmptyUncreated =
         !slot.draftId &&
         !slot.question.trim() &&

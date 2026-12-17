@@ -137,7 +137,8 @@ const status = computed(() => {
       </Button>
     </section>
     <p class="leading-relaxed text-[var(--text-muted)]">
-      当前仅支持文本问答，未开放附件、联网搜索与命令执行。
+      OpenCode 2.5.1 起，支持工具的模型可按「模型与搜索」设置通过 Exa 搜索。
+      有资料时仅开放授权附件的只读工具，图片和扫描件通过本地 OCR 识别文字。命令执行始终关闭。
     </p>
   </div>
 </template>

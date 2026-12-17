@@ -265,6 +265,7 @@ export interface PendingApproval {
 }
 
 export interface RunSnapshot {
+  tool_activity?: 'search' | 'attachment' | null;
   compression?: Compression | null;
   harness_id?: string | null;
   branch_id: string;
@@ -630,6 +631,7 @@ export type AttachmentContextQuery =
   | { version_id?: undefined; fork_version_id?: undefined; draft_id?: undefined };
 
 export interface ModelCapability {
+  search_available?: boolean | null;
   supported_usage_fields?: CapabilitiesResponse['supported_usage_fields'] | null;
   connection_id?: string | null;
   connection_label?: string | null;

@@ -208,7 +208,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
         pool = jobs.pools["opencode"]
         for b, sid in list(pool.live.items()):
             entry = service.bindings.get(sid)
-            if entry and entry[0] is c:
+            if entry and entry.connection is c:
                 await pool.drop(b, jobs.broker)
         await c.close()
 

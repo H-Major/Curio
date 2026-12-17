@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { ApiError } from '@/api/errors';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -46,6 +46,19 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     useRunStore().disposeWs();
     mock.clearAllTimers();
     setTransportForTest(null);
+  });
+
+  it('does not bump the draft revision twice when submitting and blurring together', async () => {
+    const store = useBranchStore();
+    const branch = (await useTreeStore().createTree('发送资料')).root_branch.id;
+    await store.loadBranch(branch);
+    store.enqueueQuestionFiles(branch, [makeMockFile('read.txt', 6)]);
+    await waitUntil(() => store.getQuestionDraft(branch).uploads[0]?.state === 'ready');
+    const save = vi.spyOn(mock.api, 'patchDraft');
+    store.setDraft(branch, '立即发送');
+    await Promise.all([store.submitQuestion(branch), store.flushQuestionDraftSync(branch)]);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(store.getQuestionDraft(branch).uploads).toHaveLength(0);
   });
 
   it('accepts 10 files x 100 MiB without total limit and rejects 11th / >100 MiB (FE-FP-06)', async () => {
@@ -133,6 +146,11 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
 
     const created = await treeStore.createTree('隔离验证树');
     const aId = created.root_branch.id;
+    const searchAt = (id: string, turn = 0) => {
+      const version = mock.state.branches[id].turns[turn].active_answer_version_id;
+      if (!version) throw new Error('Expected a completed answer');
+      return mock.state.versions[version].search_enabled;
+    };
     await treeStore.loadTree(created.tree.id);
     await branchStore.loadBranch(aId);
 
@@ -141,6 +159,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await branchStore.submitQuestion(aId);
     await waitUntil(() => branchStore.branchesById[aId]?.turns[0]?.answer_versions[0]?.status === 'completed');
     const a1Ver = branchStore.branchesById[aId].turns[0].answer_versions[0];
+    expect(a1Ver.search_enabled).toBe(true);
 
     // A2: 附上 F
     branchStore.setDraft(aId, '问题 A2 附 F');
@@ -150,6 +169,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await branchStore.submitQuestion(aId);
     await waitUntil(() => branchStore.branchesById[aId]?.turns[1]?.answer_versions[0]?.status === 'completed');
     const a2Ver = branchStore.branchesById[aId].turns[1].answer_versions[0];
+    expect(a2Ver.search_enabled).toBe(false);
 
     // A3: 附上 G
     branchStore.setDraft(aId, '问题 A3 附 G');
@@ -181,6 +201,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
 
     const bMaterials = await mock.api.getBranchAttachments(bId);
     expect(bMaterials.items).toHaveLength(0);
+    expect(searchAt(bId)).toBe(true);
     // B 越权访问 F 必须被 403 拒绝
     await expect(mock.api.getAttachmentContent(bId, fId)).rejects.toMatchObject({
       code: 'PERMISSION_DENIED',
@@ -206,6 +227,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await waitUntil(() => mock.state.branches[cId]?.last_visible_status === 'completed');
 
     const cMaterials = await mock.api.getBranchAttachments(cId);
+    expect(searchAt(cId)).toBe(false);
     expect(cMaterials.items.map((i) => i.attachment_id).sort()).toEqual([fId, hId].sort());
     await expect(mock.api.getAttachmentContent(cId, gId)).rejects.toMatchObject({
       code: 'PERMISSION_DENIED',
@@ -224,6 +246,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await branchStore.regenerateTurn(aId, branchStore.branchesById[aId].turns[1].question_message_id, a2Ver.id);
     await waitUntil(() => mock.state.branches[aId]?.last_visible_status === 'completed');
     const afterRegenA2 = await mock.api.getBranchAttachments(aId);
+    expect(searchAt(aId, 1)).toBe(false);
     expect(afterRegenA2.items.map((i) => i.attachment_id)).toEqual([fId]);
 
     // 删除保护子树 B 后重生成 A1：A1 可见为空
@@ -232,6 +255,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await branchStore.regenerateTurn(aId, branchStore.branchesById[aId].turns[0].question_message_id, a1Ver.id);
     await waitUntil(() => mock.state.branches[aId]?.last_visible_status === 'completed');
     const afterRegenA1 = await mock.api.getBranchAttachments(aId);
+    expect(searchAt(aId)).toBe(true);
     expect(afterRegenA1.items).toHaveLength(0);
   }, 15000);
 

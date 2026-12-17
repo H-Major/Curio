@@ -118,6 +118,16 @@ class ToolEnv:
                 p = d / name
                 if p.is_file() and os.access(p, os.X_OK):
                     return str(p)
+                # The bundled Poppler directory may only link the two renderers
+                # into tools/. The broker mounts this adjacent office tree too.
+                if name == "pdfinfo":
+                    info = d.parent / "office" / "usr" / "bin" / "pdfinfo"
+                    if (
+                        (d / "pdftotext").is_file()
+                        and info.is_file()
+                        and os.access(info, os.X_OK)
+                    ):
+                        return str(info)
             return shutil.which(name)
 
         tessdata: Path | None = None
@@ -156,7 +166,7 @@ class ToolEnv:
             catdoc=find_bin("catdoc"),
             xls2csv=find_bin("xls2csv"),
             catppt=find_bin("catppt"),
-            bwrap=shutil.which("bwrap"),
+            bwrap=shutil.which("bwrap", path="/usr/bin:/bin"),
             has_docx=_has_python_module("docx"),
             has_openpyxl=_has_python_module("openpyxl"),
             has_pptx=_has_python_module("pptx"),
@@ -212,7 +222,7 @@ class ToolEnv:
     ) -> dict[str, Any]:
         exts = self.reader_extensions(fake=fake)
         native_images = list(IMAGE_EXTENSIONS) if vision else []
-        if vision or fake or self.ocr_ready:
+        if vision or fake or (self.ocr_ready and self.has_pillow):
             readable = list(exts)
         else:
             readable = [e for e in exts if e not in IMAGE_EXTENSIONS]

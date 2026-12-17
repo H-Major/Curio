@@ -732,8 +732,8 @@ export class MockCurioServer {
     this.saveState();
 
     const q = params.questionText;
-    const needsApproval = q.includes('[审批]') || q.includes('搜索审批');
-    const failWithCode = q.includes('[断网]')
+    const needsApproval = params.answerVersion.search_enabled && (q.includes('[审批]') || q.includes('搜索审批'));
+    const failWithCode = params.answerVersion.search_enabled && q.includes('[断网]')
       ? 'SEARCH_UNAVAILABLE'
       : q.includes('[断连]')
         ? 'CODEX_UNREACHABLE'
@@ -1879,6 +1879,8 @@ export class MockCurioServer {
           req.harness_id,
         );
 
+        const searchEnabled = this.state.settings.search_enabled && !attachmentIds.length &&
+          !computeAuthorizedMaterials(this.state, branchId, { fork_version_id: sourceVersion.id }).items.length;
         const requestId = `req-${generateUuid().slice(0, 8)}`;
         const accepted: CreateChildBranchAccepted = {
           request_id: requestId,
@@ -1974,7 +1976,7 @@ export class MockCurioServer {
             normalization_version: NORMALIZATION_VERSION,
             model: resolvedModel,
             effort: resolvedEffort,
-            search_enabled: this.state.settings.search_enabled,
+            search_enabled: searchEnabled,
             status: 'running',
             error: null,
             run_id: null,
@@ -2194,7 +2196,8 @@ export class MockCurioServer {
           normalization_version: NORMALIZATION_VERSION,
           model: resolvedModel,
           effort: resolvedEffort,
-          search_enabled: this.state.settings.search_enabled,
+          search_enabled: this.state.settings.search_enabled && !attachmentIds.length &&
+            !computeAuthorizedMaterials(this.state, branchId).items.length,
           status: 'running',
           error: null,
           run_id: null,
@@ -2313,7 +2316,8 @@ export class MockCurioServer {
           normalization_version: NORMALIZATION_VERSION,
           model: resolvedModel,
           effort: resolvedEffort,
-          search_enabled: this.state.settings.search_enabled,
+          search_enabled: this.state.settings.search_enabled &&
+            !computeAuthorizedMaterials(this.state, targetBranch.id, { version_id: req.answer_version_id }).items.length,
           status: 'running',
           error: null,
           run_id: null,
@@ -2391,6 +2395,7 @@ export class MockCurioServer {
         version.error = null;
         version.model = resolvedModel;
         version.effort = resolvedEffort;
+        version.search_enabled = version.search_enabled && this.state.settings.search_enabled;
 
         // 去掉失败触发关键字以便重试时正常完成
         const cleanQuestion =

@@ -85,6 +85,7 @@ function models(c: OpenCodeConnection, enabled: boolean): ModelCapability[] {
       connection_label: c.alias,
       lan_enabled: c.lan_enabled,
       available: enabled,
+      search_available: true,
       supports_effort: !!efforts.length,
       efforts,
       pool_id: 'opencode:' + c.id + ':' + source,
@@ -94,9 +95,12 @@ function models(c: OpenCodeConnection, enabled: boolean): ModelCapability[] {
 
 export function openCodeCaps(db: MockDbState): CapabilitiesResponse {
   const state = db.opencode ?? initial();
+  const ready = state.enabled && state.connections.some((c) => c.enabled !== false);
+  const files = ready ? db.capabilities.files : undefined;
   return {
     harness_id: 'opencode',
-    search_available: false,
+    search_available: ready,
+    files,
     connection_status: state.enabled ? 'connected' : 'disconnected',
     connection_message: state.enabled ? null : '请在 Harness 设置中连接 OpenCode',
     checked_at: new Date().toISOString(),
@@ -106,7 +110,11 @@ export function openCodeCaps(db: MockDbState): CapabilitiesResponse {
     default_effort: null,
     models: state.connections
       .filter((c) => c.enabled !== false)
-      .flatMap((c) => models(c, state.enabled)),
+      .flatMap((c) => models(c, state.enabled))
+      .map((model) => ({
+        ...model,
+        files: { vision: false, native_image_extensions: [], readable_extensions: files?.extensions ?? [] },
+      })),
     supported_usage_fields: { context: true, five_hour: false, week: false, monthly: false },
   };
 }

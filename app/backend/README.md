@@ -68,7 +68,9 @@ CURIOTREE_PROVIDER=codex uv run python src/main.py
 
 [适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
 
-默认测试不需要安装 OpenCode。下列命令需在 `app/backend` 执行，且 `opencode` 在 PATH 中。测试在临时目录用真实程序和本地模拟供应商验证流式、取消、并发与重启。外层命名空间阻断外网，只有回环网卡时才执行占位 Key 的供应商目录与档位测试。
+2.5.1 起按模型工具能力分开管理无工具、[Exa 搜索与授权附件](../../docs/系统设计/专题设计/OpenCode接入与设置.md#44-搜索与附件)三个 ACP 进程，按需启动。自定义兼容服务需支持 Chat Completions 工具调用，纯文本服务可关闭全局搜索后使用。附件复用 [ReaderBroker](src/reader_broker.py)，依赖可用的 bwrap。图片文字识别需要 Tesseract 和语种包，扫描 PDF 还需要 Poppler。
+
+默认测试不需要安装 OpenCode。下列命令需在 `app/backend` 执行，且 `opencode` 在 PATH 中。测试在临时目录用真实程序和本地模拟供应商验证流式、取消、并发、重启、搜索开关、附件继承和授权隔离。检测到 OCR 依赖时会生成图片和扫描 PDF 样本。外层命名空间阻断外网，只有回环网卡时才执行搜索断网、占位 Key 的供应商目录与档位测试。
 
 ```bash
 CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent -- .venv/bin/python -m pytest -q tests/test_opencode_native.py

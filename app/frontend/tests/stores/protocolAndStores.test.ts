@@ -127,17 +127,18 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     runStore.initWs();
     runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
 
-    await treeStore.loadTree('tree-recursion');
-    treeStore.activate('tree-recursion');
-    await branchStore.loadBranch('b-tco-frame');
+    // 递归示例树继承了根问题的附件，含资料的问答不会触发联网审批。
+    await treeStore.loadTree('tree-raft');
+    treeStore.activate('tree-raft');
+    await branchStore.loadBranch('b-raft-election');
     await wait(30);
 
     // 1. 允许单次审批 -> 任务继续并完成
-    branchStore.setDraft('b-tco-frame', '[审批] 帮我查询最新资料');
-    await branchStore.submitQuestion('b-tco-frame');
-    await wait(60);
+    branchStore.setDraft('b-raft-election', '[审批] 帮我查询最新资料');
+    await branchStore.submitQuestion('b-raft-election');
 
-    const runId1 = runStore.activeRunIdByBranch['b-tco-frame'];
+    const runId1 = runStore.activeRunIdByBranch['b-raft-election'];
+    await vi.waitFor(() => expect(runStore.runsById[runId1]?.pending_approval).toBeTruthy());
     const pending1 = runStore.runsById[runId1]?.pending_approval;
     expect(pending1).not.toBeNull();
     expect(pending1?.capability).toBe('web_search');
@@ -147,8 +148,8 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(runStore.runsById[runId1].visible_status).toBe('completed');
 
     // 2. 不响应审批 -> 超时自动拒绝
-    branchStore.setDraft('b-tco-frame', '[审批] 测试审批超时拒绝');
-    await branchStore.submitQuestion('b-tco-frame');
+    branchStore.setDraft('b-raft-election', '[审批] 测试审批超时拒绝');
+    await branchStore.submitQuestion('b-raft-election');
     await wait(400);
     const allRuns = Object.values(runStore.runsById);
     const timedOut = allRuns.find((r) => r.run_id !== runId1);

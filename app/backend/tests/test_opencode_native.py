@@ -4,8 +4,10 @@ Run with CURIOTREE_TEST_OPENCODE=/absolute/path/to/opencode. This never uses an
 existing OpenCode profile or an external inference endpoint.
 """
 
+import io
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -13,8 +15,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from PIL import Image, ImageDraw
 from pydantic import SecretStr
-from test_api import Browser
+from test_api import WS, Browser, subscribe
+from test_attachments_api import ClientHelper
 from test_opencode import KEY, ROOT, caps, default, send, tree
 
 from opencode.models import PROVIDERS
@@ -25,6 +29,28 @@ BINARY = os.getenv("CURIOTREE_TEST_OPENCODE")
 pytestmark = pytest.mark.skipif(
     not BINARY, reason="Set CURIOTREE_TEST_OPENCODE for the real CLI"
 )
+
+
+def tool_names(body):
+    return [tool["function"]["name"] for tool in body.get("tools", [])]
+
+
+def tool_request(message):
+    if message["role"] != "user":
+        return None
+    text = json.dumps(message, ensure_ascii=False)
+    if "TEST_SEARCH" in text:
+        return "websearch", {"query": "Python standard library documentation"}
+    if "TEST_READ" in text:
+        aid = re.search(r"TEST_READ:([0-9a-f-]+)", text) or re.search(
+            r"- id=([0-9a-f-]+)", text
+        )
+        assert aid
+        return "curiotree_read_attachment", {
+            "attachment_id": aid[1],
+            "ocr": "TEST_OCR" in text,
+        }
+    return None
 
 
 @pytest.mark.parametrize("source", ["free", "console", *PROVIDERS])
@@ -76,6 +102,7 @@ async def test_native_offline_catalog(tmp_path, source):
 @pytest.fixture
 def upstream():
     requests = []
+    concurrent = threading.Barrier(2, timeout=30)
     wait = threading.Event()
     slow = threading.Event()
 
@@ -89,8 +116,10 @@ def upstream():
                 (body, self.headers.get("Authorization") == "Bearer " + KEY)
             )
             last = json.dumps(body["messages"][-1], ensure_ascii=False)
+            if "TEST_CONCURRENT" in last:
+                concurrent.wait()
             for code in (401, 402, 429):
-                if str(code) in last:
+                if f"TEST_ERROR_{code}" in last:
                     self.send_response(code)
                     self.send_header("Content-Type", "application/json")
                     if code == 429:
@@ -103,10 +132,37 @@ def upstream():
             if "暂停" in last:
                 slow.set()
                 wait.wait(timeout=30)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
             try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                call = tool_request(body["messages"][-1])
+                if call:
+                    tool = {
+                        "index": 0,
+                        "id": f"call_{len(requests)}",
+                        "type": "function",
+                        "function": {"name": call[0], "arguments": json.dumps(call[1])},
+                    }
+                    for delta in [{"role": "assistant", "tool_calls": [tool]}, {}]:
+                        chunk = {
+                            "id": "chatcmpl-tool",
+                            "object": "chat.completion.chunk",
+                            "created": 1,
+                            "model": "test-model",
+                            "choices": [
+                                {
+                                    "index": 0,
+                                    "delta": delta,
+                                    "finish_reason": None if delta else "tool_calls",
+                                }
+                            ],
+                        }
+                        self.wfile.write(
+                            b"data: " + json.dumps(chunk).encode() + b"\n\n"
+                        )
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    return
                 for text in ["中文", "回答", ""]:
                     chunk = {
                         "id": "chatcmpl-fixture",
@@ -251,7 +307,9 @@ def test_native_chat_and_failures(tmp_path, upstream):
         assert result(ui, send(ui, b, "继续"))["text"] == "中文回答"
         assert len(requests) == 3
         assert all(
-            keyed and body["model"] == "test-model" and not body.get("tools")
+            keyed
+            and body["model"] == "test-model"
+            and tool_names(body) == ["websearch"]
             for body, keyed in requests
         )
         history = json.dumps(requests[-1][0]["messages"], ensure_ascii=False)
@@ -273,7 +331,7 @@ def test_native_chat_and_failures(tmp_path, upstream):
             (429, "OPENCODE_LIMIT"),
         ):
             before = len(requests)
-            row = result(ui, send(ui, tree(ui), str(code)))
+            row = result(ui, send(ui, tree(ui), f"TEST_ERROR_{code}"))
             assert row["error"]["code"] == expected
             assert len(requests) == before + 1
         assert KEY not in json.dumps(ui.get(ROOT))
@@ -289,3 +347,179 @@ def test_native_chat_and_failures(tmp_path, upstream):
         default(ui, changed).raise_for_status()
         assert result(ui, send(ui, tree(ui), "免密服务"))["text"] == "中文回答"
         assert not requests[-1][1]
+
+
+def upload_data(ui, branch, name, data):
+    draft = ui.post(
+        f"branches/{branch}/drafts", {"kind": "question", "anchor": None}, 201
+    )
+    did = draft["draft_id"]
+    upload, rev = ClientHelper.upload_file(ui, did, name, data)
+    aid = upload["attachment"]["attachment_id"]
+    return {
+        "draft_id": did,
+        "draft_revision": rev,
+        "attachment_ids": [aid],
+        "focus_attachment_ids": [aid],
+    }
+
+
+def ocr_fixture(fmt):
+    image = Image.new("RGB", (510, 108), "white")
+    ImageDraw.Draw(image).text((18, 15), "CURIO 8527", font_size=60, fill="black")
+    buf = io.BytesIO()
+    image.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def test_native_restricted_tools(tmp_path, upstream):
+    url, requests, _ = upstream
+    with Browser(tmp_path) as ui:
+        ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
+        ui.post(
+            ROOT + "/connect",
+            {"kind": "custom", "base_url": url, "model_id": "test-model"},
+            200,
+        )
+        default(ui, caps(ui)["models"][0]).raise_for_status()
+        branch = tree(ui)
+        assert result(ui, send(ui, branch, "开"))["status"] == "completed"
+        assert tool_names(requests[-1][0]) == ["websearch"]
+        ui.http.patch("settings", json={"search_enabled": False}).raise_for_status()
+        assert result(ui, send(ui, branch, "关"))["status"] == "completed"
+        assert not tool_names(requests[-1][0])
+        ui.http.patch("settings", json={"search_enabled": True}).raise_for_status()
+        branch = tree(ui)
+        marker = "CURIO_TOKEN_DEMO"
+        with ui.http.websocket_connect(WS) as ws:
+            subscribe(ws, branch)
+            turn = send(
+                ui,
+                branch,
+                "TEST_READ",
+                **upload_data(ui, branch, "notes.txt", marker.encode()),
+            )
+            row = result(ui, turn)
+            activities = []
+            while True:
+                event = ws.receive_json()
+                if event["type"] == "run.status" and event["run_id"] == turn["run_id"]:
+                    activities.append(event["tool_activity"])
+                    if event["status"] == row["status"]:
+                        break
+            assert "attachment" in activities and activities[-1] is None
+        assert row["status"] == "completed", (row, [tool_names(b) for b, _ in requests])
+        assert tool_names(requests[-1][0]) == ["curiotree_read_attachment"]
+        assert marker in json.dumps(requests[-1][0]["messages"][-1], ensure_ascii=False)
+        assert not ui.branch(branch)["turns"][-1]["answer_versions"][0][
+            "search_enabled"
+        ]
+        broker = ui.app.state.broker
+        assert not broker._grants_by_token and not broker._native_sessions
+        # Inherit the first answer's source material without submitting another file.
+        child = ui.post(
+            f"branches/{branch}/children",
+            {
+                "harness_id": "opencode",
+                "question": "TEST_READ",
+                "title": "读取继承资料",
+                "revision": ui.branch(branch)["revision"],
+                "anchor": {
+                    "message_version_id": turn["answer_version_id"],
+                    "start_offset": 0,
+                    "end_offset": 2,
+                    "exact_text": "中文",
+                    "prefix": "",
+                    "suffix": "回答",
+                    "normalization_version": 1,
+                },
+            },
+        )
+        accepted = ui.wait("requests/" + child["request_id"])
+        assert accepted["status"] == "ready", accepted
+        completed = result(ui, accepted)
+        assert completed["status"] == "completed"
+        assert not ui.branch(accepted["branch_id"])["turns"][0]["answer_versions"][0][
+            "search_enabled"
+        ]
+        assert tool_names(requests[-1][0]) == ["curiotree_read_attachment"]
+        assert marker in str(requests[-1][0]["messages"][-1])
+        regen = ui.regen(
+            {
+                "question_message_id": completed["message_id"],
+                "answer_version_id": completed["answer_version_id"],
+            }
+        )
+        assert result(ui, regen)["status"] == "completed"
+        assert tool_names(requests[-1][0]) == ["curiotree_read_attachment"]
+        assert marker in str(requests[-1][0]["messages"][-1])
+        if caps(ui)["files"]["ocr_ready"]:
+            for fmt in (
+                ["png", "pdf"]
+                if broker.tool_env.pdftoppm and broker.tool_env.pdf_ready
+                else ["png"]
+            ):
+                target = tree(ui)
+                data = upload_data(ui, target, f"scan.{fmt}", ocr_fixture(fmt))
+                turn = send(ui, target, "TEST_READ TEST_OCR", **data)
+                assert result(ui, turn)["status"] == "completed"
+                content = str(requests[-1][0]["messages"][-1])
+                assert "ocr_used" in content and "8527" in content
+        if {name for _, name in socket.if_nameindex()} == {"lo"}:
+            attempt = send(ui, tree(ui), "TEST_SEARCH")
+            row = result(ui, attempt)
+            assert row["error"] and row["error"]["code"] == "SEARCH_UNAVAILABLE", row
+            # Turning search off also limits a manual retry of an older request.
+            ui.http.patch("settings", json={"search_enabled": False}).raise_for_status()
+            retry = ui.post("runs/" + attempt["run_id"] + "/retry")
+            row = result(ui, retry)
+            assert not ui.branch(attempt["branch_id"])["turns"][-1]["answer_versions"][
+                -1
+            ]["search_enabled"]
+            assert not tool_names(requests[-1][0])
+            assert row["error"] and row["error"]["code"] == "PERMISSION_DENIED", row
+
+
+def test_native_attachment_isolation(tmp_path, upstream):
+    url, requests, _ = upstream
+    with Browser(tmp_path) as ui:
+        ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
+        ui.post(
+            ROOT + "/connect",
+            {"kind": "custom", "base_url": url, "model_id": "test-model"},
+            200,
+        )
+        default(ui, caps(ui)["models"][0]).raise_for_status()
+        a, b = tree(ui), tree(ui)
+        left = upload_data(ui, a, "same.txt", b"ONLY_LEFT_612")
+        right = upload_data(ui, b, "same.txt", b"ONLY_RIGHT_913")
+        # Both sessions have a live grant when each asks for the other's file ID.
+        one = send(
+            ui, a, "TEST_CONCURRENT TEST_READ:" + right["attachment_ids"][0], **left
+        )
+        two = send(
+            ui, b, "TEST_CONCURRENT TEST_READ:" + left["attachment_ids"][0], **right
+        )
+        for turn in (one, two):
+            row = result(ui, turn)
+            assert row["status"] == "completed", row
+        assert len(requests) == 4
+        history = json.dumps(requests, ensure_ascii=False)
+        assert "ONLY_" not in history
+        assert history.count("目标附件不在本轮授权范围内") == 2
+        assert "CURIOTREE_READER" not in history and str(tmp_path) not in history
+        # Reuse both sessions with fresh per-turn grants, this time for their own IDs.
+        one = send(ui, a, "TEST_CONCURRENT TEST_READ left")
+        two = send(ui, b, "TEST_CONCURRENT TEST_READ right")
+        assert result(ui, one)["status"] == result(ui, two)["status"] == "completed"
+        responses = [
+            body for body, _ in requests[4:] if body["messages"][-1]["role"] == "tool"
+        ]
+        assert len(responses) == 2
+        for body in responses:
+            text = json.dumps(body)
+            assert ("ONLY_LEFT_612" in text) == ("TEST_READ left" in text)
+            assert ("ONLY_RIGHT_913" in text) == ("TEST_READ right" in text)
+            assert tool_names(body) == ["curiotree_read_attachment"]
+        broker = ui.app.state.broker
+        assert not broker._native_sessions and not broker._grants_by_token

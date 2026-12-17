@@ -311,6 +311,7 @@ class CodexAcpProvider(AgentProvider):
     def __init__(self, tool_env: ToolEnv | None = None):
         super().__init__()
         self.tool_env = tool_env or ToolEnv.detect(Settings())
+        self.reader_ready = False
         self.clients = {}
         self.bindings = {}
         self.lock = asyncio.Lock()
@@ -538,12 +539,17 @@ class CodexAcpProvider(AgentProvider):
                     opts = await self.switch(sid, model, m)
                     matrix[m] = values(efforts(opts))
                 require(matrix, "MODEL_UNAVAILABLE", 503)
-                files_cap = self.tool_env.files_capability(fake=False)
+                files_cap = (
+                    self.tool_env.files_capability(fake=False)
+                    if self.reader_ready
+                    else default_files_capability(False)
+                )
                 model_files = {
                     m: self.tool_env.model_files_capability(
                         vision=c.supports_image, fake=False
                     )
                     for m in matrix
+                    if self.reader_ready
                 }
                 self.caps = capabilities(
                     matrix,
@@ -662,7 +668,17 @@ class CodexAcpProvider(AgentProvider):
                 return
 
     async def generate(
-        self, sid, model, effort, prompt, delta, usage, approve, *, images=None
+        self,
+        sid,
+        model,
+        effort,
+        prompt,
+        delta,
+        usage,
+        approve,
+        *,
+        images=None,
+        activity=None,
     ):
         self.validate(model, effort)
         c, opts = self.bindings[sid]

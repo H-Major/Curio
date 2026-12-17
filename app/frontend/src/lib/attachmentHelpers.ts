@@ -3,11 +3,46 @@ import type {
   ApiErrorPayload,
   Attachment,
   AttachmentContextQuery,
+  CapabilitiesResponse,
   DraftRecord,
   MaterialRecord,
+  ModelCapability,
   SubmitQuestionRequest,
   UploadRecord,
 } from '@/types/api';
+
+/** Keep draft files visible when a different model cannot read them. */
+export function attachmentAccess(
+  caps: CapabilitiesResponse | null | undefined,
+  model: ModelCapability | undefined,
+  draft: Pick<QuestionDraftSlot, 'uploads' | 'focusAttachmentIds'>,
+  inherited: readonly Attachment[],
+  searchEnabled: boolean,
+) {
+  const files = caps?.files;
+  const supported = model?.files
+    ? new Set([...model.files.readable_extensions, ...model.files.native_image_extensions])
+    : null;
+  const extensions = files?.enabled
+    ? files.extensions.filter((ext) => !supported || supported.has(ext))
+    : [];
+  const enabled = extensions.length > 0;
+  const hasFiles = !!(inherited.length || draft.uploads.length || draft.focusAttachmentIds.length);
+  const unreadable = [...inherited, ...draft.uploads.map((u) => u.attachment)].some(
+    (file) => file?.availability === 'available' && !extensions.includes(file.extension),
+  );
+  let blocked: string | undefined;
+  if (hasFiles && (!enabled || unreadable)) {
+    blocked = '当前模型或读取环境无法处理这些资料。请改选支持该格式的模型，或移除本次新增的附件。';
+  }
+  let hint = '';
+  if (searchEnabled && model?.search_available === false) {
+    hint = '当前模型不支持联网搜索。';
+  } else if (searchEnabled && hasFiles) {
+    hint = '本轮含资料，已关闭联网搜索。';
+  }
+  return { enabled, extensions, blocked, hint };
+}
 
 export interface ClientUploadItem {
   uploadId: string;

@@ -1249,7 +1249,15 @@ describe('sidebar minimum width and floating tooltip', () => {
 
     // 初始未点击且无草稿：收起为单行紧凑悬浮胶囊
     expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('false');
-    expect(wrapper.get('textarea').classes()).toContain('h-[28px]');
+    const frame = wrapper.get('[data-testid="composer-section"] > div').element as HTMLElement;
+    expect(frame.style.maxWidth).toBe('516px');
+    expect(wrapper.get('textarea').classes()).toEqual(
+      expect.arrayContaining(['h-[30px]', 'text-[15px]']),
+    );
+    expect(wrapper.get('[data-testid="composer-harness"]').classes()).toContain('text-[13px]');
+    await wrapper.setProps({ compact: true });
+    expect(frame.style.maxWidth).toBe('432px');
+    await wrapper.setProps({ compact: false });
     expect(wrapper.get('[data-testid="composer-expanded-footer"]').attributes('data-visible')).toBe(
       'false',
     );
@@ -1263,7 +1271,10 @@ describe('sidebar minimum width and floating tooltip', () => {
     await wrapper.get('[data-testid="composer-box"]').trigger('click');
     await flushPromises();
     expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
-    expect(wrapper.get('textarea').classes()).toContain('h-[72px]');
+    expect(frame.style.maxWidth).toBe('var(--reading-max-width)');
+    expect(wrapper.get('textarea').classes()).toEqual(
+      expect.arrayContaining(['h-[72px]', 'text-[13px]']),
+    );
     expect(wrapper.get('[data-testid="composer-expanded-footer"]').attributes('data-visible')).toBe(
       'true',
     );
@@ -1545,6 +1556,13 @@ describe('sidebar minimum width and floating tooltip', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('生成中…');
     expect(wrapper.text()).not.toContain('正在等待模型返回首个片段…');
+    const run = wrapper.props('activeRun')!;
+    await wrapper.setProps({ activeRun: { ...run, tool_activity: 'search' } });
+    expect(wrapper.get('[role="status"]').text()).toBe('正在联网搜索…');
+    await wrapper.setProps({ activeRun: { ...run, tool_activity: 'attachment' } });
+    expect(wrapper.get('[role="status"]').text()).toBe('正在读取资料…');
+    await wrapper.setProps({ activeRun: { ...run, tool_activity: null } });
+    expect(wrapper.get('[role="status"]').text()).toBe('生成中…');
     wrapper.unmount();
   });
 
@@ -1674,7 +1692,8 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(collapsed.text()).toBe('');
       const label = box.get('[data-testid="composer-harness"]');
       expect(label.text()).toBe('Codex');
-      expect(label.classes()).toContain('text-[var(--text-secondary)]');
+      expect(label.classes()).toContain('text-[var(--text-muted)]');
+      expect(box.get('textarea').classes()).toContain('placeholder:text-[var(--text-muted)]');
       expect(label.element.nextElementSibling?.contains(collapsed.element)).toBe(true);
       const bar = collapsed.get('[role="progressbar"]');
       expect(bar.attributes('aria-valuenow')).toBe('64');

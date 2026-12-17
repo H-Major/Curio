@@ -155,6 +155,13 @@ const effectiveStatus = computed(() => {
   return props.version?.status ?? 'completed';
 });
 
+const runningLabel = computed(() => {
+  const activity = props.activeRun?.tool_activity;
+  if (activity === 'search') return '正在联网搜索…';
+  if (activity === 'attachment') return '正在读取资料…';
+  return '生成中…';
+});
+
 const effectiveError = computed(() => {
   if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
     return props.activeRun.error ?? props.version?.error ?? null;
@@ -628,7 +635,7 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
           </Badge>
           <Badge v-else-if="effectiveStatus === 'running'" variant="accent">
             <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] curio-status-pulse" />
-            生成中…
+            <span role="status">{{ runningLabel }}</span>
           </Badge>
           <Badge v-else-if="effectiveStatus === 'cancelling'" variant="warning">
             取消中…

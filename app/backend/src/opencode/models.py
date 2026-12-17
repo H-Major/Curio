@@ -157,6 +157,7 @@ def catalog(profile, raw):
             "supported_usage_fields": fields(source == "go"),
             "supports_effort": bool(efforts),
             "available": True,
+            "supports_tools": caps.get("tools") is True,
             "effort_disabled_reason": None if efforts else "模型不支持调整",
             "efforts": [
                 {"value": e, "label": "模型默认" if e == "default" else e}

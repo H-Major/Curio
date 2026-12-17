@@ -1,6 +1,6 @@
 """Isolated read-only attachment parser subprocess.
 
-Invoked once per read_attachment call by reader_broker.py (optionally wrapped in bwrap).
+Invoked once per read_attachment call by reader_broker.py inside bubblewrap.
 Receives a JSON spec on stdin and emits a single JSON response on stdout.
 """
 
@@ -264,10 +264,12 @@ def _read_pdf(
 ) -> dict[str, Any]:
     total_pages = _pdf_page_count(path, tools.get("pdfinfo"))
     start_p = max(1, page or 1)
-    if page is not None:
+    # With no page count, probing past EOF would discard the pages already
+    # read. Return one page and mark the coverage as partial.
+    if page is not None or total_pages is None:
         end_p = start_p
     else:
-        end_p = min(total_pages or MAX_PDF_PAGES_PER_CALL, start_p + MAX_PDF_PAGES_PER_CALL - 1)
+        end_p = min(total_pages, start_p + MAX_PDF_PAGES_PER_CALL - 1)
     if total_pages is not None and start_p > total_pages:
         return {
             "ok": True,
@@ -296,7 +298,7 @@ def _read_pdf(
             "meta": {
                 "total_pages": total_pages,
                 "covered": f"pages {start_p}-{end_p}",
-                "truncated": char_trunc or (total_pages is not None and end_p < total_pages),
+                "truncated": char_trunc or total_pages is None or end_p < total_pages,
                 "ocr_used": False,
             },
         }
@@ -321,7 +323,9 @@ def _read_pdf(
         "meta": {
             "total_pages": total_pages,
             "covered": f"pages {start_p}-{min(end_p, start_p + 1)} (OCR)",
-            "truncated": char_trunc or (total_pages is not None and min(end_p, start_p + 1) < total_pages),
+            "truncated": char_trunc
+            or total_pages is None
+            or min(end_p, start_p + 1) < total_pages,
             "ocr_used": True,
         },
     }

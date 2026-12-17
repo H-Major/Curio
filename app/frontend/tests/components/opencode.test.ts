@@ -513,7 +513,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     catalog.unmount();
   });
 
-  it('OC-04 有继承附件时在发送前提示，改回原服务保留问题和重点', async () => {
+  it('OC-04 支持继承资料且关闭搜索，能力缺失时保留问题和重点', async () => {
     const { go } = await connect();
     await choose(go);
     const branches = useBranchStore();
@@ -560,11 +560,17 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
       branches.setChildDrawerHarness('opencode');
       await flushPromises();
       const submit = '[data-testid="child-popover-submit"]';
+      expect(panel.get(submit).attributes('disabled')).toBeUndefined();
+      expect(panel.get('[data-testid="child-file-input"]').attributes('accept')).toContain('.txt');
+      expect(panel.text()).toContain('本轮含资料，已关闭联网搜索');
+      const model = settings.harness('opencode')!.models.find((m) => m.id === go.id)!;
+      model.files!.readable_extensions = [];
+      await flushPromises();
       expect(panel.get(submit).attributes('disabled')).toBeDefined();
-      expect(panel.text()).toContain('OpenCode 当前只支持文本');
+      expect(panel.text()).toContain('无法处理这些资料');
       branches.setChildDrawerHarness(settings.activeHarnessId);
       await flushPromises();
-      expect(panel.text()).not.toContain('OpenCode 当前只支持文本');
+      expect(panel.text()).not.toContain('无法处理这些资料');
       expect(branches.childDrawer.question).toBe('分析文件');
       expect(branches.childDrawer.focusAttachmentIds).toEqual(['item']);
       expect(branches.materialsByKey[key].items[0].name).toBe('note.txt');

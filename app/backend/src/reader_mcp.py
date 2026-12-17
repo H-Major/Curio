@@ -64,6 +64,7 @@ def main() -> None:
     os.umask(0o077)
     sock_path = os.environ.get("CURIOTREE_READER_SOCK", "")
     token = os.environ.get("CURIOTREE_READER_TOKEN", "")
+    channel = os.environ.get("CURIOTREE_READER_CHANNEL", "")
 
     for line in sys.stdin:
         line = line.strip()
@@ -73,7 +74,7 @@ def main() -> None:
             msg = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if "id" not in msg:
+        if not isinstance(msg, dict) or "id" not in msg:
             continue
         mid = msg["id"]
         method = msg.get("method")
@@ -97,7 +98,20 @@ def main() -> None:
                 }
             else:
                 try:
-                    resp = call_broker(sock_path, token, params.get("arguments"))
+                    # OpenCode shares the stdio server across a Location. Only
+                    # the native transport supplies the session ID, never tool arguments.
+                    key = token
+                    if channel:
+                        meta = params.get("_meta")
+                        sid = (
+                            meta.get("ai.opencode/sessionID")
+                            if isinstance(meta, dict)
+                            else None
+                        )
+                        if not isinstance(sid, str) or not sid:
+                            raise ValueError("Missing native session")
+                        key = f"{channel}:{sid}"
+                    resp = call_broker(sock_path, key, params.get("arguments"))
                 except (OSError, TimeoutError, json.JSONDecodeError, ValueError):
                     resp = {"ok": False, "message": "附件读取通道暂不可用"}
                 if resp.get("ok"):

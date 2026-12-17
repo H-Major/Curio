@@ -167,6 +167,7 @@ export const useRunStore = defineStore('run', () => {
         status: event.status,
         visible_status: effectiveVisible,
         compression: event.compression,
+        tool_activity: event.tool_activity,
         completed_version_id: event.completed_version_id ?? existing.completed_version_id,
         error: event.error ?? existing.error,
         pending_approval: isUnfinishedStatus(effectiveVisible) ? existing.pending_approval : null,

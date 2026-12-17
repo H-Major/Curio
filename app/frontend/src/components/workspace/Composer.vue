@@ -19,7 +19,7 @@ import {
   evaluateSendGate,
   generateClipboardImageName,
 } from '@/engine/attachmentRules';
-import { hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
+import { attachmentAccess, hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
 import { FREE_WARNING, GO_WARNING } from '@/lib/opencode';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
@@ -129,8 +129,17 @@ async function selectCombo(model: string | null, effort: string | null) {
     saving.value = false;
   }
 }
-const filesEnabled = computed(() => !!caps.value?.files?.enabled);
-const acceptAttr = computed(() => buildAcceptAttribute(caps.value?.files?.extensions ?? []));
+const access = computed(() =>
+  attachmentAccess(
+    caps.value,
+    currentCap.value,
+    draftSlot.value,
+    inheritedMaterials.value,
+    settingsStore.globalSettings.search_enabled,
+  ),
+);
+const filesEnabled = computed(() => access.value.enabled);
+const acceptAttr = computed(() => buildAcceptAttribute(access.value.extensions));
 
 const hasAttachmentsOrFocus = computed(
   () => draftSlot.value.uploads.length > 0 || draftSlot.value.focusAttachmentIds.length > 0,
@@ -165,7 +174,7 @@ const floatingWrapperStyle = computed(() => {
   if (isExpanded.value || hasFloatingBanner.value) {
     return { maxWidth: 'var(--reading-max-width)' };
   }
-  return { maxWidth: props.compact ? '360px' : '430px' };
+  return { maxWidth: props.compact ? '432px' : '516px' };
 });
 
 watch(
@@ -200,7 +209,7 @@ function handleBoxFocusOut(event: FocusEvent) {
     return;
   }
   isFocused.value = false;
-  if (draftSlot.value.hasUnsyncedText) {
+  if (!isSubmitting.value && draftSlot.value.hasUnsyncedText) {
     void branchStore.flushQuestionDraftSync(props.branchId);
   }
 }
@@ -232,9 +241,7 @@ const sendGate = computed(() =>
     hasMissingFocus: hasMissingFocus.value,
     isStale: draftSlot.value.isStale,
     isBranchBusy: activeRun.value !== null,
-    filesBlockedMessage: saved.value.harnessId === 'opencode' && (hasAttachmentsOrFocus.value || inheritedMaterials.value.length)
-      ? 'OpenCode 当前只支持文本。请移除本次新增的附件，或在支持附件的节点继续提问。'
-      : undefined,
+    filesBlockedMessage: access.value.blocked,
     isModelBlocked: isModelBlocked.value,
     isSubmitting: isSubmitting.value,
   }),
@@ -548,7 +555,7 @@ defineExpose({
         :disabled="!filesEnabled || activeRun !== null"
         :test-id="`composer-drop-zone-${paneRole}`"
         class="pointer-events-auto"
-        :class="isExpanded ? 'rounded-[16px]' : 'rounded-[20px]'"
+        :class="isExpanded ? 'rounded-[16px]' : 'rounded-[22px]'"
         @drag-active="isDragActive = $event"
         @files-dropped="handleIncomingFiles"
       >
@@ -559,7 +566,7 @@ defineExpose({
           :class="
             isExpanded
               ? 'rounded-[16px] bg-[var(--bg-surface)]/96 p-2.5 shadow-[var(--shadow-modal)]'
-              : 'cursor-text rounded-[20px] bg-[var(--bg-surface)]/92 px-3 py-1 shadow-[var(--shadow-popover)]'
+              : 'cursor-text rounded-[22px] bg-[var(--bg-surface)]/92 px-3 py-1.5 shadow-[var(--shadow-popover)]'
           "
           @click="!isExpanded && expandAndFocus()"
           @focusin="handleBoxFocusIn"
@@ -609,6 +616,9 @@ defineExpose({
           </div>
           <p v-if="isExpanded && sendGate.reasonCode === 'FILES_UNSUPPORTED'" role="alert" class="px-1 pb-1 text-xs leading-relaxed text-[var(--status-warning)]">
             {{ sendGate.message }}
+          </p>
+          <p v-else-if="isExpanded && access.hint" class="px-1 pb-1 text-xs text-[var(--text-muted)]">
+            {{ access.hint }}
           </p>
           <p v-if="isExpanded && (currentCap?.source === 'go' || currentCap?.source === 'free')" class="px-1 pb-1 text-xs leading-relaxed text-[var(--status-warning)]">
             {{ currentCap.source === 'go' ? GO_WARNING : FREE_WARNING }}
@@ -661,20 +671,18 @@ defineExpose({
                     ? '输入你的问题，继续沿当前分支深入探索…'
                     : '点击输入问题…'
               "
-              class="min-w-0 flex-1 border-0 bg-transparent text-[13px] leading-5 shadow-none transition-[height,padding] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus:border-0"
+              class="min-w-0 flex-1 border-0 bg-transparent p-1 shadow-none transition-[height,padding] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus:border-0"
               :class="
                 isExpanded
-                  ? compact
-                    ? 'h-[58px] overflow-y-auto px-1 py-1'
-                    : 'h-[72px] overflow-y-auto px-1 py-1'
-                  : 'h-[28px] overflow-hidden px-1 py-1'
+                  ? [compact ? 'h-[58px]' : 'h-[72px]', 'overflow-y-auto text-[13px] leading-5']
+                  : 'h-[30px] truncate text-[15px] leading-[22px]'
               "
               @keydown="handleTextareaKeydown"
             />
 
             <div v-if="!isExpanded" class="flex shrink-0 items-center gap-1.5">
               <span
-                class="max-w-20 truncate text-[11px] text-[var(--text-secondary)]"
+                class="max-w-20 truncate text-[13px] text-[var(--text-muted)]"
                 data-testid="composer-harness"
               >
                 {{ harnessLabel(saved.harnessId) }}
@@ -685,6 +693,7 @@ defineExpose({
                 v-if="activeRun"
                 variant="destructiveOutline"
                 size="xs"
+                class="text-sm"
                 @click="handleCancelRun"
               >
                 <Square :size="11" :stroke-width="1.75" />

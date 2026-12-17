@@ -101,7 +101,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     )
     oc = next((p for p in adapters if p.harness_id == "opencode"), None)
     if oc is None:
-        oc = OpenCodeAcpProvider(cfg.data)
+        oc = OpenCodeAcpProvider(cfg.data, broker)
         adapters = (*adapters, oc)
     jobs = Scheduler(
         db, provider, adapters=adapters, store=store, broker=broker, tool_env=tool_env
@@ -198,6 +198,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             if saved_mode == "reuse" and current_auth_mode != "reuse":
                 await db.call(codex_auth_mode, "app")
         await broker.start()
+        if isinstance(provider, CodexAcpProvider):
+            provider.reader_ready = broker.ready
         await asyncio.gather(*(probe(p, prefs) for p in jobs.providers.values()))
         if isinstance(provider, CodexAcpProvider):
             if (

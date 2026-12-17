@@ -26,7 +26,7 @@ import {
   generateClipboardImageName,
   truncateFilenameMiddle,
 } from '@/engine/attachmentRules';
-import { hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
+import { attachmentAccess, hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import { computeFloatingCardPosition, type FloatingPlacement } from '@/lib/floatingPosition';
 import { pushToast } from '@/lib/toast';
@@ -72,12 +72,6 @@ let resizeObserver: ResizeObserver | null = null;
 const drawer = computed(() => branchStore.childDrawer);
 const isPreparing = computed(() => drawer.value.status === 'preparing');
 const isStale = computed(() => drawer.value.isStale);
-const filesEnabled = computed(
-  () => settingsStore.harness(drawer.value.harnessId)?.files?.enabled ?? false,
-);
-const acceptAttr = computed(() =>
-  buildAcceptAttribute(settingsStore.harness(drawer.value.harnessId)?.files?.extensions ?? []),
-);
 
 const hasDraftContent = computed(() =>
   Boolean(
@@ -126,6 +120,17 @@ const selectedModel = computed(() => settingsStore
   .modelsFor(drawer.value.harnessId)
   .find((m) => m.id === drawer.value.model));
 const modelUnavailable = computed(() => !selectedModel.value?.available);
+const access = computed(() =>
+  attachmentAccess(
+    settingsStore.harness(drawer.value.harnessId),
+    selectedModel.value,
+    drawer.value,
+    inheritedMaterials.value,
+    settingsStore.globalSettings.search_enabled,
+  ),
+);
+const filesEnabled = computed(() => access.value.enabled);
+const acceptAttr = computed(() => buildAcceptAttribute(access.value.extensions));
 
 const hasMissingFocus = computed(() =>
   hasMissingAttachmentInMaterials(
@@ -143,11 +148,7 @@ const sendGate = computed(() =>
       availability: u.attachment?.availability,
     })),
     hasMissingFocus: hasMissingFocus.value,
-    filesBlockedMessage:
-      drawer.value.harnessId === 'opencode' &&
-      (inheritedMaterials.value.length || drawer.value.uploads.length || drawer.value.focusAttachmentIds.length)
-        ? 'OpenCode 当前只支持文本。此分支含有附件，请改选支持附件的服务，或移除本次新增的附件。'
-        : undefined,
+    filesBlockedMessage: access.value.blocked,
     isStale: isStale.value,
     isPreparing: isPreparing.value,
     isModelBlocked: effortMismatch.value || modelUnavailable.value,
@@ -837,6 +838,7 @@ defineExpose({
               <p v-if="sendGate.reasonCode === 'FILES_UNSUPPORTED'" role="alert" class="text-xs leading-relaxed text-[var(--status-warning)]">
                 {{ sendGate.message }}
               </p>
+              <p v-else-if="access.hint" class="text-xs text-[var(--text-muted)]">{{ access.hint }}</p>
               <p v-if="selectedModel?.source === 'go' || selectedModel?.source === 'free'" class="text-xs leading-relaxed text-[var(--status-warning)]">
                 {{ selectedModel.source === 'go' ? GO_WARNING : FREE_WARNING }}
               </p>

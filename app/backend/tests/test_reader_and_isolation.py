@@ -1,7 +1,10 @@
 """ReaderBroker ACL, sandboxed multi-format worker parsing, session narrowing isolation, and native images."""
 
+import asyncio
 import hashlib
 import io
+from dataclasses import replace
+from unittest.mock import AsyncMock
 
 import catalog_client as catalog
 import pytest
@@ -14,9 +17,10 @@ from pptx.util import Inches
 
 from api import build
 from attachments import BlobStore, ToolEnv
-from db import Settings, uid
+from db import Fault, Settings, uid
 from providers import FakeAgentProvider
 from reader_broker import AuthorizedBlob, ReaderBroker
+from reader_mcp import call_broker
 
 ORIGIN = "http://127.0.0.1:8000"
 COMBO = {"model": "gpt-6-luna", "effort": "low"}
@@ -38,6 +42,110 @@ def _put_blob(store: BlobStore, ext: str, data: bytes) -> AuthorizedBlob:
     )
 
 
+@pytest.mark.parametrize("binary", [None, "/bin/false", "/bin/true"])
+async def test_reader_never_starts_an_unisolated_worker(tmp_path, monkeypatch, binary):
+    cfg = Settings(data=tmp_path)
+    store = BlobStore(cfg)
+    broker = ReaderBroker(store, replace(ToolEnv.detect(cfg), bwrap=binary))
+    spawn = AsyncMock()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    await broker.start()
+    try:
+        item = _put_blob(store, "txt", b"must not leave the store")
+        token = broker.register_run("run", "branch", 1, [item])
+        assert not broker.ready and broker.sock_path is None
+        assert broker.mcp_server_config(token) is None
+        res = await broker.invoke(token, {"attachment_id": item.attachment_id})
+        assert res["error_code"] == "FILE_READER_UNAVAILABLE"
+        spawn.assert_not_called()
+    finally:
+        await broker.close()
+
+
+async def test_worker_only_receives_readonly_input_and_runtime(tmp_path, monkeypatch):
+    cfg = Settings(data=tmp_path)
+    store = BlobStore(cfg)
+    broker = ReaderBroker(store, ToolEnv.detect(cfg))
+    await broker.start()
+    try:
+        if not broker.ready:
+            pytest.skip("reader sandbox unavailable")
+        # Use the real broker and bwrap invocation with a diagnostic in place
+        # of the parser. Only synthetic data is visible to the test.
+        (tmp_path / "outside.txt").write_text("not granted")
+        monkeypatch.setenv("CURIO_PRIVATE_TEST", "hidden")
+        worker = tmp_path / "probe.py"
+        worker.write_text(
+            """import json, os, socket, sys
+from pathlib import Path
+blob = Path(json.load(sys.stdin)["path"])
+print(json.dumps({
+    "text": blob.read_text(),
+    "writable": os.access(blob, os.W_OK),
+    "sibling": Path(__file__).with_name("outside.txt").exists(),
+    "private_env": "CURIO_PRIVATE_TEST" in os.environ,
+    "external_interfaces": [name for _, name in socket.if_nameindex() if name != "lo"],
+}))
+"""
+        )
+        monkeypatch.setattr("reader_broker.WORKER_PATH", worker)
+        item = _put_blob(store, "txt", b"granted")
+        token = broker.register_run("run", "branch", 1, [item])
+        assert await broker.invoke(token, {"attachment_id": item.attachment_id}) == {
+            "text": "granted",
+            "writable": False,
+            "sibling": False,
+            "private_env": False,
+            "external_interfaces": [],
+        }
+    finally:
+        await broker.close()
+
+
+async def test_native_reader_route_is_bound_to_session_and_live_grant(tmp_path):
+    cfg = Settings(data=tmp_path)
+    store = BlobStore(cfg)
+    broker = ReaderBroker(store, ToolEnv.detect(cfg))
+    await broker.start()
+    try:
+        if not broker.ready:
+            pytest.skip("reader sandbox unavailable")
+        item = _put_blob(store, "txt", b"allowed")
+        token = broker.register_run("run", "branch", 1, [item])
+        config = broker.mcp_server_config(token)
+        assert config and broker.verified_token([config]) == token
+        with pytest.raises(Fault, match="FILE_READER_UNAVAILABLE"):
+            broker.verified_token([dict(config, command="other")])
+        with pytest.raises(Fault, match="FILE_READER_UNAVAILABLE"):
+            broker.verified_token([config, config])
+
+        async def read(key):
+            return await asyncio.to_thread(
+                call_broker,
+                str(broker.sock_path),
+                key,
+                {"attachment_id": item.attachment_id},
+            )
+
+        key = "channel:sid"
+        assert (await read(key))["error_code"] == "PERMISSION_DENIED"
+        with broker.native_session("channel", "sid", token):
+            assert (await read("other:sid"))["error_code"] == "PERMISSION_DENIED"
+            assert (await read("channel:other"))["error_code"] == "PERMISSION_DENIED"
+            assert (await read(key))["text"] == "1: allowed"
+        assert (await read(key))["error_code"] == "PERMISSION_DENIED"
+        with broker.native_session("channel", "sid", token):
+            broker.revoke_branch("branch")
+            assert (await read(key))["error_code"] == "PERMISSION_DENIED"
+        with (
+            pytest.raises(Fault, match="PERMISSION_DENIED"),
+            broker.native_session("channel", "sid", token),
+        ):
+            pytest.fail("revoked grant accepted")
+    finally:
+        await broker.close()
+
+
 async def test_reader_broker_acl_and_multiformat_parsing(tmp_path):
     cfg = Settings(data=tmp_path)
     store = BlobStore(cfg)
@@ -45,6 +153,8 @@ async def test_reader_broker_acl_and_multiformat_parsing(tmp_path):
     broker = ReaderBroker(store, tool_env, timeout=20.0)
     await broker.start()
     try:
+        if not broker.ready:
+            pytest.skip("reader sandbox unavailable")
         # 1. Text / Python with line_start..line_end
         py_blob = _put_blob(store, "py", b"line1\nMARKER_PY_42\nline3\nline4\n")
 

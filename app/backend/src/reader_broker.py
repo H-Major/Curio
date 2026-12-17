@@ -9,12 +9,13 @@ import secrets
 import signal
 import sys
 import tempfile
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from attachments import BlobStore, ToolEnv
+from db import Fault, require
 
 ALLOWED_TOOL_ARGS = frozenset({"attachment_id", "page", "sheet", "line_start", "line_end", "ocr"})
 WORKER_PATH = Path(__file__).resolve().with_name("reader_worker.py")
@@ -76,12 +77,21 @@ def _probe_bwrap(bwrap_bin: str | None) -> bool:
 
     try:
         res = subprocess.run(
-            [bwrap_bin, "--ro-bind", "/", "/", "--unshare-net", "--", "/bin/true"],
+            [
+                bwrap_bin,
+                "--unshare-all",
+                "--ro-bind",
+                "/",
+                "/",
+                "--",
+                "/bin/echo",
+                "curio-reader",
+            ],
             capture_output=True,
             timeout=3,
             check=False,
         )
-        return res.returncode == 0
+        return res.returncode == 0 and res.stdout.strip() == b"curio-reader"
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -95,6 +105,7 @@ class ReaderBroker:
         self.timeout = timeout
         self._grants_by_token: dict[str, RunGrant] = {}
         self._tokens_by_run: dict[str, str] = {}
+        self._native_sessions: dict[str, str] = {}
         self._active_procs: dict[str, set[asyncio.subprocess.Process]] = {}
         self._tmp: tempfile.TemporaryDirectory[str] | None = None
         self._sock_path: Path | None = None
@@ -105,6 +116,10 @@ class ReaderBroker:
     def sock_path(self) -> Path | None:
         return self._sock_path
 
+    @property
+    def ready(self) -> bool:
+        return bool(self._server and self._bwrap_usable and self.tool_env.bwrap)
+
     def active_reader_count(self) -> int:
         return sum(len(s) for s in self._active_procs.values())
 
@@ -113,13 +128,20 @@ class ReaderBroker:
             return
         if os.name != "posix":
             return
-        self._tmp = tempfile.TemporaryDirectory(prefix="curio-reader-")
-        os.chmod(self._tmp.name, 0o700)
-        self._sock_path = Path(self._tmp.name) / "broker.sock"
-        self._server = await asyncio.start_unix_server(
-            self._handle_client, path=str(self._sock_path)
-        )
-        os.chmod(self._sock_path, 0o600)
+        self._bwrap_usable = await asyncio.to_thread(_probe_bwrap, self.tool_env.bwrap)
+        if not self._bwrap_usable:
+            return
+        try:
+            self._tmp = tempfile.TemporaryDirectory(prefix="curio-reader-")
+            os.chmod(self._tmp.name, 0o700)
+            self._sock_path = Path(self._tmp.name) / "broker.sock"
+            self._server = await asyncio.start_unix_server(
+                self._handle_client, path=str(self._sock_path)
+            )
+            os.chmod(self._sock_path, 0o600)
+        except OSError:
+            # A failed reader transport must not prevent text-only conversations.
+            await self.close()
 
     async def close(self) -> None:
         self.revoke_all()
@@ -193,11 +215,12 @@ class ReaderBroker:
                 self.revoke_run(run_id)
 
     def revoke_all(self) -> None:
+        self._native_sessions.clear()
         for run_id in list(self._tokens_by_run):
             self.revoke_run(run_id)
 
     def mcp_server_config(self, token: str) -> dict[str, Any] | None:
-        if not self._sock_path:
+        if not self.ready or not self._sock_path:
             return None
         return {
             "name": "curiotree-attachments",
@@ -209,6 +232,39 @@ class ReaderBroker:
             ],
         }
 
+    def verified_token(self, servers: list[dict]) -> str:
+        """Accept exactly our own descriptor. Never execute an incoming MCP command."""
+        try:
+            token = servers[0]["env"][1]["value"]
+        except (KeyError, IndexError, TypeError):
+            token = None
+        if (
+            not isinstance(token, str)
+            or not token
+            or not self.ready
+            or servers != [self.mcp_server_config(token)]
+        ):
+            raise Fault("FILE_READER_UNAVAILABLE", 422)
+        return token
+
+    @contextmanager
+    def native_session(self, channel: str, sid: str, token: str):
+        """Temporarily route a trusted MCP transport's session to its live grant."""
+        key = f"{channel}:{sid}"
+        require(
+            channel
+            and sid
+            and key not in self._native_sessions
+            and token in self._grants_by_token,
+            "PERMISSION_DENIED",
+            403,
+        )
+        self._native_sessions[key] = token
+        try:
+            yield
+        finally:
+            self._native_sessions.pop(key, None)
+
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -217,14 +273,20 @@ class ReaderBroker:
             if not raw:
                 return
             req = json.loads(raw.decode("utf-8"))
-            resp = await self.invoke(req.get("token", ""), req.get("arguments"))
+            key = req.get("token") if isinstance(req, dict) else None
+            if not isinstance(key, str):
+                raise TypeError("invalid token")
+            token = self._native_sessions.get(key, "") if ":" in key else key
+            resp = await self.invoke(token, req.get("arguments"))
             writer.write((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8"))
             await writer.drain()
-        except (OSError, TimeoutError, json.JSONDecodeError, ValueError):
+        except (OSError, TimeoutError, TypeError, ValueError):
             with suppress(Exception):
                 writer.write(
                     (
-                        json.dumps({"ok": False, "message": "读取请求无效"}, ensure_ascii=False)
+                        json.dumps(
+                            {"ok": False, "message": "读取请求无效"}, ensure_ascii=False
+                        )
                         + "\n"
                     ).encode("utf-8")
                 )
@@ -234,16 +296,15 @@ class ReaderBroker:
             with suppress(Exception):
                 await writer.wait_closed()
 
-    def _build_worker_command(self, blob_path: Path, ext: str) -> tuple[list[str], str]:
-        if self._bwrap_usable is None:
-            self._bwrap_usable = _probe_bwrap(self.tool_env.bwrap)
-
-        if self._bwrap_usable and self.tool_env.bwrap:
+    def _build_worker_command(
+        self, blob_path: Path, ext: str
+    ) -> tuple[list[str], str] | None:
+        if self.ready and self.tool_env.bwrap:
             safe_ext = "".join(ch for ch in ext.lower() if ch.isalnum()) or "bin"
             sandbox_input = f"/tmp/input_blob.{safe_ext}"
             cmd = [
                 self.tool_env.bwrap,
-                "--unshare-net",
+                "--unshare-all",
                 "--die-with-parent",
                 "--new-session",
                 "--proc",
@@ -254,7 +315,12 @@ class ReaderBroker:
                 "/tmp",
             ]
             # Expose only read-only system dirs, python venv, worker script, tools, tessdata, and single blob
-            for sys_dir in ("/usr", "/etc"):
+            for sys_dir in (
+                "/usr",
+                "/etc/fonts",
+                "/etc/alternatives",
+                "/etc/ld.so.cache",
+            ):
                 if Path(sys_dir).exists():
                     cmd.extend(["--ro-bind", sys_dir, sys_dir])
             for sys_link in ("/lib", "/lib64", "/bin"):
@@ -296,10 +362,10 @@ class ReaderBroker:
             if office_dir and office_dir.is_dir():
                 cmd.extend(["--ro-bind", str(office_dir), str(office_dir)])
             cmd.extend(["--ro-bind", str(blob_path), sandbox_input])
-            cmd.extend(["--chdir", "/tmp", "--", sys.executable, str(WORKER_PATH)])
+            cmd.extend(["--chdir", "/tmp", "--", sys.executable, "-I", str(WORKER_PATH)])
             return cmd, sandbox_input
 
-        return [sys.executable, str(WORKER_PATH)], str(blob_path)
+        return None
 
     async def invoke(self, token: str, raw_args: Any) -> dict[str, Any]:
         grant = self._grants_by_token.get(token)
@@ -341,7 +407,14 @@ class ReaderBroker:
             if not grant.active:
                 return {"ok": False, "error_code": "PERMISSION_DENIED", "message": "授权已撤销"}
 
-            cmd, target_path = self._build_worker_command(verified_path, item.extension)
+            command = self._build_worker_command(verified_path, item.extension)
+            if not command:
+                return {
+                    "ok": False,
+                    "error_code": "FILE_READER_UNAVAILABLE",
+                    "message": "附件隔离环境不可用",
+                }
+            cmd, target_path = command
             payload = {
                 "path": target_path,
                 "extension": item.extension,
@@ -364,21 +437,30 @@ class ReaderBroker:
                 else None,
             }
             safe_env = {
-                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "PATH": "/usr/bin:/bin",
                 "LANG": os.environ.get("LANG", "C.UTF-8"),
                 "PYTHONIOENCODING": "utf-8",
             }
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                env=safe_env,
-                start_new_session=True,
-            )
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    env=safe_env,
+                    start_new_session=True,
+                )
+            except OSError:
+                return {
+                    "ok": False,
+                    "error_code": "FILE_READER_UNAVAILABLE",
+                    "message": "无法启动隔离读取器",
+                }
             bucket = self._active_procs.setdefault(grant.run_id, set())
             bucket.add(proc)
             try:
+                if not grant.active:
+                    self._kill_procs(grant.run_id)
                 stdout, _ = await asyncio.wait_for(
                     proc.communicate(json.dumps(payload).encode("utf-8")),
                     timeout=self.timeout,
@@ -404,6 +486,12 @@ class ReaderBroker:
             # Re-verify grant still active before returning content
             if not grant.active:
                 return {"ok": False, "error_code": "PERMISSION_DENIED", "message": "任务已结束，结果已丢弃"}
+            if proc.returncode:
+                return {
+                    "ok": False,
+                    "error_code": "FILE_READER_UNAVAILABLE",
+                    "message": "隔离读取器异常退出",
+                }
 
             try:
                 return json.loads(stdout.decode("utf-8"))

@@ -341,6 +341,7 @@ class BranchAttachmentsResponse(Contract):
 
 
 class RunSnapshot(Contract):
+    tool_activity: Literal["search", "attachment"] | None = None
     compression: Compression | None = None
     harness_id: str | None = None
     branch_id: str
@@ -612,6 +613,7 @@ class FilesCapability(Contract):
 class ModelCapability(Contract):
     id: str
     label: str
+    search_available: bool | None = None
     supports_effort: bool
     efforts: list[EffortOption]
     effort_disabled_reason: str | None = None
@@ -731,6 +733,7 @@ class WsRunDeltaEvent(Contract):
 
 
 class WsRunStatusEvent(Contract):
+    tool_activity: Literal["search", "attachment"] | None = None
     compression: Compression | None = None
     type: Literal["run.status"]
     branch_id: str

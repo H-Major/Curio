@@ -114,7 +114,9 @@ def request_status(d, i):
     }
 
 
-def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
+def enqueue(
+    d, req, b, q, target, combo, response_verbosity="balanced", *, has_materials
+):
     ts = now()
     rid = uid()
     d.insert(
@@ -133,7 +135,7 @@ def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
         status="queued",
         model=combo[0],
         effort=combo[1],
-        search_enabled=combo[2],
+        search_enabled=bool(combo[2]) and not has_materials,
         response_verbosity=response_verbosity or "balanced",
         created_at=ts,
         updated_at=ts,
@@ -215,7 +217,13 @@ def admit(d, scheduler, op, i, data, key):
         require(r.get("harness_id") in (None, owner), "HARNESS_MISMATCH", 422)
         b = r["branch_id"]
         q, target = r["question_version_id"], r["target"]
-        combo = r["model"], r["effort"], r["search_enabled"]
+        combo = (
+            r["model"],
+            r["effort"],
+            r["search_enabled"]
+            and prefs["search_enabled"]
+            and provider.supports_search(r["model"]),
+        )
         verbosity = r.get("response_verbosity") or default_verbosity
     else:
         if op == "regenerate":
@@ -225,7 +233,8 @@ def admit(d, scheduler, op, i, data, key):
         combo = (
             data.get("model", default[0]),
             data.get("effort", None if "model" in data else default[1]),
-            prefs["search_enabled"] and provider.caps.get("search_available", True),
+            prefs["search_enabled"]
+            and provider.supports_search(data.get("model", default[0])),
         )
         verbosity = data.get("response_verbosity") or default_verbosity
     if op != "retry":
@@ -368,13 +377,9 @@ def admit(d, scheduler, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
     require(q)
-    if not (provider.caps.get("files") or {}).get("enabled"):
-        require(
-            not drafts.compute_materials(d, b, version_id=q)[0]["items"],
-            "FILE_READER_UNAVAILABLE",
-            422,
-        )
-    run = enqueue(d, req, b, q, target, combo, verbosity)
+    _, materials = drafts.compute_materials(d, b, version_id=q)
+    check_materials(provider, combo[0], materials)
+    run = enqueue(d, req, b, q, target, combo, verbosity, has_materials=bool(materials))
     if (
         op == "questions"
         and p.b["parent_id"]
@@ -445,7 +450,10 @@ def commit_child(d, req, b, data, combo, summary, sid):
         or preferences(d).get("response_verbosity")
         or "balanced"
     )
-    run = enqueue(d, req, child, q, None, combo, verbosity)
+    _, materials = drafts.compute_materials(d, child, version_id=q)
+    run = enqueue(
+        d, req, child, q, None, combo, verbosity, has_materials=bool(materials)
+    )
     if not data["title"].strip():
         schedule_title(d, run, data.get("title_config"))
     return run, t, info["revision"]
@@ -464,19 +472,32 @@ def check_child_prompt(d, r, provider, budget):
         reader_ready=files.get("reader_ready", False),
         ocr_ready=files.get("ocr_ready", False),
     )
-    if materials:
-        require(files.get("enabled"), "FILE_READER_UNAVAILABLE", 422)
-        for key, m in materials.items():
-            if m["blob_state"] == "available" and key not in images:
-                require(
-                    files.get("reader_ready")
-                    and m["extension"] in caps["readable_extensions"],
-                    "FILE_READER_UNAVAILABLE",
-                    422,
-                )
+    check_materials(provider, r["model"], materials, images)
     if not isinstance(text, str):
         raise Fault("INPUT_TOO_LONG", 422)
     return budget - len(text.encode()) - 2048 * len(images)
+
+
+def check_materials(provider, model, materials, images=None):
+    """Check model formats at admission, then the actual image plan at dispatch."""
+    if not materials:
+        return
+    files = provider.caps.get("files") or {}
+    caps = provider.model_files(model)
+    require(files.get("enabled"), "FILE_READER_UNAVAILABLE", 422)
+    for key, m in materials.items():
+        native = (
+            m["extension"] in caps["native_image_extensions"]
+            if images is None
+            else key in images
+        )
+        if m["blob_state"] == "available" and not native:
+            require(
+                files.get("reader_ready")
+                and m["extension"] in caps["readable_extensions"],
+                "FILE_READER_UNAVAILABLE",
+                422,
+            )
 
 
 def plan(

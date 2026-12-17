@@ -103,6 +103,12 @@ class AgentProvider(ABC):
             422,
         )
 
+    def supports_search(self, model: str | None) -> bool:
+        return self.caps.get("search_available", True) and not any(
+            m["id"] == model and m.get("search_available") is False
+            for m in self.caps.get("models", [])
+        )
+
     def model_files(self, model_id: str | None) -> dict[str, Any]:
         for m in self.caps.get("models", []):
             if m["id"] == model_id and m.get("files"):
@@ -119,7 +125,17 @@ class AgentProvider(ABC):
     async def open(self, search, *, mcp_servers=None) -> str: ...
     @abstractmethod
     async def generate(
-        self, sid, model, effort, prompt, delta, usage, approve, *, images=None
+        self,
+        sid,
+        model,
+        effort,
+        prompt,
+        delta,
+        usage,
+        approve,
+        *,
+        images=None,
+        activity=None,
     ): ...
     @abstractmethod
     async def release(self, sid): ...
@@ -234,7 +250,17 @@ class FakeAgentProvider(AgentProvider):
         return sid
 
     async def generate(
-        self, sid, model, effort, prompt, delta, usage, approve, *, images=None
+        self,
+        sid,
+        model,
+        effort,
+        prompt,
+        delta,
+        usage,
+        approve,
+        *,
+        images=None,
+        activity=None,
     ):
         self.validate(model, effort)
         self.calls.append((sid, model, effort, prompt))

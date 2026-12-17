@@ -34,21 +34,25 @@ def raw(provider, model="same", cost=1):
         "enabled": True,
         "cost": [{"input": cost, "output": cost}],
         "variants": [],
-        "capabilities": {"input": ["text"], "output": ["text"]},
+        "capabilities": {"input": ["text"], "output": ["text"], "tools": True},
         "limit": {"input": 64000},
     }
 
 
 class StubClient:
     alive = True
+    channel = "synthetic"
 
     def __init__(self):
         self.sessions = set()
         self.calls = []
+        self.tools = []
         self.failure = False
         self.delay = 0
 
-    async def generate(self, sid, model, effort, prompt, delta, usage, authorize):
+    async def generate(
+        self, sid, model, effort, prompt, delta, usage, authorize, *, activity=None
+    ):
         authorize()
         self.calls.append((sid, model, prompt))
         if self.failure:
@@ -102,7 +106,8 @@ def native(monkeypatch):
         self.checked_at = now()
         self.last_check = time.monotonic()
 
-    async def open_session(self):
+    async def open_session(self, tool=None, reader_socket=None):
+        stub.tools.append(tool)
         sid = uid()
         stub.sessions.add(sid)
         return stub, sid
@@ -172,16 +177,34 @@ def set_lan(ui, model, enable=True):
     ).raise_for_status()
 
 
-async def test_native_tool_attempt_interrupts_only_its_session(tmp_path, monkeypatch):
-    client = Client(Runtime(Path("opencode"), tmp_path))
+@pytest.mark.parametrize(
+    ("tool", "kind", "name"),
+    [
+        (None, "tool_call", runtime.SEARCH),
+        (runtime.SEARCH, "tool_call", "webfetch"),
+        (runtime.SEARCH, "tool_call", runtime.READER),
+        (runtime.SEARCH, "tool_call_update", runtime.SEARCH),
+        (runtime.READER, "tool_call", runtime.SEARCH),
+        (runtime.READER, "tool_call", "bash"),
+    ],
+)
+async def test_native_tool_attempt_interrupts_only_its_session(
+    tmp_path, monkeypatch, tool, kind, name
+):
+    client = Client(Runtime(Path("opencode"), tmp_path, tool))
     monkeypatch.setattr(client, "select", AsyncMock())
     cancel = AsyncMock()
     received = []
 
     async def prompt(**kwargs):
         event = Mock()
-        event.model_dump.return_value = {"sessionUpdate": "tool_call"}
+        event.model_dump.return_value = {
+            "sessionUpdate": kind,
+            "name": name,
+            "toolCallId": "untrusted",
+        }
         await client.session_update("blocked", event)
+        assert "blocked" in client.interrupted
         decision = await client.request_permission("blocked")
         assert decision.outcome.outcome == "cancelled"
         event.model_dump.return_value = {
@@ -193,7 +216,7 @@ async def test_native_tool_attempt_interrupts_only_its_session(tmp_path, monkeyp
         return SimpleNamespace(stop_reason="end_turn")
 
     client.conn = SimpleNamespace(prompt=prompt, cancel=cancel)
-    client.callbacks["second"] = (received.append, Mock())
+    client.callbacks["second"] = (received.append, Mock(), None)
     with pytest.raises(Fault, match="PERMISSION_DENIED"):
         await client.generate(
             "blocked", "model", None, "text", received.append, Mock(), Mock()
@@ -203,6 +226,49 @@ async def test_native_tool_attempt_interrupts_only_its_session(tmp_path, monkeyp
     assert not client.interrupted and list(client.callbacks) == ["second"]
 
 
+def test_model_tools_and_version_gate(tmp_path, native):
+    with Browser(tmp_path) as ui:
+        model, other, *_ = add(ui)
+        default(ui, model).raise_for_status()
+        service = ui.app.state.jobs.providers["opencode"]
+        connection = service.connections[model["connection_id"]]
+        connection.models[model["id"]]["supports_tools"] = False
+        service.sync()
+        assert caps(ui)["search_available"]
+        models = {m["id"]: m for m in caps(ui)["models"]}
+        assert not models[model["id"]]["search_available"]
+        assert not models[model["id"]]["files"]["readable_extensions"]
+        assert models[other["id"]]["search_available"]
+        b = tree(ui)
+        assert (
+            ui.wait("runs/" + send(ui, b, "仅文本")["run_id"])["status"] == "completed"
+        )
+        assert native.tools == [None]
+        assert not ui.branch(b)["turns"][0]["answer_versions"][0]["search_enabled"]
+        service.version = "2.5.0"
+        service.sync()
+        assert not caps(ui)["search_available"] and not caps(ui)["files"]["enabled"]
+
+
+def test_missing_reader_sandbox_leaves_search_available(tmp_path, native, monkeypatch):
+    monkeypatch.setattr("reader_broker._probe_bwrap", lambda _: False)
+    with Browser(tmp_path) as ui:
+        default(ui, add(ui)[0]).raise_for_status()
+        assert not caps(ui)["files"]["enabled"]
+        assert caps(ui)["search_available"]
+        b = tree(ui)
+        draft = ui.post(
+            f"branches/{b}/drafts", {"kind": "question", "anchor": None}, 201
+        )
+        path = f"drafts/{draft['draft_id']}/uploads/{uid()}"
+        assert (
+            ui.http.put(path, json={"name": "n.txt", "size_bytes": 1}).status_code
+            == 415
+        )
+        assert ui.wait("runs/" + send(ui, b, "联网")["run_id"])["status"] == "completed"
+        assert native.tools == ["websearch"]
+
+
 def test_pricing_visibility_and_credentials(tmp_path, native):
     with Browser(tmp_path) as ui:
         assert not ui.get(ROOT)["enabled"] and not caps(ui)["models"]
@@ -210,7 +276,8 @@ def test_pricing_visibility_and_credentials(tmp_path, native):
         assert free["native_id"] == "opencode/cheap" and free["billing"] == "free"
         zen, hidden, _, go, _ = add(ui)
         assert go["native_id"] == "opencode-go/same" and go["id"] != zen["id"]
-        assert not caps(ui)["files"]["enabled"] and not caps(ui)["search_available"]
+        assert caps(ui)["files"]["enabled"] == ui.app.state.broker.ready
+        assert caps(ui)["search_available"]
         assert KEY not in json.dumps(caps(ui))
         assert not native.calls
         assert (
@@ -661,6 +728,7 @@ def test_protected_summary_and_optional_title(tmp_path, native):
                 break
             time.sleep(0.02)
         assert [x[1] for x in native.calls] == [other["native_id"], go["native_id"]]
+        assert native.tools == [None, None]  # neither summary nor title gets tools
         assert "第一步" in native.calls[0][2] and "第二步" not in native.calls[0][2]
         assert "需要标题" in native.calls[1][2] and "第一步" not in native.calls[1][2]
 

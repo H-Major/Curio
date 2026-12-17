@@ -23,7 +23,7 @@ class Connection:
         self.id = profile["id"]
         self.models = {}
         self.lock = asyncio.Lock()
-        self.client: Client | None = None
+        self.clients: dict[str | None, Client] = {}
         self.usage = GoUsage()
         self.poll_usage = (
             self.profile["kind"] == "console" and self.profile["method"] == "oauth"
@@ -33,7 +33,7 @@ class Connection:
         self.checked_at = None
         self.last_success = {}
         self.error = None
-        self.last_call_error = None
+        self.last_call_error: str | None = None
         self.retired = False
 
     @property
@@ -159,27 +159,30 @@ class Connection:
             except (httpx.HTTPError, OSError, ValueError, TimeoutError):
                 self.next_usage = time.monotonic() + 10
 
-    async def open(self):
+    async def open(self, tool=None, reader_socket=None):
         async with self.lock:
             require(not self.retired, "OPENCODE_CHANGED", 409)
-            if self.client is None or not self.client.alive:
-                client = Client(self.runtime)
+            client = self.clients.get(tool)
+            if client is None or not client.alive:
+                runtime = Runtime(
+                    self.runtime.binary, self.runtime.directory, tool, reader_socket
+                )
+                write_private(runtime.config_path, configuration(self.profile, tool))
+                client = Client(runtime)
                 try:
                     async with asyncio.timeout(35):
                         await client.start()
                 except BaseException:
                     await client.close()
                     raise
-                self.client = client
-            client = self.client
+                self.clients[tool] = client
         return client, await asyncio.wait_for(client.open(), 30)
 
     async def close(self):
         self.retired = True
         async with self.lock:
-            if self.client:
-                await self.client.close()
-                self.client = None
+            await asyncio.gather(*(client.close() for client in self.clients.values()))
+            self.clients.clear()
 
     def describe(self, local):
         profile = self.profile

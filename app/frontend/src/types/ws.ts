@@ -32,6 +32,7 @@ export interface WsRunDeltaEvent {
 }
 
 export interface WsRunStatusEvent {
+  tool_activity?: 'search' | 'attachment' | null;
   type: 'run.status';
   compression?: import('./api').Compression | null;
   branch_id: string;

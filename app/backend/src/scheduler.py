@@ -106,6 +106,9 @@ class Scheduler:
             "error": error(r["error_code"]),
             "harness_id": r.get("harness_id"),
             "compression": r.get("compression"),
+            "tool_activity": r.get("tool_activity")
+            if r["status"] == "running"
+            else None,
             "model": r["model"],
             "effort": r["effort"],
             "question_files": qfiles,
@@ -128,6 +131,7 @@ class Scheduler:
                         "completed_version_id",
                         "error",
                         "compression",
+                        "tool_activity",
                     )
                 },
             )
@@ -574,6 +578,7 @@ class Scheduler:
         )
 
         has_materials = bool(internal_materials)
+        cmd.check_materials(provider, r["model"], internal_materials, native_image_ids)
         session_token = sessions.session_tokens.get(b) if sid else None
 
         if (
@@ -649,6 +654,8 @@ class Scheduler:
             if has_materials:
                 session_token = self.broker.allocate_session_token()
                 cfg = self.broker.mcp_server_config(session_token)
+                if provider.harness_id != "fake":
+                    require(cfg, "FILE_READER_UNAVAILABLE", 422)
                 if cfg:
                     mcp_servers.append(cfg)
             sid = await provider.open_for(
@@ -697,6 +704,17 @@ class Scheduler:
             else []
         )
 
+        def activity(value):
+            if (
+                r["id"] not in self.runs
+                or r["status"] != "running"
+                or r.get("tool_activity") == value
+            ):
+                return
+            r["tool_activity"] = value
+            self.tick(r)
+            self.status(r)
+
         try:
             await provider.generate(
                 sid,
@@ -707,6 +725,7 @@ class Scheduler:
                 lambda u, s: sessions.update_context(b, sid, u, s),
                 lambda: self.approve(r),
                 images=images,
+                activity=activity,
             )
         except Fault as exc:
             if (
