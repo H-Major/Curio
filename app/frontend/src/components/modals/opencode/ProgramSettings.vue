@@ -130,12 +130,8 @@ const status = computed(() => {
           </template>
         </ProgramVersions>
       </template>
-      <p class="leading-relaxed text-[var(--text-secondary)]">
-        使用应用独立环境，检测不会发送问题。{{
-          state.connections.length
-            ? '停用后保留提供商配置和对话记录。'
-            : '首次添加提供商时会自动启用。'
-        }}
+      <p v-if="!state.connections.length" class="leading-relaxed text-[var(--text-secondary)]">
+        首次添加提供商时会自动启用。
       </p>
     </section>
     <form

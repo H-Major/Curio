@@ -147,6 +147,8 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await vi.dynamicImportSettled();
     await flushPromises();
     await modal.get(path).setValue('/test/opencode');
+    expect(modal.text()).toContain('首次添加提供商时会自动启用。');
+    expect(modal.text()).not.toContain('使用应用独立环境');
     expect(modal.text()).not.toContain('OpenCode Free');
     await button(modal, '添加提供商').trigger('click');
     expect(current()).toBe('提供商');
@@ -174,6 +176,17 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await tab('连接').trigger('click');
     expect(modal.get<HTMLInputElement>(path).element.value).toBe('');
     wrapper.unmount();
+  });
+
+  it('OC-02 已配置提供商时连接卡片不再显示环境与停用说明', async () => {
+    await connect();
+    const panel = mount(OpenCodeSettings, { props: { page: 'connection' } });
+    await flushPromises();
+    expect(panel.text()).toContain('查看提供商');
+    expect(panel.text()).not.toContain('检测不会发送问题');
+    expect(panel.text()).not.toContain('停用后保留提供商配置和对话记录');
+    expect(panel.text()).not.toContain('首次添加提供商时会自动启用');
+    panel.unmount();
   });
 
   it('OC-02 先选择问答默认，后续目录和新连接不会自动挤进问答菜单', async () => {
