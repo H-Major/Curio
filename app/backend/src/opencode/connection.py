@@ -25,7 +25,9 @@ class Connection:
         self.lock = asyncio.Lock()
         self.client: Client | None = None
         self.usage = GoUsage()
-        self.poll_usage = self.profile["method"] == "oauth"
+        self.poll_usage = (
+            self.profile["kind"] == "console" and self.profile["method"] == "oauth"
+        )
         self.next_usage = 0
         self.last_check = 0
         self.checked_at = None
@@ -55,12 +57,27 @@ class Connection:
             await api.request(f"integration/{provider}/connect/key", {"key": key})
             if provider == "opencode":
                 # The native API has two integration records for the same
-                # workspace key. No credential is read back or copied from disk.
+                # workspace key.
                 go = await api.ready("opencode-go")
                 if any(m["type"] == "key" for m in go["methods"]):
                     await api.request(
                         "integration/opencode-go/connect/key", {"key": key}
                     )
+
+    async def import_oauth(self, value: dict):
+        # Create a new native identity only inside the empty, isolated profile.
+        async with Manager(self.runtime) as api:
+            provider = self.profile["provider"]
+            integration = await api.ready(provider)
+            require(
+                any(m.get("id") == value["methodID"] for m in integration["methods"]),
+                "OPENCODE_AUTH",
+                422,
+            )
+            await api.request(
+                "credential",
+                {"integrationID": provider, "value": value, "activate": True},
+            )
 
     def verify_identity(self, integration):
         accounts = integration.get("connections", [])

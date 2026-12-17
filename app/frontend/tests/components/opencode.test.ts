@@ -81,7 +81,8 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(modal.get(outer).attributes('aria-expanded')).toBe('true');
     expect(modal.get(inner).attributes('aria-expanded')).toBe('true');
     expect(modal.findAll(tabs).map((b) => b.text())).toEqual(['连接', '提供商', '模型']);
-    await button(modal, '连接').trigger('click');
+    const tab = (name: string) => modal.findAll(tabs).find((b) => b.text() === name)!;
+    await tab('连接').trigger('click');
     const path = '[aria-label="OpenCode 程序路径"]';
     await vi.dynamicImportSettled();
     await flushPromises();
@@ -101,7 +102,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await button(modal, '前往 OpenCode 设置，管理连接、提供商和模型').trigger('click');
     expect(current()).toBe('连接');
     expect(modal.get<HTMLInputElement>(path).element.value).toBe('/test/opencode');
-    await button(modal, '模型').trigger('click');
+    await tab('模型').trigger('click');
     await flushPromises();
     expect(modal.text()).toContain('暂无模型');
     await modal.get(inner).trigger('click');
@@ -110,7 +111,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await wrapper.setProps({ open: true });
     await flushPromises();
     expect(current()).toBe('模型');
-    await button(modal, '连接').trigger('click');
+    await tab('连接').trigger('click');
     expect(modal.get<HTMLInputElement>(path).element.value).toBe('');
     wrapper.unmount();
   });
@@ -232,6 +233,64 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(panel.findAll('article')).toHaveLength(1);
     expect(panel.find('[aria-label="添加 月之暗面"]').exists()).toBe(true);
     panel.unmount();
+  });
+
+  it('OC-02 从本机导入仅按需读取并提交所选标识，保留手动添加入口及原模型偏好', async () => {
+    const list = vi.spyOn(server.api, 'localOpenCodeProviders');
+    const commands = vi.spyOn(server.api, 'opencode');
+    const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const body = new DOMWrapper(document.body);
+    await flushPromises();
+    expect(list).not.toHaveBeenCalled();
+    await button(panel, '从本机导入').trigger('click');
+    await flushPromises();
+    expect(list).toHaveBeenCalledOnce();
+    const dialog = () => body.get('[role="dialog"][aria-label="从本机导入"]');
+    expect(dialog().text()).toContain('localhost:11434');
+    expect(dialog().find('input[type="password"]').exists()).toBe(false);
+    await dialog().get('[aria-label="导入 DeepSeek"]').trigger('click');
+    await flushPromises();
+    expect(commands).toHaveBeenCalledWith({ action: 'import', id: 'mock-deepseek' });
+    expect(body.find('[role="dialog"]').exists()).toBe(false);
+    expect(panel.find('[aria-label="删除 DeepSeek"]').exists()).toBe(true);
+    expect(panel.find('[aria-label="添加 DeepSeek"]').exists()).toBe(false);
+    expect(panel.find('[aria-label="添加 OpenCode Free"]').exists()).toBe(true);
+    expect(all()[0].native_id).toBe('deepseek/chat');
+    expect(shown()).toEqual([]);
+    expect(settings.defaultsFor('opencode').model).toBeNull();
+    await button(panel, '从本机导入').trigger('click');
+    await flushPromises();
+    expect(dialog().text()).toContain('已添加');
+    expect(dialog().find('[aria-label="导入 DeepSeek"]').exists()).toBe(false);
+    await dialog().get('[aria-label="关闭弹窗"]').trigger('click');
+    expect(panel.findAll('article')).toHaveLength(1);
+    panel.unmount();
+  });
+
+  it('OC-02 本机列表支持空状态、刷新和错误恢复，局域网设备没有导入入口', async () => {
+    const list = vi
+      .spyOn(server.api, 'localOpenCodeProviders')
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('读取失败'));
+    const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const body = new DOMWrapper(document.body);
+    await flushPromises();
+    await button(panel, '从本机导入').trigger('click');
+    await flushPromises();
+    expect(body.text()).toContain('没有找到已保存的提供商');
+    await button(body, '刷新列表').trigger('click');
+    await flushPromises();
+    expect(body.get('[role="alert"]').text()).toContain('读取失败');
+    await button(body, '刷新列表').trigger('click');
+    await flushPromises();
+    expect(body.find('[aria-label="导入 OpenCode"]').exists()).toBe(true);
+    panel.unmount();
+    server.state.opencode!.local = false;
+    const remote = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    await flushPromises();
+    expect(remote.text()).not.toContain('从本机导入');
+    expect(list).toHaveBeenCalledTimes(3);
+    remote.unmount();
   });
 
   it('OC-05 分组、同名模型、全选与其他提供商的展示范围相互独立', async () => {

@@ -1,4 +1,4 @@
-"""Private OpenCode processes. Never import shell configuration or CLI credentials."""
+"""Private OpenCode processes. Never mount host configuration or credentials."""
 
 import asyncio
 import json
@@ -119,7 +119,6 @@ def configuration(profile):
         settings = {"baseURL": profile["base_url"]}
         if profile["method"] == "anonymous":
             settings["apiKey"] = "public"
-        model = profile["model_id"]
         config["providers"] = {
             profile["provider"]: {
                 "name": "OpenAI compatible",
@@ -136,6 +135,7 @@ def configuration(profile):
                             "tools": False,
                         },
                     }
+                    for model in profile.get("model_ids", [profile["model_id"]])
                 },
             }
         }

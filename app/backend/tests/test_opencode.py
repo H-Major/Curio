@@ -825,3 +825,211 @@ def test_management_faults_do_not_grant_or_expose_credentials(
         assert result.status_code == 503 and KEY not in result.text
         assert not ui.get(ROOT)["connections"][0]["lan_enabled"]
         assert not native.calls
+
+
+@pytest.fixture
+def local_oc(tmp_path, monkeypatch):
+    folder = tmp_path / "user" / "opencode"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(folder.parent))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(folder.parent))
+    for name in ("OPENCODE_CONFIG_DIR", "OPENCODE_DB", "OPENCODE_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    return folder
+
+
+def test_import_local_choice_identity_and_privacy(tmp_path, native, local_oc):
+    import sqlite3
+    from contextlib import closing
+
+    legacy = local_oc / "auth.json"
+    legacy.write_text(json.dumps({"openai": {"type": "api", "key": "old"}}))
+    db = local_oc / "opencode.db"
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "create table credential(id, integration_id, label, active, time_updated, value)"
+        )
+        conn.executemany(
+            "insert into credential values(?,?,?,?,?,?)",
+            [
+                (
+                    "personal-identifier",
+                    "deepseek",
+                    KEY,
+                    1,
+                    1,
+                    json.dumps({"type": "key", "key": KEY}),
+                ),
+                (
+                    "other",
+                    "deepseek",
+                    "another",
+                    0,
+                    1,
+                    json.dumps({"type": "key", "key": "unselected"}),
+                ),
+                (
+                    "ext",
+                    "azure",
+                    "private",
+                    1,
+                    1,
+                    json.dumps({"type": "external", "metadata": {"token": KEY}}),
+                ),
+            ],
+        )
+        conn.commit()
+    original = db.read_bytes()
+    with Browser(tmp_path / "app") as ui:
+        assert ui.post(ROOT + "/local-providers", {}, 200)[0]["provider"] == "azure"
+        rows = ui.post(ROOT + "/local-providers", {}, 200)
+        assert len(rows) == 3
+        unsupported, first, second = rows
+        assert unsupported["status"] == "unsupported"
+        assert first["active"] and not second["active"] and first["id"] != second["id"]
+        assert (first["account"], second["account"]) == (1, 2)
+        for private in (KEY, "personal-identifier", "unselected", "another", "openai"):
+            assert private not in json.dumps(rows)
+        selected = {"id": first["id"]}
+        for url in ("/local-providers", "/import"):
+            res = ui.http.post(ROOT + url, json=selected, headers=REMOTE)
+            assert res.status_code == 403
+        ui.post(ROOT + "/import", {"id": unsupported["id"]}, 409)
+        ui.post(ROOT + "/import", {"id": "0" * 64}, 409)
+        ui.post(ROOT + "/import", {**selected, "base_url": "https://example.org"}, 422)
+        assert not ui.get(ROOT)["connections"]
+        state = ui.post(ROOT + "/import", selected, 200)
+        [c] = state["connections"]
+        assert c["enabled"] and not c["lan_enabled"] and c["provider"] == "deepseek"
+        assert KEY not in json.dumps([state, caps(ui), ui.get("settings")])
+        manifest = tmp_path / "app" / "opencode-home" / "connections.json"
+        assert KEY not in manifest.read_text()
+        assert not native.calls
+        assert ui.post(ROOT + "/local-providers", {}, 200)[1]["status"] == "configured"
+        ui.post(ROOT + "/import", selected, 409)
+        ui.http.delete(ROOT + "/connections/" + c["id"]).raise_for_status()
+        assert db.read_bytes() == original
+        assert ui.post(ROOT + "/local-providers", {}, 200)[1]["status"] == "available"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("update credential set time_updated=2")
+            conn.commit()
+        assert (
+            ui.post(ROOT + "/import", selected, 409)["code"] == "OPENCODE_LOCAL_CHANGED"
+        )
+
+
+def test_import_custom_config_and_legacy(tmp_path, native, local_oc):
+    auth = local_oc / "auth.json"
+    auth.write_text(json.dumps({"opencode-go": {"type": "api", "key": KEY}}))
+    config = local_oc / "opencode.jsonc"
+    custom = {
+        "npm": "@ai-sdk/openai-compatible",
+        "options": {"baseURL": "https://example.org/api", "apiKey": KEY},
+        "models": {"same": {}, "extra": {}, "disabled": {"disabled": True}},
+    }
+    config.write_text(
+        '{\n// global\n"provider":' + json.dumps({"gateway": custom}) + ",\n}"
+    )
+    with Browser(tmp_path / "app") as ui:
+        console, gateway = ui.post(ROOT + "/local-providers", {}, 200)
+        assert console["kind"] == "console"
+        assert gateway["models"] == 2 and gateway["destination"] == "example.org"
+        assert KEY not in json.dumps([console, gateway])
+        selected = {"id": gateway["id"]}
+        ui.post(ROOT + "/import", selected, 200)
+        assert {m["native_id"] for m in caps(ui)["models"]} == {
+            "ct-custom/same",
+            "ct-custom/extra",
+        }
+        assert ui.post(ROOT + "/local-providers", {}, 200)[1]["status"] == "configured"
+        state = ui.post(ROOT + "/import", {"id": console["id"]}, 200)
+        assert [c["kind"] for c in state["connections"]] == ["custom", "console"]
+        assert KEY not in json.dumps(state) and not native.calls
+
+
+def test_import_untrusted_or_stale_source(tmp_path, native, local_oc, monkeypatch):
+    with Browser(tmp_path / "app") as ui:
+        assert not ui.post(ROOT + "/local-providers", {}, 200)
+        config = local_oc / "opencode.json"
+        config.write_text("{" + KEY)
+        problem = ui.post(ROOT + "/local-providers", {}, 422)
+        assert problem["code"] == "OPENCODE_LOCAL_READ" and KEY not in str(problem)
+        config.write_text(
+            json.dumps(
+                {
+                    "providers": {
+                        "bad": {
+                            "package": "untrusted-plugin",
+                            "settings": {
+                                "baseURL": "https://example.org",
+                                "apiKey": KEY,
+                            },
+                        },
+                        "env": {"settings": {"apiKey": "{env:NOT_A_PROVIDER_KEY}"}},
+                        "leak": {
+                            "package": "@opencode/ai/providers/openai-compatible",
+                            "settings": {
+                                "baseURL": "https://example.org/?secret=" + KEY
+                            },
+                        },
+                    }
+                }
+            )
+        )
+        rows = ui.post(ROOT + "/local-providers", {}, 200)
+        assert len(rows) == 3 and all(x["status"] == "unsupported" for x in rows)
+        assert KEY not in str(rows)
+        for row in rows:
+            ui.post(ROOT + "/import", {"id": row["id"]}, 409)
+        config.unlink()
+        auth = local_oc / "auth.json"
+        auth.write_text(json.dumps({"openai": {"type": "api", "key": KEY}}))
+        [entry] = ui.post(ROOT + "/local-providers", {}, 200)
+        auth.write_text("{}")
+        ui.post(ROOT + "/import", {"id": entry["id"]}, 409)
+        auth.write_text(json.dumps({"openai": {"type": "api", "key": KEY}}))
+        monkeypatch.setattr(
+            Connection, "check", AsyncMock(side_effect=RuntimeError(KEY))
+        )
+        problem = ui.post(ROOT + "/import", {"id": entry["id"]}, 503)
+        assert KEY not in str(problem) and not ui.get(ROOT)["connections"]
+        assert not list((tmp_path / "app" / "opencode-home" / "profiles").glob("*"))
+        assert not native.calls
+
+
+def test_import_oauth_is_scoped(tmp_path, native, local_oc, monkeypatch):
+    copy = AsyncMock()
+    monkeypatch.setattr(Connection, "import_oauth", copy)
+    auth = local_oc / "auth.json"
+
+    def write(server, provider="opencode"):
+        value = {
+            "type": "oauth",
+            "access": KEY,
+            "refresh": KEY,
+            "expires": 123,
+            "metadata": {"server": server, "orgID": "org", "untrusted": KEY},
+        }
+        auth.write_text(json.dumps({provider: value}))
+
+    with Browser(tmp_path / "app") as ui:
+        write("https://example.org")
+        [row] = ui.post(ROOT + "/local-providers", {}, 200)
+        ui.post(ROOT + "/import", {"id": row["id"]}, 422)
+        copy.assert_not_awaited()
+        write("https://opencode.ai/console")
+        [row] = ui.post(ROOT + "/local-providers", {}, 200)
+        result = ui.post(ROOT + "/import", {"id": row["id"]}, 200)
+        assert result["connections"][0]["method"] == "oauth"
+        assert KEY not in json.dumps([row, result])
+        assert copy.await_args is not None
+        assert copy.await_args.args[0]["metadata"] == {"orgID": "org"}
+        # Third-party OAuth must never poll the Console workspace or verify
+        # its account against the unrelated "opencode" integration.
+        write(None, "openai")
+        [row] = ui.post(ROOT + "/local-providers", {}, 200)
+        ui.post(ROOT + "/import", {"id": row["id"]}, 200)
+        service = ui.app.state.jobs.resolve("opencode")
+        assert {
+            c.profile["provider"]: c.poll_usage for c in service.connections.values()
+        } == {"opencode": True, "openai": False}

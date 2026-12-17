@@ -27,6 +27,8 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   MODEL_UNAVAILABLE: '当前配置的模型不可用或被 Harness 拒绝，请重新选择、重试连接或确认改用默认组合。',
   LOGOUT_FAILED: '退出 Codex 失败，请重新检测后重试。',
   OPENCODE_MISSING: '未找到 OpenCode，请安装或指定程序路径',
+  OPENCODE_LOCAL_READ: '无法读取本机 OpenCode 提供商，请检查配置格式与访问权限',
+  OPENCODE_LOCAL_CHANGED: '本机提供商已变更或不支持直接导入，请刷新列表后重试',
   OPENCODE_UNAVAILABLE: 'OpenCode 暂不可用，请在设置中检查程序连接和提供商是否已启用',
   OPENCODE_VERSION: '请使用支持 ACP 和管理接口的 OpenCode 2.x 版本',
   OPENCODE_INSTALL: 'OpenCode 安装或校验失败，请重试或指定已安装的程序',

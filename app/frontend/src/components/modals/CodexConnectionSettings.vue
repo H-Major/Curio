@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { CheckCircle2, RefreshCw, Save, XCircle } from 'lucide-vue-next';
+import { ArrowRight, CheckCircle2, RefreshCw, Save, XCircle } from 'lucide-vue-next';
 import CodexLogin from '@/components/CodexLogin.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
-import Separator from '@/components/ui/Separator.vue';
-import CodexModelSettings from './CodexModelSettings.vue';
 import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
 import { useSettingsStore } from '@/stores';
 
+const emit = defineEmits<{ models: [] }>();
 const settingsStore = useSettingsStore();
 const codexPathInput = ref(settingsStore.globalSettings.codex_path);
 const acpPathInput = ref(settingsStore.globalSettings.acp_adapter_path);
@@ -52,7 +51,20 @@ async function handleRecheckConnection() {
 </script>
 
 <template>
-  <section class="space-y-4">
+  <section class="space-y-4 text-[var(--text-primary)]">
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="text-base font-semibold">
+        <span class="font-normal text-[var(--text-muted)]">Codex / </span>连接
+      </h3>
+      <Button
+        v-if="settingsStore.allModels.length"
+        variant="outline"
+        size="xs"
+        @click="emit('models')"
+      >
+        查看模型 <ArrowRight :size="13" />
+      </Button>
+    </header>
     <div
       class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5"
     >
@@ -111,22 +123,30 @@ async function handleRecheckConnection() {
       </div>
     </div>
 
-    <CodexModelSettings />
-    <Separator />
-
     <div class="space-y-3">
       <div class="space-y-1">
-        <label class="block text-xs font-medium text-[var(--text-secondary)]">
+        <label
+          for="codex-program-path"
+          class="block text-xs font-medium text-[var(--text-secondary)]"
+        >
           Codex 程序路径
         </label>
-        <Input v-model="codexPathInput" placeholder="例如 /usr/local/bin/codex" />
+        <Input
+          id="codex-program-path"
+          v-model="codexPathInput"
+          placeholder="例如 /usr/local/bin/codex"
+        />
       </div>
 
       <div class="space-y-1">
-        <label class="block text-xs font-medium text-[var(--text-secondary)]">
+        <label for="codex-acp-path" class="block text-xs font-medium text-[var(--text-secondary)]">
           ACP 适配器路径 / 命令
         </label>
-        <Input v-model="acpPathInput" placeholder="例如 npx @agentclientprotocol/codex-acp" />
+        <Input
+          id="codex-acp-path"
+          v-model="acpPathInput"
+          placeholder="例如 npx @agentclientprotocol/codex-acp"
+        />
       </div>
 
       <div class="flex justify-end">

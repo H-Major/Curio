@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useCatalogActions } from '@/composables/useCatalogActions';
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue';
 import {
   ArchiveRestore,
   Check,
@@ -29,7 +29,8 @@ import Switch from '@/components/ui/Switch.vue';
 import BranchSummarySettings from './BranchSummarySettings.vue';
 import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
 import HarnessDefaults from './HarnessDefaults.vue';
-import CodexSettings from './CodexSettings.vue';
+import CodexConnectionSettings from './CodexConnectionSettings.vue';
+import CodexModelSettings from './CodexModelSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
 import { openCodePages, type OpenCodePage } from '@/lib/opencode';
@@ -71,11 +72,13 @@ const navItems = [
 ] as const;
 
 const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
-const openCodePage = ref<OpenCodePage>('connection');
-const openCodeExpanded = ref(true);
+const codexPages = { connection: '连接', models: '模型' } as const;
+type HarnessPage = keyof typeof codexPages | OpenCodePage;
+const harnessPage = ref<HarnessPage>('connection');
+const expanded = reactive({ harness: true, codex: true, opencode: true });
 const harnessTabs = computed(() => [
-  { id: 'codex' as const, label: 'Codex' },
-  { id: 'opencode' as const, label: 'OpenCode' },
+  { id: 'codex' as const, label: 'Codex', pages: codexPages },
+  { id: 'opencode' as const, label: 'OpenCode', pages: openCodePages },
   ...settingsStore.configuredHarnessIds
     .filter((id) => id !== settingsStore.activeHarnessId && id !== 'opencode')
     .map((id) => ({
@@ -98,25 +101,25 @@ watch(
     if (open) void directory.refreshArchive();
   },
 );
-const harnessExpanded = ref(true);
 const activeHarnessTab = computed(() =>
   harnessTabs.value.find((tab) => tab.id === activeTab.value),
 );
 const currentNav = computed(() => {
-  if (activeHarnessTab.value && !harnessExpanded.value) return 'harness';
-  if (activeTab.value === 'opencode' && openCodeExpanded.value) return openCodePage.value;
+  const tab = activeHarnessTab.value;
+  if (tab && !expanded.harness) return 'harness';
+  if (tab && 'pages' in tab && expanded[tab.id]) return tab.id + '-' + harnessPage.value;
   return activeTab.value;
 });
 const navigation = ref<HTMLElement>();
 const content = ref<HTMLElement>();
-watch([activeTab, openCodePage], () => {
+watch([activeTab, harnessPage], () => {
   if (content.value) content.value.scrollTop = 0;
 });
 function revealNav(selector = '[aria-current="page"]') {
   const nav = navigation.value;
   const target = nav?.querySelector<HTMLElement>(selector);
   if (!nav || !target) return;
-  const group = target.closest<HTMLElement>('#opencode-settings-group');
+  const group = target.closest<HTMLElement>('[data-harness-group]');
   const fits = group && group.offsetWidth <= nav.clientWidth && group.offsetHeight <= nav.clientHeight;
   (fits ? group : target).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
@@ -129,18 +132,17 @@ watch(navigation, (nav, _, cleanup) => {
   cleanup(() => observer.disconnect());
 });
 
-function toggleSection(section: 'harness' | 'opencode') {
-  const expanded = section === 'harness' ? harnessExpanded : openCodeExpanded;
-  expanded.value = !expanded.value;
-  if (expanded.value && !activeHarnessTab.value) {
+function toggleSection(section: keyof typeof expanded) {
+  expanded[section] = !expanded[section];
+  if (expanded[section] && (section === 'harness' ? !activeHarnessTab.value : activeTab.value !== section)) {
     void nextTick(() => revealNav('#' + section + '-settings-tabs'));
   }
 }
 
-function selectOpenCode(page: OpenCodePage) {
-  harnessExpanded.value = openCodeExpanded.value = true;
-  activeTab.value = 'opencode';
-  openCodePage.value = page;
+function selectPage(group: 'codex' | 'opencode', page: HarnessPage) {
+  expanded.harness = expanded[group] = true;
+  activeTab.value = group;
+  harnessPage.value = page;
 }
 
 const tabClass = (selected: boolean) => [
@@ -163,7 +165,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
-      harnessExpanded.value = openCodeExpanded.value = true;
+      expanded.harness = expanded.codex = expanded.opencode = true;
       if (props.startArchived) activeTab.value = 'archive';
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
       void settingsStore.loadBackups();
@@ -304,7 +306,7 @@ async function handleConfirmRestore() {
           <button
             type="button"
             :class="tabClass(currentNav === item.id)"
-            :aria-expanded="item.id === 'harness' ? harnessExpanded : undefined"
+            :aria-expanded="item.id === 'harness' ? expanded.harness : undefined"
             :aria-current="currentNav === item.id ? 'page' : undefined"
             :aria-controls="item.id === 'harness' ? 'harness-settings-tabs' : undefined"
             @click="item.id === 'harness' ? toggleSection('harness') : activeTab = item.id"
@@ -315,44 +317,47 @@ async function handleConfirmRestore() {
               v-if="item.id === 'harness'"
               :size="13"
               class="ml-auto transition-transform"
-              :class="{ 'rotate-180': harnessExpanded }"
+              :class="{ 'rotate-180': expanded.harness }"
             />
           </button>
           <div
             v-if="item.id === 'harness'"
-            v-show="harnessExpanded"
+            v-show="expanded.harness"
             id="harness-settings-tabs"
             class="ml-1 flex gap-1 border-l border-[var(--border-default)] pl-2 sm:mt-1 sm:ml-4 sm:flex-col"
           >
             <template v-for="tab in harnessTabs" :key="tab.id">
               <div
-                v-if="tab.id === 'opencode'"
-                id="opencode-settings-group"
+                v-if="'pages' in tab"
+                :id="tab.id + '-settings-group'"
+                data-harness-group
+                role="group"
+                :aria-label="tab.label"
                 class="flex items-center gap-1 sm:flex-col sm:items-stretch"
               >
                 <button
                   type="button"
-                  aria-controls="opencode-settings-tabs"
-                  :aria-expanded="openCodeExpanded"
+                  :aria-controls="tab.id + '-settings-tabs'"
+                  :aria-expanded="expanded[tab.id]"
                   :aria-current="currentNav === tab.id ? 'page' : undefined"
                   :class="tabClass(currentNav === tab.id)"
-                  @click="toggleSection('opencode')"
+                  @click="toggleSection(tab.id)"
                 >
                   {{ tab.label }}
-                  <ChevronDown :size="13" class="ml-auto transition-transform" :class="{ 'rotate-180': openCodeExpanded }" />
+                  <ChevronDown :size="13" class="ml-auto transition-transform" :class="{ 'rotate-180': expanded[tab.id] }" />
                 </button>
                 <div
-                  v-show="openCodeExpanded"
-                  id="opencode-settings-tabs"
+                  v-show="expanded[tab.id]"
+                  :id="tab.id + '-settings-tabs'"
                   class="ml-1 flex gap-1 border-l border-[var(--border-default)] pl-2 sm:ml-4 sm:flex-col"
                 >
                   <button
-                    v-for="(label, page) in openCodePages"
+                    v-for="(label, page) in tab.pages"
                     :key="page"
                     type="button"
-                    :aria-current="currentNav === page ? 'page' : undefined"
-                    :class="tabClass(currentNav === page)"
-                    @click="selectOpenCode(page)"
+                    :aria-current="currentNav === tab.id + '-' + page ? 'page' : undefined"
+                    :class="tabClass(currentNav === tab.id + '-' + page)"
+                    @click="selectPage(tab.id, page)"
                   >{{ label }}</button>
                 </div>
               </div>
@@ -702,14 +707,14 @@ async function handleConfirmRestore() {
           <button
             type="button"
             class="text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="harnessExpanded = true; activeTab = 'codex'"
+            @click="selectPage('codex', 'models')"
           >
             前往 Codex 设置，管理展示的模型和默认组合
           </button>
           <button
             type="button"
             class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="selectOpenCode(settingsStore.harness('opencode')?.models.length ? 'models' : 'connection')"
+            @click="selectPage('opencode', settingsStore.harness('opencode')?.models.length ? 'models' : 'connection')"
           >
             前往 OpenCode 设置，管理连接、提供商和模型
           </button>
@@ -802,11 +807,18 @@ async function handleConfirmRestore() {
 
         <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
         <KeepAlive>
-          <CodexSettings v-if="activeTab === 'codex'" />
+          <CodexConnectionSettings
+            v-if="activeTab === 'codex' && harnessPage === 'connection'"
+            @models="selectPage('codex', 'models')"
+          />
+          <CodexModelSettings
+            v-else-if="activeTab === 'codex'"
+            @connection="selectPage('codex', 'connection')"
+          />
           <OpenCodeSettings
             v-else-if="activeTab === 'opencode'"
-            :page="openCodePage"
-            @navigate="selectOpenCode"
+            :page="harnessPage"
+            @navigate="selectPage('opencode', $event)"
           />
           <HarnessDefaults
             v-else-if="activeHarnessTab && 'harnessId' in activeHarnessTab"

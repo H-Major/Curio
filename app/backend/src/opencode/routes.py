@@ -13,6 +13,7 @@ from pydantic import Field, SecretStr
 from contracts import Contract, LoginStatus, QuotaUsage
 from db import Fault, execution_context, require, uid
 
+from . import local_providers
 from .installer import RELEASE, install, progress
 from .models import PROVIDERS, SAFE_ID, endpoint
 from .provider import OpenCodeAcpProvider
@@ -38,6 +39,10 @@ class Connect(Contract):
 
 class Toggle(Contract):
     enabled: bool
+
+
+class ImportProvider(Contract):
+    id: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class ConnectionInfo(Contract):
@@ -75,14 +80,22 @@ class State(Contract):
     login: LoginStatus
 
 
-def make_profile(data: Connect, oauth=False):
+def make_profile(
+    data: Connect, oauth=False, *, source: local_providers.Source | None = None
+):
     kind = data.kind
     key = data.key.get_secret_value().strip() if data.key else ""
     require(not any(ord(x) < 32 for x in key), "VALIDATION_ERROR", 422)
     if key:
         require(
             not any(
-                key in value for value in (data.base_url, data.alias, data.model_id)
+                key in value
+                for value in (
+                    data.base_url,
+                    data.alias,
+                    data.model_id,
+                    *(source.models if source else []),
+                )
             ),
             "VALIDATION_ERROR",
             422,
@@ -99,11 +112,17 @@ def make_profile(data: Connect, oauth=False):
         url = endpoint(data.base_url)
         label = urlsplit(url).netloc
         profile.update(base_url=url, model_id=data.model_id, provider="ct-custom")
+        if source and len(source.models) > 1:
+            profile["model_ids"] = source.models
     else:
         require(not data.base_url and not data.model_id, "VALIDATION_ERROR", 422)
         if kind == "provider":
-            require(data.provider in PROVIDERS and key, "VALIDATION_ERROR", 422)
-            label = PROVIDERS[data.provider]
+            require(
+                (source or data.provider in PROVIDERS) and (key or oauth),
+                "VALIDATION_ERROR",
+                422,
+            )
+            label = PROVIDERS.get(data.provider, data.provider)
             profile["provider"] = data.provider
         elif kind == "console":
             require(oauth or key, "VALIDATION_ERROR", 422)
@@ -334,18 +353,24 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                     raise TimeoutError
                 require(status["status"] == "pending", "OPENCODE_CONNECT", 503)
 
-    async def add(data, oauth=False):
-        profile, key = make_profile(data, oauth)
+    async def add(data, oauth=False, *, source: local_providers.Source | None = None):
+        profile, key = make_profile(data, oauth, source=source)
         # A credential operation cannot silently reactivate other disabled profiles.
         require(service.enabled or not service.connections, UNAVAILABLE, 409)
         old = replacement(profile, data.replace_id)
         if old:
             profile["enabled"] = old.enabled
+            if old.profile.get("model_ids") and all(
+                old.profile.get(k) == profile.get(k) for k in ("model_id", "base_url")
+            ):
+                profile["model_ids"] = old.profile["model_ids"]
         await service.detect()
         c = service.connection(profile)
         try:
             c.configure()
-            if oauth:
+            if oauth and source:
+                await c.import_oauth(local_providers.oauth_value(source))
+            elif oauth:
                 await device_login(c)
             elif key:
                 await c.connect_key(key)
@@ -378,6 +403,40 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
     async def connect(request: Request, body: Connect):
         async with operation(request, code="OPENCODE_CONNECT"):
             await add(body)
+        return await state(request)
+
+    @router.post(
+        BASE + "/local-providers", response_model=list[local_providers.LocalProvider]
+    )
+    async def local_list(request: Request):
+        # POST requires an explicit local Origin, even for this read-only operation.
+        authorize(request)
+        sources = await asyncio.to_thread(local_providers.discover)
+        for source in sources:
+            if any(source.matches(c.profile) for c in service.connections.values()):
+                source.info.status = "configured"
+        return [source.info for source in sources]
+
+    @router.post(BASE + "/import", response_model=State)
+    async def import_provider(request: Request, body: ImportProvider):
+        async with operation(request, code="OPENCODE_CONNECT"):
+            source = await asyncio.to_thread(local_providers.resolve, body.id)
+            info = source.info
+            key = None
+            if info.method == "key":
+                raw = source.value.get("key")
+                if not isinstance(raw, str) or not raw.strip():
+                    raise Fault("OPENCODE_AUTH", 422)
+                key = SecretStr(raw)
+            data = Connect(
+                kind=info.kind,
+                provider=info.provider,
+                alias=info.name,
+                base_url=source.url,
+                model_id=source.models[0] if source.models else "",
+                key=key,
+            )
+            await add(data, info.method == "oauth", source=source)
         return await state(request)
 
     async def login_task(data):

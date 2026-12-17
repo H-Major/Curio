@@ -73,6 +73,7 @@ const progressLabel = {
   install: '正在下载、校验并安装…',
   program: '正在更新程序设置…',
   connect: '正在读取可用模型…',
+  import: '正在导入提供商并检测模型…',
   login: '正在申请授权…',
   cancel: '正在取消授权…',
   share: '正在更新局域网权限…',
@@ -142,6 +143,7 @@ async function run(command: OpenCodeCommand, polling = false): Promise<boolean> 
       await settings.refreshCapabilities();
       if (
         command.action === 'connect' ||
+        command.action === 'import' ||
         ((polling || command.action === 'login') && next.login.state === 'complete')
       ) {
         const added = next.connections.find(

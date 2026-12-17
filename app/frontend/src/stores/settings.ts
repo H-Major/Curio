@@ -30,6 +30,11 @@ import type {
   ResponseVerbosity,
 } from '@/types/api';
 
+// 本机候选项只在导入弹窗打开时读取，不进入 Pinia 或浏览器存储。
+export function listLocalOpenCodeProviders() {
+  return getApiClient().localOpenCodeProviders();
+}
+
 // 认证命令含一次性凭据，在状态层直接发送，避免 Pinia action 记录参数。
 export function manageOpenCode(command: OpenCodeCommand) {
   return getApiClient().opencode(command);

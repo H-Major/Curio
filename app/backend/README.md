@@ -66,7 +66,7 @@ CURIOTREE_PROVIDER=codex uv run python src/main.py
 
 作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端需要 Linux / WSL2、可用的 `/usr/bin/bwrap` 或 `/bin/bwrap` 与独立的 OpenCode 2.x 可执行文件。可在页面按需安装已固定校验值的 2.5.1。
 
-[适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。请勿把个人 CLI 目录或凭据复制进去。
+[适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
 
 默认测试不需要安装 OpenCode。下列命令需在 `app/backend` 执行，且 `opencode` 在 PATH 中。测试在临时目录用真实程序和本地模拟供应商验证流式、取消、并发与重启。外层命名空间阻断外网，只有回环网卡时才执行占位 Key 的供应商目录与档位测试。
 

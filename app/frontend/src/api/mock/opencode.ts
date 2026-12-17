@@ -7,6 +7,7 @@ import type {
   QuotaUsage,
 } from '@/types/api';
 import type {
+  LocalOpenCodeProvider,
   OpenCodeCommand,
   OpenCodeConnection,
   OpenCodeSource,
@@ -115,9 +116,83 @@ export function mockCapabilities(db: MockDbState): CapabilitiesResponse {
   return structuredClone({ ...primary, harnesses: [primary, openCodeCaps(db)] });
 }
 
+export function mockLocalProviders(db: MockDbState): LocalOpenCodeProvider[] {
+  const state = db.opencode ?? initial();
+  if (!state.local) failure('PERMISSION_DENIED');
+  const items: LocalOpenCodeProvider[] = [
+    {
+      id: 'mock-console',
+      provider: 'opencode',
+      kind: 'console',
+      name: 'OpenCode',
+      method: 'oauth',
+      models: 0,
+      destination: null,
+      account: 0,
+      active: true,
+      status: 'available',
+    },
+    {
+      id: 'mock-deepseek',
+      provider: 'deepseek',
+      kind: 'provider',
+      name: 'DeepSeek',
+      method: 'key',
+      models: 0,
+      destination: null,
+      account: 0,
+      active: true,
+      status: 'available',
+    },
+    {
+      id: 'mock-custom',
+      provider: 'local-service',
+      kind: 'custom',
+      name: 'local-service',
+      method: 'anonymous',
+      models: 1,
+      destination: 'localhost:11434',
+      account: 0,
+      active: false,
+      status: 'available',
+    },
+  ];
+  for (const item of items) {
+    if (
+      state.connections.some(
+        (c) =>
+          c.kind === item.kind &&
+          (item.kind === 'custom'
+            ? c.base_url === 'http://localhost:11434/v1'
+            : c.provider === item.provider),
+      )
+    )
+      item.status = 'configured';
+  }
+  return items;
+}
+
 export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeState {
   const state = (db.opencode ??= initial());
   for (const c of state.connections) c.enabled ??= true;
+  if (cmd.action === 'import') {
+    const source = mockLocalProviders(db).find((c) => c.id === cmd.id);
+    if (!source || source.status !== 'available') failure('OPENCODE_LOCAL_CHANGED');
+    if (source.kind === 'console')
+      return mockOpenCode(db, { action: 'login', data: { kind: 'console' } });
+    return mockOpenCode(db, {
+      action: 'connect',
+      data:
+        source.kind === 'custom'
+          ? {
+              kind: 'custom',
+              base_url: 'http://localhost:11434/v1',
+              alias: source.name,
+              model_id: 'chat',
+            }
+          : { kind: 'provider', provider: source.provider, key: 'mock' },
+    });
+  }
   if (cmd.action === 'program') Object.assign(state, cmd.data);
   if (cmd.action === 'check') {
     for (const c of state.connections) if (c.enabled) c.checked_at = new Date().toISOString();

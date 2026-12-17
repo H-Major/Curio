@@ -3,6 +3,19 @@ import type { ApiErrorCode, QuotaUsage } from './api';
 export type OpenCodeSource = 'go' | 'zen' | 'free' | 'provider' | 'custom';
 export type OpenCodeKind = 'free' | 'console' | 'provider' | 'custom';
 
+export interface LocalOpenCodeProvider {
+  id: string;
+  provider: string;
+  name: string;
+  kind: Exclude<OpenCodeKind, 'free'>;
+  method: 'key' | 'oauth' | 'anonymous' | 'unsupported';
+  destination: string | null;
+  models: number;
+  account: number;
+  active: boolean;
+  status: 'available' | 'configured' | 'unsupported';
+}
+
 export interface OpenCodeConnection {
   id: string;
   kind: OpenCodeKind;
@@ -63,6 +76,7 @@ export type OpenCodeCommand =
   | { action: 'status' | 'check' | 'install' | 'cancel' }
   | { action: 'program'; data: { enabled?: boolean; path?: string } }
   | { action: 'connect'; data: OpenCodeConnect }
+  | { action: 'import'; id: string }
   | { action: 'login'; data: { kind: 'console'; replace_id?: string; alias?: string } }
   | { action: 'share' | 'activate'; id: string; enabled: boolean }
   | { action: 'disconnect'; id: string };

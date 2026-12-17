@@ -1,4 +1,4 @@
-import { mockCapabilities, mockOpenCode, openCodeCaps, validateMockPreferences } from './opencode';
+import { mockCapabilities, mockLocalProviders, mockOpenCode, openCodeCaps, validateMockPreferences } from './opencode';
 import {
   count,
   directory,
@@ -2589,6 +2589,7 @@ export class MockCurioServer {
         return structuredClone(next);
       },
 
+      localOpenCodeProviders: async () => mockLocalProviders(this.state),
       opencode: async (cmd) => {
         const result = mockOpenCode(this.state, cmd);
         this.saveState();

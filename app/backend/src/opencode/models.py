@@ -110,7 +110,9 @@ def catalog(profile, raw):
             or "text" not in caps.get("output", [])
         ):
             continue
-        if profile.get("model_id") and mid != profile["model_id"]:
+        if profile.get("model_id") and mid not in profile.get(
+            "model_ids", [profile["model_id"]]
+        ):
             continue
         rate = price(item.get("cost")) if official else "provider"
         if public and rate != "free":

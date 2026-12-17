@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onDeactivated, ref } from 'vue';
-import { ChevronDown, ListChecks, Plus, Search, Trash2 } from 'lucide-vue-next';
+import { ChevronDown, Import, ListChecks, Plus, Search, Trash2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import Switch from '@/components/ui/Switch.vue';
@@ -12,6 +12,7 @@ import type { OpenCodeCommand, OpenCodeConnection, OpenCodeState } from '@/types
 import ConfirmDialog from '../ConfirmDialog.vue';
 import AccountUsage from './AccountUsage.vue';
 import ConnectionForm from './ConnectionForm.vue';
+import LocalProviderDialog from './LocalProviderDialog.vue';
 import ProviderIcon from './ProviderIcon.vue';
 
 const props = defineProps<{
@@ -26,6 +27,7 @@ const settings = useSettingsStore();
 const query = ref('');
 const configured = ref<HTMLElement>();
 const addedId = ref('');
+const importing = ref(false);
 const form = ref<{ provider: string; name: string; replacing?: OpenCodeConnection }>();
 const confirmation = ref<{
   kind: 'replace' | 'disconnect' | 'share';
@@ -116,6 +118,7 @@ function closeForm() {
   emit('clearError');
 }
 onDeactivated(() => {
+  importing.value = false;
   form.value = confirmation.value = undefined;
 });
 
@@ -148,10 +151,24 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
 <template>
   <section class="space-y-5">
     <div ref="configured" class="space-y-2">
-      <h4 class="text-sm font-medium">
-        已配置
-        <span class="ml-1 text-xs text-[var(--text-muted)]">{{ state.connections.length }}</span>
-      </h4>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h4 class="text-sm font-medium">
+          已配置
+          <span class="ml-1 text-xs text-[var(--text-muted)]">{{ state.connections.length }}</span>
+        </h4>
+        <Button
+          v-if="state.local"
+          variant="outline"
+          size="xs"
+          :disabled="busy"
+          @click="
+            emit('clearError');
+            importing = true;
+          "
+        >
+          <Import :size="13" /> 从本机导入
+        </Button>
+      </div>
       <p
         v-if="!state.connections.length"
         class="rounded-lg border border-dashed border-[var(--border-default)] px-3 py-4 text-center text-[var(--text-secondary)]"
@@ -266,8 +283,11 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
                   />
                   允许局域网使用
                 </label>
+                <p v-if="state.local && c.kind === 'provider' && !state.providers[c.provider]">
+                  如需更换此账户，请删除后从本机重新导入。
+                </p>
                 <Button
-                  v-if="state.local && c.kind !== 'free' && ready"
+                  v-else-if="state.local && c.kind !== 'free' && ready"
                   variant="outline"
                   size="xs"
                   :disabled="busy"
@@ -342,6 +362,18 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
       </div>
     </div>
 
+    <LocalProviderDialog
+      v-if="importing && state.local"
+      :ready="ready"
+      :busy="busy"
+      :error="error"
+      :submit="submit"
+      @clear-error="emit('clearError')"
+      @close="
+        importing = false;
+        emit('clearError');
+      "
+    />
     <Dialog
       :open="!!form"
       :title="form ? (form.replacing ? '替换 ' : '添加 ') + form.name : ''"

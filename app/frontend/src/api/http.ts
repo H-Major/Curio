@@ -1,4 +1,4 @@
-import type { OpenCodeCommand, OpenCodeState } from '@/types/opencode';
+import type { LocalOpenCodeProvider, OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 import type {
   CatalogCommand,
   CatalogConditions,
@@ -75,6 +75,7 @@ export interface LoginStatus {
 }
 
 export interface CurioApiClient {
+  localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]>;
   opencode(command: OpenCodeCommand): Promise<OpenCodeState>;
   codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus>;
   reuseHostLogin(): Promise<CapabilitiesResponse>;
@@ -435,6 +436,10 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.patch('/settings', req));
   }
 
+  localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]> {
+    return this.request(() => this.http.post('/connection/opencode/local-providers', {}));
+  }
+
   opencode(cmd: OpenCodeCommand): Promise<OpenCodeState> {
     const base = '/connection/opencode';
     const timeout = cmd.action === 'install' ? 0 : 120_000;
@@ -446,6 +451,8 @@ export class RealHttpClient implements CurioApiClient {
         return this.request(() => this.http.post(base + '/' + cmd.action, {}, { timeout }));
       case 'program':
         return this.request(() => this.http.patch(base + '/program', cmd.data, { timeout }));
+      case 'import':
+        return this.request(() => this.http.post(base + '/import', { id: cmd.id }, { timeout }));
       case 'login':
       case 'connect':
         return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout }));

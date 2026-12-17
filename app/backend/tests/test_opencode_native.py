@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 from test_api import Browser
 from test_opencode import KEY, ROOT, caps, default, send, tree
 
@@ -151,6 +152,85 @@ def result(ui, accepted):
             return row
         time.sleep(0.1)
     raise AssertionError("native ACP turn timed out")
+
+
+async def test_native_provider_import(tmp_path, upstream, monkeypatch):
+    """Use a synthetic OpenCode installation as the source, never a personal DB."""
+    if {name for _, name in socket.if_nameindex()} != {"lo"}:
+        pytest.skip("Run with loopback only")
+    url, requests, _ = upstream
+    service = OpenCodeAcpProvider(tmp_path / "source")
+    await service.detect(BINARY)
+    profile, key = make_profile(
+        Connect(kind="custom", base_url=url, model_id="test-model", key=SecretStr(KEY))
+    )
+    c = service.connection(profile)
+    c.configure()
+    await c.connect_key(key)
+    data = c.runtime.directory / "data"
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(cfg))
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("OPENCODE_DB", str(data / "opencode.db"))
+    assert (data / "opencode.db").is_file()
+    entry = {
+        "package": "@opencode/ai/providers/openai-compatible",
+        "settings": {"baseURL": url},
+        "models": {"test-model": {}, "another": {}},
+    }
+    (cfg / "opencode.json").write_text(json.dumps({"providers": {"ct-custom": entry}}))
+    app = tmp_path / "destination"
+    with Browser(app) as ui:
+        ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
+        [choice] = ui.post(ROOT + "/local-providers", {}, 200)
+        assert choice["method"] == "key" and KEY not in json.dumps(choice)
+        state = ui.post(ROOT + "/import", {"id": choice["id"]}, 200)
+        assert not requests and KEY not in json.dumps(state)
+        assert {m["native_id"] for m in caps(ui)["models"]} == {
+            "ct-custom/test-model",
+            "ct-custom/another",
+        }
+        model = next(
+            m for m in caps(ui)["models"] if m["native_id"].endswith("/test-model")
+        )
+        default(ui, model).raise_for_status()
+    await c.dispose()
+    with Browser(app) as ui:
+        assert result(ui, send(ui, tree(ui), "继续"))["text"] == "中文回答"
+        assert len(requests) == 1 and requests[0][1]
+
+
+def test_native_import_console_and_oauth(tmp_path, monkeypatch):
+    if {name for _, name in socket.if_nameindex()} != {"lo"}:
+        pytest.skip("Run with loopback only")
+    data = tmp_path / "opencode"
+    data.mkdir()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    monkeypatch.delenv("OPENCODE_DB", raising=False)
+    (data / "auth.json").write_text(
+        json.dumps(
+            {
+                "opencode": {"type": "api", "key": KEY},
+                "openai": {
+                    "type": "oauth",
+                    "access": KEY,
+                    "refresh": KEY,
+                    "expires": int(time.time() * 1000) + 3600000,
+                },
+            }
+        )
+    )
+    with Browser(tmp_path / "app") as ui:
+        ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
+        for candidate in ui.post(ROOT + "/local-providers", {}, 200):
+            state = ui.post(ROOT + "/import", {"id": candidate["id"]}, 200)
+            assert KEY not in json.dumps(state)
+        assert {c["method"] for c in ui.get(ROOT)["connections"]} == {"oauth", "key"}
+        assert {m["source"] for m in caps(ui)["models"]} >= {"provider", "go", "zen"}
 
 
 def test_native_chat_and_failures(tmp_path, upstream):
