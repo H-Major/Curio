@@ -360,6 +360,10 @@ provide(catalogActionsKey, {
   },
 });
 provide('workspaceActions', {
+  openChild(treeId: string, branchId: string, draft: string) {
+    mobileDrawerOpen.value = false;
+    void router.push({ name: 'branch', params: { treeId, branchId }, query: { draft } });
+  },
   isMobile: computed(() => appShellRef.value?.isMobile ?? false),
   isSidebarCollapsed: computed(() => appShellRef.value?.isCollapsed ?? false),
   openSidebar: () => appShellRef.value?.expandSidebar(),
@@ -400,8 +404,14 @@ function selectNode(id: string) {
     </template>
     <template #main>
       <CodexLogin
-        v-if="!settingsOpen && activeBranchId && branches.branchesById[activeBranchId]
-          && !branches.canChooseHarness(activeBranchId) && branches.combo(activeBranchId).harnessId === 'codex'"
+        v-if="
+          !settingsOpen &&
+          !branches.childSession &&
+          activeBranchId &&
+          branches.branchesById[activeBranchId] &&
+          !branches.canChooseHarness(activeBranchId) &&
+          branches.combo(activeBranchId).harnessId === 'codex'
+        "
       />
       <div v-if="failure" class="m-auto space-y-3 text-center text-sm text-[var(--text-secondary)]">
         <p>{{ failure }}</p>

@@ -1,3 +1,4 @@
+import App from '@/App.vue';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -33,7 +34,7 @@ afterEach(() => {
 
 const menu = () =>
   document.querySelector<HTMLButtonElement>('[aria-label="回答操作"] [role="menuitem"]');
-const drawer = () => document.querySelector<HTMLElement>('[data-testid="child-branch-popover"]');
+const childPane = () => document.querySelector<HTMLElement>('[data-testid="child-pane"]');
 
 it('branches from the clicked earlier answer, then jumps to its bubble without drawing a quote', async () => {
   const store = useBranchStore();
@@ -42,21 +43,17 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { name: 'branch', path: '/trees/:treeId/branches/:branchId', component: BranchWorkspaceView },
+      {
+        name: 'branch',
+        path: '/trees/:treeId/branches/:branchId',
+        component: BranchWorkspaceView,
+        props: true,
+      },
     ],
   });
   const props = { treeId: 'tree-recursion', branchId: 'b-root' };
   await router.push({ name: 'branch', params: props });
-  const wrapper = mount(BranchWorkspaceView, {
-    props,
-    attachTo: document.body,
-    global: {
-      plugins: [router],
-      provide: {
-        workspaceActions: { isMobile: { value: false }, isSidebarCollapsed: { value: false } },
-      },
-    },
-  });
+  const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } });
   await vi.waitFor(() =>
     expect(wrapper.findAll('[data-testid="answer-bubble"]').length).toBeGreaterThan(1),
   );
@@ -82,26 +79,27 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   await bubble.trigger('contextmenu', { clientX: 260, clientY: 170 });
   menu()!.click();
   await flushPromises();
-  expect(store.childDrawer.anchor).toEqual(anchor);
-  expect(store.childDrawer.anchorRect).toEqual({ left: 260, top: 170, width: 0, height: 0 });
-  expect(drawer()?.textContent).not.toContain('所选原文');
-  expect(drawer()?.querySelector('textarea')?.placeholder).toContain('这条回答');
+  expect(store.childSession!.anchor).toEqual(anchor);
+  expect(document.querySelector('[data-testid="child-branch-popover"]')).toBeNull();
+  expect(childPane()?.querySelector('[data-testid="source-quote-trigger"]')).toBeNull();
+  expect(childPane()?.querySelector('textarea')?.placeholder).toContain('输入你的第一个问题');
+  expect(wrapper.get('[data-testid="child-draft-row"]').attributes('aria-current')).toBe('page');
   const request = vi.spyOn(mock.api, 'createChildBranch');
-  store.updateChildDrawerField({ question: '[摘要失败] 测试保留草稿' });
+  store.updateChild({ question: '[摘要失败] 测试保留草稿' });
   await flushPromises();
-  drawer()!.querySelector<HTMLButtonElement>('[data-testid="child-popover-submit"]')!.click();
-  await vi.waitFor(() => expect(store.childDrawer.status).toBe('failed'), { timeout: 3000 });
-  expect(store.childDrawer.question).toContain('测试保留草稿');
-  expect(drawer()?.textContent).not.toContain('选文');
-  store.updateChildDrawerField({ question: '追问第一轮' });
+  childPane()!.querySelector<HTMLButtonElement>('[data-testid="composer-send-button"]')!.click();
+  await vi.waitFor(() => expect(store.childSession!.status).toBe('failed'), { timeout: 3000 });
+  expect(store.childSession!.question).toContain('测试保留草稿');
+  expect(childPane()?.textContent).not.toContain('选文');
+  store.updateChild({ question: '追问第一轮' });
   await flushPromises();
-  drawer()!.querySelector<HTMLButtonElement>('[data-testid="child-popover-submit"]')!.click();
+  childPane()!.querySelector<HTMLButtonElement>('[data-testid="composer-send-button"]')!.click();
   await vi.waitFor(() => expect(router.currentRoute.value.params.branchId).not.toBe('b-root'), {
     timeout: 4000,
   });
   const child = String(router.currentRoute.value.params.branchId);
   expect(request.mock.calls.at(-1)?.[1].anchor).toEqual(anchor);
-  await wrapper.setProps({ branchId: child });
+  expect(request.mock.calls.at(-1)?.[1]).not.toHaveProperty('title');
   await vi.waitFor(() => expect(store.currentBranch?.id).toBe(child));
   expect(store.currentBranch?.source?.anchor).toMatchObject(anchor);
   expect(store.currentBranch?.source?.anchor).not.toHaveProperty('exact_text');
@@ -122,10 +120,10 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   await parent.get('[data-testid="answer-bubble"]').trigger('contextmenu');
   menu()!.click();
   await flushPromises();
-  expect(store.childDrawer.parentBranchId).toBe('b-root');
-  expect(store.childDrawer.anchor).toEqual(anchor);
-  drawer()!.querySelector<HTMLButtonElement>('[data-testid="child-popover-cancel"]')!.click();
-  await vi.waitFor(() => expect(drawer()).toBeNull());
+  expect(store.childSession!.parentBranchId).toBe('b-root');
+  expect(store.childSession!.anchor).toEqual(anchor);
+  childPane()!.querySelector<HTMLButtonElement>('[data-testid="jump-parent-button"]')!.click();
+  await vi.waitFor(() => expect(childPane()).toBeNull());
   await vi.waitFor(() => expect(runs.getActiveRunForBranch(child)).toBeNull(), { timeout: 3000 });
 }, 10000);
 

@@ -161,6 +161,89 @@ def test_no_selection_retry_and_auxiliary_title(tmp_path, monkeypatch):
         assert ui.agent.calls[-1][-1] == prompt
 
 
+def test_unsubmitted_child_does_not_protect_the_answer_or_follow_regeneration(tmp_path):
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        parent = ui.root()
+        run = ui.ask(parent, "来源")
+        anchor = answer(run)
+        draft = ui.post(
+            f"branches/{parent}/drafts", {"kind": "child", "anchor": anchor}, 201
+        )
+        url = "drafts/" + draft["draft_id"]
+        updated = (
+            ui.http.patch(
+                url,
+                json={"question": "原稿"},
+                headers={"If-Match": str(draft["draft_revision"])},
+            )
+            .raise_for_status()
+            .json()
+        )
+        assert ui.wait("runs/" + ui.regen(run)["run_id"])["status"] == "completed"
+        item = ui.get(url)
+        assert item["anchor"] == anchor and item["is_stale"]
+        headers = {"If-Match": str(updated["draft_revision"])}
+        rejected = ui.http.patch(url, json={"question": "修改"}, headers=headers)
+        assert rejected.json()["code"] == "HISTORICAL_VERSION_READ_ONLY"
+        assert ui.get(url)["question"] == "原稿"
+        ui.http.delete(url, headers=headers).raise_for_status()
+        assert not ui.get(f"trees/{ui.branch(parent)['tree_id']}/child-drafts")
+
+
+def test_child_index_excludes_empty_inputs_and_consumed_drafts(tmp_path):
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        parent = ui.root()
+        run = ui.ask(parent, "来源")
+        branch = ui.branch(parent)
+        index = f"trees/{branch['tree_id']}/child-drafts"
+        url = f"branches/{parent}/drafts"
+        draft = ui.post(url, {"kind": "child", "anchor": answer(run)}, 201)
+        ordinary = ui.post(url, {"kind": "question"}, 201)
+
+        def patch(d, text):
+            return (
+                ui.http.patch(
+                    f"drafts/{d['draft_id']}",
+                    json={"question": text},
+                    headers={"If-Match": str(d["draft_revision"])},
+                )
+                .raise_for_status()
+                .json()
+            )
+
+        patch(ordinary, "父会话的草稿")
+        draft = patch(draft, "\t\r\n\ufeff\u3000\xa0")
+        assert ui.get(index) == []
+        draft = patch(draft, "首问")
+        assert ui.get(index) == [
+            {
+                k: draft[k]
+                for k in ("branch_id", "draft_id", "draft_revision", "updated_at")
+            }
+        ]
+        assert ui.branch(parent)["revision"] == branch["revision"]
+        accepted = ui.post(
+            f"branches/{parent}/children",
+            dict(
+                **COMBO,
+                question="首问",
+                anchor=answer(run),
+                revision=branch["revision"],
+                draft_id=draft["draft_id"],
+                draft_revision=draft["draft_revision"],
+                attachment_ids=[],
+                focus_attachment_ids=[],
+            ),
+        )
+        ready = ui.wait("requests/" + accepted["request_id"])
+        assert ready["status"] == "ready"
+        assert ui.branch(ready["branch_id"])["title"] == "首问…"
+        assert not ui.get(index)
+        assert ui.get(url)[0]["draft_id"] == ordinary["draft_id"]
+
+
 def test_strict_anchor_shapes_and_draft_isolation(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()
@@ -196,6 +279,8 @@ def test_strict_anchor_shapes_and_draft_isolation(tmp_path):
         assert ui.post(draft_url, {"kind": "child", "anchor": answer(a)}, 200) == first
         second = ui.post(draft_url, {"kind": "child", "anchor": selection(a)}, 201)
         assert first["draft_id"] != second["draft_id"]
+        index = f"trees/{ui.branch(parent)['tree_id']}/child-drafts"
+        assert not ui.get(index)
         links = {}
         for draft in (first, second):
             path = f"drafts/{draft['draft_id']}/uploads/{uid()}"
@@ -210,12 +295,22 @@ def test_strict_anchor_shapes_and_draft_isolation(tmp_path):
                 "attachment_ids": [res.json()["attachment"]["attachment_id"]],
                 "focus_attachment_ids": [],
             }
+        rows = ui.get(index)
+        assert [row["draft_id"] for row in rows] == [
+            second["draft_id"],
+            first["draft_id"],
+        ]
+        assert set(rows[0]) == {"branch_id", "draft_id", "draft_revision", "updated_at"}
+        assert not ui.get(
+            f"trees/{ui.branch(other['branch_id'])['tree_id']}/child-drafts"
+        )
         wrong = dict(body, anchor=answer(a), **links[second["draft_id"]])
         assert ui.post(url, wrong, 422)["code"] == "INVALID_ANCHOR"
         ui.http.delete(
             "drafts/" + first["draft_id"],
             headers={"If-Match": str(links[first["draft_id"]]["draft_revision"])},
         ).raise_for_status()
+        assert ui.get(index) == rows[:1]
         remaining = ui.get(draft_url)
         assert len(remaining) == 1 and remaining[0]["draft_id"] == second["draft_id"]
         assert (

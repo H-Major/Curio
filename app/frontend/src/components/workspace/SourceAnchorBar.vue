@@ -3,12 +3,12 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { LocateFixed, Quote } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { clamp } from '@/lib/utils';
-import type { BranchNodeSummary, BranchSourceInfo } from '@/types/api';
+import type { BranchNodeSummary, BranchOrigin } from '@/types/api';
 import ChildBranchesTrigger from './ChildBranchesTrigger.vue';
 
 withDefaults(
   defineProps<{
-    source?: BranchSourceInfo | null;
+    source?: BranchOrigin | null;
     title?: string;
     prefixBadge?: string;
     prefixBadgeTone?: 'neutral' | 'accent';
@@ -34,8 +34,8 @@ withDefaults(
 );
 
 const emit = defineEmits<{
-  'jump-parent': [source: BranchSourceInfo];
-  'locate-parent': [source: BranchSourceInfo];
+  'jump-parent': [source: BranchOrigin];
+  'locate-parent': [source: BranchOrigin];
   'select-child': [branchId: string];
   'focus-title': [];
 }>();
@@ -283,12 +283,14 @@ onBeforeUnmount(() => {
 
       <!-- 右侧：当前节点子分支悬停控件 -->
       <div class="flex shrink-0 items-center justify-end">
-        <ChildBranchesTrigger
-          :children="childBranches"
-          :active-branch-id="activeBranchId"
-          :accent-icon="accentChildBranchesIcon"
-          @select="emit('select-child', $event)"
-        />
+        <slot name="actions">
+          <ChildBranchesTrigger
+            :children="childBranches"
+            :active-branch-id="activeBranchId"
+            :accent-icon="accentChildBranchesIcon"
+            @select="emit('select-child', $event)"
+          />
+        </slot>
       </div>
     </div>
   </section>

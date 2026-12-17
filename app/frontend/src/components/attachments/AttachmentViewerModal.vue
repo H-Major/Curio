@@ -19,7 +19,7 @@ const emit = defineEmits<{
     payload: {
       attachmentId: string;
       targetComposerBranchId: string | null;
-      targetIsChildDrawer: boolean;
+      targetChildKey?: string;
     },
   ];
 }>();
@@ -204,7 +204,7 @@ function handleAskOrFocus() {
   const payload = {
     attachmentId: v.attachment.attachment_id,
     targetComposerBranchId: v.targetComposerBranchId ?? v.branchId,
-    targetIsChildDrawer: Boolean(v.targetIsChildDrawer),
+    targetChildKey: v.targetChildKey,
   };
   branchStore.closeAttachmentViewer();
   emit('ask-harness', payload);

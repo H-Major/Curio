@@ -1979,7 +1979,7 @@ export class MockCurioServer {
           const aVerId = `va-${generateUuid().slice(0, 8)}`;
 
           const fallback = (sourceQuote ?? req.question).trim().replace(/\s+/g, ' ');
-          const branchTitle = req.title.trim() || sliceByCodePoints(fallback, 0, 18) + '…';
+          const branchTitle = req.title?.trim() || sliceByCodePoints(fallback, 0, 18) + '…';
 
           const anchorRecord: AnchorRecord = {
             ...(req.anchor.kind === 'answer' ? req.anchor : { ...req.anchor, kind: 'selection' }),
@@ -2047,7 +2047,7 @@ export class MockCurioServer {
           if (draft) {
             delete this.state.drafts[draft.draft_id];
           }
-          if (!req.title.trim()) this.simulateTitle(newBranchId, req.question);
+          if (!req.title?.trim()) this.simulateTitle(newBranchId, req.question);
           this.state.usage_by_branch[newBranchId] = {
             generation: 1,
             seq: 1,
@@ -2798,6 +2798,27 @@ export class MockCurioServer {
           attachment_count: counts.attachment_count,
           missing_count: counts.missing_count,
         };
+      },
+
+      listChildDrafts: async (treeId: string) => {
+        getTree(this.state, treeId);
+        return Object.values(this.state.drafts)
+          .filter(
+            (d) =>
+              d.kind === 'child' &&
+              this.state.branches[d.branch_id]?.tree_id === treeId &&
+              (d.question.trim() ||
+                d.uploads.length ||
+                d.focus_attachment_ids.length ||
+                d.preparing_request_id),
+          )
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+          .map(({ draft_id, branch_id, draft_revision, updated_at }) => ({
+            draft_id,
+            branch_id,
+            draft_revision,
+            updated_at,
+          }));
       },
 
       listBranchDrafts: async (branchId: string): Promise<DraftRecord[]> => {

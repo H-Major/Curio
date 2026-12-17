@@ -21,7 +21,7 @@ Mock 模式内置丰富演示与验证场景：
 - 默认项目含多棵树。支持项目和整树操作，Mock 使用浏览器数据和模拟时间。迁移、持久清理、多页面同步和恢复崩溃测试需关闭 Mock 接入隔离后端。
 - 7 层递归对话树（含侧栏无限缩进横向滚动与超 4 层折叠面包屑）、重叠锚点角标、历史只读版本及「原文定位失效」降级示例；
 - 不同分支预置多档实时余量（正常 `68%`、`< 20%`、`< 10%`、`0%` 及「暂不可用」）；
-- 在输入框中输入特定关键词可触发协议边界场景：`[审批]`（工具单次授权与超时）、`[断网]`（`SEARCH_UNAVAILABLE`）、`[断连]`（`CODEX_UNREACHABLE`）、`[模型不可用]`（三项恢复操作）、`[超限]`（`422 INPUT_TOO_LONG`）；在新建子分支抽屉中输入 `[摘要失败]` 可触发 `202 preparing -> failed (SUMMARY_FAILED)` 并保留草稿。
+- 在输入框中输入特定关键词可触发协议边界场景：`[审批]`（工具单次授权与超时）、`[断网]`（`SEARCH_UNAVAILABLE`）、`[断连]`（`CODEX_UNREACHABLE`）、`[模型不可用]`（三项恢复操作）、`[超限]`（`422 INPUT_TOO_LONG`）；在分支首问页输入 `[摘要失败]` 可触发 `202 preparing -> failed (SUMMARY_FAILED)` 并保留草稿。
 
 ### 2. 对接真实本地后端
 
@@ -71,5 +71,5 @@ pnpm build       # 生产构建（输出至 dist/）
 - `src/stores/`：Pinia 六个模块（`project`、`tree`、`branch`、`run`、`usage`、`settings`）
 - `src/api/`：HTTP 客户端、WS 管理器及可切换 Mock 适配器（`src/api/mock/`）
 - `src/engine/`：纯 TypeScript 富文本渲染与选区/锚点高亮引擎（零 Vue/Pinia 依赖）
-- [回答右键菜单](src/components/workspace/AnswerBranchMenu.vue)和划词浮条共用 [ChildBranchDrawer](src/components/workspace/ChildBranchDrawer.vue)。按来源类型决定是否渲染引文、定位选区，回归见 [answerBranches.test.ts](tests/components/answerBranches.test.ts)。
+- [回答右键菜单](src/components/workspace/AnswerBranchMenu.vue)和划词浮条共用[首问页](src/components/workspace/ChildPane.vue)和新建树输入框。双层左侧保留来源。仅划词显示引文。[首问状态](src/composables/useChildDrafts.ts)按回答版本与来源隔离，保存文字、上传或重点，空白离开即清理。回归见[两类入口](tests/components/answerBranches.test.ts)和[草稿生命周期](tests/stores/childDrafts.test.ts)。
 - `tests/`：前端单元测试（引擎、Store 协议、核心 UI 规范）

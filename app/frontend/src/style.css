@@ -1024,3 +1024,8 @@ a[data-invalid-citation='true'] {
     animation: none !important;
   }
 }
+
+::highlight(branch-source) {
+  background-color: var(--accent-primary-soft);
+  text-decoration: underline var(--accent-primary);
+}

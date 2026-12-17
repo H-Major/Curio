@@ -40,8 +40,13 @@ const targetBranchId = computed<string>(() => {
   return props.currentBranchId;
 });
 
-const currentBranchTitle = computed(
-  () => branchStore.branchesById[props.currentBranchId]?.title ?? '当前层',
+const child = computed(() =>
+  props.isDualActive && props.activePane === 'parent' ? null : branchStore.childSession,
+);
+const currentBranchTitle = computed(() =>
+  branchStore.childSession
+    ? '新建分支'
+    : (branchStore.branchesById[props.currentBranchId]?.title ?? '当前层'),
 );
 const parentBranchTitle = computed(() =>
   props.parentBranchId ? (branchStore.branchesById[props.parentBranchId]?.title ?? '上一层') : '',
@@ -52,8 +57,22 @@ const targetBranchTitle = computed(() =>
     : currentBranchTitle.value,
 );
 
-const queryContext = computed(() => branchStore.getViewMaterialsQuery(targetBranchId.value));
-const isTargetHistorical = computed(() => Boolean(queryContext.value.version_id));
+const queryContext = computed(() =>
+  child.value
+    ? branchStore.childMaterialsQuery
+    : branchStore.getViewMaterialsQuery(targetBranchId.value),
+);
+const isTargetHistorical = computed(() =>
+  Boolean(queryContext.value.version_id || child.value?.isStale),
+);
+
+const canFocus = computed(
+  () =>
+    !isTargetHistorical.value &&
+    !child.value?.requestId &&
+    child.value?.status !== 'preparing' &&
+    child.value?.status !== 'discarding',
+);
 
 const materialsResponse = computed(() =>
   branchStore.getCachedMaterials(targetBranchId.value, queryContext.value),
@@ -67,12 +86,14 @@ const newItems = computed(() => items.value.filter((item) => item.origin === 'ne
 const inheritedItems = computed(() => items.value.filter((item) => item.origin === 'inherited'));
 const availableCount = computed(() => materialsResponse.value?.available_count ?? 0);
 
-const targetFocusIds = computed<string[]>(() =>
-  branchStore.getQuestionDraft(targetBranchId.value).focusAttachmentIds,
+const targetFocusIds = computed<string[]>(
+  () =>
+    child.value?.focusAttachmentIds ??
+    branchStore.getQuestionDraft(targetBranchId.value).focusAttachmentIds,
 );
 
 watch(
-  () => [props.open, targetBranchId.value, isTargetHistorical.value] as const,
+  () => [props.open, targetBranchId.value, isTargetHistorical.value, queryContext.value] as const,
   ([isOpen, bId]) => {
     if (isOpen && bId) {
       void branchStore.loadBranchAttachments(bId, queryContext.value);
@@ -90,9 +111,9 @@ function handlePreview(event: MouseEvent, item: MaterialRecord) {
     attachment: item,
     contextQuery: queryContext.value,
     sourceLabel: item.origin === 'new' ? '本轮新增资料' : '路径继承资料',
-    canFocusInTarget: !isTargetHistorical.value,
+    canFocusInTarget: canFocus.value,
     targetComposerBranchId: targetBranchId.value,
-    targetIsChildDrawer: false,
+    targetChildKey: child.value?.key,
     isHistorical: isTargetHistorical.value,
     anchorRect: rect
       ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
@@ -101,8 +122,9 @@ function handlePreview(event: MouseEvent, item: MaterialRecord) {
 }
 
 function handleToggleFocus(item: MaterialRecord) {
-  if (isTargetHistorical.value || item.availability === 'missing') return;
-  branchStore.toggleQuestionFocusAttachment(targetBranchId.value, item.attachment_id);
+  if (!canFocus.value || item.availability === 'missing') return;
+  if (child.value) branchStore.toggleChildFocusAttachment(item.attachment_id);
+  else branchStore.toggleQuestionFocusAttachment(targetBranchId.value, item.attachment_id);
 }
 </script>
 
@@ -187,7 +209,7 @@ function handleToggleFocus(item: MaterialRecord) {
                   <Crosshair :size="13" :stroke-width="1.75" />
                 </button>
                 <button
-                  v-if="!isTargetHistorical && item.availability === 'available'"
+                  v-if="canFocus && item.availability === 'available'"
                   type="button"
                   data-testid="material-toggle-focus"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors"
@@ -262,7 +284,7 @@ function handleToggleFocus(item: MaterialRecord) {
                   <Crosshair :size="13" :stroke-width="1.75" />
                 </button>
                 <button
-                  v-if="!isTargetHistorical && item.availability === 'available'"
+                  v-if="canFocus && item.availability === 'available'"
                   type="button"
                   data-testid="material-toggle-focus"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors"
@@ -447,7 +469,7 @@ function handleToggleFocus(item: MaterialRecord) {
                   <Crosshair :size="13" :stroke-width="1.75" />
                 </button>
                 <button
-                  v-if="!isTargetHistorical && item.availability === 'available'"
+                  v-if="canFocus && item.availability === 'available'"
                   type="button"
                   data-testid="material-toggle-focus"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
@@ -530,7 +552,7 @@ function handleToggleFocus(item: MaterialRecord) {
                   <Crosshair :size="13" :stroke-width="1.75" />
                 </button>
                 <button
-                  v-if="!isTargetHistorical && item.availability === 'available'"
+                  v-if="canFocus && item.availability === 'available'"
                   type="button"
                   data-testid="material-toggle-focus"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"

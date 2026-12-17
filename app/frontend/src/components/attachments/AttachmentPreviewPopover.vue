@@ -19,7 +19,7 @@ const emit = defineEmits<{
     payload: {
       attachmentId: string;
       targetComposerBranchId: string | null;
-      targetIsChildDrawer: boolean;
+      targetChildKey?: string;
     },
   ];
 }>();
@@ -157,7 +157,7 @@ function handleOpenViewer() {
     citation: p.citation ?? null,
     canFocusInTarget: p.canFocusInTarget,
     targetComposerBranchId: p.targetComposerBranchId,
-    targetIsChildDrawer: p.targetIsChildDrawer,
+    targetChildKey: p.targetChildKey,
     isHistorical: p.isHistorical,
   });
 }
@@ -168,7 +168,7 @@ function handleAskHarness() {
   const payload = {
     attachmentId: p.attachment.attachment_id,
     targetComposerBranchId: p.targetComposerBranchId ?? p.branchId,
-    targetIsChildDrawer: Boolean(p.targetIsChildDrawer),
+    targetChildKey: p.targetChildKey,
   };
   branchStore.closeAttachmentPreview();
   emit('ask-harness', payload);

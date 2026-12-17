@@ -318,6 +318,13 @@ class UploadRecord(Contract):
     error: ApiErrorPayload | None
 
 
+class ChildDraftSummary(Contract):
+    draft_id: str
+    branch_id: str
+    draft_revision: int
+    updated_at: str
+
+
 class DraftRecord(Contract):
     harness_id: str | None = None
     draft_id: str

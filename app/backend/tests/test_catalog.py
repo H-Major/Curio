@@ -263,6 +263,7 @@ def test_archive_freezes_access_keeps_accepted_work_and_backup(ui):
         f"runs/{run['run_id']}",
         f"projects/{ui.pid}/export",
         f"trees/{tree['id']}",
+        f"trees/{tree['id']}/child-drafts",
     ]:
         assert ui.http.get(path).json()["code"] == "PROJECT_ARCHIVED"
     assert (

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { locateAnchor } from '@/engine/anchorLocator';
+import { buildSelectableTextModel } from '@/engine/textModel';
 import { historicalModel } from '@/lib/opencode';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -218,7 +220,7 @@ watch(
     () => props.version?.id,
     () => props.paneRole,
     () => branchStore.currentBranchId,
-    () => branchStore.childDrawer.open,
+    () => branchStore.childSession?.key,
   ],
   () => closeAnswerMenu(),
 );
@@ -226,7 +228,7 @@ watch(
 function openAnswerMenu(event: MouseEvent | KeyboardEvent) {
   const bubble = answerBubbleRef.value;
   const version = props.version;
-  if (!bubble || !version || !canBranchFromAnswer.value || branchStore.childDrawer.open) return;
+  if (!bubble || !version || !canBranchFromAnswer.value) return;
   const target = event.target;
   if (
     target instanceof Element &&
@@ -258,7 +260,6 @@ function createFromAnswer() {
   if (
     !menu ||
     !canBranchFromAnswer.value ||
-    branchStore.childDrawer.open ||
     menu.branchId !== props.branchId ||
     menu.versionId !== props.version?.id
   ) return;
@@ -330,7 +331,9 @@ function syncHighlightsAndSeq() {
     const answerJump = jump?.anchor.kind === 'answer';
     const flashAnchorId = answerJump
       ? undefined
-      : jump?.anchor.id ?? activeFlashAnchorId.value ?? undefined;
+      : jump && 'id' in jump.anchor
+        ? jump.anchor.id
+        : (activeFlashAnchorId.value ?? undefined);
     const report = applyHighlightsToDom(el, anchors, { flashAnchorId });
     if (!jump) return;
 
@@ -348,6 +351,32 @@ function syncHighlightsAndSeq() {
         answerFlashing.value = false;
         flashClearTimer = null;
       }, 1500);
+      return;
+    }
+    if (!('id' in jump.anchor)) {
+      // A draft has no persisted anchor. Locate the original range without adding a clickable mark.
+      const model = buildSelectableTextModel(el);
+      const loc = locateAnchor(model.normalizedText, jump.anchor);
+      const entry =
+        loc.found && model.entries.find((e) => e.cpStart <= loc.start && loc.start < e.cpEnd);
+      if (!entry || !loc.found) {
+        answerBubbleRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const source = entry.node.parentElement?.closest<HTMLElement>('.curio-source');
+      if (source) setSourceVisible(source, true);
+      entry.node.parentElement?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      const end = model.entries.find((e) => e.cpStart < loc.end && loc.end <= e.cpEnd);
+      if (end && typeof Highlight !== 'undefined') {
+        const range = document.createRange();
+        range.setStart(entry.node, entry.cpToUtf16[loc.start - entry.cpStart]);
+        range.setEnd(end.node, end.cpToUtf16[loc.end - end.cpStart]);
+        const mark = new Highlight(range);
+        CSS.highlights.set('branch-source', mark);
+        setTimeout(() => {
+          if (CSS.highlights.get('branch-source') === mark) CSS.highlights.delete('branch-source');
+        }, 1500);
+      }
       return;
     }
     if (report.flashElement) {
@@ -497,7 +526,6 @@ function handlePreviewQuestionAttachment(payload: {
     sourceLabel: props.isHistoricalMode ? '历史版本原问题附件' : '本轮提问附带资料',
     canFocusInTarget: !props.isHistoricalMode,
     targetComposerBranchId: props.branchId,
-    targetIsChildDrawer: false,
     isHistorical: props.isHistoricalMode,
     anchorRect: payload.rect,
   });
@@ -540,7 +568,6 @@ async function handleCitationClick(
       sourceLabel: '回答引用资料',
       canFocusInTarget: !props.isHistoricalMode,
       targetComposerBranchId: props.branchId,
-      targetIsChildDrawer: false,
       isHistorical: props.isHistoricalMode,
       anchorRect: rect,
       citation: parsed,
@@ -555,7 +582,6 @@ async function handleCitationClick(
     citation: parsed,
     canFocusInTarget: !props.isHistoricalMode,
     targetComposerBranchId: props.branchId,
-    targetIsChildDrawer: false,
     isHistorical: props.isHistoricalMode,
   });
 }

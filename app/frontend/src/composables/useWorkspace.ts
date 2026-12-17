@@ -30,6 +30,37 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
     name: 'branch',
     params: { treeId, branchId },
   });
+  function childPath(treeId: string, branchId: string, draftId?: string) {
+    return { ...branchPath(treeId, branchId), query: draftId ? { draft: draftId } : {} };
+  }
+
+  // Only the confirmed page may change its own position or follow a completed request.
+  watch(
+    () => branches.childSession?.draftId,
+    (id) => {
+      const route = confirmed.value;
+      if (
+        !id ||
+        !route ||
+        router.currentRoute.value !== route ||
+        route.query.draft !== branches.childSession?.key ||
+        route.query.draft === id
+      )
+        return;
+      void router.replace(
+        childPath(String(route.params.treeId), String(route.params.branchId), id),
+      );
+    },
+  );
+  watch(
+    () => branches.childCreated,
+    (result) => {
+      if (!result || router.currentRoute.value !== confirmed.value || !confirmed.value?.query.draft)
+        return;
+      void router.replace(branchPath(result.treeId, result.branchId));
+    },
+  );
+
   function forget(id: string) {
     const ids = trees.treeDetailsById[id]?.branches.map((n) => n.id) ?? [];
     runs.markBranchesDeleted(ids);
@@ -132,6 +163,12 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
       }
       if (hidden || (trees.currentTreeId && trees.currentTreeId !== tid)) closePanorama();
       for (const row of rows) {
+        if (
+          row.id !== tid &&
+          trees.isExpanded(row.root_branch_id) &&
+          (!confirmed.value || oldPid !== pid)
+        )
+          void branches.loadChildIndex(row.id);
         const cached = trees.treeDetailsById[row.id];
         if (
           row.id !== tid &&
@@ -156,7 +193,13 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
           row.id === recent.treeId &&
           typeof recent.branchId === 'string' &&
           !(hidden && pid === oldPid);
-        await router.replace(branchPath(row.id, remembered ? recent.branchId : row.root_branch_id));
+        await router.replace(
+          childPath(
+            row.id,
+            remembered ? recent.branchId : row.root_branch_id,
+            remembered && typeof recent.draftId === 'string' ? recent.draftId : undefined,
+          ),
+        );
         return;
       }
       if (detail) {
@@ -167,13 +210,29 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
           return;
         }
         for (const n of detail.branches) delete runs.knownDeletedBranchIds[n.id];
-        if (intent || oldPid !== pid) projects.remember(pid, { treeId: tid, branchId: bid });
+        const token = typeof route.query.draft === 'string' ? route.query.draft : '';
+        const child = intent && token ? await branches.resolveChild(bid, token) : null;
+        if (stale()) return;
+        if (intent && token && !child) {
+          void branches.loadChildIndex(tid);
+          await router.replace(branchPath(tid, bid));
+          return;
+        }
+        if (intent) branches.activateChild(child);
+        if (intent || oldPid !== pid)
+          projects.remember(pid, {
+            treeId: tid,
+            branchId: bid,
+            draftId: branches.childSession?.draftId ?? undefined,
+          });
         trees.activate(tid);
+        if (!local || confirmed.value?.params.treeId !== tid) void branches.loadChildIndex(tid);
         if (intent) {
           trees.expandAncestors(bid);
+          if (child && !trees.isExpanded(bid)) trees.toggleExpand(bid);
           void nextTick(() =>
             document
-              .getElementById('branch-row-' + bid)
+              .getElementById(child ? 'draft-row-' + child.key : 'branch-row-' + bid)
               ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
           );
         }
@@ -183,6 +242,7 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
           return;
         }
         if (intent || oldPid !== pid) projects.remember(pid);
+        branches.activateChild(null);
         trees.activate(null);
         branches.currentBranchId = null;
         branches.setSecondaryBranch(null);
@@ -192,7 +252,14 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
       confirmed.value = route;
       failure.value = '';
     } catch (e) {
-      if (!stale()) failure.value = e instanceof Error ? e.message : '加载项目失败';
+      if (stale()) return;
+      const message = e instanceof Error ? e.message : '加载项目失败';
+      if (confirmed.value && route !== confirmed.value && route.query.draft) {
+        pushToast(message, { variant: 'warning' });
+        await router.replace(confirmed.value.fullPath);
+        return;
+      }
+      failure.value = message;
     }
   }
   function schedule() {

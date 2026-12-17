@@ -30,6 +30,7 @@ import type {
   CapabilitiesResponse,
   CreateChildBranchAccepted,
   CreateChildBranchRequest,
+  ChildDraftSummary,
   CreateDraftRequest,
   DraftRecord,
   GlobalSettings,
@@ -139,6 +140,7 @@ export interface CurioApiClient {
   restoreBackup(backupId: string, req: RestoreBackupRequest): Promise<RestoreBackupResponse>;
 
   // 文件处理：草稿、三阶段分文件上传、授权清单与受控原件（接口设计 §6）
+  listChildDrafts(treeId: string): Promise<ChildDraftSummary[]>;
   listBranchDrafts(branchId: string): Promise<DraftRecord[]>;
   createBranchDraft(branchId: string, req: CreateDraftRequest): Promise<DraftRecord>;
   getDraft(draftId: string): Promise<DraftRecord>;
@@ -555,6 +557,10 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() =>
       this.http.post(`/backups/${encodeURIComponent(backupId)}/restore`, req),
     );
+  }
+
+  listChildDrafts(treeId: string): Promise<ChildDraftSummary[]> {
+    return this.request(() => this.http.get(`/trees/${encodeURIComponent(treeId)}/child-drafts`));
   }
 
   async listBranchDrafts(branchId: string): Promise<DraftRecord[]> {

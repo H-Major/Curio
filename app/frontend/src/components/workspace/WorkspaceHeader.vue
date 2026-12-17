@@ -14,6 +14,7 @@ const props = withDefaults(
     viewMode?: WorkspaceViewMode;
     hasParentBranch?: boolean;
     canOpenPanorama?: boolean;
+    composingChild?: boolean;
   }>(),
   {
     viewMode: 'single',
@@ -88,7 +89,7 @@ function toggleViewMode() {
             class="shrink-0 text-[var(--text-muted)]"
           />
           <button
-            v-if="idx < ancestorPath.length - 1"
+            v-if="composingChild || idx < ancestorPath.length - 1"
             type="button"
             class="max-w-[160px] truncate rounded-[var(--radius-sm)] px-1.5 py-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             :title="node.title"
@@ -157,7 +158,7 @@ function toggleViewMode() {
         <template v-for="(node, idx) in tailNodes" :key="node.id">
           <ChevronRight :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--text-muted)]" />
           <button
-            v-if="idx < tailNodes.length - 1"
+            v-if="composingChild || idx < tailNodes.length - 1"
             type="button"
             class="max-w-[160px] truncate rounded-[var(--radius-sm)] px-1.5 py-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             :title="node.title"
@@ -174,6 +175,10 @@ function toggleViewMode() {
             {{ node.title }}
           </span>
         </template>
+      </template>
+      <template v-if="composingChild">
+        <ChevronRight :size="14" class="shrink-0 text-[var(--text-muted)]" />
+        <span aria-current="page" class="shrink-0 font-semibold">新建分支</span>
       </template>
     </nav>
 

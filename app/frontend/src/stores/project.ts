@@ -18,6 +18,7 @@ import { pushToast } from '@/lib/toast';
 interface Position {
   treeId: string;
   branchId: string;
+  draftId?: string;
 }
 interface Memory {
   last?: string;

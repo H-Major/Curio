@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { ChevronDown, ChevronRight, GripVertical, MoreHorizontal } from 'lucide-vue-next';
 import NodeMenu from './NodeMenu.vue';
 import { vNodeMenu } from '@/composables/nodeMenu';
 import type { useSort } from '@/composables/useSort';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { useTreeStore } from '@/stores';
+import { useBranchStore, useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
 const props = defineProps<{
@@ -22,16 +22,23 @@ const emit = defineEmits<{
 }>();
 
 const treeStore = useTreeStore();
+const branches = useBranchStore();
+const actions = inject<{ openChild: (tree: string, parent: string, id: string) => void } | null>(
+  'workspaceActions',
+  null,
+);
+const drafts = computed(() => branches.childRows(props.node.id, props.node.tree_id));
 const contextMenuPos = ref<{ x: number; y: number } | null>(null);
 
 const children = computed(() => treeStore.childrenMap[props.node.id] ?? []);
 const hasChildren = computed(
   () =>
+    drafts.value.length > 0 ||
     children.value.length > 0 ||
     (!props.depth && treeStore.summaries[props.node.tree_id]?.branch_count > 1),
 );
 const expanded = computed(() => treeStore.isExpanded(props.node.id));
-const isActive = computed(() => props.activeBranchId === props.node.id);
+const isActive = computed(() => !branches.childSession && props.activeBranchId === props.node.id);
 const isRoot = computed(() => props.node.parent_branch_id === null);
 
 const statusIndicator = computed<'approval' | 'running' | 'danger' | null>(() => {
@@ -58,9 +65,14 @@ const statusLabel = computed(() => {
   return '';
 });
 
+function toggleExpand() {
+  treeStore.toggleExpand(props.node.id);
+  if (isRoot.value && expanded.value) void branches.loadChildIndex(props.node.tree_id);
+}
+
 function selectNode() {
   if (hasChildren.value && (isActive.value || !expanded.value)) {
-    treeStore.toggleExpand(props.node.id);
+    toggleExpand();
   }
   if (!isActive.value) emit('select', props.node.id);
 }
@@ -116,7 +128,7 @@ function closeContextMenu() {
         class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--border-default)]/50 hover:text-[var(--text-primary)]"
         :aria-label="expanded ? '折叠子分支' : '展开子分支'"
         :aria-expanded="expanded"
-        @click.stop="treeStore.toggleExpand(node.id)"
+        @click.stop="toggleExpand"
       >
         <ChevronDown v-if="expanded" :size="14" :stroke-width="1.75" />
         <ChevronRight v-else :size="14" :stroke-width="1.75" />
@@ -189,8 +201,41 @@ function closeContextMenu() {
     >
       加载失败，点击重试
     </button>
+    <button
+      v-if="isRoot && branches.childIndexErrors[node.tree_id]"
+      class="ml-8 text-xs text-[var(--status-warning)]"
+      @click="branches.loadChildIndex(node.tree_id)"
+    >
+      草稿加载失败，点击重试
+    </button>
     <!-- 递归渲染子分支（不设缩进上限） -->
     <div v-if="hasChildren && expanded" class="mt-0.5 space-y-0.5">
+      <button
+        v-for="(draft, i) in drafts"
+        :id="'draft-row-' + draft.key"
+        :key="draft.key"
+        type="button"
+        data-testid="child-draft-row"
+        :aria-current="draft.active ? 'page' : undefined"
+        :title="draft.hint"
+        :style="{ paddingLeft: 26 + (depth + 1) * 16 + 'px' }"
+        class="flex w-full items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2 text-xs"
+        :class="
+          draft.active
+            ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
+            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+        "
+        @click="actions?.openChild(node.tree_id, node.id, draft.id)"
+      >
+        <span class="h-2 w-2 rounded-full border border-dashed border-[var(--accent-primary)]" />
+        新建分支{{ drafts.length > 1 ? ' ' + (i + 1) : '' }}
+        <span
+          v-if="draft.hasContent"
+          class="rounded bg-[var(--bg-subtle)] px-1.5 text-[11px] text-[var(--text-muted)]"
+          >草稿</span
+        >
+        <span v-if="draft.error" class="text-[var(--status-warning)]">未同步</span>
+      </button>
       <BranchTreeNode
         v-for="child in children"
         :key="child.id"

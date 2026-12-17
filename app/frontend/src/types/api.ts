@@ -341,7 +341,13 @@ export interface BranchTurn {
   question_files?: QuestionFiles;
 }
 
-export interface BranchSourceInfo {
+export interface BranchOrigin {
+  parent_branch_id: string;
+  parent_branch_title: string;
+  anchor: AnchorInput | AnchorRecord;
+}
+
+export interface BranchSourceInfo extends BranchOrigin {
   parent_branch_id: string;
   parent_branch_title: string;
   anchor: AnchorRecord;
@@ -410,7 +416,7 @@ export interface VersionLookupResponse {
 export interface CreateChildBranchRequest {
   harness_id?: string;
   revision: number;
-  title: string;
+  title?: string;
   anchor: AnchorInput;
   question: string;
   model: string | null;
@@ -596,6 +602,11 @@ export interface UploadRecord {
   attachment: Attachment | null;
   error: ApiErrorPayload | null;
 }
+
+export type ChildDraftSummary = Pick<
+  DraftRecord,
+  'draft_id' | 'branch_id' | 'draft_revision' | 'updated_at'
+>;
 
 export interface DraftRecord {
   harness_id?: string | null;

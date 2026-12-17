@@ -1,3 +1,4 @@
+import { openChild } from '../openChild';
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,6 @@ import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue
 import Composer from '@/components/workspace/Composer.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
-import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
 import { buildMaterialsCacheKey } from '@/lib/attachmentHelpers';
 import { sourceKey } from '@/lib/opencode';
 import { useBranchStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
@@ -619,24 +619,13 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     const { go } = await connect();
     await choose(go);
     const branches = useBranchStore();
-    const draft = branches.childDrawer;
+    const draft = await openChild('b-root', { kind: 'answer', message_version_id: 'answer' });
     Object.assign(draft, {
-      open: true,
       harnessId: settings.activeHarnessId,
       question: '分析文件',
-      parentBranchId: 'parent',
       focusAttachmentIds: ['item'],
-      anchor: {
-        message_version_id: 'answer',
-        start_offset: 0,
-        end_offset: 2,
-        exact_text: '文件',
-        prefix: '',
-        suffix: '',
-        normalization_version: 1,
-      },
     });
-    const key = buildMaterialsCacheKey('parent', { fork_version_id: 'answer' });
+    const key = buildMaterialsCacheKey('b-root', { fork_version_id: 'answer' });
     branches.materialsByKey[key] = {
       branch_id: 'parent',
       tip_version_id: 'answer',
@@ -657,27 +646,32 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
         },
       ],
     };
-    const panel = mount(ChildBranchDrawer, { global: { stubs: { teleport: true } } });
+    const panel = mount(Composer, {
+      props: { branchId: 'b-root', child: draft },
+      global: { stubs: { teleport: true } },
+    });
     try {
-      branches.setChildDrawerHarness('opencode');
+      branches.setChildHarness('opencode');
       await flushPromises();
-      const submit = '[data-testid="child-popover-submit"]';
+      const submit = '[data-testid="composer-send-button"]';
       expect(panel.get(submit).attributes('disabled')).toBeUndefined();
-      expect(panel.get('[data-testid="child-file-input"]').attributes('accept')).toContain('.txt');
+      expect(panel.get('[data-testid="composer-file-input"]').attributes('accept')).toContain(
+        '.txt',
+      );
       expect(panel.text()).toContain('本轮含资料，已关闭联网搜索');
       const model = settings.harness('opencode')!.models.find((m) => m.id === go.id)!;
       model.files!.readable_extensions = [];
       await flushPromises();
       expect(panel.get(submit).attributes('disabled')).toBeDefined();
       expect(panel.text()).toContain('无法处理这些资料');
-      branches.setChildDrawerHarness(settings.activeHarnessId);
+      branches.setChildHarness(settings.activeHarnessId);
       await flushPromises();
       expect(panel.text()).not.toContain('无法处理这些资料');
-      expect(branches.childDrawer.question).toBe('分析文件');
-      expect(branches.childDrawer.focusAttachmentIds).toEqual(['item']);
+      expect(branches.childSession!.question).toBe('分析文件');
+      expect(branches.childSession!.focusAttachmentIds).toEqual(['item']);
       expect(branches.materialsByKey[key].items[0].name).toBe('note.txt');
     } finally {
-      branches.closeChildDrawer();
+      branches.resetAll();
       panel.unmount();
     }
   });

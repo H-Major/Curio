@@ -1,14 +1,11 @@
+import { useChildDrafts } from '@/composables/useChildDrafts';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { ApiError } from '@/api/errors';
 import type { AttachmentContentResult } from '@/api/http';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { getApiClient } from '@/api/transport';
-import {
-  buildChildDraftScopeKey,
-  type RejectedCandidateFile,
-  validateCandidateFiles,
-} from '@/engine/attachmentRules';
+import { type RejectedCandidateFile, validateCandidateFiles } from '@/engine/attachmentRules';
 import {
   type ActiveAttachmentPreview,
   type ActiveAttachmentViewer,
@@ -56,46 +53,26 @@ export interface SelectionDraft {
   rect: { top: number; left: number; width: number; height: number };
 }
 
-export interface ChildDrawerState {
-  open: boolean;
-  harnessId: string;
-  parentBranchId: string | null;
-  anchor: AnchorInput | null;
-  anchorRect: { top: number; left: number; width: number; height: number } | null;
-  draftId: string | null;
-  draftRevision: number;
-  title: string;
-  question: string;
-  model: string | null;
-  effort: string | null;
-  responseVerbosity: ResponseVerbosity;
-  focusAttachmentIds: string[];
-  uploads: ClientUploadItem[];
-  isStale: boolean;
-  hasUnsyncedText: boolean;
-  hasUnsyncedFocus: boolean;
-  syncError: string | null;
-  idempotencyKey: string;
-  requestId: string | null;
-  status: 'idle' | 'preparing' | 'failed';
-  compression?: import('@/types/api').Compression | null;
-  stageMessage: string;
-  error: ApiErrorPayload | null;
-}
-
 export type JumpTargetPane = 'any' | 'primary' | 'parent';
 
 export interface JumpHighlightTarget {
   branchId: string;
   versionId: string;
-  anchor: AnchorRecord;
+  anchor: AnchorInput | AnchorRecord;
   timestamp: number;
   targetPane?: JumpTargetPane;
 }
 
-function needsModelRecovery(code: ApiErrorCode): boolean {
-  return ['MODEL_UNAVAILABLE', 'UNSUPPORTED_EFFORT', 'OPENCODE_CHANGED', 'OPENCODE_AUTH',
-    'OPENCODE_ACCESS', 'OPENCODE_UNAVAILABLE', 'OPENCODE_EMPTY'].includes(code);
+export function needsModelRecovery(code: ApiErrorCode): boolean {
+  return [
+    'MODEL_UNAVAILABLE',
+    'UNSUPPORTED_EFFORT',
+    'OPENCODE_CHANGED',
+    'OPENCODE_AUTH',
+    'OPENCODE_ACCESS',
+    'OPENCODE_UNAVAILABLE',
+    'OPENCODE_EMPTY',
+  ].includes(code);
 }
 
 function refreshOnDenied(error: ApiError) {
@@ -108,35 +85,7 @@ export interface ModelRecoveryBanner {
   branchId: string;
   code: ApiErrorCode;
   message: string;
-  source: 'composer' | 'drawer';
-}
-
-function createEmptyDrawer(): ChildDrawerState {
-  return {
-    open: false,
-    harnessId: '',
-    parentBranchId: null,
-    anchor: null,
-    anchorRect: null,
-    draftId: null,
-    draftRevision: 0,
-    title: '',
-    question: '',
-    model: null,
-    effort: null,
-    responseVerbosity: 'balanced',
-    focusAttachmentIds: [],
-    uploads: [],
-    isStale: false,
-    hasUnsyncedText: false,
-    hasUnsyncedFocus: false,
-    syncError: null,
-    idempotencyKey: '',
-    requestId: null,
-    status: 'idle',
-    stageMessage: '',
-    error: null,
-  };
+  source: 'composer';
 }
 
 function isDraftUnsupportedError(err: unknown): boolean {
@@ -168,7 +117,6 @@ export const useBranchStore = defineStore('branch', () => {
   const draftByBranch = ref<Record<string, string>>({});
   const questionDraftsByBranch = ref<Record<string, QuestionDraftSlot>>({});
   const questionVerbosityByBranch = ref<Record<string, ResponseVerbosity>>({});
-  const childDraftsByParent = ref<Record<string, DraftRecord[]>>({});
 
   // 授权资料清单按 `${branchId}|${mode}|${contextId}` 隔离缓存
   const materialsByKey = ref<Record<string, BranchAttachmentsResponse>>({});
@@ -192,12 +140,12 @@ export const useBranchStore = defineStore('branch', () => {
     anchor: AnchorRecord;
   } | null>(null);
   const activeSelection = ref<SelectionDraft | null>(null);
-  const childDrawer = ref<ChildDrawerState>(createEmptyDrawer());
+
   const modelRecoveryBanner = ref<ModelRecoveryBanner | null>(null);
   const branchActionError = ref<Record<string, ApiErrorPayload | null>>({});
 
   // 非响应式运行句柄（绝不写入 localStorage）
-  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
   const uploadFileHandles = new Map<string, File>();
   const uploadAbortControllers = new Map<string, AbortController>();
   const cancelledUploadIds = new Set<string>();
@@ -249,10 +197,6 @@ export const useBranchStore = defineStore('branch', () => {
     slot.lastIdempotencyKey = null;
     slot.lastSubmissionFingerprint = null;
     slot.lastSubmissionRequest = null;
-  }
-
-  function getChildDraftsForParent(parentBranchId: string): DraftRecord[] {
-    return childDraftsByParent.value[parentBranchId] ?? [];
   }
 
   function getDraft(branchId: string): string {
@@ -531,20 +475,6 @@ export const useBranchStore = defineStore('branch', () => {
   // 草稿持久化、恢复、串行 PATCH 与 409 对账
   // ============================================================================
 
-  function upsertChildDraftSummary(parentBranchId: string, draft: DraftRecord): void {
-    const list = childDraftsByParent.value[parentBranchId] ?? [];
-    const next = [draft, ...list.filter((d) => d.draft_id !== draft.draft_id)].sort((a, b) =>
-      b.updated_at.localeCompare(a.updated_at),
-    );
-    childDraftsByParent.value[parentBranchId] = next;
-  }
-
-  function removeChildDraftSummary(parentBranchId: string, draftId: string): void {
-    const list = childDraftsByParent.value[parentBranchId];
-    if (!list) return;
-    childDraftsByParent.value[parentBranchId] = list.filter((d) => d.draft_id !== draftId);
-  }
-
   async function loadBranchDrafts(branchId: string): Promise<{
     questionDraft: DraftRecord | null;
     childDrafts: DraftRecord[];
@@ -557,7 +487,7 @@ export const useBranchStore = defineStore('branch', () => {
         return { questionDraft: null, childDrafts: [], prunedFocusCount: 0 };
       const qDraft = drafts.find((d) => d.kind === 'question') ?? null;
       const cDrafts = drafts.filter((d) => d.kind === 'child');
-      childDraftsByParent.value[branchId] = cDrafts;
+      children.refreshSources(branchId, cDrafts);
 
       let prunedFocusCount = 0;
       const slot = ensureQuestionSlot(branchId);
@@ -574,14 +504,6 @@ export const useBranchStore = defineStore('branch', () => {
         if (!slot.hasUnsyncedText && slot.uploads.length === 0) {
           questionDraftsByBranch.value[branchId] = createEmptyQuestionDraftSlot(branchId);
           draftByBranch.value[branchId] = '';
-        }
-      }
-
-      // 若当前打开的子分支浮层属于该父分支，同步校准其草稿态
-      if (childDrawer.value.open && childDrawer.value.parentBranchId === branchId && childDrawer.value.draftId) {
-        const latestChild = cDrafts.find((d) => d.draft_id === childDrawer.value.draftId);
-        if (latestChild) {
-          applyServerDraftToChildDrawer(latestChild, true);
         }
       }
 
@@ -642,110 +564,6 @@ export const useBranchStore = defineStore('branch', () => {
 
     draftCreatePromises.set(createKey, req);
     return req;
-  }
-
-  async function ensureChildServerDraft(): Promise<DraftRecord | null> {
-    const drawer = childDrawer.value;
-    if (!drawer.parentBranchId || !drawer.anchor) return null;
-    if (drawer.draftId) {
-      return {
-        draft_id: drawer.draftId,
-        branch_id: drawer.parentBranchId,
-        kind: 'child',
-        anchor: drawer.anchor,
-        question: drawer.question,
-        title: drawer.title,
-        model: drawer.model,
-        effort: drawer.effort,
-        focus_attachment_ids: [...drawer.focusAttachmentIds],
-        uploads: [],
-        draft_revision: drawer.draftRevision,
-        updated_at: new Date().toISOString(),
-        preparing_request_id: drawer.requestId,
-        is_stale: drawer.isStale,
-      };
-    }
-
-    const scopeKey = `c:${buildChildDraftScopeKey(drawer.parentBranchId, drawer.anchor)}`;
-    const existingPromise = draftCreatePromises.get(scopeKey);
-    if (existingPromise) return existingPromise;
-
-    const parentId = drawer.parentBranchId;
-    const anchor = { ...drawer.anchor };
-    const req = getApiClient()
-      .createBranchDraft(parentId, { kind: 'child', anchor })
-      .then((created) => {
-        if (
-          childDrawer.value.parentBranchId === parentId &&
-          childDrawer.value.anchor &&
-          buildChildDraftScopeKey(parentId, childDrawer.value.anchor) ===
-            buildChildDraftScopeKey(parentId, anchor)
-        ) {
-          applyServerDraftToChildDrawer(created, true);
-        }
-        upsertChildDraftSummary(parentId, created);
-        return created;
-      })
-      .catch((err) => {
-        if (isDraftUnsupportedError(err)) {
-          return null;
-        }
-        childDrawer.value.syncError =
-          err instanceof Error ? err.message : '创建子分支草稿失败，本地内容尚未同步。';
-        throw err;
-      })
-      .finally(() => {
-        draftCreatePromises.delete(scopeKey);
-      });
-
-    draftCreatePromises.set(scopeKey, req);
-    return req;
-  }
-
-  function applyServerDraftToChildDrawer(
-    serverDraft: DraftRecord,
-    preserveUnsyncedText: boolean,
-  ): void {
-    const drawer = childDrawer.value;
-    if (drawer.draftId === serverDraft.draft_id && serverDraft.draft_revision < drawer.draftRevision) {
-      return;
-    }
-
-    const existingById = new Map(drawer.uploads.map((u) => [u.uploadId, u]));
-    const serverIds = new Set(serverDraft.uploads.map((u) => u.upload_id));
-    const mergedUploads: ClientUploadItem[] = serverDraft.uploads.map((up) =>
-      mapServerUploadToClient(up, existingById.get(up.upload_id)),
-    );
-    for (const local of drawer.uploads) {
-      if (!serverIds.has(local.uploadId) && (local.state === 'queued_local' || local.state === 'failed')) {
-        mergedUploads.push(local);
-      }
-    }
-
-    drawer.draftId = serverDraft.draft_id;
-    drawer.draftRevision = serverDraft.draft_revision;
-    if (!preserveUnsyncedText || !drawer.hasUnsyncedText) {
-      drawer.question = serverDraft.question;
-      drawer.title = serverDraft.title;
-      if (serverDraft.harness_id) drawer.harnessId = serverDraft.harness_id;
-      if (serverDraft.model !== null) drawer.model = serverDraft.model;
-      if (serverDraft.effort !== null || serverDraft.model !== null) {
-        drawer.effort = serverDraft.effort ?? (drawer.harnessId === 'opencode' ? 'default' : null);
-      }
-      drawer.hasUnsyncedText = false;
-    }
-    if (!preserveUnsyncedText || !drawer.hasUnsyncedFocus) {
-      drawer.focusAttachmentIds = [...serverDraft.focus_attachment_ids];
-      drawer.hasUnsyncedFocus = false;
-    }
-    drawer.uploads = mergedUploads;
-    drawer.isStale = serverDraft.is_stale;
-    if (serverDraft.preparing_request_id) {
-      drawer.requestId = serverDraft.preparing_request_id;
-      drawer.status = 'preparing';
-    } else if (drawer.status === 'preparing' && !drawer.requestId) {
-      drawer.status = 'idle';
-    }
   }
 
   function enqueueDraftPatch(queueKey: string, task: () => Promise<void>): Promise<void> {
@@ -915,158 +733,6 @@ export const useBranchStore = defineStore('branch', () => {
     });
   }
 
-  function scheduleChildDraftPatch(immediate = false): void {
-    const drawer = childDrawer.value;
-    if (!drawer.open || !drawer.parentBranchId || !drawer.anchor || drawer.isStale) return;
-    if (drawer.status === 'preparing') return;
-    const settingsStore = useSettingsStore();
-    if (!settingsStore.harness(drawer.harnessId)?.files?.enabled && !drawer.draftId) {
-      return;
-    }
-
-    const timerKey = 'child:active';
-    const existingTimer = draftDebounceTimers.get(timerKey);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      draftDebounceTimers.delete(timerKey);
-    }
-
-    const isEmptyUncreated =
-      !drawer.draftId &&
-      !drawer.question.trim() &&
-      !drawer.title.trim() &&
-      drawer.uploads.length === 0 &&
-      drawer.focusAttachmentIds.length === 0;
-    if (isEmptyUncreated) {
-      drawer.hasUnsyncedText = false;
-      return;
-    }
-
-    if (immediate) {
-      void flushChildDraftSync();
-      return;
-    }
-    const timer = setTimeout(() => {
-      draftDebounceTimers.delete(timerKey);
-      void flushChildDraftSync();
-    }, 320);
-    draftDebounceTimers.set(timerKey, timer);
-  }
-
-  async function flushChildDraftSync(): Promise<void> {
-    const timerKey = 'child:active';
-    const existingTimer = draftDebounceTimers.get(timerKey);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      draftDebounceTimers.delete(timerKey);
-    }
-
-    return enqueueDraftPatch(timerKey, async () => {
-      const drawer = childDrawer.value;
-      if (!drawer.parentBranchId || !drawer.anchor || drawer.isStale || drawer.status === 'preparing') {
-        return;
-      }
-      const isEmptyUncreated =
-        !drawer.draftId &&
-        !drawer.question.trim() &&
-        !drawer.title.trim() &&
-        drawer.uploads.length === 0 &&
-        drawer.focusAttachmentIds.length === 0;
-      if (isEmptyUncreated) {
-        drawer.hasUnsyncedText = false;
-        return;
-      }
-
-      const parentId = drawer.parentBranchId;
-      try {
-        const ensured = await ensureChildServerDraft();
-        if (!ensured) return;
-        const cur = childDrawer.value;
-        if (!cur.draftId || cur.parentBranchId !== parentId) return;
-
-        const patch: PatchDraftRequest = {
-          question: cur.question,
-          title: cur.title,
-          harness_id: cur.harnessId,
-          model: cur.model,
-          effort: cur.effort,
-          focus_attachment_ids: [...cur.focusAttachmentIds],
-        };
-        const updated = await getApiClient().patchDraft(cur.draftId, patch, cur.draftRevision);
-        const editedDuringPatch =
-          childDrawer.value.question !== patch.question ||
-          childDrawer.value.title !== patch.title ||
-          childDrawer.value.harnessId !== patch.harness_id ||
-          childDrawer.value.model !== patch.model ||
-          childDrawer.value.effort !== patch.effort;
-        const focusEditedDuringPatch =
-          JSON.stringify(childDrawer.value.focusAttachmentIds) !==
-          JSON.stringify(patch.focus_attachment_ids);
-        childDrawer.value.hasUnsyncedText = editedDuringPatch;
-        childDrawer.value.hasUnsyncedFocus = focusEditedDuringPatch;
-        applyServerDraftToChildDrawer(updated, editedDuringPatch || focusEditedDuringPatch);
-        childDrawer.value.syncError = null;
-        upsertChildDraftSummary(parentId, updated);
-      } catch (err) {
-        if (isDraftUnsupportedError(err)) return;
-        const cur = childDrawer.value;
-        if (
-          err instanceof ApiError &&
-          (err.code === 'DRAFT_CONFLICT' ||
-            err.code === 'DRAFT_LOCKED' ||
-            err.code === 'UPLOAD_CONFLICT' ||
-            err.code === 'ATTACHMENT_NOT_READY') &&
-          cur.draftId
-        ) {
-          try {
-            const fresh = await getApiClient().getDraft(cur.draftId);
-            applyServerDraftToChildDrawer(fresh, true);
-            if (
-              err.code === 'DRAFT_CONFLICT' &&
-              (childDrawer.value.hasUnsyncedText || childDrawer.value.hasUnsyncedFocus)
-            ) {
-              try {
-                const retryPatch: PatchDraftRequest = {
-                  question: childDrawer.value.question,
-                  title: childDrawer.value.title,
-                  harness_id: childDrawer.value.harnessId,
-                  model: childDrawer.value.model,
-                  effort: childDrawer.value.effort,
-                  focus_attachment_ids: [...childDrawer.value.focusAttachmentIds],
-                };
-                const retried = await getApiClient().patchDraft(
-                  childDrawer.value.draftId!,
-                  retryPatch,
-                  childDrawer.value.draftRevision,
-                );
-                const textEdited =
-                  childDrawer.value.question !== retryPatch.question ||
-                  childDrawer.value.title !== retryPatch.title;
-                const focusEdited =
-                  JSON.stringify(childDrawer.value.focusAttachmentIds) !==
-                  JSON.stringify(retryPatch.focus_attachment_ids);
-                childDrawer.value.hasUnsyncedText = textEdited;
-                childDrawer.value.hasUnsyncedFocus = focusEdited;
-                applyServerDraftToChildDrawer(retried, textEdited || focusEdited);
-                childDrawer.value.syncError = null;
-                upsertChildDraftSummary(parentId, retried);
-                return;
-              } catch {
-                // 保留本地未同步修改
-              }
-            }
-            cur.syncError = '草稿版本已更新，已同步最新状态并保留未同步输入。';
-            upsertChildDraftSummary(parentId, fresh);
-          } catch {
-            cur.syncError = err.message;
-          }
-          return;
-        }
-        cur.syncError = err instanceof Error ? err.message : '保存子分支草稿失败，已保留本地输入。';
-      }
-    });
-  }
-
   // ============================================================================
   // 三阶段分文件上传、取消、重试与重点文件切换（普通草稿 & 子草稿共用核心流程）
   // ============================================================================
@@ -1089,13 +755,11 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   async function runThreePhaseUpload(params: {
-    targetKind: 'question' | 'child';
-    branchId: string;
     uploadId: string;
     file: File;
     getUploadsList: () => ClientUploadItem[];
     ensureDraft: () => Promise<DraftRecord | null>;
-    updateDraftRevision: (rev: number | null) => void;
+    updateDraftRevision?: (rev: number | null) => void;
     getDraftId: () => string | null;
     syncServerDraftAfterAmbiguousError: (draftId: string) => Promise<void>;
   }): Promise<void> {
@@ -1130,13 +794,13 @@ export const useBranchStore = defineStore('branch', () => {
         name: file.name,
         size_bytes: file.size,
       });
-      params.updateDraftRevision(reserved.draftRevision);
+      params.updateDraftRevision?.(reserved.draftRevision);
 
       // 预留请求返回前用户已点击取消：立刻补发 DELETE 释放占位
       if (cancelledUploadIds.has(uploadId)) {
         try {
           const delRes = await getApiClient().deleteDraftUpload(draft.draft_id, uploadId);
-          params.updateDraftRevision(delRes.draftRevision);
+          params.updateDraftRevision?.(delRes.draftRevision);
         } catch {
           // 忽略重复删除
         }
@@ -1172,12 +836,12 @@ export const useBranchStore = defineStore('branch', () => {
           }
         },
       });
-      params.updateDraftRevision(uploaded.draftRevision);
+      params.updateDraftRevision?.(uploaded.draftRevision);
 
       if (cancelledUploadIds.has(uploadId)) {
         try {
           const delRes = await getApiClient().deleteDraftUpload(draft.draft_id, uploadId);
-          params.updateDraftRevision(delRes.draftRevision);
+          params.updateDraftRevision?.(delRes.draftRevision);
         } catch {
           // 忽略
         }
@@ -1192,16 +856,6 @@ export const useBranchStore = defineStore('branch', () => {
       itemFinal.error = uploaded.upload.error;
       if (uploaded.upload.state === 'ready') {
         markUploadJustCompleted(uploadId, findItem);
-        if (params.targetKind === 'child' && childDrawer.value.draftId) {
-          void getApiClient()
-            .getDraft(childDrawer.value.draftId)
-            .then((fresh) => {
-              if (childDrawer.value.parentBranchId) {
-                upsertChildDraftSummary(childDrawer.value.parentBranchId, fresh);
-              }
-            })
-            .catch(() => undefined);
-        }
       }
     } catch (err) {
       if (cancelledUploadIds.has(uploadId)) {
@@ -1276,8 +930,6 @@ export const useBranchStore = defineStore('branch', () => {
       });
 
       void runThreePhaseUpload({
-        targetKind: 'question',
-        branchId,
         uploadId,
         file,
         getUploadsList: () => ensureQuestionSlot(branchId).uploads,
@@ -1384,31 +1036,48 @@ export const useBranchStore = defineStore('branch', () => {
     }
   }
 
-  // 子分支浮层附件操作
+  const children = useChildDrafts({
+    combo,
+    loadMaterials: loadBranchAttachments,
+    refresh: refreshBranchIfLoaded,
+    onActivate() {
+      clearActiveSelection();
+      activeComposerPane.value = 'current';
+      closeAttachmentPreview();
+      closeAttachmentViewer();
+    },
+    release: releaseUpload,
+  });
+
+  function releaseUpload(id: string) {
+    const controller = uploadAbortControllers.get(id);
+    if (controller) {
+      cancelledUploadIds.add(id);
+      controller.abort();
+    }
+    uploadFileHandles.delete(id);
+    clearTimeout(completedTickTimers.get(id));
+    completedTickTimers.delete(id);
+  }
+
   function enqueueChildFiles(
     files: readonly File[],
+    session = children.api.childSession.value,
   ): { acceptedCount: number; rejected: RejectedCandidateFile[] } {
-    const drawer = childDrawer.value;
-    if (!drawer.parentBranchId || !drawer.anchor || drawer.status === 'preparing' || drawer.isStale) {
+    if (!session || !children.live(session) || !children.editable(session) || session.conflict) {
       return { acceptedCount: 0, rejected: [] };
     }
     const settingsStore = useSettingsStore();
-    const activeCount = countActiveUploadSlots(drawer.uploads);
+    const activeCount = countActiveUploadSlots(session.uploads);
     const { accepted, rejected } = validateCandidateFiles(
       files,
       activeCount,
-      settingsStore.harness(drawer.harnessId)?.files ?? null,
+      settingsStore.harness(session.harnessId)?.files ?? null,
     );
 
-    if (accepted.length > 0) {
-      drawer.error = null;
-      drawer.idempotencyKey = createIdempotencyKey('child');
-    }
-
-    const parentId = drawer.parentBranchId;
     for (const file of accepted) {
       const uploadId = generateUuid();
-      drawer.uploads.push({
+      session.uploads.push({
         uploadId,
         name: file.name,
         sizeBytes: file.size,
@@ -1421,108 +1090,56 @@ export const useBranchStore = defineStore('branch', () => {
       });
 
       void runThreePhaseUpload({
-        targetKind: 'child',
-        branchId: parentId,
         uploadId,
         file,
-        getUploadsList: () => childDrawer.value.uploads,
-        ensureDraft: () => ensureChildServerDraft(),
-        updateDraftRevision: (rev) => {
-          if (rev !== null && rev > childDrawer.value.draftRevision) {
-            childDrawer.value.draftRevision = rev;
-          }
-        },
-        getDraftId: () => childDrawer.value.draftId,
+        getUploadsList: () => session.uploads,
+        ensureDraft: () => children.ensureUploadDraft(session),
+        // A revision header alone cannot prove another tab didn't edit text in between.
+        getDraftId: () => session.draftId,
         syncServerDraftAfterAmbiguousError: async (draftId) => {
-          try {
-            const fresh = await getApiClient().getDraft(draftId);
-            applyServerDraftToChildDrawer(fresh, true);
-            upsertChildDraftSummary(parentId, fresh);
-          } catch {
-            // 忽略
-          }
+          const draft = await getApiClient()
+            .getDraft(draftId)
+            .catch(() => null);
+          const remote = draft?.uploads.find((u) => u.upload_id === uploadId);
+          const local = session.uploads.find((u) => u.uploadId === uploadId);
+          if (remote && local) Object.assign(local, mapServerUploadToClient(remote, local));
         },
       });
     }
-
+    if (accepted.length) children.change(session, true);
     return { acceptedCount: accepted.length, rejected };
   }
 
-  async function removeChildUpload(uploadId: string): Promise<void> {
-    const drawer = childDrawer.value;
-    if (drawer.status === 'preparing') return;
-    const target = drawer.uploads.find((u) => u.uploadId === uploadId);
-    cancelledUploadIds.add(uploadId);
-
-    const controller = uploadAbortControllers.get(uploadId);
-    if (controller) {
-      controller.abort();
-      uploadAbortControllers.delete(uploadId);
-    }
-    uploadFileHandles.delete(uploadId);
-    const tickTimer = completedTickTimers.get(uploadId);
-    if (tickTimer) {
-      clearTimeout(tickTimer);
-      completedTickTimers.delete(uploadId);
-    }
-
-    drawer.uploads = drawer.uploads.filter((u) => u.uploadId !== uploadId);
-    if (target?.attachment) {
-      drawer.focusAttachmentIds = drawer.focusAttachmentIds.filter(
-        (id) => id !== target.attachment?.attachment_id,
-      );
-    }
-    drawer.idempotencyKey = createIdempotencyKey('child');
-
-    if (drawer.draftId && target && target.state !== 'queued_local') {
+  async function removeChildUpload(uploadId: string) {
+    const s = children.api.childSession.value;
+    if (!s || !children.editable(s) || s.conflict) return;
+    const target = s.uploads.find((u) => u.uploadId === uploadId);
+    if (!target) return;
+    releaseUpload(uploadId);
+    s.uploads = s.uploads.filter((u) => u !== target);
+    s.focusAttachmentIds = s.focusAttachmentIds.filter(
+      (id) => id !== target.attachment?.attachment_id,
+    );
+    await children.serialize(s, async () => {
+      if (!s.draftId || target.state === 'queued_local') return;
       try {
-        const res = await getApiClient().deleteDraftUpload(drawer.draftId, uploadId);
-        if (res.draftRevision !== null && res.draftRevision > drawer.draftRevision) {
-          drawer.draftRevision = res.draftRevision;
-        }
-        if (drawer.parentBranchId) {
-          const fresh = await getApiClient().getDraft(drawer.draftId).catch(() => null);
-          if (fresh) upsertChildDraftSummary(drawer.parentBranchId, fresh);
-        }
-      } catch (err) {
-        if (!(err instanceof ApiError && err.status === 404)) {
-          drawer.syncError = err instanceof Error ? err.message : '移除附件失败。';
-        }
+        await getApiClient().deleteDraftUpload(s.draftId, uploadId);
+        await children.verify(s, target.attachment?.attachment_id);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return;
+        s.uploads.push(target);
+        throw e;
       }
-    }
+    });
+    if (children.live(s) && !s.syncError) children.change(s, true);
   }
 
-  async function retryChildUpload(uploadId: string, replacementFile?: File): Promise<void> {
+  async function retryChildUpload(uploadId: string, replacementFile?: File) {
+    const s = children.api.childSession.value;
     const file = replacementFile ?? uploadFileHandles.get(uploadId);
-    if (!file) return;
+    if (!s || !file) return;
     await removeChildUpload(uploadId);
-    enqueueChildFiles([file]);
-  }
-
-  function toggleChildFocusAttachment(attachmentId: string): boolean {
-    const drawer = childDrawer.value;
-    if (drawer.status === 'preparing' || drawer.isStale) return false;
-    const exists = drawer.focusAttachmentIds.includes(attachmentId);
-    if (exists) {
-      drawer.focusAttachmentIds = drawer.focusAttachmentIds.filter((id) => id !== attachmentId);
-    } else {
-      drawer.focusAttachmentIds = [...drawer.focusAttachmentIds, attachmentId];
-    }
-    drawer.hasUnsyncedFocus = true;
-    drawer.idempotencyKey = createIdempotencyKey('child');
-    scheduleChildDraftPatch(true);
-    return !exists;
-  }
-
-  function addChildFocusAttachment(attachmentId: string): void {
-    const drawer = childDrawer.value;
-    if (drawer.status === 'preparing' || drawer.isStale) return;
-    if (!drawer.focusAttachmentIds.includes(attachmentId)) {
-      drawer.focusAttachmentIds = [...drawer.focusAttachmentIds, attachmentId];
-      drawer.hasUnsyncedFocus = true;
-      drawer.idempotencyKey = createIdempotencyKey('child');
-      scheduleChildDraftPatch(true);
-    }
+    if (!s.uploads.some((u) => u.uploadId === uploadId)) enqueueChildFiles([file], s);
   }
 
   // ============================================================================
@@ -1598,7 +1215,7 @@ export const useBranchStore = defineStore('branch', () => {
 
   async function openVersionView(
     versionId: string,
-    highlightAnchor?: AnchorRecord,
+    highlightAnchor?: AnchorRecord | AnchorInput,
     options: { targetPane?: JumpTargetPane } = {},
   ): Promise<VersionLookupResponse> {
     const res = await getApiClient().getVersion(versionId);
@@ -1679,10 +1296,6 @@ export const useBranchStore = defineStore('branch', () => {
       });
     }
     clearModelRecoveryBanner();
-  }
-  async function cancelPreparation() {
-    if (childDrawer.value.requestId)
-      await getApiClient().cancelPreparation(childDrawer.value.requestId);
   }
   async function submitQuestion(branchId: string): Promise<void> {
     const branch = branchesById.value[branchId];
@@ -1928,505 +1541,9 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   // ============================================================================
-  // 两种来源共用浮层。仅打开不建草稿，关闭与取消均清理草稿，准备失败留在浮层内重试。
-  // ============================================================================
-
-  function openChildDrawer(
-    parentBranchId: string,
-    anchor: AnchorInput,
-    anchorRect?: { top: number; left: number; width: number; height: number } | null,
-  ): void {
-    clearPollTimer();
-    const settingsStore = useSettingsStore();
-    activeSelection.value = null;
-
-    // 仅恢复同一来源正在准备的请求，未提交的草稿不自动恢复
-    const scopeKey = buildChildDraftScopeKey(parentBranchId, anchor);
-    const existing = (childDraftsByParent.value[parentBranchId] ?? []).find(
-      (d) =>
-        d.kind === 'child' &&
-        d.anchor !== null &&
-        d.preparing_request_id !== null &&
-        buildChildDraftScopeKey(parentBranchId, d.anchor) === scopeKey,
-    );
-
-    if (existing) {
-      openChildDrawerFromSavedDraft(existing, anchorRect ?? null);
-      return;
-    }
-
-    childDrawer.value = {
-      open: true,
-      harnessId: combo(parentBranchId).harnessId,
-      parentBranchId,
-      anchor,
-      anchorRect: anchorRect ? { ...anchorRect } : null,
-      draftId: null,
-      draftRevision: 0,
-      title: '',
-      question: '',
-      model: combo(parentBranchId).model,
-      effort: combo(parentBranchId).effort,
-      responseVerbosity: settingsStore.globalSettings.response_verbosity,
-      focusAttachmentIds: [],
-      uploads: [],
-      isStale: false,
-      hasUnsyncedText: false,
-      hasUnsyncedFocus: false,
-      syncError: null,
-      idempotencyKey: createIdempotencyKey('child'),
-      requestId: null,
-      status: 'idle',
-      stageMessage: '',
-      error: null,
-    };
-
-    // 仅在文件能力启用时预拉取该分叉点可继承的资料清单（fork_version_id，排除父分支后续轮次）
-    if (settingsStore.harness(childDrawer.value.harnessId)?.files?.enabled) {
-      void loadBranchAttachments(parentBranchId, { fork_version_id: anchor.message_version_id });
-    }
-  }
-
-  function openChildDrawerFromSavedDraft(
-    draft: DraftRecord,
-    anchorRect?: { top: number; left: number; width: number; height: number } | null,
-  ): void {
-    clearPollTimer();
-    const settingsStore = useSettingsStore();
-    const parent = combo(draft.branch_id);
-    const harnessId = draft.harness_id ?? parent.harnessId;
-    activeSelection.value = null;
-
-    childDrawer.value = {
-      open: true,
-      harnessId,
-      parentBranchId: draft.branch_id,
-      anchor: draft.anchor ? { ...draft.anchor } : null,
-      anchorRect: anchorRect ? { ...anchorRect } : null,
-      draftId: draft.draft_id,
-      draftRevision: draft.draft_revision,
-      title: draft.title,
-      question: draft.question,
-      model: draft.model ?? parent.model,
-      effort: draft.model !== null ? (draft.effort ?? (harnessId === 'opencode' ? 'default' : null)) : parent.effort,
-      responseVerbosity: settingsStore.globalSettings.response_verbosity,
-      focusAttachmentIds: [...draft.focus_attachment_ids],
-      uploads: draft.uploads.map((u) => mapServerUploadToClient(u)),
-      isStale: draft.is_stale,
-      hasUnsyncedText: false,
-      hasUnsyncedFocus: false,
-      syncError: null,
-      idempotencyKey: createIdempotencyKey('child'),
-      requestId: draft.preparing_request_id,
-      status: draft.preparing_request_id ? 'preparing' : 'idle',
-      stageMessage: draft.preparing_request_id ? '正在继续查询分支准备进度…' : '',
-      error: null,
-    };
-
-    void loadBranchAttachments(draft.branch_id, { draft_id: draft.draft_id });
-    if (draft.preparing_request_id) {
-      void pollChildPreparingRequest();
-    }
-  }
-
-  function updateChildDrawerField(
-    patch: Partial<Pick<ChildDrawerState, 'title' | 'question' | 'model' | 'effort' | 'harnessId'>>,
-  ): void {
-    if (childDrawer.value.status === 'preparing' || childDrawer.value.isStale) return;
-    const contentChanged =
-      (patch.harnessId !== undefined && patch.harnessId !== childDrawer.value.harnessId) ||
-      (patch.title !== undefined && patch.title !== childDrawer.value.title) ||
-      (patch.question !== undefined && patch.question !== childDrawer.value.question) ||
-      (patch.model !== undefined && patch.model !== childDrawer.value.model) ||
-      (patch.effort !== undefined && patch.effort !== childDrawer.value.effort);
-
-    childDrawer.value = {
-      ...childDrawer.value,
-      ...patch,
-      hasUnsyncedText: contentChanged ? true : childDrawer.value.hasUnsyncedText,
-      syncError: contentChanged ? null : childDrawer.value.syncError,
-      error: contentChanged ? null : childDrawer.value.error,
-      idempotencyKey: contentChanged ? createIdempotencyKey('child') : childDrawer.value.idempotencyKey,
-    };
-
-    if (contentChanged) {
-      const immediate = patch.model !== undefined || patch.effort !== undefined;
-      scheduleChildDraftPatch(immediate);
-    }
-  }
-
-  function setChildDrawerHarness(id: string): void {
-    const drawer = childDrawer.value;
-    if (drawer.status === 'preparing' || drawer.isStale || drawer.harnessId === id) return;
-    if (!useSettingsStore().availableHarnessIds.includes(id)) return;
-    updateChildDrawerField({ harnessId: id, ...useSettingsStore().defaultsFor(id) });
-  }
-
-  function setChildDrawerVerbosity(verbosity: ResponseVerbosity): void {
-    if (childDrawer.value.status === 'preparing' || childDrawer.value.isStale) return;
-    if (childDrawer.value.responseVerbosity === verbosity) return;
-    childDrawer.value.responseVerbosity = verbosity;
-    childDrawer.value.idempotencyKey = createIdempotencyKey('child');
-  }
-
-  /**
-   * 内部重置子分支浮层（不保留未同步草稿）
-   */
-  function closeChildDrawer(force = false): void {
-    if (!force && childDrawer.value.status === 'preparing') return;
-    const timerKey = 'child:active';
-    const existingTimer = draftDebounceTimers.get(timerKey);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      draftDebounceTimers.delete(timerKey);
-    }
-    clearPollTimer();
-    childDrawer.value = createEmptyDrawer();
-  }
-
-  /**
-   * 关闭按钮 / Esc / 取消 / 丢弃草稿：停止待保存操作、取消全部上传、DELETE 清理草稿
-   */
-  async function cancelChildDrawerDraft(): Promise<boolean> {
-    const drawer = childDrawer.value;
-    if (drawer.status === 'preparing') return false;
-
-    const timerKey = 'child:active';
-    const existingTimer = draftDebounceTimers.get(timerKey);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      draftDebounceTimers.delete(timerKey);
-    }
-
-    for (const up of drawer.uploads) {
-      cancelledUploadIds.add(up.uploadId);
-      const ctrl = uploadAbortControllers.get(up.uploadId);
-      if (ctrl) {
-        ctrl.abort();
-        uploadAbortControllers.delete(up.uploadId);
-      }
-      uploadFileHandles.delete(up.uploadId);
-    }
-
-    let draftId = drawer.draftId;
-    let draftRevision = drawer.draftRevision;
-    const parentId = drawer.parentBranchId;
-
-    // 若草稿创建请求恰在途，等待其完成后一并清理，避免遗留孤立草稿
-    if (!draftId && parentId && drawer.anchor) {
-      const pendingCreate = draftCreatePromises.get(
-        `c:${buildChildDraftScopeKey(parentId, drawer.anchor)}`,
-      );
-      if (pendingCreate) {
-        try {
-          const created = await pendingCreate;
-          if (created) {
-            draftId = created.draft_id;
-            draftRevision = created.draft_revision;
-          }
-        } catch {
-          // 创建失败则无需服务端删除
-        }
-      }
-    }
-
-    if (draftId && parentId) {
-      try {
-        await getApiClient().deleteDraft(draftId, draftRevision);
-        removeChildDraftSummary(parentId, draftId);
-      } catch (err) {
-        if (err instanceof ApiError && err.code === 'DRAFT_CONFLICT') {
-          try {
-            const fresh = await getApiClient().getDraft(draftId);
-            await getApiClient().deleteDraft(draftId, fresh.draft_revision);
-            removeChildDraftSummary(parentId, draftId);
-          } catch (inner) {
-            if (!(inner instanceof ApiError && inner.status === 404)) {
-              childDrawer.value.syncError =
-                inner instanceof Error ? inner.message : '清理子分支草稿失败，请重试。';
-              return false;
-            }
-            removeChildDraftSummary(parentId, draftId);
-          }
-        } else if (!(err instanceof ApiError && err.status === 404)) {
-          childDrawer.value.syncError =
-            err instanceof Error ? err.message : '清理子分支草稿失败，请重试。';
-          return false;
-        } else {
-          removeChildDraftSummary(parentId, draftId);
-        }
-      }
-    }
-
-    clearPollTimer();
-    childDrawer.value = createEmptyDrawer();
-    return true;
-  }
-
-  async function discardSavedChildDraft(parentBranchId: string, draft: DraftRecord): Promise<void> {
-    try {
-      await getApiClient().deleteDraft(draft.draft_id, draft.draft_revision);
-      removeChildDraftSummary(parentBranchId, draft.draft_id);
-      if (childDrawer.value.draftId === draft.draft_id) {
-        clearPollTimer();
-        childDrawer.value = createEmptyDrawer();
-      }
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'DRAFT_CONFLICT') {
-        const fresh = await getApiClient().getDraft(draft.draft_id);
-        await getApiClient().deleteDraft(draft.draft_id, fresh.draft_revision);
-        removeChildDraftSummary(parentBranchId, draft.draft_id);
-        return;
-      }
-      if (err instanceof ApiError && err.status === 404) {
-        removeChildDraftSummary(parentBranchId, draft.draft_id);
-        return;
-      }
-      throw err;
-    }
-  }
-
-  function clearPollTimer(): void {
-    if (pollTimer) {
-      clearTimeout(pollTimer);
-      pollTimer = null;
-    }
-  }
-
-  function pollChildPreparingRequest(): Promise<{
-    treeId: string;
-    branchId: string;
-    runId: string | null;
-  } | null> {
-    const treeStore = useTreeStore();
-    const runStore = useRunStore();
-    const parentId = childDrawer.value.parentBranchId;
-    const parentBranch = parentId ? branchesById.value[parentId] : null;
-    const treeId = parentBranch?.tree_id ?? treeStore.currentTreeId;
-
-    return new Promise((resolve) => {
-      const poll = async () => {
-        const reqId = childDrawer.value.requestId;
-        if (!reqId) {
-          resolve(null);
-          return;
-        }
-        try {
-          const statusRes = await getApiClient().getRequest(reqId);
-          if (childDrawer.value.requestId !== reqId) {
-            resolve(null);
-            return;
-          }
-          childDrawer.value.compression = statusRes.compression;
-          if (statusRes.status === 'preparing') {
-            childDrawer.value.stageMessage = statusRes.stage_message || '正在整理上下文并创建分支…';
-            pollTimer = setTimeout(poll, 220);
-            return;
-          }
-          if (statusRes.status === 'ready' && statusRes.branch_id) {
-            const targetTreeId = statusRes.tree_id ?? treeId ?? '';
-            if (targetTreeId) {
-              await treeStore.loadTree(targetTreeId);
-            }
-            if (parentId) {
-              if (childDrawer.value.draftId) {
-                removeChildDraftSummary(parentId, childDrawer.value.draftId);
-              }
-              await refreshBranchIfLoaded(parentId);
-            }
-            if (statusRes.run_id) {
-              await runStore.registerNewRun(statusRes.run_id).catch(() => undefined);
-            }
-            const result = {
-              treeId: targetTreeId,
-              branchId: statusRes.branch_id,
-              runId: statusRes.run_id ?? null,
-            };
-            for (const up of childDrawer.value.uploads) {
-              uploadFileHandles.delete(up.uploadId);
-            }
-            closeChildDrawer(true);
-            resolve(result);
-            return;
-          }
-          // failed：解冻保留草稿与附件，刷新服务端解锁后的 draft_revision
-          childDrawer.value.status = 'failed';
-          childDrawer.value.requestId = null;
-          childDrawer.value.stageMessage = '';
-          childDrawer.value.error = statusRes.error ?? {
-            code: 'SUMMARY_FAILED',
-            message: '分支准备失败，已保留草稿，可重试。',
-            retryable: true,
-          };
-          childDrawer.value.idempotencyKey = createIdempotencyKey('child');
-          if (childDrawer.value.draftId) {
-            const fresh = await getApiClient()
-              .getDraft(childDrawer.value.draftId)
-              .catch(() => null);
-            if (fresh) {
-              applyServerDraftToChildDrawer(fresh, true);
-              if (parentId) upsertChildDraftSummary(parentId, fresh);
-            }
-          }
-          if (statusRes.error?.code === 'HISTORICAL_VERSION_READ_ONLY' && parentId) {
-            await loadBranch(parentId, {
-              silent: true,
-              setCurrent: parentId === currentBranchId.value,
-            });
-          }
-          resolve(null);
-        } catch (err) {
-          childDrawer.value.status = 'failed';
-          childDrawer.value.stageMessage = '';
-          childDrawer.value.error =
-            err instanceof ApiError
-              ? err.toPayload()
-              : {
-                  code: 'NETWORK_ERROR',
-                  message: '查询准备进度失败，可点击重试继续确认。',
-                  retryable: true,
-                };
-          resolve(null);
-        }
-      };
-      pollTimer = setTimeout(poll, 160);
-    });
-  }
-
-  async function submitChildDrawer(): Promise<{
-    treeId: string;
-    branchId: string;
-    runId: string | null;
-  } | null> {
-    const drawer = childDrawer.value;
-    if (drawer.status === 'preparing' || drawer.isStale) return null;
-    if (!drawer.parentBranchId || !drawer.anchor) return null;
-    const question = drawer.question.trim();
-    if (!question) return null;
-
-    const treeStore = useTreeStore();
-    const parentBranch = branchesById.value[drawer.parentBranchId];
-    const treeId = parentBranch?.tree_id ?? treeStore.currentTreeId;
-    const revision =
-      (treeId ? treeStore.treeDetailsById[treeId]?.revision : null) ?? parentBranch?.revision ?? 1;
-
-    // 提交前先同步子草稿并核对最终 draft_revision 与就绪附件
-    let draftPayload:
-      | {
-          draft_id: string;
-          draft_revision: number;
-          attachment_ids: string[];
-          focus_attachment_ids: string[];
-        }
-      | undefined;
-
-    if (drawer.draftId || drawer.uploads.length > 0 || drawer.focusAttachmentIds.length > 0) {
-      await flushChildDraftSync();
-      if (childDrawer.value.draftId) {
-        try {
-          const fresh = await getApiClient().getDraft(childDrawer.value.draftId);
-          applyServerDraftToChildDrawer(fresh, false);
-          if (childDrawer.value.uploads.some((u) => u.state !== 'ready')) {
-            throw new ApiError(409, {
-              code: 'ATTACHMENT_NOT_READY',
-              message: '仍有附件未就绪或上传失败，请等待完成或先处理后再创建分支。',
-              retryable: false,
-            });
-          }
-          const readyIds = childDrawer.value.uploads
-            .map((u) => u.attachment?.attachment_id)
-            .filter((id): id is string => Boolean(id));
-          draftPayload = {
-            draft_id: childDrawer.value.draftId,
-            draft_revision: childDrawer.value.draftRevision,
-            attachment_ids: readyIds,
-            focus_attachment_ids: [...childDrawer.value.focusAttachmentIds],
-          };
-        } catch (err) {
-          childDrawer.value.status = 'failed';
-          childDrawer.value.error =
-            err instanceof ApiError
-              ? err.toPayload()
-              : {
-                  code: 'UNKNOWN_ERROR',
-                  message: err instanceof Error ? err.message : '核对子草稿失败。',
-                  retryable: true,
-                };
-          return null;
-        }
-      }
-    }
-
-    if (!childDrawer.value.idempotencyKey) {
-      childDrawer.value.idempotencyKey = createIdempotencyKey('child');
-    }
-
-    childDrawer.value.error = null;
-    childDrawer.value.status = 'preparing';
-    childDrawer.value.stageMessage = '正在整理上下文并创建分支…';
-
-    try {
-      const accepted = await getApiClient().createChildBranch(
-        childDrawer.value.parentBranchId!,
-        {
-          revision,
-          harness_id: childDrawer.value.harnessId,
-          title: childDrawer.value.title.trim(),
-          anchor: childDrawer.value.anchor!,
-          question,
-          model: childDrawer.value.model,
-          effort: childDrawer.value.effort,
-          response_verbosity: childDrawer.value.responseVerbosity,
-          ...(draftPayload ?? {}),
-        },
-        childDrawer.value.idempotencyKey,
-      );
-      childDrawer.value.requestId = accepted.request_id;
-    } catch (err) {
-      childDrawer.value.status = 'failed';
-      childDrawer.value.stageMessage = '';
-      if (err instanceof ApiError) {
-        refreshOnDenied(err);
-        childDrawer.value.error = err.toPayload();
-        if (err.code === 'REVISION_CONFLICT' && treeId) {
-          await treeStore.loadTree(treeId);
-          childDrawer.value.idempotencyKey = createIdempotencyKey('child');
-        } else if (
-          (err.code === 'DRAFT_CONFLICT' ||
-            err.code === 'DRAFT_LOCKED' ||
-            err.code === 'ATTACHMENT_NOT_READY') &&
-          childDrawer.value.draftId
-        ) {
-          const fresh = await getApiClient().getDraft(childDrawer.value.draftId).catch(() => null);
-          if (fresh) applyServerDraftToChildDrawer(fresh, true);
-        } else if (err.code === 'HISTORICAL_VERSION_READ_ONLY' && childDrawer.value.parentBranchId) {
-          await loadBranch(childDrawer.value.parentBranchId, {
-            silent: true,
-            setCurrent: childDrawer.value.parentBranchId === currentBranchId.value,
-          });
-        } else if (needsModelRecovery(err.code)) {
-          modelRecoveryBanner.value = {
-            branchId: childDrawer.value.parentBranchId!,
-            code: err.code,
-            message: err.message,
-            source: 'drawer',
-          };
-        }
-      } else {
-        childDrawer.value.error = {
-          code: 'UNKNOWN_ERROR',
-          message: '创建子分支请求失败，请重试。',
-          retryable: true,
-        };
-      }
-      return null;
-    }
-
-    return pollChildPreparingRequest();
-  }
-
   function removeDeletedBranches(branchIds: string[]): void {
     const deletedSet = new Set(branchIds);
+    children.removeParents(deletedSet);
     for (const id of branchIds) {
       scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);
       nextSnapshot(id);
@@ -2453,16 +1570,12 @@ export const useBranchStore = defineStore('branch', () => {
       delete draftByBranch.value[id];
       delete questionDraftsByBranch.value[id];
       delete questionVerbosityByBranch.value[id];
-      delete childDraftsByParent.value[id];
       delete scrollTopByBranch.value[id];
       delete historicalViewByBranch.value[id];
       delete branchActionError.value[id];
       invalidateMaterialsForBranch(id);
       if (secondaryBranchId.value === id) {
         secondaryBranchId.value = null;
-      }
-      if (childDrawer.value.parentBranchId === id) {
-        closeChildDrawer(true);
       }
     }
     if (activeAttachmentPreview.value && deletedSet.has(activeAttachmentPreview.value.branchId)) {
@@ -2475,7 +1588,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function resetAll(): void {
-    clearPollTimer();
+    children.removeParents();
     for (const ctrl of uploadAbortControllers.values()) {
       ctrl.abort();
     }
@@ -2501,7 +1614,6 @@ export const useBranchStore = defineStore('branch', () => {
     draftByBranch.value = {};
     questionDraftsByBranch.value = {};
     questionVerbosityByBranch.value = {};
-    childDraftsByParent.value = {};
     materialsByKey.value = {};
     materialsLoadingByKey.value = {};
     materialsReqSeq.clear();
@@ -2514,7 +1626,6 @@ export const useBranchStore = defineStore('branch', () => {
     jumpHighlightTarget.value = null;
     degradedAnchorNotice.value = null;
     activeSelection.value = null;
-    childDrawer.value = createEmptyDrawer();
     modelRecoveryBanner.value = null;
     branchActionError.value = {};
   }
@@ -2530,7 +1641,6 @@ export const useBranchStore = defineStore('branch', () => {
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,
-    childDraftsByParent,
     materialsByKey,
     materialsLoadingByKey,
     activeComposerPane,
@@ -2542,7 +1652,7 @@ export const useBranchStore = defineStore('branch', () => {
     jumpHighlightTarget,
     degradedAnchorNotice,
     activeSelection,
-    childDrawer,
+    ...children.api,
     modelRecoveryBanner,
     branchActionError,
     currentBranch,
@@ -2558,7 +1668,6 @@ export const useBranchStore = defineStore('branch', () => {
     getQuestionDraft,
     getQuestionVerbosity,
     setQuestionVerbosity,
-    getChildDraftsForParent,
     getDraft,
     setDraft,
     setScrollTop,
@@ -2588,7 +1697,6 @@ export const useBranchStore = defineStore('branch', () => {
     invalidateMaterialsForBranch,
     loadBranchDrafts,
     flushQuestionDraftSync,
-    flushChildDraftSync,
     enqueueQuestionFiles,
     removeQuestionUpload,
     retryQuestionUpload,
@@ -2597,8 +1705,6 @@ export const useBranchStore = defineStore('branch', () => {
     enqueueChildFiles,
     removeChildUpload,
     retryChildUpload,
-    toggleChildFocusAttachment,
-    addChildFocusAttachment,
     loadBranch,
     refreshBranchIfLoaded,
     openVersionView,
@@ -2606,19 +1712,9 @@ export const useBranchStore = defineStore('branch', () => {
     combo,
     saveCombo,
     canChooseHarness,
-    cancelPreparation,
     submitQuestion,
     regenerateTurn,
     retryRun,
-    openChildDrawer,
-    openChildDrawerFromSavedDraft,
-    updateChildDrawerField,
-    setChildDrawerHarness,
-    setChildDrawerVerbosity,
-    closeChildDrawer,
-    cancelChildDrawerDraft,
-    discardSavedChildDraft,
-    submitChildDrawer,
     removeDeletedBranches,
     resetAll,
   };

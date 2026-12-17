@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowDown, Sparkles } from 'lucide-vue-next';
+import ConversationWelcome from './ConversationWelcome.vue';
+import { ArrowDown } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore, useRunStore } from '@/stores';
 import type { JumpHighlightTarget } from '@/stores/branch';
@@ -269,19 +270,7 @@ onBeforeUnmount(() => observer?.disconnect());
 
         <!-- 2. 当前续问路径视图 -->
         <template v-else>
-          <div
-            v-if="branch.turns.length === 0"
-            class="flex flex-col items-center justify-center rounded-[var(--radius-xl)] border border-dashed border-[var(--border-default)] bg-[var(--bg-surface)]/60 px-6 py-12 text-center"
-          >
-            <div
-              class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
-            >
-              <Sparkles :size="20" :stroke-width="1.75" />
-            </div>
-            <h2 class="text-base font-semibold text-[var(--text-primary)]">
-              {{ branch.title === '新建会话' ? '想聊点什么？' : `开始探索「${branch.title}」` }}
-            </h2>
-          </div>
+          <ConversationWelcome v-if="!branch.turns.length" :title="branch.title" />
 
           <MessageBubble
             v-for="(turn, idx) in branch.turns"

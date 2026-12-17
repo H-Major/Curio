@@ -703,6 +703,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             raise Fault("UNSUPPORTED_FILE_TYPE", 415)
         return list(files_cap.get("extensions") or [])
 
+    @router.get("/trees/{id}/child-drafts", response_model=list[c.ChildDraftSummary])
+    async def list_child_drafts(id: str):
+        return await db.read(drafts.list_child_drafts, id)
+
     @router.get("/branches/{id}/drafts", response_model=list[c.DraftRecord])
     async def list_drafts(id: str):
         return await db.read(drafts.list_branch_drafts, id)

@@ -1,3 +1,4 @@
+import { openChild } from '../openChild';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { nextTick } from 'vue';
@@ -16,7 +17,7 @@ import SettingsModal from '@/components/modals/SettingsModal.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
-import ChildBranchDrawer from '@/components/workspace/ChildBranchDrawer.vue';
+import ChildPane from '@/components/workspace/ChildPane.vue';
 import Composer from '@/components/workspace/Composer.vue';
 import ContextRemainingBadge from '@/components/workspace/ContextRemainingBadge.vue';
 import MessageBubble from '@/components/workspace/MessageBubble.vue';
@@ -471,39 +472,26 @@ describe('UI design spec self-check compliance', () => {
     }
   });
 
-  it('ChildBranchDrawer freezes inputs and blocks Escape close during preparing state', async () => {
-    const branchStore = useBranchStore();
-    branchStore.openChildDrawer('b-root', {
-      message_version_id: 'v1',
-      start_offset: 0,
-      end_offset: 5,
-      exact_text: '尾调用优化',
-      prefix: '',
-      suffix: '',
-      normalization_version: 1,
-    });
-    branchStore.childDrawer.status = 'preparing';
-    branchStore.childDrawer.stageMessage = '正在整理上下文并创建分支…';
-
-    const wrapper = mount(ChildBranchDrawer, {
-      global: {
-        stubs: {
-          Teleport: true,
-        },
-      },
-    });
-
-    expect(wrapper.find('[data-testid="drawer-preparing-banner"]').exists()).toBe(true);
-    const textarea = wrapper.find('textarea');
-    expect(textarea.attributes('disabled')).toBeDefined();
-
-    expect(wrapper.get('[data-testid="harness-picker-trigger"]').attributes('disabled')).toBeDefined();
-
-    // Esc 在 preparing 期间不可关闭抽屉
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(branchStore.childDrawer.open).toBe(true);
-
-    wrapper.unmount();
+  it('首问准备期间冻结输入和 Harness，Esc 不丢弃问题', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const session = await openChild('b-root', { kind: 'answer', message_version_id: 'v1' });
+      session.status = 'preparing';
+      session.stageMessage = '正在整理上下文并创建分支…';
+      const wrapper = mount(ChildPane, { props: { session, dual: false } });
+      expect(wrapper.text()).toContain(session.stageMessage);
+      expect(wrapper.get('textarea').attributes('disabled')).toBeDefined();
+      expect(
+        wrapper.get('[data-testid="harness-picker-trigger"]').attributes('disabled'),
+      ).toBeDefined();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(useBranchStore().childSession).toBe(session);
+      wrapper.unmount();
+    } finally {
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    }
   });
 
   it('ApprovalCard disables decision buttons when approval expires', () => {
@@ -1493,67 +1481,37 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(centered.left).toBe(Math.round((1280 - 392) / 2));
   });
 
-  it('ChildBranchDrawer floats near selection with "提问" label and smart outside-click dismissal', async () => {
-    const branchStore = useBranchStore();
-    const outside = document.createElement('div');
-    document.body.appendChild(outside);
-
-    branchStore.openChildDrawer(
-      'b-root',
-      {
+  it('单层首问复用展开态，引用不预填，失焦和 Esc 不关闭', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest({ api: mock.api, ws: mock.ws });
+    try {
+      const session = await openChild('b-root', {
         message_version_id: 'v1',
         start_offset: 0,
-        end_offset: 5,
-        exact_text: '尾调用优化',
+        end_offset: 2,
+        exact_text: '递归',
         prefix: '',
         suffix: '',
         normalization_version: 1,
-      },
-      { top: 180, left: 420, width: 100, height: 22 },
-    );
-
-    const wrapper = mount(ChildBranchDrawer, {
-      attachTo: outside,
-    });
-    await flushPromises();
-    await new Promise((r) => setTimeout(r, 10));
-
-    const popover = document.body.querySelector('[data-testid="child-branch-popover"]') as HTMLElement;
-    expect(popover).not.toBeNull();
-    // 不再渲染侧栏 <aside>
-    expect(document.body.querySelector('aside')).toBeNull();
-    // 标签文案已改为「提问」「标题」，不再出现「首个问题」「子分支标题」与底部快捷键提示
-    const labelEls = Array.from(popover.querySelectorAll('label'));
-    const labels = labelEls.map((el) => el.textContent?.trim());
-    expect(labels).toContain('提问');
-    expect(labels).toContain('标题');
-    expect(labels).not.toContain('子分支标题');
-    expect(popover.textContent).not.toContain('首个问题');
-    expect(popover.textContent).not.toContain('Ctrl/Cmd + Enter 快速提交');
-    // 「提问」标签亮色主题强调，提问输入框带浅主题色轮廓
-    const questionLabel = labelEls.find((el) => el.textContent?.trim() === '提问')!;
-    expect(questionLabel.className).toContain('text-[var(--accent-primary)]');
-    const questionTextarea = popover.querySelector('textarea')!;
-    expect(questionTextarea.className).toContain('border-[var(--accent-primary)]/40');
-    // 根据划词坐标定位在选区附近
-    expect(Number.parseInt(popover.style.top, 10)).toBeGreaterThan(180);
-
-    // 输入草稿后点击外部不误关（方便对照/复制正文）
-    branchStore.updateChildDrawerField({ question: '为什么需要尾调用优化？' });
-    await flushPromises();
-    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await flushPromises();
-    expect(branchStore.childDrawer.open).toBe(true);
-
-    // 清空草稿后点击外部自动关闭
-    branchStore.updateChildDrawerField({ question: '' });
-    await flushPromises();
-    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await flushPromises();
-    expect(branchStore.childDrawer.open).toBe(false);
-
-    wrapper.unmount();
-    outside.remove();
+      });
+      const wrapper = mount(ChildPane, { props: { session, dual: false } });
+      expect(wrapper.text()).toContain('想聊点什么？');
+      expect(wrapper.find('[data-testid="source-quote-trigger"]').exists()).toBe(true);
+      expect(wrapper.find('input[type="text"]').exists()).toBe(false);
+      const input = wrapper.get('textarea');
+      expect(input.element.value).toBe('');
+      await input.trigger('keydown', { key: 'Escape' });
+      await input.trigger('blur');
+      expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe(
+        'true',
+      );
+      expect(useBranchStore().childSession).toBe(session);
+      expect(Object.keys(mock.state.drafts)).toHaveLength(0);
+      wrapper.unmount();
+    } finally {
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    }
   });
 
   it('MessageBubble shows 生成中 badge without waiting-first-chunk text while streaming empty response', async () => {
@@ -1595,7 +1553,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     wrapper.unmount();
   });
 
-  it('Composer omits resume-child-drafts button and closing ChildBranchDrawer discards child draft', async () => {
+  it('侧栏找回首问，普通输入框独立，显式丢弃只删除这份首问', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest({ api: mock.api, ws: mock.ws });
     try {
@@ -1611,34 +1569,6 @@ describe('sidebar minimum width and floating tooltip', () => {
       const turn0 = branchStore.branchesById[rootId].turns[0];
       const ver = turn0.answer_versions.find((v) => v.id === turn0.active_answer_version_id)!;
 
-      // 即使 store 中存在历史遗留子草稿数据，Composer 也不显示「恢复子分支草稿」入口
-      branchStore.childDraftsByParent[rootId] = [
-        {
-          draft_id: 'cd-legacy-1',
-          branch_id: rootId,
-          kind: 'child',
-          anchor: {
-            message_version_id: ver.id,
-            start_offset: 0,
-            end_offset: 4,
-            exact_text: '尾调用',
-            prefix: '',
-            suffix: '',
-            normalization_version: 1,
-          },
-          title: '',
-          question: '遗留草稿',
-          model: null,
-          effort: null,
-          focus_attachment_ids: [],
-          uploads: [],
-          draft_revision: 1,
-          updated_at: '2026-12-14T00:00:00.000Z',
-          preparing_request_id: null,
-          is_stale: false,
-        },
-      ];
-
       const composerWrapper = mount(Composer, {
         props: { branchId: rootId },
       });
@@ -1652,33 +1582,14 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(composerWrapper.text()).not.toContain('恢复子分支草稿');
       composerWrapper.unmount();
 
-      // 打开划词子分支浮层，输入并同步草稿后点击关闭按钮（×），草稿应立即清理不保留
-      branchStore.childDraftsByParent[rootId] = [];
-      branchStore.openChildDrawer(
-        rootId,
-        {
-          message_version_id: ver.id,
-          start_offset: 0,
-          end_offset: 4,
-          exact_text: ver.normalized_text.slice(0, 4),
-          prefix: '',
-          suffix: '',
-          normalization_version: 1,
-        },
-        { top: 180, left: 420, width: 100, height: 22 },
-      );
-      const drawerWrapper = mount(ChildBranchDrawer, {
-        global: { stubs: { Teleport: true } },
-      });
-      branchStore.updateChildDrawerField({ question: '关闭即不保留' });
+      const session = await openChild(rootId, { kind: 'answer', message_version_id: ver.id });
+      branchStore.updateChild({ question: '保留到显式丢弃' });
       await branchStore.flushChildDraftSync();
-      expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(1);
-
-      await drawerWrapper.get('[data-testid="child-popover-close"]').trigger('click');
-      await flushPromises();
-      expect(branchStore.childDrawer.open).toBe(false);
-      expect(branchStore.getChildDraftsForParent(rootId)).toHaveLength(0);
-      drawerWrapper.unmount();
+      branchStore.activateChild(null);
+      expect(branchStore.childRows(rootId, trees[0].id)).toHaveLength(1);
+      branchStore.activateChild(session);
+      expect(await branchStore.discardChild()).toBe(true);
+      expect(branchStore.childRows(rootId, trees[0].id)).toHaveLength(0);
     } finally {
       mock.clearAllTimers();
       setTransportForTest(null);
@@ -1775,7 +1686,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     }
   });
 
-  it('allows choosing response_verbosity in Composer, ChildBranchDrawer, and MessageBubble regenerate menu', async () => {
+  it('allows choosing response_verbosity in Composer, ChildPane, and MessageBubble regenerate menu', async () => {
     const mock = new MockCurioServer({ persist: false, chunkIntervalMs: 5, prepareDelayMs: 10 });
     setTransportForTest({ api: mock.api, ws: mock.ws });
     try {
@@ -1818,24 +1729,21 @@ describe('sidebar minimum width and floating tooltip', () => {
       // 2. 划词新建子分支时选择回答详略度「详尽」
       const turn0 = branchStore.branchesById[rootId].turns[0];
       const ver0 = turn0.answer_versions[0];
-      branchStore.openChildDrawer(
-        rootId,
-        {
-          message_version_id: ver0.id,
-          start_offset: 0,
-          end_offset: 2,
-          exact_text: ver0.normalized_text.slice(0, 2),
-          prefix: '',
-          suffix: '',
-          normalization_version: 1,
-        },
-        { top: 180, left: 420, width: 100, height: 22 },
-      );
-      const childDrawerWrapper = mount(ChildBranchDrawer, {
+      await openChild(rootId, {
+        message_version_id: ver0.id,
+        start_offset: 0,
+        end_offset: 2,
+        exact_text: ver0.normalized_text.slice(0, 2),
+        prefix: '',
+        suffix: '',
+        normalization_version: 1,
+      });
+      const childPaneWrapper = mount(ChildPane, {
+        props: { session: branchStore.childSession!, dual: false },
         global: { stubs: { Teleport: true } },
       });
       await flushPromises();
-      const childOptionsRow = childDrawerWrapper.get('[data-testid="child-branch-options-row"]');
+      const childOptionsRow = childPaneWrapper.get('[data-testid="composer-box"]');
       const childOptionTriggers = childOptionsRow
         .findAll('[data-testid$="-picker-trigger"]')
         .map((el) => el.attributes('data-testid'));
@@ -1850,26 +1758,26 @@ describe('sidebar minimum width and floating tooltip', () => {
       await childOptionsRow.get('[data-testid="model-picker-trigger"]').trigger('click');
       const harness = childOptionsRow.get('[data-testid="harness-picker-trigger"]');
       expect(harness.text()).toBe('Codex');
-      const key = branchStore.childDrawer.idempotencyKey;
+      const key = branchStore.childSession!.idempotencyKey;
       await harness.trigger('click');
       const options = childOptionsRow.findAll('[role="menuitemradio"]');
       expect(options.map((opt) => opt.text())).toEqual(['Codex']);
       expect(options[0].attributes('aria-checked')).toBe('true');
       await options[0].trigger('click');
       expect(harness.attributes('aria-expanded')).toBe('false');
-      expect(branchStore.childDrawer.idempotencyKey).toBe(key);
-      expect(branchStore.childDrawer.model).toBe('gpt-6-luna');
-      expect(branchStore.childDrawer.effort).toBe('low');
+      expect(branchStore.childSession!.idempotencyKey).toBe(key);
+      expect(branchStore.childSession!.model).toBe('gpt-6-luna');
+      expect(branchStore.childSession!.effort).toBe('low');
       const createChild = vi.spyOn(mock.api, 'createChildBranch');
-      await childDrawerWrapper.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
-      await childDrawerWrapper.get('[data-testid="verbosity-option-detailed"]').trigger('click');
-      expect(branchStore.childDrawer.responseVerbosity).toBe('detailed');
-      branchStore.updateChildDrawerField({ question: '新建分支详尽追问' });
-      const created = await branchStore.submitChildDrawer();
+      await childPaneWrapper.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+      await childPaneWrapper.get('[data-testid="verbosity-option-detailed"]').trigger('click');
+      expect(branchStore.childSession!.responseVerbosity).toBe('detailed');
+      branchStore.updateChild({ question: '新建分支详尽追问' });
+      const created = await branchStore.submitChild();
       expect(created?.runId).toBeTruthy();
       expect(createChild.mock.calls[0][1].harness_id).toBe('codex');
       expect(mock.runVerbosityById[created!.runId!]).toBe('detailed');
-      childDrawerWrapper.unmount();
+      childPaneWrapper.unmount();
 
       // 3. 重新回答配置菜单中选择回答详略度「简洁」并触发 regenerate 事件
       const bubble = mount(MessageBubble, {

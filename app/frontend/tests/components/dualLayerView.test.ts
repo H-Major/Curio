@@ -1,3 +1,4 @@
+import App from '@/App.vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -126,25 +127,7 @@ describe('single and dual-layer workspace view', () => {
     });
     await router.isReady();
 
-    const wrapper = mount(BranchWorkspaceView, {
-      props: {
-        treeId: treeDetail.id,
-        branchId: childBranch.id,
-      },
-      global: {
-        plugins: [router],
-        stubs: {
-          Teleport: { template: '<div><slot /></div>' },
-        },
-        provide: {
-          workspaceActions: {
-            isMobile: ref(false),
-            isSidebarCollapsed: ref(false),
-            openSidebar: () => undefined,
-          },
-        },
-      },
-    });
+    const wrapper = mount(App, { global: { plugins: [router], stubs: { Teleport: true } } });
 
     await waitFor(() => Boolean(branchStore.branchesById[childBranch.id]));
     expect(wrapper.find('[data-testid="branch-pane-single"]').exists()).toBe(true);
@@ -243,29 +226,20 @@ describe('single and dual-layer workspace view', () => {
     await createTrigger!.trigger('click');
     await flushPromises();
 
-    expect(branchStore.childDrawer.open).toBe(true);
-    expect(branchStore.childDrawer.parentBranchId).toBe(rootBranch.id);
-
-    branchStore.updateChildDrawerField({
-      title: '左侧划词新分支',
-      question: '请详细解释这个概念',
-    });
-    await flushPromises();
-
-    const submitChildBtn = wrapper
-      .findAll('button')
-      .find((btn) => btn.text().includes('创建并提问'));
-    expect(submitChildBtn).toBeDefined();
-    await submitChildBtn!.trigger('click');
-
+    expect(branchStore.childSession?.parentBranchId).toBe(rootBranch.id);
+    const pane = wrapper.get('[data-testid="child-pane"]');
+    expect(pane.find('[data-testid="source-quote-trigger"]').exists()).toBe(true);
+    await pane.get('textarea').setValue('请详细解释这个概念');
+    await pane.get('[data-testid="composer-send-button"]').trigger('click');
     await waitFor(
       () =>
-        typeof router.currentRoute.value.params.branchId === 'string' &&
-        router.currentRoute.value.params.branchId !== childBranch.id,
+        !!router.currentRoute.value.params.branchId &&
+        !router.currentRoute.value.query.draft &&
+        ![rootBranch.id, childBranch.id].includes(
+          String(router.currentRoute.value.params.branchId),
+        ),
     );
-
     const createdBranchId = String(router.currentRoute.value.params.branchId);
-    await wrapper.setProps({ branchId: createdBranchId });
     await waitFor(() => Boolean(branchStore.branchesById[createdBranchId]));
 
     expect(wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id')).toBe(

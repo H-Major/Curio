@@ -30,6 +30,9 @@ import CompressionProgress from './CompressionProgress.vue';
 import UsageBar from './UsageBar.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
+import { needsModelRecovery } from '@/stores/branch';
+import type { ChildSession } from '@/composables/useChildDrafts';
+import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
 import type { Attachment } from '@/types/api';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
@@ -38,10 +41,12 @@ import VerbosityPicker from './VerbosityPicker.vue';
 const props = withDefaults(
   defineProps<{
     branchId: string;
+    child?: ChildSession;
     compact?: boolean;
     paneRole?: 'primary' | 'parent';
   }>(),
   {
+    child: undefined,
     compact: false,
     paneRole: 'primary',
   },
@@ -66,23 +71,53 @@ const composerBoxRef = ref<HTMLElement | null>(null);
 const textareaRef = ref<InstanceType<typeof Textarea> | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
-const draftSlot = computed(() => branchStore.getQuestionDraft(props.branchId));
-
-const draft = computed({
-  get: () => branchStore.getDraft(props.branchId),
-  set: (val: string) => branchStore.setDraft(props.branchId, val),
+const draftSlot = computed(() => props.child ?? branchStore.getQuestionDraft(props.branchId));
+const frozen = computed(
+  () =>
+    !!props.child &&
+    (props.child.status === 'preparing' ||
+      props.child.status === 'discarding' ||
+      props.child.isStale ||
+      !!props.child.requestId),
+);
+const verbosity = computed({
+  get: () => props.child?.responseVerbosity ?? branchStore.getQuestionVerbosity(props.branchId),
+  set: (v) =>
+    props.child
+      ? branchStore.setChildVerbosity(v)
+      : branchStore.setQuestionVerbosity(props.branchId, v),
 });
 
-const currentMaterialsResp = computed(() => branchStore.getCachedMaterials(props.branchId));
+const draft = computed({
+  get: () => props.child?.question ?? branchStore.getDraft(props.branchId),
+  set: (val: string) =>
+    props.child
+      ? branchStore.updateChild({ question: val })
+      : branchStore.setDraft(props.branchId, val),
+});
+
+const currentMaterialsResp = computed(() => {
+  if (!props.child) return branchStore.getCachedMaterials(props.branchId);
+  return (
+    branchStore.getCachedMaterials(props.branchId, branchStore.childMaterialsQuery) ??
+    branchStore.getCachedMaterials(props.branchId, {
+      fork_version_id: props.child.anchor.message_version_id,
+    })
+  );
+});
 const availableMaterialsCount = computed(() => currentMaterialsResp.value?.available_count ?? 0);
 const inheritedMaterials = computed(() => currentMaterialsResp.value?.items ?? []);
 
-const activeRun = computed(() => runStore.getActiveRunForBranch(props.branchId));
+const activeRun = computed(() =>
+  props.child ? null : runStore.getActiveRunForBranch(props.branchId),
+);
 const pendingApproval = computed(() => activeRun.value?.pending_approval ?? null);
-const branchError = computed(() => branchStore.branchActionError[props.branchId] ?? null);
+const branchError = computed(() =>
+  props.child ? props.child.error : (branchStore.branchActionError[props.branchId] ?? null),
+);
 
-const saved = computed(() => branchStore.combo(props.branchId));
-const firstQuestion = computed(() => branchStore.canChooseHarness(props.branchId));
+const saved = computed(() => props.child ?? branchStore.combo(props.branchId));
+const firstQuestion = computed(() => !!props.child || branchStore.canChooseHarness(props.branchId));
 const openConnection = inject(openConnectionKey, null);
 const local = localClient();
 const showSetup = computed(() => settingsStore.isInitialized && firstQuestion.value &&
@@ -140,7 +175,8 @@ async function selectHarness(id: string) {
   const branchId = props.branchId;
   saving.value = true;
   try {
-    await branchStore.saveCombo(branchId, model, effort, id);
+    if (props.child) branchStore.setChildHarness(id);
+    else await branchStore.saveCombo(branchId, model, effort, id);
     if (branchId === props.branchId) pendingModel.value = null;
   } catch (err) {
     await branchStore.refreshBranchIfLoaded(branchId);
@@ -159,7 +195,9 @@ async function selectCombo(model: string | null, effort: string | null) {
   }
   saving.value = true;
   try {
-    await branchStore.saveCombo(props.branchId, model, cap.supports_effort ? effort : null);
+    if (props.child)
+      branchStore.updateChild({ model, effort: cap.supports_effort ? effort : null });
+    else await branchStore.saveCombo(props.branchId, model, cap.supports_effort ? effort : null);
     pendingModel.value = null;
     if (needsConfirmation.value)
       await settingsStore.patchGlobalSettings({ first_use_confirmed: true });
@@ -198,6 +236,7 @@ const isExpanded = computed(() => {
 const showModelRecovery = computed(() => {
   if (showSetup.value || repairTarget.value) return false;
   if (unavailable.value) return true;
+  if (props.child) return !!props.child.error && needsModelRecovery(props.child.error.code);
   const banner = branchStore.modelRecoveryBanner;
   return Boolean(banner && banner.branchId === props.branchId);
 });
@@ -253,7 +292,8 @@ function handleBoxFocusOut(event: FocusEvent) {
   }
   expansion.value = 'auto';
   if (!isSubmitting.value && draftSlot.value.hasUnsyncedText) {
-    void branchStore.flushQuestionDraftSync(props.branchId);
+    if (props.child) void branchStore.flushChildDraftSync(props.child);
+    else void branchStore.flushQuestionDraftSync(props.branchId);
   }
 }
 
@@ -294,7 +334,10 @@ const sendGate = computed(() =>
     })),
     hasMissingFocus: hasMissingFocus.value,
     isStale: draftSlot.value.isStale,
-    isBranchBusy: activeRun.value !== null || !!branchStore.retryingByBranch[props.branchId],
+    isBranchBusy: props.child
+      ? !!props.child.conflict
+      : activeRun.value !== null || !!branchStore.retryingByBranch[props.branchId],
+    isPreparing: frozen.value,
     filesBlockedMessage: access.value.blocked,
     isModelBlocked: isModelBlocked.value,
     isSubmitting: isSubmitting.value,
@@ -303,6 +346,7 @@ const sendGate = computed(() =>
 
 // 仅有附件但问题为空时，允许点击按钮触发明确提示「请输入问题后再发送」；其余阻断原因直接禁用
 const isSendButtonDisabled = computed(() => {
+  if (frozen.value || props.child?.conflict) return true;
   if (sendGate.value.allowed) return false;
   if (sendGate.value.reasonCode === 'EMPTY_QUESTION' && hasAttachmentsOrFocus.value) {
     return false;
@@ -317,13 +361,15 @@ const shortcutHint = computed(() =>
 );
 
 function handleIncomingFiles(files: readonly File[]) {
-  if (!filesEnabled.value || activeRun.value !== null) {
+  if (frozen.value || !filesEnabled.value || activeRun.value !== null) {
     pushToast('当前未启用文件添加能力或分支正在生成中', { variant: 'warning' });
     return;
   }
   emit('activate-pane');
   expansion.value = 'editing';
-  const { rejected } = branchStore.enqueueQuestionFiles(props.branchId, files);
+  const { rejected } = props.child
+    ? branchStore.enqueueChildFiles(files)
+    : branchStore.enqueueQuestionFiles(props.branchId, files);
   if (rejected.length > 0) {
     const first = rejected[0];
     const extra = rejected.length > 1 ? `（共 ${rejected.length} 份未添加）` : '';
@@ -332,7 +378,7 @@ function handleIncomingFiles(files: readonly File[]) {
 }
 
 function handleOpenFilePicker() {
-  if (!filesEnabled.value || activeRun.value !== null) return;
+  if (frozen.value || !filesEnabled.value || activeRun.value !== null) return;
   emit('activate-pane');
   fileInputRef.value?.click();
 }
@@ -347,7 +393,7 @@ function handleFileInputChange(event: Event) {
 }
 
 function handlePaste(event: ClipboardEvent) {
-  if (!filesEnabled.value || activeRun.value !== null) return;
+  if (frozen.value || !filesEnabled.value || activeRun.value !== null) return;
   const dt = event.clipboardData;
   if (!dt) return;
 
@@ -390,20 +436,19 @@ function handlePreviewDraftAttachment(payload: {
   rect: { top: number; left: number; width: number; height: number };
   isDraftOwn: boolean;
 }) {
-  const contextQuery =
-    payload.isDraftOwn && draftSlot.value.draftId
-      ? { draft_id: draftSlot.value.draftId }
-      : draftSlot.value.draftId
-        ? { draft_id: draftSlot.value.draftId }
-        : {};
+  const contextQuery = draftSlot.value.draftId
+    ? { draft_id: draftSlot.value.draftId }
+    : props.child
+      ? branchStore.childMaterialsQuery
+      : {};
   branchStore.openAttachmentPreview({
     branchId: props.branchId,
     attachment: payload.attachment,
     contextQuery,
     sourceLabel: payload.isDraftOwn ? '本轮新增（未提交草稿）' : '路径继承资料',
-    canFocusInTarget: true,
+    canFocusInTarget: !frozen.value,
     targetComposerBranchId: props.branchId,
-    targetIsChildDrawer: false,
+    targetChildKey: props.child?.key,
     isHistorical: false,
     anchorRect: payload.rect,
   });
@@ -420,6 +465,10 @@ async function handleSend() {
     return;
   }
   const branchId = props.branchId;
+  if (props.child) {
+    await branchStore.submitChild();
+    return;
+  }
   emit('submitting', branchId, true);
   isSubmitting.value = true;
   try {
@@ -580,7 +629,10 @@ defineExpose({
             <p class="font-medium text-[var(--text-primary)]">
               当前所选模型组合不可用或被 Harness 拒绝（已保留您的草稿，未自动替换）
             </p>
-            <p v-if="branchStore.modelRecoveryBanner?.message" class="mt-0.5 text-[var(--text-secondary)]">
+            <p
+              v-if="!child && branchStore.modelRecoveryBanner?.message"
+              class="mt-0.5 text-[var(--text-secondary)]"
+            >
               {{ branchStore.modelRecoveryBanner.message }}
             </p>
           </div>
@@ -609,6 +661,22 @@ defineExpose({
         </div>
       </Alert>
 
+      <Alert
+        v-if="child?.isStale"
+        variant="warning"
+        data-testid="child-draft-stale-banner"
+        class="pointer-events-auto text-xs"
+      >
+        来源回答已离开当前路径，这份首问仅可查看或丢弃。
+      </Alert>
+      <Alert
+        v-if="child?.status === 'preparing' && !child.compression"
+        variant="info"
+        class="pointer-events-auto text-xs"
+        role="status"
+      >
+        {{ child.stageMessage }}
+      </Alert>
       <!-- 3. 草稿同步冲突或错误提示 -->
       <Alert
         v-if="draftSlot.syncError"
@@ -617,6 +685,15 @@ defineExpose({
       >
         <AlertTriangle :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--status-warning)]" />
         <span class="min-w-0 flex-1">{{ draftSlot.syncError }}</span>
+        <Button v-if="child?.conflict" size="xs" @click="branchStore.reloadChild()"
+          >载入最新草稿</Button
+        >
+        <Button
+          v-else-if="child && !child.isStale && child.hasUnsyncedText"
+          size="xs"
+          @click="branchStore.flushChildDraftSync(child)"
+          >重试保存</Button
+        >
       </Alert>
 
       <!-- 4. 其他分支提交错误提示 -->
@@ -625,13 +702,29 @@ defineExpose({
         variant="danger"
         class="pointer-events-auto items-center text-xs shadow-[var(--shadow-popover)]"
       >
-        <AlertTriangle :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--status-danger)]" />
-        <span class="min-w-0 flex-1">{{ formatErrorDisplay(branchError) }}</span>
+        <AlertTriangle
+          :size="15"
+          :stroke-width="1.75"
+          class="shrink-0 text-[var(--status-danger)]"
+        />
+        <div class="min-w-0 flex-1">
+          {{ formatErrorDisplay(branchError) }}
+          <details
+            v-if="child && branchError.code.startsWith('SUMMARY_')"
+            class="max-h-64 overflow-auto"
+          >
+            <summary class="cursor-pointer">设置分支摘要</summary>
+            <BranchSummarySettings />
+          </details>
+        </div>
+        <Button v-if="child?.requestId" size="xs" @click="branchStore.submitChild()"
+          >继续查询</Button
+        >
       </Alert>
 
       <!-- 5. 悬浮输入胶囊 / 展开输入卡片（仅目标框响应拖放，禁止跨面板误投） -->
       <AttachmentDropZone
-        :disabled="!filesEnabled || activeRun !== null"
+        :disabled="frozen || !filesEnabled || activeRun !== null"
         :test-id="`composer-drop-zone-${paneRole}`"
         class="pointer-events-auto"
         :class="isExpanded ? 'rounded-[16px]' : 'rounded-[22px]'"
@@ -661,7 +754,7 @@ defineExpose({
             <HarnessPicker
               v-if="firstQuestion"
               :model-value="saved.harnessId"
-              :disabled="saving || isSubmitting"
+              :disabled="frozen || saving || isSubmitting"
               @update:model-value="selectHarness"
             />
             <span v-else class="text-[var(--text-muted)]" data-testid="composer-harness">
@@ -676,25 +769,24 @@ defineExpose({
                 compact
                 light-text
                 menu-side="top"
-                :disabled="saving || isSubmitting"
+                :disabled="frozen || saving || isSubmitting"
                 @update:model="selectCombo($event, selected.effort)"
                 @update:effort="selectCombo(selected.model, $event)"
               />
               <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
               <VerbosityPicker
-                :model-value="branchStore.getQuestionVerbosity(branchId)"
-                :disabled="isSubmitting"
+                v-model="verbosity"
+                :disabled="frozen || isSubmitting"
                 compact
                 composer
                 align="auto"
                 menu-side="top"
-                @update:model-value="branchStore.setQuestionVerbosity(branchId, $event)"
               />
             </div>
             <Button
               v-if="needsConfirmation && selected.model && !showSetup && !repairTarget"
               size="xs"
-              :disabled="saving || unavailable || mismatch"
+              :disabled="frozen || saving || unavailable || mismatch"
               @click="selectCombo(selected.model, selected.effort)"
               >确认当前组合</Button
             >
@@ -708,6 +800,11 @@ defineExpose({
           <p v-if="isExpanded && (currentCap?.source === 'go' || currentCap?.source === 'free')" class="px-1 pb-1 text-xs leading-relaxed text-[var(--status-warning)]">
             {{ currentCap.source === 'go' ? GO_WARNING : FREE_WARNING }}
           </p>
+          <CompressionProgress
+            v-if="child?.status === 'preparing' && child.compression"
+            :state="child.compression"
+            @cancel="branchStore.cancelPreparation()"
+          />
           <CompressionProgress
             v-if="activeRun?.compression"
             :state="activeRun.compression"
@@ -730,15 +827,29 @@ defineExpose({
               :uploads="draftSlot.uploads"
               :focus-attachment-ids="draftSlot.focusAttachmentIds"
               :inherited-materials="inheritedMaterials"
-              :disabled="activeRun !== null || isSubmitting"
+              :disabled="frozen || activeRun !== null || isSubmitting"
               :compact="compact"
               @preview-attachment="handlePreviewDraftAttachment"
-              @remove-upload="branchStore.removeQuestionUpload(branchId, $event)"
-              @retry-upload="branchStore.retryQuestionUpload(branchId, $event)"
-              @reselect-upload="
-                branchStore.retryQuestionUpload(branchId, $event.uploadId, $event.file)
+              @remove-upload="
+                child
+                  ? branchStore.removeChildUpload($event)
+                  : branchStore.removeQuestionUpload(branchId, $event)
               "
-              @toggle-focus="branchStore.toggleQuestionFocusAttachment(branchId, $event)"
+              @retry-upload="
+                child
+                  ? branchStore.retryChildUpload($event)
+                  : branchStore.retryQuestionUpload(branchId, $event)
+              "
+              @reselect-upload="
+                child
+                  ? branchStore.retryChildUpload($event.uploadId, $event.file)
+                  : branchStore.retryQuestionUpload(branchId, $event.uploadId, $event.file)
+              "
+              @toggle-focus="
+                child
+                  ? branchStore.toggleChildFocusAttachment($event)
+                  : branchStore.toggleQuestionFocusAttachment(branchId, $event)
+              "
             />
           </div>
 
@@ -748,7 +859,7 @@ defineExpose({
               ref="textareaRef"
               v-model="draft"
               :rows="1"
-              :disabled="activeRun !== null"
+              :disabled="frozen || activeRun !== null"
               :placeholder="
                 activeRun
                   ? '正在生成回答…'
@@ -809,7 +920,7 @@ defineExpose({
                     v-if="filesEnabled"
                     type="button"
                     data-testid="composer-attach-button"
-                    :disabled="activeRun !== null || isSubmitting"
+                    :disabled="frozen || activeRun !== null || isSubmitting"
                     :tabindex="isExpanded ? 0 : -1"
                     class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/60 hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
                     title="添加资料（支持多选、拖放或粘贴截图）"
@@ -853,12 +964,16 @@ defineExpose({
                   <template v-if="isExpanded">
                     <UsageBar
                       data-testid="composer-quota"
-                      :branch-id="branchId"
+                      :branch-id="
+                        child && child.harnessId !== branchStore.combo(branchId).harnessId
+                          ? null
+                          : branchId
+                      "
                       :harness-id="saved.harnessId"
                       :model-id="selected.model"
                       mode="expanded"
                     />
-                    <ContextRemainingBadge :branch-id="branchId" />
+                    <ContextRemainingBadge :branch-id="child ? null : branchId" />
                   </template>
                   <Button
                     v-if="activeRun"
@@ -879,7 +994,9 @@ defineExpose({
                     @click="handleSend"
                   >
                     <Send :size="14" :stroke-width="1.75" />
-                    {{ isSubmitting ? '提交中…' : '发送' }}
+                    {{
+                      child?.status === 'preparing' ? '准备中…' : isSubmitting ? '提交中…' : '发送'
+                    }}
                   </Button>
                 </div>
               </div>

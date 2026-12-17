@@ -1,3 +1,4 @@
+import { openChild } from '../openChild';
 import { mount, flushPromises } from '@vue/test-utils';
 import CodexModelSettings from '@/components/modals/CodexModelSettings.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
@@ -183,22 +184,22 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     };
 
     // 1. SUMMARY_FAILED：保留草稿、解冻、不创建空分支
-    branchStore.openChildDrawer('b-root', anchor);
-    branchStore.updateChildDrawerField({ question: '[摘要失败] 请深入解释' });
+    await openChild('b-root', anchor);
+    branchStore.updateChild({ question: '[摘要失败] 请深入解释' });
     const countBefore = treeStore.currentTree!.branches.length;
-    const failedRes = await branchStore.submitChildDrawer();
+    const failedRes = await branchStore.submitChild();
     expect(failedRes).toBeNull();
-    expect(branchStore.childDrawer.status).toBe('failed');
-    expect(branchStore.childDrawer.error?.code).toBe('SUMMARY_FAILED');
-    expect(branchStore.childDrawer.question).toBe('[摘要失败] 请深入解释');
+    expect(branchStore.childSession!.status).toBe('failed');
+    expect(branchStore.childSession!.error?.code).toBe('SUMMARY_FAILED');
+    expect(branchStore.childSession!.question).toBe('[摘要失败] 请深入解释');
     expect(treeStore.currentTree!.branches.length).toBe(countBefore);
 
     // 2. 修正草稿重新提交 -> 202 preparing -> ready
-    branchStore.updateChildDrawerField({ title: '深入递归子分支', question: '请举一个具体例子' });
-    const readyRes = await branchStore.submitChildDrawer();
+    branchStore.updateChild({ question: '请举一个具体例子' });
+    const readyRes = await branchStore.submitChild();
     expect(readyRes).not.toBeNull();
     expect(readyRes!.branchId).toBeTruthy();
-    expect(branchStore.childDrawer.open).toBe(false);
+    expect(branchStore.childSession).toBeNull();
     expect(treeStore.currentTree!.branches.length).toBe(countBefore + 1);
   });
 

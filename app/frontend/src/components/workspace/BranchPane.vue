@@ -4,7 +4,7 @@ import { AlertCircle, Loader2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useTreeStore } from '@/stores';
-import type { AnchorInput, AnchorRecord, BranchSourceInfo, ResponseVerbosity } from '@/types/api';
+import type { AnchorInput, AnchorRecord, BranchOrigin, ResponseVerbosity } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
 import MessageList from './MessageList.vue';
@@ -25,8 +25,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'jump-child': [branchId: string];
-  'jump-parent': [source: BranchSourceInfo];
-  'locate-parent': [source: BranchSourceInfo];
+  'jump-parent': [source: BranchOrigin];
+  'locate-parent': [source: BranchOrigin];
   'focus-branch': [branchId: string];
   'open-anchor-popover': [
     payload: {

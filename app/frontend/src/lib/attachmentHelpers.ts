@@ -94,7 +94,7 @@ export interface ActiveAttachmentPreview {
   sourceLabel?: string;
   canFocusInTarget?: boolean;
   targetComposerBranchId?: string | null;
-  targetIsChildDrawer?: boolean;
+  targetChildKey?: string;
   isHistorical?: boolean;
   anchorRect?: { top: number; left: number; width: number; height: number } | null;
   citation?: ParsedAttachmentCitation | null;
@@ -107,7 +107,7 @@ export interface ActiveAttachmentViewer {
   citation?: ParsedAttachmentCitation | null;
   canFocusInTarget?: boolean;
   targetComposerBranchId?: string | null;
-  targetIsChildDrawer?: boolean;
+  targetChildKey?: string;
   isHistorical?: boolean;
 }
 
