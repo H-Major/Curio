@@ -2419,11 +2419,16 @@ export class MockCurioServer {
         }
         this.ensureBranchIdle(branch);
 
-        const turn = branch.turns.find((t) => t.question_message_id === oldRun.message_id);
-        if (!turn || turn.active_answer_version_id !== oldRun.answer_version_id) {
+        const turn = branch.turns.at(-1);
+        if (
+          !turn ||
+          turn.question_message_id !== oldRun.message_id ||
+          turn.active_answer_version_id !== oldRun.answer_version_id ||
+          !['failed', 'cancelled', 'interrupted'].includes(oldRun.visible_status)
+        ) {
           throw new ApiError(409, {
             code: 'HISTORICAL_VERSION_READ_ONLY',
-            message: '仅当前路径上失败的任务允许原样重试。',
+            message: '仅可重试当前分支最近一次失败、取消或中断的回答。',
             retryable: false,
           });
         }
@@ -2434,15 +2439,26 @@ export class MockCurioServer {
           branch.harness_id,
         );
 
-        // 原样重试：复写或替换为同一问题的最新尝试，不重复建分支或首问
-        const version = this.state.versions[oldRun.answer_version_id];
-        version.raw_text = '';
-        version.normalized_text = '';
-        version.status = 'running';
-        version.error = null;
-        version.model = resolvedModel;
-        version.effort = resolvedEffort;
-        version.search_enabled = version.search_enabled && this.state.settings.search_enabled;
+        // 与服务端一致，同一问题追加一次尝试，保留旧版本的残文与状态。
+        const previous = this.state.versions[oldRun.answer_version_id];
+        const version: MessageVersionDetail = {
+          ...previous,
+          id: `va-${generateUuid().slice(0, 8)}`,
+          version_index: turn.answer_version_ids.length + 1,
+          raw_text: '',
+          normalized_text: '',
+          status: 'running',
+          error: null,
+          model: resolvedModel,
+          effort: resolvedEffort,
+          search_enabled: previous.search_enabled && this.state.settings.search_enabled,
+          run_id: null,
+          created_at: nowIso(),
+          anchors: [],
+        };
+        this.state.versions[version.id] = version;
+        turn.answer_version_ids.push(version.id);
+        turn.active_answer_version_id = version.id;
 
         // 去掉失败触发关键字以便重试时正常完成
         const cleanQuestion =

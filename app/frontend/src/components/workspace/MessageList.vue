@@ -97,6 +97,12 @@ function onSubmitting(branchId: string, pending: boolean) {
   follow = atBottom.value ? { top: el.scrollTop } : null;
 }
 
+// 重新发送也要在替换残文之前记录阅读位置。
+watch(
+  () => branchStore.retryingByBranch[props.branch.id],
+  (pending) => onSubmitting(props.branch.id, !!pending),
+);
+
 function scrollToBottom() {
   const el = scrollContainer.value;
   if (!el) return;

@@ -96,7 +96,7 @@ async function handleRetryRun(runId: string) {
   try {
     await branchStore.retryRun(props.branchId, runId);
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '原样重试失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '重新发送失败', { variant: 'danger' });
   }
 }
 

@@ -370,6 +370,14 @@ def test_guard_settings_restart(tmp_path):
         assert r["status"] == "interrupted" and r["text"]
         assert not ui.agent.calls
         assert ui.child(r, "X", 422)["code"] == "INVALID_ANCHOR"
+        retry = ui.post(f"runs/{i}/retry")
+        assert ui.wait("runs/" + retry["run_id"])["status"] == "completed"
+        (turn,) = ui.branch(a)["turns"]
+        assert turn["question_message_id"] == r["message_id"]
+        old, new = turn["answer_versions"]
+        assert old["status"] == "interrupted" and old["raw_text"] == r["text"]
+        assert new["id"] == turn["active_answer_version_id"] == retry["answer_version_id"]
+        assert ui.post(f"runs/{i}/retry", status=409)["code"] == "HISTORICAL_VERSION_READ_ONLY"
 
 
 @pytest.mark.parametrize("kind", ["selection", "answer"])

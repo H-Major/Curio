@@ -14,7 +14,7 @@ import Sheet from '@/components/ui/Sheet.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { formatFileSize, truncateFilenameMiddle } from '@/engine/attachmentRules';
 import { useBranchStore } from '@/stores';
-import type { AttachmentContextQuery, MaterialRecord } from '@/types/api';
+import type { MaterialRecord } from '@/types/api';
 
 const props = defineProps<{
   open: boolean;
@@ -52,17 +52,8 @@ const targetBranchTitle = computed(() =>
     : currentBranchTitle.value,
 );
 
-const targetHistoricalView = computed(
-  () => branchStore.historicalViewByBranch[targetBranchId.value] ?? null,
-);
-const isTargetHistorical = computed(() => Boolean(targetHistoricalView.value?.is_historical));
-
-const queryContext = computed<AttachmentContextQuery>(() => {
-  if (isTargetHistorical.value && targetHistoricalView.value) {
-    return { version_id: targetHistoricalView.value.version.id };
-  }
-  return {};
-});
+const queryContext = computed(() => branchStore.getViewMaterialsQuery(targetBranchId.value));
+const isTargetHistorical = computed(() => Boolean(queryContext.value.version_id));
 
 const materialsResponse = computed(() =>
   branchStore.getCachedMaterials(targetBranchId.value, queryContext.value),

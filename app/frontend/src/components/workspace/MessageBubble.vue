@@ -191,6 +191,13 @@ const isRemnant = computed(
 
 const isBranchBusy = computed(() => runStore.getActiveRunForBranch(props.branchId) !== null);
 
+const retryRunId = computed(() => {
+  if (!isRemnant.value || props.isHistoricalMode || !props.isLastTurn || isBranchBusy.value) {
+    return null;
+  }
+  return props.activeRun?.run_id ?? props.version?.run_id;
+});
+
 const canBranchFromAnswer = computed(() => {
   if (props.isHistoricalMode) return false;
   if (props.version?.role !== 'assistant' || props.version.status !== 'completed') return false;
@@ -744,31 +751,20 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
           <Badge v-else-if="effectiveStatus === 'cancelling'" variant="warning">
             取消中…
           </Badge>
-          <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">
-            生成失败（残文不可划词）
-          </Badge>
-          <Badge v-else-if="effectiveStatus === 'cancelled'" variant="warning">
-            已取消（残文不可划词）
-          </Badge>
-          <Badge v-else-if="effectiveStatus === 'interrupted'" variant="danger">
-            已中断（残文不可划词）
-          </Badge>
+          <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">生成失败</Badge>
+          <Badge v-else-if="effectiveStatus === 'cancelled'" variant="warning">已取消</Badge>
+          <Badge v-else-if="effectiveStatus === 'interrupted'" variant="danger">已中断</Badge>
         </div>
 
-        <!-- 失败任务原样重试入口（仅当前路径、非历史只读态、非运行中可用） -->
         <Button
-          v-if="
-            effectiveStatus === 'failed' &&
-            !isHistoricalMode &&
-            !isBranchBusy &&
-            (activeRun?.run_id || version?.run_id)
-          "
+          v-if="retryRunId"
           variant="outline"
           size="xs"
-          @click="emit('retry', (activeRun?.run_id || version?.run_id)!)"
+          :disabled="branchStore.retryingByBranch[branchId]"
+          @click="emit('retry', retryRunId)"
         >
           <RotateCcw :size="13" :stroke-width="1.75" />
-          原样重试
+          {{ effectiveStatus === 'failed' ? '原样重试' : '重新发送' }}
         </Button>
       </div>
 
@@ -839,7 +835,7 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
 
           <!-- 重新生成（仅非历史态且允许重新生成且分支空闲时显示；不可重新生成时不展示按钮与提示） -->
           <div
-            v-if="!isHistoricalMode && version && canRegenerate && !isBranchBusy"
+            v-if="!isHistoricalMode && version && effectiveStatus === 'completed' && canRegenerate && !isBranchBusy"
             class="inline-flex items-center"
           >
             <Button

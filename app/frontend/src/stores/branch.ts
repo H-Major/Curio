@@ -158,6 +158,7 @@ export const useBranchStore = defineStore('branch', () => {
   const currentBranchId = ref<string | null>(null);
   const secondaryBranchId = ref<string | null>(null);
   const loadingByBranch = ref<Record<string, boolean>>({});
+  const retryingByBranch = ref<Record<string, boolean>>({});
   const inflightPreviewRequests = new Map<string, Promise<BranchPreview | null>>();
   const isLoadingBranch = computed<boolean>(() =>
     Boolean(currentBranchId.value && loadingByBranch.value[currentBranchId.value]),
@@ -468,6 +469,13 @@ export const useBranchStore = defineStore('branch', () => {
   // ============================================================================
   // 授权资料清单查询（按分支/模式/上下文严格隔离，忽略迟到响应）
   // ============================================================================
+
+  function getViewMaterialsQuery(branchId: string): AttachmentContextQuery {
+    const view = historicalViewByBranch.value[branchId];
+    if (!view?.is_historical) return {};
+    // 未完成的回答只有预分配 ID。回看时用原问题版本读取该轮资料。
+    return { version_id: view.question_files?.question_version_id ?? view.version.id };
+  }
 
   function getCachedMaterials(
     branchId: string,
@@ -1603,7 +1611,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (res.is_historical) {
       historicalViewByBranch.value[res.branch_id] = res;
       // 预拉取历史版本只读授权清单
-      void loadBranchAttachments(res.branch_id, { version_id: res.version.id });
+      void loadBranchAttachments(res.branch_id, getViewMaterialsQuery(res.branch_id));
     } else {
       historicalViewByBranch.value[res.branch_id] = null;
     }
@@ -1890,6 +1898,8 @@ export const useBranchStore = defineStore('branch', () => {
 
   async function retryRun(branchId: string, runId: string): Promise<void> {
     const runStore = useRunStore();
+    if (retryingByBranch.value[branchId] || runStore.getActiveRunForBranch(branchId)) return;
+    retryingByBranch.value[branchId] = true;
     branchActionError.value[branchId] = null;
     try {
       const accepted = await getApiClient().retryRun(runId, createIdempotencyKey('retry'));
@@ -1900,7 +1910,9 @@ export const useBranchStore = defineStore('branch', () => {
       if (apiErr) {
         refreshOnDenied(apiErr);
         branchActionError.value[branchId] = apiErr.toPayload();
-        if (needsModelRecovery(apiErr.code)) {
+        if (apiErr.code === 'HISTORICAL_VERSION_READ_ONLY' || apiErr.code === 'BRANCH_BUSY') {
+          await refreshBranchIfLoaded(branchId);
+        } else if (needsModelRecovery(apiErr.code)) {
           modelRecoveryBanner.value = {
             branchId,
             code: apiErr.code,
@@ -1910,6 +1922,8 @@ export const useBranchStore = defineStore('branch', () => {
         }
       }
       throw err;
+    } finally {
+      delete retryingByBranch.value[branchId];
     }
   }
 
@@ -2435,6 +2449,7 @@ export const useBranchStore = defineStore('branch', () => {
       delete previewsById.value[id];
       delete previewLoadingById.value[id];
       delete loadingByBranch.value[id];
+      delete retryingByBranch.value[id];
       delete draftByBranch.value[id];
       delete questionDraftsByBranch.value[id];
       delete questionVerbosityByBranch.value[id];
@@ -2482,6 +2497,7 @@ export const useBranchStore = defineStore('branch', () => {
     currentBranchId.value = null;
     secondaryBranchId.value = null;
     loadingByBranch.value = {};
+    retryingByBranch.value = {};
     draftByBranch.value = {};
     questionDraftsByBranch.value = {};
     questionVerbosityByBranch.value = {};
@@ -2510,6 +2526,7 @@ export const useBranchStore = defineStore('branch', () => {
     currentBranchId,
     secondaryBranchId,
     loadingByBranch,
+    retryingByBranch,
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,
@@ -2564,6 +2581,7 @@ export const useBranchStore = defineStore('branch', () => {
     openAttachmentViewer,
     closeAttachmentViewer,
     fetchAttachmentBlob,
+    getViewMaterialsQuery,
     getCachedMaterials,
     isMaterialsLoading,
     loadBranchAttachments,

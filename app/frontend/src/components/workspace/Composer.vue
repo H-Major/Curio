@@ -294,7 +294,7 @@ const sendGate = computed(() =>
     })),
     hasMissingFocus: hasMissingFocus.value,
     isStale: draftSlot.value.isStale,
-    isBranchBusy: activeRun.value !== null,
+    isBranchBusy: activeRun.value !== null || !!branchStore.retryingByBranch[props.branchId],
     filesBlockedMessage: access.value.blocked,
     isModelBlocked: isModelBlocked.value,
     isSubmitting: isSubmitting.value,
