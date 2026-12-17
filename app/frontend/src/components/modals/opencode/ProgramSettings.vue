@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowRight, CircleCheck, CircleAlert, Download, Terminal } from 'lucide-vue-next';
+import { ArrowRight, CircleCheck, CircleAlert, Download } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import HarnessIcon from '../HarnessIcon.vue';
 import ProgramVersions from '../ProgramVersions.vue';
 import ProgramProgress from '../ProgramProgress.vue';
 import DownloadLine from '../DownloadLine.vue';
@@ -37,7 +38,9 @@ const status = computed(() => {
     <section class="space-y-3 rounded-lg border border-[var(--border-default)] p-3.5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
-          <span class="rounded-lg bg-[var(--bg-subtle)] p-2.5"><Terminal :size="19" /></span>
+          <span class="inline-flex rounded-lg bg-[var(--bg-subtle)] p-2.5 text-[var(--text-primary)]">
+            <HarnessIcon harness="opencode" :size="19" />
+          </span>
           <div class="space-y-1">
             <h4 class="text-sm font-semibold">
               OpenCode

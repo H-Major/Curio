@@ -6,6 +6,7 @@ import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import CodexConnectionSettings from '@/components/modals/CodexConnectionSettings.vue';
 import CodexInstall from '@/components/modals/CodexInstall.vue';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Composer from '@/components/workspace/Composer.vue';
 import * as navigation from '@/composables/useConnectionSettings';
 import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
@@ -271,5 +272,34 @@ describe('Codex 本机复用和按需安装', () => {
     expect(view.text()).toContain('请在运行 CurioTree 的电脑上配置');
     expect(view.find('input').exists()).toBe(false);
     expect(view.find('button').exists()).toBe(false);
+  });
+
+  it('Codex 连接页统一 OpenCode 风格并使用单色官方图标', async () => {
+    server.state.capabilities.auth_status = 'authenticated';
+    server.state.capabilities.models = [
+      {
+        id: 'gpt-5-codex',
+        label: 'GPT-5 Codex',
+        available: true,
+        supports_effort: true,
+        efforts: [{ value: 'medium', label: '中' }],
+      },
+    ];
+    await store.refreshCapabilities();
+    await show();
+    const headerButtons = view.get('header').findAll('button').map((b) => b.text());
+    expect(headerButtons).toEqual(['重新检测']);
+    expect(view.get('#codex-program-path').classes()).toEqual(expect.arrayContaining(['h-8', 'text-xs']));
+    expect(view.get('#codex-acp-path').classes()).toEqual(expect.arrayContaining(['h-8', 'text-xs']));
+    const codexIcon = view.getComponent(HarnessIcon);
+    expect(codexIcon.props('harness')).toBe('codex');
+    expect(codexIcon.get('svg').attributes('fill')).toBe('currentColor');
+    await action('查看模型').trigger('click');
+    expect(view.emitted('models')).toEqual([[]]);
+
+    const openCodeIcon = mount(HarnessIcon, { props: { harness: 'opencode' } });
+    expect(openCodeIcon.get('svg').attributes('fill')).toBe('currentColor');
+    expect(openCodeIcon.findAll('path, rect').length).toBe(2);
+    openCodeIcon.unmount();
   });
 });

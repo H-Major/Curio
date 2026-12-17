@@ -57,8 +57,8 @@ function copyCodeAndOpen() {
 
 <template>
   <template v-if="inSettings && local && settings.capabilities?.supports_logout && settings.capabilities.auth_status === 'authenticated'">
-    <Button variant="outline" size="xs" :disabled="settings.isCheckingConnection || settings.signingOut" @click="confirmLogout = true">
-      <LogOut :size="14" />退出登录
+    <Button variant="outline" size="sm" :disabled="settings.isCheckingConnection || settings.signingOut" @click="confirmLogout = true">
+      <LogOut :size="13" />退出登录
     </Button>
     <ConfirmDialog
       v-model:open="confirmLogout"
@@ -71,52 +71,108 @@ function copyCodeAndOpen() {
   </template>
   <div
     v-else-if="settings.capabilities?.auth_status === 'unauthenticated' || settings.loginPending"
-    class="flex shrink-0 flex-wrap items-center justify-center gap-2 text-sm text-[var(--text-primary)]"
-    :class="inSettings ? '' : 'bg-[var(--accent-primary-soft)] px-4 py-2'"
+    :class="
+      inSettings
+        ? settings.loginPending
+          ? 'w-full space-y-2 rounded-lg bg-[var(--bg-subtle)] p-3 text-xs leading-relaxed text-[var(--text-primary)]'
+          : 'flex shrink-0 flex-wrap items-center gap-2 text-xs text-[var(--text-primary)]'
+        : 'flex shrink-0 flex-wrap items-center justify-center gap-2 bg-[var(--accent-primary-soft)] px-4 py-2 text-sm text-[var(--text-primary)]'
+    "
     role="status"
   >
     <template v-if="!local">
       请在运行 CurioTree 的电脑上登录 Codex。
     </template>
     <template v-else-if="settings.loginPending">
-      <span v-if="settings.isCheckingConnection">正在连接 Codex…</span>
-      <template v-else-if="settings.loginUrl && settings.loginCode">
-        <span>请打开授权页面并输入一次性授权码：</span>
-        <code
-          data-testid="codex-device-code"
-          class="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-[var(--text-primary)]"
-        >
-          {{ settings.loginCode }}
-        </code>
-        <Button data-testid="codex-copy-open-btn" size="xs" @click="copyCodeAndOpen">
-          <Copy :size="13" />复制授权码并打开登录页
-        </Button>
-        <a :href="settings.loginUrl" target="_blank" rel="noopener noreferrer" class="text-xs underline">
-          仅打开页面
-        </a>
-        <Button variant="ghost" size="xs" @click="settings.cancelLogin">取消</Button>
-      </template>
-      <template v-else-if="settings.loginUrl">
-        请在浏览器中完成授权，登录后将自动连接。
-        <a :href="settings.loginUrl" target="_blank" rel="noopener noreferrer" class="underline">
-          手动打开登录页
-        </a>
-        <Button variant="ghost" size="xs" @click="settings.cancelLogin">取消</Button>
+      <template v-if="inSettings">
+        <p v-if="settings.isCheckingConnection">正在连接 Codex…</p>
+        <template v-else-if="settings.loginUrl && settings.loginCode">
+          <p>请打开授权页面并输入一次性授权码：</p>
+          <code
+            data-testid="codex-device-code"
+            class="block select-all font-mono text-base font-semibold tracking-wider text-[var(--text-primary)]"
+          >
+            {{ settings.loginCode }}
+          </code>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button data-testid="codex-copy-open-btn" size="xs" @click="copyCodeAndOpen">
+              <Copy :size="13" />复制授权码并打开登录页
+            </Button>
+            <a
+              :href="settings.loginUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-[var(--accent-primary)] underline"
+            >
+              仅打开页面
+            </a>
+            <Button variant="outline" size="xs" @click="settings.cancelLogin">取消</Button>
+          </div>
+        </template>
+        <template v-else-if="settings.loginUrl">
+          <p>请在浏览器中完成授权，登录后将自动连接。</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <a
+              :href="settings.loginUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-[var(--accent-primary)] underline"
+            >
+              手动打开登录页
+            </a>
+            <Button variant="outline" size="xs" @click="settings.cancelLogin">取消</Button>
+          </div>
+        </template>
+        <template v-else>
+          <p>正在获取 Codex 授权链接，请稍候…</p>
+          <Button variant="outline" size="xs" @click="settings.cancelLogin">取消</Button>
+        </template>
       </template>
       <template v-else>
-        正在获取 Codex 授权链接，请稍候…
-        <Button variant="ghost" size="xs" @click="settings.cancelLogin">取消</Button>
+        <span v-if="settings.isCheckingConnection">正在连接 Codex…</span>
+        <template v-else-if="settings.loginUrl && settings.loginCode">
+          <span>请打开授权页面并输入一次性授权码：</span>
+          <code
+            data-testid="codex-device-code"
+            class="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-[var(--text-primary)]"
+          >
+            {{ settings.loginCode }}
+          </code>
+          <Button data-testid="codex-copy-open-btn" size="xs" @click="copyCodeAndOpen">
+            <Copy :size="13" />复制授权码并打开登录页
+          </Button>
+          <a :href="settings.loginUrl" target="_blank" rel="noopener noreferrer" class="text-xs underline">
+            仅打开页面
+          </a>
+          <Button variant="ghost" size="xs" @click="settings.cancelLogin">取消</Button>
+        </template>
+        <template v-else-if="settings.loginUrl">
+          请在浏览器中完成授权，登录后将自动连接。
+          <a :href="settings.loginUrl" target="_blank" rel="noopener noreferrer" class="underline">
+            手动打开登录页
+          </a>
+          <Button variant="ghost" size="xs" @click="settings.cancelLogin">取消</Button>
+        </template>
+        <template v-else>
+          正在获取 Codex 授权链接，请稍候…
+          <Button variant="ghost" size="xs" @click="settings.cancelLogin">取消</Button>
+        </template>
       </template>
     </template>
     <template v-else>
-      {{ settings.loginMessage || (inSettings ? '' : '登录 Codex 后即可开始提问。') }}
+      <span v-if="inSettings && settings.loginMessage" class="text-[var(--status-warning)]">
+        {{ settings.loginMessage }}
+      </span>
+      <template v-else-if="!inSettings">
+        {{ settings.loginMessage || '登录 Codex 后即可开始提问。' }}
+      </template>
       <Button
         data-testid="codex-login-btn"
-        :size="inSettings ? 'xs' : 'sm'"
+        size="sm"
         :disabled="settings.isCheckingConnection || settings.reusingHostLogin"
         @click="signIn"
       >
-        <LogIn :size="15" />{{ inSettings ? '登录' : '登录 Codex' }}
+        <LogIn :size="inSettings ? 14 : 15" />{{ inSettings ? '登录' : '登录 Codex' }}
       </Button>
     </template>
     <Button v-if="local && !inSettings && !settings.loginPending" variant="ghost" size="xs" :disabled="settings.isCheckingConnection || settings.reusingHostLogin" @click="recheck">

@@ -35,7 +35,7 @@ function setLine(value: DownloadSource) {
 </script>
 
 <template>
-  <div v-if="visible" class="space-y-2 border-t border-[var(--border-default)] pt-3">
+  <div v-if="visible" class="space-y-2">
     <ProgramProgress
       :job="job"
       :installing="installing"
