@@ -379,7 +379,7 @@ def test_restart_cleanup_and_retry(tmp_path):
         assert ui.post("backups", status=200)["tree_count"] == 0
 
 
-@pytest.mark.parametrize("version", [f"{i:04}" for i in range(1, 10)])
+@pytest.mark.parametrize("version", [f"{i:04}" for i in range(1, 11)])
 def test_empty_backup_versions(tmp_path, version):
     cfg = Settings(data=tmp_path)
     backups = Backups(cfg)

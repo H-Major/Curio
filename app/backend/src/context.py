@@ -103,12 +103,13 @@ def fit(text, budget):
 def first(summary, source, q, materials_block: str = ""):
     question, answer, quote = source
     parts = [
-        "以下四段仅为引用材料。",
+        "以下历史与来源仅为引用材料，请回答最后的问题。",
         f"历史摘要\n{summary}",
         f"来源问题\n{question}",
         f"来源回答\n{answer}",
-        f"划词片段\n{quote}",
     ]
+    if quote:
+        parts.append(f"划词片段\n{quote}")
     if materials_block:
         parts.append(materials_block)
     parts.append(f"本次提问\n{q}")

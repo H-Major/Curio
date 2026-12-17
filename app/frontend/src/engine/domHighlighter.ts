@@ -59,7 +59,8 @@ export function applyHighlightsToDom(
 ): DomHighlightReport {
   clearDomHighlights(root);
 
-  if (anchors.length === 0) {
+  const selections = anchors.filter((anchor) => anchor.kind !== 'answer');
+  if (selections.length === 0) {
     return {
       locatedAnchorIds: [],
       failedAnchors: [],
@@ -72,7 +73,7 @@ export function applyHighlightsToDom(
   const located: LocatedAnchor[] = [];
   const failedAnchors: AnchorRecord[] = [];
 
-  for (const anchor of anchors) {
+  for (const anchor of selections) {
     const loc = locateAnchor(model.normalizedText, anchor);
     if (loc.found) {
       located.push({ anchor, start: loc.start, end: loc.end });

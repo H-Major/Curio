@@ -7,7 +7,7 @@ import {
   splitHighlightSegments,
   utf16OffsetToCodePointOffset,
 } from '@/engine';
-import type { AnchorRecord } from '@/types/api';
+import type { SelectionAnchorRecord as AnchorRecord } from '@/types/api';
 
 function makeAnchor(partial: Partial<AnchorRecord> & { id: string; exact_text: string }): AnchorRecord {
   return {

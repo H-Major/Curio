@@ -1,7 +1,7 @@
-import type { AnchorRecord } from '@/types/api';
+import type { SelectionAnchorRecord } from '@/types/api';
 
 export interface LocatedAnchor {
-  anchor: AnchorRecord;
+  anchor: SelectionAnchorRecord;
   start: number;
   end: number;
 }
@@ -10,7 +10,7 @@ export interface HighlightSegment {
   /** 左闭右开 Unicode 码点区间 [start, end) */
   start: number;
   end: number;
-  anchors: AnchorRecord[];
+  anchors: SelectionAnchorRecord[];
   isOverlap: boolean;
   /** 是否在该分段末尾渲染重叠数量迷你角标（如 2、3） */
   showOverlapBadge: boolean;
@@ -44,7 +44,7 @@ export function splitHighlightSegments(locatedAnchors: LocatedAnchor[]): Highlig
     if (covering.length === 0) continue;
 
     // 同一锚点 ID 去重
-    const uniqueMap = new Map<string, AnchorRecord>();
+    const uniqueMap = new Map<string, SelectionAnchorRecord>();
     for (const a of covering) {
       uniqueMap.set(a.id, a);
     }

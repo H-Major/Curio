@@ -1,0 +1,200 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
+import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
+import MessageBubble from '@/components/workspace/MessageBubble.vue';
+import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
+import { applyHighlightsToDom } from '@/engine/domHighlighter';
+import type { AnchorRecord, MessageVersionDetail } from '@/types/api';
+
+const scroll = vi.fn();
+const previous = HTMLElement.prototype.scrollIntoView;
+let mock: MockCurioServer;
+
+enableAutoUnmount(afterEach);
+beforeEach(async () => {
+  localStorage.clear();
+  setActivePinia(createPinia());
+  mock = new MockCurioServer({ persist: false });
+  setTransportForTest({ api: mock.api, ws: mock.ws });
+  HTMLElement.prototype.scrollIntoView = scroll;
+  await useSettingsStore().init();
+  await useSettingsStore().confirmFirstUse();
+});
+
+afterEach(() => {
+  useRunStore().disposeWs();
+  setTransportForTest(null);
+  HTMLElement.prototype.scrollIntoView = previous;
+});
+
+const menu = () =>
+  document.querySelector<HTMLButtonElement>('[aria-label="回答操作"] [role="menuitem"]');
+const drawer = () => document.querySelector<HTMLElement>('[data-testid="child-branch-popover"]');
+
+it('branches from the clicked earlier answer, then jumps to its bubble without drawing a quote', async () => {
+  const store = useBranchStore();
+  const runs = useRunStore();
+  runs.initWs();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { name: 'branch', path: '/trees/:treeId/branches/:branchId', component: BranchWorkspaceView },
+    ],
+  });
+  const props = { treeId: 'tree-recursion', branchId: 'b-root' };
+  await router.push({ name: 'branch', params: props });
+  const wrapper = mount(BranchWorkspaceView, {
+    props,
+    attachTo: document.body,
+    global: {
+      plugins: [router],
+      provide: {
+        workspaceActions: { isMobile: { value: false }, isSidebarCollapsed: { value: false } },
+      },
+    },
+  });
+  await vi.waitFor(() =>
+    expect(wrapper.findAll('[data-testid="answer-bubble"]').length).toBeGreaterThan(1),
+  );
+  const first = wrapper.get('article[data-version-id]');
+  const sourceId = first.attributes('data-version-id');
+  const bubble = first.get('[data-testid="answer-bubble"]');
+  const anchor = { kind: 'answer' as const, message_version_id: sourceId };
+  const initial = await mock.api.listBranchDrafts('b-root');
+  await first.get('[data-testid="question-bubble"]').trigger('contextmenu');
+  expect(menu()).toBeNull();
+  await bubble.trigger('contextmenu', { clientX: 260, clientY: 170 });
+  expect(menu()?.textContent).toContain('新建分支');
+  document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+  await flushPromises();
+  expect(menu()).toBeNull();
+  await bubble.trigger('keydown', { key: 'F10', shiftKey: true });
+  expect(document.activeElement).toBe(menu());
+  menu()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+  await flushPromises();
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(bubble.element);
+  expect(await mock.api.listBranchDrafts('b-root')).toEqual(initial);
+  await bubble.trigger('contextmenu', { clientX: 260, clientY: 170 });
+  menu()!.click();
+  await flushPromises();
+  expect(store.childDrawer.anchor).toEqual(anchor);
+  expect(store.childDrawer.anchorRect).toEqual({ left: 260, top: 170, width: 0, height: 0 });
+  expect(drawer()?.textContent).not.toContain('所选原文');
+  expect(drawer()?.querySelector('textarea')?.placeholder).toContain('这条回答');
+  const request = vi.spyOn(mock.api, 'createChildBranch');
+  store.updateChildDrawerField({ question: '[摘要失败] 测试保留草稿' });
+  await flushPromises();
+  drawer()!.querySelector<HTMLButtonElement>('[data-testid="child-popover-submit"]')!.click();
+  await vi.waitFor(() => expect(store.childDrawer.status).toBe('failed'), { timeout: 3000 });
+  expect(store.childDrawer.question).toContain('测试保留草稿');
+  expect(drawer()?.textContent).not.toContain('选文');
+  store.updateChildDrawerField({ question: '追问第一轮' });
+  await flushPromises();
+  drawer()!.querySelector<HTMLButtonElement>('[data-testid="child-popover-submit"]')!.click();
+  await vi.waitFor(() => expect(router.currentRoute.value.params.branchId).not.toBe('b-root'), {
+    timeout: 4000,
+  });
+  const child = String(router.currentRoute.value.params.branchId);
+  expect(request.mock.calls.at(-1)?.[1].anchor).toEqual(anchor);
+  await wrapper.setProps({ branchId: child });
+  await vi.waitFor(() => expect(store.currentBranch?.id).toBe(child));
+  expect(store.currentBranch?.source?.anchor).toMatchObject(anchor);
+  expect(store.currentBranch?.source?.anchor).not.toHaveProperty('exact_text');
+  expect(store.currentBranch?.title).toBe('追问第一轮…');
+  expect((await mock.api.getBranchPreview(child)).source_quote).toBeNull();
+  expect(wrapper.find('[data-testid="source-quote-trigger"]').exists()).toBe(false);
+  expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(true);
+  scroll.mockClear();
+  await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+  await vi.waitFor(() =>
+    expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' }),
+  );
+  expect(store.degradedAnchorNotice).toBeNull();
+  expect(wrapper.get('[data-testid="locate-source-in-parent"]').attributes('aria-label')).toBe(
+    '定位来源回答',
+  );
+  const parent = wrapper.get('[data-testid="branch-pane-parent"]');
+  await parent.get('[data-testid="answer-bubble"]').trigger('contextmenu');
+  menu()!.click();
+  await flushPromises();
+  expect(store.childDrawer.parentBranchId).toBe('b-root');
+  expect(store.childDrawer.anchor).toEqual(anchor);
+  drawer()!.querySelector<HTMLButtonElement>('[data-testid="child-popover-cancel"]')!.click();
+  await vi.waitFor(() => expect(drawer()).toBeNull());
+  await vi.waitFor(() => expect(runs.getActiveRunForBranch(child)).toBeNull(), { timeout: 3000 });
+}, 10000);
+
+it('keeps native actions on links, selected text, history and non-completed messages, and dismisses stale menus', async () => {
+  const version = (await mock.api.getBranch('b-root')).turns[0].answer_versions[0];
+  const wrapper = mount(MessageBubble, {
+    attachTo: document.body,
+    props: {
+      branchId: 'b-root',
+      questionMessageId: 'q',
+      questionText: 'Q',
+      questionCreatedAt: '',
+      version,
+    },
+  });
+  const bubble = wrapper.get('[data-testid="answer-bubble"]');
+  const link = document.createElement('a');
+  bubble.element.append(link);
+  const event = () =>
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 30 });
+  expect(link.dispatchEvent(event())).toBe(true);
+  const selection = vi.spyOn(window, 'getSelection').mockReturnValue({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({ getClientRects: () => [{ left: 10, top: 20, right: 50, bottom: 40 }] }),
+  } as unknown as Selection);
+  expect(bubble.element.dispatchEvent(event())).toBe(true);
+  selection.mockRestore();
+  expect(bubble.element.dispatchEvent(event())).toBe(false);
+  await flushPromises();
+  expect(menu()).toBeTruthy();
+  await wrapper.setProps({ version: { ...version, id: 'changed' } });
+  expect(menu()).toBeNull();
+  await wrapper.setProps({ isHistoricalMode: true });
+  expect(bubble.element.dispatchEvent(event())).toBe(true);
+  for (const status of [
+    'cancelled',
+    'queued',
+    'running',
+    'failed',
+    'interrupted',
+  ] as MessageVersionDetail['status'][]) {
+    await wrapper.setProps({ isHistoricalMode: false, version: { ...version, status } });
+    expect(bubble.element.dispatchEvent(event())).toBe(true);
+  }
+  expect(wrapper.emitted('branch-source')).toBeUndefined();
+});
+
+it('never treats an answer anchor as a text highlight, overlap badge or failed selection', () => {
+  const root = document.createElement('div');
+  root.textContent = '递归问题';
+  const common = { message_version_id: 'v', child_branch_title: 'B', created_at: '' };
+  const answer: AnchorRecord = { ...common, kind: 'answer', id: 'a', child_branch_id: 'b' };
+  const selected: AnchorRecord = {
+    ...common,
+    kind: 'selection',
+    id: 's',
+    child_branch_id: 'c',
+    start_offset: 0,
+    end_offset: 2,
+    exact_text: '递归',
+    prefix: '',
+    suffix: '问题',
+    normalization_version: 1,
+  };
+  const report = applyHighlightsToDom(root, [answer, selected], { flashAnchorId: answer.id });
+  expect(report.failedAnchors).toEqual([]);
+  expect(report.locatedAnchorIds).toEqual(['s']);
+  expect(report.flashElement).toBeNull();
+  expect(root.querySelector('mark')?.textContent).toBe('递归');
+  expect(root.querySelector('.curio-anchor-badge')).toBeNull();
+});

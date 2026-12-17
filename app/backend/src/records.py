@@ -51,7 +51,7 @@ def error(code):
         "OPENCODE_EFFORT_IN_USE": "档位正用于默认问答、标题或分支摘要，请先更换对应强度",
         "HAS_DESCENDANT_ANCHOR": "该轮或后续问答已有子分支，请继续提问",
         "HISTORICAL_VERSION_READ_ONLY": "历史版本只读",
-        "INPUT_TOO_LONG": "请缩短问题或选文",
+        "INPUT_TOO_LONG": "输入超出模型上下文限制，请缩短问题或切换模型",
         "SUMMARY_NOT_CONFIGURED": "请在设置中选择分支摘要 Harness 和模型",
         "SUMMARY_UNAVAILABLE": "分支摘要服务不可用，请检查配置或连接",
         "SUMMARY_TIMEOUT": "压缩超过 5 分钟，已停止",
@@ -66,7 +66,7 @@ def error(code):
         "MODEL_UNAVAILABLE": "模型不可用，请重新选择",
         "UNSUPPORTED_EFFORT": "模型与思考强度不兼容",
         "BRANCH_BUSY": "分支忙，请稍后再试",
-        "INVALID_ANCHOR": "选区无效",
+        "INVALID_ANCHOR": "分支来源无效",
         "REVISION_CONFLICT": "树已更新，请刷新",
         "PERMISSION_DENIED": "操作未获授权",
         "KEY_CONFLICT": "幂等键冲突",
@@ -433,13 +433,48 @@ def version(d, m, v, text):
     )
 
 
+SELECTION_FIELDS = (
+    "start_offset",
+    "end_offset",
+    "exact_text",
+    "prefix",
+    "suffix",
+    "normalization_version",
+)
+
+
+def anchor_input(row, version_column="message_version_id"):
+    data = {"kind": row["anchor_kind"], "message_version_id": row[version_column]}
+    if data["kind"] == "selection":
+        data.update({key: row[key] for key in SELECTION_FIELDS})
+    return data
+
+
+def anchor_columns(anchor):
+    return dict(
+        anchor_kind=anchor.get("kind", "selection"),
+        **{key: anchor.get(key) for key in SELECTION_FIELDS},
+    )
+
+
+def anchor_record(row):
+    return dict(
+        **anchor_input(row),
+        id=row["id"],
+        child_branch_id=row["child_branch_id"],
+        child_branch_title=row["child_branch_title"],
+        created_at=row["created_at"],
+    )
+
+
 def anchors(d, b):
-    return d.rows(
+    rows = d.rows(
         """select a.*,c.title child_branch_title from anchors a join branches c on c.id=a.child_branch_id
     where c.parent_id=? or c.id=?""",
         b,
         b,
     )
+    return [anchor_record(row) for row in rows]
 
 
 class PathView:
@@ -481,7 +516,7 @@ class PathView:
              join message_versions q on q.id=m.predecessor_version_id where v.id=?""",
                 a["message_version_id"],
             )
-            self.quote = a["exact_text"]
+            self.quote = a.get("exact_text")
             if self.b["summary"]:
                 self.background.append(self.b["summary"])
             self.background.append(pair(*self.source.values()))
@@ -494,15 +529,23 @@ class PathView:
             for q, a in zip(ids[::2], ids[1::2], strict=True)
         ]
 
-    def validate(self, a):
+    def validate_anchor(self, a):
         v = a["message_version_id"]
         require(
-            v in self.attempts and visible(self.attempts[v]) == "completed",
+            v in self.attempts
+            and visible(self.attempts[v]) == "completed"
+            and v in self.versions
+            and self.versions[v]["role"] == "assistant",
             "INVALID_ANCHOR",
             422,
         )
         require(v in self.path)
-        selection(self.versions[v], a)
+        if a.get("kind", "selection") == "selection":
+            selection(self.versions[v], a)
+        return v
+
+    def validate(self, a):
+        v = self.validate_anchor(a)
         before = self.path[: self.path.index(v)]
         for r in active(self.d, self.b["id"]):
             require(r["question_version_id"] not in before, "BRANCH_BUSY")
@@ -510,7 +553,7 @@ class PathView:
         return self.history(q["predecessor_version_id"]), (
             q["body"],
             self.versions[v]["body"],
-            a["exact_text"],
+            a.get("exact_text"),
         )
 
     def detail(self, v):

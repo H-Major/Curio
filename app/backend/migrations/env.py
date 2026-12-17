@@ -20,7 +20,7 @@ with engine.connect() as conn:
         ).scalar()
     ):
         version = context.get_context().get_current_revision()
-        if version not in {f"{i:04}" for i in range(1, 9)}:
+        if version not in {f"{i:04}" for i in range(1, 10)}:
             raise RuntimeError("Unknown learning database version")
         temp = path.with_name(f".migration-{uid()}")
         try:
@@ -40,8 +40,18 @@ with engine.connect() as conn:
             temp.replace(path.with_name(path.name + ".pre-migration"))
         finally:
             temp.unlink(missing_ok=True)
+    # Replacing drafts with FK actions enabled would cascade into uploads.
+    # This connection is private to Alembic. Check all links before commit.
+    current = context.get_context().get_current_revision()
+    rebuilding = (current or "") < "0010" <= (context.get_revision_argument() or "")
+    if rebuilding:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
     conn.commit()
     with context.begin_transaction():
         conn.exec_driver_sql("BEGIN IMMEDIATE")
         context.run_migrations()
+        if rebuilding and conn.exec_driver_sql("PRAGMA foreign_key_check").first():
+            raise RuntimeError("Invalid references after migration")
+    if rebuilding:
+        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
 engine.dispose()

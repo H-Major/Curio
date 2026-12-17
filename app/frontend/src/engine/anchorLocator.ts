@@ -1,4 +1,4 @@
-import type { AnchorInput } from '@/types/api';
+import type { SelectionAnchor } from '@/types/api';
 import { codePointLength, sliceByCodePoints } from './textModel';
 
 export type AnchorLocationResult =
@@ -77,7 +77,7 @@ function scoreCandidateContext(
  */
 export function locateAnchor(
   normalizedText: string,
-  anchor: Pick<AnchorInput, 'start_offset' | 'end_offset' | 'exact_text' | 'prefix' | 'suffix'>,
+  anchor: Pick<SelectionAnchor, 'start_offset' | 'end_offset' | 'exact_text' | 'prefix' | 'suffix'>,
 ): AnchorLocationResult {
   const exactLen = codePointLength(anchor.exact_text);
   if (exactLen === 0) {

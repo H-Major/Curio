@@ -107,7 +107,8 @@ export function projectBranchPreview(
   revision?: number,
 ): BranchPreview {
   const effectiveRun = activeRun ?? detail.active_run ?? null;
-  const sourceText = detail.source?.anchor.exact_text ?? null;
+  const anchor = detail.source?.anchor;
+  const sourceText = anchor && anchor.kind !== 'answer' ? anchor.exact_text : null;
   const source_quote =
     sourceText && sourceText.trim() ? makeExcerpt(sourceText, QUOTE_PREVIEW_LIMIT) : null;
 

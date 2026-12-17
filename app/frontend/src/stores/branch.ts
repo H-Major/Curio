@@ -663,15 +663,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (existingPromise) return existingPromise;
 
     const parentId = drawer.parentBranchId;
-    const anchor: AnchorInput = {
-      message_version_id: drawer.anchor.message_version_id,
-      start_offset: drawer.anchor.start_offset,
-      end_offset: drawer.anchor.end_offset,
-      exact_text: drawer.anchor.exact_text,
-      prefix: drawer.anchor.prefix,
-      suffix: drawer.anchor.suffix,
-      normalization_version: drawer.anchor.normalization_version,
-    };
+    const anchor = { ...drawer.anchor };
     const req = getApiClient()
       .createBranchDraft(parentId, { kind: 'child', anchor })
       .then((created) => {
@@ -1922,7 +1914,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   // ============================================================================
-  // 划词新建子分支浮出控件：仅打开不建草稿，关闭与取消均清理草稿，仅准备失败留在浮层内重试
+  // 两种来源共用浮层。仅打开不建草稿，关闭与取消均清理草稿，准备失败留在浮层内重试。
   // ============================================================================
 
   function openChildDrawer(
@@ -1934,7 +1926,7 @@ export const useBranchStore = defineStore('branch', () => {
     const settingsStore = useSettingsStore();
     activeSelection.value = null;
 
-    // 若同选区有正在准备中的子分支请求，继续恢复其准备进度；未提交的非准备中草稿不自动恢复
+    // 仅恢复同一来源正在准备的请求，未提交的草稿不自动恢复
     const scopeKey = buildChildDraftScopeKey(parentBranchId, anchor);
     const existing = (childDraftsByParent.value[parentBranchId] ?? []).find(
       (d) =>
@@ -1995,17 +1987,7 @@ export const useBranchStore = defineStore('branch', () => {
       open: true,
       harnessId,
       parentBranchId: draft.branch_id,
-      anchor: draft.anchor
-        ? {
-            message_version_id: draft.anchor.message_version_id,
-            start_offset: draft.anchor.start_offset,
-            end_offset: draft.anchor.end_offset,
-            exact_text: draft.anchor.exact_text,
-            prefix: draft.anchor.prefix,
-            suffix: draft.anchor.suffix,
-            normalization_version: draft.anchor.normalization_version,
-          }
-        : null,
+      anchor: draft.anchor ? { ...draft.anchor } : null,
       anchorRect: anchorRect ? { ...anchorRect } : null,
       draftId: draft.draft_id,
       draftRevision: draft.draft_revision,
@@ -2259,7 +2241,7 @@ export const useBranchStore = defineStore('branch', () => {
           childDrawer.value.stageMessage = '';
           childDrawer.value.error = statusRes.error ?? {
             code: 'SUMMARY_FAILED',
-            message: '分支准备失败，已保留选文与草稿，可重试。',
+            message: '分支准备失败，已保留草稿，可重试。',
             retryable: true,
           };
           childDrawer.value.idempotencyKey = createIdempotencyKey('child');

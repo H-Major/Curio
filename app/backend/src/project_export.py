@@ -3,13 +3,16 @@
 import json
 from contextlib import contextmanager
 
+from pydantic import TypeAdapter
 from sqlalchemy import URL, create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from contracts import AnchorRecord
 from db import Query, now, require
-from records import batch_question_files
+from records import anchor_record, batch_question_files
+
+anchor_adapter = TypeAdapter(AnchorRecord)
 
 
 @contextmanager
@@ -55,7 +58,9 @@ def write_tree(d, out, t):
         tid,
     )
     anchors = {
-        a["child_branch_id"]: AnchorRecord.model_validate(a).model_dump()
+        a["child_branch_id"]: anchor_adapter.validate_python(
+            anchor_record(a)
+        ).model_dump()
         for a in d.rows(
             "select a.*,b.title child_branch_title from anchors a join branches b on b.id=a.child_branch_id where b.tree_id=?",
             tid,
@@ -116,7 +121,7 @@ def export(path, pid, destination):
                 encode(
                     {
                         "kind": "project",
-                        "export_version": 3,
+                        "export_version": 4,
                         "exported_at": now(),
                         "project": project,
                     }

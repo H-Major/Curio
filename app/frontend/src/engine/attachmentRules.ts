@@ -133,6 +133,7 @@ export function generateClipboardImageName(mimeType: string, now = new Date()): 
 }
 
 export function buildChildDraftScopeKey(branchId: string, anchor: AnchorInput): string {
+  if (anchor.kind === 'answer') return `${branchId}:${anchor.message_version_id}:answer`;
   return `${branchId}:${anchor.message_version_id}:${anchor.normalization_version}:${anchor.start_offset}:${anchor.end_offset}`;
 }
 

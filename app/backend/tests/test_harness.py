@@ -33,7 +33,8 @@ def child_body(ui, r):
     }
 
 
-def test_mixed_tree(tmp_path):
+@pytest.mark.parametrize("kind", ["selection", "answer"])
+def test_mixed_tree(tmp_path, kind):
     b, c = adapter("second"), adapter("codex")
     with Browser(tmp_path, (b, c)) as ui:
         ui.confirm()
@@ -49,12 +50,17 @@ def test_mixed_tree(tmp_path):
         source = ui.ask(a, "source")
         ui.ask(a, "excluded")
         c.caps["connection_status"] = "disconnected"
-        branch = ui.child(source, "new", harness_id="second")
+        body = {**child_body(ui, source), **COMBO, "harness_id": "second"}
+        if kind == "answer":
+            body["anchor"] = {"kind": kind, "message_version_id": source["answer_version_id"]}
+        accepted = ui.post(f"branches/{a}/children", body)
+        branch = ui.wait("requests/" + accepted["request_id"])
         assert branch["status"] == "ready"
         rid = branch["run_id"]
         assert ui.wait("runs/" + rid)["harness_id"] == "second"
         assert "early" in ui.agent.summaries[0] and not b.summaries
         assert "excluded" not in b.calls[-1][-1] and "source" in b.calls[-1][-1]
+        assert ("划词片段" in b.calls[-1][-1]) == (kind == "selection")
         assert ui.get("settings")["last_root_harness_id"] == "codex"
         child = branch["branch_id"]
         assert ui.branch(child)["harness_id"] == "second"

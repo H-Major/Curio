@@ -68,7 +68,7 @@ def test_export_v3_bundle_backup_restore_and_legacy_sqlite_v1(tmp_path):
         pid=catalog.workspace(http)
         assert http.get(f"trees/{tree_id}/export").status_code==404
         project=http.get(f"projects/{pid}/export").json()
-        assert project["export_version"]==3 and project["kind"]=="project"
+        assert project["export_version"]==4 and project["kind"]=="project"
         exp=project["trees"][0]
         assert "turns" not in exp["branches"][0]
         user_vers = [v for v in exp["branches"][0]["versions"] if v["role"] == "user"]

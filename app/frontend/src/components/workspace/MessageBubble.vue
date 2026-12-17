@@ -22,10 +22,12 @@ import {
   applyHighlightsToDom,
   setSourceVisible,
   extractAnchorFromRange,
+  isPointInSelection,
   parseAttachmentCitationHref,
   resolveEffectivePreviewKind,
 } from '@/engine';
 import { formatErrorDisplay } from '@/lib/errorMessages';
+import type { ViewportRect } from '@/lib/floatingPosition';
 import { pushToast } from '@/lib/toast';
 import { copyToClipboard, formatDateTime } from '@/lib/utils';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
@@ -37,7 +39,9 @@ import type {
   QuestionFiles,
   ResponseVerbosity,
   RunSnapshot,
+  SelectionAnchorRecord,
 } from '@/types/api';
+import AnswerBranchMenu from './AnswerBranchMenu.vue';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 import VerbosityPicker from './VerbosityPicker.vue';
 
@@ -81,7 +85,7 @@ const emit = defineEmits<{
       rect: { top: number; left: number; width: number; height: number };
     },
   ];
-  'valid-selection': [
+  'branch-source': [
     payload: {
       anchor: AnchorInput;
       rect: { top: number; left: number; width: number; height: number };
@@ -103,11 +107,14 @@ const runStore = useRunStore();
 const branchStore = useBranchStore();
 
 const questionBubbleRef = ref<HTMLElement | null>(null);
+const answerBubbleRef = ref<HTMLElement | null>(null);
+const answerMenu = ref<{ branchId: string; versionId: string; rect: ViewportRect } | null>(null);
+const answerFlashing = ref(false);
 const contentEl = ref<HTMLElement | null>(null);
 const renderedHtml = ref('');
 const copied = ref(false);
 const showDetails = ref(false);
-const degradedJumpAnchor = ref<AnchorRecord | null>(null);
+const degradedJumpAnchor = ref<SelectionAnchorRecord | null>(null);
 const activeFlashAnchorId = ref<string | null>(null);
 const questionFlashing = ref(false);
 let flashClearTimer: ReturnType<typeof setTimeout> | null = null;
@@ -184,13 +191,75 @@ const isRemnant = computed(
 
 const isBranchBusy = computed(() => runStore.getActiveRunForBranch(props.branchId) !== null);
 
-const canSelectTextForBranch = computed(() => {
+const canBranchFromAnswer = computed(() => {
   if (props.isHistoricalMode) return false;
-  if (!props.version) return false;
+  if (props.version?.role !== 'assistant' || props.version.status !== 'completed') return false;
   if (effectiveStatus.value !== 'completed') return false;
   if (runStore.isRunCancelledLocallyOrVisibly(props.version.run_id)) return false;
   return true;
 });
+
+function closeAnswerMenu(restoreFocus = false) {
+  answerMenu.value = null;
+  if (restoreFocus) answerBubbleRef.value?.focus({ preventScroll: true });
+}
+
+watch(
+  [
+    canBranchFromAnswer,
+    () => props.branchId,
+    () => props.version?.id,
+    () => props.paneRole,
+    () => branchStore.currentBranchId,
+    () => branchStore.childDrawer.open,
+  ],
+  () => closeAnswerMenu(),
+);
+
+function openAnswerMenu(event: MouseEvent | KeyboardEvent) {
+  const bubble = answerBubbleRef.value;
+  const version = props.version;
+  if (!bubble || !version || !canBranchFromAnswer.value || branchStore.childDrawer.open) return;
+  const target = event.target;
+  if (
+    target instanceof Element &&
+    target.closest('a, button, input, textarea, select, [contenteditable], [role="button"]:not([data-anchor-ids])')
+  ) return;
+  let left: number, top: number;
+  if (event instanceof KeyboardEvent) {
+    const rect = bubble.getBoundingClientRect();
+    const pane = bubble.closest('[data-message-scroll]')?.getBoundingClientRect();
+    left = Math.max(rect.left, pane?.left ?? 0) + 16;
+    top = Math.min(rect.bottom, Math.max(rect.top, pane?.top ?? 0) + 12, pane?.bottom ?? innerHeight);
+  } else {
+    if (isPointInSelection(event)) return;
+    left = event.clientX;
+    top = event.clientY;
+  }
+  event.preventDefault();
+  branchStore.clearActiveSelection();
+  answerMenu.value = {
+    branchId: props.branchId,
+    versionId: version.id,
+    rect: { left, top, width: 0, height: 0 },
+  };
+}
+
+function createFromAnswer() {
+  const menu = answerMenu.value;
+  closeAnswerMenu();
+  if (
+    !menu ||
+    !canBranchFromAnswer.value ||
+    branchStore.childDrawer.open ||
+    menu.branchId !== props.branchId ||
+    menu.versionId !== props.version?.id
+  ) return;
+  emit('branch-source', {
+    anchor: { kind: 'answer', message_version_id: menu.versionId },
+    rect: menu.rect,
+  });
+}
 
 // UI 规范 §4.3 操作栏显示规则：最后一条、存在多版本、残文态常驻显示；其余悬停或焦点渐显
 const actionBarAlwaysVisible = computed(
@@ -251,17 +320,32 @@ function syncHighlightsAndSeq() {
     // 异步 Markdown 尚未完成首次渲染前，不提前消费回跳定位目标
     if (jump && !renderedHtml.value && effectiveRawText.value.trim().length > 0) return;
 
-    const flashAnchorId = jump?.anchor.id ?? activeFlashAnchorId.value ?? undefined;
+    const answerJump = jump?.anchor.kind === 'answer';
+    const flashAnchorId = answerJump
+      ? undefined
+      : jump?.anchor.id ?? activeFlashAnchorId.value ?? undefined;
     const report = applyHighlightsToDom(el, anchors, { flashAnchorId });
     if (!jump) return;
 
     // 先消费这次显式回跳，避免同一帧的其他渲染回调再次滚动；
     // 同时短暂保留闪烁锚点 ID，防止 Shiki/Mermaid 异步二次渲染抹掉闪烁高亮。
     branchStore.clearJumpHighlight();
+    if (flashClearTimer) clearTimeout(flashClearTimer);
+    answerFlashing.value = false;
+    if (jump.anchor.kind === 'answer') {
+      degradedJumpAnchor.value = null;
+      activeFlashAnchorId.value = null;
+      answerBubbleRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      answerFlashing.value = true;
+      flashClearTimer = setTimeout(() => {
+        answerFlashing.value = false;
+        flashClearTimer = null;
+      }, 1500);
+      return;
+    }
     if (report.flashElement) {
       degradedJumpAnchor.value = null;
       activeFlashAnchorId.value = jump.anchor.id;
-      if (flashClearTimer) clearTimeout(flashClearTimer);
       flashClearTimer = setTimeout(() => {
         activeFlashAnchorId.value = null;
         flashClearTimer = null;
@@ -486,7 +570,7 @@ function handleContentClick(event: MouseEvent) {
     return;
   }
   const visual = target.closest('.curio-visual');
-  if (visual && !visual.hasAttribute('data-anchor-ids') && canSelectTextForBranch.value) {
+  if (visual && !visual.hasAttribute('data-anchor-ids') && canBranchFromAnswer.value) {
     const range = document.createRange();
     range.selectNodeContents(visual);
     const selection = window.getSelection();
@@ -546,7 +630,7 @@ function handleContentClick(event: MouseEvent) {
 }
 
 function handleSelectionCheck() {
-  if (!canSelectTextForBranch.value || !contentEl.value || !props.version) return;
+  if (!canBranchFromAnswer.value || !contentEl.value || !props.version) return;
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
 
@@ -569,7 +653,7 @@ function handleSelectionCheck() {
   }
 
   const rect = range.getBoundingClientRect();
-  emit('valid-selection', {
+  emit('branch-source', {
     anchor: extracted.anchor,
     rect: {
       top: rect.top,
@@ -627,8 +711,22 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
     <!-- AI 回答气泡（宽卡片铺满阅读区宽度） -->
     <div
       v-if="version || activeRun"
-      class="group relative rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-bubble)] transition-colors duration-150"
+      ref="answerBubbleRef"
+      data-testid="answer-bubble"
+      :tabindex="canBranchFromAnswer ? 0 : undefined"
+      :aria-haspopup="canBranchFromAnswer ? 'menu' : undefined"
+      :aria-keyshortcuts="canBranchFromAnswer ? 'Shift+F10' : undefined"
+      class="group relative scroll-mt-3 rounded-[var(--radius-lg)] border bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-bubble)] transition-colors duration-150 focus-visible:outline-[var(--accent-primary)]"
+      :class="answerFlashing ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/35' : 'border-[var(--border-default)]'"
+      @contextmenu="openAnswerMenu"
+      @keydown.shift.f10.self="openAnswerMenu"
     >
+      <AnswerBranchMenu
+        v-if="answerMenu"
+        :rect="answerMenu.rect"
+        @close="closeAnswerMenu"
+        @create="createFromAnswer"
+      />
       <!-- 残文/运行状态徽标 -->
       <div
         v-if="isStreamingRun || isRemnant"
@@ -703,9 +801,9 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
       <div
         ref="contentEl"
         class="curio-prose"
-        :class="canSelectTextForBranch ? 'select-text' : ''"
+        :class="canBranchFromAnswer ? 'select-text' : ''"
         @click="handleContentClick"
-        @mouseup="handleSelectionCheck"
+        @mouseup.left="handleSelectionCheck"
         @keyup="handleSelectionCheck"
         v-html="renderedHtml"
       />

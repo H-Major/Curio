@@ -4,6 +4,7 @@ import io
 import zipfile
 
 import catalog_client as catalog
+import pytest
 from fastapi.testclient import TestClient
 
 from api import build
@@ -175,7 +176,8 @@ def test_attachment_routes_require_session_cookie_and_valid_upload(tmp_path):
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "f10.txt", "size_bytes": 5}).status_code == 201
 
 
-def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp_path):
+@pytest.mark.parametrize("kind", ["selection", "answer"])
+def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp_path, kind):
     with ClientHelper(tmp_path) as ui:
         tree_id, branch_a = ui.create_root("隔离测试")
 
@@ -319,6 +321,8 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
             "suffix": " 🌱",
             "normalization_version": 1,
         }
+        if kind == "answer":
+            anchor_a2 = {"kind": "answer", "message_version_id": a2_ans}
         dr_c = ui.http.post(f"branches/{branch_a}/drafts", json={"kind": "child", "anchor": anchor_a2}).json()
         cid = dr_c["draft_id"]
         up_h, rev_c = ui.upload_file(cid, "H.txt", b"TOKEN_H")

@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
               <GitBranch :size="13" :stroke-width="1.75" class="shrink-0 text-[var(--accent-primary)]" />
               <span class="truncate">{{ anchor.child_branch_title }}</span>
             </div>
-            <p class="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
+            <p v-if="anchor.kind !== 'answer'" class="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
               “{{ anchor.exact_text }}”
             </p>
           </div>

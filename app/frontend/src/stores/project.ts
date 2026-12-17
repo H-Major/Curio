@@ -220,7 +220,7 @@ export const useProjectStore = defineStore('project', () => {
     const data = await getApiClient().exportProject(id);
     if (
       data.kind !== 'project' ||
-      data.export_version !== 3 ||
+      data.export_version !== 4 ||
       data.project.id !== id ||
       !Array.isArray(data.trees)
     )

@@ -202,12 +202,10 @@ const cardStyle = computed(() => ({
 function measureCard() {
   const el = cardRef.value;
   if (!el) return;
-  const rect = el.getBoundingClientRect();
-  if (rect.width > 0 && rect.height > 0) {
-    cardSize.value = {
-      width: Math.ceil(rect.width),
-      height: Math.ceil(rect.height),
-    };
+  // 入场动画会缩放视觉边界，定位按最终布局尺寸预留安全边距。
+  const { offsetWidth: width, offsetHeight: height } = el;
+  if (width > 0 && height > 0) {
+    cardSize.value = { width, height };
   }
 }
 
@@ -599,13 +597,13 @@ defineExpose({
               <span class="min-w-0 flex-1">{{ drawer.syncError }}</span>
             </Alert>
 
-            <!-- 失败提示（保留选文、草稿与附件，不创建空分支） -->
+            <!-- 失败后仍可编辑草稿 -->
             <Alert v-if="drawer.error" variant="danger" class="items-start text-xs">
               <AlertTriangle :size="14" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--status-danger)]" />
               <div class="min-w-0 flex-1">
                 <p class="font-medium">{{ formatErrorDisplay(drawer.error) }}</p>
                 <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                  已保留选文、草稿与附件，未创建空分支，可调整后重试。
+                  已保留草稿与附件，未创建空分支，可调整后重试。
                 </p>
                 <details
                   v-if="
@@ -621,7 +619,7 @@ defineExpose({
             </Alert>
 
             <!-- 原文引用块 -->
-            <div class="space-y-1">
+            <div v-if="drawer.anchor.kind !== 'answer'" class="space-y-1">
               <div class="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)]">
                 <span class="inline-flex items-center gap-1">
                   <Quote :size="12" :stroke-width="1.75" class="text-[var(--anchor-line)]" />
@@ -696,7 +694,7 @@ defineExpose({
                 :rows="3"
                 :disabled="isPreparing || isStale"
                 class="border-[var(--accent-primary)]/40 ring-1 ring-[var(--accent-primary)]/12 hover:border-[var(--accent-primary)]/75 focus:border-[var(--accent-primary)] focus:ring-[var(--accent-primary)]/30"
-                placeholder="针对选中的内容，你想深入弄清什么？"
+                :placeholder="drawer.anchor.kind === 'answer' ? '针对这条回答，你想继续问什么？' : '针对选中的内容，你想深入弄清什么？'"
                 @update:model-value="branchStore.updateChildDrawerField({ question: $event })"
                 @keydown="
                   if ($event.key === 'Enter' && ($event.ctrlKey || $event.metaKey)) {

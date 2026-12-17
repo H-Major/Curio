@@ -34,7 +34,7 @@ const emit = defineEmits<{
       rect: { top: number; left: number; width: number; height: number };
     },
   ];
-  'valid-selection': [
+  'branch-source': [
     payload: {
       branchId: string;
       anchor: AnchorInput;
@@ -100,11 +100,11 @@ async function handleRetryRun(runId: string) {
   }
 }
 
-function handleValidSelection(payload: {
+function handleBranchSource(payload: {
   anchor: AnchorInput;
   rect: { top: number; left: number; width: number; height: number };
 }) {
-  emit('valid-selection', {
+  emit('branch-source', {
     branchId: props.branchId,
     anchor: payload.anchor,
     rect: payload.rect,
@@ -183,7 +183,7 @@ defineExpose({
       @collapse-composer="composerRef?.collapse()"
       @jump-child="emit('jump-child', $event)"
       @open-anchor-popover="emit('open-anchor-popover', $event)"
-      @valid-selection="handleValidSelection"
+      @branch-source="handleBranchSource"
       @switch-version="handleSwitchVersion"
       @regenerate="handleRegenerate"
       @retry="handleRetryRun"

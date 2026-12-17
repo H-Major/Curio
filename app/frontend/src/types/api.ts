@@ -248,7 +248,13 @@ export interface RenameBranchResponse {
   updated_at: string;
 }
 
-export interface AnchorInput {
+export interface AnswerAnchor {
+  kind: 'answer';
+  message_version_id: string;
+}
+
+export interface SelectionAnchor {
+  kind?: 'selection';
   message_version_id: string;
   start_offset: number;
   end_offset: number;
@@ -258,12 +264,16 @@ export interface AnchorInput {
   normalization_version: number;
 }
 
-export interface AnchorRecord extends AnchorInput {
+export type AnchorInput = AnswerAnchor | SelectionAnchor;
+
+export type AnchorRecord = AnchorInput & {
   id: string;
   child_branch_id: string;
   child_branch_title: string;
   created_at: string;
-}
+};
+
+export type SelectionAnchorRecord = AnchorRecord & SelectionAnchor;
 
 export interface PendingApproval {
   approval_id: string;
@@ -733,7 +743,7 @@ export interface TreeExportVersion {
 }
 
 export interface ProjectExport {
-  export_version: 3;
+  export_version: 4;
   kind: 'project';
   exported_at: string;
   project: Pick<Project, 'id' | 'title'>;

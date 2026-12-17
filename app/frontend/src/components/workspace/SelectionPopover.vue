@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { GitBranchPlus } from 'lucide-vue-next';
+import { isPointInSelection } from '@/engine/selection';
 import Button from '@/components/ui/Button.vue';
 import type { SelectionDraft } from '@/stores/branch';
 
@@ -35,6 +36,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 function onPointerDown(event: MouseEvent) {
+  if (event.button === 2 && isPointInSelection(event)) return;
   const target = event.target as Node | null;
   if (target && popoverRef.value?.contains(target)) {
     return;

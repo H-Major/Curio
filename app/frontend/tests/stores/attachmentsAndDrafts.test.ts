@@ -420,9 +420,9 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
       code: 'ATTACHMENT_MISSING',
     });
 
-    // 项目导出为 export_version=3，仅含元数据不含原件字节
+    // 项目导出为 export_version=4，仅含元数据不含原件字节
     const exported = await useProjectStore().exportProject(treeStore.summaries[treeId].project_id);
-    expect(exported.export_version).toBe(3);
+    expect(exported.export_version).toBe(4);
     expect(
       exported.trees
         .find((t) => t.id === treeId)!

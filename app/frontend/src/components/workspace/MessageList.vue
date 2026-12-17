@@ -35,7 +35,7 @@ const emit = defineEmits<{
       rect: { top: number; left: number; width: number; height: number };
     },
   ];
-  'valid-selection': [
+  'branch-source': [
     payload: {
       anchor: AnchorInput;
       rect: { top: number; left: number; width: number; height: number };
@@ -207,6 +207,7 @@ onBeforeUnmount(() => observer?.disconnect());
   <div class="relative min-h-0 flex-1 overflow-hidden">
     <div
       ref="scrollContainer"
+      data-message-scroll
       class="h-full overflow-y-auto [overflow-anchor:none]"
       :class="compact ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
       @scroll="handleScroll"
@@ -302,7 +303,7 @@ onBeforeUnmount(() => observer?.disconnect());
             "
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
-            @valid-selection="emit('valid-selection', $event)"
+            @branch-source="emit('branch-source', $event)"
             @switch-version="emit('switch-version', $event)"
             @regenerate="
               emit('regenerate', {

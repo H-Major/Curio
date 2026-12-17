@@ -6,16 +6,27 @@
 
 ## [未发布]
 
+## [0.2.6] - 2026-12-17
+
+> **升级提示**　升级前请备份数据，更新前后端后重启服务并刷新页面。数据库升级至 0010，项目导出格式升级为 JSON v4，旧选区和备份继续兼容。
+
+### 新增
+
+- 可右键或使用 Shift+F10 从已完成的回答创建分支，无需划词；可返回来源回答。原有划词分支和原文高亮继续可用。
+
 ## [0.2.5] - 2026-12-17
 
 ### 新增
 
-- 接入可选 OpenCode Harness，支持在设置中管理连接、模型与授权，并独立配置问答、分支摘要和标题模型。当前支持 Linux / WSL2，附件和联网搜索尚未开放。
-- 支持按连接显示可用额度，以及控制局域网设备的调用权限。
+- 接入可选 OpenCode Harness，支持在设置中管理连接、模型与授权，并独立配置问答、分支摘要和标题模型。支持受控搜索和授权附件读取，实际可用性取决于模型和环境。
+- 支持按连接显示可用额度、配置思考档位，以及控制局域网设备的调用权限。
+- 新增 Harness 沙箱与安全设置；支持复用本机 Codex 或按需安装，设置中可管理程序和模型。
+- 同一项目可复用未提问的空白会话，首问发送后锁定 Harness。
 
 ### 变更
 
 - 产品定位调整为通用 AI 工作台，界面使用“对话树”等术语。
+- 流式回答支持自动跟随，手动离开底部后暂停；点击回底可收起输入框并保留草稿。
 
 ## [0.2.4] - 2026-12-16
 
@@ -138,7 +149,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.5-opencode-integration...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.6-answer-branches...main
+[0.2.6]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.5-opencode-integration...dev-v0.2.6-answer-branches
 [0.2.5]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.4-multi-tree-projects...dev-v0.2.5-opencode-integration
 [0.2.4]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.3...dev-v0.2.4-multi-tree-projects
 [0.2.3]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.2...dev-v0.2.3

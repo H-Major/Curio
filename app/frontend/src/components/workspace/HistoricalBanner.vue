@@ -25,7 +25,7 @@ const emit = defineEmits<{
         <History :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--status-warning)]" />
         <span class="font-medium">历史版本（v{{ versionIndex }}），仅供查看</span>
         <span class="hidden text-[var(--text-secondary)] sm:inline">
-          · 可浏览原文、已有高亮与版本详情，不能续问、重试、重新生成或划词建分支
+          · 可浏览原文、已有高亮与版本详情，不能续问、重试、重新生成或新建分支
         </span>
       </div>
       <Button variant="outline" size="xs" @click="emit('return-current')">

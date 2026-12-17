@@ -67,4 +67,5 @@ pnpm build       # 生产构建（输出至 dist/）
 - `src/stores/`：Pinia 六个模块（`project`、`tree`、`branch`、`run`、`usage`、`settings`）
 - `src/api/`：HTTP 客户端、WS 管理器及可切换 Mock 适配器（`src/api/mock/`）
 - `src/engine/`：纯 TypeScript 富文本渲染与选区/锚点高亮引擎（零 Vue/Pinia 依赖）
+- [回答右键菜单](src/components/workspace/AnswerBranchMenu.vue)和划词浮条共用 [ChildBranchDrawer](src/components/workspace/ChildBranchDrawer.vue)。按来源类型决定是否渲染引文、定位选区，回归见 [answerBranches.test.ts](tests/components/answerBranches.test.ts)。
 - `tests/`：前端单元测试（引擎、Store 协议、核心 UI 规范）

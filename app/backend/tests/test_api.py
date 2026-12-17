@@ -372,7 +372,8 @@ def test_guard_settings_restart(tmp_path):
         assert ui.child(r, "X", 422)["code"] == "INVALID_ANCHOR"
 
 
-def test_stale_preparation_and_conflicting_regeneration(ui):
+@pytest.mark.parametrize("kind", ["selection", "answer"])
+def test_stale_preparation_and_conflicting_regeneration(ui, kind):
     a = ui.root()
     a1 = ui.ask(a, "one")
     a2 = ui.ask(a, "two")
@@ -386,6 +387,8 @@ def test_stale_preparation_and_conflicting_regeneration(ui):
         "suffix": "",
         "normalization_version": 1,
     }
+    if kind == "answer":
+        anchor = {"kind": "answer", "message_version_id": a2["answer_version_id"]}
     body = dict(**COMBO, anchor=anchor, question="q", revision=1, title="b")
     key = uid()
     req = ui.post(f"branches/{a}/children", body, key=key)
@@ -393,6 +396,9 @@ def test_stale_preparation_and_conflicting_regeneration(ui):
     ui.wait("runs/" + ui.regen(a1)["run_id"])
     result = ui.wait("requests/" + req["request_id"])
     assert result["error"]["code"] == "HISTORICAL_VERSION_READ_ONLY"
+    assert ui.post(f"branches/{a}/children", body, 409)["code"] == "HISTORICAL_VERSION_READ_ONLY"
+    draft = {"kind": "child", "anchor": anchor}
+    assert ui.post(f"branches/{a}/drafts", draft, 409)["code"] == "HISTORICAL_VERSION_READ_ONLY"
     assert ui.get("trees")[0]["branch_count"] == 1
     assert len(ui.agent.sessions) == 1
     newest = ui.ask(a, "new")

@@ -220,8 +220,8 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="iconSm"
             data-testid="locate-source-in-parent"
-            title="在左侧上一层中定位并高亮原选文"
-            aria-label="定位原文"
+            :title="source.anchor.kind === 'answer' ? '在左侧上一层中定位来源回答' : '在左侧上一层中定位并高亮原选文'"
+            :aria-label="source.anchor.kind === 'answer' ? '定位来源回答' : '定位原文'"
             @click="emit('locate-parent', source)"
           >
             <LocateFixed :size="14" :stroke-width="1.75" />
@@ -229,6 +229,7 @@ onBeforeUnmount(() => {
 
           <!-- 非主题色浅色引号图标，鼠标悬停浮出完整来源引文 -->
           <button
+            v-if="source.anchor.kind !== 'answer'"
             ref="quoteTriggerRef"
             type="button"
             data-testid="source-quote-trigger"
@@ -294,7 +295,7 @@ onBeforeUnmount(() => {
 
   <Teleport to="body">
     <div
-      v-if="source && quoteOpen"
+      v-if="source && source.anchor.kind !== 'answer' && quoteOpen"
       ref="quotePopoverRef"
       role="tooltip"
       aria-label="来源引文"

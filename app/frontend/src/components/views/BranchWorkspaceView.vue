@@ -384,7 +384,7 @@ async function handleJumpToParent(source: BranchSourceInfo) {
       return;
     }
 
-    // 单层视图下点击「返回上一层」：切至父分支并在主面板自动定位原选区一次
+    // 单层返回时在主面板自动定位来源一次
     await branchStore.openVersionView(source.anchor.message_version_id, source.anchor, {
       targetPane: 'primary',
     });
@@ -405,15 +405,22 @@ async function handleLocateSourceInParent(source: BranchSourceInfo) {
       targetPane: 'parent',
     });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '定位原文失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '定位来源失败', { variant: 'danger' });
   }
 }
 
-function handleValidSelection(payload: {
+function handleBranchSource(payload: {
   branchId: string;
   anchor: AnchorInput;
   rect: { top: number; left: number; width: number; height: number };
 }) {
+  if (branchStore.childDrawer.open) return;
+  if (payload.anchor.kind === 'answer') {
+    anchorPopover.value = null;
+    branchStore.openChildDrawer(payload.branchId, payload.anchor, payload.rect);
+    window.getSelection()?.removeAllRanges();
+    return;
+  }
   branchStore.setActiveSelection({
     branchId: payload.branchId,
     anchor: payload.anchor,
@@ -521,7 +528,7 @@ onBeforeUnmount(() => {
                 @jump-parent="handleJumpToParent"
                 @focus-branch="navigateBranch"
                 @open-anchor-popover="anchorPopover = $event"
-                @valid-selection="handleValidSelection"
+                @branch-source="handleBranchSource"
                 @reload="loadParentBranch"
                 @activate-pane="branchStore.setActiveComposerPane('parent')"
                 @open-materials="handleOpenMaterialsForPane('parent')"
@@ -551,7 +558,7 @@ onBeforeUnmount(() => {
               @jump-parent="handleJumpToParent"
               @locate-parent="handleLocateSourceInParent"
               @open-anchor-popover="anchorPopover = $event"
-              @valid-selection="handleValidSelection"
+              @branch-source="handleBranchSource"
               @reload="syncRouteTarget(treeId, branchId)"
               @activate-pane="branchStore.setActiveComposerPane('current')"
               @open-materials="handleOpenMaterialsForPane('current')"
@@ -567,7 +574,7 @@ onBeforeUnmount(() => {
             @jump-child="navigateBranch"
             @jump-parent="handleJumpToParent"
             @open-anchor-popover="anchorPopover = $event"
-            @valid-selection="handleValidSelection"
+            @branch-source="handleBranchSource"
             @reload="syncRouteTarget(treeId, branchId)"
             @activate-pane="branchStore.setActiveComposerPane('current')"
             @open-materials="handleOpenMaterialsForPane('current')"
@@ -605,7 +612,7 @@ onBeforeUnmount(() => {
       @close="anchorPopover = null"
     />
 
-    <!-- 划词位置附近浮出的新建子分支控件（含 preparing 冻结态与附件草稿） -->
+    <!-- 选区或右键位置附近的新建子分支控件 -->
     <ChildBranchDrawer ref="childDrawerRef" @created="handleChildBranchCreated" />
 
     <!-- 受控附件悬浮预览与站内只读查看器 -->

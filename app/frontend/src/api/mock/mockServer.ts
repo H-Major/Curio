@@ -37,6 +37,7 @@ import {
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { generateUuid } from '@/lib/utils';
 import type {
+  AnchorInput,
   AnchorRecord,
   ApiErrorCode,
   ApprovalReplyRequest,
@@ -443,6 +444,38 @@ export class MockCurioServer {
       fingerprint,
       response: structuredClone(response),
     });
+  }
+
+  private validateChildAnchor(branch: MockBranchRecord, anchor: AnchorInput | null) {
+    const version = anchor && this.state.versions[anchor.message_version_id];
+    const invalid = () => new ApiError(422, {
+      code: 'INVALID_ANCHOR',
+      message: '分支来源无效，请回到已完成的回答重试。',
+      retryable: false,
+    });
+    if (!version || version.branch_id !== branch.id || version.role !== 'assistant' ||
+      version.status !== 'completed') throw invalid();
+    if (!this.isVersionOnCurrentPath(branch, version.id)) {
+      throw new ApiError(409, {
+        code: 'HISTORICAL_VERSION_READ_ONLY',
+        message: '来源回答属于历史只读版本。',
+        retryable: false,
+      });
+    }
+    if (anchor.kind === 'answer') {
+      if (Object.keys(anchor).length !== 2) throw invalid();
+    } else {
+      const text = anchorTextFromMarkdown(version.raw_text);
+      const { start_offset: start, end_offset: end, exact_text: quote } = anchor;
+      if ((anchor.kind !== undefined && anchor.kind !== 'selection') ||
+        typeof anchor.prefix !== 'string' || typeof anchor.suffix !== 'string' ||
+        anchor.normalization_version !== NORMALIZATION_VERSION ||
+        !Number.isInteger(start) || !Number.isInteger(end) ||
+        start < 0 || end <= start || end > codePointLength(text) ||
+        typeof quote !== 'string' || !quote.trim() || sliceByCodePoints(text, start, end) !== quote
+      ) throw invalid();
+    }
+    return version;
   }
 
   private isVersionOnCurrentPath(branch: MockBranchRecord, versionId: string): boolean {
@@ -1408,7 +1441,7 @@ export class MockCurioServer {
         const { id, title } = getProject(this.state, pid);
         return {
           kind: 'project',
-          export_version: 3,
+          export_version: 4,
           exported_at: nowIso(),
           project: { id, title },
           trees: roots(this.state, pid).map((t) => exportTreeData(this.state, t)),
@@ -1801,6 +1834,7 @@ export class MockCurioServer {
         this.checkHarness(req.harness_id);
         const normalizedReq = {
           ...req,
+          anchor: req.anchor?.kind === 'selection' ? { ...req.anchor, kind: undefined } : req.anchor,
           focus_attachment_ids: req.focus_attachment_ids
             ? [...req.focus_attachment_ids].sort()
             : undefined,
@@ -1829,29 +1863,10 @@ export class MockCurioServer {
           });
         }
 
-        const sourceVersion = this.state.versions[req.anchor.message_version_id];
-        if (!sourceVersion || sourceVersion.branch_id !== branchId) {
-          throw new ApiError(422, {
-            code: 'INVALID_ANCHOR',
-            message: '来源消息版本不属于该父分支。',
-            retryable: false,
-          });
+        const sourceVersion = this.validateChildAnchor(parent, req.anchor);
+        if (!req.question.trim()) {
+          throw new ApiError(422, { code: 'VALIDATION_ERROR', message: '请输入问题。', retryable: false });
         }
-        if (!this.isVersionOnCurrentPath(parent, sourceVersion.id)) {
-          throw new ApiError(409, {
-            code: 'HISTORICAL_VERSION_READ_ONLY',
-            message: '来源回答属于只读历史版本，不能创建子分支。',
-            retryable: false,
-          });
-        }
-        if (sourceVersion.status !== 'completed') {
-          throw new ApiError(422, {
-            code: 'INVALID_ANCHOR',
-            message: '仅当前路径已完成且未取消的回答允许创建子分支。',
-            retryable: false,
-          });
-        }
-
         const { draft, attachmentIds, focusIds } = this.validateAndPrepareDraftSubmission({
           branchId,
           kind: 'child',
@@ -1862,29 +1877,19 @@ export class MockCurioServer {
           forkVersionId: sourceVersion.id,
         });
 
-        // 校验 Unicode 码点区间与原文
-        const text = anchorTextFromMarkdown(sourceVersion.raw_text);
-        const { start_offset, end_offset, exact_text, normalization_version } = req.anchor;
-        if (
-          normalization_version !== NORMALIZATION_VERSION ||
-          start_offset < 0 ||
-          end_offset <= start_offset ||
-          end_offset > codePointLength(text) ||
-          !exact_text.trim() ||
-          sliceByCodePoints(text, start_offset, end_offset) !== exact_text
-        ) {
+        if (draft && findDraftByScope(this.state, branchId, 'child', req.anchor) !== draft) {
           throw new ApiError(422, {
             code: 'INVALID_ANCHOR',
-            message: '所选锚点区间与父回答规范化文本不匹配。',
+            message: '分支来源与草稿不符。',
             retryable: false,
           });
         }
-
+        const sourceQuote = req.anchor.kind === 'answer' ? undefined : req.anchor.exact_text;
         // 校验超限
         if (req.question.includes('[超限]') || req.question.length > 4000) {
           throw new ApiError(422, {
             code: 'INPUT_TOO_LONG',
-            message: '问题与选文超出当前模型上下文窗口上限，请缩短输入后再试。',
+            message: '输入超出当前模型上下文窗口上限，请缩短问题或切换模型。',
             retryable: false,
           });
         }
@@ -1948,6 +1953,7 @@ export class MockCurioServer {
           }
           if (
             !this.state.branches[branchId] ||
+            this.state.versions[sourceVersion.id]?.status !== 'completed' ||
             !this.isVersionOnCurrentPath(parent, sourceVersion.id)
           ) {
             unlockDraft();
@@ -1970,12 +1976,11 @@ export class MockCurioServer {
           const qVerId = `vq-${generateUuid().slice(0, 8)}`;
           const aVerId = `va-${generateUuid().slice(0, 8)}`;
 
-          const branchTitle =
-            req.title.trim() || sliceByCodePoints(req.anchor.exact_text, 0, 18) + '…';
+          const fallback = (sourceQuote ?? req.question).trim().replace(/\s+/g, ' ');
+          const branchTitle = req.title.trim() || sliceByCodePoints(fallback, 0, 18) + '…';
 
           const anchorRecord: AnchorRecord = {
-            ...req.anchor,
-            normalization_version: NORMALIZATION_VERSION,
+            ...(req.anchor.kind === 'answer' ? req.anchor : { ...req.anchor, kind: 'selection' }),
             id: newAnchorId,
             child_branch_id: newBranchId,
             child_branch_title: branchTitle,
@@ -2060,7 +2065,7 @@ export class MockCurioServer {
             answerVersion,
             isRegenerate: false,
             previousActiveVersionId: null,
-            sourceQuote: req.anchor.exact_text,
+            sourceQuote,
             responseVerbosity: req.response_verbosity ?? null,
           });
 
@@ -2798,31 +2803,7 @@ export class MockCurioServer {
             retryable: false,
           });
         }
-        if (req.kind === 'child') {
-          if (!req.anchor) {
-            throw new ApiError(422, {
-              code: 'INVALID_ANCHOR',
-              message: '子分支草稿必须提供完整的选区锚点。',
-              retryable: false,
-            });
-          }
-          const ver = this.state.versions[req.anchor.message_version_id];
-          if (!ver || ver.branch_id !== branchId || ver.status !== 'completed') {
-            throw new ApiError(422, {
-              code: 'INVALID_ANCHOR',
-              message: '选区来源回答无效。',
-              retryable: false,
-            });
-          }
-          if (!this.isVersionOnCurrentPath(branch, ver.id)) {
-            throw new ApiError(409, {
-              code: 'HISTORICAL_VERSION_READ_ONLY',
-              message: '来源回答属于历史只读版本。',
-              retryable: false,
-            });
-          }
-        }
-
+        if (req.kind === 'child') this.validateChildAnchor(branch, req.anchor);
         const existing = findDraftByScope(this.state, branchId, req.kind, req.anchor);
         if (existing) {
           reconcileDraftState(this.state, existing);
@@ -2835,7 +2816,9 @@ export class MockCurioServer {
           draft_id: generateUuid(),
           branch_id: branchId,
           kind: req.kind,
-          anchor: req.kind === 'child' && req.anchor ? { ...req.anchor } : null,
+          anchor: req.kind === 'child' && req.anchor
+            ? req.anchor.kind === 'answer' ? { ...req.anchor } : { ...req.anchor, kind: 'selection' }
+            : null,
           question: '',
           title: '',
           model: null,

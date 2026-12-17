@@ -10,10 +10,11 @@ from attachments import (
     MAX_NEW_FILES,
     validate_filename,
 )
-from context import selection
 from db import Fault, now, require, uid
 from records import (
     PathView,
+    anchor_columns,
+    anchor_input,
     attachment_dto,
     batch_question_files,
     cleanup_orphans,
@@ -70,15 +71,7 @@ def _upload_dto(d: Any, up: dict[str, Any]) -> dict[str, Any]:
 def _draft_anchor(row: dict[str, Any]) -> dict[str, Any] | None:
     if row["kind"] != "child" or not row["anchor_version_id"]:
         return None
-    return {
-        "message_version_id": row["anchor_version_id"],
-        "start_offset": row["start_offset"],
-        "end_offset": row["end_offset"],
-        "exact_text": row["exact_text"],
-        "prefix": row["prefix"],
-        "suffix": row["suffix"],
-        "normalization_version": row["normalization_version"],
-    }
+    return anchor_input(row, "anchor_version_id")
 
 
 def is_draft_stale(
@@ -452,25 +445,20 @@ def create_or_get_draft(
     # kind == "child"
     require(anchor is not None, "INVALID_ANCHOR", 422)
     assert anchor is not None
-    v = anchor["message_version_id"]
-    require(
-        v in p.attempts and visible(p.attempts[v]) == "completed",
-        "INVALID_ANCHOR",
-        422,
-    )
-    require(v in p.path, "HISTORICAL_VERSION_READ_ONLY", 409)
-    selection(p.versions[v], anchor)
+    v = p.validate_anchor(anchor)
+    fields = anchor_columns(anchor)
 
     existing = d.rows(
         """SELECT * FROM drafts
            WHERE branch_id=? AND kind='child'
-             AND anchor_version_id=? AND start_offset=? AND end_offset=?
-             AND normalization_version=?""",
+             AND anchor_version_id=? AND anchor_kind=? AND start_offset IS ?
+             AND end_offset IS ? AND normalization_version IS ?""",
         branch_id,
-        anchor["message_version_id"],
-        anchor["start_offset"],
-        anchor["end_offset"],
-        anchor["normalization_version"],
+        v,
+        fields["anchor_kind"],
+        fields["start_offset"],
+        fields["end_offset"],
+        fields["normalization_version"],
     )
     if existing:
         return format_draft(d, existing[0], p), False
@@ -482,13 +470,8 @@ def create_or_get_draft(
         id=did,
         branch_id=branch_id,
         kind="child",
-        anchor_version_id=anchor["message_version_id"],
-        start_offset=anchor["start_offset"],
-        end_offset=anchor["end_offset"],
-        exact_text=anchor["exact_text"],
-        prefix=anchor["prefix"],
-        suffix=anchor["suffix"],
-        normalization_version=anchor["normalization_version"],
+        anchor_version_id=v,
+        **fields,
         question="",
         title="",
         draft_revision=1,
@@ -863,9 +846,10 @@ def validate_submission_draft(
     if kind == "child" and anchor is not None:
         require(
             draft["anchor_version_id"] == anchor["message_version_id"]
-            and draft["start_offset"] == anchor["start_offset"]
-            and draft["end_offset"] == anchor["end_offset"]
-            and draft["normalization_version"] == anchor["normalization_version"],
+            and draft["anchor_kind"] == anchor.get("kind", "selection")
+            and draft["start_offset"] == anchor.get("start_offset")
+            and draft["end_offset"] == anchor.get("end_offset")
+            and draft["normalization_version"] == anchor.get("normalization_version"),
             "INVALID_ANCHOR",
             422,
         )

@@ -252,11 +252,12 @@ export function exportTreeData(s: MockDbState, tree: TreeSummary) {
       )
         tip = turn.active_answer_version_id;
     }
+    const anchor = node.source_anchor_id ? s.anchors[node.source_anchor_id] : null;
     return {
       id,
       title: node.title,
       parent_branch_id: node.parent_branch_id,
-      source_anchor: node.source_anchor_id ? s.anchors[node.source_anchor_id] : null,
+      source_anchor: anchor && !anchor.kind ? { ...anchor, kind: 'selection' as const } : anchor,
       versions,
       active_tip_id: tip,
       summary: '',

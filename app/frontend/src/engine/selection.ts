@@ -1,4 +1,4 @@
-import type { AnchorInput } from '@/types/api';
+import type { SelectionAnchor } from '@/types/api';
 import {
   type CodePointTextEntry,
   NORMALIZATION_VERSION,
@@ -19,7 +19,7 @@ export type SelectionRejectReason =
 export type SelectionExtractionResult =
   | {
       valid: true;
-      anchor: AnchorInput;
+      anchor: SelectionAnchor;
     }
   | {
       valid: false;
@@ -28,6 +28,24 @@ export type SelectionExtractionResult =
     };
 
 const CONTEXT_WINDOW_CODE_POINTS = 16;
+
+/** 逐行判断右键是否落在真实选文上，保留浏览器的复制菜单。 */
+export function isPointInSelection(event: MouseEvent): boolean {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  for (let i = 0; i < selection.rangeCount; i++) {
+    const range = selection.getRangeAt(i);
+    for (const rect of range.getClientRects()) {
+      if (
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      ) return true;
+    }
+  }
+  return false;
+}
 
 function isDescendantOrSelf(node: Node, root: Element): boolean {
   return node === root || root.contains(node);

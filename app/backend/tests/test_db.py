@@ -46,7 +46,7 @@ async def test_integrity(tmp_path):
             )
             d.execute("insert into message_versions values(?,?,1,'x','x',1,'')", v, v)
             prev = v
-        d.execute("insert into anchors values('b','x','3',0,1,'x','','',1,'')")
+        d.execute("insert into anchors values('b','x','3',0,1,'x','','',1,'','selection')")
         assert d.protected("0") and d.protected("2") and not d.protected("4")
         d.execute("delete from branches where id='b'")
         assert not d.protected("0")

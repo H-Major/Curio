@@ -240,7 +240,13 @@ class RenameBranchResponse(Contract):
     updated_at: str
 
 
-class AnchorInput(Contract):
+class AnswerAnchor(Contract):
+    kind: Literal["answer"]
+    message_version_id: str
+
+
+class SelectionAnchor(Contract):
+    kind: Literal["selection"] = "selection"
     message_version_id: str
     start_offset: int
     end_offset: int
@@ -250,11 +256,25 @@ class AnchorInput(Contract):
     normalization_version: int
 
 
-class AnchorRecord(AnchorInput):
+AnchorInput = AnswerAnchor | SelectionAnchor
+
+
+class AnchorInfo(Contract):
     id: str
     child_branch_id: str
     child_branch_title: str
     created_at: str
+
+
+class AnswerAnchorRecord(AnchorInfo, AnswerAnchor):
+    pass
+
+
+class SelectionAnchorRecord(AnchorInfo, SelectionAnchor):
+    pass
+
+
+AnchorRecord = AnswerAnchorRecord | SelectionAnchorRecord
 
 
 class PendingApproval(Contract):

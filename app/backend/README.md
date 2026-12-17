@@ -84,8 +84,8 @@ CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare
 ## 项目与升级
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
-- [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v3，替代单树导出。恢复使用整库备份。
-- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0009 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
+- [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
+- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0010](migrations/versions/answer_anchors.py)，原选区和草稿的关联保留。请同时更新前端并刷新打开的页面。[0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0010 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
 
 ## 验证
@@ -115,6 +115,8 @@ uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-wi
 `GET /runs/{id}` 与分支的 `active_run` 使用相同的 UI 关联规则。快照的 `message_id` 对应 `turn.question_message_id`，数据库 `runs.message_id` 仍指向回答消息。生成期间 `turn.active_answer_version_id` 临时指向任务的 `answer_version_id`，重生成成功后才切换持久化路径。断线后先订阅并取快照，只追加更高序号的 `run.delta`。
 
 ## 划词与旧数据
+
+右键创建子分支时，草稿和提交均传 `{"kind":"answer","message_version_id":"…"}`，省略全部选区字段。旧划词请求仍可省略 `kind`。参见[接口契约](../../docs/系统设计/接口设计.md#子分支请求示例)和[回归测试](tests/test_answer_anchors.py)。
 
 划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块和 Mermaid 图表支持区内划词，定位文本按[接口约定](../../docs/系统设计/接口设计.md#子分支请求示例)追加各自源码。图片仍不可选，禁止跨区域划词。首次启动自动执行 0006 刷新旧回答定位缓存。
 

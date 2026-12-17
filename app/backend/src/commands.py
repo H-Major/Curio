@@ -15,6 +15,7 @@ from model_settings import summary_for
 from records import (
     PathView,
     active,
+    anchor_columns,
     batch_question_files,
     bump,
     error,
@@ -150,6 +151,10 @@ def enqueue(
 
 def _canonical_payload(op, i, data):
     norm = dict(data)
+    # Preserve pre-0010 idempotency keys for selections, including explicit ones.
+    if op == "children" and norm["anchor"].get("kind") == "selection":
+        norm["anchor"] = dict(norm["anchor"])
+        del norm["anchor"]["kind"]
     if norm.get("focus_attachment_ids") is not None:
         norm["focus_attachment_ids"] = sorted(norm["focus_attachment_ids"])
     return hashlib.sha256(
@@ -420,6 +425,7 @@ def commit_child(d, req, b, data, combo, summary, sid):
     t = p.b["tree_id"]
     info = bump(d, t, d.get("requests", req)["revision"])
     child = uid()
+    fallback = data["anchor"].get("exact_text", data["question"])
     d.insert(
         "branches",
         id=child,
@@ -428,15 +434,19 @@ def commit_child(d, req, b, data, combo, summary, sid):
         next_effort=combo[1],
         tree_id=t,
         parent_id=b,
-        title=data["title"].strip()
-        or " ".join(data["anchor"]["exact_text"].split())[:18] + "…",
+        title=data["title"].strip() or " ".join(fallback.split())[:18] + "…",
         summary=summary,
         depth=p.b["depth"] + 1,
         created_at=now(),
         updated_at=now(),
     )
     d.insert(
-        "anchors", id=uid(), child_branch_id=child, created_at=now(), **data["anchor"]
+        "anchors",
+        id=uid(),
+        child_branch_id=child,
+        created_at=now(),
+        message_version_id=data["anchor"]["message_version_id"],
+        **anchor_columns(data["anchor"]),
     )
     q = question(d, child, data["question"], None)
     if dtuple is not None:
