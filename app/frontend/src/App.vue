@@ -42,7 +42,7 @@ provide(openConnectionKey, (target) => {
   connectionTarget.value = target;
   settingsOpen.value = true;
 });
-const { confirmed, failure, retry } = useWorkspace(
+const { confirmed, confirmedChild, failure, retry } = useWorkspace(
   () => {
     panoramaOpen.value = false;
   },
@@ -417,7 +417,9 @@ function selectNode(id: string) {
         <p>{{ failure }}</p>
         <button class="text-[var(--accent-primary)]" @click="retry">重新加载</button>
       </div>
-      <div v-else-if="confirmed" class="min-h-0 flex-1"><RouterView :route="confirmed" /></div>
+      <div v-else-if="confirmed" class="min-h-0 flex-1">
+        <RouterView :route="confirmed" :child-session="confirmedChild" />
+      </div>
       <p v-else class="m-auto text-xs text-[var(--text-muted)]">正在打开项目…</p>
     </template>
   </AppShell>

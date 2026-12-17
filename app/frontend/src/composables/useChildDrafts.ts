@@ -86,7 +86,7 @@ export function useChildDrafts(deps: {
   // A session's identity is stable across navigation, async saves and draft ID allocation.
   const sessions = reactive(new Map<string, ChildSession>());
   const childSession = ref<ChildSession | null>(null);
-  const childCreated = ref<Created | null>(null);
+  const childCreated = ref<(Created & { requestId: string }) | null>(null);
   const index = ref<Record<string, ChildDraftSummary[]>>({});
   const indexErrors = ref<Record<string, boolean>>({});
   const generations = new Map<string, number>();
@@ -567,7 +567,7 @@ export function useChildDrafts(deps: {
             await trees.loadTree(treeId);
             if (!live(s)) return null;
             const created = { treeId, branchId: result.branch_id, runId: result.run_id ?? null };
-            if (s === childSession.value) childCreated.value = created;
+            if (s === childSession.value) childCreated.value = { ...created, requestId };
             release(s);
             void loadChildIndex(treeId);
             void deps.refresh(s.parentBranchId);

@@ -17,6 +17,7 @@ import {
   playLayerSlideTransition,
   resolveLayerTransitionDirection,
 } from '@/lib/layerTransition';
+import type { ChildSession } from '@/composables/useChildDrafts';
 import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
 import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
@@ -31,6 +32,7 @@ const DEFAULT_SPLIT_RATIO = 50;
 const props = defineProps<{
   treeId: string;
   branchId: string;
+  childSession?: ChildSession | null;
 }>();
 
 const router = useRouter();
@@ -60,7 +62,7 @@ const splitContainerRef = ref<HTMLElement | null>(null);
 const currentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
 const parentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
 const childPaneRef = ref<InstanceType<typeof ChildPane> | null>(null);
-const child = computed(() => branchStore.childSession);
+const child = computed(() => props.childSession);
 const mobileMaterialsOpen = ref(false);
 const isResizingSplit = ref(false);
 const activeTransitionDir = ref<LayerTransitionDirection>('none');
@@ -262,26 +264,38 @@ async function triggerAutoLocateLeft(branchId: string, source: BranchOrigin) {
 }
 
 watch(
-  () => [props.treeId, props.branchId] as const,
-  ([tId, bId], prev) => {
-    autoLocatedLeftForVisit.value = false;
+  () => ({ treeId: props.treeId, branchId: props.branchId, draft: child.value }),
+  ({ treeId, branchId, draft }, prev) => {
+    // 首问创建成功时，左栏仍是原来的来源面板，不重新滚动定位。
+    const created = branchStore.childCreated;
+    autoLocatedLeftForVisit.value =
+      isDualActive.value &&
+      !draft &&
+      created?.branchId === branchId &&
+      prev?.draft?.requestId === created.requestId;
     leftLocateRequestSeq += 1;
 
     // 层级深度变化时（切向父/祖或子/后代），在 DOM 更新前抓取旧窗口快照并触发 GPU 推挤过渡
     if (prev) {
-      const [oldTreeId, oldBranchId] = prev;
-      const fromNode = treeStore.getBranchById(oldBranchId);
-      const toNode = treeStore.getBranchById(bId);
-      const direction = resolveLayerTransitionDirection(fromNode, toNode, oldTreeId === tId);
+      const fromNode = treeStore.getBranchById(prev.branchId);
+      const toNode = treeStore.getBranchById(branchId);
+      // 首问路由使用父节点 ID，但打开首问时已经进入子层。
+      const direction = resolveLayerTransitionDirection(
+        fromNode && { depth: fromNode.depth + (prev.draft ? 1 : 0) },
+        toNode && { depth: toNode.depth + (draft ? 1 : 0) },
+        prev.treeId === treeId,
+      );
 
+      const seq = ++transitionSeq;
       activeSlideTransition?.cancel();
       activeSlideTransition = null;
 
       if (direction !== 'none' && workspaceStageRef.value && splitContainerRef.value) {
         const wasDual =
-          viewMode.value === 'dual' && !isMobile.value && Boolean(fromNode?.parent_branch_id);
+          viewMode.value === 'dual' &&
+          !isMobile.value &&
+          Boolean(prev.draft || fromNode?.parent_branch_id);
         const ghost = captureTransitionGhost(splitContainerRef.value);
-        const seq = ++transitionSeq;
         activeTransitionDir.value = direction;
 
         void nextTick(() => {
@@ -318,7 +332,9 @@ watch(
       }
     }
 
-    void syncRouteTarget(tId, bId);
+    if (prev?.treeId !== treeId || prev.branchId !== branchId) {
+      void syncRouteTarget(treeId, branchId);
+    }
   },
   { immediate: true, flush: 'pre' },
 );

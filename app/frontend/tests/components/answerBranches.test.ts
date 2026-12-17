@@ -1,4 +1,5 @@
 import App from '@/App.vue';
+import * as transitions from '@/lib/layerTransition';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -61,6 +62,7 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   const sourceId = first.attributes('data-version-id');
   const bubble = first.get('[data-testid="answer-bubble"]');
   const anchor = { kind: 'answer' as const, message_version_id: sourceId };
+  const snapshot = vi.spyOn(transitions, 'captureTransitionGhost');
   const initial = await mock.api.listBranchDrafts('b-root');
   await first.get('[data-testid="question-bubble"]').trigger('contextmenu');
   expect(menu()).toBeNull();
@@ -80,6 +82,8 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   menu()!.click();
   await flushPromises();
   expect(store.childSession!.anchor).toEqual(anchor);
+  expect(snapshot).toHaveBeenCalledOnce();
+  snapshot.mockClear();
   expect(document.querySelector('[data-testid="child-branch-popover"]')).toBeNull();
   expect(childPane()?.querySelector('[data-testid="source-quote-trigger"]')).toBeNull();
   expect(childPane()?.querySelector('textarea')?.placeholder).toContain('输入你的第一个问题');
@@ -101,6 +105,8 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   expect(request.mock.calls.at(-1)?.[1].anchor).toEqual(anchor);
   expect(request.mock.calls.at(-1)?.[1]).not.toHaveProperty('title');
   await vi.waitFor(() => expect(store.currentBranch?.id).toBe(child));
+  // 首问页已在子层，草稿落库、准备失败、重试和转为正式分支都不应再创建退场快照。
+  expect(snapshot).not.toHaveBeenCalled();
   expect(store.currentBranch?.source?.anchor).toMatchObject(anchor);
   expect(store.currentBranch?.source?.anchor).not.toHaveProperty('exact_text');
   expect(store.currentBranch?.title).toBe('追问第一轮…');
@@ -121,9 +127,12 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   menu()!.click();
   await flushPromises();
   expect(store.childSession!.parentBranchId).toBe('b-root');
+  expect(snapshot).not.toHaveBeenCalled(); // 左栏新建兄弟分支，右栏层级未变。
   expect(store.childSession!.anchor).toEqual(anchor);
   childPane()!.querySelector<HTMLButtonElement>('[data-testid="jump-parent-button"]')!.click();
   await vi.waitFor(() => expect(childPane()).toBeNull());
+  expect(snapshot).toHaveBeenCalledOnce();
+  snapshot.mockRestore();
   await vi.waitFor(() => expect(runs.getActiveRunForBranch(child)).toBeNull(), { timeout: 3000 });
 }, 10000);
 

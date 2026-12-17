@@ -1,4 +1,5 @@
 import App from '@/App.vue';
+import * as transitions from '@/lib/layerTransition';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -11,8 +12,8 @@ import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 
 async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
+  const start = performance.now();
+  while (performance.now() - start < timeoutMs) {
     await flushPromises();
     if (predicate()) return;
     await new Promise((r) => setTimeout(r, 25));
@@ -202,6 +203,7 @@ describe('single and dual-layer workspace view', () => {
     await waitFor(() => runStore.getActiveRunForBranch(rootBranch.id) === null);
 
     // 4. 在左侧上一层划词开新分支：创建完成后路由切到新分支，右侧展示新对话，左侧保持原父分支
+    const snapshot = vi.spyOn(transitions, 'captureTransitionGhost');
     const rootFirstAnswer = branchStore.branchesById[rootBranch.id].turns[0].answer_versions[0];
     const sampleText = rootFirstAnswer.normalized_text.slice(0, 8);
     branchStore.setActiveSelection({
@@ -242,6 +244,11 @@ describe('single and dual-layer workspace view', () => {
     );
     const createdBranchId = String(router.currentRoute.value.params.branchId);
     await waitFor(() => Boolean(branchStore.branchesById[createdBranchId]));
+
+    // 从左侧开同层分支再发送，整个过程不推挤，也不卸载左侧阅读面板。
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-testid="branch-pane-parent"]').element).toBe(parentPane.element);
+    snapshot.mockRestore();
 
     expect(wrapper.get('[data-testid="branch-pane-current"]').attributes('data-branch-id')).toBe(
       createdBranchId,

@@ -10,6 +10,7 @@ import {
 } from '@/stores';
 import { adjacent } from '@/engine/catalog';
 import { pushToast } from '@/lib/toast';
+import type { ChildSession } from './useChildDrafts';
 
 export function useWorkspace(closePanorama: () => void, showArchive: () => void) {
   const router = useRouter(),
@@ -20,6 +21,8 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
     usage = useUsageStore(),
     settings = useSettingsStore();
   const confirmed = shallowRef<RouteLocationNormalizedLoaded>();
+  // 草稿完成时先从编辑队列释放。保留当前面板，直到目标路由确认，避免中途闪回父节点。
+  const confirmedChild = shallowRef<ChildSession | null>(null);
   const failure = ref('');
   let syncedInvalidation = -1;
   let generation = 0,
@@ -249,6 +252,7 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
         branches.syncActiveSubscriptions();
       }
       syncedInvalidation = invalidation;
+      if (intent) confirmedChild.value = branches.childSession;
       confirmed.value = route;
       failure.value = '';
     } catch (e) {
@@ -298,5 +302,5 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
     projects.dispose();
     runs.disposeWs();
   });
-  return { confirmed, failure, retry: () => (ready ? sync(true) : start()) };
+  return { confirmed, confirmedChild, failure, retry: () => (ready ? sync(true) : start()) };
 }
