@@ -1251,7 +1251,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     host.remove();
   });
 
-  it('Composer stays compact when idle and expands on click/focus or non-empty draft', async ({ onTestFinished }) => {
+  it('keeps the collapsed card measurable and restores the draft on explicit editing', async ({ onTestFinished }) => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest(mock);
     const branches = useBranchStore();
@@ -1261,53 +1261,34 @@ describe('sidebar minimum width and floating tooltip', () => {
       setTransportForTest(null);
     });
     const wrapper = mount(Composer, {
-      props: { branchId: 'b-root' },
+      props: { branchId: 'b-root', availableHeight: 0 },
     });
-
-    // 初始未点击且无草稿：收起为单行紧凑悬浮胶囊
-    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('false');
-    const frame = wrapper.get('[data-testid="composer-section"] > div').element as HTMLElement;
-    expect(frame.style.maxWidth).toBe('516px');
-    expect(wrapper.get('textarea').classes()).toEqual(
-      expect.arrayContaining(['h-[30px]', 'text-[15px]']),
-    );
-    expect(wrapper.get('[data-testid="composer-harness"]').classes()).toContain('text-[13px]');
+    const capsule = '[data-testid="composer-capsule"]';
+    const card = wrapper.get('[data-testid="composer-box"]');
+    expect(card.attributes('inert')).toBeDefined();
+    expect(card.classes()).toContain('invisible');
+    expect(wrapper.get(capsule).classes()).toEqual(expect.arrayContaining(['max-w-[516px]', 'h-11']));
+    expect(wrapper.get(capsule).text()).toContain('点击输入问题');
+    expect(wrapper.get(capsule).get('[data-testid="composer-harness"]').classes()).toContain('text-[13px]');
     await wrapper.setProps({ compact: true });
-    expect(frame.style.maxWidth).toBe('432px');
+    expect(wrapper.get(capsule).classes()).toContain('max-w-[432px]');
     await wrapper.setProps({ compact: false });
-    expect(wrapper.get('[data-testid="composer-expanded-footer"]').attributes('data-visible')).toBe(
-      'false',
-    );
-    expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="composer-harness"]').element.tagName).toBe('SPAN');
-    expect(wrapper.find('[data-testid="verbosity-picker-trigger"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="effort-picker-trigger"]').exists()).toBe(false);
 
-    // 点击输入区后平滑展开为多行输入区与底部操作栏
-    await wrapper.get('[data-testid="composer-box"]').trigger('click');
-    await flushPromises();
-    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
-    expect(frame.style.maxWidth).toBe('var(--reading-max-width)');
+    await wrapper.get(capsule).get('button').trigger('click');
+    expect(wrapper.find(capsule).exists()).toBe(false);
+    expect(card.attributes('inert')).toBeUndefined();
+    expect(card.classes()).not.toContain('invisible');
     expect(wrapper.get('textarea').classes()).toEqual(
       expect.arrayContaining(['h-[72px]', 'text-[13px]']),
     );
-    expect(wrapper.get('[data-testid="composer-expanded-footer"]').attributes('data-visible')).toBe(
-      'true',
-    );
-    expect(wrapper.findAll('[data-testid="context-remaining-badge"]')).toHaveLength(1);
+    expect(card.find('[data-testid="context-remaining-badge"]').exists()).toBe(true);
 
-    // 失焦且草稿为空时自动收起
-    await wrapper.get('[data-testid="composer-box"]').trigger('focusout', { relatedTarget: null });
-    await flushPromises();
-    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('false');
-
-    // 有草稿时即使失焦也保持展开，避免丢失正在编写的内容
     await wrapper.get('textarea').setValue('保留草稿');
-    await wrapper.get('[data-testid="composer-box"]').trigger('focusout', { relatedTarget: null });
-    await flushPromises();
-    expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
-
+    await card.trigger('focusout', { relatedTarget: null });
+    expect(wrapper.get(capsule).text()).toContain('保留草稿');
+    await wrapper.setProps({ availableHeight: 400 });
+    expect(wrapper.find(capsule).exists()).toBe(false);
+    expect(wrapper.get('textarea').element.value).toBe('保留草稿');
     wrapper.unmount();
   });
 
@@ -1627,21 +1608,22 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       const before = settingsStore.globalSettings.model;
       const composer = mount(Composer, { props: { branchId: root.root_branch_id } });
-      const box = composer.get('[data-testid="composer-box"]');
-      const collapsed = box.get('[data-testid="usage-item-five_hour"]');
+      const capsule = composer.get('[data-testid="composer-capsule"]');
+      const collapsed = capsule.get('[data-testid="usage-item-five_hour"]');
       expect(collapsed.text()).toBe('');
-      const label = box.get('[data-testid="composer-harness"]');
+      const label = capsule.get('[data-testid="composer-harness"]');
       expect(label.text()).toBe('Codex');
       expect(label.classes()).toContain('text-[var(--text-muted)]');
-      expect(box.get('textarea').classes()).toContain('placeholder:text-[var(--text-muted)]');
-      expect(label.element.nextElementSibling?.contains(collapsed.element)).toBe(true);
+      expect(capsule.get('button').classes()).toContain('text-[var(--text-muted)]');
+      expect(label.element.parentElement?.nextElementSibling?.contains(collapsed.element)).toBe(true);
       const bar = collapsed.get('[role="progressbar"]');
       expect(bar.attributes('aria-valuenow')).toBe('64');
       expect(bar.get('span').classes()).toContain('bg-[var(--status-success)]');
       expect(bar.get('span').classes()).toContain('opacity-65');
       expect(bar.get('span').attributes('style')).toContain('width: 64%');
-      expect(box.find('[data-testid="usage-item-week"]').exists()).toBe(false);
-      await box.trigger('click');
+      expect(capsule.find('[data-testid="usage-item-week"]').exists()).toBe(false);
+      await capsule.get('button').trigger('click');
+      const box = composer.get('[data-testid="composer-box"]');
       await flushPromises();
       expect(box.findAll('[data-testid="composer-harness"]')).toHaveLength(1);
       expect(box.get('[data-testid="composer-harness"]').text()).toBe('Codex');

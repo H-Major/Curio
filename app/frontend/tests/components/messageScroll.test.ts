@@ -119,9 +119,24 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
   Object.defineProperty(el, 'scrollHeight', { get: () => height, configurable: true });
   Object.defineProperty(el, 'clientHeight', { value: 400 });
   await flushPromises();
+  // jsdom 没有排版。模拟末轮下方 200px 留白和独立于胶囊的展开高度。
+  const card = pane.get<HTMLElement>('[data-testid="composer-box"]').element;
+  const last = el.firstElementChild!;
+  const expanded = () =>
+    pane.get('[data-testid="composer-section"]').attributes('data-expanded') === 'true';
+  let cardHeight = 180;
+  const resizeCard = async (value: number) => {
+    cardHeight = value;
+    resize.get(card)!();
+    await nextTick();
+  };
+  el.getBoundingClientRect = () => new DOMRect(0, 0, 800, el.clientHeight);
+  card.getBoundingClientRect = () => new DOMRect(0, 0, 800, cardHeight);
   const layout = async (newHeight: number) => {
     height = newHeight;
-    resize.get(el.firstElementChild!)!();
+    last.lastElementChild!.getBoundingClientRect = () =>
+      new DOMRect(0, -el.scrollTop, 800, height - 200);
+    resize.get(last)!();
     await nextTick();
   };
   const scroll = async (top: number) => {
@@ -135,7 +150,9 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
     composer.vm.$emit('submitting', id, false);
     await nextTick();
   };
-  return { pane, el, layout, scroll, send };
+  await resizeCard(cardHeight);
+  await layout(height);
+  return { pane, el, layout, scroll, send, resizeCard, expanded };
 }
 
 async function addTurn() {
@@ -200,7 +217,7 @@ it('consumes a parent jump once and preserves the reading position when sending 
 });
 
 it.each(['', '未发送的草稿'])(
-  'collapses the focused composer and jumps in one click with draft "%s"',
+  'returns to automatic sizing and jumps in one click with draft "%s"',
   async (draft) => {
     useBranchStore().getQuestionDraft(branch.id).question = draft;
     const { pane, el, scroll } = await openPane();
@@ -221,9 +238,12 @@ it.each(['', '未发送的草稿'])(
     expect(el.scrollTop).toBe(1100);
     expect(pane.find(button).exists()).toBe(false);
     expect(document.activeElement).not.toBe(input);
-    expect(composer.attributes('data-expanded')).toBe('false');
+    expect(composer.attributes('data-expanded')).toBe('true');
 
-    input.focus();
+    await scroll(200);
+    expect(composer.attributes('data-expanded')).toBe('false');
+    await pane.get('[aria-label="展开输入框"]').trigger('click');
+    expect(document.activeElement).toBe(input);
     await nextTick();
     expect(composer.attributes('data-expanded')).toBe('true');
     expect(input.value).toBe(draft);
@@ -329,4 +349,66 @@ it('keeps saved positions and the two panes independent', async () => {
   await parent.layout(2300);
   expect(parent.el.scrollTop).toBe(800);
   expect(child.el.scrollTop).toBe(1500);
+});
+
+it('only folds when the expanded card overlaps content, even slightly above the bottom', async () => {
+  const { expanded, scroll, resizeCard, pane, el } = await openPane();
+  expect(expanded()).toBe(true);
+  await scroll(1080); // exactly 180px free
+  expect(pane.find(button).exists()).toBe(true);
+  expect(expanded()).toBe(true);
+  await scroll(1079.5);
+  expect(expanded()).toBe(false);
+  await scroll(1080);
+  expect(expanded()).toBe(true);
+
+  await resizeCard(235); // toolbar wraps and no longer fits, even at the bottom
+  expect(expanded()).toBe(false);
+  await pane.get(button).trigger('click');
+  expect(el.scrollTop).toBe(1100);
+  expect(expanded()).toBe(false);
+  await resizeCard(200);
+  expect(expanded()).toBe(true);
+  expect(el.scrollTop).toBe(1100);
+});
+
+it('measures short content, viewport changes and banner height without forcing focus', async () => {
+  const { pane, layout, expanded, el } = await openPane();
+  el.scrollTop = 0;
+  await layout(340);
+  expect(expanded()).toBe(true);
+  const banner = pane.get('[data-testid="composer-section"] > div').element;
+  banner.getBoundingClientRect = () => new DOMRect(0, 0, 800, 81);
+  resize.get(banner)!();
+  await nextTick();
+  expect(expanded()).toBe(false);
+  el.getBoundingClientRect = () => new DOMRect(0, 0, 800, 401);
+  resize.get(el)!();
+  await nextTick();
+  expect(expanded()).toBe(true);
+  expect(document.activeElement).not.toBe(pane.get('textarea').element);
+});
+
+it('keeps editing open until blur and sizes each pane independently while streaming', async () => {
+  const parent = await openPane(branch.id, 'parent');
+  const child = await openPane('child', 'current');
+  const input = child.pane.get<HTMLTextAreaElement>('textarea').element;
+  input.focus();
+  await child.scroll(0);
+  expect(child.expanded()).toBe(true);
+  input.blur();
+  await nextTick();
+  expect(child.expanded()).toBe(false);
+  await parent.send();
+  await parent.layout(1900);
+  expect(parent.expanded()).toBe(true);
+  expect(parent.pane.get('textarea').attributes('disabled')).toBeDefined();
+  expect(child.expanded()).toBe(false);
+  await parent.scroll(1000);
+  await parent.layout(2100);
+  expect(parent.expanded()).toBe(false);
+  await parent.pane.get(button).trigger('click');
+  await parent.layout(2400);
+  expect(parent.expanded()).toBe(true);
+  expect(child.expanded()).toBe(false);
 });

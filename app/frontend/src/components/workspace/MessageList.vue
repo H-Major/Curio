@@ -28,7 +28,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  'collapse-composer': [];
+  'finish-editing': [];
   'jump-child': [branchId: string];
   'open-anchor-popover': [
     payload: {
@@ -61,6 +61,8 @@ const runStore = useRunStore();
 const scrollContainer = ref<HTMLElement | null>(null);
 const conversation = ref<HTMLElement | null>(null);
 const atBottom = ref(true);
+const composerSpace = ref(0);
+
 const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id));
 const isHistorical = computed(() => Boolean(props.historicalView?.is_historical));
 const generating = computed(() => !!activeRun.value && !isHistorical.value);
@@ -83,6 +85,20 @@ const historicalTurnAllVersions = computed(() => {
   );
   return turn?.answer_versions ?? [hist.version];
 });
+
+// 只量最后一轮以下的可见空白。滚动容器的 scrollHeight 至少为一屏，还包含底部留白。
+function measureComposerSpace() {
+  const viewport = scrollContainer.value;
+  const last = conversation.value?.lastElementChild;
+  if (!viewport || isHistorical.value) return;
+  if (!props.branch.turns.length) {
+    composerSpace.value = Infinity;
+    return;
+  }
+  composerSpace.value = last
+    ? Math.max(0, viewport.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom)
+    : 0;
+}
 
 function bottomOf(el: HTMLElement) {
   return Math.max(0, el.scrollHeight - el.clientHeight);
@@ -110,14 +126,20 @@ function scrollToBottom() {
   el.scrollTop = bottomOf(el);
   follow = awaitingAnswer.value ? { top: el.scrollTop } : null;
   atBottom.value = true;
+  measureComposerSpace();
 }
 
 function handleReturnToBottom() {
   scrollToBottom();
-  emit('collapse-composer');
+  emit('finish-editing');
 }
 
 function syncPosition() {
+  updateScrollPosition();
+  measureComposerSpace();
+}
+
+function updateScrollPosition() {
   const el = scrollContainer.value;
   if (!el) return;
   const bottom = bottomOf(el);
@@ -164,6 +186,7 @@ const locating = computed(
 watch([locating, isHistorical], ([jumping, historical]) => {
   if (jumping || historical) follow = null;
 });
+watch([isHistorical, () => props.branch.id], measureComposerSpace, { flush: 'post' });
 
 // 最后一批正文可能与终态在同一帧提交。仅原本跟随的面板处理这次排版，随后解除跟随。
 watch(
@@ -201,6 +224,7 @@ watch(
 
 // 依据实际排版高度跟随节流渲染的 Markdown，无需对每个增量发起动画。
 onMounted(() => {
+  measureComposerSpace();
   if (!scrollContainer.value || !conversation.value || typeof ResizeObserver === 'undefined') return;
   observer = new ResizeObserver(syncPosition);
   observer.observe(conversation.value);
@@ -350,7 +374,7 @@ onBeforeUnmount(() => observer?.disconnect());
           :class="{ 'hidden group-hover:block group-focus-visible:block': generating }"
         />
       </Button>
-      <slot :on-submitting="onSubmitting" />
+      <slot :on-submitting="onSubmitting" :composer-space="composerSpace" />
     </div>
   </div>
 </template>

@@ -158,8 +158,9 @@ describe('single and dual-layer workspace view', () => {
     // 上下文只在对应面板展开时显示。
     expect(wrapper.find('[data-testid="workspace-status-bar"]').exists()).toBe(false);
     for (const pane of [parentPane, currentPane]) {
-      expect(pane.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
-      await pane.get('textarea').trigger('focusin');
+      expect(pane.get('[data-testid="composer-box"]').attributes('inert')).toBeDefined();
+      await pane.get('[aria-label="展开输入框"]').trigger('click');
+      expect(pane.get('[data-testid="composer-box"]').attributes('inert')).toBeUndefined();
       const toolbar = pane.get('[data-testid="composer-harness"]').element.parentElement!;
       expect(toolbar.querySelector('[data-testid="verbosity-picker-trigger"]')).toBeTruthy();
       expect(pane.findAll('[data-testid="verbosity-picker-trigger"]')).toHaveLength(1);
