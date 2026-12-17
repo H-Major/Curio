@@ -14,13 +14,14 @@ from pydantic import Field, SecretStr
 from contracts import Contract, LoginStatus, QuotaUsage
 from db import Fault, execution_context, require, uid
 from maintenance import preferences
+from private_files import is_link
 
 from . import local_providers
 from .efforts import LEVEL_PATTERN, MAX_LEVELS
 from .installer import RELEASE, install, progress
 from .models import PROVIDERS, SAFE_ID, endpoint
 from .provider import OpenCodeAcpProvider
-from .runtime import UNAVAILABLE, Manager, locate, sandbox_program
+from .runtime import UNAVAILABLE, Manager, locate
 
 BASE = "/connection/opencode"
 
@@ -172,7 +173,9 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 if (r["next_model"] or "").startswith(f"oc:{c.id}:")
             )
             connections.append(
-                ConnectionInfo.model_validate(dict(c.describe(local), nodes=nodes))
+                ConnectionInfo.model_validate(
+                    dict(c.describe(local, allow_remote=service.shared(c)), nodes=nodes)
+                )
             )
         downloaded, total = progress(service.root) if local else (0, 0)
         return State(
@@ -251,10 +254,8 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
     async def install_program(request: Request):
         nonlocal installing
         async with operation(request, code="OPENCODE_INSTALL"):
-            sandbox_program()
             require(
-                not service.root.is_symlink()
-                and not (service.root / "bin").is_symlink(),
+                not is_link(service.root) and not is_link(service.root / "bin"),
                 "OPENCODE_ISOLATION",
                 503,
             )
@@ -287,6 +288,9 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 service.enabled,
                 service.version,
                 service.program_error,
+                service.target.binary,
+                service.target.program_id,
+                service.target.incompatible,
             )
             binary = getattr(service, "binary", Path("opencode"))
             if body.path is not None or body.enabled:
@@ -305,8 +309,12 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                         service.enabled,
                         service.version,
                         service.program_error,
+                        service.target.binary,
+                        service.target.program_id,
+                        service.target.incompatible,
                     ) = previous
                     service.binary = binary
+                    service.target.invalidate()
                     service.sync()
                     raise
                 for c in list(service.connections.values()):

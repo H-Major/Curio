@@ -1,6 +1,7 @@
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import type { OpenCodeCommand } from '@/types/opencode';
+import type { SandboxCommand } from '@/types/sandbox';
 import { ApiError } from '@/api/errors';
 import { useUsageStore } from './usage';
 import { getApiClient } from '@/api/transport';
@@ -38,6 +39,10 @@ export function listLocalOpenCodeProviders() {
 // 认证命令含一次性凭据，在状态层直接发送，避免 Pinia action 记录参数。
 export function manageOpenCode(command: OpenCodeCommand) {
   return getApiClient().opencode(command);
+}
+
+export function manageSandbox(command: SandboxCommand) {
+  return getApiClient().sandbox(command);
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -164,6 +169,17 @@ export const useSettingsStore = defineStore('settings', () => {
     lan_access_enabled: true,
   });
   const capabilities = ref<CapabilitiesResponse | null>(null);
+  const usage = useUsageStore();
+  watch(
+    capabilities,
+    (next) => {
+      if (!next?.harnesses) return;
+      const models = next.harnesses.find((h) => h.harness_id === 'opencode')?.models ?? [];
+      const allowed = models.flatMap((m) => (m.available && m.connection_id ? [m.connection_id] : []));
+      usage.limitOpenCodeUsage(new Set(allowed));
+    },
+    { flush: 'sync' },
+  );
   const backups = ref<BackupRecord[]>([]);
 
   const isInitialized = ref(false);
@@ -701,9 +717,11 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  let refreshRevision = 0;
   async function refreshCapabilities(): Promise<CapabilitiesResponse> {
+    const revision = ++refreshRevision;
     const res = await getApiClient().getCapabilities();
-    capabilities.value = res;
+    if (revision === refreshRevision) capabilities.value = res;
     return res;
   }
 

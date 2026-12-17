@@ -9,9 +9,11 @@ from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from db import Fault, now, remote_request, require, uid
+from db import Fault, execution_context, now, remote_request, require, uid
+from private_files import is_link, write_private
 from providers import AgentProvider, capabilities, default_files_capability
 from reader_broker import ReaderBroker
+from sandbox.policy import Plan, Sandbox, Target, identity
 
 from .client import Client, classify
 from .connection import Connection
@@ -23,8 +25,6 @@ from .runtime import (
     UNAVAILABLE,
     Runtime,
     locate,
-    sandbox_program,
-    write_private,
 )
 
 
@@ -36,12 +36,19 @@ class Binding:
     model: str
     tool: str | None
     token: str | None = field(repr=False)
+    plan: Plan
 
 
 class OpenCodeAcpProvider(AgentProvider):
     harness_id = "opencode"
 
-    def __init__(self, data: Path, broker: ReaderBroker | None = None):
+    def __init__(
+        self,
+        data: Path,
+        broker: ReaderBroker | None = None,
+        *,
+        sandbox: Sandbox | None = None,
+    ):
         super().__init__()
         self.broker = broker
         self.root = data.absolute() / "opencode-home"
@@ -54,12 +61,57 @@ class OpenCodeAcpProvider(AgentProvider):
         self.connections: dict[str, Connection] = {}
         self.models: dict[str, dict] = {}
         self.bindings: dict[str, Binding] = {}
+        self.target = (sandbox or Sandbox(data)).register(self.harness_id)
+        self.target.on_change = self.retire
+        self.target.enabled = lambda: self.enabled
+        self.target.recheck = self.recheck_program
+        self.inflight: set[str] = set()
+        self.cleaners: set[asyncio.Task] = set()
         self.operation = asyncio.Lock()
         self.probes = asyncio.Semaphore(3)
         self.lan_allowed: Callable[[], bool] = lambda: False
         self.on_usage = lambda: None
+        self.on_capabilities = lambda: None
         self.login: asyncio.Task | None = None
         self.sync()
+
+    def shared(self, c: Connection) -> bool:
+        return bool(
+            self.target.lan_allowed
+            and self.lan_allowed()
+            and self.enabled
+            and self.version
+            and not self.program_error
+            and not c.retired
+            and self.connections.get(c.id) is c
+            and c.enabled
+            and c.profile["lan_enabled"]
+            and not c.error
+        )
+
+    def authorize(self, c: Connection):
+        if remote_request.get():
+            require(self.shared(c), "PERMISSION_DENIED", 403)
+
+    def retire(self):
+        """Drop idle old sessions immediately, drain calls already in progress."""
+        if self.bindings or any(c.clients for c in self.connections.values()):
+            task = asyncio.create_task(self.cleanup(), context=execution_context())
+            self.cleaners.add(task)
+            task.add_done_callback(self.cleaners.discard)
+
+    async def cleanup(self):
+        for sid, binding in list(self.bindings.items()):
+            if binding.plan != self.target.plan and sid not in self.inflight:
+                if self.broker:
+                    self.broker.revoke_session_token(binding.token)
+                await self.release(sid)
+        for c in list(self.connections.values()):
+            async with c.lock:
+                for key, client in list(c.clients.items()):
+                    if key[0] != self.target.plan and not client.sessions:
+                        del c.clients[key]
+                        await client.close()
 
     def sync(self):
         usable = self.enabled and self.version and not self.program_error
@@ -116,6 +168,11 @@ class OpenCodeAcpProvider(AgentProvider):
         )
 
     def save(self):
+        require(
+            not is_link(self.root) and not is_link(self.manifest),
+            "OPENCODE_ISOLATION",
+            503,
+        )
         write_private(
             self.manifest,
             {
@@ -125,14 +182,38 @@ class OpenCodeAcpProvider(AgentProvider):
             },
         )
         self.sync()
+        self.on_capabilities()
+
+    async def recheck_program(self):
+        """Check only the chosen executable with a disposable, credential-free home."""
+        if not self.enabled or self.operation.locked():
+            return
+        async with self.operation:
+            old = self.version, self.program_error, self.target.plan
+            try:
+                await self.detect()
+                for c in self.connections.values():
+                    c.runtime.binary = self.binary
+            except (Fault, OSError, TimeoutError) as exc:
+                self.program_error = exc.code if isinstance(exc, Fault) else UNAVAILABLE
+                self.version = None
+                self.target.program_id = identity(self.target.binary)
+                self.target.invalidate()
+            if old != (self.version, self.program_error, self.target.plan):
+                self.sync()
+                self.on_capabilities()
 
     async def detect(self, path=None):
-        sandbox_program()
-        require(not self.root.is_symlink(), "OPENCODE_ISOLATION", 503)
+        require(not is_link(self.root), "OPENCODE_ISOLATION", 503)
         binary = locate(self.root, self.path if path is None else path)
         if not binary:
             raise Fault("OPENCODE_MISSING", 503)
-        version = await Runtime(binary, self.root / "probe").version()
+        # A failed attempt to change the CLI must leave the old selection intact.
+        candidate = Target(self.target.owner, self.harness_id)
+        await candidate.select(binary)
+        version = await Runtime(binary, self.root / "probe", target=candidate).version()
+        require(not candidate.changed, "OPENCODE_CHANGED", 409)
+        await self.target.select(binary)
         self.binary = binary
         self.version = version
         self.program_error = None
@@ -142,18 +223,24 @@ class OpenCodeAcpProvider(AgentProvider):
         require(re.fullmatch("[0-9a-f-]{36}", profile["id"]), UNAVAILABLE, 503)
         directory = self.profiles / profile["id"]
         require(
-            not self.root.is_symlink()
-            and not self.profiles.is_symlink()
-            and not directory.is_symlink(),
+            not any(is_link(p) for p in (self.root, self.profiles, directory)),
             "OPENCODE_ISOLATION",
             503,
         )
-        return Connection(Runtime(self.binary, directory), profile)
+        runtime = Runtime(self.binary, directory, target=self.target)
+        connection = Connection(runtime, profile)
+        runtime.authorize = lambda: self.authorize(connection)
+        return connection
 
     async def check(self, prefs):
         # Do not launch an optional executable during startup until opted in.
         if not self.manifest.is_file():
             return self.caps
+        require(
+            not is_link(self.root) and not is_link(self.manifest),
+            "OPENCODE_ISOLATION",
+            503,
+        )
         saved = json.loads(self.manifest.read_text(encoding="utf-8"))
         self.path = saved.get("path", "")
         self.enabled = bool(saved["enabled"])
@@ -188,6 +275,7 @@ class OpenCodeAcpProvider(AgentProvider):
         await asyncio.gather(*(one(c) for c in self.connections.values() if c.enabled))
         self.sync()
         self.on_usage()
+        self.on_capabilities()
 
     def resolve(self, model):
         require(
@@ -209,12 +297,7 @@ class OpenCodeAcpProvider(AgentProvider):
             connection.error or UNAVAILABLE,
             503,
         )
-        if remote_request.get():
-            require(
-                self.lan_allowed() and connection.profile["lan_enabled"],
-                "PERMISSION_DENIED",
-                403,
-            )
+        self.authorize(connection)
         return connection, item
 
     def validate(self, m, e):
@@ -238,7 +321,7 @@ class OpenCodeAcpProvider(AgentProvider):
         if harness != self.harness_id:
             return snapshot
         c = self.connections.get(pool.partition(":")[0])
-        if c and c.enabled and c.profile["lan_enabled"] and self.lan_allowed():
+        if c and self.shared(c):
             return snapshot
         return dict(
             snapshot,
@@ -257,7 +340,11 @@ class OpenCodeAcpProvider(AgentProvider):
     async def refresh(self):
         if self.enabled and not self.program_error and not self.operation.locked():
             await asyncio.gather(
-                *(c.refresh_usage() for c in list(self.connections.values()))
+                *(
+                    c.refresh_usage()
+                    for c in list(self.connections.values())
+                    if not remote_request.get() or self.shared(c)
+                )
             )
             self.sync()
             self.on_usage()
@@ -286,13 +373,18 @@ class OpenCodeAcpProvider(AgentProvider):
         except Exception as exc:  # noqa: BLE001 - sanitize provider data at the adapter boundary
             raise Fault(classify(exc), 503) from None
         sid = uid()
-        self.bindings[sid] = Binding(c, client, native, model, tool, token)
+        plan = getattr(getattr(client, "runtime", None), "plan", self.target.plan)
+        self.bindings[sid] = Binding(c, client, native, model, tool, token, plan)
+        if plan != self.target.plan:
+            self.retire()
         return sid
 
     def valid(self, sid):
         item = self.bindings.get(sid)
         return bool(
             item
+            and item.plan == self.target.plan
+            and not self.target.changed
             and not item.connection.retired
             and item.client.alive
             and item.native in item.client.sessions
@@ -315,12 +407,15 @@ class OpenCodeAcpProvider(AgentProvider):
         activity=None,
     ):
         require(not images, "FILE_READER_UNAVAILABLE", 422)
-        require(self.compatible(sid, model), UNAVAILABLE, 503)
+        await self.target.owner.ensure()
+        self.resolve(model)
+        require(self.compatible(sid, model), "SESSION_LOST", 409)
         binding = self.bindings[sid]
         c = binding.connection
 
         def authorize():
             self.validate(model, effort)
+            require(binding.plan == self.target.authorize(), "SESSION_LOST", 409)
             current = self.models[model]
             if binding.tool == SEARCH:
                 require(current["search_available"], "SEARCH_UNAVAILABLE", 503)
@@ -333,6 +428,7 @@ class OpenCodeAcpProvider(AgentProvider):
                     422,
                 )
 
+        self.inflight.add(sid)
         try:
             _, item = self.resolve(model)
             # A Console credential may also authorize paid inference. Recheck a
@@ -351,7 +447,7 @@ class OpenCodeAcpProvider(AgentProvider):
                 if binding.token and self.broker
                 else nullcontext()
             )
-            with route:
+            with route, self.target.active(binding.plan):
                 await binding.client.generate(
                     binding.native,
                     item["native_id"],
@@ -371,6 +467,10 @@ class OpenCodeAcpProvider(AgentProvider):
             if isinstance(exc, Fault):
                 raise
             raise Fault(code, 503) from None
+        finally:
+            self.inflight.discard(sid)
+            if binding.plan != self.target.plan:
+                self.retire()
 
     async def release(self, sid):
         if entry := self.bindings.pop(sid, None):
@@ -381,6 +481,7 @@ class OpenCodeAcpProvider(AgentProvider):
             self.login.cancel()
             with suppress(asyncio.CancelledError):
                 await self.login
+        await asyncio.gather(*self.cleaners, return_exceptions=True)
         await asyncio.gather(*(c.close() for c in self.connections.values()))
         self.connections.clear()
         self.bindings.clear()

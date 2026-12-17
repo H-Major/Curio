@@ -79,7 +79,7 @@ export interface WsCatalogChangedEvent {
   project_ids:string[]
   tree_ids:string[]
 }
-export type WsServerEvent = WsCatalogChangedEvent |
+export type WsServerEvent = { type: 'capabilities.changed' } | WsCatalogChangedEvent |
   WsSubscribedEvent | WsTaskEvent | WsTreeChangedEvent | WsUsageUpdatedEvent;
 
 export type WsConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';

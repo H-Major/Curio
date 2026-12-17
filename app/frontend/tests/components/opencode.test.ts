@@ -71,6 +71,27 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     });
   }
 
+  it('暂停远端调用时清除旧额度和迟到结果，保留模型选择，恢复后重新读取', async () => {
+    const { go, q } = await connect();
+    await choose(go, [go]);
+    const active = { ...q, five_hour_percent: 41 };
+    usage.applyQuota(active);
+    expect(usage.quotaFor('', q.pool_id).five_hour_percent).toBe(41);
+    const response = await server.api.getCapabilities();
+    for (const model of response.harnesses!.find((h) => h.harness_id === 'opencode')!.models) {
+      model.available = false;
+    }
+    settings.capabilities = response;
+    expect(usage.quotaFor('', q.pool_id).pool_id).toBeNull();
+    usage.applyQuota({ ...active, seq: q.seq + 1 });
+    expect(usage.quotaFor('', q.pool_id).pool_id).toBeNull();
+    expect(shown()).toEqual([go.id]);
+    await settings.refreshCapabilities();
+    usage.applyQuota(active);
+    expect(usage.quotaFor('', q.pool_id).five_hour_percent).toBe(41);
+    expect(settings.defaultsFor('opencode').model).toBe(go.id);
+  });
+
   it('OC-02 两层导航默认展开，折叠不换页，重开恢复展开，子项共享程序路径草稿', async () => {
     const wrapper = mount(SettingsModal, { props: { open: true } });
     const modal = new DOMWrapper(document.body);

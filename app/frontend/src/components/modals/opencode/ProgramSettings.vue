@@ -111,7 +111,7 @@ const status = computed(() => {
         <Button type="submit" size="sm" variant="outline" :disabled="busy">保存并检测</Button>
       </div>
       <p class="leading-relaxed text-[var(--text-muted)]">
-        也可指定本机 OpenCode 2.x 独立程序的绝对路径。当前支持 Linux 和 WSL2。
+        也可指定服务所在电脑上 OpenCode 2.x 独立程序的绝对路径。
       </p>
     </form>
     <section

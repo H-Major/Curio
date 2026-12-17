@@ -1,4 +1,5 @@
 import { useProjectStore } from './project';
+import { useSettingsStore } from './settings';
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient, getWsClient } from '@/api/transport';
@@ -253,6 +254,10 @@ export const useRunStore = defineStore('run', () => {
     const treeStore = useTreeStore();
     const usageStore = useUsageStore();
 
+    if (event.type === 'capabilities.changed') {
+      void useSettingsStore().refreshCapabilities().catch(() => {});
+      return;
+    }
     if (event.type === 'catalog.changed') {
       useProjectStore().invalidate(event);
       return;
@@ -327,6 +332,7 @@ export const useRunStore = defineStore('run', () => {
         if (next === 'connected' && wsState.value === 'reconnecting') {
           // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。
           useUsageStore().resetAll();
+          void useSettingsStore().refreshCapabilities().catch(() => {});
         }
         if (next === 'connected') useProjectStore().invalidate();
         wsState.value = next;

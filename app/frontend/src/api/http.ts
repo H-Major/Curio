@@ -1,4 +1,5 @@
 import type { LocalOpenCodeProvider, OpenCodeCommand, OpenCodeState } from '@/types/opencode';
+import type { SandboxCommand, SandboxState } from '@/types/sandbox';
 import type {
   CatalogCommand,
   CatalogConditions,
@@ -75,6 +76,7 @@ export interface LoginStatus {
 }
 
 export interface CurioApiClient {
+  sandbox(command: SandboxCommand): Promise<SandboxState>;
   localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]>;
   opencode(command: OpenCodeCommand): Promise<OpenCodeState>;
   codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus>;
@@ -438,6 +440,15 @@ export class RealHttpClient implements CurioApiClient {
 
   localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]> {
     return this.request(() => this.http.post('/connection/opencode/local-providers', {}));
+  }
+
+  sandbox(cmd: SandboxCommand): Promise<SandboxState> {
+    const base = '/security/sandbox';
+    if (cmd.action === 'status') return this.request(() => this.http.get(base));
+    // Switching back to automatic can run the same OS checks as a manual probe.
+    const options = { timeout: 120_000 };
+    if (cmd.action === 'save') return this.request(() => this.http.patch(base, cmd.data, options));
+    return this.request(() => this.http.post(base + '/' + cmd.action, {}, options));
   }
 
   opencode(cmd: OpenCodeCommand): Promise<OpenCodeState> {

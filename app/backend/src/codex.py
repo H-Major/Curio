@@ -312,6 +312,7 @@ class CodexAcpProvider(AgentProvider):
         super().__init__()
         self.tool_env = tool_env or ToolEnv.detect(Settings())
         self.reader_ready = False
+        self.reader_vision = False
         self.clients = {}
         self.bindings = {}
         self.lock = asyncio.Lock()
@@ -328,6 +329,25 @@ class CodexAcpProvider(AgentProvider):
         self.expiry = None
         self.next_refresh = 0
         self.refresh_lock = asyncio.Lock()
+
+    def update_reader(self, ready: bool):
+        """Refresh independent parser support without touching Codex credentials."""
+        self.reader_ready = ready
+        if self.caps["connection_status"] != "connected":
+            return
+        files = self.tool_env.model_files_capability(vision=self.reader_vision)
+        if ready:
+            self.caps["files"] = self.tool_env.files_capability()
+        else:
+            native = files["native_image_extensions"]
+            files["readable_extensions"] = list(native)
+            self.caps["files"] = {
+                **default_files_capability(False),
+                "enabled": bool(native),
+                "extensions": list(native),
+            }
+        for model in self.caps["models"]:
+            model["files"] = files.copy()
 
     def sync_usage_fields(self):
         if self.quota_windows is not None:
@@ -539,26 +559,15 @@ class CodexAcpProvider(AgentProvider):
                     opts = await self.switch(sid, model, m)
                     matrix[m] = values(efforts(opts))
                 require(matrix, "MODEL_UNAVAILABLE", 503)
-                files_cap = (
-                    self.tool_env.files_capability(fake=False)
-                    if self.reader_ready
-                    else default_files_capability(False)
-                )
-                model_files = {
-                    m: self.tool_env.model_files_capability(
-                        vision=c.supports_image, fake=False
-                    )
-                    for m in matrix
-                    if self.reader_ready
-                }
+                self.reader_vision = c.supports_image
                 self.caps = capabilities(
                     matrix,
                     model["currentValue"],
                     default,
                     auth,
-                    files=files_cap,
-                    model_files=model_files,
+                    files=default_files_capability(False),
                 )
+                self.update_reader(self.reader_ready)
                 self.sync_usage_fields()
                 await self.refresh()
         except Exception as exc:  # noqa: BLE001 - sanitize SDK and transport failures

@@ -24,6 +24,20 @@ KEY = "test-only-synthetic-secret"
 REMOTE = {"X-Curio-Remote": "1"}
 
 
+@pytest.fixture(autouse=True)
+def synthetic_host(monkeypatch):
+    # The stub provider exercises authorization independently of the machine
+    # running pytest. Real isolation is exercised in test_opencode_native.py.
+    from sandbox import policy
+    from sandbox.models import Component
+
+    monkeypatch.setattr(
+        policy,
+        "inspect_host",
+        lambda system, _: Component(name=policy.component_name(system), status="ready"),
+    )
+
+
 def raw(provider, model="same", cost=1):
     return {
         "providerID": provider,
@@ -336,21 +350,52 @@ def test_pricing_visibility_and_credentials(tmp_path, native):
         assert KEY not in (tmp_path / "opencode-home/connections.json").read_text()
 
 
-@pytest.mark.parametrize(
-    ("platform", "expected"),
-    [("linux", "OPENCODE_ISOLATION"), ("win32", "OPENCODE_PLATFORM")],
-)
-def test_no_unsafe_fallback_when_sandbox_is_unavailable(
-    tmp_path, monkeypatch, platform, expected
+@pytest.mark.parametrize("system", ["linux", "wsl2", "windows", "macos"])
+def test_unavailable_sandbox_allows_local_install_and_version_check(
+    tmp_path, monkeypatch, system
 ):
-    # Simulate the platform only within this module. Do not change the host.
-    monkeypatch.setattr(runtime, "sys", SimpleNamespace(platform=platform))
-    monkeypatch.setattr(runtime, "shutil", SimpleNamespace(which=lambda *a, **kw: None))
+    from sandbox import policy
+    from sandbox.models import Component
+
+    monkeypatch.setattr(policy, "host_platform", lambda: system)
+    monkeypatch.setattr(
+        policy,
+        "inspect_host",
+        lambda system, _: Component(
+            name=policy.component_name(system),
+            status="incompatible",
+        ),
+    )
+    installed = []
+    selected = tmp_path / "opencode"
+    launches = []
+
+    async def version(self, plan, argv, password, *, probe):
+        assert argv == ("--version",) and probe
+        launches.append(plan.mode)
+        return SimpleNamespace(
+            communicate=AsyncMock(return_value=(b"2.5.1", b"")),
+            returncode=0,
+            stdin=None,
+        )
+
+    def install(_):
+        installed.append(True)
+        selected.touch()
+
+    monkeypatch.setattr("opencode.routes.install", install)
+    monkeypatch.setattr("opencode.routes.locate", lambda *args: None)
+    monkeypatch.setattr(
+        "opencode.provider.locate",
+        lambda *args: selected if selected.exists() else None,
+    )
+    monkeypatch.setattr(Runtime, "_launch", version)
     with Browser(tmp_path) as ui:
-        assert ui.post(ROOT + "/check", {}, 200)["error"] == expected
-        assert ui.post(ROOT + "/install", {}, 503)["code"] == expected
-        assert ui.post(ROOT + "/connect", {"kind": "free"}, 503)["code"] == expected
-        assert not (tmp_path / "opencode-home").exists()
+        assert ui.post(ROOT + "/check", {}, 200)["error"] == "OPENCODE_MISSING"
+        assert ui.post(ROOT + "/install", {}, 200)["version"] == "2.5.1"
+        assert ui.post(ROOT + "/check", {}, 200)["error"] is None
+        assert installed == [True] and launches == ["direct", "direct"]
+        assert ui.get("security/sandbox")["harnesses"][0]["lan_paused"]
         ui.confirm()
         assert (
             ui.wait("runs/" + send(ui, ui.root(), "主服务不受影响")["run_id"])["status"]
@@ -696,7 +741,8 @@ def test_lan_authority_after_queue(tmp_path, native):
         assert not native.calls
 
 
-def test_protected_summary_and_optional_title(tmp_path, native):
+@pytest.mark.parametrize("paused", [False, True])
+def test_protected_summary_and_optional_title(tmp_path, native, paused):
     with Browser(tmp_path) as ui:
         ui.confirm()
         go = add(ui)[3]
@@ -712,6 +758,10 @@ def test_protected_summary_and_optional_title(tmp_path, native):
                 "branch_summary": {"harness_id": "opencode", "model": other["id"]},
             },
         ).raise_for_status()
+        if paused:
+            set_lan(ui, go)
+            set_lan(ui, other)
+            ui.http.patch("security/sandbox", json={"mode": "off"}).raise_for_status()
         ui.http.headers.update(REMOTE)
         failed = ui.child(r2, "需要摘要")
         assert (

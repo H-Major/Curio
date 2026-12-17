@@ -1151,7 +1151,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     wrapper2.unmount();
   });
 
-  it('TreeSelector keeps the project row flexible and only + in the second row', () => {
+  it('TreeSelector keeps the new tree button beside a shrinkable project selector', async () => {
     const directory = useProjectStore();
     directory.projects = [
       {
@@ -1168,20 +1168,26 @@ describe('sidebar minimum width and floating tooltip', () => {
     directory.currentId = 'p1';
     const wrapper = mount(TreeSelector);
     const switcherRow = wrapper.get('[data-testid="tree-switcher-row"]');
-    const actionsRow = wrapper.get('[data-testid="tree-actions-row"]');
-    const createBtn = actionsRow.get('button[aria-label="新建对话树"]');
-    expect(actionsRow.findAll('button')).toHaveLength(1);
-    expect(switcherRow.find('button[aria-label="切换项目"]').exists()).toBe(true);
-    expect(switcherRow.find('button[aria-label="新建对话树"]').exists()).toBe(false);
+    const switcher = switcherRow.get('button[aria-label="切换项目"]');
+    const createBtn = switcherRow.get('button[aria-label="新建对话树"]');
+    expect(switcherRow.classes()).toContain('flex');
+    expect(switcher.get('span').classes()).toContain('truncate');
+    expect(switcher.attributes('title')).toBe(directory.projects[0].title);
     expect(createBtn.classes()).toContain('shrink-0');
 
     expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
 
-    // 项目选择器独占一行且允许收缩截断
-    const switcherWrapper = switcherRow.get('button[aria-label="切换项目"]').element.parentElement
-      ?.parentElement;
+    const switcherWrapper = switcherRow.element.firstElementChild;
+    expect(switcherWrapper?.contains(switcher.element)).toBe(true);
     expect(switcherWrapper?.className).toContain('min-w-0');
     expect(switcherWrapper?.className).toContain('flex-1');
+    expect(switcherWrapper?.nextElementSibling).toBe(createBtn.element);
+    await createBtn.trigger('click');
+    expect(wrapper.emitted('create-tree')).toHaveLength(1);
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false);
+    await switcher.trigger('click');
+    expect(wrapper.get('[role="menu"]').text()).toContain('添加项目');
+    expect(wrapper.emitted('create-tree')).toHaveLength(1);
     wrapper.unmount();
   });
 

@@ -1,6 +1,6 @@
 # Harness 沙箱与安全设置 PRD
 
-V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/2026-12-17-08-Harness沙箱与安全设置需求.md#答卷决策记录)，待实施 · [主 PRD](产品需求文档.md#55-安全与隐私边界) · [验收标准](#5-验收标准)
+V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/2026-12-17-08-Harness沙箱与安全设置需求.md#答卷决策记录) · [实施与平台验证](../技术验证/Harness沙箱与安全设置验证.md) · [主 PRD](产品需求文档.md#55-安全与隐私边界) · [验收标准](#5-验收标准)
 
 **本机默认优先使用系统沙箱。沙箱不可用或已关闭时，本机静默直接运行，局域网设备暂停调用该 Harness，已有授权保留。** 直接运行仍可向模型提供商发送请求。「局域网调用」指从其他设备发给 CurioTree 的请求。
 
@@ -17,7 +17,7 @@ V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/20
 
 ## 2. 现状和改动边界
 
-当前 [OpenCode 检测](../../app/backend/src/opencode/provider.py)、[程序安装入口](../../app/backend/src/opencode/routes.py)和[进程启动](../../app/backend/src/opencode/runtime.py)都要求 Linux 与 `bwrap`。以下是待实现的目标。Windows、macOS 适配组件和国内下载线路仍需验证。
+[OpenCode 检测](../../app/backend/src/opencode/provider.py)、[程序安装入口](../../app/backend/src/opencode/routes.py)和[进程启动](../../app/backend/src/opencode/runtime.py)已解除 Linux 专属限制。版本检查、管理服务和 ACP 共用[本机策略](../../app/backend/src/sandbox/policy.py)。平台和安装线路的实测范围以[验证记录](../技术验证/Harness沙箱与安全设置验证.md)为准。
 
 ### 两层保护分开判断
 
@@ -111,7 +111,7 @@ Windows 和 macOS 只需安装或配置适配组件。优先复用本机已验�
 
 ## 5. 验收标准
 
-需求已确认，以下均待实施与实测。Linux、WSL2、原生 Windows 和 macOS 分别记录系统、架构、程序版本、实际运行方式与请求次数。操作系统内置功能、可执行文件存在或单次探测成功均不能单独作为隔离证据。
+下表保留完整验收条件，逐项进度见[验证记录](../技术验证/Harness沙箱与安全设置验证.md)。Linux、WSL2、原生 Windows 和 macOS 分别记录系统、架构、程序版本、实际运行方式与请求次数。操作系统内置功能、可执行文件存在或单次探测成功均不能单独作为隔离证据。
 
 | 编号 | 验收场景与通过条件 |
 | --- | --- |

@@ -146,15 +146,8 @@ class Client:
             client_capabilities=ClientCapabilities(),
         )
         require(info.protocol_version == acp.PROTOCOL_VERSION, "OPENCODE_VERSION", 503)
-        # We never resume sessions. This private profile may still contain
-        # abandoned sessions after a crash. Never enumerate a host profile.
-        while True:
-            old = await self.conn.list_sessions(cwd=self.runtime.cwd)
-            if not old.sessions:
-                break
-            for item in old.sessions:
-                require(item.cwd == self.runtime.cwd, ISOLATION, 503)
-                await self.conn.delete_session(session_id=item.session_id)
+        # Only delete sessions created by this client. Process generations can
+        # overlap during a policy change, including within the same account.
 
     @property
     def alive(self):
@@ -163,16 +156,17 @@ class Client:
     async def open(self):
         servers = []
         if self.runtime.tool == READER:
+            python, script, socket = self.runtime.reader
             servers.append(
                 McpServerStdio.model_validate(
                     {
                         "name": "curiotree",
-                        "command": "/opt/reader/bin/python3",
-                        "args": ["-IS", "/opt/reader/mcp.py"],
+                        "command": python,
+                        "args": ["-IS", script],
                         "env": [
                             {
                                 "name": "CURIOTREE_READER_SOCK",
-                                "value": "/run/reader.sock",
+                                "value": socket,
                             },
                             {"name": "CURIOTREE_READER_CHANNEL", "value": self.channel},
                         ],
@@ -275,3 +269,4 @@ class Client:
             with suppress(Exception):
                 await asyncio.wait_for(self.conn.close(), 2)
         await stop(self.proc)
+        await self.runtime.cleanup()

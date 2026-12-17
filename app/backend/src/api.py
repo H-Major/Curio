@@ -58,6 +58,8 @@ from opencode import routes as opencode_routes
 from opencode.provider import OpenCodeAcpProvider
 from providers import FakeAgentProvider
 from reader_broker import ReaderBroker
+from sandbox import routes as sandbox_routes
+from sandbox.policy import Sandbox
 from scheduler import Scheduler
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -103,6 +105,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     if oc is None:
         oc = OpenCodeAcpProvider(cfg.data, broker)
         adapters = (*adapters, oc)
+    sandbox = (
+        oc.target.owner if isinstance(oc, OpenCodeAcpProvider) else Sandbox(cfg.data)
+    )
     jobs = Scheduler(
         db, provider, adapters=adapters, store=store, broker=broker, tool_env=tool_env
     )
@@ -132,6 +137,22 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     backups = Backups(cfg, store)
 
     refresh_requested = asyncio.Event()
+    refresh_origins: set[bool] = set()
+
+    def request_refresh(remote: bool):
+        refresh_origins.add(remote)
+        refresh_requested.set()
+
+    def capabilities_changed():
+        jobs.emit({"type": "capabilities.changed"})
+
+    def sandbox_changed():
+        if isinstance(oc, OpenCodeAcpProvider):
+            oc.sync()
+            oc.on_usage()
+        capabilities_changed()
+
+    sandbox.on_change = sandbox_changed
 
     def sync_provider_auth_file(mode: str) -> str:
         if isinstance(provider, CodexAcpProvider):
@@ -197,7 +218,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             current_auth_mode = sync_provider_auth_file(saved_mode)
             if saved_mode == "reuse" and current_auth_mode != "reuse":
                 await db.call(codex_auth_mode, "app")
-        await broker.start()
+        await asyncio.gather(broker.start(), sandbox.ensure())
         if isinstance(provider, CodexAcpProvider):
             provider.reader_ready = broker.ready
         await asyncio.gather(*(probe(p, prefs) for p in jobs.providers.values()))
@@ -220,16 +241,28 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 with suppress(TimeoutError):
                     await asyncio.wait_for(refresh_requested.wait(), 60)
                 refresh_requested.clear()
+                # Remote requests cannot borrow the authority of a local socket
+                # that happens to be listening on the same instance.
+                remote_only = (
+                    False not in refresh_origins
+                    if refresh_origins
+                    else all(q in remote_sockets for q in jobs.listeners)
+                )
+                refresh_origins.clear()
                 if jobs.listeners and not jobs.stopping:
                     if (
                         isinstance(provider, CodexAcpProvider)
                         and login.state != "pending"
                     ):
                         await jobs.maintain_credentials()
-                    await asyncio.gather(
-                        *(p.refresh() for p in jobs.providers.values()),
-                        return_exceptions=True,
-                    )
+                    token = remote_request.set(remote_only)
+                    try:
+                        await asyncio.gather(
+                            *(p.refresh() for p in jobs.providers.values()),
+                            return_exceptions=True,
+                        )
+                    finally:
+                        remote_request.reset(token)
 
         async def expire_uploads():
             while True:
@@ -242,6 +275,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         flush = asyncio.create_task(jobs.flush())
         quota = asyncio.create_task(refresh_quota())
         reaper = asyncio.create_task(expire_uploads())
+        sandbox_monitor = asyncio.create_task(security_page.watch())
         try:
             yield
         finally:
@@ -250,7 +284,11 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             flush.cancel()
             quota.cancel()
             reaper.cancel()
-            await asyncio.gather(scanner, flush, quota, reaper, return_exceptions=True)
+            sandbox_monitor.cancel()
+            await asyncio.gather(
+                scanner, flush, quota, reaper, sandbox_monitor, return_exceptions=True
+            )
+            await security_page.close()
             await jobs.stop()
             await broker.close()
             await db.engine.dispose()
@@ -259,13 +297,14 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     app.state.jobs = jobs
     app.state.store = store
     app.state.broker = broker
+    app.state.sandbox = sandbox
 
     async def library_header(library: Annotated[str, Header(alias="X-Library-Id")]):
         require(library, "LIBRARY_CHANGED")
 
     class WorkspaceRouter(APIRouter):
         def add_api_route(self, path, endpoint, **kwargs):
-            if not path.startswith(("/settings", "/connection")) and set(
+            if not path.startswith(("/settings", "/connection", "/security/")) and set(
                 kwargs.get("methods") or ()
             ) & {"POST", "PUT", "PATCH", "DELETE"}:
                 kwargs["dependencies"] = [
@@ -416,20 +455,23 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         )
 
     catalog.register(router, jobs, wake)
+
+    def local_management(request):
+        return (
+            not is_remote_request(request)
+            if request.method == "GET"
+            else is_local_origin_request(request)
+        )
+
+    security_page = sandbox_routes.register(
+        router, sandbox, broker, provider, local_management
+    )
     if isinstance(oc, OpenCodeAcpProvider):
         oc.lan_allowed = lambda: lan_access_enabled
+        oc.on_capabilities = capabilities_changed
         # Same-origin browser GETs may omit Origin. Mutations always require
         # an explicit local Origin in addition to the authenticated session.
-        opencode_routes.register(
-            router,
-            jobs,
-            oc,
-            lambda request: (
-                not is_remote_request(request)
-                if request.method == "GET"
-                else is_local_origin_request(request)
-            ),
-        )
+        opencode_routes.register(router, jobs, oc, local_management)
 
     @router.patch("/branches/{id}/preferences", response_model=c.NodePreference)
     async def preference(id: str, body: c.NodePreference):
@@ -809,6 +851,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         lan_access_enabled = bool(result.get("lan_access_enabled", True))
         if prev_lan and not lan_access_enabled:
             close_remote_sockets()
+        if prev_lan != lan_access_enabled:
+            capabilities_changed()
         return result
 
     def capabilities_payload():
@@ -825,8 +869,16 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         for h, adapter in jobs.providers.items():
             caps = dict(adapter.caps, harness_id=h)
             if h == "opencode" and remote_request.get():
+                allowed = lan_access_enabled and (
+                    not isinstance(oc, OpenCodeAcpProvider) or oc.target.lan_allowed
+                )
                 caps["models"] = [
-                    dict(m, available=m["available"] and m.get("lan_enabled", False))
+                    dict(
+                        m,
+                        available=bool(
+                            allowed and m["available"] and m.get("lan_enabled")
+                        ),
+                    )
                     for m in caps["models"]
                 ]
             harnesses.append(caps)
@@ -1000,7 +1052,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)
     async def usage(id: str):
         if jobs.listeners:
-            refresh_requested.set()
+            request_refresh(remote_request.get())
         else:
             h = await db.read(lambda d: d.get("branches", id)["harness_id"])
             if h in jobs.providers:
@@ -1151,7 +1203,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                     async with db.lock:
                         ids.update(await db.transact(visible, write=False))
                     q.put_nowait({"type": "subscribed", "branch_ids": sorted(ids)})
-                    refresh_requested.set()
+                    request_refresh(is_remote_ws)
                 else:
                     ids.difference_update(msg.branch_ids)
                     jobs.disconnect()

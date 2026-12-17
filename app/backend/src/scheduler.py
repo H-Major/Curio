@@ -577,14 +577,17 @@ class Scheduler:
             )
         )
 
-        has_materials = bool(internal_materials)
+        # A model with native image input can still receive those images when
+        # the isolated document parser is unavailable. Never grant it an MCP
+        # session in that case, including one left over from a prior turn.
+        needs_reader = bool(internal_materials) and reader_ready
         cmd.check_materials(provider, r["model"], internal_materials, native_image_ids)
         session_token = sessions.session_tokens.get(b) if sid else None
 
         if (
             not sid
             or not provider.compatible(sid, r["model"])
-            or (has_materials and not session_token)
+            or needs_reader != bool(session_token)
         ):
             if sid:
                 (
@@ -651,7 +654,7 @@ class Scheduler:
             await sessions.drop(b, self.broker)
             mcp_servers = []
             session_token = None
-            if has_materials:
+            if needs_reader:
                 session_token = self.broker.allocate_session_token()
                 cfg = self.broker.mcp_server_config(session_token)
                 if provider.harness_id != "fake":
@@ -683,7 +686,7 @@ class Scheduler:
         require(r["id"] in self.runs, "INTERRUPTED")
         # Activate per-run reader grant right before generating, revoke unconditionally in finally
         gen_cur = sessions.context.get(b, {}).get("generation", 1)
-        if has_materials and session_token:
+        if needs_reader and session_token:
             grants = [
                 AuthorizedBlob(
                     attachment_id=aid,

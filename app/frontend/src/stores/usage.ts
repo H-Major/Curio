@@ -51,6 +51,27 @@ export const useUsageStore = defineStore('usage', () => {
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
   const pools = ref<Record<string, QuotaUsage>>({});
   const branchPool = ref<Record<string, string>>({});
+  let allowedConnections: Set<string> | null = null;
+  function allowed(pool: string) {
+    return (
+      !pool.startsWith('opencode:') ||
+      !allowedConnections ||
+      allowedConnections.has(pool.split(':')[1])
+    );
+  }
+  function limitOpenCodeUsage(ids: Set<string>) {
+    const restored = Object.entries(branchPool.value).filter(
+      ([, pool]) => !allowed(pool) && ids.has(pool.split(':')[1]),
+    );
+    allowedConnections = ids;
+    for (const pool of Object.keys(pools.value)) {
+      if (!allowed(pool)) delete pools.value[pool];
+    }
+    if (quota.value.pool_id && !allowed(quota.value.pool_id)) {
+      quota.value = { pool_id: null, seq: -1, five_hour_percent: null, week_percent: null };
+    }
+    for (const [branch] of restored) void fetchBranchUsage(branch);
+  }
   function quotaFor(id: string, expected?: string | null): QuotaPoolState {
     return (
       pools.value[expected ?? branchPool.value[id]] ?? {
@@ -70,6 +91,7 @@ export const useUsageStore = defineStore('usage', () => {
   });
 
   function applyQuota(next: QuotaUsage) {
+    if (!allowed(next.pool_id)) return;
     const prior = pools.value[next.pool_id];
     if (!prior || prior.seq <= next.seq) pools.value[next.pool_id] = next;
   }
@@ -94,6 +116,7 @@ export const useUsageStore = defineStore('usage', () => {
     applyQuota(snapshot.quota);
     if (!existingCtx || snapshot.generation >= existingCtx.generation)
       branchPool.value[snapshot.branch_id] = key;
+    if (!allowed(key)) return;
     // 2. 按 pool_id + quota.seq 跨节点共享合并 5h 与 Week 额度
     if (
       quota.value.pool_id === null ||
@@ -142,6 +165,7 @@ export const useUsageStore = defineStore('usage', () => {
     contextByBranch,
     quota,
     quotaFor,
+    limitOpenCodeUsage,
     applyQuota,
     applyUsageSnapshot,
     fetchBranchUsage,

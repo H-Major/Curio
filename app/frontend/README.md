@@ -41,6 +41,10 @@ VITE_USE_MOCK=false pnpm dev
 
 「设置 → Harness 设置 → OpenCode」默认展开为连接、提供商和模型。[独立面板](src/components/modals/opencode/OpenCodeSettings.vue)按需加载，在子页间保留程序路径和检测进度。[提供商](src/components/modals/opencode/ProviderSettings.vue)分别控制启停和局域网授权。[本机导入弹窗](src/components/modals/opencode/LocalProviderDialog.vue)按需读取候选项，只提交所选标识。手动输入的密码仅在本机表单提交时传给[专用接口](src/types/opencode.ts)。[模型目录](src/components/modals/opencode/ModelCatalog.vue)从完整能力中按提供商分组，各 OpenCode 模型选择器统一读取 `settings.modelsFor('opencode')`。Mock 只模拟状态，调试时勿填真实凭据。详见[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)。
 
+## 安全设置
+
+[SecuritySettings](src/components/modals/SecuritySettings.vue) 位于「Harness 设置」与「局域网访问」之间。本机按需读取[安全状态](src/types/sandbox.ts)，保存「自动 / 关闭」及下载线路，关闭面板停止轮询。局域网端只显示管理位置。能力变动通过 `capabilities.changed` 通知，使用服务端按来源返回的 `available` 更新模型和额度。切换沙箱不改变原有授权、勾选和默认模型。组件回归见 [security.test.ts](tests/components/security.test.ts)。
+
 ## 校验与构建命令
 
 ```bash

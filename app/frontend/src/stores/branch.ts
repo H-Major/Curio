@@ -98,6 +98,12 @@ function needsModelRecovery(code: ApiErrorCode): boolean {
     'OPENCODE_ACCESS', 'OPENCODE_UNAVAILABLE', 'OPENCODE_EMPTY'].includes(code);
 }
 
+function refreshOnDenied(error: ApiError) {
+  if (error.code === 'PERMISSION_DENIED') {
+    void useSettingsStore().refreshCapabilities().catch(() => {});
+  }
+}
+
 export interface ModelRecoveryBanner {
   branchId: string;
   code: ApiErrorCode;
@@ -1772,6 +1778,7 @@ export const useBranchStore = defineStore('branch', () => {
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
       if (apiErr) {
+        refreshOnDenied(apiErr);
         branchActionError.value[branchId] = apiErr.toPayload();
         // 明确业务失败（非网络响应丢失）刷新幂等键供下次修正后重试
         if (apiErr.code !== 'NETWORK_ERROR') {
@@ -1847,6 +1854,7 @@ export const useBranchStore = defineStore('branch', () => {
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
       if (apiErr) {
+        refreshOnDenied(apiErr);
         branchActionError.value[branchId] = apiErr.toPayload();
         if (
           apiErr.code === 'HAS_DESCENDANT_ANCHOR' ||
@@ -1879,6 +1887,7 @@ export const useBranchStore = defineStore('branch', () => {
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
       if (apiErr) {
+        refreshOnDenied(apiErr);
         branchActionError.value[branchId] = apiErr.toPayload();
         if (needsModelRecovery(apiErr.code)) {
           modelRecoveryBanner.value = {
@@ -2362,6 +2371,7 @@ export const useBranchStore = defineStore('branch', () => {
       childDrawer.value.status = 'failed';
       childDrawer.value.stageMessage = '';
       if (err instanceof ApiError) {
+        refreshOnDenied(err);
         childDrawer.value.error = err.toPayload();
         if (err.code === 'REVISION_CONFLICT' && treeId) {
           await treeStore.loadTree(treeId);

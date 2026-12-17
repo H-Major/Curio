@@ -8,13 +8,16 @@ import secrets
 import shutil
 import sys
 import tempfile
-from contextlib import suppress
 from pathlib import Path
 
 import httpx
 
 from db import Fault, require
+from private_files import is_link, write_private
 from reader_broker import MCP_PATH
+from sandbox import linux
+from sandbox.policy import LaunchFailure, Plan, Sandbox, Target
+from sandbox.process import launch, stop
 
 from .efforts import model_overlay
 from .installer import EXE, archive_name
@@ -25,42 +28,40 @@ SEARCH = "websearch"
 READER = "curiotree_read_attachment"
 
 
-def sandbox_program() -> str:
-    # Keep unverified host platforms closed before any installation or launch.
-    if sys.platform != "linux":
-        raise Fault("OPENCODE_PLATFORM", 503)
-    program = shutil.which("bwrap", path="/usr/bin:/bin")
-    if not program:
-        raise Fault(ISOLATION, 503)
-    return program
-
-
 def standalone(entry: Path):
     """Resolve the official npm launcher without running a host script or Node."""
     if not entry.is_absolute() or not entry.is_file() or not os.access(entry, os.X_OK):
         return None
     binary = entry.resolve()
-    if sys.platform != "linux":
-        return binary
 
-    def elf(candidate: Path):
+    def native(candidate: Path):
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             return False
         with candidate.open("rb") as stream:
-            return stream.read(4) == b"\x7fELF"
+            magic = stream.read(4)
+        if sys.platform == "win32":
+            return candidate.suffix.lower() == ".exe" and magic.startswith(b"MZ")
+        if sys.platform == "darwin":
+            # 64-bit Mach-O, or a universal binary.
+            return magic in (
+                b"\xcf\xfa\xed\xfe",
+                b"\xca\xfe\xba\xbe",
+                b"\xca\xfe\xba\xbf",
+            )
+        return magic == b"\x7fELF"
 
-    if elf(binary):
+    if native(binary):
         return binary
     if binary.name not in ("opencode", "opencode.cjs") or binary.parent.name != "bin":
         return None
     modules = [p for p in binary.parents if p.name == "node_modules"]
     if not modules:
         return None
-    package = "cli-" + archive_name().removesuffix(".tar.gz")
+    package = "cli-" + archive_name().removesuffix(".tar.gz").removesuffix(".zip")
     candidates = [binary.with_name(".opencode")]
     for folder in [binary.parent.parent / "node_modules", *modules]:
         candidates.append(folder / "@opencode" / package / "bin" / EXE)
-    return next((p.resolve() for p in candidates if elf(p)), None)
+    return next((p.resolve() for p in candidates if native(p.resolve())), None)
 
 
 def locate(root: Path, path="") -> Path | None:
@@ -74,20 +75,6 @@ def locate(root: Path, path="") -> Path | None:
         if binary := standalone(entry):
             return binary
     return None
-
-
-def write_private(path: Path, data) -> None:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        name = Path(tmp.name)
-        try:
-            tmp.write(json.dumps(data, ensure_ascii=False).encode())
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            tmp.close()
-            name.replace(path)
-        finally:
-            name.unlink(missing_ok=True)
 
 
 def configuration(profile, tool=None, *, models=None):
@@ -189,7 +176,7 @@ def configuration(profile, tool=None, *, models=None):
 
 
 class Runtime:
-    """Only a connection's native data directory is persistent in the sandbox."""
+    """One native identity. Each process receives its own empty work directory."""
 
     def __init__(
         self,
@@ -199,70 +186,95 @@ class Runtime:
         reader_socket: Path | None = None,
         *,
         session: bool = False,
+        target: Target | None = None,
+        authorize=None,
     ):
         self.binary = binary
         self.directory = directory
         self.tool = tool
         self.reader_socket = reader_socket
         self.session = session
-        self.cwd = {None: "/work", SEARCH: "/search", READER: "/attachments"}[tool]
+        self.target = target or Sandbox(directory.parent).register("opencode")
+        self.authorize = authorize
+        self.plan: Plan | None = None
+        self.local_url: str | None = None
+        self.local_model = None
+        self.temp: tempfile.TemporaryDirectory | None = None
+        self.cwd = ""
+        self.reader = ("", "", "")
+        self.expected_config: bytes | None = None
+        self.windows_components: Path | None = None
+
+    def fork(self, tool=None, reader_socket=None, *, session=False):
+        child = Runtime(
+            self.binary,
+            self.directory,
+            tool,
+            reader_socket,
+            session=session,
+            target=self.target,
+            authorize=self.authorize,
+        )
+        if child.config_path == self.config_path:
+            child.expected_config = self.expected_config
+        return child
 
     @property
     def config_path(self):
-        # Keep the management catalog independent of user-defined ACP presets.
         return self.directory / (
             f"{self.tool or 'plain'}.json" if self.session else "config.json"
         )
 
-    def command(self):
-        env = {
-            "HOME": "/home/ct",
-            "PATH": "/bin",
-            "LANG": "C.UTF-8",
-            "TMPDIR": "/tmp",
-            "OPENCODE_DISABLE_AUTOUPDATE": "1",
-            "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
-        }
-        args = [
-            sandbox_program(),
-            "--unshare-all",
-            "--share-net",
-            "--die-with-parent",
-            "--new-session",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--tmpfs",
-            "/tmp",
-            "--dir",
-            "/home/ct",
-            "--dir",
-            self.cwd,
-            "--chdir",
-            self.cwd,
+    def check_directory(self):
+        paths = [
+            self.directory.parent.parent,
+            self.directory.parent,
+            self.directory,
+            self.config_path,
+            self.directory / "data",
         ]
-        for path in (
-            "/usr/lib",
-            "/usr/lib64",
-            "/lib",
-            "/lib64",
-            "/etc/ssl/certs",
-            "/etc/resolv.conf",
-            "/etc/hosts",
-            "/etc/nsswitch.conf",
-            "/etc/ca-certificates",
-        ):
-            if Path(path).exists():
-                args.extend(["--ro-bind", path, path])
-        if self.directory.exists():
-            data = self.directory / "data"
+        require(not any(is_link(p) for p in paths), ISOLATION, 503)
+
+    def write_config(self, config):
+        self.check_directory()
+        self.expected_config = write_private(self.config_path, config)
+
+    def validate_paths(self):
+        self.check_directory()
+        expected = self.expected_config
+        require(
+            expected is not None
+            and self.config_path.is_file()
+            and self.config_path.stat().st_size == len(expected)
+            and self.config_path.read_bytes() == expected,
+            ISOLATION,
+            503,
+        )
+        data = self.directory / "data"
+        data.mkdir(mode=0o700, exist_ok=True)
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            db = data / f"opencode.db{suffix}"
             require(
-                not data.is_symlink() and not self.config_path.is_symlink(),
+                not is_link(db)
+                and (not db.exists() or (db.is_file() and db.stat().st_nlink == 1)),
                 ISOLATION,
                 503,
             )
-            data.mkdir(mode=0o700, exist_ok=True)
+        if self.tool == READER:
+            sock = self.reader_socket
+            require(sock and sock.is_socket(), "FILE_READER_UNAVAILABLE", 503)
+        return data
+
+    def linux_command(self, env, data):
+        program = linux.executable()
+        if not program:
+            raise LaunchFailure()
+        role = {None: "work", SEARCH: "search", READER: "attachments"}[self.tool]
+        # A second ACP instance must never reap a live session of the first.
+        self.cwd = f"/{role}/{secrets.token_hex(12)}"
+        env.update(HOME="/home/ct", PATH="/bin", TMPDIR="/tmp")
+        args = linux.base_args(program, self.cwd)
+        if data is not None:
             args.extend(
                 [
                     "--bind",
@@ -276,77 +288,181 @@ class Runtime:
                 ]
             )
         if self.tool == READER:
-            sock = self.reader_socket
-            require(sock and sock.is_socket(), "FILE_READER_UNAVAILABLE", 503)
-            # Only a stdlib transport and a private socket. No host paths in
-            # the MCP configuration, no attachment files in this namespace.
             python = Path(sys.executable).resolve()
+            self.reader = (
+                "/opt/reader/bin/python3",
+                "/opt/reader/mcp.py",
+                "/run/reader.sock",
+            )
             args.extend(
                 [
                     "--ro-bind",
                     str(python),
-                    "/opt/reader/bin/python3",
+                    self.reader[0],
                     "--ro-bind",
                     str(python.parent.parent / "lib"),
                     "/opt/reader/lib",
                     "--ro-bind",
                     str(MCP_PATH),
-                    "/opt/reader/mcp.py",
+                    self.reader[1],
                     "--ro-bind",
-                    str(sock),
-                    "/run/reader.sock",
+                    str(self.reader_socket),
+                    self.reader[2],
                 ]
             )
         args.extend(["--ro-bind", str(self.binary), "/bin/opencode", "/bin/opencode"])
-        return args, env
+        return args
 
-    async def start(self, *argv, password=None):
-        args, env = self.command()
+    def private_environment(self, env, data):
+        # Never inherit the web server's HOME, provider variables, PATH, project
+        # configuration, external MCP settings, or the user's OpenCode database.
+        self.temp = tempfile.TemporaryDirectory(prefix="curiotree-oc-")
+        home = Path(self.temp.name).resolve()
+        work = home / "work"
+        work.mkdir(mode=0o700)
+        self.cwd = str(work)
+        env.update(
+            HOME=str(home),
+            USERPROFILE=str(home),
+            TMPDIR=str(home),
+            TMP=str(home),
+            TEMP=str(home),
+            PATH=str(home / "bin"),
+            XDG_CONFIG_HOME=str(home / "config"),
+            XDG_DATA_HOME=str(home / "share"),
+            XDG_CACHE_HOME=str(home / "cache"),
+            XDG_STATE_HOME=str(home / "state"),
+            LOCALAPPDATA=str(home / "local"),
+            APPDATA=str(home / "roaming"),
+        )
+        if os.name == "nt":
+            env["SystemRoot"] = os.environ["SystemRoot"]
+        if data is not None:
+            cfg = home / "opencode.json"
+            assert self.expected_config is not None
+            cfg.write_bytes(self.expected_config)
+            cfg.chmod(0o600)
+            env["OPENCODE_CONFIG"] = str(cfg)
+            env["OPENCODE_DB"] = str(data / "opencode.db")
+        if self.tool == READER:
+            self.reader = (
+                str(Path(sys.executable).resolve()),
+                str(MCP_PATH),
+                str(self.reader_socket),
+            )
+        return home
+
+    async def _launch(self, plan, argv, password, *, probe):
+        data = None if probe else self.validate_paths()
+        env = {
+            "LANG": "C.UTF-8",
+            "OPENCODE_DISABLE_AUTOUPDATE": "1",
+            "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+            "OPENCODE_CONFIG_PROJECT_DISABLE": "1",
+            "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+            "OPENCODE_DISABLE_FILEWATCHER": "1",
+        }
         if password:
             env["OPENCODE_PASSWORD"] = password
-        return await asyncio.create_subprocess_exec(
-            *args,
-            *argv,
-            env=env,
-            cwd=self.binary.parent,
-            stdin=-1,
-            stdout=-1,
-            stderr=asyncio.subprocess.DEVNULL,
-            limit=2**24,
-            start_new_session=os.name == "posix",
-        )
+        platform = self.target.owner.platform
+        if plan.mode == "sandbox" and platform in ("linux", "wsl2"):
+            command = self.linux_command(env, data)
+            return await launch(
+                [*command, *argv], env, self.binary.parent, bubblewrap=True
+            )
+        home = self.private_environment(env, data)
+        if plan.mode == "sandbox":
+            if platform == "windows":
+                from sandbox import windows
+
+                self.windows_components = windows.components(
+                    self.target.owner.path.parent
+                )
+                if data:
+                    self.target.windows_profiles.add(data)
+                if data and self.local_url:
+                    from sandbox.local_model import LocalModel
+
+                    self.local_model = LocalModel(
+                        self.local_url, data, self.windows_components
+                    )
+                    endpoint = await self.local_model.start()
+                    config = Path(env["OPENCODE_CONFIG"])
+                    policy = json.loads(config.read_bytes())
+                    policy["providers"]["ct-custom"]["settings"]["baseURL"] = endpoint
+                    config.write_text(json.dumps(policy), encoding="utf-8")
+                return await windows.launch(
+                    self.binary, argv, env, home, data, self.windows_components
+                )
+            if platform == "macos":
+                from sandbox import macos
+
+                return await macos.launch(
+                    self.target.owner.path.parent, self.binary, argv, env, home, data
+                )
+            raise Fault(ISOLATION, 503)
+        return await launch([str(self.binary), *argv], env, Path(self.cwd))
+
+    async def start(self, *argv, password=None):
+        await self.target.owner.ensure()
+        for attempt in range(2):
+            plan = self.target.authorize()
+            if self.authorize:
+                self.authorize()
+            require(
+                self.binary.is_absolute()
+                and self.binary.is_file()
+                and (self.target.binary is None or self.target.binary == self.binary),
+                "OPENCODE_MISSING",
+                503,
+            )
+            try:
+                proc = await self._launch(
+                    plan, argv, password, probe=argv == ("--version",)
+                )
+            except LaunchFailure:
+                await self.cleanup()
+                if attempt or plan.mode != "sandbox":
+                    raise Fault(ISOLATION, 503) from None
+                await self.target.owner.check()
+                continue
+            except BaseException:
+                await self.cleanup()
+                raise
+            self.plan = plan
+            if argv != ("--version",):
+                self.target.processes[id(self)] = (plan, proc)
+            return proc
+        raise Fault(ISOLATION, 503)
+
+    async def cleanup(self):
+        self.target.processes.pop(id(self), None)
+        if self.local_model:
+            await self.local_model.close()
+            self.local_model = None
+        if self.temp:
+            self.temp.cleanup()
+            self.temp = None
 
     async def version(self):
         proc = await self.start("--version")
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), 8)
-            require(proc.returncode == 0, ISOLATION, 503)
+            require(proc.returncode == 0, "OPENCODE_VERSION", 422)
             match = re.fullmatch(rb"(?:opencode )?v?(2\.\d+\.\d+)", out.strip())
             if not match:
                 raise Fault("OPENCODE_VERSION", 422)
             return match[1].decode()
         finally:
             await stop(proc)
-
-
-async def stop(proc):
-    if proc is None or proc.returncode is not None:
-        return
-    if proc.stdin:
-        proc.stdin.close()
-    try:
-        await asyncio.wait_for(proc.wait(), 3)
-    except TimeoutError:
-        with suppress(ProcessLookupError):
-            proc.kill()
-        await proc.wait()
+            await self.cleanup()
 
 
 class Manager:
     """Mirror the CLI standalone lease. Keep the random password off argv and HTTP logs."""
 
     def __init__(self, runtime: Runtime):
-        self.runtime = runtime
+        self.runtime = runtime.fork()
         self.proc = None
         self.client = None
 
@@ -368,11 +484,23 @@ class Manager:
             line = await asyncio.wait_for(self.proc.stdout.readline(), 12)
             url = json.loads(line)["url"]
             require(re.fullmatch(r"http://127\.0\.0\.1:\d+", url), ISOLATION, 503)
+            transport = None
+            if (
+                os.name == "nt"
+                and self.runtime.plan
+                and self.runtime.plan.mode == "sandbox"
+            ):
+                from sandbox.windows import ManagementTransport
+
+                transport = ManagementTransport(
+                    self.runtime.directory / "data", self.runtime.windows_components
+                )
             self.client = httpx.AsyncClient(
                 base_url=url + "/api/",
                 auth=("opencode", password),
                 trust_env=False,
                 timeout=20,
+                transport=transport,
             )
             check = await self.client.get("model", auth=None)
             require(check.status_code == 401, ISOLATION, 503)
@@ -385,6 +513,7 @@ class Manager:
         if self.client:
             await self.client.aclose()
         await stop(self.proc)
+        await self.runtime.cleanup()
 
     async def __aexit__(self, *exc):
         await self.close()
@@ -392,6 +521,8 @@ class Manager:
     async def request(self, path, body=None):
         if self.client is None:
             raise Fault(UNAVAILABLE, 503)
+        if self.runtime.authorize:
+            self.runtime.authorize()
         response = (
             await self.client.get(path)
             if body is None

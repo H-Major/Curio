@@ -64,7 +64,7 @@ CURIOTREE_PROVIDER=codex uv run python src/main.py
 
 ## 接入 OpenCode
 
-作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端需要 Linux / WSL2、可用的 `/usr/bin/bwrap` 或 `/bin/bwrap` 与独立的 OpenCode 2.x 可执行文件。可在页面按需安装已固定校验值的 2.5.1。
+作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端需要独立的 OpenCode 2.x 可执行文件。可在页面按需安装已固定校验值的 2.5.1。
 
 [适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
 
@@ -75,6 +75,15 @@ CURIOTREE_PROVIDER=codex uv run python src/main.py
 ```bash
 CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent -- .venv/bin/python -m pytest -q tests/test_opencode_native.py
 ```
+
+### Harness 沙箱与安全设置
+
+[策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/sandbox/routes.py)持久化 `CURIOTREE_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
+
+- Linux / WSL2 探测 `/usr/bin/bwrap`、`/bin/bwrap`。安装使用系统包管理器及其授权窗口，符合条件的 Debian / Ubuntu 软件源支持国内镜像、断点续传和回退官方源。
+- Windows 源码环境使用经过系统签名验证的 PowerShell 和校验过摘要的随库适配代码。C# 改动须同步 [SOURCES](src/sandbox/windows_host.py) 和原生隔离测试。正式组件由 [Windows 构建脚本](../../scripts/windows/build-sandbox.ps1)使用发布证书签名。
+- macOS 由 [macOS 构建脚本](../../scripts/macos/build-sandbox.sh)使用 Developer ID 签名。缺少匹配组件时按不兼容处理，不修改用户 CLI。
+- 两种签名包都把 `components/<平台>/manifest.json` 和对应程序随应用分发。不要提交证书、构建产物或测试目录。发布前按[验证记录](../../docs/技术验证/Harness沙箱与安全设置验证.md)复核目标平台。日常回归运行 `uv run --frozen pytest -q tests/test_sandbox*.py`，原生命令见上。
 
 ## 入口和约定
 

@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 from pydantic import SecretStr
 from test_api import WS, Browser, subscribe
 from test_attachments_api import ClientHelper
-from test_opencode import KEY, ROOT, caps, default, send, tree
+from test_opencode import KEY, REMOTE, ROOT, caps, default, send, set_lan, tree
 
 from opencode.models import PROVIDERS
 from opencode.provider import OpenCodeAcpProvider
@@ -132,6 +132,8 @@ def upstream():
             if "暂停" in last:
                 slow.set()
                 wait.wait(timeout=30)
+            if "解除等待" in last:
+                wait.set()
             try:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -434,9 +436,11 @@ def ocr_fixture(fmt):
     return buf.getvalue()
 
 
-def test_native_restricted_tools(tmp_path, upstream):
+@pytest.mark.parametrize("mode", ["auto", "off"])
+def test_native_restricted_tools(tmp_path, upstream, mode):
     url, requests, _ = upstream
     with Browser(tmp_path) as ui:
+        ui.http.patch("security/sandbox", json={"mode": mode}).raise_for_status()
         ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
         ui.post(
             ROOT + "/connect",
@@ -542,9 +546,11 @@ def test_native_restricted_tools(tmp_path, upstream):
             assert row["error"] and row["error"]["code"] == "PERMISSION_DENIED", row
 
 
-def test_native_attachment_isolation(tmp_path, upstream):
+@pytest.mark.parametrize("mode", ["auto", "off"])
+def test_native_attachment_isolation(tmp_path, upstream, mode):
     url, requests, _ = upstream
     with Browser(tmp_path) as ui:
+        ui.http.patch("security/sandbox", json={"mode": mode}).raise_for_status()
         ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
         ui.post(
             ROOT + "/connect",
@@ -585,3 +591,86 @@ def test_native_attachment_isolation(tmp_path, upstream):
             assert tool_names(body) == ["curiotree_read_attachment"]
         broker = ui.app.state.broker
         assert not broker._native_sessions and not broker._grants_by_token
+
+
+def test_native_policy_handover(tmp_path, upstream, monkeypatch):
+    """HS-05. Old, direct and re-sandboxed generations share only one identity."""
+    url, requests, slow = upstream
+    path = "security/sandbox"
+    # An ambient profile and API key must have no effect on the private client.
+    monkeypatch.setenv("OPENCODE_DB", str(tmp_path / "foreign.db"))
+    monkeypatch.setenv("OPENCODE_CONFIG", str(tmp_path / "foreign.json"))
+    monkeypatch.setenv("OPENAI_API_KEY", "not-the-account")
+    with Browser(tmp_path) as ui:
+        if ui.get(path)["component"]["status"] != "ready":
+            pytest.skip("requires an available system sandbox")
+        ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
+        ui.post(
+            ROOT + "/connect",
+            {"kind": "custom", "base_url": url, "model_id": "test-model", "key": KEY},
+            200,
+        )
+        model = caps(ui)["models"][0]
+        default(ui, model).raise_for_status()
+        set_lan(ui, model)
+        a, b = tree(ui), tree(ui)
+        ui.http.headers.update(REMOTE)
+        old = send(ui, a, "暂停等待新进程")
+        del ui.http.headers["X-Curio-Remote"]
+        assert slow.wait(timeout=35)
+        status = ui.http.patch(path, json={"mode": "off"}).raise_for_status().json()
+        first = status["harnesses"][0]
+        assert first["sandbox_tasks"] == 1 and first["next_run"] == "direct"
+        assert first["sandbox_processes"] >= 1
+        ui.http.headers.update(REMOTE)
+        assert send(ui, b, "禁止发送", 403)["code"] == "PERMISSION_DENIED"
+        del ui.http.headers["X-Curio-Remote"]
+        assert result(ui, send(ui, b, "直接运行"))["text"] == "中文回答"
+        assert ui.get(path)["harnesses"][0]["direct_processes"] >= 1
+        ui.http.patch(path, json={"mode": "auto"}).raise_for_status()
+        assert ui.get(path)["harnesses"][0]["sandbox_tasks"] == 1
+        ui.http.headers.update(REMOTE)
+        assert result(ui, send(ui, b, "解除等待"))["text"] == "中文回答"
+        del ui.http.headers["X-Curio-Remote"]
+        assert result(ui, old)["text"] == "中文回答"
+        assert ui.get(path)["harnesses"][0]["sandbox_tasks"] == 0
+        assert len(requests) == 3 and all(auth for _, auth in requests)
+        assert "直接运行" in json.dumps(requests[-1][0], ensure_ascii=False)
+        assert not (tmp_path / "foreign.db").exists()
+
+
+def test_native_missing_sandbox_is_local_only(tmp_path, upstream, monkeypatch):
+    from sandbox import policy
+    from sandbox.models import Component
+
+    url, requests, _ = upstream
+    monkeypatch.setattr(
+        policy,
+        "inspect_host",
+        lambda platform, root: Component(
+            name=policy.component_name(platform), status="missing"
+        ),
+    )
+    monkeypatch.setattr("reader_broker._probe_bwrap", lambda _: False)
+    with Browser(tmp_path) as ui:
+        assert ui.get("security/sandbox")["mode"] == "auto"
+        ui.http.patch(ROOT + "/program", json={"path": BINARY}).raise_for_status()
+        ui.post(
+            ROOT + "/connect",
+            {"kind": "custom", "base_url": url, "model_id": "test-model", "key": KEY},
+            200,
+        )
+        model = caps(ui)["models"][0]
+        assert not caps(ui)["files"]["enabled"]
+        default(ui, model).raise_for_status()
+        set_lan(ui, model)
+        branch = tree(ui)
+        first = send(ui, branch, "本机缺少沙箱")
+        assert result(ui, first)["text"] == "中文回答"
+        state = ui.get("security/sandbox")
+        assert state["harnesses"][0]["direct_processes"] == 1
+        assert state["installation"]["stage"] == "idle"
+        ui.http.headers.update(REMOTE)
+        assert ui.regen(first, 403)["code"] == "PERMISSION_DENIED"
+        assert send(ui, branch, "拒绝新任务", 403)["code"] == "PERMISSION_DENIED"
+        assert len(requests) == 1

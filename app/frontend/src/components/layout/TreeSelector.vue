@@ -26,8 +26,8 @@ const store = useProjectStore(),
 const expanded = ref('');
 </script>
 <template>
-  <div class="space-y-1 border-b border-[var(--border-default)] px-3 pt-2.5 pb-1.5">
-    <div data-testid="tree-switcher-row" class="flex min-w-0 items-center">
+  <div class="border-b border-[var(--border-default)] px-3 pt-2.5 pb-1.5">
+    <div data-testid="tree-switcher-row" class="flex min-w-0 items-center gap-1.5">
       <DropdownMenu wrapper-class="min-w-0 flex-1" class="w-full" align="left">
         <template #trigger>
           <button
@@ -91,8 +91,8 @@ const expanded = ref('');
                     close();
                   "
                 >
-                  <span class="truncate">{{ p.title }}</span
-                  ><Check v-if="p.id === store.currentId" :size="13" class="shrink-0" />
+                  <span class="truncate">{{ p.title }}</span>
+                  <Check v-if="p.id === store.currentId" :size="13" class="shrink-0" />
                 </button>
                 <button
                   :aria-label="p.title + ' 的项目操作'"
@@ -152,18 +152,17 @@ const expanded = ref('');
           </div>
         </template>
       </DropdownMenu>
-    </div>
-    <div data-testid="tree-actions-row" class="flex items-center">
       <Button
         variant="ghost"
-        size="iconSm"
+        size="icon"
         class="shrink-0"
         aria-label="新建对话树"
         title="新建对话树"
         :disabled="!store.current"
         @click="emit('create-tree')"
-        ><Plus :size="16"
-      /></Button>
+      >
+        <Plus :size="16" />
+      </Button>
     </div>
   </div>
 </template>

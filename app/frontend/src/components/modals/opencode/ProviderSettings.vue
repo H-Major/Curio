@@ -243,7 +243,13 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
           <p v-if="c.enabled && (c.error || c.last_call_error)" class="text-[var(--status-danger)]">
             {{ DEFAULT_ERROR_MESSAGES[(c.error ?? c.last_call_error)!] }}
           </p>
-          <AccountUsage v-if="c.kind === 'console' && c.enabled" :connection="c" />
+          <AccountUsage
+            v-if="
+              c.kind === 'console' && c.enabled &&
+              (state.local || settings.harness('opencode')?.models.some((m) => m.connection_id === c.id && m.available))
+            "
+            :connection="c"
+          />
           <details class="group">
             <summary
               class="flex cursor-pointer list-none items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"

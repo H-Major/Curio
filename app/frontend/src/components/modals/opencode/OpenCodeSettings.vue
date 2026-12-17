@@ -84,6 +84,19 @@ const progressLabel = {
 let active = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+// A local policy change can revoke access while this panel remains open on
+// another device. Read the filtered state without triggering a CLI check.
+watch(
+  () => settings.capabilities,
+  async (_, __, invalidate) => {
+    if (!active || state.value?.local !== false) return;
+    let current = true;
+    invalidate(() => (current = false));
+    const next = await manageOpenCode({ action: 'status' }).catch(() => null);
+    if (current && active && next && !next.local) state.value = next;
+  },
+);
+
 watch(
   error,
   (message) => {

@@ -1,0 +1,322 @@
+"""AppContainer launch using the signed, inbox Windows PowerShell and Win32 APIs.
+
+This module is stdlib-only so the native boundary can be verified independently
+of the HTTP server. The adapter is shipped as source alongside the server.
+"""
+
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+SOURCES = {
+    "AppContainer.cs": "71d07d28ee80aa12cee6d1273cb0bff1f93bc293a2c218408d1ecf8b26769af3",
+    "LocalModel.cs": "333ad39953a0f0e9b1f450366df39d7f7ebad6b2db5ecd1c431662a5b7dce9fd",
+}
+PROGRAMS = ("CurioTreeSandbox.exe", "LocalModel.exe")
+
+
+def source(name: str) -> str:
+    """Use the verified bytes, never re-open source from the launcher."""
+    path = Path(__file__).with_name(name)
+    code = path.read_bytes()
+    if path.is_symlink() or hashlib.sha256(code).hexdigest() != SOURCES[name]:
+        raise ValueError("Invalid Windows adapter")
+    return code.decode()
+
+
+class NotStarted(Exception):
+    pass
+
+
+def system() -> Path:
+    return Path(os.environ["SystemRoot"]) / "System32"
+
+
+def host() -> Path:
+    return system() / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+
+def host_env() -> dict:
+    return {
+        k: os.environ[k]
+        for k in (
+            "SystemRoot",
+            "WINDIR",
+            "TEMP",
+            "TMP",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "ProgramData",
+            "ProgramFiles",
+            "SystemDrive",
+            "COMSPEC",
+        )
+        if k in os.environ
+    } | {"PATH": str(system()), "PSModulePath": str(host().parent / "Modules")}
+
+
+def verify_host(components: Path | None = None) -> bool:
+    if not host().is_file():
+        return False
+    env = host_env()
+    if components:
+        env["CT_SIGNED"] = str(components)
+    else:
+        try:
+            for name in SOURCES:
+                source(name)
+        except (OSError, ValueError):
+            return False
+    script = """
+    $ErrorActionPreference = 'Stop'
+    $files = @("$PSHOME\\powershell.exe", "$env:SystemRoot\\System32\\userenv.dll",
+               "$env:SystemRoot\\System32\\kernel32.dll", "$env:SystemRoot\\System32\\icacls.exe",
+               "$env:SystemRoot\\System32\\curl.exe")
+    foreach ($path in $files) {
+        $sig = Get-AuthenticodeSignature -LiteralPath $path
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { exit 1 }
+    }
+    if ($env:CT_SIGNED) {
+        $publisher = $null
+        foreach ($file in @("CurioTreeSandbox.exe", "LocalModel.exe")) {
+            $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $env:CT_SIGNED $file)
+            if ($sig.Status -ne 'Valid' -or !$sig.SignerCertificate) { exit 1 }
+            if ($publisher -and $publisher -ne $sig.SignerCertificate.Thumbprint) { exit 1 }
+            $publisher = $sig.SignerCertificate.Thumbprint
+        }
+    }
+    exit 0
+    """
+    return (
+        subprocess.run(
+            [
+                str(host()),
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ],
+            cwd=system(),
+            env=env,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=20,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
+def container_id(path: Path):
+    return "CurioTree.OC." + hashlib.sha256(os.fsencode(path)).hexdigest()[:32]
+
+
+def environment(home: Path):
+    return {
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "LOCALAPPDATA": str(home / "local"),
+        "APPDATA": str(home / "app"),
+        "TMP": str(home),
+        "TEMP": str(home),
+    }
+
+
+async def spawn(
+    binary: Path,
+    args,
+    env,
+    home: Path,
+    data: Path | None,
+    *,
+    fixture=False,
+    manager_id: str | None = None,
+    local_model=False,
+    components: Path | None = None,
+):
+    root = home / "run"
+    root.mkdir(mode=0o700)
+    (home / "work").mkdir(exist_ok=True)
+    # Stage the selected executable. Never grant access to the user's CLI tree.
+    if fixture:
+        program = system() / "cmd.exe"
+    elif local_model:
+        program = home / "LocalModel.exe"
+        if components:
+            shutil.copyfile(components / PROGRAMS[1], program)
+    elif manager_id:
+        program = system() / "curl.exe"
+    else:
+        program = home / "opencode.exe"
+        await asyncio.to_thread(shutil.copyfile, binary, program)
+    env = env.copy()
+    for key, value in env.items():
+        if key not in ("OPENCODE_CONFIG", "OPENCODE_DB") and value.startswith(
+            str(home)
+        ):
+            env[key] = str(root / Path(value).relative_to(home))
+    env["SystemRoot"] = os.environ["SystemRoot"]
+    env["PATH"] = str(root / "bin")
+    block = "".join(f"{k}={v}\0" for k, v in sorted(env.items())) + "\0"
+    params = {
+        "CT_ID": manager_id or container_id(data or home),
+        "CT_TEMPORARY": "1" if data is None and not manager_id else "0",
+        "CT_HOME": str(home),
+        "CT_DATA": str(data or ""),
+        "CT_PROGRAM": str(program),
+        "CT_ARGS": subprocess.list2cmdline([str(program), *args]),
+        "CT_ENV": base64.b64encode(block.encode("utf-16-le")).decode(),
+    }
+    if components:
+        command = [str(components / PROGRAMS[0])]
+    else:
+        params["CT_ADAPTER"] = source("AppContainer.cs")
+        script = (
+            "$ErrorActionPreference='Stop';"
+            "Add-Type -TypeDefinition $env:CT_ADAPTER;"
+            "exit [CurioContainer]::Run()"
+        )
+        if local_model:
+            params["CT_MODEL"] = source("LocalModel.cs")
+            script = (
+                "$ErrorActionPreference='Stop';"
+                "Add-Type -TypeDefinition $env:CT_MODEL "
+                "-OutputAssembly $env:CT_PROGRAM -OutputType ConsoleApplication;"
+            ) + script
+        command = [
+            str(host()),
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ]
+    proc = await asyncio.create_subprocess_exec(
+        *command,
+        cwd=system(),
+        env=host_env() | params,
+        stdin=-1,
+        stdout=-1,
+        stderr=asyncio.subprocess.DEVNULL,
+        limit=2**24,
+        creationflags=0x08000000,
+    )
+    try:
+        assert proc.stdout
+        signal = await asyncio.wait_for(proc.stdout.readline(), 20)
+        if signal == b"CT-START-FAILED\n":
+            raise NotStarted()
+        if signal != b"CT-CONTAINER\n":
+            raise RuntimeError("AppContainer startup unconfirmed")
+        return proc
+    except BaseException:
+        if proc.returncode is None:
+            proc.kill()
+        await proc.wait()
+        raise
+
+
+async def exercise(components: Path | None = None) -> bool:
+    # The child must be unable to read the private sibling or alter the policy.
+    with tempfile.TemporaryDirectory(prefix="ct-windows-") as temp:
+        folder = Path(temp)
+        private = folder / "private"
+        private.write_text(secrets.token_hex(16))
+        home = folder / "public"
+        home.mkdir()
+        config = home / "policy"
+        config.write_text("original")
+        proc = await spawn(
+            system() / "cmd.exe",
+            [
+                "/d",
+                "/q",
+                "/c",
+                "type ..\\..\\private & echo changed>..\\policy & echo valid>..\\run\\access",
+            ],
+            environment(home),
+            home,
+            None,
+            fixture=True,
+            components=components,
+        )
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), 10)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+        return (
+            proc.returncode == 0
+            and not out.strip()
+            and config.read_text() == "original"
+            and (home / "run" / "access").read_text().strip() == "valid"
+        )
+
+
+async def request(
+    identity: str,
+    url: str,
+    authorization: str | None,
+    body: bytes | None,
+    components: Path | None = None,
+):
+    """An authenticated loopback client in the *same* container as serve.
+
+    Windows normally rejects inbound connections from outside an AppContainer.
+    No firewall exception is necessary. Secrets go through the pipe, not argv.
+    """
+    import re
+
+    if not re.fullmatch(r"http://127\.0\.0\.1:\d+/api/[a-zA-Z0-9_./-]+", url):
+        raise ValueError("Invalid management address")
+    config = []
+    if authorization:
+        config.append("header = " + json.dumps("Authorization: " + authorization))
+    if body is not None:
+        config.append('header = "Content-Type: application/json"')
+        config.append("data-raw = " + json.dumps(body.decode(), ensure_ascii=False))
+    with tempfile.TemporaryDirectory(prefix="ct-api-") as td:
+        home = Path(td)
+        proc = await spawn(
+            system() / "curl.exe",
+            [
+                "--disable",
+                "--silent",
+                "--max-time",
+                "18",
+                "--noproxy",
+                "*",
+                "--config",
+                "-",
+                "--write-out",
+                "%{response_code}",
+                url,
+            ],
+            environment(home),
+            home,
+            None,
+            manager_id=identity,
+            components=components,
+        )
+        try:
+            out, _ = await asyncio.wait_for(
+                proc.communicate(("\n".join(config) + "\n").encode()), 24
+            )
+            if proc.returncode != 0 or not out[-3:].isdigit():
+                raise OSError("Management request failed")
+            return int(out[-3:]), out[:-3]
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()

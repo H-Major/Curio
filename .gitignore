@@ -2,6 +2,11 @@
 /.local/
 codex-login/
 opencode-home/
+sandbox.json
+sandbox-cache/
+sandbox-components/
+/app/backend/components/macos/
+/app/backend/components/windows/
 .env
 .env.*
 !.env.example

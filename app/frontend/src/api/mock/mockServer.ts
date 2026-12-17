@@ -1,3 +1,4 @@
+import { sandboxMock } from './sandbox';
 import { mockCapabilities, mockLocalProviders, mockOpenCode, openCodeCaps, validateMockPreferences } from './opencode';
 import {
   count,
@@ -2595,6 +2596,7 @@ export class MockCurioServer {
       },
 
       localOpenCodeProviders: async () => mockLocalProviders(this.state),
+      sandbox: sandboxMock(),
       opencode: async (cmd) => {
         const result = mockOpenCode(this.state, cmd);
         this.saveState();

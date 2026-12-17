@@ -10,7 +10,7 @@ import signal
 import sys
 import tempfile
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +71,7 @@ def _validate_tool_args(args: Any) -> dict[str, Any] | None:
 
 
 def _probe_bwrap(bwrap_bin: str | None) -> bool:
-    if not bwrap_bin or os.name != "posix":
+    if not bwrap_bin or sys.platform != "linux":
         return False
     import subprocess
 
@@ -123,10 +123,18 @@ class ReaderBroker:
     def active_reader_count(self) -> int:
         return sum(len(s) for s in self._active_procs.values())
 
+    async def recheck(self, bwrap: str | None) -> None:
+        # Harness protection is independent. Never run the parser in direct mode.
+        self.tool_env = replace(self.tool_env, bwrap=bwrap)
+        if self._server is None:
+            await self.start()
+        else:
+            self._bwrap_usable = await asyncio.to_thread(_probe_bwrap, bwrap)
+
     async def start(self) -> None:
         if self._server is not None:
             return
-        if os.name != "posix":
+        if sys.platform != "linux":
             return
         self._bwrap_usable = await asyncio.to_thread(_probe_bwrap, self.tool_env.bwrap)
         if not self._bwrap_usable:

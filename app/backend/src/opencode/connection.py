@@ -4,14 +4,16 @@ import asyncio
 import hashlib
 import time
 from contextlib import suppress
+from urllib.parse import urlsplit
 
 import httpx
 
 from db import Fault, now, require
+from sandbox.policy import Plan
 
 from .client import Client
 from .models import WINDOWS, GoUsage, catalog
-from .runtime import Manager, Runtime, configuration, write_private
+from .runtime import Manager, Runtime, configuration
 
 
 class Connection:
@@ -23,7 +25,7 @@ class Connection:
         self.id = profile["id"]
         self.models = {}
         self.lock = asyncio.Lock()
-        self.clients: dict[str | None, Client] = {}
+        self.clients: dict[tuple[Plan, str | None], Client] = {}
         self.usage = GoUsage()
         self.poll_usage = (
             self.profile["kind"] == "console" and self.profile["method"] == "oauth"
@@ -41,9 +43,7 @@ class Connection:
         return self.profile["enabled"]
 
     def configure(self):
-        write_private(
-            self.runtime.directory / "config.json", configuration(self.profile)
-        )
+        self.runtime.write_config(configuration(self.profile))
 
     async def connect_key(self, key):
         async with Manager(self.runtime) as api:
@@ -162,17 +162,18 @@ class Connection:
     async def open(self, tool=None, reader_socket=None):
         async with self.lock:
             require(not self.retired, "OPENCODE_CHANGED", 409)
-            client = self.clients.get(tool)
+            target = self.runtime.target
+            await target.owner.ensure()
+            key = (target.authorize(), tool)
+            client = self.clients.get(key)
             if client is None or not client.alive:
-                runtime = Runtime(
-                    self.runtime.binary,
-                    self.runtime.directory,
-                    tool,
-                    reader_socket,
-                    session=True,
-                )
-                write_private(
-                    runtime.config_path,
+                if client:
+                    await client.close()
+                runtime = self.runtime.fork(tool, reader_socket, session=True)
+                url = self.profile.get("base_url")
+                if url and urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
+                    runtime.local_url = url
+                runtime.write_config(
                     configuration(self.profile, tool, models=self.models),
                 )
                 client = Client(runtime)
@@ -182,18 +183,30 @@ class Connection:
                 except BaseException:
                     await client.close()
                     raise
-                self.clients[tool] = client
-        return client, await asyncio.wait_for(client.open(), 30)
+                assert runtime.plan is not None
+                # A failed pre-exec launch can change the plan before retry.
+                self.clients[runtime.plan, tool] = client
+            require(client.runtime.plan == target.authorize(), "SESSION_LOST", 409)
+            return client, await asyncio.wait_for(client.open(), 30)
 
     async def close(self):
         self.retired = True
         async with self.lock:
             await asyncio.gather(*(client.close() for client in self.clients.values()))
             self.clients.clear()
+            data = self.runtime.directory / "data"
+            profiles = self.runtime.target.windows_profiles
+            if data in profiles:
+                from sandbox.windows import remove_profile
 
-    def describe(self, local):
+                await asyncio.to_thread(remove_profile, data)
+                profiles.discard(data)
+
+    def describe(self, local, *, allow_remote=False):
         profile = self.profile
-        show_usage = self.enabled and (local or profile["lan_enabled"])
+        show_usage = self.enabled and (
+            local or (allow_remote and profile["lan_enabled"])
+        )
         return {
             "id": self.id,
             "kind": profile["kind"],

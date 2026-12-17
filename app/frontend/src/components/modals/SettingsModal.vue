@@ -15,6 +15,7 @@ import {
   Pipette,
   PlugZap,
   RotateCcw,
+  ShieldCheck,
   Sun,
   Wifi,
 } from 'lucide-vue-next';
@@ -66,12 +67,14 @@ const navItems = [
   { id: 'input', label: '输入', icon: Keyboard },
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
+  { id: 'security', label: '安全', icon: ShieldCheck },
   { id: 'network', label: '局域网访问', icon: Wifi },
   { id: 'archive', label: '已归档内容', icon: ArchiveRestore },
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
 const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
+const SecuritySettings = defineAsyncComponent(() => import('./SecuritySettings.vue'));
 const codexPages = { connection: '连接', models: '模型' } as const;
 type HarnessPage = keyof typeof codexPages | OpenCodePage;
 const harnessPage = ref<HarnessPage>('connection');
@@ -827,7 +830,14 @@ async function handleConfirmRestore() {
           />
         </KeepAlive>
 
-        <!-- 5. 局域网访问 -->
+        <template v-if="open && activeTab === 'security'">
+          <SecuritySettings v-if="isLocalClient" />
+          <p v-else class="text-xs text-[var(--text-secondary)]">
+            请在运行 CurioTree 服务的电脑上管理安全设置。
+          </p>
+        </template>
+
+        <!-- 局域网访问 -->
         <section v-if="activeTab === 'network'" class="space-y-4">
           <div class="flex items-start justify-between gap-4">
             <div class="space-y-1">

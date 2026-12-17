@@ -758,6 +758,10 @@ class WsApprovalRequestedEvent(Contract):
     expires_at: str
 
 
+class WsCapabilitiesChangedEvent(Contract):
+    type: Literal["capabilities.changed"]
+
+
 class WsCatalogChangedEvent(Contract):
     type: Literal["catalog.changed"]
     library_id: str
@@ -792,6 +796,7 @@ server_events = TypeAdapter(
         | WsApprovalRequestedEvent
         | WsTreeChangedEvent
         | WsCatalogChangedEvent
+        | WsCapabilitiesChangedEvent
         | WsUsageUpdatedEvent,
         Field(discriminator="type"),
     ]

@@ -32,6 +32,7 @@ def workspace_guard(path, method, library):
     writing = method not in ("GET", "HEAD", "OPTIONS") and group not in (
         "settings",
         "connection",
+        "security",
     )
     if not writing and not owner:
         return None
