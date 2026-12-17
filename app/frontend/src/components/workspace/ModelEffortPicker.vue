@@ -48,6 +48,8 @@ const triggerStyle = computed(() =>
     : 'border-[var(--border-default)] text-[var(--text-primary)]',
 );
 
+const auxiliaryTrigger = 'w-full rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
+
 const models = computed(() => {
   const all = settingsStore.modelsFor(props.harnessId);
   return props.source === undefined ? all : all.filter((m) => sourceKey(m) === props.source);
@@ -143,7 +145,9 @@ function selectEffort(nextEffort: string | null, close: () => void) {
           aria-haspopup="menu"
           class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
           :class="[
-            stacked
+            auxiliary && embedded
+              ? auxiliaryTrigger
+              : stacked
               ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
               : compact
                 ? 'h-7 max-w-[144px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs font-medium hover:bg-[var(--bg-subtle)]'
@@ -263,7 +267,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
         :side="menuSide"
         align="left"
         :disabled="effortDisabled"
-        :wrapper-class="stacked ? 'block w-full' : 'inline-block'"
+        :wrapper-class="stacked || (auxiliary && embedded) ? 'block w-full' : 'inline-block'"
         :class="stacked ? 'w-full min-w-[180px]' : 'w-44'"
       >
         <template #trigger="{ open }">
@@ -276,7 +280,9 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             aria-haspopup="menu"
             class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-55"
             :class="[
-              stacked
+              auxiliary && embedded
+                ? auxiliaryTrigger
+                : stacked
                 ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
                 : compact
                   ? 'h-7 max-w-[106px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs hover:bg-[var(--bg-subtle)]'

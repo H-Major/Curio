@@ -47,6 +47,8 @@ class TitleConfig(Combo):
 class SummaryConfig(Contract):
     harness_id: str
     model: str
+    # Keep the two-field representation for legacy settings and fixed models.
+    effort: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Compression(Contract):

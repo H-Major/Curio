@@ -143,6 +143,78 @@ def test_cancel_and_hidden_summary(tmp_path):
         assert ui.get("trees")[0]["branch_count"] == 2
 
 
+def test_branch_summary_effort_persists_and_is_used_for_every_batch(tmp_path):
+    config = {"harness_id": "second", "model": COMBO["model"], "effort": "high"}
+    with Browser(tmp_path, (adapter("second"),)) as ui:
+        ui.confirm()
+        ui.http.patch("settings", json={"branch_summary": config}).raise_for_status()
+        for invalid in (dict(config, effort="unknown"), dict(config, model="fixed")):
+            result = ui.http.patch("settings", json={"branch_summary": invalid})
+            assert (
+                result.status_code == 422
+                and result.json()["code"] == "UNSUPPORTED_EFFORT"
+            )
+
+    service = adapter("second")
+    used = []
+
+    async def summarize(text, m, e):
+        used.append((m, e))
+        return "short"
+
+    service.summarize = summarize
+    with Browser(tmp_path, (service,)) as ui:
+        service.windows[config["model"]] = 1200
+        assert ui.get("settings")["branch_summary"] == config
+        root = ui.post("trees", {"title": "T", "harness_id": "fake"}, 201)[
+            "root_branch"
+        ]["id"]
+        ui.ask(root, "early" * 410)
+        source = ui.ask(root, "source")
+        child = ui.child(source, "branch", harness_id="fake")
+        assert child["status"] == "ready"
+        ui.wait("runs/" + child["run_id"])
+        assert len(used) > 1 and set(used) == {(config["model"], "high")}
+        assert ui.agent.calls[-1][2] == COMBO["effort"]
+        used.clear()
+        cap = next(m for m in service.caps["models"] if m["id"] == config["model"])
+        cap["efforts"] = [{"value": "low", "label": "low"}]
+        stale = ui.child(source, "stale", harness_id="fake")
+        assert stale["error"]["code"] == "SUMMARY_UNAVAILABLE"
+        assert not used
+
+
+def test_branch_summary_without_effort_keeps_legacy_selection(tmp_path):
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        root = ui.root()
+        ui.ask(root, "early")
+        source = ui.ask(root, "source")
+        used = []
+
+        async def summarize(text, m, e):
+            used.append(e)
+            return "short"
+
+        ui.agent.summarize = summarize
+        ui.fork(source, "legacy")
+        cap = next(m for m in ui.agent.caps["models"] if m["id"] == COMBO["model"])
+        cap["efforts"].append({"value": "default", "label": "default"})
+        ui.fork(source, "native default")
+        ui.http.patch(
+            "settings",
+            json={
+                "branch_summary": {
+                    "harness_id": "fake",
+                    "model": "fixed",
+                    "effort": None,
+                }
+            },
+        ).raise_for_status()
+        ui.fork(source, "fixed")
+        assert used == ["low", "default", None]
+
+
 def test_rebuild_uses_current_model(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()

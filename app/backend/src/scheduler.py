@@ -11,7 +11,7 @@ from attachments import BlobStore, ToolEnv
 from context import compress
 from db import Fault, execution_context, now, require, uid
 from maintenance import preferences
-from model_settings import opencode_visible
+from model_settings import opencode_visible, summary_effort
 from reader_broker import AuthorizedBlob, ReaderBroker
 from records import batch_question_files, error, remove, subtree, visible
 from sessions import Sessions, bind
@@ -363,25 +363,8 @@ class Scheduler:
                 if not service:
                     raise Fault("SUMMARY_UNAVAILABLE", 503)
                 model = config["model"]
-                cap = next(
-                    (
-                        m
-                        for m in service.caps["models"]
-                        if m["id"] == model and m["available"]
-                    ),
-                    None,
-                )
-                if not cap:
-                    raise Fault("SUMMARY_UNAVAILABLE", 503)
-                efforts = [option["value"] for option in cap["efforts"]]
-                effort = (
-                    "default"
-                    if "default" in efforts
-                    else efforts[0]
-                    if efforts
-                    else None
-                )
                 async with self.limits[service.harness_id]:
+                    effort = summary_effort(service, config)
                     if service.harness_id != "opencode":
                         require(
                             service.caps["connection_status"] == "connected"

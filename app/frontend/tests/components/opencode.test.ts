@@ -379,7 +379,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     for (const wrapper of [panel, menu, summary, title]) wrapper.unmount();
   });
 
-  it('OC-05 标题显式选来源、模型、档位后保存，摘要不能选择隐藏项', async () => {
+  it('OC-05 标题和摘要分别选定完整组合后自动保存，摘要不能选择隐藏项', async () => {
     const { go, zen } = await connect();
     const trial = all().find((m) => m.source === 'free')!;
     await choose(go, [zen]);
@@ -394,10 +394,10 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await form.get(picker).trigger('click');
     expect(form.find('[data-testid="model-option-' + go.id + '"]').exists()).toBe(false);
     await form.get('[data-testid="model-option-' + zen.id + '"]').trigger('click');
+    await flushPromises();
+    expect(settings.globalSettings.title_config).toBeFalsy();
     await form.get('[data-testid="effort-picker-trigger"]').trigger('click');
     await form.get('[data-testid="effort-option-high"]').trigger('click');
-    expect(settings.globalSettings.title_config).toBeFalsy();
-    await button(form, '保存标题辅助').trigger('click');
     await flushPromises();
     expect(settings.globalSettings.title_config).toEqual({
       harness_id: 'opencode',
@@ -422,7 +422,16 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     ).rejects.toMatchObject({ code: 'MODEL_VISIBILITY_CONFLICT' });
     await summarySelect.setValue(zen.id);
     await flushPromises();
-    expect(settings.globalSettings.branch_summary?.model).toBe(zen.id);
+    expect(settings.globalSettings.branch_summary).toBeFalsy();
+    const effort = summary.get('[aria-label="分支摘要思考强度"]');
+    await effort.setValue('default');
+    await flushPromises();
+    expect(settings.globalSettings.branch_summary).toEqual({
+      harness_id: 'opencode',
+      model: zen.id,
+      effort: 'default',
+    });
+    expect(settings.globalSettings.title_config?.effort).toBe('high');
     expect(shown()).not.toContain(trial.id);
     await button(form, '清空').trigger('click');
     await flushPromises();

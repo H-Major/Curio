@@ -318,7 +318,13 @@ export function validateMockPreferences(
       );
     if ((patch.branch_summary || visible(db.settings)) && !visible(next))
       failure('MODEL_VISIBILITY_CONFLICT');
-    if (patch.branch_summary && !caps.models.some((m) => m.id === summary.model && m.available))
-      failure('SUMMARY_UNAVAILABLE');
+  }
+  if (patch.branch_summary) {
+    const { harness_id, model, effort } = patch.branch_summary;
+    const service = harness_id === 'opencode' ? caps : db.capabilities;
+    const cap = service.models.find((m) => m.id === model && m.available);
+    if (!cap || service.harness_id !== harness_id) failure('SUMMARY_UNAVAILABLE');
+    if (effort != null && !cap.efforts.some((option) => option.value === effort))
+      failure('UNSUPPORTED_EFFORT');
   }
 }

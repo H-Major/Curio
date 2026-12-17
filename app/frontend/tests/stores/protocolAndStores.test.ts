@@ -2,7 +2,8 @@ import { mount, flushPromises } from '@vue/test-utils';
 import CodexModelSettings from '@/components/modals/CodexModelSettings.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import AuxiliaryModelSettings from '@/components/modals/AuxiliaryModelSettings.vue';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
@@ -359,6 +360,61 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(settings.isModelHidden('gpt-5.4')).toBe(true);
   });
 
+  it('分别自动保存标题与摘要，保留另一组待选档位，清空和保存失败互不影响', async () => {
+    const settings = useSettingsStore();
+    await settings.init();
+    await settings.setModelVisible('gpt-5.4', false);
+    const legacy = { harness_id: 'codex', model: 'gpt-5.4' };
+    await settings.patchGlobalSettings({ branch_summary: legacy });
+    const summary = mount(BranchSummarySettings);
+    const title = mount(AuxiliaryModelSettings);
+    const model = summary.get<HTMLSelectElement>('[aria-label="分支摘要模型"]');
+    const effort = summary.get<HTMLSelectElement>('[aria-label="分支摘要思考强度"]');
+    expect(model.element.value).toBe(legacy.model);
+    expect(effort.element.value).toBe('minimal');
+    const patch = vi.spyOn(mockServer.api, 'patchSettings');
+    await title.get('[data-testid="model-picker-trigger"]').trigger('click');
+    await title.get('[data-testid="model-option-gpt-6-luna"]').trigger('click');
+    await model.setValue('gpt-6-luna');
+    await flushPromises();
+    expect(patch).not.toHaveBeenCalled();
+    expect(settings.globalSettings.branch_summary).toEqual(legacy);
+    await effort.setValue('high');
+    await flushPromises();
+    const saved = { harness_id: 'codex', model: 'gpt-6-luna', effort: 'high' };
+    expect(patch).toHaveBeenCalledWith({ branch_summary: saved });
+    await title.get('[data-testid="effort-picker-trigger"]').trigger('click');
+    await title.get('[data-testid="effort-option-medium"]').trigger('click');
+    await flushPromises();
+    expect(settings.globalSettings.title_config?.effort).toBe('medium');
+    expect(settings.globalSettings.branch_summary).toEqual(saved);
+    patch.mockRejectedValueOnce(new Error('保存失败'));
+    await effort.setValue('low');
+    await flushPromises();
+    expect(effort.element.value).toBe('high');
+    expect(settings.globalSettings.branch_summary).toEqual(saved);
+    await model.setValue('codex-mini-fast');
+    await flushPromises();
+    expect(effort.element.disabled).toBe(true);
+    expect(settings.globalSettings.branch_summary).toEqual({
+      harness_id: 'codex', model: 'codex-mini-fast', effort: null,
+    });
+    await summary.get('[aria-label="清空分支摘要"]').trigger('click');
+    await flushPromises();
+    expect(settings.globalSettings.branch_summary).toBeNull();
+    expect(settings.globalSettings.title_config?.effort).toBe('medium');
+    patch.mockRejectedValueOnce(new Error('保存失败'));
+    await title.get('[aria-label="清空标题辅助"]').trigger('click');
+    await flushPromises();
+    expect(title.get('[data-testid="effort-picker-trigger"]').text()).toContain('Medium');
+    await title.get('[data-testid="model-picker-trigger"]').trigger('click');
+    await title.get('[data-testid="model-option-empty"]').trigger('click');
+    await flushPromises();
+    expect(settings.globalSettings.title_config).toBeNull();
+    title.unmount();
+    summary.unmount();
+  });
+
   it('独立保存辅助模型和有效档位，切换固定档及恢复默认时清空强度', async () => {
     const settings = useSettingsStore();
     await settings.init();
@@ -371,8 +427,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
 
     await wrapper.get('[data-testid="effort-picker-trigger"]').trigger('click');
     await wrapper.get('[data-testid="effort-option-minimal"]').trigger('click');
-    expect(settings.globalSettings.auxiliary_model).toBeNull();
-    await wrapper.get('[data-testid="save-title-assistant"]').trigger('click');
+    expect(wrapper.find('[data-testid="save-title-assistant"]').exists()).toBe(false);
     await flushPromises();
     expect(settings.globalSettings).toEqual({
       ...initial, auxiliary_model: 'gpt-5.4', auxiliary_effort: 'minimal',
@@ -381,8 +436,6 @@ describe('communication layer, mock server, and 6-domain stores', () => {
 
     await wrapper.get('[data-testid="model-picker-trigger"]').trigger('click');
     await wrapper.get('[data-testid="model-option-codex-mini-fast"]').trigger('click');
-    expect(settings.globalSettings.auxiliary_model).toBe('gpt-5.4');
-    await wrapper.get('[data-testid="save-title-assistant"]').trigger('click');
     await flushPromises();
     expect(settings.globalSettings.auxiliary_model).toBe('codex-mini-fast');
     expect(settings.globalSettings.auxiliary_effort).toBeNull();

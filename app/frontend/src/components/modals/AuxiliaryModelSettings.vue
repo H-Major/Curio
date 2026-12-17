@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import Button from '@/components/ui/Button.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { GO_WARNING, historicalModel, sourceKey, sourceLabel } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
 import type { TitleConfig } from '@/types/api';
+import BackgroundModelControls from './BackgroundModelControls.vue';
 
 const settings = useSettingsStore();
 const saved = computed<TitleConfig | null>(() => {
@@ -40,9 +40,27 @@ const active = computed(
     settings.modelsFor(saved.value.harness_id).find((m) => m.id === saved.value?.model),
 );
 
-function selectModel(id = '') {
-  model.value = id || null;
+function resetModel() {
+  model.value = null;
   effort.value = null;
+}
+
+function selectModel(id: string) {
+  if (!id) {
+    resetModel();
+    if (saved.value) void save(true);
+    return;
+  }
+  if (id === model.value) return;
+  model.value = id;
+  effort.value = null;
+  if (valid.value) void save();
+}
+
+function selectEffort(value: string | null) {
+  if (value === effort.value) return;
+  effort.value = value;
+  if (valid.value) void save();
 }
 
 function restore() {
@@ -54,9 +72,15 @@ function restore() {
   model.value = saved.value?.model ?? null;
   effort.value = saved.value?.effort ?? null;
 }
-watch(saved, restore, { immediate: true });
+// Updating other settings also replaces the settings object. Keep an incomplete choice local.
+watch(
+  [() => saved.value?.harness_id, () => saved.value?.model, () => saved.value?.effort],
+  restore,
+  { immediate: true },
+);
 
 async function save(clear = false) {
+  if (settings.isSavingSettings) return;
   if (!clear && (!valid.value || !selected.value)) return;
   const cap = selected.value;
   const config: TitleConfig | null =
@@ -71,8 +95,8 @@ async function save(clear = false) {
   try {
     await settings.patchGlobalSettings({ title_config: config });
     restore();
-    pushToast(config ? '已保存标题辅助' : '已清空标题辅助', { variant: 'success' });
   } catch (err) {
+    restore();
     pushToast(err instanceof Error ? err.message : '标题辅助保存失败', { variant: 'danger' });
   }
 }
@@ -82,8 +106,7 @@ async function save(clear = false) {
   <section class="space-y-2 text-xs">
     <h3 class="text-sm font-semibold text-[var(--text-primary)]">标题辅助</h3>
     <p class="leading-relaxed text-[var(--text-secondary)]">
-      保存后，后台会将节点首问发给所选模型生成约 10
-      字的标题，可能额外计费。建议使用轻量模型。未设置或调用失败时保留原名。
+      后台会将未命名子分支的首问发给所选模型，生成约 10 字的标题，可能额外计费。建议使用轻量模型。
     </p>
     <p v-if="saved && !active?.available" class="text-[var(--status-warning)]">
       {{ historicalModel(saved.model) }} 不可用，已暂停自动命名。请重新连接或改选。
@@ -91,61 +114,44 @@ async function save(clear = false) {
     <p v-else class="text-[var(--text-muted)]">
       当前{{ saved ? '使用 ' + harnessLabel(saved.harness_id) + ' · ' + active?.label : '未设置' }}
     </p>
-    <div class="flex flex-wrap items-center gap-2">
-      <select
-        v-model="harness"
-        aria-label="标题 Harness"
-        class="rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
-        @change="
-          source = '';
-          selectModel();
-        "
-      >
-        <option v-for="id in settings.configuredHarnessIds" :key="id" :value="id">
-          {{ harnessLabel(id) }}
-        </option>
-      </select>
-      <select
-        v-if="isOpenCode"
-        v-model="source"
-        aria-label="标题来源"
-        class="max-w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
-        @change="selectModel()"
-      >
-        <option value="">选择来源</option>
-        <option v-for="[id, label] in sources" :key="id" :value="id">{{ label }}</option>
-      </select>
+    <BackgroundModelControls
+      purpose="title"
+      :harness="harness"
+      :can-clear="!!saved"
+      @select-harness="
+        harness = $event;
+        source = '';
+        resetModel();
+      "
+      @clear="save(true)"
+    >
+      <template v-if="isOpenCode" #source>
+        <select
+          v-model="source"
+          aria-label="标题来源"
+          :disabled="settings.isSavingSettings"
+          class="col-span-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 @min-[30rem]:col-span-1"
+          @change="resetModel"
+        >
+          <option value="">选择来源</option>
+          <option v-for="[id, label] in sources" :key="id" :value="id">{{ label }}</option>
+        </select>
+      </template>
       <ModelEffortPicker
         auxiliary
+        embedded
         :harness-id="harness"
         :source="isOpenCode ? source : undefined"
         :model="model"
         :effort="effort"
         :disabled="settings.isSavingSettings || (isOpenCode && !source)"
         @update:model="selectModel"
-        @update:effort="effort = $event"
+        @update:effort="selectEffort"
       />
-    </div>
+    </BackgroundModelControls>
     <p v-if="isOpenCode && !sources.length" class="text-[var(--text-secondary)]">
       请先在 OpenCode 设置中连接服务并勾选要展示的模型。
     </p>
     <p v-if="selected?.source === 'go'" class="text-[var(--status-warning)]">{{ GO_WARNING }}</p>
-    <div class="flex gap-2">
-      <Button
-        data-testid="save-title-assistant"
-        size="xs"
-        :disabled="!valid || settings.isSavingSettings"
-        @click="save()"
-        >保存标题辅助</Button
-      >
-      <Button
-        v-if="saved"
-        size="xs"
-        variant="ghost"
-        :disabled="settings.isSavingSettings"
-        @click="save(true)"
-        >清空</Button
-      >
-    </div>
   </section>
 </template>

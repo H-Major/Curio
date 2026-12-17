@@ -500,7 +500,7 @@ export interface HarnessPreferences {
 export interface GlobalSettings {
   title_config?: TitleConfig | null;
   last_root_harness_id?: string | null;
-  branch_summary?: { harness_id: string; model: string } | null;
+  branch_summary?: { harness_id: string; model: string; effort?: string | null } | null;
   harness_preferences?: Record<string, HarnessPreferences>;
   hidden_models: string[];
   auxiliary_model: string | null;

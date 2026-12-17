@@ -21,6 +21,31 @@ def summary_for(prefs):
     return config
 
 
+def summary_effort(service, config, *, saving=False):
+    cap = next(
+        (
+            m
+            for m in service.caps["models"]
+            if m["id"] == config["model"] and m["available"]
+        ),
+        None,
+    )
+    status = 422 if saving else 503
+    require(cap, "SUMMARY_UNAVAILABLE", status)
+    assert cap is not None
+    choices = [option["value"] for option in cap["efforts"]]
+    effort = config.get("effort")
+    if effort is None:
+        # Older saved summaries used the native default, then the first option.
+        return "default" if "default" in choices else next(iter(choices), None)
+    require(
+        effort in choices,
+        "UNSUPPORTED_EFFORT" if saving else "SUMMARY_UNAVAILABLE",
+        status,
+    )
+    return effort
+
+
 def opencode_defaults(service, defaults, previous):
     model, effort = defaults["model"], defaults["effort"]
     require(not defaults.get("hidden_models"), "VALIDATION_ERROR", 422)
@@ -76,14 +101,7 @@ def update_models(jobs, current, patch):
         target = jobs.resolve(config["harness_id"])
         if target.harness_id == "opencode":
             target.resolve(config["model"])
-        require(
-            any(
-                m["id"] == config["model"] and m["available"]
-                for m in target.caps["models"]
-            ),
-            "SUMMARY_UNAVAILABLE",
-            422,
-        )
+        summary_effort(target, config, saving=True)
 
     legacy = {"auxiliary_model", "auxiliary_effort"} & patch.keys()
     if "title_config" in patch:
