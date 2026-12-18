@@ -132,9 +132,16 @@ it('initializes persisted manual lists once using drafts and keeps later activit
   expect(restored.state.catalog!.order[a.project_id]).toEqual([a.id, b.id]);
 });
 
-it('orders only visible siblings and uses a nearby survivor for fallback', () => {
-  expect(reorder(['a', 'b', 'c'], 'c', 'a', false)).toEqual(['c', 'a', 'b']);
-  expect(reorder(['a', 'b', 'c'], 'a', 'b', true)).toEqual(['b', 'a', 'c']);
+it('moves a visible project by one position and ignores missing or out-of-range targets', () => {
+  const ids = ['a', 'b', 'c'];
+  expect(reorder(ids, 'b', -1)).toEqual(['b', 'a', 'c']);
+  expect(reorder(ids, 'b', 1)).toEqual(['a', 'c', 'b']);
+  expect(reorder(ids, 'a', -1)).toBe(ids);
+  expect(reorder(ids, 'c', 1)).toBe(ids);
+  expect(reorder(ids, 'missing', 1)).toBe(ids);
+});
+
+it('uses a nearby survivor for fallback', () => {
   expect(adjacent(['a', 'b', 'c'], 'b', ['a', 'c'])).toBe('c');
   expect(adjacent(['a', 'b'], 'b', ['a'])).toBe('a');
 });

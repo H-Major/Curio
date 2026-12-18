@@ -5,7 +5,6 @@ import {
   Plus,
   ChevronDown,
   MoreHorizontal,
-  GripVertical,
   Check,
   Archive,
   Download,
@@ -20,9 +19,9 @@ import { useCatalogActions } from '@/composables/useCatalogActions';
 import { useProjectSort } from '@/composables/useProjectSort';
 
 const emit = defineEmits<{ 'create-tree': [] }>();
-const store = useProjectStore(),
-  actions = useCatalogActions(),
-  sort = useProjectSort();
+const store = useProjectStore();
+const actions = useCatalogActions();
+const { step, saving } = useProjectSort();
 const expanded = ref('');
 </script>
 <template>
@@ -63,25 +62,13 @@ const expanded = ref('');
               @keydown.esc.stop="expanded ? (expanded = '') : close()"
             >
               <div
-                class="group flex items-center gap-0.5 rounded px-1 hover:bg-[var(--bg-subtle)]"
-                :class="[
-                  sort.border(p.id),
-                  {
-                    'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]':
-                      p.id === store.currentId,
-                  },
-                ]"
-                @dragover="sort.over(p.id, $event)"
-                @drop.prevent="sort.drop(p.id)"
+                class="flex items-center gap-0.5 rounded pr-1 pl-2 hover:bg-[var(--bg-subtle)]"
+                :class="{
+                  'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]':
+                    p.id === store.currentId,
+                }"
+                @contextmenu.prevent.stop="expanded = p.id"
               >
-                <span
-                  draggable="true"
-                  class="cursor-grab py-2 text-[var(--text-muted)] opacity-50 hover:opacity-100"
-                  title="拖动排序"
-                  @dragstart="sort.start(p.id, $event)"
-                  @dragend="sort.clear"
-                  ><GripVertical :size="15"
-                /></span>
                 <button
                   class="flex min-w-0 flex-1 items-center gap-1 py-2 text-left"
                   role="menuitem"
@@ -124,10 +111,13 @@ const expanded = ref('');
                   <Download :size="15" />导出项目
                 </button>
                 <div class="flex">
-                  <button :disabled="!i" @click="sort.step(p.id, -1)">
+                  <button :disabled="saving || !i" @click="step(p.id, -1)">
                     <ArrowUp :size="15" />上移
                   </button>
-                  <button :disabled="i === store.projects.length - 1" @click="sort.step(p.id, 1)">
+                  <button
+                    :disabled="saving || i === store.projects.length - 1"
+                    @click="step(p.id, 1)"
+                  >
                     <ArrowDown :size="15" />下移
                   </button>
                 </div>

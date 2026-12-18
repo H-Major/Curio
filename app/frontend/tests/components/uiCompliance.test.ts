@@ -1293,6 +1293,44 @@ describe('sidebar minimum width and floating tooltip', () => {
     wrapper.unmount();
   });
 
+  it('orders projects from right-click or the action button without selecting or dragging', async () => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest(mock);
+    const directory = useProjectStore();
+    await useTreeStore().fetchTrees();
+    const current = directory.currentId;
+    const { target_id: other } = await directory.command({ kind: 'create_project', title: '其他项目' });
+    await directory.refresh();
+    const wrapper = mount(TreeSelector);
+    const action = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!;
+    const order = () => directory.projects.map((p) => p.id);
+    try {
+      await wrapper.get('[aria-label="切换项目"]').trigger('click');
+      expect(wrapper.find('[draggable], [title="拖动排序"]').exists()).toBe(false);
+      const more = wrapper.get('[aria-label="其他项目 的项目操作"]');
+      await wrapper.get('[role="menuitem"][title="其他项目"]').trigger('contextmenu');
+      expect(more.attributes('aria-expanded')).toBe('true');
+      expect(action('上移').element.disabled).toBe(true);
+      await action('下移').trigger('click');
+      await flushPromises();
+      expect(order()).toEqual([current, other]);
+      expect(action('下移').element.disabled).toBe(true);
+      await more.trigger('click');
+      expect(more.attributes('aria-expanded')).toBe('false');
+      await more.trigger('click');
+      await action('上移').trigger('click');
+      await flushPromises();
+      expect(order()).toEqual([other, current]);
+      expect(directory.currentId).toBe(current);
+      expect(wrapper.get('[role="menuitem"]').text()).toBe('添加项目');
+    } finally {
+      wrapper.unmount();
+      directory.dispose();
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    }
+  });
+
   it('Tooltip teleports to body with fixed high-z positioning so sidebar overflow cannot clip it', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

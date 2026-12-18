@@ -6,9 +6,11 @@ export function adjacent(before: string[], current: string, after: string[]) {
   );
 }
 
-export function reorder(ids: string[], id: string, at: string, after: boolean) {
-  if (!ids.includes(id) || !ids.includes(at) || id === at) return ids;
-  const next = ids.filter((x) => x !== id);
-  next.splice(next.indexOf(at) + Number(after), 0, id);
+export function reorder(ids: string[], id: string, delta: -1 | 1) {
+  const index = ids.indexOf(id);
+  const target = index + delta;
+  if (index < 0 || target < 0 || target >= ids.length) return ids;
+  const next = [...ids];
+  [next[index], next[target]] = [next[target], next[index]];
   return next;
 }
