@@ -71,7 +71,7 @@ const pillClass = computed<string>(() => {
 
 <template>
   <div
-    class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] leading-none"
+    class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] leading-none"
     :class="pillClass"
     data-testid="context-remaining-badge"
     :data-branch-id="branchId ?? ''"
@@ -88,8 +88,8 @@ const pillClass = computed<string>(() => {
     <!-- 环形微缩进度圈（与底部 5h/Week 水平胶囊进度条视觉区分） -->
     <svg
       v-if="percent === null"
-      width="14"
-      height="14"
+      width="15"
+      height="15"
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
@@ -106,8 +106,8 @@ const pillClass = computed<string>(() => {
     </svg>
     <svg
       v-else
-      width="14"
-      height="14"
+      width="15"
+      height="15"
       viewBox="0 0 16 16"
       fill="none"
       role="progressbar"

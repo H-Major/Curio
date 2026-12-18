@@ -791,7 +791,7 @@ async function handleConfirmRestore() {
             <div class="space-y-1">
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">按需联网搜索</h3>
               <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-                支持搜索的模型会按需联网。含新增或继承资料时，本轮自动关闭搜索。关闭后远程模型问答仍可能需要联网。
+                支持搜索的模型可按需查网页，也能结合已授权的附件回答。关闭搜索后仍可读附件，模型问答仍可能联网。
               </p>
             </div>
             <Switch

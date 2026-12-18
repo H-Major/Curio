@@ -105,7 +105,10 @@ it('resends once, streams a new answer to the same question and keeps the draft 
   expect(mock.runVerbosityById[next.run_id]).toBe('detailed');
   expect(pane.text()).toContain('生成中');
   expect(pane.text()).not.toContain('重新发送');
-  await vi.waitFor(() => expect(store.branchesById[id].active_run).toBeNull());
+  // Streaming and rendering the full answer can outlast the default 1 s wait.
+  await vi.waitFor(() => expect(store.branchesById[id].active_run).toBeNull(), {
+    timeout: 4000,
+  });
   const turns = store.branchesById[id].turns;
   expect(turns).toHaveLength(1);
   expect(turns[0].question_version_id).toBe(question.question_version_id);

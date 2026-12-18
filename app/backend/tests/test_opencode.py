@@ -120,8 +120,8 @@ def native(monkeypatch):
         self.checked_at = now()
         self.last_check = time.monotonic()
 
-    async def open_session(self, tool=None, reader_socket=None):
-        stub.tools.append(tool)
+    async def open_session(self, tools=frozenset(), reader_socket=None):
+        stub.tools.append(tools)
         sid = uid()
         stub.sessions.add(sid)
         return stub, sid
@@ -191,6 +191,86 @@ def set_lan(ui, model, enable=True):
     ).raise_for_status()
 
 
+def test_tool_profiles_separate_config_and_limit_permissions(tmp_path):
+    base = Runtime(Path("opencode"), tmp_path)
+    paths = set()
+    for tools in (
+        frozenset(),
+        frozenset({runtime.SEARCH}),
+        frozenset({runtime.READER}),
+        frozenset({runtime.SEARCH, runtime.READER}),
+    ):
+        paths.add(base.fork(tools, session=True).config_path)
+        config = configuration({}, tools)
+        agent = config["agents"]["curiotree"]
+        assert config["permissions"] == agent["permissions"]
+        assert {
+            p["action"] for p in agent["permissions"] if p["effect"] == "allow"
+        } == tools
+        allowed = {
+            (p["action"], p["resource"])
+            for p in config["policies"]
+            if p["effect"] == "allow"
+        }
+        expected = {("tool.use", f"{tool}:*") for tool in tools}
+        if runtime.SEARCH in tools:
+            expected.add(("websearch.use", "exa"))
+            assert config["websearch"] == {"provider": "exa"}
+            assert "Web search is unavailable" not in agent["system"]
+        else:
+            assert config["websearch"] is False
+        if runtime.READER in tools:
+            expected.add(("mcp.use", "curiotree"))
+            assert runtime.READER in agent["system"]
+        assert allowed == expected
+    assert len(paths) == 4 and base.config_path not in paths
+    with pytest.raises(Fault, match="OPENCODE_ISOLATION"):
+        configuration({}, frozenset({runtime.SEARCH, "bash"}))
+
+
+@pytest.mark.parametrize("rename", [True, False])
+async def test_interleaved_tools_follow_call_ids(tmp_path, monkeypatch, rename):
+    tools = frozenset({runtime.SEARCH, runtime.READER})
+    client = Client(Runtime(Path("opencode"), tmp_path, tools))
+    monkeypatch.setattr(client, "select", AsyncMock())
+    activities = []
+
+    async def emit(key, status, name=None):
+        event = Mock()
+        event.model_dump.return_value = {
+            "sessionUpdate": "tool_call" if status == "pending" else "tool_call_update",
+            "toolCallId": key,
+            "status": status,
+            "name": name,
+        }
+        await client.session_update("s", event)
+
+    async def prompt(**kwargs):
+        await emit("s1", "pending", runtime.SEARCH)
+        await emit("a1", "pending", runtime.READER)
+        await emit("s1", "in_progress")
+        await emit("a1", "failed")
+        assert activities == ["search", "attachment", "search"]
+        assert not client.interrupted
+        if rename:
+            await emit("s1", "completed", runtime.READER)
+        else:
+            await emit("s1", "failed")
+            assert activities[-1] is None
+        return SimpleNamespace(stop_reason="end_turn")
+
+    client.conn = SimpleNamespace(prompt=prompt, cancel=AsyncMock())
+    with pytest.raises(
+        Fault, match="PERMISSION_DENIED" if rename else "SEARCH_UNAVAILABLE"
+    ):
+        await client.generate(
+            "s", "m", None, "text", Mock(), Mock(), Mock(), activity=activities.append
+        )
+    client.conn.cancel.assert_awaited_once_with(session_id="s")
+    assert activities == ["search", "attachment", "search", None]
+    assert not client.calls
+
+
 @pytest.mark.parametrize(
     ("tool", "kind", "name"),
     [
@@ -205,7 +285,8 @@ def set_lan(ui, model, enable=True):
 async def test_native_tool_attempt_interrupts_only_its_session(
     tmp_path, monkeypatch, tool, kind, name
 ):
-    client = Client(Runtime(Path("opencode"), tmp_path, tool))
+    tools = frozenset({tool}) if tool else frozenset()
+    client = Client(Runtime(Path("opencode"), tmp_path, tools))
     monkeypatch.setattr(client, "select", AsyncMock())
     cancel = AsyncMock()
     received = []
@@ -257,7 +338,7 @@ def test_model_tools_and_version_gate(tmp_path, native):
         assert (
             ui.wait("runs/" + send(ui, b, "仅文本")["run_id"])["status"] == "completed"
         )
-        assert native.tools == [None]
+        assert native.tools == [frozenset()]
         assert not ui.branch(b)["turns"][0]["answer_versions"][0]["search_enabled"]
         service.version = "2.5.0"
         service.sync()
@@ -280,7 +361,7 @@ def test_missing_reader_sandbox_leaves_search_available(tmp_path, native, monkey
             == 415
         )
         assert ui.wait("runs/" + send(ui, b, "联网")["run_id"])["status"] == "completed"
-        assert native.tools == ["websearch"]
+        assert native.tools == [{"websearch"}]
 
 
 def test_pricing_visibility_and_credentials(tmp_path, native):
@@ -556,6 +637,7 @@ def test_legacy_connection_and_hidden_summary_are_not_lost(tmp_path, native):
         root = ui.root()
         ui.ask(root, "保留历史")
         second = ui.ask(root, "分叉来源")
+        ui.app.state.jobs.cfg.budget = 400
         failure = ui.child(second, "不得发给隐藏模型")
         assert failure["error"]["code"] == "SUMMARY_NOT_CONFIGURED"
         assert not native.calls
@@ -773,6 +855,10 @@ def test_protected_summary_and_optional_title(tmp_path, native, paused):
             set_lan(ui, other)
             ui.http.patch("security/sandbox", json={"mode": "off"}).raise_for_status()
         ui.http.headers.update(REMOTE)
+        direct = ui.child(r2, "可直接提问")
+        assert ui.wait("runs/" + direct["run_id"])["status"] == "completed"
+        assert not native.calls and "第一步" in ui.agent.calls[-1][-1]
+        ui.app.state.jobs.cfg.budget = 400
         failed = ui.child(r2, "需要摘要")
         assert (
             failed["status"] == "failed"
@@ -788,7 +874,7 @@ def test_protected_summary_and_optional_title(tmp_path, native, paused):
                 break
             time.sleep(0.02)
         assert [x[1] for x in native.calls] == [other["native_id"], go["native_id"]]
-        assert native.tools == [None, None]  # neither summary nor title gets tools
+        assert native.tools == [frozenset(), frozenset()]  # neither gets tools
         assert "第一步" in native.calls[0][2] and "第二步" not in native.calls[0][2]
         assert "需要标题" in native.calls[1][2] and "第一步" not in native.calls[1][2]
 

@@ -6,6 +6,20 @@
 
 ## [未发布]
 
+## [0.2.7] - 2026-12-18
+
+> **升级提示**　升级前请备份数据，更新前后端后重启服务并刷新页面。数据库升级至 0011；旧节点和备份继续兼容。
+
+### 新增
+
+- 新建分支时优先使用有权读取的历史原文，仅在超出预算时压缩更早的历史。
+- 支持的模型可在同一轮读取授权附件并联网搜索，搜索受全局设置和模型能力限制。
+- 可确认复用本机 OpenCode 桌面端内置程序，提供商账号仍需单独配置。
+
+### 变更
+
+- 续问输入框在编辑时展开，输入文字和草稿预览比正文大 3 px。左侧栏、顶部导航和输入区辅助文字更易阅读。
+
 ## [0.2.6] - 2026-12-18
 
 > **升级提示**　升级前请备份数据，更新前后端后重启服务并刷新页面。数据库升级至 0010，项目导出格式升级为 JSON v4，旧选区和备份继续兼容。
@@ -20,7 +34,7 @@
 ### 变更
 
 - 统一 Codex 与 OpenCode 连接设置的布局与图标，精简 OpenCode 连接卡片提示。
-- 新会话和新分支的首问输入框保持展开，已有对话仅在准备输入时展开。输入文字和草稿预览始终比正文大 1 px。
+- 普通对话输入框根据面板空间自动展开或收起，避免遮挡回答；双层视图分别判断。
 
 ### 修复
 
@@ -162,7 +176,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.6-answer-branches...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.7-context-and-tools...main
+[0.2.7]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.6-answer-branches...dev-v0.2.7-context-and-tools
 [0.2.6]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.5-opencode-integration...dev-v0.2.6-answer-branches
 [0.2.5]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.4-multi-tree-projects...dev-v0.2.5-opencode-integration
 [0.2.4]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.3...dev-v0.2.4-multi-tree-projects

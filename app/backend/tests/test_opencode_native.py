@@ -37,6 +37,8 @@ def tool_names(body):
 
 
 def tool_request(message):
+    if message["role"] == "tool" and "CT_LOOKUP_PUBLIC_DOCS" in str(message):
+        return "websearch", {"query": "Python standard library documentation"}
     if message["role"] != "user":
         return None
     text = json.dumps(message, ensure_ascii=False)
@@ -481,6 +483,16 @@ def ocr_fixture(fmt):
     return buf.getvalue()
 
 
+def tool_activities(ws, turn, row):
+    activities = []
+    while True:
+        event = ws.receive_json()
+        if event["type"] == "run.status" and event["run_id"] == turn["run_id"]:
+            activities.append(event["tool_activity"])
+            if event["status"] == row["status"]:
+                return activities
+
+
 @pytest.mark.parametrize("mode", ["auto", "off"])
 def test_native_restricted_tools(tmp_path, upstream, mode):
     url, requests, _ = upstream
@@ -511,20 +523,14 @@ def test_native_restricted_tools(tmp_path, upstream, mode):
                 **upload_data(ui, branch, "notes.txt", marker.encode()),
             )
             row = result(ui, turn)
-            activities = []
-            while True:
-                event = ws.receive_json()
-                if event["type"] == "run.status" and event["run_id"] == turn["run_id"]:
-                    activities.append(event["tool_activity"])
-                    if event["status"] == row["status"]:
-                        break
-            assert "attachment" in activities and activities[-1] is None
+            activities = tool_activities(ws, turn, row)
+            assert "attachment" in activities and "search" not in activities
+            assert activities[-1] is None
         assert row["status"] == "completed", (row, [tool_names(b) for b, _ in requests])
-        assert tool_names(requests[-1][0]) == ["curiotree_read_attachment"]
+        both = {"curiotree_read_attachment", "websearch"}
+        assert set(tool_names(requests[-1][0])) == both
         assert marker in json.dumps(requests[-1][0]["messages"][-1], ensure_ascii=False)
-        assert not ui.branch(branch)["turns"][-1]["answer_versions"][0][
-            "search_enabled"
-        ]
+        assert ui.branch(branch)["turns"][-1]["answer_versions"][0]["search_enabled"]
         broker = ui.app.state.broker
         assert not broker._grants_by_token and not broker._native_sessions
         # Inherit the first answer's source material without submitting another file.
@@ -550,11 +556,12 @@ def test_native_restricted_tools(tmp_path, upstream, mode):
         assert accepted["status"] == "ready", accepted
         completed = result(ui, accepted)
         assert completed["status"] == "completed"
-        assert not ui.branch(accepted["branch_id"])["turns"][0]["answer_versions"][0][
+        assert ui.branch(accepted["branch_id"])["turns"][0]["answer_versions"][0][
             "search_enabled"
         ]
-        assert tool_names(requests[-1][0]) == ["curiotree_read_attachment"]
+        assert set(tool_names(requests[-1][0])) == both
         assert marker in str(requests[-1][0]["messages"][-1])
+        ui.http.patch("settings", json={"search_enabled": False}).raise_for_status()
         regen = ui.regen(
             {
                 "question_message_id": completed["message_id"],
@@ -564,6 +571,7 @@ def test_native_restricted_tools(tmp_path, upstream, mode):
         assert result(ui, regen)["status"] == "completed"
         assert tool_names(requests[-1][0]) == ["curiotree_read_attachment"]
         assert marker in str(requests[-1][0]["messages"][-1])
+        ui.http.patch("settings", json={"search_enabled": True}).raise_for_status()
         if caps(ui)["files"]["ocr_ready"]:
             for fmt in (
                 ["png", "pdf"]
@@ -577,6 +585,20 @@ def test_native_restricted_tools(tmp_path, upstream, mode):
                 content = str(requests[-1][0]["messages"][-1])
                 assert "ocr_used" in content and "8527" in content
         if {name for _, name in socket.if_nameindex()} == {"lo"}:
+            # Request a search only after the model receives the file contents.
+            target = tree(ui)
+            data = upload_data(ui, target, "notes.txt", b"CT_LOOKUP_PUBLIC_DOCS")
+            with ui.http.websocket_connect(WS) as ws:
+                subscribe(ws, target)
+                attempt = send(ui, target, "TEST_READ", **data)
+                row = result(ui, attempt)
+                assert row["error"] and row["error"]["code"] == "SEARCH_UNAVAILABLE", (
+                    row
+                )
+                seen = tool_activities(ws, attempt, row)
+                assert seen.index("attachment") < seen.index("search")
+                assert seen[-1] is None
+            assert not broker._grants_by_token and not broker._native_sessions
             attempt = send(ui, tree(ui), "TEST_SEARCH")
             row = result(ui, attempt)
             assert row["error"] and row["error"]["code"] == "SEARCH_UNAVAILABLE", row
@@ -633,7 +655,7 @@ def test_native_attachment_isolation(tmp_path, upstream, mode):
             text = json.dumps(body)
             assert ("ONLY_LEFT_612" in text) == ("TEST_READ left" in text)
             assert ("ONLY_RIGHT_913" in text) == ("TEST_READ right" in text)
-            assert tool_names(body) == ["curiotree_read_attachment"]
+            assert set(tool_names(body)) == {"curiotree_read_attachment", "websearch"}
         broker = ui.app.state.broker
         assert not broker._native_sessions and not broker._grants_by_token
 

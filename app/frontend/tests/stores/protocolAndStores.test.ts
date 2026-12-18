@@ -117,6 +117,42 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(fetchedAfterReconnect.visible_status).toBe('cancelled');
   });
 
+  it('FP-10 同轮读取继承资料并搜索，断线后从快照恢复当前工具状态', async () => {
+    const settings = useSettingsStore();
+    const branches = useBranchStore();
+    const runs = useRunStore();
+    await settings.init();
+    await settings.confirmFirstUse();
+    runs.initWs();
+    await useTreeStore().loadTree('tree-recursion');
+    await branches.loadBranch('b-root');
+    branches.setDraft('b-root', '[读取] 之前的示例代码并 [搜索] 相关文档');
+
+    vi.useFakeTimers();
+    try {
+      await branches.submitQuestion('b-root');
+      const id = runs.activeRunIdByBranch['b-root'];
+      const run = () => runs.runsById[id];
+      expect(mockServer.state.versions[run().answer_version_id].search_enabled).toBe(true);
+      // 模拟服务每 15 ms 推进一步。读取后断线，错过切换到搜索的事件。
+      await vi.advanceTimersByTimeAsync(30);
+      expect(run().tool_activity).toBe('attachment');
+      mockServer.simulateDisconnectAndReconnect(20);
+      await vi.advanceTimersByTimeAsync(15);
+      expect((await mockServer.api.getRun(id)).tool_activity).toBe('search');
+      expect(run().tool_activity).toBe('attachment');
+      await vi.advanceTimersByTimeAsync(5);
+      expect(run().tool_activity).toBe('search');
+      await vi.advanceTimersByTimeAsync(10);
+      expect(run().tool_activity).toBeNull();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(run().status).toBe('completed');
+      expect(run().text).toContain('#ct-file/');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('handles approval.requested allow_once and approval expiry timeout', async () => {
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
@@ -128,17 +164,17 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     runStore.initWs();
     runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
 
-    // 递归示例树继承了根问题的附件，含资料的问答不会触发联网审批。
-    await treeStore.loadTree('tree-raft');
-    treeStore.activate('tree-raft');
-    await branchStore.loadBranch('b-raft-election');
+    // 已有授权附件时，搜索仍按原有规则申请审批。
+    await treeStore.loadTree('tree-recursion');
+    treeStore.activate('tree-recursion');
+    await branchStore.loadBranch('b-root');
     await wait(30);
 
     // 1. 允许单次审批 -> 任务继续并完成
-    branchStore.setDraft('b-raft-election', '[审批] 帮我查询最新资料');
-    await branchStore.submitQuestion('b-raft-election');
+    branchStore.setDraft('b-root', '[审批] 帮我查询最新资料');
+    await branchStore.submitQuestion('b-root');
 
-    const runId1 = runStore.activeRunIdByBranch['b-raft-election'];
+    const runId1 = runStore.activeRunIdByBranch['b-root'];
     await vi.waitFor(() => expect(runStore.runsById[runId1]?.pending_approval).toBeTruthy());
     const pending1 = runStore.runsById[runId1]?.pending_approval;
     expect(pending1).not.toBeNull();
@@ -149,8 +185,8 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(runStore.runsById[runId1].visible_status).toBe('completed');
 
     // 2. 不响应审批 -> 超时自动拒绝
-    branchStore.setDraft('b-raft-election', '[审批] 测试审批超时拒绝');
-    await branchStore.submitQuestion('b-raft-election');
+    branchStore.setDraft('b-root', '[审批] 测试审批超时拒绝');
+    await branchStore.submitQuestion('b-root');
     await wait(400);
     const allRuns = Object.values(runStore.runsById);
     const timedOut = allRuns.find((r) => r.run_id !== runId1);
@@ -158,7 +194,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(timedOut?.error?.code).toBe('PERMISSION_DENIED');
   });
 
-  it('polls 202 preparing -> ready and retains draft on SUMMARY_FAILED', async () => {
+  it('only requires a summary for over-budget history and keeps the draft on failure', async () => {
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
@@ -172,7 +208,8 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     treeStore.activate('tree-recursion');
     await branchStore.loadBranch('b-root');
 
-    const rootVer = branchStore.currentBranch!.turns[0].answer_versions[0];
+    const turn = branchStore.currentBranch!.turns[1];
+    const rootVer = turn.answer_versions.find((a) => a.id === turn.active_answer_version_id)!;
     const anchor = {
       message_version_id: rootVer.id,
       start_offset: 0,
@@ -183,10 +220,18 @@ describe('communication layer, mock server, and 6-domain stores', () => {
       normalization_version: 1,
     };
 
-    // 1. SUMMARY_FAILED：保留草稿、解冻、不创建空分支
+    // Force only the earlier turn over budget.
+    const earlier = mockServer.state.branches['b-root'].turns[0];
+    const original = earlier.question_text;
+    earlier.question_text = 'x'.repeat(200000);
     await openChild('b-root', anchor);
     branchStore.updateChild({ question: '[摘要失败] 请深入解释' });
     const countBefore = treeStore.currentTree!.branches.length;
+    expect(await branchStore.submitChild()).toBeNull();
+    expect(branchStore.childSession!.error?.code).toBe('SUMMARY_NOT_CONFIGURED');
+    await settingsStore.patchGlobalSettings({
+      branch_summary: { harness_id: 'codex', model: 'gpt-6-luna', effort: 'low' },
+    });
     const failedRes = await branchStore.submitChild();
     expect(failedRes).toBeNull();
     expect(branchStore.childSession!.status).toBe('failed');
@@ -194,11 +239,13 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(branchStore.childSession!.question).toBe('[摘要失败] 请深入解释');
     expect(treeStore.currentTree!.branches.length).toBe(countBefore);
 
-    // 2. 修正草稿重新提交 -> 202 preparing -> ready
-    branchStore.updateChild({ question: '请举一个具体例子' });
+    // Short history bypasses both configuration checks and the failure trigger.
+    earlier.question_text = original;
+    await settingsStore.patchGlobalSettings({ branch_summary: null });
     const readyRes = await branchStore.submitChild();
     expect(readyRes).not.toBeNull();
     expect(readyRes!.branchId).toBeTruthy();
+    expect(mockServer.state.branches[readyRes!.branchId].summary_turns).toBe(0);
     expect(branchStore.childSession).toBeNull();
     expect(treeStore.currentTree!.branches.length).toBe(countBefore + 1);
   });
@@ -369,6 +416,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const legacy = { harness_id: 'codex', model: 'gpt-5.4' };
     await settings.patchGlobalSettings({ branch_summary: legacy });
     const summary = mount(BranchSummarySettings);
+    expect(summary.text()).toContain('新分支优先使用问答原文');
     const title = mount(AuxiliaryModelSettings);
     const model = summary.get<HTMLSelectElement>('[aria-label="分支摘要模型"]');
     const effort = summary.get<HTMLSelectElement>('[aria-label="分支摘要思考强度"]');

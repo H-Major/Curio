@@ -4,7 +4,7 @@
   <p><strong>本地运行的非线性 AI 工作台：划词即开分支，多线并行深入，脉络始终清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.6-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.7-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -50,11 +50,11 @@ CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.2.7** | 2026-12-18 | 分支上下文按需压缩，同一轮支持授权附件与联网搜索；支持复用 OpenCode 桌面端。 |
 | **v0.2.6** | 2026-12-18 | 支持从完整回答创建分支、恢复首问草稿和管理 Harness 版本。续问输入框仅在编辑时展开。 |
 | **v0.2.5** | 2026-12-17 | 接入 OpenCode 与 Harness 安全设置，支持 Codex 本机复用和按需安装；改进新建会话与流式阅读。 |
 | **v0.2.4** | 2026-12-16 | 一个项目可管理多棵对话树，支持跨项目移动、归档和撤销。导出范围从单棵树改为整个项目。 |
 | **v0.2.3** | 2026-12-16 | 每个节点固定使用创建时选择的 Harness。新分支预选父节点配置，模型和思考强度可单独调整。 |
-| **v0.2.2** | 2026-12-15 | 支持从富文本中精确划词开分支，在设置中登录或退出 Codex。修复 PDF 预览和 Mermaid 图表样式问题。 |
 
 [查看完整版本更新与升级说明](CHANGELOG.md)
 

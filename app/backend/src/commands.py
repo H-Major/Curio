@@ -3,6 +3,7 @@ import json
 
 import drafts
 from context import (
+    BranchHistory,
     first,
     fit,
     format_materials_block,
@@ -116,9 +117,7 @@ def request_status(d, i):
     }
 
 
-def enqueue(
-    d, req, b, q, target, combo, response_verbosity="balanced", *, has_materials
-):
+def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
     ts = now()
     rid = uid()
     d.insert(
@@ -137,7 +136,7 @@ def enqueue(
         status="queued",
         model=combo[0],
         effort=combo[1],
-        search_enabled=bool(combo[2]) and not has_materials,
+        search_enabled=bool(combo[2]),
         response_verbosity=response_verbosity or "balanced",
         created_at=ts,
         updated_at=ts,
@@ -260,21 +259,19 @@ def admit(d, scheduler, op, i, data, key):
         }
     if not name_root and (op != "children" or data.get("title", "").strip()):
         title = None
-    summary = summary_for(prefs) if op == "children" else None
+    execution = {
+        "harness_id": provider.harness_id,
+        "combo": combo,
+        "remote": remote_request.get(),
+        "title": title,
+        "summary": None,
+    }
     d.insert(
         "requests",
         id=req,
         key=key,
         payload_hash=digest,
-        execution_json=json.dumps(
-            {
-                "harness_id": provider.harness_id,
-                "combo": combo,
-                "remote": remote_request.get(),
-                "title": title,
-                "summary": summary,
-            }
-        ),
+        execution_json=json.dumps(execution),
         operation=op,
         parent_id=b,
         state="preparing",
@@ -319,7 +316,6 @@ def admit(d, scheduler, op, i, data, key):
         child_data = dict(
             data,
             harness_id=provider.harness_id,
-            branch_summary=summary,
             title_config=title,
         )
         child_data["response_verbosity"] = verbosity
@@ -337,12 +333,16 @@ def admit(d, scheduler, op, i, data, key):
             d.execute("ROLLBACK TO child_budget")
             d.execute("RELEASE child_budget")
             d.events.clear()  # trial tree changes were rolled back
+        background = BranchHistory(history, room)
+        if background.covered:
+            execution["summary"] = summary_for(prefs)
+            d.update("requests", req, execution_json=json.dumps(execution))
+        child_data["branch_summary"] = execution["summary"]
         return accepted(d, d.get("requests", req)), (
             b,
             child_data,
             combo,
-            history,
-            room,
+            background,
         )
     require(not active(d, b), "BRANCH_BUSY")
     if op == "retry":
@@ -394,7 +394,7 @@ def admit(d, scheduler, op, i, data, key):
     require(q)
     _, materials = drafts.compute_materials(d, b, version_id=q)
     check_materials(provider, combo[0], materials)
-    run = enqueue(d, req, b, q, target, combo, verbosity, has_materials=bool(materials))
+    run = enqueue(d, req, b, q, target, combo, verbosity)
     if name_root:
         schedule_title(d, run, title)
     return accepted(d, d.get("requests", req)), run
@@ -405,9 +405,11 @@ def schedule_title(d, run, title):
         run["title_job"] = (source(d, run["branch_id"]), title)
 
 
-def commit_child(d, req, b, data, combo, summary, sid):
+def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
     p = PathView(d, b)
-    p.validate(data["anchor"])
+    history, _ = p.validate(data["anchor"])
+    if background is not None:
+        require(history == background.turns, "REVISION_CONFLICT")
     dtuple = _extract_draft_tuple(data)
     if dtuple is not None:
         draft_id, draft_rev, att_ids, focus_ids = dtuple
@@ -436,6 +438,7 @@ def commit_child(d, req, b, data, combo, summary, sid):
         parent_id=b,
         title=data["title"].strip() or " ".join(fallback.split())[:18] + "…",
         summary=summary,
+        summary_turns=background.covered if background is not None else None,
         depth=p.b["depth"] + 1,
         created_at=now(),
         updated_at=now(),
@@ -466,10 +469,7 @@ def commit_child(d, req, b, data, combo, summary, sid):
         or preferences(d).get("response_verbosity")
         or "balanced"
     )
-    _, materials = drafts.compute_materials(d, child, version_id=q)
-    run = enqueue(
-        d, req, child, q, None, combo, verbosity, has_materials=bool(materials)
-    )
+    run = enqueue(d, req, child, q, None, combo, verbosity)
     if not data["title"].strip():
         schedule_title(d, run, data.get("title_config"))
     return run, t, info["revision"]
@@ -547,8 +547,8 @@ def plan(
         (m["attachment_id"], internal[m["attachment_id"]]["blob_id"], m["availability"])
         for m in items
     )
-    # Disable direct web search in sessions that carry authorized attachments (architecture §6.2)
-    effective_search = bool(r["search_enabled"]) and not items
+    # Search is frozen at admission. File access is scoped separately by auth_sig.
+    effective_search = bool(r["search_enabled"])
 
     sid = d.value(
         "select provider_session_id from sessions where branch_id=? and state='active' and path_tip_id is ? and search_enabled=?",
@@ -585,6 +585,7 @@ def plan(
     materials_block = format_materials_block(
         items,
         focus_ids,
+        search_enabled=effective_search,
         native_image_ids=native_image_ids,
         reader_ready=reader_ready,
         ocr_ready=ocr_ready,
@@ -592,7 +593,9 @@ def plan(
 
     history, tail = [], ""
     if not previous and p.source:
-        prompt = first(p.b["summary"], p.source, q["body"], materials_block)
+        prompt = first(
+            p.b["summary"], p.source, q["body"], materials_block, raw=p.inherited_raw()
+        )
     elif sid:
         prompt = f"{materials_block}\n\n{q['body']}" if materials_block else q["body"]
     else:

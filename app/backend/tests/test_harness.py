@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from threading import Event
 
 import pytest
 from test_api import COMBO, Browser
@@ -58,7 +59,8 @@ def test_mixed_tree(tmp_path, kind):
         assert branch["status"] == "ready"
         rid = branch["run_id"]
         assert ui.wait("runs/" + rid)["harness_id"] == "second"
-        assert "early" in ui.agent.summaries[0] and not b.summaries
+        assert not ui.agent.summaries and not b.summaries
+        assert "early" in b.calls[-1][-1] and "历史原文" in b.calls[-1][-1]
         assert "excluded" not in b.calls[-1][-1] and "source" in b.calls[-1][-1]
         assert ("划词片段" in b.calls[-1][-1]) == (kind == "selection")
         assert ui.get("settings")["last_root_harness_id"] == "codex"
@@ -126,6 +128,7 @@ def test_cancel_and_hidden_summary(tmp_path):
         ui.http.patch("settings", json={"branch_summary": None}).raise_for_status()
         ui.fork(first, "empty")
         r = ui.ask(a, "second")
+        ui.app.state.jobs.cfg.budget = 400
         assert ui.child(r, "missing")["error"]["code"] == "SUMMARY_NOT_CONFIGURED"
         ui.http.patch(
             "settings",
@@ -163,9 +166,13 @@ def test_branch_summary_effort_persists_and_is_used_for_every_batch(tmp_path):
 
     service = adapter("second")
     used = []
+    started, resume = Event(), Event()
 
     async def summarize(text, m, e):
         used.append((m, e))
+        if len(used) == 1:
+            started.set()
+            assert await asyncio.to_thread(resume.wait, 5)
         return "short"
 
     service.summarize = summarize
@@ -177,11 +184,24 @@ def test_branch_summary_effort_persists_and_is_used_for_every_batch(tmp_path):
         ]["id"]
         ui.ask(root, "early" * 410)
         source = ui.ask(root, "source")
-        child = ui.child(source, "branch", harness_id="fake")
+        ui.agent.windows[COMBO["model"]] = 1200
+        request = ui.post(
+            f"branches/{root}/children",
+            dict(child_body(ui, source), **COMBO, harness_id="fake"),
+        )
+        # Editing settings after submission must not redirect later batches.
+        try:
+            assert started.wait(5)
+            ui.http.patch("settings", json={"branch_summary": None}).raise_for_status()
+        finally:
+            resume.set()
+        child = ui.wait("requests/" + request["request_id"])
         assert child["status"] == "ready"
         ui.wait("runs/" + child["run_id"])
         assert len(used) > 1 and set(used) == {(config["model"], "high")}
         assert ui.agent.calls[-1][2] == COMBO["effort"]
+        assert ui.child(source, "new")["error"]["code"] == "SUMMARY_NOT_CONFIGURED"
+        ui.http.patch("settings", json={"branch_summary": config}).raise_for_status()
         used.clear()
         cap = next(m for m in service.caps["models"] if m["id"] == config["model"])
         cap["efforts"] = [{"value": "low", "label": "low"}]
@@ -203,6 +223,7 @@ def test_branch_summary_without_effort_keeps_legacy_selection(tmp_path):
             return "short"
 
         ui.agent.summarize = summarize
+        ui.app.state.jobs.cfg.budget = 400
         ui.fork(source, "legacy")
         cap = next(m for m in ui.agent.caps["models"] if m["id"] == COMBO["model"])
         cap["efforts"].append({"value": "default", "label": "default"})
@@ -225,7 +246,7 @@ def test_rebuild_uses_current_model(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()
         a = ui.root()
-        ui.ask(a, "long" * 500)
+        ui.ask(a, "延迟 5 ms 更正为 3 ms " + "long" * 500)
     with Browser(tmp_path) as ui:
         ui.agent.windows[COMBO["model"]] = 1200
         ui.http.patch("settings", json={"branch_summary": None}).raise_for_status()
@@ -264,12 +285,11 @@ async def test_summary_budget():
     assert await compress(["a" * 40], 4, 20, shrink) == "值"
 
 
-async def test_summary_rejects_lost_correction():
+async def test_summary_does_not_compare_measurements_or_corrections():
     async def outdated(_):
         return "延迟为 5 ms"
 
-    with pytest.raises(Fault, match="SUMMARY_FAILED"):
-        await compress(["延迟为 5 ms，后更正为 3 ms"], 120, 120, outdated)
+    assert await compress(["延迟为 5 ms，后更正为 3 ms"], 120, 120, outdated) == "延迟为 5 ms"
 
 
 def test_blank_session_harness_locks_on_first_accepted_question(tmp_path):

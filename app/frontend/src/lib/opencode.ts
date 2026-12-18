@@ -63,7 +63,7 @@ export function sourceLabel(model: ModelCapability) {
 
 export function billingLabel(model: ModelCapability) {
   if (model.billing === 'unknown') return '费用待核实';
-  if (model.billing === 'free') return '免费 · 额度有限';
+  if (model.billing === 'free') return '免费';
   if (model.source === 'go') return 'Go 订阅 · 超限可能扣余额';
   if (model.source === 'zen') return 'Zen · 工作区余额';
   return '按提供商规则计费';

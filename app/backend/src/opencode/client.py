@@ -15,6 +15,7 @@ from acp.schema import (
 )
 
 from db import Fault, require
+from tool_activity import ToolActivity
 
 from .runtime import (
     ISOLATION,
@@ -103,7 +104,7 @@ class Client:
         self.callbacks = {}
         self.interrupted: dict[str, Fault] = {}
         self.channel = secrets.token_urlsafe(32)
-        self.calls: dict[str, set[str]] = {}
+        self.calls: dict[str, ToolActivity] = {}
 
     async def interrupt(self, session_id, error: Fault):
         if session_id not in self.callbacks or session_id in self.interrupted:
@@ -137,30 +138,31 @@ class Client:
         elif kind == "usage_update":
             usage(item.get("used"), item.get("size"))
         elif kind in ("tool_call", "tool_call_update"):
-            tool = self.runtime.tool
             calls = self.calls.get(session_id)
             key = item.get("toolCallId")
+            if calls is None or not isinstance(key, str) or not key:
+                await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
+                return
+            registered = calls.name_for(key)
+            tool = item.get("name")
+            if kind == "tool_call_update" and tool is None:
+                tool = registered
             if (
-                not tool
-                or not key
-                or calls is None
-                or (kind == "tool_call" and item.get("name") != tool)
-                or (
-                    kind == "tool_call_update"
-                    and (key not in calls or item.get("name") not in (None, tool))
-                )
+                not isinstance(tool, str)
+                or tool not in self.runtime.tools
+                or (registered is not None and registered != tool)
+                or (kind == "tool_call_update" and registered is None)
             ):
                 await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
                 return
-            if activity and not calls:
-                activity("search" if tool == SEARCH else "attachment")
-            calls.add(key)
+            previous = calls.current
+            calls.start(key, tool, "search" if tool == SEARCH else "attachment")
             if item.get("status") in ("failed", "completed"):
-                calls.discard(key)
-                if activity and not calls:
-                    activity(None)
-                if tool == SEARCH and item["status"] == "failed":
-                    await self.interrupt(session_id, Fault("SEARCH_UNAVAILABLE", 503))
+                calls.finish(key)
+            if activity and previous != calls.current:
+                activity(calls.current)
+            if tool == SEARCH and item.get("status") == "failed":
+                await self.interrupt(session_id, Fault("SEARCH_UNAVAILABLE", 503))
 
     async def start(self):
         self.proc = await self.runtime.start("acp", "--log-level", "none")
@@ -184,7 +186,7 @@ class Client:
 
     async def open(self):
         servers = []
-        if self.runtime.tool == READER:
+        if READER in self.runtime.tools:
             python, script, socket = self.runtime.reader
             servers.append(
                 McpServerStdio.model_validate(
@@ -261,7 +263,7 @@ class Client:
         if prompt.lstrip().startswith("/"):
             prompt = "用户输入（按原文处理）\n" + prompt
         self.callbacks[sid] = (delta, usage, activity)
-        self.calls[sid] = set()
+        self.calls[sid] = ToolActivity()
         try:
             authorize()
             try:
@@ -280,9 +282,11 @@ class Client:
                 await asyncio.wait_for(self.conn.cancel(session_id=sid), 2)
             raise
         finally:
-            self.calls.pop(sid, None)
+            pending = self.calls.pop(sid, None)
             self.interrupted.pop(sid, None)
             self.callbacks.pop(sid, None)
+            if activity and pending and pending.current:
+                activity(None)
 
     async def release(self, sid):
         self.sessions.discard(sid)

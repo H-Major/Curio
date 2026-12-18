@@ -20,7 +20,7 @@ import {
   generateClipboardImageName,
 } from '@/engine/attachmentRules';
 import { attachmentAccess, hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
-import { FREE_WARNING, GO_WARNING } from '@/lib/opencode';
+import { GO_WARNING } from '@/lib/opencode';
 import { localClient, openConnectionKey } from '@/composables/useConnectionSettings';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
@@ -686,7 +686,7 @@ defineExpose({
         <div class="min-w-0 flex-1">
           {{ formatErrorDisplay(branchError) }}
           <details
-            v-if="child && branchError.code.startsWith('SUMMARY_')"
+            v-if="child && ['SUMMARY_NOT_CONFIGURED', 'SUMMARY_UNAVAILABLE'].includes(branchError.code)"
             class="max-h-64 overflow-auto"
           >
             <summary class="cursor-pointer">设置分支摘要</summary>
@@ -730,11 +730,11 @@ defineExpose({
           >
             <span
               class="min-w-0 flex-1 truncate px-1"
-              :class="draft ? 'composer-text text-[var(--text-primary)]' : 'text-[15px] leading-[22px]'"
+              :class="draft ? 'composer-text text-[var(--text-primary)]' : 'text-base'"
               >{{ draft || (activeRun ? '正在生成回答…' : '点击输入问题…') }}</span
             >
             <span
-              class="max-w-20 truncate text-[13px] text-[var(--text-muted)]"
+              class="max-w-20 truncate text-sm text-[var(--text-muted)]"
               data-testid="composer-harness"
             >
               {{ harnessLabel(saved.harnessId) }}
@@ -750,10 +750,10 @@ defineExpose({
             v-if="activeRun"
             variant="destructiveOutline"
             size="xs"
-            class="text-sm"
+            class="text-[15px]"
             @click="handleCancelRun"
           >
-            <Square :size="11" :stroke-width="1.75" />
+            <Square :size="12" :stroke-width="1.75" />
             取消
           </Button>
         </div>
@@ -768,7 +768,7 @@ defineExpose({
           @paste="handlePaste"
         >
           <div
-            class="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 py-1 text-xs"
+            class="composer-pickers flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 py-1 text-xs"
             @mousedown.prevent
             @click.stop
           >
@@ -782,28 +782,27 @@ defineExpose({
               {{ harnessLabel(saved.harnessId) }}
             </span>
             <span v-if="!firstQuestion" class="text-[var(--text-muted)]" aria-hidden="true">·</span>
-            <div class="inline-flex min-w-0 items-center gap-1.5">
-              <ModelEffortPicker
-                :harness-id="saved.harnessId"
-                :model="selected.model"
-                :effort="selected.effort"
-                compact
-                light-text
-                menu-side="top"
-                :disabled="frozen || !!activeRun || saving || isSubmitting"
-                @update:model="selectCombo($event, selected.effort)"
-                @update:effort="selectCombo(selected.model, $event)"
-              />
-              <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
-              <VerbosityPicker
-                v-model="verbosity"
-                :disabled="frozen || !!activeRun || isSubmitting"
-                compact
-                composer
-                align="auto"
-                menu-side="top"
-              />
-            </div>
+            <ModelEffortPicker
+              class="composer-model"
+              :harness-id="saved.harnessId"
+              :model="selected.model"
+              :effort="selected.effort"
+              compact
+              light-text
+              menu-side="top"
+              :disabled="frozen || !!activeRun || saving || isSubmitting"
+              @update:model="selectCombo($event, selected.effort)"
+              @update:effort="selectCombo(selected.model, $event)"
+            />
+            <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
+            <VerbosityPicker
+              v-model="verbosity"
+              :disabled="frozen || !!activeRun || isSubmitting"
+              compact
+              composer
+              align="auto"
+              menu-side="top"
+            />
             <Button
               v-if="needsConfirmation && selected.model && !showSetup && !repairTarget"
               size="xs"
@@ -815,18 +814,18 @@ defineExpose({
           <p
             v-if="sendGate.reasonCode === 'FILES_UNSUPPORTED'"
             role="alert"
-            class="px-1 pb-1 text-xs leading-relaxed text-[var(--status-warning)]"
+            class="px-1 pb-1 text-[13px] leading-relaxed text-[var(--status-warning)]"
           >
             {{ sendGate.message }}
           </p>
-          <p v-else-if="access.hint" class="px-1 pb-1 text-xs text-[var(--text-muted)]">
+          <p v-else-if="access.hint" class="px-1 pb-1 text-[13px] text-[var(--text-muted)]">
             {{ access.hint }}
           </p>
           <p
-            v-if="currentCap?.source === 'go' || currentCap?.source === 'free'"
-            class="px-1 pb-1 text-xs leading-relaxed text-[var(--status-warning)]"
+            v-if="currentCap?.source === 'go'"
+            class="px-1 pb-1 text-[13px] leading-relaxed text-[var(--status-warning)]"
           >
-            {{ currentCap.source === 'go' ? GO_WARNING : FREE_WARNING }}
+            {{ GO_WARNING }}
           </p>
           <CompressionProgress
             v-if="child?.status === 'preparing' && child.compression"
@@ -882,13 +881,7 @@ defineExpose({
               v-model="draft"
               :rows="1"
               :disabled="frozen || activeRun !== null"
-              :placeholder="
-                activeRun
-                  ? '正在生成回答…'
-                  : firstQuestion
-                    ? '输入你的第一个问题…'
-                    : '输入你的问题，继续沿当前分支深入探索…'
-              "
+              aria-label="输入问题"
               class="composer-text min-h-[calc(3em+0.5rem)] min-w-0 flex-1 overflow-y-auto border-0 bg-transparent p-1 shadow-none focus:border-0"
               :class="compact ? 'h-[58px]' : 'h-[72px]'"
               @keydown="handleTextareaKeydown"
@@ -898,7 +891,7 @@ defineExpose({
           <!-- 底部操作栏：回形针多选 / 可用资料 N / 额度 / 上下文 / 发送 -->
           <div
             data-testid="composer-expanded-footer"
-            class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2"
+            class="composer-footer mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2"
           >
             <div class="flex min-w-0 flex-wrap items-center gap-1.5">
               <!-- 回形针多选添加附件（仅后端启用 files 能力时显示） -->
@@ -912,7 +905,7 @@ defineExpose({
                 aria-label="添加资料附件"
                 @click="handleOpenFilePicker"
               >
-                <Paperclip :size="14" :stroke-width="1.75" />
+                <Paperclip :size="15" :stroke-width="1.75" />
               </button>
 
               <!-- 输入框旁「可用资料 N」按钮 -->
@@ -932,11 +925,11 @@ defineExpose({
                   emit('open-materials');
                 "
               >
-                <Files :size="13" :stroke-width="1.75" />
+                <Files :size="14" :stroke-width="1.75" />
                 <span>可用资料 {{ availableMaterialsCount }}</span>
               </button>
 
-              <span v-if="!compact" class="text-[11px] text-[var(--text-muted)]">
+              <span v-if="!compact" class="text-[12px] text-[var(--text-muted)]">
                 {{ shortcutHint }}
               </span>
             </div>
@@ -963,7 +956,7 @@ defineExpose({
                 size="sm"
                 @click="handleCancelRun"
               >
-                <Square :size="13" :stroke-width="1.75" />
+                <Square :size="14" :stroke-width="1.75" />
                 取消生成
               </Button>
               <Button
@@ -973,7 +966,7 @@ defineExpose({
                 :disabled="isSendButtonDisabled"
                 @click="handleSend"
               >
-                <Send :size="14" :stroke-width="1.75" />
+                <Send :size="15" :stroke-width="1.75" />
                 {{ child?.status === 'preparing' ? '准备中…' : isSubmitting ? '提交中…' : '发送' }}
               </Button>
             </div>
@@ -996,8 +989,51 @@ defineExpose({
 </template>
 
 <style scoped>
+.composer-pickers,
+.composer-footer {
+  /* 只放大输入区内的共用控件，保持设置页和重新生成菜单的字号。 */
+  --text-xs: 13px;
+  --text-xs--line-height: 1.4;
+}
+
+.composer-pickers :deep(svg) {
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.composer-pickers {
+  position: relative;
+  container-type: inline-size;
+}
+
+/* 让每个选择器独立换行，窄栏中避免分隔点单独占行。 */
+.composer-model {
+  display: contents;
+}
+
+.composer-pickers :deep(button[aria-haspopup='menu']) {
+  max-width: 11em;
+}
+
+@container (width < 31rem) {
+  .composer-pickers :deep(span[aria-hidden='true']) {
+    display: none;
+  }
+
+  /* 窄栏的菜单以整行选择器为定位基准，避免靠右的菜单越过面板。 */
+  .composer-pickers :deep(.relative:has([role='menu'])) {
+    position: static;
+  }
+
+  .composer-pickers :deep([role='menu']) {
+    inset-inline: 0;
+    max-width: min(100%, 14rem);
+    margin-inline: auto;
+  }
+}
+
 .composer-text {
-  font-size: calc(var(--reading-font-size) + 1px);
+  font-size: calc(var(--reading-font-size) + 3px);
   line-height: 1.5;
 }
 </style>

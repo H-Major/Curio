@@ -20,7 +20,7 @@ with engine.connect() as conn:
         ).scalar()
     ):
         version = context.get_context().get_current_revision()
-        if version not in {f"{i:04}" for i in range(1, 10)}:
+        if version not in {f"{i:04}" for i in range(1, 11)}:
             raise RuntimeError("Unknown learning database version")
         temp = path.with_name(f".migration-{uid()}")
         try:

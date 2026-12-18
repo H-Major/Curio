@@ -86,14 +86,15 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   snapshot.mockClear();
   expect(document.querySelector('[data-testid="child-branch-popover"]')).toBeNull();
   expect(childPane()?.querySelector('[data-testid="source-quote-trigger"]')).toBeNull();
-  expect(childPane()?.querySelector('textarea')?.placeholder).toContain('输入你的第一个问题');
+  expect(childPane()?.querySelector('textarea')?.placeholder).toBe('');
   expect(wrapper.get('[data-testid="child-draft-row"]').attributes('aria-current')).toBe('page');
   const request = vi.spyOn(mock.api, 'createChildBranch');
-  store.updateChild({ question: '[摘要失败] 测试保留草稿' });
+  store.updateChild({ question: '[超限] 测试保留草稿' });
   await flushPromises();
   childPane()!.querySelector<HTMLButtonElement>('[data-testid="composer-send-button"]')!.click();
   await vi.waitFor(() => expect(store.childSession!.status).toBe('failed'), { timeout: 3000 });
   expect(store.childSession!.question).toContain('测试保留草稿');
+  expect(childPane()?.textContent).not.toContain('设置分支摘要');
   expect(childPane()?.textContent).not.toContain('选文');
   store.updateChild({ question: '追问第一轮' });
   await flushPromises();

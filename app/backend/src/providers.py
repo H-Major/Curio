@@ -197,7 +197,7 @@ class FakeAgentProvider(AgentProvider):
         self.image_calls = []
         self.summaries = []
         self.delay = 0.015
-        self.failure = None
+        self.failure: str | None = None
         self.context_full_once = False
         self.summary_delay: float | None = None
         self.summary_failure = False
@@ -297,7 +297,8 @@ class FakeAgentProvider(AgentProvider):
         self.summaries.append(text)
         await asyncio.sleep(self.summary_delay or self.delay)
         require(not self.summary_failure, "SUMMARY_FAILED", 503)
-        return "摘要：" + text
+        # A bounded stand-in lets the fake provider exercise over-budget flows.
+        return "摘要：" + text.partition("\n")[0][:24]
 
     async def release(self, sid):
         self.sessions.pop(sid, None)

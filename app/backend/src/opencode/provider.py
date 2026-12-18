@@ -42,7 +42,7 @@ class Binding:
     client: Client
     native: str
     model: str
-    tool: str | None
+    tools: frozenset[str]
     token: str | None = field(repr=False)
     plan: Plan
 
@@ -560,29 +560,39 @@ class OpenCodeAcpProvider(AgentProvider):
     async def open(self, search, *, mcp_servers=None):
         raise Fault("MODEL_UNAVAILABLE", 422)
 
+    def check_tools(self, item, tools: frozenset[str]):
+        if SEARCH in tools:
+            require(item["search_available"], "SEARCH_UNAVAILABLE", 503)
+        if READER in tools:
+            require(
+                self.broker
+                and self.broker.ready
+                and item["files"]["readable_extensions"],
+                "FILE_READER_UNAVAILABLE",
+                422,
+            )
+
     async def open_for(self, model, search, *, mcp_servers=None):
         c, item = self.resolve(model)
+        tools = frozenset({SEARCH}) if search else frozenset()
         token = None
         sock = None
-        tool = SEARCH if search else None
         if mcp_servers:
-            require(not search, "PERMISSION_DENIED", 403)
-            if not self.broker or not item["files"]["readable_extensions"]:
+            if not self.broker:
                 raise Fault("FILE_READER_UNAVAILABLE", 422)
             token = self.broker.verified_token(mcp_servers)
             sock = self.broker.sock_path
-            tool = READER
-        elif search:
-            require(item["search_available"], "SEARCH_UNAVAILABLE", 503)
+            tools |= {READER}
+        self.check_tools(item, tools)
         try:
-            client, native = await c.open(tool, sock)
+            client, native = await c.open(tools, sock)
         except Fault:
             raise
         except Exception as exc:  # noqa: BLE001 - sanitize provider data at the adapter boundary
             raise Fault(classify(exc), 503) from None
         sid = uid()
         plan = getattr(getattr(client, "runtime", None), "plan", self.target.plan)
-        self.bindings[sid] = Binding(c, client, native, model, tool, token, plan)
+        self.bindings[sid] = Binding(c, client, native, model, tools, token, plan)
         if plan != self.target.plan:
             self.retire()
         return sid
@@ -625,17 +635,7 @@ class OpenCodeAcpProvider(AgentProvider):
         def authorize():
             self.validate(model, effort)
             require(binding.plan == self.target.authorize(), "SESSION_LOST", 409)
-            current = self.models[model]
-            if binding.tool == SEARCH:
-                require(current["search_available"], "SEARCH_UNAVAILABLE", 503)
-            elif binding.tool == READER:
-                require(
-                    self.broker
-                    and self.broker.ready
-                    and current["files"]["readable_extensions"],
-                    "FILE_READER_UNAVAILABLE",
-                    422,
-                )
+            self.check_tools(self.models[model], binding.tools)
 
         self.inflight.add(sid)
         try:

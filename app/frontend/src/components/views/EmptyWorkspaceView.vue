@@ -27,10 +27,10 @@ const workspaceActions = inject<{
         aria-label="打开导航"
         @click="workspaceActions?.openSidebar()"
       >
-        <Menu v-if="workspaceActions?.isMobile.value" :size="18" :stroke-width="1.75" />
-        <PanelLeftOpen v-else :size="18" :stroke-width="1.75" />
+        <Menu v-if="workspaceActions?.isMobile.value" :size="20" :stroke-width="1.75" />
+        <PanelLeftOpen v-else :size="20" :stroke-width="1.75" />
       </Button>
-      <span class="text-xs font-medium text-[var(--text-secondary)]">CurioTree 工作台</span>
+      <span class="text-sm font-medium text-[var(--text-secondary)]">CurioTree 工作台</span>
     </header>
 
     <div class="flex flex-1 items-center justify-center p-6">

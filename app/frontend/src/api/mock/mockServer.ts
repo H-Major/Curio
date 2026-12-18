@@ -16,7 +16,8 @@ import {
   snapshot,
 } from './catalog';
 import type {CatalogResult,CatalogOperation,Project} from '@/types/api'
-import { ApiError } from '@/api/errors';
+import { ApiError, DEFAULT_ERROR_MESSAGES } from '@/api/errors';
+import { mockSummaryTurns } from './branchHistory';
 import type {
   AttachmentContentResult,
   CurioApiClient,
@@ -35,6 +36,7 @@ import {
   anchorTextFromMarkdown,
   sliceByCodePoints,
 } from '@/engine/textModel';
+import { supportsSearch } from '@/lib/attachmentHelpers';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { generateUuid } from '@/lib/utils';
 import type {
@@ -115,6 +117,7 @@ interface ActiveSimulation {
   questionMessageId: string;
   isRegenerate: boolean;
   previousActiveVersionId: string | null;
+  activities: NonNullable<RunSnapshot['tool_activity']>[];
   chunks: string[];
   chunkIndex: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -628,6 +631,7 @@ export class MockCurioServer {
   ): {
     resolvedModel: string;
     resolvedEffort: string | null;
+    searchEnabled: boolean;
   } {
     this.checkHarness(harnessId);
     const caps = harnessId === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
@@ -651,8 +655,10 @@ export class MockCurioServer {
 
     if (harnessId === 'opencode' && !this.state.settings.harness_preferences?.opencode
       ?.visible_models?.[modelCap.connection_id ?? '']?.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
+    // Freeze the model's search permission on submission, before any child preparation.
+    const searchEnabled = this.state.settings.search_enabled && supportsSearch(caps, modelCap);
     if (!modelCap.supports_effort) {
-      return { resolvedModel: modelCap.id, resolvedEffort: null };
+      return { resolvedModel: modelCap.id, resolvedEffort: null, searchEnabled };
     }
 
     const chosenEffort =
@@ -665,7 +671,7 @@ export class MockCurioServer {
       });
     }
 
-    return { resolvedModel: modelCap.id, resolvedEffort: chosenEffort };
+    return { resolvedModel: modelCap.id, resolvedEffort: chosenEffort, searchEnabled };
   }
 
   private ensureBranchIdle(branch: MockBranchRecord): void {
@@ -779,11 +785,27 @@ export class MockCurioServer {
             : null;
     const simulateCancelRace = q.includes('[取消竞争]');
 
-    const citedAtt =
+    let citedAtt =
       questionFiles.attachments.find((a) => a.availability === 'available') ??
       (questionFiles.focus_attachment_ids.length > 0
         ? buildAttachmentDto(this.state, questionFiles.focus_attachment_ids[0])
         : null);
+
+    // Explicit mock tool calls use this question's authorized path, including inherited files.
+    const activities: ActiveSimulation['activities'] = [];
+    if (q.includes('[读取]')) {
+      citedAtt ??= computeAuthorizedMaterials(this.state, params.branch.id, {
+        version_id: params.questionVersionId,
+      }).items.find((a) => a.availability === 'available') ?? null;
+      if (citedAtt?.availability === 'available') activities.push('attachment');
+    }
+    if (
+      needsApproval ||
+      failWithCode === 'SEARCH_UNAVAILABLE' ||
+      (params.answerVersion.search_enabled && q.includes('[搜索]'))
+    ) {
+      activities.push('search');
+    }
 
     const chunks = this.buildSimulatedAnswerChunks(
       q,
@@ -799,6 +821,7 @@ export class MockCurioServer {
       questionMessageId: params.questionMessageId,
       isRegenerate: params.isRegenerate,
       previousActiveVersionId: params.previousActiveVersionId,
+      activities,
       chunks,
       chunkIndex: 0,
       timer: null,
@@ -861,7 +884,7 @@ export class MockCurioServer {
         run_id: run.run_id,
         branch_id: run.branch_id,
         capability: 'web_search',
-        description: '请求单次联网搜索以核验最新参考资料（问答模式仅开放受控搜索）。',
+        description: '请求单次联网搜索以核验最新参考资料。',
         expires_at: expiresAt,
       };
       run.updated_at = nowIso();
@@ -890,6 +913,26 @@ export class MockCurioServer {
         }
       }, this.approvalTimeoutMs);
       return;
+    }
+
+    if (sim.chunkIndex === 1 && (sim.activities.length || run.tool_activity)) {
+      run.tool_activity = sim.activities.shift() ?? null;
+      run.seq += 1;
+      run.updated_at = nowIso();
+      this.saveState();
+      this.emitWsEvent({
+        type: 'run.status',
+        branch_id: run.branch_id,
+        run_id: run.run_id,
+        seq: run.seq,
+        status: run.status,
+        visible_status: run.visible_status,
+        tool_activity: run.tool_activity,
+      });
+      if (run.tool_activity) {
+        scheduleNext();
+        return;
+      }
     }
 
     // 触发中途失败场景（搜索不可用 / Codex 不可达 / 权限拒绝）
@@ -1041,6 +1084,7 @@ export class MockCurioServer {
     run.seq += 1;
     run.status = 'cancelled';
     run.visible_status = 'cancelled';
+    run.tool_activity = null;
     run.pending_approval = null;
     run.updated_at = nowIso();
 
@@ -1888,7 +1932,7 @@ export class MockCurioServer {
         }
         const sourceQuote = req.anchor.kind === 'answer' ? undefined : req.anchor.exact_text;
         // 校验超限
-        if (req.question.includes('[超限]') || req.question.length > 4000) {
+        if (req.question.includes('[超限]')) {
           throw new ApiError(422, {
             code: 'INPUT_TOO_LONG',
             message: '输入超出当前模型上下文窗口上限，请缩短问题或切换模型。',
@@ -1897,14 +1941,21 @@ export class MockCurioServer {
         }
 
         // 校验模型与档位
-        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
+        const { resolvedModel, resolvedEffort, searchEnabled } = this.validateModelAndEffort(
           req.model,
           req.effort,
           req.harness_id,
         );
 
-        const searchEnabled = this.state.settings.search_enabled && !attachmentIds.length &&
-          !computeAuthorizedMaterials(this.state, branchId, { fork_version_id: sourceVersion.id }).items.length;
+        const inherited = computeAuthorizedMaterials(this.state, branchId, {
+          fork_version_id: sourceVersion.id,
+        }).items;
+        const caps = req.harness_id === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
+        const summaryTurns = mockSummaryTurns(
+          this.state, parent, req, caps.models.find((m) => m.id === resolvedModel)!,
+          [...attachmentIds, ...inherited.map((m) => m.attachment_id)],
+        );
+        const summary = summaryTurns ? this.state.settings.branch_summary : null;
         const requestId = `req-${generateUuid().slice(0, 8)}`;
         const accepted: CreateChildBranchAccepted = {
           request_id: requestId,
@@ -1923,7 +1974,10 @@ export class MockCurioServer {
           status: {
             request_id: requestId,
             status: 'preparing',
-            stage_message: '正在压缩父分支截至分叉点的历史并创建独立会话…',
+            stage_message: '正在创建独立会话…',
+            compression: summary
+              ? { phase: 'batch', completed_batches: 0, total_batches: 1, calls_used: 1, elapsed_ms: 0, progress: 0 }
+              : null,
           },
           timer: null,
         };
@@ -1940,14 +1994,15 @@ export class MockCurioServer {
           };
 
           // 模拟摘要失败或准备期间版本过期
-          if (req.question.includes('[摘要失败]')) {
+          if (summaryTurns && (!summary || req.question.includes('[摘要失败]'))) {
+            const code = summary ? 'SUMMARY_FAILED' : 'SUMMARY_NOT_CONFIGURED';
             unlockDraft();
             pending.status = {
               request_id: requestId,
               status: 'failed',
               error: {
-                code: 'SUMMARY_FAILED',
-                message: '父分支历史摘要生成失败，已停止创建并保留草稿，请重试。',
+                code,
+                message: DEFAULT_ERROR_MESSAGES[code],
                 retryable: true,
               },
             };
@@ -2009,6 +2064,7 @@ export class MockCurioServer {
           };
 
           const newBranch: MockBranchRecord = {
+            summary_turns: summaryTurns,
             harness_id: req.harness_id ?? this.state.capabilities.harness_id,
             next_model: resolvedModel,
             next_effort: resolvedEffort,
@@ -2205,7 +2261,7 @@ export class MockCurioServer {
           });
         }
 
-        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
+        const { resolvedModel, resolvedEffort, searchEnabled } = this.validateModelAndEffort(
           req.model,
           req.effort,
           branch.harness_id,
@@ -2227,8 +2283,7 @@ export class MockCurioServer {
           normalization_version: NORMALIZATION_VERSION,
           model: resolvedModel,
           effort: resolvedEffort,
-          search_enabled: this.state.settings.search_enabled && !attachmentIds.length &&
-            !computeAuthorizedMaterials(this.state, branchId).items.length,
+          search_enabled: searchEnabled,
           status: 'running',
           error: null,
           run_id: null,
@@ -2346,7 +2401,7 @@ export class MockCurioServer {
           });
         }
 
-        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
+        const { resolvedModel, resolvedEffort, searchEnabled } = this.validateModelAndEffort(
           req.model ?? targetBranch.next_model ?? this.state.settings.model,
           req.model ? req.effort ?? null : targetBranch.next_effort ?? null,
           targetBranch.harness_id,
@@ -2365,8 +2420,7 @@ export class MockCurioServer {
           normalization_version: NORMALIZATION_VERSION,
           model: resolvedModel,
           effort: resolvedEffort,
-          search_enabled: this.state.settings.search_enabled &&
-            !computeAuthorizedMaterials(this.state, targetBranch.id, { version_id: req.answer_version_id }).items.length,
+          search_enabled: searchEnabled,
           status: 'running',
           error: null,
           run_id: null,
@@ -2435,7 +2489,7 @@ export class MockCurioServer {
           });
         }
 
-        const { resolvedModel, resolvedEffort } = this.validateModelAndEffort(
+        const { resolvedModel, resolvedEffort, searchEnabled } = this.validateModelAndEffort(
           oldRun.model ?? this.state.settings.model,
           oldRun.effort ?? null,
           branch.harness_id,
@@ -2453,7 +2507,7 @@ export class MockCurioServer {
           error: null,
           model: resolvedModel,
           effort: resolvedEffort,
-          search_enabled: previous.search_enabled && this.state.settings.search_enabled,
+          search_enabled: previous.search_enabled && searchEnabled,
           run_id: null,
           created_at: nowIso(),
           anchors: [],
@@ -2523,6 +2577,7 @@ export class MockCurioServer {
         } else {
           run.status = 'cancelled';
           run.visible_status = 'cancelled';
+          run.tool_activity = null;
           run.pending_approval = null;
           if (version) version.status = 'cancelled';
           if (branch) {
@@ -2737,7 +2792,7 @@ export class MockCurioServer {
         const record: BackupRecord = {
           id: `backup-${generateUuid().slice(0, 8)}`,
           created_at: nowIso(),
-          schema_version: '0008',
+          schema_version: '0011',
           compatible: true,
           tree_count: Object.keys(clonedSnapshot.trees).length,
           branch_count: Object.keys(clonedSnapshot.branches).length,

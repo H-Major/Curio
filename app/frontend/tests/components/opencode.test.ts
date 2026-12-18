@@ -256,8 +256,14 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(settings.availableHarnessIds).not.toContain('opencode');
     const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
     await flushPromises();
+    const terms = 'a[href="https://opencode.ai/docs/console/models/"]';
+    expect(panel.text()).toContain('可能留存数据');
+    expect(panel.get(terms).text()).toBe('免费模型条款');
     await panel.get('[aria-label="添加 OpenCode Free"]').trigger('click');
     await flushPromises();
+    const details = panel.get('article details');
+    expect(details.text()).toContain('可能留存数据');
+    expect(details.get(terms).text()).toBe('查看条款');
     expect(all()).toHaveLength(2);
     expect(shown()).toEqual([]);
     await panel.get('[aria-label="查看 OpenCode Free 的模型"]').trigger('click');
@@ -691,7 +697,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     catalog.unmount();
   });
 
-  it('OC-04 支持继承资料且关闭搜索，能力缺失时保留问题和重点', async () => {
+  it('OC-04 继承资料与搜索各自按模型能力判断，资料不可读时保留问题和重点', async () => {
     const { go } = await connect();
     await choose(go);
     const branches = useBranchStore();
@@ -734,8 +740,17 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
       expect(panel.get('[data-testid="composer-file-input"]').attributes('accept')).toContain(
         '.txt',
       );
-      expect(panel.text()).toContain('本轮含资料，已关闭联网搜索');
+      expect(panel.text()).not.toContain('已关闭联网搜索');
+      expect(panel.text()).not.toContain('当前模型不支持联网搜索');
       const model = settings.harness('opencode')!.models.find((m) => m.id === go.id)!;
+      model.search_available = false;
+      await flushPromises();
+      expect(panel.text()).toContain('当前模型不支持联网搜索');
+      expect(panel.get(submit).attributes('disabled')).toBeUndefined();
+      await settings.setSearchEnabled(false);
+      await flushPromises();
+      expect(panel.text()).not.toContain('当前模型不支持联网搜索');
+      expect(panel.get(submit).attributes('disabled')).toBeUndefined();
       model.files!.readable_extensions = [];
       await flushPromises();
       expect(panel.get(submit).attributes('disabled')).toBeDefined();
@@ -752,23 +767,38 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     }
   });
 
-  it('OC-04 问答菜单展示同名模型的原始 ID、费用及历史范围', async () => {
+  it('OC-03 问答菜单保留来源、原始 ID 和费用，切换到免费模型后输入框不显示隐私警告', async () => {
     const { go, zen } = await connect();
-    await choose(go, [zen]);
-    const menu = mount(ModelEffortPicker, {
-      props: { harnessId: 'opencode', model: go.id, effort: 'default' },
-    });
-    await menu.get('[data-testid="model-picker-trigger"]').trigger('click');
-    for (const text of [
-      '模拟工作区',
-      'opencode-go/kimi-k3',
-      'opencode/kimi-k3',
-      '工作区余额',
-      '历史',
-    ]) {
-      expect(menu.text()).toContain(text);
+    const trial = all().find((m) => m.source === 'free')!;
+    await choose(go, [zen, trial]);
+    const trees = useTreeStore();
+    const branches = useBranchStore();
+    await trees.fetchTrees();
+    const session = await trees.openSession('default', 'opencode');
+    const branchId = session.root_branch.id;
+    await branches.loadBranch(branchId);
+    const composer = mount(Composer, { props: { branchId } });
+    try {
+      expect(composer.text()).toContain('超限后可能扣工作区余额');
+      const menu = composer.getComponent(ModelEffortPicker);
+      await menu.get('[data-testid="model-picker-trigger"]').trigger('click');
+      const option = (model: ModelCapability) =>
+        menu.get(`[data-testid="model-option-${model.id}"]`);
+      expect(option(go).text()).toContain(
+        '模拟工作区 · Go 订阅 · 超限可能扣余额 · opencode-go/kimi-k3',
+      );
+      expect(option(zen).text()).toContain('模拟工作区 · Zen · 工作区余额 · opencode/kimi-k3');
+      expect(option(trial).text()).toContain('模拟工作区 · 免费 · opencode/trial');
+      expect(menu.text()).not.toContain('历史');
+      await option(trial).trigger('click');
+      await flushPromises();
+      expect(branches.combo(branchId).model).toBe(trial.id);
+      expect(composer.text()).not.toContain('超限后可能扣工作区余额');
+      expect(composer.text()).not.toContain('可能留存数据');
+    } finally {
+      composer.unmount();
+      branches.resetAll();
     }
-    menu.unmount();
   });
 
   it('OC-05 停用最后一个提供商时仍能清空默认，恢复后保留原有勾选', async () => {

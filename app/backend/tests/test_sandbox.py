@@ -270,7 +270,7 @@ def test_remote_rechecked_when_dequeued_and_local_rebuilt(tmp_path, host, native
             == "completed"
         )
         assert len(native.calls) == 2 and native.calls[0][0] != native.calls[1][0]
-        assert native.tools == ["websearch", "websearch"]
+        assert native.tools == [{"websearch"}, {"websearch"}]
 
 
 def test_install_singleton_cancellation_recheck_and_redaction(
@@ -508,7 +508,7 @@ def test_native_images_without_reader_drop_existing_reader_session(tmp_path):
         submit(tip_version_id=answer)
         assert not pool.session_tokens.get(branch) and previous != pool.live[branch]
         assert ui.agent.image_calls[-1][0]["attachment_id"] == aid
-        assert not ui.agent.sessions[pool.live[branch]]
+        assert ui.agent.sessions[pool.live[branch]]  # Native input still permits search.
     codex.update_reader(True)
     assert "txt" in codex.caps["files"]["extensions"]
 

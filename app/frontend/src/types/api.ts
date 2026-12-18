@@ -773,7 +773,8 @@ export interface ExportedTree {
     parent_branch_id: string | null;
     title: string;
     source_anchor: AnchorRecord | null;
-    summary:string;
+    summary: string;
+    summary_turns?: number | null;
     active_tip_id:string|null;
     versions: TreeExportVersion[];
   }>;

@@ -163,13 +163,12 @@ def test_recursive_isolation_and_delete(ui):
     ui.ask(b, "B3")
     c = ui.fork(b2, "C1")
     prompt = ui.agent.calls[-1][-1]
-    for text in ["A1", "A2", "B1"]:
-        assert text in ui.agent.summaries[-1]
-    for text in ["B2", "A3", "B3", "sibling"]:
-        assert text not in ui.agent.summaries[-1]
+    assert not ui.agent.summaries and "历史摘要" not in prompt
+    for text in ["A1", "A2", "B1", "B2"]:
+        assert prompt.count(text) == 1
     for text in ["A3", "B3", "sibling"]:
         assert text not in prompt
-    labels = ["历史摘要", "来源问题", "B2", "来源回答", "划词片段", "本次提问", "C1"]
+    labels = ["历史原文", "A1", "A2", "B1", "来源问题", "B2", "来源回答", "划词片段", "本次提问", "C1"]
     assert [prompt.index(k) for k in labels] == sorted(prompt.index(k) for k in labels)
     ui.fork(c, "D1")
     ui.ask(a, "A4")
@@ -275,6 +274,7 @@ def test_limits_and_summary_failure(ui):
     ui.ask(a, "A1")
     a2 = ui.ask(a, "A2")
     ui.agent.summary_failure = True
+    ui.app.state.jobs.cfg.budget = 400
     assert ui.child(a2, "x")["error"]["code"] == "SUMMARY_FAILED"
     assert ui.child(a2, "a" * 200000, 422)["code"] == "INPUT_TOO_LONG"
     assert ui.submit(a, "a" * 200001, 422)["code"] == "INPUT_TOO_LONG"
@@ -386,6 +386,7 @@ def test_stale_preparation_and_conflicting_regeneration(ui, kind):
     a1 = ui.ask(a, "one")
     a2 = ui.ask(a, "two")
     ui.agent.summary_delay = 0.35
+    ui.app.state.jobs.cfg.budget = 400
     anchor = {
         "message_version_id": a2["answer_version_id"],
         "start_offset": 0,
@@ -622,6 +623,7 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
         ):
             conn.execute(f"drop table if exists {tbl}")
         conn.execute("alter table sessions drop column last_remaining_percent")
+        conn.execute("alter table branches drop column summary_turns")
         conn.execute("update alembic_version set version_num='0001'")
     backup = Backups(cfg).create()
 
@@ -939,6 +941,7 @@ def test_rich_selection_upgrade_and_child_drafts(tmp_path):
             conn.execute(f"alter table trees drop column {column}")
         for table in ("tree_legacy_titles","projects","catalog_commands","catalog_operations","catalog_state"):
             conn.execute(f"drop table {table}")
+        conn.execute("alter table branches drop column summary_turns")
         conn.execute("update alembic_version set version_num='0005'")
 
     with Browser(tmp_path) as ui:

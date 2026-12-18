@@ -170,7 +170,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await branchStore.submitQuestion(aId);
     await waitUntil(() => branchStore.branchesById[aId]?.turns[1]?.answer_versions[0]?.status === 'completed');
     const a2Ver = branchStore.branchesById[aId].turns[1].answer_versions[0];
-    expect(a2Ver.search_enabled).toBe(false);
+    expect(a2Ver.search_enabled).toBe(true);
 
     // A3: 附上 G
     branchStore.setDraft(aId, '问题 A3 附 G');
@@ -244,7 +244,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await waitUntil(() => mock.state.branches[cId]?.last_visible_status === 'completed');
 
     const cMaterials = await mock.api.getBranchAttachments(cId);
-    expect(searchAt(cId)).toBe(false);
+    expect(searchAt(cId)).toBe(true);
     expect(cMaterials.items.map((i) => i.attachment_id).sort()).toEqual([fId, hId].sort());
     await expect(mock.api.getAttachmentContent(cId, gId)).rejects.toMatchObject({
       code: 'PERMISSION_DENIED',
@@ -257,16 +257,25 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
       code: 'PERMISSION_DENIED',
     });
 
-    // 删除保护子树 C 后重生成 A2：A2 可见仅 F（排除原 A3 的 G）
+    // 当前设置决定重新生成的搜索权限，原问题的资料仍可读取。
     await treeStore.deleteBranch(cId);
     await branchStore.loadBranch(aId);
-    await branchStore.regenerateTurn(aId, branchStore.branchesById[aId].turns[1].question_message_id, a2Ver.id);
+    const a2Question = branchStore.branchesById[aId].turns[1].question_message_id;
+    await branchStore.regenerateTurn(aId, a2Question, a2Ver.id);
+    await waitUntil(() => mock.state.branches[aId]?.last_visible_status === 'completed');
+    const regenerated = mock.state.branches[aId].turns[1].active_answer_version_id!;
+    expect(regenerated).not.toBe(a2Ver.id);
+    expect(searchAt(aId, 1)).toBe(true);
+    await useSettingsStore().setSearchEnabled(false);
+    await branchStore.regenerateTurn(aId, a2Question, regenerated);
     await waitUntil(() => mock.state.branches[aId]?.last_visible_status === 'completed');
     const afterRegenA2 = await mock.api.getBranchAttachments(aId);
     expect(searchAt(aId, 1)).toBe(false);
+    expect(mock.state.versions[a2Ver.id].search_enabled).toBe(true);
     expect(afterRegenA2.items.map((i) => i.attachment_id)).toEqual([fId]);
 
     // 删除保护子树 B 后重生成 A1：A1 可见为空
+    await useSettingsStore().setSearchEnabled(true);
     await treeStore.deleteBranch(bId);
     await branchStore.loadBranch(aId);
     await branchStore.regenerateTurn(aId, branchStore.branchesById[aId].turns[0].question_message_id, a1Ver.id);
@@ -320,6 +329,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(branchStore.getQuestionDraft(bid).draftRevision).toBe(mock.state.drafts[draftId].draft_revision);
 
     // 4. 发送响应丢失：同幂等键重放仅创建一个问题
+    await useSettingsStore().setSearchEnabled(false);
     mock.dropNextSubmitResponseAfterAccept();
     await expect(branchStore.submitQuestion(bid)).rejects.toBeInstanceOf(ApiError);
     expect(mock.state.branches[bid].turns).toHaveLength(1);
@@ -331,12 +341,39 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     // 等待模拟失败，再原样重试：复用冻结快照不重传
     await waitUntil(() => mock.state.branches[bid].last_visible_status === 'failed');
     const failedRunId = mock.state.versions[turn.active_answer_version_id!].run_id!;
+    await useSettingsStore().setSearchEnabled(true);
     await branchStore.retryRun(bid, failedRunId);
     await waitUntil(() => mock.state.branches[bid].last_visible_status === 'completed');
 
     const refreshed = await mock.api.getBranch(bid);
     expect(refreshed.turns).toHaveLength(1);
     expect(refreshed.turns[0].question_files?.attachments).toHaveLength(2);
+    expect(refreshed.turns[0].answer_versions.map((v) => v.search_enabled)).toEqual([false, false]);
+  });
+
+  it('FE-FP-11 搜索失败后原模型失去搜索能力，重试仍可读取继承资料', async () => {
+    const branches = useBranchStore();
+    const id = 'b-root';
+    useRunStore().initWs();
+    await useTreeStore().loadTree('tree-recursion');
+    await branches.loadBranch(id);
+    branches.setDraft(id, '[读取] 示例代码并查询公开文档 [断网]');
+    await branches.submitQuestion(id);
+    await waitUntil(() => mock.state.branches[id].last_visible_status === 'failed');
+    const turn = mock.state.branches[id].turns.at(-1)!;
+    const failed = mock.state.versions[turn.active_answer_version_id!];
+    expect(failed.error?.code).toBe('SEARCH_UNAVAILABLE');
+    expect(failed.search_enabled).toBe(true);
+
+    const model = mock.state.capabilities.models.find((m) => m.id === failed.model)!;
+    model.search_available = false;
+    await useSettingsStore().refreshCapabilities();
+    await branches.retryRun(id, failed.run_id!);
+    await waitUntil(() => mock.state.branches[id].last_visible_status === 'completed');
+    const retried = mock.state.versions[turn.active_answer_version_id!];
+    expect(retried.search_enabled).toBe(false);
+    expect(retried.raw_text).toContain('#ct-file/');
+    expect(failed.search_enabled).toBe(true);
   });
 
   it('manages child draft lifecycle: open creates no draft, explicit discard deletes only this draft, preparing failure retains draft & attachments (FE-FP-02/10)', async () => {
@@ -374,7 +411,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(Object.keys(mock.state.drafts)).toHaveLength(0);
 
     // 选区 1 输入 + 传文件
-    branchStore.updateChild({ question: '子草稿1 [摘要失败]' });
+    branchStore.updateChild({ question: '子草稿1 [超限]' });
     branchStore.enqueueChildFiles([makeMockFile('c1.txt', 16, 'child 1')]);
     await waitUntil(() => branchStore.childSession!.uploads[0]?.state === 'ready');
     await branchStore.flushChildDraftSync();
@@ -384,7 +421,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     const failedRes = await branchStore.submitChild();
     expect(failedRes).toBeNull();
     expect(Object.keys(mock.state.branches)).toHaveLength(prevBranchCount);
-    expect(branchStore.childSession!.question).toBe('子草稿1 [摘要失败]');
+    expect(branchStore.childSession!.question).toBe('子草稿1 [超限]');
     expect(branchStore.childSession!.uploads[0]?.state).toBe('ready');
 
     // 显式丢弃后不保留草稿

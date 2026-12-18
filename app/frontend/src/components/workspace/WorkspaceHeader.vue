@@ -60,7 +60,7 @@ function toggleViewMode() {
 
 <template>
   <header
-    class="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/70 px-3 sm:px-4"
+    class="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/70 px-1.5 sm:gap-2 sm:px-4"
   >
     <Button
       v-if="isMobile || isSidebarCollapsed"
@@ -70,11 +70,14 @@ function toggleViewMode() {
       :aria-label="isMobile ? '打开导航菜单' : '展开侧栏'"
       @click="emit('open-sidebar')"
     >
-      <Menu v-if="isMobile" :size="18" :stroke-width="1.75" />
-      <PanelLeftOpen v-else :size="18" :stroke-width="1.75" />
+      <Menu v-if="isMobile" :size="20" :stroke-width="1.75" />
+      <PanelLeftOpen v-else :size="20" :stroke-width="1.75" />
     </Button>
 
-    <nav aria-label="分支祖先面包屑" class="flex min-w-0 flex-1 items-center gap-1 text-xs">
+    <nav
+      aria-label="分支祖先面包屑"
+      class="relative flex min-w-0 flex-1 items-center text-sm sm:gap-1 max-sm:[&>button]:px-0 max-sm:[&>span]:px-0 max-sm:[&>svg]:size-3"
+    >
       <template v-if="ancestorPath.length === 0">
         <span class="text-[var(--text-muted)]">未选择分支</span>
       </template>
@@ -84,7 +87,7 @@ function toggleViewMode() {
         <template v-for="(node, idx) in ancestorPath" :key="node.id">
           <ChevronRight
             v-if="idx > 0"
-            :size="14"
+            :size="16"
             :stroke-width="1.75"
             class="shrink-0 text-[var(--text-muted)]"
           />
@@ -120,9 +123,9 @@ function toggleViewMode() {
           {{ rootNode.title }}
         </button>
 
-        <ChevronRight :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--text-muted)]" />
+        <ChevronRight :size="16" :stroke-width="1.75" class="shrink-0 text-[var(--text-muted)]" />
 
-        <DropdownMenu align="left" class="w-56">
+        <DropdownMenu align="left" wrapper-class="max-sm:static" class="w-56">
           <template #trigger>
             <button
               type="button"
@@ -131,11 +134,11 @@ function toggleViewMode() {
               aria-label="展开被折叠的祖先分支"
               data-testid="breadcrumb-ellipsis"
             >
-              <MoreHorizontal :size="15" :stroke-width="1.75" />
+              <MoreHorizontal :size="17" :stroke-width="1.75" />
             </button>
           </template>
           <template #default="{ close }">
-            <div class="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+            <div class="px-2 py-1 text-[13px] font-medium text-[var(--text-muted)]">
               已折叠的祖先路径（{{ collapsedMiddle.length }} 层）
             </div>
             <button
@@ -143,20 +146,20 @@ function toggleViewMode() {
               :key="anc.id"
               type="button"
               role="menuitem"
-              class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+              class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
               @click="
                 emit('select-branch', anc.id);
                 close();
               "
             >
-              <span class="shrink-0 text-[11px] text-[var(--text-muted)]">L{{ i + 2 }}</span>
+              <span class="shrink-0 text-[13px] text-[var(--text-muted)]">L{{ i + 2 }}</span>
               <span class="truncate">{{ anc.title }}</span>
             </button>
           </template>
         </DropdownMenu>
 
         <template v-for="(node, idx) in tailNodes" :key="node.id">
-          <ChevronRight :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--text-muted)]" />
+          <ChevronRight :size="16" :stroke-width="1.75" class="shrink-0 text-[var(--text-muted)]" />
           <button
             v-if="composingChild || idx < tailNodes.length - 1"
             type="button"
@@ -177,7 +180,7 @@ function toggleViewMode() {
         </template>
       </template>
       <template v-if="composingChild">
-        <ChevronRight :size="14" class="shrink-0 text-[var(--text-muted)]" />
+        <ChevronRight :size="16" class="shrink-0 text-[var(--text-muted)]" />
         <span aria-current="page" class="shrink-0 font-semibold">新建分支</span>
       </template>
     </nav>
@@ -204,7 +207,7 @@ function toggleViewMode() {
             : 'text-[var(--text-secondary)]'
         "
       >
-        <Square :size="14" :stroke-width="1.75" />
+        <Square :size="16" :stroke-width="1.75" />
       </span>
       <span
         data-testid="view-mode-dual"
@@ -216,7 +219,7 @@ function toggleViewMode() {
             : 'text-[var(--text-secondary)]'
         "
       >
-        <Columns2 :size="14" :stroke-width="1.75" />
+        <Columns2 :size="16" :stroke-width="1.75" />
       </span>
     </button>
 
@@ -230,8 +233,8 @@ function toggleViewMode() {
       @click="emit('open-panorama')"
     >
       <svg
-        width="21"
-        height="14"
+        width="24"
+        height="16"
         viewBox="0 0 24 16"
         fill="none"
         aria-hidden="true"

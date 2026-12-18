@@ -175,7 +175,7 @@ onBeforeUnmount(() => {
     :aria-expanded="open"
     aria-haspopup="menu"
     :title="triggerLabel"
-    class="inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-xs font-medium transition-colors"
+    class="inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-sm font-medium transition-colors"
     :class="
       accentIcon
         ? open
@@ -193,8 +193,8 @@ onBeforeUnmount(() => {
   >
     <!-- 简洁左向右分叉图标（继承按钮配色：右侧/单层为主题色，双层左侧为中性色） -->
     <svg
-      width="14"
-      height="14"
+      width="16"
+      height="16"
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
     <span
       v-if="hasChildren"
       data-testid="child-branches-count"
-      class="text-[11px] leading-none tabular-nums"
+      class="text-[13px] leading-none tabular-nums"
     >
       {{ children.length }}
     </span>
@@ -237,7 +237,7 @@ onBeforeUnmount(() => {
       @mouseleave="scheduleClose"
     >
       <div
-        class="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]"
+        class="flex items-center justify-between px-2 py-1 text-[13px] font-medium text-[var(--text-muted)]"
       >
         <span>{{ hasChildren ? `子分支（${children.length}）` : '子分支' }}</span>
       </div>
@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
       <div
         v-if="!hasChildren"
         data-testid="child-branches-empty"
-        class="px-2 py-2 text-xs text-[var(--text-muted)]"
+        class="px-2 py-2 text-sm text-[var(--text-muted)]"
       >
         当前节点暂无子分支
       </div>
@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
           type="button"
           role="menuitem"
           :data-testid="`child-branch-item-${child.id}`"
-          class="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-xs transition-colors"
+          class="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm transition-colors"
           :class="
             child.id === activeBranchId
               ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
         >
           <span class="flex min-w-0 flex-1 items-center gap-1.5">
             <GitBranch
-              :size="13"
+              :size="15"
               :stroke-width="1.75"
               class="shrink-0"
               :class="
@@ -290,7 +290,7 @@ onBeforeUnmount(() => {
             />
           </span>
           <ArrowUpRight
-            :size="13"
+            :size="15"
             :stroke-width="1.75"
             class="shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]"
           />

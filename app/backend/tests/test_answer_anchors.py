@@ -85,7 +85,8 @@ def test_mixed_branches_context_protection_and_restore(tmp_path):
         assert source["anchor"]["message_version_id"] == a2["answer_version_id"]
         assert ui.get(f"branches/{b}/preview")["source_quote"] is None
         prompt = ui.agent.calls[-1][-1]
-        assert "A1" in ui.agent.summaries[-1] and "A2" not in ui.agent.summaries[-1]
+        assert not ui.agent.summaries and "历史摘要" not in prompt
+        assert "历史原文" in prompt and "A1" in prompt
         assert "A3" not in prompt and "划词片段" not in prompt and "四段" not in prompt
         assert prompt.count("A2-问题") == prompt.count("A2-完整回答") == 1
         assert (

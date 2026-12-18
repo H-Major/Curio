@@ -28,6 +28,7 @@ import {
   parseAttachmentCitationHref,
   resolveEffectivePreviewKind,
 } from '@/engine';
+import { searchHint } from '@/lib/attachmentHelpers';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import type { ViewportRect } from '@/lib/floatingPosition';
 import { pushToast } from '@/lib/toast';
@@ -279,17 +280,21 @@ const currentVersionPos = computed(() => {
   return props.allVersions.findIndex((v) => v.id === props.version?.id);
 });
 
+const regenHarnessId = computed(() => branchStore.combo(props.branchId).harnessId);
+const regenCap = computed(() =>
+  settingsStore.modelsFor(regenHarnessId.value).find((m) => m.id === regenModel.value),
+);
+const regenSearchHint = computed(() =>
+  searchHint(
+    settingsStore.harness(regenHarnessId.value),
+    regenCap.value,
+    settingsStore.globalSettings.search_enabled,
+  ),
+);
 const regenEffortMismatch = computed(() => {
-  if (
-    !settingsStore
-      .modelsFor(branchStore.combo(props.branchId).harnessId)
-      .some((m) => m.id === regenModel.value)
-  )
-    return true;
-  const cap = settingsStore
-    .modelsFor(branchStore.combo(props.branchId).harnessId)
-    .find((m) => m.id === regenModel.value);
-  if (!cap || !cap.supports_effort) return false;
+  const cap = regenCap.value;
+  if (!cap) return true;
+  if (!cap.supports_effort) return false;
   if (!regenEffort.value) return true;
   return !cap.efforts.some((e) => e.value === regenEffort.value);
 });
@@ -503,9 +508,7 @@ function initRegenPickerDefaults() {
 
 function handleRegenModelChange(modelId: string) {
   regenModel.value = modelId;
-  const cap = settingsStore
-    .modelsFor(branchStore.combo(props.branchId).harnessId)
-    .find((m) => m.id === modelId);
+  const cap = regenCap.value;
   if (cap && !cap.supports_effort) {
     regenEffort.value = null;
   } else if (cap && regenEffort.value && !cap.efforts.some((e) => e.value === regenEffort.value)) {
@@ -904,13 +907,16 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
                     </p>
                   </div>
                   <ModelEffortPicker
-                    :harness-id="branchStore.combo(branchId).harnessId"
+                    :harness-id="regenHarnessId"
                     :model="regenModel"
                     :effort="regenEffort"
                     compact
                     @update:model="handleRegenModelChange"
                     @update:effort="regenEffort = $event"
                   />
+                  <p v-if="regenSearchHint" class="text-xs text-[var(--text-muted)]">
+                    {{ regenSearchHint }}
+                  </p>
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-medium text-[var(--text-secondary)]">回答详略</span>
                     <VerbosityPicker v-model="regenVerbosity" compact menu-side="top" align="right" />

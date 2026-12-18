@@ -46,15 +46,15 @@ const wsStatusLabel = computed(() => {
       <div data-testid="sidebar-settings-section" class="pt-0.5">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center justify-between rounded-[var(--radius-md)] px-2 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          class="flex w-full cursor-pointer items-center justify-between rounded-[var(--radius-md)] px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           @click="emit('open-settings')"
         >
           <span class="flex shrink-0 items-center gap-2 whitespace-nowrap">
-            <Settings :size="15" :stroke-width="1.75" />
+            <Settings :size="17" :stroke-width="1.75" />
             设置
           </span>
           <span
-            class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--text-muted)]"
+            class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-[var(--text-muted)]"
             :title="wsStatusLabel"
           >
             <span

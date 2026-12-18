@@ -63,6 +63,7 @@ class Sessions:
             "remaining_percent": None,
             "generation": gen,
             "account": self.provider.caps.get("auth_account"),
+            "model": model,
         }
         self.push(b)
 

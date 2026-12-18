@@ -56,7 +56,7 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
           title="丢弃草稿"
           data-testid="child-draft-discard"
           @click="confirming = true"
-          ><Trash2 :size="15"
+          ><Trash2 :size="17"
         /></Button>
       </template>
     </SourceAnchorBar>

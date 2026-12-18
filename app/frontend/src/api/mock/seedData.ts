@@ -56,6 +56,7 @@ export interface MockTurnRecord {
 }
 
 export interface MockBranchRecord {
+  summary_turns?: number;
   harness_id?: string;
   next_model?: string | null;
   next_effort?: string | null;

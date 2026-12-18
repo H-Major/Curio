@@ -315,6 +315,7 @@ def test_move_preserves_preparing_child(ui):
     second = ui.ask(root, "second")
     target = add(ui, "new")
     ui.agent.summary_delay = 0.15
+    ui.app.state.jobs.cfg.budget = 400
     req = ui.post(f"branches/{root}/children", child_body(ui, second))
     move(ui, ui.get("trees")[0], target)
     child = ui.wait("requests/" + req["request_id"])

@@ -8,7 +8,7 @@ import commands as cmd
 import drafts
 import titles
 from attachments import BlobStore, ToolEnv
-from context import compress
+from context import BranchHistory, compress
 from db import Fault, execution_context, now, require, uid
 from maintenance import preferences
 from model_settings import opencode_visible, summary_effort
@@ -332,7 +332,7 @@ class Scheduler:
                     if title := payload.get("title_config"):
                         self.prepare_models[req].add(title["model"])
                         self.prepare_owners[req].add(title["harness_id"])
-                    if work[3] and payload["branch_summary"]:
+                    if payload["branch_summary"]:
                         self.prepare_models[req].add(payload["branch_summary"]["model"])
                         self.prepare_owners[req].add(
                             payload["branch_summary"]["harness_id"]
@@ -347,7 +347,7 @@ class Scheduler:
                     self.queue(work)
             return result
 
-    async def prepare(self, req, b, data, combo, history, room):
+    async def prepare(self, req, b, data, combo, background: BranchHistory):
         sid = None
         provider = self.provider
         try:
@@ -360,7 +360,7 @@ class Scheduler:
                 }
 
             summary = ""
-            if history:
+            if background.covered:
                 config = data["branch_summary"]
                 require(config, "SUMMARY_NOT_CONFIGURED", 422)
                 service = self.providers.get(config["harness_id"])
@@ -379,11 +379,12 @@ class Scheduler:
                     service.validate(model, effort)
                     provider.validate(*combo[:2])
                     summary = await compress(
-                        history,
-                        room,
+                        background.turns[: background.covered],
+                        background.summary_room(background.covered),
                         self.budget(model, service) - 128,
                         lambda x: service.summarize(x, model, effort),
                         report,
+                        expand=background.expand,
                     )
             async with asyncio.timeout(180):
                 fork_vid = data["anchor"]["message_version_id"]
@@ -398,7 +399,9 @@ class Scheduler:
                     d.get("requests", req)["state"] == "preparing", "SUMMARY_CANCELLED"
                 )
                 provider.validate(*combo[:2])
-                result = cmd.commit_child(d, req, b, data, combo, summary, sid)
+                result = cmd.commit_child(
+                    d, req, b, data, combo, summary, sid, background=background
+                )
                 cmd.check_child_prompt(
                     d, result[0], provider, self.budget(combo[0], provider)
                 )
@@ -544,6 +547,8 @@ class Scheduler:
         b = r["branch_id"]
         provider = self.resolve(r["harness_id"])
         provider.validate(r["model"], r["effort"])
+        if r["search_enabled"]:
+            require(provider.supports_search(r["model"]), "SEARCH_UNAVAILABLE", 503)
         sessions = self.pools[r["harness_id"]]
         budget = self.budget(r["model"], provider)
         files_cap = provider.caps.get("files") or {}
@@ -565,8 +570,11 @@ class Scheduler:
                 d,
                 r,
                 sessions.live.get(b)
-                if sessions.context.get(b, {}).get("account")
-                == provider.caps.get("auth_account")
+                if (
+                    sessions.context.get(b, {}).get("account")
+                    == provider.caps.get("auth_account")
+                    and sessions.context.get(b, {}).get("model") == r["model"]
+                )
                 else None,
                 sessions.auth_sigs.get(b),
                 budget,

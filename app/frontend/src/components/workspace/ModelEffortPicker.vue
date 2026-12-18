@@ -182,12 +182,6 @@ function selectEffort(nextEffort: string | null, close: () => void) {
 
       <template #default="{ close }">
         <div class="max-h-56 overflow-y-auto py-0.5">
-          <p
-            v-if="harnessId === 'opencode' && !auxiliary"
-            class="max-w-72 px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]"
-          >
-            切换来源后，新服务会收到本节点当前路径所需的历史、引用和摘要。重新生成仅发送目标回答之前的内容。
-          </p>
           <button
             v-if="auxiliary"
             type="button"

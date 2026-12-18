@@ -138,7 +138,7 @@ function textColorClass(level: UsageLevel): string {
     :class="
       stacked
         ? 'flex flex-col gap-2 text-[11px] leading-none'
-        : 'flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] leading-none'
+        : 'flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] leading-none'
     "
     :aria-label="mode === 'all' ? '实时上下文与额度余量' : '剩余额度'"
   >

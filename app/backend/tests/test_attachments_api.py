@@ -184,7 +184,7 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         # A1: plain text (no files)
         r_a1 = ui.http.post(
             f"branches/{branch_a}/questions",
-            json=dict(**COMBO, question="A1 无附件", tip_version_id=None),
+            json=dict(**COMBO, question="A1 无附件" + "x" * 5000, tip_version_id=None),
             headers={"Idempotency-Key": uid()},
         ).json()
         ui.wait_run(r_a1["run_id"])
@@ -345,7 +345,7 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         assert over.status_code == 422 and over.json()["code"]=="INPUT_TOO_LONG"
         assert ui.http.get(f"trees/{tree_id}").json()["revision"]==tree_rev
         assert ui.http.get(f"drafts/{cid}").json()["draft_revision"]==rev_c
-        ui.agent.windows.clear()
+        ui.agent.windows[COMBO["model"]] = 7000  # mandatory input fits, A1 does not
         req_fail = ui.http.post(
             f"branches/{branch_a}/children",
             json=dict(
@@ -363,12 +363,15 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         ).json()
         fail_res = ui.wait_req(req_fail["request_id"])
         assert fail_res["status"] == "failed"
+        assert fail_res["error"]["code"] == "SUMMARY_FAILED"
+        assert "A1 无附件" in ui.agent.summaries[-1] and "tco.py" not in ui.agent.summaries[-1]
         unlocked = ui.http.get(f"drafts/{cid}").json()
         assert unlocked["preparing_request_id"] is None
         assert unlocked["uploads"][0]["state"] == "ready"
 
         # Retry C creation with success
         ui.agent.summary_failure = False
+        ui.agent.windows.clear()
         req_c = ui.http.post(
             f"branches/{branch_a}/children",
             json=dict(

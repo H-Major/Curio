@@ -178,10 +178,10 @@ onBeforeUnmount(() => {
 <template>
   <section
     aria-label="来源锚点"
-    class="shrink-0 border-b border-[var(--border-default)] bg-[var(--bg-surface)]/90 px-4 py-1.5"
+    class="@container shrink-0 border-b border-[var(--border-default)] bg-[var(--bg-surface)]/90 py-1.5"
   >
     <div
-      class="grid w-full grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2"
+      class="grid w-full grid-cols-[1fr_auto] items-center gap-1 px-1.5 @min-[18rem]:grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] @min-[18rem]:gap-2 @min-[18rem]:px-4"
     >
       <!-- 左侧：返回上一层（1.5 倍长左箭头）、定位原文、悬停引号 -->
       <div class="flex shrink-0 items-center justify-start gap-1">
@@ -198,8 +198,8 @@ onBeforeUnmount(() => {
           >
             <!-- 指向左侧的 1.5 倍加长箭头图标 -->
             <svg
-              width="21"
-              height="14"
+              width="24"
+              height="16"
               viewBox="0 0 24 14"
               fill="none"
               aria-hidden="true"
@@ -224,7 +224,7 @@ onBeforeUnmount(() => {
             :aria-label="source.anchor.kind === 'answer' ? '定位来源回答' : '定位原文'"
             @click="emit('locate-parent', source)"
           >
-            <LocateFixed :size="14" :stroke-width="1.75" />
+            <LocateFixed :size="16" :stroke-width="1.75" />
           </Button>
 
           <!-- 非主题色浅色引号图标，鼠标悬停浮出完整来源引文 -->
@@ -242,17 +242,17 @@ onBeforeUnmount(() => {
             @blur="scheduleCloseQuote"
             @click="toggleQuotePopover"
           >
-            <Quote :size="14" :stroke-width="1.75" />
+            <Quote :size="16" :stroke-width="1.75" />
           </button>
         </template>
       </div>
 
       <!-- 中间：当前面板节点名居中展示（双层左侧节点名前标注「上一层」） -->
-      <div class="flex min-w-0 items-center justify-center gap-1.5">
+      <div class="col-span-full row-start-1 flex min-w-0 items-center justify-center gap-1.5 @min-[18rem]:col-auto @min-[18rem]:row-auto">
         <span
           v-if="prefixBadge"
           data-testid="pane-title-badge"
-          class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium"
+          class="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-medium"
           :class="
             prefixBadgeTone === 'accent'
               ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
           v-if="clickableTitle && title"
           type="button"
           data-testid="pane-node-title"
-          class="min-w-0 cursor-pointer truncate rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+          class="min-w-0 cursor-pointer truncate rounded-[var(--radius-sm)] px-1.5 py-0.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
           :title="`${title}（点击进入此层）`"
           @click="emit('focus-title')"
         >
@@ -274,7 +274,7 @@ onBeforeUnmount(() => {
         <span
           v-else-if="title"
           data-testid="pane-node-title"
-          class="min-w-0 truncate text-xs font-medium text-[var(--text-primary)]"
+          class="min-w-0 truncate text-sm font-medium text-[var(--text-primary)]"
           :title="title"
         >
           {{ title }}
@@ -311,10 +311,10 @@ onBeforeUnmount(() => {
       @mouseenter="clearQuoteCloseTimer"
       @mouseleave="scheduleCloseQuote"
     >
-      <div class="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">来源引文</div>
+      <div class="mb-1.5 text-[13px] font-medium text-[var(--text-muted)]">来源引文</div>
       <blockquote
         data-testid="source-quote-content"
-        class="max-h-60 overflow-y-auto rounded-[var(--radius-sm)] border-l-2 border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words text-[var(--text-secondary)]"
+        class="max-h-60 overflow-y-auto rounded-[var(--radius-sm)] border-l-2 border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--text-secondary)]"
       >
         {{ source.anchor.exact_text }}
       </blockquote>

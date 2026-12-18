@@ -113,7 +113,7 @@ interface TurnOriginRef {
  * - 若指定 cutoffQuestionVersionId，则包含该轮并截断其后轮次；
  * - 若为 null，表示截至当前分支最后一个有效轮次（空分支则继承父分支截至分叉来源轮）。
  */
-function collectQuestionChainUpTo(
+export function collectQuestionChainUpTo(
   state: MockDbState,
   branchId: string,
   cutoffQuestionVersionId: string | null,

@@ -13,7 +13,7 @@ defineEmits<{ cancel: [] }>();
         state.phase === 'merge'
           ? '正在合并摘要'
           : state.phase === 'validate'
-            ? '正在校验上下文'
+            ? '正在核算输入长度'
             : '正在压缩上下文'
       }}
       · {{ state.completed_batches }}/{{ state.total_batches }} 批</span

@@ -20,10 +20,10 @@ const sort = useSort('trees');
 
 <template>
   <!-- 支持纵横双向滚动，深层缩进绝不截断挤压 -->
-  <div class="branch-tree min-h-0 flex-1 overflow-auto px-2 py-2" aria-label="分支树">
+  <div class="branch-tree min-h-0 flex-1 overflow-auto px-2 py-2 text-sm" aria-label="分支树">
     <div
       v-if="treeStore.trees.length === 0"
-      class="px-2 py-4 text-center text-xs text-[var(--text-muted)]"
+      class="px-2 py-4 text-center text-[var(--text-muted)]"
     >
       暂无对话树
     </div>

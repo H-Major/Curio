@@ -62,9 +62,9 @@ uv run python src/main.py
 
 [适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
 
-2.5.1 起按模型工具能力分开管理无工具、[Exa 搜索与授权附件](../../docs/系统设计/专题设计/OpenCode接入与设置.md#44-搜索与附件)三个 ACP 进程，按需启动。自定义兼容服务需支持 Chat Completions 工具调用，纯文本服务可关闭全局搜索后使用。附件复用 [ReaderBroker](src/reader_broker.py)，依赖可用的 bwrap。图片文字识别需要 Tesseract 和语种包，扫描 PDF 还需要 Poppler。
+OpenCode 2.5.1 起根据[搜索与附件权限](../../docs/系统设计/专题设计/OpenCode接入与设置.md#44-搜索与附件)按需启动独立的 ACP 进程。四种配置分别为无工具、仅 Exa 搜索、仅读授权附件和两者同时可用。自定义兼容服务需支持 Chat Completions 工具调用，纯文本服务可关闭全局搜索后使用。附件复用 [ReaderBroker](src/reader_broker.py)，依赖可用的 bwrap。图片文字识别需要 Tesseract 和语种包，扫描 PDF 还需要 Poppler。
 
-默认测试不需要安装 OpenCode。下列命令需在 `app/backend` 执行，且 `opencode` 在 PATH 中。测试在临时目录用真实程序和本地模拟供应商验证流式、取消、并发、重启、搜索开关、附件继承和授权隔离。检测到 OCR 依赖时会生成图片和扫描 PDF 样本。外层命名空间阻断外网，只有回环网卡时才执行搜索断网、占位 Key 的供应商目录与档位测试。
+默认测试不需要安装 OpenCode。下列命令需在 `app/backend` 执行，且 `opencode` 在 PATH 中。测试在临时目录用真实程序和本地模拟供应商验证流式、取消、并发、重启、搜索开关、附件继承、读后搜索和授权隔离。检测到 OCR 依赖时会生成图片和扫描 PDF 样本。外层命名空间阻断外网，只有回环网卡时才执行搜索断网、占位 Key 的供应商目录与档位测试。
 
 ```bash
 CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent -- .venv/bin/python -m pytest -q tests/test_opencode_native.py
@@ -91,13 +91,13 @@ uv run --frozen python -m pytest -q tests/test_opencode_desktop.py tests/test_op
 - `db.py`、`migrations/` 管理 SQLite。手动迁移用 `uv run alembic upgrade head`。`records.py` 管理树、锚点和版本，`context.py` 负责规范化和输入预算。
 - `commands.py` 定义事务，`scheduler.py` 调度准备、生成和推送，`sessions.py` 管理会话与用量。`providers.py` 定义接口和 Fake，`codex.py` 封装 SDK 1.1.0、专用搜索与额度协议。
 - `maintenance.py` 管理设置、在线备份和恢复。备份包含私人对话，排除本机程序路径、安装文件及账号复用授权。仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
-- 配置项见 `.env.example`，变量需导出到终端。输入预算按 UTF-8 字节保守估算，取配置上限与已知窗口 80% 的较小值。子节点创建使用设置中指定的分支摘要服务。会话失效且合法历史超限时由本轮问答模型压缩。每次最多 12 次调用、累计 300 秒。
+- 配置项见 `.env.example`，变量需导出到终端。输入预算按 UTF-8 字节保守估算，取配置上限与已知窗口 80% 的较小值。新建子节点时优先带入来源轮及其之前的问答原文，超预算才用分支摘要服务压缩最早的若干轮，完整保留来源轮。会话失效且合法历史超限时由本轮问答模型压缩。两种流程均取消摘要内容比对，保留非空和最终预算检查。每次最多 12 次调用、累计 300 秒。
 
 ## 项目与升级
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
-- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0010](migrations/versions/answer_anchors.py)，原选区和草稿的关联保留。请同时更新前端并刷新打开的页面。[0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0010 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
+- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0011](migrations/versions/branch_history.py)，为新节点记录摘要覆盖轮数，旧节点的原有背景保持不变。沿用 [0010](migrations/versions/answer_anchors.py) 的回答锚点，保留原选区和草稿的关联。请同时更新前端并刷新打开的页面。[0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0011 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
 
 ## 验证
@@ -109,7 +109,7 @@ uv run pytest
 uv run python src/schema.py
 ```
 
-Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.json。默认单测使用临时库和模拟服务。Linux 或 WSL2 可用本机已安装的程序进行[离线流式验证](tests/test_codex_native.py)。将下列两个示例替换为当前系统下可信程序和组件的绝对路径，分别验证 CLI 和桌面端内置程序。测试只连接回环模拟服务，使用临时凭据。
+Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.json。默认单测使用临时库和模拟服务。Linux 或 WSL2 可用本机已安装的程序进行[离线流式验证](tests/test_codex_native.py)。将下列两个示例替换为当前系统下可信程序和组件的绝对路径，分别验证 CLI 和桌面端内置程序。测试只连接回环模拟服务，使用临时凭据。同轮用例通过 MCP 读取临时文件，再模拟搜索事件，不接入公网搜索。
 
 ```bash
 CURIOTREE_TEST_CODEX=/path/to/codex \

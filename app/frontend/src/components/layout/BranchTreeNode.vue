@@ -91,7 +91,7 @@ function closeContextMenu() {
     <div
       :id="'branch-row-' + node.id"
       v-node-menu
-      class="group relative flex cursor-pointer items-center gap-1 rounded-[var(--radius-md)] py-1.5 pr-2 text-xs transition-colors duration-150"
+      class="group flex cursor-pointer items-center gap-1 rounded-[var(--radius-md)] py-1.5 pr-2 transition-colors duration-150"
       :class="[
         sort?.border(node.tree_id),
         isActive
@@ -104,13 +104,6 @@ function closeContextMenu() {
       @click="selectNode"
       @contextmenu.prevent="openContextMenu"
     >
-      <!-- 当前节点左侧强调条 -->
-      <span
-        v-if="isActive"
-        class="absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-full bg-[var(--accent-primary)]"
-        aria-hidden="true"
-      />
-
       <span
         v-if="isRoot"
         draggable="true"
@@ -119,7 +112,7 @@ function closeContextMenu() {
         @click.stop
         @dragstart="sort?.start(node.tree_id, $event)"
         @dragend="sort?.clear"
-        ><GripVertical :size="13"
+        ><GripVertical :size="15"
       /></span>
       <!-- 展开/折叠按钮 -->
       <button
@@ -130,8 +123,8 @@ function closeContextMenu() {
         :aria-expanded="expanded"
         @click.stop="toggleExpand"
       >
-        <ChevronDown v-if="expanded" :size="14" :stroke-width="1.75" />
-        <ChevronRight v-else :size="14" :stroke-width="1.75" />
+        <ChevronDown v-if="expanded" :size="16" :stroke-width="1.75" />
+        <ChevronRight v-else :size="16" :stroke-width="1.75" />
       </button>
       <span
         v-else
@@ -154,7 +147,12 @@ function closeContextMenu() {
         class="flex min-w-[84px] flex-1 items-center gap-1.5 text-left"
         :aria-current="isActive ? 'page' : undefined"
       >
-        <Tooltip :text="node.title" position="right" class="min-w-0 max-w-[145px]">
+        <Tooltip
+          :text="node.title"
+          position="right"
+          content-class="text-sm"
+          class="min-w-0 max-w-[145px]"
+        >
           <span class="block truncate whitespace-nowrap">
             {{ node.title }}
           </span>
@@ -180,7 +178,7 @@ function closeContextMenu() {
         :aria-label="node.title + ' 的节点操作'"
         @click.stop="openContextMenu"
       >
-        <MoreHorizontal :size="15" />
+        <MoreHorizontal :size="17" />
       </button>
     </div>
     <Teleport to="body">
@@ -188,6 +186,7 @@ function closeContextMenu() {
         v-if="contextMenuPos"
         :key="contextMenuPos.x + '-' + contextMenuPos.y"
         v-bind="contextMenuPos"
+        class="text-sm [&_svg]:size-4"
         :node="node"
         @close="closeContextMenu"
         @rename="emit('rename', $event)"
@@ -196,14 +195,14 @@ function closeContextMenu() {
     </Teleport>
     <button
       v-if="expanded && isRoot && treeStore.errors[node.tree_id]"
-      class="ml-8 p-1 text-xs text-[var(--status-danger)]"
+      class="ml-8 p-1 text-[var(--status-danger)]"
       @click="treeStore.loadTree(node.tree_id).catch(() => {})"
     >
       加载失败，点击重试
     </button>
     <button
       v-if="isRoot && branches.childIndexErrors[node.tree_id]"
-      class="ml-8 text-xs text-[var(--status-warning)]"
+      class="ml-8 text-[var(--status-warning)]"
       @click="branches.loadChildIndex(node.tree_id)"
     >
       草稿加载失败，点击重试
@@ -219,7 +218,7 @@ function closeContextMenu() {
         :aria-current="draft.active ? 'page' : undefined"
         :title="draft.hint"
         :style="{ paddingLeft: 26 + (depth + 1) * 16 + 'px' }"
-        class="flex w-full items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2 text-xs"
+        class="flex w-full items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
         :class="
           draft.active
             ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
@@ -231,7 +230,7 @@ function closeContextMenu() {
         新建分支{{ drafts.length > 1 ? ' ' + (i + 1) : '' }}
         <span
           v-if="draft.hasContent"
-          class="rounded bg-[var(--bg-subtle)] px-1.5 text-[11px] text-[var(--text-muted)]"
+          class="rounded bg-[var(--bg-subtle)] px-1.5 text-[13px] text-[var(--text-muted)]"
           >草稿</span
         >
         <span v-if="draft.error" class="text-[var(--status-warning)]">未同步</span>

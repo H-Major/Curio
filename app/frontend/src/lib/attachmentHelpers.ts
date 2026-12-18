@@ -11,6 +11,22 @@ import type {
   UploadRecord,
 } from '@/types/api';
 
+/** Older model entries inherit the Harness's search capability. */
+export function supportsSearch(
+  caps: CapabilitiesResponse | null | undefined,
+  model: ModelCapability,
+) {
+  return caps?.search_available !== false && model.search_available !== false;
+}
+
+export function searchHint(
+  caps: CapabilitiesResponse | null | undefined,
+  model: ModelCapability | undefined,
+  enabled: boolean,
+) {
+  return enabled && model && !supportsSearch(caps, model) ? '当前模型不支持联网搜索。' : '';
+}
+
 /** Keep draft files visible when a different model cannot read them. */
 export function attachmentAccess(
   caps: CapabilitiesResponse | null | undefined,
@@ -35,13 +51,7 @@ export function attachmentAccess(
   if (hasFiles && (!enabled || unreadable)) {
     blocked = '当前模型或读取环境无法处理这些资料。请改选支持该格式的模型，或移除本次新增的附件。';
   }
-  let hint = '';
-  if (searchEnabled && model?.search_available === false) {
-    hint = '当前模型不支持联网搜索。';
-  } else if (searchEnabled && hasFiles) {
-    hint = '本轮含资料，已关闭联网搜索。';
-  }
-  return { enabled, extensions, blocked, hint };
+  return { enabled, extensions, blocked, hint: searchHint(caps, model, searchEnabled) };
 }
 
 export interface ClientUploadItem {

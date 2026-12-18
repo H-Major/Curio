@@ -1,5 +1,5 @@
 from context import pair, selection
-from db import ACTIVE, now, require, uid
+from db import ACTIVE, Fault, now, require, uid
 from selectable import selectable
 
 
@@ -56,7 +56,7 @@ def error(code):
         "HAS_DESCENDANT_ANCHOR": "该轮或后续问答已有子分支，请继续提问",
         "HISTORICAL_VERSION_READ_ONLY": "历史版本只读",
         "INPUT_TOO_LONG": "输入超出模型上下文限制，请缩短问题或切换模型",
-        "SUMMARY_NOT_CONFIGURED": "请在设置中选择分支摘要 Harness 和模型",
+        "SUMMARY_NOT_CONFIGURED": "历史较长，请设置分支摘要，或改用更大窗口的问答模型",
         "SUMMARY_UNAVAILABLE": "分支摘要服务不可用，请检查配置或连接",
         "SUMMARY_TIMEOUT": "压缩超过 5 分钟，已停止",
         "SUMMARY_CALL_LIMIT": "已达到 12 次摘要调用上限",
@@ -64,7 +64,7 @@ def error(code):
         "SUMMARY_NO_PROGRESS": "摘要未能进一步缩短，请调整模型后重试",
         "PREFERENCE_CONFLICT": "此节点的模型已更新，请刷新后重选",
         "HARNESS_MISMATCH": "无法更换已绑定的 Harness",
-        "SUMMARY_FAILED": "摘要生成失败",
+        "SUMMARY_FAILED": "摘要生成失败，已保留输入，请重试",
         "HARNESS_UNAVAILABLE": "所选 Harness 不可用，请刷新后重新选择",
         "MODEL_VISIBILITY_CONFLICT": "请先更换或清空使用该模型的设置，或重新勾选要使用的模型",
         "MODEL_UNAVAILABLE": "模型不可用，请重新选择",
@@ -511,27 +511,80 @@ class PathView:
         self.attempts = {r["planned_id"]: r for r in self.runs}
         self.anchors = anchors(d, b)
         self.source = None
-        self.background = []
+        self.source_id = None
         self.quote = ""
         if self.b["parent_id"]:
-            a = next(x for x in self.anchors if x["child_branch_id"] == b)
-            self.source = d.one(
+            a = next((x for x in self.anchors if x["child_branch_id"] == b), None)
+            if a is None:
+                raise Fault("INVALID_ANCHOR", 422)
+            self.source_id = a["message_version_id"]
+            source = d.one(
                 """select q.body question,v.body answer from message_versions v join messages m on m.id=v.message_id
-             join message_versions q on q.id=m.predecessor_version_id where v.id=?""",
-                a["message_version_id"],
+             join message_versions q on q.id=m.predecessor_version_id
+             where v.id=? and m.branch_id=? and m.role='assistant'""",
+                self.source_id,
+                self.b["parent_id"],
             )
             self.quote = a.get("exact_text")
-            if self.b["summary"]:
-                self.background.append(self.b["summary"])
-            self.background.append(pair(*self.source.values()))
-            self.source = (self.source["question"], self.source["answer"], self.quote)
+            self.source = (source["question"], source["answer"], self.quote)
+
+    def _pairs(self, tip):
+        if not tip:
+            return []
+        require(tip in self.path, "INVALID_ANCHOR", 422)
+        ids = self.path[: self.path.index(tip) + 1]
+        require(len(ids) % 2 == 0, "INVALID_ANCHOR", 422)
+        turns = []
+        for q, a in zip(ids[::2], ids[1::2], strict=True):
+            run = self.attempts.get(a)
+            require(
+                self.versions[q]["role"] == "user"
+                and self.versions[a]["role"] == "assistant"
+                and run
+                and run["question_version_id"] == q
+                and run["answer_version_id"] == a
+                and visible(run) == "completed",
+                "INVALID_ANCHOR",
+                422,
+            )
+            turns.append(pair(self.versions[q]["body"], self.versions[a]["body"]))
+        return turns
+
+    def originals(self, tip):
+        """Follow only the pinned ancestor paths, ignoring all saved summaries."""
+        path = self
+        seen = set()
+        segments = []
+        while True:
+            require(path.b["id"] not in seen, "INVALID_ANCHOR", 422)
+            require(path.b["tree_id"] == self.b["tree_id"], "PERMISSION_DENIED", 403)
+            seen.add(path.b["id"])
+            segments.append(path._pairs(tip))
+            if not path.b["parent_id"]:
+                break
+            tip = path.source_id
+            path = PathView(self.d, path.b["parent_id"])
+        return [turn for segment in reversed(segments) for turn in segment]
+
+    def inherited_raw(self):
+        # NULL predates 0011. Never expand the background of a legacy session.
+        covered = self.b["summary_turns"]
+        if covered is None:
+            return []
+        parent = PathView(self.d, self.b["parent_id"])
+        require(parent.b["tree_id"] == self.b["tree_id"], "PERMISSION_DENIED", 403)
+        turns = parent.originals(self.source_id)
+        require(0 <= covered < len(turns), "INVALID_ANCHOR", 422)
+        return turns[covered:-1]  # direct source has its own prompt section
 
     def history(self, tip):
-        ids = self.path[: self.path.index(tip) + 1] if tip else []
-        return self.background + [
-            pair(self.versions[q]["body"], self.versions[a]["body"])
-            for q, a in zip(ids[::2], ids[1::2], strict=True)
-        ]
+        background = []
+        if self.source:
+            if self.b["summary"]:
+                background.append(self.b["summary"])
+            background.extend(self.inherited_raw())
+            background.append(pair(*self.source[:2]))
+        return background + self._pairs(tip)
 
     def validate_anchor(self, a):
         v = a["message_version_id"]
@@ -553,8 +606,9 @@ class PathView:
         before = self.path[: self.path.index(v)]
         for r in active(self.d, self.b["id"]):
             require(r["question_version_id"] not in before, "BRANCH_BUSY")
+        history = self.originals(v)[:-1]
         q = self.versions[before[-1]]
-        return self.history(q["predecessor_version_id"]), (
+        return history, (
             q["body"],
             self.versions[v]["body"],
             a.get("exact_text"),

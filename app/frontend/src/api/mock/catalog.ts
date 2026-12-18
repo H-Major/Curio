@@ -260,7 +260,8 @@ export function exportTreeData(s: MockDbState, tree: TreeSummary) {
       source_anchor: anchor && !anchor.kind ? { ...anchor, kind: 'selection' as const } : anchor,
       versions,
       active_tip_id: tip,
-      summary: '',
+      summary: node.summary_turns ? '模拟历史摘要' : '',
+      summary_turns: node.summary_turns ?? null,
     };
   });
   return { id: tree.id, title: tree.title, root_branch_id: tree.root_branch_id, branches };

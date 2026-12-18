@@ -25,7 +25,7 @@ class Connection:
         self.id = profile["id"]
         self.models = {}
         self.lock = asyncio.Lock()
-        self.clients: dict[tuple[Plan, str | None], Client] = {}
+        self.clients: dict[tuple[Plan, frozenset[str]], Client] = {}
         self.usage = GoUsage()
         self.poll_usage = (
             self.profile["kind"] == "console" and self.profile["method"] == "oauth"
@@ -159,22 +159,22 @@ class Connection:
             except (httpx.HTTPError, OSError, ValueError, TimeoutError):
                 self.next_usage = time.monotonic() + 10
 
-    async def open(self, tool=None, reader_socket=None):
+    async def open(self, tools: frozenset[str] = frozenset(), reader_socket=None):
         async with self.lock:
             require(not self.retired, "OPENCODE_CHANGED", 409)
             target = self.runtime.target
             await target.owner.ensure()
-            key = (target.authorize(), tool)
+            key = (target.authorize(), tools)
             client = self.clients.get(key)
             if client is None or not client.alive:
                 if client:
                     await client.close()
-                runtime = self.runtime.fork(tool, reader_socket, session=True)
+                runtime = self.runtime.fork(tools, reader_socket, session=True)
                 url = self.profile.get("base_url")
                 if url and urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
                     runtime.local_url = url
                 runtime.write_config(
-                    configuration(self.profile, tool, models=self.models),
+                    configuration(self.profile, tools, models=self.models),
                 )
                 client = Client(runtime)
                 try:
@@ -185,7 +185,7 @@ class Connection:
                     raise
                 assert runtime.plan is not None
                 # A failed pre-exec launch can change the plan before retry.
-                self.clients[runtime.plan, tool] = client
+                self.clients[runtime.plan, tools] = client
             require(client.runtime.plan == target.authorize(), "SESSION_LOST", 409)
             return client, await asyncio.wait_for(client.open(), 30)
 

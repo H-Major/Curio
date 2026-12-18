@@ -32,30 +32,30 @@ const expanded = ref('');
         <template #trigger>
           <button
             type="button"
-            class="flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+            class="flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
             aria-label="切换项目"
             :title="store.current?.title"
             @click="expanded = ''"
           >
-            <Folder :size="15" class="shrink-0 text-[var(--accent-primary)]" />
+            <Folder :size="17" class="shrink-0 text-[var(--accent-primary)]" />
             <span class="flex-1 truncate text-left">{{ store.current?.title ?? '选择项目' }}</span>
-            <ChevronDown :size="14" class="shrink-0 text-[var(--text-muted)]" />
+            <ChevronDown :size="16" class="shrink-0 text-[var(--text-muted)]" />
           </button>
         </template>
         <template #default="{ close }">
           <button
             type="button"
             role="menuitem"
-            class="flex w-full items-center gap-2 rounded px-2 py-2 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
+            class="flex w-full items-center gap-2 rounded px-2 py-2 font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
             @click="
               actions?.project('create');
               close();
             "
           >
-            <Plus :size="14" />添加项目
+            <Plus :size="16" />添加项目
           </button>
           <div
-            class="max-h-[55vh] overflow-auto border-t border-[var(--border-default)] pt-1 text-xs"
+            class="max-h-[55vh] overflow-auto border-t border-[var(--border-default)] pt-1"
           >
             <div
               v-for="(p, i) in store.projects"
@@ -80,7 +80,7 @@ const expanded = ref('');
                   title="拖动排序"
                   @dragstart="sort.start(p.id, $event)"
                   @dragend="sort.clear"
-                  ><GripVertical :size="13"
+                  ><GripVertical :size="15"
                 /></span>
                 <button
                   class="flex min-w-0 flex-1 items-center gap-1 py-2 text-left"
@@ -92,7 +92,7 @@ const expanded = ref('');
                   "
                 >
                   <span class="truncate">{{ p.title }}</span>
-                  <Check v-if="p.id === store.currentId" :size="13" class="shrink-0" />
+                  <Check v-if="p.id === store.currentId" :size="15" class="shrink-0" />
                 </button>
                 <button
                   :aria-label="p.title + ' 的项目操作'"
@@ -100,7 +100,7 @@ const expanded = ref('');
                   class="shrink-0 rounded p-1.5 hover:bg-[var(--bg-surface)]"
                   @click.stop="expanded = expanded === p.id ? '' : p.id"
                 >
-                  <MoreHorizontal :size="15" />
+                  <MoreHorizontal :size="17" />
                 </button>
               </div>
               <div
@@ -113,7 +113,7 @@ const expanded = ref('');
                     close();
                   "
                 >
-                  <Pencil :size="13" />重命名项目
+                  <Pencil :size="15" />重命名项目
                 </button>
                 <button
                   @click="
@@ -121,14 +121,14 @@ const expanded = ref('');
                     close();
                   "
                 >
-                  <Download :size="13" />导出项目
+                  <Download :size="15" />导出项目
                 </button>
                 <div class="flex">
                   <button :disabled="!i" @click="sort.step(p.id, -1)">
-                    <ArrowUp :size="13" />上移
+                    <ArrowUp :size="15" />上移
                   </button>
                   <button :disabled="i === store.projects.length - 1" @click="sort.step(p.id, 1)">
-                    <ArrowDown :size="13" />下移
+                    <ArrowDown :size="15" />下移
                   </button>
                 </div>
                 <button
@@ -139,11 +139,11 @@ const expanded = ref('');
                     close();
                   "
                 >
-                  <Archive :size="13" />归档项目
+                  <Archive :size="15" />归档项目
                 </button>
                 <p
                   v-if="store.projects.length === 1"
-                  class="px-2 pb-1 text-[11px] text-[var(--text-muted)]"
+                  class="pb-1 pl-1 text-[13px] text-[var(--text-muted)]"
                 >
                   请先新建或恢复其他项目
                 </p>
@@ -161,7 +161,7 @@ const expanded = ref('');
         :disabled="!store.current"
         @click="emit('create-tree')"
       >
-        <Plus :size="16" />
+        <Plus :size="18" />
       </Button>
     </div>
   </div>

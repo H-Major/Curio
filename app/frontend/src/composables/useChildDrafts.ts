@@ -586,7 +586,7 @@ export function useChildDrafts(deps: {
           }
           s.status = 'failed';
           s.error = result.error ?? {
-            code: 'SUMMARY_FAILED',
+            code: 'UNKNOWN_ERROR',
             message: '分支准备失败，已保留草稿。',
             retryable: true,
           };

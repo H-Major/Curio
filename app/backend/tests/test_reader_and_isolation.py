@@ -284,7 +284,7 @@ def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_p
                 time.sleep(0.005)
             pytest.fail("timeout")
 
-        # Turn 1: attach PNG + TXT -> vision model receives native image AND search disabled on session
+        # Turn 1: an authorized native image and search coexist in one session.
         d1 = http.post(f"branches/{b}/drafts", json={"kind": "question", "anchor": None}).json()
         u_img = uid()
         png_bytes = _png()
@@ -309,7 +309,7 @@ def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_p
         wait_run(r1["run_id"])
 
         sid1 = agent.calls[-1][0]
-        assert agent.sessions[sid1] is False  # web search disabled when attachments exist
+        assert agent.sessions[sid1] is True
         assert len(agent.image_calls[-1]) == 1  # vision model gets native image
         assert agent.image_calls[-1][0]["attachment_id"] == img_id
         gen1 = http.get(f"branches/{b}").json()["session_generation"]
@@ -339,6 +339,7 @@ def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_p
         wait_run(r2["run_id"])
         sid2 = agent.calls[-1][0]
         assert sid2 != sid1
+        assert agent.sessions[sid2] is True
         assert agent.image_calls[-1] == []  # non-vision model receives no native images
         gen2 = http.get(f"branches/{b}").json()["session_generation"]
         assert gen2 > gen1

@@ -4,8 +4,9 @@ import { Pencil, Trash2, FolderInput, ArrowUp, ArrowDown } from 'lucide-vue-next
 import type { BranchNodeSummary } from '@/types/api';
 import { useTreeStore } from '@/stores';
 import { useCatalogActions } from '@/composables/useCatalogActions';
+import { cn } from '@/lib/utils';
 import { useSort } from '@/composables/useSort';
-const props = defineProps<{ node: BranchNodeSummary; x: number; y: number }>();
+const props = defineProps<{ node: BranchNodeSummary; x: number; y: number; class?: string }>();
 const emit = defineEmits<{
   rename: [node: BranchNodeSummary];
   delete: [node: BranchNodeSummary];
@@ -42,9 +43,10 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="menu"
+    :class="cn('text-xs', props.class)"
     data-testid="panorama-context-menu"
     role="menu"
-    class="fixed z-[75] max-h-[90vh] w-48 overflow-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs text-[var(--text-primary)] shadow-[var(--shadow-popover)] [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded [&_button]:px-2.5 [&_button]:py-2 [&_button:hover]:bg-[var(--bg-subtle)] [&_button:disabled]:opacity-40"
+    class="fixed z-[75] max-h-[90vh] w-48 overflow-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-popover)] [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded [&_button]:px-2.5 [&_button]:py-2 [&_button:hover]:bg-[var(--bg-subtle)] [&_button:disabled]:opacity-40"
     @mousedown.stop
     @click.stop="emit('close')"
   >

@@ -332,6 +332,7 @@ describe('UI design spec self-check compliance', () => {
     });
     expect(wrapper.find('[data-testid="breadcrumb-ellipsis"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('根分支');
+    expect(wrapper.get('nav').classes()).toContain('text-sm');
     expect(wrapper.text()).toContain('四层');
 
     // >= 6 层时折叠中间 3 层，保留 根分支 / … / 父分支 / 当前分支
@@ -351,6 +352,7 @@ describe('UI design spec self-check compliance', () => {
     await ellipsisBtn.trigger('click');
     expect(wrapper.text()).toContain('二层');
     expect(wrapper.text()).toContain('三层');
+    expect(wrapper.get('[role="menuitem"] span').classes()).toContain('text-[13px]');
     expect(wrapper.text()).toContain('四层');
   });
 
@@ -429,6 +431,8 @@ describe('UI design spec self-check compliance', () => {
       await flushPromises();
       expect(router.currentRoute.value.params.branchId).toBe(id);
       expect(title(id).attributes('aria-current')).toBe('page');
+      expect(row(id).classes()).toContain('bg-[var(--accent-primary-soft)]');
+      expect(row(id).find('.absolute.left-0').exists()).toBe(false);
     };
     try {
       await flushPromises();
@@ -577,7 +581,8 @@ it('来源栏左侧为纯图标导航与悬停引文引号，右侧为分支悬�
   const [back, locate, quoteTrigger, branchesTrigger] = wrapper.findAll('button');
   expect(back.text().trim()).toBe('');
   expect(back.attributes('aria-label')).toBe('返回上一层');
-  expect(back.get('svg').attributes('width')).toBe('21');
+  expect(back.get('svg').attributes('width')).toBe('24');
+  expect(back.get('svg').attributes('height')).toBe('16');
   expect(locate.text().trim()).toBe('');
   expect(locate.attributes('aria-label')).toBe('定位原文');
   expect(quoteTrigger.attributes('data-testid')).toBe('source-quote-trigger');
@@ -663,6 +668,8 @@ describe('brand icon and version indicator', () => {
     ).toBe(true);
     const versionEl = desktopWrapper.get('[data-testid="app-version"]');
     expect(versionEl.text()).toBe(expectedVersion);
+    expect(versionEl.classes()).toContain('text-[13px]');
+    expect(icon.attributes('width')).toBe('26');
     expect(versionEl.classes()).toContain('text-[var(--text-muted)]');
     desktopWrapper.unmount();
 
@@ -1182,6 +1189,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     const switcher = switcherRow.get('button[aria-label="切换项目"]');
     const createBtn = switcherRow.get('button[aria-label="新建对话树"]');
     expect(switcherRow.classes()).toContain('flex');
+    expect(switcher.classes()).toContain('text-sm');
     expect(switcher.get('span').classes()).toContain('truncate');
     expect(switcher.attributes('title')).toBe(directory.projects[0].title);
     expect(createBtn.classes()).toContain('shrink-0');
@@ -1270,7 +1278,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(card.element.style.display).toBe('none');
     expect(wrapper.get(capsule).classes()).toEqual(expect.arrayContaining(['max-w-[516px]', 'h-11']));
     expect(wrapper.get(capsule).text()).toContain('点击输入问题');
-    expect(wrapper.get(capsule).get('[data-testid="composer-harness"]').classes()).toContain('text-[13px]');
+    expect(wrapper.get(capsule).get('button span').classes()).toContain('text-base');
+    expect(wrapper.get(capsule).get('[data-testid="composer-harness"]').classes()).toContain('text-sm');
     await wrapper.setProps({ compact: true });
     expect(wrapper.get(capsule).classes()).toContain('max-w-[432px]');
     await wrapper.setProps({ compact: false });
@@ -1279,6 +1288,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(wrapper.find(capsule).exists()).toBe(false);
     expect(card.attributes('inert')).toBeUndefined();
     expect(card.element.style.display).not.toBe('none');
+    expect(wrapper.get('textarea').element.placeholder).toBe('');
+    expect(wrapper.get('textarea').attributes('aria-label')).toBe('输入问题');
     expect(wrapper.get('textarea').classes()).toEqual(
       expect.arrayContaining(['h-[72px]', 'composer-text']),
     );
@@ -1661,6 +1672,8 @@ describe('sidebar minimum width and floating tooltip', () => {
       composer.unmount();
       const settingsSection = wrapper.get('[data-testid="sidebar-settings-section"]');
       expect(settingsSection.text()).toContain('设置');
+      expect(settingsSection.get('button').classes()).toContain('text-sm');
+      expect(wrapper.get('[aria-label="分支树"]').classes()).toContain('text-sm');
       wrapper.unmount();
     } finally {
       mock.clearAllTimers();
@@ -1776,6 +1789,16 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       await bubble.get('button[aria-label="重新生成模型选项"]').trigger('click');
       await flushPromises();
+      const regenHarness = settingsStore.harness(settingsStore.activeHarnessId)!;
+      regenHarness.search_available = false;
+      await flushPromises();
+      expect(bubble.text()).toContain('当前模型不支持联网搜索');
+      expect(
+        bubble.get('[data-testid="confirm-custom-regenerate"]').attributes('disabled'),
+      ).toBeUndefined();
+      regenHarness.search_available = true;
+      await flushPromises();
+      expect(bubble.text()).not.toContain('当前模型不支持联网搜索');
       await bubble.get('[data-testid="model-picker-trigger"]').trigger('click');
       expect(bubble.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
       await bubble.get('[data-testid="model-picker-trigger"]').trigger('click');

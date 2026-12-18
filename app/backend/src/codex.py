@@ -4,7 +4,9 @@ import os
 import re
 import signal
 import tempfile
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -30,6 +32,7 @@ from credentials import (
 )
 from db import Fault, Settings, require
 from providers import AgentProvider, capabilities, default_files_capability
+from tool_activity import ActivityKind, ToolActivity
 
 FEATURES = (
     "shell_tool",
@@ -139,13 +142,61 @@ def values(opt):
     return [v["value"] for g in opt.get("options", []) for v in g.get("options", [g])]
 
 
+def _tool_kind(item: dict) -> ActivityKind | None:
+    # Codex ACP reports MCP calls as "execute". Use the exact server/tool pair,
+    # falling back to the canonical title if structured metadata is absent.
+    raw = item.get("rawInput")
+    if isinstance(raw, dict) and ("server" in raw or "tool" in raw):
+        if (
+            raw.get("server") == "curiotree-attachments"
+            and raw.get("tool") == "read_attachment"
+        ):
+            return "attachment"
+        return None
+    if item.get("title") == "curiotree-attachments: read_attachment":
+        return "attachment"
+    if (
+        item.get("kind") == "search"
+        and item.get("name") in (None, "web_search")
+        and not item.get("locations")
+    ):
+        return "search"
+    return None
+
+
+@dataclass
+class _Turn:
+    delta: Callable[[str], None]
+    usage: Callable[[int, int], None]
+    approve: Callable[[], Awaitable[bool]] | None
+    model: str
+    activity: Callable[[ActivityKind | None], None] | None
+    tools: ToolActivity = field(default_factory=ToolActivity)
+    error: str | None = None
+
+    def tool_event(self, item: dict, search_enabled: bool) -> None:
+        call_id = item.get("toolCallId")
+        if not call_id:
+            return
+        before = self.tools.current
+        kind = _tool_kind(item)
+        if item.get("status") in ("completed", "failed"):
+            # Terminal updates generally only carry the call ID and status.
+            name = self.tools.name_for(call_id) or kind
+            if search_enabled and name == "search" and item["status"] == "failed":
+                self.error = self.error or "SEARCH_UNAVAILABLE"
+            self.tools.finish(call_id)
+        elif kind and (kind != "search" or search_enabled):
+            self.tools.start(call_id, kind, kind)
+        if self.activity and self.tools.current != before:
+            self.activity(self.tools.current)
+
+
 class Client:
     def __init__(self, search, provider):
         self.search = search
         self.provider = provider
-        self.callbacks = {}
-        self.errors = {}
-        self.searches = set()
+        self.callbacks: dict[str, _Turn] = {}
         self.auth = "unknown"
         self.supports_image = False
 
@@ -159,35 +210,36 @@ class Client:
             callback
             and self.search
             and tool_call.kind == "search"
+            and getattr(tool_call, "name", None) in (None, "web_search")
+            and not getattr(tool_call, "locations", None)
             and allow
-            and await callback[2]()
+            and callback.approve
+            and await callback.approve()
+            and self.callbacks.get(session_id) is callback
         ):
             return RequestPermissionResponse.model_validate(
                 {"outcome": {"outcome": "selected", "optionId": allow.option_id}}
             )
-        self.errors[session_id] = "PERMISSION_DENIED"
+        if callback:
+            callback.error = "PERMISSION_DENIED"
         return RequestPermissionResponse.model_validate(
             {"outcome": {"outcome": "cancelled"}}
         )
 
     async def session_update(self, session_id, update, **kwargs):
-        if session_id not in self.callbacks:
+        turn = self.callbacks.get(session_id)
+        if turn is None:
             return
-        delta, usage, _, model = self.callbacks[session_id]
         item = update.model_dump(by_alias=True, mode="json")
         kind = item["sessionUpdate"]
         if kind == "agent_message_chunk":
-            delta(item["content"].get("text", ""))
+            turn.delta(item["content"].get("text", ""))
         elif kind == "usage_update":
-            usage(item["used"], item["size"])
+            turn.usage(item["used"], item["size"])
             if item["size"]:
-                self.provider.windows[model] = item["size"]
+                self.provider.windows[turn.model] = item["size"]
         elif kind in ("tool_call", "tool_call_update"):
-            key = (session_id, item.get("toolCallId"))
-            if item.get("kind") == "search" and self.search:
-                self.searches.add(key)
-            if key in self.searches and item.get("status") == "failed":
-                self.errors[session_id] = "SEARCH_UNAVAILABLE"
+            turn.tool_event(item, self.search)
 
     async def start(self, prefs):
         self.revision = auth_revision(self.provider.auth_file)
@@ -680,7 +732,8 @@ class CodexAcpProvider(AgentProvider):
         self.validate(model, effort)
         require(self.selection.valid(), "CODEX_UNREACHABLE", 503)
         c, opts = self.bindings[sid]
-        c.callbacks[sid] = (delta, usage, approve, model)
+        turn = _Turn(delta, usage, approve, model, activity)
+        c.callbacks[sid] = turn
         dispatched = False
         try:
             try:
@@ -709,8 +762,8 @@ class CodexAcpProvider(AgentProvider):
             require(not self.selection.blocked, "VERSION_REVOKED", 503)
             dispatched = True
             res = await c.conn.prompt(session_id=sid, prompt=blocks)
-            if sid in c.errors:
-                raise Fault(c.errors[sid], 503)
+            if turn.error:
+                raise Fault(turn.error, 503)
             require(res.stop_reason == "end_turn", "CODEX_UNREACHABLE", 503)
         except asyncio.CancelledError:
             with suppress(Exception):
@@ -728,21 +781,20 @@ class CodexAcpProvider(AgentProvider):
                 self.caps["connection_status"] = "disconnected"
                 self.caps["connection_message"] = "请重新登录 Codex。"
             msg = str(exc).lower()
-            code = c.errors.get(
-                sid,
+            code = turn.error or (
                 "SEARCH_UNAVAILABLE"
                 if "search" in msg and c.search
                 else "CONTEXT_FULL"
                 if "context" in msg and ("length" in msg or "window" in msg)
-                else "CODEX_UNREACHABLE",
+                else "CODEX_UNREACHABLE"
             )
             raise Fault(code, 503) from None
         finally:
             c.callbacks.pop(sid, None)
+            if activity and turn.tools.current is not None:
+                activity(None)
             if not c.callbacks and c not in self.clients.values():
                 await c.close()
-            c.errors.pop(sid, None)
-            c.searches = {k for k in c.searches if k[0] != sid}
 
     async def release(self, sid):
         binding = self.bindings.pop(sid, None)

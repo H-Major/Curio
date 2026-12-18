@@ -53,7 +53,7 @@ def versions(d, bid):
 def write_tree(d, out, t):
     tid = t["id"]
     nodes = d.rows(
-        """select id,title,parent_id parent_branch_id,summary,active_tip_id from branches
+        """select id,title,parent_id parent_branch_id,summary,summary_turns,active_tip_id from branches
         where tree_id=? order by depth,created_at,id""",
         tid,
     )

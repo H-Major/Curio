@@ -7,12 +7,14 @@ interface Props {
   position?: 'top' | 'bottom' | 'right' | 'left';
   disabled?: boolean;
   class?: string;
+  contentClass?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   position: 'top',
   disabled: false,
   class: '',
+  contentClass: '',
 });
 
 const VIEWPORT_PADDING = 8;
@@ -138,6 +140,7 @@ onBeforeUnmount(() => {
       <span
         v-if="visible && !disabled && text"
         ref="tooltipRef"
+        :class="cn('text-xs', props.contentClass)"
         role="tooltip"
         data-testid="floating-tooltip"
         :style="{
@@ -145,7 +148,7 @@ onBeforeUnmount(() => {
           top: `${coords.top}px`,
           visibility: positioned ? 'visible' : 'hidden',
         }"
-        class="pointer-events-none fixed z-[60] max-w-[320px] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs leading-snug text-[var(--text-primary)] shadow-[var(--shadow-popover)] whitespace-normal break-words"
+        class="pointer-events-none fixed z-[60] max-w-[320px] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 leading-snug text-[var(--text-primary)] shadow-[var(--shadow-popover)] whitespace-normal break-words"
       >
         {{ text }}
       </span>

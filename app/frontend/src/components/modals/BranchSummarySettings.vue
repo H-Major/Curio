@@ -77,7 +77,7 @@ async function save() {
   <section class="space-y-2 text-xs text-[var(--text-primary)]">
     <h3 class="text-sm font-semibold">分支摘要</h3>
     <p class="leading-relaxed text-[var(--text-secondary)]">
-      新建子分支时，所选服务将接收分叉来源轮之前的历史原文。没有更早历史时跳过。会话重建使用本轮问答模型。
+      新分支优先使用问答原文。仅超出预算时，所选摘要服务才会收到需要压缩的早期问答。会话重建使用本轮问答模型。
     </p>
     <BackgroundModelControls
       purpose="summary"

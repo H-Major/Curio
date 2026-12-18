@@ -138,7 +138,7 @@ defineExpose({
           aria-label="收起侧栏"
           @click="toggleDesktopSidebar"
         >
-          <PanelLeftClose :size="16" :stroke-width="1.75" />
+          <PanelLeftClose :size="18" :stroke-width="1.75" />
         </button>
       </div>
 
@@ -178,7 +178,7 @@ defineExpose({
               aria-label="关闭侧栏"
               @click="closeMobileDrawer"
             >
-              <PanelLeftClose :size="16" :stroke-width="1.75" />
+              <PanelLeftClose :size="18" :stroke-width="1.75" />
             </button>
           </div>
           <div class="flex min-h-0 flex-1 flex-col">
