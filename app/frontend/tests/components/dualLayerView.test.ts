@@ -45,12 +45,19 @@ describe('single and dual-layer workspace view', () => {
         isMobile: false,
         isSidebarCollapsed: false,
         viewMode: 'single',
-        hasParentBranch: true,
+        childrenMap: {},
+        parentAnchor: { kind: 'answer', message_version_id: 'v' },
         canOpenPanorama: true,
       },
     });
 
     const toggleBtn = wrapper.get('[data-testid="view-mode-toggle"]');
+    const back = wrapper.get('[data-testid="jump-parent-button"]');
+    expect(back.element.nextElementSibling).toBe(toggleBtn.element);
+    expect(back.text().trim()).toBe('');
+    expect(back.attributes('aria-label')).toBe('返回上一层');
+    expect(back.get('svg').attributes('width')).toBe('24');
+    expect(back.get('svg').attributes('height')).toBe('16');
     expect(toggleBtn.element.tagName).toBe('BUTTON');
     expect(toggleBtn.text().trim()).toBe('');
     expect(toggleBtn.attributes('data-view-mode')).toBe('single');
@@ -75,9 +82,13 @@ describe('single and dual-layer workspace view', () => {
     await wrapper.setProps({ isMobile: true });
     expect(toggleBtn.attributes('disabled')).toBeDefined();
     expect(toggleBtn.attributes('data-view-mode')).toBe('single');
+    await back.trigger('click');
+    expect(wrapper.emitted('jump-parent')).toHaveLength(1);
     expect(panoramaBtn.attributes('disabled')).toBeUndefined();
     await panoramaBtn.trigger('click');
     expect(wrapper.emitted('open-panorama')).toHaveLength(1);
+    await wrapper.setProps({ parentAnchor: undefined });
+    expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -148,13 +159,12 @@ describe('single and dual-layer workspace view', () => {
     expect(currentPane.attributes('data-branch-id')).toBe(childBranch.id);
     expect(parentPane.find('[data-testid="parent-pane-header"]').exists()).toBe(false);
     expect(currentPane.find('[data-testid="current-pane-header"]').exists()).toBe(false);
-    expect(parentPane.get('[data-testid="pane-title-badge"]').text()).toBe('上一层');
-    expect(parentPane.get('[data-testid="pane-node-title"]').text()).toBe(rootBranch.title);
-    const currentBadge = currentPane.get('[data-testid="pane-title-badge"]');
-    expect(currentBadge.text()).toBe('当前层');
-    expect(currentBadge.classes()).toContain('text-[var(--accent-primary)]');
-    expect(currentPane.get('[data-testid="pane-node-title"]').text()).toBe(childBranch.title);
-    expect(currentPane.text()).not.toContain('源自「');
+    expect(wrapper.find('[aria-label="来源锚点"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="pane-title-badge"]').exists()).toBe(false);
+    expect(wrapper.get('header nav').text()).toContain(rootBranch.title);
+    expect(wrapper.get('header nav [aria-current="page"]').text()).toBe(childBranch.title);
+    expect(parentPane.find('[data-testid="source-quote-content"]').exists()).toBe(false);
+    expect(currentPane.findAll('[data-testid="source-quote-content"]')).toHaveLength(1);
 
     // 上下文只在对应面板展开时显示。
     expect(wrapper.find('[data-testid="workspace-status-bar"]').exists()).toBe(false);
@@ -173,8 +183,8 @@ describe('single and dual-layer workspace view', () => {
       currentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
     ).toBe(childBranch.id);
 
-    // 2. 在右侧来源栏点击「定位原文」时，不离开右侧当前对话，只触发左侧父分支定位
-    await currentPane.get('[data-testid="locate-source-in-parent"]').trigger('click');
+    // 2. 在顶栏点击「定位原文」时，不离开右侧当前对话，只触发左侧父分支定位
+    await wrapper.get('header [data-testid="locate-source-in-parent"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.params.branchId).toBe(childBranch.id);
 
@@ -231,7 +241,7 @@ describe('single and dual-layer workspace view', () => {
 
     expect(branchStore.childSession?.parentBranchId).toBe(rootBranch.id);
     const pane = wrapper.get('[data-testid="child-pane"]');
-    expect(pane.find('[data-testid="source-quote-trigger"]').exists()).toBe(true);
+    expect(pane.get('[data-testid="source-quote-content"]').text()).toBe(sampleText.trim());
     await pane.get('textarea').setValue('请详细解释这个概念');
     await pane.get('[data-testid="composer-send-button"]').trigger('click');
     await waitFor(
@@ -244,6 +254,8 @@ describe('single and dual-layer workspace view', () => {
     );
     const createdBranchId = String(router.currentRoute.value.params.branchId);
     await waitFor(() => Boolean(branchStore.branchesById[createdBranchId]));
+
+    expect(wrapper.get('[data-testid="branch-pane-current"] blockquote').text()).toBe(sampleText.trim());
 
     // 从左侧开同层分支再发送，整个过程不推挤，也不卸载左侧阅读面板。
     expect(snapshot).not.toHaveBeenCalled();
@@ -326,20 +338,14 @@ describe('single and dual-layer workspace view', () => {
         Boolean(branchStore.branchesById[parentBranch.id]) &&
         Boolean(branchStore.branchesById[childBranch.id]),
     );
-    // 双层视图下左侧面板（即使本身是非根分支）不显示「返回上一层」按钮，右侧面板显示
-    expect(
-      wrapper.get('[data-testid="branch-pane-parent"]').find('[data-testid="jump-parent-button"]').exists(),
-    ).toBe(false);
-    expect(
-      wrapper.get('[data-testid="branch-pane-current"]').find('[data-testid="jump-parent-button"]').exists(),
-    ).toBe(true);
+    // 单层与双层共用顶栏的返回按钮，两个面板中都不再重复显示。
+    const backButton = () =>
+      wrapper.getComponent(WorkspaceHeader).get('[data-testid="jump-parent-button"]');
+    expect(wrapper.findAll('[data-testid="jump-parent-button"]')).toHaveLength(1);
     scrollIntoViewSpy.mockClear();
 
     // 第一次点击「返回上一层」：parentBranch 移到右侧不动，左侧切到 grandParent 并自动定位 parentBranch 的来源原文一次
-    const backBtn1 = wrapper
-      .get('[data-testid="branch-pane-current"]')
-      .get('[data-testid="jump-parent-button"]');
-    await backBtn1.trigger('click');
+    await backButton().trigger('click');
 
     await waitFor(() => router.currentRoute.value.params.branchId === parentBranch.id);
     await wrapper.setProps({ branchId: parentBranch.id });
@@ -374,10 +380,7 @@ describe('single and dual-layer workspace view', () => {
     );
     scrollIntoViewSpy.mockClear();
 
-    const backBtn2 = wrapper
-      .get('[data-testid="branch-pane-current"]')
-      .get('[data-testid="jump-parent-button"]');
-    await backBtn2.trigger('click');
+    await backButton().trigger('click');
 
     await waitFor(() => router.currentRoute.value.params.branchId === parentBranch.id);
     await wrapper.setProps({ branchId: parentBranch.id });
@@ -394,10 +397,7 @@ describe('single and dual-layer workspace view', () => {
     await flushPromises();
     scrollIntoViewSpy.mockClear();
 
-    const singleBackBtn = wrapper
-      .get('[data-testid="branch-pane-single"]')
-      .get('[data-testid="jump-parent-button"]');
-    await singleBackBtn.trigger('click');
+    await backButton().trigger('click');
 
     await waitFor(() => router.currentRoute.value.params.branchId === grandParent.id);
     await wrapper.setProps({ branchId: grandParent.id });

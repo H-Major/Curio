@@ -13,6 +13,7 @@ import type {
   VersionLookupResponse,
 } from '@/types/api';
 import MessageBubble from './MessageBubble.vue';
+import SourceQuote from './SourceQuote.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -226,6 +227,13 @@ onBeforeUnmount(() => observer?.disconnect());
         :class="isHistorical ? 'pb-8' : compact ? 'pb-48' : 'pb-52'"
         style="max-width: var(--reading-max-width)"
       >
+        <!-- 历史视图可能从中间某轮开始，只有首问在场时才展示最初的引文。 -->
+        <SourceQuote
+          v-if="!isHistorical || historicalView?.question_message_id === branch.turns[0]?.question_message_id"
+          :anchor="branch.source?.anchor"
+          class="mb-2!"
+        />
+
         <!-- 1. 历史只读版本视图 -->
         <template v-if="isHistorical && historicalView">
           <MessageBubble

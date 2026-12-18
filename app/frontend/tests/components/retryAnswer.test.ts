@@ -80,7 +80,6 @@ it('resends once, streams a new answer to the same question and keeps the draft 
   store.setQuestionVerbosity(id, 'concise');
   const pane = mount(BranchPane, {
     props: { branchId: id, role: 'single' },
-    global: { stubs: { SourceAnchorBar: true } },
   });
   const button = pane.findAll('button').find((b) => b.text() === '重新发送')!;
   const send = mock.api.retryRun;

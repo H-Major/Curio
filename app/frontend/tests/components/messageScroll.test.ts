@@ -111,7 +111,6 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
   const pane = mount(BranchPane, {
     attachTo: document.body,
     props: { branchId: id, role },
-    global: { stubs: { SourceAnchorBar: true } },
   });
   const viewport = pane.get<HTMLElement>('.overflow-y-auto');
   const el = viewport.element;
@@ -174,6 +173,41 @@ async function complete() {
   });
   await flushPromises();
 }
+
+async function showHistoricalView() {
+  const store = useBranchStore();
+  store.historicalViewByBranch[branch.id] = {
+    branch_id: branch.id,
+    tree_id: branch.tree_id,
+    is_historical: true,
+    version: store.branchesById[branch.id].turns[0].answer_versions[0],
+    question_message_id: 'q',
+    question_text: '首问',
+    question_created_at: '',
+    subsequent_turns: [],
+  };
+  await nextTick();
+}
+
+it('只在首问前显示一次最初的引文，历史视图从后续问题开始时不显示', async () => {
+  const { pane } = await openPane();
+  const store = useBranchStore();
+  const detail = store.branchesById[branch.id];
+  const quote = '[data-testid="source-quote-content"]';
+  expect(pane.find(quote).exists()).toBe(false);
+  detail.source = { parent_branch_id: 'root', parent_branch_title: '根', anchor };
+  await addTurn();
+  expect(pane.findAll(quote)).toHaveLength(1);
+  const block = pane.get(quote);
+  expect(block.text()).toBe('递归');
+  expect(block.element.nextElementSibling).toBe(pane.get('article').element);
+  expect(pane.findAll('[data-testid="question-bubble"]')).toHaveLength(2);
+  await showHistoricalView();
+  expect(pane.get(quote).text()).toBe('递归');
+  store.historicalViewByBranch[branch.id]!.question_message_id = 'later';
+  await nextTick();
+  expect(pane.find(quote).exists()).toBe(false);
+});
 
 it('consumes a parent jump once and preserves the reading position when sending off the bottom', async () => {
   const store = useBranchStore();

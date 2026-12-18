@@ -15,7 +15,6 @@ import TreeSelector from '@/components/layout/TreeSelector.vue';
 import CodexLogin from '@/components/CodexLogin.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import SourceAnchorBar from '@/components/workspace/SourceAnchorBar.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
 import ChildPane from '@/components/workspace/ChildPane.vue';
 import Composer from '@/components/workspace/Composer.vue';
@@ -326,6 +325,7 @@ describe('UI design spec self-check compliance', () => {
     const wrapper = mount(WorkspaceHeader, {
       props: {
         ancestorPath: shallowPath,
+        childrenMap: {},
         isMobile: false,
         isSidebarCollapsed: false,
       },
@@ -354,6 +354,32 @@ describe('UI design spec self-check compliance', () => {
     expect(wrapper.text()).toContain('三层');
     expect(wrapper.get('[role="menuitem"] span').classes()).toContain('text-[13px]');
     expect(wrapper.text()).toContain('四层');
+    wrapper.unmount();
+  });
+
+  it('keeps all ancestors reachable when a narrow draft header folds the path', async () => {
+    const wrapper = mount(WorkspaceHeader, {
+      props: {
+        ancestorPath: [
+          makeNode('b1', '根分支', 0, null),
+          makeNode('b2', '二层', 1, 'b1'),
+          makeNode('b3', '父分支', 2, 'b2'),
+        ],
+        isMobile: true,
+        isSidebarCollapsed: true,
+        childrenMap: {},
+        parentAnchor: { kind: 'answer', message_version_id: 'v' },
+        composingChild: true,
+      },
+    });
+    const nav = wrapper.get('nav');
+    expect(nav.text()).toBe('根分支新建分支');
+    await nav.get('[data-testid="breadcrumb-ellipsis"]').trigger('click');
+    const items = nav.findAll('[role="menuitem"]');
+    expect(items).toHaveLength(2);
+    await items[1].trigger('click');
+    expect(wrapper.emitted('select-branch')).toEqual([['b3']]);
+    wrapper.unmount();
   });
 
   it('opens one reusable blank session without a dialog and keeps renaming independent', async () => {
@@ -549,89 +575,61 @@ describe('UI design spec self-check compliance', () => {
   });
 });
 
-it('来源栏左侧为纯图标导航与悬停引文引号，右侧为分支悬停跳转控件', async () => {
-  const source = {
-    parent_branch_id: 'parent',
-    parent_branch_title: '父分支',
-    anchor: {
-      id: 'a',
-      message_version_id: 'v',
-      start_offset: 0,
-      end_offset: 2,
-      exact_text: '递归',
-      prefix: '',
-      suffix: '',
-      normalization_version: 1,
-      child_branch_id: 'child',
-      child_branch_title: '子分支',
-      created_at: '',
+it('悬停路径节点仅列出其直接分支，当前分支和祖先均可跳转', async ({ onTestFinished }) => {
+  const root = makeNode('root', '根分支', 0, null);
+  const parent = makeNode('parent', '上一层', 1, root.id);
+  const current = makeNode('current', '当前分支', 2, parent.id);
+  const sibling = makeNode('sibling', '兄弟分支', 2, parent.id);
+  const child = makeNode('child', '下一层', 3, current.id);
+  const wrapper = mount(WorkspaceHeader, {
+    attachTo: document.body,
+    props: {
+      ancestorPath: [root, parent, current],
+      childrenMap: { root: [parent], parent: [current, sibling], current: [child] },
+      isMobile: false,
+      isSidebarCollapsed: false,
     },
-  };
-  const childBranches = [
-    makeNode('c1', '子分支一：尾调用栈帧', 2, 'child'),
-    makeNode('c2', '子分支二：编译器优化', 2, 'child'),
-  ];
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-
-  const wrapper = mount(SourceAnchorBar, {
-    attachTo: host,
-    props: { source, title: '子分支节点名', childBranches, showLocateInParent: true },
   });
-  const [back, locate, quoteTrigger, branchesTrigger] = wrapper.findAll('button');
-  expect(back.text().trim()).toBe('');
-  expect(back.attributes('aria-label')).toBe('返回上一层');
-  expect(back.get('svg').attributes('width')).toBe('24');
-  expect(back.get('svg').attributes('height')).toBe('16');
-  expect(locate.text().trim()).toBe('');
-  expect(locate.attributes('aria-label')).toBe('定位原文');
-  expect(quoteTrigger.attributes('data-testid')).toBe('source-quote-trigger');
-  expect(quoteTrigger.classes()).toContain('text-[var(--text-muted)]');
-  expect(wrapper.get('[data-testid="pane-node-title"]').text()).toBe('子分支节点名');
-  expect(branchesTrigger.attributes('data-testid')).toBe('child-branches-trigger');
-  expect(branchesTrigger.get('[data-testid="child-branches-count"]').text()).toBe('2');
+  onTestFinished(() => {
+    wrapper.unmount();
+    // jsdom 在键盘聚焦时留下折叠选区，避免后续划词测试收到额外的 selectionchange。
+    window.getSelection()?.removeAllRanges();
+  });
+  const menu = '[data-testid="child-branches-popover"]';
+  const parentTab = wrapper.get('[data-testid="breadcrumb-parent"]');
+  const currentTab = wrapper.get('nav [aria-current="page"]');
+  await parentTab.trigger('mouseenter');
+  expect(wrapper.get(menu).findAll('[role="menuitem"]').map((item) => item.text())).toEqual([
+    current.title,
+    sibling.title,
+  ]);
+  expect(wrapper.get(menu).get('[aria-current="page"]').text()).toBe(current.title);
+  await parentTab.trigger('mouseleave');
+  await currentTab.trigger('mouseenter');
+  expect(wrapper.findAll(menu)).toHaveLength(1);
+  expect(wrapper.get(menu).findAll('[role="menuitem"]')).toHaveLength(1);
+  await currentTab.trigger('mouseleave');
+  await wrapper.get(menu).trigger('mouseenter');
+  await wrapper.get('[data-testid="child-branch-item-child"]').trigger('click');
+  expect(wrapper.find(menu).exists()).toBe(false);
+  await parentTab.trigger('mouseenter');
+  await wrapper.get('[data-testid="child-branch-item-sibling"]').trigger('click');
+  await parentTab.trigger('click');
+  expect(wrapper.emitted('select-branch')).toEqual([[child.id], [sibling.id], [parent.id]]);
 
-  // 栏内不再直接展示引文与展开按钮
-  expect(wrapper.text()).not.toContain('源自「');
-  expect(wrapper.text()).not.toContain('递归');
-  expect(wrapper.text()).not.toContain('展开');
-
-  // 鼠标悬停在引号图标上，浮出顶层引文控件并以浅色字体展示引文
-  await quoteTrigger.trigger('mouseenter');
+  await currentTab.trigger('keydown', { key: 'ArrowDown' });
   await flushPromises();
-  const quotePopover = document.body.querySelector('[data-testid="source-quote-popover"]');
-  expect(quotePopover).not.toBeNull();
-  const quoteContent = quotePopover!.querySelector('[data-testid="source-quote-content"]');
-  expect(quoteContent?.textContent?.trim()).toBe('递归');
-  expect(quoteContent?.className).toContain('text-[var(--text-secondary)]');
+  expect(document.activeElement).toBe(wrapper.get('[role="menuitem"]').element);
+  await wrapper.get('[role="menuitem"]').trigger('keydown', { key: 'Escape' });
+  expect(wrapper.find(menu).exists()).toBe(false);
+  expect(document.activeElement).toBe(currentTab.element);
 
-  // 悬停在分支控件上，浮出纵向排列的子分支列表并可点击跳转
-  await branchesTrigger.trigger('mouseenter');
-  await flushPromises();
-  const popover = document.body.querySelector('[data-testid="child-branches-popover"]');
-  expect(popover).not.toBeNull();
-  const items = popover!.querySelectorAll('[role="menuitem"]');
-  expect(items).toHaveLength(2);
-  expect(items[0].textContent).toContain('子分支一：尾调用栈帧');
-  expect(items[1].textContent).toContain('子分支二：编译器优化');
-
-  (items[1] as HTMLButtonElement).click();
-  await flushPromises();
-  expect(wrapper.emitted('select-child')).toEqual([['c2']]);
-  expect(document.body.querySelector('[data-testid="child-branches-popover"]')).toBeNull();
-
-  // 无子分支时悬停显示空态提示
-  await wrapper.setProps({ childBranches: [] });
-  await branchesTrigger.trigger('mouseenter');
-  await flushPromises();
-  expect(document.body.querySelector('[data-testid="child-branches-empty"]')?.textContent).toContain(
-    '暂无子分支',
-  );
-
-  await back.trigger('click');
-  expect(wrapper.emitted('jump-parent')).toEqual([[source]]);
-  wrapper.unmount();
-  host.remove();
+  await wrapper.setProps({ childrenMap: {}, isMobile: true });
+  await currentTab.trigger('click');
+  expect(wrapper.find('[data-testid="child-branches-empty"]').exists()).toBe(true);
+  document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+  await nextTick();
+  expect(wrapper.find(menu).exists()).toBe(false);
 });
 
 describe('brand icon and version indicator', () => {
@@ -1488,7 +1486,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       const wrapper = mount(ChildPane, { props: { session, dual: false } });
       expect(wrapper.text()).toContain('想聊点什么？');
-      expect(wrapper.find('[data-testid="source-quote-trigger"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="source-quote-content"]').text()).toBe('递归');
       expect(wrapper.find('input[type="text"]').exists()).toBe(false);
       const input = wrapper.get('textarea');
       expect(input.element.value).toBe('');

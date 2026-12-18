@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronRight, Columns2, Menu, MoreHorizontal, PanelLeftOpen, Square } from 'lucide-vue-next';
+import { Columns2, LocateFixed, Menu, PanelLeftOpen, Square } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import BranchBreadcrumbs from './BranchBreadcrumbs.vue';
 import type { WorkspaceViewMode } from '@/stores/settings';
-import type { BranchNodeSummary } from '@/types/api';
+import type { AnchorInput, BranchNodeSummary } from '@/types/api';
 
 const props = withDefaults(
   defineProps<{
@@ -12,31 +12,25 @@ const props = withDefaults(
     isMobile: boolean;
     isSidebarCollapsed: boolean;
     viewMode?: WorkspaceViewMode;
-    hasParentBranch?: boolean;
+    parentAnchor?: AnchorInput;
+    childrenMap: Record<string, BranchNodeSummary[]>;
     canOpenPanorama?: boolean;
     composingChild?: boolean;
   }>(),
   {
     viewMode: 'single',
-    hasParentBranch: false,
+    parentAnchor: undefined,
   },
 );
 
 const emit = defineEmits<{
   'open-sidebar': [];
   'open-panorama': [];
+  'jump-parent': [];
+  'locate-parent': [];
   'select-branch': [branchId: string];
   'update:viewMode': [mode: WorkspaceViewMode];
 }>();
-
-const shouldCollapse = computed(() => props.ancestorPath.length > 4);
-const rootNode = computed(() => props.ancestorPath[0] ?? null);
-const collapsedMiddle = computed(() =>
-  shouldCollapse.value ? props.ancestorPath.slice(1, -2) : [],
-);
-const tailNodes = computed(() =>
-  shouldCollapse.value ? props.ancestorPath.slice(-2) : props.ancestorPath,
-);
 
 const effectiveViewMode = computed<WorkspaceViewMode>(() =>
   props.isMobile ? 'single' : props.viewMode,
@@ -47,7 +41,7 @@ const viewModeToggleLabel = computed(() => {
   if (effectiveViewMode.value === 'dual') {
     return '当前：双层视图，点击切换为单层视图';
   }
-  return props.hasParentBranch
+  return props.parentAnchor
     ? '当前：单层视图，点击切换为双层视图（左侧查看上一层）'
     : '当前：单层视图，点击切换为双层视图（进入子分支后左侧显示上一层）';
 });
@@ -60,7 +54,8 @@ function toggleViewMode() {
 
 <template>
   <header
-    class="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/70 px-1.5 sm:gap-2 sm:px-4"
+    class="relative flex h-12 shrink-0 items-center gap-1 bg-[var(--bg-sidebar)]/70 px-1.5 sm:gap-2 sm:px-4
+      after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-4 after:bg-linear-to-b after:from-[var(--bg-sidebar)]/70 after:via-[var(--bg-sidebar)]/25 after:to-transparent"
   >
     <Button
       v-if="isMobile || isSidebarCollapsed"
@@ -74,116 +69,50 @@ function toggleViewMode() {
       <PanelLeftOpen v-else :size="20" :stroke-width="1.75" />
     </Button>
 
-    <nav
-      aria-label="分支祖先面包屑"
-      class="relative flex min-w-0 flex-1 items-center text-sm sm:gap-1 max-sm:[&>button]:px-0 max-sm:[&>span]:px-0 max-sm:[&>svg]:size-3"
+    <BranchBreadcrumbs
+      :path="ancestorPath"
+      :children-map="childrenMap"
+      :composing-child="composingChild"
+      :is-mobile="isMobile"
+      @select="emit('select-branch', $event)"
+    />
+
+    <Button
+      v-if="effectiveViewMode === 'dual' && parentAnchor"
+      variant="ghost"
+      size="iconSm"
+      data-testid="locate-source-in-parent"
+      :title="
+        parentAnchor.kind === 'answer'
+          ? '在左侧上一层中定位来源回答'
+          : '在左侧上一层中定位并高亮原选文'
+      "
+      :aria-label="parentAnchor.kind === 'answer' ? '定位来源回答' : '定位原文'"
+      @click="emit('locate-parent')"
     >
-      <template v-if="ancestorPath.length === 0">
-        <span class="text-[var(--text-muted)]">未选择分支</span>
-      </template>
+      <LocateFixed :size="16" :stroke-width="1.75" />
+    </Button>
 
-      <!-- 层级 <= 4 时完整展示 -->
-      <template v-else-if="!shouldCollapse">
-        <template v-for="(node, idx) in ancestorPath" :key="node.id">
-          <ChevronRight
-            v-if="idx > 0"
-            :size="16"
-            :stroke-width="1.75"
-            class="shrink-0 text-[var(--text-muted)]"
-          />
-          <button
-            v-if="composingChild || idx < ancestorPath.length - 1"
-            type="button"
-            class="max-w-[160px] truncate rounded-[var(--radius-sm)] px-1.5 py-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            :title="node.title"
-            @click="emit('select-branch', node.id)"
-          >
-            {{ node.title }}
-          </button>
-          <span
-            v-else
-            class="max-w-[240px] truncate px-1.5 py-1 font-semibold text-[var(--text-primary)]"
-            aria-current="page"
-            :title="node.title"
-          >
-            {{ node.title }}
-          </span>
-        </template>
-      </template>
-
-      <!-- 层级 > 4 时中间折叠为：根分支 / … / 父分支 / 当前分支 -->
-      <template v-else>
-        <button
-          v-if="rootNode"
-          type="button"
-          class="max-w-[140px] truncate rounded-[var(--radius-sm)] px-1.5 py-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-          :title="rootNode.title"
-          @click="emit('select-branch', rootNode.id)"
-        >
-          {{ rootNode.title }}
-        </button>
-
-        <ChevronRight :size="16" :stroke-width="1.75" class="shrink-0 text-[var(--text-muted)]" />
-
-        <DropdownMenu align="left" wrapper-class="max-sm:static" class="w-56">
-          <template #trigger>
-            <button
-              type="button"
-              class="inline-flex h-6 items-center justify-center rounded-[var(--radius-sm)] px-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-              title="查看被折叠的祖先分支"
-              aria-label="展开被折叠的祖先分支"
-              data-testid="breadcrumb-ellipsis"
-            >
-              <MoreHorizontal :size="17" :stroke-width="1.75" />
-            </button>
-          </template>
-          <template #default="{ close }">
-            <div class="px-2 py-1 text-[13px] font-medium text-[var(--text-muted)]">
-              已折叠的祖先路径（{{ collapsedMiddle.length }} 层）
-            </div>
-            <button
-              v-for="(anc, i) in collapsedMiddle"
-              :key="anc.id"
-              type="button"
-              role="menuitem"
-              class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              @click="
-                emit('select-branch', anc.id);
-                close();
-              "
-            >
-              <span class="shrink-0 text-[13px] text-[var(--text-muted)]">L{{ i + 2 }}</span>
-              <span class="truncate">{{ anc.title }}</span>
-            </button>
-          </template>
-        </DropdownMenu>
-
-        <template v-for="(node, idx) in tailNodes" :key="node.id">
-          <ChevronRight :size="16" :stroke-width="1.75" class="shrink-0 text-[var(--text-muted)]" />
-          <button
-            v-if="composingChild || idx < tailNodes.length - 1"
-            type="button"
-            class="max-w-[160px] truncate rounded-[var(--radius-sm)] px-1.5 py-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            :title="node.title"
-            @click="emit('select-branch', node.id)"
-          >
-            {{ node.title }}
-          </button>
-          <span
-            v-else
-            class="max-w-[240px] truncate px-1.5 py-1 font-semibold text-[var(--text-primary)]"
-            aria-current="page"
-            :title="node.title"
-          >
-            {{ node.title }}
-          </span>
-        </template>
-      </template>
-      <template v-if="composingChild">
-        <ChevronRight :size="16" class="shrink-0 text-[var(--text-muted)]" />
-        <span aria-current="page" class="shrink-0 font-semibold">新建分支</span>
-      </template>
-    </nav>
+    <Button
+      v-if="parentAnchor"
+      class="w-9 shrink-0 px-0"
+      variant="subtle"
+      size="xs"
+      data-testid="jump-parent-button"
+      title="返回上一层"
+      aria-label="返回上一层"
+      @click="emit('jump-parent')"
+    >
+      <svg width="24" height="16" viewBox="0 0 24 14" fill="none" aria-hidden="true">
+        <path
+          d="M21 7H3.5M8.5 2.5L3.5 7L8.5 11.5"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </Button>
 
     <!-- 页面右上角：单层 / 双层视图切换（纯图标，点击控件任意位置即切换） -->
     <button

@@ -3,31 +3,25 @@ import { computed, ref } from 'vue';
 import { AlertCircle, Loader2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore, useTreeStore } from '@/stores';
-import type { AnchorInput, AnchorRecord, BranchOrigin, ResponseVerbosity } from '@/types/api';
+import { useBranchStore } from '@/stores';
+import type { AnchorInput, AnchorRecord, ResponseVerbosity } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
 import MessageList from './MessageList.vue';
-import SourceAnchorBar from './SourceAnchorBar.vue';
 
 const props = withDefaults(
   defineProps<{
     branchId: string;
     role: 'single' | 'parent' | 'current';
     loadError?: string | null;
-    showLocateInParent?: boolean;
   }>(),
   {
     loadError: null,
-    showLocateInParent: false,
   },
 );
 
 const emit = defineEmits<{
   'jump-child': [branchId: string];
-  'jump-parent': [source: BranchOrigin];
-  'locate-parent': [source: BranchOrigin];
-  'focus-branch': [branchId: string];
   'open-anchor-popover': [
     payload: {
       anchors: AnchorRecord[];
@@ -48,11 +42,9 @@ const emit = defineEmits<{
 }>();
 
 const branchStore = useBranchStore();
-const treeStore = useTreeStore();
 const composerRef = ref<InstanceType<typeof Composer> | null>(null);
 
 const branch = computed(() => branchStore.branchesById[props.branchId] ?? null);
-const childBranches = computed(() => treeStore.childrenMap[props.branchId] ?? []);
 const isLoading = computed(() => branchStore.isBranchLoading(props.branchId));
 const historicalView = computed(() => branchStore.historicalViewByBranch[props.branchId] ?? null);
 const isHistorical = computed(() => Boolean(historicalView.value?.is_historical));
@@ -126,25 +118,6 @@ defineExpose({
     :data-testid="`branch-pane-${role}`"
     :data-branch-id="branchId"
   >
-    <!-- 面板顶部统一导航栏（左：返回/定位/悬停引文，中：节点名居中，右：子分支悬停控件） -->
-    <SourceAnchorBar
-      v-if="branch || isDualPane"
-      :source="branch?.source ?? null"
-      :title="branch?.title ?? '加载中…'"
-      :prefix-badge="role === 'parent' ? '上一层' : role === 'current' ? '当前层' : ''"
-      :prefix-badge-tone="role === 'current' ? 'accent' : 'neutral'"
-      :clickable-title="role === 'parent'"
-      :show-jump-parent="role !== 'parent'"
-      :show-locate-in-parent="showLocateInParent"
-      :accent-child-branches-icon="role !== 'parent'"
-      :child-branches="childBranches"
-      :active-branch-id="branchStore.currentBranchId"
-      @jump-parent="emit('jump-parent', $event)"
-      @locate-parent="emit('locate-parent', $event)"
-      @select-child="emit('jump-child', $event)"
-      @focus-title="emit('focus-branch', branchId)"
-    />
-
     <!-- 历史只读版本提示条 -->
     <HistoricalBanner
       v-if="isHistorical && historicalView"

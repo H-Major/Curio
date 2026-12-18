@@ -85,7 +85,7 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   expect(snapshot).toHaveBeenCalledOnce();
   snapshot.mockClear();
   expect(document.querySelector('[data-testid="child-branch-popover"]')).toBeNull();
-  expect(childPane()?.querySelector('[data-testid="source-quote-trigger"]')).toBeNull();
+  expect(childPane()?.querySelector('[data-testid="source-quote-content"]')).toBeNull();
   expect(childPane()?.querySelector('textarea')?.placeholder).toBe('');
   expect(wrapper.get('[data-testid="child-draft-row"]').attributes('aria-current')).toBe('page');
   const request = vi.spyOn(mock.api, 'createChildBranch');
@@ -112,7 +112,7 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   expect(store.currentBranch?.source?.anchor).not.toHaveProperty('exact_text');
   expect(store.currentBranch?.title).toBe('追问第一轮…');
   expect((await mock.api.getBranchPreview(child)).source_quote).toBeNull();
-  expect(wrapper.find('[data-testid="source-quote-trigger"]').exists()).toBe(false);
+  expect(wrapper.find('[data-testid="source-quote-content"]').exists()).toBe(false);
   expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(true);
   scroll.mockClear();
   await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
@@ -130,8 +130,10 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   expect(store.childSession!.parentBranchId).toBe('b-root');
   expect(snapshot).not.toHaveBeenCalled(); // 左栏新建兄弟分支，右栏层级未变。
   expect(store.childSession!.anchor).toEqual(anchor);
-  childPane()!.querySelector<HTMLButtonElement>('[data-testid="jump-parent-button"]')!.click();
+  expect(childPane()?.querySelector('[data-testid="jump-parent-button"]')).toBeNull();
+  await wrapper.get('header [data-testid="jump-parent-button"]').trigger('click');
   await vi.waitFor(() => expect(childPane()).toBeNull());
+  expect(router.currentRoute.value.params.branchId).toBe('b-root');
   expect(snapshot).toHaveBeenCalledOnce();
   snapshot.mockRestore();
   await vi.waitFor(() => expect(runs.getActiveRunForBranch(child)).toBeNull(), { timeout: 3000 });
