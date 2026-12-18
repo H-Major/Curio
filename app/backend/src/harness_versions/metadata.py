@@ -16,8 +16,8 @@ from codex_programs.paths import ARCH
 from contracts import Contract
 from db import ROOT, Fault, require
 
-Harness = Literal["codex", "opencode", "antigravity"]
-Component = Literal["cli", "adapter", "opencode", "antigravity"]
+Harness = Literal["codex", "opencode", "antigravity", "dsh"]
+Component = Literal["cli", "adapter", "opencode", "antigravity", "dsh"]
 Version = Annotated[
     str,
     Field(pattern=r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$"),
@@ -59,6 +59,12 @@ def semver(value: str) -> tuple[int, ...]:
     return tuple(map(int, value.split(".")))
 
 
+def program_version(value: str):
+    from packaging.version import Version as Parsed
+
+    return Parsed(value)
+
+
 def canonical(data) -> bytes:
     return json.dumps(
         data, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
@@ -81,10 +87,55 @@ def strict_json(raw: bytes):
     return json.loads(raw.decode(), object_pairs_hook=unique)
 
 
+DshVersion = Annotated[
+    str, Field(pattern=r"^0\.\d{1,6}\.\d{1,6}-(rc|beta|alpha)\.\d{1,6}$")
+]
+
+
+WHEEL_TAGS = {
+    "linux-x64": "manylinux_2_28_x86_64",
+    "linux-arm64": "manylinux_2_28_aarch64",
+    "darwin-x64": "macosx_14_0_x86_64",
+    "darwin-arm64": "macosx_14_0_arm64",
+    "windows-x64": "win_amd64",
+}
+
+
+class Wheel(Contract):
+    version: str = Field(pattern=r"^\d{1,6}\.\d{1,6}\.\d{1,6}((rc|a|b)\d{1,6})?$")
+    location: str = Field(pattern=r"^[a-f0-9]{2}/[a-f0-9]{2}/[a-f0-9]{60}$")
+    tag: Literal[
+        "manylinux_2_28_x86_64",
+        "manylinux_2_28_aarch64",
+        "win_amd64",
+        "macosx_14_0_arm64",
+        "macosx_14_0_x86_64",
+    ]
+    bridge: Literal[1]
+    helpers: dict[str, Digest]
+
+    @model_validator(mode="after")
+    def safe_helpers(self):
+        if not self.helpers or any(
+            not re.fullmatch(
+                r"deepseek-harness-sdk-runtime-(?:linux|darwin|win32)-(?:x64|arm64)-(?:rg|sandbox|sandbox-helper)(?:\.exe)?",
+                k,
+            )
+            for k in self.helpers
+        ):
+            raise ValueError("invalid dsh helper")
+        return self
+
+    @property
+    def filename(self):
+        return f"deepseek_harness_runtime_bin-{self.version}-py3-none-{self.tag}.whl"
+
+
 class Package(Contract):
-    version: Version
+    version: Version | DshVersion
+    wheel: Wheel | None = Field(default=None, exclude_if=lambda v: v is None)
     size: Size
-    origin: Literal["npm", "github", "google"]
+    origin: Literal["npm", "github", "google", "pypi"]
     # Omit this field completely for v1 signatures, including cached receipts.
     build: str | None = Field(
         default=None, pattern=r"^[1-9][0-9]{8,19}$", exclude_if=lambda v: v is None
@@ -95,12 +146,16 @@ class Package(Contract):
 
     @model_validator(mode="after")
     def valid(self) -> Self:
+        if (self.origin == "pypi") != bool(self.wheel) or (
+            "-" in self.version and not self.wheel
+        ):
+            raise ValueError("invalid package type")
         if (self.origin == "google") != bool(self.build):
             raise ValueError("invalid build")
         if self.origin == "npm":
             if len(base64.b64decode(self.checksum, validate=True)) != 64:
                 raise ValueError("expected npm integrity")
-        elif self.mirror or not re.fullmatch(
+        elif (self.mirror and not self.wheel) or not re.fullmatch(
             "[a-f0-9]{128}" if self.origin == "google" else "[a-f0-9]{64}",
             self.checksum,
         ):
@@ -122,7 +177,9 @@ class Release(Contract):
     app_from: Version
     app_until: Version
     data_format: Number
-    capability: Literal["codex-acp-v1", "opencode-tools-v1", "antigravity-acp-v1"]
+    capability: Literal[
+        "codex-acp-v1", "opencode-tools-v1", "antigravity-acp-v1", "dsh-acp-v1"
+    ]
     program: Package
     adapter: Package | None
     # A second archive may use a different format, never a different executable.
@@ -141,6 +198,25 @@ class Release(Contract):
                 or self.capability != "codex-acp-v1"
             ):
                 raise ValueError("incomplete pair")
+        elif self.harness == "dsh":
+            w = self.program.wheel
+            if (
+                self.adapter
+                or self.alternate
+                or not w
+                or w.tag != WHEEL_TAGS.get(self.platform)
+                or any(
+                    not k.startswith(
+                        "deepseek-harness-sdk-runtime-"
+                        + self.platform.replace("windows", "win32")
+                        + "-"
+                    )
+                    for k in w.helpers
+                )
+                or self.capability != "dsh-acp-v1"
+                or not w.helpers
+            ):
+                raise ValueError("unsupported dsh")
         elif self.harness == "antigravity":
             if (
                 self.adapter
@@ -153,8 +229,8 @@ class Release(Contract):
         else:
             if (
                 self.adapter
-                or self.program.origin == "google"
-                or (self.alternate and self.alternate.origin == "google")
+                or self.program.origin in ("google", "pypi")
+                or (self.alternate and self.alternate.origin in ("google", "pypi"))
                 or self.capability != "opencode-tools-v1"
                 or not (2, 5, 1) <= semver(self.program.version) < (3, 0, 0)
             ):
@@ -173,6 +249,8 @@ class Release(Contract):
     def components(self) -> dict[Component, Package]:
         if self.adapter:
             return {"cli": self.program, "adapter": self.adapter}
+        if self.harness == "dsh":
+            return {"dsh": self.program}
         if self.harness == "antigravity":
             return {"antigravity": self.program}
         return {"opencode": self.program}
@@ -180,12 +258,12 @@ class Release(Contract):
 
 class Revocation(Contract):
     component: Component
-    version: Version
+    version: Version | DshVersion
     reason: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f]+$")
 
 
 class Manifest(Contract):
-    format: Literal[1, 2]
+    format: Literal[1, 2, 3]
     revision: Number
     issued: Number
     expires: Number
@@ -200,8 +278,12 @@ class Manifest(Contract):
             *(r.harness for r in self.releases),
             *(r.component for r in self.revoked),
         ]:
-            if (item == "antigravity") != (self.format == 2):
+            if (item == "antigravity") != (self.format == 2) or (item == "dsh") != (
+                self.format == 3
+            ):
                 raise ValueError("mixed catalogs")
+        if self.format != 3 and any("-" in r.version for r in self.revoked):
+            raise ValueError("invalid revocation")
         entries = {}
         for release in self.releases:
             for component, package in release.components().items():
@@ -265,11 +347,11 @@ class Envelope(Contract):
         )
 
 
-def verify(raw: bytes, root: bytes, *, antigravity=False) -> Envelope:
+def verify(raw: bytes, root: bytes, *, antigravity=False, dsh=False) -> Envelope:
     try:
         parsed = strict_json(raw)
         envelope = Envelope.model_validate(parsed)
-        if envelope.signed.format != (2 if antigravity else 1):
+        if envelope.signed.format != (3 if dsh else 2 if antigravity else 1):
             raise ValueError("unexpected catalog")
         # Reject coercions, omitted fields or alternate encodings of typed values.
         if canonical(envelope.model_dump()) != canonical(parsed):

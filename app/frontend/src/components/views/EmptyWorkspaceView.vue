@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { inject } from 'vue';
-import { FolderTree, Menu, PanelLeftOpen, Plus, Sparkles } from 'lucide-vue-next';
+import { FolderTree, Plus, Sparkles } from 'lucide-vue-next';
+import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
 import { useTreeStore } from '@/stores';
 
@@ -20,17 +21,12 @@ const workspaceActions = inject<{
     <header
       class="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/70 px-3 sm:px-4"
     >
-      <Button
+      <SidebarTrigger
         v-if="workspaceActions?.isMobile.value || workspaceActions?.isSidebarCollapsed.value"
-        variant="ghost"
-        size="icon"
+        :mobile="workspaceActions.isMobile.value"
         class="focus-visible:outline-[var(--text-secondary)]"
-        aria-label="打开导航"
-        @click="workspaceActions?.openSidebar()"
-      >
-        <Menu v-if="workspaceActions?.isMobile.value" :size="20" :stroke-width="1.75" />
-        <PanelLeftOpen v-else :size="20" :stroke-width="1.75" />
-      </Button>
+        @click="workspaceActions.openSidebar()"
+      />
       <span class="text-sm font-medium text-[var(--text-secondary)]">CurioTree 工作台</span>
     </header>
 

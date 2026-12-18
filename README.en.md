@@ -4,7 +4,7 @@
   <p><strong>A local-first, non-linear AI workspace: highlight to branch out, explore threads in parallel, and never lose the big picture.</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.8-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.9-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />

@@ -38,6 +38,7 @@ class Samples:
         expires=None,
         issued=None,
         antigravity=False,
+        dsh=False,
     ):
         signer = md.Signer(
             generation=generation,
@@ -45,7 +46,7 @@ class Samples:
             expires=self.now + 86400 * 90,
         )
         manifest = md.Manifest(
-            format=2 if antigravity else 1,
+            format=3 if dsh else 2 if antigravity else 1,
             revision=revision,
             revoked=revoked or [],
             issued=issued or self.now - 120,

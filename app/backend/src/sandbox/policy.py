@@ -128,7 +128,7 @@ class Target:
             require(
                 program_id == identity(binary) and not self.owner.changed,
                 "PROGRAM_CHANGED"
-                if self.harness_id == "antigravity"
+                if self.harness_id in ("antigravity", "dsh")
                 else "OPENCODE_CHANGED",
                 409,
             )

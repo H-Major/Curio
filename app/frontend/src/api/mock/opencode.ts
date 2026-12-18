@@ -136,9 +136,9 @@ export function openCodeCaps(db: MockDbState): CapabilitiesResponse {
   };
 }
 
-export function mockCapabilities(db: MockDbState, agy?: CapabilitiesResponse): CapabilitiesResponse {
+export function mockCapabilities(db: MockDbState, agy?: CapabilitiesResponse, dsh?: CapabilitiesResponse): CapabilitiesResponse {
   const primary = db.capabilities;
-  return structuredClone({ ...primary, harnesses: [primary, openCodeCaps(db), ...(agy ? [agy] : [])] });
+  return structuredClone({ ...primary, harnesses: [primary, openCodeCaps(db), ...(agy ? [agy] : []), ...(dsh ? [dsh] : [])] });
 }
 
 export function mockLocalProviders(db: MockDbState): LocalOpenCodeProvider[] {
@@ -368,9 +368,11 @@ export function validateMockPreferences(
   next: GlobalSettings,
   patch: Partial<GlobalSettings>,
   agy?: CapabilitiesResponse,
+  dsh?: CapabilitiesResponse,
 ) {
-  const selected = next.harness_preferences?.antigravity;
+  for (const selected of [next.harness_preferences?.antigravity, next.harness_preferences?.dsh]) {
   if (selected && [selected.model, next.title_config?.model, next.branch_summary?.model].some(m=>m && selected.hidden_models.includes(m))) failure('MODEL_VISIBILITY_CONFLICT');
+  }
   const title = next.title_config;
   const prefs = next.harness_preferences?.opencode;
   const caps = openCodeCaps(db);
@@ -408,7 +410,7 @@ export function validateMockPreferences(
   }
   if (patch.branch_summary) {
     const { harness_id, model, effort } = patch.branch_summary;
-    const service = harness_id === 'antigravity' && agy ? agy : harness_id === 'opencode' ? caps : db.capabilities;
+    const service = harness_id === 'dsh' && dsh ? dsh : harness_id === 'antigravity' && agy ? agy : harness_id === 'opencode' ? caps : db.capabilities;
     const cap = service.models.find((m) => m.id === model && m.available);
     if (!cap || service.harness_id !== harness_id) failure('SUMMARY_UNAVAILABLE');
     if (effort != null && !cap.efforts.some((option) => option.value === effort))

@@ -170,6 +170,7 @@ function closeContextMenu() {
       <NodeMenu
         v-if="contextMenuPos"
         :key="contextMenuPos.x + '-' + contextMenuPos.y"
+        data-sidebar-region
         v-bind="contextMenuPos"
         class="text-sm [&_svg]:size-4"
         :node="node"

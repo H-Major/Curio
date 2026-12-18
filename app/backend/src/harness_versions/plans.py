@@ -129,7 +129,8 @@ class Plans:
         for key, old in owned.items():
             target = packages[key]
             if (
-                md.semver(target.version) < md.semver(old.package.version)
+                md.program_version(target.version)
+                < md.program_version(old.package.version)
                 and (key, old.package.version) not in self.catalog.denied
             ):
                 return None, "VERSION_NEWER"
@@ -269,7 +270,9 @@ class Plans:
         previous = self.history.previous
         matches = self.catalog.match(self.harness)
         target: md.Component = (
-            "antigravity"
+            "dsh"
+            if self.harness == "dsh"
+            else "antigravity"
             if self.harness == "antigravity"
             else "opencode"
             if self.harness == "opencode"

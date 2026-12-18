@@ -12,8 +12,8 @@ from pathlib import Path
 
 import httpx
 
+from harness_versions import files, storage
 from harness_versions import metadata as md
-from harness_versions import storage
 
 from . import BACKEND, registry
 from .reports import HARNESSES, Report, Result, baseline, check, current, reason
@@ -83,9 +83,19 @@ def execute(folder: Path, new: md.Release, result: Result):
             "adapter": "CODEX_ACP",
             "opencode": "OPENCODE",
             "antigravity": "AGY",
+            "dsh": "DSH",
         }[key]
         env["CURIOTREE_TEST_" + var] = str(binary)
-    if new.harness == "antigravity":
+    if new.harness == "dsh":
+        env["CURIOTREE_DSH_TEST_PROGRAM"] = env["CURIOTREE_TEST_DSH"]
+        env["CURIOTREE_DSH_TEST_VERSION"] = new.program.version
+        tests = [
+            "test_dsh_native.py",
+            "test_dsh_versions.py",
+            "test_dsh.py",
+            *SIMULATED,
+        ]
+    elif new.harness == "antigravity":
         tests[0] = "harness_exercise.py::test_antigravity_roundtrip"
         tests.extend(
             [
@@ -130,6 +140,7 @@ def execute(folder: Path, new: md.Release, result: Result):
         ]
         for sub in (
             ".codex",
+            ".dsh",
             ".gemini",
             ".config",
             ".ssh",
@@ -176,6 +187,13 @@ def execute(folder: Path, new: md.Release, result: Result):
         f"共 {len(cases)} 项通过。模型列表、流式、取消、标题、摘要和权限使用模拟服务"
     )
     result.evidence["restore"] = "真实包安装、升级、重启读取与恢复旧组合"
+    if new.harness == "dsh":
+        result.evidence["native"] = (
+            "真实运行时核对版本和 ACP，回环模拟两类接口并读取测试附件"
+        )
+        result.evidence["restore"] = (
+            "真实程序重启恢复会话，安装、更新、恢复和停用使用独立测试清单"
+        )
     if new.harness == "antigravity":
         result.evidence["native"] = (
             "真实 agy ACP、受限工具、模拟 Gemini 回环服务、示例附件和搜索"
@@ -188,6 +206,47 @@ def execute(folder: Path, new: md.Release, result: Result):
 
 
 async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
+    if result.harness == "dsh":
+        package = await registry.dsh_package(client, platform)
+        result.versions = {"dsh": package.version}
+        old = current(base, platform, "dsh")
+        if old and package.version == old.program.version:
+            check(
+                package.key == old.program.key and package.size == old.program.size,
+                "audit: wheel changed",
+            )
+            result.state = "unchanged"
+            return
+        if not run_tests:
+            return
+        check(
+            ("dsh", package.version) not in base.signed.denied(),
+            "audit: version revoked",
+        )
+        with tempfile.TemporaryDirectory(prefix="curiotree-dsh-audit-") as tmp:
+            folder = Path(tmp)
+            item = files.Artifact("dsh", package, platform)
+            path = await registry.retrieve(client, folder, item)
+            await registry.retrieve(client, folder, item, mirror=True)
+            package = await asyncio.to_thread(registry.inspect_dsh, path, folder, item)
+            result.evidence["archives"] = (
+                "官方和国内镜像的 SHA-256、长度一致，已核对入口及辅助程序"
+            )
+            result.release = md.Release(
+                platform=platform,
+                harness="dsh",
+                app_from=old.app_from if old else md.application(),
+                app_until=old.app_until if old else "1.0.0",
+                data_format=1,
+                capability="dsh-acp-v1",
+                program=package,
+                adapter=None,
+            )
+            checkpoint("开始验证 dsh 运行时及模拟问答")
+            await asyncio.to_thread(execute, folder, result.release, result)
+            if result.state == "passed":
+                result.verified(platform, base)
+        return
     google = (
         await registry.google(client, platform)
         if result.harness == "antigravity"
@@ -285,12 +344,13 @@ async def audit(
     cache: Path | None = None,
     *,
     antigravity=False,
+    dsh=False,
 ):
     check(
         cache is None or output.resolve() != cache.resolve(),
         "测试缓存和本次报告不能共用同一文件",
     )
-    base = baseline(antigravity)
+    base = baseline(antigravity, dsh)
     platform = md.system() if run_tests else expected or md.system()
     check(not expected or platform == expected, "运行器与声明平台不一致")
     report = Report(
@@ -307,10 +367,10 @@ async def audit(
         except (OSError, ValueError):
             pass
     async with httpx.AsyncClient(timeout=30) as client:
-        if not antigravity or base.signed.format == 2:
+        if (not antigravity and not dsh) or base.signed.format in (2, 3):
             report.sources = await registry.sources(client, base, platform)
         report.save(output)
-        for h in ("antigravity",) if antigravity else HARNESSES:
+        for h in ("dsh",) if dsh else ("antigravity",) if antigravity else HARNESSES:
             result = Result(harness=h)
             report.results.append(result)
 

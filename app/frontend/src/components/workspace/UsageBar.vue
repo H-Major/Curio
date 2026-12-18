@@ -29,14 +29,14 @@ const selected = computed(() =>
 );
 const go = computed(() => selected.value?.source === 'go');
 const pool = computed(() => {
-  if ((props.harnessId === 'opencode' && props.modelId) || props.harnessId === 'antigravity') {
+  if ((props.harnessId === 'opencode' && props.modelId) || (props.harnessId === 'antigravity' || props.harnessId === 'dsh')) {
     return usageStore.quotaFor(props.branchId ?? '', selected.value?.pool_id ?? props.harnessId + ':pending');
   }
   return props.branchId ? usageStore.quotaFor(props.branchId) : usageStore.quota;
 });
 const value = useQuotaValue(() => pool.value);
 watch(
-  () => props.mode === 'expanded' && (go.value || props.harnessId === 'antigravity') && props.branchId,
+  () => props.mode === 'expanded' && (go.value || (props.harnessId === 'antigravity' || props.harnessId === 'dsh')) && props.branchId,
   (branchId) => {
     if (branchId) void usageStore.fetchBranchUsage(branchId);
   },

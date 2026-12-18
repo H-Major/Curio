@@ -51,6 +51,8 @@ from db import (
     require,
     uid,
 )
+from dsh_cli import routes as dsh_routes
+from dsh_cli.provider import DshProvider
 from harness_versions.catalog import Catalog
 from login import (
     CodexLogin,
@@ -124,6 +126,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     if agy is None:
         agy = AntigravityProvider(cfg.data, broker, sandbox=sandbox)
         adapters = (*adapters, agy)
+    dsh = next((p for p in adapters if p.harness_id == "dsh"), None)
+    if dsh is None:
+        dsh = DshProvider(cfg.data, broker, sandbox=sandbox)
+        adapters = (*adapters, dsh)
     jobs = Scheduler(
         db, provider, adapters=adapters, store=store, broker=broker, tool_env=tool_env
     )
@@ -170,6 +176,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if isinstance(agy, AntigravityProvider):
             agy.sync()
             agy.on_usage()
+        if isinstance(dsh, DshProvider):
+            dsh.sync()
+            dsh.on_usage()
         capabilities_changed()
 
     sandbox.on_change = sandbox_changed
@@ -358,6 +367,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             if agy_page:
                 await agy_page.login.cancel()
                 await agy_page.close()
+            if dsh_page:
+                await dsh_page.login.cancel()
+                await dsh_page.close()
             await versions.close()
             await security_page.close()
             await jobs.stop()
@@ -552,6 +564,13 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         agy.on_capabilities = capabilities_changed
         agy_page = antigravity_routes.register(router, jobs, agy, local_management)
         app.state.antigravity_versions = agy_page
+
+    dsh_page = None
+    if isinstance(dsh, DshProvider):
+        dsh.lan_allowed = lambda: lan_access_enabled
+        dsh.on_capabilities = capabilities_changed
+        dsh_page = dsh_routes.register(router, jobs, dsh, local_management)
+        app.state.dsh_versions = dsh_page
 
     def remote_usage(snapshot):
         if isinstance(oc, OpenCodeAcpProvider):
@@ -959,6 +978,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if "lan_access_enabled" in patch_data or {
             "opencode",
             "antigravity",
+            "dsh",
         }.intersection(patch_data.get("harness_preferences", {})):
             require(is_local_origin_request(request), "PERMISSION_DENIED", 403)
 
@@ -973,6 +993,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if prev_lan and not lan_access_enabled:
             close_remote_sockets()
         if prev_lan != lan_access_enabled:
+            if isinstance(dsh, DshProvider):
+                dsh.sync()
             capabilities_changed()
         return result
 
@@ -1012,6 +1034,23 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                     )
                     for m in caps["models"]
                 ]
+            if h == "dsh" and remote and isinstance(dsh, DshProvider):
+                caps["models"] = [
+                    m
+                    for m in dsh.models.values()
+                    if m["available"]
+                    and dsh.shared(dsh.connections[m["connection_id"]])
+                ]
+                if not caps["models"]:
+                    caps.update(
+                        connection_status="disconnected",
+                        auth_status="unknown",
+                        connection_message=None,
+                        default_model=None,
+                        default_effort=None,
+                        search_available=False,
+                        files=None,
+                    )
             if h == "antigravity" and remote and isinstance(agy, AntigravityProvider):
                 caps["models"] = [
                     m

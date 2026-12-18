@@ -2,22 +2,24 @@
 import { computed, ref } from 'vue';
 import { ArrowRight, Check, Search } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { billingLabel } from '@/lib/opencode';
+import { billingLabel, sourceNames } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
-import { useSettingsStore, verifyAntigravity } from '@/stores/settings';
+import { verifyDsh, useSettingsStore, verifyAntigravity } from '@/stores/settings';
 import type { HarnessPreferences, ModelCapability } from '@/types/api';
 
 const props = defineProps<{
+  isDsh?: boolean;
   models: ModelCapability[];
   local: boolean;
   reader: boolean;
   busy: boolean;
 }>();
+const service = computed(() => (props.isDsh ? 'dsh' : 'antigravity'));
 const emit = defineEmits<{ connect: []; refresh: [] }>();
 const settings = useSettingsStore();
 const prefs = computed<HarnessPreferences>(
   () =>
-    settings.globalSettings.harness_preferences?.antigravity ?? {
+    settings.globalSettings.harness_preferences?.[service.value] ?? {
       model: null,
       effort: null,
       hidden_models: [],
@@ -52,6 +54,7 @@ const busy = computed(
 const searchEnabled = computed(() => settings.globalSettings.search_enabled);
 
 function label(m: ModelCapability) {
+  if (props.isDsh) return m.label.replace(' · ' + m.connection_label, '');
   const suffix = '（' + m.connection_label + ' · ';
   return m.label.split(suffix)[0];
 }
@@ -66,7 +69,7 @@ function use(m: ModelCapability) {
 async function patch(value: HarnessPreferences) {
   if (busy.value) return;
   try {
-    await settings.patchGlobalSettings({ harness_preferences: { antigravity: value } });
+    await settings.patchGlobalSettings({ harness_preferences: { [service.value]: value } });
     edit.value = '';
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });
@@ -100,14 +103,15 @@ function confirmCheck(m: ModelCapability) {
   verify.value = m.id;
   status.value = '';
   read.value = props.reader;
-  search.value = searchEnabled.value;
+  search.value = searchEnabled.value && !(props.isDsh && m.source === 'custom');
 }
 async function check(m: ModelCapability) {
-  if (busy.value || !m.available || !(read.value || search.value)) return;
+  if (busy.value || !m.available || (!props.isDsh && !(read.value || search.value))) return;
   checking.value = true;
   status.value = '正在使用公开样例验证，请稍候…';
   try {
-    const result = await verifyAntigravity({
+    const send = props.isDsh ? verifyDsh : verifyAntigravity;
+    const result = await send({
       model: m.id,
       read: read.value,
       search: search.value,
@@ -119,7 +123,9 @@ async function check(m: ModelCapability) {
         ? '已验证同轮读附件和联网搜索。'
         : result.read
           ? '已验证附件读取。'
-          : '已验证联网搜索。';
+          : result.search
+            ? '已验证联网搜索。'
+            : '已验证文字问答。';
     if (partial) status.value += '未通过的工具保持关闭。';
     await settings.refreshCapabilities();
     emit('refresh');
@@ -183,7 +189,7 @@ async function check(m: ModelCapability) {
             v-model="query"
             type="search"
             placeholder="搜索连接或模型"
-            aria-label="搜索 Antigravity 模型"
+            :aria-label="isDsh ? '搜索 DeepSeek Harness 模型' : '搜索 Antigravity 模型'"
             class="min-w-0 flex-1 bg-transparent outline-none"
             :disabled="checking"
           />
@@ -198,7 +204,9 @@ async function check(m: ModelCapability) {
         <h4
           class="break-all bg-[var(--bg-subtle)] px-3 py-2 font-semibold text-[var(--text-primary)]"
         >
-          {{ list[0].connection_label }} · {{ billingLabel(list[0]) }} · {{ list.length }}
+          {{ list[0].connection_label }} ·
+          {{ isDsh && list[0].source ? sourceNames[list[0].source] : billingLabel(list[0]) }} ·
+          {{ list.length }}
         </h4>
         <div class="divide-y divide-[var(--border-default)]">
           <div v-for="m in list" :key="m.id" class="space-y-2 p-3">
@@ -225,7 +233,8 @@ async function check(m: ModelCapability) {
                   <span v-else>
                     {{ m.supports_effort ? m.efforts.length + ' 档思考强度' : '固定强度' }}
                     {{ m.files?.readable_extensions?.length ? ' · 附件' : ''
-                    }}{{ m.search_available ? ' · 联网搜索' : '' }}
+                    }}{{ m.search_available ? ' · 联网搜索' : ''
+                    }}{{ isDsh && m.read_search_available ? ' · 可同轮读搜' : '' }}
                   </span>
                 </span>
               </label>
@@ -233,9 +242,9 @@ async function check(m: ModelCapability) {
                 <Button
                   size="xs"
                   variant="ghost"
-                  :disabled="busy || !m.available || !(reader || searchEnabled)"
+                  :disabled="busy || !m.available || (!isDsh && !(reader || searchEnabled))"
                   @click="confirmCheck(m)"
-                  >验证工具</Button
+                  >{{ isDsh ? '验证模型' : '验证工具' }}</Button
                 >
                 <Button
                   size="xs"
@@ -275,10 +284,16 @@ async function check(m: ModelCapability) {
             </div>
             <div v-if="verify === m.id" class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-2.5">
               <p>
-                使用此连接和模型发送一次公开的 Python 发布日期问题，不读取你的项目。{{
-                  m.source === 'gemini_key'
-                    ? '本次按 Gemini API 单独计费。'
-                    : '本次会消耗 Google 账号额度。'
+                {{
+                  isDsh && !read && !search
+                    ? '发送一次“请只回复 OK”的文字测试。'
+                    : '使用此连接和模型发送一次公开的 Python 发布日期问题，不读取你的项目。'
+                }}{{
+                  isDsh
+                    ? '本次可能消耗额度或产生费用。'
+                    : m.source === 'gemini_key'
+                      ? '本次按 Gemini API 单独计费。'
+                      : '本次会消耗 Google 账号额度。'
                 }}
               </p>
               <div class="flex flex-wrap gap-3">
@@ -287,15 +302,20 @@ async function check(m: ModelCapability) {
                   读取示例附件</label
                 >
                 <label
-                  ><input v-model="search" type="checkbox" :disabled="!searchEnabled || checking" />
+                  ><input
+                    v-model="search"
+                    type="checkbox"
+                    :disabled="!searchEnabled || checking || (isDsh && m.source === 'custom')"
+                  />
                   联网搜索</label
                 >
               </div>
+              <p v-if="isDsh && m.source === 'custom'">自定义服务不使用官方搜索额度。</p>
               <p>成功后只启用本次验证通过的工具。要在同一轮使用两项，请同时勾选。</p>
               <p v-if="status" role="status" class="font-medium text-[var(--text-primary)]">
                 {{ status }}
               </p>
-              <Button size="xs" :disabled="busy || (!read && !search)" @click="check(m)"
+              <Button size="xs" :disabled="busy || (!isDsh && !read && !search)" @click="check(m)"
                 >确认发送一次</Button
               >
               <Button size="xs" variant="ghost" :disabled="checking" @click="verify = ''"

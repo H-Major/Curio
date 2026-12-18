@@ -118,10 +118,10 @@ const branchError = computed(() =>
 );
 
 // A connection can be used before setting a global default. Commit only a complete choice.
-const choosingAntigravity = ref(false);
+const choosingHarness = ref<string>();
 const saved = computed(() =>
-  choosingAntigravity.value
-    ? { harnessId: 'antigravity', model: null, effort: null }
+  choosingHarness.value
+    ? { harnessId: choosingHarness.value, model: null, effort: null }
     : (props.child ?? branchStore.combo(props.branchId)),
 );
 const firstQuestion = computed(() => !!props.child || branchStore.canChooseHarness(props.branchId));
@@ -139,7 +139,7 @@ const repairTarget = computed(() => {
   return !firstQuestion.value &&
     settingsStore.isInitialized &&
     !activeRun.value &&
-    (id === 'codex' || id === 'opencode' || id === 'antigravity') &&
+    (id === 'codex' || id === 'opencode' || id === 'antigravity' || id==='dsh') &&
     !settingsStore.askableHarnessIds.includes(id)
     ? id
     : null;
@@ -156,7 +156,7 @@ watch(
 const pendingModel = ref<string | null>(null);
 const saving = ref(false);
 watch([() => props.branchId, () => !!props.child, firstQuestion], () => {
-  choosingAntigravity.value = false;
+  choosingHarness.value = undefined;
   pendingModel.value = null;
 });
 const selected = computed(() =>
@@ -190,16 +190,16 @@ const mismatch = computed(
 async function selectHarness(id: string) {
   if (id === saved.value.harnessId || saving.value || isSubmitting.value) return;
   if (
-    choosingAntigravity.value &&
+    choosingHarness.value &&
     id === (props.child ?? branchStore.combo(props.branchId)).harnessId
   ) {
-    choosingAntigravity.value = false;
+    choosingHarness.value = undefined;
     pendingModel.value = null;
     return;
   }
   const { model, effort } = settingsStore.defaultsFor(id);
   if (
-    id === 'antigravity' &&
+    (id === 'antigravity' || id==='dsh') &&
     (!model ||
       !settingsStore
         .modelsFor(id)
@@ -211,7 +211,7 @@ async function selectHarness(id: string) {
         ))
   ) {
     if (props.child) branchStore.updateChild({ harnessId: id, model: null, effort: null });
-    else choosingAntigravity.value = true;
+    else choosingHarness.value = id;
     pendingModel.value = null;
     return;
   }
@@ -225,7 +225,7 @@ async function selectHarness(id: string) {
     if (props.child) branchStore.setChildHarness(id);
     else await branchStore.saveCombo(branchId, model, effort, id);
     if (branchId === props.branchId) {
-      choosingAntigravity.value = false;
+      choosingHarness.value = undefined;
       pendingModel.value = null;
     }
   } catch (err) {
@@ -252,9 +252,9 @@ async function selectCombo(model: string | null, effort: string | null) {
         props.branchId,
         model,
         cap.supports_effort ? effort : null,
-        choosingAntigravity.value ? 'antigravity' : undefined,
+        choosingHarness.value,
       );
-    choosingAntigravity.value = false;
+    choosingHarness.value = undefined;
     pendingModel.value = null;
     if (needsConfirmation.value)
       await settingsStore.patchGlobalSettings({ first_use_confirmed: true });
@@ -687,6 +687,7 @@ defineExpose({
             <Button variant="subtle" size="xs" @click="openConnection?.('antigravity')"
               >配置 Antigravity</Button
             >
+            <Button variant="subtle" size="xs" @click="openConnection?.('dsh')">配置 DeepSeek Harness</Button>
           </div>
         </template>
       </div>

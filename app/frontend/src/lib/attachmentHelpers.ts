@@ -25,6 +25,10 @@ export function searchHint(
   enabled: boolean,
 ) {
   if (!enabled || !model || supportsSearch(caps, model)) return '';
+  if (caps?.harness_id === 'dsh')
+    return model?.source === 'custom'
+      ? '此自定义服务没有已验证的搜索来源。'
+      : '联网搜索暂不可用，请在服务电脑的 DeepSeek Harness 模型页验证。';
   return caps?.harness_id === 'antigravity'
     ? '联网搜索暂不可用，请在服务电脑的 Antigravity 模型页验证。'
     : '当前模型不支持联网搜索。';
@@ -58,6 +62,23 @@ export function attachmentAccess(
   if (caps?.harness_id === 'antigravity' && model?.available && !enabled) {
     const tools = hint ? '附件读取和联网搜索' : '附件读取';
     hint = tools + '暂不可用，请在服务电脑的 Antigravity 模型页验证。';
+  }
+  if (caps?.harness_id === 'dsh' && model?.available) {
+    if (!enabled) {
+      const unavailable = hint && model.source !== 'custom' ? '附件读取和联网搜索' : '附件读取';
+      hint =
+        unavailable +
+        '暂不可用，请在服务电脑的 DeepSeek Harness 模型页验证。' +
+        (model.source === 'custom' ? hint : '');
+    }
+    if (
+      !blocked &&
+      hasFiles &&
+      searchEnabled &&
+      supportsSearch(caps, model) &&
+      !model.read_search_available
+    )
+      blocked = '请在 DeepSeek Harness 模型页验证同轮读附件与搜索，或手动关闭搜索。';
   }
   return { enabled, extensions, blocked, hint };
 }
@@ -197,7 +218,10 @@ export function mergeServerDraftIntoSlot(
 
   // 保留尚未预留成功的纯本地排队或本地失败项
   for (const local of slot.uploads) {
-    if (!serverIds.has(local.uploadId) && (local.state === 'queued_local' || local.state === 'failed')) {
+    if (
+      !serverIds.has(local.uploadId) &&
+      (local.state === 'queued_local' || local.state === 'failed')
+    ) {
       mergedUploads.push(local);
     }
   }

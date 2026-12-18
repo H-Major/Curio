@@ -31,6 +31,22 @@ export type ApiErrorCode =
   | 'MODEL_VISIBILITY_CONFLICT'
   | 'MODEL_UNAVAILABLE'
   | 'LOGOUT_FAILED'
+  | 'DSH_MISSING'
+  | 'DSH_VERSION'
+  | 'DSH_UNAVAILABLE'
+  | 'DSH_RECONFIRM'
+  | 'DSH_IMPORT_CHANGED'
+  | 'DSH_DUPLICATE'
+  | 'DSH_BUSY'
+  | 'DSH_POLICY_UNAVAILABLE'
+  | 'DSH_AUTH'
+  | 'DSH_QUOTA'
+  | 'DSH_RATE_LIMIT'
+  | 'DSH_TIMEOUT'
+  | 'DSH_NO_MODELS'
+  | 'DSH_STORAGE'
+  | 'DSH_TOOLS'
+  | 'DSH_READ_SEARCH_UNVERIFIED'
   | 'ANTIGRAVITY_MISSING'
   | 'ANTIGRAVITY_VERSION'
   | 'ANTIGRAVITY_UNAVAILABLE'
@@ -684,12 +700,13 @@ export interface ModelCapability {
   effort_source?: 'imported' | 'native' | 'fallback' | 'manual' | null;
   original_efforts?: string[] | null;
   search_available?: boolean | null;
+  read_search_available?:boolean|null;
   supported_usage_fields?: CapabilitiesResponse['supported_usage_fields'] | null;
   connection_id?: string | null;
   connection_label?: string | null;
   native_id?: string | null;
   billing?: 'free' | 'paid' | 'account' | 'unknown' | 'provider' | null;
-  source?: OpenCodeSource | 'google' | 'gemini_key' | null;
+  source?: OpenCodeSource | 'google' | 'gemini_key' | 'account' | 'api_key' | null;
   pool_id?: string | null;
   context_window?: number | null;
   lan_enabled?: boolean;

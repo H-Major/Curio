@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { PanelLeftClose } from 'lucide-vue-next';
 import { clamp } from '@/lib/utils';
+import { useSidebarPreview } from '@/composables/useSidebarPreview';
 import BrandBadge from './BrandBadge.vue';
 
 const MOBILE_BREAKPOINT = 960;
@@ -41,6 +42,9 @@ const sidebarWidth = ref(loadInitialWidth());
 const isCollapsed = ref(loadInitialCollapsed());
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT : false);
 const isResizing = ref(false);
+const { phase, visible, dismiss, exitDuration } = useSidebarPreview(
+  () => !isMobile.value && isCollapsed.value,
+);
 
 function updateViewport() {
   isMobile.value = window.innerWidth < MOBILE_BREAKPOINT;
@@ -89,7 +93,8 @@ function stopResize() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+  if (event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]'))
+    return;
   if (event.key === 'Escape' && isMobile.value && props.mobileDrawerOpen) {
     closeMobileDrawer();
   }
@@ -122,41 +127,59 @@ defineExpose({
 <template>
   <div class="flex h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <!-- 桌面左侧栏 (>= 960px) -->
-    <aside
-      v-if="!isMobile && !isCollapsed"
-      data-testid="desktop-sidebar"
-      class="relative flex h-full min-w-[240px] shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)]"
-      :style="{ width: `${sidebarWidth}px` }"
-      aria-label="对话树与分支导航"
+    <!-- 滑入时整个目标区域均可接住鼠标，滑回时只保留仍可见的部分。 -->
+    <div
+      v-if="!isMobile"
+      data-sidebar-region
+      :class="[
+        isCollapsed ? 'fixed inset-y-0 left-0 z-40' : 'relative shrink-0',
+        { 'pointer-events-none': isCollapsed && phase !== 'open' },
+      ]"
     >
-      <div class="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
-        <BrandBadge />
-        <button
-          type="button"
-          class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-          title="收起侧栏"
-          aria-label="收起侧栏"
-          @click="toggleDesktopSidebar"
-        >
-          <PanelLeftClose :size="18" :stroke-width="1.75" />
-        </button>
-      </div>
+      <aside
+        :data-testid="!isCollapsed || visible ? 'desktop-sidebar' : undefined"
+        :data-phase="isCollapsed ? phase : 'fixed'"
+        :inert="isCollapsed && (!visible || phase === 'dismissed')"
+        class="desktop-sidebar relative flex h-full min-w-[240px] flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)]"
+        :style="{ width: `${sidebarWidth}px`, '--exit-duration': `${exitDuration}ms` }"
+        aria-label="对话树与分支导航"
+      >
+        <template v-if="!isCollapsed || visible">
+          <div
+            class="flex items-center justify-between pt-2.5 pb-1"
+            :class="isCollapsed ? 'gap-0.5 pr-2 pl-13' : 'gap-2 px-3'"
+          >
+            <BrandBadge />
+            <button
+              type="button"
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              title="收起侧栏"
+              aria-label="收起侧栏"
+              @click="isCollapsed ? dismiss() : toggleDesktopSidebar()"
+            >
+              <PanelLeftClose :size="18" :stroke-width="1.75" />
+            </button>
+          </div>
 
-      <div class="flex min-h-0 flex-1 flex-col">
-        <slot name="sidebar" :close-mobile="closeMobileDrawer" />
-      </div>
+          <div class="flex min-h-0 flex-1 flex-col">
+            <slot name="sidebar" :close-mobile="closeMobileDrawer" />
+          </div>
 
-      <!-- 拖拽调宽手柄 (240px ~ 420px) -->
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="调整侧栏宽度"
-        data-testid="sidebar-resizer"
-        class="group absolute top-0 right-0 z-20 h-full w-1.5 cursor-col-resize transition-colors"
-        :class="isResizing ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'"
-        @mousedown="startResize"
-      />
-    </aside>
+          <div
+            v-if="!isCollapsed"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整侧栏宽度"
+            data-testid="sidebar-resizer"
+            class="group absolute top-0 right-0 z-20 h-full w-1.5 cursor-col-resize transition-colors"
+            :class="
+              isResizing ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
+            "
+            @mousedown="startResize"
+          />
+        </template>
+      </aside>
+    </div>
 
     <!-- 窄屏左侧抽屉 (< 960px) -->
     <Teleport to="body">
@@ -199,3 +222,38 @@ defineExpose({
     </main>
   </div>
 </template>
+
+<style scoped>
+.desktop-sidebar[data-phase='hidden'] {
+  visibility: hidden;
+  transform: translateX(-100%);
+}
+
+.desktop-sidebar:is([data-phase='open'], [data-phase='leaving'], [data-phase='dismissed']) {
+  box-shadow: var(--shadow-popover);
+  transition: transform var(--exit-duration) cubic-bezier(0.2, 0, 0, 1);
+}
+
+.desktop-sidebar[data-phase='open'] {
+  transform: translateX(0);
+  transition-duration: 180ms;
+}
+
+.desktop-sidebar[data-phase='leaving'] {
+  pointer-events: auto;
+}
+
+.desktop-sidebar:is([data-phase='leaving'], [data-phase='dismissed']) {
+  transform: translateX(-100%);
+}
+
+.desktop-sidebar:not([data-phase='fixed']) :deep(.branch-tree) {
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-sidebar[data-phase] {
+    transition: none;
+  }
+}
+</style>

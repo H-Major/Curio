@@ -1,5 +1,5 @@
-export type Program = 'codex' | 'opencode' | 'antigravity';
-export type Part = 'cli' | 'adapter' | 'opencode' | 'antigravity';
+export type Program = 'codex' | 'opencode' | 'antigravity' | 'dsh';
+export type Part = 'cli' | 'adapter' | 'opencode' | 'antigravity' | 'dsh';
 export type Versions = Partial<Record<Part, string>>;
 export type DownloadSource = 'auto' | 'domestic_first' | 'official';
 

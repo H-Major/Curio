@@ -20,9 +20,11 @@ def summary_for(prefs):
         return None
     if (
         config
-        and config["harness_id"] == "antigravity"
+        and config["harness_id"] in ("antigravity", "dsh")
         and config["model"]
-        in prefs["harness_preferences"].get("antigravity", {}).get("hidden_models", [])
+        in prefs["harness_preferences"]
+        .get(config["harness_id"], {})
+        .get("hidden_models", [])
     ):
         return None
     return config
@@ -87,7 +89,7 @@ def update_models(jobs, current, patch):
             if h == "opencode":
                 opencode_defaults(service, value, prior.get(h, {}))
                 continue
-            if h == "antigravity":
+            if h in ("antigravity", "dsh"):
                 previous = prior.get(h, {})
                 require(not value.get("visible_models"), "VALIDATION_ERROR", 422)
                 hidden = list(
@@ -126,7 +128,7 @@ def update_models(jobs, current, patch):
 
     if config := patch.get("branch_summary"):
         target = jobs.resolve(config["harness_id"])
-        if target.harness_id in ("opencode", "antigravity"):
+        if target.harness_id in ("opencode", "antigravity", "dsh"):
             target.resolve(config["model"])
         summary_effort(target, config, saving=True)
 

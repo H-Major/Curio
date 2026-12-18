@@ -1,4 +1,4 @@
-# 如何审核 Codex、OpenCode 和 Antigravity 的推荐版
+# 如何审核 Codex、OpenCode、Antigravity 和 DeepSeek Harness 的推荐版
 
 [产品决定](../../docs/产品设计/Harness版本管理PRD.md#6-新版怎样成为推荐版) · [验收记录](../../docs/技术验证/Harness版本管理验证.md) · [工作流](../../.github/workflows/harness-versions.yml) · [当前签名清单](../../app/backend/src/harness_versions/catalog.json)
 
@@ -88,3 +88,25 @@ uv run --frozen --project app/backend python -m scripts.harness rotate --keys "$
 ```
 
 仅把新代次签名私钥与 `authorization.json` 安全转入日常签名目录。执行续期或新版审核，使用户收到新授权和更高修订。旧代次随后无法覆盖已接收新授权的用户。根密钥丢失或泄露时需通过可信的应用更新更换信任根。未联网的客户端无法得知新停用决定。
+
+## 5. 单独审核 DeepSeek Harness
+
+dsh 使用独立格式 3。当前还没有随应用分发的 `dsh.json`。连接页仍可选择本机 CLI 或受支持的桌面入口。只有首次审核通过并随应用发布该清单后，匹配平台才可一键安装。旧清单不为 dsh 提供安装授权。
+
+在仓库根目录运行发现命令。它只核对 PyPI 平台包元数据和已有来源。只有专用、无签名密钥和个人账号的对应系统测试机才能执行第二条命令。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness audit --dsh --platform linux-x64 --output .local/harness/dsh/discovery.json
+uv run --frozen --project app/backend python -m scripts.harness audit --dsh --test --output .local/harness/dsh/tested.json
+```
+
+[审核程序](registry.py)从发行名和平台标记构造官方地址，核对官方和国内镜像的完整文件。只提取主程序和已知助手。核对实际 CLI 版本、ACP、隔离、两种接口回环问答、工具、重启与模拟版本切换。有跳过项或实际版本不匹配时保留原推荐。正式使用前还需人工核对[真实工具与平台验收](../../docs/技术验证/DeepSeekHarness接入验证.md)，单独记录实包安装和回退结果。
+
+审核端先确认报告与平台测试记录，再生成待核对文件。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness list --dsh
+uv run --frozen --project app/backend python -m scripts.harness draft --dsh --accept .local/harness/dsh/tested.json dsh --output .local/harness/dsh/review.json
+```
+
+仅对维护者逐次批准的文件沿用上文 `approve` 步骤。签发前只重新获取元数据和核验整包摘要。不得在签名机启动候选程序。续期、移除和停用也使用 `draft --dsh`。首份清单绑定原有格式 1 基线，后续使用格式 3 自身的签名与修订号。

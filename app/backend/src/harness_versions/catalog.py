@@ -1,6 +1,7 @@
 """One durable, rollback-resistant catalog per backend. No checks on startup."""
 
 import asyncio
+import platform as host_platform
 import secrets
 import time
 from collections.abc import Callable
@@ -45,11 +46,34 @@ async def fetch(url: str | None = None) -> bytes:
         return bytes(buf)
 
 
+def wheel_supported(platform: str):
+    if platform not in md.WHEEL_TAGS:
+        return False
+    if platform.startswith("linux"):
+        libc, version = host_platform.libc_ver()
+        return (
+            libc == "glibc"
+            and bool(version)
+            and md.program_version(version) >= md.program_version("2.28")
+        )
+    if platform.startswith("darwin"):
+        version = host_platform.mac_ver()[0]
+        return bool(version) and md.program_version(version) >= md.program_version("14")
+    return True
+
+
 class Catalog:
-    def __init__(self, data: Path, *, antigravity=False):
+    def __init__(self, data: Path, *, antigravity=False, dsh=False):
         self.nonce = secrets.token_hex(32)
         self.antigravity = antigravity
-        filename = "antigravity-state.json" if antigravity else "catalog-state.json"
+        self.dsh = dsh
+        filename = (
+            "dsh-state.json"
+            if dsh
+            else "antigravity-state.json"
+            if antigravity
+            else "catalog-state.json"
+        )
         self.path = data.absolute() / "harness-versions" / filename
         self.task: asyncio.Task | None = None
         self.notify: Callable[[], None] = lambda: None
@@ -64,17 +88,25 @@ class Catalog:
         try:
             self.app = md.application()
             self.root = bytes.fromhex(md.PUBLIC.read_text(encoding="ascii").strip())
-            embedded = md.ANTIGRAVITY if antigravity else md.EMBEDDED
-            if antigravity and not embedded.exists():
+            embedded = (
+                md.EMBEDDED.with_name("dsh.json")
+                if dsh
+                else md.ANTIGRAVITY
+                if antigravity
+                else md.EMBEDDED
+            )
+            if (antigravity or dsh) and not embedded.exists():
                 self.error = "VERSION_UNSUPPORTED"
                 return
-            base = md.verify(embedded.read_bytes(), self.root, antigravity=antigravity)
+            base = md.verify(
+                embedded.read_bytes(), self.root, antigravity=antigravity, dsh=dsh
+            )
             self.embedded = base.signed
             self.denied = base.signed.denied()
             # Keep identifying the pre-receipt installations even after the last
             # original release disappears from the recommendation list.
             original = md.EMBEDDED.with_name("legacy.json")
-            if not antigravity and original.is_file():
+            if not antigravity and not dsh and original.is_file():
                 self.original = md.verify(original.read_bytes(), self.root).signed
             self.record = Record(envelope=base)
             self._safe()
@@ -86,6 +118,7 @@ class Catalog:
                     md.canonical(record.envelope.model_dump()),
                     self.root,
                     antigravity=antigravity,
+                    dsh=dsh,
                 )
                 self.denied.update(saved.signed.denied())
                 # A newer app may carry a new baseline. Never erase a known revocation.
@@ -133,6 +166,8 @@ class Catalog:
         require(self.revision == revision, "VERSION_CHANGED")
 
     def match(self, harness: md.Harness) -> list[md.Release]:
+        if harness == "dsh" and not wheel_supported(self.platform):
+            return []
         if self.unavailable or not self.record:
             return []
         return [
@@ -181,8 +216,16 @@ class Catalog:
         assert self.record
         updated = self.record.model_copy()
         try:
-            raw = await fetch(md.ANTIGRAVITY_URL) if self.antigravity else await fetch()
-            incoming = md.verify(raw, self.root, antigravity=self.antigravity)
+            raw = (
+                await fetch(md.CATALOG_URL.removesuffix("catalog.json") + "dsh.json")
+                if self.dsh
+                else await fetch(md.ANTIGRAVITY_URL)
+                if self.antigravity
+                else await fetch()
+            )
+            incoming = md.verify(
+                raw, self.root, antigravity=self.antigravity, dsh=self.dsh
+            )
             now = int(time.time())
             require(incoming.current(now), "VERSION_EXPIRED", 503)
             incoming.successor(updated.envelope)

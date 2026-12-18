@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Columns2, Menu, PanelLeftOpen, Square } from 'lucide-vue-next';
+import { Columns2, Square } from 'lucide-vue-next';
+import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
 import BranchBreadcrumbs from './BranchBreadcrumbs.vue';
 import type { WorkspaceViewMode } from '@/stores/settings';
@@ -56,17 +57,11 @@ function toggleViewMode() {
     class="relative flex h-12 shrink-0 items-center gap-1 bg-[var(--bg-sidebar)]/70 px-1.5 sm:gap-2 sm:px-4
       after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-4 after:bg-linear-to-b after:from-[var(--bg-sidebar)]/70 after:via-[var(--bg-sidebar)]/25 after:to-transparent"
   >
-    <Button
+    <SidebarTrigger
       v-if="isMobile || isSidebarCollapsed"
-      variant="ghost"
-      size="icon"
-      :title="isMobile ? '打开导航菜单' : '展开侧栏'"
-      :aria-label="isMobile ? '打开导航菜单' : '展开侧栏'"
+      :mobile="isMobile"
       @click="emit('open-sidebar')"
-    >
-      <Menu v-if="isMobile" :size="20" :stroke-width="1.75" />
-      <PanelLeftOpen v-else :size="20" :stroke-width="1.75" />
-    </Button>
+    />
 
     <BranchBreadcrumbs
       :path="ancestorPath"

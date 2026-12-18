@@ -25,6 +25,10 @@ def entry(root: Path, component: md.Component, directory: str):
 
 
 def executable(folder: Path, component: md.Component):
+    if component == "dsh":
+        from .wheel import runtime
+
+        return folder / runtime(md.system())
     if component == "antigravity":
         return folder / ("agy.exe" if os.name == "nt" else "agy")
     if component == "opencode":
@@ -69,7 +73,7 @@ def identify(
     """An old location or a version string alone never proves ownership."""
     path = entry(root, component, directory)
     harness: md.Harness = (
-        component if component in ("opencode", "antigravity") else "codex"
+        component if component in ("opencode", "antigravity", "dsh") else "codex"
     )
     try:
         checksum = checked_digest(root, path)
@@ -80,7 +84,10 @@ def identify(
             # This proves an existing file was approved, never authorization to
             # download it. Current revocations and app support are checked separately.
             releases = md.verify(
-                proof.read_bytes(), catalog.root, antigravity=component == "antigravity"
+                proof.read_bytes(),
+                catalog.root,
+                antigravity=component == "antigravity",
+                dsh=component == "dsh",
             ).signed.releases
         else:
             releases = catalog.known(harness)
@@ -89,6 +96,11 @@ def identify(
                 continue
             package = release.components().get(component)
             if package and package.entry == checksum:
+                if package.wheel and any(
+                    checked_digest(root, path.parent / k) != v
+                    for k, v in package.wheel.helpers.items()
+                ):
+                    return None
                 return stored(directory, release, package)
     except (OSError, Fault, ValueError):
         pass

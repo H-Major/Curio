@@ -128,11 +128,12 @@ export const useRunStore = defineStore('run', () => {
       return;
     }
 
-    if (event.type === 'run.delta') {
+    if (event.type === 'run.delta' || event.type === 'run.replace') {
+      if (!isUnfinishedStatus(existing.visible_status)) return;
       const updated: RunSnapshot = {
         ...existing,
         seq: event.seq,
-        text: existing.text + event.delta,
+        text: event.type==='run.replace'?event.text:existing.text + event.delta,
         updated_at: new Date().toISOString(),
       };
       runsById.value[event.run_id] = updated;
@@ -304,12 +305,12 @@ export const useRunStore = defineStore('run', () => {
     }
 
     if (
-      event.type !== 'run.delta' &&
+      event.type !== 'run.delta' && event.type !== 'run.replace' &&
       event.type !== 'run.status' &&
       event.type !== 'approval.requested'
     )
       return;
-    // 任务事件（run.delta / run.status / approval.requested）
+    // 任务事件（run.delta / run.replace / run.status / approval.requested）
     if (knownDeletedBranchIds.value[event.branch_id]) return;
 
     if (syncingBranches.has(event.branch_id)) {

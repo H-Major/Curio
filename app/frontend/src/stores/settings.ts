@@ -1,3 +1,4 @@
+import type { DshCommand, DshVerify } from '@/types/dsh';
 import type { Program, VersionCommand } from '@/types/versions';
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
@@ -43,6 +44,16 @@ export function listLocalOpenCodeProviders() {
 // 认证命令含一次性凭据，在状态层直接发送，避免 Pinia action 记录参数。
 export function manageOpenCode(command: OpenCodeCommand) {
   return getApiClient().opencode(command);
+}
+
+export function manageDsh(command: DshCommand) {
+  return getApiClient().dsh(command);
+}
+export function previewDsh() {
+  return getApiClient().dshImports();
+}
+export function verifyDsh(data: DshVerify) {
+  return getApiClient().verifyDsh(data);
 }
 
 export function manageAntigravity(command: AntigravityCommand) {
@@ -339,7 +350,7 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   const availableHarnessIds = computed(() =>
     configuredHarnessIds.value.filter((id) => {
-      if (id === 'antigravity') return modelsFor(id).some(m => m.available);
+      if (id === 'antigravity' || id === 'dsh') return modelsFor(id).some(m => m.available);
       if (id !== 'opencode') return true;
       const { model, effort } = defaultsFor(id);
       const cap = modelsFor(id).find((m) => m.id === model);
@@ -752,6 +763,10 @@ export const useSettingsStore = defineStore('settings', () => {
   async function recheckConnection(id?: string): Promise<CapabilitiesResponse> {
     isCheckingConnection.value = true;
     try {
+      if (id==='dsh') {
+        if (localClient()) await manageDsh({ action: 'check' });
+        return await refreshCapabilities();
+      }
       if (id === 'antigravity') {
         if (localClient()) await manageAntigravity({ action: 'check' });
         return await refreshCapabilities();

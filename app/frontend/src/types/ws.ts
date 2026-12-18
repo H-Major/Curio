@@ -23,6 +23,14 @@ export interface WsSubscribedEvent {
   branch_ids: string[];
 }
 
+export interface WsRunReplaceEvent {
+  type: 'run.replace';
+  branch_id: string;
+  run_id: string;
+  seq: number;
+  text: string;
+}
+
 export interface WsRunDeltaEvent {
   type: 'run.delta';
   branch_id: string;
@@ -70,16 +78,22 @@ export interface WsUsageUpdatedEvent {
   quota: QuotaUsage;
 }
 
-export type WsTaskEvent = WsRunDeltaEvent | WsRunStatusEvent | WsApprovalRequestedEvent;
+export type WsTaskEvent =
+  WsRunDeltaEvent | WsRunReplaceEvent | WsRunStatusEvent | WsApprovalRequestedEvent;
 
 export interface WsCatalogChangedEvent {
-  type:'catalog.changed'
-  library_id:string
-  catalog_revision:number
-  project_ids:string[]
-  tree_ids:string[]
+  type: 'catalog.changed';
+  library_id: string;
+  catalog_revision: number;
+  project_ids: string[];
+  tree_ids: string[];
 }
-export type WsServerEvent = { type: 'capabilities.changed' } | WsCatalogChangedEvent |
-  WsSubscribedEvent | WsTaskEvent | WsTreeChangedEvent | WsUsageUpdatedEvent;
+export type WsServerEvent =
+  | { type: 'capabilities.changed' }
+  | WsCatalogChangedEvent
+  | WsSubscribedEvent
+  | WsTaskEvent
+  | WsTreeChangedEvent
+  | WsUsageUpdatedEvent;
 
 export type WsConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';

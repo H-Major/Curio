@@ -639,6 +639,7 @@ class ModelCapability(Contract):
     id: str
     label: str
     search_available: bool | None = None
+    read_search_available: bool | None = None
     supports_effort: bool
     efforts: list[EffortOption]
     effort_source: Literal["imported", "native", "fallback", "manual"] | None = None
@@ -759,6 +760,14 @@ class WsRunDeltaEvent(Contract):
     delta: str
 
 
+class WsRunReplaceEvent(Contract):
+    type: Literal["run.replace"]
+    branch_id: str
+    run_id: str
+    seq: int
+    text: str
+
+
 class WsRunStatusEvent(Contract):
     tool_activity: Literal["search", "attachment"] | None = None
     compression: Compression | None = None
@@ -817,6 +826,7 @@ server_events = TypeAdapter(
     Annotated[
         WsSubscribedEvent
         | WsRunDeltaEvent
+        | WsRunReplaceEvent
         | WsRunStatusEvent
         | WsApprovalRequestedEvent
         | WsTreeChangedEvent

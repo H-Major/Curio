@@ -44,23 +44,23 @@ def prepare(
     now: int,
     *,
     antigravity=False,
+    dsh=False,
 ):
     check(0 <= now - issued <= DAY, "审核文件超过 24 小时或时间异常，请重新生成")
     old = base.signed
-    check(
-        all((t.harness == "antigravity") == antigravity for t in tested),
-        "请分别审核 Antigravity 和其他程序",
-    )
-    check(
-        all((r.component == "antigravity") == antigravity for r in revoke),
-        "停用项与清单不匹配",
-    )
-    if antigravity and old.format == 1:
-        check(tested and not withdraw, "首次签发需要已测试的 Antigravity 版本")
-        old = old.model_copy(
-            update={"format": 2, "releases": [], "revoked": [], "revision": 0}
+    check(not (dsh and antigravity), "请分开审核独立清单")
+    version = 3 if dsh else 2 if antigravity else 1
+    for component in [*(t.harness for t in tested), *(r.component for r in revoke)]:
+        check(
+            (component == "antigravity") == antigravity and (component == "dsh") == dsh,
+            "版本和清单不匹配",
         )
-    check(old.format == (2 if antigravity else 1), "清单类别不匹配")
+    if version != 1 and old.format == 1:
+        check(tested and not withdraw, "首次签发需要已测试的程序版本")
+        old = old.model_copy(
+            update={"format": version, "releases": [], "revoked": [], "revision": 0}
+        )
+    check(old.format == version, "清单类别不匹配")
     removed = set(withdraw)
     check(
         len(removed) == len(withdraw)
@@ -118,6 +118,7 @@ def draft(
     renew: bool,
     *,
     antigravity=False,
+    dsh=False,
 ):
     check(reports or revoke or withdraw or renew, "请明确选择要审核的变更或续期")
     now = int(time.time())
@@ -130,13 +131,14 @@ def draft(
         for k, v, r in revoke
     ]
     review = prepare(
-        baseline(antigravity),
+        baseline(antigravity, dsh),
         tested,
         withdraw,
         denials,
         now,
         now,
         antigravity=antigravity,
+        dsh=dsh,
     )
     raw = (review.model_dump_json(indent=2) + "\n").encode()
     check(len(raw) <= md.MAX_SIZE, "审核文件过大，请分批")
@@ -230,6 +232,7 @@ def review(raw: bytes, expected: str, base: md.Envelope):
         proposal.signed.issued,
         int(time.time()),
         antigravity=proposal.signed.format == 2,
+        dsh=proposal.signed.format == 3,
     )
     check(proposal == validated, "清单、测试或当前基线已变化，必须重新审核")
     return proposal
@@ -239,15 +242,16 @@ async def approve(path: Path, expected: str, folder: Path):
     check(not os.environ.get("GITHUB_ACTIONS"), "测试任务不得签名")
     raw = path.read_bytes()
     check(hashlib.sha256(raw).hexdigest() == expected, "审核文件摘要不一致")
-    agy = Proposal.model_validate(md.strict_json(raw)).signed.format == 2
-    base = baseline(agy)
+    version = Proposal.model_validate(md.strict_json(raw)).signed.format
+    agy, dsh = version == 2, version == 3
+    base = baseline(agy, dsh)
     proposed = review(raw, expected, base)
     tested = [
         t.report.get(t.harness, base, int(time.time())) for t in proposed.approved_tests
     ]
     await registry.confirm(tested)
     # Re-read after possible long downloads. No binary execution or archive extraction.
-    review(path.read_bytes(), expected, baseline(agy))
+    review(path.read_bytes(), expected, baseline(agy, dsh))
     secure(folder)
     auth = Authorization.model_validate(
         md.strict_json((folder / "authorization.json").read_bytes())
@@ -261,9 +265,9 @@ async def approve(path: Path, expected: str, folder: Path):
     )
     raw = (result.model_dump_json(indent=2) + "\n").encode()
     checked = md.verify(
-        raw, bytes.fromhex(md.PUBLIC.read_text().strip()), antigravity=agy
+        raw, bytes.fromhex(md.PUBLIC.read_text().strip()), antigravity=agy, dsh=dsh
     )
-    if agy and base.signed.format == 1:
+    if (agy or dsh) and base.signed.format == 1:
         check(
             checked.signed.revision == 1
             and checked.signer.generation >= base.signer.generation
@@ -275,8 +279,11 @@ async def approve(path: Path, expected: str, folder: Path):
         )
     else:
         checked.successor(base)
-    check(result.current(int(time.time())) and baseline(agy) == base, "请刷新审核文件")
-    if not agy and base.signed.revision == 1:
+    check(
+        result.current(int(time.time())) and baseline(agy, dsh) == base,
+        "请刷新审核文件",
+    )
+    if not agy and not dsh and base.signed.revision == 1:
         original = md.EMBEDDED.with_name("legacy.json")
         if original.exists():
             check(
@@ -288,5 +295,12 @@ async def approve(path: Path, expected: str, folder: Path):
             )
         else:
             replace(original, md.EMBEDDED.read_bytes())
-    replace(md.ANTIGRAVITY if agy else md.EMBEDDED, raw)
+    replace(
+        md.EMBEDDED.with_name("dsh.json")
+        if dsh
+        else md.ANTIGRAVITY
+        if agy
+        else md.EMBEDDED,
+        raw,
+    )
     print("本地签名清单已生成。修订号", signed.revision)

@@ -32,7 +32,11 @@ def check(ok, message: str):
         raise ValueError(message)
 
 
-def baseline(antigravity=False):
+def baseline(antigravity=False, dsh=False):
+    if dsh and (path := md.EMBEDDED.with_name("dsh.json")).exists():
+        return md.verify(
+            path.read_bytes(), bytes.fromhex(md.PUBLIC.read_text().strip()), dsh=True
+        )
     # Until the first Antigravity review, bind reports to the verified v1
     # baseline. No v1 releases or denials may be imported into the v2 list.
     use_v2 = antigravity and md.ANTIGRAVITY.exists()
@@ -72,7 +76,9 @@ def reason(exc: Exception):
 class Result(Contract):
     harness: md.Harness
     state: State = "pending"
-    versions: dict[md.Component, md.Version] = Field(default_factory=dict)
+    versions: dict[md.Component, md.Version | md.DshVersion] = Field(
+        default_factory=dict
+    )
     release: md.Release | None = None
     evidence: dict[Evidence, str] = Field(default_factory=dict)
     error: str | None = None
@@ -100,13 +106,12 @@ class Result(Contract):
             "组件和报告不一致",
         )
         old = current(base, platform, self.harness)
-        if self.harness == "antigravity" and not old:
+        if self.harness in ("antigravity", "dsh") and not old:
             check(
                 release.app_from == md.application()
                 and release.app_until == "1.0.0"
                 and release.data_format == 1
-                and ("antigravity", release.program.version)
-                not in base.signed.denied(),
+                and (self.harness, release.program.version) not in base.signed.denied(),
                 "首次推荐范围或版本无效",
             )
             return release
@@ -126,7 +131,8 @@ class Result(Contract):
             previous = old.components()[key]
             check((key, package.version) not in base.signed.denied(), "包含已停用版本")
             check(
-                md.semver(package.version) >= md.semver(previous.version),
+                md.program_version(package.version)
+                >= md.program_version(previous.version),
                 "不能自动降级",
             )
             if package.version == previous.version:
@@ -166,12 +172,16 @@ class Report(Contract):
         path.write_text(self.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
 
-def summarize(folder: Path, output: Path, *, antigravity=False):
-    base = baseline(antigravity)
+def summarize(folder: Path, output: Path, *, antigravity=False, dsh=False):
+    base = baseline(antigravity, dsh)
     now = int(time.time())
     days = (base.signed.expires - now) // 86400
     lines = [
-        "## Antigravity 版本核对" if antigravity else "## Harness 版本核对",
+        "## DeepSeek Harness 版本核对"
+        if dsh
+        else "## Antigravity 版本核对"
+        if antigravity
+        else "## Harness 版本核对",
         "",
         f"当前清单 {base.signed.revision}，剩余 {days} 天。"
         + ("**需要审核续期。**" if days <= 30 else ""),
@@ -185,7 +195,9 @@ def summarize(folder: Path, output: Path, *, antigravity=False):
     failed = False
     duplicate = set()
     for path in folder.rglob("*.json"):
-        if not antigravity and "antigravity" in path.relative_to(folder).parts[:-1]:
+        if (
+            not antigravity and "antigravity" in path.relative_to(folder).parts[:-1]
+        ) or (not dsh and "dsh" in path.relative_to(folder).parts[:-1]):
             continue
         try:
             report = Report.read(path)
@@ -206,7 +218,7 @@ def summarize(folder: Path, output: Path, *, antigravity=False):
     for platform in PLATFORMS:
         entry = reports.get(platform)
         missing = sum(v != "ok" for v in entry.sources.values()) if entry else None
-        for h in ("antigravity",) if antigravity else HARNESSES:
+        for h in ("dsh",) if dsh else ("antigravity",) if antigravity else HARNESSES:
             item = (
                 next((r for r in entry.results if r.harness == h), None)
                 if entry

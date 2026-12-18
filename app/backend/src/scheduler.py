@@ -147,6 +147,16 @@ class Scheduler:
         r["partial_text"] += text
         self.emit(dict(type="run.delta", delta=text, **self.tick(r)))
 
+    def replace_text(self, r, text):
+        if (
+            r["status"] != "running"
+            or r["id"] not in self.runs
+            or r["partial_text"] == text
+        ):
+            return
+        r["partial_text"] = text
+        self.emit(dict(type="run.replace", text=text, **self.tick(r)))
+
     async def approve(self, r):
         i, b = r["id"], r["branch_id"]
         if (
@@ -369,7 +379,7 @@ class Scheduler:
                 model = config["model"]
                 async with self.limits[service.harness_id]:
                     effort = summary_effort(service, config)
-                    if service.harness_id != "opencode":
+                    if service.harness_id not in ("opencode", "dsh"):
                         require(
                             service.caps["connection_status"] == "connected"
                             and service.caps["auth_status"] == "authenticated",
@@ -733,6 +743,11 @@ class Scheduler:
                 lambda: self.approve(r),
                 images=images,
                 activity=activity,
+                **(
+                    {"replace": lambda text: self.replace_text(r, text)}
+                    if provider.harness_id == "dsh"
+                    else {}
+                ),
             )
         except Fault as exc:
             if (

@@ -7,12 +7,13 @@ import { manageVersions } from '@/stores/settings';
 import { names, parts, size, versionMessages } from '@/lib/versions';
 import type { Program, VersionAction, VersionSnapshot } from '@/types/versions';
 import type { CodexState } from '@/types/codex';
+import type { DshState } from '@/types/dsh';
 import type { AntigravityState } from '@/types/antigravity';
 import type { OpenCodeState } from '@/types/opencode';
 
 const props = defineProps<{
   harness: Program;
-  state: CodexState | OpenCodeState | AntigravityState;
+  state: CodexState | OpenCodeState | AntigravityState | DshState;
   installing: boolean;
   disabled: boolean;
   controls?: HTMLElement;
@@ -31,6 +32,8 @@ const revoked = computed(() => current.value.some((v) => v?.revoked));
 const managed = computed(() => current.value.some((v) => v?.managed));
 const external = computed(() => {
   const c = info.value?.current;
+  if (c?.dsh && !c.dsh.managed)
+    return c.dsh.source === 'desktop' ? 'DeepSeek Harness 桌面端' : 'dsh CLI';
   if (c?.antigravity && !c.antigravity.managed) return 'Antigravity CLI';
   if (c?.opencode && !c.opencode.managed) return 'OpenCode';
   if (c?.cli && !c.cli.managed) return 'Codex';
@@ -38,7 +41,9 @@ const external = computed(() => {
 });
 const missing = computed(() =>
   'versions' in props.state
-    ? !props.state.program && !props.state.candidates.length && !revoked.value
+    ? !props.state.program &&
+      !props.state.candidates.some((c) => c.source !== 'desktop') &&
+      !revoked.value
     : 'program' in props.state
       ? props.state.installable || props.state.adapter.status !== 'ready'
       : ['OPENCODE_MISSING', 'OPENCODE_VERSION'].includes(props.state.error || ''),
@@ -86,13 +91,13 @@ async function check(trigger: 'open' | 'manual') {
       accept(next);
       const recommended =
         'versions' in props.state
-          ? next.recommended.antigravity
+          ? next.recommended[props.harness === 'dsh' ? 'dsh' : 'antigravity']
           : 'program' in props.state
             ? next.recommended.cli
             : next.recommended.opencode;
       const initial =
         'versions' in props.state
-          ? props.state.versions.recommended.antigravity
+          ? props.state.versions.recommended[props.harness === 'dsh' ? 'dsh' : 'antigravity']
           : 'program' in props.state
             ? props.state.cli_version
             : props.state.install_version;
@@ -206,7 +211,7 @@ onBeforeUnmount(leave);
       <p v-if="info.check_error && !message" role="status" class="text-[var(--status-warning)]">
         暂时无法检查更新。{{
           info.check_error === 'VERSION_NETWORK'
-            ? harness === 'antigravity' && !info.unavailable
+            ? (harness === 'antigravity' || harness === 'dsh') && !info.unavailable
               ? '仍可使用本机已验证的版本信息。'
               : '请稍后重试。'
             : versionMessages[info.check_error]
@@ -216,7 +221,10 @@ onBeforeUnmount(leave);
         v-if="
           info.unavailable &&
           info.unavailable !== info.check_error &&
-          !(harness === 'antigravity' && info.unavailable === 'VERSION_UNSUPPORTED')
+          !(
+            (harness === 'antigravity' || harness === 'dsh') &&
+            info.unavailable === 'VERSION_UNSUPPORTED'
+          )
         "
         role="alert"
         class="text-[var(--status-warning)]"
@@ -229,8 +237,11 @@ onBeforeUnmount(leave);
           {{ info.rollback ? '可换回上一个版本。' : '请更新或指定其他可用程序。' }}
         </p>
       </template>
-      <p v-if="info.current.opencode?.source === 'desktop'" class="text-[var(--text-secondary)]">
-        内置程序随 OpenCode 桌面端更新。
+      <p
+        v-if="info.current.opencode?.source === 'desktop' || info.current.dsh?.source === 'desktop'"
+        class="text-[var(--text-secondary)]"
+      >
+        内置程序随 {{ harness === 'dsh' ? 'DeepSeek Harness' : 'OpenCode' }} 桌面端更新。
       </p>
       <p v-else-if="external" class="text-[var(--text-secondary)]">
         {{ external }} 由你自行安装，请通过原渠道更新。
@@ -245,7 +256,7 @@ onBeforeUnmount(leave);
         >
       </p>
       <p v-if="missing && !info.unavailable && !installing" class="text-[var(--text-secondary)]">
-        <template v-if="info.recommended.antigravity"
+        <template v-if="info.recommended.antigravity || info.recommended.dsh"
           >推荐版 {{ names(info.recommended) }}。</template
         >
         <template v-if="'desktop_candidate' in state && state.desktop_candidate"

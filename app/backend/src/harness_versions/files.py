@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from codex_programs.paths import local_path
-from db import require
+from db import Fault, require
 from private_files import is_link
 
 from .metadata import Component, Package
@@ -50,6 +50,20 @@ class Artifact:
 
     def url(self, source: str):
         version = self.package.version
+        if self.target == "dsh" or self.package.origin == "pypi":
+            wheel = self.package.wheel
+            if (
+                not wheel
+                or self.target != "dsh"
+                or (source != "official" and not self.package.mirror)
+            ):
+                raise Fault("INSTALL_INTEGRITY", 503)
+            root = (
+                "https://files.pythonhosted.org"
+                if source == "official"
+                else "https://mirrors.aliyun.com/pypi"
+            )
+            return f"{root}/packages/{wheel.location}/{wheel.filename}"
         if self.package.origin == "google" or self.target == "antigravity":
             require(
                 self.target == "antigravity"

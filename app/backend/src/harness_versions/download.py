@@ -45,7 +45,11 @@ async def request(
     asset: httpx.URL | None = None,
 ):
     url = asset or httpx.URL(item.url(route))
-    hosts = HOSTS[route if item.package.origin == "npm" else item.package.origin]
+    hosts = (
+        ({"files.pythonhosted.org"} if route == "official" else {"mirrors.aliyun.com"})
+        if item.package.origin == "pypi"
+        else HOSTS[route if item.package.origin == "npm" else item.package.origin]
+    )
     headers = {"Accept-Encoding": "identity"}
     if start or end != item.size - 1:
         headers["Range"] = f"bytes={start}-{end}"

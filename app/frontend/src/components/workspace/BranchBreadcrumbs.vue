@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ChevronRight, GitBranch, MoreHorizontal } from 'lucide-vue-next';
+import { sidebarPreviewKey } from '@/composables/useSidebarPreview';
 import type { BranchNodeSummary } from '@/types/api';
 
 const props = defineProps<{
@@ -12,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [branchId: string] }>();
 
 const currentId = computed(() => (props.composingChild ? null : props.path.at(-1)?.id));
+const sidebarPreview = inject(sidebarPreviewKey, null);
 // 窄屏首问页只保留根节点和「新建分支」，其余祖先收入省略号菜单。
 const folded = computed(() => {
   if (props.isMobile && props.composingChild) {
@@ -33,6 +35,19 @@ const items = computed(() =>
   parent.value ? (props.childrenMap[parent.value.id] ?? []) : folded.value,
 );
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
+let hoveredTab: EventTarget | null = null;
+
+// 浮层移开时，下方的按钮也会收到 mouseenter。只在鼠标实际移入时打开一次。
+function hoverTab(event: MouseEvent, id: string) {
+  if (event.buttons || hoveredTab === event.currentTarget) return;
+  hoveredTab = event.currentTarget;
+  void open(event, id);
+}
+
+function leaveTab() {
+  hoveredTab = null;
+  scheduleClose();
+}
 
 function keepOpen() {
   clearTimeout(closeTimer);
@@ -96,6 +111,11 @@ function onEscape(event: KeyboardEvent) {
 }
 
 watch([currentId, () => props.path.at(-1)?.id], close);
+if (sidebarPreview) {
+  watch(sidebarPreview.visible, (visible) => {
+    if (visible) close();
+  });
+}
 watch(
   () => !!menu.value,
   (open, _, onCleanup) => {
@@ -143,8 +163,8 @@ onBeforeUnmount(keepOpen);
             ? 'max-w-[240px] font-semibold text-[var(--text-primary)]'
             : 'max-w-[160px] text-[var(--text-secondary)]',
         ]"
-        @mouseenter="node && open($event, node.id)"
-        @mouseleave="scheduleClose"
+        @mousemove="node && hoverTab($event, node.id)"
+        @mouseleave="leaveTab"
         @keydown.down.prevent="open($event, node?.id ?? null, true)"
         @click="activate($event, node)"
       >

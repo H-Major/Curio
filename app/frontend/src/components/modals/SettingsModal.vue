@@ -77,17 +77,19 @@ const navItems = [
 
 const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
 const SecuritySettings = defineAsyncComponent(() => import('./SecuritySettings.vue'));
+const DshSettings=defineAsyncComponent(()=>import('./dsh/DshSettings.vue'));
 const AntigravitySettings = defineAsyncComponent(() => import('./antigravity/AntigravitySettings.vue'));
 const codexPages = { connection: '连接', models: '模型' } as const;
 type HarnessPage = keyof typeof codexPages | OpenCodePage;
 const harnessPage = ref<HarnessPage>('connection');
-const expanded = reactive({ harness: true, codex: true, opencode: true, antigravity: true });
+const expanded = reactive({ harness: true, codex: true, opencode: true, antigravity: true, dsh:true });
 const harnessTabs = computed(() => [
   { id: 'codex' as const, label: 'Codex', pages: codexPages },
   { id: 'opencode' as const, label: 'OpenCode', pages: openCodePages },
   { id: 'antigravity' as const, label: 'Antigravity', pages: codexPages },
+  {id:'dsh' as const,label:'DeepSeek Harness',pages:codexPages},
   ...settingsStore.configuredHarnessIds
-    .filter((id) => id !== settingsStore.activeHarnessId && id !== 'opencode' && id !== 'antigravity')
+    .filter((id) => id !== settingsStore.activeHarnessId && id !== 'opencode' && id !== 'antigravity' && id !== 'dsh')
     .map((id) => ({
       id: `provider-${id}` as const,
       label: id,
@@ -172,7 +174,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
-      expanded.harness = expanded.codex = expanded.opencode = expanded.antigravity = true;
+      expanded.harness = expanded.codex = expanded.opencode = expanded.antigravity = expanded.dsh = true;
       if (props.startArchived) activeTab.value = 'archive';
       else if (props.connectionTarget) selectPage(props.connectionTarget, 'connection');
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
@@ -743,6 +745,9 @@ async function handleConfirmRestore() {
           >
             前往 Antigravity 设置，管理连接和模型
           </button>
+          <button type="button" class="block text-left text-xs text-[var(--accent-primary)] hover:underline" @click="selectPage('dsh', settingsStore.harness('dsh')?.models.length ? 'models' : 'connection')">
+            前往 DeepSeek Harness 设置，管理连接和模型
+          </button>
           <AuxiliaryModelSettings />
           <BranchSummarySettings />
           <Separator />
@@ -845,6 +850,7 @@ async function handleConfirmRestore() {
             :page="harnessPage"
             @navigate="selectPage('opencode', $event)"
           />
+          <DshSettings v-else-if="activeTab==='dsh'" :page="harnessPage==='models'?'models':'connection'" @navigate="selectPage('dsh',$event)" />
           <AntigravitySettings
             v-else-if="activeTab === 'antigravity'"
             :page="harnessPage === 'models' ? 'models' : 'connection'"
@@ -892,8 +898,8 @@ async function handleConfirmRestore() {
 
           <Alert variant="warning" class="text-xs">
             <span>
-              局域网访问{{ settingsStore.globalSettings.lan_access_enabled ? '已开启' : '已关闭' }}。开启且系统沙箱可用时，其他设备可免密码调用所有已启用的 Antigravity 连接，包括新添加的连接，会消耗 Google 账号额度或产生 Gemini API 费用。<br />
-              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有对话树。Codex 登录与退出、OpenCode 和 Antigravity 连接管理仅限本机。OpenCode 每条连接还需单独允许局域网使用，包括免费模型。关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
+              局域网访问{{ settingsStore.globalSettings.lan_access_enabled ? '已开启' : '已关闭' }}。开启且系统沙箱可用时，其他设备可免密码调用所有已启用的 Antigravity 和 DeepSeek Harness 连接，包括后续新增的连接和自定义服务，可能消耗账号额度或产生 API 费用。<br />
+              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有对话树。Codex 登录与退出、OpenCode、Antigravity 和 DeepSeek Harness 连接管理仅限本机。OpenCode 每条连接还需单独允许局域网使用，包括免费模型。关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
             </span>
           </Alert>
 

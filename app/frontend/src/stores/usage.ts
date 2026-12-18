@@ -54,7 +54,7 @@ export const useUsageStore = defineStore('usage', () => {
   let allowedConnections: Set<string> | null = null;
   function allowed(pool: string) {
     return (
-      (!pool.startsWith('opencode:') && !pool.startsWith('antigravity:')) ||
+      (!pool.startsWith('opencode:') && !pool.startsWith('antigravity:') && !pool.startsWith('dsh:')) ||
       !allowedConnections ||
       allowedConnections.has(pool.split(':', 2).join(':'))
     );

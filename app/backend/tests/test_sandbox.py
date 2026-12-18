@@ -44,6 +44,7 @@ def test_local_only_strict_atomic_preferences(tmp_path, host, monkeypatch):
         assert [x["harness_id"] for x in state["harnesses"]] == [
             "opencode",
             "antigravity",
+            "dsh",
             "codex",
         ]
         assert not (tmp_path / "sandbox.json").exists()

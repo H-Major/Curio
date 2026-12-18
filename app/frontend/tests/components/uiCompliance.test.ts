@@ -377,7 +377,10 @@ describe('UI design spec self-check compliance', () => {
         canOpenPanorama: true,
       },
     });
-    await wrapper.get('[data-testid="breadcrumb-root"]').trigger('mouseenter');
+    const tab = wrapper.get('[data-testid="breadcrumb-root"]');
+    await tab.trigger('mouseenter');
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false);
+    await tab.trigger('mousemove');
     const item = wrapper.get('[role="menuitem"][aria-current="page"]');
     expect(item.classes()).toContain('bg-[var(--bg-subtle)]');
     expect(item.get('.curio-status-pulse').classes()).toContain('bg-[var(--text-secondary)]');
@@ -684,21 +687,21 @@ it('悬停路径节点仅列出其直接分支，当前分支和祖先均可跳�
   const menu = '[data-testid="child-branches-popover"]';
   const parentTab = wrapper.get('[data-testid="breadcrumb-parent"]');
   const currentTab = wrapper.get('nav [aria-current="page"]');
-  await parentTab.trigger('mouseenter');
+  await parentTab.trigger('mousemove');
   expect(wrapper.get(menu).findAll('[role="menuitem"]').map((item) => item.text())).toEqual([
     current.title,
     sibling.title,
   ]);
   expect(wrapper.get(menu).get('[aria-current="page"]').text()).toBe(current.title);
   await parentTab.trigger('mouseleave');
-  await currentTab.trigger('mouseenter');
+  await currentTab.trigger('mousemove');
   expect(wrapper.findAll(menu)).toHaveLength(1);
   expect(wrapper.get(menu).findAll('[role="menuitem"]')).toHaveLength(1);
   await currentTab.trigger('mouseleave');
   await wrapper.get(menu).trigger('mouseenter');
   await wrapper.get('[data-testid="child-branch-item-child"]').trigger('click');
   expect(wrapper.find(menu).exists()).toBe(false);
-  await parentTab.trigger('mouseenter');
+  await parentTab.trigger('mousemove');
   await wrapper.get('[data-testid="child-branch-item-sibling"]').trigger('click');
   await parentTab.trigger('click');
   expect(wrapper.emitted('select-branch')).toEqual([[child.id], [sibling.id], [parent.id]]);

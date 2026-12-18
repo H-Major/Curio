@@ -45,6 +45,8 @@ export const GO_WARNING = '超限后可能扣工作区余额，由 Console 的 U
 export const FREE_WARNING = '额度有限，部分免费模型可能留存数据或用于改进。避免提交敏感资料。';
 
 export const sourceNames: Record<NonNullable<ModelCapability['source']>, string> = {
+  account: 'DeepSeek 账号',
+  api_key: 'DeepSeek API Key',
   google: 'Google',
   gemini_key: 'Gemini API Key',
   free: '免费',
@@ -65,6 +67,8 @@ export function sourceLabel(model: ModelCapability) {
 }
 
 export function billingLabel(model: ModelCapability) {
+  if (model.source === 'account') return 'DeepSeek 账号额度';
+  if (model.source === 'api_key') return 'DeepSeek API 单独计费';
   if (model.source === 'google') return 'Google 账号额度';
   if (model.source === 'gemini_key') return 'Gemini API 单独计费';
   if (model.billing === 'unknown') return '费用待核实';
@@ -81,6 +85,7 @@ export function modelDetails(model: ModelCapability) {
 
 // 旧记录保留精确标识。失去连接后仍显示原始服务和模型，避免展示内部连接版本号。
 export function historicalModel(id: string) {
+  if (id.startsWith('dsh-')) return 'DeepSeek Harness（原连接或模型不可用）';
   if (id.startsWith('agy:')) return 'Antigravity（原连接或模型不可用）';
   const match = /^oc:[^:]+:(free|go|zen|provider|custom):[^:]+:(.+)$/.exec(id);
   return match ? match[2] + '（' + sourceNames[match[1] as OpenCodeSource] + '）' : id;

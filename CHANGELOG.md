@@ -6,6 +6,13 @@
 
 ## [未发布]
 
+## [0.2.9] - 2026-12-18
+
+### 新增
+
+- 开发版支持接入已安装的 DeepSeek Harness（`dsh`）。可在设置中确认复用本机程序、配置连接并选择模型。安装需按官方指引，真实账号及同轮附件读取和联网搜索仍待验收。
+- 桌面侧栏收起后可悬停展开，移出后自动收起，点击可固定。临时展开时正文和输入框位置保持稳定。
+
 ## [0.2.8] - 2026-12-18
 
 ### 新增
@@ -190,7 +197,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.8-antigravity-and-composer...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.9-deepseek-and-sidebar...main
+[0.2.9]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.8-antigravity-and-composer...dev-v0.2.9-deepseek-and-sidebar
 [0.2.8]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.7-context-and-tools...dev-v0.2.8-antigravity-and-composer
 [0.2.7]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.6-answer-branches...dev-v0.2.7-context-and-tools
 [0.2.6]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.5-opencode-integration...dev-v0.2.6-answer-branches

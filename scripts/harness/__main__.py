@@ -49,7 +49,11 @@ def main():
     rotate = commands.add_parser("rotate", help="离线轮换签名密钥，不修改清单")
     rotate.add_argument("--keys", required=True, type=Path)
     for cmd in (probe, summary, listing, draft):
-        cmd.add_argument(
+        family = cmd.add_mutually_exclusive_group()
+        family.add_argument(
+            "--dsh", action="store_true", help="仅处理独立的 DeepSeek Harness 清单"
+        )
+        family.add_argument(
             "--antigravity", action="store_true", help="仅处理独立的 Antigravity 清单"
         )
     options = parser.parse_args()
@@ -63,18 +67,26 @@ def main():
                 options.platform,
                 options.cache,
                 antigravity=options.antigravity,
+                dsh=options.dsh,
             )
         )
         return int(any(item.state == "failed" for item in report.results))
     if options.action == "summary":
         return int(
             reports.summarize(
-                options.reports, options.output, antigravity=options.antigravity
+                options.reports,
+                options.output,
+                antigravity=options.antigravity,
+                dsh=options.dsh,
             )
         )
     if options.action == "list":
-        for release in reports.baseline(options.antigravity).signed.releases:
-            if (release.harness == "antigravity") != options.antigravity:
+        for release in reports.baseline(
+            options.antigravity, options.dsh
+        ).signed.releases:
+            if (release.harness == "antigravity") != options.antigravity or (
+                release.harness == "dsh"
+            ) != options.dsh:
                 continue
             print(
                 md.digest(release.model_dump()),
@@ -93,6 +105,7 @@ def main():
             options.revoke,
             options.renew,
             antigravity=options.antigravity,
+            dsh=options.dsh,
         )
     elif options.action == "rotate":
         approval.rotate(options.keys)

@@ -1,4 +1,5 @@
 import type { AntigravityCommand, AntigravityState, AntigravityTest, GooglePreview } from '@/types/antigravity';
+import type { DshCommand,DshState,DshImport,DshVerify } from '@/types/dsh';
 import type { Program, VersionCommand, VersionSnapshot } from '@/types/versions';
 import type { LocalOpenCodeProvider, OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 import type { CodexCommand, CodexState } from '@/types/codex';
@@ -81,6 +82,9 @@ export interface LoginStatus {
 
 export interface CurioApiClient {
   versions(harness: Program, command: VersionCommand): Promise<VersionSnapshot>;
+  dsh(command:DshCommand):Promise<DshState>;
+  dshImports():Promise<{items:DshImport[]}>;
+  verifyDsh(data:DshVerify):Promise<{text:boolean;read:boolean;search:boolean;read_search:boolean}>;
   antigravity(command: AntigravityCommand): Promise<AntigravityState>;
   previewGoogle(): Promise<{ candidate: GooglePreview | null }>;
   verifyAntigravity(data: AntigravityTest): Promise<{ read: boolean; search: boolean }>;
@@ -456,6 +460,26 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout: 20_000 }));
   }
 
+  dsh(cmd:DshCommand):Promise<DshState> {
+    const base='/connection/dsh'
+    const options={timeout:180000}
+    if(cmd.action==='status') return this.request(()=>this.http.get(base,options))
+    if(cmd.action==='cancel') return this.request(()=>this.http.delete(base+'/login',{...options,data:cmd.data}))
+    if(cmd.action==='edit'||cmd.action==='disconnect'){
+      const path=base+'/connections/'+encodeURIComponent(cmd.id)
+      if(cmd.action==='disconnect')return this.request(()=>this.http.delete(path,options))
+      return this.request(()=>this.http.patch(path,cmd.data,options))
+    }
+    const path=base+'/'+cmd.action
+    if(cmd.action==='program'||cmd.action==='download-source')return this.request(()=>this.http.patch(path,cmd.data,options))
+    return this.request(()=>this.http.post(path,'data' in cmd?cmd.data:{},options))
+  }
+  dshImports():Promise<{items:DshImport[]}> {
+    return this.request(()=>this.http.post('/connection/dsh/imports/preview',{},{timeout:60000}))
+  }
+  verifyDsh(data:DshVerify):Promise<{text:boolean;read:boolean;search:boolean;read_search:boolean}> {
+    return this.request(()=>this.http.post('/connection/dsh/models/verify',data,{timeout:190000}))
+  }
   antigravity(cmd: AntigravityCommand): Promise<AntigravityState> {
     const base = '/connection/antigravity';
     const options = { timeout: 180_000 };

@@ -210,7 +210,7 @@ def admit(d, scheduler, op, i, data, key):
         422,
     )
     provider = scheduler.resolve(owner if selected is None else selected)
-    if provider.harness_id not in ("opencode", "antigravity"):
+    if provider.harness_id not in ("opencode", "antigravity", "dsh"):
         require(prefs["first_use_confirmed"], "MODEL_UNAVAILABLE", 503)
     default = defaults(provider, prefs, scheduler.provider)
     if provider.harness_id == owner and node["next_model"]:
@@ -267,7 +267,7 @@ def admit(d, scheduler, op, i, data, key):
         "title": title,
         "summary": None,
     }
-    if provider.harness_id == "antigravity":
+    if provider.harness_id in ("antigravity", "dsh"):
         # The opaque model ID also binds retries to this non-reusable identity.
         execution["connection_id"] = provider.resolve(combo[0])[0].id
     d.insert(
@@ -400,6 +400,12 @@ def admit(d, scheduler, op, i, data, key):
     require(q)
     _, materials = drafts.compute_materials(d, b, version_id=q)
     check_materials(provider, combo[0], materials)
+    if materials and combo[2] and provider.harness_id == "dsh":
+        require(
+            provider.resolve(combo[0])[1].get("read_search_available"),
+            "DSH_READ_SEARCH_UNVERIFIED",
+            422,
+        )
     run = enqueue(d, req, b, q, target, combo, verbosity)
     mark_tree_used(d, b)
     if name_root:

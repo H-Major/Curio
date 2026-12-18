@@ -210,13 +210,13 @@ def create_tree(d, jobs, body):
     if h is None:
         h = (
             "fake"
-            if set(jobs.providers) - {"opencode", "antigravity"} == {"fake"}
+            if set(jobs.providers) - {"opencode", "antigravity", "dsh"} == {"fake"}
             else "codex"
         )
     target = jobs.resolve(h)
     prefs = preferences(d, {"last_root_harness_id": h})
     combo = defaults(target, prefs, jobs.provider)
-    if h in ("opencode", "antigravity"):
+    if h in ("opencode", "antigravity", "dsh"):
         jobs.check_visible(target, prefs, combo[0])
         target.validate(*combo)
     else:

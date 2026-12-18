@@ -1,9 +1,11 @@
 """Query public release metadata and verify bytes, without trusting upstream URLs."""
 
 import asyncio
+import hashlib
 import json
 import re
 import tempfile
+import zipfile
 from functools import wraps
 from pathlib import Path
 
@@ -84,6 +86,112 @@ async def google(client: httpx.AsyncClient, platform: str):
         entry="0" * 64,
         mirror=False,
     )
+
+
+@retry_transient
+async def dsh_package(
+    client: httpx.AsyncClient, platform: str, version: str | None = None
+):
+    """Build a fixed PyPI URL. The version remains provisional until the runtime test."""
+    from harness_versions.wheel import runtime
+
+    tag = md.WHEEL_TAGS.get(platform)
+    check(tag, "audit: no supported wheel")
+    data = await metadata(
+        client,
+        "https://pypi.org/pypi/deepseek-harness-runtime-bin/"
+        + (version + "/" if version else "")
+        + "json",
+    )
+    check(
+        data["info"]["name"] == "deepseek-harness-runtime-bin",
+        "audit: unexpected project",
+    )
+    name = data["info"]["version"]
+    check(not version or version == name, "audit: version changed")
+    parsed = md.program_version(name)
+    check(
+        len(parsed.release) == 3 and str(parsed) == name, "audit: invalid wheel version"
+    )
+    cli = parsed.base_version
+    if parsed.pre:
+        kind, num = parsed.pre
+        cli += "-" + {"rc": "rc", "a": "alpha", "b": "beta"}[kind] + "." + str(num)
+    matches = [
+        f
+        for f in data["urls"]
+        if f["filename"] == f"deepseek_harness_runtime_bin-{name}-py3-none-{tag}.whl"
+        and not f["yanked"]
+        and f["packagetype"] == "bdist_wheel"
+    ]
+    check(len(matches) == 1, "audit: missing or ambiguous wheel")
+    row = matches[0]
+    helper = (
+        runtime(platform).removesuffix(".exe")
+        + "-rg"
+        + (".exe" if platform.startswith("windows") else "")
+    )
+    spec = md.Wheel.model_validate(
+        {
+            "version": name,
+            "location": "/".join(row["url"].split("/")[-4:-1]),
+            "tag": tag,
+            "bridge": 1,
+            "helpers": {helper: "0" * 64},
+        }
+    )
+    pkg = md.Package(
+        origin="pypi",
+        version=cli,
+        wheel=spec,
+        size=row["size"],
+        checksum=row["digests"]["sha256"],
+        entry="0" * 64,
+        mirror=True,
+    )
+    check(
+        row["url"] == files.Artifact("dsh", pkg, platform).url("official"),
+        "audit: unexpected PyPI location",
+    )
+    return pkg
+
+
+def inspect_dsh(path: Path, folder: Path, item: files.Artifact):
+    """Only on the isolated runner. Derive digests and run the client's exact extractor."""
+    from harness_versions.wheel import runtime
+
+    spec = item.package.wheel
+    assert spec
+    name = runtime(item.platform)
+    prefix = "deepseek_harness_runtime/runtime/"
+    with zipfile.ZipFile(path) as z:
+        check(
+            len(z.infolist()) < 256
+            and sum(f.file_size for f in z.infolist()) <= 1024**3,
+            "audit: oversized wheel",
+        )
+
+        def digest(member):
+            with z.open(prefix + member) as stream:
+                return hashlib.file_digest(stream, "sha256").hexdigest()
+
+        helpers = {
+            f.filename.removeprefix(prefix): digest(f.filename.removeprefix(prefix))
+            for f in z.infolist()
+            if f.filename.startswith(prefix + name.removesuffix(".exe") + "-")
+        }
+        check(spec.helpers.keys() <= helpers.keys(), "audit: missing dsh helper")
+        wheel = md.Wheel.model_validate({**spec.model_dump(), "helpers": helpers})
+        package = md.Package.model_validate(
+            {**item.package.model_dump(), "wheel": wheel, "entry": digest(name)}
+        )
+    with path.open("rb") as stream:
+        staging.unpack(
+            stream,
+            folder / (package.key + ".files"),
+            files.Artifact("dsh", package, item.platform),
+        )
+    return package
 
 
 async def latest(client: httpx.AsyncClient, harness: md.Harness):
@@ -355,7 +463,9 @@ async def confirm(releases: list[md.Release]):
                 for key, package in pairs:
                     item = files.Artifact(key, package, release.platform)
                     actual = await (
-                        npm(client, key, item.platform, package.version)
+                        dsh_package(client, item.platform, package.wheel.version)
+                        if package.wheel
+                        else npm(client, key, item.platform, package.version)
                         if package.origin == "npm"
                         else google(client, item.platform)
                         if package.origin == "google"
@@ -365,7 +475,15 @@ async def confirm(releases: list[md.Release]):
                         actual.key == item.key
                         and actual.size == item.size
                         and actual.version == package.version
-                        and actual.build == package.build,
+                        and actual.build == package.build
+                        and (
+                            not package.wheel
+                            or (
+                                actual.wheel
+                                and actual.wheel.location == package.wheel.location
+                                and actual.wheel.filename == package.wheel.filename
+                            )
+                        ),
                         "文件发生变化，必须重新测试和审核",
                     )
                     await retrieve(client, root, item)

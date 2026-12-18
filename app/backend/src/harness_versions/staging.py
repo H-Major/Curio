@@ -75,7 +75,11 @@ def extract_google(stream, folder: Path, item: files.Artifact):
 
 def unpack(stream, folder, item: files.Artifact):
     try:
-        if item.target == "antigravity":
+        if item.target == "dsh":
+            from .wheel import extract
+
+            extract(stream, folder, item)
+        elif item.target == "antigravity":
             extract_google(stream, folder, item)
         elif item.target == "opencode":
             opencode.extract(stream, folder, item)
