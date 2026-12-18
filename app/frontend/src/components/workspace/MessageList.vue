@@ -61,7 +61,8 @@ const runStore = useRunStore();
 
 const scrollContainer = ref<HTMLElement | null>(null);
 const conversation = ref<HTMLElement | null>(null);
-const atBottom = ref(true);
+const composerArea = ref<HTMLElement | null>(null);
+const showBottomButton = ref(false);
 
 const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id));
 const isHistorical = computed(() => Boolean(props.historicalView?.is_historical));
@@ -90,14 +91,26 @@ function bottomOf(el: HTMLElement) {
   return Math.max(0, el.scrollHeight - el.clientHeight);
 }
 
+function shouldShowBottomButton(atBottom: boolean) {
+  if (atBottom) return false;
+  if (isHistorical.value) return true; // 只读视图没有输入框。
+
+  // 末轮的下沿包含回答操作栏，不含对话底部为输入框预留的空白。
+  const lastTurn = conversation.value?.lastElementChild;
+  const composer = composerArea.value;
+  if (!props.branch.turns.length || !lastTurn || !composer) return false;
+  return lastTurn.getBoundingClientRect().bottom > composer.getBoundingClientRect().top;
+}
+
 function onSubmitting(branchId: string, pending: boolean) {
   if (branchId !== props.branch.id) return;
   submitting.value = pending;
   const el = scrollContainer.value;
   if (!pending || !el) return;
   // 在草稿同步、网络请求与新问题插入之前测量。scrollTop 可包含小数。
-  atBottom.value = bottomOf(el) - el.scrollTop <= 1;
-  follow = atBottom.value ? { top: el.scrollTop } : null;
+  const atBottom = bottomOf(el) - el.scrollTop <= 1;
+  follow = atBottom ? { top: el.scrollTop } : null;
+  showBottomButton.value = shouldShowBottomButton(atBottom);
 }
 
 // 重新发送也要在替换残文之前记录阅读位置。
@@ -111,7 +124,7 @@ function scrollToBottom() {
   if (!el) return;
   el.scrollTop = bottomOf(el);
   follow = awaitingAnswer.value ? { top: el.scrollTop } : null;
-  atBottom.value = true;
+  showBottomButton.value = false;
 }
 
 function handleReturnToBottom() {
@@ -123,22 +136,21 @@ function syncPosition() {
   const el = scrollContainer.value;
   if (!el) return;
   const bottom = bottomOf(el);
-  atBottom.value = bottom - el.scrollTop <= 1;
-  if (!follow) return;
+  const atBottom = bottom - el.scrollTop <= 1;
 
   // 滚轮、拖动、触控和键盘都可能先于 scroll 事件改变位置。自身滚动产生的延迟事件不打断跟随。
   if (
-    (follow.until !== undefined && performance.now() > follow.until) ||
-    (!atBottom.value && Math.abs(el.scrollTop - follow.top) > 1)
+    follow &&
+    ((follow.until !== undefined && performance.now() > follow.until) ||
+      (!atBottom && Math.abs(el.scrollTop - follow.top) > 1))
   ) {
     follow = null;
-    return;
   }
-  if (!atBottom.value) {
-    el.scrollTop = bottom;
-    atBottom.value = true;
+  if (follow) {
+    if (!atBottom) el.scrollTop = bottom;
+    follow.top = el.scrollTop;
   }
-  follow.top = el.scrollTop;
+  showBottomButton.value = shouldShowBottomButton(atBottom || !!follow);
 }
 
 function handleScroll() {
@@ -207,6 +219,7 @@ onMounted(() => {
   observer = new ResizeObserver(syncPosition);
   observer.observe(conversation.value);
   observer.observe(scrollContainer.value);
+  if (composerArea.value) observer.observe(composerArea.value);
 });
 
 onBeforeUnmount(() => observer?.disconnect());
@@ -327,16 +340,16 @@ onBeforeUnmount(() => observer?.disconnect());
       </div>
     </div>
 
-    <!-- 与输入区共用定位容器，展开、换行和审批提示均不会遮住回底按钮。 -->
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+    <!-- 回底按钮绝对定位在输入区上方，显隐不会改变测量用的输入区上沿。 -->
+    <div ref="composerArea" class="pointer-events-none absolute inset-x-0 bottom-0 z-20">
       <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
       <Button
-        v-if="!atBottom"
+        v-if="showBottomButton"
         variant="secondary"
         size="icon"
         data-testid="scroll-to-bottom-button"
         aria-label="回到底部"
-        class="group pointer-events-auto mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+        class="group pointer-events-auto absolute inset-x-0 bottom-full mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
         @mousedown.left.prevent
         @click="handleReturnToBottom"
       >

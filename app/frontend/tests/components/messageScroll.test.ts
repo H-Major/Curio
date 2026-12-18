@@ -120,8 +120,22 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
   await flushPromises();
   const expanded = () =>
     pane.get('[data-testid="composer-section"]').attributes('data-expanded') === 'true';
+  const composerArea = pane.get('[data-testid="composer-section"]').element.parentElement!;
+  composerArea.getBoundingClientRect = () => {
+    const inputHeight = expanded() ? 200 : 56;
+    return new DOMRect(0, el.clientHeight - inputHeight, 600, inputHeight);
+  };
+  const resizeComposer = async () => {
+    resize.get(composerArea)!();
+    await nextTick();
+  };
   const layout = async (newHeight: number) => {
     height = newHeight;
+    // jsdom 不排版。模拟末轮气泡与滚动区底部之间的留白。
+    const lastTurn = el.firstElementChild!.lastElementChild!;
+    const padding = role === 'single' ? 228 : 208;
+    lastTurn.getBoundingClientRect = () =>
+      new DOMRect(0, height - padding - el.scrollTop - 120, 600, 120);
     resize.get(el.firstElementChild!)!();
     await nextTick();
   };
@@ -137,7 +151,7 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
     await nextTick();
   };
   await layout(height);
-  return { pane, el, layout, scroll, send, expanded };
+  return { pane, el, layout, scroll, send, expanded, resizeComposer };
 }
 
 async function addTurn() {
@@ -209,6 +223,55 @@ it('只在首问前显示一次最初的引文，历史视图从后续问题开�
   expect(pane.find(quote).exists()).toBe(false);
 });
 
+it('历史只读视图没有输入框，离底时仍可回底', async () => {
+  const { pane, scroll } = await openPane();
+  await showHistoricalView();
+  expect(pane.find('[data-testid="composer-section"]').exists()).toBe(false);
+  await scroll(1070);
+  expect(pane.find(button).exists()).toBe(true);
+  await scroll(1100);
+  expect(pane.find(button).exists()).toBe(false);
+});
+
+it('末轮刚好露出时隐藏回底按钮，输入框收放后按实际遮挡更新', async () => {
+  const { pane, el, scroll, resizeComposer } = await openPane();
+  await scroll(927.5);
+  expect(pane.find(button).exists()).toBe(true);
+  await scroll(928); // 末轮下沿与收起的输入框上沿均为 344。
+  expect(pane.find(button).exists()).toBe(false);
+  await scroll(1000);
+  expect(pane.find(button).exists()).toBe(false);
+  await pane.get('[aria-label="展开输入框"]').trigger('click');
+  await resizeComposer();
+  expect(pane.find(button).exists()).toBe(true);
+  await scroll(1072); // 展开后上沿移至 200。
+  expect(pane.find(button).exists()).toBe(false);
+  await scroll(1000);
+  expect(pane.find(button).exists()).toBe(true);
+  pane.get<HTMLTextAreaElement>('textarea').element.blur();
+  await nextTick();
+  await resizeComposer();
+  expect(pane.find(button).exists()).toBe(false);
+  expect(el.scrollTop).toBe(1000);
+});
+
+it('生成中手动离底后，回答末尾被遮住才显示三点，恢复可见时不自动跟随', async () => {
+  const { pane, el, scroll, send, layout } = await openPane();
+  await send();
+  await layout(1800);
+  await scroll(1300);
+  expect(pane.find(button).exists()).toBe(false);
+  await layout(1872);
+  expect(pane.find(button).exists()).toBe(false);
+  await layout(1873);
+  expect(pane.get(button).findAll('.curio-status-pulse')).toHaveLength(3);
+  await scroll(1301);
+  expect(pane.find(button).exists()).toBe(false);
+  await layout(2000);
+  expect(el.scrollTop).toBe(1301);
+  expect(pane.find(button).exists()).toBe(true);
+});
+
 it('consumes a parent jump once and preserves the reading position when sending off the bottom', async () => {
   const store = useBranchStore();
   store.jumpHighlightTarget = { branchId: branch.id, versionId: 'v', anchor, timestamp: 1 };
@@ -218,16 +281,16 @@ it('consumes a parent jump once and preserves the reading position when sending 
   expect(el.firstElementChild?.className).toContain('pb-52');
   await layout(1500);
   expect(el.scrollTop).toBe(0);
-  await scroll(1090);
+  await scroll(900);
   expect(pane.get(button).attributes('aria-label')).toBe('回到底部');
   expect(pane.get(button).find('.curio-status-pulse').exists()).toBe(false);
   await send();
   await layout(2100);
-  expect(el.scrollTop).toBe(1090);
+  expect(el.scrollTop).toBe(900);
   expect(pane.get(button).findAll('.curio-status-pulse')).toHaveLength(3);
   await complete();
   await layout(2400);
-  expect(el.scrollTop).toBe(1090);
+  expect(el.scrollTop).toBe(900);
   expect(pane.get(button).find('.curio-status-pulse').exists()).toBe(false);
   expect(pane.get(button).get('svg').classes()).not.toContain('hidden');
   await pane.get(button).trigger('click');
@@ -295,6 +358,9 @@ it('follows actual height changes, pauses on manual scroll and resumes on click'
   useBranchStore().branchesById[branch.id].active_run = null;
   await nextTick();
   await layout(2900); // 生成结束后展开详情，不再跟随布局变化。
+  expect(el.scrollTop).toBe(2400);
+  expect(pane.find(button).exists()).toBe(false);
+  await layout(3000);
   expect(el.scrollTop).toBe(2400);
   expect(pane.find(button).exists()).toBe(true);
   expect(jump).not.toHaveBeenCalled();
@@ -374,6 +440,8 @@ it('keeps an existing conversation collapsed regardless of scroll position and s
   const { expanded, scroll, layout, pane, el } = await openPane();
   expect(expanded()).toBe(false);
   await scroll(1080);
+  expect(pane.find(button).exists()).toBe(false);
+  await scroll(800);
   expect(pane.find(button).exists()).toBe(true);
   expect(expanded()).toBe(false);
   await pane.get(button).trigger('click');
