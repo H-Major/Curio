@@ -16,7 +16,36 @@ from acp.schema import (
 
 from db import Fault, require
 
-from .runtime import ISOLATION, READER, SEARCH, UNAVAILABLE, Runtime, stop
+from .runtime import (
+    ISOLATION,
+    READER,
+    SEARCH,
+    UNAVAILABLE,
+    Manager,
+    Runtime,
+    configuration,
+    stop,
+)
+
+
+async def check_protocol(runtime: Runtime):
+    """Exercise authenticated management and ACP with a disposable empty profile."""
+    try:
+        runtime.write_config(configuration({}))
+        async with asyncio.timeout(40):
+            async with Manager(runtime) as manager:
+                await manager.request("model")
+            client = Client(runtime)
+            try:
+                await client.start()
+            finally:
+                await client.close()
+    finally:
+        if runtime.target.windows_profiles:
+            from sandbox.windows import remove_profile
+
+            for path in runtime.target.windows_profiles:
+                await asyncio.to_thread(remove_profile, path)
 
 
 def classify(exc):

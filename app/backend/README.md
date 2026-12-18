@@ -58,7 +58,7 @@ uv run python src/main.py
 
 ## 接入 OpenCode
 
-作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端需要独立的 OpenCode 2.x 可执行文件。可在连接页按需安装清单内适配当前系统的版本。
+作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端优先使用已有的 OpenCode 2.x CLI。没有可用 CLI 时，本机用户可确认使用[桌面端内置程序](src/opencode/desktop.py)，或按需安装清单内适配当前系统的版本。WSL 只检查当前发行版。桌面端程序通过独立的管理认证和 ACP 握手后才可使用。
 
 [适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
 
@@ -68,6 +68,12 @@ uv run python src/main.py
 
 ```bash
 CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent -- .venv/bin/python -m pytest -q tests/test_opencode_native.py
+```
+
+将 `CURIOTREE_TEST_OPENCODE` 设为[桌面端内置程序](../../docs/系统设计/专题设计/OpenCode接入与设置.md#桌面端内置程序)的绝对路径（例如 `/opt/OpenCode/resources/opencode-cli`），还可验证[桌面端选择、模拟问答和重启续问](tests/test_opencode_native.py)。Windows 或 macOS 在当前终端设置同名环境变量后，可从 `app/backend` 单独运行下面的测试。测试用临时库和本地模拟模型，自动排除已有独立 CLI，无需卸载。未设置环境变量时只运行[发现与异常测试](tests/test_opencode_desktop.py)。
+
+```sh
+uv run --frozen python -m pytest -q tests/test_opencode_desktop.py tests/test_opencode_native.py::test_native_desktop_choice
 ```
 
 ### Harness 沙箱与安全设置

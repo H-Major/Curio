@@ -1,6 +1,6 @@
 # OpenCode 接入与设置
 
-**V1.1 · 2026-12-17 · 已按连接、提供商和模型分组，真实账户与多平台验收待补**。AI 工作台已在 Codex、Fake 之外注册可选的 OpenCode。Q01～Q09 见[答卷决策记录](../../docs-for-agents/开发日志/2026-12-16-16-OpenCode接入与设置规划.md)。§1～3 保留产品要求和界面示意，§4 描述现有实现，§5 区分[实施证据](../../docs-for-agents/开发日志/2026-12-16-18-OpenCode接入实施.md)与待验收项。
+**V1.2 · 2026-12-18 · 支持复用桌面端内置程序，真实账户与多平台验收待补**。AI 工作台已在 Codex、Fake 之外注册可选的 OpenCode。Q01～Q09 见[答卷决策记录](../../docs-for-agents/开发日志/2026-12-16-16-OpenCode接入与设置规划.md)。§1～3 保留产品要求和界面示意，§4 描述现有实现，§5 区分[实施证据](../../docs-for-agents/开发日志/2026-12-16-18-OpenCode接入实施.md)与待验收项。
 
 **OpenCode 是一个独立的 Harness。** 用户在「提供商」中选择 OpenCode Free、OpenCode 账户、官方提供商或自定义服务。Go 订阅和 Zen 余额可以来自同一工作区，直连供应商也可并存。日常只需选一次带来源的模型，例如「Kimi K3 · Go」或「Kimi K3 · Zen」。不用切换全局计费模式，也不必为每家供应商新建节点。
 
@@ -42,7 +42,9 @@ Harness 设置 ▾
 ### 连接
 
 - **卡片提示**　仅在尚未添加提供商时显示「首次添加提供商时会自动启用」。卡片省略独立环境、检测行为和停用后数据保留的说明。
-- **检测与安装（Q01）**。先检测服务所在电脑上的 `opencode` 和版本。未找到时，可指定独立程序绝对路径或一键安装到应用专属目录。完成后自动复检，失败可重试。不覆盖系统安装，不随通用环境脚本强装。
+- **检测与安装（Q01）**　自动检测优先使用已有 CLI。没有可用 CLI 时，若发现桌面端随附的 OpenCode 2.x，显示版本、实际路径和「使用桌面端」。用户确认后复用程序，无需打开桌面窗口或再安装 CLI。也可选择单独安装 CLI，安装到应用专属目录并复检。已有可用选择时隐藏安装按钮。通用配置脚本不安装 CLI。
+- **指定与切换**　可填写程序或桌面端安装目录的绝对路径，macOS 可直接填 `/Applications/OpenCode.app`。点击「检测并使用」后才保存，失败保留原选择。确认的桌面端和手动路径优先于自动发现。可以点「恢复自动检测」重新优先查找 CLI。WSL 仅使用当前发行版的 Linux 程序，即便 Windows 已装桌面端也不跨系统调用。
+- **桌面端更新或卸载**　保留已选路径、提供商、模型偏好、草稿和历史。内置程序被替换时暂停新调用，显示新候选供用户重新确认。卸载后可恢复自动检测、手动指定其他程序或安装 CLI。已提交的问题不会自动重发。
 - **[版本管理](../../产品设计/Harness版本管理PRD.md#5-连接页与版本切换)（AC-20b）**　首次安装按签名清单尝试推荐版和最多两个备用版，分开保存新旧程序。切换前复查管理认证、工具与沙箱支持，不更改启停、提供商、账号、模型偏好与局域网授权。连接页只提示更新，用户点按钮才升级或恢复。
 - **沙箱组件**　[设置 → 安全](../../产品设计/Harness沙箱与安全设置PRD.md#4-一键安装与复检)负责沙箱组件的安装与复检。程序安装独立进行。macOS 始终使用用户所选程序，缺少兼容组件时本机直接运行。
 - **启用与检测**。可整体停用 OpenCode，保留连接与对话。重新检测只检查程序、已启用的连接、目录和可读取的账户状态，不试发问题。若后续提供「试发一次」，需先说明目标与费用，仅在用户主动点击后发送固定短文本。
@@ -117,12 +119,26 @@ Harness 设置 ▾
 
 | 入口 | 当前实现与边界 |
 | --- | --- |
-| [程序](../../../app/backend/src/opencode/runtime.py) | 在服务端检测绝对路径，自动检测按应用目录、`~/.opencode/bin`、PATH 查找独立可执行文件，支持从官方 npm 启动器定位原生文件，跳过宿主脚本，按当前策略执行 `--version`，要求 2.x。版本、管理和问答都使用相同的选择规则。确认沙箱不可用时仅本机直接运行。程序或配置异常、认证失败和已交付请求均不自动重试 |
+| [程序](../../../app/backend/src/opencode/runtime.py) | 先复核明确选择的路径。自动模式沿用已验证的应用安装记录，再查应用旧目录、`~/.opencode/bin` 和 PATH。识别官方 npm 包里的原生文件，不执行宿主脚本。按当前策略执行 `--version`，要求 2.x。未找到或版本不兼容时才提供桌面端候选。版本、管理和问答使用同一份选择，沙箱和局域网限制对所有来源生效 |
 | [安装](../../../app/backend/src/opencode/installer.py) | 用户主动触发[安装与切换](../../../app/backend/src/opencode/versions.py)。按平台选择 npm 包或同一入口的 GitHub Releases 归档。校验大小、包摘要及程序入口 SHA-256，按内容续传。独立保存并复检后切换，不覆盖系统安装 |
 | [管理](../../../app/backend/src/opencode/routes.py) | 本机浏览器只调用[固定操作](../接口设计.md#opencode-扩展)。后端按需启动受密码保护的回环管理服务，访问 [integration、model 和 usage](https://opencode.ai/docs/build/api)。不提供通用代理，浏览器只能看到筛选后的提供商信息，不可读取原生凭据或模型的 `settings` |
 | [连接](../../../app/backend/src/opencode/connection.py) | 每个免费、Console、官方供应商或自定义端点各有独立身份与数据目录。Console 支持设备授权或工作区 Key，按原生目录识别 Go 和 Zen。工作区 Key 分别交给原生支持 Key 的 `opencode`、`opencode-go`。只有 Console 连接查询工作区额度。设备授权在官方页面完成，以返回的工作区为准。本机导入通过原生 Key 或 OAuth 接口创建新凭据 |
 | 供应商 | 预设 OpenAI、Anthropic、Google Gemini、DeepSeek、通义千问、智谱、月之暗面及对应国际入口。可按名称或 ID 搜索，每个供应商 ID 限一个账号。自定义服务按 Base URL 区分，需指定模型 ID。只接受 HTTPS 或本机回环 HTTP，无查询、凭据、片段或用户脚本。换地址需重新确认主机和填写 Key |
 | 原生数据 | [OpenCode v2](https://opencode.ai/docs/cli/providers/) 自行保存凭据，应用在添加时短暂处理凭据，连接清单仅保存非敏感配置与身份摘要。`opencode-home/` 不进应用数据库、备份、导出或 Git。隔离进程只挂载相应数据、只读配置和必要系统依赖，使用临时日志、空工作目录和白名单环境，保留访问服务所需的网络。断开删除本应用的该连接目录，不撤销上游 Key |
+
+#### 桌面端内置程序
+
+[程序发现](../../../app/backend/src/opencode/desktop.py)按运行后端的系统查找[官方安装包](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/desktop/electron-builder.config.ts)内的可执行文件。仅读取明确的安装位置，不遍历个人目录或扫描[桌面端缓存的历史副本](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/desktop/src/main/service/desktop-cli.ts)。
+
+| 后端系统 | 典型位置 | 校验与限制 |
+| --- | --- | --- |
+| Linux / WSL2 | `/opt/OpenCode/resources/opencode-cli`，兼查 `/opt/opencode` 和 `/usr/lib` 下的常用安装目录 | 检查文件归属、权限和原生架构。WSL 排除 Windows 挂载路径和指向这些位置的链接。AppImage 须指定解包后的目录或内置程序 |
+| 原生 Windows | `%LOCALAPPDATA%\Programs\ai.opencode.desktop\resources\opencode-cli.exe`，兼查[旧安装目录](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/desktop/resources/windows/installer.nsh)和 Program Files | 校验原生架构及 Anomaly Innovations 的 Authenticode 签名 |
+| macOS | 系统或用户的 `Applications/OpenCode.app/Contents/Resources/opencode-cli` | 校验原生架构及 Developer ID 团队签名，沿用现有 App Sandbox 兼容性判断 |
+
+发现时只做无账号的程序和版本检查。点击「使用桌面端」提交本次服务签发的候选标识，后端复核同一文件。首次选择及启用后的服务重启使用临时空目录验证回环管理服务拒绝未认证访问、认证后可读取模型、ACP 初始化成功。通过后才允许使用 CurioTree 的提供商目录。不会连接正在运行的桌面服务，也不自动读取或导入个人凭据。桌面端内置程序按外部来源处理，CurioTree 不替换、升级或回滚它。详见[接口](../接口设计.md#opencode-扩展)和[本机存储](../数据库设计.md#节点归属)。
+
+#### 提供商导入
 
 [本机导入](../../../app/backend/src/opencode/local_providers.py)按 [OpenCode 账户存储说明](https://opencode.ai/docs/cli/providers/#storage)读取用户数据目录。优先以只读方式查询 OpenCode 2.x 的 [credential 表](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/credential/sql.ts)，列出时只取标识、类型、启用状态与更新时间。没有该表时兼容旧 `auth.json`，避免已删除的账户因旧文件仍在而重新出现。识别 `XDG_DATA_HOME`、`OPENCODE_DB`、`XDG_CONFIG_HOME`、`OPENCODE_CONFIG_DIR` 和 `OPENCODE_CONFIG`。
 
@@ -174,7 +190,7 @@ OpenCode 2.x 从 2.5.1 起使用原生目录的 `capabilities.tools`。只有明
 | 顺序 | 验收场景 |
 | --- | --- |
 | OC-01 验证适配器 | T01、T02、T12～15。真实中文多轮、并发、取消、隔离、搜索、动态档位、用量和故障重建逐项记录。管理认证与工具权限检查必须通过。按 HS-03 分开记录系统隔离和本机直接运行结果。测试独立登录后 ACP 能否看到正确工作区，原生额外调用及敏感信息残留可控 |
-| OC-02 安装与连接（Q01～04） | 已安装时不重复安装，缺失时点一次安装到专属目录并复检，失败可重试。验证独立登录、本机逐项导入、重复及失效处理、局域网拒绝、断开不影响 CLI。覆盖免费、Go 与 Zen 并存、首批国内外 Key、兼容服务有无 Key、同名模型和无效 Key 仍有目录。验证多提供商并存、同家单账号、单独停用与恢复、删除确认及切换后旧任务不改投 |
+| OC-02 安装与连接（Q01～04） | 已安装时不重复安装，缺失时点一次安装到专属目录并复检，失败可重试。按[桌面端复用记录](../../docs-for-agents/开发日志/2026-12-18-04-OpenCode桌面端复用.md)核对 CLI 优先、候选确认、手填目录、重启、程序替换、恢复自动、WSL 边界及局域网脱敏。验证独立登录、本机逐项导入、重复及失效处理、局域网拒绝、断开不影响 CLI。覆盖免费、Go 与 Zen 并存、首批国内外 Key、兼容服务有无 Key、同名模型和无效 Key 仍有目录。验证多提供商并存、同家单账号、单独停用与恢复、删除确认及切换后旧任务不改投 |
 | OC-03 额度与计费（Q06～07） | Go 三项余 42%、67%、18% 显示月余 18%，Codex 两项显示 42%。验证部分缺失、并列、过期、重置与真实零值。Go 0% 和未知时均可发往原模型，持续提示风险。模拟 Console 允许扣余额和拒绝两种结果，无自动换源或重发。双层同为 OpenCode 分走 Go 和直连，迟到事件不串池 |
 | OC-04 回归现有功能 | 和真实 Codex 组合回归 HB-01～14、AC-09～11、AC-13、AC-21、AC-21a、AC-22～29。核对首次确认、流式、取消、搜索、限流、下架、窄屏与键盘操作。跨平台按 T08 复测，附件另验 S01、FP-03、07～08 |
 | OC-05 展示和自动命名（Q05、Q08） | 连接后首选问答模型自动展示，其他及新增项须勾选。重启不变，所有 OpenCode 选择器排除未勾选项。核对单项与批量隐藏涉及用途时的确认、取消及其原子更新。只在标题 Harness 为 OpenCode 时显示来源，未明确配置零次 OpenCode 标题调用。单独改选或清空标题不改变其他用途。分别验证标题与摘要强度自动保存 |

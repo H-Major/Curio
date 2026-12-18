@@ -3,23 +3,27 @@
 import asyncio
 import json
 import re
+import tempfile
 import time
 from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from codex_programs.paths import data_root
+from codex_programs.models import Candidate
+from codex_programs.paths import data_root, fingerprint
 from db import Fault, execution_context, now, remote_request, require, uid
 from harness_versions import storage
 from harness_versions.catalog import Catalog
+from harness_versions.metadata import digest
 from harness_versions.models import File, History, Source
 from private_files import is_link, write_private
 from providers import AgentProvider, capabilities, default_files_capability
 from reader_broker import ReaderBroker
 from sandbox.policy import Plan, Sandbox, Target, identity
 
-from .client import Client, classify
+from . import desktop
+from .client import Client, check_protocol, classify
 from .connection import Connection
 from .efforts import options, selected_levels
 from .models import GoUsage, fields
@@ -66,6 +70,8 @@ class OpenCodeAcpProvider(AgentProvider):
         self.manifest = self.root / "connections.json"
         self.profiles = self.root / "profiles"
         self.path = ""
+        self.desktop_identity = ""
+        self.desktop_candidate: Candidate | None = None
         self.version = None
         self.program_error = None
         self.enabled = False
@@ -89,6 +95,14 @@ class OpenCodeAcpProvider(AgentProvider):
     @property
     def revoked(self):
         return bool(self.version and ("opencode", self.version) in self.catalog.denied)
+
+    @property
+    def program_source(self):
+        if self.managed:
+            return "app"
+        if self.desktop_identity:
+            return "desktop"
+        return "manual" if self.path else "path"
 
     def shared(self, c: Connection) -> bool:
         return bool(
@@ -200,6 +214,7 @@ class OpenCodeAcpProvider(AgentProvider):
             {
                 "enabled": self.enabled,
                 "path": self.path,
+                "desktop_identity": self.desktop_identity,
                 "download_source": self.source,
                 "programs": {
                     k: v.model_dump()
@@ -212,25 +227,124 @@ class OpenCodeAcpProvider(AgentProvider):
         self.on_capabilities()
 
     async def recheck_program(self):
-        """Check only the chosen executable with a disposable, credential-free home."""
+        """Recheck the program after a file or sandbox change, without credentials."""
         if not self.enabled or self.operation.locked():
             return
         async with self.operation:
             old = self.version, self.program_error, self.target.plan
-            try:
-                await self.detect()
+            await self.check_program()
+            if self.version:
                 for c in self.connections.values():
                     c.runtime.binary = self.binary
-            except (Fault, OSError, TimeoutError) as exc:
-                self.program_error = exc.code if isinstance(exc, Fault) else UNAVAILABLE
-                self.version = None
+            else:
                 self.target.program_id = identity(self.target.binary)
                 self.target.invalidate()
             if old != (self.version, self.program_error, self.target.plan):
                 self.sync()
                 self.on_capabilities()
 
-    async def detect(self, path=None):
+    async def check_program(self):
+        try:
+            await self.detect()
+        except (Fault, OSError) as exc:
+            self.version = None
+            self.managed = None
+            self.program_error = exc.code if isinstance(exc, Fault) else UNAVAILABLE
+            await self.offer_desktop(self.path)
+
+    async def inspect_desktop(
+        self, binary: Path, *, expected: str | None = None, confirm=False
+    ):
+        """Inspect without selecting the program or giving it any provider credentials."""
+        try:
+            key = fingerprint(binary)
+            token = digest([self.catalog.nonce, key])
+            if expected:
+                require(token == expected, "PROGRAM_CHANGED")
+            # Signature verification can take several seconds on Windows. Reuse
+            # it only for this process's unchanged, already confirmed executable.
+            if confirm or not self.version or key != self.desktop_identity:
+                await desktop.verify(binary)
+            require(fingerprint(binary) == key, "PROGRAM_CHANGED")
+            target = Target(self.target.owner, self.harness_id)
+            await target.select(binary)
+            mode = target.plan.mode
+            with tempfile.TemporaryDirectory(prefix="curiotree-desktop-") as folder:
+                runtime = Runtime(binary, Path(folder) / "probe", target=target)
+                version = await runtime.version()
+                if confirm and ("opencode", version) not in self.catalog.denied:
+                    await check_protocol(runtime)
+            require(
+                not target.changed and fingerprint(binary) == key, "PROGRAM_CHANGED"
+            )
+            require(target.plan.mode == mode, "SANDBOX_CHECK_FAILED", 503)
+            return Candidate(
+                candidate_id=token, path=str(binary), source="desktop", version=version
+            )
+        except Fault:
+            raise
+        except TimeoutError:
+            raise Fault("PROGRAM_TIMEOUT", 503) from None
+        except Exception:  # noqa: BLE001 - do not expose installer paths or probe output
+            raise Fault("OPENCODE_VERSION", 422) from None
+
+    async def offer_desktop(self, preferred: str = ""):
+        self.desktop_candidate = None
+        if self.program_error not in (
+            "OPENCODE_MISSING",
+            "OPENCODE_VERSION",
+            "PROGRAM_CHANGED",
+        ):
+            return
+        seen: set[Path] = set()
+        for entry in (preferred, *desktop.roots()):
+            if not entry:
+                continue
+            binary = locate(self.root, str(entry))
+            if not binary or not desktop.is_sidecar(binary) or binary in seen:
+                continue
+            seen.add(binary)
+            try:
+                candidate = await self.inspect_desktop(binary)
+            except Fault as exc:
+                self.program_error = exc.code
+                if exc.code in ("OPENCODE_VERSION", "PROGRAM_TIMEOUT"):
+                    continue
+                return
+            if ("opencode", candidate.version) not in self.catalog.denied:
+                self.desktop_candidate = candidate
+                return
+
+    async def cli_version(self, binary: Path, managed: File | None, *, automatic: bool):
+        """An incompatible CLI must not hide a working CLI later on PATH."""
+        seen = set()
+        while True:
+            candidate = Target(self.target.owner, self.harness_id)
+            await candidate.select(binary)
+            if managed and ("opencode", managed.package.version) in self.catalog.denied:
+                return binary, managed.package.version
+            try:
+                version = await Runtime(
+                    binary, self.root / "probe", target=candidate
+                ).version()
+            except (Fault, OSError) as exc:
+                if isinstance(exc, TimeoutError):
+                    raise Fault("PROGRAM_TIMEOUT", 503) from None
+                if not isinstance(exc, Fault):
+                    raise Fault(UNAVAILABLE, 503) from None
+                if exc.code != "OPENCODE_VERSION":
+                    raise
+                seen.add(binary)
+                if automatic and not managed:
+                    other = locate(self.root, skip=seen)
+                    if other:
+                        binary = other
+                        continue
+                raise
+            require(not candidate.changed, "OPENCODE_CHANGED", 409)
+            return binary, version
+
+    async def detect(self, path=None, *, candidate_id=None):
         require(not is_link(self.root), "OPENCODE_ISOLATION", 503)
         chosen = self.path if path is None else path
         current = self.history.current.files.get("opencode") if not chosen else None
@@ -251,28 +365,43 @@ class OpenCodeAcpProvider(AgentProvider):
                 managed = await asyncio.to_thread(
                     storage.identify, self.root, self.catalog, "opencode", "legacy"
                 )
+        if candidate_id:
+            require(binary and desktop.is_sidecar(binary), "PROGRAM_CHANGED")
         if not binary:
             raise Fault("OPENCODE_MISSING", 503)
+        if path is None and self.desktop_identity:
+            require(desktop.is_sidecar(binary), "PROGRAM_CHANGED")
         # A failed attempt to change the CLI must leave the old selection intact.
-        candidate = Target(self.target.owner, self.harness_id)
-        await candidate.select(binary)
-        if managed and ("opencode", managed.package.version) in self.catalog.denied:
-            version = managed.package.version
+        desktop_key = ""
+        if desktop.is_sidecar(binary):
+            desktop_key = fingerprint(binary)
+            if path is None:
+                require(self.desktop_identity == desktop_key, "PROGRAM_CHANGED")
+            info = await self.inspect_desktop(
+                binary,
+                expected=candidate_id,
+                confirm=path is not None
+                or self.target.binary != binary
+                or self.target.changed,
+            )
+            version = info.version
+            require(fingerprint(binary) == desktop_key, "PROGRAM_CHANGED")
         else:
-            version = await Runtime(
-                binary, self.root / "probe", target=candidate
-            ).version()
+            binary, version = await self.cli_version(
+                binary, managed, automatic=not chosen
+            )
         if managed:
             require(managed.package.version == version, "INSTALL_INTEGRITY", 503)
         if path is not None:
             require(
                 ("opencode", version) not in self.catalog.denied, "VERSION_REVOKED", 422
             )
-        require(not candidate.changed, "OPENCODE_CHANGED", 409)
         await self.target.select(binary)
         self.binary = binary
         self.version = version
         self.managed = managed
+        self.desktop_identity = desktop_key
+        self.desktop_candidate = None
         self.program_error = "VERSION_REVOKED" if self.revoked else None
         return binary
 
@@ -300,6 +429,7 @@ class OpenCodeAcpProvider(AgentProvider):
         )
         saved = json.loads(self.manifest.read_text(encoding="utf-8"))
         self.path = saved.get("path", "")
+        self.desktop_identity = saved.get("desktop_identity", "")
         self.enabled = bool(saved["enabled"])
         source = saved.get("download_source", "auto")
         if source in ("auto", "domestic_first", "official"):
@@ -320,10 +450,7 @@ class OpenCodeAcpProvider(AgentProvider):
                 self.version = known.package.version
                 self.program_error = "VERSION_REVOKED" if self.revoked else None
         if self.enabled:
-            try:
-                await self.detect()
-            except Fault as exc:
-                self.program_error = exc.code
+            await self.check_program()
         if not hasattr(self, "binary"):
             self.binary = Path(self.path or "opencode")
         for profile in saved["connections"]:

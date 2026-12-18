@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, Request
 from pydantic import Field, SecretStr
 
-from codex_programs.models import Cancel, Line
+from codex_programs.models import Cancel, Candidate, Line
 from contracts import Contract, LoginStatus, QuotaUsage
 from db import Fault, execution_context, require, uid
 from harness_versions import tasks
@@ -30,6 +30,7 @@ BASE = "/connection/opencode"
 
 class Program(Contract):
     path: str | None = Field(default=None, max_length=1024)
+    candidate_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     enabled: bool | None = None
 
 
@@ -80,6 +81,10 @@ class ConnectionInfo(Contract):
 
 class State(Contract):
     local: bool
+    platform: str | None
+    program_source: Literal["path", "app", "manual", "desktop"] | None
+    program_path: str | None
+    desktop_candidate: Candidate | None
     version: str | None
     install_version: str
     installing: bool
@@ -190,8 +195,17 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 if 0 < current.downloaded < current.total:
                     current.stage = "cancelled"
                     current.source = "cache"
+        candidate = service.desktop_candidate if local else None
+        if candidate and ("opencode", candidate.version) in service.catalog.denied:
+            candidate = None
         return State(
             local=local,
+            platform=service.target.owner.platform if local else None,
+            program_source=service.program_source
+            if local and service.version
+            else None,
+            program_path=str(service.binary) if local and service.version else None,
+            desktop_candidate=candidate,
             version=service.version if local else None,
             install_version=info.recommended.get("opencode", "") if info else "",
             installing=local and page.running,
@@ -249,16 +263,12 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
         await c.close()
 
     async def reload():
-        try:
-            await service.detect()
-        except Fault as exc:
-            service.program_error = exc.code
-            service.version = None
-            service.sync()
-            return
+        await service.check_program()
         if service.enabled and not service.program_error:
             await service.reload()
-        service.sync()
+        else:
+            service.sync()
+            service.on_capabilities()
 
     @router.post(BASE + "/check", response_model=State)
     async def check(request: Request):
@@ -304,15 +314,29 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
     @router.patch(BASE + "/program", response_model=State)
     async def program(request: Request, body: Program):
         async with operation(request):
-            if body.path:
+            path = body.path
+            if body.candidate_id:
+                require(path is None, "VALIDATION_ERROR", 422)
+                candidate = service.desktop_candidate
+                if not candidate or candidate.candidate_id != body.candidate_id:
+                    raise Fault("PROGRAM_CHANGED")
                 require(
-                    Path(body.path).is_absolute() and "\x00" not in body.path,
+                    ("opencode", candidate.version) not in service.catalog.denied,
+                    "VERSION_REVOKED",
+                    422,
+                )
+                path = candidate.path
+            if path:
+                require(
+                    Path(path).is_absolute() and "\x00" not in path,
                     "VALIDATION_ERROR",
                     422,
                 )
             idle()
             previous = (
                 service.path,
+                service.desktop_identity,
+                service.desktop_candidate,
                 service.enabled,
                 service.version,
                 service.program_error,
@@ -322,21 +346,46 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 service.managed,
             )
             binary = getattr(service, "binary", Path("opencode"))
-            if body.path is not None or body.enabled:
-                await service.detect(body.path)
+            if body.candidate_id:
+                await service.detect(path, candidate_id=body.candidate_id)
+            elif path is not None or body.enabled:
+                try:
+                    await service.detect(path)
+                except Fault as exc:
+                    if (
+                        path != ""
+                        or body.enabled
+                        or exc.code not in ("OPENCODE_MISSING", "OPENCODE_VERSION")
+                    ):
+                        raise
+                    # Explicitly clearing a pin is also valid without a standalone CLI.
+                    service.program_error = exc.code
+                    service.version = service.managed = None
+                    service.desktop_identity = ""
+                    await service.offer_desktop()
             async with jobs.gate:
                 try:
                     idle()
-                    if body.enabled or body.path is not None:
+                    if body.enabled or path is not None:
                         require(not service.revoked, "VERSION_REVOKED", 503)
-                    if body.path is not None:
-                        service.path = body.path
+                    if path is not None:
+                        service.path = path
+                        if not service.version:
+                            # An automatic search with no match must also release
+                            # the previous desktop program from sandbox monitoring.
+                            service.binary = Path("opencode")
+                            service.target.binary = None
+                            service.target.program_id = None
+                            service.target.incompatible = None
+                            service.target.invalidate()
                     if body.enabled is not None:
                         service.enabled = body.enabled
                     service.save()
                 except BaseException:
                     (
                         service.path,
+                        service.desktop_identity,
+                        service.desktop_candidate,
                         service.enabled,
                         service.version,
                         service.program_error,
@@ -352,6 +401,7 @@ def register(router, jobs, service: OpenCodeAcpProvider, is_local):
                 for c in list(service.connections.values()):
                     await drop(c)
                     c.retired = False
+                    c.runtime.binary = service.binary
             if service.enabled and not service.program_error:
                 await service.reload()
         return await state(request)

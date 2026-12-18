@@ -46,6 +46,15 @@ export interface OpenCodeConnection {
 
 export interface OpenCodeState {
   local: boolean;
+  platform: string | null;
+  program_source: 'path' | 'app' | 'manual' | 'desktop' | null;
+  program_path: string | null;
+  desktop_candidate: {
+    candidate_id: string;
+    source: 'desktop';
+    version: string;
+    path: string;
+  } | null;
   enabled: boolean;
   version: string | null;
   install_version: string;
@@ -79,7 +88,7 @@ export type OpenCodeCommand =
   | { action: 'status' | 'check' | 'install' | 'cancel' }
   | { action: 'install/cancel'; data: { task_id: string } }
   | { action: 'download-source'; data: { download_source: DownloadSource } }
-  | { action: 'program'; data: { enabled?: boolean; path?: string } }
+  | { action: 'program'; data: { enabled?: boolean; path?: string; candidate_id?: string } }
   | { action: 'connect'; data: OpenCodeConnect }
   | { action: 'import'; id: string }
   | { action: 'efforts'; id: string; model: string; efforts: string[] | null }

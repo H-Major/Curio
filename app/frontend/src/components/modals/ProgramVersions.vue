@@ -210,7 +210,10 @@ onBeforeUnmount(leave);
           {{ info.rollback ? '可换回上一个版本。' : '请更新或指定其他可用程序。' }}
         </p>
       </template>
-      <p v-if="external" class="text-[var(--text-secondary)]">
+      <p v-if="info.current.opencode?.source === 'desktop'" class="text-[var(--text-secondary)]">
+        内置程序随 OpenCode 桌面端更新。
+      </p>
+      <p v-else-if="external" class="text-[var(--text-secondary)]">
         {{ external }} 由你自行安装，请通过原渠道更新。
       </p>
       <p v-if="managed && !external && !revoked" class="text-[var(--text-secondary)]">
@@ -223,6 +226,9 @@ onBeforeUnmount(leave);
         >
       </p>
       <p v-if="missing && !info.unavailable && !installing" class="text-[var(--text-secondary)]">
+        <template v-if="'desktop_candidate' in state && state.desktop_candidate"
+          >单独安装 CLI 时，</template
+        >
         <template v-if="info.download_size">需下载约 {{ size(info.download_size) }}。</template>
         <template v-else-if="names(info.recommended)">将核验本机缓存。</template>
         {{

@@ -5,13 +5,14 @@ import json
 import os
 import re
 import secrets
-import shutil
 import sys
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 import httpx
 
+from codex_programs.paths import safe_file, search_dirs
 from db import Fault, require
 from private_files import is_link, write_private
 from reader_broker import MCP_PATH
@@ -19,6 +20,7 @@ from sandbox import linux
 from sandbox.policy import LaunchFailure, Plan, Sandbox, Target
 from sandbox.process import launch, stop
 
+from . import desktop
 from .efforts import model_overlay
 from .installer import EXE, archive_name
 
@@ -30,13 +32,9 @@ READER = "curiotree_read_attachment"
 
 def standalone(entry: Path):
     """Resolve the official npm launcher without running a host script or Node."""
-    if not entry.is_absolute() or not entry.is_file() or not os.access(entry, os.X_OK):
-        return None
-    binary = entry.resolve()
+    binary = safe_file(desktop.resolve(entry))
 
     def native(candidate: Path):
-        if not candidate.is_file() or not os.access(candidate, os.X_OK):
-            return False
         with candidate.open("rb") as stream:
             magic = stream.read(4)
         if sys.platform == "win32":
@@ -61,19 +59,29 @@ def standalone(entry: Path):
     candidates = [binary.with_name(".opencode")]
     for folder in [binary.parent.parent / "node_modules", *modules]:
         candidates.append(folder / "@opencode" / package / "bin" / EXE)
-    return next((p.resolve() for p in candidates if native(p.resolve())), None)
+    for path in candidates:
+        with suppress(OSError, ValueError, RuntimeError):
+            candidate = safe_file(path)
+            if native(candidate):
+                return candidate
+    return None
 
 
-def locate(root: Path, path="") -> Path | None:
-    if path:
-        candidates = [Path(path)]
-    else:
-        candidates = [root / "bin" / EXE, Path.home() / ".opencode" / "bin" / EXE]
-        if found := shutil.which(EXE):
-            candidates.append(Path(found))
-    for entry in candidates:
-        if binary := standalone(entry):
-            return binary
+def cli_entries(root: Path):
+    yield root / "bin" / EXE
+    yield Path.home() / ".opencode" / "bin" / EXE
+    for folder in search_dirs():
+        yield folder / EXE
+
+
+def locate(root: Path, path="", *, skip: set[Path] | None = None) -> Path | None:
+    for entry in [Path(path)] if path else cli_entries(root):
+        with suppress(OSError, ValueError, RuntimeError):
+            binary = standalone(entry)
+            if not binary or (skip and binary in skip):
+                continue
+            if path or not desktop.is_sidecar(binary):
+                return binary
     return None
 
 

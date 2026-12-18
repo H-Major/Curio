@@ -9,6 +9,7 @@ import json
 import os
 import re
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -351,6 +352,50 @@ def test_native_import_console_and_oauth(tmp_path, monkeypatch):
             assert KEY not in json.dumps(state)
         assert {c["method"] for c in ui.get(ROOT)["connections"]} == {"oauth", "key"}
         assert {m["source"] for m in caps(ui)["models"]} >= {"provider", "go", "zen"}
+
+
+def test_native_desktop_choice(tmp_path, upstream, monkeypatch):
+    """Set CURIOTREE_TEST_OPENCODE to Desktop's resources/opencode-cli[.exe]."""
+    from opencode import desktop, runtime
+
+    assert BINARY
+    binary = Path(BINARY).resolve()
+    if not desktop.is_sidecar(binary):
+        pytest.skip("requires the OpenCode desktop bundle")
+    folder = binary.parents[2 if sys.platform == "darwin" else 1]
+    monkeypatch.setattr(runtime, "cli_entries", lambda _: [])
+    if folder not in desktop.roots():
+        monkeypatch.setattr(desktop, "roots", lambda: [folder])
+    monkeypatch.setenv("OPENCODE_DB", str(tmp_path / "personal.db"))
+    url, requests, _ = upstream
+    with Browser(tmp_path) as ui:
+        state = ui.post(ROOT + "/check", {}, 200)
+        candidate = state["desktop_candidate"]
+        assert candidate and Path(candidate["path"]) == binary
+        assert not state["version"] and not state["installing"]
+        chosen = (
+            ui.http.patch(
+                ROOT + "/program", json={"candidate_id": candidate["candidate_id"]}
+            )
+            .raise_for_status()
+            .json()
+        )
+        assert chosen["program_source"] == "desktop" and not chosen["enabled"]
+        assert not chosen["connections"] and not requests
+        ui.post(
+            ROOT + "/connect",
+            {"kind": "custom", "base_url": url, "model_id": "test-model", "key": KEY},
+            200,
+        )
+        default(ui, caps(ui)["models"][0]).raise_for_status()
+        branch = tree(ui)
+        assert result(ui, send(ui, branch, "桌面端"))["text"] == "中文回答"
+    with Browser(tmp_path) as ui:
+        assert ui.get(ROOT)["program_source"] == "desktop"
+        assert result(ui, send(ui, branch, "重启"))["text"] == "中文回答"
+    assert len(requests) == 2 and all(keyed for _, keyed in requests)
+    assert not (tmp_path / "personal.db").exists()
+    assert not (tmp_path / "opencode-home/releases").exists()
 
 
 def test_native_chat_and_failures(tmp_path, upstream):

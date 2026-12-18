@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowRight, CircleCheck, CircleAlert, Download } from 'lucide-vue-next';
+import { ArrowRight, CircleCheck, CircleAlert, Download, Monitor } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import HarnessIcon from '../HarnessIcon.vue';
 import ProgramVersions from '../ProgramVersions.vue';
@@ -19,6 +19,13 @@ const props = defineProps<{
 }>();
 const path = defineModel<string>('path', { required: true });
 const emit = defineEmits<{ run: [cmd: OpenCodeCommand]; providers: [] }>();
+const origins = {
+  path: '本机 CLI',
+  desktop: '桌面端内置程序',
+  app: 'CurioTree 专用',
+  manual: '手动指定',
+};
+const desktop = computed(() => (props.state.local ? props.state.desktop_candidate : null));
 const activeCount = computed(() => props.state.connections.filter((c) => c.enabled).length);
 const missing = computed(
   () => props.state.error === 'OPENCODE_MISSING' || props.state.error === 'OPENCODE_VERSION',
@@ -26,6 +33,7 @@ const missing = computed(
 const status = computed(() => {
   const s = props.state;
   if (!s.local) return s.enabled && !s.error ? '已启用' : '暂不可用';
+  if (desktop.value) return '等待选择程序';
   if (s.error) return '程序不可用';
   if (!s.version) return '等待检测';
   if (!s.enabled && s.connections.length) return '已停用';
@@ -38,7 +46,9 @@ const status = computed(() => {
     <section class="space-y-3 rounded-lg border border-[var(--border-default)] p-3.5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
-          <span class="inline-flex rounded-lg bg-[var(--bg-subtle)] p-2.5 text-[var(--text-primary)]">
+          <span
+            class="inline-flex rounded-lg bg-[var(--bg-subtle)] p-2.5 text-[var(--text-primary)]"
+          >
             <HarnessIcon harness="opencode" :size="19" />
           </span>
           <div class="space-y-1">
@@ -48,14 +58,17 @@ const status = computed(() => {
                 >v{{ state.version }}</span
               >
             </h4>
-            <p class="flex items-center gap-1.5 text-[var(--text-secondary)]">
+            <p class="flex flex-wrap items-center gap-1.5 text-[var(--text-secondary)]">
               <CircleCheck v-if="ready" :size="13" class="text-[var(--status-success)]" />
               <CircleAlert
-                v-else-if="state.error"
+                v-else-if="state.error && !desktop"
                 :size="13"
                 class="text-[var(--status-warning)]"
               />
               {{ status }}
+              <span v-if="state.local && state.program_source"
+                >· {{ origins[state.program_source] }}</span
+              >
             </p>
           </div>
         </div>
@@ -72,10 +85,52 @@ const status = computed(() => {
           />
         </label>
       </div>
-      <p v-if="state.error" role="alert" class="leading-relaxed text-[var(--status-warning)]">
-        {{ DEFAULT_ERROR_MESSAGES[state.error] }}
+      <p
+        v-if="state.local && state.program_path"
+        class="break-all font-mono text-[11px] text-[var(--text-muted)]"
+      >
+        {{ state.program_path }}
+      </p>
+      <p
+        v-if="state.error && !desktop"
+        role="alert"
+        class="leading-relaxed text-[var(--status-warning)]"
+      >
+        {{
+          state.platform === 'wsl2' && state.error === 'OPENCODE_MISSING'
+            ? '当前 WSL 中未找到 OpenCode CLI 或桌面端。请指定 Linux 程序路径或安装 CLI。'
+            : DEFAULT_ERROR_MESSAGES[state.error]
+        }}
       </p>
       <template v-if="state.local">
+        <div
+          v-if="desktop && !state.installing"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-subtle)] p-2.5"
+        >
+          <div class="min-w-0 flex-1 basis-44 space-y-1 leading-relaxed">
+            <p class="font-medium">发现 OpenCode 桌面端 · v{{ desktop.version }}</p>
+            <p class="break-all font-mono text-[11px] text-[var(--text-muted)]">
+              {{ desktop.path }}
+            </p>
+            <p class="text-[var(--text-secondary)]">
+              <template v-if="state.error === 'PROGRAM_CHANGED'"
+                >内置程序已变化，请重新确认。</template
+              >
+              无需另装 CLI。{{
+                state.connections.length ? '保留已配置的提供商。' : '可在提供商页添加或导入账号。'
+              }}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            :disabled="busy"
+            @click="
+              emit('run', { action: 'program', data: { candidate_id: desktop.candidate_id } })
+            "
+          >
+            <Monitor :size="14" />使用桌面端
+          </Button>
+        </div>
         <ProgramProgress
           v-if="state.installation"
           :job="state.installation"
@@ -89,6 +144,7 @@ const status = computed(() => {
         >
           <Button
             size="sm"
+            :variant="desktop ? 'outline' : 'default'"
             :disabled="busy || !state.install_version"
             @click="emit('run', { action: 'install' })"
           >
@@ -100,7 +156,7 @@ const status = computed(() => {
                   ? '继续安装'
                   : '一键安装'
             }}
-            OpenCode
+            OpenCode CLI
             {{ state.install_version }}
           </Button>
           <DownloadLine
@@ -150,10 +206,20 @@ const status = computed(() => {
           :disabled="busy"
           maxlength="1024"
         />
-        <Button type="submit" size="sm" variant="outline" :disabled="busy">保存并检测</Button>
+        <Button type="submit" size="sm" variant="outline" :disabled="busy">检测并使用</Button>
+        <Button
+          v-if="state.path"
+          size="sm"
+          variant="outline"
+          :disabled="busy"
+          @click="emit('run', { action: 'program', data: { path: '' } })"
+          >恢复自动检测</Button
+        >
       </div>
       <p class="leading-relaxed text-[var(--text-muted)]">
-        也可指定服务所在电脑上 OpenCode 2.x 独立程序的绝对路径。
+        可填写 OpenCode 2.x 可执行文件或桌面端安装目录的绝对路径。{{
+          state.platform === 'macos' ? '例如 /Applications/OpenCode.app。' : ''
+        }}
       </p>
     </form>
     <section

@@ -53,8 +53,8 @@ export function versionsMock(
       if (state.version)
         current.opencode = {
           version: state.version,
-          managed: !state.path,
-          source: state.path ? 'manual' : 'app',
+          managed: state.program_source === 'app',
+          source: state.program_source ?? 'path',
           revoked: null,
         };
     }

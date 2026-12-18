@@ -20,6 +20,10 @@ import { failure } from './catalog';
 function initial(): OpenCodeState {
   return {
     local: true,
+    platform: 'linux',
+    program_source: 'app',
+    program_path: '/mock/opencode-home/bin/opencode',
+    desktop_candidate: null,
     enabled: false,
     path: '',
     version: '2.5.1',
@@ -214,10 +218,36 @@ export function mockOpenCode(db: MockDbState, cmd: OpenCodeCommand): OpenCodeSta
           : { kind: 'provider', provider: source.provider, key: 'mock' },
     });
   }
-  if (cmd.action === 'program') Object.assign(state, cmd.data);
+  if (cmd.action === 'program') {
+    if (!state.local) failure('PERMISSION_DENIED');
+    const { path, candidate_id, enabled } = cmd.data;
+    if (candidate_id) {
+      if (path !== undefined) failure('VALIDATION_ERROR');
+      const candidate = state.desktop_candidate;
+      if (!candidate || candidate.candidate_id !== candidate_id) failure('PROGRAM_CHANGED');
+      state.path = state.program_path = candidate.path;
+      state.version = candidate.version;
+      state.program_source = 'desktop';
+      state.desktop_candidate = null;
+      state.error = null;
+    } else if (path !== undefined) {
+      state.path = path;
+      state.program_path = path || '/mock/bin/opencode';
+      const desktop = /(?:\.app|opencode-cli(?:\.exe)?|[/\\]OpenCode)$/.test(path);
+      state.program_source = !path ? 'path' : desktop ? 'desktop' : 'manual';
+      state.version ??= '2.5.1';
+      state.desktop_candidate = null;
+      state.error = null;
+    }
+    if (enabled !== undefined) state.enabled = enabled;
+  }
   if (cmd.action === 'download-source') state.download_source = cmd.data.download_source;
   if (cmd.action === 'install') {
     state.error = null;
+    state.path = '';
+    state.program_source = 'app';
+    state.program_path = '/mock/opencode-home/bin/opencode';
+    state.desktop_candidate = null;
     state.version = state.install_version;
     state.installation = { ...idleInstallation('opencode'), task_id: 'mock-oc', stage: 'completed' };
   }

@@ -149,7 +149,12 @@ watch(
 async function run(command: OpenCodeCommand, polling = false): Promise<boolean> {
   if (progress.value) return false;
   clearTimeout(timer);
-  if (!polling) progress.value = progressLabel[command.action];
+  if (!polling) {
+    progress.value =
+      command.action === 'program' && command.data.candidate_id
+        ? '正在验证桌面端内置程序…'
+        : progressLabel[command.action];
+  }
   generation++;
   error.value = '';
   try {
@@ -159,7 +164,8 @@ async function run(command: OpenCodeCommand, polling = false): Promise<boolean> 
     state.value = next;
     if (
       !previous ||
-      (command.action === 'program' && command.data.path !== undefined) ||
+      (command.action === 'program' &&
+        (command.data.path !== undefined || command.data.candidate_id)) ||
       command.action === 'install' ||
       path.value === previous.path
     )
@@ -260,7 +266,13 @@ onBeforeUnmount(deactivate);
         v-if="state.local && !ready && page !== 'connection' && !progress"
         class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] p-3"
       >
-        <span>{{ state.version ? '请先启用 OpenCode。' : '请先安装或检测 OpenCode。' }}</span>
+        <span>{{
+          state.desktop_candidate
+            ? '已找到 OpenCode 桌面端，请先选择是否使用。'
+            : state.version
+              ? '请先启用 OpenCode。'
+              : '请先安装或检测 OpenCode。'
+        }}</span>
         <Button size="xs" variant="outline" @click="emit('navigate', 'connection')">
           前往连接 <ArrowRight :size="12" />
         </Button>

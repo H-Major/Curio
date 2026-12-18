@@ -13,9 +13,9 @@ from harness_versions.models import File, History, Installation
 from harness_versions.plans import Observed, Plans
 from sandbox.policy import Sandbox, Target, identity
 
-from .client import Client
+from .client import check_protocol
 from .provider import OpenCodeAcpProvider
-from .runtime import Manager, Runtime, configuration
+from .runtime import Runtime
 
 
 async def verify_program(sandbox: Sandbox, binary: Path, package: md.Package):
@@ -28,29 +28,14 @@ async def verify_program(sandbox: Sandbox, binary: Path, package: md.Package):
         require(not target.incompatible, "INSTALL_INCOMPATIBLE", 503)
         with tempfile.TemporaryDirectory(prefix="curiotree-check-") as folder:
             runtime = Runtime(binary, Path(folder) / "probe", target=target)
-            try:
-                version = await runtime.version()
-                require(version == package.version, "INSTALL_VERSION_MISMATCH", 503)
-                runtime.write_config(configuration({}))
-                async with asyncio.timeout(40):
-                    async with Manager(runtime) as manager:
-                        await manager.request("model")
-                    client = Client(runtime)
-                    try:
-                        await client.start()
-                    finally:
-                        await client.close()
-                require(
-                    not target.changed and target.plan.mode == expected,
-                    "SANDBOX_CHECK_FAILED",
-                    503,
-                )
-            finally:
-                if target.windows_profiles:
-                    from sandbox.windows import remove_profile
-
-                    for path in target.windows_profiles:
-                        await asyncio.to_thread(remove_profile, path)
+            version = await runtime.version()
+            require(version == package.version, "INSTALL_VERSION_MISMATCH", 503)
+            await check_protocol(runtime)
+            require(
+                not target.changed and target.plan.mode == expected,
+                "SANDBOX_CHECK_FAILED",
+                503,
+            )
     except ValueError:
         raise Fault("INSTALL_INCOMPATIBLE", 503) from None
     except Fault as exc:
@@ -82,8 +67,7 @@ class Versions(tasks.Tasks):
         binary = getattr(s, "binary", None)
         key = md.digest(identity(binary))
         if s.version:
-            source = "app" if s.managed else "manual" if s.path else "path"
-            active["opencode"] = Observed(s.version, source, key, s.managed)
+            active["opencode"] = Observed(s.version, s.program_source, key, s.managed)
         return Plans(
             s.catalog,
             "opencode",
@@ -91,7 +75,7 @@ class Versions(tasks.Tasks):
             active,
             s.history,
             s.source,
-            md.digest([s.path, s.history.model_dump(), key]),
+            md.digest([s.path, s.desktop_identity, s.history.model_dump(), key]),
         )
 
     def busy(self, *, locked=False):
@@ -158,6 +142,8 @@ class Versions(tasks.Tasks):
         )
         old = (
             s.path,
+            s.desktop_identity,
+            s.desktop_candidate,
             s.history,
             s.version,
             s.managed,
@@ -165,6 +151,8 @@ class Versions(tasks.Tasks):
             getattr(s, "binary", Path("opencode")),
         )
         s.path = ""
+        s.desktop_identity = ""
+        s.desktop_candidate = None
         s.history = history
         s.binary = candidate.binary
         s.version = file.package.version
@@ -173,7 +161,16 @@ class Versions(tasks.Tasks):
         try:
             s.save()
         except BaseException:
-            s.path, s.history, s.version, s.managed, s.program_error, s.binary = old
+            (
+                s.path,
+                s.desktop_identity,
+                s.desktop_candidate,
+                s.history,
+                s.version,
+                s.managed,
+                s.program_error,
+                s.binary,
+            ) = old
             s.sync()
             raise
         s.target.binary = candidate.binary

@@ -178,6 +178,69 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     wrapper.unmount();
   });
 
+  it('OC-02 只有桌面端时由用户确认，复用后不下载、不自动导入，能恢复自动检测', async () => {
+    const path = '/Applications/OpenCode.app/Contents/Resources/opencode-cli';
+    const candidate_id = 'b'.repeat(64);
+    server.state.opencode = {
+      ...(await server.api.opencode({ action: 'status' })),
+      platform: 'macos',
+      version: null,
+      error: 'OPENCODE_MISSING',
+      program_source: null,
+      program_path: null,
+      desktop_candidate: { candidate_id, path, source: 'desktop', version: '2.6.0' },
+    };
+    const requests = vi.spyOn(server.api, 'opencode');
+    const imports = vi.spyOn(server.api, 'localOpenCodeProviders');
+    const panel = mount(OpenCodeSettings, { props: { page: 'connection' } });
+    await flushPromises();
+    expect(panel.text()).toContain('发现 OpenCode 桌面端 · v2.6.0');
+    expect(panel.text()).toContain(path);
+    expect(panel.text()).not.toContain('程序不可用');
+    expect(panel.find('[aria-label="启用 OpenCode"]').exists()).toBe(false);
+    await button(panel, '使用桌面端').trigger('click');
+    await flushPromises();
+    expect(requests).toHaveBeenCalledWith({ action: 'program', data: { candidate_id } });
+    expect(requests).not.toHaveBeenCalledWith({ action: 'install' });
+    expect(imports).not.toHaveBeenCalled();
+    expect(panel.text()).toContain('程序就绪');
+    expect(panel.text()).toContain('桌面端内置程序');
+    expect(panel.text()).toContain('内置程序随 OpenCode 桌面端更新');
+    expect(panel.text()).not.toContain('一键安装');
+    expect(panel.text()).not.toContain('使用桌面端');
+    expect(panel.get<HTMLInputElement>('#oc-program-path').element.value).toBe(path);
+    await button(panel, '恢复自动检测').trigger('click');
+    await flushPromises();
+    expect(requests).toHaveBeenCalledWith({ action: 'program', data: { path: '' } });
+    expect(panel.text()).toContain('本机 CLI');
+    expect(panel.get<HTMLInputElement>('#oc-program-path').element.value).toBe('');
+    panel.unmount();
+  });
+
+  it('OC-02 支持输入桌面端安装目录，WSL 缺少程序时只提示 Linux 版', async () => {
+    server.state.opencode = {
+      ...(await server.api.opencode({ action: 'status' })),
+      platform: 'wsl2',
+      version: null,
+      error: 'OPENCODE_MISSING',
+      program_source: null,
+      program_path: null,
+    };
+    const requests = vi.spyOn(server.api, 'opencode');
+    const panel = mount(OpenCodeSettings, { props: { page: 'connection' } });
+    await flushPromises();
+    expect(panel.text()).toContain('当前 WSL');
+    expect(panel.text()).toContain('Linux 程序路径');
+    expect(panel.text()).toContain('一键安装 OpenCode CLI');
+    expect(panel.text()).not.toContain('使用桌面端');
+    await panel.get('#oc-program-path').setValue(' /opt/OpenCode ');
+    await panel.get('form').trigger('submit');
+    await flushPromises();
+    expect(requests).toHaveBeenCalledWith({ action: 'program', data: { path: '/opt/OpenCode' } });
+    expect(panel.text()).toContain('桌面端内置程序');
+    panel.unmount();
+  });
+
   it('OC-02 已配置提供商时连接卡片不再显示环境与停用说明', async () => {
     await connect();
     const panel = mount(OpenCodeSettings, { props: { page: 'connection' } });

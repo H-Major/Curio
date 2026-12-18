@@ -98,7 +98,7 @@ Open the Local address on the computer running CurioTree. With no service connec
 2. If discovery fails, enter a trusted absolute path and select "检测并使用", or choose "下载安装 Codex CLI". The download is resumable and leaves your global PATH intact. Automatic mode starts with the official registry and compares a domestic mirror on slow or interrupted transfers. You can also prioritize the mirror or use the official registry exclusively.
 3. If only the adapter is missing, select "准备连接组件". If a manually selected program changes, confirm the replacement or return to automatic detection.
 4. Click "登录" to sign in. You can reuse a valid local login or create separate credentials in `codex-login/`. Signing out only affects CurioTree. Choose the model and reasoning effort on the Models tab.
-5. For OpenCode, open its Connection tab to detect or install the program, add a provider, and select a default model.
+5. OpenCode checks for an existing CLI first. If you only have OpenCode Desktop, select "使用桌面端" on its Connection tab to use the bundled CLI. You can also enter the absolute path to a trusted OpenCode 2.x executable or desktop installation folder, or install the CLI on demand. WSL uses only Linux programs in the current distribution. Add or import a provider separately, then select a default model.
 
 ### Updating Codex and OpenCode
 
