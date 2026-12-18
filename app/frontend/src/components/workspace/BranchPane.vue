@@ -175,7 +175,7 @@ defineExpose({
     <!-- 对话流与悬浮于对话内容之上的输入区 -->
     <MessageList
       v-else-if="branch"
-      v-slot="{ onSubmitting, composerSpace }"
+      v-slot="{ onSubmitting }"
       :branch="branch"
       :historical-view="historicalView"
       :compact="isDualPane"
@@ -192,7 +192,6 @@ defineExpose({
       <Composer
         v-if="!isHistorical"
         ref="composerRef"
-        :available-height="composerSpace"
         :branch-id="branchId"
         :compact="isDualPane"
         :pane-role="paneRole"

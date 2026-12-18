@@ -1251,22 +1251,23 @@ describe('sidebar minimum width and floating tooltip', () => {
     host.remove();
   });
 
-  it('keeps the collapsed card measurable and restores the draft on explicit editing', async ({ onTestFinished }) => {
+  it('shows the draft at the same relative size in the capsule and editor', async ({ onTestFinished }) => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest(mock);
     const branches = useBranchStore();
+    const wrapper = mount(Composer, {
+      props: { branchId: 'b-root' },
+    });
     onTestFinished(() => {
+      wrapper.unmount();
       branches.resetAll();
       mock.clearAllTimers();
       setTransportForTest(null);
     });
-    const wrapper = mount(Composer, {
-      props: { branchId: 'b-root', availableHeight: 0 },
-    });
     const capsule = '[data-testid="composer-capsule"]';
-    const card = wrapper.get('[data-testid="composer-box"]');
+    const card = wrapper.get<HTMLElement>('[data-testid="composer-box"]');
     expect(card.attributes('inert')).toBeDefined();
-    expect(card.classes()).toContain('invisible');
+    expect(card.element.style.display).toBe('none');
     expect(wrapper.get(capsule).classes()).toEqual(expect.arrayContaining(['max-w-[516px]', 'h-11']));
     expect(wrapper.get(capsule).text()).toContain('点击输入问题');
     expect(wrapper.get(capsule).get('[data-testid="composer-harness"]').classes()).toContain('text-[13px]');
@@ -1277,19 +1278,18 @@ describe('sidebar minimum width and floating tooltip', () => {
     await wrapper.get(capsule).get('button').trigger('click');
     expect(wrapper.find(capsule).exists()).toBe(false);
     expect(card.attributes('inert')).toBeUndefined();
-    expect(card.classes()).not.toContain('invisible');
+    expect(card.element.style.display).not.toBe('none');
     expect(wrapper.get('textarea').classes()).toEqual(
-      expect.arrayContaining(['h-[72px]', 'text-[13px]']),
+      expect.arrayContaining(['h-[72px]', 'composer-text']),
     );
     expect(card.find('[data-testid="context-remaining-badge"]').exists()).toBe(true);
 
     await wrapper.get('textarea').setValue('保留草稿');
     await card.trigger('focusout', { relatedTarget: null });
-    expect(wrapper.get(capsule).text()).toContain('保留草稿');
-    await wrapper.setProps({ availableHeight: 400 });
+    expect(wrapper.get(capsule).get('.composer-text').text()).toBe('保留草稿');
+    await wrapper.get(capsule).get('button').trigger('click');
     expect(wrapper.find(capsule).exists()).toBe(false);
     expect(wrapper.get('textarea').element.value).toBe('保留草稿');
-    wrapper.unmount();
   });
 
   it('layerTransition resolves direction, computes single/dual slide distances, preserves scroll, and cleans up ghost layer', () => {
@@ -1556,7 +1556,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await flushPromises();
       // 未展开时不显示文件及数量图标；展开后才展示可用资料按钮
       expect(composerWrapper.find('[data-testid="composer-materials-trigger-collapsed"]').exists()).toBe(false);
-      await composerWrapper.get('textarea').trigger('focus');
+      await composerWrapper.get('[aria-label="展开输入框"]').trigger('click');
       await flushPromises();
       expect(composerWrapper.get('[data-testid="composer-materials-trigger"]').isVisible()).toBe(true);
       expect(composerWrapper.find('[data-testid="resume-child-drafts-trigger"]').exists()).toBe(false);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, ref, watch } from 'vue';
 import {
   AlertTriangle,
   Files,
@@ -41,13 +41,11 @@ import VerbosityPicker from './VerbosityPicker.vue';
 const props = withDefaults(
   defineProps<{
     branchId: string;
-    availableHeight?: number;
     child?: ChildSession;
     compact?: boolean;
     paneRole?: 'primary' | 'parent';
   }>(),
   {
-    availableHeight: 0,
     child: undefined,
     compact: false,
     paneRole: 'primary',
@@ -68,9 +66,6 @@ const isSubmitting = ref(false);
 const isApproving = ref(false);
 const confirmUseDefaultOpen = ref(false);
 const editing = ref(false);
-const expandedHeight = ref(0);
-const sectionRef = ref<HTMLElement | null>(null);
-const bannersRef = ref<HTMLElement | null>(null);
 const isDragActive = ref(false);
 const composerBoxRef = ref<HTMLElement | null>(null);
 const textareaRef = ref<InstanceType<typeof Textarea> | null>(null);
@@ -230,32 +225,9 @@ const hasAttachmentsOrFocus = computed(
   () => draftSlot.value.uploads.length > 0 || draftSlot.value.focusAttachmentIds.length > 0,
 );
 
-// 胶囊显示时，完整输入区仍按展开宽度排版，避免用胶囊的高度反推展开空间而反复收放。
-function measureExpandedHeight() {
-  const box = composerBoxRef.value;
-  const banners = bannersRef.value;
-  const section = sectionRef.value;
-  if (!box || !banners || !section) return;
-  const padding = parseFloat(getComputedStyle(section).paddingBottom) || 0;
-  expandedHeight.value =
-    box.getBoundingClientRect().height + banners.getBoundingClientRect().height + padding;
-}
-
-let sizeObserver: ResizeObserver | undefined;
-onMounted(() => {
-  measureExpandedHeight();
-  if (!composerBoxRef.value || !bannersRef.value || typeof ResizeObserver === 'undefined') return;
-  sizeObserver = new ResizeObserver(measureExpandedHeight);
-  sizeObserver.observe(composerBoxRef.value, { box: 'border-box' });
-  sizeObserver.observe(bannersRef.value, { box: 'border-box' });
-});
-onBeforeUnmount(() => sizeObserver?.disconnect());
-watch(() => props.compact, measureExpandedHeight, { flush: 'post' });
-
-const isExpanded = computed(() => {
-  if (firstQuestion.value || isDragActive.value || (editing.value && !activeRun.value)) return true;
-  return props.availableHeight > 0 && props.availableHeight >= expandedHeight.value;
-});
+const isExpanded = computed(
+  () => firstQuestion.value || (!activeRun.value && (editing.value || isDragActive.value)),
+);
 
 const showModelRecovery = computed(() => {
   if (showSetup.value || repairTarget.value) return false;
@@ -266,9 +238,9 @@ const showModelRecovery = computed(() => {
 });
 
 watch(
-  () => props.branchId,
-  (_nextId, prevId) => {
-    if (prevId) {
+  [() => props.branchId, firstQuestion, () => activeRun.value?.run_id],
+  ([id], [prevId]) => {
+    if (prevId && id !== prevId) {
       void branchStore.flushQuestionDraftSync(prevId);
     }
     editing.value = false;
@@ -580,7 +552,6 @@ defineExpose({
 
 <template>
   <section
-    ref="sectionRef"
     aria-label="对话输入区"
     data-testid="composer-section"
     :data-expanded="String(isExpanded)"
@@ -589,7 +560,6 @@ defineExpose({
     :class="compact ? 'px-3 pb-2.5' : 'px-4 pb-3 sm:px-6'"
   >
     <div
-      ref="bannersRef"
       class="mx-auto w-full space-y-2 pb-2 empty:hidden"
       style="max-width: var(--reading-max-width)"
     >
@@ -736,7 +706,7 @@ defineExpose({
       />
     </div>
 
-    <!-- 仅可见的输入框响应操作，隐藏的卡片仍可测量工具栏换行、文件和提示的高度。 -->
+    <!-- 首问保持展开，已有对话仅在编辑或拖入文件时展开。 -->
     <div class="mx-auto w-full" style="max-width: var(--reading-max-width)">
       <AttachmentDropZone
         :disabled="frozen || !filesEnabled || activeRun !== null"
@@ -759,8 +729,8 @@ defineExpose({
             @click="expandAndFocus"
           >
             <span
-              class="min-w-0 flex-1 truncate px-1 text-[15px] leading-[22px]"
-              :class="{ 'text-[var(--text-primary)]': draft }"
+              class="min-w-0 flex-1 truncate px-1"
+              :class="draft ? 'composer-text text-[var(--text-primary)]' : 'text-[15px] leading-[22px]'"
               >{{ draft || (activeRun ? '正在生成回答…' : '点击输入问题…') }}</span
             >
             <span
@@ -788,15 +758,11 @@ defineExpose({
           </Button>
         </div>
         <div
+          v-show="isExpanded"
           ref="composerBoxRef"
           data-testid="composer-box"
           :inert="isExpanded ? undefined : true"
-          class="flex flex-col rounded-[16px] border border-[var(--accent-primary)]/35 motion-safe:transition-[opacity,translate] motion-safe:duration-150 bg-[var(--bg-surface)]/96 p-2.5 shadow-[var(--shadow-modal)] ring-1 ring-[var(--accent-primary)]/12 backdrop-blur-md hover:border-[var(--accent-primary)] hover:ring-[var(--accent-primary)]/30 focus-within:border-[var(--accent-primary)] focus-within:ring-[var(--accent-primary)]/35"
-          :class="
-            isExpanded
-              ? 'pointer-events-auto'
-              : 'invisible absolute inset-x-0 bottom-0 translate-y-1 opacity-0'
-          "
+          class="pointer-events-auto flex flex-col rounded-[16px] border border-[var(--accent-primary)]/35 bg-[var(--bg-surface)]/96 p-2.5 shadow-[var(--shadow-modal)] ring-1 ring-[var(--accent-primary)]/12 backdrop-blur-md hover:border-[var(--accent-primary)] hover:ring-[var(--accent-primary)]/30 focus-within:border-[var(--accent-primary)] focus-within:ring-[var(--accent-primary)]/35"
           @focusin="handleBoxFocusIn"
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
@@ -923,7 +889,7 @@ defineExpose({
                     ? '输入你的第一个问题…'
                     : '输入你的问题，继续沿当前分支深入探索…'
               "
-              class="min-w-0 flex-1 overflow-y-auto border-0 bg-transparent p-1 text-[13px] leading-5 shadow-none focus:border-0"
+              class="composer-text min-h-[calc(3em+0.5rem)] min-w-0 flex-1 overflow-y-auto border-0 bg-transparent p-1 shadow-none focus:border-0"
               :class="compact ? 'h-[58px]' : 'h-[72px]'"
               @keydown="handleTextareaKeydown"
             />
@@ -1028,3 +994,10 @@ defineExpose({
     />
   </section>
 </template>
+
+<style scoped>
+.composer-text {
+  font-size: calc(var(--reading-font-size) + 1px);
+  line-height: 1.5;
+}
+</style>
