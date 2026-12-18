@@ -96,11 +96,12 @@ function shouldShowBottomButton(atBottom: boolean) {
   if (atBottom) return false;
   if (isHistorical.value) return true; // 只读视图没有输入框。
 
-  // 末轮的下沿包含回答操作栏，不含对话底部为输入框预留的空白。
+  // 末轮的操作图标在卡片外，只有回答本身被遮住时才需要回底。
   const lastTurn = conversation.value?.lastElementChild;
   const composer = composerArea.value;
   if (!props.branch.turns.length || !lastTurn || !composer) return false;
-  return lastTurn.getBoundingClientRect().bottom > composer.getBoundingClientRect().top;
+  const answer = lastTurn.querySelector('[data-answer-card]') ?? lastTurn;
+  return answer.getBoundingClientRect().bottom > composer.getBoundingClientRect().top;
 }
 
 function onSubmitting(branchId: string, pending: boolean) {
@@ -255,7 +256,7 @@ onBeforeUnmount(() => observer?.disconnect());
     >
       <div
         ref="conversation"
-        class="mx-auto w-full space-y-6 transition-none"
+        class="mx-auto w-full space-y-5 transition-none"
         :class="{ 'pb-8': isHistorical }"
         style="max-width: var(--reading-max-width)"
       >

@@ -21,7 +21,7 @@ const emit = defineEmits<{
   <div
     v-if="attachments.length > 0"
     data-testid="message-attachment-strip"
-    class="mt-1.5 flex max-w-[85%] flex-wrap justify-end gap-1.5"
+    class="mt-1.5 flex max-w-full flex-wrap justify-end gap-1.5"
   >
     <AttachmentChip
       v-for="att in attachments"

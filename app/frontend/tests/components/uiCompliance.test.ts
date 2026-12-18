@@ -1903,6 +1903,7 @@ describe('sidebar minimum width and floating tooltip', () => {
 
       // 3. 重新回答配置菜单中选择回答详略度「简洁」并触发 regenerate 事件
       const bubble = mount(MessageBubble, {
+        attachTo: document.body,
         props: {
           branchId: 'b-regen-verbosity-test',
           questionMessageId: turn0.question_message_id,
@@ -1915,23 +1916,28 @@ describe('sidebar minimum width and floating tooltip', () => {
         },
       });
       await bubble.get('button[aria-label="重新生成模型选项"]').trigger('click');
-      await flushPromises();
+      // 配置浮层挂在 body 下，避免被消息滚动容器裁切。
+      const panel = await vi.waitFor(() => {
+        const el = document.querySelector<HTMLElement>('[role="dialog"][aria-label="本次重新生成配置"]');
+        expect(el?.querySelector('[data-testid="confirm-custom-regenerate"]')).toBeTruthy();
+        return new DOMWrapper(el!);
+      });
       const regenHarness = settingsStore.harness(settingsStore.activeHarnessId)!;
       regenHarness.search_available = false;
       await flushPromises();
-      expect(bubble.text()).toContain('当前模型不支持联网搜索');
+      expect(panel.text()).toContain('当前模型不支持联网搜索');
       expect(
-        bubble.get('[data-testid="confirm-custom-regenerate"]').attributes('disabled'),
+        panel.get('[data-testid="confirm-custom-regenerate"]').attributes('disabled'),
       ).toBeUndefined();
       regenHarness.search_available = true;
       await flushPromises();
-      expect(bubble.text()).not.toContain('当前模型不支持联网搜索');
-      await bubble.get('[data-testid="model-picker-trigger"]').trigger('click');
-      expect(bubble.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
-      await bubble.get('[data-testid="model-picker-trigger"]').trigger('click');
-      await bubble.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
-      await bubble.get('[data-testid="verbosity-option-concise"]').trigger('click');
-      await bubble.get('[data-testid="confirm-custom-regenerate"]').trigger('click');
+      expect(panel.text()).not.toContain('当前模型不支持联网搜索');
+      await panel.get('[data-testid="model-picker-trigger"]').trigger('click');
+      expect(panel.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
+      await panel.get('[data-testid="model-picker-trigger"]').trigger('click');
+      await panel.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+      await panel.get('[data-testid="verbosity-option-concise"]').trigger('click');
+      await panel.get('[data-testid="confirm-custom-regenerate"]').trigger('click');
       expect(bubble.emitted('regenerate')?.[0]?.[0]).toMatchObject({
         responseVerbosity: 'concise',
       });

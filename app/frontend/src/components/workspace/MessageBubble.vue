@@ -1,24 +1,12 @@
 <script setup lang="ts">
 import { locateAnchor } from '@/engine/anchorLocator';
 import { buildSelectableTextModel } from '@/engine/textModel';
-import { historicalModel } from '@/lib/opencode';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Info,
-  RefreshCw,
-  RotateCcw,
-} from 'lucide-vue-next';
+import { AlertTriangle, RotateCcw } from 'lucide-vue-next';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
-import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import {
   ThrottledRenderController,
   applyHighlightsToDom,
@@ -28,11 +16,9 @@ import {
   parseAttachmentCitationHref,
   resolveEffectivePreviewKind,
 } from '@/engine';
-import { searchHint } from '@/lib/attachmentHelpers';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import type { ViewportRect } from '@/lib/floatingPosition';
 import { pushToast } from '@/lib/toast';
-import { copyToClipboard, formatDateTime } from '@/lib/utils';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import type {
   AnchorInput,
@@ -44,9 +30,8 @@ import type {
   RunSnapshot,
   SelectionAnchorRecord,
 } from '@/types/api';
+import AnswerActions from './AnswerActions.vue';
 import AnswerBranchMenu from './AnswerBranchMenu.vue';
-import ModelEffortPicker from './ModelEffortPicker.vue';
-import VerbosityPicker from './VerbosityPicker.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -115,8 +100,6 @@ const answerMenu = ref<{ branchId: string; versionId: string; rect: ViewportRect
 const answerFlashing = ref(false);
 const contentEl = ref<HTMLElement | null>(null);
 const renderedHtml = ref('');
-const copied = ref(false);
-const showDetails = ref(false);
 const degradedJumpAnchor = ref<SelectionAnchorRecord | null>(null);
 const activeFlashAnchorId = ref<string | null>(null);
 const questionFlashing = ref(false);
@@ -135,11 +118,6 @@ const effectiveQuestionVersionId = computed<string | null>(
     props.version?.id ??
     null,
 );
-
-// 仅本次重新生成使用的临时模型/档位/回答详略度（不修改全局设置，对齐 PRD §5.8 AC-24）
-const regenModel = ref<string | null>(null);
-const regenEffort = ref<string | null>(null);
-const regenVerbosity = ref<ResponseVerbosity>('balanced');
 
 const isStreamingRun = computed(() => {
   if (!props.activeRun) return false;
@@ -269,35 +247,6 @@ function createFromAnswer() {
     rect: menu.rect,
   });
 }
-
-// UI 规范 §4.3 操作栏显示规则：最后一条、存在多版本、残文态常驻显示；其余悬停或焦点渐显
-const actionBarAlwaysVisible = computed(
-  () => props.isLastTurn || props.allVersions.length > 1 || isRemnant.value,
-);
-
-const currentVersionPos = computed(() => {
-  if (!props.version || props.allVersions.length === 0) return -1;
-  return props.allVersions.findIndex((v) => v.id === props.version?.id);
-});
-
-const regenHarnessId = computed(() => branchStore.combo(props.branchId).harnessId);
-const regenCap = computed(() =>
-  settingsStore.modelsFor(regenHarnessId.value).find((m) => m.id === regenModel.value),
-);
-const regenSearchHint = computed(() =>
-  searchHint(
-    settingsStore.harness(regenHarnessId.value),
-    regenCap.value,
-    settingsStore.globalSettings.search_enabled,
-  ),
-);
-const regenEffortMismatch = computed(() => {
-  const cap = regenCap.value;
-  if (!cap) return true;
-  if (!cap.supports_effort) return false;
-  if (!regenEffort.value) return true;
-  return !cap.efforts.some((e) => e.value === regenEffort.value);
-});
 
 let renderController: ThrottledRenderController | null = null;
 
@@ -489,33 +438,6 @@ watch(pendingJump, (target) => {
   if (target) syncHighlightsAndSeq();
 });
 
-async function handleCopy() {
-  const ok = await copyToClipboard(effectiveRawText.value);
-  if (ok) {
-    copied.value = true;
-    pushToast('已复制回答内容', { variant: 'success', durationMs: 1800 });
-    setTimeout(() => {
-      copied.value = false;
-    }, 1800);
-  }
-}
-
-function initRegenPickerDefaults() {
-  regenModel.value = branchStore.combo(props.branchId).model;
-  regenEffort.value = branchStore.combo(props.branchId).effort;
-  regenVerbosity.value = settingsStore.globalSettings.response_verbosity;
-}
-
-function handleRegenModelChange(modelId: string) {
-  regenModel.value = modelId;
-  const cap = regenCap.value;
-  if (cap && !cap.supports_effort) {
-    regenEffort.value = null;
-  } else if (cap && regenEffort.value && !cap.efforts.some((e) => e.value === regenEffort.value)) {
-    regenEffort.value = null;
-  }
-}
-
 function handlePreviewQuestionAttachment(payload: {
   attachment: Attachment;
   rect: { top: number; left: number; width: number; height: number };
@@ -699,33 +621,16 @@ function handleSelectionCheck() {
     },
   });
 }
-
-function resolveModelLabel(modelId: string | null): string {
-  if (!modelId) return '未知 / Harness 默认';
-  return (
-    (settingsStore.harness(props.version?.harness_id)?.models ?? []).find((m) => m.id === modelId)
-      ?.label ?? historicalModel(modelId)
-  );
-}
-
-function resolveEffortLabel(modelId: string | null, effort: string | null): string {
-  const cap = (settingsStore.harness(props.version?.harness_id)?.models ?? []).find(
-    (m) => m.id === modelId,
-  );
-  if (cap && !cap.supports_effort) return '模型默认（不可调）';
-  if (!effort) return '未知 / 模型默认';
-  return cap?.efforts.find((e) => e.value === effort)?.label ?? effort;
-}
 </script>
 
 <template>
-  <article class="space-y-3" :data-message-id="questionMessageId" :data-version-id="version?.id">
+  <article :data-message-id="questionMessageId" :data-version-id="version?.id">
     <!-- 用户提问气泡（暖纸对称气泡，紧凑偏右）+ 本轮新增附件卡片 -->
-    <div ref="questionBubbleRef" class="flex flex-col items-end">
+    <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end">
       <div
         data-testid="question-bubble"
         :data-question-flashing="String(questionFlashing)"
-        class="max-w-[85%] rounded-[var(--radius-lg)] border bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] shadow-[var(--shadow-bubble)] transition-[box-shadow,border-color] duration-200 motion-reduce:transition-none"
+        class="max-w-full rounded-[var(--radius-lg)] border bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] shadow-[var(--shadow-bubble)] transition-[box-shadow,border-color] duration-200 motion-reduce:transition-none"
         :class="
           questionFlashing
             ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/45'
@@ -748,11 +653,12 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
     <div
       v-if="version || activeRun"
       ref="answerBubbleRef"
+      data-answer-card
       data-testid="answer-bubble"
       :tabindex="canBranchFromAnswer ? 0 : undefined"
       :aria-haspopup="canBranchFromAnswer ? 'menu' : undefined"
       :aria-keyshortcuts="canBranchFromAnswer ? 'Shift+F10' : undefined"
-      class="group relative scroll-mt-3 rounded-[var(--radius-lg)] border bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-bubble)] transition-colors duration-150 focus-visible:outline-[var(--accent-primary)]"
+      class="relative mt-3 clear-both scroll-mt-3 rounded-[var(--radius-lg)] border bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-bubble)] transition-colors duration-150 focus-visible:outline-[var(--accent-primary)]"
       :class="answerFlashing ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/35' : 'border-[var(--border-default)]'"
       @contextmenu="openAnswerMenu"
       @keydown.shift.f10.self="openAnswerMenu"
@@ -844,174 +750,20 @@ function resolveEffortLabel(modelId: string | null, effort: string | null): stri
           <p class="font-medium">{{ formatErrorDisplay(effectiveError) }}</p>
         </div>
       </Alert>
-
-      <!-- 消息操作栏：复制、重新生成、版本切换、模型与强度详情 -->
-      <div
-        class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)]/70 pt-2.5 text-xs transition-opacity duration-150"
-        :class="
-          actionBarAlwaysVisible
-            ? 'opacity-100'
-            : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-        "
-      >
-        <div class="flex flex-wrap items-center gap-1">
-          <!-- 复制 -->
-          <Button variant="ghost" size="xs" @click="handleCopy">
-            <Check v-if="copied" :size="13" :stroke-width="1.75" class="text-[var(--status-success)]" />
-            <Copy v-else :size="13" :stroke-width="1.75" />
-            {{ copied ? '已复制' : '复制' }}
-          </Button>
-
-          <!-- 重新生成（仅非历史态且允许重新生成且分支空闲时显示；不可重新生成时不展示按钮与提示） -->
-          <div
-            v-if="!isHistoricalMode && version && effectiveStatus === 'completed' && canRegenerate && !isBranchBusy"
-            class="inline-flex items-center"
-          >
-            <Button
-              variant="ghost"
-              size="xs"
-              data-testid="regenerate-button"
-              @click="
-                emit('regenerate', {
-                  model: branchStore.combo(props.branchId).model,
-                  effort: branchStore.combo(props.branchId).effort,
-                  responseVerbosity: settingsStore.globalSettings.response_verbosity,
-                })
-              "
-            >
-              <RefreshCw :size="13" :stroke-width="1.75" />
-              重新生成
-            </Button>
-
-            <!-- 单次重新生成改选模型与思考强度菜单（仅本次生效，不修改全局配置） -->
-            <DropdownMenu align="left" side="top" class="w-80 p-3">
-              <template #trigger>
-                <button
-                  type="button"
-                  class="inline-flex h-7 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                  title="为本次重新生成单独选择模型与思考强度"
-                  aria-label="重新生成模型选项"
-                  @click="initRegenPickerDefaults"
-                >
-                  <ChevronDown :size="13" :stroke-width="1.75" />
-                </button>
-              </template>
-              <template #default="{ close }">
-                <div class="space-y-2.5">
-                  <div>
-                    <p class="text-xs font-semibold text-[var(--text-primary)]">
-                      本次重新生成配置
-                    </p>
-                    <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                      仅作用于本次重新生成，不会更改全局默认组合。
-                    </p>
-                  </div>
-                  <ModelEffortPicker
-                    :harness-id="regenHarnessId"
-                    :model="regenModel"
-                    :effort="regenEffort"
-                    compact
-                    @update:model="handleRegenModelChange"
-                    @update:effort="regenEffort = $event"
-                  />
-                  <p v-if="regenSearchHint" class="text-xs text-[var(--text-muted)]">
-                    {{ regenSearchHint }}
-                  </p>
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-medium text-[var(--text-secondary)]">回答详略</span>
-                    <VerbosityPicker v-model="regenVerbosity" compact menu-side="top" align="right" />
-                  </div>
-                  <div class="flex justify-end gap-1.5 pt-1">
-                    <Button variant="outline" size="xs" @click="close()">取消</Button>
-                    <Button
-                      size="xs"
-                      data-testid="confirm-custom-regenerate"
-                      :disabled="regenEffortMismatch"
-                      @click="
-                        emit('regenerate', {
-                          model: regenModel,
-                          effort: regenEffort,
-                          responseVerbosity: regenVerbosity,
-                        });
-                        close();
-                      "
-                    >
-                      使用此组合重新生成
-                    </Button>
-                  </div>
-                </div>
-              </template>
-            </DropdownMenu>
-          </div>
-        </div>
-
-        <!-- 右侧：版本切换与版本详情 -->
-        <div class="flex items-center gap-1.5">
-          <!-- 版本切换器 -->
-          <div
-            v-if="allVersions.length > 1 && currentVersionPos >= 0"
-            class="inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1 py-0.5"
-            aria-label="切换回答版本"
-          >
-            <button
-              type="button"
-              class="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] disabled:opacity-35"
-              :disabled="currentVersionPos <= 0"
-              title="查看上一版本"
-              aria-label="上一版本"
-              @click="emit('switch-version', allVersions[currentVersionPos - 1].id)"
-            >
-              <ChevronLeft :size="13" :stroke-width="1.75" />
-            </button>
-            <span class="px-1 text-[11px] font-medium text-[var(--text-secondary)]">
-              v{{ version?.version_index }} / {{ allVersions.length }}
-            </span>
-            <button
-              type="button"
-              class="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] disabled:opacity-35"
-              :disabled="currentVersionPos >= allVersions.length - 1"
-              title="查看下一版本"
-              aria-label="下一版本"
-              @click="emit('switch-version', allVersions[currentVersionPos + 1].id)"
-            >
-              <ChevronRight :size="13" :stroke-width="1.75" />
-            </button>
-          </div>
-
-          <!-- 版本模型与强度详情 -->
-          <Button
-            v-if="version"
-            variant="ghost"
-            size="xs"
-            @click="showDetails = !showDetails"
-          >
-            <Info :size="13" :stroke-width="1.75" />
-            详情
-          </Button>
-        </div>
-      </div>
-
-      <!-- 版本详情抽屉条（始终展示该版本冻结的真实模型与档位，不用当前偏好代填） -->
-      <div
-        v-if="showDetails && version"
-        class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] text-[var(--text-secondary)]"
-      >
-        <span>Harness · {{ version.harness_id ?? '未知' }}</span
-        ><span
-          >模型：<strong class="font-medium text-[var(--text-primary)]">{{
-            resolveModelLabel(version.model)
-          }}</strong></span
-        >
-        <span
-          >思考强度：<strong class="font-medium text-[var(--text-primary)]">{{
-            resolveEffortLabel(version.model, version.effort)
-          }}</strong></span
-        >
-        <span>联网搜索：{{ version.search_enabled ? '已开启' : '已关闭' }}</span>
-        <span>版本：v{{ version.version_index }}</span>
-        <span>生成时间：{{ formatDateTime(version.created_at) }}</span>
-        <span v-if="version.anchors.length > 0">衍生子分支：{{ version.anchors.length }} 个</span>
-      </div>
     </div>
+
+    <!-- 图标靠左，下一问按自身宽度靠右，放不下时整块下移。末轮图标保留在滚动内容内。 -->
+    <AnswerActions
+      v-if="version || activeRun"
+      :key="version?.id ?? activeRun?.answer_version_id"
+      :class="{ 'float-left mr-3 mb-2': !isLastTurn }"
+      :branch-id="branchId"
+      :raw-text="effectiveRawText"
+      :version="version"
+      :all-versions="allVersions"
+      :can-regenerate="!isHistoricalMode && effectiveStatus === 'completed' && canRegenerate && !isBranchBusy"
+      @regenerate="emit('regenerate', $event)"
+      @switch-version="emit('switch-version', $event)"
+    />
   </article>
 </template>

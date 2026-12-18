@@ -131,11 +131,14 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
   };
   const layout = async (newHeight: number) => {
     height = newHeight;
-    // jsdom 不排版。模拟末轮气泡与滚动区底部之间的留白。
+    // jsdom 不排版。末轮包含卡片下方的操作图标，卡片与该轮的下沿相差 32 px。
     const lastTurn = el.firstElementChild!.lastElementChild!;
     const padding = role === 'single' ? 228 : 208;
-    lastTurn.getBoundingClientRect = () =>
+    const answer = lastTurn.querySelector('[data-answer-card]')!;
+    answer.getBoundingClientRect = () =>
       new DOMRect(0, height - padding - el.scrollTop - 120, 600, 120);
+    lastTurn.getBoundingClientRect = () =>
+      new DOMRect(0, height - padding - el.scrollTop - 120, 600, 152);
     resize.get(el.firstElementChild!)!();
     await nextTick();
   };
