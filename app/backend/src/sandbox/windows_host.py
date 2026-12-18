@@ -143,9 +143,10 @@ async def spawn(
     manager_id: str | None = None,
     local_model=False,
     components: Path | None = None,
+    antigravity=False,
 ):
     root = home / "run"
-    root.mkdir(mode=0o700)
+    root.mkdir(mode=0o700, exist_ok=antigravity)
     (home / "work").mkdir(exist_ok=True)
     # Stage the selected executable. Never grant access to the user's CLI tree.
     if fixture:
@@ -157,7 +158,7 @@ async def spawn(
     elif manager_id:
         program = system() / "curl.exe"
     else:
-        program = home / "opencode.exe"
+        program = home / ("agy.exe" if antigravity else "opencode.exe")
         await asyncio.to_thread(shutil.copyfile, binary, program)
     env = env.copy()
     for key, value in env.items():

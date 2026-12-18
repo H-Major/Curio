@@ -54,7 +54,7 @@ uv run python src/main.py
 
 ## 程序安装与更新
 
-[版本管理](src/harness_versions/)在 `CURIOTREE_DATA/harness-versions/` 保存签名清单和检查时间。打开任一连接页时共用 24 小时自动检查间隔，用户可手动重查。安装、更新和恢复使用后台任务，更新只处理能核实归属的文件。清单不随项目迁移。升级代码时用 `uv sync --frozen` 安装新增的验签依赖。见[维护与签发](../../scripts/harness/README.md)和[平台测试](../../docs/技术验证/Harness版本管理验证.md)。
+[版本管理](src/harness_versions/)在 `CURIOTREE_DATA/harness-versions/` 保存签名清单和检查时间。Codex、OpenCode 共用一份清单，Antigravity 单独使用[格式 2 清单](src/harness_versions/antigravity.json)。每份清单各自保留 24 小时自动检查间隔，用户可手动重查。安装、更新和恢复使用后台任务，更新只处理能核实归属的文件。清单不随项目迁移。升级代码时用 `uv sync --frozen` 安装新增的验签依赖。见[维护与签发](../../scripts/harness/README.md)和[平台测试](../../docs/技术验证/Harness版本管理验证.md)。
 
 ## 接入 OpenCode
 
@@ -76,7 +76,18 @@ CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare
 uv run --frozen python -m pytest -q tests/test_opencode_desktop.py tests/test_opencode_native.py::test_native_desktop_choice
 ```
 
-### Harness 沙箱与安全设置
+## 接入 Antigravity
+
+[后端适配器](src/antigravity_cli/)通过 `agy acp` 启动独立会话。WSL 只使用当前发行版的 Linux CLI。普通启动不会安装程序，选择已有程序或一键安装后再授权。每条连接在本机按身份隔离，程序与账号偏好保存在数据目录的 `antigravity-home/`，禁止将该目录加入导出、备份或 Git。详见[接口](../../docs/系统设计/接口设计.md#antigravity-扩展)。
+
+```bash
+uv run --frozen pytest -q tests/test_antigravity.py tests/test_antigravity_versions.py
+CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_antigravity_native.py
+```
+
+第二行仅在已有可信 CLI 时运行。它使用临时 HOME 和回环模拟服务，不读个人凭据。真实账号的同轮附件与搜索验证需在设置页明确发起，可能消耗额度。详见[验证记录](../../docs/技术验证/Antigravity接入验证.md)。
+
+## Harness 沙箱与安全设置
 
 [策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/sandbox/routes.py)持久化 `CURIOTREE_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
 

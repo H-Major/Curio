@@ -1,6 +1,8 @@
 import type { Program, VersionCommand } from '@/types/versions';
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
+import type { AntigravityCommand, AntigravityTest } from '@/types/antigravity';
+import { localClient } from '@/composables/useConnectionSettings';
 import type { CodexCommand } from '@/types/codex';
 import type { OpenCodeCommand } from '@/types/opencode';
 import type { SandboxCommand } from '@/types/sandbox';
@@ -41,6 +43,16 @@ export function listLocalOpenCodeProviders() {
 // 认证命令含一次性凭据，在状态层直接发送，避免 Pinia action 记录参数。
 export function manageOpenCode(command: OpenCodeCommand) {
   return getApiClient().opencode(command);
+}
+
+export function manageAntigravity(command: AntigravityCommand) {
+  return getApiClient().antigravity(command);
+}
+export function previewGoogle() {
+  return getApiClient().previewGoogle();
+}
+export function verifyAntigravity(data: AntigravityTest) {
+  return getApiClient().verifyAntigravity(data);
 }
 
 // Keep local paths and candidate IDs out of global settings, state snapshots and backups.
@@ -186,9 +198,9 @@ export const useSettingsStore = defineStore('settings', () => {
     capabilities,
     (next) => {
       if (!next?.harnesses) return;
-      const models = next.harnesses.find((h) => h.harness_id === 'opencode')?.models ?? [];
-      const allowed = models.flatMap((m) => (m.available && m.connection_id ? [m.connection_id] : []));
-      usage.limitOpenCodeUsage(new Set(allowed));
+      const allowed = next.harnesses.flatMap(h => h.models.flatMap(m =>
+        m.available && m.connection_id ? [h.harness_id + ':' + m.connection_id] : []));
+      usage.limitConnectionUsage(new Set(allowed));
     },
     { flush: 'sync' },
   );
@@ -327,6 +339,7 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   const availableHarnessIds = computed(() =>
     configuredHarnessIds.value.filter((id) => {
+      if (id === 'antigravity') return modelsFor(id).some(m => m.available);
       if (id !== 'opencode') return true;
       const { model, effort } = defaultsFor(id);
       const cap = modelsFor(id).find((m) => m.id === model);
@@ -739,6 +752,10 @@ export const useSettingsStore = defineStore('settings', () => {
   async function recheckConnection(id?: string): Promise<CapabilitiesResponse> {
     isCheckingConnection.value = true;
     try {
+      if (id === 'antigravity') {
+        if (localClient()) await manageAntigravity({ action: 'check' });
+        return await refreshCapabilities();
+      }
       if (id === 'opencode') {
         const api = getApiClient();
         if ((await api.opencode({ action: 'status' })).local) await api.opencode({ action: 'check' });

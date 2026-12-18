@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -10,6 +11,20 @@ from .models import Component
 
 def executable() -> str | None:
     return shutil.which("bwrap", path="/usr/bin:/bin")
+
+
+def mount_reader(args: list[str], socket: Path, script: Path):
+    """Expose the fixed reader interpreter, MCP bridge and broker socket only."""
+    python = Path(sys.executable).resolve()
+    reader = ("/opt/reader/bin/python3", "/opt/reader/mcp.py", "/run/reader.sock")
+    for source, dest in (
+        (python, reader[0]),
+        (python.parent.parent / "lib", "/opt/reader/lib"),
+        (script, reader[1]),
+        (socket, reader[2]),
+    ):
+        args.extend(["--ro-bind", str(source), dest])
+    return reader
 
 
 def base_args(program: str, cwd: str) -> list[str]:

@@ -1,0 +1,37 @@
+{
+  "signer": {
+    "generation": 1,
+    "public": "3e23041bfa853a48b40a360c4adcb0106ebefe26db421769dca5298915916ed0",
+    "expires": 1892114886
+  },
+  "authorization": "ea4a9c360087bfb79da571fe63486c8c1020486d2e77753814008feaeed68db80c20fff140c9891272b2df8e6660e69af11c6371519f331662e111938c638e0c",
+  "signed": {
+    "format": 2,
+    "revision": 1,
+    "issued": 1797580394,
+    "expires": 1813132394,
+    "releases": [
+      {
+        "platform": "linux-x64",
+        "harness": "antigravity",
+        "app_from": "0.2.7",
+        "app_until": "1.0.0",
+        "data_format": 1,
+        "capability": "antigravity-acp-v1",
+        "program": {
+          "version": "1.6.0",
+          "size": 129748436,
+          "origin": "google",
+          "build": "6289397793030144",
+          "checksum": "213ec4765c6d34a570a65755ab67ffb3f64888be7481e2359873aaaa828a99bda23e8b982375a560d05026b52fa12a4750e791b129b78659a35a4fc0669ca843",
+          "entry": "46f8a7a8ecf450c1beab8af0efc0de1093f910f87eb057f650952a74ded674df",
+          "mirror": false
+        },
+        "adapter": null,
+        "alternate": null
+      }
+    ],
+    "revoked": []
+  },
+  "signature": "325e28e26c0e3c53576052c717173409b44f9a812798005beb6322ed6e427c05005180e261f64bca22b5d0d81500815a20cdd80fc8555271ddc61b196916a503"
+}

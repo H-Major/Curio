@@ -12,8 +12,8 @@ function makeMockFile(name: string, content: string, type = 'text/plain'): File 
 }
 
 async function waitUntil(cond: () => boolean, timeoutMs = 2500): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
+  const start = performance.now();
+  while (performance.now() - start < timeoutMs) {
     if (cond()) return;
     await new Promise((r) => setTimeout(r, 15));
   }
@@ -124,6 +124,12 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     ]);
 
     // 打开右侧资料栏并验证在双层视图下切换上一层/当前层，且跨祖先定位能跳转到来源分支
+    for (const zone of [leftDrop, rightDrop]) {
+      expect(zone.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
+      expect(zone.find('[data-testid="draft-attachments-bar"]').exists()).toBe(true);
+      expect(zone.text()).toContain('请输入问题后再发送');
+    }
+    await rightDrop.get('[data-testid="composer-toggle"]').trigger('click');
     const rightMaterialsBtn = wrapper
       .get('[data-testid="branch-pane-current"]')
       .get('[data-testid="composer-materials-trigger"]');

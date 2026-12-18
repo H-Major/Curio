@@ -6,6 +6,16 @@
 
 ## [未发布]
 
+## [0.2.8] - 2026-12-18
+
+### 新增
+
+- 接入 Antigravity，可复用已安装的 `agy`。Linux glibc x64 支持一键安装。在设置中可管理多个个人 Google 账号或 Gemini API Key 连接，并按模型验证授权附件读取与联网搜索。
+
+### 变更
+
+- 首问和续问均可直接输入，文字区最多自动扩展到六行。点击「＋」展开模型和资料等工具。生成中可以先写下一问，结束或停止后手动发送。
+
 ## [0.2.7] - 2026-12-18
 
 > **升级提示**　升级前请备份数据，更新前后端后重启服务并刷新页面。数据库升级至 0012。首次升级时按建树、提问和保留的草稿时间整理会话，旧节点和备份继续兼容。
@@ -180,7 +190,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.7-context-and-tools...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.8-antigravity-and-composer...main
+[0.2.8]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.7-context-and-tools...dev-v0.2.8-antigravity-and-composer
 [0.2.7]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.6-answer-branches...dev-v0.2.7-context-and-tools
 [0.2.6]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.5-opencode-integration...dev-v0.2.6-answer-branches
 [0.2.5]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.4-multi-tree-projects...dev-v0.2.5-opencode-integration

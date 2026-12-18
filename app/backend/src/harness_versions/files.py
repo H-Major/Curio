@@ -18,6 +18,13 @@ def archive_name(platform: str) -> str:
     return platform + (".tar.gz" if platform.startswith("linux-") else ".zip")
 
 
+def google_path(platform: str, version: str, build: str) -> str:
+    folder = platform.replace("arm64", "arm")
+    name = platform.replace("darwin", "mac").replace("-", "_")
+    ext = ".exe" if platform.startswith("windows-") else ".tar.gz"
+    return f"https://storage.googleapis.com/antigravity-public/antigravity-cli/{version}-{build}/{folder}/cli_{name}{ext}"
+
+
 def registry_path(target: Component, platform: str, version: str) -> str:
     if target == "cli":
         package = platform.removesuffix("-musl").replace("windows-", "win32-")
@@ -43,6 +50,17 @@ class Artifact:
 
     def url(self, source: str):
         version = self.package.version
+        if self.package.origin == "google" or self.target == "antigravity":
+            require(
+                self.target == "antigravity"
+                and source == "official"
+                and self.package.origin == "google"
+                and self.package.build,
+                "INSTALL_INTEGRITY",
+                503,
+            )
+            assert self.package.build
+            return google_path(self.platform, version, self.package.build)
         if self.package.origin == "github":
             require(
                 self.target == "opencode" and source == "official",
@@ -59,7 +77,11 @@ class Artifact:
         if stream.seek(0, os.SEEK_END) != self.size:
             return False
         stream.seek(0)
-        digest = hashlib.sha512() if self.package.origin == "npm" else hashlib.sha256()
+        digest = (
+            hashlib.sha512()
+            if self.package.origin in ("npm", "google")
+            else hashlib.sha256()
+        )
         while chunk := stream.read(1024**2):
             digest.update(chunk)
         return digest.hexdigest() == self.key

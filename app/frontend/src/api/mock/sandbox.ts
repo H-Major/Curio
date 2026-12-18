@@ -41,6 +41,7 @@ export function sandboxMock() {
       error: null,
     },
   };
+  state.harnesses.splice(1, 0, { ...state.harnesses[0], harness_id: 'antigravity' });
   return async (cmd: SandboxCommand) => {
     if (cmd.action === 'save') Object.assign(state, cmd.data);
     if (cmd.action === 'install' && state.component.installable) {

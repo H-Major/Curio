@@ -1,0 +1,310 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { ArrowRight, Check, Search } from 'lucide-vue-next';
+import Button from '@/components/ui/Button.vue';
+import { billingLabel } from '@/lib/opencode';
+import { pushToast } from '@/lib/toast';
+import { useSettingsStore, verifyAntigravity } from '@/stores/settings';
+import type { HarnessPreferences, ModelCapability } from '@/types/api';
+
+const props = defineProps<{
+  models: ModelCapability[];
+  local: boolean;
+  reader: boolean;
+  busy: boolean;
+}>();
+const emit = defineEmits<{ connect: []; refresh: [] }>();
+const settings = useSettingsStore();
+const prefs = computed<HarnessPreferences>(
+  () =>
+    settings.globalSettings.harness_preferences?.antigravity ?? {
+      model: null,
+      effort: null,
+      hidden_models: [],
+    },
+);
+const hidden = computed(() => new Set(prefs.value.hidden_models));
+const query = ref('');
+const groups = computed(() => {
+  const groups = new Map<string, ModelCapability[]>();
+  const q = query.value.trim().toLocaleLowerCase();
+  for (const m of props.models) {
+    if (!m.connection_id || (q && !(m.label + ' ' + m.native_id).toLocaleLowerCase().includes(q)))
+      continue;
+    const list = groups.get(m.connection_id) ?? [];
+    list.push(m);
+    groups.set(m.connection_id, list);
+  }
+  return [...groups.values()];
+});
+const selected = computed(() => props.models.find((m) => m.id === prefs.value.model));
+const count = computed(() => props.models.filter((m) => !hidden.value.has(m.id)).length);
+const edit = ref('');
+const effort = ref<string | null>(null);
+const verify = ref('');
+const read = ref(false);
+const search = ref(false);
+const checking = ref(false);
+const status = ref('');
+const busy = computed(
+  () => !props.local || props.busy || checking.value || settings.isSavingSettings,
+);
+const searchEnabled = computed(() => settings.globalSettings.search_enabled);
+
+function label(m: ModelCapability) {
+  const suffix = '（' + m.connection_label + ' · ';
+  return m.label.split(suffix)[0];
+}
+function use(m: ModelCapability) {
+  const list = [];
+  const s = settings.globalSettings;
+  if (prefs.value.model === m.id) list.push('默认问答');
+  if (s.title_config?.model === m.id) list.push('标题辅助');
+  if (s.branch_summary?.model === m.id) list.push('分支摘要');
+  return list.join('、');
+}
+async function patch(value: HarnessPreferences) {
+  if (busy.value) return;
+  try {
+    await settings.patchGlobalSettings({ harness_preferences: { antigravity: value } });
+    edit.value = '';
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });
+  }
+}
+function toggle(m: ModelCapability) {
+  const next = new Set(hidden.value);
+  if (next.has(m.id)) next.delete(m.id);
+  else if (use(m)) {
+    pushToast('请先改选或清空' + use(m) + '，再隐藏这个模型。', { variant: 'warning' });
+    return;
+  } else next.add(m.id);
+  void patch({ ...prefs.value, hidden_models: [...next] });
+}
+function setDefault(m: ModelCapability) {
+  if (m.supports_effort && !m.efforts.some((e) => e.value === effort.value)) return;
+  void patch({
+    model: m.id,
+    effort: m.supports_effort ? effort.value : null,
+    hidden_models: prefs.value.hidden_models.filter((id) => id !== m.id),
+  });
+}
+function choose(m: ModelCapability) {
+  verify.value = '';
+  edit.value = m.id;
+  effort.value = prefs.value.model === m.id ? prefs.value.effort : null;
+  if (!m.supports_effort) setDefault(m);
+}
+function confirmCheck(m: ModelCapability) {
+  edit.value = '';
+  verify.value = m.id;
+  status.value = '';
+  read.value = props.reader;
+  search.value = searchEnabled.value;
+}
+async function check(m: ModelCapability) {
+  if (busy.value || !m.available || !(read.value || search.value)) return;
+  checking.value = true;
+  status.value = '正在使用公开样例验证，请稍候…';
+  try {
+    const result = await verifyAntigravity({
+      model: m.id,
+      read: read.value,
+      search: search.value,
+      confirmed: true,
+    });
+    const partial = (read.value && !result.read) || (search.value && !result.search);
+    status.value =
+      result.read && result.search
+        ? '已验证同轮读附件和联网搜索。'
+        : result.read
+          ? '已验证附件读取。'
+          : '已验证联网搜索。';
+    if (partial) status.value += '未通过的工具保持关闭。';
+    await settings.refreshCapabilities();
+    emit('refresh');
+  } catch (e) {
+    status.value = e instanceof Error ? e.message : '验证未通过，请稍后重试。';
+  } finally {
+    checking.value = false;
+  }
+}
+</script>
+
+<template>
+  <section class="space-y-3">
+    <div
+      v-if="!models.length"
+      class="space-y-2 rounded-lg border border-[var(--border-default)] p-3"
+    >
+      <p>暂无可用模型。请先选择程序并启用连接。</p>
+      <Button v-if="local" size="sm" variant="subtle" @click="emit('connect')"
+        >前往连接 <ArrowRight :size="13"
+      /></Button>
+    </div>
+    <template v-else>
+      <div class="space-y-2">
+        <p>
+          已展示 {{ count }} /
+          {{ models.length }}
+          个模型。新增模型默认展示。取消勾选后，问答、标题辅助和分支摘要均会隐藏该模型。
+        </p>
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--bg-subtle)] p-2.5"
+        >
+          <p class="break-words">
+            默认问答 ·
+            <span class="font-medium text-[var(--text-primary)]">
+              {{
+                selected?.label ?? (prefs.model ? '原连接或模型不可用' : '未设置，可在提问时选择')
+              }}
+              {{ selected?.efforts.find((e) => e.value === prefs.effort)?.label ?? '' }}
+            </span>
+          </p>
+          <Button
+            v-if="local && prefs.model"
+            variant="ghost"
+            size="xs"
+            :disabled="busy"
+            @click="patch({ ...prefs, model: null, effort: null })"
+            >清空默认</Button
+          >
+        </div>
+        <p v-if="local">
+          文字问答可直接使用。附件与搜索按连接、模型和程序分别验证。{{
+            !reader ? '附件解析不可用，请检查安全设置。' : ''
+          }}{{ !searchEnabled ? '全局联网搜索已关闭。' : '' }}
+        </p>
+        <label
+          class="flex items-center gap-2 rounded-md border border-[var(--border-default)] px-2.5 py-2"
+        >
+          <Search :size="14" />
+          <input
+            v-model="query"
+            type="search"
+            placeholder="搜索连接或模型"
+            aria-label="搜索 Antigravity 模型"
+            class="min-w-0 flex-1 bg-transparent outline-none"
+            :disabled="checking"
+          />
+        </label>
+      </div>
+      <p v-if="!groups.length">没有匹配的连接或模型。</p>
+      <section
+        v-for="list in groups"
+        :key="list[0].connection_id!"
+        class="overflow-hidden rounded-lg border border-[var(--border-default)]"
+      >
+        <h4
+          class="break-all bg-[var(--bg-subtle)] px-3 py-2 font-semibold text-[var(--text-primary)]"
+        >
+          {{ list[0].connection_label }} · {{ billingLabel(list[0]) }} · {{ list.length }}
+        </h4>
+        <div class="divide-y divide-[var(--border-default)]">
+          <div v-for="m in list" :key="m.id" class="space-y-2 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="flex min-w-0 flex-1 basis-48 items-center gap-2">
+                <input
+                  type="checkbox"
+                  class="shrink-0 accent-[var(--accent-primary)]"
+                  :checked="!hidden.has(m.id)"
+                  :disabled="busy || !m.available"
+                  :aria-label="'展示 ' + m.label"
+                  @change="
+                    ($event.target as HTMLInputElement).checked = !hidden.has(m.id);
+                    toggle(m);
+                  "
+                />
+                <span class="min-w-0 break-all">
+                  <span class="font-medium text-[var(--text-primary)]">{{ label(m) }}</span>
+                  <span v-if="use(m)" class="ml-1.5 text-[var(--accent-primary)]">{{
+                    use(m)
+                  }}</span>
+                  <span class="block text-[var(--text-muted)]">{{ m.native_id }}</span>
+                  <span v-if="!m.available" class="text-[var(--status-warning)]">暂不可用</span>
+                  <span v-else>
+                    {{ m.supports_effort ? m.efforts.length + ' 档思考强度' : '固定强度' }}
+                    {{ m.files?.readable_extensions?.length ? ' · 附件' : ''
+                    }}{{ m.search_available ? ' · 联网搜索' : '' }}
+                  </span>
+                </span>
+              </label>
+              <div v-if="local" class="flex flex-wrap gap-1.5">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  :disabled="busy || !m.available || !(reader || searchEnabled)"
+                  @click="confirmCheck(m)"
+                  >验证工具</Button
+                >
+                <Button
+                  size="xs"
+                  :variant="prefs.model === m.id ? 'subtle' : 'outline'"
+                  :disabled="busy || !m.available || (prefs.model === m.id && !m.supports_effort)"
+                  @click="choose(m)"
+                >
+                  <Check v-if="prefs.model === m.id" :size="12" />{{
+                    prefs.model === m.id
+                      ? m.supports_effort
+                        ? '调整强度'
+                        : '已设默认'
+                      : '设为默认'
+                  }}
+                </Button>
+              </div>
+            </div>
+            <div
+              v-if="edit === m.id && m.supports_effort"
+              class="flex flex-wrap items-center gap-2"
+            >
+              <select
+                v-model="effort"
+                aria-label="默认思考强度"
+                :disabled="busy"
+                class="rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5"
+              >
+                <option :value="null" disabled>选择思考强度</option>
+                <option v-for="o in m.efforts" :key="o.value" :value="o.value">
+                  {{ o.label }}
+                </option>
+              </select>
+              <Button size="xs" :disabled="busy || !effort" @click="setDefault(m)"
+                >确认默认组合</Button
+              >
+              <Button size="xs" variant="ghost" :disabled="busy" @click="edit = ''">取消</Button>
+            </div>
+            <div v-if="verify === m.id" class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-2.5">
+              <p>
+                使用此连接和模型发送一次公开的 Python 发布日期问题，不读取你的项目。{{
+                  m.source === 'gemini_key'
+                    ? '本次按 Gemini API 单独计费。'
+                    : '本次会消耗 Google 账号额度。'
+                }}
+              </p>
+              <div class="flex flex-wrap gap-3">
+                <label
+                  ><input v-model="read" type="checkbox" :disabled="!reader || checking" />
+                  读取示例附件</label
+                >
+                <label
+                  ><input v-model="search" type="checkbox" :disabled="!searchEnabled || checking" />
+                  联网搜索</label
+                >
+              </div>
+              <p>成功后只启用本次验证通过的工具。要在同一轮使用两项，请同时勾选。</p>
+              <p v-if="status" role="status" class="font-medium text-[var(--text-primary)]">
+                {{ status }}
+              </p>
+              <Button size="xs" :disabled="busy || (!read && !search)" @click="check(m)"
+                >确认发送一次</Button
+              >
+              <Button size="xs" variant="ghost" :disabled="checking" @click="verify = ''"
+                >关闭</Button
+              >
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+  </section>
+</template>

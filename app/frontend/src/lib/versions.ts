@@ -4,6 +4,7 @@ export const parts: Record<Part, string> = {
   cli: 'Codex CLI',
   adapter: 'ACP 连接组件',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity CLI',
 };
 
 export function names(versions: Versions) {

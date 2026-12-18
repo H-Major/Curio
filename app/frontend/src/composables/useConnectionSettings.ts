@@ -1,6 +1,6 @@
 import type { InjectionKey } from 'vue';
 
-export type ConnectionPage = 'codex' | 'opencode';
+export type ConnectionPage = 'codex' | 'opencode' | 'antigravity';
 export const openConnectionKey: InjectionKey<(target: ConnectionPage) => void> =
   Symbol('open-connection');
 

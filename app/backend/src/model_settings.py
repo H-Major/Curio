@@ -18,6 +18,13 @@ def summary_for(prefs):
         and not opencode_visible(prefs, config["model"])
     ):
         return None
+    if (
+        config
+        and config["harness_id"] == "antigravity"
+        and config["model"]
+        in prefs["harness_preferences"].get("antigravity", {}).get("hidden_models", [])
+    ):
+        return None
     return config
 
 
@@ -80,6 +87,26 @@ def update_models(jobs, current, patch):
             if h == "opencode":
                 opencode_defaults(service, value, prior.get(h, {}))
                 continue
+            if h == "antigravity":
+                previous = prior.get(h, {})
+                require(not value.get("visible_models"), "VALIDATION_ERROR", 422)
+                hidden = list(
+                    dict.fromkeys(
+                        value.get("hidden_models", previous.get("hidden_models", []))
+                    )
+                )
+                for item in set(hidden) - set(previous.get("hidden_models", [])):
+                    service.resolve(item)
+                value["hidden_models"] = hidden
+                if value["model"] is None:
+                    require(value["effort"] is None, "UNSUPPORTED_EFFORT", 422)
+                elif (value["model"], value["effort"]) != (
+                    previous.get("model"),
+                    previous.get("effort"),
+                ):
+                    service.validate(value["model"], value["effort"])
+                require(value["model"] not in hidden, "MODEL_VISIBILITY_CONFLICT", 422)
+                continue
             service.validate(value["model"], value["effort"])
             require(not value.get("visible_models"), "VALIDATION_ERROR", 422)
             require(
@@ -99,7 +126,7 @@ def update_models(jobs, current, patch):
 
     if config := patch.get("branch_summary"):
         target = jobs.resolve(config["harness_id"])
-        if target.harness_id == "opencode":
+        if target.harness_id in ("opencode", "antigravity"):
             target.resolve(config["model"])
         summary_effort(target, config, saving=True)
 

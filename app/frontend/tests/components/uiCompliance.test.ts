@@ -597,6 +597,7 @@ describe('UI design spec self-check compliance', () => {
       const wrapper = mount(ChildPane, { props: { session, dual: false } });
       expect(wrapper.text()).toContain(session.stageMessage);
       expect(wrapper.get('textarea').attributes('disabled')).toBeDefined();
+      await wrapper.get('[data-testid="composer-toggle"]').trigger('click');
       expect(
         wrapper.get('[data-testid="harness-picker-trigger"]').attributes('disabled'),
       ).toBeDefined();
@@ -1380,7 +1381,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     host.remove();
   });
 
-  it('shows the draft at the same relative size in the capsule and editor', async ({ onTestFinished }) => {
+  it('uses one editable text area and hides quota when the draft has content', async ({ onTestFinished }) => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest(mock);
     const branches = useBranchStore();
@@ -1393,35 +1394,34 @@ describe('sidebar minimum width and floating tooltip', () => {
       mock.clearAllTimers();
       setTransportForTest(null);
     });
-    const capsule = '[data-testid="composer-capsule"]';
-    const card = wrapper.get<HTMLElement>('[data-testid="composer-box"]');
-    expect(card.attributes('inert')).toBeDefined();
-    expect(card.element.style.display).toBe('none');
-    expect(wrapper.get(capsule).classes()).toEqual(expect.arrayContaining(['max-w-[516px]', 'h-11']));
-    expect(wrapper.get(capsule).text()).toContain('点击输入问题');
-    expect(wrapper.get(capsule).get('button span').classes()).toContain('text-base');
-    expect(wrapper.get(capsule).get('[data-testid="composer-harness"]').classes()).toContain('text-sm');
-    await wrapper.setProps({ compact: true });
-    expect(wrapper.get(capsule).classes()).toContain('max-w-[432px]');
-    await wrapper.setProps({ compact: false });
-
-    await wrapper.get(capsule).get('button').trigger('click');
-    expect(wrapper.find(capsule).exists()).toBe(false);
-    expect(card.attributes('inert')).toBeUndefined();
-    expect(card.element.style.display).not.toBe('none');
-    expect(wrapper.get('textarea').element.placeholder).toBe('');
-    expect(wrapper.get('textarea').attributes('aria-label')).toBe('输入问题');
-    expect(wrapper.get('textarea').classes()).toEqual(
-      expect.arrayContaining(['h-[72px]', 'composer-text']),
-    );
-    expect(card.find('[data-testid="context-remaining-badge"]').exists()).toBe(true);
-
-    await wrapper.get('textarea').setValue('保留草稿');
-    await card.trigger('focusout', { relatedTarget: null });
-    expect(wrapper.get(capsule).get('.composer-text').text()).toBe('保留草稿');
-    await wrapper.get(capsule).get('button').trigger('click');
-    expect(wrapper.find(capsule).exists()).toBe(false);
-    expect(wrapper.get('textarea').element.value).toBe('保留草稿');
+    const input = wrapper.get('textarea');
+    const toggle = wrapper.get('[data-testid="composer-toggle"]');
+    const send = '[data-testid="composer-send-button"]';
+    expect(input.element.placeholder).toBe('点击输入问题…');
+    expect(input.attributes('aria-label')).toBe('输入问题');
+    expect(input.classes()).toContain('composer-text');
+    expect(wrapper.get('[data-testid="composer-harness"]').classes()).toContain('text-sm');
+    expect(wrapper.find(send).exists()).toBe(false);
+    await input.trigger('focus');
+    expect(input.element.placeholder).toBe('');
+    await input.setValue('  ');
+    expect(wrapper.find(send).exists()).toBe(false);
+    await input.setValue('保留草稿');
+    await input.trigger('blur');
+    expect(wrapper.get(send).attributes('aria-label')).toBe('发送问题');
+    expect(wrapper.get(send).text()).toBe('');
+    expect(wrapper.get(send).classes()).toContain('rounded-full');
+    expect(wrapper.find('[data-testid="composer-harness"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="composer-quota"]').exists()).toBe(false);
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    await toggle.trigger('click');
+    expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(true);
+    expect(wrapper.get('textarea').element).toBe(input.element);
+    await input.trigger('keydown', { key: 'Escape' });
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(input.element.value).toBe('保留草稿');
+    await input.setValue('');
+    expect(wrapper.find('[data-testid="composer-harness"]').exists()).toBe(true);
   });
 
   it('layerTransition resolves direction, computes single/dual slide distances, preserves scroll, and cleans up ghost layer', () => {
@@ -1594,7 +1594,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(centered.left).toBe(Math.round((1280 - 392) / 2));
   });
 
-  it('单层首问复用展开态，引用不预填，失焦和 Esc 不关闭', async () => {
+  it('单层首问工具默认收起，引用不预填，失焦和 Esc 不丢弃', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest({ api: mock.api, ws: mock.ws });
     try {
@@ -1616,7 +1616,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await input.trigger('keydown', { key: 'Escape' });
       await input.trigger('blur');
       expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe(
-        'true',
+        'false',
       );
       expect(useBranchStore().childSession).toBe(session);
       expect(Object.keys(mock.state.drafts)).toHaveLength(0);
@@ -1688,7 +1688,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await flushPromises();
       // 未展开时不显示文件及数量图标；展开后才展示可用资料按钮
       expect(composerWrapper.find('[data-testid="composer-materials-trigger-collapsed"]').exists()).toBe(false);
-      await composerWrapper.get('[aria-label="展开输入框"]').trigger('click');
+      await composerWrapper.get('[data-testid="composer-toggle"]').trigger('click');
       await flushPromises();
       expect(composerWrapper.get('[data-testid="composer-materials-trigger"]').isVisible()).toBe(true);
       expect(composerWrapper.find('[data-testid="resume-child-drafts-trigger"]').exists()).toBe(false);
@@ -1742,21 +1742,20 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       const before = settingsStore.globalSettings.model;
       const composer = mount(Composer, { props: { branchId: root.root_branch_id } });
-      const capsule = composer.get('[data-testid="composer-capsule"]');
+      const capsule = composer.get('[data-testid="composer-box"]');
       const collapsed = capsule.get('[data-testid="usage-item-five_hour"]');
       expect(collapsed.text()).toBe('');
       const label = capsule.get('[data-testid="composer-harness"]');
       expect(label.text()).toBe('Codex');
       expect(label.classes()).toContain('text-[var(--text-muted)]');
-      expect(capsule.get('button').classes()).toContain('text-[var(--text-muted)]');
-      expect(label.element.parentElement?.nextElementSibling?.contains(collapsed.element)).toBe(true);
+      expect(label.element.nextElementSibling?.contains(collapsed.element)).toBe(true);
       const bar = collapsed.get('[role="progressbar"]');
       expect(bar.attributes('aria-valuenow')).toBe('64');
       expect(bar.get('span').classes()).toContain('bg-[var(--status-success)]');
       expect(bar.get('span').classes()).toContain('opacity-65');
       expect(bar.get('span').attributes('style')).toContain('width: 64%');
       expect(capsule.find('[data-testid="usage-item-week"]').exists()).toBe(false);
-      await capsule.get('button').trigger('click');
+      await capsule.get('[data-testid="composer-toggle"]').trigger('click');
       const box = composer.get('[data-testid="composer-box"]');
       await flushPromises();
       expect(box.findAll('[data-testid="composer-harness"]')).toHaveLength(1);
@@ -1823,6 +1822,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       const composer = mount(Composer, {
         props: { branchId: rootId },
       });
+      await composer.get('[data-testid="composer-toggle"]').trigger('click');
       await composer.get('textarea').setValue('在输入框中选择简洁模式');
       await flushPromises();
       const rightActions = composer.get('[data-testid="composer-right-actions"]');
@@ -1861,6 +1861,7 @@ describe('sidebar minimum width and floating tooltip', () => {
         global: { stubs: { Teleport: true } },
       });
       await flushPromises();
+      await childPaneWrapper.get('[data-testid="composer-toggle"]').trigger('click');
       const childOptionsRow = childPaneWrapper.get('[data-testid="composer-box"]');
       const childOptionTriggers = childOptionsRow
         .findAll('[data-testid$="-picker-trigger"]')

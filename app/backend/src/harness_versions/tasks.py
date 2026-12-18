@@ -235,7 +235,7 @@ def register(router: APIRouter, page: Tasks, harness: md.Harness, local):
     routes = APIRouter(
         prefix=f"/connection/{harness}/versions", dependencies=[Depends(authorize)]
     )
-    target: md.Component = "opencode" if harness == "opencode" else "cli"
+    target: md.Component = "cli" if harness == "codex" else harness
 
     @routes.get("", response_model=Snapshot)
     async def status():

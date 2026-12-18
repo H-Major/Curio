@@ -159,9 +159,11 @@ export const useRunStore = defineStore('run', () => {
     }
 
     if (event.type === 'run.status') {
-      const effectiveVisible: VisibleRunStatus = locallyCancelledRunIds.value[event.run_id]
-        ? 'cancelled'
-        : event.visible_status;
+      // 排队、生成和取消中的进度都不是取消确认，仍须阻止下一问提交。
+      let effectiveVisible = event.visible_status;
+      if (locallyCancelledRunIds.value[event.run_id]) {
+        effectiveVisible = isUnfinishedStatus(event.visible_status) ? 'cancelling' : 'cancelled';
+      }
       const updated: RunSnapshot = {
         ...existing,
         seq: event.seq,
@@ -381,7 +383,22 @@ export const useRunStore = defineStore('run', () => {
       };
     }
 
-    const snapshot = await getApiClient().cancelRun(runId, { displayed_seq: displayedSeq });
+    let snapshot: RunSnapshot;
+    try {
+      snapshot = await getApiClient().cancelRun(runId, { displayed_seq: displayedSeq });
+    } catch (error) {
+      // 取消请求失败时允许再次停止，不让乐观更新永久禁用按钮。
+      const current = runsById.value[runId];
+      if (existing && current && isUnfinishedStatus(current.visible_status)) {
+        delete locallyCancelledRunIds.value[runId];
+        if (current.visible_status === 'cancelling') {
+          current.status = existing.status;
+          current.visible_status = existing.visible_status;
+        }
+        await resyncRunSnapshot(runId);
+      }
+      throw error;
+    }
     applyRunSnapshot(snapshot);
     if (branchRefreshHook) {
       await branchRefreshHook(snapshot.branch_id);

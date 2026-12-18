@@ -41,7 +41,11 @@ def test_local_only_strict_atomic_preferences(tmp_path, host, monkeypatch):
     with Browser(tmp_path) as ui:
         state = ui.get(BASE)
         assert state["mode"] == "auto" and state["download_source"] == "domestic_first"
-        assert [x["harness_id"] for x in state["harnesses"]] == ["opencode", "codex"]
+        assert [x["harness_id"] for x in state["harnesses"]] == [
+            "opencode",
+            "antigravity",
+            "codex",
+        ]
         assert not (tmp_path / "sandbox.json").exists()
         assert str(tmp_path) not in json.dumps(state)
         assert not (tmp_path / "opencode-home").exists()

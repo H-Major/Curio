@@ -53,9 +53,13 @@ curl --noproxy '*' --http1.1 -sS --max-time 15 -w '%{http_code} new=%{num_connec
 
 「设置 → Harness 设置 → OpenCode」默认展开为连接、提供商和模型。[独立面板](src/components/modals/opencode/OpenCodeSettings.vue)按需加载，在子页间保留程序路径和检测进度，连接页与 Codex 共用单色官方图标[HarnessIcon](src/components/modals/HarnessIcon.vue)。[提供商](src/components/modals/opencode/ProviderSettings.vue)分别控制启停和局域网授权。[本机导入弹窗](src/components/modals/opencode/LocalProviderDialog.vue)按需读取候选项，只提交所选标识。手动输入的密码仅在本机表单提交时传给[专用接口](src/types/opencode.ts)。[模型目录](src/components/modals/opencode/ModelCatalog.vue)从完整能力中按提供商分组，各 OpenCode 模型选择器统一读取 `settings.modelsFor('opencode')`。Mock 只模拟状态，调试时勿填真实凭据。详见[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)。
 
+## Antigravity 设置
+
+[独立面板](src/components/modals/antigravity/AntigravitySettings.vue)包含连接和模型两个入口。程序、登录候选及连接管理只请求[本机接口](src/types/antigravity.ts)。提交或离开表单会清空密钥。切换模型时保留服务端给出的连接标识，各选择器统一读取 `settings.modelsFor('antigravity')`。在模型页验证工具前须确认会发一次样例。Mock 只供测试，勿输入真实凭据。见[组件测试](tests/components/antigravity.test.ts)。
+
 ## 程序版本
 
-两个连接页共用[版本区](src/components/modals/ProgramVersions.vue)和[任务类型](src/types/versions.ts)。本机打开可见的连接页时通知后端检查版本，轮询仅取状态。首次安装失败可按后端返回的原因和尝试记录展示备用版。更新和恢复仅提交当前按钮绑定的操作标识。外部 Codex 配合应用内安装的 ACP 时，在高级设置管理组件。见[组件测试](tests/components/programVersions.test.ts)。
+三个连接页共用[版本区](src/components/modals/ProgramVersions.vue)和[任务类型](src/types/versions.ts)。本机打开可见的连接页时通知后端检查版本，轮询仅取状态。首次安装失败可按后端返回的原因和尝试记录展示备用版。更新和恢复仅提交当前按钮绑定的操作标识。外部 Codex 配合应用内安装的 ACP 时，在高级设置管理组件。见[组件测试](tests/components/programVersions.test.ts)。
 
 ## 安全设置
 

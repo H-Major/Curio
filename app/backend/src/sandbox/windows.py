@@ -78,9 +78,17 @@ def configure(root: Path, progress: Installation):
     )
 
 
-async def launch(binary, argv, env, home, data, components):
+async def launch(binary, argv, env, home, data, components, *, antigravity=False):
     try:
-        return await host.spawn(binary, argv, env, home, data, components=components)
+        return await host.spawn(
+            binary,
+            argv,
+            env,
+            home,
+            data,
+            components=components,
+            antigravity=antigravity,
+        )
     except host.NotStarted:
         raise LaunchFailure() from None
 

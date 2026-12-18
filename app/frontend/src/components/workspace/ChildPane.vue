@@ -5,6 +5,7 @@ import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore } from '@/stores';
 import { hasChildContent, type ChildSession } from '@/composables/useChildDrafts';
+import { useReadingGutter } from '@/composables/useReadingGutter';
 import SourceQuote from './SourceQuote.vue';
 import ConversationWelcome from './ConversationWelcome.vue';
 import Composer from './Composer.vue';
@@ -16,6 +17,7 @@ const emit = defineEmits<{
 }>();
 const store = useBranchStore();
 const composer = ref<InstanceType<typeof Composer> | null>(null);
+const { scrollContainer, gutter } = useReadingGutter();
 const confirming = ref(false);
 async function discard() {
   confirming.value = false;
@@ -29,7 +31,12 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
     aria-label="新建分支首问"
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"
   >
-    <div class="min-h-0 flex-1 overflow-y-auto" :class="dual ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'">
+    <div
+      ref="scrollContainer"
+      class="min-h-0 flex-1 overflow-y-auto"
+      :class="dual ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
+      @click.capture="composer?.finishEditing()"
+    >
       <div class="relative mx-auto w-full max-w-[var(--reading-max-width)]">
         <ConversationWelcome />
         <Button
@@ -50,6 +57,7 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
     </div>
     <Composer
       ref="composer"
+      :style="{ marginRight: gutter }"
       :child="session"
       :branch-id="session.parentBranchId"
       :compact="dual"

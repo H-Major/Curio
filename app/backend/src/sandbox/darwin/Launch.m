@@ -13,7 +13,10 @@ static int failure(void) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 3 || argv[1][0] != '/') return failure();
-        if (strcmp(argv[2], "--version") && strcmp(argv[2], "serve") &&
+        BOOL accountQuery = argc == 4 &&
+            ((!strcmp(argv[2], "login") && !strcmp(argv[3], "--status")) ||
+             (!strcmp(argv[2], "usage") && !strcmp(argv[3], "--json")));
+        if (!accountQuery && strcmp(argv[2], "--version") && strcmp(argv[2], "serve") &&
             strcmp(argv[2], "acp") && strcmp(argv[2], "--ct-probe")) return failure();
         for (NSString *key in @[@"CT_WORKSPACE", @"CT_DATABASE"]) {
             const char *value = getenv(key.UTF8String);

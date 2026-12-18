@@ -108,6 +108,7 @@ export const useBranchStore = defineStore('branch', () => {
   const secondaryBranchId = ref<string | null>(null);
   const loadingByBranch = ref<Record<string, boolean>>({});
   const retryingByBranch = ref<Record<string, boolean>>({});
+  const submittingByBranch = ref<Record<string, 'sending' | 'accepted'>>({});
   const inflightPreviewRequests = new Map<string, Promise<BranchPreview | null>>();
   const isLoadingBranch = computed<boolean>(() =>
     Boolean(currentBranchId.value && loadingByBranch.value[currentBranchId.value]),
@@ -178,7 +179,7 @@ export const useBranchStore = defineStore('branch', () => {
       }
       questionDraftsByBranch.value[branchId] = slot;
     }
-    return slot;
+    return questionDraftsByBranch.value[branchId];
   }
 
   function getQuestionDraft(branchId: string): QuestionDraftSlot {
@@ -482,6 +483,9 @@ export const useBranchStore = defineStore('branch', () => {
   }> {
     try {
       const epoch = scopeEpoch.get(branchId);
+      // 载入期间可能已受理上一问、创建下一份草稿，或已有更新的 PATCH 回执。
+      const initial = ensureQuestionSlot(branchId);
+      const revision = initial.draftRevision;
       const drafts = await getApiClient().listBranchDrafts(branchId);
       if (epoch !== scopeEpoch.get(branchId))
         return { questionDraft: null, childDrafts: [], prunedFocusCount: 0 };
@@ -489,6 +493,9 @@ export const useBranchStore = defineStore('branch', () => {
       const cDrafts = drafts.filter((d) => d.kind === 'child');
       children.refreshSources(branchId, cDrafts);
 
+      if (initial !== questionDraftsByBranch.value[branchId] || revision !== initial.draftRevision) {
+        return { questionDraft: qDraft, childDrafts: cDrafts, prunedFocusCount: 0 };
+      }
       let prunedFocusCount = 0;
       const slot = ensureQuestionSlot(branchId);
       const prevFocusCount = slot.focusAttachmentIds.length;
@@ -501,7 +508,7 @@ export const useBranchStore = defineStore('branch', () => {
         draftByBranch.value[branchId] = merged.question;
       } else if (slot.draftId) {
         // 服务端已消费该草稿且无未同步文本时重置
-        if (!slot.hasUnsyncedText && slot.uploads.length === 0) {
+        if (!slot.hasUnsyncedText && !slot.hasUnsyncedFocus && slot.uploads.length === 0) {
           questionDraftsByBranch.value[branchId] = createEmptyQuestionDraftSlot(branchId);
           draftByBranch.value[branchId] = '';
         }
@@ -1292,6 +1299,20 @@ export const useBranchStore = defineStore('branch', () => {
     clearModelRecoveryBanner();
   }
   async function submitQuestion(branchId: string): Promise<void> {
+    if (
+      submittingByBranch.value[branchId] ||
+      retryingByBranch.value[branchId] ||
+      useRunStore().getActiveRunForBranch(branchId)
+    ) return;
+    submittingByBranch.value[branchId] = 'sending';
+    try {
+      await sendQuestion(branchId);
+    } finally {
+      delete submittingByBranch.value[branchId];
+    }
+  }
+
+  async function sendQuestion(branchId: string): Promise<void> {
     const branch = branchesById.value[branchId];
     if (!branch) return;
     const runStore = useRunStore();
@@ -1319,9 +1340,18 @@ export const useBranchStore = defineStore('branch', () => {
           }
         | undefined;
 
-      if (slot.draftId || slot.uploads.length > 0 || slot.focusAttachmentIds.length > 0) {
+      // 键盘发送也要等待在途的纯文字保存，不能让上一次的创建请求落到下一问。
+      if (
+        slot.draftId ||
+        slot.hasUnsyncedText ||
+        slot.uploads.length > 0 ||
+        slot.focusAttachmentIds.length > 0
+      ) {
         await flushQuestionDraftSync(branchId);
         const syncedSlot = ensureQuestionSlot(branchId);
+        if (syncedSlot.syncError && (syncedSlot.hasUnsyncedText || syncedSlot.hasUnsyncedFocus)) {
+          throw new Error(syncedSlot.syncError);
+        }
         if (syncedSlot.draftId) {
           try {
             const freshDraft = await getApiClient().getDraft(syncedSlot.draftId);
@@ -1397,6 +1427,7 @@ export const useBranchStore = defineStore('branch', () => {
       }
       questionDraftsByBranch.value[branchId] = createEmptyQuestionDraftSlot(branchId);
       draftByBranch.value[branchId] = '';
+      submittingByBranch.value[branchId] = 'accepted';
 
       await loadBranch(branchId, { silent: true, setCurrent: branchId === currentBranchId.value });
       await runStore.registerNewRun(accepted.run_id);
@@ -1561,6 +1592,7 @@ export const useBranchStore = defineStore('branch', () => {
       delete previewLoadingById.value[id];
       delete loadingByBranch.value[id];
       delete retryingByBranch.value[id];
+      delete submittingByBranch.value[id];
       delete draftByBranch.value[id];
       delete questionDraftsByBranch.value[id];
       delete questionVerbosityByBranch.value[id];
@@ -1605,6 +1637,7 @@ export const useBranchStore = defineStore('branch', () => {
     secondaryBranchId.value = null;
     loadingByBranch.value = {};
     retryingByBranch.value = {};
+    submittingByBranch.value = {};
     draftByBranch.value = {};
     questionDraftsByBranch.value = {};
     questionVerbosityByBranch.value = {};
@@ -1632,6 +1665,7 @@ export const useBranchStore = defineStore('branch', () => {
     secondaryBranchId,
     loadingByBranch,
     retryingByBranch,
+    submittingByBranch,
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,

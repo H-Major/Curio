@@ -16,8 +16,8 @@ function makeMockFile(name: string, sizeBytes: number, content = 'sample', type 
 }
 
 async function waitUntil(cond: () => boolean, timeoutMs = 2500): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
+  const start = performance.now();
+  while (performance.now() - start < timeoutMs) {
     if (cond()) return;
     await new Promise((r) => setTimeout(r, 15));
   }

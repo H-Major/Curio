@@ -24,6 +24,7 @@ class Samples:
         self.now = int(time.time())
         monkeypatch.setattr(md, "PUBLIC", folder / "root.pub")
         monkeypatch.setattr(md, "EMBEDDED", folder / "test-catalog.json")
+        monkeypatch.setattr(md, "ANTIGRAVITY", folder / "test-antigravity.json")
         md.PUBLIC.write_text(self.public.hex())
         self.initial = [self.codex(), self.oc()]
         md.EMBEDDED.write_bytes(self.signed(self.initial))
@@ -36,6 +37,7 @@ class Samples:
         generation=1,
         expires=None,
         issued=None,
+        antigravity=False,
     ):
         signer = md.Signer(
             generation=generation,
@@ -43,7 +45,7 @@ class Samples:
             expires=self.now + 86400 * 90,
         )
         manifest = md.Manifest(
-            format=1,
+            format=2 if antigravity else 1,
             revision=revision,
             revoked=revoked or [],
             issued=issued or self.now - 120,

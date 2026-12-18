@@ -25,7 +25,7 @@ def main():
     summary = commands.add_parser("summary", help="汇总各平台结果，包括未测试的平台")
     summary.add_argument("reports", type=Path)
     summary.add_argument("--output", type=Path, required=True)
-    commands.add_parser("list", help="列出当前组合和对应的移除标识")
+    listing = commands.add_parser("list", help="列出当前组合和对应的移除标识")
     draft = commands.add_parser(
         "draft", help="生成待逐项核对的变更，现有文件不会被覆盖"
     )
@@ -48,18 +48,34 @@ def main():
     approve.add_argument("--keys", required=True, type=Path)
     rotate = commands.add_parser("rotate", help="离线轮换签名密钥，不修改清单")
     rotate.add_argument("--keys", required=True, type=Path)
+    for cmd in (probe, summary, listing, draft):
+        cmd.add_argument(
+            "--antigravity", action="store_true", help="仅处理独立的 Antigravity 清单"
+        )
     options = parser.parse_args()
     if options.action == "audit":
         from .audit import audit
 
         report = asyncio.run(
-            audit(options.output, options.test, options.platform, options.cache)
+            audit(
+                options.output,
+                options.test,
+                options.platform,
+                options.cache,
+                antigravity=options.antigravity,
+            )
         )
         return int(any(item.state == "failed" for item in report.results))
     if options.action == "summary":
-        return int(reports.summarize(options.reports, options.output))
+        return int(
+            reports.summarize(
+                options.reports, options.output, antigravity=options.antigravity
+            )
+        )
     if options.action == "list":
-        for release in reports.baseline().signed.releases:
+        for release in reports.baseline(options.antigravity).signed.releases:
+            if (release.harness == "antigravity") != options.antigravity:
+                continue
             print(
                 md.digest(release.model_dump()),
                 release.platform,
@@ -76,6 +92,7 @@ def main():
             options.withdraw,
             options.revoke,
             options.renew,
+            antigravity=options.antigravity,
         )
     elif options.action == "rotate":
         approval.rotate(options.keys)

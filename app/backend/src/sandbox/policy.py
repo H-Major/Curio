@@ -127,7 +127,9 @@ class Target:
             incompatible = await self.compatibility(binary, self.owner.component)
             require(
                 program_id == identity(binary) and not self.owner.changed,
-                "OPENCODE_CHANGED",
+                "PROGRAM_CHANGED"
+                if self.harness_id == "antigravity"
+                else "OPENCODE_CHANGED",
                 409,
             )
             self.binary = binary

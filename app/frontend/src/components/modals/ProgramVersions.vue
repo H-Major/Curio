@@ -7,11 +7,12 @@ import { manageVersions } from '@/stores/settings';
 import { names, parts, size, versionMessages } from '@/lib/versions';
 import type { Program, VersionAction, VersionSnapshot } from '@/types/versions';
 import type { CodexState } from '@/types/codex';
+import type { AntigravityState } from '@/types/antigravity';
 import type { OpenCodeState } from '@/types/opencode';
 
 const props = defineProps<{
   harness: Program;
-  state: CodexState | OpenCodeState;
+  state: CodexState | OpenCodeState | AntigravityState;
   installing: boolean;
   disabled: boolean;
   controls?: HTMLElement;
@@ -30,14 +31,17 @@ const revoked = computed(() => current.value.some((v) => v?.revoked));
 const managed = computed(() => current.value.some((v) => v?.managed));
 const external = computed(() => {
   const c = info.value?.current;
+  if (c?.antigravity && !c.antigravity.managed) return 'Antigravity CLI';
   if (c?.opencode && !c.opencode.managed) return 'OpenCode';
   if (c?.cli && !c.cli.managed) return 'Codex';
   return c?.adapter && !c.adapter.managed ? 'ACP 连接组件' : '';
 });
 const missing = computed(() =>
-  'program' in props.state
-    ? props.state.installable || props.state.adapter.status !== 'ready'
-    : ['OPENCODE_MISSING', 'OPENCODE_VERSION'].includes(props.state.error || ''),
+  'versions' in props.state
+    ? !props.state.program && !props.state.candidates.length && !revoked.value
+    : 'program' in props.state
+      ? props.state.installable || props.state.adapter.status !== 'ready'
+      : ['OPENCODE_MISSING', 'OPENCODE_VERSION'].includes(props.state.error || ''),
 );
 const checked = computed(() => {
   const stamp = info.value?.last_success;
@@ -81,11 +85,20 @@ async function check(trigger: 'open' | 'manual') {
     if (active && ticket === sequence) {
       accept(next);
       const recommended =
-        'program' in props.state ? next.recommended.cli : next.recommended.opencode;
+        'versions' in props.state
+          ? next.recommended.antigravity
+          : 'program' in props.state
+            ? next.recommended.cli
+            : next.recommended.opencode;
       const initial =
-        'program' in props.state ? props.state.cli_version : props.state.install_version;
+        'versions' in props.state
+          ? props.state.versions.recommended.antigravity
+          : 'program' in props.state
+            ? props.state.cli_version
+            : props.state.install_version;
       const blockedChange =
-        'local' in props.state && revoked.value !== (props.state.error === 'VERSION_REVOKED');
+        ('local' in props.state || 'versions' in props.state) &&
+        revoked.value !== (props.state.error === 'VERSION_REVOKED');
       const changed =
         recommended !== undefined ? recommended !== initial : !!next.unavailable && !!initial;
       if (blockedChange || (missing.value && changed)) emit('refresh');
@@ -193,12 +206,18 @@ onBeforeUnmount(leave);
       <p v-if="info.check_error && !message" role="status" class="text-[var(--status-warning)]">
         暂时无法检查更新。{{
           info.check_error === 'VERSION_NETWORK'
-            ? '请稍后重试。'
+            ? harness === 'antigravity' && !info.unavailable
+              ? '仍可使用本机已验证的版本信息。'
+              : '请稍后重试。'
             : versionMessages[info.check_error]
         }}
       </p>
       <p
-        v-if="info.unavailable && info.unavailable !== info.check_error"
+        v-if="
+          info.unavailable &&
+          info.unavailable !== info.check_error &&
+          !(harness === 'antigravity' && info.unavailable === 'VERSION_UNSUPPORTED')
+        "
         role="alert"
         class="text-[var(--status-warning)]"
       >
@@ -226,6 +245,9 @@ onBeforeUnmount(leave);
         >
       </p>
       <p v-if="missing && !info.unavailable && !installing" class="text-[var(--text-secondary)]">
+        <template v-if="info.recommended.antigravity"
+          >推荐版 {{ names(info.recommended) }}。</template
+        >
         <template v-if="'desktop_candidate' in state && state.desktop_candidate"
           >单独安装 CLI 时，</template
         >

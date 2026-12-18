@@ -24,7 +24,10 @@ export function searchHint(
   model: ModelCapability | undefined,
   enabled: boolean,
 ) {
-  return enabled && model && !supportsSearch(caps, model) ? '当前模型不支持联网搜索。' : '';
+  if (!enabled || !model || supportsSearch(caps, model)) return '';
+  return caps?.harness_id === 'antigravity'
+    ? '联网搜索暂不可用，请在服务电脑的 Antigravity 模型页验证。'
+    : '当前模型不支持联网搜索。';
 }
 
 /** Keep draft files visible when a different model cannot read them. */
@@ -51,7 +54,12 @@ export function attachmentAccess(
   if (hasFiles && (!enabled || unreadable)) {
     blocked = '当前模型或读取环境无法处理这些资料。请改选支持该格式的模型，或移除本次新增的附件。';
   }
-  return { enabled, extensions, blocked, hint: searchHint(caps, model, searchEnabled) };
+  let hint = searchHint(caps, model, searchEnabled);
+  if (caps?.harness_id === 'antigravity' && model?.available && !enabled) {
+    const tools = hint ? '附件读取和联网搜索' : '附件读取';
+    hint = tools + '暂不可用，请在服务电脑的 Antigravity 模型页验证。';
+  }
+  return { enabled, extensions, blocked, hint };
 }
 
 export interface ClientUploadItem {

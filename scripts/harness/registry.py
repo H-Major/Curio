@@ -12,14 +12,17 @@ from pydantic import TypeAdapter
 
 from codex_programs import artifacts
 from db import Fault
-from harness_versions import download, files, storage
+from harness_versions import download, files, staging, storage
 from harness_versions import metadata as md
 from harness_versions.models import Installation
 from opencode import installer
 
-from .reports import check, reason
+from .reports import PLATFORMS, check, reason
 
 NPM = "https://registry.npmjs.org/"
+GOOGLE = (
+    "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
+)
 GH = "https://api.github.com/repos/anomalyco/opencode/releases/"
 VERIFY_VERSION = TypeAdapter(md.Version)
 
@@ -53,6 +56,34 @@ async def metadata(client: httpx.AsyncClient, url: str):
             data.extend(block)
             check(len(data) <= 8 * 1024**2, "audit: oversized upstream response")
     return json.loads(data)
+
+
+@retry_transient
+async def google(client: httpx.AsyncClient, platform: str):
+    """Treat the official manifest as untrusted. Reconstruct the entire URL."""
+    check(platform in PLATFORMS, "audit: invalid platform")
+    slug = platform.replace("x64", "amd64").replace("-", "_")
+    data = await metadata(client, GOOGLE + slug + ".json")
+    version = VERIFY_VERSION.validate_python(data["version"])
+    match = re.search(r"/antigravity-cli/[0-9.]+-([1-9][0-9]{8,19})/", data["url"])
+    check(match, "audit: missing Google build")
+    assert match
+    url = files.google_path(platform, version, match[1])
+    check(url == data["url"], "audit: unexpected Google path")
+    response = await client.head(
+        url, headers={"Accept-Encoding": "identity"}, follow_redirects=False
+    )
+    response.raise_for_status()
+    check(response.status_code == 200, "audit: unexpected Google status")
+    return md.Package(
+        origin="google",
+        version=version,
+        build=match[1],
+        checksum=data["sha512"],
+        size=int(response.headers["content-length"]),
+        entry="0" * 64,
+        mirror=False,
+    )
 
 
 async def latest(client: httpx.AsyncClient, harness: md.Harness):
@@ -246,7 +277,9 @@ async def retrieve_previous(client, folder: Path, old: md.Release, warnings: lis
 
 def extract(path: Path, folder: Path, item: files.Artifact):
     with path.open("rb") as stream:
-        if item.target == "opencode":
+        if item.target == "antigravity":
+            staging.extract_google(stream, folder, item)
+        elif item.target == "opencode":
             installer.extract(stream, folder, item)
         else:
             artifacts.extract(stream, folder)
@@ -324,10 +357,15 @@ async def confirm(releases: list[md.Release]):
                     actual = await (
                         npm(client, key, item.platform, package.version)
                         if package.origin == "npm"
+                        else google(client, item.platform)
+                        if package.origin == "google"
                         else github(client, item.platform, package.version)
                     )
                     check(
-                        actual.key == item.key and actual.size == item.size,
+                        actual.key == item.key
+                        and actual.size == item.size
+                        and actual.version == package.version
+                        and actual.build == package.build,
                         "文件发生变化，必须重新测试和审核",
                     )
                     await retrieve(client, root, item)

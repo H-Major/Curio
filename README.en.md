@@ -4,7 +4,7 @@
   <p><strong>A local-first, non-linear AI workspace: highlight to branch out, explore threads in parallel, and never lose the big picture.</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.7-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.8-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -50,8 +50,8 @@ CurioTree organizes conversations as a tree. **Select any passage** in an answer
 
 ### Prerequisites
 
-- A Codex account or an OpenCode provider for live requests. You can also explore the workspace without either CLI.
-- Internet access to download dependencies. Both setup variants prepare the runtime tools and a standalone Codex ACP adapter. Neither installs Codex CLI or OpenCode CLI. No `sudo` is required.
+- A Codex, OpenCode or Antigravity connection for live requests. You can explore the workspace without a CLI.
+- Internet access to download dependencies. Both setup variants prepare the runtime tools and a standalone Codex ACP adapter. Both leave installation of the Codex, OpenCode and Antigravity CLIs to you. No `sudo` is required.
 - Linux / WSL2 requires Bash 4.3+, `curl`, `tar`, `gzip`, `sha256sum` and `setsid`.
 
 ### 1. Clone and set up the environment
@@ -92,7 +92,7 @@ The terminal prints `Local:   http://127.0.0.1:5173/`; open it in your browser. 
 
 ### 3. Connect a service
 
-Open the Local address on the computer running CurioTree. With no service connected, a blank conversation offers "配置 Codex" and "配置 OpenCode" next to the composer. You can still read history and edit a draft. Return to the draft and send it when ready.
+Open the Local address on the computer running CurioTree. With no service connected, a blank conversation offers "配置 Codex", "配置 OpenCode" and "配置 Antigravity" next to the composer. You can still read history and edit a draft. Return to the draft and send it when ready.
 
 1. Open Settings → Harness settings → Codex → Connection. CurioTree looks for a local CLI, its own private installation, the desktop app's embedded Codex, then a copy left by an older setup. WSL uses only Linux programs and credentials in the current distribution.
 2. If discovery fails, enter a trusted absolute path and select "检测并使用", or choose "下载安装 Codex CLI". The download is resumable and leaves your global PATH intact. Automatic mode starts with the official registry and compares a domestic mirror on slow or interrupted transfers. You can also prioritize the mirror or use the official registry exclusively.
@@ -100,9 +100,15 @@ Open the Local address on the computer running CurioTree. With no service connec
 4. Click "登录" to sign in. You can reuse a valid local login or create separate credentials in `codex-login/`. Signing out only affects CurioTree. Choose the model and reasoning effort on the Models tab.
 5. OpenCode checks for an existing CLI first. If you only have OpenCode Desktop, select "使用桌面端" on its Connection tab to use the bundled CLI. You can also enter the absolute path to a trusted OpenCode 2.x executable or desktop installation folder, or install the CLI on demand. WSL uses only Linux programs in the current distribution. Add or import a provider separately, then select a default model.
 
-### Updating Codex and OpenCode
+### Using Antigravity
 
-Open either Connection tab on the host computer. Both tabs share one automatic check per 24 hours. Select "检查更新" to check again. A check only fetches the signed version list. If a first install finds that a package is gone or incompatible, CurioTree can try up to two approved alternatives.
+1. On the computer running CurioTree, open Settings → Harness settings → Antigravity → Connection. Select an existing `agy` or enter its absolute path. The desktop app alone is insufficient. Linux x64 with glibc, including compatible WSL2 distributions, supports a resumable one-click install. On other platforms, follow the [official CLI instructions](https://antigravity.google/docs/install/?tab=cli) and scan again.
+2. Add a named connection and confirm the personal Google account shown, or enter a separately billed Gemini API key. Linux and WSL2 also support independent sign-in. With LAN access and an active system sandbox, other devices can use all enabled connections.
+3. Select Antigravity and a model in the composer. To read attachments and search the web together, open Models, select "验证工具" and confirm both options. This sends a single public test question and may use quota. See [verification coverage](docs/技术验证/Antigravity接入验证.md).
+
+### Updating your CLI
+
+Open the corresponding Connection tab on the host computer. Codex and OpenCode share a catalog. Antigravity uses a separate one. Each catalog is checked automatically at most once per 24 hours. Select "检查更新" to check again. A check only fetches the signed version list. If a first install finds that a package is gone or incompatible, CurioTree can try up to two approved alternatives.
 
 Select "更新到推荐版" to update a program installed by CurioTree. If the program is busy, you can cancel while waiting for the switch. Select "换回上一个版本" to restore the previous local combination when available. Update programs you installed yourself through their original channels.
 
@@ -156,7 +162,7 @@ Most project documents are written in Chinese.
 
 - **Frontend**: Vue 3, TypeScript, Pinia, Vue Router, Tailwind CSS v4, shadcn-vue, Vite
 - **Backend**: Python 3.12, FastAPI, SQLAlchemy, Alembic, SQLite
-- **AI integration**: Codex via the ACP adapter, plus an offline Fake provider
+- **AI integration**: Codex, OpenCode, Antigravity and the offline Fake provider
 
 ## Contributing
 

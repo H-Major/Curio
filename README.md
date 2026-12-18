@@ -4,7 +4,7 @@
   <p><strong>本地运行的非线性 AI 工作台：划词即开分支，多线并行深入，脉络始终清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.7-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.8-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -50,11 +50,11 @@ CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.2.8** | 2026-12-18 | 接入 Antigravity；首问和续问均可直接输入，生成中可先写下一问。 |
 | **v0.2.7** | 2026-12-18 | 分支上下文按需压缩，同一轮支持授权附件与联网搜索，支持复用 OpenCode 桌面端。顶栏悬停可选子分支，首问上方显示引文，侧栏一次展开一棵树，会话随提问和草稿编辑置顶，回答末尾可见时隐藏回底按钮。 |
 | **v0.2.6** | 2026-12-18 | 支持从完整回答创建分支、恢复首问草稿和管理 Harness 版本。续问输入框仅在编辑时展开。 |
 | **v0.2.5** | 2026-12-17 | 接入 OpenCode 与 Harness 安全设置，支持 Codex 本机复用和按需安装；改进新建会话与流式阅读。 |
 | **v0.2.4** | 2026-12-16 | 一个项目可管理多棵对话树，支持跨项目移动、归档和撤销。导出范围从单棵树改为整个项目。 |
-| **v0.2.3** | 2026-12-16 | 每个节点固定使用创建时选择的 Harness。新分支预选父节点配置，模型和思考强度可单独调整。 |
 
 [查看完整版本更新与升级说明](CHANGELOG.md)
 
@@ -62,8 +62,8 @@ CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就
 
 ### 前置要求
 
-- 使用 **Codex** 需要可用账号。也可选择 [OpenCode](#使用-opencode)。只体验界面可使用 Fake。
-- 能联网下载依赖。配置脚本按需准备 `uv`、Node.js、`pnpm`、Python 3.12 和独立的 Codex ACP 连接组件，无需 `sudo`。普通和 `-cn` 脚本都不会安装 Codex CLI 或 OpenCode CLI。
+- 使用 **Codex** 需要可用账号。也可选择 [OpenCode](#使用-opencode) 或 [Antigravity](#使用-antigravity)。只体验界面可使用 Fake。
+- 能联网下载依赖。配置脚本按需准备 `uv`、Node.js、`pnpm`、Python 3.12 和独立的 Codex ACP 连接组件，无需 `sudo`。普通和 `-cn` 脚本都不会安装 Codex CLI、OpenCode CLI 或 Antigravity CLI。
 - Linux / WSL2 需 Bash 4.3+、`curl`、`tar`、`gzip`、`sha256sum`、`setsid`。
 
 ### 1. 获取代码并配置环境
@@ -100,11 +100,11 @@ cd CurioTree
 启动后终端会打印 `Local:   http://127.0.0.1:5173/`，在浏览器中打开即可。前台模式按 `Ctrl+C` 停止。
 
 > [!TIP]
-> 只想先看看界面？追加 `--provider fake`（Windows 为 `-Provider fake`）即可用 Fake 模拟主服务。已单独启用的 OpenCode 仍可联网。
+> 只想先看看界面？追加 `--provider fake`（Windows 为 `-Provider fake`）即可用 Fake 模拟主服务。已单独启用的 OpenCode 和 Antigravity 仍可联网。
 
 ### 3. 选择问答服务
 
-没有可用服务时也能打开工作台、浏览历史和编辑草稿。在新会话的输入框旁选择「配置 Codex」或「配置 OpenCode」，配置完成后返回原草稿，自行发送。
+没有可用服务时也能打开工作台、浏览历史和编辑草稿。在新会话的输入框旁选择「配置 Codex」「配置 OpenCode」或「配置 Antigravity」，配置完成后返回原草稿，自行发送。
 
 #### 使用 Codex
 
@@ -134,9 +134,15 @@ cd CurioTree
 
 免费额度有限，避免提交敏感内容。Go 超限后可能扣工作区余额，取决于 Console 的 `Use balance` 设置。Zen 按工作区余额计费，直连模型按供应商规则计费。检测到模型不代表已有权限。详见[接入与设置](docs/系统设计/专题设计/OpenCode接入与设置.md)。
 
+#### 使用 Antigravity
+
+1. 在运行服务的电脑上打开 **设置 → Harness 设置 → Antigravity → 连接**，选择已有的 `agy`，或指定可执行文件的绝对路径。只装了桌面端仍需 CLI。Linux glibc x64（含相应的 WSL2 发行版）可以一键安装，下载可取消和续传。其他系统可按[官方指引](https://antigravity.google/docs/install/?tab=cli)安装后重新检测。
+2. 点「添加连接」并取名。使用个人 Google 账号时先核对显示的账号再确认。Linux / WSL2 还可以独立登录其他账号。也可填写单独计费的 Gemini API Key。局域网访问已开启且系统沙箱可用时，其他设备能使用所有已启用的连接。
+3. 回到输入框，选择 Antigravity 和带连接名的模型就能提问。要读取附件和联网搜索，请在「模型」页点「验证工具」，同时勾选两项并确认。验证会发送一次公开样例，可能消耗额度。[查看已验证范围](docs/技术验证/Antigravity接入验证.md)。
+
 #### 更新或换回程序
 
-在服务所在电脑打开 **设置 → Harness 设置 → Codex 或 OpenCode → 连接**。两个页面每 24 小时最多自动检查一次，也可点「检查更新」。检查只读取版本信息。首次安装时，如果推荐版已下架或不兼容，会依次尝试最多两个已审核的备用版。没有备用版时会在页面说明。
+在服务所在电脑打开 **设置 → Harness 设置 → 对应程序 → 连接**。Codex 与 OpenCode 共用一份清单，Antigravity 单独检查，每份清单每 24 小时最多自动检查一次，也可点「检查更新」。检查只读取版本信息。首次安装时，如果推荐版已下架或不兼容，会依次尝试最多两个已审核的备用版。没有备用版时会在页面说明。
 
 CurioTree 安装的程序可以点「更新到推荐版」。正在回答时会等任务结束再切换，等待期间可取消。本机保留了可用旧版时，可以点「换回上一个版本」。自己安装的程序仍由原渠道更新。详见[安装与更新说明](docs/产品设计/Harness版本管理PRD.md)。
 
@@ -145,7 +151,7 @@ CurioTree 安装的程序可以点「更新到推荐版」。正在回答时会�
 <details>
 <summary><b>如何在手机或同一局域网的其他电脑上使用？</b></summary>
 
-前台启动时，终端会在 `Local:` 下一行以 `Network:` 列出局域网地址，在其他设备上打开即可。登录 Codex 和管理 OpenCode 连接仍需在服务所在电脑完成。OpenCode 默认只允许本机调用，需要逐条连接开启「允许局域网使用」，并确保新任务能在系统沙箱内运行。切换为直接运行时暂停调用，保留已有授权。局域网访问沿用单用户模式，同一网络中能访问该端口的设备共享对话记录和设置，请仅在可信网络使用，并可在「设置」中随时关闭「局域网访问」。Windows 防火墙拦截时，请允许 Node.js 通过专用网络；WSL2 默认 NAT 下打印的是虚拟机地址，局域网访问请使用 Windows 原生启动器。
+前台启动时，终端会在 `Local:` 下一行以 `Network:` 列出局域网地址，在其他设备上打开即可。登录 Codex 和管理 OpenCode、Antigravity 连接仍需在服务所在电脑完成。OpenCode 默认只允许本机调用，需要逐条连接开启「允许局域网使用」，并确保新任务能在系统沙箱内运行。切换为直接运行时暂停调用，保留已有授权。局域网访问沿用单用户模式，同一网络中能访问该端口的设备共享对话记录和设置，请仅在可信网络使用，并可在「设置」中随时关闭「局域网访问」。Windows 防火墙拦截时，请允许 Node.js 通过专用网络；WSL2 默认 NAT 下打印的是虚拟机地址，局域网访问请使用 Windows 原生启动器。
 
 </details>
 

@@ -210,7 +210,7 @@ def admit(d, scheduler, op, i, data, key):
         422,
     )
     provider = scheduler.resolve(owner if selected is None else selected)
-    if provider.harness_id != "opencode":
+    if provider.harness_id not in ("opencode", "antigravity"):
         require(prefs["first_use_confirmed"], "MODEL_UNAVAILABLE", 503)
     default = defaults(provider, prefs, scheduler.provider)
     if provider.harness_id == owner and node["next_model"]:
@@ -267,6 +267,9 @@ def admit(d, scheduler, op, i, data, key):
         "title": title,
         "summary": None,
     }
+    if provider.harness_id == "antigravity":
+        # The opaque model ID also binds retries to this non-reusable identity.
+        execution["connection_id"] = provider.resolve(combo[0])[0].id
     d.insert(
         "requests",
         id=req,

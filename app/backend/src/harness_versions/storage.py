@@ -1,6 +1,7 @@
 """Read-only release directories, independently verifiable after a catalog changes."""
 
 import asyncio
+import os
 import shutil
 from contextlib import suppress
 from functools import lru_cache
@@ -24,6 +25,8 @@ def entry(root: Path, component: md.Component, directory: str):
 
 
 def executable(folder: Path, component: md.Component):
+    if component == "antigravity":
+        return folder / ("agy.exe" if os.name == "nt" else "agy")
     if component == "opencode":
         return folder / EXE
     package = folder / "package"
@@ -65,7 +68,9 @@ def identify(
 ) -> File | None:
     """An old location or a version string alone never proves ownership."""
     path = entry(root, component, directory)
-    harness: md.Harness = "opencode" if component == "opencode" else "codex"
+    harness: md.Harness = (
+        component if component in ("opencode", "antigravity") else "codex"
+    )
     try:
         checksum = checked_digest(root, path)
         proof = root / "releases" / directory / "receipt.json"
@@ -74,7 +79,9 @@ def identify(
                 return None
             # This proves an existing file was approved, never authorization to
             # download it. Current revocations and app support are checked separately.
-            releases = md.verify(proof.read_bytes(), catalog.root).signed.releases
+            releases = md.verify(
+                proof.read_bytes(), catalog.root, antigravity=component == "antigravity"
+            ).signed.releases
         else:
             releases = catalog.known(harness)
         for release in releases:

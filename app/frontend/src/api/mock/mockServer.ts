@@ -1,3 +1,4 @@
+import { MockAntigravity } from './antigravity';
 import { versionsMock } from './versions';
 import { codexMock } from './codex';
 import { sandboxMock } from './sandbox';
@@ -150,6 +151,8 @@ function nowIso(): string {
 
 export class MockCurioServer {
   public state: MockDbState;
+  private readonly agy = new MockAntigravity();
+  private get agyCaps() { return this.agy.caps(this.state.capabilities); }
   public runVerbosityById: Record<string, ResponseVerbosity> = {};
   private readonly persistEnabled: boolean;
   private readonly chunkIntervalMs: number;
@@ -616,6 +619,7 @@ export class MockCurioServer {
   }
 
   private checkHarness(harnessId?: string): void {
+    if (harnessId === 'antigravity' && this.agyCaps.connection_status === 'connected') return;
     if (harnessId === 'opencode' && this.state.opencode?.enabled) return;
     if (harnessId != null && harnessId !== this.state.capabilities.harness_id) {
       throw new ApiError(422, {
@@ -636,7 +640,7 @@ export class MockCurioServer {
     searchEnabled: boolean;
   } {
     this.checkHarness(harnessId);
-    const caps = harnessId === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
+    const caps = harnessId === 'antigravity' ? this.agyCaps : harnessId === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
     if (caps.connection_status !== 'connected') {
       throw new ApiError(503, {
         code: 'CODEX_UNREACHABLE',
@@ -655,6 +659,7 @@ export class MockCurioServer {
       });
     }
 
+    if (harnessId === 'antigravity' && this.state.settings.harness_preferences?.antigravity?.hidden_models?.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
     if (harnessId === 'opencode' && !this.state.settings.harness_preferences?.opencode
       ?.visible_models?.[modelCap.connection_id ?? '']?.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
     // Freeze the model's search permission on submission, before any child preparation.
@@ -1002,7 +1007,7 @@ export class MockCurioServer {
     }
     this.state.usage_by_branch[branchId] = ctx;
 
-    if (branch.harness_id !== 'opencode') {
+    if (branch.harness_id !== 'opencode' && branch.harness_id !== 'antigravity') {
       this.state.quota.seq += 1;
       if (this.state.quota.five_hour_percent !== null) {
         this.state.quota.five_hour_percent = Math.max(0, this.state.quota.five_hour_percent - 1);
@@ -1382,9 +1387,9 @@ export class MockCurioServer {
     const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
 
     const harness = req.harness_id ?? this.state.capabilities.harness_id;
-    const defaults = harness === 'opencode' ? this.state.settings.harness_preferences?.opencode : this.state.settings;
+    const defaults = (harness === 'opencode' || harness === 'antigravity') ? this.state.settings.harness_preferences?.[harness] : this.state.settings;
     if (!req.reuse_blank) {
-      if (harness === 'opencode') this.validateModelAndEffort(defaults?.model ?? null, defaults?.effort ?? null, harness);
+      if (harness === 'opencode' || harness === 'antigravity') this.validateModelAndEffort(defaults?.model ?? null, defaults?.effort ?? null, harness);
       this.state.settings.last_root_harness_id = harness;
     }
     const rootBranch: MockBranchRecord = {
@@ -1477,6 +1482,7 @@ export class MockCurioServer {
   private createApiClient(): CurioApiClient {
     const results = new Map<string, { hash: string; value: CatalogResult }>();
     const codex = codexMock();
+    const versions = versionsMock(codex, async (cmd) => mockOpenCode(this.state, cmd));
     return {
       setLibrary: () => {},
       listProjects: async (state = 'active') => {
@@ -1963,7 +1969,7 @@ export class MockCurioServer {
         const inherited = computeAuthorizedMaterials(this.state, branchId, {
           fork_version_id: sourceVersion.id,
         }).items;
-        const caps = req.harness_id === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
+        const caps = req.harness_id === 'antigravity' ? this.agyCaps : req.harness_id === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
         const summaryTurns = mockSummaryTurns(
           this.state, parent, req, caps.models.find((m) => m.id === resolvedModel)!,
           [...attachmentIds, ...inherited.map((m) => m.attachment_id)],
@@ -2688,7 +2694,7 @@ export class MockCurioServer {
           if (title) this.validateModelAndEffort(title.model, title.effort, title.harness_id);
         }
         if (req.harness_preferences || req.title_config || req.branch_summary)
-          validateMockPreferences(this.state, next, req);
+          validateMockPreferences(this.state, next, req, this.agyCaps);
         if (req.hidden_models || req.model !== undefined || req.auxiliary_model !== undefined) {
           next.hidden_models = [...new Set(next.hidden_models)];
           const model = next.model ?? this.state.capabilities.default_model;
@@ -2728,14 +2734,19 @@ export class MockCurioServer {
 
       localOpenCodeProviders: async () => mockLocalProviders(this.state),
       codex,
-      versions: versionsMock(codex, async (cmd) => mockOpenCode(this.state, cmd)),
+      antigravity: async (cmd) => this.agy.handle(cmd, this.state.settings.lan_access_enabled),
+      previewGoogle: async () => this.agy.preview(),
+      verifyAntigravity: async (data) => this.agy.verify(data),
+      versions: async (program, command) => program === 'antigravity'
+        ? this.agy.handle({action: 'status'}, this.state.settings.lan_access_enabled).versions
+        : versions(program, command),
       sandbox: sandboxMock(),
       opencode: async (cmd) => {
         const result = mockOpenCode(this.state, cmd);
         this.saveState();
         return result;
       },
-      getCapabilities: async () => mockCapabilities(this.state),
+      getCapabilities: async () => mockCapabilities(this.state, this.agyCaps),
 
       logoutCodex: async () => {
         throw new Error('模拟模式无需退出登录');
@@ -2751,7 +2762,7 @@ export class MockCurioServer {
           checked_at: nowIso(),
         };
         this.saveState();
-        return mockCapabilities(this.state);
+        return mockCapabilities(this.state, this.agyCaps);
       },
       checkConnection: async (): Promise<CapabilitiesResponse> => {
         this.state.capabilities = {
@@ -2762,7 +2773,7 @@ export class MockCurioServer {
           checked_at: nowIso(),
         };
         this.saveState();
-        return mockCapabilities(this.state);
+        return mockCapabilities(this.state, this.agyCaps);
       },
 
       getBranchUsage: async (branchId: string): Promise<UsageSnapshot> => {

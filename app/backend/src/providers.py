@@ -79,6 +79,7 @@ def capabilities(
 
 class AgentProvider(ABC):
     harness_id: str
+    unavailable_code = "CODEX_UNREACHABLE"
 
     def __init__(self):
         self.caps = capabilities({}, None, None, "unknown", "disconnected")

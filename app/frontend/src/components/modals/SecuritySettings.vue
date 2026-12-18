@@ -4,6 +4,7 @@ import { Download, RefreshCw, ShieldCheck } from 'lucide-vue-next';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Select from '@/components/ui/Select.vue';
+import { harnessLabel } from '@/lib/harnessLabel';
 import { manageSandbox, useSettingsStore } from '@/stores/settings';
 import type { SandboxCommand, SandboxHarness, SandboxState } from '@/types/sandbox';
 
@@ -279,7 +280,7 @@ onBeforeUnmount(() => {
         <div v-for="item in managed" :key="item.harness_id" class="space-y-1">
           <div class="flex flex-wrap items-center justify-between gap-1">
             <h4 class="font-semibold text-[var(--text-primary)]">
-              {{ item.harness_id === 'opencode' ? 'OpenCode' : item.harness_id }}
+              {{ harnessLabel(item.harness_id) }}
             </h4>
             <Badge :variant="item.next_run === 'sandbox' ? 'accent' : 'default'"
               >新任务{{ nextRun[item.next_run] }}</Badge

@@ -23,12 +23,12 @@ class Record(Contract):
     envelope: md.Envelope
 
 
-async def fetch() -> bytes:
+async def fetch(url: str | None = None) -> bytes:
     async with (
         asyncio.timeout(12),
         httpx.AsyncClient(timeout=8, follow_redirects=False) as client,
         client.stream(
-            "GET", md.CATALOG_URL, headers={"Accept-Encoding": "identity"}
+            "GET", url or md.CATALOG_URL, headers={"Accept-Encoding": "identity"}
         ) as res,
     ):
         res.raise_for_status()
@@ -46,9 +46,11 @@ async def fetch() -> bytes:
 
 
 class Catalog:
-    def __init__(self, data: Path):
+    def __init__(self, data: Path, *, antigravity=False):
         self.nonce = secrets.token_hex(32)
-        self.path = data.absolute() / "harness-versions" / "catalog-state.json"
+        self.antigravity = antigravity
+        filename = "antigravity-state.json" if antigravity else "catalog-state.json"
+        self.path = data.absolute() / "harness-versions" / filename
         self.task: asyncio.Task | None = None
         self.notify: Callable[[], None] = lambda: None
         self.platform = md.system()
@@ -62,13 +64,17 @@ class Catalog:
         try:
             self.app = md.application()
             self.root = bytes.fromhex(md.PUBLIC.read_text(encoding="ascii").strip())
-            base = md.verify(md.EMBEDDED.read_bytes(), self.root)
+            embedded = md.ANTIGRAVITY if antigravity else md.EMBEDDED
+            if antigravity and not embedded.exists():
+                self.error = "VERSION_UNSUPPORTED"
+                return
+            base = md.verify(embedded.read_bytes(), self.root, antigravity=antigravity)
             self.embedded = base.signed
             self.denied = base.signed.denied()
             # Keep identifying the pre-receipt installations even after the last
             # original release disappears from the recommendation list.
             original = md.EMBEDDED.with_name("legacy.json")
-            if original.is_file():
+            if not antigravity and original.is_file():
                 self.original = md.verify(original.read_bytes(), self.root).signed
             self.record = Record(envelope=base)
             self._safe()
@@ -76,7 +82,11 @@ class Catalog:
                 if self.path.stat().st_size > 2 * md.MAX_SIZE:
                     raise ValueError
                 record = Record.model_validate_json(self.path.read_bytes())
-                saved = md.verify(md.canonical(record.envelope.model_dump()), self.root)
+                saved = md.verify(
+                    md.canonical(record.envelope.model_dump()),
+                    self.root,
+                    antigravity=antigravity,
+                )
                 self.denied.update(saved.signed.denied())
                 # A newer app may carry a new baseline. Never erase a known revocation.
                 if base.signed.revision > saved.signed.revision:
@@ -171,7 +181,8 @@ class Catalog:
         assert self.record
         updated = self.record.model_copy()
         try:
-            incoming = md.verify(await fetch(), self.root)
+            raw = await fetch(md.ANTIGRAVITY_URL) if self.antigravity else await fetch()
+            incoming = md.verify(raw, self.root, antigravity=self.antigravity)
             now = int(time.time())
             require(incoming.current(now), "VERSION_EXPIRED", 503)
             incoming.successor(updated.envelope)

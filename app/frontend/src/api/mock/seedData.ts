@@ -1165,7 +1165,7 @@ export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageS
       seq: ctx.seq,
       remaining_percent: ctx.remaining_percent,
     },
-    quota: branch?.harness_id === 'opencode' ? structuredClone(quota) : {
+    quota: branch?.harness_id === 'antigravity' ? {...quota, pool_id: 'antigravity:'+connection+':gemini'} : branch?.harness_id === 'opencode' ? structuredClone(quota) : {
       pool_id: state.quota.pool_id,
       supported_usage_fields: { ...state.capabilities.supported_usage_fields },
       seq: state.quota.seq,

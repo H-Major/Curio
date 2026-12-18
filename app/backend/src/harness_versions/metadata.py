@@ -16,8 +16,8 @@ from codex_programs.paths import ARCH
 from contracts import Contract
 from db import ROOT, Fault, require
 
-Harness = Literal["codex", "opencode"]
-Component = Literal["cli", "adapter", "opencode"]
+Harness = Literal["codex", "opencode", "antigravity"]
+Component = Literal["cli", "adapter", "opencode", "antigravity"]
 Version = Annotated[
     str,
     Field(pattern=r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$"),
@@ -30,9 +30,11 @@ Signature = Annotated[str, Field(pattern=r"^[0-9a-f]{128}$")]
 Number = Annotated[int, Field(gt=0, le=2**53 - 1)]
 Size = Annotated[int, Field(gt=0, le=512 * 1024**2)]
 EMBEDDED = Path(__file__).with_name("catalog.json")
+ANTIGRAVITY = EMBEDDED.with_name("antigravity.json")
 PUBLIC = Path(__file__).with_name("root.pub")
 MAX_SIZE = 1024**2
 CATALOG_URL = "https://raw.githubusercontent.com/H-Major/CurioTree/main/app/backend/src/harness_versions/catalog.json"
+ANTIGRAVITY_URL = CATALOG_URL.removesuffix("catalog.json") + "antigravity.json"
 KEY_DOMAIN = b"curiotree.harness.signer.v1\x00"
 LIST_DOMAIN = b"curiotree.harness.catalog.v1\x00"
 
@@ -82,17 +84,26 @@ def strict_json(raw: bytes):
 class Package(Contract):
     version: Version
     size: Size
-    origin: Literal["npm", "github"]
+    origin: Literal["npm", "github", "google"]
+    # Omit this field completely for v1 signatures, including cached receipts.
+    build: str | None = Field(
+        default=None, pattern=r"^[1-9][0-9]{8,19}$", exclude_if=lambda v: v is None
+    )
     checksum: str
     entry: Digest
     mirror: bool
 
     @model_validator(mode="after")
     def valid(self) -> Self:
+        if (self.origin == "google") != bool(self.build):
+            raise ValueError("invalid build")
         if self.origin == "npm":
             if len(base64.b64decode(self.checksum, validate=True)) != 64:
                 raise ValueError("expected npm integrity")
-        elif self.mirror or not re.fullmatch("[a-f0-9]{64}", self.checksum):
+        elif self.mirror or not re.fullmatch(
+            "[a-f0-9]{128}" if self.origin == "google" else "[a-f0-9]{64}",
+            self.checksum,
+        ):
             raise ValueError("expected release digest")
         return self
 
@@ -111,7 +122,7 @@ class Release(Contract):
     app_from: Version
     app_until: Version
     data_format: Number
-    capability: Literal["codex-acp-v1", "opencode-tools-v1"]
+    capability: Literal["codex-acp-v1", "opencode-tools-v1", "antigravity-acp-v1"]
     program: Package
     adapter: Package | None
     # A second archive may use a different format, never a different executable.
@@ -130,9 +141,20 @@ class Release(Contract):
                 or self.capability != "codex-acp-v1"
             ):
                 raise ValueError("incomplete pair")
+        elif self.harness == "antigravity":
+            if (
+                self.adapter
+                or self.alternate
+                or self.program.origin != "google"
+                or self.capability != "antigravity-acp-v1"
+                or not (1, 5, 30) <= semver(self.program.version) < (2, 0, 0)
+            ):
+                raise ValueError("unsupported Antigravity")
         else:
             if (
                 self.adapter
+                or self.program.origin == "google"
+                or (self.alternate and self.alternate.origin == "google")
                 or self.capability != "opencode-tools-v1"
                 or not (2, 5, 1) <= semver(self.program.version) < (3, 0, 0)
             ):
@@ -151,6 +173,8 @@ class Release(Contract):
     def components(self) -> dict[Component, Package]:
         if self.adapter:
             return {"cli": self.program, "adapter": self.adapter}
+        if self.harness == "antigravity":
+            return {"antigravity": self.program}
         return {"opencode": self.program}
 
 
@@ -161,7 +185,7 @@ class Revocation(Contract):
 
 
 class Manifest(Contract):
-    format: Literal[1]
+    format: Literal[1, 2]
     revision: Number
     issued: Number
     expires: Number
@@ -172,6 +196,12 @@ class Manifest(Contract):
     def valid(self) -> Self:
         if self.expires <= self.issued:
             raise ValueError("expiration")
+        for item in [
+            *(r.harness for r in self.releases),
+            *(r.component for r in self.revoked),
+        ]:
+            if (item == "antigravity") != (self.format == 2):
+                raise ValueError("mixed catalogs")
         entries = {}
         for release in self.releases:
             for component, package in release.components().items():
@@ -219,7 +249,8 @@ class Envelope(Contract):
 
     def successor(self, old: "Envelope"):
         require(
-            self.signer.generation >= old.signer.generation
+            self.signed.format == old.signed.format
+            and self.signer.generation >= old.signer.generation
             and (
                 self.signer.generation != old.signer.generation
                 or self.signer.public == old.signer.public
@@ -234,10 +265,12 @@ class Envelope(Contract):
         )
 
 
-def verify(raw: bytes, root: bytes) -> Envelope:
+def verify(raw: bytes, root: bytes, *, antigravity=False) -> Envelope:
     try:
         parsed = strict_json(raw)
         envelope = Envelope.model_validate(parsed)
+        if envelope.signed.format != (2 if antigravity else 1):
+            raise ValueError("unexpected catalog")
         # Reject coercions, omitted fields or alternate encodings of typed values.
         if canonical(envelope.model_dump()) != canonical(parsed):
             raise ValueError

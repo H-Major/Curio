@@ -90,7 +90,7 @@ async function save(clear = false) {
           harness_id: harness.value,
           model: cap.id,
           effort: effort.value,
-          ...(isOpenCode.value ? { source: cap.source, connection_id: cap.connection_id } : {}),
+          ...(isOpenCode.value && cap.source !== 'google' && cap.source !== 'gemini_key' ? { source: cap.source, connection_id: cap.connection_id } : {}),
         };
   try {
     await settings.patchGlobalSettings({ title_config: config });

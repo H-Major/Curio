@@ -29,14 +29,14 @@ const selected = computed(() =>
 );
 const go = computed(() => selected.value?.source === 'go');
 const pool = computed(() => {
-  if (props.harnessId === 'opencode' && props.modelId) {
-    return usageStore.quotaFor(props.branchId ?? '', selected.value?.pool_id ?? 'opencode:pending');
+  if ((props.harnessId === 'opencode' && props.modelId) || props.harnessId === 'antigravity') {
+    return usageStore.quotaFor(props.branchId ?? '', selected.value?.pool_id ?? props.harnessId + ':pending');
   }
   return props.branchId ? usageStore.quotaFor(props.branchId) : usageStore.quota;
 });
 const value = useQuotaValue(() => pool.value);
 watch(
-  () => props.mode === 'expanded' && go.value && props.branchId,
+  () => props.mode === 'expanded' && (go.value || props.harnessId === 'antigravity') && props.branchId,
   (branchId) => {
     if (branchId) void usageStore.fetchBranchUsage(branchId);
   },
@@ -79,6 +79,7 @@ const metrics = computed<UsageMetric[]>(() => {
     list.push({ key: 'monthly', label: '月剩余', percent: value('monthly') });
   }
   const supported = list.filter(({ key }) => fields?.[key] !== false);
+  if (selected.value?.source === 'gemini_key') supported.push({ key: 'five_hour', label: '额度', percent: null });
   if (props.mode === 'all' || !supported.length) return supported;
 
   // 先比较原始读数，再按显示精度取整。相等时保留排在前面的 5h。

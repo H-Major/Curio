@@ -108,6 +108,7 @@ describe('Codex 本机复用和按需安装', () => {
     expect(branches.getDraft(id)).toBe('保留这段首问');
     expect(branches.combo(id).harnessId).toBe('codex');
     expect(submit).not.toHaveBeenCalled();
+    await view.get('[data-testid="composer-toggle"]').trigger('click');
     await view.get('[data-testid="harness-picker-trigger"]').trigger('click');
     await view.get('[data-testid="harness-option-opencode"]').trigger('click');
     await flushPromises();

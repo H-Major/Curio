@@ -78,9 +78,23 @@ def execute(folder: Path, new: md.Release, result: Result):
     isolated = sys.platform == "linux"
     for key, pkg in new.components().items():
         binary = storage.executable(folder / (pkg.key + ".files"), key)
-        var = {"cli": "CODEX", "adapter": "CODEX_ACP", "opencode": "OPENCODE"}[key]
+        var = {
+            "cli": "CODEX",
+            "adapter": "CODEX_ACP",
+            "opencode": "OPENCODE",
+            "antigravity": "AGY",
+        }[key]
         env["CURIOTREE_TEST_" + var] = str(binary)
-    if new.harness == "opencode":
+    if new.harness == "antigravity":
+        tests[0] = "harness_exercise.py::test_antigravity_roundtrip"
+        tests.extend(
+            [
+                "test_antigravity_native.py",
+                "test_antigravity_versions.py",
+                "test_antigravity.py",
+            ]
+        )
+    elif new.harness == "opencode":
         tests.extend(NATIVE_OC)
     elif isolated:
         tests.append("harness_exercise.py::test_candidate_codex_stream")
@@ -114,7 +128,15 @@ def execute(folder: Path, new: md.Release, result: Result):
             "--proc",
             "/proc",
         ]
-        for sub in (".codex", ".config", ".ssh", ".local/state", ".aws", ".gnupg"):
+        for sub in (
+            ".codex",
+            ".gemini",
+            ".config",
+            ".ssh",
+            ".local/state",
+            ".aws",
+            ".gnupg",
+        ):
             path = Path.home() / sub
             if path.is_dir():
                 options.extend(["--tmpfs", str(path)])
@@ -154,18 +176,47 @@ def execute(folder: Path, new: md.Release, result: Result):
         f"共 {len(cases)} 项通过。模型列表、流式、取消、标题、摘要和权限使用模拟服务"
     )
     result.evidence["restore"] = "真实包安装、升级、重启读取与恢复旧组合"
+    if new.harness == "antigravity":
+        result.evidence["native"] = (
+            "真实 agy ACP、受限工具、模拟 Gemini 回环服务、示例附件和搜索"
+        )
+        if not (folder / "current.json").exists():
+            result.evidence["restore"] = (
+                "首次安装、重启验证、解除程序绑定和重新选择，模拟版本切换和回退"
+            )
     result.state = "passed"
 
 
 async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
-    versions = await registry.latest(client, result.harness)
+    google = (
+        await registry.google(client, platform)
+        if result.harness == "antigravity"
+        else None
+    )
+    versions = (
+        {"antigravity": google.version}
+        if google
+        else await registry.latest(client, result.harness)
+    )
     result.versions = versions
     checkpoint("已获取正式版信息")
     old = current(base, platform, result.harness)
-    if not old:
+    if google:
+        check(
+            ("antigravity", google.version) not in base.signed.denied(),
+            "audit: revoked version",
+        )
+        if old and google.version == old.program.version:
+            check(
+                google.key == old.program.key
+                and google.build == old.program.build
+                and google.size == old.program.size,
+                "audit: same version changed in place",
+            )
+    if not old and not google:
         result.error = "没有本平台可验证的旧组合，需补充人工测试"
         return
-    for key, pkg in old.components().items():
+    for key, pkg in old.components().items() if old else ():
         check(
             md.semver(versions[key]) >= md.semver(pkg.version),
             "audit: upstream is older",
@@ -173,7 +224,7 @@ async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
         check(
             (key, versions[key]) not in base.signed.denied(), "audit: revoked version"
         )
-    if versions == {k: p.version for k, p in old.components().items()}:
+    if old and versions == {k: p.version for k, p in old.components().items()}:
         result.state = "unchanged"
         return
     if not run_tests:
@@ -181,7 +232,22 @@ async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
         return
     with tempfile.TemporaryDirectory(prefix="curiotree-candidate-") as directory:
         folder = Path(directory).resolve()
-        new = await registry.inspect(client, old, versions, folder, result.warnings)
+        if google:
+            package = await registry.tested_package(
+                client, folder, "antigravity", platform, google, result.warnings
+            )
+            new = md.Release(
+                platform=platform,
+                harness="antigravity",
+                app_from=old.app_from if old else md.application(),
+                app_until=old.app_until if old else "1.0.0",
+                program=package,
+                adapter=None,
+                data_format=1,
+                capability="antigravity-acp-v1",
+            )
+        else:
+            new = await registry.inspect(client, old, versions, folder, result.warnings)
         result.release = new
         result.evidence["archives"] = (
             "官方摘要、长度、归档和程序入口已验证。只采用内容一致的镜像"
@@ -198,8 +264,11 @@ async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
                 result.evidence = saved.evidence
                 result.warnings.append("相同基线、平台、版本和摘要，复用有效测试")
                 return reuse.created
-        await registry.retrieve_previous(client, folder, old, result.warnings)
+        if old:
+            await registry.retrieve_previous(client, folder, old, result.warnings)
         for name, release in (("current", old), ("candidate", new)):
+            if not release:
+                continue
             (folder / (name + ".json")).write_text(
                 release.model_dump_json(), encoding="utf-8"
             )
@@ -214,12 +283,14 @@ async def audit(
     run_tests: bool,
     expected: str | None = None,
     cache: Path | None = None,
+    *,
+    antigravity=False,
 ):
     check(
         cache is None or output.resolve() != cache.resolve(),
         "测试缓存和本次报告不能共用同一文件",
     )
-    base = baseline()
+    base = baseline(antigravity)
     platform = md.system() if run_tests else expected or md.system()
     check(not expected or platform == expected, "运行器与声明平台不一致")
     report = Report(
@@ -236,9 +307,10 @@ async def audit(
         except (OSError, ValueError):
             pass
     async with httpx.AsyncClient(timeout=30) as client:
-        report.sources = await registry.sources(client, base, platform)
+        if not antigravity or base.signed.format == 2:
+            report.sources = await registry.sources(client, base, platform)
         report.save(output)
-        for h in HARNESSES:
+        for h in ("antigravity",) if antigravity else HARNESSES:
             result = Result(harness=h)
             report.results.append(result)
 

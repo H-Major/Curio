@@ -14,7 +14,7 @@ Harness 版本管理 V1.0 · 2026-12-17 · **程序已实施，[分平台验收�
 
 **首版范围（第 1 题）**　上表全部在首次交付范围内，包含维护者使用的自动测试和审核流程。以后只要现有 CurioTree 支持新版的安装方式和功能，维护者就能单独更新推荐信息，用户无需先升级 CurioTree。
 
-**后续接入（待实施）**　[Antigravity CLI](Antigravity接入与设置PRD.md#32-下载复检和更新)沿用本页的按需安装、备用版、更新与恢复规则。仅管理 CurioTree 安装的副本。新增 Google 官方来源和构建号须与已发布的清单格式隔离，保留旧客户端的更新检查和停用记录。见 [AGY-03～04](Antigravity接入与设置PRD.md#7-验收场景)。
+**独立清单**　[Antigravity CLI](Antigravity接入与设置PRD.md#32-下载复检和更新)沿用本页的按需安装、备用版、更新与恢复规则。仅管理 CurioTree 安装的副本。Google 官方包使用独立签名的 `antigravity.json`（格式 2），绑定平台、版本、构建号、长度、归档 SHA-512 和入口 SHA-256。同一信任根下分开核验、缓存、维护修订号和停用记录，保留旧客户端的 `catalog.json`（格式 1）。[审核与签发](../../scripts/harness/README.md)逐平台进行。见 [AGY-03～04](Antigravity接入与设置PRD.md#7-验收场景)。
 
 ## 1. 改造前的风险与当前实现
 

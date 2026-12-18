@@ -49,6 +49,7 @@ class Binding:
 
 class OpenCodeAcpProvider(AgentProvider):
     harness_id = "opencode"
+    unavailable_code = UNAVAILABLE
 
     def __init__(
         self,

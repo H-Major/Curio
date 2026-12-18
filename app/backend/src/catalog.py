@@ -127,7 +127,9 @@ def reorder_projects(d, order):
     if current != order:
         changes = iter(order)
         save_order(
-            d, None, [next(changes) if r["state"] == "active" else r["id"] for r in rows]
+            d,
+            None,
+            [next(changes) if r["state"] == "active" else r["id"] for r in rows],
         )
         d.catalog_changed(order)
 
@@ -206,11 +208,15 @@ def create_tree(d, jobs, body):
         return records.create(d, pid, body["title"], h, *combo)
     h = body.get("harness_id")
     if h is None:
-        h = "fake" if set(jobs.providers) - {"opencode"} == {"fake"} else "codex"
+        h = (
+            "fake"
+            if set(jobs.providers) - {"opencode", "antigravity"} == {"fake"}
+            else "codex"
+        )
     target = jobs.resolve(h)
     prefs = preferences(d, {"last_root_harness_id": h})
     combo = defaults(target, prefs, jobs.provider)
-    if h == "opencode":
+    if h in ("opencode", "antigravity"):
         jobs.check_visible(target, prefs, combo[0])
         target.validate(*combo)
     else:

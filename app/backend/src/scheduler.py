@@ -426,11 +426,7 @@ class Scheduler:
                     code,
                 )
             else:
-                code = (
-                    "OPENCODE_UNAVAILABLE"
-                    if provider.harness_id == "opencode"
-                    else "CODEX_UNREACHABLE"
-                )
+                code = provider.unavailable_code
                 logger.error(
                     "Child branch prepare failed unexpectedly request_id=%s branch_id=%s",
                     req,
@@ -784,11 +780,7 @@ class Scheduler:
                     exc.code,
                 )
             else:
-                r["error_code"] = (
-                    "OPENCODE_UNAVAILABLE"
-                    if provider.harness_id == "opencode"
-                    else "CODEX_UNREACHABLE"
-                )
+                r["error_code"] = provider.unavailable_code
                 logger.error(
                     "Run failed unexpectedly run_id=%s branch_id=%s",
                     i,

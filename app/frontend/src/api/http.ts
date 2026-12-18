@@ -1,3 +1,4 @@
+import type { AntigravityCommand, AntigravityState, AntigravityTest, GooglePreview } from '@/types/antigravity';
 import type { Program, VersionCommand, VersionSnapshot } from '@/types/versions';
 import type { LocalOpenCodeProvider, OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 import type { CodexCommand, CodexState } from '@/types/codex';
@@ -80,6 +81,9 @@ export interface LoginStatus {
 
 export interface CurioApiClient {
   versions(harness: Program, command: VersionCommand): Promise<VersionSnapshot>;
+  antigravity(command: AntigravityCommand): Promise<AntigravityState>;
+  previewGoogle(): Promise<{ candidate: GooglePreview | null }>;
+  verifyAntigravity(data: AntigravityTest): Promise<{ read: boolean; search: boolean }>;
   codex(command: CodexCommand): Promise<CodexState>;
   sandbox(command: SandboxCommand): Promise<SandboxState>;
   localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]>;
@@ -450,6 +454,31 @@ export class RealHttpClient implements CurioApiClient {
     const base = '/connection/' + harness + '/versions';
     if (cmd.action === 'status') return this.request(() => this.http.get(base));
     return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout: 20_000 }));
+  }
+
+  antigravity(cmd: AntigravityCommand): Promise<AntigravityState> {
+    const base = '/connection/antigravity';
+    const options = { timeout: 180_000 };
+    if (cmd.action === 'status') return this.request(() => this.http.get(base, options));
+    if (cmd.action === 'cancel') return this.request(() => this.http.delete(base + '/login', options));
+    if (cmd.action === 'edit' || cmd.action === 'disconnect') {
+      const url = base + '/connections/' + encodeURIComponent(cmd.id);
+      if (cmd.action === 'disconnect') return this.request(() => this.http.delete(url, options));
+      return this.request(() => this.http.patch(url, cmd.data, options));
+    }
+    const url = base + '/' + cmd.action;
+    if (cmd.action === 'program' || cmd.action === 'download-source') {
+      return this.request(() => this.http.patch(url, cmd.data, options));
+    }
+    return this.request(() => this.http.post(url, 'data' in cmd ? cmd.data : {}, options));
+  }
+
+  previewGoogle(): Promise<{ candidate: GooglePreview | null }> {
+    return this.request(() => this.http.post('/connection/antigravity/login/preview', {}, { timeout: 45_000 }));
+  }
+
+  verifyAntigravity(data: AntigravityTest): Promise<{ read: boolean; search: boolean }> {
+    return this.request(() => this.http.post('/connection/antigravity/models/verify', data, { timeout: 190_000 }));
   }
 
   codex(cmd: CodexCommand): Promise<CodexState> {

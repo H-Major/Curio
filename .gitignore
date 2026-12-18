@@ -6,6 +6,8 @@ harness-versions/
 *.ed25519
 *.signing-key
 opencode-home/
+antigravity-home/
+.gemini/
 sandbox.json
 sandbox-cache/
 sandbox-components/

@@ -1,4 +1,4 @@
-# 如何审核 Codex 和 OpenCode 的推荐版
+# 如何审核 Codex、OpenCode 和 Antigravity 的推荐版
 
 [产品决定](../../docs/产品设计/Harness版本管理PRD.md#6-新版怎样成为推荐版) · [验收记录](../../docs/技术验证/Harness版本管理验证.md) · [工作流](../../.github/workflows/harness-versions.yml) · [当前签名清单](../../app/backend/src/harness_versions/catalog.json)
 
@@ -25,6 +25,20 @@ uv run --frozen --project app/backend python -m scripts.harness summary \
 ```
 
 默认只查元数据和现有地址。只查一个平台时，汇总会列出未测试平台并返回非零。要执行真实候选程序，在**无账号、无密钥的独立临时运行器**中给 `audit` 加 `--test`，平台必须和当前系统一致。准备 Python 3.12、uv、Node.js 22 和系统沙箱组件。Linux 使用 Bubblewrap 只读挂载和回环网络。可用 `--cache .local/harness/cache/linux-x64.json` 单独保存可复用结果。不要在签名电脑执行候选程序测试。
+
+### 单独审核 Antigravity
+
+[Antigravity 清单](../../app/backend/src/harness_versions/antigravity.json)使用格式 2。Google 官方元数据、构建号、归档 SHA-512 和实际入口 SHA-256 单独核验，不与格式 1 的 npm 和 GitHub 组合混用。只对完整验证的平台签发。工作流产物中 `antigravity.md`、`reports/antigravity/` 为单独的摘要和报告。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness list --antigravity
+uv run --frozen --project app/backend python -m scripts.harness audit --antigravity \
+  --output .local/harness/reports/antigravity/linux-x64.json --platform linux-x64
+uv run --frozen --project app/backend python -m scripts.harness summary --antigravity \
+  .local/harness/reports/antigravity --output .local/harness/antigravity.md
+```
+
+需要提交新版供审核时，先在上文所述的隔离运行器中加 `--test`。测试报告合格后运行 `draft --antigravity --accept 报告文件 antigravity --output 草稿文件`。撤下、续期和停用也须为 `draft` 加 `--antigravity`，停用组件名为 `antigravity`。本机可运行的 CLI 和实际账号验收范围见[验证记录](../../docs/技术验证/Antigravity接入验证.md)。
 
 ## 2. 决定接受哪些组合
 
@@ -59,7 +73,7 @@ uv run --frozen --project app/backend python -m scripts.harness approve \
 git status --short -- app/backend/src/harness_versions/
 ```
 
-审批时重新生成清单并复查基线与草稿，重新下载并核对拟批准文件的实际内容，不解压、不执行。草稿超过 24 小时、测试过期、基线变化、摘要不符或验证失败时，重新生成并审核。签发只写本地 `catalog.json`。首次变更还将初始清单保存为 `legacy.json`，用于识别旧安装，两份文件一同保留。
+审批时重新生成清单并复查基线与草稿，重新下载并核对拟批准文件的实际内容，不解压、不执行。草稿超过 24 小时、测试过期、基线变化、摘要不符或验证失败时，重新生成并审核。`approve` 从审核草稿判断目标，只写对应的本地清单。格式 2 写 `antigravity.json`，不改格式 1。格式 1 写 `catalog.json`，首次变更还将初始清单保存为 `legacy.json`，用于识别旧安装，两份文件一同保留。
 
 复核变更并按项目发布流程合入公开的 `main`。客户端读取[固定地址](../../app/backend/src/harness_versions/metadata.py)所指的这份 JSON。发布后从另一份旧客户端点击「检查更新」，核对平台、修订、版本及上次成功时间，确认没有下载程序。发布地址不可达时继续用仍有效的内置或缓存清单。失败后通过更高修订纠正，勿用 Git 回退旧清单覆盖新修订。
 

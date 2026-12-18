@@ -269,7 +269,9 @@ class Plans:
         previous = self.history.previous
         matches = self.catalog.match(self.harness)
         target: md.Component = (
-            "opencode"
+            "antigravity"
+            if self.harness == "antigravity"
+            else "opencode"
             if self.harness == "opencode"
             else "adapter"
             if "cli" in current

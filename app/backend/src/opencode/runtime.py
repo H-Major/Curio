@@ -312,28 +312,8 @@ class Runtime:
                 ]
             )
         if READER in self.tools:
-            python = Path(sys.executable).resolve()
-            self.reader = (
-                "/opt/reader/bin/python3",
-                "/opt/reader/mcp.py",
-                "/run/reader.sock",
-            )
-            args.extend(
-                [
-                    "--ro-bind",
-                    str(python),
-                    self.reader[0],
-                    "--ro-bind",
-                    str(python.parent.parent / "lib"),
-                    "/opt/reader/lib",
-                    "--ro-bind",
-                    str(MCP_PATH),
-                    self.reader[1],
-                    "--ro-bind",
-                    str(self.reader_socket),
-                    self.reader[2],
-                ]
-            )
+            assert self.reader_socket
+            self.reader = linux.mount_reader(args, self.reader_socket, MCP_PATH)
         args.extend(["--ro-bind", str(self.binary), "/bin/opencode", "/bin/opencode"])
         return args
 

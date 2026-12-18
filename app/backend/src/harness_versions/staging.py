@@ -36,9 +36,48 @@ def failure_code(exc: Exception):
     return "INSTALL_FAILED"
 
 
+def extract_google(stream, folder: Path, item: files.Artifact):
+    """Google ships one executable. Never let the archive choose its path."""
+    require(
+        item.package.origin == "google" and item.target == "antigravity",
+        "INSTALL_INTEGRITY",
+        503,
+    )
+    folder.mkdir(mode=0o700, parents=True)
+    target = storage.executable(folder, "antigravity")
+    stream.seek(0)
+    if item.platform.startswith("windows-"):
+        with target.open("xb") as dest:
+            shutil.copyfileobj(stream, dest)
+    else:
+        with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+            part = archive.next()
+            if (
+                not part
+                or not part.isfile()
+                or part.name != "antigravity"
+                or part.sparse
+                or not 0 < part.size <= 768 * 1024**2
+            ):
+                raise Fault("INSTALL_INTEGRITY", 503)
+            source = archive.extractfile(part)
+            if not source:
+                raise Fault("INSTALL_INTEGRITY", 503)
+            with source, target.open("xb") as dest:
+                shutil.copyfileobj(source, dest)
+            require(
+                archive.next() is None and target.stat().st_size == part.size,
+                "INSTALL_INTEGRITY",
+                503,
+            )
+    target.chmod(0o500)
+
+
 def unpack(stream, folder, item: files.Artifact):
     try:
-        if item.target == "opencode":
+        if item.target == "antigravity":
+            extract_google(stream, folder, item)
+        elif item.target == "opencode":
             opencode.extract(stream, folder, item)
         else:
             codex.extract(stream, folder)

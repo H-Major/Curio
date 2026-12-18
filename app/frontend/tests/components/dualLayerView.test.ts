@@ -182,8 +182,8 @@ describe('single and dual-layer workspace view', () => {
     // 上下文只在对应面板展开时显示。
     expect(wrapper.find('[data-testid="workspace-status-bar"]').exists()).toBe(false);
     for (const pane of [parentPane, currentPane]) {
-      expect(pane.get('[data-testid="composer-box"]').attributes('inert')).toBeDefined();
-      await pane.get('[aria-label="展开输入框"]').trigger('click');
+      expect(pane.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
+      await pane.get('[data-testid="composer-toggle"]').trigger('click');
       expect(pane.get('[data-testid="composer-box"]').attributes('inert')).toBeUndefined();
       const toolbar = pane.get('[data-testid="composer-harness"]').element.parentElement!;
       expect(toolbar.querySelector('[data-testid="verbosity-picker-trigger"]')).toBeTruthy();
@@ -207,11 +207,7 @@ describe('single and dual-layer workspace view', () => {
 
     const parentTextarea = parentPane.get('textarea');
     await parentTextarea.setValue('在上一层继续追问一个新问题');
-    const parentSendBtn = parentPane
-      .findAll('button')
-      .find((btn) => btn.text().includes('发送'));
-    expect(parentSendBtn).toBeDefined();
-    await parentSendBtn!.trigger('click');
+    await parentPane.get('[data-testid="composer-send-button"]').trigger('click');
 
     await waitFor(
       () => branchStore.branchesById[rootBranch.id].turns.length === parentTurnsBefore + 1,

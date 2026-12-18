@@ -4,6 +4,7 @@ import ConversationWelcome from './ConversationWelcome.vue';
 import { ArrowDown } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore, useRunStore } from '@/stores';
+import { useReadingGutter } from '@/composables/useReadingGutter';
 import type { JumpHighlightTarget } from '@/stores/branch';
 import type {
   AnchorInput,
@@ -59,7 +60,7 @@ const emit = defineEmits<{
 const branchStore = useBranchStore();
 const runStore = useRunStore();
 
-const scrollContainer = ref<HTMLElement | null>(null);
+const { scrollContainer, gutter } = useReadingGutter();
 const conversation = ref<HTMLElement | null>(null);
 const composerArea = ref<HTMLElement | null>(null);
 const showBottomButton = ref(false);
@@ -130,6 +131,22 @@ function scrollToBottom() {
 function handleReturnToBottom() {
   scrollToBottom();
   emit('finish-editing');
+}
+
+// 将输入区的真实高度留在内容尾部。先用原留白判断是否在底部，
+// 只有调整留白这一帧保持贴底，不改变用户手动暂停的跟随状态。
+function syncLayout() {
+  const el = scrollContainer.value;
+  const content = conversation.value;
+  const area = composerArea.value;
+  if (!el || !content || !area) return;
+  const padding = isHistorical.value ? '' : `${Math.ceil(area.getBoundingClientRect().height)}px`;
+  if (content.style.paddingBottom !== padding) {
+    const pinned = !isHistorical.value && !locating.value && bottomOf(el) - el.scrollTop <= 1;
+    content.style.paddingBottom = padding;
+    if (pinned) el.scrollTop = bottomOf(el);
+  }
+  syncPosition();
 }
 
 function syncPosition() {
@@ -216,7 +233,8 @@ watch(
 // 依据实际排版高度跟随节流渲染的 Markdown，无需对每个增量发起动画。
 onMounted(() => {
   if (!scrollContainer.value || !conversation.value || typeof ResizeObserver === 'undefined') return;
-  observer = new ResizeObserver(syncPosition);
+  syncLayout();
+  observer = new ResizeObserver(syncLayout);
   observer.observe(conversation.value);
   observer.observe(scrollContainer.value);
   if (composerArea.value) observer.observe(composerArea.value);
@@ -233,11 +251,12 @@ onBeforeUnmount(() => observer?.disconnect());
       class="h-full overflow-y-auto [overflow-anchor:none]"
       :class="compact ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
       @scroll="handleScroll"
+      @click.capture="emit('finish-editing')"
     >
       <div
         ref="conversation"
-        class="mx-auto w-full space-y-6"
-        :class="isHistorical ? 'pb-8' : compact ? 'pb-48' : 'pb-52'"
+        class="mx-auto w-full space-y-6 transition-none"
+        :class="{ 'pb-8': isHistorical }"
         style="max-width: var(--reading-max-width)"
       >
         <!-- 历史视图可能从中间某轮开始，只有首问在场时才展示最初的引文。 -->
@@ -341,7 +360,7 @@ onBeforeUnmount(() => observer?.disconnect());
     </div>
 
     <!-- 回底按钮绝对定位在输入区上方，显隐不会改变测量用的输入区上沿。 -->
-    <div ref="composerArea" class="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+    <div ref="composerArea" class="pointer-events-none absolute bottom-0 left-0 z-20" :style="{ right: gutter }">
       <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
       <Button
         v-if="showBottomButton"

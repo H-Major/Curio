@@ -83,8 +83,9 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await branches.loadBranch(id);
     const composer = mount(Composer, { props: { branchId: id } });
     try {
-      expect(composer.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('true');
+      expect(composer.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe('false');
       await composer.get('textarea').setValue('这是我的第一问');
+      await composer.get('[data-testid="composer-toggle"]').trigger('click');
       await composer.get('[data-testid="harness-picker-trigger"]').trigger('click');
       await composer.get('[data-testid="harness-option-opencode"]').trigger('click');
       await flushPromises();
@@ -780,6 +781,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     const composer = mount(Composer, { props: { branchId } });
     try {
       expect(composer.text()).toContain('超限后可能扣工作区余额');
+      await composer.get('[data-testid="composer-toggle"]').trigger('click');
       const menu = composer.getComponent(ModelEffortPicker);
       await menu.get('[data-testid="model-picker-trigger"]').trigger('click');
       const option = (model: ModelCapability) =>

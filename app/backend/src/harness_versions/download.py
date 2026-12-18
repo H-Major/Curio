@@ -15,6 +15,7 @@ from .models import Installation, Source
 
 Route = Literal["official", "domestic"]
 HOSTS = {
+    "google": {"storage.googleapis.com"},
     "official": {"registry.npmjs.org"},
     "domestic": {"registry.npmmirror.com", "cdn.npmmirror.com"},
     "github": {
@@ -44,7 +45,7 @@ async def request(
     asset: httpx.URL | None = None,
 ):
     url = asset or httpx.URL(item.url(route))
-    hosts = HOSTS["github" if item.package.origin == "github" else route]
+    hosts = HOSTS[route if item.package.origin == "npm" else item.package.origin]
     headers = {"Accept-Encoding": "identity"}
     if start or end != item.size - 1:
         headers["Range"] = f"bytes={start}-{end}"
@@ -61,6 +62,8 @@ async def request(
             "GET", url, headers=headers, follow_redirects=False
         ) as res:
             if res.is_redirect and res.headers.get("location"):
+                if item.package.origin == "google":
+                    raise httpx.ProtocolError("unexpected Google redirect")
                 url = url.join(res.headers["location"])
                 continue
             if res.status_code in {400, 416} and "Range" in headers and asset is None:

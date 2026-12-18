@@ -9,7 +9,7 @@ const toasts = useToasts();
   <Teleport to="body">
     <div
       aria-live="polite"
-      class="pointer-events-none fixed right-4 bottom-4 z-[90] flex max-w-sm flex-col gap-2"
+      class="curio-toasts pointer-events-none fixed right-4 bottom-4 z-[90] flex max-w-sm flex-col gap-2"
     >
       <div
         v-for="item in toasts.items"
@@ -64,3 +64,12 @@ const toasts = useToasts();
     </div>
   </Teleport>
 </template>
+
+<style>
+/* 对话页的右下角留给发送和停止。通知放在顶栏下方，避开居中的撤销提示。 */
+body:has(.composer-box) .curio-toasts {
+  top: 4rem;
+  bottom: auto;
+  max-width: min(24rem, 100vw - 2rem);
+}
+</style>

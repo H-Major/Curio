@@ -86,7 +86,11 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   snapshot.mockClear();
   expect(document.querySelector('[data-testid="child-branch-popover"]')).toBeNull();
   expect(childPane()?.querySelector('[data-testid="source-quote-content"]')).toBeNull();
-  expect(childPane()?.querySelector('textarea')?.placeholder).toBe('');
+  const input = childPane()!.querySelector('textarea')!;
+  input.focus();
+  await flushPromises();
+  expect(input.placeholder).toBe('');
+  expect(childPane()?.querySelector('[data-testid="composer-toggle"]')?.getAttribute('aria-expanded')).toBe('false');
   expect(wrapper.get('[data-testid="child-draft-row"]').attributes('aria-current')).toBe('page');
   const request = vi.spyOn(mock.api, 'createChildBranch');
   store.updateChild({ question: '[超限] 测试保留草稿' });

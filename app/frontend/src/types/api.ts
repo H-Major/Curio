@@ -31,6 +31,20 @@ export type ApiErrorCode =
   | 'MODEL_VISIBILITY_CONFLICT'
   | 'MODEL_UNAVAILABLE'
   | 'LOGOUT_FAILED'
+  | 'ANTIGRAVITY_MISSING'
+  | 'ANTIGRAVITY_VERSION'
+  | 'ANTIGRAVITY_UNAVAILABLE'
+  | 'ANTIGRAVITY_ACCESS'
+  | 'ANTIGRAVITY_AUTH'
+  | 'ANTIGRAVITY_LIMIT'
+  | 'ANTIGRAVITY_CHANGED'
+  | 'ANTIGRAVITY_NO_MODELS'
+  | 'ANTIGRAVITY_ISOLATION'
+  | 'ANTIGRAVITY_LOGIN_ISOLATION'
+  | 'ANTIGRAVITY_BUSY'
+  | 'ANTIGRAVITY_DUPLICATE'
+  | 'ANTIGRAVITY_STORAGE'
+  | 'ANTIGRAVITY_TOOLS'
   | 'OPENCODE_MISSING'
   | 'OPENCODE_LOCAL_READ'
   | 'OPENCODE_LOCAL_CHANGED'
@@ -518,7 +532,7 @@ export interface TitleConfig {
   harness_id: string;
   model: string;
   effort: string | null;
-  source?: OpenCodeSource | null;
+  source?: ModelCapability['source'];
   connection_id?: string | null;
 }
 
@@ -674,8 +688,8 @@ export interface ModelCapability {
   connection_id?: string | null;
   connection_label?: string | null;
   native_id?: string | null;
-  billing?: 'free' | 'paid' | 'unknown' | 'provider' | null;
-  source?: OpenCodeSource | null;
+  billing?: 'free' | 'paid' | 'account' | 'unknown' | 'provider' | null;
+  source?: OpenCodeSource | 'google' | 'gemini_key' | null;
   pool_id?: string | null;
   context_window?: number | null;
   lan_enabled?: boolean;

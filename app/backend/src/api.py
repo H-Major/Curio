@@ -28,6 +28,8 @@ import model_settings
 import preview
 import project_export
 import records
+from antigravity_cli import routes as antigravity_routes
+from antigravity_cli.provider import AntigravityProvider
 from attachments import (
     STREAM_CHUNK_BYTES,
     BlobStore,
@@ -118,6 +120,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     sandbox = (
         oc.target.owner if isinstance(oc, OpenCodeAcpProvider) else Sandbox(cfg.data)
     )
+    agy = next((p for p in adapters if p.harness_id == "antigravity"), None)
+    if agy is None:
+        agy = AntigravityProvider(cfg.data, broker, sandbox=sandbox)
+        adapters = (*adapters, agy)
     jobs = Scheduler(
         db, provider, adapters=adapters, store=store, broker=broker, tool_env=tool_env
     )
@@ -161,6 +167,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if isinstance(oc, OpenCodeAcpProvider):
             oc.sync()
             oc.on_usage()
+        if isinstance(agy, AntigravityProvider):
+            agy.sync()
+            agy.on_usage()
         capabilities_changed()
 
     sandbox.on_change = sandbox_changed
@@ -173,7 +182,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         if programs.selection.blocked:
             provider.program_problem = "当前程序已停用，请在连接页选择可用版本。"
         elif programs.load_error:
-            provider.program_problem = "请检查本机 Codex 设置与独立登录目录，修复后重启服务。"
+            provider.program_problem = (
+                "请检查本机 Codex 设置与独立登录目录，修复后重启服务。"
+            )
         elif programs.candidates:
             provider.program_problem = "已选的 Codex 路径失效，请在连接页确认替代程序。"
         elif not programs.selection.cli:
@@ -344,6 +355,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             await connection_page.close()
             if oc_page:
                 await oc_page.close()
+            if agy_page:
+                await agy_page.login.cancel()
+                await agy_page.close()
             await versions.close()
             await security_page.close()
             await jobs.stop()
@@ -532,6 +546,19 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         # an explicit local Origin in addition to the authenticated session.
         oc_page = opencode_routes.register(router, jobs, oc, local_management)
         app.state.opencode_versions = oc_page
+    agy_page = None
+    if isinstance(agy, AntigravityProvider):
+        agy.lan_allowed = lambda: lan_access_enabled
+        agy.on_capabilities = capabilities_changed
+        agy_page = antigravity_routes.register(router, jobs, agy, local_management)
+        app.state.antigravity_versions = agy_page
+
+    def remote_usage(snapshot):
+        if isinstance(oc, OpenCodeAcpProvider):
+            snapshot = oc.remote_usage(snapshot)
+        if isinstance(agy, AntigravityProvider):
+            snapshot = agy.remote_usage(snapshot)
+        return snapshot
 
     def revocations_changed():
         # Retire eligibility, not in-flight work. No login, model call or reselection.
@@ -929,9 +956,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         require(
             not set(PROGRAM_PATHS).intersection(patch_data), "PERMISSION_DENIED", 403
         )
-        if "lan_access_enabled" in patch_data or "opencode" in patch_data.get(
-            "harness_preferences", {}
-        ):
+        if "lan_access_enabled" in patch_data or {
+            "opencode",
+            "antigravity",
+        }.intersection(patch_data.get("harness_preferences", {})):
             require(is_local_origin_request(request), "PERMISSION_DENIED", 403)
 
         def update(d):
@@ -963,7 +991,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             host_available = host_probe_cache[3]
         harnesses = []
         for h, adapter in jobs.providers.items():
-            caps = dict(adapter.caps, harness_id=h)
+            caps: dict = dict(adapter.caps, harness_id=h)
             if h == "codex" and remote:
                 caps.update(
                     auth_account=None,
@@ -984,6 +1012,25 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                     )
                     for m in caps["models"]
                 ]
+            if h == "antigravity" and remote and isinstance(agy, AntigravityProvider):
+                caps["models"] = [
+                    m
+                    for m in agy.models.values()
+                    if m["available"]
+                    and agy.shared(agy.connections[m["connection_id"]])
+                ]
+                if not caps["models"]:
+                    caps.update(
+                        connection_status="disconnected",
+                        auth_status="unknown",
+                        connection_message=None,
+                        search_available=False,
+                        files=None,
+                    )
+                else:
+                    caps["search_available"] = any(
+                        m["search_available"] for m in caps["models"]
+                    )
             harnesses.append(caps)
         return {
             **next(
@@ -1173,7 +1220,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 *(
                     probe(p, prefs)
                     for p in adapters
-                    if p is not oc and not jobs.busy(p.harness_id)
+                    if p is not oc and p is not agy and not jobs.busy(p.harness_id)
                 )
             )
             return capabilities_payload()
@@ -1187,8 +1234,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             if h in jobs.providers:
                 await jobs.providers[h].refresh()
         snapshot = await db.read(jobs.usage, id)
-        if remote_request.get() and isinstance(oc, OpenCodeAcpProvider):
-            return oc.remote_usage(snapshot)
+        if remote_request.get():
+            return remote_usage(snapshot)
         return snapshot
 
     async def protected_read(fn, *args, on_cancel=None):
@@ -1302,12 +1349,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             while event := await q.get():
                 if "branch_id" in event and event["branch_id"] not in ids:
                     continue
-                if (
-                    is_remote_ws
-                    and "quota" in event
-                    and isinstance(oc, OpenCodeAcpProvider)
-                ):
-                    event = oc.remote_usage(event)
+                if is_remote_ws and "quota" in event:
+                    event = remote_usage(event)
                 await ws.send_json(
                     c.server_events.validate_python(event).model_dump(
                         exclude_unset=True

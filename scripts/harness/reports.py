@@ -32,9 +32,14 @@ def check(ok, message: str):
         raise ValueError(message)
 
 
-def baseline():
+def baseline(antigravity=False):
+    # Until the first Antigravity review, bind reports to the verified v1
+    # baseline. No v1 releases or denials may be imported into the v2 list.
+    use_v2 = antigravity and md.ANTIGRAVITY.exists()
     return md.verify(
-        md.EMBEDDED.read_bytes(), bytes.fromhex(md.PUBLIC.read_text().strip())
+        (md.ANTIGRAVITY if use_v2 else md.EMBEDDED).read_bytes(),
+        bytes.fromhex(md.PUBLIC.read_text().strip()),
+        antigravity=use_v2,
     )
 
 
@@ -95,6 +100,16 @@ class Result(Contract):
             "组件和报告不一致",
         )
         old = current(base, platform, self.harness)
+        if self.harness == "antigravity" and not old:
+            check(
+                release.app_from == md.application()
+                and release.app_until == "1.0.0"
+                and release.data_format == 1
+                and ("antigravity", release.program.version)
+                not in base.signed.denied(),
+                "首次推荐范围或版本无效",
+            )
+            return release
         check(
             old
             and self.versions != {k: p.version for k, p in old.components().items()},
@@ -151,12 +166,12 @@ class Report(Contract):
         path.write_text(self.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
 
-def summarize(folder: Path, output: Path):
-    base = baseline()
+def summarize(folder: Path, output: Path, *, antigravity=False):
+    base = baseline(antigravity)
     now = int(time.time())
     days = (base.signed.expires - now) // 86400
     lines = [
-        "## Harness 版本核对",
+        "## Antigravity 版本核对" if antigravity else "## Harness 版本核对",
         "",
         f"当前清单 {base.signed.revision}，剩余 {days} 天。"
         + ("**需要审核续期。**" if days <= 30 else ""),
@@ -170,6 +185,8 @@ def summarize(folder: Path, output: Path):
     failed = False
     duplicate = set()
     for path in folder.rglob("*.json"):
+        if not antigravity and "antigravity" in path.relative_to(folder).parts[:-1]:
+            continue
         try:
             report = Report.read(path)
             check(report.baseline == md.digest(base.model_dump()), "基线不同")
@@ -189,7 +206,7 @@ def summarize(folder: Path, output: Path):
     for platform in PLATFORMS:
         entry = reports.get(platform)
         missing = sum(v != "ok" for v in entry.sources.values()) if entry else None
-        for h in HARNESSES:
+        for h in ("antigravity",) if antigravity else HARNESSES:
             item = (
                 next((r for r in entry.results if r.harness == h), None)
                 if entry

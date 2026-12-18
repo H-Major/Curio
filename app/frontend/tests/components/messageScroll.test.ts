@@ -241,18 +241,37 @@ it('末轮刚好露出时隐藏回底按钮，输入框收放后按实际遮挡�
   expect(pane.find(button).exists()).toBe(false);
   await scroll(1000);
   expect(pane.find(button).exists()).toBe(false);
-  await pane.get('[aria-label="展开输入框"]').trigger('click');
+  await pane.get('[data-testid="composer-toggle"]').trigger('click');
   await resizeComposer();
   expect(pane.find(button).exists()).toBe(true);
   await scroll(1072); // 展开后上沿移至 200。
   expect(pane.find(button).exists()).toBe(false);
   await scroll(1000);
   expect(pane.find(button).exists()).toBe(true);
-  pane.get<HTMLTextAreaElement>('textarea').element.blur();
+  await pane.get('[data-message-scroll]').trigger('click');
   await nextTick();
   await resizeComposer();
   expect(pane.find(button).exists()).toBe(false);
   expect(el.scrollTop).toBe(1000);
+});
+
+it('按实际输入区高度留白，贴底时随开合移动，离底时保持原位', async () => {
+  const { pane, el, resizeComposer, scroll } = await openPane();
+  const content = el.firstElementChild as HTMLElement;
+  const toggle = pane.get('[data-testid="composer-toggle"]');
+  Object.defineProperty(el, 'scrollHeight', {
+    get: () => 1444 + parseFloat(content.style.paddingBottom),
+  });
+  expect(content.style.paddingBottom).toBe('56px');
+  await toggle.trigger('click');
+  await resizeComposer();
+  expect(content.style.paddingBottom).toBe('200px');
+  expect(el.scrollTop).toBe(1244);
+  await scroll(550);
+  await toggle.trigger('click');
+  await resizeComposer();
+  expect(content.style.paddingBottom).toBe('56px');
+  expect(el.scrollTop).toBe(550);
 });
 
 it('生成中手动离底后，回答末尾被遮住才显示三点，恢复可见时不自动跟随', async () => {
@@ -278,7 +297,7 @@ it('consumes a parent jump once and preserves the reading position when sending 
   const { pane, el, layout, scroll, send } = await openPane();
   expect(store.jumpHighlightTarget).toBeNull();
   expect(pane.find('.curio-anchor-flash').exists()).toBe(true);
-  expect(el.firstElementChild?.className).toContain('pb-52');
+  expect((el.firstElementChild as HTMLElement).style.paddingBottom).toBe('56px');
   await layout(1500);
   expect(el.scrollTop).toBe(0);
   await scroll(900);
@@ -307,7 +326,7 @@ it.each(['', '未发送的草稿'])(
     await scroll(200);
     const composer = pane.get('[data-testid="composer-section"]');
     const input = pane.get<HTMLTextAreaElement>('textarea').element;
-    await pane.get('[aria-label="展开输入框"]').trigger('click');
+    await pane.get('[data-testid="composer-toggle"]').trigger('click');
     expect(composer.attributes('data-expanded')).toBe('true');
 
     // 按下时不能先转移焦点，否则输入区收起会让按钮在松开前移出指针。
@@ -324,7 +343,7 @@ it.each(['', '未发送的草稿'])(
 
     await scroll(200);
     expect(composer.attributes('data-expanded')).toBe('false');
-    await pane.get('[aria-label="展开输入框"]').trigger('click');
+    await pane.get('[data-testid="composer-toggle"]').trigger('click');
     expect(document.activeElement).toBe(input);
     await nextTick();
     expect(composer.attributes('data-expanded')).toBe('true');
@@ -461,24 +480,27 @@ it('restores drafts without carrying editing state across branches', async () =>
   store.getQuestionDraft(branch.id).question = '父分支草稿';
   store.getQuestionDraft('child').question = '子分支草稿';
   const { pane, expanded } = await openPane();
-  await pane.get('[aria-label="展开输入框"]').trigger('click');
+  await pane.get('[data-testid="composer-toggle"]').trigger('click');
   expect(expanded()).toBe(true);
   await pane.setProps({ branchId: 'child' });
   expect(expanded()).toBe(false);
-  expect(pane.get('[data-testid="composer-capsule"]').text()).toContain('子分支草稿');
+  expect(pane.get<HTMLTextAreaElement>('textarea').element.value).toBe('子分支草稿');
   await pane.setProps({ branchId: branch.id });
   expect(expanded()).toBe(false);
-  expect(pane.get('[data-testid="composer-capsule"]').text()).toContain('父分支草稿');
+  expect(pane.get<HTMLTextAreaElement>('textarea').element.value).toBe('父分支草稿');
 });
 
-it('keeps a first question open on blur and collapses when the first turn appears', async () => {
+it('keeps first-question tools closed on focus and collapses tools after first send', async () => {
   const { pane, expanded } = await openPane();
   const detail = useBranchStore().branchesById[branch.id];
   detail.turns = [];
   await nextTick();
-  expect(expanded()).toBe(true);
+  expect(expanded()).toBe(false);
   const input = pane.get<HTMLTextAreaElement>('textarea').element;
   input.focus();
+  await nextTick();
+  expect(expanded()).toBe(false);
+  await pane.get('[data-testid="composer-toggle"]').trigger('click');
   input.blur();
   await nextTick();
   expect(expanded()).toBe(true);
@@ -488,20 +510,22 @@ it('keeps a first question open on blur and collapses when the first turn appear
   expect(expanded()).toBe(false);
 });
 
-it('keeps editing open until blur and leaves the generating pane collapsed', async () => {
+it('keeps tools open on blur and closes only the pane whose conversation was clicked', async () => {
   const parent = await openPane(branch.id, 'parent');
   const child = await openPane('child', 'current');
   const input = child.pane.get<HTMLTextAreaElement>('textarea').element;
-  await child.pane.get('[aria-label="展开输入框"]').trigger('click');
+  await child.pane.get('[data-testid="composer-toggle"]').trigger('click');
   await child.scroll(0);
   expect(child.expanded()).toBe(true);
   await parent.send();
   await parent.layout(1900);
   expect(parent.expanded()).toBe(false);
-  expect(parent.pane.get('[data-testid="composer-capsule"]').text()).toContain('取消');
+  expect(parent.pane.get('[data-testid="composer-stop-button"]').attributes('aria-label')).toBe('停止生成');
   expect(child.expanded()).toBe(true);
   input.blur();
   await nextTick();
+  expect(child.expanded()).toBe(true);
+  await child.pane.get('[data-message-scroll]').trigger('click');
   expect(child.expanded()).toBe(false);
   await parent.scroll(1000);
   await parent.layout(2100);

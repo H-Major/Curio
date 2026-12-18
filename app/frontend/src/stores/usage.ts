@@ -54,14 +54,14 @@ export const useUsageStore = defineStore('usage', () => {
   let allowedConnections: Set<string> | null = null;
   function allowed(pool: string) {
     return (
-      !pool.startsWith('opencode:') ||
+      (!pool.startsWith('opencode:') && !pool.startsWith('antigravity:')) ||
       !allowedConnections ||
-      allowedConnections.has(pool.split(':')[1])
+      allowedConnections.has(pool.split(':', 2).join(':'))
     );
   }
-  function limitOpenCodeUsage(ids: Set<string>) {
+  function limitConnectionUsage(ids: Set<string>) {
     const restored = Object.entries(branchPool.value).filter(
-      ([, pool]) => !allowed(pool) && ids.has(pool.split(':')[1]),
+      ([, pool]) => !allowed(pool) && ids.has(pool.split(':', 2).join(':')),
     );
     allowedConnections = ids;
     for (const pool of Object.keys(pools.value)) {
@@ -165,7 +165,7 @@ export const useUsageStore = defineStore('usage', () => {
     contextByBranch,
     quota,
     quotaFor,
-    limitOpenCodeUsage,
+    limitConnectionUsage,
     applyQuota,
     applyUsageSnapshot,
     fetchBranchUsage,
