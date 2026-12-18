@@ -96,7 +96,7 @@ function closeContextMenu() {
         sort?.border(node.tree_id),
         isActive
           ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+          : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
       ]"
       :style="{ paddingLeft: `${(depth ? 21 : 4) + depth * 16}px` }"
       @dragover="sort?.over(node.tree_id, $event)"
@@ -222,7 +222,7 @@ function closeContextMenu() {
         :class="
           draft.active
             ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         "
         @click="actions?.openChild(node.tree_id, node.id, draft.id)"
       >

@@ -458,6 +458,7 @@ describe('UI design spec self-check compliance', () => {
       expect(router.currentRoute.value.params.branchId).toBe(id);
       expect(title(id).attributes('aria-current')).toBe('page');
       expect(row(id).classes()).toContain('bg-[var(--accent-primary-soft)]');
+      expect(row(id).classes()).toContain('text-[var(--text-primary)]');
       expect(row(id).find('.absolute.left-0').exists()).toBe(false);
     };
     try {
@@ -470,7 +471,8 @@ describe('UI design spec self-check compliance', () => {
 
       await click('b-root');
       expect(router.currentRoute.value.params.treeId).toBe('tree-recursion');
-      expect(row('b-tco').exists()).toBe(true);
+      expect(row('b-raft-root').classes()).toContain('text-[var(--sidebar-node-text)]');
+      expect(row('b-tco').classes()).toContain('text-[var(--sidebar-node-text)]');
       await row('b-tco').get('[aria-label="折叠子分支"]').trigger('click');
       expect(row('b-stack').exists()).toBe(false);
       await click('b-tco');
@@ -1600,6 +1602,8 @@ describe('sidebar minimum width and floating tooltip', () => {
       await flushPromises();
 
       const bottomPanel = wrapper.get('[data-testid="sidebar-bottom-panel"]');
+      expect(wrapper.getComponent(TreeSelector).classes()).not.toContain('border-b');
+      expect(bottomPanel.classes()).not.toContain('border-t');
       const childrenIds = Array.from(bottomPanel.element.children).map((el) =>
         el.getAttribute('data-testid'),
       );

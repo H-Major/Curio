@@ -38,11 +38,7 @@ const wsStatusLabel = computed(() => {
       @delete="emit('delete-branch', $event)"
     />
 
-    <div
-      data-testid="sidebar-bottom-panel"
-      class="shrink-0 space-y-2 border-t border-[var(--border-default)]/80 px-2.5 pt-2.5 pb-2"
-    >
-      <!-- 3. 设置入口 -->
+    <div data-testid="sidebar-bottom-panel" class="shrink-0 px-2.5 pt-2.5 pb-2">
       <div data-testid="sidebar-settings-section" class="pt-0.5">
         <button
           type="button"

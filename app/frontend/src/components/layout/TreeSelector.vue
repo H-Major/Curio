@@ -26,7 +26,7 @@ const store = useProjectStore(),
 const expanded = ref('');
 </script>
 <template>
-  <div class="border-b border-[var(--border-default)] px-3 pt-2.5 pb-1.5">
+  <div class="px-3 pt-2.5 pb-1.5">
     <div data-testid="tree-switcher-row" class="flex min-w-0 items-center gap-1.5">
       <DropdownMenu wrapper-class="min-w-0 flex-1" class="w-full" align="left">
         <template #trigger>
