@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
-import { Menu, PanelLeftOpen } from 'lucide-vue-next';
+import { Menu } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { sidebarPreviewKey } from '@/composables/useSidebarPreview';
 
@@ -24,7 +24,6 @@ const label = computed(() => (props.mobile ? '打开导航菜单' : '展开侧�
     @pointermove="!mobile && preview?.hover($event)"
     @pointerleave="preview?.leaveTrigger()"
   >
-    <Menu v-if="mobile" :size="20" :stroke-width="1.75" />
-    <PanelLeftOpen v-else :size="20" :stroke-width="1.75" />
+    <Menu :size="20" :stroke-width="1.75" />
   </Button>
 </template>

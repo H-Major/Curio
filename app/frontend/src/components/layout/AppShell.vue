@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { PanelLeftClose, Pin } from 'lucide-vue-next';
+import { PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { clamp } from '@/lib/utils';
 import { useSidebarPreview } from '@/composables/useSidebarPreview';
@@ -143,7 +143,12 @@ defineExpose({
         :data-testid="!isCollapsed || visible ? 'desktop-sidebar' : undefined"
         :data-phase="isCollapsed ? phase : 'fixed'"
         :inert="isCollapsed && (!visible || phase === 'dismissed')"
-        class="desktop-sidebar relative flex h-full min-w-[240px] flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)]"
+        class="desktop-sidebar relative flex h-full min-w-[240px] flex-col bg-[var(--bg-sidebar)]"
+        :class="
+          isCollapsed
+            ? 'after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-[var(--sidebar-fade)] after:bg-linear-to-r after:from-[var(--bg-sidebar)]/70 after:via-[var(--bg-sidebar)]/25 after:to-transparent'
+            : 'border-r border-[var(--border-default)]'
+        "
         :style="{ width: `${sidebarWidth}px`, '--exit-duration': `${exitDuration}ms` }"
         aria-label="对话树与分支导航"
       >
@@ -172,7 +177,7 @@ defineExpose({
               aria-label="收起侧栏"
               @click="toggleDesktopSidebar"
             >
-              <PanelLeftClose :size="18" :stroke-width="1.75" />
+              <PanelLeft :size="18" :stroke-width="1.75" />
             </button>
           </div>
 
@@ -241,11 +246,15 @@ defineExpose({
 <style scoped>
 .desktop-sidebar[data-phase='hidden'] {
   visibility: hidden;
-  transform: translateX(-100%);
+}
+
+.desktop-sidebar:not([data-phase='fixed']) {
+  --sidebar-fade: 1rem;
+  /* 收起时将右侧渐变一同移出视口。 */
+  transform: translateX(calc(-100% - var(--sidebar-fade)));
 }
 
 .desktop-sidebar:is([data-phase='open'], [data-phase='leaving'], [data-phase='dismissed']) {
-  box-shadow: var(--shadow-popover);
   transition: transform var(--exit-duration) cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -256,10 +265,6 @@ defineExpose({
 
 .desktop-sidebar[data-phase='leaving'] {
   pointer-events: auto;
-}
-
-.desktop-sidebar:is([data-phase='leaving'], [data-phase='dismissed']) {
-  transform: translateX(-100%);
 }
 
 .desktop-sidebar:not([data-phase='fixed']) :deep(.branch-tree) {
