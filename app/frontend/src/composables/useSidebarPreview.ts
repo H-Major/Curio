@@ -17,7 +17,7 @@ function inside(target: EventTarget | null) {
 }
 
 /** 临时展开只在桌面侧栏收起时有效。路由切换不会重置它，也不写入偏好。 */
-export function useSidebarPreview(enabled: () => boolean) {
+export function useSidebarPreview(enabled: () => boolean, pin: () => void) {
   const phase = ref<'hidden' | 'open' | 'leaving' | 'dismissed'>('hidden');
   const visible = computed(() => phase.value !== 'hidden');
   let pointerInside = false;
@@ -48,11 +48,25 @@ export function useSidebarPreview(enabled: () => boolean) {
   }
 
   function dismiss() {
-    waitForExit = !!document.querySelector(TRIGGER + ':hover');
+    waitForExit = !!document.querySelector(`${TRIGGER}:hover, [data-sidebar-pin]:hover`);
     if (inside(document.activeElement)) {
       document.querySelector<HTMLElement>(TRIGGER)?.focus({ preventScroll: true });
     }
     hide(true);
+  }
+
+  // 滑入时，品牌行会先经过原按钮。快速点击原位置也应固定，无需悬浮按钮。
+  function onPreviewClick(event: MouseEvent) {
+    if (phase.value !== 'open' || !event.detail) return;
+    const rect = document.querySelector(TRIGGER)?.getBoundingClientRect();
+    if (
+      rect &&
+      event.clientX >= rect.left &&
+      event.clientX < rect.right &&
+      event.clientY >= rect.top &&
+      event.clientY < rect.bottom
+    )
+      pin();
   }
 
   function hover(event: PointerEvent) {
@@ -164,5 +178,5 @@ export function useSidebarPreview(enabled: () => boolean) {
     });
   });
 
-  return { phase, visible, dismiss, exitDuration: EXIT_DURATION };
+  return { phase, visible, onPreviewClick, exitDuration: EXIT_DURATION };
 }

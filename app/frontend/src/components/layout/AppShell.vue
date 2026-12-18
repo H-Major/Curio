@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { PanelLeftClose } from 'lucide-vue-next';
+import { PanelLeftClose, Pin } from 'lucide-vue-next';
+import Button from '@/components/ui/Button.vue';
 import { clamp } from '@/lib/utils';
 import { useSidebarPreview } from '@/composables/useSidebarPreview';
 import BrandBadge from './BrandBadge.vue';
@@ -42,8 +43,9 @@ const sidebarWidth = ref(loadInitialWidth());
 const isCollapsed = ref(loadInitialCollapsed());
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT : false);
 const isResizing = ref(false);
-const { phase, visible, dismiss, exitDuration } = useSidebarPreview(
+const { phase, visible, exitDuration, onPreviewClick } = useSidebarPreview(
   () => !isMobile.value && isCollapsed.value,
+  expandSidebar,
 );
 
 function updateViewport() {
@@ -135,6 +137,7 @@ defineExpose({
         isCollapsed ? 'fixed inset-y-0 left-0 z-40' : 'relative shrink-0',
         { 'pointer-events-none': isCollapsed && phase !== 'open' },
       ]"
+      @click="onPreviewClick"
     >
       <aside
         :data-testid="!isCollapsed || visible ? 'desktop-sidebar' : undefined"
@@ -146,16 +149,28 @@ defineExpose({
       >
         <template v-if="!isCollapsed || visible">
           <div
-            class="flex items-center justify-between pt-2.5 pb-1"
-            :class="isCollapsed ? 'gap-0.5 pr-2 pl-13' : 'gap-2 px-3'"
+            class="flex items-center gap-2"
+            :class="isCollapsed ? 'pr-3 pl-4 pt-2 pb-0.5' : 'justify-between px-3 pt-2.5 pb-1'"
           >
+            <Button
+              v-if="isCollapsed"
+              variant="ghost"
+              size="icon"
+              data-sidebar-pin
+              title="固定侧栏"
+              aria-label="固定侧栏"
+              @click.stop="expandSidebar"
+            >
+              <Pin :size="18" :stroke-width="1.75" aria-hidden="true" />
+            </Button>
             <BrandBadge />
             <button
+              v-if="!isCollapsed"
               type="button"
               class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               title="收起侧栏"
               aria-label="收起侧栏"
-              @click="isCollapsed ? dismiss() : toggleDesktopSidebar()"
+              @click="toggleDesktopSidebar"
             >
               <PanelLeftClose :size="18" :stroke-width="1.75" />
             </button>

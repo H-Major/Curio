@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
-import { Menu, PanelLeftOpen, Pin } from 'lucide-vue-next';
+import { Menu, PanelLeftOpen } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { sidebarPreviewKey } from '@/composables/useSidebarPreview';
 
 const props = defineProps<{ mobile: boolean }>();
 const preview = inject(sidebarPreviewKey, null);
 const temporary = computed(() => !props.mobile && !!preview?.visible.value);
-const label = computed(() =>
-  props.mobile ? '打开导航菜单' : temporary.value ? '固定侧栏' : '展开侧栏',
-);
+const label = computed(() => (props.mobile ? '打开导航菜单' : '展开侧栏'));
 </script>
 
 <template>
@@ -19,7 +17,7 @@ const label = computed(() =>
     size="icon"
     data-sidebar-trigger
     data-sidebar-region
-    :class="temporary ? 'relative z-[41]' : ''"
+    :tabindex="temporary ? -1 : undefined"
     :aria-expanded="mobile ? undefined : temporary"
     :aria-label="label"
     :title="label"
@@ -27,7 +25,6 @@ const label = computed(() =>
     @pointerleave="preview?.leaveTrigger()"
   >
     <Menu v-if="mobile" :size="20" :stroke-width="1.75" />
-    <Pin v-else-if="temporary" :size="18" :stroke-width="1.75" />
     <PanelLeftOpen v-else :size="20" :stroke-width="1.75" />
   </Button>
 </template>

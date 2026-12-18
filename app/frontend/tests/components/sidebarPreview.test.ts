@@ -8,6 +8,8 @@ enableAutoUnmount(afterEach);
 const preference = 'curiotree.sidebar.collapsed';
 const panel = '[data-testid="desktop-sidebar"]';
 const trigger = '[data-sidebar-trigger]';
+const pin = '[aria-label="固定侧栏"]';
+const collapse = '[aria-label="收起侧栏"]';
 const phase = (state: string) => document.querySelector(`[data-phase="${state}"]`);
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
@@ -89,7 +91,11 @@ it('鼠标悬停临时展开，触摸、按住鼠标和仅聚焦均不触发', a
   await hover();
   expect(document.activeElement).toBe(input);
   expect(button.attributes('aria-expanded')).toBe('true');
-  expect(button.attributes('aria-label')).toBe('固定侧栏');
+  expect(button.attributes('aria-label')).toBe('展开侧栏');
+  expect(button.attributes('tabindex')).toBe('-1');
+  expect(view.findAll(pin)).toHaveLength(1);
+  const pinButton = view.get(panel).get(pin).element;
+  expect(view.find(collapse).exists()).toBe(false);
   expect(view.get(panel).attributes('style')).toContain('348px');
   expect(view.find('[data-testid="sidebar-resizer"]').exists()).toBe(false);
   await leave();
@@ -97,14 +103,18 @@ it('鼠标悬停临时展开，触摸、按住鼠标和仅聚焦均不触发', a
   expect(phase('open')).toBeTruthy();
   await wait(1);
   expect(phase('leaving')).toBeTruthy();
+  expect(view.get(panel).get(pin).element).toBe(pinButton);
+  expect(view.find(collapse).exists()).toBe(false);
   await wait(150);
   expect(view.find(panel).exists()).toBe(false);
+  expect(view.find(pin).exists()).toBe(false);
+  expect(button.attributes('tabindex')).toBeUndefined();
   expect(button.attributes('aria-expanded')).toBe('false');
   expect(localStorage.getItem(preference)).toBe('true');
   expect(localStorage.getItem('curiotree.sidebar.width')).toBe('348');
 });
 
-it('返回面板取消收起，滑回途中可折返，点击原按钮后不受过期计时影响', async () => {
+it('返回面板取消收起，滑回途中可折返，点击栏内图钉后仅保留收起按钮', async () => {
   const { view, hover, leave } = render();
   await hover();
   const side = view.get(panel).element;
@@ -117,14 +127,29 @@ it('返回面板取消收起，滑回途中可折返，点击原按钮后不受�
   }
   await leave();
   await wait(120);
-  await view.get(trigger).trigger('click');
+  await view.get(panel).get(pin).trigger('click');
   await wait(500);
   expect(phase('fixed')).toBe(side);
+  expect(view.find(pin).exists()).toBe(false);
   expect(localStorage.getItem(preference)).toBe('false');
   expect(view.find('[data-testid="sidebar-resizer"]').exists()).toBe(true);
-  await view.get('[aria-label="收起侧栏"]').trigger('click');
+  await view.get(panel).get(collapse).trigger('click');
   expect(view.find(panel).exists()).toBe(false);
   expect(localStorage.getItem(preference)).toBe('true');
+});
+
+it('滑入途中只有点击原入口位置才固定，点击品牌行其他位置无效', async () => {
+  const { view, hover } = render();
+  vi.spyOn(view.get(trigger).element, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(16, 8, 32, 32),
+  );
+  await hover();
+  const brand = view.get('[data-testid="brand-icon"]');
+  await brand.trigger('click', { detail: 1, clientX: 88, clientY: 24 });
+  expect(phase('open')).toBeTruthy();
+  await brand.trigger('click', { detail: 1, clientX: 32, clientY: 24 });
+  expect(phase('fixed')).toBeTruthy();
+  expect(view.find(pin).exists()).toBe(false);
 });
 
 it('切换页面和首问自动聚焦不打断浏览，栏外菜单和拖动结束后才收起', async () => {
