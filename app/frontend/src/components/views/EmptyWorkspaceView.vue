@@ -24,6 +24,7 @@ const workspaceActions = inject<{
         v-if="workspaceActions?.isMobile.value || workspaceActions?.isSidebarCollapsed.value"
         variant="ghost"
         size="icon"
+        class="focus-visible:outline-[var(--text-secondary)]"
         aria-label="打开导航"
         @click="workspaceActions?.openSidebar()"
       >

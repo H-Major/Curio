@@ -234,6 +234,40 @@ def require_tree(d, t):
     return row
 
 
+def mark_tree_used(d, branch_id):
+    """Move this branch's tree to the first visible slot in the same transaction."""
+    tree = d.one(
+        """select t.id,t.project_id,t.position from trees t
+        join branches b on b.tree_id=t.id where b.id=? and t.state='active'""",
+        branch_id,
+    )
+    pid, pos = tree["project_id"], tree["position"]
+    if not pos or not d.value(
+        "select 1 from trees where project_id=? and state='active' and position<? limit 1",
+        pid,
+        pos,
+    ):
+        return
+
+    # Each preceding tree takes the next visible slot. Keep pending deletions in
+    # place and stage negative positions to avoid temporary UNIQUE collisions.
+    d.execute(
+        """with slots as materialized (
+            select id, lead(position) over (order by position) as next_pos,
+                   min(position) over () as first_pos
+            from trees where project_id=? and state='active' and position<=?
+        )
+        update trees set position=-coalesce(slots.next_pos, slots.first_pos)-1
+        from slots where trees.id=slots.id""",
+        pid,
+        pos,
+    )
+    d.execute(
+        "update trees set position=-position-1 where project_id=? and position<0", pid
+    )
+    d.catalog_changed([pid], [tree["id"]])
+
+
 def summaries(d, project_id, pending=(), tree_id=None):
     trees = d.rows(
         """select t.id,t.title,t.project_id,t.created_at,t.updated_at,t.revision,

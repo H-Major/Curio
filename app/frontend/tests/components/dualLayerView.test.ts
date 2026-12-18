@@ -75,6 +75,19 @@ describe('single and dual-layer workspace view', () => {
     await wrapper.setProps({ viewMode: 'dual' });
     expect(toggleBtn.attributes('data-view-mode')).toBe('dual');
     expect(toggleBtn.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="locate-source-in-parent"]').exists()).toBe(false);
+    for (const action of [back, panoramaBtn]) {
+      expect(action.classes()).toEqual(
+        expect.arrayContaining([
+          'bg-transparent',
+          'hover:bg-transparent',
+          'text-[var(--text-secondary)]',
+          'hover:text-[var(--text-primary)]',
+        ]),
+      );
+      expect(action.classes()).not.toContain('border');
+    }
+    expect(toggleBtn.classes()).toContain('border');
     await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
 
@@ -183,9 +196,9 @@ describe('single and dual-layer workspace view', () => {
       currentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
     ).toBe(childBranch.id);
 
-    // 2. 在顶栏点击「定位原文」时，不离开右侧当前对话，只触发左侧父分支定位
-    await wrapper.get('header [data-testid="locate-source-in-parent"]').trigger('click');
-    await flushPromises();
+    // 2. 双层自动定位来源，顶栏不再提供手动定位按钮。
+    expect(wrapper.find('header [aria-label="定位原文"]').exists()).toBe(false);
+    expect(wrapper.find('header [data-testid="locate-source-in-parent"]').exists()).toBe(false);
     expect(router.currentRoute.value.params.branchId).toBe(childBranch.id);
 
     // 3. 在左侧上一层继续提问，右侧当前会话内容和路由保持不变

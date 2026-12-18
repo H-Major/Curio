@@ -19,6 +19,7 @@ from records import (
     batch_question_files,
     cleanup_orphans,
     error,
+    mark_tree_used,
     require_tree,
     visible,
 )
@@ -85,15 +86,21 @@ def is_draft_stale(
     return row["anchor_version_id"] not in p.path
 
 
+def _focus_ids(d: Any, draft_id: str) -> list[str]:
+    return [
+        r["attachment_id"]
+        for r in d.rows(
+            "SELECT attachment_id FROM draft_focus WHERE draft_id=? ORDER BY rowid ASC",
+            draft_id,
+        )
+    ]
+
+
 def format_draft(
     d: Any, row: dict[str, Any], path_view: PathView | None = None
 ) -> dict[str, Any]:
     uploads = d.rows(
         "SELECT * FROM draft_uploads WHERE draft_id=? ORDER BY created_at ASC, rowid ASC",
-        row["id"],
-    )
-    focus_rows = d.rows(
-        "SELECT attachment_id FROM draft_focus WHERE draft_id=? ORDER BY rowid ASC",
         row["id"],
     )
     return {
@@ -106,7 +113,7 @@ def format_draft(
         "harness_id": row["harness_id"],
         "model": row["model"],
         "effort": row["effort"],
-        "focus_attachment_ids": [r["attachment_id"] for r in focus_rows],
+        "focus_attachment_ids": _focus_ids(d, row["id"]),
         "uploads": [_upload_dto(d, u) for u in uploads],
         "draft_revision": row["draft_revision"],
         "updated_at": row["updated_at"],
@@ -546,6 +553,11 @@ def patch_draft(
     require(row["preparing_request_id"] is None, "DRAFT_LOCKED", 409)
     require(row["draft_revision"] == if_match, "DRAFT_CONFLICT", 409)
 
+    edited = (
+        "question" in patch
+        and patch["question"] != row["question"]
+        and bool((patch["question"] or "").strip())
+    )
     if "focus_attachment_ids" in patch:
         unique_focus = list(dict.fromkeys(patch["focus_attachment_ids"]))
         avail_ids, missing_ids = _allowed_focus_for_draft(d, row)
@@ -554,9 +566,12 @@ def patch_draft(
                 raise Fault("ATTACHMENT_MISSING", 410)
             if fid not in avail_ids:
                 raise Fault("INVALID_ATTACHMENT_INPUT", 422)
-        d.execute("DELETE FROM draft_focus WHERE draft_id=?", draft_id)
-        for fid in unique_focus:
-            d.insert("draft_focus", draft_id=draft_id, attachment_id=fid)
+        previous_focus = _focus_ids(d, draft_id)
+        if unique_focus != previous_focus:
+            edited = edited or set(unique_focus) != set(previous_focus)
+            d.execute("DELETE FROM draft_focus WHERE draft_id=?", draft_id)
+            for fid in unique_focus:
+                d.insert("draft_focus", draft_id=draft_id, attachment_id=fid)
 
     updates: dict[str, Any] = {
         "draft_revision": row["draft_revision"] + 1,
@@ -575,6 +590,8 @@ def patch_draft(
         updates["effort"] = patch["effort"]
 
     d.update("drafts", draft_id, **updates)
+    if edited:
+        mark_tree_used(d, row["branch_id"])
     return format_draft(d, d.get("drafts", draft_id), p)
 
 
@@ -643,6 +660,7 @@ def reserve_upload(
     )
     new_rev = row["draft_revision"] + 1
     d.update("drafts", draft_id, draft_revision=new_rev, updated_at=ts)
+    mark_tree_used(d, row["branch_id"])
     return _upload_dto(d, d.get("draft_uploads", upload_id)), new_rev, True
 
 
@@ -764,6 +782,7 @@ def delete_upload(d: Any, draft_id: str, upload_id: str) -> tuple[int, list[str]
     pending = cleanup_orphans(d)
     new_rev = row["draft_revision"] + 1
     d.update("drafts", draft_id, draft_revision=new_rev, updated_at=now())
+    mark_tree_used(d, row["branch_id"])
     return new_rev, pending
 
 
@@ -775,12 +794,7 @@ def prune_question_draft_focus(d: Any, branch_id: str) -> None:
     if not rows:
         return
     draft = rows[0]
-    focus = [
-        r["attachment_id"]
-        for r in d.rows(
-            "SELECT attachment_id FROM draft_focus WHERE draft_id=?", draft["id"]
-        )
-    ]
+    focus = _focus_ids(d, draft["id"])
     if not focus:
         return
     avail_ids, missing_ids = _allowed_focus_for_draft(d, draft)

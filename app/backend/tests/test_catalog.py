@@ -12,7 +12,7 @@ import catalog_client as client
 import pytest
 from alembic import command
 from alembic.config import Config
-from test_api import WS, Browser
+from test_api import COMBO, WS, Browser
 from test_harness import child_body
 
 import lifecycle
@@ -111,6 +111,51 @@ def test_upgrade_and_legacy_titles_and_real_0007_bundle(tmp_path):
         pid = ui.pid
     with Browser(tmp_path) as again:
         assert again.pid == pid and len(again.get("projects")["projects"]) == 1
+
+
+def test_recent_order_seeded_once_on_upgrade_and_restore(tmp_path):
+    cfg = Settings(data=tmp_path)
+    with Browser(tmp_path) as ui:
+        ui.confirm()
+        a, b, c = [ui.post("trees", {"title": name}, 201)["tree"] for name in "ABC"]
+        ui.ask(a["root_branch_id"], "first")
+        draft = ui.post(
+            f"branches/{b['root_branch_id']}/drafts", {"kind": "question"}, 201
+        )
+        ui.http.patch(
+            "drafts/" + draft["draft_id"],
+            json={"question": "pending"},
+            headers={"If-Match": str(draft["draft_revision"])},
+        ).raise_for_status()
+        revision = ui.get("projects")["catalog_revision"]
+
+    # Recreate a manual order and independent background timestamps on 0011.
+    acfg = Config(str(ROOT / "alembic.ini"))
+    acfg.attributes["path"] = cfg.path
+    command.downgrade(acfg, "0011")
+    with closing(sqlite3.connect(cfg.path)) as db, db:
+        db.execute("update trees set position=-position-1, created_at='2026-01-01'")
+        db.executemany(
+            "update trees set position=? where id=?", enumerate(ids([c, b, a]))
+        )
+        db.execute("update requests set created_at='2026-01-02'")
+        db.execute("update drafts set updated_at='2026-01-03'")
+        db.execute("update trees set updated_at='2026-01-04' where id=?", (c["id"],))
+    backup = Backups(cfg).create()
+    assert backup["schema_version"] == "0011"
+    with Browser(tmp_path) as ui:
+        assert ids(ui.get("trees")) == ids([b, a, c])
+        assert ui.get("projects")["catalog_revision"] == revision + 1
+        ui.post(f"backups/{backup['id']}/restore", {"confirm": True}, 200)
+        assert ids(ui.get("trees")) == ids([b, a, c])
+        path = "drafts/" + draft["draft_id"]
+        restored = ui.get(path)
+        assert restored["question"] == "pending"
+        ui.http.delete(
+            path, headers={"If-Match": str(restored["draft_revision"])}
+        ).raise_for_status()
+    with Browser(tmp_path) as ui:
+        assert ids(ui.get("trees")) == ids([b, a, c])
 
 
 def test_invalid_legacy_rolls_back(tmp_path):
@@ -216,20 +261,109 @@ def test_root_rename_only_changes_revisions_once(ui):
     )
 
 
+def test_recent_activity_across_branches_and_drafts(ui):
+    tree = ui.post("trees", {"title": "A"}, 201)["tree"]
+    root = tree["root_branch_id"]
+    answer = ui.ask(root, "first")
+    other = ui.post("trees", {"title": "B"}, 201)["tree"]
+    a, b = tree["id"], other["id"]
+    assert ids(ui.get("trees")) == [b, a]
+    child = ui.fork(answer, "child")["branch_id"]
+    assert ids(ui.get("trees")) == [a, b]
+    second = ui.ask(other["root_branch_id"], "second")
+    assert ids(ui.get("trees")) == [b, a]
+    revision = ui.branch(child)["revision"]
+    catalog = ui.get("projects")["catalog_revision"]
+    draft = ui.post(f"branches/{child}/drafts", {"kind": "question"}, 201)
+
+    def save(draft, question):
+        return (
+            ui.http.patch(
+                "drafts/" + draft["draft_id"],
+                json={"question": question},
+                headers={"If-Match": str(draft["draft_revision"])},
+            )
+            .raise_for_status()
+            .json()
+        )
+
+    # Reading a deep branch, allocating an empty draft and whitespace are inert.
+    ui.get("trees/" + a)
+    draft = save(draft, "  \n")
+    assert ids(ui.get("trees")) == [b, a]
+    assert ui.get("projects")["catalog_revision"] == catalog
+    with ui.http.websocket_connect(WS) as ws:
+        draft = save(draft, "draft")
+        assert ids(ui.get("trees")) == [a, b]
+        event = ws.receive_json()
+        assert event["type"] == "catalog.changed"
+        assert event["catalog_revision"] == catalog + 1
+        assert event["project_ids"] == [ui.pid] and event["tree_ids"] == [a]
+    draft = save(draft, "edited")
+    assert ui.branch(child)["revision"] == revision
+    assert ui.get("projects")["catalog_revision"] == catalog + 1
+
+    run = ui.regen(second)
+    assert ids(ui.get("trees")) == [b, a]
+    draft = save(draft, "edited")
+    assert ids(ui.get("trees")) == [b, a]
+    save(draft, "updated while generating")
+    assert ui.wait("runs/" + run["run_id"])["status"] == "completed"
+    assert ids(ui.get("trees")) == [a, b]
+
+
+def test_child_draft_attachment_and_replayed_actions(ui):
+    root = ui.root()
+    path = f"branches/{root}/questions"
+    data = dict(**COMBO, question="anchor", tip_version_id=None)
+    key = uid()
+    answer = ui.post(path, data, key=key)
+    ui.wait("runs/" + answer["run_id"])
+    a = ui.branch(root)["tree_id"]
+    other = ui.root()
+    b = ui.branch(other)["tree_id"]
+    assert ui.post(path, data, key=key)["run_id"] == answer["run_id"]
+    anchor = {"kind": "answer", "message_version_id": answer["answer_version_id"]}
+    draft = ui.post(f"branches/{root}/drafts", {"kind": "child", "anchor": anchor}, 201)
+    url = f"drafts/{draft['draft_id']}"
+    ui.http.patch(
+        url,
+        json={"model": COMBO["model"]},
+        headers={"If-Match": str(draft["draft_revision"])},
+    ).raise_for_status()
+    assert ids(ui.get("trees")) == [b, a]
+
+    upload = f"{url}/uploads/{uid()}"
+    info = {"name": "note.txt", "size_bytes": 3}
+    ui.http.put(upload, json=info).raise_for_status()
+    assert ids(ui.get("trees")) == [a, b]
+    ui.ask(other, "more recent")
+    ui.http.put(upload, json=info).raise_for_status()
+    ui.http.put(upload + "/content", content=b"abc").raise_for_status()
+    assert ids(ui.get("trees")) == [b, a]
+    ui.http.delete(upload).raise_for_status()
+    assert ids(ui.get("trees")) == [a, b]
+
+
 def test_order_reserves_hidden_slots(ui):
     a, b, c = [ui.post("trees", {"title": title}, 201)["target_id"] for title in "abc"]
     op = client.delete(ui.http, b)
     path = f"projects/{ui.pid}/tree-order"
-    assert (
-        ui.http.put(path, json={"tree_ids": [a, a]}, headers=headers(ui)).json()["code"]
-        == "INVALID_ORDER"
-    )
-    assert ui.http.put(path, json={"tree_ids": [a, c]}, headers=headers(ui)).is_success
+    removed = ui.http.put(path, json={"tree_ids": [a, c]}, headers=headers(ui))
+    assert removed.status_code in (404, 405)
+    ui.ask(ui.get("trees/" + a)["root_branch_id"], "recent")
+    assert ids(ui.get("trees")) == [a, c]
     client.undo(ui.http, op)
     assert ids(ui.get("trees")) == [a, b, c]
     middle = add(ui, "middle")
     first = add(ui, "first")
     archive(ui, middle)
+    assert (
+        ui.http.put(
+            "projects/order", json={"project_ids": [first, first]}, headers=headers(ui)
+        ).json()["code"]
+        == "INVALID_ORDER"
+    )
     assert ui.http.put(
         "projects/order", json={"project_ids": [ui.pid, first]}, headers=headers(ui)
     ).is_success
@@ -381,7 +515,7 @@ def test_restart_cleanup_and_retry(tmp_path):
         assert ui.post("backups", status=200)["tree_count"] == 0
 
 
-@pytest.mark.parametrize("version", [f"{i:04}" for i in range(1, 11)])
+@pytest.mark.parametrize("version", [f"{i:04}" for i in range(1, 12)])
 def test_empty_backup_versions(tmp_path, version):
     cfg = Settings(data=tmp_path)
     backups = Backups(cfg)

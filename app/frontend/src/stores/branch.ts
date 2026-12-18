@@ -581,13 +581,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function scheduleQuestionDraftPatch(branchId: string, immediate = false): void {
-    const settingsStore = useSettingsStore();
-    if (
-      !settingsStore.harness(combo(branchId).harnessId)?.files?.enabled &&
-      !questionDraftsByBranch.value[branchId]?.draftId
-    ) {
-      return;
-    }
+    // 纯文字草稿也需同步并更新最近使用顺序，与模型的附件能力无关。
     const timerKey = `q:${branchId}`;
     const existingTimer = draftDebounceTimers.get(timerKey);
     if (existingTimer) {

@@ -1,23 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Pencil, Trash2, FolderInput, ArrowUp, ArrowDown } from 'lucide-vue-next';
+import { Pencil, Trash2, FolderInput } from 'lucide-vue-next';
 import type { BranchNodeSummary } from '@/types/api';
-import { useTreeStore } from '@/stores';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { cn } from '@/lib/utils';
-import { useSort } from '@/composables/useSort';
 const props = defineProps<{ node: BranchNodeSummary; x: number; y: number; class?: string }>();
 const emit = defineEmits<{
   rename: [node: BranchNodeSummary];
   delete: [node: BranchNodeSummary];
   close: [];
 }>();
-const actions = useCatalogActions(),
-  trees = useTreeStore(),
-  sort = useSort('trees');
+const actions = useCatalogActions();
 const menu = ref<HTMLElement>();
 const root = computed(() => !props.node.parent_branch_id);
-const index = computed(() => trees.trees.findIndex((t) => t.id === props.node.tree_id));
 function outside(event: Event) {
   if (!menu.value?.contains(event.target as Node)) emit('close');
 }
@@ -53,23 +48,9 @@ onBeforeUnmount(() => {
     <button role="menuitem" data-testid="panorama-ctx-rename" @click="emit('rename', node)">
       <Pencil :size="14" />{{ root ? '重命名对话树' : '重命名分支' }}
     </button>
-    <template v-if="root">
-      <button role="menuitem" @click="actions?.move(node)">
-        <FolderInput :size="14" />移动到项目
-      </button>
-      <div class="flex border-b border-[var(--border-default)] pb-1">
-        <button role="menuitem" :disabled="index <= 0" @click="sort.step(node.tree_id, -1)">
-          <ArrowUp :size="14" />上移
-        </button>
-        <button
-          role="menuitem"
-          :disabled="index < 0 || index >= trees.trees.length - 1"
-          @click="sort.step(node.tree_id, 1)"
-        >
-          <ArrowDown :size="14" />下移
-        </button>
-      </div>
-    </template>
+    <button v-if="root" role="menuitem" @click="actions?.move(node)">
+      <FolderInput :size="14" />移动到项目
+    </button>
     <button
       role="menuitem"
       class="text-[var(--status-danger)]"

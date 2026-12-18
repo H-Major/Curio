@@ -120,16 +120,16 @@ def save_order(d, pid, items):
             d.update("projects", item, position=i)
 
 
-def reorder(d, pid, order):
-    rows = group(d, pid)
+def reorder_projects(d, order):
+    rows = group(d, None)
     current = [r["id"] for r in rows if r["state"] == "active"]
     require(sorted(current) == sorted(order), "INVALID_ORDER", 422)
     if current != order:
         changes = iter(order)
         save_order(
-            d, pid, [next(changes) if r["state"] == "active" else r["id"] for r in rows]
+            d, None, [next(changes) if r["state"] == "active" else r["id"] for r in rows]
         )
-        d.catalog_changed([pid] if pid else order)
+        d.catalog_changed(order)
 
 
 def move(d, tid, body, revision):
@@ -270,10 +270,8 @@ def execute(
         case "create_project" | "rename_project":
             target = project_title(d, target, payload["title"])
         case "project_order":
-            reorder(d, None, payload["project_ids"])
+            reorder_projects(d, payload["project_ids"])
             target = snap["library_id"]
-        case "tree_order":
-            reorder(d, target, payload["tree_ids"])
         case "create_tree":
             target = create_tree(d, jobs, payload)
         case "rename_tree":
@@ -383,10 +381,6 @@ def register(router, jobs, wake):
         id: str, body: c.ProjectTitle, key: Key, revision: Revision
     ):
         return await write(key, "rename_project", id, body, revision)
-
-    @router.put("/projects/{id}/tree-order", response_model=c.CatalogResult)
-    async def tree_order(id: str, body: c.TreeOrder, key: Key, revision: Revision):
-        return await write(key, "tree_order", id, body, revision)
 
     @router.post("/trees", status_code=201, response_model=c.CatalogResult)
     async def add_tree(body: c.CreateTreeRequest, key: Key, revision: Revision):

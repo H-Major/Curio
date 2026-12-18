@@ -164,7 +164,6 @@ export type CatalogCommand =
   | { kind: 'create_project'; title: string }
   | { kind: 'rename_project'; id: string; title: string }
   | { kind: 'project_order'; ids: string[] }
-  | { kind: 'tree_order'; id: string; ids: string[] }
   | { kind: 'move_tree'; id: string; from: string; to: string; revision: number }
   | { kind: 'create_tree'; body: CreateTreeRequest }
   | { kind: 'rename_tree'; id: string; body: RenameRequest }

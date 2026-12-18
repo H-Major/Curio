@@ -20,6 +20,7 @@ export interface MockCatalog {
   revision: number;
   projects: Project[];
   order: Record<string, string[]>;
+  recentOrder?: boolean;
   legacy: Record<string, LegacyTitles>;
   ops: CatalogOperation[];
 }
@@ -62,12 +63,53 @@ export function directory(s: MockDbState) {
       revision: 1,
       projects: [p],
       order: { [p.id]: Object.keys(s.trees) },
+      recentOrder: true,
       ops: [],
       legacy,
     };
   }
   return s.catalog;
 }
+
+export function reorderVisibleTrees(c: MockCatalog, pid: string, arrange: (ids: string[]) => void) {
+  const order = c.order[pid];
+  const hidden = new Set(c.ops.filter((op) => op.kind === 'delete_tree').map((op) => op.target_id));
+  const visible = order.filter((id) => !hidden.has(id));
+  arrange(visible);
+  let next = 0;
+  const updated = order.map((id) => (hidden.has(id) ? id : visible[next++]));
+  if (updated.every((id, index) => id === order[index])) return false;
+  c.order[pid] = updated;
+  return true;
+}
+
+// 已持久化的旧 Mock 目录与数据库 0012 一样，仅在升级时回溯一次。
+export function seedRecentOrder(s: MockDbState) {
+  const c = directory(s);
+  if (c.recentOrder) return false;
+  const activity = new Map(Object.values(s.trees).map(({ summary: t }) => [t.id, t.created_at]));
+  function record(id: string, time: string) {
+    if (time > (activity.get(id) ?? '')) activity.set(id, time);
+  }
+  for (const branch of Object.values(s.branches)) {
+    for (const turn of branch.turns) record(branch.tree_id, turn.question_created_at);
+  }
+  for (const draft of Object.values(s.drafts)) {
+    if (draft.question.trim() || draft.uploads.length || draft.focus_attachment_ids.length)
+      record(s.branches[draft.branch_id].tree_id, draft.updated_at);
+  }
+  let changed = false;
+  for (const pid of Object.keys(c.order)) {
+    const moved = reorderVisibleTrees(c, pid, (ids) =>
+      ids.sort((a, b) => activity.get(b)!.localeCompare(activity.get(a)!)),
+    );
+    if (moved) changed = true;
+  }
+  if (changed) c.revision++;
+  c.recentOrder = true;
+  return true;
+}
+
 export function snapshot(s: MockDbState) {
   const c = directory(s);
   return {

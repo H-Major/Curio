@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useSort } from '@/composables/useSort';
+import { nextTick, ref, watch } from 'vue';
 import { useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 import BranchTreeNode from './BranchTreeNode.vue';
@@ -15,12 +15,35 @@ const emit = defineEmits<{
 }>();
 
 const treeStore = useTreeStore();
-const sort = useSort('trees');
+const viewport = ref<HTMLElement>();
+
+// 仅跟随置顶前仍在视口内的当前行，用户已滚去查看别处时不抢回位置。
+watch(
+  () => treeStore.trees[0]?.id,
+  async (first, previous) => {
+    const pane = viewport.value;
+    if (!pane || !previous || first !== treeStore.currentTreeId) return;
+    const selected = pane.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!selected) return;
+    const row = selected.closest<HTMLElement>('[id^="branch-row-"]') ?? selected;
+    const view = pane.getBoundingClientRect();
+    const before = row.getBoundingClientRect();
+    if (before.bottom <= view.top || before.top >= view.bottom) return;
+    await nextTick();
+    if (!pane.contains(row) || !selected.hasAttribute('aria-current')) return;
+    const offset = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    if (offset < 0) pane.scrollTop += offset;
+  },
+);
 </script>
 
 <template>
   <!-- 支持纵横双向滚动，深层缩进绝不截断挤压 -->
-  <div class="branch-tree min-h-0 flex-1 overflow-auto px-2 py-2 text-sm" aria-label="分支树">
+  <div
+    ref="viewport"
+    class="branch-tree min-h-0 flex-1 overflow-auto px-2 py-2 text-sm"
+    aria-label="分支树"
+  >
     <div
       v-if="treeStore.trees.length === 0"
       class="px-2 py-4 text-center text-[var(--text-muted)]"
@@ -31,7 +54,6 @@ const sort = useSort('trees');
       <BranchTreeNode
         v-for="tree in treeStore.trees"
         :key="tree.id"
-        :sort="sort"
         :node="treeStore.getBranchById(tree.root_branch_id) ?? tree.root"
         :depth="0"
         :active-branch-id="activeBranchId"

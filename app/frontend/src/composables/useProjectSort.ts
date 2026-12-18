@@ -1,23 +1,20 @@
 import { ref } from 'vue';
-import { useProjectStore, useTreeStore } from '@/stores';
+import { useProjectStore } from '@/stores';
 import { reorder } from '@/engine/catalog';
 import { pushToast } from '@/lib/toast';
-export function useSort(group: 'projects' | 'trees') {
-  const projects = useProjectStore(),
-    trees = useTreeStore();
+
+export function useProjectSort() {
+  const projects = useProjectStore();
   const marker = ref(''),
     saving = ref(false);
   let drag = '',
     revision = 0,
-    pid = '',
     items: string[] = [];
-  const rows = () => (group === 'projects' ? projects.projects : trees.trees);
   function start(id: string, event?: DragEvent) {
     if (saving.value) return;
     drag = id;
-    items = rows().map((x) => x.id);
+    items = projects.projects.map((x) => x.id);
     revision = projects.revision;
-    pid = projects.currentId;
     event?.dataTransfer?.setData('text/plain', id);
   }
   function over(id: string, e: DragEvent) {
@@ -36,14 +33,8 @@ export function useSort(group: 'projects' | 'trees') {
     if (next === items || saving.value) return;
     saving.value = true;
     try {
-      await projects.command(
-        group === 'projects'
-          ? { kind: 'project_order', ids: next }
-          : { kind: 'tree_order', id: pid, ids: next },
-        revision,
-      );
-      if (group === 'projects') await projects.refresh();
-      else await projects.list(pid);
+      await projects.command({ kind: 'project_order', ids: next }, revision);
+      await projects.refresh();
     } catch (e) {
       pushToast(e instanceof Error ? e.message : '排序失败', { variant: 'danger' });
     } finally {

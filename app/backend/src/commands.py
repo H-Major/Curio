@@ -20,6 +20,7 @@ from records import (
     batch_question_files,
     bump,
     error,
+    mark_tree_used,
     question,
     rename,
     run_row,
@@ -338,6 +339,8 @@ def admit(d, scheduler, op, i, data, key):
             execution["summary"] = summary_for(prefs)
             d.update("requests", req, execution_json=json.dumps(execution))
         child_data["branch_summary"] = execution["summary"]
+        # Count admission, not a later background completion or the budget trial.
+        mark_tree_used(d, b)
         return accepted(d, d.get("requests", req)), (
             b,
             child_data,
@@ -395,6 +398,7 @@ def admit(d, scheduler, op, i, data, key):
     _, materials = drafts.compute_materials(d, b, version_id=q)
     check_materials(provider, combo[0], materials)
     run = enqueue(d, req, b, q, target, combo, verbosity)
+    mark_tree_used(d, b)
     if name_root:
         schedule_title(d, run, title)
     return accepted(d, d.get("requests", req)), run

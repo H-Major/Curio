@@ -12,7 +12,9 @@ import {
   ordered,
   preview,
   project,
+  reorderVisibleTrees,
   roots,
+  seedRecentOrder,
   snapshot,
 } from './catalog';
 import type {CatalogResult,CatalogOperation,Project} from '@/types/api'
@@ -177,7 +179,7 @@ export class MockCurioServer {
     this.approvalTimeoutMs = options.approvalTimeoutMs ?? 30_000;
     this.uploadStepDelayMs = options.uploadStepDelayMs ?? 35;
     this.state = this.loadState();
-    directory(this.state);
+    if (seedRecentOrder(this.state)) this.saveState();
 
     this.api = this.createApiClient();
     this.ws = this.createWsClient();
@@ -1334,6 +1336,26 @@ export class MockCurioServer {
     getTree(this.state, branch.tree_id);
     return branch;
   }
+
+  private markTreeUsed(branchId: string, renamed = false) {
+    const treeId = this.state.branches[branchId].tree_id;
+    const pid = this.state.trees[treeId].summary.project_id;
+    const catalog = directory(this.state);
+    if (!renamed && catalog.order[pid][0] === treeId) return;
+    const moved = reorderVisibleTrees(catalog, pid, (ids) => {
+      const index = ids.indexOf(treeId);
+      if (index > 0) ids.unshift(...ids.splice(index, 1));
+    });
+    if (!moved && !renamed) return;
+    this.emitWsEvent({
+      type: 'catalog.changed',
+      library_id: catalog.library,
+      catalog_revision: ++catalog.revision,
+      project_ids: [pid],
+      tree_ids: [treeId],
+    });
+  }
+
   private freezeTree(id: string, remove: boolean) {
     for (const [key, pending] of this.asyncRequests) {
       if (pending.treeId === id && pending.status.status === 'preparing')
@@ -1596,15 +1618,6 @@ export class MockCurioServer {
             t.revision++;
             break;
           }
-          case 'tree_order':
-            getProject(s, action.id);
-            c.order[action.id] = ordered(
-              c.order[action.id],
-              roots(s, action.id).map((x) => x.id),
-              action.ids,
-              (x) => x,
-            );
-            break;
           case 'project_order':
             c.projects = ordered(c.projects, active, action.ids, (x) => x.id);
             break;
@@ -1965,8 +1978,9 @@ export class MockCurioServer {
           draft.preparing_request_id = requestId;
           draft.draft_revision += 1;
           draft.updated_at = nowIso();
-          this.saveState();
         }
+        this.markTreeUsed(branchId);
+        this.saveState();
         this.saveIdempotency(idempotencyKey, fingerprint, accepted);
 
         const pending: PendingAsyncRequest = {
@@ -2301,6 +2315,7 @@ export class MockCurioServer {
         if (draft) {
           delete this.state.drafts[draft.draft_id];
         }
+        let renamed = false;
         if (!branch.turns.length && !branch.parent_branch_id) {
           this.state.settings.last_root_harness_id = owner;
           if (branch.title === '新建会话') {
@@ -2310,18 +2325,12 @@ export class MockCurioServer {
               tree.title = branch.title = title;
               tree.updated_at = branch.updated_at = now;
               tree.revision++;
-              const c = directory(this.state);
-              this.emitWsEvent({
-                type: 'catalog.changed',
-                library_id: c.library,
-                catalog_revision: ++c.revision,
-                project_ids: [tree.project_id],
-                tree_ids: [tree.id],
-              });
+              renamed = true;
             }
             this.simulateTitle(branch.id, req.question);
           }
         }
+        this.markTreeUsed(branch.id, renamed);
         branch.turns.push({
           question_message_id: qMsgId,
           question_version_id: qVerId,
@@ -2432,6 +2441,7 @@ export class MockCurioServer {
         this.state.versions[aVerId] = answerVersion;
         turn.answer_version_ids.push(aVerId);
 
+        this.markTreeUsed(targetBranch.id);
         const run = this.startRunSimulation({
           branch: targetBranch,
           questionMessageId: messageId,
@@ -2521,6 +2531,7 @@ export class MockCurioServer {
           turn.question_text.replace(/\[(?:失败|断网|断连|权限)\]/g, '').trim() ||
           turn.question_text;
 
+        this.markTreeUsed(branch.id);
         const newRun = this.startRunSimulation({
           branch,
           questionMessageId: turn.question_message_id,
@@ -2792,7 +2803,7 @@ export class MockCurioServer {
         const record: BackupRecord = {
           id: `backup-${generateUuid().slice(0, 8)}`,
           created_at: nowIso(),
-          schema_version: '0011',
+          schema_version: '0012',
           compatible: true,
           tree_count: Object.keys(clonedSnapshot.trees).length,
           branch_count: Object.keys(clonedSnapshot.branches).length,
@@ -2843,6 +2854,7 @@ export class MockCurioServer {
           backups: existingBackups,
         };
         directory(this.state).library = generateUuid();
+        seedRecentOrder(this.state);
         results.clear();
         this.saveState();
         const counts = countBackupAttachments(restoredSnapshot);
@@ -2982,6 +2994,7 @@ export class MockCurioServer {
           });
         }
 
+        let edited = !!req.question?.trim() && req.question !== draft.question;
         if (req.focus_attachment_ids !== undefined) {
           const uniqueFocus = Array.from(new Set(req.focus_attachment_ids));
           const inherited = computeAuthorizedMaterials(this.state, draft.branch_id, {
@@ -3018,6 +3031,9 @@ export class MockCurioServer {
               });
             }
           }
+          edited ||=
+            uniqueFocus.length !== draft.focus_attachment_ids.length ||
+            uniqueFocus.some((id) => !draft.focus_attachment_ids.includes(id));
           draft.focus_attachment_ids = uniqueFocus;
         }
 
@@ -3027,6 +3043,7 @@ export class MockCurioServer {
         if (req.model !== undefined) draft.model = req.model;
         if (req.effort !== undefined) draft.effort = req.effort;
 
+        if (edited) this.markTreeUsed(draft.branch_id);
         draft.draft_revision += 1;
         draft.updated_at = nowIso();
         this.saveState();
@@ -3170,6 +3187,7 @@ export class MockCurioServer {
           error: null,
         };
         draft.uploads.push(upload);
+        this.markTreeUsed(draft.branch_id);
         draft.draft_revision += 1;
         draft.updated_at = nowIso();
         this.saveState();
@@ -3417,6 +3435,7 @@ export class MockCurioServer {
         const idx = draft.uploads.findIndex((u) => u.upload_id === uploadId);
         if (idx >= 0) {
           const [removed] = draft.uploads.splice(idx, 1);
+          this.markTreeUsed(draft.branch_id);
           if (removed.attachment) {
             draft.focus_attachment_ids = draft.focus_attachment_ids.filter(
               (id) => id !== removed.attachment?.attachment_id,

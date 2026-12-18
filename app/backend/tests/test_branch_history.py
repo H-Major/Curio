@@ -11,6 +11,7 @@ import commands
 import context
 from context import BranchHistory, compress, first, pair, with_response_verbosity
 from db import Fault, Settings
+from maintenance import CURRENT_SCHEMA_VERSION
 
 
 def cost(source, question="child", *, raw=(), summary=""):
@@ -188,7 +189,7 @@ def test_mixed_background_retry_restore_and_deeper_fork(tmp_path):
         snapshot = exported(ui, c)
         assert snapshot["summary_turns"] == 2 and snapshot["summary"] == "early-summary"
         backup = ui.post("backups", status=200)
-        assert backup["schema_version"] == "0011"
+        assert backup["schema_version"] == CURRENT_SCHEMA_VERSION
         ui.post(f"backups/{backup['id']}/restore", {"confirm": True}, 200)
         assert exported(ui, c) == snapshot
 

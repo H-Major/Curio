@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
-import { ChevronDown, ChevronRight, GripVertical, MoreHorizontal } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-vue-next';
 import NodeMenu from './NodeMenu.vue';
 import { vNodeMenu } from '@/composables/nodeMenu';
-import type { useSort } from '@/composables/useSort';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useBranchStore, useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
 const props = defineProps<{
   node: BranchNodeSummary;
-  sort?: ReturnType<typeof useSort>;
   depth: number;
   activeBranchId: string | null;
 }>();
@@ -92,28 +90,15 @@ function closeContextMenu() {
       :id="'branch-row-' + node.id"
       v-node-menu
       class="group flex cursor-pointer items-center gap-1 rounded-[var(--radius-md)] py-1.5 pr-2 transition-colors duration-150"
-      :class="[
-        sort?.border(node.tree_id),
+      :class="
         isActive
           ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-          : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
-      ]"
-      :style="{ paddingLeft: `${(depth ? 21 : 4) + depth * 16}px` }"
-      @dragover="sort?.over(node.tree_id, $event)"
-      @drop.prevent="sort?.drop(node.tree_id)"
+          : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+      "
+      :style="{ paddingLeft: 4 + depth * 16 + 'px' }"
       @click="selectNode"
       @contextmenu.prevent="openContextMenu"
     >
-      <span
-        v-if="isRoot"
-        draggable="true"
-        title="拖动排序"
-        class="cursor-grab text-[var(--text-muted)] opacity-40 group-hover:opacity-100"
-        @click.stop
-        @dragstart="sort?.start(node.tree_id, $event)"
-        @dragend="sort?.clear"
-        ><GripVertical :size="15"
-      /></span>
       <!-- 展开/折叠按钮 -->
       <button
         v-if="hasChildren"
@@ -217,7 +202,7 @@ function closeContextMenu() {
         data-testid="child-draft-row"
         :aria-current="draft.active ? 'page' : undefined"
         :title="draft.hint"
-        :style="{ paddingLeft: 26 + (depth + 1) * 16 + 'px' }"
+        :style="{ paddingLeft: 12 + (depth + 1) * 16 + 'px' }"
         class="flex w-full items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
         :class="
           draft.active

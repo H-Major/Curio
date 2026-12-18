@@ -20,7 +20,7 @@ afterEach(() => {
   setTransportForTest(null);
 });
 
-it('lists parallel roots without fetching conversations or changing the active tree on a delayed expansion', async () => {
+it('keeps only the latest root open when a previous expansion finishes late', async () => {
   const tree = useTreeStore(),
     projects = useProjectStore();
   const getBranch = vi.spyOn(mock.api, 'getBranch');
@@ -37,7 +37,9 @@ it('lists parallel roots without fetching conversations or changing the active t
         release = () => resolve(delayed);
       }),
   );
+  tree.activate(a.id);
   tree.toggleExpand(a.root_branch_id);
+  expect(tree.isExpanded(a.root_branch_id)).toBe(true);
   const work = tree.loadTree(a.id);
   await tree.loadTree(b.id);
   tree.activate(b.id);
@@ -45,15 +47,89 @@ it('lists parallel roots without fetching conversations or changing the active t
   await work;
   expect(getTree).toHaveBeenCalledTimes(3);
   expect(tree.currentTreeId).toBe(b.id);
+  expect(tree.isExpanded(a.root_branch_id)).toBe(false);
+  expect(tree.isExpanded(b.root_branch_id)).toBe(true);
   expect(tree.getDescendantCount(a.root_branch_id)).toBe(a.branch_count - 1);
-  tree.toggleExpand('b-tco');
   tree.toggleExpand(a.root_branch_id);
+  tree.toggleExpand('b-tco');
   tree.toggleExpand(b.root_branch_id);
+  expect(tree.isExpanded(a.root_branch_id)).toBe(false);
   tree.toggleExpand(a.root_branch_id);
   expect(tree.isExpanded('b-tco')).toBe(false);
-  expect(tree.isExpanded(b.root_branch_id)).toBe(true);
+  expect(tree.isExpanded(b.root_branch_id)).toBe(false);
+  expect(tree.currentTreeId).toBe(b.id);
+  tree.activate(b.id); // A background refresh is not a navigation.
+  expect(tree.isExpanded(a.root_branch_id)).toBe(true);
+  tree.toggleExpand(a.root_branch_id);
+  expect(tree.trees.some((t) => tree.isExpanded(t.root_branch_id))).toBe(false);
   expect(projects.currentId).toBe(a.project_id);
   expect(getBranch).not.toHaveBeenCalled();
+});
+
+it('restores at most the current root from legacy state and preserves nested choices', async () => {
+  const [a, b] = await useTreeStore().fetchTrees();
+  const library = useProjectStore().libraryId;
+  for (const tree of [a, b]) {
+    localStorage.setItem(
+      `curiotree.expanded.${library}.${tree.id}`,
+      JSON.stringify({ [tree.root_branch_id]: true, ...(tree === a && { 'b-tco': false }) }),
+    );
+  }
+  async function reload() {
+    setActivePinia(createPinia());
+    const tree = useTreeStore();
+    await tree.fetchTrees();
+    await tree.loadTree(a.id);
+    tree.activate(a.id);
+    return tree;
+  }
+  let tree = await reload();
+  expect(tree.isExpanded(a.root_branch_id)).toBe(true);
+  expect(tree.isExpanded(b.root_branch_id)).toBe(false);
+  expect(tree.isExpanded('b-tco')).toBe(false);
+  tree.toggleExpand(a.root_branch_id);
+  tree = await reload();
+  expect(tree.trees.some((t) => tree.isExpanded(t.root_branch_id))).toBe(false);
+  tree.toggleExpand(b.root_branch_id);
+  tree.expandAncestors('b-stack');
+  expect(tree.isExpanded(a.root_branch_id)).toBe(true);
+  expect(tree.isExpanded('b-tco')).toBe(true);
+  expect(tree.isExpanded(b.root_branch_id)).toBe(false);
+});
+
+it('promotes a whole conversation on meaningful edits at any depth, without reordering on reads', async () => {
+  const trees = useTreeStore();
+  const [a, b] = await trees.fetchTrees();
+  const list = async () => (await useProjectStore().list(a.project_id)).map((tree) => tree.id);
+  const branches = useBranchStore();
+  await branches.loadBranch(b.root_branch_id);
+  expect(await list()).toEqual([a.id, b.id]);
+  branches.setDraft(b.root_branch_id, '尚未发出');
+  await branches.flushQuestionDraftSync(b.root_branch_id);
+  expect(await list()).toEqual([b.id, a.id]);
+  const draft = await mock.api.createBranchDraft('b-tco', { kind: 'question', anchor: null });
+  const blank = await mock.api.patchDraft(draft.draft_id, { question: ' ' }, draft.draft_revision);
+  expect(await list()).toEqual([b.id, a.id]);
+  await mock.api.patchDraft(draft.draft_id, { question: '子分支草稿' }, blank.draft_revision);
+  expect(await list()).toEqual([a.id, b.id]);
+  const saved = branches.getQuestionDraft(b.root_branch_id);
+  await mock.api.patchDraft(saved.draftId!, { question: '尚未发出' }, saved.draftRevision);
+  expect(await list()).toEqual([a.id, b.id]);
+});
+
+it('initializes persisted manual lists once using drafts and keeps later activity after reload', async () => {
+  const [a, b] = await useTreeStore().fetchTrees();
+  const draft = await mock.api.createBranchDraft(b.root_branch_id, { kind: 'question', anchor: null });
+  mock.state.drafts[draft.draft_id].question = '稍后继续';
+  mock.state.drafts[draft.draft_id].updated_at = '2099-01-01T00:00:00Z';
+  delete mock.state.catalog!.recentOrder;
+  localStorage.setItem('curiotree.mock.db.v1', JSON.stringify(mock.state));
+  const upgraded = new MockCurioServer();
+  expect(upgraded.state.catalog!.order[a.project_id]).toEqual([b.id, a.id]);
+  const newer = await upgraded.api.createBranchDraft('b-tco', { kind: 'question', anchor: null });
+  await upgraded.api.patchDraft(newer.draft_id, { question: '后续操作' }, newer.draft_revision);
+  const restored = new MockCurioServer();
+  expect(restored.state.catalog!.order[a.project_id]).toEqual([a.id, b.id]);
 });
 
 it('orders only visible siblings and uses a nearby survivor for fallback', () => {

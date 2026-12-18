@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Columns2, LocateFixed, Menu, PanelLeftOpen, Square } from 'lucide-vue-next';
+import { Columns2, Menu, PanelLeftOpen, Square } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import BranchBreadcrumbs from './BranchBreadcrumbs.vue';
 import type { WorkspaceViewMode } from '@/stores/settings';
@@ -27,7 +27,6 @@ const emit = defineEmits<{
   'open-sidebar': [];
   'open-panorama': [];
   'jump-parent': [];
-  'locate-parent': [];
   'select-branch': [branchId: string];
   'update:viewMode': [mode: WorkspaceViewMode];
 }>();
@@ -78,26 +77,10 @@ function toggleViewMode() {
     />
 
     <Button
-      v-if="effectiveViewMode === 'dual' && parentAnchor"
+      v-if="parentAnchor"
       variant="ghost"
       size="iconSm"
-      data-testid="locate-source-in-parent"
-      :title="
-        parentAnchor.kind === 'answer'
-          ? '在左侧上一层中定位来源回答'
-          : '在左侧上一层中定位并高亮原选文'
-      "
-      :aria-label="parentAnchor.kind === 'answer' ? '定位来源回答' : '定位原文'"
-      @click="emit('locate-parent')"
-    >
-      <LocateFixed :size="16" :stroke-width="1.75" />
-    </Button>
-
-    <Button
-      v-if="parentAnchor"
-      class="w-9 shrink-0 px-0"
-      variant="subtle"
-      size="xs"
+      class="w-9 hover:bg-transparent"
       data-testid="jump-parent-button"
       title="返回上一层"
       aria-label="返回上一层"
@@ -123,7 +106,7 @@ function toggleViewMode() {
       :disabled="isMobile"
       :title="viewModeToggleLabel"
       :aria-label="viewModeToggleLabel"
-      class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5 transition-colors hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-45"
+      class="view-mode-toggle inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5 transition-colors hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-45"
       @click="toggleViewMode"
     >
       <span
@@ -152,13 +135,14 @@ function toggleViewMode() {
       </span>
     </button>
 
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="iconSm"
       data-testid="open-panorama-button"
       :disabled="!canOpenPanorama"
       :title="canOpenPanorama ? '打开当前对话树全景图' : '正在加载当前会话'"
       aria-label="全景图"
-      class="inline-flex h-7 w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[var(--accent-primary)]/70 transition-colors hover:bg-[var(--border-default)] hover:text-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+      class="w-[42px] hover:bg-transparent disabled:pointer-events-auto disabled:cursor-not-allowed"
       @click="emit('open-panorama')"
     >
       <svg
@@ -184,6 +168,12 @@ function toggleViewMode() {
         <circle cx="19.6" cy="9.8" r="1.15" fill="currentColor" />
         <circle cx="19.6" cy="13.5" r="1.15" fill="currentColor" />
       </svg>
-    </button>
+    </Button>
   </header>
 </template>
+
+<style scoped>
+header :deep(button:not(.view-mode-toggle):focus-visible) {
+  outline-color: var(--text-secondary);
+}
+</style>

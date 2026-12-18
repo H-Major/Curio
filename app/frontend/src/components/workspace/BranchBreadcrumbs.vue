@@ -192,12 +192,8 @@ onBeforeUnmount(keepOpen);
           :data-testid="parent ? 'child-branch-item-' + node.id : 'ancestor-item-' + node.id"
           :title="node.title"
           :aria-current="node.id === currentId ? 'page' : undefined"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left transition-colors focus-visible:bg-[var(--bg-subtle)]"
-          :class="
-            node.id === currentId
-              ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
-              : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-          "
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] focus-visible:-outline-offset-2"
+          :class="node.id === currentId && 'bg-[var(--bg-subtle)] font-semibold'"
           @click="select(node.id)"
         >
           <GitBranch v-if="parent" :size="15" :stroke-width="1.75" class="shrink-0 opacity-65" />
@@ -217,7 +213,7 @@ onBeforeUnmount(keepOpen);
                 ? 'bg-[var(--status-danger)]'
                 : node.active_run.has_pending_approval
                   ? 'bg-[var(--status-warning)]'
-                  : 'curio-status-pulse bg-[var(--accent-primary)]'
+                  : 'curio-status-pulse bg-[var(--text-secondary)]'
             "
           />
         </button>

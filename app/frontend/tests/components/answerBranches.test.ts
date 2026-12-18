@@ -120,9 +120,8 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
     expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' }),
   );
   expect(store.degradedAnchorNotice).toBeNull();
-  expect(wrapper.get('[data-testid="locate-source-in-parent"]').attributes('aria-label')).toBe(
-    '定位来源回答',
-  );
+  expect(wrapper.find('header [aria-label="定位来源回答"]').exists()).toBe(false);
+  expect(wrapper.find('[data-testid="locate-source-in-parent"]').exists()).toBe(false);
   const parent = wrapper.get('[data-testid="branch-pane-parent"]');
   await parent.get('[data-testid="answer-bubble"]').trigger('contextmenu');
   menu()!.click();

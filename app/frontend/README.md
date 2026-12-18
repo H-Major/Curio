@@ -72,7 +72,7 @@ pnpm build       # 生产构建（输出至 dist/）
 
 ## 项目导航
 
-[useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，保留原分支地址。`project` 按库保存访问位置，管理目录版本、归档和撤销。`tree` 按 ID 合并拓扑请求，展开只取节点结构。组件通过 [NodeMenu](src/components/layout/NodeMenu.vue) 和 [useSort](src/composables/useSort.ts) 共用根操作和排序。协议回归见 [catalog.test.ts](tests/stores/catalog.test.ts)。
+[useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，保留原分支地址。`project` 按库保存访问位置，管理目录版本、归档和撤销。`tree` 按 ID 合并拓扑请求，展开只取节点结构。侧栏只允许一个根节点展开，跨树导航自动收起原根，后代开合状态独立保留。[NodeMenu](src/components/layout/NodeMenu.vue) 提供根操作。[useProjectSort](src/composables/useProjectSort.ts) 仅处理项目拖动与上移下移。根节点按服务端返回的最近使用顺序展示，收到目录变更后刷新。协议回归见 [catalog.test.ts](tests/stores/catalog.test.ts)。
 
 更新前后端后刷新旧标签页。断线后先通过项目列表重新取得本机会话并校验库身份，再恢复 WebSocket 订阅。整库恢复会改变库身份，页面重新初始化。
 

@@ -17,12 +17,12 @@ import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import { useProjectStore } from '@/stores';
 import { useCatalogActions } from '@/composables/useCatalogActions';
-import { useSort } from '@/composables/useSort';
+import { useProjectSort } from '@/composables/useProjectSort';
 
 const emit = defineEmits<{ 'create-tree': [] }>();
 const store = useProjectStore(),
   actions = useCatalogActions(),
-  sort = useSort('projects');
+  sort = useProjectSort();
 const expanded = ref('');
 </script>
 <template>

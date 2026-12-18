@@ -11,6 +11,7 @@ import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
+import BranchTree from '@/components/layout/BranchTree.vue';
 import TreeSelector from '@/components/layout/TreeSelector.vue';
 import CodexLogin from '@/components/CodexLogin.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
@@ -357,6 +358,37 @@ describe('UI design spec self-check compliance', () => {
     wrapper.unmount();
   });
 
+  it('顶栏与分支菜单只在当前单层或双层图标上使用主题色', async () => {
+    const root = makeNode('root', '根分支', 0, null);
+    const current = makeNode('current', '当前分支', 1, root.id);
+    current.active_run = {
+      run_id: 'run-1',
+      status: 'running',
+      visible_status: 'running',
+      has_pending_approval: false,
+    };
+    const wrapper = mount(WorkspaceHeader, {
+      props: {
+        ancestorPath: [root, current],
+        childrenMap: { root: [current] },
+        parentAnchor: { kind: 'answer', message_version_id: 'v' },
+        isMobile: false,
+        isSidebarCollapsed: true,
+        canOpenPanorama: true,
+      },
+    });
+    await wrapper.get('[data-testid="breadcrumb-root"]').trigger('mouseenter');
+    const item = wrapper.get('[role="menuitem"][aria-current="page"]');
+    expect(item.classes()).toContain('bg-[var(--bg-subtle)]');
+    expect(item.get('.curio-status-pulse').classes()).toContain('bg-[var(--text-secondary)]');
+    for (const viewMode of ['single', 'dual'] as const) {
+      await wrapper.setProps({ viewMode });
+      const accents = wrapper.findAll('[class*="--accent-"], [class*="--anchor-"]');
+      expect(accents.map((el) => el.attributes('data-testid'))).toEqual([`view-mode-${viewMode}`]);
+    }
+    wrapper.unmount();
+  });
+
   it('keeps all ancestors reachable when a narrow draft header folds the path', async () => {
     const wrapper = mount(WorkspaceHeader, {
       props: {
@@ -435,6 +467,37 @@ describe('UI design spec self-check compliance', () => {
     }
   });
 
+  it.each([true, false])('follows a promoted active row only when previously visible (%s)', async (visible) => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest(mock);
+    const trees = useTreeStore();
+    const [, older] = await trees.fetchTrees();
+    trees.activate(older.id);
+    const wrapper = mount(BranchTree, { props: { activeBranchId: older.root_branch_id } });
+    try {
+      const pane = wrapper.get('.branch-tree').element;
+      const row = wrapper.get('#branch-row-' + older.root_branch_id).element;
+      pane.scrollTop = 420;
+      pane.getBoundingClientRect = () => new DOMRect(0, 80, 260, 400);
+      row.getBoundingClientRect = () => {
+        const first = !row.parentElement?.previousElementSibling;
+        return new DOMRect(0, first ? -340 : visible ? 360 : 500, 240, 36);
+      };
+      const branches = useBranchStore();
+      branches.setDraft(older.root_branch_id, '继续编辑');
+      await branches.flushQuestionDraftSync(older.root_branch_id);
+      await useProjectStore().list(older.project_id);
+      await flushPromises();
+      expect(trees.trees[0].id).toBe(older.id);
+      expect(pane.scrollTop).toBe(visible ? 0 : 420);
+      expect(row.querySelector('[aria-current="page"]')).not.toBeNull();
+    } finally {
+      wrapper.unmount();
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    }
+  });
+
   it('expands a sidebar destination and toggles the current root or branch without navigating', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest(mock);
@@ -465,12 +528,18 @@ describe('UI design spec self-check compliance', () => {
       await flushPromises();
       const push = vi.spyOn(router, 'push');
       await row('b-raft-root').get('[aria-label="展开子分支"]').trigger('click');
-      await row('b-root').get('[draggable]').trigger('click');
+      expect(row('b-root').find('[draggable]').exists()).toBe(false);
+      await row('b-root').trigger('contextmenu');
+      const menu = document.querySelector('[data-testid="panorama-context-menu"]');
+      expect(menu?.textContent).toContain('移动到项目');
+      expect(menu?.textContent).not.toMatch(/上移|下移/);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       expect(push).not.toHaveBeenCalled();
       expect(row('b-tco').exists()).toBe(false);
 
       await click('b-root');
       expect(router.currentRoute.value.params.treeId).toBe('tree-recursion');
+      expect(row('b-raft-election').exists()).toBe(false);
       expect(row('b-raft-root').classes()).toContain('text-[var(--sidebar-node-text)]');
       expect(row('b-tco').classes()).toContain('text-[var(--sidebar-node-text)]');
       await row('b-tco').get('[aria-label="折叠子分支"]').trigger('click');
@@ -493,10 +562,24 @@ describe('UI design spec self-check compliance', () => {
       expect(row('b-tco').exists()).toBe(true);
       expect(push).toHaveBeenCalledTimes(3);
       expect(row('b-tco').get('[aria-expanded]').attributes('aria-expanded')).toBe('false');
+      await row('b-raft-root').get('[aria-label="展开子分支"]').trigger('click');
+      expect(row('b-tco').exists()).toBe(false);
+      expect(row('b-raft-election').exists()).toBe(true);
+      expect(router.currentRoute.value.params.branchId).toBe('b-root');
       await click('b-raft-election');
       await click('b-raft-election');
       expect(push).toHaveBeenCalledTimes(4);
-      expect(row('b-tco').exists()).toBe(true);
+      expect(row('b-tco').exists()).toBe(false);
+
+      await router.push('/trees/tree-recursion/branches/b-ast');
+      await flushPromises();
+      expect(title('b-ast').attributes('aria-current')).toBe('page');
+      expect(row('b-raft-election').exists()).toBe(false);
+      expect(row('b-tco').get('[aria-expanded]').attributes('aria-expanded')).toBe('false');
+      await router.push('/trees/tree-raft/branches/b-raft-root');
+      await flushPromises();
+      expect(row('b-tco').exists()).toBe(false);
+      expect(row('b-raft-election').exists()).toBe(true);
     } finally {
       wrapper.unmount();
       mock.clearAllTimers();

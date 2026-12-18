@@ -411,20 +411,6 @@ async function handleJumpToParent() {
   }
 }
 
-async function handleLocateSourceInParent() {
-  const anchor = parentAnchor.value;
-  if (!anchor || !isDualActive.value) return;
-  anchorPopover.value = null;
-  branchStore.clearActiveSelection();
-  try {
-    await branchStore.openVersionView(anchor.message_version_id, anchor, {
-      targetPane: 'parent',
-    });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '定位来源失败', { variant: 'danger' });
-  }
-}
-
 function handleBranchSource(payload: {
   branchId: string;
   anchor: AnchorInput;
@@ -522,7 +508,6 @@ onBeforeUnmount(() => {
       "
       @select-branch="navigateBranch"
       @jump-parent="handleJumpToParent"
-      @locate-parent="handleLocateSourceInParent"
       @update:view-mode="handleUpdateViewMode"
       @open-panorama="workspaceActions?.openPanorama()"
     />

@@ -97,7 +97,7 @@ uv run --frozen python -m pytest -q tests/test_opencode_desktop.py tests/test_op
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
-- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0011](migrations/versions/branch_history.py)，为新节点记录摘要覆盖轮数，旧节点的原有背景保持不变。沿用 [0010](migrations/versions/answer_anchors.py) 的回答锚点，保留原选区和草稿的关联。请同时更新前端并刷新打开的页面。[0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0011 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
+- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0012](migrations/versions/recent_trees.py)，按创建、已受理请求及有效草稿的时间初始化每个项目的会话顺序，此后提问和编辑草稿时置顶。[0011](migrations/versions/branch_history.py) 为新节点记录摘要覆盖轮数，旧节点的原有背景保持不变。沿用 [0010](migrations/versions/answer_anchors.py) 的回答锚点，保留原选区和草稿的关联。请同时更新前端并刷新打开的页面。[0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0012 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
 
 ## 验证

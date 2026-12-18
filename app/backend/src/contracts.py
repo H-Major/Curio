@@ -196,10 +196,6 @@ class ProjectOrder(Contract):
     project_ids: list[str]
 
 
-class TreeOrder(Contract):
-    tree_ids: list[str]
-
-
 class MoveTree(Contract):
     source_project_id: str
     target_project_id: str
