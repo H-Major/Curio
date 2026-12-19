@@ -78,7 +78,7 @@ it('Google 预览、取消、确认，添加密钥后不回显、不存入浏览
     await flushPromises();
     await button(panel, '使用本机程序').trigger('click');
     await flushPromises();
-    expect(panel.get('[data-testid="agy-lan-notice"]').text()).toContain('Gemini API 费用');
+    expect(panel.text()).not.toContain('免密码');
     for (const confirm of [false, true]) {
       await button(panel, '添加连接').trigger('click');
       await panel.get('input[aria-label="Antigravity 连接名称"]').setValue('个人');

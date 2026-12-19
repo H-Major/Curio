@@ -110,10 +110,8 @@ function status(c: DshConnection) {
       }}</Button>
     </div>
     <p v-if="!ready">选择程序后即可添加账号、密钥或自定义服务。</p>
-    <p v-if="state.lan_enabled" class="text-[var(--status-warning)]">
-      局域网免密码访问已开启。能访问工作台的设备都可管理程序、连接和模型。系统沙箱可用时，远端可使用所有已启用的连接，包括新增连接，可能产生费用。{{
-        state.lan_paused ? '当前系统沙箱不可用，远端调用已暂停。' : ''
-      }}
+    <p v-if="ready && state.lan_enabled && state.lan_paused" class="text-[var(--text-secondary)]">
+      系统沙箱不可用，远端调用已暂停。
     </p>
     <p v-if="message" role="alert">{{ message }}</p>
     <div v-if="preview" class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-3">

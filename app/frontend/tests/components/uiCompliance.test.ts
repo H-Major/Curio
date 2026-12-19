@@ -1082,6 +1082,7 @@ describe('accent theme color customization', () => {
       await flushPromises();
 
       const urlsBox = wrapper.get('[data-testid="lan-urls-box"]');
+      expect(wrapper.text()).not.toMatch(/免密码|可信设备|API 费用/);
       expect(urlsBox.text()).toContain('http://192.168.1.10:5173');
       expect(urlsBox.text()).toContain('已开放');
 

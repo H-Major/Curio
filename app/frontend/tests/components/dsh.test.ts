@@ -78,6 +78,7 @@ it('点击才预览导入，确认后按连接启用、停用和断开', async (
     await flushPromises();
     await button(p, '使用本机程序').trigger('click');
     await flushPromises();
+    expect(p.text()).not.toContain('免密码');
     expect(preview).not.toHaveBeenCalled();
     await button(p, '从本机导入').trigger('click');
     await flushPromises();

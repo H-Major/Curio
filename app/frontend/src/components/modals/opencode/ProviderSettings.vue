@@ -74,16 +74,12 @@ const confirmationContent = computed(() => {
   const target = confirmation.value;
   if (!target) return { title: '', description: '', button: '' };
   if (target.kind === 'share') {
-    const cost =
-      target.connection.kind === 'console'
-        ? '包括 Go、Zen 和免费模型，可能消耗订阅及工作区余额。'
-        : target.connection.kind === 'free'
-          ? '将消耗有限的免费额度。'
-          : '可能产生提供商费用。';
     return {
       title: '允许局域网使用「' + providerName(target.connection) + '」？',
       description:
-        '开启全局局域网访问后，同一网络中的设备可使用此连接问答、生成摘要及标题。' + cost,
+        target.connection.kind === 'console'
+          ? '开启局域网访问后，其他设备可使用此工作区的 Go、Zen 和免费模型。'
+          : '开启局域网访问后，其他设备可通过此连接问答、生成摘要和标题。',
       button: '允许使用',
     };
   }

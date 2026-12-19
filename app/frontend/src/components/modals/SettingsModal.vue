@@ -27,7 +27,6 @@ import {
   Sun,
   Wifi,
 } from 'lucide-vue-next';
-import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import SettingsLayout from '@/components/settings/SettingsLayout.vue';
@@ -862,7 +861,12 @@ async function handleConfirmRestore() {
 
         <!-- 局域网访问 -->
         <section v-if="activeTab === 'network'" class="space-y-4">
-          <SettingRow label="开放局域网访问" description="同时控制局域网和已配置的公网域名。关闭后立即拦截远端数据请求并断开远端实时连接。仅本机可修改。">
+          <SettingRow
+            label="开放局域网访问"
+            :description="isLocalClient
+              ? '同时控制局域网和已配置的公网域名。'
+              : '此开关仅可在运行 CurioTree 的电脑上修改。'"
+          >
             <Switch
               data-testid="lan-access-switch"
               :model-value="settingsStore.globalSettings.lan_access_enabled"
@@ -871,21 +875,6 @@ async function handleConfirmRestore() {
               @update:model-value="handleToggleLanAccess"
             />
           </SettingRow>
-
-          <p
-            v-if="!isLocalClient"
-            data-testid="lan-access-local-only-hint"
-            class="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-secondary)]"
-          >
-            当前正通过非本机地址访问，为防止误断连接，局域网访问开关仅可在启动服务的本机浏览器中修改。
-          </p>
-
-          <Alert variant="warning" class="text-xs">
-            <span>
-              局域网访问{{ settingsStore.globalSettings.lan_access_enabled ? '已开启' : '已关闭' }}。开启后，所有能访问工作台的设备都可免密码操作对话树，管理 Antigravity 和 DeepSeek Harness 的程序、账号、密钥和模型。请只向可信设备开放，公网入口请配置访问认证。<br />
-              系统沙箱可用时，远端可调用这两项服务的所有已启用连接，包括后续新增的连接和自定义服务，可能消耗账号额度或产生 API 费用。Codex 登录与退出、OpenCode 连接管理仅限本机。OpenCode 每条连接还需单独允许局域网使用，包括免费模型。关闭后前端页面端口仍保留监听，但所有远端数据接口与实时同步均不可用。
-            </span>
-          </Alert>
 
           <Separator />
 

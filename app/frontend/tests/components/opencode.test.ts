@@ -435,9 +435,13 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await toggle.trigger('click');
     await flushPromises();
     expect(shown()).toEqual([moonshot.id]);
-    expect(panel.get('[aria-label="允许局域网使用 月之暗面"]').attributes('aria-checked')).toBe(
-      'false',
-    );
+    const share = panel.get('[aria-label="允许局域网使用 月之暗面"]');
+    expect(share.attributes('aria-checked')).toBe('false');
+    await share.trigger('click');
+    expect(body.get('[role="dialog"]').text()).toContain('允许局域网使用「月之暗面」');
+    expect(body.get('[role="dialog"]').text()).not.toContain('费用');
+    await button(body, '取消').trigger('click');
+    expect(share.attributes('aria-checked')).toBe('false');
     const del = panel.get('[aria-label="删除 月之暗面"]');
     await del.trigger('click');
     expect(body.text()).toContain('默认问答将失效');
