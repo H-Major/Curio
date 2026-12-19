@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from '@/App.vue';
 import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import { useSettingsNavigation } from '@/composables/useSettingsNavigation';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -109,6 +110,27 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe(path);
   expect(body().find(page).exists()).toBe(false);
+});
+
+it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图标', async () => {
+  const harnesses = useSettingsStore().capabilities!.harnesses!;
+  harnesses.push({ ...harnesses[0], harness_id: 'custom' });
+  const dialog = mount(SettingsModal, { props: { open: true } });
+  await flushPromises();
+  const tabs = body().get('#harness-settings-tabs');
+  expect(tabs.findAll('button').map((tab) => tab.text())).toEqual([
+    'Codex', 'OpenCode', 'Antigravity', 'DeepSeek Harness', 'custom',
+  ]);
+  expect(dialog.findAllComponents(HarnessIcon).map((icon) => icon.props('harness'))).toEqual([
+    'codex', 'opencode', 'antigravity', 'dsh',
+  ]);
+  for (const tab of tabs.findAll('button')) {
+    const icon = tab.get('svg:first-child');
+    expect(icon.attributes('aria-hidden')).toBe('true');
+    expect(icon.attributes('width')).toBe('17');
+  }
+  await button('Codex').get('svg').trigger('click');
+  expect(button('Codex').attributes('aria-current')).toBe('page');
 });
 
 it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点保留路径草稿', async () => {

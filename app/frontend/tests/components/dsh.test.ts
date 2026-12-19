@@ -56,7 +56,7 @@ it('直达设置时选中 Harness，连接与模型同页可用，打开设置�
       '连接',
       '模型',
     ]);
-    const icon = dialog.getComponent(HarnessIcon);
+    const icon = dialog.getComponent(DshSettings).getComponent(HarnessIcon);
     expect(icon.props('harness')).toBe('dsh');
     expect(icon.attributes('fill')).toBe('currentColor');
     expect(icon.findAll('path')).toHaveLength(1);

@@ -20,6 +20,7 @@ import {
   Moon,
   Palette,
   Pipette,
+  Plug,
   PlugZap,
   RotateCcw,
   ShieldCheck,
@@ -38,6 +39,7 @@ import Switch from '@/components/ui/Switch.vue';
 import BranchSummarySettings from './BranchSummarySettings.vue';
 import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
 import HarnessDefaults from './HarnessDefaults.vue';
+import HarnessIcon from './HarnessIcon.vue';
 import CodexConnectionSettings from './CodexConnectionSettings.vue';
 import CodexModelSettings from './CodexModelSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
@@ -371,6 +373,14 @@ async function handleConfirmRestore() {
               :class="tabClass(currentNav === tab.id)"
               @click="chooseCategory(tab.id, select)"
             >
+              <Plug
+                v-if="'harnessId' in tab"
+                :size="17"
+                :stroke-width="1.75"
+                class="shrink-0"
+                aria-hidden="true"
+              />
+              <HarnessIcon v-else :harness="tab.id" :size="17" />
               {{ tab.label }}
             </button>
           </div>
