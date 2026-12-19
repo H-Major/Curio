@@ -1,3 +1,4 @@
+import type { ModelCapability } from './api';
 import type { DownloadSource, VersionSnapshot } from './versions';
 
 export interface AntigravityCandidate {
@@ -24,6 +25,7 @@ export interface AntigravityState {
   error: string | null;
   lan_enabled: boolean;
   lan_paused: boolean;
+  paused_models: ModelCapability[] | null;
   connections: AntigravityConnection[];
   versions: VersionSnapshot;
   login: {

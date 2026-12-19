@@ -228,9 +228,9 @@ class Tasks(ABC):
                 await self.task
 
 
-def register(router: APIRouter, page: Tasks, harness: md.Harness, local):
+def register(router: APIRouter, page: Tasks, harness: md.Harness, can_manage):
     def authorize(request: Request):
-        require(local(request), "PERMISSION_DENIED", 403)
+        require(can_manage(request), "PERMISSION_DENIED", 403)
 
     routes = APIRouter(
         prefix=f"/connection/{harness}/versions", dependencies=[Depends(authorize)]

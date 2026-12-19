@@ -2,7 +2,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { ArrowUpCircle, RefreshCw, Undo2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { localClient } from '@/composables/useConnectionSettings';
+import { localClient, supportsRemoteManagement } from '@/composables/useConnectionSettings';
 import { manageVersions } from '@/stores/settings';
 import { names, parts, size, versionMessages } from '@/lib/versions';
 import type { Program, VersionAction, VersionSnapshot } from '@/types/versions';
@@ -153,7 +153,8 @@ function onVisible() {
 }
 
 function enter() {
-  if (active || !localClient() || ('local' in props.state && !props.state.local)) return;
+  if (active || ('local' in props.state && !props.state.local)) return;
+  if (!localClient() && !supportsRemoteManagement(props.harness)) return;
   active = true;
   pendingOpen = true;
   document.addEventListener('visibilitychange', onVisible);

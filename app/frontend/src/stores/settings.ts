@@ -3,7 +3,6 @@ import type { Program, VersionCommand } from '@/types/versions';
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import type { AntigravityCommand, AntigravityTest } from '@/types/antigravity';
-import { localClient } from '@/composables/useConnectionSettings';
 import type { CodexCommand } from '@/types/codex';
 import type { OpenCodeCommand } from '@/types/opencode';
 import type { SandboxCommand } from '@/types/sandbox';
@@ -777,12 +776,12 @@ export const useSettingsStore = defineStore('settings', () => {
   async function recheckConnection(id?: string): Promise<CapabilitiesResponse> {
     isCheckingConnection.value = true;
     try {
-      if (id==='dsh') {
-        if (localClient()) await manageDsh({ action: 'check' });
+      if (id === 'dsh') {
+        await manageDsh({ action: 'check' });
         return await refreshCapabilities();
       }
       if (id === 'antigravity') {
-        if (localClient()) await manageAntigravity({ action: 'check' });
+        await manageAntigravity({ action: 'check' });
         return await refreshCapabilities();
       }
       if (id === 'opencode') {

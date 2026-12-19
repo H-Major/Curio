@@ -221,14 +221,11 @@ def test_import_rechecks_and_never_copies_secrets(tmp_path, machine, protocol):
 
     path = BASE + "/imports/confirm"
     with Browser(tmp_path) as ui:
-        assert ui.http.get(BASE, headers=REMOTE).status_code == 403
+        ui.http.headers.update(REMOTE)
+        assert KEY not in str(ui.get(BASE))
         ui.post(BASE + "/check", {}, 200)
         configured(ui)
         assert machine.reads == 0 and not machine.prompts
-        assert (
-            ui.http.post(BASE + "/imports/preview", json={}, headers=REMOTE).status_code
-            == 403
-        )
         first = preview()
         config(machine.home, KEY + "x", protocol)
         assert "DSH_IMPORT_CHANGED" in str(ui.post(path, first, 409))
@@ -238,6 +235,7 @@ def test_import_rechecks_and_never_copies_secrets(tmp_path, machine, protocol):
         assert machine.inspections[-1] == KEY + "x"
         ui.post(path, again, 409)
         assert "DSH_DUPLICATE" in str(ui.post(path, preview(), 409))
+        del ui.http.headers["X-Curio-Remote"]
         assert models(ui)[0]["id"] == models(ui, True)[0]["id"]
         assert not list((tmp_path / "dsh-home").rglob("secrets/*.json"))
         assert (
@@ -277,11 +275,12 @@ def test_ownership_and_model_visibility(tmp_path, machine):
         assert not models(ui)
         assert ui.http.patch(path, json={"enabled": True}).is_success
         assert models(ui)[0]["id"] == model
-        assert ui.http.delete(path, headers=REMOTE).status_code == 403
-        assert (
-            ui.http.post(BASE + "/models/verify", json={}, headers=REMOTE).status_code
-            == 403
-        )
+        ui.http.headers.update(REMOTE)
+        defaults = {"model": model, "effort": None}
+        saved = ui.http.patch(
+            "settings", json={"harness_preferences": {"dsh": defaults}}
+        ).raise_for_status()
+        assert saved.json()["harness_preferences"]["dsh"]["model"] == model
         test = {"model": model, "confirmed": False, "read": False, "search": False}
         ui.post(BASE + "/models/verify", test, 422)
         assert not machine.prompts
@@ -457,10 +456,22 @@ def test_toolless_auxiliary_selection_and_remote_denial(tmp_path, machine):
                 "dsh": {"model": None, "effort": None, "hidden_models": [model]}
             }
         }
-        res = ui.http.patch("settings", json=hidden)
+        paused = ui.http.get(BASE, headers=REMOTE).raise_for_status().json()
+        assert [item["id"] for item in paused["paused_models"]] == [model]
+        assert ui.http.post(BASE + "/check", headers=REMOTE).status_code == 403
+        verify = {"model": model, "confirmed": True, "read": False, "search": False}
+        assert (
+            ui.http.post(
+                BASE + "/models/verify", json=verify, headers=REMOTE
+            ).status_code
+            == 403
+        )
+        res = ui.http.patch("settings", json=hidden, headers=REMOTE)
         assert res.status_code == 422 and "MODEL_VISIBILITY_CONFLICT" in res.text
         assert ui.http.patch(
-            "settings", json={**hidden, "title_config": None, "branch_summary": None}
+            "settings",
+            headers=REMOTE,
+            json={**hidden, "title_config": None, "branch_summary": None},
         ).is_success
         assert not machine.prompts
 

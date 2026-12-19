@@ -117,7 +117,7 @@ Select "更新到推荐版" to update a program installed by CurioTree. If the p
 <details>
 <summary><b>How do I use it from a phone or another computer on the same LAN?</b></summary>
 
-In foreground mode the terminal lists LAN addresses on the `Network:` line below `Local:`. Open one on another device. Codex sign-in must still be completed on the host computer. LAN access keeps the single-user model: every device that can reach the port shares the same conversation history and settings, so use it only on trusted networks; you can turn "LAN access" off any time in Settings. On Windows, allow Node.js through the firewall on private networks if blocked. Under WSL2's default NAT the printed address is the VM's, so use the native Windows launcher for LAN access.
+In foreground mode the terminal lists LAN addresses on the `Network:` line below `Local:`. Open one on another device. Every device with workspace access can manage Antigravity and DeepSeek Harness programs, accounts, keys and models on the host computer. Remote use of either service requires an active system sandbox. Codex sign-in and OpenCode connection management still require the host computer. LAN access keeps the single-user model: every device that can reach the port shares the same conversation history and settings, so use it only on trusted networks; you can turn "LAN access" off any time in Settings. On Windows, allow Node.js through the firewall on private networks if blocked. Under WSL2's default NAT the printed address is the VM's, so use the native Windows launcher for LAN access.
 
 </details>
 

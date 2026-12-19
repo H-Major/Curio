@@ -10,7 +10,7 @@ import type { HarnessPreferences, ModelCapability } from '@/types/api';
 const props = defineProps<{
   isDsh?: boolean;
   models: ModelCapability[];
-  local: boolean;
+  paused: boolean;
   reader: boolean;
   busy: boolean;
 }>();
@@ -48,9 +48,7 @@ const read = ref(false);
 const search = ref(false);
 const checking = ref(false);
 const status = ref('');
-const busy = computed(
-  () => !props.local || props.busy || checking.value || settings.isSavingSettings,
-);
+const busy = computed(() => props.busy || checking.value || settings.isSavingSettings);
 const searchEnabled = computed(() => settings.globalSettings.search_enabled);
 
 function label(m: ModelCapability) {
@@ -106,7 +104,8 @@ function confirmCheck(m: ModelCapability) {
   search.value = searchEnabled.value && !(props.isDsh && m.source === 'custom');
 }
 async function check(m: ModelCapability) {
-  if (busy.value || !m.available || (!props.isDsh && !(read.value || search.value))) return;
+  if (props.paused || busy.value || !m.available || (!props.isDsh && !(read.value || search.value)))
+    return;
   checking.value = true;
   status.value = '正在使用公开样例验证，请稍候…';
   try {
@@ -143,8 +142,9 @@ async function check(m: ModelCapability) {
       v-if="!models.length"
       class="space-y-2 rounded-lg border border-[var(--border-default)] p-3"
     >
-      <p>暂无可用模型。请先选择程序并启用连接。</p>
-      <Button v-if="local" size="sm" variant="subtle" @click="emit('connect')"
+      <p v-if="paused">系统沙箱不可用，远端无法检测程序或验证模型。</p>
+      <p v-else>暂无可用模型。请先选择程序并启用连接。</p>
+      <Button size="sm" variant="subtle" @click="emit('connect')"
         >前往连接 <ArrowUp :size="13"
       /></Button>
     </div>
@@ -168,7 +168,7 @@ async function check(m: ModelCapability) {
             </span>
           </p>
           <Button
-            v-if="local && prefs.model"
+            v-if="prefs.model"
             variant="ghost"
             size="xs"
             :disabled="busy"
@@ -176,7 +176,8 @@ async function check(m: ModelCapability) {
             >清空默认</Button
           >
         </div>
-        <p v-if="local">
+        <p v-if="paused">远端调用已暂停。仍可调整模型的显示范围和默认选择。</p>
+        <p v-else>
           文字问答可直接使用。附件与搜索按连接、模型和程序分别验证。{{
             !reader ? '附件解析不可用，请检查安全设置。' : ''
           }}{{ !searchEnabled ? '全局联网搜索已关闭。' : '' }}
@@ -238,11 +239,13 @@ async function check(m: ModelCapability) {
                   </span>
                 </span>
               </label>
-              <div v-if="local" class="flex flex-wrap gap-1.5">
+              <div class="flex flex-wrap gap-1.5">
                 <Button
                   size="xs"
                   variant="ghost"
-                  :disabled="busy || !m.available || (!isDsh && !(reader || searchEnabled))"
+                  :disabled="
+                    paused || busy || !m.available || (!isDsh && !(reader || searchEnabled))
+                  "
                   @click="confirmCheck(m)"
                   >{{ isDsh ? '验证模型' : '验证工具' }}</Button
                 >
@@ -282,7 +285,10 @@ async function check(m: ModelCapability) {
               >
               <Button size="xs" variant="ghost" :disabled="busy" @click="edit = ''">取消</Button>
             </div>
-            <div v-if="verify === m.id" class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-2.5">
+            <div
+              v-if="!paused && verify === m.id"
+              class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-2.5"
+            >
               <p>
                 {{
                   isDsh && !read && !search

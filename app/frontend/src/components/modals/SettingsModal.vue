@@ -872,8 +872,8 @@ async function handleConfirmRestore() {
 
           <Alert variant="warning" class="text-xs">
             <span>
-              局域网访问{{ settingsStore.globalSettings.lan_access_enabled ? '已开启' : '已关闭' }}。开启且系统沙箱可用时，其他设备可免密码调用所有已启用的 Antigravity 和 DeepSeek Harness 连接，包括后续新增的连接和自定义服务，可能消耗账号额度或产生 API 费用。<br />
-              局域网访问与当前工作区共享同一单用户数据且免密码访问，同一局域网设备可查看与操作所有对话树。Codex 登录与退出、OpenCode、Antigravity 和 DeepSeek Harness 连接管理仅限本机。OpenCode 每条连接还需单独允许局域网使用，包括免费模型。关闭后前端页面端口仍保留监听，但所有数据接口与实时同步均不可用。
+              局域网访问{{ settingsStore.globalSettings.lan_access_enabled ? '已开启' : '已关闭' }}。开启后，所有能访问工作台的设备都可免密码操作对话树，管理 Antigravity 和 DeepSeek Harness 的程序、账号、密钥和模型。请只向可信设备开放，公网入口请配置访问认证。<br />
+              系统沙箱可用时，远端可调用这两项服务的所有已启用连接，包括后续新增的连接和自定义服务，可能消耗账号额度或产生 API 费用。Codex 登录与退出、OpenCode 连接管理仅限本机。OpenCode 每条连接还需单独允许局域网使用，包括免费模型。关闭后前端页面端口仍保留监听，但所有远端数据接口与实时同步均不可用。
             </span>
           </Alert>
 

@@ -107,7 +107,7 @@
 | 位置 | 后续工作 |
 | --- | --- |
 | [AgentProvider](../../app/backend/src/providers.py)、[应用注册](../../app/backend/src/api.py)、[相邻适配器](../../app/backend/src/antigravity_cli/) | 新增 `dsh` 适配器，拆分程序探测、连接、受控启动、ACP、扩展和版本管理。按现有调度规则接入能力、用量、审批和独立队列。未启用时不启动问答进程 |
-| [设置接口](../系统设计/接口设计.md#deepseek-harness-扩展)、[存储](../系统设计/数据库设计.md#deepseek-harness-连接与模型) | 在 `/api/v1/connection/dsh` 下提供仅本机管理的状态、探测、选用、连接、验证、安装进度及取消操作。持久化稳定连接 ID 和模型偏好。凭据与程序路径留在本机私有目录，排除在备份、导出、诊断及 Git 之外 |
+| [设置接口](../系统设计/接口设计.md#deepseek-harness-扩展)、[存储](../系统设计/数据库设计.md#deepseek-harness-连接与模型) | 在 `/api/v1/connection/dsh` 下按[工作台权限](../系统设计/接口设计.md#antigravity-与-deepseek-harness-管理权限)提供状态、探测、选用、连接、验证、安装进度及取消操作。持久化稳定连接 ID 和模型偏好。凭据与程序路径留在本机私有目录，排除在备份、导出、诊断及 Git 之外 |
 | [命令](../../app/backend/src/commands.py)、[模型规则](../../app/backend/src/model_settings.py)、[会话](../系统设计/专题设计/Harness接入与会话管理.md#复用与失效) | 核对执行方硬编码分支、模型标识长度、凭据轮换、重生成与按需压缩。账号、权限、版本或沙箱变化后使旧会话和能力验证失效。检查数据库与前端枚举后再决定是否迁移 |
 | [设置弹窗](../../app/frontend/src/components/modals/SettingsModal.vue)、[设置状态](../../app/frontend/src/stores/settings.ts)、[输入框](../../app/frontend/src/components/workspace/Composer.vue) | 新增连接及模型页、配置入口、费用与工具状态、错误修复路径。同步请求类型、模拟服务、标题、摘要、用量和安全页 |
 | [下载与审核](../../app/backend/src/harness_versions/)、[平台策略](../../app/backend/src/sandbox/policy.py) | 分别验证已安装程序、桌面内置命令、托管包与扩展。增加镜像一致性、版本排序、回退与原有清单兼容测试。平台、程序和工具证据不得互相代替 |

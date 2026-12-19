@@ -1,4 +1,4 @@
-"""Host-only Antigravity management. No pass-through commands, endpoints or raw secrets."""
+"""Workspace Antigravity management. No pass-through commands, endpoints or raw secrets."""
 
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import Field, SecretStr, ValidationError
 
 from codex_programs.models import Cancel, Candidate, Line
-from contracts import Contract
-from db import Fault, require
+from contracts import Contract, ModelCapability
+from db import Fault, remote_request, require
 from harness_versions import tasks
 from harness_versions.models import Snapshot
 
@@ -87,21 +87,27 @@ class State(Contract):
     connections: list[Info]
     lan_enabled: bool
     lan_paused: bool
+    paused_models: list[ModelCapability] | None
     login: LoginState
     versions: Snapshot
 
 
-def register(router, jobs, service: AntigravityProvider, is_local):
+def register(router, jobs, service: AntigravityProvider, can_manage):
     s = service
     login = Login(s)
     page = Versions(jobs, s, login)
-    tasks.register(router, page, HARNESS, is_local)
+    tasks.register(router, page, HARNESS, can_manage)
 
-    def local(request: Request):
-        require(is_local(request), "PERMISSION_DENIED", 403)
+    def authorize(request: Request):
+        require(can_manage(request), "PERMISSION_DENIED", 403)
         require(not request.query_params, "VALIDATION_ERROR", 422)
 
-    routes = APIRouter(prefix="/connection/antigravity", dependencies=[Depends(local)])
+    routes = APIRouter(
+        prefix="/connection/antigravity", dependencies=[Depends(authorize)]
+    )
+
+    def remote_paused():
+        return remote_request.get() and not s.target.lan_allowed
 
     def state():
         snapshot = page.snapshot()
@@ -119,6 +125,12 @@ def register(router, jobs, service: AntigravityProvider, is_local):
                 current.source = "cache"
         return {
             "platform": s.target.owner.platform,
+            # The remote picker excludes these models. Settings may still edit preferences.
+            "paused_models": [
+                ModelCapability.model_validate(m) for m in s.models.values()
+            ]
+            if remote_paused()
+            else None,
             "reader_ready": bool(s.broker and s.broker.ready),
             "private_login": s.target.owner.platform in ("linux", "wsl2"),
             "program": program.public() if program else None,
@@ -217,7 +229,7 @@ def register(router, jobs, service: AntigravityProvider, is_local):
                 )
         c = Connection(profile)
         await s.inspect(c)
-        if c.error and (old or c.error in (AUTH, CHANGED)):
+        if c.error and (old or c.error in (AUTH, CHANGED, "PERMISSION_DENIED")):
             raise Fault(c.error, 409)
         async with jobs.gate:
             s.selected()
@@ -236,6 +248,7 @@ def register(router, jobs, service: AntigravityProvider, is_local):
     async def status():
         if (
             not s.scanned
+            and not remote_paused()
             and s.error == MISSING
             and not page.running
             and not s.operation.locked()
@@ -246,6 +259,8 @@ def register(router, jobs, service: AntigravityProvider, is_local):
 
     @routes.post("/check", response_model=State)
     async def check():
+        # A denied probe must not invalidate the host's current program.
+        require(not remote_paused(), "PERMISSION_DENIED", 403)
         async with operation():
             await s.scan()
             await s.reload()
@@ -379,6 +394,7 @@ def register(router, jobs, service: AntigravityProvider, is_local):
                 s.selected()
                 c = Connection(profile)
                 await s.inspect(c)
+                require(c.error != "PERMISSION_DENIED", "PERMISSION_DENIED", 403)
             else:
                 c = old
             async with jobs.gate:

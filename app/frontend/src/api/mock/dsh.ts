@@ -34,6 +34,7 @@ export class MockDsh {
     error: null,
     lan_enabled: true,
     lan_paused: false,
+    paused_models: null,
     connections: [],
     login: idle(),
     versions: {

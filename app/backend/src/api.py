@@ -562,6 +562,11 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             else is_local_origin_request(request)
         )
 
+    def workspace_management(request: Request) -> bool:
+        # Middleware already checked the session, access switch, Host and Origin.
+        # Browsers may omit Origin on reads, but never accept an originless write.
+        return request.method == "GET" or request.headers.get("origin") is not None
+
     security_page = sandbox_routes.register(
         router, sandbox, broker, provider, local_management
     )
@@ -578,14 +583,14 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     if isinstance(agy, AntigravityProvider):
         agy.lan_allowed = lambda: lan_access_enabled
         agy.on_capabilities = capabilities_changed
-        agy_page = antigravity_routes.register(router, jobs, agy, local_management)
+        agy_page = antigravity_routes.register(router, jobs, agy, workspace_management)
         app.state.antigravity_versions = agy_page
 
     dsh_page = None
     if isinstance(dsh, DshProvider):
         dsh.lan_allowed = lambda: lan_access_enabled
         dsh.on_capabilities = capabilities_changed
-        dsh_page = dsh_routes.register(router, jobs, dsh, local_management)
+        dsh_page = dsh_routes.register(router, jobs, dsh, workspace_management)
         app.state.dsh_versions = dsh_page
 
     def remote_usage(snapshot):
@@ -1010,12 +1015,11 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         require(
             not set(PROGRAM_PATHS).intersection(patch_data), "PERMISSION_DENIED", 403
         )
-        if "lan_access_enabled" in patch_data or {
-            "opencode",
-            "antigravity",
-            "dsh",
-        }.intersection(patch_data.get("harness_preferences", {})):
+        harnesses = patch_data.get("harness_preferences", {})
+        if "lan_access_enabled" in patch_data or "opencode" in harnesses:
             require(is_local_origin_request(request), "PERMISSION_DENIED", 403)
+        if "antigravity" in harnesses or "dsh" in harnesses:
+            require(workspace_management(request), "PERMISSION_DENIED", 403)
 
         def update(d):
             model_settings.update_models(jobs, preferences(d), patch_data)

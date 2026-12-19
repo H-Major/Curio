@@ -29,7 +29,11 @@ import {
   hasMissingAttachmentInMaterials,
 } from '@/lib/attachmentHelpers';
 import { GO_WARNING } from '@/lib/opencode';
-import { localClient, openConnectionKey } from '@/composables/useConnectionSettings';
+import {
+  localClient,
+  openConnectionKey,
+  supportsRemoteManagement,
+} from '@/composables/useConnectionSettings';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import ModelEffortPicker from './ModelEffortPicker.vue';
@@ -760,10 +764,8 @@ defineExpose({
         data-testid="harness-setup"
         class="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-secondary)] shadow-[var(--shadow-popover)]"
       >
-        <span v-if="!local"
-          >请在运行 CurioTree 的电脑上配置{{
-            repairTarget ? ' ' + harnessLabel(repairTarget) : '问答服务'
-          }}。</span
+        <span v-if="repairTarget && !local && !supportsRemoteManagement(repairTarget)"
+          >请在运行 CurioTree 的电脑上配置 {{ harnessLabel(repairTarget) }}。</span
         >
         <template v-else-if="repairTarget">
           <span>当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。</span>
@@ -774,10 +776,10 @@ defineExpose({
         <template v-else>
           <span>配置一个问答服务即可发送，草稿会保留。</span>
           <div class="flex flex-wrap gap-2">
-            <Button variant="subtle" size="xs" @click="openConnection?.('codex')"
+            <Button v-if="local" variant="subtle" size="xs" @click="openConnection?.('codex')"
               >配置 Codex</Button
             >
-            <Button variant="subtle" size="xs" @click="openConnection?.('opencode')"
+            <Button v-if="local" variant="subtle" size="xs" @click="openConnection?.('opencode')"
               >配置 OpenCode</Button
             >
             <Button variant="subtle" size="xs" @click="openConnection?.('antigravity')"

@@ -25,7 +25,8 @@ const installing = computed(() => {
 const pending = computed(() => ['pending', 'ready'].includes(state.value?.login.state || ''));
 const busy = computed(() => !!action.value || settings.isSavingSettings);
 const ready = computed(() => !!state.value?.program && !state.value.error);
-const models = computed(() => settings.harness('dsh')?.models ?? []);
+const available = computed(() => settings.harness('dsh')?.models ?? []);
+const paused = computed(() => !!state.value?.paused_models && !available.value.length);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let revision = 0;
 
@@ -37,7 +38,7 @@ function schedule() {
 }
 
 async function run(cmd: DshCommand, quiet = false) {
-  if (!local || !active.value || action.value) return false;
+  if (!active.value || action.value) return false;
   const ticket = ++revision;
   const initial = !state.value;
   const started = installing.value;
@@ -89,19 +90,15 @@ onBeforeUnmount(leave);
     <HarnessSection name="connection">
       <template #actions>
         <Button
-          v-if="local"
           variant="outline"
           size="xs"
-          :disabled="busy || installing || pending"
+          :disabled="busy || installing || pending || paused"
           @click="run({ action: 'check' })"
         >
           <RefreshCw :size="13" :class="{ 'animate-spin': action === 'check' }" />重新检测
         </Button>
       </template>
-      <p v-if="!local">
-        请在运行 CurioTree 的电脑上管理 DeepSeek
-        Harness。局域网设备可使用已启用、且受系统沙箱保护的连接，可能消耗账号额度或产生费用。
-      </p>
+      <p v-if="!local">此处的「本机」指运行 CurioTree 的电脑，程序路径和导入的配置都来自该电脑。</p>
       <p v-if="error && !state?.program" role="alert" class="text-[var(--status-danger)]">
         {{ error }}
       </p>
@@ -134,11 +131,11 @@ onBeforeUnmount(leave);
         </p>
       </template>
     </HarnessSection>
-    <HarnessSection v-if="state || !local" name="models" :waiting="action === 'status'">
+    <HarnessSection v-if="state" name="models" :waiting="action === 'status'">
       <ModelCatalog
         is-dsh
-        :models="models"
-        :local="local"
+        :models="paused ? (state.paused_models ?? []) : available"
+        :paused="paused"
         :reader="!!state?.reader_ready"
         :busy="busy || installing || pending"
         @connect="emit('navigate', 'connection')"

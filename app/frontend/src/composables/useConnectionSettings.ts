@@ -10,6 +10,10 @@ export function localClient() {
   );
 }
 
+export function supportsRemoteManagement(harness: ConnectionPage) {
+  return harness === 'antigravity' || harness === 'dsh';
+}
+
 export type HarnessSectionName = 'connection' | 'providers' | 'models';
 export const harnessSectionKey: InjectionKey<Ref<HarnessSectionName | undefined>> =
   Symbol('harness-section');

@@ -131,6 +131,60 @@ def test_public_http_has_remote_permissions_and_exact_origin(tmp_path):
         assert client.get(PATH).status_code == 200
 
 
+@pytest.mark.parametrize("harness", ["antigravity", "dsh"])
+def test_workspace_harness_management_requires_session_and_write_origin(
+    tmp_path, harness
+):
+    base = f"/api/v1/connection/{harness}"
+    source = {"download_source": "official"}
+    pref = {"model": None, "effort": None, "hidden_models": []}
+    patch = {"harness_preferences": {harness: pref}}
+    with browser(tmp_path) as client:
+        client.get(SETTINGS).raise_for_status()
+        update(client, [], [DOMAIN]).raise_for_status()
+        for host, origin in [(LOCAL, LAN), (PUBLIC, PUBLIC)]:
+            remote = TestClient(
+                client.app, base_url=host, headers={"x-curio-remote": "1"}
+            )
+            assert remote.get(base).status_code == 403
+            remote.get(SETTINGS).raise_for_status()
+            assert remote.get(base).headers["Cache-Control"] == "no-store"
+            remote.get(base + "/versions").raise_for_status()
+            for path, data in [(base + "/download-source", source), (SETTINGS, patch)]:
+                assert remote.patch(path, json=data).status_code == 403
+                assert (
+                    remote.patch(
+                        path, json=data, headers={"origin": "null"}
+                    ).status_code
+                    == 403
+                )
+            for path in (
+                "/install",
+                "/login/start",
+                "/versions/update",
+                "/models/verify",
+            ):
+                assert remote.post(base + path, json={}).status_code == 403
+            remote.headers["origin"] = origin
+            remote.patch(base + "/download-source", json=source).raise_for_status()
+            remote.patch(SETTINGS, json=patch).raise_for_status()
+            mixed = {"harness_preferences": {harness: pref, "opencode": pref}}
+            assert remote.patch(SETTINGS, json=mixed).status_code == 403
+            assert (
+                remote.patch(
+                    SETTINGS, json={**patch, "lan_access_enabled": False}
+                ).status_code
+                == 403
+            )
+            assert remote.get("/api/v1/connection/opencode/versions").status_code == 403
+            assert remote.get("/api/v1/security/sandbox").status_code == 403
+        update(client, [DOMAIN], []).raise_for_status()
+        assert remote.get(base).status_code == 403
+        client.patch(SETTINGS, json={"lan_access_enabled": False}).raise_for_status()
+        assert client.get(base, headers={"x-curio-remote": "1"}).status_code == 403
+        client.get(base).raise_for_status()
+
+
 def test_revocation_only_closes_removed_hosts(tmp_path):
     with browser(tmp_path) as client:
         client.get(SETTINGS).raise_for_status()

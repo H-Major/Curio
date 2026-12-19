@@ -78,6 +78,14 @@ def opencode_defaults(service, defaults, previous):
     )
 
 
+def preference_model(service, model):
+    """Validate a saved choice without authorizing a model call on this device."""
+    service.selected()
+    item = service.models.get(model)
+    require(item and item["available"], "MODEL_UNAVAILABLE", 503)
+    return item
+
+
 def update_models(jobs, current, patch):
     primary = jobs.provider
     if "hidden_models" in patch:
@@ -98,7 +106,7 @@ def update_models(jobs, current, patch):
                     )
                 )
                 for item in set(hidden) - set(previous.get("hidden_models", [])):
-                    service.resolve(item)
+                    preference_model(service, item)
                 value["hidden_models"] = hidden
                 if value["model"] is None:
                     require(value["effort"] is None, "UNSUPPORTED_EFFORT", 422)
@@ -106,7 +114,13 @@ def update_models(jobs, current, patch):
                     previous.get("model"),
                     previous.get("effort"),
                 ):
-                    service.validate(value["model"], value["effort"])
+                    model = preference_model(service, value["model"])
+                    require(
+                        value["effort"]
+                        in ([e["value"] for e in model["efforts"]] or [None]),
+                        "UNSUPPORTED_EFFORT",
+                        422,
+                    )
                 require(value["model"] not in hidden, "MODEL_VISIBILITY_CONFLICT", 422)
                 continue
             service.validate(value["model"], value["effort"])

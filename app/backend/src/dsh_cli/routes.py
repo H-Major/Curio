@@ -1,4 +1,4 @@
-"""Local administrative API. Public snapshots are explicitly projected."""
+"""Workspace administrative API. Public snapshots are explicitly projected."""
 
 import asyncio
 import time
@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import Field, SecretStr
 
 from codex_programs.models import Cancel, Line
-from contracts import Contract
-from db import Fault, require
+from contracts import Contract, ModelCapability
+from db import Fault, remote_request, require
 from harness_versions import tasks
 from private_files import write_private
 
@@ -63,18 +63,18 @@ class Finish(Contract):
     login_id: ID
 
 
-def register(router, jobs, s: DshProvider, is_local):
+def register(router, jobs, s: DshProvider, can_manage):
     login = Login(s)
     page = Versions(jobs, s, login)
-    tasks.register(router, page, HARNESS, is_local)
+    tasks.register(router, page, HARNESS, can_manage)
     previews = {}
 
-    def local(request: Request, response: Response):
-        require(is_local(request), "PERMISSION_DENIED", 403)
+    def authorize(request: Request, response: Response):
+        require(can_manage(request), "PERMISSION_DENIED", 403)
         require(not request.query_params, "VALIDATION_ERROR", 422)
         response.headers["Cache-Control"] = "no-store"
 
-    routes = APIRouter(prefix="/connection/dsh", dependencies=[Depends(local)])
+    routes = APIRouter(prefix="/connection/dsh", dependencies=[Depends(authorize)])
 
     def info(c):
         p = c.profile
@@ -99,11 +99,20 @@ def register(router, jobs, s: DshProvider, is_local):
             "balance": c.balance,
         }
 
+    def remote_paused():
+        return remote_request.get() and not s.target.lan_allowed
+
     def state():
         program = s.program if s.program and s.program.current else None
         version = page.snapshot()
         return {
             "platform": s.target.owner.platform,
+            # The remote picker excludes these models. Settings may still edit preferences.
+            "paused_models": [
+                ModelCapability.model_validate(m) for m in s.models.values()
+            ]
+            if remote_paused()
+            else None,
             "program": program.public() if program else None,
             "candidates": [
                 x.public()
@@ -261,6 +270,7 @@ def register(router, jobs, s: DshProvider, is_local):
     async def status():
         if (
             not s.scanned
+            and not remote_paused()
             and not s.program
             and not login.pending
             and not page.running
@@ -273,6 +283,8 @@ def register(router, jobs, s: DshProvider, is_local):
 
     @routes.post("/check")
     async def check():
+        # A denied probe must not invalidate the host's current program.
+        require(not remote_paused(), "PERMISSION_DENIED", 403)
         async with operation():
             require(not jobs.busy(HARNESS), BUSY)
             await s.scan()

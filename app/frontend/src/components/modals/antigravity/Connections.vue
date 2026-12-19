@@ -127,12 +127,12 @@ onBeforeUnmount(reset);
       <span class="font-medium text-[var(--text-primary)]"
         >局域网访问{{ state.lan_enabled ? '已开启' : '已关闭' }}。</span
       >
-      开启且系统沙箱可用时，局域网设备无需密码即可使用所有已启用的连接。新启用的连接也会立即共享，可能消耗
+      开启后，能访问工作台的设备都可免密码管理程序、连接和模型。系统沙箱可用时，远端可使用所有已启用的连接，包括新增连接，可能消耗
       Google 账号额度或产生 Gemini API 费用。
       <span
         v-if="state.lan_enabled && state.lan_paused && ready"
         class="text-[var(--status-warning)]"
-        >当前系统沙箱不可用或已关闭，局域网调用已暂停。</span
+        >当前系统沙箱不可用或已关闭，远端调用已暂停。</span
       >
     </div>
     <p v-if="!ready && !state.connections.length">先选择或安装程序，再添加账号。</p>
@@ -257,7 +257,7 @@ onBeforeUnmount(reset);
         </div>
         <template v-if="mode === 'key'">
           <p class="text-[var(--status-warning)]">
-            按 Gemini API 单独计费。Key 仅保存在这台电脑上，保存后不再显示。
+            按 Gemini API 单独计费。Key 仅保存在运行 CurioTree 的电脑上，保存后不再显示。
           </p>
           <input
             ref="secret"

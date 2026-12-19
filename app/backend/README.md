@@ -80,6 +80,8 @@ uv run --frozen python -m pytest -q tests/test_opencode_desktop.py tests/test_op
 
 ## 接入 Antigravity
 
+Antigravity 和 DeepSeek Harness 允许所有工作台设备管理连接、程序、版本和模型。接口复用会话及来源校验，写入要求有效 Origin。远端 CLI 调用仍要求系统沙箱。权限详见[接口设计](../../docs/系统设计/接口设计.md#antigravity-与-deepseek-harness-管理权限)，回归运行 `uv run pytest -q tests/test_antigravity.py tests/test_dsh.py tests/test_public_domains.py`。
+
 [后端适配器](src/antigravity_cli/)通过 `agy acp` 启动独立会话。WSL 只使用当前发行版的 Linux CLI。普通启动不会安装程序，选择已有程序或一键安装后再授权。每条连接在本机按身份隔离，程序与账号偏好保存在数据目录的 `antigravity-home/`，禁止将该目录加入导出、备份或 Git。详见[接口](../../docs/系统设计/接口设计.md#antigravity-扩展)。
 
 ```bash

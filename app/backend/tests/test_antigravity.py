@@ -345,25 +345,20 @@ def test_only_antigravity_first_turn_switch_restart_and_replace(
         )
 
 
-def test_management_local_and_lan_all_enabled(tmp_path, machine):
+def test_remote_management_and_lan_all_enabled(tmp_path, machine):
     with Browser(tmp_path) as ui:
+        ui.http.headers.update(REMOTE)
         pick(ui)
-        for method, suffix in [
-            ("GET", ""),
-            ("PATCH", "/program"),
-            ("POST", "/check"),
-            ("POST", "/install"),
-            ("POST", "/login/preview"),
-            ("POST", "/login/reuse"),
-            ("POST", "/connections"),
-            ("DELETE", "/login"),
-            ("POST", "/models/verify"),
-            ("GET", "/versions"),
-        ]:
-            r = ui.http.request(method, BASE + suffix, headers=REMOTE, json={})
-            assert r.status_code == 403, (method, suffix, r.text)
+        ui.post(BASE + "/check", {}, 200)
         google(ui)
         api_key(ui)
+        assert KEY not in str(ui.get(BASE))
+        pref(ui, models(ui)[0]).raise_for_status()
+        assert not machine.prompts
+        del ui.http.headers["X-Curio-Remote"]
+        assert (
+            ui.get("settings")["harness_preferences"][H]["model"] == models(ui)[0]["id"]
+        )
         assert len(models(ui, True)) == 16
         a, k = models(ui, True)[::8]
         b = ui.root()
@@ -374,10 +369,20 @@ def test_management_local_and_lan_all_enabled(tmp_path, machine):
         api_key(ui, "new-key-test")
         assert len(models(ui, True)) == 24
         ui.http.patch(
-            BASE + "/connections/" + a["connection_id"], json={"enabled": False}
+            BASE + "/connections/" + a["connection_id"],
+            json={"enabled": False},
+            headers=REMOTE,
         ).raise_for_status()
         assert len(models(ui, True)) == 16
         ui.http.patch("security/sandbox", json={"mode": "off"}).raise_for_status()
+        assert not models(ui, True)
+        paused = ui.http.get(BASE, headers=REMOTE).raise_for_status().json()
+        assert paused["lan_paused"] and paused["paused_models"][0]["id"] == k["id"]
+        assert KEY not in str(paused)
+        assert ui.http.post(BASE + "/check", headers=REMOTE).status_code == 403
+        ui.http.patch(
+            "settings", headers=REMOTE, json={"harness_preferences": {H: combo(k)}}
+        ).raise_for_status()
         assert not models(ui, True)
         assert send(ui, b, k, True).status_code == 403
         wait(ui, send(ui, b, k))

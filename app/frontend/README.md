@@ -69,11 +69,11 @@ curl --noproxy '*' --http1.1 -sS --max-time 15 -w '%{http_code} new=%{num_connec
 
 ## Antigravity 设置
 
-[独立面板](src/components/modals/antigravity/AntigravitySettings.vue)同页展示连接和模型两个分区。程序、登录候选及连接管理只请求[本机接口](src/types/antigravity.ts)。提交或离开表单会清空密钥。切换模型时保留服务端给出的连接标识，各选择器统一读取 `settings.modelsFor('antigravity')`。在模型区验证工具前须确认会发一次样例。Mock 只供测试，勿输入真实凭据。见[组件测试](tests/components/antigravity.test.ts)。
+[独立面板](src/components/modals/antigravity/AntigravitySettings.vue)同页展示连接和模型两个分区。[程序与连接](src/types/antigravity.ts)和 [DeepSeek Harness](src/types/dsh.ts) 均可从任意工作台设备管理。服务电脑负责程序检测和配置导入。远端沙箱暂停时，`paused_models` 仅用于模型偏好，不加入问答能力。见[远端组件测试](tests/components/remoteHarnessManagement.test.ts)。提交或离开表单会清空密钥。切换模型时保留服务端给出的连接标识，各选择器统一读取 `settings.modelsFor('antigravity')`。在模型区验证工具前须确认会发一次样例。Mock 只供测试，勿输入真实凭据。见[组件测试](tests/components/antigravity.test.ts)。
 
 ## 程序版本
 
-四个内置 Harness 的连接区共用[版本区](src/components/modals/ProgramVersions.vue)和[任务类型](src/types/versions.ts)。本机打开对应 Harness 页时通知后端检查版本，轮询仅取状态。首次安装失败可按后端返回的原因和尝试记录展示备用版。更新和恢复仅提交当前按钮绑定的操作标识。外部 Codex 配合应用内安装的 ACP 时，在高级设置管理组件。见[组件测试](tests/components/programVersions.test.ts)。
+四个内置 Harness 的连接区共用[版本区](src/components/modals/ProgramVersions.vue)和[任务类型](src/types/versions.ts)。打开有管理权限的 Harness 页时通知后端检查版本，轮询仅取状态。首次安装失败可按后端返回的原因和尝试记录展示备用版。更新和恢复仅提交当前按钮绑定的操作标识。外部 Codex 配合应用内安装的 ACP 时，在高级设置管理组件。见[组件测试](tests/components/programVersions.test.ts)。
 
 ## 安全设置
 

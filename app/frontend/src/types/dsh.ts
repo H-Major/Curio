@@ -1,3 +1,4 @@
+import type { ModelCapability } from './api';
 import type { DownloadSource, VersionSnapshot } from './versions';
 
 export type Protocol = 'openai_chat' | 'anthropic_messages';
@@ -50,6 +51,7 @@ export interface DshState {
   error: string | null;
   lan_enabled: boolean;
   lan_paused: boolean;
+  paused_models: ModelCapability[] | null;
   login: {
     state: 'pending' | 'ready' | 'failed' | 'expired' | 'idle';
     login_id: string | null;

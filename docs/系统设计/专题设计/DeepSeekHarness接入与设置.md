@@ -6,7 +6,7 @@ V1.0 · 2026-12-18 · AC-21e 开发版已接入 · [用户流程与验收](../..
 
 ## 1. 程序和进程
 
-[dsh_cli](../../../app/backend/src/dsh_cli/)，在 [api.py](../../../app/backend/src/api.py) 按 `dsh` 注册独立 [AgentProvider](../../../app/backend/src/providers.py)、管理路由、队列、会话池和关闭钩子。参考 [Antigravity](../../../app/backend/src/antigravity_cli/) 的生命周期和本机访问控制。普通启动不下载、不打开浏览器、不运行个人配置。无可用程序时仅禁用本适配器的执行，设置和已有历史仍可访问。
+[dsh_cli](../../../app/backend/src/dsh_cli/)，在 [api.py](../../../app/backend/src/api.py) 按 `dsh` 注册独立 [AgentProvider](../../../app/backend/src/providers.py)、管理路由、队列、会话池和关闭钩子。参考 [Antigravity](../../../app/backend/src/antigravity_cli/) 的生命周期和[跨设备管理权限](../接口设计.md#antigravity-与-deepseek-harness-管理权限)。普通启动不下载、不打开浏览器、不运行个人配置。无可用程序时仅禁用本适配器的执行，设置和已有历史仍可访问。
 
 | 环节 | 做法 | 失败行为 |
 | --- | --- | --- |
@@ -21,13 +21,13 @@ V1.0 · 2026-12-18 · AC-21e 开发版已接入 · [用户流程与验收](../..
 
 ### 官方登录与手填 Key
 
-1. 本机发起独立登录后，由专用进程加载[官方账号服务](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/account/deepseek-account/src/index.ts)及[回调服务](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/host/webserver/README.zh.md)。以本机回环临时地址调用 `startSignIn`，仅在本次授权期间接收 `/oauth/callback`。保留官方 state、PKCE、来源、路径与有效期校验。禁止启动对外的个人 Web 服务、代理管理页面或开放其它 RPC。
-2. 浏览器完成官方授权后，由账号服务调用 `getProfile` 核实稳定用户 ID。本机显示脱敏身份，确认后才移动到独立授权目录。取消、超时、应用退出时关闭监听并回收临时授权。WSL2 需测试 Windows 浏览器回调。无法安全回调时明确说明，保留复用和手填入口。
+1. 在当前设备发起独立登录后，由专用进程加载[官方账号服务](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/account/deepseek-account/src/index.ts)及[回调服务](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/host/webserver/README.zh.md)。以本机回环临时地址调用 `startSignIn`，仅在本次授权期间接收 `/oauth/callback`。保留官方 state、PKCE、来源、路径与有效期校验。禁止启动对外的个人 Web 服务、代理管理页面或开放其它 RPC。
+2. 浏览器完成官方授权后，由账号服务调用 `getProfile` 核实稳定用户 ID。当前设置页显示脱敏身份，确认后才移动到独立授权目录。取消、超时、应用退出时关闭监听并回收临时授权。WSL2 需测试 Windows 浏览器回调。无法安全回调时明确说明，保留复用和手填入口。
 3. 手填官方 Key 只进入[官方 Key 路由](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-deepseek-api-key/README.zh.md)。官方账号只进入[账号路由](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-deepseek-account/README.zh.md)。固定各自官方服务，关闭其他路由和自动回退。授权检查只能使用相应身份，不能因账户有余额推定任意模型可用。
 
 ### 从本机导入
 
-本机点击后按后端当前用户的 `DSH_HOME` 或 `~/.dsh` 查找。只接受已知目录内的常规文件，不跟随越界链接。限制文件大小、条目数和嵌套深度，静态解析 YAML 数据，拒绝重复键、自定义标签、别名展开、插值、动态 include 及需执行代码的内容。禁止载入用户插件、执行配置或扫描整机环境变量、钥匙串、浏览器与项目文件。
+用户点击「从本机导入」后按后端当前用户的 `DSH_HOME` 或 `~/.dsh` 查找。只接受已知目录内的常规文件，不跟随越界链接。限制文件大小、条目数和嵌套深度，静态解析 YAML 数据，拒绝重复键、自定义标签、别名展开、插值、动态 include 及需执行代码的内容。禁止载入用户插件、执行配置或扫描整机环境变量、钥匙串、浏览器与项目文件。
 
 | 支持的输入 | 识别和确认 |
 | --- | --- |
@@ -57,7 +57,7 @@ V1.0 · 2026-12-18 · AC-21e 开发版已接入 · [用户流程与验收](../..
 | 已知授权被拒、来源变化或身份不符 | 明确失效为 `unauthenticated`，无法复核为 `unknown`。显示「需要重新确认」 | 否。失效状态优先于缓存和旧验证结果，不能改用其他连接 |
 
 `harnesses[]` 的总体连接状态以是否有可执行选项为准。存在已验证凭据的可用连接时才可标总体已认证，只有免 Key 或待验证选项时保持未知。任何一条已认证都不能替其他连接通过检查。明确限额、限流、网络失败与认证失败分别提示，不删除有效身份。
-- **模型设置。** 从实际 `configOptions` 获取模型及 `reasoning_effort` 的原生选项。固定档用 null。后端按选项 ID 解析连接，核对模型和档位。用 `usage_update` 更新会话窗口，未知上限按现有预算保护处理。模型或余额缺数据时显示未知，禁止虚构五小时、每周和每月额度。账号余额仅在本机管理状态展示。
+- **模型设置。** 从实际 `configOptions` 获取模型及 `reasoning_effort` 的原生选项。固定档用 null。后端按选项 ID 解析连接，核对模型和档位。用 `usage_update` 更新会话窗口，未知上限按现有预算保护处理。模型或余额缺数据时显示未知，禁止虚构五小时、每周和每月额度。账号余额仅在连接管理状态展示。
 - **执行冻结。** 在 [commands.py](../../../app/backend/src/commands.py) 和 [model_settings.py](../../../app/backend/src/model_settings.py) 核对新建、续问、子分支、重生成、原样重试、标题和摘要。受理与出队两次检查实际来源、冻结身份、权限、工具和运行方式。不得让仅修改别名改变任务去向。节点绑定的是 `dsh`，同一节点改选连接或模型按复用条件重建。
 - **复用条件。** 在[既有条件](Harness接入与会话管理.md#复用与失效)上增加程序和扩展指纹、授权代次、连接、目标路由、原生模型、工具集合和实际隔离方式。改档时同一会话可在写入并读回一致后继续。标题、分支摘要和重建压缩独立禁用工具，沿用[按需压缩](../../产品设计/分支上下文按需压缩需求分析.md)。局域网来源跟随任务传给每个后台调用，不得被替换成本机来源。
 

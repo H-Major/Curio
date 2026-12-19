@@ -122,6 +122,26 @@ describe('Codex 本机复用和按需安装', () => {
     );
   });
 
+  it('远端空白会话仅提供可在工作台管理的两个连接入口', async () => {
+    vi.spyOn(navigation, 'localClient').mockReturnValue(false);
+    const trees = useTreeStore();
+    await trees.fetchTrees();
+    const session = await trees.openSession('default', 'codex');
+    const id = session.root_branch.id;
+    await useBranchStore().loadBranch(id);
+    const open = vi.fn();
+    view = mount(Composer, {
+      props: { branchId: id },
+      global: { provide: { [navigation.openConnectionKey as symbol]: open } },
+    });
+    const setup = view.get('[data-testid="harness-setup"]');
+    expect(setup.text()).not.toContain('Codex');
+    expect(setup.text()).not.toContain('OpenCode');
+    await action('配置 Antigravity').trigger('click');
+    await action('配置 DeepSeek Harness').trigger('click');
+    expect(open.mock.calls).toEqual([['antigravity'], ['dsh']]);
+  });
+
   it('CX-02 旧节点只修复已绑定的服务', async () => {
     const [tree] = await useTreeStore().fetchTrees();
     await useBranchStore().loadBranch(tree.root_branch_id);
