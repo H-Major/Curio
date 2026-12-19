@@ -70,6 +70,16 @@ describe('Codex 本机复用和按需安装', () => {
     return calls;
   }
 
+  it('连接卡片只在有记录时显示检测时间', async () => {
+    await show();
+    expect(view.text()).not.toContain('检测仅验证程序与连接组件');
+    expect(view.text()).toContain('上次连接检测');
+    store.capabilities!.checked_at = '';
+    await nextTick();
+    expect(view.text()).not.toContain('上次连接检测');
+    expect(action('重新检测').exists()).toBe(true);
+  });
+
   it('CX-02 两个入口不丢草稿，不切换预选，配置 OpenCode 后不再提示', async () => {
     const trees = useTreeStore();
     const branches = useBranchStore();

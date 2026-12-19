@@ -281,11 +281,8 @@ const guidance = computed(() => {
               />
             </template>
           </ProgramVersions>
-          <p class="leading-relaxed text-[var(--text-secondary)]">
-            检测仅验证程序与连接组件，不会发送问题。
-            <template v-if="caps?.checked_at">
-              上次连接检测 {{ formatDateTime(caps.checked_at) }}。
-            </template>
+          <p v-if="caps?.checked_at" class="leading-relaxed text-[var(--text-secondary)]">
+            上次连接检测 {{ formatDateTime(caps.checked_at) }}。
           </p>
           <div v-if="settings.allModels.length" class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[var(--text-secondary)]">
