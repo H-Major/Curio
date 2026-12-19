@@ -1,3 +1,7 @@
+import { useBranchSync } from '@/composables/useBranchSync';
+import { useVersionView } from '@/composables/useVersionView';
+import { hasPreviewEnds, turnCount } from '@/engine/branchSync';
+import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useSessionOpening } from '@/composables/useSessionOpening';
 import { useQuestionDraftSync } from '@/composables/useQuestionDraftSync';
 import { useChildDrafts } from '@/composables/useChildDrafts';
@@ -338,19 +342,21 @@ export const useBranchStore = defineStore('branch', () => {
     return getApiClient().getAttachmentContent(branchId, attachmentId, query, signal);
   }
 
-  /**
-   * 优先从已缓存的完整 BranchDetail + 实时活动任务投影预览，
-   * 未命中时读取独立的 previewsById 缓存（绝不用预览覆盖完整详情）。
-   */
+  // 只有已确认的真实首末轮可投影。不能给旧正文贴上较新的树版本号。
   function getOrProjectPreview(branchId: string): BranchPreview | null {
     const detail = branchesById.value[branchId];
-    if (detail) {
-      const runStore = useRunStore();
-      const treeStore = useTreeStore();
-      const treeRev = treeStore.treeDetailsById[detail.tree_id]?.revision ?? detail.revision;
-      return projectBranchPreview(detail, runStore.getActiveRunForBranch(branchId), treeRev);
+    const cached = previewsById.value[branchId];
+    const treeId = detail?.tree_id ?? cached?.tree_id;
+    if (!treeId) return null;
+    const revision = useTreeStore().treeDetailsById[treeId]?.revision ?? 0;
+    if (
+      detail &&
+      detail.revision >= Math.max(revision, cached?.revision ?? 0) &&
+      hasPreviewEnds(detail)
+    ) {
+      return projectBranchPreview(detail, useRunStore().getActiveRunForBranch(branchId));
     }
-    return previewsById.value[branchId] ?? null;
+    return cached && cached.revision >= revision ? cached : null;
   }
 
   function invalidatePreview(branchId: string): void {
@@ -371,10 +377,15 @@ export const useBranchStore = defineStore('branch', () => {
     previewLoadingById.value[branchId] = true;
     const epoch = scopeEpoch.get(branchId);
     const req = getApiClient()
-      .getBranchPreview(branchId)
+      .getBranchPreview(branchId, !useProjectStore().branchSync)
       .then((preview) => {
         const treeStore = useTreeStore();
-        if (epoch !== scopeEpoch.get(branchId) || !treeStore.hasBranch(branchId)) {
+        if (
+          epoch !== scopeEpoch.get(branchId) ||
+          treeStore.getBranchById(branchId)?.tree_id !== preview.tree_id ||
+          preview.branch_id !== branchId ||
+          preview.revision < (treeStore.treeDetailsById[preview.tree_id]?.revision ?? 0)
+        ) {
           return null;
         }
         previewsById.value[branchId] = preview;
@@ -480,10 +491,11 @@ export const useBranchStore = defineStore('branch', () => {
     detail: (id) => branchesById.value[id],
     blocked: (id) =>
       !!historicalViewByBranch.value[id]?.is_historical ||
+      versions.versionBusy(id) ||
       !!useRunStore().knownDeletedBranchIds[id] ||
       !!loadErrors.value[id],
     async refresh(id) {
-      const read = loadBranch(id, { setCurrent: false, silent: true, fresh: true });
+      const read = loadBranch(id, { setCurrent: false, silent: true, afterWrite: true });
       // A later subscription/terminal snapshot owns this branch. Let it settle
       // before deciding whether to offer a retry for a confirmed submission.
       try {
@@ -928,42 +940,118 @@ export const useBranchStore = defineStore('branch', () => {
   // 分支加载、历史回看与问题提交
   // ============================================================================
 
-  function readBranch(branchId: string, request?: Promise<BranchDetail>, fresh = false) {
-    const key = useProjectStore().readKey();
+  const versions = useVersionView({
+    current: () => currentBranchId.value,
+    detail: (id) => branchesById.value[id],
+    load: (id) => loadBranch(id, { silent: true, setCurrent: false }),
+    locate: (id, at) => pages.read(id, { mode: 'locate', at }),
+    show(id, view, focus) {
+      historicalViewByBranch.value[id] = view;
+      if (focus) pages.reading.value[id] = focus;
+      activeSelection.value = null;
+      void loadBranchAttachments(id, getViewMaterialsQuery(id));
+    },
+    highlight(branchId, versionId, anchor, targetPane) {
+      jumpHighlightTarget.value = {
+        branchId,
+        versionId,
+        anchor,
+        targetPane,
+        timestamp: Date.now(),
+      };
+    },
+    failed: readFailure,
+  });
+  const pages = useBranchSync({ publish, failed: readFailure, clearHistory: versions.clear });
+
+  function readFailure(id: string, error: unknown, targeted: boolean) {
+    if (!(error instanceof ApiError)) return;
+    if (error.code === 'LIBRARY_CHANGED') {
+      reloadLibrary();
+      return;
+    }
+    if (targeted && error.code === 'NOT_FOUND') {
+      // Missing target does not imply a missing branch. Check the branch separately.
+      void refreshBranchIfLoaded(id);
+      return;
+    }
+    if (
+      error.status === 403 ||
+      ['NOT_FOUND', 'PENDING_DELETE', 'PROJECT_ARCHIVED'].includes(error.code)
+    ) {
+      useProjectStore().invalidate();
+      useRunStore().markBranchesDeleted([id]);
+      removeDeletedBranches([id]);
+    }
+  }
+
+  function publish(detail: BranchDetail, reset = false) {
+    const id = detail.id;
+    const prior = branchesById.value[id];
+    if (prior && prior.revision > detail.revision) return prior;
+    if (prior && (prior.preference_revision ?? 0) > (detail.preference_revision ?? 0)) {
+      // A preference write can finish while the read is being transferred.
+      Object.assign(detail, {
+        harness_id: prior.harness_id,
+        next_model: prior.next_model,
+        next_effort: prior.next_effort,
+        preference_revision: prior.preference_revision,
+      });
+    }
+    if (
+      reset ||
+      prior?.revision !== detail.revision ||
+      prior?.current_tip_version_id !== detail.current_tip_version_id ||
+      prior?.active_run?.run_id !== detail.active_run?.run_id
+    ) {
+      versions.invalidate(id);
+    }
+    branchesById.value[id] = detail;
+    delete previewsById.value[id];
+    if (detail.active_run) useRunStore().applyRunSnapshot(detail.active_run);
+    return detail;
+  }
+
+  function readBranch(
+    branchId: string,
+    request?: Promise<BranchDetail>,
+    fresh = false,
+    replace = false,
+  ) {
+    const projects = useProjectStore();
+    const key = projects.readKey();
     const pending = snapshots.get(branchId);
     if (!request && !fresh && pending?.key === key) return pending.work;
     const valid = nextSnapshot(branchId);
+    const incremental = projects.branchSync;
+    const library = projects.libraryId;
     delete loadErrors.value[branchId];
-    const work = (request ?? getApiClient().getBranch(branchId))
+    const read = incremental
+      ? pages.read(branchId, { mode: 'tail' }, { boundary: fresh, replace }).then((r) => r.detail)
+      : (request ?? getApiClient().getBranch(branchId));
+    const work = read
       .then((detail) => {
-        if (!valid()) return detail;
+        if (!valid() || projects.libraryId !== library || projects.branchSync !== incremental)
+          return detail;
         if (detail.id !== branchId) throw new Error('对话内容不匹配，请重新加载');
-        const prior = branchesById.value[branchId];
-        if (prior && prior.revision > detail.revision) return prior;
-        branchesById.value[branchId] = detail;
-        delete previewsById.value[branchId];
-        if (detail.active_run) useRunStore().applyRunSnapshot(detail.active_run);
+        if (!incremental) publish(detail);
+        const shown = historicalViewByBranch.value[branchId];
+        if (shown?.is_historical) versions.revalidate(branchId, shown);
         void loadBranchAttachments(branchId);
-        // A snapshot may follow a write or a subscription boundary. Its drafts
-        // cannot be checked against an earlier in-flight read.
+        // Never reuse an older draft read across a write or subscription boundary.
         void loadBranchDrafts(branchId, true);
-        return detail;
+        return branchesById.value[branchId] ?? detail;
       })
       .catch((error) => {
-        if (valid() && !(error instanceof DOMException && error.name === 'AbortError')) {
-          if (
-            error instanceof ApiError &&
-            ['NOT_FOUND', 'PENDING_DELETE', 'PROJECT_ARCHIVED', 'LIBRARY_CHANGED'].includes(
-              error.code,
-            )
-          ) {
-            useProjectStore().invalidate();
-            useRunStore().markBranchesDeleted([branchId]);
-            removeDeletedBranches([branchId]);
-          } else if (error instanceof ApiError && error.status === 403) {
-            useProjectStore().invalidate();
-          }
-          loadErrors.value[branchId] = error instanceof Error ? error.message : '读取对话失败';
+        if (
+          valid() &&
+          projects.libraryId === library &&
+          projects.branchSync === incremental &&
+          !(error instanceof DOMException && error.name === 'AbortError')
+        ) {
+          if (!incremental) readFailure(branchId, error, false);
+          if (valid())
+            loadErrors.value[branchId] = error instanceof Error ? error.message : '读取对话失败';
         }
         throw error;
       })
@@ -976,14 +1064,46 @@ export const useBranchStore = defineStore('branch', () => {
     return work;
   }
 
+  async function syncSubscription(id: string, replace: boolean) {
+    const projects = useProjectStore();
+    const library = projects.libraryId;
+    const epoch = scopeEpoch.get(id);
+    if (id === currentBranchId.value || id === secondaryBranchId.value) {
+      return (await readBranch(id, undefined, true, replace)).active_run;
+    }
+    try {
+      const result = await getApiClient().getBranchActivity(id);
+      if (
+        scopeEpoch.get(id) !== epoch ||
+        !projects.branchSync ||
+        projects.libraryId !== library ||
+        result.library_id !== library ||
+        result.branch_id !== id ||
+        (result.active_run && result.active_run.branch_id !== id)
+      ) {
+        throw new Error('任务同步结果已失效');
+      }
+      return result.active_run;
+    } catch (error) {
+      if (scopeEpoch.get(id) === epoch && projects.libraryId === library)
+        readFailure(id, error, false);
+      throw error;
+    }
+  }
+
   async function loadBranch(
     branchId: string,
-    options: { silent?: boolean; setCurrent?: boolean; fresh?: boolean } = {},
+    options: { silent?: boolean; setCurrent?: boolean; fresh?: boolean; afterWrite?: boolean } = {},
   ): Promise<BranchDetail> {
     if (options.setCurrent ?? true) currentBranchId.value = branchId;
     if (!options.silent) loadingByBranch.value[branchId] = true;
     const pending = !options.fresh && snapshots.get(branchId)?.key === useProjectStore().readKey();
-    const detail = await readBranch(branchId, undefined, options.fresh);
+    const detail = await readBranch(
+      branchId,
+      undefined,
+      options.fresh || options.afterWrite,
+      options.fresh,
+    );
     if (branchesById.value[branchId]) {
       const added = syncActiveSubscriptions();
       // A live subscription acknowledgement will refresh usage independently.
@@ -995,6 +1115,14 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   async function refreshBranchIfLoaded(branchId: string, request?: Promise<BranchDetail>) {
+    if (
+      useProjectStore().branchSync &&
+      branchId !== currentBranchId.value &&
+      branchId !== secondaryBranchId.value
+    ) {
+      invalidatePreview(branchId);
+      return;
+    }
     if (
       !branchesById.value[branchId] &&
       currentBranchId.value !== branchId &&
@@ -1009,42 +1137,10 @@ export const useBranchStore = defineStore('branch', () => {
     }
   }
 
-  async function openVersionView(
-    versionId: string,
-    highlightAnchor?: AnchorRecord | AnchorInput,
-    options: { targetPane?: JumpTargetPane; current?: () => boolean } = {},
-  ): Promise<VersionLookupResponse> {
-    const res = await getApiClient().getVersion(versionId);
-    if (options.current && !options.current()) return res;
-    if (!branchesById.value[res.branch_id]) {
-      await loadBranch(res.branch_id, {
-        silent: true,
-        setCurrent: res.branch_id === currentBranchId.value,
-      });
-    }
-    if (options.current && !options.current()) return res;
-    if (res.is_historical) {
-      historicalViewByBranch.value[res.branch_id] = res;
-      // 预拉取历史版本只读授权清单
-      void loadBranchAttachments(res.branch_id, getViewMaterialsQuery(res.branch_id));
-    } else {
-      historicalViewByBranch.value[res.branch_id] = null;
-    }
-    if (highlightAnchor) {
-      jumpHighlightTarget.value = {
-        branchId: res.branch_id,
-        versionId: res.version.id,
-        anchor: highlightAnchor,
-        timestamp: Date.now(),
-        targetPane: options.targetPane ?? 'any',
-      };
-    }
-    return res;
-  }
-
   function exitHistoricalView(branchId?: string): void {
     const targetId = branchId ?? currentBranchId.value;
     if (!targetId) return;
+    versions.cancel(targetId);
     historicalViewByBranch.value[targetId] = null;
     degradedAnchorNotice.value = null;
     void loadBranchAttachments(targetId);
@@ -1066,7 +1162,7 @@ export const useBranchStore = defineStore('branch', () => {
     const branch = branchesById.value[id];
     return (
       branch?.parent_branch_id === null &&
-      !branch.turns.length &&
+      !turnCount(branch) &&
       !branch.active_run &&
       submittingByBranch.value[id] !== 'accepted'
     );
@@ -1215,6 +1311,7 @@ export const useBranchStore = defineStore('branch', () => {
         body.tip_version_id !== branchesById.value[id]?.current_tip_version_id ||
         loadErrors.value[id] ||
         historicalViewByBranch.value[id]?.is_historical ||
+        versions.versionBusy(id) ||
         slot !== questionDraftsByBranch.value[id]
       ) {
         throw new Error('当前路径已变化，请先核对');
@@ -1257,6 +1354,7 @@ export const useBranchStore = defineStore('branch', () => {
       scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);
       nextSnapshot(id);
       snapshots.delete(id);
+      pages.clear(id);
       delete loadErrors.value[id];
       inflightPreviewRequests.delete(id);
       const slot = questionDraftsByBranch.value[id];
@@ -1285,6 +1383,14 @@ export const useBranchStore = defineStore('branch', () => {
         secondaryBranchId.value = null;
       }
     }
+    if (activeSelection.value && deletedSet.has(activeSelection.value.branchId))
+      activeSelection.value = null;
+    if (jumpHighlightTarget.value && deletedSet.has(jumpHighlightTarget.value.branchId))
+      jumpHighlightTarget.value = null;
+    if (questionHighlightTarget.value && deletedSet.has(questionHighlightTarget.value.branchId))
+      questionHighlightTarget.value = null;
+    if (degradedAnchorNotice.value && deletedSet.has(degradedAnchorNotice.value.branchId))
+      degradedAnchorNotice.value = null;
     if (activeAttachmentPreview.value && deletedSet.has(activeAttachmentPreview.value.branchId)) {
       activeAttachmentPreview.value = null;
     }
@@ -1300,6 +1406,7 @@ export const useBranchStore = defineStore('branch', () => {
       scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);
     }
     snapshots.clear();
+    pages.clear();
     loadErrors.value = {};
     openings.removeSessions();
     children.removeParents();
@@ -1428,7 +1535,15 @@ export const useBranchStore = defineStore('branch', () => {
     retryChildUpload,
     loadBranch,
     refreshBranchIfLoaded,
-    openVersionView,
+    openVersionView: versions.openVersionView,
+    versionRequests: versions.versionRequests,
+    versionBusy: versions.versionBusy,
+    cancelVersion: versions.cancel,
+    invalidateVersions: versions.clear,
+    detachRead: pages.detach,
+    syncSubscription,
+    reading: pages.reading,
+    loadPage: pages.page,
     exitHistoricalView,
     combo,
     saveCombo,

@@ -1,3 +1,4 @@
+import { historicalLocation, MockBranchSync } from './branchSync';
 import { MockDsh } from './dsh';
 import { MockAntigravity } from './antigravity';
 import { versionsMock } from './versions';
@@ -139,6 +140,7 @@ interface PendingAsyncRequest {
 }
 
 export interface MockServerOptions {
+  branchSync?: boolean;
   persist?: boolean;
   chunkIntervalMs?: number;
   prepareDelayMs?: number;
@@ -152,6 +154,8 @@ function nowIso(): string {
 
 export class MockCurioServer {
   public state: MockDbState;
+  public branchSync: boolean;
+  public readonly syncIndex = new MockBranchSync();
   private readonly agy = new MockAntigravity();
   private dsh = new MockDsh();
   private get dshCaps() { return this.dsh.caps(this.state.capabilities); }
@@ -179,6 +183,7 @@ export class MockCurioServer {
   public readonly ws: CurioWsClient;
 
   constructor(options: MockServerOptions = {}) {
+    this.branchSync = options.branchSync ?? true;
     this.persistEnabled = options.persist ?? true;
     this.chunkIntervalMs = options.chunkIntervalMs ?? 70;
     this.prepareDelayMs = options.prepareDelayMs ?? 450;
@@ -236,6 +241,7 @@ export class MockCurioServer {
 
   public resetToSeed(): void {
     this.clearAllTimers();
+    this.syncIndex.clear();
     this.idempotencyStore.clear();
     this.asyncRequests.clear();
     this.state = createSeedState();
@@ -1438,6 +1444,7 @@ export class MockCurioServer {
     return summary;
   }
   private purge(treeId: string) {
+    this.syncIndex.clear();
     const tree = this.state.trees[treeId];
     if (!tree) return;
     const c = directory(this.state);
@@ -1490,8 +1497,17 @@ export class MockCurioServer {
     const codex = codexMock();
     let publicDomains: string[] = [];
     const versions = versionsMock(codex, async (cmd) => mockOpenCode(this.state, cmd));
+    let library = '';
+    const readLibrary = (required = true) => {
+      if (required && !library) failure('VALIDATION_ERROR');
+      const current = directory(this.state).library;
+      if (library && library !== current) failure('LIBRARY_CHANGED');
+      return current;
+    };
     return {
-      setLibrary: () => {},
+      setLibrary: (value) => {
+        library = value;
+      },
       listProjects: async (state = 'active') => {
         const c = this.sweepCatalog();
         const projects = c.projects
@@ -1503,6 +1519,7 @@ export class MockCurioServer {
           .map((p) => count(this.state, p));
         return {
           ...snapshot(this.state),
+          branchSync: this.branchSync && state === 'active',
           projects,
           operations: structuredClone(c.ops),
           pending_delete_count: c.ops.filter((o) => o.kind !== 'archive_project').length,
@@ -1847,41 +1864,90 @@ export class MockCurioServer {
         return this.buildBranchDetail(branchId);
       },
 
+      syncBranch: async (branchId, read, base) => {
+        const scope = readLibrary();
+        const detail = this.buildBranchDetail(branchId);
+        const at = read.mode === 'tail' ? null : read.at;
+        const history = at ? historicalLocation(this.state, at) : undefined;
+        const question = history?.branch === branchId ? history.question : undefined;
+        return this.syncIndex.read(scope, detail, read, base, question);
+      },
+      getBranchActivity: async (branchId) => {
+        const library_id = readLibrary();
+        const branch = this.visibleBranch(branchId);
+        if (!branch) failure('NOT_FOUND');
+        const run = branch.active_run_id && this.state.runs[branch.active_run_id];
+        return {
+          library_id,
+          branch_id: branchId,
+          active_run:
+            run && ['running', 'queued', 'cancelling'].includes(run.status)
+              ? structuredClone(run)
+              : null,
+        };
+      },
       getBranchPreview: async (branchId: string) => {
         const detail = this.buildBranchDetail(branchId);
         return projectBranchPreview(detail, detail.active_run);
       },
 
       getVersion: async (versionId: string): Promise<VersionLookupResponse> => {
-        const version = this.state.versions[versionId];
-        if (!version) {
-          throw new ApiError(404, {
-            code: 'NOT_FOUND',
-            message: '目标消息版本不存在。',
-            retryable: false,
-          });
-        }
-        const branch = this.visibleBranch(version.branch_id);
-        if (!branch) {
-          throw new ApiError(404, {
-            code: 'NOT_FOUND',
-            message: '目标消息所属分支已被删除。',
-            retryable: false,
-          });
-        }
-        const turn = branch.turns.find((t) => t.answer_version_ids.includes(versionId));
-        const isHistorical = !this.isVersionOnCurrentPath(branch, versionId);
+        readLibrary(false);
+        const history = historicalLocation(this.state, versionId);
+        const answer = this.state.versions[versionId] ?? history?.turn.answer_version;
+        const owner =
+          answer?.branch_id ??
+          history?.branch ??
+          Object.values(this.state.branches).find((b) =>
+            b.turns.some((t) => t.question_version_id === versionId),
+          )?.id;
+        if (!owner) failure('NOT_FOUND');
+        const branch = this.visibleBranch(owner);
+        const current = branch.turns.find(
+          (t) => t.question_version_id === versionId || t.answer_version_ids.includes(versionId),
+        );
+        const turn = current ?? history?.turn;
+        const question = current?.question_version_id ?? history?.question;
+        if (!turn || !question) failure('NOT_FOUND');
+        const version: MessageVersionDetail | undefined | null =
+          versionId === question
+            ? {
+                id: question,
+                branch_id: owner,
+                role: 'user',
+                message_id: turn.question_message_id,
+                raw_text: turn.question_text,
+                normalized_text: turn.question_text,
+                normalization_version: NORMALIZATION_VERSION,
+                version_index: 1,
+                model: null,
+                effort: null,
+                search_enabled: false,
+                status: 'completed',
+                error: null,
+                run_id: null,
+                created_at: turn.question_created_at,
+                anchors: [],
+              }
+            : answer;
+        if (!version) failure('NOT_FOUND');
+        const run = library && branch.active_run_id && this.state.runs[branch.active_run_id];
+        const display =
+          run && run.message_id === turn.question_message_id
+            ? run.answer_version_id
+            : current?.active_answer_version_id;
+        const isHistorical = !current || (versionId !== question && versionId !== display);
         const subsequentTurns = structuredClone(
-          this.state.historical_subsequent[versionId] ?? [],
+          this.state.historical_subsequent[versionId] ?? history?.later ?? [],
         ).map((st) => ({
           ...st,
           question_files:
             st.question_files ??
             buildQuestionFilesDto(this.state, `qv-hist-${st.question_message_id}`),
         }));
-        const qFiles = turn
-          ? buildQuestionFilesDto(this.state, turn.question_version_id)
-          : buildQuestionFilesDto(this.state, `qv-hist-${versionId}`);
+        const qFiles = history?.turn.question_files
+          ? structuredClone(history.turn.question_files)
+          : buildQuestionFilesDto(this.state, question);
         return {
           version: {
             ...structuredClone(version),
@@ -1890,9 +1956,9 @@ export class MockCurioServer {
           branch_id: branch.id,
           tree_id: branch.tree_id,
           is_historical: isHistorical,
-          question_message_id: turn?.question_message_id ?? null,
-          question_text: turn?.question_text ?? null,
-          question_created_at: turn?.question_created_at ?? null,
+          question_message_id: turn.question_message_id,
+          question_text: turn.question_text,
+          question_created_at: turn.question_created_at,
           subsequent_turns: subsequentTurns,
           question_files: qFiles,
         };
@@ -2890,6 +2956,7 @@ export class MockCurioServer {
           backups: existingBackups,
         };
         directory(this.state).library = generateUuid();
+        this.syncIndex.clear();
         seedRecentOrder(this.state);
         results.clear();
         this.saveState();

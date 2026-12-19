@@ -72,9 +72,13 @@ const paneRole = computed<'primary' | 'parent'>(() =>
 
 async function handleSwitchVersion(versionId: string) {
   try {
-    await branchStore.openVersionView(versionId);
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '加载版本失败', { variant: 'danger' });
+    const branchId = props.branchId;
+    await branchStore.openVersionView(versionId, undefined, {
+      branchId,
+      current: () => props.branchId === branchId,
+    });
+  } catch {
+    // Keep the confirmed version visible. Retry is offered next to its arrows.
   }
 }
 

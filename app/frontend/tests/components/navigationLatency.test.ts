@@ -6,7 +6,8 @@ import { useBranchStore, useProjectStore, useRunStore, useTreeStore } from '@/st
 import type { BranchDetail, TreeDetail, UsageSnapshot } from '@/types/api';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 
-const workspace = workspaceFixture();
+// These timing controls intentionally intercept the legacy getBranch transport.
+const workspace = workspaceFixture(false);
 it('LAT-01 derives all deadlines from a single start, and cancels on replacement and disposal', () => {
   vi.useFakeTimers();
   const scope = effectScope();

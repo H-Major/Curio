@@ -3,7 +3,7 @@
 import unicodedata
 from typing import Annotated, Literal
 
-from fastapi import Header
+from fastapi import Header, Response
 
 import contracts as c
 import lifecycle
@@ -37,8 +37,11 @@ def workspace_guard(path, method, library):
     if not writing and not owner:
         return None
 
+    sync = group == "branches" and len(parts) == 3 and parts[2] == "sync"
+    version_read = group == "versions" and library is not None
+
     def check(d):
-        if writing:
+        if writing or sync or version_read:
             require(
                 library and d.value("select library_id from catalog_state") == library,
                 "LIBRARY_CHANGED",
@@ -50,6 +53,8 @@ def workspace_guard(path, method, library):
                 where b.id=({owner})""",
                 parts[1],
             )
+            if sync or version_read:
+                require(state is not None, "NOT_FOUND", 404)
             require(state != "archived", "PROJECT_ARCHIVED")
             require(state != "pending_delete", "PENDING_DELETE")
         if group == "drafts" and len(parts) >= 4 and parts[2] == "uploads":
@@ -316,7 +321,7 @@ def execute(
     return result, isolation
 
 
-def register(router, jobs, wake):
+def register(router, jobs, wake, *, branch_sync=True):
     db = jobs.db
 
     async def write(key, kind, target, body=None, *conditions):
@@ -337,9 +342,27 @@ def register(router, jobs, wake):
                 jobs.changed(result["tree"]["id"], result["tree"]["revision"])
             return result
 
-    @router.get("/projects", response_model=c.Projects)
-    async def get_projects(state: Literal["active", "archived"] = "active"):
-        return await db.read(listing, state)
+    @router.get(
+        "/projects",
+        response_model=c.Projects,
+        responses={
+            200: {
+                "headers": {
+                    "X-Curio-Branch-Sync": {
+                        "description": "1 for active catalogs when incremental reads are enabled",
+                        "schema": {"type": "string"},
+                    }
+                }
+            }
+        },
+    )
+    async def get_projects(
+        response: Response, state: Literal["active", "archived"] = "active"
+    ):
+        data = await db.read(listing, state)
+        if branch_sync and state == "active":
+            response.headers["X-Curio-Branch-Sync"] = "1"
+        return data
 
     @router.get("/trees", response_model=c.Trees)
     async def get_trees(project_id: str):

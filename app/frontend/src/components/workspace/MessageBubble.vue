@@ -23,6 +23,7 @@ import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import type {
   AnchorInput,
   AnchorRecord,
+  AnswerIndex,
   Attachment,
   MessageVersionDetail,
   QuestionFiles,
@@ -43,7 +44,7 @@ const props = withDefaults(
     questionCreatedAt: string;
     questionFiles?: QuestionFiles | null;
     version: MessageVersionDetail | null;
-    allVersions?: MessageVersionDetail[];
+    allVersions?: AnswerIndex[];
     canRegenerate?: boolean;
     regenerateDisabledReason?: string | null;
     isLastTurn?: boolean;
@@ -166,6 +167,7 @@ const isRemnant = computed(
 
 const isBranchBusy = computed(
   () =>
+    branchStore.versionBusy(props.branchId) ||
     runStore.getActiveRunForBranch(props.branchId) !== null ||
     !!runStore.stoppingRun(props.branchId),
 );
@@ -178,7 +180,7 @@ const retryRunId = computed(() => {
 });
 
 const canBranchFromAnswer = computed(() => {
-  if (props.isHistoricalMode) return false;
+  if (props.isHistoricalMode || branchStore.versionBusy(props.branchId)) return false;
   if (props.version?.role !== 'assistant' || props.version.status !== 'completed') return false;
   if (effectiveStatus.value !== 'completed') return false;
   if (runStore.isRunCancelledLocallyOrVisibly(props.version.run_id)) return false;
@@ -453,6 +455,8 @@ watch(
       return;
     }
     void nextTick(() => {
+      if (branchStore.questionHighlightTarget !== target || target.branchId !== props.branchId)
+        return;
       branchStore.clearQuestionHighlight();
       if (typeof questionBubbleRef.value?.scrollIntoView === 'function') {
         questionBubbleRef.value.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -685,6 +689,7 @@ function handleSelectionCheck() {
 <template>
   <article
     :data-message-id="questionMessageId || undefined"
+    :data-question-version="questionVersionId || undefined"
     :data-version-id="version?.id"
     :data-pending="delivery || undefined"
   >

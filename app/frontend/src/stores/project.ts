@@ -30,6 +30,7 @@ interface Memory {
 export const useProjectStore = defineStore('project', () => {
   const projects = ref<Project[]>([]),
     archived = ref<Project[]>([]);
+  const branchSync = ref(false);
   const libraryId = ref(''),
     revision = ref(0),
     currentId = ref('');
@@ -89,6 +90,7 @@ export const useProjectStore = defineStore('project', () => {
     projects.value = [];
     archived.value = [];
     operations.value = [];
+    branchSync.value = false;
     currentId.value = libraryId.value = '';
     order.value = {};
     loaded.clear();
@@ -140,14 +142,18 @@ export const useProjectStore = defineStore('project', () => {
     for (let attempt = 0; attempt < 4; attempt++) {
       const seq = ++requestSeq,
         start = performance.now();
+      const epoch = readEpoch;
       const data = await getApiClient().listProjects(state);
+      if (epoch !== readEpoch || seq < (loaded.get(state) ?? 0)) return;
       check(data);
       if (data.catalog_revision < revision.value) continue;
       if (seq < (loaded.get(state) ?? 0)) return;
       loaded.set(state, seq);
       loadedAt.set(state, data.catalog_revision);
-      if (state === 'active') projects.value = data.projects;
-      else archived.value = data.projects;
+      if (state === 'active') {
+        branchSync.value = data.branchSync === true;
+        projects.value = data.projects;
+      } else archived.value = data.projects;
       syncOperations(data, start, seq);
       return;
     }
@@ -271,6 +277,7 @@ export const useProjectStore = defineStore('project', () => {
   }
   return {
     libraryId,
+    branchSync,
     current,
     currentId,
     projects,
@@ -287,6 +294,7 @@ export const useProjectStore = defineStore('project', () => {
     list,
     isCurrent: (key: string) => loadedAt.get(key) === revision.value,
     restartReads,
+    readGeneration: () => readEpoch,
     readKey,
     check,
     refresh,

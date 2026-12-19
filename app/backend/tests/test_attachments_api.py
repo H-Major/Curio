@@ -262,6 +262,8 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         assert ui.http.get(f"drafts/{did}").status_code == 404
         # Turn & RunSnapshot carry question_files
         b_detail = ui.http.get(f"branches/{branch_a}").json()
+        page = ui.http.get(f"branches/{branch_a}/sync").raise_for_status().json()
+        assert page["changes"]["turns"][1]["question_files"] == b_detail["turns"][1]["question_files"]
         assert [a["attachment_id"] for a in b_detail["turns"][1]["question_files"]["attachments"]] == [
             py_id,
             docx_id,

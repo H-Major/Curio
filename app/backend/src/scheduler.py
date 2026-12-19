@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import logging
+from collections.abc import Callable
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
 
@@ -30,6 +31,7 @@ class Scheduler:
         self, db, provider, *, adapters=(), store=None, broker=None, tool_env=None
     ):
         self.db = db
+        self.on_revoke: Callable | None = None
         self.provider = provider
         self.cfg = db.cfg
         self.tool_env = tool_env or ToolEnv.detect(self.cfg)
@@ -923,6 +925,8 @@ class Scheduler:
                 for task in tasks:
                     task.cancel()
                 t, revision, _ = await self.db.transact(remove, table, i, rev)
+                if self.on_revoke:
+                    self.on_revoke(branches=ids)
             await asyncio.gather(*tasks, return_exceptions=True)
             for b in ids:
                 for pool in self.pools.values():
@@ -934,6 +938,8 @@ class Scheduler:
 
     def isolate(self, branches, upload_ids, remove):
         """Detach old handles under db.lock. Never release a replacement session."""
+        if self.on_revoke:
+            self.on_revoke(branches=branches)
         for ids in self.listeners.values():
             ids.difference_update(branches)
         self.disconnect()

@@ -458,9 +458,9 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
   });
 
   it('handles missing blobs, disabled file capability, export v2 metadata, and legacy/new backup restore (FE-FP-12/13)', async () => {
-    const settingsStore = useSettingsStore();
+    let settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
-    const branchStore = useBranchStore();
+    let branchStore = useBranchStore();
 
     const trees = await treeStore.fetchTrees();
     const treeId = trees[0].id;
@@ -507,6 +507,17 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     // 恢复新版 bundle_v2 备份：草稿与附件均恢复
     await settingsStore.restoreBackup(v2Backup.id);
     branchStore.resetAll();
+    // App reloads on restore. A previous library's token and access scope are invalid.
+    await expect(mock.api.syncBranch(rootId, { mode: 'tail' })).rejects.toMatchObject({
+      code: 'LIBRARY_CHANGED',
+    });
+    useRunStore().disposeWs();
+    useProjectStore().dispose();
+    setActivePinia(createPinia());
+    await useProjectStore().refresh();
+    settingsStore = useSettingsStore();
+    await settingsStore.init();
+    branchStore = useBranchStore();
     await branchStore.loadBranch(rootId);
     await waitUntil(() => branchStore.getQuestionDraft(rootId).question === '备份里的草稿');
     const restoredMats = await mock.api.getBranchAttachments(rootId);

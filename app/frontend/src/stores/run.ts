@@ -1,5 +1,6 @@
 import { shareReads } from '@/lib/inflight';
 import type { AppendBoundary } from '@/engine/throttledRenderer';
+import { useBranchStore } from './branch';
 import { useProjectStore } from './project';
 import { useSettingsStore } from './settings';
 import { ref } from 'vue';
@@ -61,6 +62,7 @@ export const useRunStore = defineStore('run', () => {
   const syncingBranches = ref(new Set<string>());
   const syncFailures = ref<Record<string, string>>({});
   let connection = 0;
+  let reconnectDirectory: Promise<boolean> | undefined;
   let lifetime = 0;
   let lastReset = 0;
   const removedAt = new Map<string, number>();
@@ -316,6 +318,12 @@ export const useRunStore = defineStore('run', () => {
 
   function endConnection() {
     connection++;
+    reconnectDirectory = undefined;
+    if (useProjectStore().branchSync) {
+      const branches = useBranchStore();
+      for (const id of subscribedBranchSet) branches.detachRead(id);
+      branches.invalidateVersions();
+    }
     resyncingRuns.clear();
     syncingBranches.value.clear();
     bufferedEventsByBranch.clear();
@@ -324,8 +332,9 @@ export const useRunStore = defineStore('run', () => {
 
   // Each acknowledgement starts a new snapshot boundary. The queue identity also
   // invalidates a pending response after unsubscribe, reconnect or manual retry.
-  async function syncBranchAfterSubscribed(branchId: string) {
+  async function syncBranchAfterSubscribed(branchId: string, replace = false) {
     if (knownDeletedBranchIds.value[branchId] || !subscribedBranchSet.has(branchId)) return;
+    if (bufferedEventsByBranch.has(branchId)) replace = true;
     const queue: WsTaskEvent[] = [];
     bufferedEventsByBranch.set(branchId, queue);
     syncingBranches.value.add(branchId);
@@ -333,16 +342,25 @@ export const useRunStore = defineStore('run', () => {
     const current = () => bufferedEventsByBranch.get(branchId) === queue;
     void useUsageStore().fetchBranchUsage(branchId);
     try {
-      const request = getApiClient()
-        .getBranch(branchId)
-        .then((detail) => {
-          if (!current()) throw new DOMException('订阅已更新', 'AbortError');
-          return detail;
-        });
-      const [detail] = await Promise.all([request, branchRefreshHook?.(branchId, request)]);
+      if (reconnectDirectory && !(await reconnectDirectory))
+        throw new Error('读取目录失败，请重试');
       if (!current()) return;
-      if (detail.active_run) {
-        applyRunSnapshot(detail.active_run);
+      let active: RunSnapshot | null;
+      if (useProjectStore().branchSync) {
+        active = await useBranchStore().syncSubscription(branchId, replace);
+      } else {
+        const request = getApiClient()
+          .getBranch(branchId)
+          .then((detail) => {
+            if (!current()) throw new DOMException('订阅已更新', 'AbortError');
+            return detail;
+          });
+        const [detail] = await Promise.all([request, branchRefreshHook?.(branchId, request)]);
+        active = detail.active_run;
+      }
+      if (!current()) return;
+      if (active) {
+        applyRunSnapshot(active);
       } else {
         const prior = activeRunIdByBranch.value[branchId];
         if (prior && !(await resyncRunSnapshot(prior))) throw new Error('任务同步失败');
@@ -361,7 +379,7 @@ export const useRunStore = defineStore('run', () => {
   function syncVisibleBranches(force = false) {
     const reads = [...subscribedBranchSet]
       .filter((id) => force || !syncingBranches.value.has(id) || syncFailures.value[id])
-      .map(syncBranchAfterSubscribed);
+      .map((id) => syncBranchAfterSubscribed(id, force));
     return Promise.all(reads);
   }
 
@@ -446,7 +464,16 @@ export const useRunStore = defineStore('run', () => {
           void useSettingsStore()
             .refreshCapabilities()
             .catch(() => {});
-          useProjectStore().invalidate();
+          const projects = useProjectStore();
+          projects.invalidate();
+          const negotiated = projects.refresh().then(
+            () => true,
+            () => false,
+          );
+          reconnectDirectory = negotiated;
+          void negotiated.then(() => {
+            if (reconnectDirectory === negotiated) reconnectDirectory = undefined;
+          });
         }
         wsState.value = next;
       });
@@ -471,7 +498,12 @@ export const useRunStore = defineStore('run', () => {
     const filtered = Array.from(
       new Set(branchIds.filter((id) => Boolean(id) && !knownDeletedBranchIds.value[id])),
     );
-    for (const id of subscribedBranchSet) if (!filtered.includes(id)) clearBranchSync(id);
+    for (const id of subscribedBranchSet)
+      if (!filtered.includes(id)) {
+        if (useProjectStore().branchSync && bufferedEventsByBranch.has(id))
+          useBranchStore().detachRead(id);
+        clearBranchSync(id);
+      }
     const added = filtered.filter((id) => !subscribedBranchSet.has(id));
     subscribedBranchSet = new Set(filtered);
     getWsClient().setSubscriptions(filtered);
@@ -624,7 +656,7 @@ export const useRunStore = defineStore('run', () => {
     syncingBranches,
     syncFailures,
     syncVisibleBranches,
-    retrySync: syncBranchAfterSubscribed,
+    retrySync: (id: string) => syncBranchAfterSubscribed(id, true),
     runsById,
     activeRunIdByBranch,
     displayedSeqByRunId,

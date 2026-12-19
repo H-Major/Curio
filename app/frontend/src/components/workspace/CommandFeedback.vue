@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { turnCount } from '@/engine/branchSync';
 import { computed, ref } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import { useWaitPhase } from '@/composables/useWaitPhase';
@@ -15,7 +16,7 @@ const otherTurn = computed(() => {
   return (
     kind === 'question' &&
     stage === 'sending' &&
-    store.branchesById[branch]?.turns.length > originalCount
+    turnCount(store.branchesById[branch]) > originalCount
   );
 });
 const label = computed(() => {

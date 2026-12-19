@@ -144,21 +144,23 @@ async function handleLocateSourceQuestion(material: MaterialRecord) {
   const targetQVerId = material.source_question_version_id;
 
   branchStore.setQuestionHighlight(targetBranchId, targetMsgId, targetQVerId);
-
+  const pending = branchStore.questionHighlightTarget;
   if (targetBranchId !== props.branchId || (child.value && !isDualActive.value)) {
     await router.push({
       name: 'branch',
       params: { treeId: props.treeId, branchId: targetBranchId },
     });
-  } else {
-    // 若该问题版本不在当前续问路径（例如历史版本），按只读方式打开而不激活旧路径
-    const detail = branchStore.branchesById[targetBranchId];
-    const onCurrentPath = Boolean(detail?.turns.some((t) => t.question_message_id === targetMsgId));
-    if (!onCurrentPath && targetQVerId) {
-      try {
-        await branchStore.openVersionView(targetQVerId);
-      } catch {
-        // 忽略只读版本定位降级
+  }
+  if (targetQVerId && pending === branchStore.questionHighlightTarget) {
+    try {
+      await branchStore.openVersionView(targetQVerId, undefined, {
+        branchId: targetBranchId,
+        current: () => branchStore.questionHighlightTarget === pending,
+      });
+    } catch {
+      if (branchStore.questionHighlightTarget === pending) {
+        branchStore.clearQuestionHighlight();
+        pushToast('未能定位来源问题，请重试', { variant: 'warning' });
       }
     }
   }
@@ -209,7 +211,7 @@ function handleAskHarnessFromPreview(payload: {
 
 const visibleSelection = computed(() => {
   const sel = branchStore.activeSelection;
-  if (!sel || blocked.value) return null;
+  if (!sel || blocked.value || branchStore.versionBusy(sel.branchId)) return null;
   const isVisibleBranch =
     sel.branchId === props.branchId ||
     (isDualActive.value && sel.branchId === parentBranchId.value);
@@ -271,6 +273,7 @@ async function triggerAutoLocateLeft(branchId: string, source: BranchOrigin) {
   const seq = ++leftLocateRequestSeq;
   try {
     await branchStore.openVersionView(source.anchor.message_version_id, source.anchor, {
+      branchId: source.parent_branch_id,
       targetPane: 'parent',
       current: () =>
         seq === leftLocateRequestSeq &&
@@ -420,6 +423,7 @@ async function handleJumpToParent() {
     await (navigation ? navigation.go(target) : router.push(target));
     if (!dual && current()) {
       await branchStore.openVersionView(anchor.message_version_id, anchor, {
+        branchId: parentId,
         targetPane: 'primary',
         current,
       });

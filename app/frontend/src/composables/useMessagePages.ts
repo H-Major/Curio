@@ -1,0 +1,221 @@
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
+import { turnCount, visibleRange, type Direction } from '@/engine/branchSync';
+import { useBranchStore } from '@/stores/branch';
+import type { BranchDetail } from '@/types/api';
+import { useWaitPhase } from './useWaitPhase';
+
+const blocks = '[data-testid="question-bubble"], .curio-prose > *';
+
+function firstVisible(el: HTMLElement) {
+  const top = el.getBoundingClientRect().top;
+  for (const row of el.querySelectorAll<HTMLElement>('[data-question-version]')) {
+    if (row.getBoundingClientRect().bottom <= top) continue;
+    const choices = Array.from(row.querySelectorAll<HTMLElement>(blocks));
+    const index = choices.findIndex((b) => b.getBoundingClientRect().bottom > top);
+    return { row, index, offset: (choices[index] ?? row).getBoundingClientRect().top - top };
+  }
+}
+
+/** Intent, layout correction and errors are private to this scroll container. */
+export function useMessagePages(
+  branch: () => BranchDetail,
+  el: Ref<HTMLElement | null>,
+  historical: Ref<boolean>,
+  locating: Ref<boolean>,
+  unpin: () => void,
+) {
+  const store = useBranchStore();
+  const turns = computed(() => visibleRange(branch(), store.reading[branch().id]));
+  const before = computed(() => !historical.value && (turns.value[0]?.position ?? 1) > 1);
+  const after = computed(
+    () => !historical.value && (turns.value.at(-1)?.position ?? Infinity) < turnCount(branch()),
+  );
+  const loading = ref<{ direction: Direction; started: number }>();
+  const phase = useWaitPhase(() => loading.value?.started);
+  const failed = ref<Partial<Record<Direction, boolean>>>({});
+  let generation = 0;
+  let lastTouch = 0;
+  let armed: { direction: Direction; until: number } | undefined;
+  let pin: ReturnType<typeof firstVisible>;
+  let correctedTop: number | undefined;
+  let dragging = false;
+  let priorTop = 0;
+
+  function cancel() {
+    pin = undefined;
+    armed = undefined;
+    correctedTop = undefined;
+  }
+
+  function adjust() {
+    const container = el.value;
+    if (!container || !pin || !container.contains(pin.row) || locating.value || historical.value)
+      return;
+    const block = pin.row.querySelectorAll<HTMLElement>(blocks)[pin.index] ?? pin.row;
+    const shift =
+      block.getBoundingClientRect().top - container.getBoundingClientRect().top - pin.offset;
+    if (Math.abs(shift) > 0.5) {
+      container.scrollTop += shift;
+      correctedTop = container.scrollTop;
+    }
+  }
+
+  watch(
+    () => turns.value[0]?.question_version_id,
+    (first, previous) => {
+      const container = el.value;
+      if (
+        !previous ||
+        !first ||
+        !container ||
+        historical.value ||
+        locating.value ||
+        branch().total_turns === undefined
+      )
+        return;
+      const visible = firstVisible(container);
+      if (
+        !visible ||
+        !turns.value.some((t) => t.question_version_id === visible.row.dataset.questionVersion)
+      ) {
+        cancel();
+        return;
+      }
+      // Vue reuses the keyed old rows. Pin the first visible paragraph, not total
+      // scrollHeight, which can change independently at the streaming end.
+      pin = visible;
+      armed = undefined;
+      unpin();
+      void nextTick(adjust);
+    },
+  );
+
+  function remember() {
+    const container = el.value;
+    if (!container || historical.value || locating.value || branch().total_turns === undefined)
+      return;
+    const q = firstVisible(container)?.row.dataset.questionVersion;
+    if (q) store.reading[branch().id] = q;
+  }
+
+  async function load(direction: Direction, retry = false) {
+    if (loading.value || (failed.value[direction] && !retry) || locating.value || historical.value)
+      return;
+    if (direction === 'before' ? !before.value : !after.value) return;
+    const boundary = direction === 'before' ? turns.value[0] : turns.value.at(-1);
+    if (!boundary) return;
+    const visit = generation;
+    armed = undefined;
+    unpin();
+    delete failed.value[direction];
+    loading.value = { direction, started: performance.now() };
+    try {
+      await store.loadPage(branch().id, direction, boundary.question_version_id);
+    } catch (error) {
+      if (visit === generation && !(error instanceof DOMException && error.name === 'AbortError'))
+        failed.value[direction] = true;
+    } finally {
+      if (visit === generation) loading.value = undefined;
+    }
+  }
+
+  function near(direction: Direction) {
+    const container = el.value;
+    if (!container) return;
+    const distance =
+      direction === 'before'
+        ? container.scrollTop
+        : container.scrollHeight - container.clientHeight - container.scrollTop;
+    if (distance <= 240) void load(direction);
+  }
+
+  function intent(delta: number) {
+    if (!delta) return;
+    cancel();
+    const direction = delta < 0 ? 'before' : 'after';
+    if (direction === 'before' ? !before.value : !after.value) return;
+    armed = { direction, until: performance.now() + 600 };
+    near(direction);
+  }
+
+  function key(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      (event.target as Element)?.closest?.('input, textarea, button, [contenteditable=true]')
+    )
+      return;
+    if (['PageUp', 'ArrowUp', 'Home'].includes(event.key)) intent(-1);
+    else if (['PageDown', 'ArrowDown', 'End'].includes(event.key)) intent(1);
+    else if (event.key === ' ') intent(event.shiftKey ? -1 : 1);
+  }
+
+  function scroll() {
+    const top = el.value?.scrollTop ?? 0;
+    const delta = top - priorTop;
+    priorTop = top;
+    if (correctedTop !== undefined && Math.abs(top - correctedTop) <= 1) {
+      correctedTop = undefined;
+      return true;
+    }
+    if (dragging && delta) intent(delta);
+    if (armed && performance.now() <= armed.until) near(armed.direction);
+    if (!pin) remember();
+    return false;
+  }
+
+  function reset() {
+    generation++;
+    cancel();
+    loading.value = undefined;
+    failed.value = {};
+  }
+  watch([() => branch().id, historical, locating], reset, { flush: 'sync' });
+  onBeforeUnmount(reset);
+
+  function feedback(d: Direction) {
+    if (failed.value[d]) return d === 'before' ? '未能加载更早的对话' : '未能加载后续对话';
+    if (loading.value?.direction === d && phase.value !== 'immediate')
+      return d === 'before' ? '正在加载更早的对话' : '正在加载后续对话';
+    return d === 'after' ? '下方还有对话' : '';
+  }
+
+  return {
+    turns,
+    before,
+    after,
+    adjust,
+    scroll,
+    cancel,
+    feedback,
+    failed,
+    load,
+    events: {
+      wheel: (e: WheelEvent) => {
+        if (!e.ctrlKey) intent(e.deltaY);
+      },
+      keydown: key,
+      touchstart: (e: TouchEvent) => {
+        cancel();
+        lastTouch = e.touches[0]?.clientY ?? 0;
+      },
+      touchmove: (e: TouchEvent) => {
+        const y = e.touches[0]?.clientY ?? lastTouch;
+        if (e.touches.length === 1) intent(lastTouch - y);
+        lastTouch = y;
+      },
+      pointerdown: (e: PointerEvent) => {
+        cancel();
+        dragging = e.pointerType === 'mouse' && e.target === el.value;
+      },
+      pointerup: () => {
+        dragging = false;
+      },
+      pointercancel: () => {
+        dragging = false;
+      },
+    },
+  };
+}

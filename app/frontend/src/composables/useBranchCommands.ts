@@ -1,3 +1,4 @@
+import { turnCount, versionsOf } from '@/engine/branchSync';
 import { ref, watch } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
@@ -49,7 +50,7 @@ function matches(detail: BranchDetail | undefined, receipt: Receipt) {
       (!receipt.question_message_id ||
         (turn.question_message_id === receipt.question_message_id &&
           turn.question_version_id === receipt.question_version_id)) &&
-      turn.answer_versions.some(
+      versionsOf(turn).some(
         (v) => v.run_id === receipt.run_id && v.id === receipt.answer_version_id,
       ),
   );
@@ -102,7 +103,7 @@ export function useBranchCommands(bindings: Bindings) {
       library: useProjectStore().libraryId,
       stage: 'saving',
       key: createIdempotencyKey(kind),
-      originalCount: detail.turns.length,
+      originalCount: turnCount(detail),
       started: performance.now(),
       text,
       messageId,
@@ -231,7 +232,7 @@ export function useBranchCommands(bindings: Bindings) {
   async function retry(id: string, runId: string) {
     const turn = bindings
       .detail(id)
-      ?.turns.find((t) => t.answer_versions.some((v) => v.run_id === runId));
+      ?.turns.find((t) => versionsOf(t).some((v) => v.run_id === runId));
     const c = begin(id, 'retry', undefined, turn?.question_message_id);
     if (c) await send(c, { kind: 'retry', target: runId });
   }

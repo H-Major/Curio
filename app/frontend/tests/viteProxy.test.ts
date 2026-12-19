@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Agent, createServer, request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { text } from 'node:stream/consumers';
+import { buffer, text } from 'node:stream/consumers';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +22,15 @@ describe('Vite API proxy', () => {
     res.setHeader('Set-Cookie', ['session=test; HttpOnly', 'theme=light']);
     res.setHeader('X-Host', req.headers.host!);
     res.setHeader('X-Remote', req.headers['x-curio-remote'] ?? 'missing');
-    if (req.url === '/api/truncated') {
+    if (req.url === '/api/compressed') {
+      const body = gzipSync('增量数据'.repeat(256));
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Curio-Branch-Sync', '1');
+      res.setHeader('Content-Length', body.length);
+      res.end(body);
+    } else if (req.url === '/api/truncated') {
       res.setHeader('Content-Length', 100);
       res.end('incomplete');
     } else if (req.method === 'PUT') {
@@ -82,6 +91,26 @@ describe('Vite API proxy', () => {
     expect(second.reused).toBe(true);
     expect(second.socket).toBe(first.socket);
     expect(second.headers.connection).toBe('keep-alive');
+  });
+
+  it('forwards encoded bytes, capability and private headers on a reusable socket', async () => {
+    const req = request({
+      host,
+      port,
+      path: '/api/compressed',
+      agent,
+      headers: { 'Accept-Encoding': 'gzip' },
+    });
+    req.end();
+    const [res] = (await once(req, 'response')) as [IncomingMessage];
+    const body = await buffer(res);
+    expect(res.headers['content-encoding']).toBe('gzip');
+    expect(res.headers['content-length']).toBe(String(body.length));
+    expect(res.headers.vary).toBe('Accept-Encoding');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-curio-branch-sync']).toBe('1');
+    expect(gunzipSync(body).toString()).toBe('增量数据'.repeat(256));
+    expect((await get('/api/check', 'keep-alive')).socket).toBe(req.socket);
   });
 
   it('applies exact public hosts live, including revocation after a Vite cache hit', async () => {

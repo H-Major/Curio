@@ -486,7 +486,10 @@ const sendGate = computed(() =>
     isStale: draftSlot.value.isStale,
     isBranchBusy: props.child
       ? !!props.child.conflict
-      : !!stopId.value || !!command.value || !!branchStore.loadErrors[props.branchId],
+      : !!stopId.value ||
+        !!command.value ||
+        !!branchStore.loadErrors[props.branchId] ||
+        branchStore.versionBusy(props.branchId),
     isPreparing: frozen.value,
     filesBlockedMessage: access.value.blocked,
     isModelBlocked: isModelBlocked.value,

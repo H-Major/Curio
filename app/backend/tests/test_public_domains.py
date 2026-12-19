@@ -1,5 +1,6 @@
 from ipaddress import IPv4Address
 
+import catalog_client
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -218,6 +219,25 @@ def test_revocation_only_closes_removed_hosts(tmp_path):
         assert client.get(SETTINGS, headers=headers).status_code == 403
         update(client, ["new.example.org"], []).raise_for_status()
         assert client.get(PATH).json() == {"domains": []}
+
+
+def test_sync_marker_cannot_cross_or_survive_revoked_origins(tmp_path):
+    with browser(tmp_path) as client:
+        client.get(SETTINGS).raise_for_status()
+        update(client, [], [DOMAIN]).raise_for_status()
+        local = TestClient(client.app, base_url=LOCAL + "/api/v1", headers={"origin": LOCAL})
+        b = catalog_client.create(local, "example")["tree"]["root_branch_id"]
+        remote = TestClient(client.app, base_url=PUBLIC + "/api/v1", headers={"origin": PUBLIC})
+        catalog_client.workspace(remote)
+        path = f"branches/{b}/sync"
+        token = remote.get(path).raise_for_status().json()["token"]
+        headers = {"X-Branch-Base": token}
+        assert local.get(path, headers=headers).json()["kind"] == "reset"
+        assert remote.get(path, headers=headers).json()["kind"] == "same"
+        update(client, [DOMAIN], []).raise_for_status()
+        assert remote.get(path, headers=headers).status_code == 403
+        update(client, [], [DOMAIN]).raise_for_status()
+        assert remote.get(path, headers=headers).json()["kind"] == "reset"
 
 
 def test_corrupt_file_fails_closed_and_can_be_replaced(tmp_path):

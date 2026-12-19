@@ -17,7 +17,8 @@ import { historicalModel } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 import { copyToClipboard, formatDateTime } from '@/lib/utils';
 import { useBranchStore, useSettingsStore } from '@/stores';
-import type { MessageVersionDetail, ResponseVerbosity } from '@/types/api';
+import { useWaitPhase } from '@/composables/useWaitPhase';
+import type { AnswerIndex, MessageVersionDetail, ResponseVerbosity } from '@/types/api';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 import VerbosityPicker from './VerbosityPicker.vue';
 
@@ -26,7 +27,7 @@ const props = defineProps<{
   questionId?: string;
   rawText: string;
   version: MessageVersionDetail | null;
-  allVersions: MessageVersionDetail[];
+  allVersions: AnswerIndex[];
   canRegenerate: boolean;
 }>();
 
@@ -71,6 +72,18 @@ const currentVersionPos = computed(() => {
   return props.allVersions.findIndex((v) => v.id === props.version?.id);
 });
 
+const request = computed(() => {
+  const state = branchStore.versionRequests[props.branchId];
+  return state && props.allVersions.some((v) => v.id === state.id) ? state : undefined;
+});
+const versionPhase = useWaitPhase(() =>
+  request.value?.failed ? undefined : request.value?.started,
+);
+const selectionPos = computed(() =>
+  request.value && !request.value.failed
+    ? props.allVersions.findIndex((v) => v.id === request.value?.id)
+    : currentVersionPos.value,
+);
 const combo = computed(() => branchStore.combo(props.branchId));
 const defaults = computed(() => ({
   model: combo.value.model,
@@ -303,8 +316,8 @@ const panelProps = {
         size="iconSm"
         aria-label="上一版本"
         title="查看上一版本"
-        :disabled="currentVersionPos <= 0"
-        @click="emit('switch-version', allVersions[currentVersionPos - 1].id)"
+        :disabled="selectionPos <= 0"
+        @click="emit('switch-version', allVersions[selectionPos - 1].id)"
       >
         <ChevronLeft aria-hidden="true" :size="15" :stroke-width="1.75" />
       </Button>
@@ -314,11 +327,24 @@ const panelProps = {
         size="iconSm"
         aria-label="下一版本"
         title="查看下一版本"
-        :disabled="currentVersionPos >= allVersions.length - 1"
-        @click="emit('switch-version', allVersions[currentVersionPos + 1].id)"
+        :disabled="selectionPos >= allVersions.length - 1"
+        @click="emit('switch-version', allVersions[selectionPos + 1].id)"
       >
         <ChevronRight aria-hidden="true" :size="15" :stroke-width="1.75" />
       </Button>
+      <span
+        v-if="request"
+        class="inline-flex items-center gap-1 text-[var(--text-muted)]"
+        role="status"
+      >
+        <template v-if="request.failed"
+          >旧版加载失败
+          <button type="button" class="underline" @click="emit('switch-version', request.id)">
+            重试
+          </button>
+        </template>
+        <template v-else-if="versionPhase !== 'immediate'">正在加载版本…</template>
+      </span>
     </div>
   </div>
 </template>

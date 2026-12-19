@@ -27,6 +27,9 @@ import type {
   AttachmentContextQuery,
   BackupRecord,
   BranchAttachmentsResponse,
+  BranchActivityResponse,
+  BranchRead,
+  BranchSyncResponse,
   BranchDetail,
   BranchPreview,
   CancelRunRequest,
@@ -117,7 +120,9 @@ export interface CurioApiClient {
   ): Promise<import('@/types/api').NodePreference>;
   cancelPreparation(id: string): Promise<AsyncRequestStatus>;
   getBranch(branchId: string): Promise<BranchDetail>;
-  getBranchPreview(branchId: string): Promise<BranchPreview>;
+  syncBranch(branchId: string, read: BranchRead, base?: string): Promise<BranchSyncResponse>;
+  getBranchActivity(branchId: string): Promise<BranchActivityResponse>;
+  getBranchPreview(branchId: string, allowLegacy?: boolean): Promise<BranchPreview>;
   getVersion(versionId: string): Promise<VersionLookupResponse>;
 
   createChildBranch(
@@ -268,7 +273,13 @@ export class RealHttpClient implements CurioApiClient {
   }
 
   listProjects(state: 'active' | 'archived' = 'active'): Promise<Directory> {
-    return this.request<Directory>(() => this.http.get('/projects', { params: { state } }))
+    return this.requestWithResponse<Directory>(() =>
+      this.http.get('/projects', { params: { state } }),
+    )
+      .then(({ data, headers }) => ({
+        ...data,
+        branchSync: state === 'active' && headers['x-curio-branch-sync'] === '1',
+      }))
       .catch((error) => {
         // Unlike a restricted command, a denied bootstrap GET revokes the workspace.
         if (error instanceof ApiError && [401, 403].includes(error.status)) {
@@ -377,14 +388,31 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}`));
   }
 
-  async getBranchPreview(branchId: string): Promise<BranchPreview> {
+  syncBranch(branchId: string, read: BranchRead, base?: string): Promise<BranchSyncResponse> {
+    return this.request(() =>
+      this.http.get(`/branches/${encodeURIComponent(branchId)}/sync`, {
+        params: read,
+        headers: base ? { 'X-Branch-Base': base } : {},
+      }),
+    );
+  }
+
+  getBranchActivity(branchId: string): Promise<BranchActivityResponse> {
+    return this.request(() =>
+      this.http.get(`/branches/${encodeURIComponent(branchId)}/sync`, {
+        params: { mode: 'activity' },
+      }),
+    );
+  }
+
+  async getBranchPreview(branchId: string, allowLegacy = true): Promise<BranchPreview> {
     try {
       return await this.request<BranchPreview>(() =>
         this.http.get(`/branches/${encodeURIComponent(branchId)}/preview`),
       );
     } catch (err) {
       // 后端尚未实现 /preview 端点时平滑回退到 getBranch 并本地按契约投影
-      if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
+      if (allowLegacy && err instanceof ApiError && (err.status === 404 || err.status === 405)) {
         const detail = await this.getBranch(branchId);
         return projectBranchPreview(detail, detail.active_run);
       }

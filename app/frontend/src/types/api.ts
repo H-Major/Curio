@@ -166,6 +166,8 @@ export interface CatalogOperation {
   expires_at: string;
 }
 export interface Directory extends CatalogSnapshot {
+  /** Negotiated from the successful active directory response, never persisted. */
+  branchSync?: boolean;
   projects: Project[];
   operations: CatalogOperation[];
   pending_delete_count: number;
@@ -360,7 +362,12 @@ export interface MessageVersionDetail {
   anchors: AnchorRecord[];
 }
 
+export type AnswerIndex = Pick<MessageVersionDetail, 'id' | 'version_index' | 'run_id' | 'status'>;
+
 export interface BranchTurn {
+  /** Present on paged details. Only the displayed answer has a materialized body. */
+  position?: number;
+  versions?: AnswerIndex[];
   question_message_id: string;
   question_version_id: string;
   question_text: string;
@@ -385,6 +392,8 @@ export interface BranchSourceInfo extends BranchOrigin {
 }
 
 export interface BranchDetail {
+  total_turns?: number;
+  first_question_version_id?: string | null;
   next_model?: string | null;
   next_effort?: string | null;
   preference_revision?: number;
@@ -400,6 +409,48 @@ export interface BranchDetail {
   turns: BranchTurn[];
   active_run: RunSnapshot | null;
 }
+
+export type BranchRead = { mode: 'tail' } | { mode: 'before' | 'after' | 'locate'; at: string };
+export type BranchHead = Required<Omit<BranchDetail, 'id' | 'source' | 'turns' | 'active_run'>>;
+export type SyncTurn = Omit<BranchTurn, 'question_text' | 'answer_versions'> & {
+  position: number;
+  versions: AnswerIndex[];
+  display: Omit<MessageVersionDetail, 'raw_text' | 'normalized_text'> | null;
+};
+
+export interface BranchChanges {
+  head: BranchHead;
+  source: BranchSourceInfo | null;
+  turns: SyncTurn[];
+  questions: Pick<BranchTurn, 'question_version_id' | 'question_text'>[];
+  answers: Pick<MessageVersionDetail, 'id' | 'raw_text' | 'normalized_text'>[];
+  removed: string[];
+  active_run: RunSnapshot | null;
+}
+
+export interface BranchTarget {
+  version_id: string;
+  question_version_id: string;
+  view: 'current' | 'history';
+}
+
+export interface BranchActivityResponse {
+  library_id: string;
+  branch_id: string;
+  active_run: RunSnapshot | null;
+}
+
+export type BranchSyncResponse = {
+  library_id: string;
+  branch_id: string;
+  base: string | null;
+  token: string;
+  target: BranchTarget | null;
+} & (
+  | { kind: 'reset'; changes: BranchChanges }
+  | { kind: 'delta'; changes: Partial<BranchChanges> }
+  | { kind: 'same' }
+);
 
 export interface Excerpt {
   text: string;

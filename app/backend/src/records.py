@@ -1,3 +1,5 @@
+from functools import cached_property
+
 from context import pair, selection
 from db import ACTIVE, Fault, now, require, uid
 from selectable import selectable
@@ -562,6 +564,9 @@ class PathView:
         self.path.reverse()
         self.runs = d.rows("select * from runs where branch_id=? order by rowid", b)
         self.attempts = {r["planned_id"]: r for r in self.runs}
+        self.by_question = {}
+        for run in self.runs:
+            self.by_question.setdefault(run["question_version_id"], []).append(run)
         self.anchors = anchors(d, b)
         self.source = None
         self.source_id = None
@@ -667,6 +672,26 @@ class PathView:
             a.get("exact_text"),
         )
 
+    def attempt_index(self, run):
+        v = run["planned_id"]
+        item = self.versions.get(v)
+        ordinal = (
+            item["ordinal"]
+            if item
+            else 1
+            + sum(
+                x["message_id"] == run["message_id"]
+                and x["created_at"] < run["created_at"]
+                for x in self.by_question[run["question_version_id"]]
+            )
+        )
+        return {
+            "id": v,
+            "version_index": ordinal,
+            "run_id": run["id"],
+            "status": visible(run),
+        }
+
     def detail(self, v):
         r = self.attempts.get(v, {})
         item = self.versions.get(v)
@@ -677,12 +702,7 @@ class PathView:
                 "message_id": r["message_id"],
                 "branch_id": r["branch_id"],
                 "role": "assistant",
-                "ordinal": 1
-                + sum(
-                    x["message_id"] == r["message_id"]
-                    and x["created_at"] < r["created_at"]
-                    for x in self.runs
-                ),
+                "ordinal": self.attempt_index(r)["version_index"],
                 "body": r["partial_text"],
                 "normalized_text": "",
                 "normalization_version": 1,
@@ -708,45 +728,87 @@ class PathView:
             "anchors": [a for a in self.anchors if a["message_version_id"] == v],
         }
 
-    def turns(self):
-        result = []
-        qv_ids = []
+    def selections(self, current=None):
+        """Visible question -> (committed answer, displayed answer), in original order."""
+        path = set(self.path)
+        result = {}
         for v, q in self.versions.items():
             if q["role"] != "user":
                 continue
-            attempts = [
-                self.detail(r["planned_id"])
-                for r in self.runs
-                if r["question_version_id"] == v
-            ]
-            if v not in self.path and (
+            attempts = self.by_question.get(v, [])
+            if v not in path and (
                 q["predecessor_version_id"]
-                and q["predecessor_version_id"] not in self.path
-                or any(a["status"] == "completed" for a in attempts)
+                and q["predecessor_version_id"] not in path
+                or any(visible(a) == "completed" for a in attempts)
             ):
                 continue
-            current = next((a["id"] for a in attempts if a["id"] in self.path), None)
-            reason = error("HAS_DESCENDANT_ANCHOR") if self.d.protected(v) else None
-            qv_ids.append(v)
-            result.append(
-                {
-                    "question_message_id": q["message_id"],
-                    "question_version_id": v,
-                    "question_text": q["body"],
-                    "question_created_at": q["created_at"],
-                    "can_regenerate": bool(current and not reason),
-                    "regenerate_disabled_reason": reason and reason["message"],
-                    "active_answer_version_id": current
-                    or (attempts[-1]["id"] if attempts else None),
-                    "answer_versions": attempts,
-                }
+            committed = next(
+                (a["planned_id"] for a in attempts if a["planned_id"] in path), None
             )
-        qfiles = batch_question_files(self.d, qv_ids)
-        for turn in result:
-            turn["question_files"] = qfiles[turn["question_version_id"]]
+            displayed = committed or (attempts[-1]["planned_id"] if attempts else None)
+            if current and current["message_id"] == q["message_id"]:
+                # Only preview a regeneration. On failure we return to the committed path.
+                displayed = current["answer_version_id"]
+            result[v] = (committed, displayed)
         return result
 
-    def branch(self, snapshot):
+    @staticmethod
+    def displayed(selected, question, version):
+        return question in selected and (
+            version == question or version == selected[question][1]
+        )
+
+    @cached_property
+    def protected_versions(self):
+        # Invert Query.protected's successor walk once per read. Anchors include
+        # every direct child, even if its source is outside the requested page.
+        seen = set()
+        for anchor in self.anchors:
+            cursor = anchor["message_version_id"]
+            while cursor in self.versions and cursor not in seen:
+                seen.add(cursor)
+                cursor = self.versions[cursor]["predecessor_version_id"]
+        return seen
+
+    def turn_fields(self, v, selection, files, current):
+        committed, displayed = selection
+        q = self.versions[v]
+        reason = (
+            error("HAS_DESCENDANT_ANCHOR") if v in self.protected_versions else None
+        )
+        preview = current and current["message_id"] == q["message_id"]
+        return {
+            "question_message_id": q["message_id"],
+            "question_version_id": v,
+            "question_created_at": q["created_at"],
+            "question_files": files,
+            "can_regenerate": bool(committed and not reason and not preview),
+            "regenerate_disabled_reason": reason and reason["message"],
+            "active_answer_version_id": displayed,
+        }
+
+    def turns(self, current=None):
+        chosen = self.selections(current)
+        files = batch_question_files(self.d, chosen)
+        result = []
+        for v, choice in chosen.items():
+            answers = [
+                self.detail(r["planned_id"]) for r in self.by_question.get(v, [])
+            ]
+            if current and current["message_id"] == self.versions[v]["message_id"]:
+                for answer in answers:
+                    if answer["id"] == current["answer_version_id"]:
+                        answer["raw_text"] = current["text"]
+            result.append(
+                dict(
+                    **self.turn_fields(v, choice, files[v], current),
+                    question_text=self.versions[v]["body"],
+                    answer_versions=answers,
+                )
+            )
+        return result
+
+    def branch_fields(self):
         b = self.b
         source = None
         if b["parent_id"]:
@@ -757,21 +819,7 @@ class PathView:
                     a for a in self.anchors if a["child_branch_id"] == b["id"]
                 ),
             }
-        runs = active(self.d, b["id"])
-        current = snapshot(runs[0]) if runs else None
-        turns = self.turns()
-        if current:
-            # Preview only. A failed or cancelled regeneration keeps the original tip.
-            turn = next(
-                t for t in turns if t["question_message_id"] == current["message_id"]
-            )
-            turn["active_answer_version_id"] = current["answer_version_id"]
-            turn["can_regenerate"] = False
-            for answer in turn["answer_versions"]:
-                if answer["id"] == current["answer_version_id"]:
-                    answer["raw_text"] = current["text"]
         return {
-            "id": b["id"],
             "tree_id": b["tree_id"],
             "parent_branch_id": b["parent_id"],
             "title": b["title"],
@@ -788,12 +836,20 @@ class PathView:
             "session_generation": generation(self.d, b["id"]),
             "current_tip_version_id": self.tip,
             "source": source,
-            "turns": turns,
-            "active_run": current,
         }
 
+    def branch(self, snapshot):
+        runs = active(self.d, self.b["id"])
+        current = snapshot(runs[0]) if runs else None
+        return dict(
+            **self.branch_fields(),
+            id=self.b["id"],
+            turns=self.turns(current),
+            active_run=current,
+        )
 
-def lookup(d, v):
+
+def lookup(d, v, snapshot=None):
     b = d.value(
         "select branch_id from messages join message_versions on messages.id=message_id where message_versions.id=? union select branch_id from runs where planned_id=?",
         v,
@@ -806,6 +862,13 @@ def lookup(d, v):
         if v in p.attempts
         else p.versions[v]
     )
+    historical = v not in p.path
+    if snapshot:
+        # During regeneration the committed answer is still on the path, but
+        # the displayed answer is already the live attempt, just as in locate.
+        runs = active(d, b)
+        live = snapshot(runs[0], d) if runs else None
+        historical = not p.displayed(p.selections(live), q["id"], v)
     later = []
     later_qvs = []
     descendants = {v}
@@ -814,18 +877,16 @@ def lookup(d, v):
             continue
         descendants.add(x["id"])
         if x["role"] == "user":
-            answers = [
-                p.detail(r["planned_id"])
-                for r in p.runs
-                if r["question_version_id"] == x["id"]
-            ]
+            attempts = p.by_question.get(x["id"], [])
             later_qvs.append(x["id"])
             later.append(
                 {
                     "question_message_id": x["message_id"],
                     "question_text": x["body"],
                     "question_created_at": x["created_at"],
-                    "answer_version": answers[-1] if answers else None,
+                    "answer_version": p.detail(attempts[-1]["planned_id"])
+                    if attempts
+                    else None,
                 }
             )
     qfiles = batch_question_files(d, [q["id"], *later_qvs])
@@ -835,7 +896,7 @@ def lookup(d, v):
         "version": item,
         "tree_id": p.b["tree_id"],
         "branch_id": b,
-        "is_historical": v not in p.path,
+        "is_historical": historical,
         "question_message_id": q["message_id"],
         "question_text": q["body"],
         "question_created_at": q["created_at"],

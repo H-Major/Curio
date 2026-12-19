@@ -176,7 +176,8 @@ it('keeps a moved tree identity, separate project exports and archived state on 
   expect((await projects.list(id))[0].id).toBe(a.id);
 });
 
-it('keeps independent undo deadlines through refresh and invalidates stale branch reads', async () => {
+it('keeps independent undo deadlines through refresh and invalidates stale legacy branch reads', async () => {
+  mock.branchSync = false;
   vi.useFakeTimers();
   const tree = useTreeStore(),
     projects = useProjectStore(),

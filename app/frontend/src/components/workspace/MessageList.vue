@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useMessagePages } from '@/composables/useMessagePages';
+import { turnCount, versionsOf } from '@/engine/branchSync';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ConversationWelcome from './ConversationWelcome.vue';
@@ -75,7 +77,7 @@ const outgoing = computed(() => {
   if (!item || item.kind !== 'question') return;
   // Until we have IDs, an extra turn could belong to any device. Show just
   // the authoritative history and keep the local verification controls.
-  if (!item.receipt && props.branch.turns.length > item.originalCount) return;
+  if (!item.receipt && turnCount(props.branch) > item.originalCount) return;
   if (props.branch.turns.some((t) => t.question_message_id === item.messageId)) return;
   return item;
 });
@@ -95,10 +97,8 @@ let follow: { top: number; until?: number } | null = null;
 const historicalTurnAllVersions = computed(() => {
   const hist = props.historicalView;
   if (!hist) return [];
-  const turn = props.branch.turns.find((t) =>
-    t.answer_versions.some((v) => v.id === hist.version.id),
-  );
-  return turn?.answer_versions ?? [hist.version];
+  const turn = props.branch.turns.find((t) => versionsOf(t).some((v) => v.id === hist.version.id));
+  return turn ? versionsOf(turn) : [hist.version];
 });
 
 function bottomOf(el: HTMLElement) {
@@ -106,6 +106,7 @@ function bottomOf(el: HTMLElement) {
 }
 
 function shouldShowBottomButton(atBottom: boolean) {
+  if (hasAfter.value) return true;
   if (atBottom) return false;
   if (isHistorical.value) return true; // 只读视图没有输入框。
 
@@ -129,7 +130,7 @@ function onSubmitting(branchId: string, pending: boolean) {
   const el = scrollContainer.value;
   if (!pending || !el) return;
   // 在草稿同步、网络请求与新问题插入之前测量。scrollTop 可包含小数。
-  const atBottom = bottomOf(el) - el.scrollTop <= 1;
+  const atBottom = !hasAfter.value && bottomOf(el) - el.scrollTop <= 1;
   follow = atBottom ? { top: el.scrollTop } : null;
   showBottomButton.value = shouldShowBottomButton(atBottom);
 }
@@ -148,7 +149,12 @@ function scrollToBottom() {
   showBottomButton.value = false;
 }
 
-function handleReturnToBottom() {
+async function handleReturnToBottom() {
+  pages.cancel();
+  if (hasAfter.value) {
+    delete branchStore.reading[props.branch.id];
+    await nextTick();
+  }
   scrollToBottom();
   emit('finish-editing');
 }
@@ -200,11 +206,13 @@ function syncLayout() {
   if (!el || !content || !area) return;
   const padding = isHistorical.value ? '' : `${Math.ceil(area.getBoundingClientRect().height)}px`;
   if (content.style.paddingBottom !== padding) {
-    const pinned = !isHistorical.value && !locating.value && bottomOf(el) - el.scrollTop <= 1;
+    const pinned =
+      !hasAfter.value && !isHistorical.value && !locating.value && bottomOf(el) - el.scrollTop <= 1;
     content.style.paddingBottom = padding;
     if (pinned) el.scrollTop = bottomOf(el);
   }
   restoreReading?.();
+  pages.adjust();
   syncPosition();
 }
 
@@ -212,7 +220,8 @@ function syncPosition() {
   const el = scrollContainer.value;
   if (!el) return;
   const bottom = bottomOf(el);
-  const atBottom = bottom - el.scrollTop <= 1;
+  const atBottom = !hasAfter.value && bottom - el.scrollTop <= 1;
+  if (hasAfter.value) follow = null;
 
   // 滚轮、拖动、触控和键盘都可能先于 scroll 事件改变位置。自身滚动产生的延迟事件不打断跟随。
   if (
@@ -229,11 +238,17 @@ function syncPosition() {
   showBottomButton.value = shouldShowBottomButton(atBottom || !!follow);
 }
 
+function finishOnContentClick(event: MouseEvent) {
+  if (!(event.target instanceof Element && event.target.closest('[data-page-retry]')))
+    emit('finish-editing');
+}
+
 function handleScroll() {
   const el = scrollContainer.value;
   if (!el) return;
   syncPosition();
-  branchStore.setScrollTop(props.branch.id, el.scrollTop);
+  if (!isHistorical.value) branchStore.setScrollTop(props.branch.id, el.scrollTop);
+  if (pages.scroll()) return;
   if (branchStore.activeSelection?.branchId === props.branch.id) {
     branchStore.clearActiveSelection();
   }
@@ -251,9 +266,35 @@ const locating = computed(
     branchStore.questionHighlightTarget?.branchId === props.branch.id,
 );
 
-watch([locating, isHistorical], ([jumping, historical]) => {
-  if (jumping || historical) follow = null;
+const pages = useMessagePages(
+  () => props.branch,
+  scrollContainer,
+  isHistorical,
+  locating,
+  () => {
+    follow = null;
+  },
+);
+const { turns, before: hasBefore, after: hasAfter, failed: pageFailed } = pages;
+const showSource = computed(() => {
+  const first = props.branch.first_question_version_id;
+  if (!isHistorical.value) return !hasBefore.value;
+  return first
+    ? props.historicalView?.question_files?.question_version_id === first
+    : props.historicalView?.question_message_id === props.branch.turns[0]?.question_message_id;
 });
+watch([locating, isHistorical], ([jumping, historical], [, wasHistorical]) => {
+  if (jumping || historical) follow = null;
+  const el = scrollContainer.value;
+  if (!el || historical === wasHistorical) return;
+  if (historical) branchStore.setScrollTop(props.branch.id, el.scrollTop);
+  void nextTick(() => {
+    if (el !== scrollContainer.value || locating.value) return;
+    el.scrollTop = historical ? 0 : branchStore.getScrollTop(props.branch.id);
+    syncPosition();
+  });
+});
+watch(hasAfter, () => syncPosition(), { flush: 'post' });
 
 // 最后一批正文可能与终态在同一帧提交。仅原本跟随的面板处理这次排版，随后解除跟随。
 watch(
@@ -313,10 +354,13 @@ onBeforeUnmount(() => {
     <div
       ref="scrollContainer"
       data-message-scroll
+      tabindex="0"
+      aria-label="对话内容"
       class="h-full overflow-y-auto [overflow-anchor:none]"
       :class="compact ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
+      v-on="pages.events"
       @scroll="handleScroll"
-      @click.capture="emit('finish-editing')"
+      @click.capture="finishOnContentClick"
     >
       <div
         ref="conversation"
@@ -325,14 +369,24 @@ onBeforeUnmount(() => {
         style="max-width: var(--reading-max-width)"
       >
         <!-- 历史视图可能从中间某轮开始，只有首问在场时才展示最初的引文。 -->
-        <SourceQuote
-          v-if="
-            !isHistorical ||
-            historicalView?.question_message_id === branch.turns[0]?.question_message_id
-          "
-          :anchor="branch.source?.anchor"
-          class="mb-2!"
-        />
+        <div
+          v-if="hasBefore"
+          role="status"
+          class="h-6 text-center text-xs text-[var(--text-muted)]"
+        >
+          {{ pages.feedback('before') }}
+          <button
+            v-if="pageFailed.before"
+            data-page-retry
+            type="button"
+            class="ml-2 underline"
+            @mousedown.prevent
+            @click.stop="pages.load('before', true)"
+          >
+            重试
+          </button>
+        </div>
+        <SourceQuote v-if="showSource" :anchor="branch.source?.anchor" class="mb-2!" />
 
         <!-- 1. 历史只读版本视图 -->
         <template v-if="isHistorical && historicalView">
@@ -347,7 +401,7 @@ onBeforeUnmount(() => {
               historicalView.question_created_at || historicalView.version.created_at
             "
             :question-files="historicalView.question_files ?? null"
-            :version="historicalView.version"
+            :version="historicalView.version.role === 'assistant' ? historicalView.version : null"
             :all-versions="historicalTurnAllVersions"
             :can-regenerate="false"
             :is-last-turn="historicalView.subsequent_turns.length === 0"
@@ -385,10 +439,10 @@ onBeforeUnmount(() => {
 
         <!-- 2. 当前续问路径视图 -->
         <template v-else>
-          <ConversationWelcome v-if="!branch.turns.length && !outgoing" :title="branch.title" />
+          <ConversationWelcome v-if="!turnCount(branch) && !outgoing" :title="branch.title" />
 
           <MessageBubble
-            v-for="(turn, idx) in branch.turns"
+            v-for="(turn, idx) in turns"
             :key="turn.question_message_id"
             :branch-id="branch.id"
             :question-message-id="turn.question_message_id"
@@ -401,10 +455,10 @@ onBeforeUnmount(() => {
               turn.answer_versions[turn.answer_versions.length - 1] ??
               null
             "
-            :all-versions="turn.answer_versions"
+            :all-versions="versionsOf(turn)"
             :can-regenerate="turn.can_regenerate"
             :regenerate-disabled-reason="turn.regenerate_disabled_reason"
-            :is-last-turn="!outgoing && idx === branch.turns.length - 1"
+            :is-last-turn="!outgoing && (turn.position ?? idx + 1) === turnCount(branch)"
             :is-historical-mode="false"
             :pane-role="paneRole"
             :compact="compact"
@@ -429,8 +483,25 @@ onBeforeUnmount(() => {
             "
             @retry="emit('retry', $event)"
           />
+          <div
+            v-if="hasAfter"
+            role="status"
+            class="h-6 text-center text-xs text-[var(--text-muted)]"
+          >
+            {{ pages.feedback('after') }}
+            <button
+              v-if="pageFailed.after"
+              data-page-retry
+              type="button"
+              class="ml-2 underline"
+              @mousedown.prevent
+              @click.stop="pages.load('after', true)"
+            >
+              重试
+            </button>
+          </div>
           <MessageBubble
-            v-if="outgoing"
+            v-if="outgoing && !hasAfter"
             :branch-id="branch.id"
             :question-message-id="outgoing.messageId || ''"
             :question-version-id="outgoing.receipt?.question_version_id"

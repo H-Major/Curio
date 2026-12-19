@@ -19,14 +19,14 @@ export function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-export function workspaceFixture() {
+export function workspaceFixture(branchSync = true) {
   let mock: MockCurioServer;
   let unmount: (() => void) | undefined;
   const scroll = HTMLElement.prototype.scrollIntoView;
   beforeEach(async () => {
     localStorage.clear();
     setActivePinia(createPinia());
-    mock = new MockCurioServer({ persist: false });
+    mock = new MockCurioServer({ persist: false, branchSync });
     setTransportForTest(mock);
     await useSettingsStore().init();
     await useSettingsStore().confirmFirstUse();

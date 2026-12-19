@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -386,15 +386,13 @@ class RunSnapshot(Contract):
     updated_at: str
 
 
-class MessageVersionDetail(Contract):
+class MessageDisplay(Contract):
     harness_id: str | None = None
     id: str
     message_id: str
     branch_id: str
     role: Literal["user", "assistant"]
     version_index: int
-    raw_text: str
-    normalized_text: str
     normalization_version: int
     model: str | None
     effort: str | None
@@ -406,15 +404,23 @@ class MessageVersionDetail(Contract):
     anchors: list[AnchorRecord]
 
 
-class BranchTurn(Contract):
+class MessageVersionDetail(MessageDisplay):
+    raw_text: str
+    normalized_text: str
+
+
+class TurnFields(Contract):
     question_message_id: str
     question_version_id: str
-    question_text: str
     question_created_at: str
     question_files: QuestionFiles
     can_regenerate: bool
     regenerate_disabled_reason: str | None
     active_answer_version_id: str | None
+
+
+class BranchTurn(TurnFields):
+    question_text: str
     answer_versions: list[MessageVersionDetail]
 
 
@@ -424,21 +430,113 @@ class BranchSourceInfo(Contract):
     anchor: AnchorRecord
 
 
-class BranchDetail(Contract):
+class BranchFields(Contract):
     harness_id: str
     next_model: str | None
     next_effort: str | None
     preference_revision: int
-    id: str
     tree_id: str
     parent_branch_id: str | None
     title: str
     revision: int
     session_generation: int
     current_tip_version_id: str | None
+
+
+class BranchDetail(BranchFields):
+    id: str
     source: BranchSourceInfo | None
     turns: list[BranchTurn]
     active_run: RunSnapshot | None
+
+
+class BranchHead(BranchFields):
+    total_turns: int = Field(ge=0)
+    first_question_version_id: str | None
+
+
+class AnswerIndex(Contract):
+    id: str
+    version_index: int
+    run_id: str | None
+    status: VisibleRunStatus
+
+
+class SyncTurn(TurnFields):
+    position: int = Field(ge=1)
+    versions: list[AnswerIndex]
+    display: MessageDisplay | None
+
+
+class SyncQuestion(Contract):
+    question_version_id: str
+    question_text: str
+
+
+class SyncAnswer(Contract):
+    id: str
+    raw_text: str
+    normalized_text: str
+
+
+class BranchResetChanges(Contract):
+    head: BranchHead
+    source: BranchSourceInfo | None
+    turns: list[SyncTurn]
+    questions: list[SyncQuestion]
+    answers: list[SyncAnswer]
+    removed: list[str]
+    active_run: RunSnapshot | None
+
+
+# Omitted keys preserve the previous value. Only source and active_run can be cleared.
+class BranchDeltaChanges(TypedDict, total=False):
+    head: BranchHead
+    source: BranchSourceInfo | None
+    turns: list[SyncTurn]
+    questions: list[SyncQuestion]
+    answers: list[SyncAnswer]
+    removed: list[str]
+    active_run: RunSnapshot | None
+
+
+class BranchSyncTarget(Contract):
+    version_id: str
+    question_version_id: str
+    view: Literal["current", "history"]
+
+
+class BranchActivityResponse(Contract):
+    library_id: str
+    branch_id: str
+    active_run: RunSnapshot | None
+
+
+class BranchSyncEnvelope(Contract):
+    library_id: str
+    branch_id: str
+    base: str | None
+    token: str
+    target: BranchSyncTarget | None
+
+
+class BranchReset(BranchSyncEnvelope):
+    kind: Literal["reset"]
+    changes: BranchResetChanges
+
+
+class BranchDelta(BranchSyncEnvelope):
+    kind: Literal["delta"]
+    changes: BranchDeltaChanges
+
+
+class BranchSame(BranchSyncEnvelope):
+    kind: Literal["same"]
+
+
+BranchSyncResponse = Annotated[
+    BranchReset | BranchDelta | BranchSame, Field(discriminator="kind")
+]
 
 
 class Excerpt(Contract):

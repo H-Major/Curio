@@ -4,7 +4,8 @@ import { useBranchStore, useRunStore } from '@/stores';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 import type { BranchDetail, SubmitQuestionAccepted } from '@/types/api';
 
-const workspace = workspaceFixture();
+// These timing controls intentionally intercept the legacy getBranch transport.
+const workspace = workspaceFixture(false);
 const id = 'b-root';
 const send = '[data-testid="composer-send-button"]';
 const stop = '[data-testid="composer-stop-button"]';

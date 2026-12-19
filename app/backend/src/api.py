@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+import branch_sync as sync_reads
 import catalog
 import contracts as c
 import drafts
@@ -54,6 +55,8 @@ from db import (
 from dsh_cli import routes as dsh_routes
 from dsh_cli.provider import DshProvider
 from harness_versions.catalog import Catalog
+from http_compression import ROUTES as ENCODED_READS
+from http_compression import JsonEncoding, WorkspaceRoute
 from login import (
     CodexLogin,
     has_valid_host_credentials,
@@ -104,7 +107,15 @@ def _is_attachment_content_path(path: str) -> bool:
     )
 
 
-def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = None):
+def build(
+    cfg=None,
+    provider=None,
+    *,
+    adapters=(),
+    session_cookie: str | None = None,
+    compression: bool = True,
+    branch_sync: bool = True,
+):
     cfg = cfg or Settings()
     tool_env = ToolEnv.detect(cfg)
     store = BlobStore(cfg)
@@ -380,6 +391,10 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             await db.engine.dispose()
 
     app = FastAPI(lifespan=lifespan, title="CurioTree")
+    index = sync_reads.Index()
+    jobs.on_revoke = index.invalidate
+    app.state.branch_index = index
+    app.state.json_encoding = JsonEncoding(compression)
     app.state.jobs = jobs
     app.state.store = store
     app.state.broker = broker
@@ -397,9 +412,17 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                     *(kwargs.get("dependencies") or ()),
                     Depends(library_header),
                 ]
+            if self.prefix + path in ENCODED_READS and "GET" in (
+                kwargs.get("methods") or ()
+            ):
+                kwargs["responses"] = {
+                    **(kwargs.get("responses") or {}),
+                    406: {"description": "No acceptable response encoding"},
+                }
             return super().add_api_route(path, endpoint, **kwargs)
 
     router = WorkspaceRouter(
+        route_class=WorkspaceRoute,
         prefix="/api/v1",
         responses={
             s: {"model": c.ApiErrorPayload}
@@ -418,6 +441,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         )
 
     def close_remote_sockets(removed: set[str] | None = None) -> None:
+        index.invalidate(remote=True, hosts=removed)
         for q, host in list(remote_sockets.items()):
             if removed is not None and host not in removed:
                 continue
@@ -486,10 +510,20 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         )
         origin_token = remote_request.set(is_remote_request(req))
         token = access_check.set(check)
+        generation = index.generation
         try:
             if check and req.method not in ("GET", "HEAD"):
                 await db.read(lambda d: None)
             response = await call_next(req)
+            # A read may still be hashing or encoding when its library or access changes.
+            if (
+                req.method == "GET"
+                and response.status_code == 200
+                and generation != index.generation
+            ):
+                require(allowed_request(req), "PERMISSION_DENIED", 403)
+                if check:
+                    await db.read(lambda d: None)
         except Fault as exc:
             return failure(exc.code, exc.status)
         except Exception:  # noqa: BLE001 - never expose or log provider/SQL payloads
@@ -553,7 +587,8 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             "NOT_FOUND" if exc.status_code == 404 else "UNKNOWN_ERROR", exc.status_code
         )
 
-    catalog.register(router, jobs, wake)
+    catalog.register(router, jobs, wake, branch_sync=branch_sync)
+    sync_reads.register(router, jobs, index)
 
     def local_management(request):
         return (
@@ -692,8 +727,13 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
         return await db.read(preview.read, branch_id, jobs.snapshot)
 
     @router.get("/versions/{id}", response_model=c.VersionLookupResponse)
-    async def version(id: str):
-        return await db.read(records.lookup, id)
+    async def version(
+        id: str,
+        library: Annotated[
+            str | None, Header(alias="X-Library-Id", min_length=1)
+        ] = None,
+    ):
+        return await db.read(records.lookup, id, jobs.snapshot if library else None)
 
     @router.post(
         "/branches/{id}/children",
@@ -1373,6 +1413,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             jobs.stopping = True
             try:
                 result = await backups.restore(db, id, recover)
+                index.invalidate()
                 await jobs.stop()
                 wake.set()
                 for queue in jobs.listeners:
