@@ -29,7 +29,8 @@ V1.0 · 2026-12-18 · **开发版已接入，真实服务待验** · [四项决�
 ```text
 Harness 设置          │ DeepSeek Harness
   Codex               │ 连接                    [重新检测]
-  OpenCode            │   已找到桌面端自带的 dsh
+  OpenCode            │   Deepseek Harness
+                      │   已找到桌面端自带的 dsh
   Antigravity         │   [使用桌面端]  [指定程序]  [单独安装 CLI]
   DeepSeek Harness ✓  │   我的连接
                       │ 模型

@@ -61,6 +61,7 @@ it('直达设置时选中 Harness，连接与模型同页可用，打开设置�
     expect(icon.attributes('fill')).toBe('currentColor');
     expect(icon.findAll('path')).toHaveLength(1);
     expect(icon.find('path[fill], image, linearGradient').exists()).toBe(false);
+    expect(body.get('[data-section="connection"] h4').text()).toBe('Deepseek Harness');
     expect(body.text()).toContain('使用本机程序');
     expect(body.text()).not.toContain('一键安装 dsh CLI');
     expect(preview).not.toHaveBeenCalled();

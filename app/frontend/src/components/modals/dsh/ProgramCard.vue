@@ -49,7 +49,7 @@ const issue = computed(() => {
         <HarnessIcon harness="dsh" />
       </span>
       <div class="min-w-0 flex-1">
-        <h4 class="text-sm font-semibold text-[var(--text-primary)]">dsh 程序</h4>
+        <h4 class="text-sm font-semibold text-[var(--text-primary)]">Deepseek Harness</h4>
         <p>
           {{
             program
