@@ -7,6 +7,7 @@ import DshSettings from '@/components/modals/dsh/DshSettings.vue';
 import AuxiliaryModelSettings from '@/components/modals/AuxiliaryModelSettings.vue';
 import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
 import Composer from '@/components/workspace/Composer.vue';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import { useRunStore, useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
 
@@ -55,6 +56,11 @@ it('直达设置时选中 Harness，连接与模型同页可用，打开设置�
       '连接',
       '模型',
     ]);
+    const icon = dialog.getComponent(HarnessIcon);
+    expect(icon.props('harness')).toBe('dsh');
+    expect(icon.attributes('fill')).toBe('currentColor');
+    expect(icon.findAll('path')).toHaveLength(1);
+    expect(icon.find('path[fill], image, linearGradient').exists()).toBe(false);
     expect(body.text()).toContain('使用本机程序');
     expect(body.text()).not.toContain('一键安装 dsh CLI');
     expect(preview).not.toHaveBeenCalled();

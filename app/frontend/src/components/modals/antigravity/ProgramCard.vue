@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Download, Orbit } from 'lucide-vue-next';
+import { Download } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import { versionMessages } from '@/lib/versions';
 import type { ApiErrorCode } from '@/types/api';
 import type { AntigravityCommand, AntigravityState } from '@/types/antigravity';
+import HarnessIcon from '../HarnessIcon.vue';
 import DownloadLine from '../DownloadLine.vue';
 import ProgramProgress from '../ProgramProgress.vue';
 import ProgramVersions from '../ProgramVersions.vue';
@@ -44,9 +45,9 @@ const issue = computed(() => {
 <template>
   <section class="space-y-3 rounded-lg border border-[var(--border-default)] p-3.5">
     <div class="flex flex-wrap items-center gap-3">
-      <span class="rounded-lg bg-[var(--bg-subtle)] p-2.5 text-[var(--text-primary)]"
-        ><Orbit :size="19"
-      /></span>
+      <span class="inline-flex rounded-lg bg-[var(--bg-subtle)] p-2.5 text-[var(--text-primary)]">
+        <HarnessIcon harness="antigravity" />
+      </span>
       <div class="min-w-0 flex-1">
         <h4 class="text-sm font-semibold text-[var(--text-primary)]">Antigravity CLI</h4>
         <p>
