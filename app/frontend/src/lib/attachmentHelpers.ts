@@ -7,7 +7,6 @@ import type {
   DraftRecord,
   MaterialRecord,
   ModelCapability,
-  SubmitQuestionRequest,
   UploadRecord,
 } from '@/types/api';
 
@@ -113,10 +112,12 @@ export interface QuestionDraftSlot {
   /** 是否存在尚未确认写入服务端的重点附件选择修改 */
   hasUnsyncedFocus: boolean;
   syncError: string | null;
-  /** 上次提交的幂等键、指纹与原始请求体（网络响应丢失时沿用原键与原请求体直接重放） */
-  lastIdempotencyKey: string | null;
-  lastSubmissionFingerprint: string | null;
-  lastSubmissionRequest: SubmitQuestionRequest | null;
+  savedQuestion: string;
+  savedFocus: string[];
+  edit: number;
+  dirtySince?: number;
+  /** undefined = no conflict, null = the draft has been consumed or removed. */
+  conflict?: DraftRecord | null;
 }
 
 export interface QuestionHighlightTarget {
@@ -164,9 +165,9 @@ export function createEmptyQuestionDraftSlot(branchId: string): QuestionDraftSlo
     hasUnsyncedText: false,
     hasUnsyncedFocus: false,
     syncError: null,
-    lastIdempotencyKey: null,
-    lastSubmissionFingerprint: null,
-    lastSubmissionRequest: null,
+    savedQuestion: '',
+    savedFocus: [],
+    edit: 0,
   };
 }
 
@@ -236,6 +237,8 @@ export function mergeServerDraftIntoSlot(
         ? [...slot.focusAttachmentIds]
         : [...serverDraft.focus_attachment_ids],
     uploads: mergedUploads,
+    savedQuestion: serverDraft.question,
+    savedFocus: [...serverDraft.focus_attachment_ids],
     updatedAt: serverDraft.updated_at,
     preparingRequestId: serverDraft.preparing_request_id,
     isStale: serverDraft.is_stale,

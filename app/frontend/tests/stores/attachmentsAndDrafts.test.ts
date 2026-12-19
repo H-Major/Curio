@@ -333,8 +333,14 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     mock.dropNextSubmitResponseAfterAccept();
     await expect(branchStore.submitQuestion(bid)).rejects.toBeInstanceOf(ApiError);
     expect(mock.state.branches[bid].turns).toHaveLength(1);
-    // 重放
+    // 普通发送受保护，核对后才可按原请求重放。
+    const key = branchStore.commands[bid].key;
     await branchStore.submitQuestion(bid);
+    expect(branchStore.commands[bid].stage).toBe('uncertain');
+    await branchStore.checkCommand(bid);
+    expect(branchStore.commands[bid]).toMatchObject({ checked: true, key });
+    await branchStore.replayCommand(bid);
+    expect(branchStore.commands[bid]).toBeUndefined();
     expect(mock.state.branches[bid].turns).toHaveLength(1);
     const turn = mock.state.branches[bid].turns[0];
 

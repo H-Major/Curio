@@ -33,6 +33,14 @@ VITE_USE_MOCK=false pnpm dev
 
 根目录一键启动器会自动探测可用前后端端口并注入环境变量（默认 `8000` / `5173`，被占用时自动顺延），使用浏览器当前地址建立同源 HTTP 和 WebSocket 连接。局域网设备可打开启动时打印的 Network 地址。单独运行 `pnpm dev` 使用 Vite 的本机监听配置。
 
+### 一键启动与远程反馈
+
+[启动器](dev-server.mjs)默认准备真实后端模式的页面。首次启动或输入变更后在独立进程构建，按[输入指纹与清单](launcherBundle.mjs)复用 `app/dist/frontend/` 下的完整版本。启动时载入校验过的资源，入口重新验证，带指纹资源可长缓存。更新页面需重启服务。独立的 `pnpm dev` 与 `pnpm build` 继续用于开发和常规构建。
+
+Windows 启动脚本先用 `--prepare` 完成构建准备，再以 `--prepared` 复检并启动，避免把首次构建时间计入监听探测。构建不可用时查看本机启动日志，服务回到同一域名检查和代理保护下的开发入口。排查使用 `pnpm test tests/launcherBundle.test.mjs tests/viteProxy.test.ts`。
+
+[延迟反馈](../../docs/系统设计/专题设计/远程访问延迟反馈.md)按操作耗时显示，无需开关。导航和新建在本地立即响应，未绑定的文字及未确认的请求只保留在当前页面。发送结果未知时先核对，用户明确选择后才能用原请求重试。复现导航、草稿、发送和流式场景可运行 `pnpm test Latency`。
+
 ### 公网域名
 
 一键启动与 `pnpm dev` 使用[同一个插件](vitePublicDomains.ts)。公网请求在 Vite 缓存和 WebSocket 升级之前匹配[精确名单](https://vite.dev/config/server-options.html#server-allowedhosts)。只在有公网热更新连接时监听名单变更。转发时保留公网 Host，回环隧道也设为远端。启用真实后端并保持 `VITE_API_BASE_URL` 为空，浏览器自动使用同源 API 和 WSS。手动指定 `CURIOTREE_DATA` 时前后端应使用同一绝对路径，放在 Web 根目录外。Mock 模式仅在内存中演示编辑，不修改主机配置。

@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+## [0.2.10] - 2026-12-20
+
+### 变更
+
+- 远程访问时，打开或切换会话会显示进度。新建会话后可立即输入，发送后先显示问题，再更新服务器受理状态。连接中断时仍可浏览已加载的内容，恢复连接后保留草稿。
+- 流式回答分批渲染，减少连续更新造成的界面抖动。重新回答与停止操作会显示请求状态。
+- 一键启动会准备并复用前端构建资源，减少远程加载请求。更新前端后需重启启动器，开发时可单独运行 `pnpm dev` 使用热更新。
+
 ## [0.2.9] - 2026-12-19
 
 ### 新增
@@ -209,7 +217,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.9-deepseek-and-sidebar...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.10-remote-feedback...main
+[0.2.10]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.9-deepseek-and-sidebar...dev-v0.2.10-remote-feedback
 [0.2.9]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.8-antigravity-and-composer...dev-v0.2.9-deepseek-and-sidebar
 [0.2.8]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.7-context-and-tools...dev-v0.2.8-antigravity-and-composer
 [0.2.7]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.6-answer-branches...dev-v0.2.7-context-and-tools

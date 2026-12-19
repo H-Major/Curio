@@ -5,6 +5,7 @@ import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
 import type {
   CatalogCommand,
+  CatalogConditions,
   CatalogOperation,
   CatalogSnapshot,
   Directory,
@@ -13,6 +14,8 @@ import type {
   TreeSummary,
 } from '@/types/api';
 import { useTreeStore } from './tree';
+import { reloadLibrary } from '@/lib/workspaceAccess';
+import { shareReads } from '@/lib/inflight';
 import { pushToast } from '@/lib/toast';
 
 interface Position {
@@ -39,6 +42,22 @@ export const useProjectStore = defineStore('project', () => {
     pendingDeletes = ref(0);
   const undoing = ref(new Set<string>());
   const invalidation = ref(0);
+  const sharedDirectory = shareReads<void>();
+  const sharedRows = shareReads<TreeSummary[]>();
+  const loadedAt = new Map<string, number>();
+  let readEpoch = 0;
+  function readKey() {
+    return [libraryId.value, invalidation.value, revision.value, readEpoch].join('/');
+  }
+  function restartReads() {
+    readEpoch++;
+  }
+  function refresh(state: 'active' | 'archived' = 'active') {
+    return sharedDirectory(state, readKey(), () => readDirectory(state));
+  }
+  function list(pid: string) {
+    return sharedRows(pid, readKey(), () => readRows(pid));
+  }
   const memory: Memory = { recent: {} };
   const loaded = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,9 +82,24 @@ export const useProjectStore = defineStore('project', () => {
       /* in-memory */
     }
   }
+  let revoked = false;
+  function revoke() {
+    revoked = true;
+    clearTimeout(timer);
+    projects.value = [];
+    archived.value = [];
+    operations.value = [];
+    currentId.value = libraryId.value = '';
+    order.value = {};
+    loaded.clear();
+    loadedAt.clear();
+  }
   function check(s: CatalogSnapshot) {
+    if (revoked) throw new Error('当前访问已失效');
+    if (!s.library_id || !Number.isFinite(s.catalog_revision))
+      throw new Error('无法确认资料库，请重新加载');
     if (libraryId.value && libraryId.value !== s.library_id) {
-      window.location.replace('/');
+      reloadLibrary();
       throw new Error('数据库已切换，正在重新加载');
     }
     if (!libraryId.value) {
@@ -102,7 +136,7 @@ export const useProjectStore = defineStore('project', () => {
       if (!s.operations.some((op) => op.id === id)) deadlines.delete(id);
     schedule();
   }
-  async function refresh(state: 'active' | 'archived' = 'active') {
+  async function readDirectory(state: 'active' | 'archived') {
     for (let attempt = 0; attempt < 4; attempt++) {
       const seq = ++requestSeq,
         start = performance.now();
@@ -111,6 +145,7 @@ export const useProjectStore = defineStore('project', () => {
       if (data.catalog_revision < revision.value) continue;
       if (seq < (loaded.get(state) ?? 0)) return;
       loaded.set(state, seq);
+      loadedAt.set(state, data.catalog_revision);
       if (state === 'active') projects.value = data.projects;
       else archived.value = data.projects;
       syncOperations(data, start, seq);
@@ -133,7 +168,7 @@ export const useProjectStore = defineStore('project', () => {
   function message(e: unknown) {
     return e instanceof Error ? e.message : '操作失败，请重试';
   }
-  async function list(pid: string): Promise<TreeSummary[]> {
+  async function readRows(pid: string): Promise<TreeSummary[]> {
     const tree = useTreeStore();
     for (let attempt = 0; attempt < 4; attempt++) {
       const seq = ++requestSeq;
@@ -143,6 +178,7 @@ export const useProjectStore = defineStore('project', () => {
       if (seq < (loaded.get(pid) ?? 0))
         return (order.value[pid] ?? []).map((id) => tree.summaries[id]).filter(Boolean);
       loaded.set(pid, seq);
+      loadedAt.set(pid, data.catalog_revision);
       order.value[pid] = data.trees.map((t) => t.id);
       tree.cacheRoots(data.trees);
       return data.trees;
@@ -151,15 +187,20 @@ export const useProjectStore = defineStore('project', () => {
   }
   function invalidate(version?: { library_id: string; catalog_revision: number }) {
     if (version && libraryId.value && version.library_id !== libraryId.value) {
-      window.location.replace('/');
+      reloadLibrary();
       return;
     }
     if (version) revision.value = Math.max(revision.value, version.catalog_revision);
     invalidation.value++;
   }
-  async function command(action: CatalogCommand, version = revision.value) {
+  async function command(
+    action: CatalogCommand,
+    version = revision.value,
+    replay?: CatalogConditions,
+  ) {
+    restartReads();
     const api = getApiClient();
-    const conditions = {
+    const conditions = replay ?? {
       revision: version,
       key: createIdempotencyKey('catalog'),
       library: libraryId.value,
@@ -195,7 +236,7 @@ export const useProjectStore = defineStore('project', () => {
       }
       return res;
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'LIBRARY_CHANGED') window.location.replace('/');
+      if (!revoked && e instanceof ApiError && e.code === 'LIBRARY_CHANGED') reloadLibrary();
       throw e;
     } finally {
       invalidate();
@@ -244,6 +285,9 @@ export const useProjectStore = defineStore('project', () => {
     undoing,
     invalidation,
     list,
+    isCurrent: (key: string) => loadedAt.get(key) === revision.value,
+    restartReads,
+    readKey,
     check,
     refresh,
     refreshArchive,
@@ -255,6 +299,7 @@ export const useProjectStore = defineStore('project', () => {
     exportProject,
     recent: (id: string) => memory.recent[id],
     last: () => memory.last,
+    revoke,
     dispose: () => clearTimeout(timer),
   };
 });

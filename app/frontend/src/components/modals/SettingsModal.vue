@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWaitPhase } from '@/composables/useWaitPhase';
 import type { ConnectionPage } from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue';
@@ -104,6 +105,7 @@ type NavId = (typeof navItems)[number]['id'];
 type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number]['id'];
 
 const settingsStore = useSettingsStore();
+const savePhase = useWaitPhase(() => settingsStore.savingSince);
 const activeTab = ref<SettingsTab>('appearance');
 const directory = useProjectStore();
 const actions = useCatalogActions();
@@ -424,6 +426,15 @@ async function handleConfirmRestore() {
       </nav>
     </template>
     <template #default>
+        <div
+          v-if="savePhase === 'slow' || savePhase === 'long'"
+          class="pointer-events-none sticky top-0 z-10 h-0"
+          role="status"
+        >
+          <span class="ml-auto block w-fit rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-xs text-[var(--text-secondary)]">
+            保存中…
+          </span>
+        </div>
         <!-- 1. 外观与阅读 -->
         <section v-if="activeTab === 'appearance'">
           <SettingRow label="主题模式">

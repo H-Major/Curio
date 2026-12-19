@@ -51,6 +51,8 @@ export const useUsageStore = defineStore('usage', () => {
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
   const pools = ref<Record<string, QuotaUsage>>({});
   const branchPool = ref<Record<string, string>>({});
+  let generation = 0;
+  const requests = new Map<string, number>();
   let allowedConnections: Set<string> | null = null;
   function allowed(pool: string) {
     return (
@@ -128,8 +130,11 @@ export const useUsageStore = defineStore('usage', () => {
   }
 
   async function fetchBranchUsage(branchId: string): Promise<UsageSnapshot | null> {
+    const seq = ++generation;
+    requests.set(branchId, seq);
     try {
       const snap = await getApiClient().getBranchUsage(branchId);
+      if (requests.get(branchId) !== seq) return null;
       applyUsageSnapshot(snap);
       return snap;
     } catch {
@@ -144,12 +149,14 @@ export const useUsageStore = defineStore('usage', () => {
 
   function removeBranchContext(branchIds: string[]): void {
     for (const id of branchIds) {
+      requests.delete(id);
       delete contextByBranch.value[id];
       delete branchPool.value[id];
     }
   }
 
   function resetAll(): void {
+    requests.clear();
     contextByBranch.value = {};
     branchPool.value = {};
     pools.value = {};

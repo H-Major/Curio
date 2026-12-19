@@ -23,6 +23,7 @@ import VerbosityPicker from './VerbosityPicker.vue';
 
 const props = defineProps<{
   branchId: string;
+  questionId?: string;
   rawText: string;
   version: MessageVersionDetail | null;
   allVersions: MessageVersionDetail[];
@@ -39,6 +40,10 @@ const emit = defineEmits<{
 const settingsStore = useSettingsStore();
 const branchStore = useBranchStore();
 const copied = ref(false);
+const command = computed(() => branchStore.commands[props.branchId]);
+const regenerating = computed(
+  () => command.value?.kind === 'regenerate' && command.value.messageId === props.questionId,
+);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function handleCopy() {
@@ -215,11 +220,18 @@ const panelProps = {
         <Button
           variant="ghost"
           size="iconSm"
-          aria-label="重新回答"
+          :aria-label="regenerating ? '正在重新回答' : '重新回答'"
+          :disabled="!!command"
+          :aria-busy="regenerating"
           data-testid="regenerate-button"
           @click="emit('regenerate', defaults)"
         >
-          <RefreshCw aria-hidden="true" :size="16" :stroke-width="1.75" />
+          <RefreshCw
+            aria-hidden="true"
+            :size="16"
+            :stroke-width="1.75"
+            :class="{ 'motion-safe:animate-spin': regenerating }"
+          />
         </Button>
       </Tooltip>
 
@@ -230,6 +242,7 @@ const panelProps = {
               variant="ghost"
               size="iconSm"
               class="aria-expanded:bg-[var(--bg-subtle)]"
+              :disabled="!!command"
               aria-label="重新生成模型选项"
             >
               <ChevronDown aria-hidden="true" :size="13" :stroke-width="1.75" />

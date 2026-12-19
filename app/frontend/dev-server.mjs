@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import { networkInterfaces } from 'node:os';
 import process from 'node:process';
@@ -116,10 +117,31 @@ if (process.argv.includes('--addresses')) {
   const frontendPort = parsePort(process.env.CURIOTREE_FRONTEND_PORT, DEFAULT_FRONTEND_PORT);
   process.env.VITE_API_BASE_URL = '';
   process.env.VITE_USE_MOCK = 'false';
+  process.chdir(fileURLToPath(new URL('.', import.meta.url)));
+  const prepare = process.argv.includes('--prepare');
+  const prepared = process.argv.includes('--prepared');
+  const { prepareBundle } = await import('./launcherBundle.mjs');
+  let bundle;
+  try {
+    if (!prepared) console.log('正在准备前端，首次启动或更新后需要构建…');
+    bundle = await prepareBundle({ reuseOnly: prepared });
+    console.log(bundle.reused ? '已复用前端构建' : '已完成前端构建');
+  } catch (error) {
+    if (process.exitCode) throw error;
+    console.warn('前端构建不可用，本次使用有域名检查的开发入口。', error.message);
+  }
+  if (prepare) process.exit(0);
   const { createServer } = await import('vite');
-  // Inherit HTTP keep-alive and WebSocket forwarding from vite.config.ts, as in pnpm dev.
+  const { serveBundle } = await import('./serveBundle.mjs');
+  // Both modes inherit the very same Host guard, API proxy and upgrade chain.
   const server = await createServer({
+    plugins: [serveBundle(bundle?.files)],
+    ...(bundle && {
+      appType: 'custom',
+      optimizeDeps: { noDiscovery: true },
+    }),
     server: {
+      ...(bundle && { hmr: false, watch: null }),
       host: addresses.length ? '0.0.0.0' : '127.0.0.1',
       port: frontendPort,
       strictPort: true,

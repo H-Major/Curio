@@ -1,18 +1,33 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { AlertTriangle, Files, Paperclip, RefreshCw, ArrowUp, Plus, Square } from 'lucide-vue-next';
+import CommandFeedback from './CommandFeedback.vue';
+import {
+  AlertTriangle,
+  LoaderCircle,
+  Files,
+  Paperclip,
+  RefreshCw,
+  ArrowUp,
+  Plus,
+  Square,
+} from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
-import Textarea from '@/components/ui/Textarea.vue';
+import { useWaitPhase } from '@/composables/useWaitPhase';
+import ComposerWriting from './ComposerWriting.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import {
   buildAcceptAttribute,
   evaluateSendGate,
   generateClipboardImageName,
 } from '@/engine/attachmentRules';
-import { attachmentAccess, hasMissingAttachmentInMaterials } from '@/lib/attachmentHelpers';
+import {
+  attachmentAccess,
+  createEmptyQuestionDraftSlot,
+  hasMissingAttachmentInMaterials,
+} from '@/lib/attachmentHelpers';
 import { GO_WARNING } from '@/lib/opencode';
 import { localClient, openConnectionKey } from '@/composables/useConnectionSettings';
 import { harnessLabel } from '@/lib/harnessLabel';
@@ -58,21 +73,48 @@ const runStore = useRunStore();
 const submission = computed(() =>
   props.child ? undefined : branchStore.submittingByBranch[props.branchId],
 );
-const isSubmitting = computed(() => !!submission.value);
+const command = computed(() => (props.child ? undefined : branchStore.commands[props.branchId]));
+const isSubmitting = computed(() => submission.value === 'sending');
+const composing = ref(false);
+const offline = ref(navigator.onLine === false);
+function connectivity() {
+  offline.value = navigator.onLine === false;
+}
+onMounted(() => {
+  window.addEventListener('online', connectivity);
+  window.addEventListener('offline', connectivity);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('online', connectivity);
+  window.removeEventListener('offline', connectivity);
+});
 const isApproving = ref(false);
 const confirmUseDefaultOpen = ref(false);
 const isExpanded = ref(false);
-const focused = ref(false);
 const lineProbe = ref<HTMLElement | null>(null);
 const wraps = ref(false);
 const composerBoxRef = ref<HTMLElement | null>(null);
-const textareaRef = ref<InstanceType<typeof Textarea> | null>(null);
+const textareaRef = ref<InstanceType<typeof ComposerWriting> | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 watch(submission, (stage) => {
   if (stage === 'accepted') isExpanded.value = false;
 });
 
-const draftSlot = computed(() => props.child ?? branchStore.getQuestionDraft(props.branchId));
+// Reading the composer during teardown must not recreate a cleared library's drafts.
+const question = computed(() =>
+  props.child ? undefined : branchStore.questionDraftsByBranch[props.branchId],
+);
+const draftSlot = computed(
+  () => props.child ?? question.value ?? createEmptyQuestionDraftSlot(props.branchId),
+);
+const reading = computed(() => (props.child ? undefined : branchStore.draftReads[props.branchId]));
+const awaitingDraft = computed(() => !!reading.value && reading.value.status !== 'ready');
+const savePhase = useWaitPhase(() =>
+  !draftSlot.value.syncError && !isSubmitting.value ? question.value?.dirtySince : undefined,
+);
+const readPhase = useWaitPhase(() =>
+  reading.value?.status === 'loading' ? reading.value.started : undefined,
+);
 const frozen = computed(
   () =>
     !!props.child &&
@@ -90,7 +132,8 @@ const verbosity = computed({
 });
 
 const draft = computed({
-  get: () => props.child?.question ?? branchStore.getDraft(props.branchId),
+  get: () =>
+    isSubmitting.value ? '' : (props.child?.question ?? branchStore.getDraft(props.branchId)),
   set: (val: string) =>
     props.child
       ? branchStore.updateChild({ question: val })
@@ -112,6 +155,16 @@ const inheritedMaterials = computed(() => currentMaterialsResp.value?.items ?? [
 const activeRun = computed(() =>
   props.child ? null : runStore.getActiveRunForBranch(props.branchId),
 );
+const stopId = computed(() => {
+  if (props.child) return null;
+  const pending = runStore.stoppingRun(props.branchId);
+  if (pending) return pending;
+  if (activeRun.value) return activeRun.value.run_id;
+  const id = command.value?.receipt?.run_id;
+  return id && !runStore.runsById[id] ? id : null;
+});
+const stop = computed(() => (stopId.value ? runStore.stopping[stopId.value] : undefined));
+const stopPhase = useWaitPhase(() => stop.value?.started);
 const pendingApproval = computed(() => activeRun.value?.pending_approval ?? null);
 const branchError = computed(() =>
   props.child ? props.child.error : (branchStore.branchActionError[props.branchId] ?? null),
@@ -139,7 +192,7 @@ const repairTarget = computed(() => {
   return !firstQuestion.value &&
     settingsStore.isInitialized &&
     !activeRun.value &&
-    (id === 'codex' || id === 'opencode' || id === 'antigravity' || id==='dsh') &&
+    (id === 'codex' || id === 'opencode' || id === 'antigravity' || id === 'dsh') &&
     !settingsStore.askableHarnessIds.includes(id)
     ? id
     : null;
@@ -147,11 +200,31 @@ const repairTarget = computed(() => {
 watch(
   () => firstQuestion.value && props.branchId,
   (id) => {
-    if (id && window.matchMedia?.('(pointer: fine)').matches) {
+    if (id && !branchStore.activeSession && window.matchMedia?.('(pointer: fine)').matches) {
       void nextTick(() => textareaRef.value?.focus());
     }
   },
   { immediate: true },
+);
+watch(
+  () => branchStore.activeSession,
+  (current, prior) => {
+    if (
+      current ||
+      prior?.branch !== props.branchId ||
+      branchStore.sessions[prior.project] ||
+      props.child
+    )
+      return;
+    const el = textareaRef.value?.el;
+    if (!el || el.closest('[inert]:not([inert="false"])')) return;
+    el.focus({ preventScroll: true });
+    if (prior.text && prior.selection && el.value.endsWith(prior.text)) {
+      const offset = el.value.length - prior.text.length;
+      el.setSelectionRange(offset + prior.selection[0], offset + prior.selection[1]);
+    }
+  },
+  { flush: 'post' },
 );
 const pendingModel = ref<string | null>(null);
 const saving = ref(false);
@@ -199,7 +272,7 @@ async function selectHarness(id: string) {
   }
   const { model, effort } = settingsStore.defaultsFor(id);
   if (
-    (id === 'antigravity' || id==='dsh') &&
+    (id === 'antigravity' || id === 'dsh') &&
     (!model ||
       !settingsStore
         .modelsFor(id)
@@ -276,6 +349,9 @@ const access = computed(() =>
   ),
 );
 const filesEnabled = computed(() => access.value.enabled);
+const filesLocked = computed(() =>
+  props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId),
+);
 const acceptAttr = computed(() => buildAcceptAttribute(access.value.extensions));
 
 const hasAttachmentsOrFocus = computed(
@@ -285,14 +361,16 @@ const hasAttachmentsOrFocus = computed(
 const hasQuestion = computed(() => !!draft.value.trim());
 const stacked = computed(() => isExpanded.value || draft.value.includes('\n') || wraps.value);
 const stopping = computed(
-  () =>
-    activeRun.value?.visible_status === 'cancelling' ||
-    runStore.isRunCancelledLocallyOrVisibly(activeRun.value?.run_id ?? null),
+  () => activeRun.value?.visible_status === 'cancelling' || (!!stop.value && !stop.value.retry),
 );
 const needsDraftRetry = computed(() => {
   if (props.child) return false;
-  const slot = branchStore.getQuestionDraft(props.branchId);
-  return !!slot.syncError && (slot.hasUnsyncedText || slot.hasUnsyncedFocus);
+  const slot = question.value;
+  return (
+    awaitingDraft.value ||
+    slot?.conflict !== undefined ||
+    (!!slot?.syncError && (slot.hasUnsyncedText || slot.hasUnsyncedFocus))
+  );
 });
 const quotaBranch = computed(() =>
   props.child && props.child.harnessId !== branchStore.combo(props.branchId).harnessId
@@ -404,7 +482,7 @@ const sendGate = computed(() =>
     isStale: draftSlot.value.isStale,
     isBranchBusy: props.child
       ? !!props.child.conflict
-      : activeRun.value !== null || !!branchStore.retryingByBranch[props.branchId],
+      : !!stopId.value || !!command.value || !!branchStore.loadErrors[props.branchId],
     isPreparing: frozen.value,
     filesBlockedMessage: access.value.blocked,
     isModelBlocked: isModelBlocked.value,
@@ -413,7 +491,8 @@ const sendGate = computed(() =>
 );
 
 const sendHint = computed(() => {
-  if (activeRun.value || isSubmitting.value || frozen.value || props.child?.conflict) return '';
+  if (offline.value) return '当前离线，恢复网络后可以发送。';
+  if (activeRun.value || command.value || frozen.value || props.child?.conflict) return '';
   if (sendGate.value.reasonCode === 'MODEL_BLOCKED') {
     if (showSetup.value || repairTarget.value || showModelRecovery.value || saving.value) return '';
     if (!selected.value.model || mismatch.value) {
@@ -434,7 +513,7 @@ const shortcutHint = computed(() =>
 );
 
 function handleIncomingFiles(files: readonly File[]) {
-  if (frozen.value || !filesEnabled.value || isSubmitting.value) {
+  if (filesLocked.value || !filesEnabled.value) {
     pushToast('暂时无法添加资料，请检查模型或等待提交完成。', { variant: 'warning' });
     return;
   }
@@ -450,7 +529,7 @@ function handleIncomingFiles(files: readonly File[]) {
 }
 
 function handleOpenFilePicker() {
-  if (frozen.value || !filesEnabled.value || isSubmitting.value) return;
+  if (filesLocked.value || !filesEnabled.value) return;
   emit('activate-pane');
   fileInputRef.value?.click();
 }
@@ -465,7 +544,7 @@ function handleFileInputChange(event: Event) {
 }
 
 function handlePaste(event: ClipboardEvent) {
-  if (frozen.value || !filesEnabled.value || isSubmitting.value) return;
+  if (filesLocked.value || !filesEnabled.value) return;
   const dt = event.clipboardData;
   if (!dt) return;
 
@@ -518,7 +597,7 @@ function handlePreviewDraftAttachment(payload: {
     attachment: payload.attachment,
     contextQuery,
     sourceLabel: payload.isDraftOwn ? '本轮新增（未提交草稿）' : '路径继承资料',
-    canFocusInTarget: !frozen.value,
+    canFocusInTarget: !filesLocked.value,
     targetComposerBranchId: props.branchId,
     targetChildKey: props.child?.key,
     isHistorical: false,
@@ -527,7 +606,8 @@ function handlePreviewDraftAttachment(payload: {
 }
 
 async function handleSend() {
-  if (activeRun.value || isSubmitting.value || needsDraftRetry.value) return;
+  if (composing.value || offline.value || activeRun.value || command.value || needsDraftRetry.value)
+    return;
   if (!sendGate.value.allowed) {
     if (sendGate.value.reasonCode === 'EMPTY_QUESTION' && hasAttachmentsOrFocus.value) {
       pushToast('请输入问题后再发送', { variant: 'warning', durationMs: 2400 });
@@ -546,6 +626,8 @@ async function handleSend() {
   try {
     await branchStore.submitQuestion(branchId);
   } catch (err) {
+    if (branchStore.commands[branchId]?.stage === 'uncertain' || props.branchId !== branchId)
+      return;
     const message = err instanceof Error ? err.message : '发送提问失败';
     pushToast(message, { variant: 'danger' });
   } finally {
@@ -554,11 +636,10 @@ async function handleSend() {
 }
 
 async function handleCancelRun() {
-  const run = activeRun.value;
-  if (!run || stopping.value) return;
+  const id = stopId.value;
+  if (!id || stopping.value) return;
   try {
-    await runStore.cancelRun(run.run_id);
-    pushToast('已取消当前生成任务', { variant: 'warning' });
+    await runStore.cancelRun(id, props.branchId);
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '取消任务失败', { variant: 'danger' });
   }
@@ -650,6 +731,21 @@ defineExpose({
       class="mx-auto max-h-[30dvh] w-full space-y-2 overflow-y-auto pb-2 empty:hidden"
       style="max-width: var(--reading-max-width)"
     >
+      <CommandFeedback v-if="command" :action="command" />
+      <div
+        v-if="stop?.retry || stopPhase === 'slow' || stopPhase === 'long'"
+        role="status"
+        class="pointer-events-auto flex items-center justify-end gap-2 text-xs text-[var(--text-secondary)]"
+      >
+        {{ stop?.retry ? '停止结果待确认，请重试停止' : '正在等待停止确认…' }}
+        <Button
+          v-if="stopPhase === 'long' && stopId"
+          size="xs"
+          variant="outline"
+          @click="runStore.resyncRunSnapshot(stopId)"
+          >重新核对</Button
+        >
+      </div>
       <!-- 1. 工具审批卡片 -->
       <div v-if="pendingApproval" class="pointer-events-auto">
         <ApprovalCard
@@ -687,7 +783,9 @@ defineExpose({
             <Button variant="subtle" size="xs" @click="openConnection?.('antigravity')"
               >配置 Antigravity</Button
             >
-            <Button variant="subtle" size="xs" @click="openConnection?.('dsh')">配置 DeepSeek Harness</Button>
+            <Button variant="subtle" size="xs" @click="openConnection?.('dsh')"
+              >配置 DeepSeek Harness</Button
+            >
           </div>
         </template>
       </div>
@@ -757,9 +855,54 @@ defineExpose({
       >
         {{ child.stageMessage }}
       </Alert>
+      <div
+        v-if="reading?.status === 'failed' || readPhase === 'slow' || readPhase === 'long'"
+        role="status"
+        class="pointer-events-auto flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+      >
+        {{ reading?.status === 'failed' ? '草稿核对失败，' + reading.error : '正在核对草稿…' }}
+        <Button
+          v-if="reading?.status === 'failed' || readPhase === 'long'"
+          variant="outline"
+          size="xs"
+          @click="branchStore.loadBranchDrafts(branchId, true)"
+          >重试核对</Button
+        >
+      </div>
+      <div
+        v-else-if="savePhase === 'slow' || savePhase === 'long'"
+        role="status"
+        class="text-right text-xs text-[var(--text-muted)]"
+      >
+        保存中…
+      </div>
+      <div
+        v-if="question && question.conflict !== undefined"
+        role="status"
+        class="pointer-events-auto space-y-2 rounded-[var(--radius-lg)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)]"
+      >
+        <p>尚未保存。{{ question.syncError }}</p>
+        <p v-if="question.conflict" class="max-h-20 overflow-auto whitespace-pre-wrap break-all">
+          最新稿 {{ question.conflict.question || '（无文字）' }}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <Button
+            size="xs"
+            variant="secondary"
+            @click="branchStore.resolveDraftConflict(branchId, false)"
+            >载入最新草稿</Button
+          >
+          <Button
+            size="xs"
+            variant="outline"
+            @click="branchStore.resolveDraftConflict(branchId, true)"
+            >保留本页文字并保存</Button
+          >
+        </div>
+      </div>
       <!-- 3. 草稿同步冲突或错误提示 -->
       <Alert
-        v-if="draftSlot.syncError"
+        v-else-if="draftSlot.syncError"
         variant="warning"
         class="pointer-events-auto items-center text-xs shadow-[var(--shadow-popover)]"
       >
@@ -768,7 +911,7 @@ defineExpose({
           :stroke-width="1.75"
           class="shrink-0 text-[var(--status-warning)]"
         />
-        <span class="min-w-0 flex-1">{{ draftSlot.syncError }}</span>
+        <span class="min-w-0 flex-1">{{ child ? '' : '尚未保存。' }}{{ draftSlot.syncError }}</span>
         <Button v-if="child?.conflict" size="xs" @click="branchStore.reloadChild()"
           >载入最新草稿</Button
         >
@@ -825,7 +968,7 @@ defineExpose({
     <!-- 文字始终可直接编辑，工具单独开合。 -->
     <div class="mx-auto w-full" style="max-width: var(--reading-max-width)">
       <AttachmentDropZone
-        :disabled="frozen || !filesEnabled || isSubmitting"
+        :disabled="filesLocked || !filesEnabled"
         :test-id="`composer-drop-zone-${paneRole}`"
         class="rounded-[24px]"
         @files-dropped="handleIncomingFiles"
@@ -882,7 +1025,7 @@ defineExpose({
               :uploads="draftSlot.uploads"
               :focus-attachment-ids="draftSlot.focusAttachmentIds"
               :inherited-materials="inheritedMaterials"
-              :disabled="frozen || isSubmitting"
+              :disabled="filesLocked"
               :compact="compact"
               @preview-attachment="handlePreviewDraftAttachment"
               @remove-upload="
@@ -916,21 +1059,17 @@ defineExpose({
               class="composer-text line-probe"
               :data-value="isExpanded || draft.includes('\n') ? '' : draft"
             />
-            <div class="composer-text writing" :data-value="draft">
-              <Textarea
-                ref="textareaRef"
-                v-model="draft"
-                :rows="1"
-                :disabled="frozen"
-                :readonly="submission === 'sending'"
-                :placeholder="!focused && !isExpanded ? '点击输入问题…' : ''"
-                aria-label="输入问题"
-                class="composer-text min-w-0 overflow-y-auto rounded-none border-0 bg-transparent p-0 shadow-none focus:border-0"
-                @focus="focused = true"
-                @blur="focused = false"
-                @keydown="handleTextareaKeydown"
-              />
-            </div>
+            <ComposerWriting
+              ref="textareaRef"
+              v-model="draft"
+              :expanded="isExpanded"
+              :disabled="frozen"
+              :readonly="isSubmitting || awaitingDraft"
+              :placeholder="isSubmitting ? '' : undefined"
+              @compositionstart="composing = true"
+              @compositionend="composing = false"
+              @keydown="handleTextareaKeydown"
+            />
             <div
               v-if="isExpanded"
               class="composer-pickers flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 py-1 text-xs"
@@ -1014,7 +1153,7 @@ defineExpose({
                     v-if="filesEnabled"
                     type="button"
                     data-testid="composer-attach-button"
-                    :disabled="frozen || isSubmitting"
+                    :disabled="filesLocked"
                     class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/60 hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
                     title="添加资料（支持多选、拖放或粘贴截图）"
                     aria-label="添加资料附件"
@@ -1054,14 +1193,14 @@ defineExpose({
                 class="composer-right flex min-w-0 items-center justify-end gap-2"
               >
                 <span
-                  v-if="!isExpanded && !hasQuestion"
+                  v-if="!isExpanded && !hasQuestion && !isSubmitting"
                   class="min-w-0 max-w-20 truncate text-sm text-[var(--text-muted)]"
                   data-testid="composer-harness"
                 >
                   {{ harnessLabel(saved.harnessId) }}
                 </span>
                 <UsageBar
-                  v-if="isExpanded || !hasQuestion"
+                  v-if="isExpanded || (!hasQuestion && !isSubmitting)"
                   data-testid="composer-quota"
                   :branch-id="quotaBranch"
                   :harness-id="saved.harnessId"
@@ -1071,29 +1210,54 @@ defineExpose({
                 />
                 <ContextRemainingBadge v-if="isExpanded" :branch-id="child ? null : branchId" />
                 <Button
-                  v-if="activeRun"
+                  v-if="stopId"
                   data-testid="composer-stop-button"
                   size="icon"
                   variant="secondary"
                   class="rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   :disabled="stopping"
-                  :aria-label="stopping ? '正在停止生成' : '停止生成'"
+                  :aria-label="stopping ? '正在停止生成' : stop?.retry ? '重试停止' : '停止生成'"
+                  :aria-busy="stopping"
                   :title="stopping ? '正在停止生成' : '停止生成'"
                   @click="handleCancelRun"
                 >
-                  <Square :size="14" fill="currentColor" aria-hidden="true" />
+                  <LoaderCircle
+                    v-if="stopping"
+                    :size="17"
+                    aria-hidden="true"
+                    class="motion-safe:animate-spin"
+                  />
+                  <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
                 </Button>
                 <Button
-                  v-else-if="hasQuestion || isExpanded"
+                  v-else-if="hasQuestion || isExpanded || isSubmitting"
                   size="icon"
                   class="rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   data-testid="composer-send-button"
-                  :disabled="!sendGate.allowed || needsDraftRetry"
-                  :aria-label="isSubmitting ? '提交中' : '发送问题'"
+                  :disabled="!sendGate.allowed || needsDraftRetry || offline || composing"
+                  :aria-busy="isSubmitting"
+                  :aria-label="
+                    command?.stage === 'uncertain'
+                      ? '发送结果待确认'
+                      : isSubmitting
+                        ? '提交中'
+                        : '发送问题'
+                  "
                   :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? '发送问题')"
                   @click="handleSend"
                 >
-                  <ArrowUp :size="20" :stroke-width="2.5" aria-hidden="true" />
+                  <AlertTriangle
+                    v-if="command?.stage === 'uncertain'"
+                    :size="17"
+                    aria-hidden="true"
+                  />
+                  <LoaderCircle
+                    v-else-if="isSubmitting"
+                    :size="17"
+                    aria-hidden="true"
+                    class="motion-safe:animate-spin"
+                  />
+                  <ArrowUp v-else :size="20" :stroke-width="2.5" aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -1147,36 +1311,6 @@ defineExpose({
 
 .line-probe::before {
   content: attr(data-value);
-}
-
-.writing {
-  position: relative;
-  grid-area: 1 / 2;
-  min-width: 0;
-  min-height: 1lh;
-  max-height: clamp(1lh, 36dvh, 6lh);
-  overflow: hidden;
-}
-
-/* 镜像按真实字体、字宽与换行撑高，末尾换行也占一行。保留原生文字区的光标和滚动。 */
-.writing::after {
-  content: attr(data-value) '\200b';
-  visibility: hidden;
-}
-
-.writing textarea {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  overscroll-behavior: contain;
-}
-
-.writing textarea::placeholder {
-  font-size: 16px;
-  color: var(--text-muted);
-  opacity: 1;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .stacked .writing {

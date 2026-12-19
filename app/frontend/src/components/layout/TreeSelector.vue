@@ -14,12 +14,15 @@ import {
 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
-import { useProjectStore } from '@/stores';
+import { useProjectStore, useBranchStore } from '@/stores';
+import { useNavigation } from '@/composables/workspaceNavigation';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { useProjectSort } from '@/composables/useProjectSort';
 
 const emit = defineEmits<{ 'create-tree': [] }>();
 const store = useProjectStore();
+const branches = useBranchStore();
+const navigation = useNavigation();
 const actions = useCatalogActions();
 const { step, saving } = useProjectSort();
 const expanded = ref('');
@@ -38,6 +41,11 @@ const expanded = ref('');
           >
             <Folder :size="17" class="shrink-0 text-[var(--accent-primary)]" />
             <span class="flex-1 truncate text-left">{{ store.current?.title ?? '选择项目' }}</span>
+            <span
+              v-if="navigation?.opening.value?.projectId"
+              aria-label="正在打开项目"
+              class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
+            />
             <ChevronDown :size="16" class="shrink-0 text-[var(--text-muted)]" />
           </button>
         </template>
@@ -53,9 +61,7 @@ const expanded = ref('');
           >
             <Plus :size="16" />添加项目
           </button>
-          <div
-            class="max-h-[55vh] overflow-auto border-t border-[var(--border-default)] pt-1"
-          >
+          <div class="max-h-[55vh] overflow-auto border-t border-[var(--border-default)] pt-1">
             <div
               v-for="(p, i) in store.projects"
               :key="p.id"
@@ -151,7 +157,15 @@ const expanded = ref('');
         :disabled="!store.current"
         @click="emit('create-tree')"
       >
-        <Plus :size="18" />
+        <span
+          v-if="
+            branches.activeSession &&
+            ['opening', 'opened', 'checking', 'appending'].includes(branches.activeSession.state)
+          "
+          class="size-3 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin"
+          aria-label="正在打开"
+        />
+        <Plus v-else :size="18" />
       </Button>
     </div>
   </div>

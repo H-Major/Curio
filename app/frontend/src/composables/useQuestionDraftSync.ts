@@ -1,0 +1,334 @@
+import { ref, type Ref } from 'vue';
+import { getApiClient } from '@/api/transport';
+import { ApiError } from '@/api/errors';
+import {
+  createEmptyQuestionDraftSlot,
+  mergeServerDraftIntoSlot,
+  type QuestionDraftSlot,
+} from '@/lib/attachmentHelpers';
+import type { DraftRecord, PatchDraftRequest } from '@/types/api';
+
+interface DraftRead {
+  status: 'ready' | 'stale' | 'failed';
+  questionDraft: DraftRecord | null;
+  childDrafts: DraftRecord[];
+  prunedFocusCount: number;
+}
+type DraftState = { status: 'loading' | 'ready' | 'failed'; started: number; error?: string };
+
+function matches(remote: DraftRecord, question: string, focus: string[]) {
+  return (
+    remote.question === question &&
+    JSON.stringify(remote.focus_attachment_ids) === JSON.stringify(focus)
+  );
+}
+function dirty(slot: QuestionDraftSlot) {
+  return slot.hasUnsyncedText || slot.hasUnsyncedFocus;
+}
+
+// One mutable slot per *instance* of a draft. A consumed draft and its successor
+// may share a branch but must never share a pending save, read or error.
+export function useQuestionDraftSync(
+  slots: Ref<Record<string, QuestionDraftSlot>>,
+  text: Ref<Record<string, string>>,
+  slotFor: (id: string) => QuestionDraftSlot,
+  refreshChildren: (id: string, drafts: DraftRecord[]) => void,
+  frozen: (id: string) => boolean,
+) {
+  const draftReads = ref<Record<string, DraftState>>({});
+  const reads = new Map<string, Promise<DraftRead>>();
+  const creates = new Map<string, Promise<DraftRecord | null>>();
+  const writes = new Map<string, Promise<void>>();
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const current = (slot: QuestionDraftSlot) => slots.value[slot.branchId] === slot;
+
+  function reset(id: string) {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    reads.delete(id);
+    creates.delete(id);
+    writes.delete(id);
+    delete draftReads.value[id];
+  }
+  function resetAll() {
+    for (const id of Object.keys(slots.value)) reset(id);
+  }
+
+  function conflict(slot: QuestionDraftSlot, remote: DraftRecord | null) {
+    slot.conflict = remote;
+    slot.syncError = remote
+      ? '草稿在别处有更新，已保留本页输入。'
+      : '原草稿已被使用或移除，已保留本页输入。';
+    clearTimeout(timers.get(slot.branchId));
+  }
+  function merge(slot: QuestionDraftSlot, remote: DraftRecord, keepLocal = true) {
+    if (!current(slot)) return;
+    Object.assign(slot, mergeServerDraftIntoSlot(slot, remote, keepLocal));
+    text.value[slot.branchId] = slot.question;
+  }
+  function reconcile(slot: QuestionDraftSlot, remote: DraftRecord | null) {
+    if (!current(slot)) return;
+    if (slot.conflict !== undefined) return conflict(slot, remote);
+    if (remote && slot.draftId === remote.draft_id && remote.draft_revision < slot.draftRevision)
+      return;
+    if (dirty(slot)) {
+      if (!remote) {
+        if (slot.draftId) conflict(slot, null);
+        return;
+      }
+      if (
+        (slot.draftId && remote.draft_id !== slot.draftId) ||
+        !matches(remote, slot.savedQuestion, slot.savedFocus) ||
+        (!slot.draftId && remote.uploads.length)
+      ) {
+        if (
+          slot.draftId === remote.draft_id &&
+          matches(remote, slot.question, slot.focusAttachmentIds)
+        ) {
+          merge(slot, remote, false);
+          slot.dirtySince = undefined;
+          slot.syncError = null;
+        } else conflict(slot, remote);
+        return;
+      }
+    }
+    if (remote) merge(slot, remote);
+    else if (slot.draftId) {
+      if (slot.uploads.some((f) => f.hasLocalFile && f.state !== 'ready'))
+        return conflict(slot, null);
+      slots.value[slot.branchId] = createEmptyQuestionDraftSlot(slot.branchId);
+      text.value[slot.branchId] = '';
+    }
+  }
+  function resolveConflict(id: string, keepLocal: boolean) {
+    const slot = slotFor(id);
+    const remote = slot.conflict;
+    if (remote === undefined || frozen(id)) return;
+    const local = slot.question;
+    slot.conflict = undefined;
+    slot.syncError = null;
+    if (remote) merge(slot, remote, false);
+    else {
+      slots.value[id] = createEmptyQuestionDraftSlot(id);
+      text.value[id] = '';
+    }
+    const next = slotFor(id);
+    next.dirtySince = undefined;
+    if (keepLocal && local !== next.question) {
+      next.question = text.value[id] = local;
+      next.hasUnsyncedText = true;
+      scheduleQuestionDraftPatch(id, true);
+    }
+  }
+
+  function loadBranchDrafts(id: string, fresh = false): Promise<DraftRead> {
+    const pending = reads.get(id);
+    if (!fresh && pending) return pending;
+    const slot = slotFor(id);
+    const revision = slot.draftRevision;
+    const started = performance.now();
+    if (draftReads.value[id]?.status !== 'ready')
+      draftReads.value[id] = { status: 'loading', started };
+    const empty: DraftRead = {
+      status: 'stale',
+      questionDraft: null,
+      childDrafts: [],
+      prunedFocusCount: 0,
+    };
+    const valid = () => current(slot) && reads.get(id) === request;
+    const request: Promise<DraftRead> = getApiClient()
+      .listBranchDrafts(id)
+      .then((drafts) => {
+        if (!valid()) return empty;
+        const remote = drafts.find((d) => d.kind === 'question') ?? null;
+        const children = drafts.filter((d) => d.kind === 'child');
+        refreshChildren(id, children);
+        draftReads.value[id] = { status: 'ready', started };
+        const previous = slot.focusAttachmentIds.length;
+        // A response can describe our own in-flight PATCH. Only its acknowledgement
+        // can advance the editable baseline, and a pending submission owns its draft.
+        if (!frozen(id) && revision === slot.draftRevision && !writes.has(id) && !creates.has(id)) {
+          reconcile(slot, remote);
+        }
+        return {
+          status: 'ready' as const,
+          questionDraft: remote,
+          childDrafts: children,
+          prunedFocusCount: Math.max(0, previous - slot.focusAttachmentIds.length),
+        };
+      })
+      .catch((err) => {
+        if (!valid()) return empty;
+        draftReads.value[id] = {
+          status: 'failed',
+          started,
+          error: err instanceof Error ? err.message : '读取草稿失败',
+        };
+        return { ...empty, status: 'failed' as const };
+      })
+      .finally(() => {
+        if (reads.get(id) === request) reads.delete(id);
+      });
+    reads.set(id, request);
+    return request;
+  }
+
+  async function ensureQuestionServerDraft(id: string): Promise<DraftRecord | null> {
+    const slot = slotFor(id);
+    if (slot.draftId) {
+      return {
+        draft_id: slot.draftId,
+        branch_id: id,
+        kind: 'question',
+        anchor: null,
+        question: slot.question,
+        title: '',
+        model: null,
+        effort: null,
+        focus_attachment_ids: [...slot.focusAttachmentIds],
+        uploads: [],
+        draft_revision: slot.draftRevision,
+        updated_at: slot.updatedAt ?? new Date().toISOString(),
+        preparing_request_id: slot.preparingRequestId,
+        is_stale: slot.isStale,
+      };
+    }
+    const existing = creates.get(id);
+    if (existing) return existing;
+    const request = getApiClient()
+      .createBranchDraft(id, { kind: 'question', anchor: null })
+      .then((created) => {
+        if (!current(slot)) return null;
+        // create_or_get_draft may have returned someone else's existing text/files.
+        reconcile(slot, created);
+        if (slot.conflict !== undefined) throw new Error(slot.syncError!);
+        return created;
+      })
+      .catch((err) => {
+        if (current(slot)) slot.syncError = err instanceof Error ? err.message : '创建草稿失败';
+        throw err;
+      })
+      .finally(() => {
+        if (creates.get(id) === request) creates.delete(id);
+      });
+    creates.set(id, request);
+    return request;
+  }
+
+  function scheduleQuestionDraftPatch(id: string, immediate = false) {
+    clearTimeout(timers.get(id));
+    const slot = slotFor(id);
+    slot.edit++;
+    if (slot.conflict !== undefined || frozen(id)) return;
+    if (
+      !slot.draftId &&
+      !creates.has(id) &&
+      !slot.question.trim() &&
+      !slot.uploads.length &&
+      !slot.focusAttachmentIds.length
+    ) {
+      slot.hasUnsyncedText = false;
+      slot.dirtySince = undefined;
+      return;
+    }
+    slot.dirtySince ??= performance.now();
+    if (immediate) void flushQuestionDraftSync(id);
+    else
+      timers.set(
+        id,
+        setTimeout(() => void flushQuestionDraftSync(id), 320),
+      );
+  }
+
+  async function save(slot: QuestionDraftSlot) {
+    const id = slot.branchId;
+    if (!current(slot) || !dirty(slot) || slot.conflict !== undefined) return;
+    try {
+      while (current(slot) && draftReads.value[id]?.status === 'loading' && reads.has(id)) {
+        await reads.get(id);
+      }
+      if (!current(slot) || slot.conflict !== undefined) return;
+      if (draftReads.value[id]?.status === 'failed') throw new Error('请先重新核对草稿');
+      await ensureQuestionServerDraft(id);
+      if (!current(slot) || !slot.draftId || slot.conflict !== undefined) return;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const patch = {
+          question: slot.question,
+          focus_attachment_ids: [...slot.focusAttachmentIds],
+        } satisfies PatchDraftRequest;
+        const edit = slot.edit;
+        try {
+          let updated = await getApiClient().patchDraft(slot.draftId, patch, slot.draftRevision);
+          if (!current(slot)) return;
+          // An upload can advance the revision while this PATCH is in flight.
+          // Keep the dirty indicator until the newer version confirms this edit.
+          if (updated.draft_revision < slot.draftRevision) {
+            updated = await getApiClient().getDraft(slot.draftId);
+            if (!current(slot)) return;
+            if (updated.draft_revision < slot.draftRevision)
+              throw new Error('草稿有更新，请重新核对');
+            if (!matches(updated, patch.question, patch.focus_attachment_ids))
+              return conflict(slot, updated);
+          }
+          const newer = slot.edit !== edit;
+          if (!newer) {
+            slot.hasUnsyncedText = slot.hasUnsyncedFocus = false;
+            slot.dirtySince = undefined;
+          }
+          merge(slot, updated, newer);
+          slot.syncError = null;
+          return;
+        } catch (err) {
+          if (!current(slot)) return;
+          if (
+            !(err instanceof ApiError) ||
+            !['DRAFT_CONFLICT', 'DRAFT_LOCKED', 'UPLOAD_CONFLICT', 'ATTACHMENT_NOT_READY'].includes(
+              err.code,
+            )
+          )
+            throw err;
+          const fresh = await getApiClient().getDraft(slot.draftId);
+          if (!current(slot)) return;
+          reconcile(slot, fresh);
+          // Upload-only revision changes are safe. Never silently retry a text conflict.
+          if (!dirty(slot) || slot.conflict !== undefined) return;
+          if (attempt || err.code !== 'DRAFT_CONFLICT') throw err;
+        }
+      }
+    } catch (err) {
+      if (!current(slot)) return;
+      if (slot.draftId && err instanceof ApiError && err.status === 404)
+        return conflict(slot, null);
+      slot.syncError = err instanceof Error ? err.message : '保存草稿失败';
+    }
+  }
+
+  function flushQuestionDraftSync(id: string) {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    const slot = slots.value[id];
+    if (!slot) return Promise.resolve();
+    const prior = writes.get(id);
+    if (!prior && !dirty(slot)) return Promise.resolve();
+    const work = (prior ?? Promise.resolve())
+      .then(() => save(slot))
+      .finally(() => {
+        if (writes.get(id) === work) writes.delete(id);
+      });
+    writes.set(id, work);
+    return work;
+  }
+
+  return {
+    loadBranchDrafts,
+    ensureQuestionServerDraft,
+    scheduleQuestionDraftPatch,
+    flushQuestionDraftSync,
+    draftReads,
+    resolveConflict,
+    reconcile,
+    merge,
+    reset,
+    resetAll,
+  };
+}

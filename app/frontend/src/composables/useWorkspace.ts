@@ -1,4 +1,4 @@
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import {
   useBranchStore,
@@ -8,7 +8,9 @@ import {
   useSettingsStore,
   useUsageStore,
 } from '@/stores';
+import { provideNavigation } from './workspaceNavigation';
 import { adjacent } from '@/engine/catalog';
+import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
 import { pushToast } from '@/lib/toast';
 import { useSettingsNavigation } from './useSettingsNavigation';
 import type { ChildSession } from './useChildDrafts';
@@ -27,6 +29,20 @@ export function useWorkspace(closePanorama: () => void) {
   // 草稿完成时先从编辑队列释放。保留当前面板，直到目标路由确认，避免中途闪回父节点。
   const confirmedChild = shallowRef<ChildSession | null>(null);
   const failure = ref('');
+  const navigation = provideNavigation(router, confirmed, failure, retry);
+  const syncError = ref('');
+  const revoked = ref(false);
+  const recovering = ref(false);
+  const syncing = computed(
+    () => recovering.value || (runs.wsState === 'connected' && runs.syncingBranches.size > 0),
+  );
+  let running = 0;
+  let recoveryId = 0;
+  let replay = false;
+  let inconsistentReads = 0;
+  let foreground = false;
+  let checked: { path: string; invalidation: number } | undefined;
+  let startup = 0;
   let syncedInvalidation = -1;
   let generation = 0,
     ready = false,
@@ -74,11 +90,16 @@ export function useWorkspace(closePanorama: () => void) {
     usage.removeBranchContext(ids);
     trees.evict(id);
   }
-  async function sync(navigating = false) {
+  async function sync(navigating = false, directoryReady = false) {
+    if (navigating) inconsistentReads = 0;
     const seq = ++generation;
+    running = seq;
     const route = router.currentRoute.value;
     const stale = () =>
-      disposed || seq !== generation || router.currentRoute.value.fullPath !== route.fullPath;
+      disposed ||
+      seq !== generation ||
+      router.currentRoute.value.fullPath !== route.fullPath ||
+      (navigation.opening.value && navigation.opening.value.path !== route.fullPath);
     const tid = String(route.params.treeId ?? ''),
       bid = String(route.params.branchId ?? '');
     const oldPid = projects.currentId,
@@ -92,16 +113,55 @@ export function useWorkspace(closePanorama: () => void) {
       // A confirmed, up-to-date topology already proves membership on a local jump.
       // External links, reconnects and WS invalidations must still resolve against the server.
       const cached = trees.treeDetailsById[tid];
-      const local =
+      const invalidation = projects.invalidation;
+      const summary = trees.summaries[tid];
+      const known = summary?.project_id ?? String(route.params.projectId ?? '');
+      const prepared =
+        directoryReady ||
+        (checked?.path === route.fullPath && checked.invalidation === invalidation);
+      checked = undefined;
+      const local = Boolean(
         intent &&
-        confirmed.value?.params.treeId === tid &&
-        syncedInvalidation === projects.invalidation &&
+        confirmed.value &&
+        syncedInvalidation === invalidation &&
         runs.wsState === 'connected' &&
         cached?.project_id === oldPid &&
+        projects.isCurrent(oldPid) &&
+        projects.order[oldPid]?.includes(tid) &&
         cached.catalog_revision === projects.revision &&
-        cached.branches.some((n) => n.id === bid);
-      const invalidation = projects.invalidation;
-      if (!local) await projects.refresh();
+        cached.revision >= (summary?.revision ?? 0) &&
+        cached.branches.some((n) => n.id === bid),
+      );
+      // Only speculate within the already authorised library. Handle revoked/moved
+      // projects after resolving the active directory, even if their list failed.
+      const session = branches.activeSession;
+      const justOpened =
+        session?.branch === bid &&
+        session.tree === tid &&
+        session.project === known &&
+        session.library === projects.libraryId;
+      const parallel =
+        !local &&
+        known &&
+        projects.projects.some((p) => p.id === known) &&
+        (prepared ||
+          justOpened ||
+          (intent && runs.wsState === 'connected' && syncedInvalidation === invalidation));
+      const rowsRead =
+        parallel && !prepared
+          ? projects.list(known).then(
+              (rows) => ({ rows }),
+              (error) => ({ error }),
+            )
+          : null;
+      const treeRead =
+        parallel && tid
+          ? trees.loadTree(tid).then(
+              (detail) => ({ detail }),
+              (error) => ({ error }),
+            )
+          : null;
+      if (!local && !prepared) await projects.refresh();
       if (stale()) return;
       if (projects.archiveOpen) void projects.refreshArchive();
       const available = projects.projects.map((p) => p.id);
@@ -110,14 +170,12 @@ export function useWorkspace(closePanorama: () => void) {
       let hidden = false;
       if (tid) {
         try {
-          if (
-            !detail ||
-            detail.catalog_revision < projects.revision ||
-            detail.project_id !== oldPid ||
-            !intent
-          )
-            detail = await trees.loadTree(tid);
-          pid = detail.project_id;
+          if (!local) {
+            const result = await treeRead;
+            if (result && 'error' in result) throw result.error;
+            detail = result?.detail ?? (await trees.loadTree(tid));
+          }
+          pid = detail!.project_id;
         } catch (e) {
           if (stale()) return;
           const code = (e as { code?: string }).code;
@@ -146,13 +204,27 @@ export function useWorkspace(closePanorama: () => void) {
             ? recent
             : available[0];
       }
-      const rows = local ? trees.trees : await projects.list(pid);
+      const concurrent = pid === known ? await rowsRead : null;
+      if (concurrent && 'error' in concurrent) throw concurrent.error;
+      const rows = local
+        ? trees.trees
+        : prepared && projects.isCurrent(pid)
+          ? projects.order[pid].map((id) => trees.summaries[id])
+          : (concurrent?.rows ?? (await projects.list(pid)));
       if (stale()) return;
       // Recheck membership if a move raced the two snapshots.
-      if (detail && !rows.some((t) => t.id === tid)) {
+      if (
+        !projects.isCurrent('active') ||
+        !projects.isCurrent(pid) ||
+        (detail &&
+          (detail.catalog_revision < projects.revision ||
+            !rows.some((t) => t.id === tid && t.revision <= detail!.revision)))
+      ) {
+        if (++inconsistentReads >= 4) throw new Error('目录持续变更，请重新加载');
         projects.invalidate();
         return;
       }
+      inconsistentReads = 0;
       const members = new Set(rows.map((t) => t.id));
       for (const cached of Object.values(trees.treeDetailsById)) {
         if (
@@ -200,20 +272,20 @@ export function useWorkspace(closePanorama: () => void) {
           row.id === recent.treeId &&
           typeof recent.branchId === 'string' &&
           !(hidden && pid === oldPid);
-        await router.replace(
-          childPath(
-            row.id,
-            remembered ? recent.branchId : row.root_branch_id,
-            remembered && typeof recent.draftId === 'string' ? recent.draftId : undefined,
-          ),
+        const target = childPath(
+          row.id,
+          remembered ? recent.branchId : row.root_branch_id,
+          remembered && typeof recent.draftId === 'string' ? recent.draftId : undefined,
         );
+        checked = { path: router.resolve(target).fullPath, invalidation };
+        await navigation.replace(target);
         return;
       }
       if (detail) {
         const node = detail.branches.find((n) => n.id === bid);
         if (!node) {
           pushToast('该节点不属于这棵树或已被删除', { variant: 'warning' });
-          await router.replace(branchPath(tid, detail.root_branch_id));
+          await navigation.replace(branchPath(tid, detail.root_branch_id));
           return;
         }
         for (const n of detail.branches) delete runs.knownDeletedBranchIds[n.id];
@@ -222,7 +294,7 @@ export function useWorkspace(closePanorama: () => void) {
         if (stale()) return;
         if (intent && token && !child) {
           void branches.loadChildIndex(tid);
-          await router.replace(branchPath(tid, bid));
+          await navigation.replace(branchPath(tid, bid));
           return;
         }
         if (intent) branches.activateChild(child);
@@ -237,15 +309,19 @@ export function useWorkspace(closePanorama: () => void) {
         if (intent) {
           trees.expandAncestors(bid);
           if (child && !trees.isExpanded(bid)) trees.toggleExpand(bid);
-          void nextTick(() =>
-            document
-              .getElementById(child ? 'draft-row-' + child.key : 'branch-row-' + bid)
-              ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
+          void nextTick(
+            () =>
+              !stale() &&
+              document
+                .getElementById(child ? 'draft-row-' + child.key : 'branch-row-' + bid)
+                ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
           );
         }
       } else {
         if (route.params.projectId !== pid) {
-          await router.replace({ name: 'project', params: { projectId: pid } });
+          const target = { name: 'project', params: { projectId: pid } };
+          checked = { path: router.resolve(target).fullPath, invalidation };
+          await navigation.replace(target);
           return;
         }
         if (intent || oldPid !== pid) projects.remember(pid);
@@ -256,6 +332,7 @@ export function useWorkspace(closePanorama: () => void) {
         branches.syncActiveSubscriptions();
       }
       syncedInvalidation = invalidation;
+      syncError.value = '';
       if (intent) confirmedChild.value = branches.childSession;
       confirmed.value = router.currentRoute.value;
       failure.value = '';
@@ -266,22 +343,98 @@ export function useWorkspace(closePanorama: () => void) {
     } catch (e) {
       if (stale()) return;
       const message = e instanceof Error ? e.message : '加载项目失败';
-      if (confirmed.value && route !== confirmed.value && route.query.draft) {
-        pushToast(message, { variant: 'warning' });
-        await router.replace(confirmed.value.fullPath);
-        return;
+      if (revoked.value) return;
+      if (intent) failure.value = message;
+      else syncError.value = message;
+    } finally {
+      if (running === seq) {
+        running = 0;
+        if (replay) {
+          replay = false;
+          schedule();
+        }
       }
-      failure.value = message;
     }
   }
+
   function schedule() {
-    if (!ready) return;
+    if (!ready || disposed || revoked.value) return;
     clearTimeout(timer);
-    timer = setTimeout(() => void sync(), 35);
+    timer = setTimeout(() => {
+      if (running) {
+        replay = true;
+        return;
+      }
+      // A navigation may already have validated this very catalog event.
+      if (!foreground && !recovering.value && syncedInvalidation === projects.invalidation) return;
+      recover(foreground);
+    }, 35);
   }
+
+  function recover(restore: boolean, force = false) {
+    const recovery = ++recoveryId;
+    foreground = false;
+    if (restore) projects.restartReads();
+    const views =
+      restore && runs.wsState === 'connected' ? runs.syncVisibleBranches(force) : undefined;
+    if (restore) void settings.refreshCapabilities().catch(() => {});
+    void Promise.all([sync(), views]).finally(() => {
+      if (recovery === recoveryId) recovering.value = false;
+    });
+  }
+
+  // A manual retry must supersede a stuck foreground read. Visibility and WS
+  // notifications still coalesce normally and never reset a navigation timer.
+  function retryRecovery() {
+    if (!ready || disposed || revoked.value) return;
+    clearTimeout(timer);
+    replay = false;
+    inconsistentReads = 0;
+    syncError.value = '';
+    recovering.value = true;
+    recover(true, true);
+  }
+
   function visible() {
-    if (document.visibilityState === 'visible') schedule();
+    if (document.visibilityState !== 'visible' || recovering.value || !ready) return;
+    foreground = recovering.value = true;
+    schedule();
   }
+  function resume(event: PageTransitionEvent) {
+    if (event.persisted) visible();
+  }
+  function clearWorkspace(event: Event) {
+    if (revoked.value) return;
+    generation++;
+    revoked.value = true;
+    ready = false;
+    clearTimeout(timer);
+    closePanorama();
+    runs.disposeWs();
+    runs.resetAll();
+    branches.resetAll();
+    trees.resetAll();
+    usage.resetAll();
+    settingsPage.visible.value = false;
+    settings.resetBackendCache();
+    projects.revoke();
+    confirmed.value = undefined;
+    confirmedChild.value = null;
+    failure.value =
+      event.type === libraryChanged
+        ? '数据库已切换，正在重新加载'
+        : '当前访问权限已失效，请确认访问地址后重新加载';
+  }
+  watch(
+    () => runs.wsState,
+    (state, previous) => {
+      if (state === 'connected' && previous === 'reconnecting') {
+        recovering.value = true;
+        foreground = false; // The new subscription will refresh each view.
+        schedule();
+      }
+    },
+  );
   watch(() => projects.invalidation, schedule);
   watch(router.currentRoute, (to, from) => {
     if (settingsPage.handleRoute(to, from)) {
@@ -290,27 +443,46 @@ export function useWorkspace(closePanorama: () => void) {
     }
     if (ready) void sync(true);
   });
+
+  function retry() {
+    if (revoked.value) return window.location.reload();
+    projects.restartReads();
+    if (!ready) return void start();
+    navigation.begin(router.currentRoute.value);
+    void sync(true);
+  }
   async function start() {
+    const id = ++startup;
     try {
       settings.applyLocalPrefsToDom();
-      runs.setBranchRefreshHook((id, request) => branches.refreshBranchIfLoaded(id, request));
-      await Promise.all([settings.init(), router.isReady()]);
-      if (disposed) return;
+      navigation.begin(router.currentRoute.value);
+      runs.setBranchRefreshHook((branch, request) =>
+        branches.refreshBranchIfLoaded(branch, request),
+      );
+      await Promise.all([settings.init(), router.isReady(), projects.refresh()]);
+      if (disposed || startup !== id || revoked.value) return;
       ready = true;
       runs.initWs();
-      await sync(true);
+      await sync(true, true);
     } catch (e) {
-      failure.value = e instanceof Error ? e.message : '初始化失败';
+      if (startup === id && !revoked.value)
+        failure.value = e instanceof Error ? e.message : '初始化失败';
     }
   }
   onMounted(() => {
     document.addEventListener('visibilitychange', visible);
+    window.addEventListener('pageshow', resume);
+    window.addEventListener(accessDenied, clearWorkspace);
+    window.addEventListener(libraryChanged, clearWorkspace);
     void start();
   });
   onBeforeUnmount(() => {
     disposed = true;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', visible);
+    window.removeEventListener('pageshow', resume);
+    window.removeEventListener(accessDenied, clearWorkspace);
+    window.removeEventListener(libraryChanged, clearWorkspace);
     projects.dispose();
     runs.disposeWs();
   });
@@ -319,6 +491,11 @@ export function useWorkspace(closePanorama: () => void) {
     confirmedChild,
     settingsPage,
     failure,
-    retry: () => (ready ? sync(true) : start()),
+    retry,
+    navigation,
+    syncError,
+    syncing,
+    retryRecovery,
+    revoked,
   };
 }

@@ -12,7 +12,7 @@ export class ApiError extends Error {
   public readonly retryable: boolean;
   public readonly details?: Record<string, unknown>;
 
-  constructor(status: number, payload: ApiErrorPayload) {
+  constructor(status: number, payload: ApiErrorPayload, public readonly ambiguous = false) {
     super(payload.message || DEFAULT_ERROR_MESSAGES[payload.code] || DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR);
     this.name = 'ApiError';
     this.status = status;
@@ -72,7 +72,7 @@ export function normalizeApiError(err: unknown): ApiError {
       message,
       retryable,
       details: data?.details,
-    });
+    }, !data?.code || !KNOWN_CODES.has(data.code));
   }
   if (err instanceof Error) {
     return new ApiError(500, {

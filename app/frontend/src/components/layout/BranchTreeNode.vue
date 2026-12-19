@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
 import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-vue-next';
+import { useNavigation } from '@/composables/workspaceNavigation';
 import NodeMenu from './NodeMenu.vue';
 import { vNodeMenu } from '@/composables/nodeMenu';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -11,6 +12,7 @@ const props = defineProps<{
   node: BranchNodeSummary;
   depth: number;
   activeBranchId: string | null;
+  openingSession?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -20,11 +22,13 @@ const emit = defineEmits<{
 }>();
 
 const treeStore = useTreeStore();
+const navigation = useNavigation();
+const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore();
-const actions = inject<{ openChild: (tree: string, parent: string, id: string) => void } | null>(
-  'workspaceActions',
-  null,
-);
+const actions = inject<{
+  openCreateTree: () => void;
+  openChild: (tree: string, parent: string, id: string) => void;
+} | null>('workspaceActions', null);
 const drafts = computed(() => branches.childRows(props.node.id, props.node.tree_id));
 const contextMenuPos = ref<{ x: number; y: number } | null>(null);
 
@@ -69,8 +73,21 @@ function toggleExpand() {
 }
 
 function selectNode() {
+  if (props.openingSession && branches.activeSession && !branches.activeSession.branch) {
+    actions?.openCreateTree();
+    return;
+  }
+  if (branches.activeSession) {
+    emit('select', props.node.id);
+    return;
+  }
+  if (isActive.value && navigation?.blocked.value) {
+    navigation.cancel();
+    return;
+  }
   if (hasChildren.value && (isActive.value || !expanded.value)) {
-    toggleExpand();
+    if (isActive.value) toggleExpand();
+    else treeStore.toggleExpand(props.node.id); // Navigation will refresh the child draft index.
   }
   if (!isActive.value) emit('select', props.node.id);
 }
@@ -143,6 +160,14 @@ function closeContextMenu() {
           </span>
         </Tooltip>
 
+        <span
+          v-if="
+            (openingSession && branches.activeSession?.state !== 'merge') ||
+            (target?.branchId === node.id && !target.draft)
+          "
+          aria-label="正在打开"
+          class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
+        />
         <!-- 迷你状态点 (6~8px) -->
         <span
           v-if="statusIndicator"
@@ -213,6 +238,11 @@ function closeContextMenu() {
         @click="actions?.openChild(node.tree_id, node.id, draft.id)"
       >
         <span class="h-2 w-2 rounded-full border border-dashed border-[var(--accent-primary)]" />
+        <span
+          v-if="target?.draft === draft.id"
+          aria-label="正在打开"
+          class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
+        />
         新建分支{{ drafts.length > 1 ? ' ' + (i + 1) : '' }}
         <span
           v-if="draft.hasContent"

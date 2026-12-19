@@ -69,9 +69,21 @@ const showBottomButton = ref(false);
 const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id));
 const isHistorical = computed(() => Boolean(props.historicalView?.is_historical));
 const generating = computed(() => !!activeRun.value && !isHistorical.value);
+const command = computed(() => branchStore.commands[props.branch.id]);
+const outgoing = computed(() => {
+  const item = command.value;
+  if (!item || item.kind !== 'question') return;
+  // Until we have IDs, an extra turn could belong to any device. Show just
+  // the authoritative history and keep the local verification controls.
+  if (!item.receipt && props.branch.turns.length > item.originalCount) return;
+  if (props.branch.turns.some((t) => t.question_message_id === item.messageId)) return;
+  return item;
+});
 const submitting = ref(false);
 const awaitingAnswer = computed(
-  () => !isHistorical.value && (submitting.value || !!activeRun.value || !!props.branch.active_run),
+  () =>
+    !isHistorical.value &&
+    (submitting.value || !!command.value || !!activeRun.value || !!props.branch.active_run),
 );
 
 let observer: ResizeObserver | undefined;
@@ -98,9 +110,15 @@ function shouldShowBottomButton(atBottom: boolean) {
   if (isHistorical.value) return true; // 只读视图没有输入框。
 
   // 末轮的操作图标在卡片外，只有回答本身被遮住时才需要回底。
-  const lastTurn = conversation.value?.lastElementChild;
+  const last = conversation.value?.lastElementChild;
+  const lastTurn = last?.hasAttribute('data-pending') ? last.previousElementSibling : last;
   const composer = composerArea.value;
-  if (!props.branch.turns.length || !lastTurn || !composer) return false;
+  if (
+    (!props.branch.turns.length && !lastTurn?.querySelector('[data-answer-card]')) ||
+    !lastTurn ||
+    !composer
+  )
+    return false;
   const answer = lastTurn.querySelector('[data-answer-card]') ?? lastTurn;
   return answer.getBoundingClientRect().bottom > composer.getBoundingClientRect().top;
 }
@@ -135,11 +153,16 @@ function handleReturnToBottom() {
   emit('finish-editing');
 }
 
-// 设置期间侧栏和阅读偏好都能改变换行。按可见段落恢复，避免只记绝对 scrollTop。
+// 设置或切到后台期间，换行和流式正文都可能变化。按可见段落恢复。
 const settingsVisible = inject(settingsVisibleKey, null);
 let restoreReading: (() => void) | undefined;
-if (settingsVisible) {
-  watch(settingsVisible, (open) => {
+const background = ref(document.visibilityState === 'hidden');
+function visibilityChanged() {
+  background.value = document.visibilityState === 'hidden';
+}
+watch(
+  () => background.value || !!settingsVisible?.value,
+  (open) => {
     const el = scrollContainer.value;
     restoreReading?.();
     restoreReading = undefined;
@@ -165,8 +188,8 @@ if (settingsVisible) {
       };
       break;
     }
-  });
-}
+  },
+);
 
 // 将输入区的真实高度留在内容尾部。先用原留白判断是否在底部，
 // 只有调整留白这一帧保持贴底，不改变用户手动暂停的跟随状态。
@@ -269,7 +292,9 @@ watch(
 
 // 依据实际排版高度跟随节流渲染的 Markdown，无需对每个增量发起动画。
 onMounted(() => {
-  if (!scrollContainer.value || !conversation.value || typeof ResizeObserver === 'undefined') return;
+  document.addEventListener('visibilitychange', visibilityChanged);
+  if (!scrollContainer.value || !conversation.value || typeof ResizeObserver === 'undefined')
+    return;
   syncLayout();
   observer = new ResizeObserver(syncLayout);
   observer.observe(conversation.value);
@@ -277,7 +302,10 @@ onMounted(() => {
   if (composerArea.value) observer.observe(composerArea.value);
 });
 
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', visibilityChanged);
+  observer?.disconnect();
+});
 </script>
 
 <template>
@@ -298,7 +326,10 @@ onBeforeUnmount(() => observer?.disconnect());
       >
         <!-- 历史视图可能从中间某轮开始，只有首问在场时才展示最初的引文。 -->
         <SourceQuote
-          v-if="!isHistorical || historicalView?.question_message_id === branch.turns[0]?.question_message_id"
+          v-if="
+            !isHistorical ||
+            historicalView?.question_message_id === branch.turns[0]?.question_message_id
+          "
           :anchor="branch.source?.anchor"
           class="mb-2!"
         />
@@ -308,9 +339,13 @@ onBeforeUnmount(() => observer?.disconnect());
           <MessageBubble
             :branch-id="branch.id"
             :question-message-id="historicalView.question_message_id || 'historical-q'"
-            :question-version-id="historicalView.question_files?.question_version_id ?? historicalView.version.id"
+            :question-version-id="
+              historicalView.question_files?.question_version_id ?? historicalView.version.id
+            "
             :question-text="historicalView.question_text || '历史提问'"
-            :question-created-at="historicalView.question_created_at || historicalView.version.created_at"
+            :question-created-at="
+              historicalView.question_created_at || historicalView.version.created_at
+            "
             :question-files="historicalView.question_files ?? null"
             :version="historicalView.version"
             :all-versions="historicalTurnAllVersions"
@@ -329,7 +364,9 @@ onBeforeUnmount(() => observer?.disconnect());
             :key="sub.question_message_id"
             :branch-id="branch.id"
             :question-message-id="sub.question_message_id"
-            :question-version-id="sub.question_files?.question_version_id ?? sub.answer_version?.id ?? null"
+            :question-version-id="
+              sub.question_files?.question_version_id ?? sub.answer_version?.id ?? null
+            "
             :question-text="sub.question_text"
             :question-created-at="sub.question_created_at"
             :question-files="sub.question_files ?? null"
@@ -348,7 +385,7 @@ onBeforeUnmount(() => observer?.disconnect());
 
         <!-- 2. 当前续问路径视图 -->
         <template v-else>
-          <ConversationWelcome v-if="!branch.turns.length" :title="branch.title" />
+          <ConversationWelcome v-if="!branch.turns.length && !outgoing" :title="branch.title" />
 
           <MessageBubble
             v-for="(turn, idx) in branch.turns"
@@ -367,7 +404,7 @@ onBeforeUnmount(() => observer?.disconnect());
             :all-versions="turn.answer_versions"
             :can-regenerate="turn.can_regenerate"
             :regenerate-disabled-reason="turn.regenerate_disabled_reason"
-            :is-last-turn="idx === branch.turns.length - 1"
+            :is-last-turn="!outgoing && idx === branch.turns.length - 1"
             :is-historical-mode="false"
             :pane-role="paneRole"
             :compact="compact"
@@ -392,12 +429,31 @@ onBeforeUnmount(() => observer?.disconnect());
             "
             @retry="emit('retry', $event)"
           />
+          <MessageBubble
+            v-if="outgoing"
+            :branch-id="branch.id"
+            :question-message-id="outgoing.messageId || ''"
+            :question-version-id="outgoing.receipt?.question_version_id"
+            :question-text="outgoing.text || ''"
+            question-created-at=""
+            :version="null"
+            :compact="compact"
+            :delivery="
+              outgoing.receipt ? undefined : outgoing.stage === 'uncertain' ? '待确认' : '发送中'
+            "
+            :active-run="outgoing.receipt ? runStore.runsById[outgoing.receipt.run_id] : null"
+            :pane-role="paneRole"
+          />
         </template>
       </div>
     </div>
 
     <!-- 回底按钮绝对定位在输入区上方，显隐不会改变测量用的输入区上沿。 -->
-    <div ref="composerArea" class="pointer-events-none absolute bottom-0 left-0 z-20" :style="{ right: gutter }">
+    <div
+      ref="composerArea"
+      class="pointer-events-none absolute bottom-0 left-0 z-20"
+      :style="{ right: gutter }"
+    >
       <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
       <Button
         v-if="showBottomButton"

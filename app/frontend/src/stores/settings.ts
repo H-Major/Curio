@@ -195,7 +195,7 @@ function readLocalPrefs(): LocalUiPreferences {
 export const useSettingsStore = defineStore('settings', () => {
   const localPrefs = ref<LocalUiPreferences>(readLocalPrefs());
   const savedModel = ref<string | null>(null);
-  const globalSettings = ref<GlobalSettings>({
+  const defaultSettings = (): GlobalSettings => ({
     hidden_models: [],
     model: null,
     effort: null,
@@ -208,6 +208,9 @@ export const useSettingsStore = defineStore('settings', () => {
     response_verbosity: 'balanced',
     lan_access_enabled: true,
   });
+  const globalSettings = ref(defaultSettings());
+  let lifetime = 0;
+  let initVersion = 0;
   const capabilities = ref<CapabilitiesResponse | null>(null);
   const usage = useUsageStore();
   watch(
@@ -224,7 +227,9 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const isInitialized = ref(false);
   const isCheckingConnection = ref(false);
-  const isSavingSettings = ref(false);
+  const savingSince = ref<number>();
+  let saves = 0;
+  const isSavingSettings = computed(() => savingSince.value !== undefined);
   const isLoadingBackups = ref(false);
   const isCreatingBackup = ref(false);
   const isRestoringBackup = ref(false);
@@ -490,7 +495,9 @@ export const useSettingsStore = defineStore('settings', () => {
     applyLocalPrefsToDom();
     bindSystemThemeListener();
     const api = getApiClient();
+    const version = ++initVersion;
     const [settingsRes, capsRes] = await Promise.all([api.getSettings(), api.getCapabilities()]);
+    if (version !== initVersion) return;
     savedModel.value = settingsRes.model;
     globalSettings.value = settingsRes;
     capabilities.value = capsRes;
@@ -499,9 +506,11 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function patchGlobalSettings(patch: PatchGlobalSettingsRequest): Promise<GlobalSettings> {
-    isSavingSettings.value = true;
+    if (++saves === 1) savingSince.value = performance.now();
     try {
+      const epoch = lifetime;
       const updated = await getApiClient().patchSettings(patch);
+      if (epoch !== lifetime) throw new Error('设置已失效');
       // 修改展示范围等其他设置时，保留尚待选择有效档位的本地模型。
       const pending = hasEffortMismatch.value && !('model' in patch || 'effort' in patch)
         ? globalSettings.value.model
@@ -513,7 +522,7 @@ export const useSettingsStore = defineStore('settings', () => {
       prefillDefault();
       return updated;
     } finally {
-      isSavingSettings.value = false;
+      if (--saves === 0) savingSince.value = undefined;
     }
   }
 
@@ -825,6 +834,12 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function resetBackendCache(): void {
+    lifetime++;
+    initVersion++;
+    refreshRevision++;
+    capabilities.value = null;
+    globalSettings.value = defaultSettings();
+    savedModel.value = null;
     isInitialized.value = false;
     backups.value = [];
   }
@@ -850,6 +865,7 @@ export const useSettingsStore = defineStore('settings', () => {
     startLogin,
     cancelLogin,
     isSavingSettings,
+    savingSince,
     isLoadingBackups,
     isCreatingBackup,
     isRestoringBackup,

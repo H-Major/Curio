@@ -1,9 +1,11 @@
 import { useProjectStore } from './project';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
 import { getApiClient } from '@/api/transport';
 import type {
+  CatalogConditions,
   ActiveRunBrief,
   BranchNodeSummary,
   CreateTreeRequest,
@@ -20,7 +22,7 @@ export const useTreeStore = defineStore('tree', () => {
     (directory.order[directory.currentId] ?? []).map((id) => summaries.value[id]).filter(Boolean),
   );
   const errors = ref<Record<string, string>>({});
-  const pending = new Map<string, Promise<TreeDetail>>();
+  const pending = new Map<string, { key: string; work: Promise<TreeDetail> }>();
   const epoch = new Map<string, number>();
   const restored = new Set<string>();
   const treeDetailsById = ref<Record<string, TreeDetail>>({});
@@ -241,9 +243,11 @@ export const useTreeStore = defineStore('tree', () => {
     delete summaries.value[id];
     delete errors.value[id];
   }
-  function loadTree(treeId: string): Promise<TreeDetail> {
+  function loadTree(treeId: string, fresh = false): Promise<TreeDetail> {
+    const key = directory.readKey();
     const existing = pending.get(treeId);
-    if (existing) return existing;
+    if (!fresh && existing?.key === key) return existing.work;
+    if (existing) epoch.set(treeId, (epoch.get(treeId) ?? 0) + 1);
     const requested = epoch.get(treeId);
     isLoadingTree.value = true;
     delete errors.value[treeId];
@@ -273,7 +277,7 @@ export const useTreeStore = defineStore('tree', () => {
         if (epoch.get(treeId) === requested) pending.delete(treeId);
         isLoadingTree.value = pending.size > 0;
       });
-    pending.set(treeId, work);
+    pending.set(treeId, { key, work });
     return work;
   }
   async function createTree(
@@ -288,26 +292,54 @@ export const useTreeStore = defineStore('tree', () => {
     }
     return requestTree({ project_id: pid, title, harness_id: harnessId }, version);
   }
-  async function openSession(pid: string, harnessId: string) {
-    const body = { project_id: pid, title: '新建会话', harness_id: harnessId, reuse_blank: true };
-    try {
-      return await requestTree(body);
-    } catch (err) {
-      // Another tab may already have created the blank session.
-      if (!(err instanceof ApiError) || err.code !== 'CATALOG_CONFLICT') throw err;
-      await directory.refresh();
-      return requestTree(body);
-    }
+  const unresolved = new Map<string, { body: CreateTreeRequest; conditions: CatalogConditions }>();
+  const openings = new Map<string, Promise<CreateTreeResponse>>();
+  function openSession(pid: string, harnessId: string) {
+    const key = directory.libraryId + '/' + pid;
+    const existing = openings.get(key);
+    if (existing) return existing;
+    const request = (async () => {
+      if (unresolved.has(key)) await directory.refresh();
+      for (let attempt = 0; ; attempt++) {
+        const entry = unresolved.get(key) ?? {
+          body: { project_id: pid, title: '新建会话', harness_id: harnessId, reuse_blank: true },
+          conditions: {
+            key: createIdempotencyKey('catalog'),
+            revision: directory.revision,
+            library: directory.libraryId,
+          },
+        };
+        unresolved.set(key, entry);
+        try {
+          const result = await requestTree(entry.body, entry.conditions.revision, entry.conditions);
+          unresolved.delete(key);
+          return result;
+        } catch (err) {
+          if (!(err instanceof ApiError) || !err.status || err.status >= 500) throw err;
+          unresolved.delete(key);
+          if (err.code !== 'CATALOG_CONFLICT' || attempt) throw err;
+          await directory.refresh();
+        }
+      }
+    })().finally(() => {
+      openings.delete(key);
+    });
+    openings.set(key, request);
+    return request;
   }
-  async function requestTree(body: CreateTreeRequest, version?: number) {
-    const res = await directory.command({ kind: 'create_tree', body }, version);
+  async function requestTree(
+    body: CreateTreeRequest,
+    version?: number,
+    replay?: CatalogConditions,
+  ) {
+    const res = await directory.command({ kind: 'create_tree', body }, version, replay);
     if (!res.tree || !res.root_branch) throw new Error('对话树已不可用');
     cacheRoots([res.tree]);
     return { tree: res.tree, root_branch: res.root_branch };
   }
   async function renameTree(id: string, title: string, revision: number) {
     await directory.command({ kind: 'rename_tree', id, body: { title, revision } });
-    if (treeDetailsById.value[id]) await loadTree(id);
+    if (treeDetailsById.value[id]) await loadTree(id, true);
   }
   function legacyTitles(id: string) {
     return getApiClient().legacyTitles(id);
@@ -319,10 +351,10 @@ export const useTreeStore = defineStore('tree', () => {
     const revision = expected ?? treeDetailsById.value[treeId]?.revision ?? 1;
     try {
       await getApiClient().renameBranch(branchId, { title, revision });
-      await loadTree(treeId);
+      await loadTree(treeId, true);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
-        await loadTree(treeId);
+        await loadTree(treeId, true);
       }
       throw err;
     }
@@ -350,11 +382,11 @@ export const useTreeStore = defineStore('tree', () => {
     const parentBranchId = branch.parent_branch_id;
     try {
       await getApiClient().deleteBranch(branchId, revision);
-      await loadTree(treeId);
+      await loadTree(treeId, true);
       return { treeId, parentBranchId, deletedIds };
     } catch (err) {
       if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
-        await loadTree(treeId);
+        await loadTree(treeId, true);
       }
       throw err;
     }
@@ -363,7 +395,7 @@ export const useTreeStore = defineStore('tree', () => {
   async function handleTreeChanged(treeId: string, revision: number): Promise<void> {
     const cached = treeDetailsById.value[treeId];
     if (cached && revision > cached.revision) {
-      await loadTree(treeId);
+      await loadTree(treeId, true);
     }
   }
 
@@ -391,6 +423,8 @@ export const useTreeStore = defineStore('tree', () => {
 
   function resetAll(): void {
     for (const id of pending.keys()) evict(id);
+    openings.clear();
+    unresolved.clear();
     restored.clear();
     summaries.value = {};
     treeDetailsById.value = {};

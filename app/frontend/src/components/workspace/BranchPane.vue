@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { AlertCircle, Loader2 } from 'lucide-vue-next';
-import Button from '@/components/ui/Button.vue';
+import { useNavigation } from '@/composables/workspaceNavigation';
+import OpeningFeedback from './OpeningFeedback.vue';
+import { computed, ref, watch } from 'vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore } from '@/stores';
+import { useBranchStore, useRunStore } from '@/stores';
 import type { AnchorInput, AnchorRecord, ResponseVerbosity } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
@@ -42,10 +42,27 @@ const emit = defineEmits<{
 }>();
 
 const branchStore = useBranchStore();
+const runs = useRunStore();
 const composerRef = ref<InstanceType<typeof Composer> | null>(null);
 
 const branch = computed(() => branchStore.branchesById[props.branchId] ?? null);
-const isLoading = computed(() => branchStore.isBranchLoading(props.branchId));
+const navigation = useNavigation();
+const started = ref(performance.now());
+const readError = computed(
+  () => branchStore.loadErrors[props.branchId] || (!branch.value && props.loadError) || '',
+);
+watch(
+  () => props.branchId,
+  (id) => {
+    const target = navigation?.opening.value;
+    started.value = target?.branchId === id ? target.started : performance.now();
+  },
+  { immediate: true },
+);
+function retryLoad() {
+  started.value = performance.now();
+  emit('reload', props.branchId);
+}
 const historicalView = computed(() => branchStore.historicalViewByBranch[props.branchId] ?? null);
 const isHistorical = computed(() => Boolean(historicalView.value?.is_historical));
 const isDualPane = computed(() => props.role !== 'single');
@@ -69,16 +86,11 @@ async function handleRegenerate(payload: {
   responseVerbosity: ResponseVerbosity;
 }) {
   try {
-    await branchStore.regenerateTurn(
-      props.branchId,
-      payload.messageId,
-      payload.answerVersionId,
-      {
-        model: payload.model,
-        effort: payload.effort,
-        responseVerbosity: payload.responseVerbosity,
-      },
-    );
+    await branchStore.regenerateTurn(props.branchId, payload.messageId, payload.answerVersionId, {
+      model: payload.model,
+      effort: payload.effort,
+      responseVerbosity: payload.responseVerbosity,
+    });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '重新生成失败', { variant: 'danger' });
   }
@@ -110,10 +122,14 @@ defineExpose({
 
 <template>
   <section
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+    class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     :class="role === 'parent' ? 'bg-[var(--bg-sidebar)]/35' : 'bg-[var(--bg-canvas)]'"
     :aria-label="
-      role === 'parent' ? '上一层对话面板' : role === 'current' ? '当前层对话面板' : '当前对话工作区'
+      role === 'parent'
+        ? '上一层对话面板'
+        : role === 'current'
+          ? '当前层对话面板'
+          : '当前对话工作区'
     "
     :data-testid="`branch-pane-${role}`"
     :data-branch-id="branchId"
@@ -125,29 +141,20 @@ defineExpose({
       @return-current="branchStore.exitHistoricalView(branchId)"
     />
 
-    <!-- 加载与错误兜底 -->
-    <div
-      v-if="isLoading && !branch"
-      class="flex flex-1 items-center justify-center gap-2 text-xs text-[var(--text-secondary)]"
-    >
-      <Loader2 :size="16" class="animate-spin text-[var(--accent-primary)]" />
-      正在加载对话脉络…
-    </div>
+    <OpeningFeedback v-if="!branch" :started="started" :error="readError" @retry="retryLoad" />
 
     <div
-      v-else-if="loadError && !branch"
-      class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+      v-if="branch && readError && !runs.syncFailures[branchId] && !branchStore.commands[branchId]"
+      class="flex items-center justify-center gap-2 px-4 py-1 text-xs text-[var(--text-secondary)]"
+      role="status"
     >
-      <AlertCircle :size="24" class="text-[var(--status-danger)]" />
-      <p class="text-sm text-[var(--text-primary)]">{{ loadError }}</p>
-      <Button size="sm" variant="outline" @click="emit('reload', branchId)">
-        重新加载
-      </Button>
+      <span class="truncate">更新对话失败，{{ readError }}</span>
+      <button type="button" class="shrink-0 underline" @click="retryLoad">重新加载</button>
     </div>
 
     <!-- 对话流与悬浮于对话内容之上的输入区 -->
     <MessageList
-      v-else-if="branch"
+      v-if="branch"
       v-slot="{ onSubmitting }"
       :branch="branch"
       :historical-view="historicalView"

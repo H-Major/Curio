@@ -69,6 +69,7 @@ const isTargetHistorical = computed(() =>
 const canFocus = computed(
   () =>
     !isTargetHistorical.value &&
+    (!!child.value || !branchStore.questionFilesLocked(targetBranchId.value)) &&
     !child.value?.requestId &&
     child.value?.status !== 'preparing' &&
     child.value?.status !== 'discarding',
@@ -89,7 +90,7 @@ const availableCount = computed(() => materialsResponse.value?.available_count ?
 const targetFocusIds = computed<string[]>(
   () =>
     child.value?.focusAttachmentIds ??
-    branchStore.getQuestionDraft(targetBranchId.value).focusAttachmentIds,
+    branchStore.questionDraftsByBranch[targetBranchId.value]?.focusAttachmentIds ?? [],
 );
 
 watch(

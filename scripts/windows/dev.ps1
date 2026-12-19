@@ -116,16 +116,22 @@ try {
         } catch { Start-Sleep -Milliseconds 300 }
     }
 
+    # A first build can take longer than the HTTP readiness window. The server
+    # revalidates the result and uses the guarded dev entry if preparation failed.
+    & $node "$frontend\dev-server.mjs" --prepare
+    if ($LASTEXITCODE -ne 0) { throw 'Frontend preparation was interrupted.' }
+    if ($api.HasExited) { throw "Backend exited with code $($api.ExitCode)." }
+
     [void][IO.Directory]::CreateDirectory($runDir)
     if ($useSilent) {
-        $ui = Start-Process -FilePath $node -WorkingDirectory $frontend -WindowStyle Hidden -RedirectStandardOutput $uiOut -RedirectStandardError $uiErr -PassThru -ArgumentList 'dev-server.mjs'
+        $ui = Start-Process -FilePath $node -WorkingDirectory $frontend -WindowStyle Hidden -RedirectStandardOutput $uiOut -RedirectStandardError $uiErr -PassThru -ArgumentList 'dev-server.mjs --prepared'
     } else {
-        $ui = Start-Process -FilePath $node -WorkingDirectory $frontend -NoNewWindow -PassThru -ArgumentList 'dev-server.mjs'
+        $ui = Start-Process -FilePath $node -WorkingDirectory $frontend -NoNewWindow -PassThru -ArgumentList 'dev-server.mjs --prepared'
     }
 
     $uiDeadline = [DateTime]::UtcNow.AddMinutes(1)
     while ($true) {
-        if ($ui.HasExited) { throw "Vite exited with code $($ui.ExitCode)." }
+        if ($ui.HasExited) { throw "Frontend exited with code $($ui.ExitCode)." }
         if ([DateTime]::UtcNow -gt $uiDeadline) { throw 'Frontend startup timed out.' }
         try {
             $null = Invoke-WebRequest -UseBasicParsing -Uri $appUrl -TimeoutSec 2
@@ -154,7 +160,7 @@ try {
 
     while (!$api.HasExited -and !$ui.HasExited) { Start-Sleep -Milliseconds 400 }
     if ($api.HasExited -and $api.ExitCode -ne 0) { throw "Backend exited with code $($api.ExitCode)." }
-    if ($ui.HasExited -and $ui.ExitCode -ne 0) { throw "Vite exited with code $($ui.ExitCode)." }
+    if ($ui.HasExited -and $ui.ExitCode -ne 0) { throw "Frontend exited with code $($ui.ExitCode)." }
 } finally {
     if (!$keepAlive) {
         foreach ($process in @($ui, $api)) {

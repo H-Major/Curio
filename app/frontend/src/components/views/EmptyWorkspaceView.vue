@@ -3,9 +3,11 @@ import { inject } from 'vue';
 import { FolderTree, Plus, Sparkles } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
+import { useNavigation } from '@/composables/workspaceNavigation';
 import { useTreeStore } from '@/stores';
 
 const treeStore = useTreeStore();
+const navigation = useNavigation();
 
 const workspaceActions = inject<{
   isMobile: { value: boolean };
@@ -30,7 +32,7 @@ const workspaceActions = inject<{
       <span class="text-sm font-medium text-[var(--text-secondary)]">CurioTree 工作台</span>
     </header>
 
-    <div class="flex flex-1 items-center justify-center p-6">
+    <div :inert="navigation?.blocked.value" class="flex flex-1 items-center justify-center p-6">
       <div
         class="w-full max-w-md rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-7 text-center shadow-[var(--shadow-bubble)]"
       >
@@ -53,9 +55,7 @@ const workspaceActions = inject<{
           </Button>
 
           <div v-if="treeStore.trees.length > 0" class="pt-2 text-left">
-            <p class="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">
-              或继续已有对话树
-            </p>
+            <p class="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">或继续已有对话树</p>
             <div class="space-y-1">
               <button
                 v-for="tree in treeStore.trees.slice(0, 4)"
@@ -65,7 +65,11 @@ const workspaceActions = inject<{
                 @click="workspaceActions?.navigateToBranch(tree.id, tree.root_branch_id)"
               >
                 <span class="flex min-w-0 items-center gap-2">
-                  <FolderTree :size="14" :stroke-width="1.75" class="shrink-0 text-[var(--accent-primary)]" />
+                  <FolderTree
+                    :size="14"
+                    :stroke-width="1.75"
+                    class="shrink-0 text-[var(--accent-primary)]"
+                  />
                   <span class="truncate font-medium">{{ tree.title }}</span>
                 </span>
                 <span class="shrink-0 text-[11px] text-[var(--text-muted)]">

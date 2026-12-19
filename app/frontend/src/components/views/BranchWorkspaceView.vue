@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useNavigation } from '@/composables/workspaceNavigation';
+import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
 import { useRouter } from 'vue-router';
 import AttachmentPreviewPopover from '@/components/attachments/AttachmentPreviewPopover.vue';
 import AttachmentViewerModal from '@/components/attachments/AttachmentViewerModal.vue';
@@ -36,6 +38,11 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
+const navigation = useNavigation();
+const blocked = computed(() => navigation?.blocked.value);
+const opening = computed(() => navigation?.opening.value);
+let targetSeq = 0;
+let parentSeq = 0;
 const treeStore = useTreeStore();
 const branchStore = useBranchStore();
 const settingsStore = useSettingsStore();
@@ -98,6 +105,16 @@ const isDualActive = computed<boolean>(
   () => viewMode.value === 'dual' && !isMobile.value && Boolean(parentBranchId.value),
 );
 
+const keepParent = computed(() => {
+  const target = opening.value;
+  if (!target || !isDualActive.value) return false;
+  return (
+    (target.draft
+      ? target.branchId
+      : treeStore.getBranchById(target.branchId)?.parent_branch_id) === parentBranchId.value
+  );
+});
+
 const materialsDrawerOpen = computed<boolean>({
   get: () =>
     isMobile.value ? mobileMaterialsOpen.value : settingsStore.localPrefs.materialsDrawerOpen,
@@ -136,9 +153,7 @@ async function handleLocateSourceQuestion(material: MaterialRecord) {
   } else {
     // 若该问题版本不在当前续问路径（例如历史版本），按只读方式打开而不激活旧路径
     const detail = branchStore.branchesById[targetBranchId];
-    const onCurrentPath = Boolean(
-      detail?.turns.some((t) => t.question_message_id === targetMsgId),
-    );
+    const onCurrentPath = Boolean(detail?.turns.some((t) => t.question_message_id === targetMsgId));
     if (!onCurrentPath && targetQVerId) {
       try {
         await branchStore.openVersionView(targetQVerId);
@@ -194,30 +209,34 @@ function handleAskHarnessFromPreview(payload: {
 
 const visibleSelection = computed(() => {
   const sel = branchStore.activeSelection;
-  if (!sel) return null;
+  if (!sel || blocked.value) return null;
   const isVisibleBranch =
-    sel.branchId === props.branchId || (isDualActive.value && sel.branchId === parentBranchId.value);
+    sel.branchId === props.branchId ||
+    (isDualActive.value && sel.branchId === parentBranchId.value);
   if (!isVisibleBranch) return null;
   if (branchStore.historicalViewByBranch[sel.branchId]?.is_historical) return null;
   return sel;
 });
 
-async function loadParentBranch(targetParentId: string) {
+async function loadParentBranch(targetParentId: string, fresh = false) {
+  const visit = ++parentSeq;
   parentLoadError.value = null;
   try {
     const alreadyCached = Boolean(branchStore.branchesById[targetParentId]);
     await branchStore.loadBranch(targetParentId, {
       silent: alreadyCached,
+      fresh,
       setCurrent: false,
     });
   } catch (err) {
-    if (parentBranchId.value === targetParentId) {
+    if (parentSeq === visit && parentBranchId.value === targetParentId) {
       parentLoadError.value = err instanceof Error ? err.message : '加载上一层分支失败';
     }
   }
 }
 
-async function syncRouteTarget(treeId: string, branchId: string) {
+async function syncRouteTarget(treeId: string, branchId: string, fresh = false) {
+  const visit = ++targetSeq;
   loadError.value = null;
   anchorPopover.value = null;
   branchStore.clearActiveSelection();
@@ -226,7 +245,7 @@ async function syncRouteTarget(treeId: string, branchId: string) {
     if (treeStore.currentTreeId !== treeId || !treeStore.treeDetailsById[treeId]) {
       await treeStore.loadTree(treeId);
     }
-    if (props.treeId !== treeId || props.branchId !== branchId) return;
+    if (visit !== targetSeq || props.treeId !== treeId || props.branchId !== branchId) return;
     if (!treeStore.treeDetailsById[treeId]?.branches.some((b) => b.id === branchId)) {
       const fallbackRoot = treeStore.treeDetailsById[treeId]?.root_branch_id;
       if (fallbackRoot && fallbackRoot !== branchId) {
@@ -240,9 +259,9 @@ async function syncRouteTarget(treeId: string, branchId: string) {
       return;
     }
     treeStore.expandAncestors(branchId);
-    await branchStore.loadBranch(branchId, { setCurrent: true });
+    await branchStore.loadBranch(branchId, { setCurrent: true, fresh });
   } catch (err) {
-    if (props.treeId === treeId && props.branchId === branchId) {
+    if (visit === targetSeq && props.treeId === treeId && props.branchId === branchId) {
       loadError.value = err instanceof Error ? err.message : '加载分支失败';
     }
   }
@@ -251,16 +270,14 @@ async function syncRouteTarget(treeId: string, branchId: string) {
 async function triggerAutoLocateLeft(branchId: string, source: BranchOrigin) {
   const seq = ++leftLocateRequestSeq;
   try {
-    const res = await branchStore.openVersionView(
-      source.anchor.message_version_id,
-      source.anchor,
-      { targetPane: 'parent' },
-    );
-    if (seq !== leftLocateRequestSeq || props.branchId !== branchId || !isDualActive.value) {
-      if (branchStore.jumpHighlightTarget?.branchId === res.branch_id) {
-        branchStore.clearJumpHighlight();
-      }
-    }
+    await branchStore.openVersionView(source.anchor.message_version_id, source.anchor, {
+      targetPane: 'parent',
+      current: () =>
+        seq === leftLocateRequestSeq &&
+        props.branchId === branchId &&
+        isDualActive.value &&
+        !blocked.value,
+    });
   } catch {
     // 自动定位失败时静默降级，不阻断正常阅读
   }
@@ -383,10 +400,9 @@ function handleUpdateViewMode(mode: WorkspaceViewMode) {
 function navigateBranch(targetBranchId: string) {
   anchorPopover.value = null;
   branchStore.clearActiveSelection();
-  void router.push({
-    name: 'branch',
-    params: { treeId: props.treeId, branchId: targetBranchId },
-  });
+  const target = { name: 'branch', params: { treeId: props.treeId, branchId: targetBranchId } };
+  if (navigation) void navigation.go(target);
+  else void router.push(target);
 }
 
 async function handleJumpToParent() {
@@ -395,19 +411,22 @@ async function handleJumpToParent() {
   if (!parentId || !anchor) return;
   anchorPopover.value = null;
   branchStore.clearActiveSelection();
+  const dual = isDualActive.value;
+  const target = { name: 'branch', params: { treeId: props.treeId, branchId: parentId } };
+  const path = router.resolve(target).fullPath;
+  const current = () => (opening.value?.path ?? router.currentRoute.value.fullPath) === path;
   try {
-    if (isDualActive.value) {
-      // 原左侧移至右侧时保持阅读位置，新左侧由双层访问监听定位。
-      branchStore.clearJumpHighlight();
-    } else {
-      await branchStore.openVersionView(anchor.message_version_id, anchor, { targetPane: 'primary' });
+    if (dual) branchStore.clearJumpHighlight();
+    await (navigation ? navigation.go(target) : router.push(target));
+    if (!dual && current()) {
+      await branchStore.openVersionView(anchor.message_version_id, anchor, {
+        targetPane: 'primary',
+        current,
+      });
     }
-    await router.push({
-      name: 'branch',
-      params: { treeId: props.treeId, branchId: parentId },
-    });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '返回上一层失败', { variant: 'danger' });
+    if (current())
+      pushToast(err instanceof Error ? err.message : '返回上一层失败', { variant: 'danger' });
   }
 }
 
@@ -438,6 +457,7 @@ function handleOpenChild() {
 
 function startChild(branchId: string, anchor: AnchorInput) {
   branchStore.clearActiveSelection();
+  if (blocked.value && !(keepParent.value && branchId === parentBranchId.value)) return;
   const draft = branchStore.stageChild(branchId, anchor);
   if (child.value && (draft === child.value.draftId || draft === child.value.key)) {
     childPaneRef.value?.focusComposer();
@@ -482,6 +502,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  targetSeq++;
+  parentSeq++;
+  leftLocateRequestSeq++;
   activeSlideTransition?.cancel();
   activeSlideTransition = null;
   window.removeEventListener('mousemove', onSplitMouseMove);
@@ -531,13 +554,14 @@ onBeforeUnmount(() => {
             >
               <BranchPane
                 ref="parentPaneRef"
+                :inert="blocked && !keepParent"
                 :branch-id="parentBranchId"
                 role="parent"
                 :load-error="parentLoadError"
                 @jump-child="navigateBranch"
                 @open-anchor-popover="anchorPopover = $event"
                 @branch-source="handleBranchSource"
-                @reload="loadParentBranch"
+                @reload="loadParentBranch($event, true)"
                 @activate-pane="branchStore.setActiveComposerPane('parent')"
                 @open-materials="handleOpenMaterialsForPane('parent')"
               />
@@ -551,7 +575,9 @@ onBeforeUnmount(() => {
               data-testid="dual-split-handle"
               class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
               :class="
-                isResizingSplit ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
+                isResizingSplit
+                  ? 'bg-[var(--accent-primary)]/40'
+                  : 'hover:bg-[var(--accent-primary)]/25'
               "
               @mousedown="startResizeSplit"
             />
@@ -561,6 +587,7 @@ onBeforeUnmount(() => {
             v-if="child"
             :key="child.key"
             ref="childPaneRef"
+            :inert="blocked"
             :session="child"
             :dual="isDualActive"
             @open-materials="handleOpenMaterialsForPane('current')"
@@ -569,22 +596,34 @@ onBeforeUnmount(() => {
           <BranchPane
             v-else
             ref="currentPaneRef"
+            :inert="blocked"
             :branch-id="branchId"
             :role="isDualActive ? 'current' : 'single'"
             :load-error="loadError"
             @jump-child="navigateBranch"
             @open-anchor-popover="anchorPopover = $event"
             @branch-source="handleBranchSource"
-            @reload="syncRouteTarget(treeId, branchId)"
+            @reload="syncRouteTarget(treeId, branchId, true)"
             @activate-pane="branchStore.setActiveComposerPane('current')"
             @open-materials="handleOpenMaterialsForPane('current')"
           />
         </div>
+        <OpeningFeedback
+          v-if="blocked && opening && navigation"
+          :style="keepParent ? { left: leftPanePercent + '%' } : undefined"
+          :started="opening.started"
+          :title="opening.title"
+          :error="navigation.error.value"
+          can-cancel
+          @retry="navigation.retry"
+          @cancel="navigation.cancel"
+        />
       </div>
 
       <!-- 可折叠右侧资料栏（宽屏分栏 / 窄屏抽屉，双层视图严格跟随当前活动面板） -->
       <MaterialsDrawer
         v-model:open="materialsDrawerOpen"
+        :inert="blocked"
         :is-mobile="isMobile"
         :is-dual-active="isDualActive"
         :active-pane="branchStore.activeComposerPane"

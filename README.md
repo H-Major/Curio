@@ -4,7 +4,7 @@
   <p><strong>本地运行的非线性 AI 工作台：划词即开分支，多线并行深入，脉络始终清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.9-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.2.10-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -50,11 +50,11 @@ CurioTree 把对话组织成树：在任意回答里**划选一段文字**，就
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.2.10** | 2026-12-20 | 远程切换、发送和断线时提供即时反馈，新建会话可先输入。一键启动复用前端构建资源。 |
 | **v0.2.9** | 2026-12-19 | 开发版支持接入本机 DeepSeek Harness。悬停三横线按钮可展开桌面侧栏，右缘与顶栏一样渐隐。图钉随栏滑动，点击固定后显示无箭头的收起按钮。回答操作改为卡片下方的小图标，Markdown 默认使用「极简纸感」。设置改为全屏，与工作区共享侧栏宽度，窄屏使用分类抽屉。支持在本机设置中管理公网域名。 |
 | **v0.2.8** | 2026-12-18 | 接入 Antigravity；首问和续问均可直接输入，生成中可先写下一问。 |
 | **v0.2.7** | 2026-12-18 | 分支上下文按需压缩，同一轮支持授权附件与联网搜索，支持复用 OpenCode 桌面端。顶栏悬停可选子分支，首问上方显示引文，侧栏一次展开一棵树，会话随提问和草稿编辑置顶，回答末尾可见时隐藏回底按钮。 |
 | **v0.2.6** | 2026-12-18 | 支持从完整回答创建分支、恢复首问草稿和管理 Harness 版本。续问输入框仅在编辑时展开。 |
-| **v0.2.5** | 2026-12-17 | 接入 OpenCode 与 Harness 安全设置，支持 Codex 本机复用和按需安装；改进新建会话与流式阅读。 |
 
 [查看完整版本更新与升级说明](CHANGELOG.md)
 
@@ -98,6 +98,8 @@ cd CurioTree
 | Windows      | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
 
 启动后终端会打印 `Local:   http://127.0.0.1:5173/`，在浏览器中打开即可。前台模式按 `Ctrl+C` 停止。
+
+首次启动或前端更新后，启动器会先准备网页资源，后续启动直接复用。远程访问时页面会先显示布局。新建会话后可以立即输入文字，看到「仅本页暂存」时请保留该页面，等草稿核对完成再发送或刷新。
 
 > [!TIP]
 > 只想先看看界面？追加 `--provider fake`（Windows 为 `-Provider fake`）即可用 Fake 模拟主服务。已单独启用的 OpenCode 和 Antigravity 仍可联网。
@@ -199,7 +201,7 @@ sudo cat /etc/letsencrypt/live/chat.example.com/privkey.pem
 <details>
 <summary><b>修改代码后需要重启吗？</b></summary>
 
-开发脚本会监听 `app/backend/src/` 下的 Python 文件，保存后后端自动重启，Vite 保持运行。重载会短暂断开连接，并可能中断正在生成的回答。修改启动参数、环境变量或依赖后，请手动重启脚本。
+开发脚本会监听 `app/backend/src/` 下的 Python 文件，保存后后端自动重启。重载会短暂断开连接，并可能中断正在生成的回答。修改前端、启动参数、环境变量或依赖后，请停止并重新启动脚本。开发前端时可在 `app/frontend/` 单独运行 [`pnpm dev`](app/frontend/README.md#快速启动) 使用热更新。
 
 </details>
 

@@ -17,6 +17,7 @@ import type {
 } from '@/types/api';
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
+import { accessDenied, reloadLibrary } from '@/lib/workspaceAccess';
 import { ApiError, normalizeApiError, normalizeErrorCode } from './errors';
 import type {
   ApiErrorPayload,
@@ -211,6 +212,12 @@ function buildAttachmentQueryParams(query?: AttachmentContextQuery): Record<stri
   return {};
 }
 
+function requestError(err: unknown) {
+  const error = normalizeApiError(err);
+  if (error.code === 'LIBRARY_CHANGED') reloadLibrary();
+  return error;
+}
+
 function resolveApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL?.trim();
   if (configured) {
@@ -241,7 +248,7 @@ export class RealHttpClient implements CurioApiClient {
     try {
       return await fn();
     } catch (err) {
-      throw normalizeApiError(err);
+      throw requestError(err);
     }
   }
 
@@ -250,7 +257,7 @@ export class RealHttpClient implements CurioApiClient {
       const res = await fn();
       return res.data;
     } catch (err) {
-      throw normalizeApiError(err);
+      throw requestError(err);
     }
   }
 
@@ -261,12 +268,19 @@ export class RealHttpClient implements CurioApiClient {
   }
 
   listProjects(state: 'active' | 'archived' = 'active'): Promise<Directory> {
-    return this.request(() => this.http.get('/projects', { params: { state } }));
+    return this.request<Directory>(() => this.http.get('/projects', { params: { state } }))
+      .catch((error) => {
+        // Unlike a restricted command, a denied bootstrap GET revokes the workspace.
+        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+          window.dispatchEvent(new Event(accessDenied));
+        }
+        throw error;
+      });
   }
   async refreshSession(): Promise<void> {
     const snapshot = await this.listProjects();
     if (this.library && snapshot.library_id !== this.library) {
-      window.location.replace('/');
+      reloadLibrary();
       throw new Error('数据库已切换，正在重新加载');
     }
   }
@@ -849,7 +863,7 @@ export class RealHttpClient implements CurioApiClient {
           if (inner instanceof ApiError) throw inner;
         }
       }
-      throw normalizeApiError(err);
+      throw requestError(err);
     }
   }
 }

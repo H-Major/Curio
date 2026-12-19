@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
-import { useTreeStore } from '@/stores';
+import { computed, inject, nextTick, ref, watch } from 'vue';
+import { useTreeStore, useBranchStore, useProjectStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 import BranchTreeNode from './BranchTreeNode.vue';
 
@@ -15,6 +15,18 @@ const emit = defineEmits<{
 }>();
 
 const treeStore = useTreeStore();
+const projects = useProjectStore();
+const branches = useBranchStore();
+const actions = inject<{ openCreateTree(): void } | null>('workspaceActions', null);
+const session = computed(() => branches.sessions[projects.currentId]);
+const candidate = computed(() => {
+  if (!session.value) return null;
+  return treeStore.trees.find((t) =>
+    session.value?.tree
+      ? t.id === session.value.tree
+      : t.title === '新建会话' && !t.root.active_run && !t.root.last_visible_status,
+  );
+});
 const viewport = ref<HTMLElement>();
 
 // 仅跟随置顶前仍在视口内的当前行，用户已滚去查看别处时不抢回位置。
@@ -44,11 +56,20 @@ watch(
     class="branch-tree min-h-0 flex-1 overflow-auto px-2 py-2 text-sm"
     aria-label="分支树"
   >
+    <button
+      v-if="session && !candidate"
+      type="button"
+      data-testid="session-row"
+      class="flex w-full items-center gap-2 rounded-[var(--radius-md)] px-3 py-1.5 text-left text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+      @click="actions?.openCreateTree()"
+    >
+      新建会话 <span class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse" />
+    </button>
     <div
-      v-if="treeStore.trees.length === 0"
+      v-if="!session && treeStore.trees.length === 0"
       class="px-2 py-4 text-center text-[var(--text-muted)]"
     >
-      暂无对话树
+      {{ projects.current ? '暂无对话树' : '' }}
     </div>
     <div v-else class="min-w-max space-y-0.5 pb-4">
       <BranchTreeNode
@@ -56,6 +77,7 @@ watch(
         :key="tree.id"
         :node="treeStore.getBranchById(tree.root_branch_id) ?? tree.root"
         :depth="0"
+        :opening-session="candidate?.id === tree.id && branches.activeSession === session"
         :active-branch-id="activeBranchId"
         @select="emit('select', $event)"
         @rename="emit('rename', $event)"

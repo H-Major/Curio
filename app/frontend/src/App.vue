@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, provide, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import SessionWriting from '@/components/workspace/SessionWriting.vue';
+import ConnectionFeedback from '@/components/layout/ConnectionFeedback.vue';
+import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
 import CodexLogin from '@/components/CodexLogin.vue';
 import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
@@ -22,6 +25,7 @@ import {
 import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api';
 import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
 import { provideSidebarLayout } from '@/composables/useSidebarLayout';
+import { reloadLibrary } from '@/lib/workspaceAccess';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
@@ -37,9 +41,21 @@ const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
 provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
 const panoramaOpen = ref(false);
-const { confirmed, confirmedChild, failure, retry, settingsPage } = useWorkspace(() => {
+const {
+  confirmed,
+  confirmedChild,
+  failure,
+  retry,
+  settingsPage,
+  navigation,
+  syncError,
+  syncing,
+  retryRecovery,
+  revoked,
+} = useWorkspace(() => {
   panoramaOpen.value = false;
 });
+const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
 provide(settingsVisibleKey, settingsOpen);
 provide(openConnectionKey, settingsPage.open);
@@ -126,14 +142,16 @@ function error(e: unknown) {
   return message;
 }
 function navigateToBranch(treeId: string, branchId: string) {
+  if (branches.activeSession && branches.activeSession.branch !== branchId) branches.hideSession();
   mobileDrawerOpen.value = false;
   if (activeBranchId.value === branchId) trees.expandAncestors(branchId);
-  void router.push({ name: 'branch', params: { treeId, branchId } });
+  void go({ name: 'branch', params: { treeId, branchId } });
 }
 function selectProject(projectId: string) {
+  branches.hideSession();
   mobileDrawerOpen.value = false;
-  if (projects.currentId !== projectId)
-    void router.push({ name: 'project', params: { projectId } });
+  if (projects.currentId !== projectId) void go({ name: 'project', params: { projectId } });
+  else if (blocked.value) navigation.cancel();
 }
 function openName(mode: keyof typeof labels, id = '', title = '', revision = projects.revision) {
   nameError.value = legacy.value = '';
@@ -147,26 +165,72 @@ function openName(mode: keyof typeof labels, id = '', title = '', revision = pro
       })
       .catch(error);
 }
-async function createTree() {
+const writing = ref<InstanceType<typeof SessionWriting>>();
+function createTree(retryCheck = false) {
   const pid = projects.currentId;
-  if (!pid || busy.value) return;
-  const route = router.currentRoute.value;
-  busy.value = true;
-  try {
-    const last = settings.globalSettings.last_root_harness_id;
-    const harness =
-      last && settings.askableHarnessIds.includes(last)
-        ? last
-        : (settings.askableHarnessIds[0] ?? settings.activeHarnessId);
-    const { tree, root_branch } = await trees.openSession(pid, harness);
-    if (projects.currentId !== pid || router.currentRoute.value !== route) return;
-    navigateToBranch(tree.id, root_branch.id);
-  } catch (e) {
-    error(e);
-  } finally {
-    busy.value = false;
-  }
+  if (!pid || busy.value || !settings.isInitialized) return;
+  mobileDrawerOpen.value = false;
+  const last = settings.globalSettings.last_root_harness_id;
+  const harness =
+    last && settings.askableHarnessIds.includes(last)
+      ? last
+      : (settings.askableHarnessIds[0] ?? settings.activeHarnessId);
+  if (retryCheck && failure.value) retry();
+  void branches.beginSession(pid, harness, retryCheck);
+  void nextTick(() => writing.value?.focus());
 }
+
+// Only the currently visible opening can navigate. An HTTP response may be
+// useful later, after the user explicitly returns to the same project or row.
+watch(
+  () => router.currentRoute.value.fullPath,
+  () => {
+    const item = branches.activeSession;
+    const to = router.currentRoute.value;
+    if (item && (to.params.branchId !== item.branch || to.query.draft)) branches.hideSession();
+  },
+);
+watch(confirmed, (route) => {
+  const item = branches.sessions[projects.currentId];
+  if (!item || !route || route.query.draft || !item.branch || route.params.branchId !== item.branch)
+    return;
+  if (!branches.activeSession && !item.error) createTree();
+});
+watch(
+  () =>
+    [
+      branches.activeSession,
+      branches.activeSession?.state,
+      branches.activeSession?.composing,
+      confirmed.value,
+      settingsOpen.value,
+      failure.value,
+    ] as const,
+  ([item, state, composing, route, inSettings, issue]) => {
+    if (!item || inSettings || state !== 'opened' || !item.branch || !item.tree) return;
+    if (issue) {
+      item.error = issue;
+      item.state = 'failed';
+    } else if (route?.params.branchId === item.branch && !route.query.draft && !blocked.value) {
+      if (!composing) void branches.checkSession(item);
+    } else if (
+      router.currentRoute.value.params.branchId !== item.branch ||
+      router.currentRoute.value.query.draft
+    ) {
+      navigateToBranch(item.tree, item.branch);
+    }
+  },
+  { flush: 'post' },
+);
+watch(
+  () => projects.projects,
+  (rows) => {
+    for (const pid of Object.keys(branches.sessions)) {
+      if (!rows.some((row) => row.id === pid)) branches.forgetSession(pid);
+    }
+  },
+);
+
 function renameBranch(node: BranchNodeSummary) {
   const root = !node.parent_branch_id;
   openName(
@@ -380,7 +444,7 @@ provide(catalogActionsKey, {
 provide('workspaceActions', {
   openChild(treeId: string, branchId: string, draft: string) {
     mobileDrawerOpen.value = false;
-    void router.push({ name: 'branch', params: { treeId, branchId }, query: { draft } });
+    void go({ name: 'branch', params: { treeId, branchId }, query: { draft } });
   },
   isMobile: computed(() => appShellRef.value?.isMobile ?? false),
   isSidebarCollapsed: computed(() => appShellRef.value?.isCollapsed ?? false),
@@ -394,175 +458,194 @@ provide('workspaceActions', {
   openCreateTree: createTree,
   navigateToBranch,
 });
-function restored() {
-  runs.disposeWs();
-  window.location.replace('/');
-}
 function selectNode(id: string) {
   const node = trees.getBranchById(id);
   if (node) navigateToBranch(node.tree_id, id);
 }
 </script>
 <template>
-  <AppShell
-    ref="appShellRef"
-    v-model:mobile-drawer-open="mobileDrawerOpen"
-    :settings-open="settingsOpen"
-  >
-    <template #sidebar>
-      <Sidebar
-        :active-branch-id="activeBranchId"
-        @create-tree="createTree"
-        @select-branch="selectNode"
-        @rename-branch="renameBranch"
-        @delete-branch="deleteBranch"
-        @open-settings="settingsPage.open()"
-      />
-    </template>
-    <template #main>
-      <CodexLogin
-        v-if="
-          !settingsOpen &&
-          !branches.childSession &&
-          activeBranchId &&
-          branches.branchesById[activeBranchId] &&
-          !branches.canChooseHarness(activeBranchId) &&
-          branches.combo(activeBranchId).harnessId === 'codex'
-        "
-      />
-      <div v-if="failure" class="m-auto space-y-3 text-center text-sm text-[var(--text-secondary)]">
-        <p>{{ failure }}</p>
-        <button class="text-[var(--accent-primary)]" @click="retry">重新加载</button>
-      </div>
-      <div v-else-if="confirmed" class="min-h-0 flex-1">
-        <RouterView :route="confirmed" :child-session="confirmedChild" />
-      </div>
-      <p v-else class="m-auto text-xs text-[var(--text-muted)]">正在打开项目…</p>
-    </template>
-  </AppShell>
-  <PanoramaOverlay
-    v-model:open="panoramaOpen"
-    :tree-id="activeTreeId"
-    :active-branch-id="activeBranchId"
-    @select-branch="selectNode"
-    @rename-branch="renameBranch"
-    @delete-branch="deleteBranch"
-  />
-  <SettingsModal
-    :open="settingsOpen"
-    :start-archived="settingsTarget === 'archive'"
-    :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
-    @update:open="settingsPage.close()"
-    @restored-backup="restored"
-  />
-  <RenameDialog
-    v-if="rename"
-    open
-    :title="labels[rename.mode]"
-    :initial-value="rename.title"
-    :submit-label="rename.mode.startsWith('create') ? '创建' : '保存'"
-    :placeholder="rename.mode.includes('project') ? '请输入项目名称' : '请输入名称'"
-    :loading="busy"
-    @update:open="rename = null"
-    @submit="saveName"
-  >
-    <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
-    <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">{{ nameError }}</p>
-  </RenameDialog>
-  <Dialog
-    v-if="move"
-    open
-    title="移动到项目"
-    max-width-class="max-w-sm"
-    :description="'将「' + move.title + '」及其全部分支移到所选项目。'"
-    :prevent-close="busy"
-    @update:open="move = null"
-  >
-    <p v-if="projects.projects.length < 2" class="text-sm text-[var(--text-secondary)]">
-      请先添加其他项目。
-    </p>
-    <button
-      v-for="p in projects.projects.filter((p) => p.id !== move?.from)"
-      :key="p.id"
-      class="block w-full truncate rounded px-3 py-2 text-left text-sm hover:bg-[var(--bg-subtle)]"
-      :disabled="busy"
-      @click="moveTree(p.id)"
+  <OpeningFeedback v-if="revoked" :started="0" :error="failure" @retry="retry" />
+  <template v-else>
+    <AppShell
+      ref="appShellRef"
+      v-model:mobile-drawer-open="mobileDrawerOpen"
+      :settings-open="settingsOpen"
     >
-      {{ p.title }}
-    </button>
-  </Dialog>
-  <ConfirmDialog
-    v-if="impact"
-    open
-    :title="(archiving ? '确认归档' : '确认删除') + impactName"
-    :description="impactText"
-    :detail="
-      archiving
-        ? '归档后 5 秒内可直接撤销，之后仍可从「已归档内容」恢复。'
-        : '5 秒内可撤销，之后将永久清理。撤销不会重启已停止的任务。'
-    "
-    :confirm-label="archiving ? '确认归档' : '确认删除'"
-    :loading="busy"
-    @update:open="impact = null"
-    @confirm="confirmImpact"
-  />
-  <ConfirmDialog
-    v-if="deleting"
-    open
-    title="确认删除分支子树"
-    :description="
-      '将永久删除「' +
-      deleting.title +
-      '」及其 ' +
-      deleting.count +
-      ' 个后代分支，取消未结束的任务并移除对应高亮。'
-    "
-    detail="该操作无法撤销。"
-    confirm-label="确认级联删除"
-    :loading="busy"
-    @update:open="deleting = null"
-    @confirm="confirmBranch"
-  />
-  <ConfirmDialog
-    v-if="exporting"
-    open
-    title="导出项目"
-    :description="'导出「' + exporting.title + '」中全部对话树的 JSON 文件？'"
-    detail="包括问答历史版本和附件名称。请确认分享范围。文件不含附件原件和草稿，无法用于整库恢复。"
-    confirm-label="确认导出"
-    :danger="false"
-    :loading="busy"
-    @update:open="exporting = null"
-    @confirm="download"
-  />
-  <Teleport to="body">
-    <div
-      aria-live="polite"
-      class="pointer-events-none fixed top-4 left-1/2 z-[100] flex max-h-[60vh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto"
+      <template #sidebar>
+        <Sidebar
+          :active-branch-id="activeBranchId"
+          @create-tree="createTree()"
+          @select-branch="selectNode"
+          @rename-branch="renameBranch"
+          @delete-branch="deleteBranch"
+          @open-settings="settingsPage.open()"
+        />
+      </template>
+      <template #main>
+        <CodexLogin
+          v-if="
+            !settingsOpen &&
+            !branches.childSession &&
+            activeBranchId &&
+            branches.branchesById[activeBranchId] &&
+            !branches.canChooseHarness(activeBranchId) &&
+            branches.combo(activeBranchId).harnessId === 'codex'
+          "
+        />
+        <div class="relative min-h-0 flex-1">
+          <SessionWriting
+            v-if="branches.activeSession"
+            ref="writing"
+            :session="branches.activeSession"
+            @retry="createTree(true)"
+          />
+          <div v-if="confirmed" :inert="!!branches.activeSession" class="h-full">
+            <RouterView :route="confirmed" :child-session="confirmedChild" />
+          </div>
+          <OpeningFeedback
+            v-if="!confirmed || (confirmed.name !== 'branch' && blocked)"
+            :started="opening?.started ?? 0"
+            :title="opening?.title || '项目'"
+            :error="failure"
+            :can-cancel="!!confirmed"
+            @retry="retry"
+            @cancel="navigation.cancel"
+          />
+        </div>
+      </template>
+    </AppShell>
+    <ConnectionFeedback
+      v-if="confirmed"
+      :syncing="syncing"
+      :error="syncError"
+      @retry="retryRecovery"
+    />
+    <PanoramaOverlay
+      v-model:open="panoramaOpen"
+      :tree-id="activeTreeId"
+      :active-branch-id="activeBranchId"
+      @select-branch="selectNode"
+      @rename-branch="renameBranch"
+      @delete-branch="deleteBranch"
+    />
+    <SettingsModal
+      :open="settingsOpen"
+      :start-archived="settingsTarget === 'archive'"
+      :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
+      @update:open="settingsPage.close()"
+      @restored-backup="reloadLibrary"
+    />
+    <RenameDialog
+      v-if="rename"
+      open
+      :title="labels[rename.mode]"
+      :initial-value="rename.title"
+      :submit-label="rename.mode.startsWith('create') ? '创建' : '保存'"
+      :placeholder="rename.mode.includes('project') ? '请输入项目名称' : '请输入名称'"
+      :loading="busy"
+      @update:open="rename = null"
+      @submit="saveName"
     >
-      <div
-        v-for="op in projects.operations"
-        :key="op.id"
-        class="pointer-events-auto flex items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+      <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
+      <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">
+        {{ nameError }}
+      </p>
+    </RenameDialog>
+    <Dialog
+      v-if="move"
+      open
+      title="移动到项目"
+      max-width-class="max-w-sm"
+      :description="'将「' + move.title + '」及其全部分支移到所选项目。'"
+      :prevent-close="busy"
+      @update:open="move = null"
+    >
+      <p v-if="projects.projects.length < 2" class="text-sm text-[var(--text-secondary)]">
+        请先添加其他项目。
+      </p>
+      <button
+        v-for="p in projects.projects.filter((p) => p.id !== move?.from)"
+        :key="p.id"
+        class="block w-full truncate rounded px-3 py-2 text-left text-sm hover:bg-[var(--bg-subtle)]"
+        :disabled="busy"
+        @click="moveTree(p.id)"
       >
-        <span class="min-w-0 truncate"
-          >{{
-            op.kind === 'archive_project'
-              ? '已归档项目'
-              : op.kind === 'delete_project'
-                ? '已删除项目'
-                : '已删除对话树'
-          }}「{{ op.target_title }}」</span
+        {{ p.title }}
+      </button>
+    </Dialog>
+    <ConfirmDialog
+      v-if="impact"
+      open
+      :title="(archiving ? '确认归档' : '确认删除') + impactName"
+      :description="impactText"
+      :detail="
+        archiving
+          ? '归档后 5 秒内可直接撤销，之后仍可从「已归档内容」恢复。'
+          : '5 秒内可撤销，之后将永久清理。撤销不会重启已停止的任务。'
+      "
+      :confirm-label="archiving ? '确认归档' : '确认删除'"
+      :loading="busy"
+      @update:open="impact = null"
+      @confirm="confirmImpact"
+    />
+    <ConfirmDialog
+      v-if="deleting"
+      open
+      title="确认删除分支子树"
+      :description="
+        '将永久删除「' +
+        deleting.title +
+        '」及其 ' +
+        deleting.count +
+        ' 个后代分支，取消未结束的任务并移除对应高亮。'
+      "
+      detail="该操作无法撤销。"
+      confirm-label="确认级联删除"
+      :loading="busy"
+      @update:open="deleting = null"
+      @confirm="confirmBranch"
+    />
+    <ConfirmDialog
+      v-if="exporting"
+      open
+      title="导出项目"
+      :description="'导出「' + exporting.title + '」中全部对话树的 JSON 文件？'"
+      detail="包括问答历史版本和附件名称。请确认分享范围。文件不含附件原件和草稿，无法用于整库恢复。"
+      confirm-label="确认导出"
+      :danger="false"
+      :loading="busy"
+      @update:open="exporting = null"
+      @confirm="download"
+    />
+    <Teleport to="body">
+      <div
+        aria-live="polite"
+        class="pointer-events-none fixed top-4 left-1/2 z-[100] flex max-h-[60vh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto"
+      >
+        <div
+          v-for="op in projects.operations"
+          :key="op.id"
+          class="pointer-events-auto flex items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
         >
-        <button
-          class="shrink-0 rounded px-2 py-1 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
-          :disabled="projects.undoing.has(op.id) || (busy && impact?.project_id === op.target_id)"
-          @click="projects.undo(op.id)"
-        >
-          撤销
-        </button>
+          <span class="min-w-0 truncate"
+            >{{
+              op.kind === 'archive_project'
+                ? '已归档项目'
+                : op.kind === 'delete_project'
+                  ? '已删除项目'
+                  : '已删除对话树'
+            }}「{{ op.target_title }}」</span
+          >
+          <button
+            class="shrink-0 rounded px-2 py-1 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+            :disabled="projects.undoing.has(op.id) || (busy && impact?.project_id === op.target_id)"
+            @click="projects.undo(op.id)"
+          >
+            撤销
+          </button>
+        </div>
       </div>
-    </div>
-  </Teleport>
-  <ToastContainer />
+    </Teleport>
+    <ToastContainer />
+  </template>
 </template>

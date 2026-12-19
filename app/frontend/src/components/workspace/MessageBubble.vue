@@ -37,6 +37,7 @@ const props = withDefaults(
   defineProps<{
     branchId: string;
     questionMessageId: string;
+    delivery?: string;
     questionVersionId?: string | null;
     questionText: string;
     questionCreatedAt: string;
@@ -52,6 +53,7 @@ const props = withDefaults(
     compact?: boolean;
   }>(),
   {
+    delivery: '',
     questionVersionId: null,
     questionFiles: null,
     allVersions: () => [],
@@ -129,25 +131,22 @@ const isStreamingRun = computed(() => {
   );
 });
 
-const effectiveRawText = computed(() => {
-  if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
-    return props.activeRun.text || props.version?.raw_text || '';
-  }
-  // 终态事件早于分支详情时，避免退回发送时的短正文，导致浏览器收缩滚动范围。
+// A terminal event may precede its version detail. Keep using that run
+// until the matching persisted answer becomes available, including empty replace.
+const shownRun = computed(() => {
   const version = props.version;
+  if (props.activeRun && (!version || props.activeRun.answer_version_id === version.id))
+    return props.activeRun;
   if (version?.run_id && ['queued', 'running', 'cancelling'].includes(version.status)) {
-    const snapshot = runStore.runsById[version.run_id];
-    if (snapshot?.answer_version_id === version.id) return snapshot.text || version.raw_text;
+    const run = runStore.runsById[version.run_id];
+    if (run?.answer_version_id === version.id) return run;
   }
-  return props.version?.raw_text ?? '';
+  return null;
 });
-
-const effectiveStatus = computed(() => {
-  if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
-    return props.activeRun.visible_status;
-  }
-  return props.version?.status ?? 'completed';
-});
+const effectiveRawText = computed(() => shownRun.value?.text ?? props.version?.raw_text ?? '');
+const effectiveStatus = computed(
+  () => shownRun.value?.visible_status ?? props.version?.status ?? 'completed',
+);
 
 const runningLabel = computed(() => {
   const activity = props.activeRun?.tool_activity;
@@ -156,12 +155,7 @@ const runningLabel = computed(() => {
   return '生成中…';
 });
 
-const effectiveError = computed(() => {
-  if (props.activeRun && (!props.version || props.activeRun.answer_version_id === props.version.id)) {
-    return props.activeRun.error ?? props.version?.error ?? null;
-  }
-  return props.version?.error ?? null;
-});
+const effectiveError = computed(() => shownRun.value?.error ?? props.version?.error ?? null);
 
 const isRemnant = computed(
   () =>
@@ -170,7 +164,11 @@ const isRemnant = computed(
     effectiveStatus.value === 'interrupted',
 );
 
-const isBranchBusy = computed(() => runStore.getActiveRunForBranch(props.branchId) !== null);
+const isBranchBusy = computed(
+  () =>
+    runStore.getActiveRunForBranch(props.branchId) !== null ||
+    !!runStore.stoppingRun(props.branchId),
+);
 
 const retryRunId = computed(() => {
   if (!isRemnant.value || props.isHistoricalMode || !props.isLastTurn || isBranchBusy.value) {
@@ -211,14 +209,21 @@ function openAnswerMenu(event: MouseEvent | KeyboardEvent) {
   const target = event.target;
   if (
     target instanceof Element &&
-    target.closest('a, button, input, textarea, select, [contenteditable], [role="button"]:not([data-anchor-ids])')
-  ) return;
+    target.closest(
+      'a, button, input, textarea, select, [contenteditable], [role="button"]:not([data-anchor-ids])',
+    )
+  )
+    return;
   let left: number, top: number;
   if (event instanceof KeyboardEvent) {
     const rect = bubble.getBoundingClientRect();
     const pane = bubble.closest('[data-message-scroll]')?.getBoundingClientRect();
     left = Math.max(rect.left, pane?.left ?? 0) + 16;
-    top = Math.min(rect.bottom, Math.max(rect.top, pane?.top ?? 0) + 12, pane?.bottom ?? innerHeight);
+    top = Math.min(
+      rect.bottom,
+      Math.max(rect.top, pane?.top ?? 0) + 12,
+      pane?.bottom ?? innerHeight,
+    );
   } else {
     if (isPointInSelection(event)) return;
     left = event.clientX;
@@ -241,7 +246,8 @@ function createFromAnswer() {
     !canBranchFromAnswer.value ||
     menu.branchId !== props.branchId ||
     menu.versionId !== props.version?.id
-  ) return;
+  )
+    return;
   emit('branch-source', {
     anchor: { kind: 'answer', message_version_id: menu.versionId },
     rect: menu.rect,
@@ -262,18 +268,10 @@ const pendingJump = computed(() => {
   return target;
 });
 
-function syncHighlightsAndSeq() {
+function syncHighlights() {
   void nextTick(() => {
     const el = contentEl.value;
     if (!el) return;
-
-    // 汇报真实渲染序号 displayed_seq，用于取消与完成竞争判定
-    if (
-      props.activeRun &&
-      (!props.version || props.activeRun.answer_version_id === props.version.id)
-    ) {
-      runStore.markDisplayedSeq(props.activeRun.run_id, props.activeRun.seq);
-    }
 
     if (isStreamingRun.value || !props.version) return;
     const jump = pendingJump.value;
@@ -351,29 +349,86 @@ function syncHighlightsAndSeq() {
   });
 }
 
-function triggerRender() {
-  if (!renderController) return;
-  renderController.schedule(effectiveRawText.value, {
-    theme: settingsStore.resolvedTheme,
-    markdownTheme: settingsStore.localPrefs.markdownTheme,
-    streaming: isStreamingRun.value,
-  });
+let commit = 0;
+const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+function triggerRender(immediate = false) {
+  const run = shownRun.value;
+  const stop = run && runStore.stopping[run.run_id];
+  if (isStreamingRun.value && stop && !stop.retry) {
+    // Discard the timer but leave the exact text seen at the click in place.
+    commit++;
+    renderController?.dispose();
+    return;
+  }
+  renderController?.schedule(
+    effectiveRawText.value,
+    {
+      theme: settingsStore.resolvedTheme,
+      markdownTheme: settingsStore.localPrefs.markdownTheme,
+      streaming: isStreamingRun.value,
+    },
+    run
+      ? {
+          runId: run.run_id,
+          versionId: run.answer_version_id,
+          seq: run.seq,
+          edges: runStore.streamEdges(run.run_id),
+          immediate:
+            immediate ||
+            document.hidden ||
+            motion?.matches ||
+            !!runStore.stopping[run.run_id] ||
+            !!run.pending_approval ||
+            run.visible_status === 'cancelling',
+        }
+      : undefined,
+  );
 }
 
+watch(
+  () => (isStreamingRun.value ? shownRun.value?.run_id : undefined),
+  (id, _, cleanup) => {
+    if (!id) return;
+    const release = runStore.trackStream(id);
+    const catchUp = () => triggerRender(true);
+    document.addEventListener('visibilitychange', catchUp);
+    motion?.addEventListener?.('change', catchUp);
+    cleanup(() => {
+      release();
+      document.removeEventListener('visibilitychange', catchUp);
+      motion?.removeEventListener?.('change', catchUp);
+    });
+  },
+  { immediate: true },
+);
+
 onMounted(() => {
-  renderController = new ThrottledRenderController(
-    {
-      onRendered: (res) => {
-        renderedHtml.value = res.html;
-        syncHighlightsAndSeq();
-      },
+  renderController = new ThrottledRenderController({
+    onRendered: (result, position) => {
+      const batch = ++commit;
+      renderedHtml.value = result.html;
+      if (position)
+        void nextTick(() => {
+          const run = shownRun.value;
+          if (
+            batch !== commit ||
+            !contentEl.value ||
+            document.hidden ||
+            position.runId !== run?.run_id ||
+            position.versionId !== run.answer_version_id ||
+            contentEl.value.closest('[inert]:not([inert="false"])')
+          )
+            return;
+          runStore.markDisplayedSeq(position.runId, position.seq);
+        });
+      syncHighlights();
     },
-    60,
-  );
-  triggerRender();
+  });
+  triggerRender(true);
 });
 
 onBeforeUnmount(() => {
+  commit++;
   if (flashClearTimer) {
     clearTimeout(flashClearTimer);
     flashClearTimer = null;
@@ -417,11 +472,15 @@ watch(
   [
     effectiveRawText,
     isStreamingRun,
+    () => shownRun.value?.run_id,
+    () => shownRun.value?.seq,
+    () => shownRun.value && runStore.renderEpoch[shownRun.value.run_id],
+    () => shownRun.value && runStore.stopping[shownRun.value.run_id]?.retry,
     () => settingsStore.resolvedTheme,
     () => settingsStore.localPrefs.markdownTheme,
   ],
-  () => {
-    triggerRender();
+  (values, prior) => {
+    triggerRender(values[4] !== prior[4]);
   },
 );
 
@@ -430,12 +489,12 @@ watch(
   () => JSON.stringify(props.version?.anchors),
   () => {
     degradedJumpAnchor.value = null;
-    syncHighlightsAndSeq();
+    syncHighlights();
   },
 );
 
 watch(pendingJump, (target) => {
-  if (target) syncHighlightsAndSeq();
+  if (target) syncHighlights();
 });
 
 function handlePreviewQuestionAttachment(payload: {
@@ -624,7 +683,11 @@ function handleSelectionCheck() {
 </script>
 
 <template>
-  <article :data-message-id="questionMessageId" :data-version-id="version?.id">
+  <article
+    :data-message-id="questionMessageId || undefined"
+    :data-version-id="version?.id"
+    :data-pending="delivery || undefined"
+  >
     <!-- 用户提问气泡（暖纸对称气泡，紧凑偏右）+ 本轮新增附件卡片 -->
     <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end">
       <div
@@ -641,6 +704,9 @@ function handleSelectionCheck() {
         <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
       </div>
 
+      <span v-if="delivery" role="status" class="mt-1 text-xs text-[var(--text-muted)]">{{
+        delivery
+      }}</span>
       <MessageAttachmentStrip
         v-if="effectiveQuestionFiles && effectiveQuestionFiles.attachments.length > 0"
         :attachments="effectiveQuestionFiles.attachments"
@@ -659,7 +725,11 @@ function handleSelectionCheck() {
       :aria-haspopup="canBranchFromAnswer ? 'menu' : undefined"
       :aria-keyshortcuts="canBranchFromAnswer ? 'Shift+F10' : undefined"
       class="relative mt-3 clear-both scroll-mt-3 rounded-[var(--radius-lg)] border bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-bubble)] transition-colors duration-150 focus-visible:outline-[var(--accent-primary)]"
-      :class="answerFlashing ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/35' : 'border-[var(--border-default)]'"
+      :class="
+        answerFlashing
+          ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/35'
+          : 'border-[var(--border-default)]'
+      "
       @contextmenu="openAnswerMenu"
       @keydown.shift.f10.self="openAnswerMenu"
     >
@@ -683,9 +753,7 @@ function handleSelectionCheck() {
             <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] curio-status-pulse" />
             <span role="status">{{ runningLabel }}</span>
           </Badge>
-          <Badge v-else-if="effectiveStatus === 'cancelling'" variant="warning">
-            取消中…
-          </Badge>
+          <Badge v-else-if="effectiveStatus === 'cancelling'" variant="warning"> 取消中… </Badge>
           <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">生成失败</Badge>
           <Badge v-else-if="effectiveStatus === 'cancelled'" variant="warning">已取消</Badge>
           <Badge v-else-if="effectiveStatus === 'interrupted'" variant="danger">已中断</Badge>
@@ -695,17 +763,34 @@ function handleSelectionCheck() {
           v-if="retryRunId"
           variant="outline"
           size="xs"
-          :disabled="branchStore.retryingByBranch[branchId]"
+          :disabled="!!branchStore.commands[branchId]"
+          :aria-busy="branchStore.commands[branchId]?.kind === 'retry'"
           @click="emit('retry', retryRunId)"
         >
-          <RotateCcw :size="13" :stroke-width="1.75" />
-          {{ effectiveStatus === 'failed' ? '原样重试' : '重新发送' }}
+          <RotateCcw
+            :size="13"
+            :stroke-width="1.75"
+            :class="{
+              'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
+            }"
+          />
+          {{
+            branchStore.commands[branchId]?.kind === 'retry'
+              ? '正在重新发送'
+              : effectiveStatus === 'failed'
+                ? '原样重试'
+                : '重新发送'
+          }}
         </Button>
       </div>
 
       <!-- 锚点定位失效降级提示（绝不猜测高亮，展示原始引用片段） -->
       <Alert v-if="degradedJumpAnchor" variant="warning" class="mb-3">
-        <AlertTriangle :size="16" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--status-warning)]" />
+        <AlertTriangle
+          :size="16"
+          :stroke-width="1.75"
+          class="mt-0.5 shrink-0 text-[var(--status-warning)]"
+        />
         <div class="min-w-0 flex-1 space-y-1 text-xs">
           <div class="flex items-center justify-between gap-2">
             <span class="font-semibold text-[var(--status-warning)]">原文定位失效</span>
@@ -718,7 +803,9 @@ function handleSelectionCheck() {
             </button>
           </div>
           <p class="text-[var(--text-secondary)]">
-            子分支「{{ degradedJumpAnchor.child_branch_title }}」所引用的片段无法在本版本正文中唯一精确定位，系统已保留原始引文且未猜测高亮位置：
+            子分支「{{
+              degradedJumpAnchor.child_branch_title
+            }}」所引用的片段无法在本版本正文中唯一精确定位，系统已保留原始引文且未猜测高亮位置：
           </p>
           <blockquote
             class="rounded-[var(--radius-sm)] border-l-2 border-[var(--status-warning)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[var(--text-secondary)]"
@@ -740,12 +827,12 @@ function handleSelectionCheck() {
       />
 
       <!-- 失败/中断原因详情 -->
-      <Alert
-        v-if="effectiveError && isRemnant"
-        variant="danger"
-        class="mt-3 text-xs"
-      >
-        <AlertTriangle :size="15" :stroke-width="1.75" class="mt-0.5 shrink-0 text-[var(--status-danger)]" />
+      <Alert v-if="effectiveError && isRemnant" variant="danger" class="mt-3 text-xs">
+        <AlertTriangle
+          :size="15"
+          :stroke-width="1.75"
+          class="mt-0.5 shrink-0 text-[var(--status-danger)]"
+        />
         <div class="min-w-0 flex-1">
           <p class="font-medium">{{ formatErrorDisplay(effectiveError) }}</p>
         </div>
@@ -758,10 +845,13 @@ function handleSelectionCheck() {
       :key="version?.id ?? activeRun?.answer_version_id"
       :class="{ 'float-left mr-3 mb-2': !isLastTurn }"
       :branch-id="branchId"
+      :question-id="questionMessageId"
       :raw-text="effectiveRawText"
       :version="version"
       :all-versions="allVersions"
-      :can-regenerate="!isHistoricalMode && effectiveStatus === 'completed' && canRegenerate && !isBranchBusy"
+      :can-regenerate="
+        !isHistoricalMode && effectiveStatus === 'completed' && canRegenerate && !isBranchBusy
+      "
       @regenerate="emit('regenerate', $event)"
       @switch-version="emit('switch-version', $event)"
     />

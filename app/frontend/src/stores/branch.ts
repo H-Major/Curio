@@ -1,9 +1,11 @@
+import { useSessionOpening } from '@/composables/useSessionOpening';
+import { useQuestionDraftSync } from '@/composables/useQuestionDraftSync';
 import { useChildDrafts } from '@/composables/useChildDrafts';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { ApiError } from '@/api/errors';
 import type { AttachmentContentResult } from '@/api/http';
-import { createIdempotencyKey } from '@/api/idempotency';
+import { useBranchCommands } from '@/composables/useBranchCommands';
 import { getApiClient } from '@/api/transport';
 import { type RejectedCandidateFile, validateCandidateFiles } from '@/engine/attachmentRules';
 import {
@@ -16,7 +18,6 @@ import {
   countActiveUploadSlots,
   createEmptyQuestionDraftSlot,
   mapServerUploadToClient,
-  mergeServerDraftIntoSlot,
 } from '@/lib/attachmentHelpers';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { generateUuid } from '@/lib/utils';
@@ -30,10 +31,11 @@ import type {
   BranchDetail,
   BranchPreview,
   DraftRecord,
-  PatchDraftRequest,
   ResponseVerbosity,
+  SubmitQuestionRequest,
   VersionLookupResponse,
 } from '@/types/api';
+import { useProjectStore } from './project';
 import { useRunStore } from './run';
 import { useSettingsStore } from './settings';
 import { useTreeStore } from './tree';
@@ -77,7 +79,9 @@ export function needsModelRecovery(code: ApiErrorCode): boolean {
 
 function refreshOnDenied(error: ApiError) {
   if (error.code === 'PERMISSION_DENIED') {
-    void useSettingsStore().refreshCapabilities().catch(() => {});
+    void useSettingsStore()
+      .refreshCapabilities()
+      .catch(() => {});
   }
 }
 
@@ -96,6 +100,8 @@ export const useBranchStore = defineStore('branch', () => {
   // An archive/delete can be undone before old fetches return. Invalidate their generation.
   const scopeEpoch = new Map<string, number>();
   const snapshotSeq = new Map<string, number>();
+  const snapshots = new Map<string, { key: string; work: Promise<BranchDetail> }>();
+  const loadErrors = ref<Record<string, string>>({});
   function nextSnapshot(id: string) {
     const seq = (snapshotSeq.get(id) ?? 0) + 1;
     snapshotSeq.set(id, seq);
@@ -107,8 +113,6 @@ export const useBranchStore = defineStore('branch', () => {
   const currentBranchId = ref<string | null>(null);
   const secondaryBranchId = ref<string | null>(null);
   const loadingByBranch = ref<Record<string, boolean>>({});
-  const retryingByBranch = ref<Record<string, boolean>>({});
-  const submittingByBranch = ref<Record<string, 'sending' | 'accepted'>>({});
   const inflightPreviewRequests = new Map<string, Promise<BranchPreview | null>>();
   const isLoadingBranch = computed<boolean>(() =>
     Boolean(currentBranchId.value && loadingByBranch.value[currentBranchId.value]),
@@ -151,9 +155,6 @@ export const useBranchStore = defineStore('branch', () => {
   const uploadAbortControllers = new Map<string, AbortController>();
   const cancelledUploadIds = new Set<string>();
   const completedTickTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const draftCreatePromises = new Map<string, Promise<DraftRecord | null>>();
-  const draftPatchQueues = new Map<string, Promise<void>>();
-  const draftDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const trackedObjectUrls = new Set<string>();
 
   const currentBranch = computed<BranchDetail | null>(() => {
@@ -193,11 +194,8 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function setQuestionVerbosity(branchId: string, verbosity: ResponseVerbosity): void {
-    questionVerbosityByBranch.value[branchId] = verbosity;
-    const slot = ensureQuestionSlot(branchId);
-    slot.lastIdempotencyKey = null;
-    slot.lastSubmissionFingerprint = null;
-    slot.lastSubmissionRequest = null;
+    if (submittingByBranch.value[branchId] !== 'sending')
+      questionVerbosityByBranch.value[branchId] = verbosity;
   }
 
   function getDraft(branchId: string): string {
@@ -205,16 +203,14 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function setDraft(branchId: string, text: string): void {
+    if (submittingByBranch.value[branchId] === 'sending') return;
     const slot = ensureQuestionSlot(branchId);
     const changed = slot.question !== text;
     slot.question = text;
     draftByBranch.value[branchId] = text;
     if (changed) {
       slot.hasUnsyncedText = true;
-      slot.syncError = null;
-      slot.lastIdempotencyKey = null;
-      slot.lastSubmissionFingerprint = null;
-      slot.lastSubmissionRequest = null;
+      if (slot.conflict === undefined) slot.syncError = null;
       if (branchActionError.value[branchId]) {
         branchActionError.value[branchId] = null;
       }
@@ -273,7 +269,11 @@ export const useBranchStore = defineStore('branch', () => {
     degradedAnchorNotice.value = null;
   }
 
-  function setDegradedAnchorNotice(branchId: string, versionId: string, anchor: AnchorRecord): void {
+  function setDegradedAnchorNotice(
+    branchId: string,
+    versionId: string,
+    anchor: AnchorRecord,
+  ): void {
     degradedAnchorNotice.value = { branchId, versionId, anchor };
   }
 
@@ -391,15 +391,15 @@ export const useBranchStore = defineStore('branch', () => {
     return req;
   }
 
-  function syncActiveSubscriptions(extraBranchIds: string[] = []): void {
+  function syncActiveSubscriptions(extraBranchIds: string[] = []) {
     const runStore = useRunStore();
     const treeStore = useTreeStore();
     const activeInTree = treeStore.getActiveBranchIdsInCurrentTree();
     const ids: string[] = [];
     if (currentBranchId.value) ids.push(currentBranchId.value);
     if (secondaryBranchId.value) ids.push(secondaryBranchId.value);
-    ids.push(...activeInTree, ...extraBranchIds);
-    runStore.syncSubscriptions(ids);
+    ids.push(...activeInTree, ...Object.keys(runStore.activeRunIdByBranch), ...extraBranchIds);
+    return runStore.syncSubscriptions(ids);
   }
 
   function setSecondaryBranch(branchId: string | null): void {
@@ -476,263 +476,44 @@ export const useBranchStore = defineStore('branch', () => {
   // 草稿持久化、恢复、串行 PATCH 与 409 对账
   // ============================================================================
 
-  async function loadBranchDrafts(branchId: string): Promise<{
-    questionDraft: DraftRecord | null;
-    childDrafts: DraftRecord[];
-    prunedFocusCount: number;
-  }> {
-    try {
-      const epoch = scopeEpoch.get(branchId);
-      // 载入期间可能已受理上一问、创建下一份草稿，或已有更新的 PATCH 回执。
-      const initial = ensureQuestionSlot(branchId);
-      const revision = initial.draftRevision;
-      const drafts = await getApiClient().listBranchDrafts(branchId);
-      if (epoch !== scopeEpoch.get(branchId))
-        return { questionDraft: null, childDrafts: [], prunedFocusCount: 0 };
-      const qDraft = drafts.find((d) => d.kind === 'question') ?? null;
-      const cDrafts = drafts.filter((d) => d.kind === 'child');
-      children.refreshSources(branchId, cDrafts);
-
-      if (initial !== questionDraftsByBranch.value[branchId] || revision !== initial.draftRevision) {
-        return { questionDraft: qDraft, childDrafts: cDrafts, prunedFocusCount: 0 };
-      }
-      let prunedFocusCount = 0;
-      const slot = ensureQuestionSlot(branchId);
-      const prevFocusCount = slot.focusAttachmentIds.length;
-      if (qDraft) {
-        const merged = mergeServerDraftIntoSlot(slot, qDraft, true);
-        if (slot.draftId === qDraft.draft_id && merged.focusAttachmentIds.length < prevFocusCount) {
-          prunedFocusCount = prevFocusCount - merged.focusAttachmentIds.length;
-        }
-        questionDraftsByBranch.value[branchId] = merged;
-        draftByBranch.value[branchId] = merged.question;
-      } else if (slot.draftId) {
-        // 服务端已消费该草稿且无未同步文本时重置
-        if (!slot.hasUnsyncedText && !slot.hasUnsyncedFocus && slot.uploads.length === 0) {
-          questionDraftsByBranch.value[branchId] = createEmptyQuestionDraftSlot(branchId);
-          draftByBranch.value[branchId] = '';
-        }
-      }
-
-      return { questionDraft: qDraft, childDrafts: cDrafts, prunedFocusCount };
-    } catch (err) {
-      if (isDraftUnsupportedError(err)) {
-        return { questionDraft: null, childDrafts: [], prunedFocusCount: 0 };
-      }
-      return { questionDraft: null, childDrafts: [], prunedFocusCount: 0 };
-    }
-  }
-
-  async function ensureQuestionServerDraft(branchId: string): Promise<DraftRecord | null> {
-    const slot = ensureQuestionSlot(branchId);
-    if (slot.draftId) {
-      return {
-        draft_id: slot.draftId,
-        branch_id: branchId,
-        kind: 'question',
-        anchor: null,
-        question: slot.question,
-        title: '',
-        model: null,
-        effort: null,
-        focus_attachment_ids: [...slot.focusAttachmentIds],
-        uploads: [],
-        draft_revision: slot.draftRevision,
-        updated_at: slot.updatedAt ?? new Date().toISOString(),
-        preparing_request_id: slot.preparingRequestId,
-        is_stale: slot.isStale,
-      };
-    }
-
-    const createKey = `q:${branchId}`;
-    const existingPromise = draftCreatePromises.get(createKey);
-    if (existingPromise) return existingPromise;
-
-    const req = getApiClient()
-      .createBranchDraft(branchId, { kind: 'question', anchor: null })
-      .then((created) => {
-        const cur = ensureQuestionSlot(branchId);
-        const merged = mergeServerDraftIntoSlot(cur, created, true);
-        questionDraftsByBranch.value[branchId] = merged;
-        draftByBranch.value[branchId] = merged.question;
-        return created;
-      })
-      .catch((err) => {
-        if (isDraftUnsupportedError(err)) {
-          return null;
-        }
-        const cur = ensureQuestionSlot(branchId);
-        cur.syncError = err instanceof Error ? err.message : '创建草稿失败，本地内容尚未同步。';
-        throw err;
-      })
-      .finally(() => {
-        draftCreatePromises.delete(createKey);
-      });
-
-    draftCreatePromises.set(createKey, req);
-    return req;
-  }
-
-  function enqueueDraftPatch(queueKey: string, task: () => Promise<void>): Promise<void> {
-    const prev = draftPatchQueues.get(queueKey) ?? Promise.resolve();
-    const next = prev
-      .catch(() => undefined)
-      .then(task)
-      .finally(() => {
-        if (draftPatchQueues.get(queueKey) === next) {
-          draftPatchQueues.delete(queueKey);
-        }
-      });
-    draftPatchQueues.set(queueKey, next);
-    return next;
-  }
-
-  function scheduleQuestionDraftPatch(branchId: string, immediate = false): void {
-    // 纯文字草稿也需同步并更新最近使用顺序，与模型的附件能力无关。
-    const timerKey = `q:${branchId}`;
-    const existingTimer = draftDebounceTimers.get(timerKey);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      draftDebounceTimers.delete(timerKey);
-    }
-
-    const slot = ensureQuestionSlot(branchId);
-    const isEmptyUncreated =
-      !slot.draftId &&
-      !slot.question.trim() &&
-      slot.uploads.length === 0 &&
-      slot.focusAttachmentIds.length === 0;
-    if (isEmptyUncreated) {
-      slot.hasUnsyncedText = false;
-      return;
-    }
-
-    if (immediate) {
-      void flushQuestionDraftSync(branchId);
-      return;
-    }
-    const timer = setTimeout(() => {
-      draftDebounceTimers.delete(timerKey);
-      void flushQuestionDraftSync(branchId);
-    }, 320);
-    draftDebounceTimers.set(timerKey, timer);
-  }
-
-  async function flushQuestionDraftSync(branchId: string): Promise<void> {
-    const timerKey = `q:${branchId}`;
-    const existingTimer = draftDebounceTimers.get(timerKey);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      draftDebounceTimers.delete(timerKey);
-    }
-
-    return enqueueDraftPatch(timerKey, async () => {
-      const slot = ensureQuestionSlot(branchId);
-      // The send button can lose focus while the previous save is in flight.
-      // An identical second PATCH would invalidate the revision being submitted.
-      if (!slot.hasUnsyncedText && !slot.hasUnsyncedFocus) return;
-      const isEmptyUncreated =
-        !slot.draftId &&
-        !slot.question.trim() &&
-        slot.uploads.length === 0 &&
-        slot.focusAttachmentIds.length === 0;
-      if (isEmptyUncreated) {
-        slot.hasUnsyncedText = false;
-        return;
-      }
-
+  const actions = useBranchCommands({
+    detail: (id) => branchesById.value[id],
+    blocked: (id) =>
+      !!historicalViewByBranch.value[id]?.is_historical ||
+      !!useRunStore().knownDeletedBranchIds[id] ||
+      !!loadErrors.value[id],
+    async refresh(id) {
+      const read = loadBranch(id, { setCurrent: false, silent: true, fresh: true });
+      // A later subscription/terminal snapshot owns this branch. Let it settle
+      // before deciding whether to offer a retry for a confirmed submission.
       try {
-        const ensured = await ensureQuestionServerDraft(branchId);
-        if (!ensured) return;
-        const cur = ensureQuestionSlot(branchId);
-        if (!cur.draftId) return;
-
-        const patch: PatchDraftRequest = {
-          question: cur.question,
-          focus_attachment_ids: [...cur.focusAttachmentIds],
-        };
-        const updated = await getApiClient().patchDraft(cur.draftId, patch, cur.draftRevision);
-        const latest = ensureQuestionSlot(branchId);
-        const editedDuringPatch = latest.question !== patch.question;
-        const focusEditedDuringPatch =
-          JSON.stringify(latest.focusAttachmentIds) !== JSON.stringify(patch.focus_attachment_ids);
-        const merged = mergeServerDraftIntoSlot(
-          {
-            ...latest,
-            hasUnsyncedText: editedDuringPatch,
-            hasUnsyncedFocus: focusEditedDuringPatch,
-          },
-          updated,
-          editedDuringPatch || focusEditedDuringPatch,
-        );
-        merged.syncError = null;
-        if (!editedDuringPatch) {
-          merged.hasUnsyncedText = false;
-        }
-        if (!focusEditedDuringPatch) {
-          merged.hasUnsyncedFocus = false;
-        }
-        questionDraftsByBranch.value[branchId] = merged;
-        draftByBranch.value[branchId] = merged.question;
-      } catch (err) {
-        if (isDraftUnsupportedError(err)) return;
-        const cur = ensureQuestionSlot(branchId);
-        if (
-          err instanceof ApiError &&
-          (err.code === 'DRAFT_CONFLICT' ||
-            err.code === 'DRAFT_LOCKED' ||
-            err.code === 'UPLOAD_CONFLICT' ||
-            err.code === 'ATTACHMENT_NOT_READY') &&
-          cur.draftId
-        ) {
-          try {
-            const fresh = await getApiClient().getDraft(cur.draftId);
-            const merged = mergeServerDraftIntoSlot(cur, fresh, true);
-            questionDraftsByBranch.value[branchId] = merged;
-            // 若仅是版本号陈旧（如并发上传递增了 draft_revision），用最新 revision 自动补写一次未同步文本与重点
-            if (
-              err.code === 'DRAFT_CONFLICT' &&
-              (merged.hasUnsyncedText || merged.hasUnsyncedFocus)
-            ) {
-              try {
-                const retryPatch: PatchDraftRequest = {
-                  question: merged.question,
-                  focus_attachment_ids: [...merged.focusAttachmentIds],
-                };
-                const retried = await getApiClient().patchDraft(
-                  merged.draftId!,
-                  retryPatch,
-                  merged.draftRevision,
-                );
-                const latest = ensureQuestionSlot(branchId);
-                const textEdited = latest.question !== retryPatch.question;
-                const focusEdited =
-                  JSON.stringify(latest.focusAttachmentIds) !==
-                  JSON.stringify(retryPatch.focus_attachment_ids);
-                const reconciled = mergeServerDraftIntoSlot(
-                  { ...latest, hasUnsyncedText: textEdited, hasUnsyncedFocus: focusEdited },
-                  retried,
-                  textEdited || focusEdited,
-                );
-                reconciled.syncError = null;
-                questionDraftsByBranch.value[branchId] = reconciled;
-                draftByBranch.value[branchId] = reconciled.question;
-                return;
-              } catch {
-                // 补写失败时仍保留本地未同步文本与重点，提示已刷新
-              }
-            }
-            merged.syncError = '草稿已在其他操作中更新，已刷新并保留您未同步的输入。';
-            questionDraftsByBranch.value[branchId] = merged;
-          } catch {
-            cur.syncError = err.message;
-          }
-          return;
-        }
-        cur.syncError = err instanceof Error ? err.message : '保存草稿失败，已保留本地输入。';
+        const detail = await read;
+        return snapshots.get(id)?.work ?? detail;
+      } catch (error) {
+        const latest = snapshots.get(id);
+        if (latest) return latest.work;
+        throw error;
       }
-    });
-  }
+    },
+    checkDraft: async (id) => (await loadBranchDrafts(id)).status === 'ready',
+    accepted: acceptQuestion,
+    reject: rejectCommand,
+    subscribe: syncActiveSubscriptions,
+  });
+  const { submittingByBranch, retryingByBranch } = actions;
+  const draftSync = useQuestionDraftSync(
+    questionDraftsByBranch,
+    draftByBranch,
+    ensureQuestionSlot,
+    (id, drafts) => children.refreshSources(id, drafts),
+    (id) => submittingByBranch.value[id] === 'sending',
+  );
+  const {
+    loadBranchDrafts,
+    ensureQuestionServerDraft,
+    scheduleQuestionDraftPatch,
+    flushQuestionDraftSync,
+  } = draftSync;
 
   // ============================================================================
   // 三阶段分文件上传、取消、重试与重点文件切换（普通草稿 & 子草稿共用核心流程）
@@ -894,12 +675,23 @@ export const useBranchStore = defineStore('branch', () => {
     }
   }
 
+  function questionFilesLocked(branchId: string) {
+    const read = draftSync.draftReads.value[branchId];
+    return (
+      submittingByBranch.value[branchId] === 'sending' ||
+      (!!read && read.status !== 'ready') ||
+      questionDraftsByBranch.value[branchId]?.conflict !== undefined
+    );
+  }
+
   function enqueueQuestionFiles(
     branchId: string,
     files: readonly File[],
   ): { acceptedCount: number; rejected: RejectedCandidateFile[] } {
+    if (questionFilesLocked(branchId)) return { acceptedCount: 0, rejected: [] };
     const settingsStore = useSettingsStore();
     const slot = ensureQuestionSlot(branchId);
+    const live = () => questionDraftsByBranch.value[branchId] === slot;
     const activeCount = countActiveUploadSlots(slot.uploads);
     const { accepted, rejected } = validateCandidateFiles(
       files,
@@ -908,9 +700,6 @@ export const useBranchStore = defineStore('branch', () => {
     );
 
     if (accepted.length > 0) {
-      slot.lastIdempotencyKey = null;
-      slot.lastSubmissionFingerprint = null;
-      slot.lastSubmissionRequest = null;
       if (branchActionError.value[branchId]) {
         branchActionError.value[branchId] = null;
       }
@@ -933,20 +722,16 @@ export const useBranchStore = defineStore('branch', () => {
       void runThreePhaseUpload({
         uploadId,
         file,
-        getUploadsList: () => ensureQuestionSlot(branchId).uploads,
+        getUploadsList: () => (live() ? slot.uploads : []),
         ensureDraft: () => ensureQuestionServerDraft(branchId),
         updateDraftRevision: (rev) => {
-          if (rev !== null) {
-            const cur = ensureQuestionSlot(branchId);
-            if (rev > cur.draftRevision) cur.draftRevision = rev;
-          }
+          if (live() && rev !== null && rev > slot.draftRevision) slot.draftRevision = rev;
         },
-        getDraftId: () => ensureQuestionSlot(branchId).draftId,
+        getDraftId: () => (live() ? slot.draftId : null),
         syncServerDraftAfterAmbiguousError: async (draftId) => {
           try {
             const fresh = await getApiClient().getDraft(draftId);
-            const cur = ensureQuestionSlot(branchId);
-            questionDraftsByBranch.value[branchId] = mergeServerDraftIntoSlot(cur, fresh, true);
+            draftSync.reconcile(slot, fresh);
           } catch {
             // 忽略对账失败，回落 failed
           }
@@ -958,6 +743,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   async function removeQuestionUpload(branchId: string, uploadId: string): Promise<void> {
+    if (questionFilesLocked(branchId)) return;
     const slot = ensureQuestionSlot(branchId);
     const target = slot.uploads.find((u) => u.uploadId === uploadId);
     cancelledUploadIds.add(uploadId);
@@ -980,9 +766,6 @@ export const useBranchStore = defineStore('branch', () => {
         (id) => id !== target.attachment?.attachment_id,
       );
     }
-    slot.lastIdempotencyKey = null;
-    slot.lastSubmissionFingerprint = null;
-    slot.lastSubmissionRequest = null;
 
     if (slot.draftId && target && target.state !== 'queued_local') {
       try {
@@ -1005,11 +788,14 @@ export const useBranchStore = defineStore('branch', () => {
   ): Promise<void> {
     const file = replacementFile ?? uploadFileHandles.get(uploadId);
     if (!file) return;
+    const slot = questionDraftsByBranch.value[branchId];
     await removeQuestionUpload(branchId, uploadId);
-    enqueueQuestionFiles(branchId, [file]);
+    if (slot && questionDraftsByBranch.value[branchId] === slot)
+      enqueueQuestionFiles(branchId, [file]);
   }
 
   function toggleQuestionFocusAttachment(branchId: string, attachmentId: string): boolean {
+    if (questionFilesLocked(branchId)) return false;
     const slot = ensureQuestionSlot(branchId);
     const exists = slot.focusAttachmentIds.includes(attachmentId);
     if (exists) {
@@ -1018,21 +804,16 @@ export const useBranchStore = defineStore('branch', () => {
       slot.focusAttachmentIds = [...slot.focusAttachmentIds, attachmentId];
     }
     slot.hasUnsyncedFocus = true;
-    slot.lastIdempotencyKey = null;
-    slot.lastSubmissionFingerprint = null;
-    slot.lastSubmissionRequest = null;
     scheduleQuestionDraftPatch(branchId, true);
     return !exists;
   }
 
   function addQuestionFocusAttachment(branchId: string, attachmentId: string): void {
+    if (questionFilesLocked(branchId)) return;
     const slot = ensureQuestionSlot(branchId);
     if (!slot.focusAttachmentIds.includes(attachmentId)) {
       slot.focusAttachmentIds = [...slot.focusAttachmentIds, attachmentId];
       slot.hasUnsyncedFocus = true;
-      slot.lastIdempotencyKey = null;
-      slot.lastSubmissionFingerprint = null;
-      slot.lastSubmissionRequest = null;
       scheduleQuestionDraftPatch(branchId, true);
     }
   }
@@ -1147,85 +928,101 @@ export const useBranchStore = defineStore('branch', () => {
   // 分支加载、历史回看与问题提交
   // ============================================================================
 
-  async function loadBranch(
-    branchId: string,
-    options: { silent?: boolean; setCurrent?: boolean } = {},
-  ): Promise<BranchDetail> {
-    const setCurrent = options.setCurrent ?? true;
-    if (setCurrent) {
-      currentBranchId.value = branchId;
-    }
-    if (!options.silent) {
-      loadingByBranch.value[branchId] = true;
-    }
-    try {
-      const api = getApiClient();
-      const valid = nextSnapshot(branchId);
-      const detail = await api.getBranch(branchId);
-      if (!valid()) return detail;
-      branchesById.value[branchId] = detail;
-      delete previewsById.value[branchId];
-
-      const runStore = useRunStore();
-      if (detail.active_run) {
-        runStore.applyRunSnapshot(detail.active_run);
-      }
-
-      syncActiveSubscriptions(currentBranchId.value === branchId ? [branchId] : []);
-
-      const usageStore = useUsageStore();
-      void usageStore.fetchBranchUsage(branchId);
-      // 同步拉取当前路径可用资料清单与未发送草稿（不阻塞主对话渲染）
-      void loadBranchAttachments(branchId);
-      void loadBranchDrafts(branchId);
-
-      return detail;
-    } finally {
-      if (!options.silent) {
+  function readBranch(branchId: string, request?: Promise<BranchDetail>, fresh = false) {
+    const key = useProjectStore().readKey();
+    const pending = snapshots.get(branchId);
+    if (!request && !fresh && pending?.key === key) return pending.work;
+    const valid = nextSnapshot(branchId);
+    delete loadErrors.value[branchId];
+    const work = (request ?? getApiClient().getBranch(branchId))
+      .then((detail) => {
+        if (!valid()) return detail;
+        if (detail.id !== branchId) throw new Error('对话内容不匹配，请重新加载');
+        const prior = branchesById.value[branchId];
+        if (prior && prior.revision > detail.revision) return prior;
+        branchesById.value[branchId] = detail;
+        delete previewsById.value[branchId];
+        if (detail.active_run) useRunStore().applyRunSnapshot(detail.active_run);
+        void loadBranchAttachments(branchId);
+        // A snapshot may follow a write or a subscription boundary. Its drafts
+        // cannot be checked against an earlier in-flight read.
+        void loadBranchDrafts(branchId, true);
+        return detail;
+      })
+      .catch((error) => {
+        if (valid() && !(error instanceof DOMException && error.name === 'AbortError')) {
+          if (
+            error instanceof ApiError &&
+            ['NOT_FOUND', 'PENDING_DELETE', 'PROJECT_ARCHIVED', 'LIBRARY_CHANGED'].includes(
+              error.code,
+            )
+          ) {
+            useProjectStore().invalidate();
+            useRunStore().markBranchesDeleted([branchId]);
+            removeDeletedBranches([branchId]);
+          } else if (error instanceof ApiError && error.status === 403) {
+            useProjectStore().invalidate();
+          }
+          loadErrors.value[branchId] = error instanceof Error ? error.message : '读取对话失败';
+        }
+        throw error;
+      })
+      .finally(() => {
+        if (!valid()) return;
         delete loadingByBranch.value[branchId];
-      }
-    }
+        snapshots.delete(branchId);
+      });
+    snapshots.set(branchId, { key, work });
+    return work;
   }
 
-  async function refreshBranchIfLoaded(
+  async function loadBranch(
     branchId: string,
-    request?: Promise<BranchDetail>,
-  ): Promise<void> {
+    options: { silent?: boolean; setCurrent?: boolean; fresh?: boolean } = {},
+  ): Promise<BranchDetail> {
+    if (options.setCurrent ?? true) currentBranchId.value = branchId;
+    if (!options.silent) loadingByBranch.value[branchId] = true;
+    const pending = !options.fresh && snapshots.get(branchId)?.key === useProjectStore().readKey();
+    const detail = await readBranch(branchId, undefined, options.fresh);
+    if (branchesById.value[branchId]) {
+      const added = syncActiveSubscriptions();
+      // A live subscription acknowledgement will refresh usage independently.
+      if (!pending && (!added.includes(branchId) || useRunStore().wsState !== 'connected')) {
+        void useUsageStore().fetchBranchUsage(branchId);
+      }
+    }
+    return detail;
+  }
+
+  async function refreshBranchIfLoaded(branchId: string, request?: Promise<BranchDetail>) {
     if (
       !branchesById.value[branchId] &&
       currentBranchId.value !== branchId &&
       secondaryBranchId.value !== branchId
-    ) {
+    )
       return;
-    }
     try {
-      const valid = nextSnapshot(branchId);
-      const detail = await (request ?? getApiClient().getBranch(branchId));
-      if (!valid()) return;
-      branchesById.value[branchId] = detail;
-      delete previewsById.value[branchId];
-      if (detail.active_run) {
-        useRunStore().applyRunSnapshot(detail.active_run);
-      }
-      void loadBranchAttachments(branchId);
-      void loadBranchDrafts(branchId);
+      await readBranch(branchId, request, true);
     } catch {
-      // 已删除分支静默忽略
+      // Errors are reported only on the affected pane. A subscription also
+      // observes the shared request directly, to hold back its event queue.
     }
   }
 
   async function openVersionView(
     versionId: string,
     highlightAnchor?: AnchorRecord | AnchorInput,
-    options: { targetPane?: JumpTargetPane } = {},
+    options: { targetPane?: JumpTargetPane; current?: () => boolean } = {},
   ): Promise<VersionLookupResponse> {
     const res = await getApiClient().getVersion(versionId);
+    if (options.current && !options.current()) return res;
     if (!branchesById.value[res.branch_id]) {
       await loadBranch(res.branch_id, {
         silent: true,
         setCurrent: res.branch_id === currentBranchId.value,
       });
     }
+    if (options.current && !options.current()) return res;
     if (res.is_historical) {
       historicalViewByBranch.value[res.branch_id] = res;
       // 预拉取历史版本只读授权清单
@@ -1267,11 +1064,26 @@ export const useBranchStore = defineStore('branch', () => {
   }
   function canChooseHarness(id: string) {
     const branch = branchesById.value[id];
-    return branch?.parent_branch_id === null && !branch.turns.length && !branch.active_run;
+    return (
+      branch?.parent_branch_id === null &&
+      !branch.turns.length &&
+      !branch.active_run &&
+      submittingByBranch.value[id] !== 'accepted'
+    );
   }
+  const openings = useSessionOpening(
+    draftSync,
+    loadBranch,
+    ensureQuestionSlot,
+    setDraft,
+    (id) =>
+      canChooseHarness(id) &&
+      !submittingByBranch.value[id] &&
+      !historicalViewByBranch.value[id]?.is_historical,
+  );
   async function saveCombo(id: string, model: string, effort: string | null, harnessId?: string) {
     const branch = branchesById.value[id];
-    if (!branch) return;
+    if (!branch || submittingByBranch.value[id] === 'sending') return;
     const saved = await getApiClient().savePreference(id, {
       ...(harnessId ? { harness_id: harnessId } : {}),
       model,
@@ -1286,10 +1098,6 @@ export const useBranchStore = defineStore('branch', () => {
         usage.removeBranchContext([id]);
         void usage.fetchBranchUsage(id);
       }
-      const slot = ensureQuestionSlot(id);
-      slot.lastSubmissionRequest = null;
-      slot.lastSubmissionFingerprint = null;
-      slot.lastIdempotencyKey = null;
       Object.assign(current, {
         next_model: saved.model,
         next_effort: saved.effort,
@@ -1298,186 +1106,125 @@ export const useBranchStore = defineStore('branch', () => {
     }
     clearModelRecoveryBanner();
   }
-  async function submitQuestion(branchId: string): Promise<void> {
+  function acceptQuestion(id: string, body: SubmitQuestionRequest) {
+    if (body.harness_id) useSettingsStore().globalSettings.last_root_harness_id = body.harness_id;
+    const slot = questionDraftsByBranch.value[id];
+    if (!slot || slot.draftId !== (body.draft_id ?? null)) return;
+    for (const up of slot.uploads) releaseUpload(up.uploadId);
+    draftSync.reset(id);
+    questionDraftsByBranch.value[id] = createEmptyQuestionDraftSlot(id);
+    draftByBranch.value[id] = '';
+    draftSync.draftReads.value[id] = { status: 'ready', started: performance.now() };
+  }
+
+  function rejectCommand(id: string, error: unknown, question: boolean) {
+    if (!(error instanceof ApiError)) return;
+    refreshOnDenied(error);
+    branchActionError.value[id] = error.toPayload();
     if (
-      submittingByBranch.value[branchId] ||
-      retryingByBranch.value[branchId] ||
-      useRunStore().getActiveRunForBranch(branchId)
-    ) return;
-    submittingByBranch.value[branchId] = 'sending';
-    try {
-      await sendQuestion(branchId);
-    } finally {
-      delete submittingByBranch.value[branchId];
+      [
+        'HAS_DESCENDANT_ANCHOR',
+        'HISTORICAL_VERSION_READ_ONLY',
+        'HARNESS_MISMATCH',
+        'BRANCH_BUSY',
+      ].includes(error.code)
+    ) {
+      void refreshBranchIfLoaded(id);
+    } else if (
+      question &&
+      ['DRAFT_CONFLICT', 'DRAFT_LOCKED', 'ATTACHMENT_NOT_READY'].includes(error.code)
+    ) {
+      const slot = ensureQuestionSlot(id);
+      slot.hasUnsyncedText = true;
+      slot.dirtySince ??= performance.now();
+      void loadBranchDrafts(id, true);
+    } else if (needsModelRecovery(error.code)) {
+      modelRecoveryBanner.value = {
+        branchId: id,
+        code: error.code,
+        message: error.message,
+        source: 'composer',
+      };
     }
   }
 
-  async function sendQuestion(branchId: string): Promise<void> {
-    const branch = branchesById.value[branchId];
-    if (!branch) return;
-    const runStore = useRunStore();
-    const slot = ensureQuestionSlot(branchId);
+  async function submitQuestion(id: string): Promise<void> {
+    const branch = branchesById.value[id];
+    if (!branch || actions.commands.value[id]) return;
+    const slot = ensureQuestionSlot(id);
     const question = slot.question.trim();
-    if (!question) return;
-
-    branchActionError.value[branchId] = null;
-    modelRecoveryBanner.value = null;
-
-    // 若上一次提交因网络响应丢失失败且用户未修改任何输入，直接沿用原幂等键与原请求体安全重放
-    // （避免对服务端可能已消费删除的草稿再次发起 GET /drafts 导致误报 404）
-    let reqBody =
-      slot.lastIdempotencyKey && slot.lastSubmissionRequest ? slot.lastSubmissionRequest : null;
-    let idempotencyKey = reqBody ? slot.lastIdempotencyKey! : null;
-
-    if (!reqBody || !idempotencyKey) {
-      // 提交前先完成待同步草稿，并核对最新 draft_revision 与就绪附件清单
-      let draftPayload:
-        | {
-            draft_id: string;
-            draft_revision: number;
-            attachment_ids: string[];
-            focus_attachment_ids: string[];
-          }
-        | undefined;
-
-      // 键盘发送也要等待在途的纯文字保存，不能让上一次的创建请求落到下一问。
+    if (
+      !question ||
+      slot.conflict !== undefined ||
+      slot.isStale ||
+      slot.uploads.some((u) => u.state !== 'ready' || !u.attachment)
+    )
+      return;
+    const choice = combo(id);
+    const body: SubmitQuestionRequest = {
+      question,
+      tip_version_id: branch.current_tip_version_id,
+      model: choice.model,
+      effort: choice.effort,
+      response_verbosity: getQuestionVerbosity(id),
+      ...(canChooseHarness(id) ? { harness_id: choice.harnessId } : {}),
+    };
+    const edit = slot.edit;
+    const focus = [...slot.focusAttachmentIds];
+    const files = slot.uploads.map((u) => u.attachment!.attachment_id);
+    branchActionError.value[id] = modelRecoveryBanner.value = null;
+    await actions.question(id, question, async () => {
+      await flushQuestionDraftSync(id);
       if (
-        slot.draftId ||
+        slot !== questionDraftsByBranch.value[id] ||
+        slot.edit !== edit ||
+        slot.conflict !== undefined ||
         slot.hasUnsyncedText ||
-        slot.uploads.length > 0 ||
-        slot.focusAttachmentIds.length > 0
+        slot.hasUnsyncedFocus ||
+        slot.question.trim() !== question ||
+        draftSync.draftReads.value[id]?.status === 'failed'
       ) {
-        await flushQuestionDraftSync(branchId);
-        const syncedSlot = ensureQuestionSlot(branchId);
-        if (syncedSlot.syncError && (syncedSlot.hasUnsyncedText || syncedSlot.hasUnsyncedFocus)) {
-          throw new Error(syncedSlot.syncError);
-        }
-        if (syncedSlot.draftId) {
-          try {
-            const freshDraft = await getApiClient().getDraft(syncedSlot.draftId);
-            const merged = mergeServerDraftIntoSlot(syncedSlot, freshDraft, false);
-            questionDraftsByBranch.value[branchId] = merged;
-
-            // 检查是否存在未就绪或失败项
-            if (merged.uploads.some((u) => u.state !== 'ready')) {
-              throw new ApiError(409, {
-                code: 'ATTACHMENT_NOT_READY',
-                message: '仍有附件未上传就绪或上传失败，请等待完成或先处理失败项。',
-                retryable: false,
-              });
-            }
-
-            const readyAttachmentIds = merged.uploads
-              .map((u) => u.attachment?.attachment_id)
-              .filter((id): id is string => Boolean(id));
-
-            draftPayload = {
-              draft_id: merged.draftId!,
-              draft_revision: merged.draftRevision,
-              attachment_ids: readyAttachmentIds,
-              focus_attachment_ids: [...merged.focusAttachmentIds],
-            };
-          } catch (err) {
-            if (err instanceof ApiError) {
-              branchActionError.value[branchId] = err.toPayload();
-            }
-            throw err;
+        throw new Error(slot.syncError || '请核对本次草稿后再发送');
+      }
+      if (slot.draftId) {
+        // PATCH already returns the saved revision. Admission checks that same
+        // revision atomically. Recheck actual file readiness if files are in use.
+        if (files.length || focus.length) {
+          const fresh = await getApiClient().getDraft(slot.draftId);
+          if (
+            fresh.draft_revision !== slot.draftRevision ||
+            fresh.question !== slot.question ||
+            fresh.uploads.some((u) => u.state !== 'ready') ||
+            JSON.stringify(fresh.uploads.map((u) => u.attachment?.attachment_id)) !==
+              JSON.stringify(files) ||
+            JSON.stringify(fresh.focus_attachment_ids) !== JSON.stringify(focus)
+          ) {
+            slot.hasUnsyncedText = true;
+            draftSync.reconcile(slot, fresh);
+            throw new Error('草稿或附件发生变化，请先核对');
           }
         }
+        Object.assign(body, {
+          draft_id: slot.draftId,
+          draft_revision: slot.draftRevision,
+          attachment_ids: files,
+          focus_attachment_ids: focus,
+        });
       }
-
-      reqBody = {
-        question,
-        ...(canChooseHarness(branchId) ? { harness_id: combo(branchId).harnessId } : {}),
-        tip_version_id: branch.current_tip_version_id,
-        model: combo(branchId).model,
-        effort: combo(branchId).effort,
-        response_verbosity: getQuestionVerbosity(branchId),
-        ...(draftPayload ?? {}),
-      };
-
-      const fingerprint = JSON.stringify({
-        ...reqBody,
-        focus_attachment_ids: reqBody.focus_attachment_ids
-          ? [...reqBody.focus_attachment_ids].sort()
-          : undefined,
-      });
-
-      const currentSlot = ensureQuestionSlot(branchId);
-      idempotencyKey =
-        currentSlot.lastIdempotencyKey && currentSlot.lastSubmissionFingerprint === fingerprint
-          ? currentSlot.lastIdempotencyKey
-          : createIdempotencyKey('q');
-      currentSlot.lastIdempotencyKey = idempotencyKey;
-      currentSlot.lastSubmissionFingerprint = fingerprint;
-      currentSlot.lastSubmissionRequest = reqBody;
-    }
-
-    const currentSlot = ensureQuestionSlot(branchId);
-
-    try {
-      const accepted = await getApiClient().submitQuestion(branchId, reqBody, idempotencyKey);
-      if (reqBody.harness_id) {
-        useSettingsStore().globalSettings.last_root_harness_id = reqBody.harness_id;
+      if (
+        body.tip_version_id !== branchesById.value[id]?.current_tip_version_id ||
+        loadErrors.value[id] ||
+        historicalViewByBranch.value[id]?.is_historical ||
+        slot !== questionDraftsByBranch.value[id]
+      ) {
+        throw new Error('当前路径已变化，请先核对');
       }
-
-      // 提交成功：草稿已消费，清空普通草稿槽并释放本地文件句柄
-      for (const up of currentSlot.uploads) {
-        uploadFileHandles.delete(up.uploadId);
-      }
-      questionDraftsByBranch.value[branchId] = createEmptyQuestionDraftSlot(branchId);
-      draftByBranch.value[branchId] = '';
-      submittingByBranch.value[branchId] = 'accepted';
-
-      await loadBranch(branchId, { silent: true, setCurrent: branchId === currentBranchId.value });
-      await runStore.registerNewRun(accepted.run_id);
-      syncActiveSubscriptions([branchId]);
-    } catch (err) {
-      const apiErr = err instanceof ApiError ? err : null;
-      if (apiErr) {
-        refreshOnDenied(apiErr);
-        branchActionError.value[branchId] = apiErr.toPayload();
-        // 明确业务失败（非网络响应丢失）刷新幂等键供下次修正后重试
-        if (apiErr.code !== 'NETWORK_ERROR') {
-          const s = ensureQuestionSlot(branchId);
-          s.lastIdempotencyKey = null;
-          s.lastSubmissionFingerprint = null;
-          s.lastSubmissionRequest = null;
-        }
-        if (apiErr.code === 'HISTORICAL_VERSION_READ_ONLY' || apiErr.code === 'HARNESS_MISMATCH') {
-          await loadBranch(branchId, {
-            silent: true,
-            setCurrent: branchId === currentBranchId.value,
-          });
-        } else if (
-          (apiErr.code === 'DRAFT_CONFLICT' ||
-            apiErr.code === 'ATTACHMENT_NOT_READY' ||
-            apiErr.code === 'DRAFT_LOCKED') &&
-          currentSlot.draftId
-        ) {
-          const fresh = await getApiClient().getDraft(currentSlot.draftId).catch(() => null);
-          if (fresh) {
-            questionDraftsByBranch.value[branchId] = mergeServerDraftIntoSlot(
-              ensureQuestionSlot(branchId),
-              fresh,
-              true,
-            );
-          }
-        } else if (needsModelRecovery(apiErr.code)) {
-          modelRecoveryBanner.value = {
-            branchId,
-            code: apiErr.code,
-            message: apiErr.message,
-            source: 'composer',
-          };
-        }
-      }
-      throw err;
-    }
+      return body;
+    });
   }
 
   async function regenerateTurn(
-    branchId: string,
+    id: string,
     messageId: string,
     answerVersionId: string,
     override?: {
@@ -1485,93 +1232,32 @@ export const useBranchStore = defineStore('branch', () => {
       effort: string | null;
       responseVerbosity?: ResponseVerbosity;
     },
-  ): Promise<void> {
-    const settingsStore = useSettingsStore();
-    const runStore = useRunStore();
-    branchActionError.value[branchId] = null;
-
-    const model = override ? override.model : combo(branchId).model;
-    const effort = override ? override.effort : combo(branchId).effort;
-    const responseVerbosity =
-      override?.responseVerbosity ?? settingsStore.globalSettings.response_verbosity;
-
-    try {
-      const accepted = await getApiClient().regenerateMessage(
-        messageId,
-        {
-          answer_version_id: answerVersionId,
-          model,
-          effort,
-          response_verbosity: responseVerbosity,
-        },
-        createIdempotencyKey('regen'),
-      );
-      await loadBranch(branchId, { silent: true, setCurrent: branchId === currentBranchId.value });
-      await runStore.registerNewRun(accepted.run_id);
-    } catch (err) {
-      const apiErr = err instanceof ApiError ? err : null;
-      if (apiErr) {
-        refreshOnDenied(apiErr);
-        branchActionError.value[branchId] = apiErr.toPayload();
-        if (
-          apiErr.code === 'HAS_DESCENDANT_ANCHOR' ||
-          apiErr.code === 'HISTORICAL_VERSION_READ_ONLY'
-        ) {
-          await loadBranch(branchId, {
-            silent: true,
-            setCurrent: branchId === currentBranchId.value,
-          });
-        } else if (needsModelRecovery(apiErr.code)) {
-          modelRecoveryBanner.value = {
-            branchId,
-            code: apiErr.code,
-            message: apiErr.message,
-            source: 'composer',
-          };
-        }
-      }
-      throw err;
-    }
+  ) {
+    const choice = override ?? combo(id);
+    branchActionError.value[id] = null;
+    await actions.regenerate(id, messageId, {
+      answer_version_id: answerVersionId,
+      model: choice.model,
+      effort: choice.effort,
+      response_verbosity:
+        override?.responseVerbosity ?? useSettingsStore().globalSettings.response_verbosity,
+    });
   }
-
-  async function retryRun(branchId: string, runId: string): Promise<void> {
-    const runStore = useRunStore();
-    if (retryingByBranch.value[branchId] || runStore.getActiveRunForBranch(branchId)) return;
-    retryingByBranch.value[branchId] = true;
-    branchActionError.value[branchId] = null;
-    try {
-      const accepted = await getApiClient().retryRun(runId, createIdempotencyKey('retry'));
-      await loadBranch(branchId, { silent: true, setCurrent: branchId === currentBranchId.value });
-      await runStore.registerNewRun(accepted.run_id);
-    } catch (err) {
-      const apiErr = err instanceof ApiError ? err : null;
-      if (apiErr) {
-        refreshOnDenied(apiErr);
-        branchActionError.value[branchId] = apiErr.toPayload();
-        if (apiErr.code === 'HISTORICAL_VERSION_READ_ONLY' || apiErr.code === 'BRANCH_BUSY') {
-          await refreshBranchIfLoaded(branchId);
-        } else if (needsModelRecovery(apiErr.code)) {
-          modelRecoveryBanner.value = {
-            branchId,
-            code: apiErr.code,
-            message: apiErr.message,
-            source: 'composer',
-          };
-        }
-      }
-      throw err;
-    } finally {
-      delete retryingByBranch.value[branchId];
-    }
+  async function retryRun(id: string, runId: string) {
+    branchActionError.value[id] = null;
+    await actions.retry(id, runId);
   }
 
   // ============================================================================
   function removeDeletedBranches(branchIds: string[]): void {
     const deletedSet = new Set(branchIds);
+    openings.removeSessions(branchIds);
     children.removeParents(deletedSet);
     for (const id of branchIds) {
       scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);
       nextSnapshot(id);
+      snapshots.delete(id);
+      delete loadErrors.value[id];
       inflightPreviewRequests.delete(id);
       const slot = questionDraftsByBranch.value[id];
       if (slot) {
@@ -1582,17 +1268,12 @@ export const useBranchStore = defineStore('branch', () => {
           uploadFileHandles.delete(up.uploadId);
         }
       }
-      const timer = draftDebounceTimers.get(`q:${id}`);
-      if (timer) {
-        clearTimeout(timer);
-        draftDebounceTimers.delete(`q:${id}`);
-      }
+      draftSync.reset(id);
       delete branchesById.value[id];
       delete previewsById.value[id];
       delete previewLoadingById.value[id];
       delete loadingByBranch.value[id];
-      delete retryingByBranch.value[id];
-      delete submittingByBranch.value[id];
+      actions.remove(id);
       delete draftByBranch.value[id];
       delete questionDraftsByBranch.value[id];
       delete questionVerbosityByBranch.value[id];
@@ -1614,6 +1295,13 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function resetAll(): void {
+    for (const id of snapshotSeq.keys()) {
+      nextSnapshot(id);
+      scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);
+    }
+    snapshots.clear();
+    loadErrors.value = {};
+    openings.removeSessions();
     children.removeParents();
     for (const ctrl of uploadAbortControllers.values()) {
       ctrl.abort();
@@ -1623,10 +1311,7 @@ export const useBranchStore = defineStore('branch', () => {
     cancelledUploadIds.clear();
     for (const t of completedTickTimers.values()) clearTimeout(t);
     completedTickTimers.clear();
-    for (const t of draftDebounceTimers.values()) clearTimeout(t);
-    draftDebounceTimers.clear();
-    draftCreatePromises.clear();
-    draftPatchQueues.clear();
+    draftSync.resetAll();
     revokeAllObjectUrls();
 
     branchesById.value = {};
@@ -1636,8 +1321,7 @@ export const useBranchStore = defineStore('branch', () => {
     currentBranchId.value = null;
     secondaryBranchId.value = null;
     loadingByBranch.value = {};
-    retryingByBranch.value = {};
-    submittingByBranch.value = {};
+    actions.reset();
     draftByBranch.value = {};
     questionDraftsByBranch.value = {};
     questionVerbosityByBranch.value = {};
@@ -1663,9 +1347,14 @@ export const useBranchStore = defineStore('branch', () => {
     previewLoadingById,
     currentBranchId,
     secondaryBranchId,
+    loadErrors,
     loadingByBranch,
     retryingByBranch,
     submittingByBranch,
+    commands: actions.commands,
+    checkCommand: actions.checkCommand,
+    replayCommand: actions.replayCommand,
+    endWaiting: actions.endWaiting,
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,
@@ -1681,6 +1370,7 @@ export const useBranchStore = defineStore('branch', () => {
     degradedAnchorNotice,
     activeSelection,
     ...children.api,
+    ...openings,
     modelRecoveryBanner,
     branchActionError,
     currentBranch,
@@ -1724,7 +1414,10 @@ export const useBranchStore = defineStore('branch', () => {
     loadBranchAttachments,
     invalidateMaterialsForBranch,
     loadBranchDrafts,
+    draftReads: draftSync.draftReads,
+    resolveDraftConflict: draftSync.resolveConflict,
     flushQuestionDraftSync,
+    questionFilesLocked,
     enqueueQuestionFiles,
     removeQuestionUpload,
     retryQuestionUpload,
