@@ -167,6 +167,27 @@ CurioTree 安装的程序可以点「更新到推荐版」。正在回答时会�
 </details>
 
 <details>
+<summary><b>在 WSL 申请或续期证书后，如何更新 NATAPP 的 HTTPS 证书？</b></summary>
+
+在申请证书的 WSL 发行版中依次执行以下命令，把 `chat.example.com` 换成实际证书目录名。每次复制完整输出，保留所有 `BEGIN` 和 `END` 行以及中间的换行。
+
+**第一个输入框「证书内容（Certificate）」**　粘贴完整证书链，包括输出中的每段证书。
+
+```bash
+sudo cat /etc/letsencrypt/live/chat.example.com/fullchain.pem
+```
+
+**第二个输入框「证书密钥（Private Key）」**　粘贴同一目录下的私钥。仅粘贴到自己的 NATAPP 证书配置页，不要发给任何人，也不要写入文档或提交到 Git。
+
+```bash
+sudo cat /etc/letsencrypt/live/chat.example.com/privkey.pem
+```
+
+保存后，用浏览器打开该域名的 HTTPS 页面，查看证书到期日是否已更新。
+
+</details>
+
+<details>
 <summary><b>通过 UU 远程访问 WSL2 里的 CurioTree，要映射哪些端口？</b></summary>
 
 只映射前端端口。默认将 Linux 的 `127.0.0.1:5173` 转到 Windows 的 `127.0.0.1:5173`，再在 Linux 打开 `http://127.0.0.1:5173/`。若启动器改用了其他前端端口，两端都用实际端口，保持浏览器来源一致。无需映射后端 8000。
