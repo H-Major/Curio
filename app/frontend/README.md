@@ -35,15 +35,19 @@ VITE_USE_MOCK=false pnpm dev
 
 ### 一键启动与远程反馈
 
-[启动器](dev-server.mjs)默认准备真实后端模式的页面。首次启动或输入变更后在独立进程构建，按[输入指纹与清单](launcherBundle.mjs)复用 `app/dist/frontend/` 下的完整版本。启动时载入校验过的资源，入口重新验证，带指纹资源可长缓存。更新页面需重启服务。独立的 `pnpm dev` 与 `pnpm build` 继续用于开发和常规构建。
+[启动器](dev-server.mjs)默认准备真实后端模式的页面。首次启动或输入变更后在独立进程构建，按[输入指纹与清单](launcherBundle.mjs)复用 `app/dist/frontend/` 下的完整版本。入口重新验证，带指纹资源可长缓存。独立的 `pnpm dev` 与 `pnpm build` 继续用于开发和常规构建。
 
-Windows 启动脚本先用 `--prepare` 完成构建准备，再以 `--prepared` 复检并启动，避免把首次构建时间计入监听探测。构建不可用时查看本机启动日志，服务回到同一域名检查和代理保护下的开发入口。排查使用 `pnpm test tests/launcherBundle.test.mjs tests/viteProxy.test.ts`。
+- 启动器运行期间监听 `src/`、`public/` 和 `index.html`。连续保存合并处理。构建期间仍可使用旧页面和同源代理。构建失败查看前端日志，修复保存后自动重试。启动器自身、构建配置、依赖和环境变更需要重启。
+- 新资源通过校验后，可见页面收到同源版本通知，自动重新加载当前网址。后台标签页在切回时核对。输入法组合、未同步草稿、上传、待确认发送、可见回答生成和设置或弹窗操作结束后再刷新。已保存的草稿按原规则恢复。
+- 反向代理应允许 `GET /__curiotree/updates` 的事件流及时转发，禁用该路径的缓存和响应缓冲。通知只包含版本标识，沿用前端端口和域名校验。详见[运行中更新](../../docs/系统设计/专题设计/远程访问延迟反馈.md#运行中更新)。
+
+Windows 启动脚本先用 `--prepare` 完成构建准备，再以 `--prepared` 复检并启动，避免把首次构建时间计入监听探测。启动时缺少可用构建，服务暂用同一域名检查和代理保护下的开发入口，后台构建成功后自动切回。排查使用 `pnpm test tests/launcherBundle.test.mjs tests/launcherUpdates.test.ts tests/viteProxy.test.ts`。
 
 [延迟反馈](../../docs/系统设计/专题设计/远程访问延迟反馈.md)按操作耗时显示，无需开关。导航和新建在本地立即响应，未绑定的文字及未确认的请求只保留在当前页面。发送结果未知时先核对，用户明确选择后才能用原请求重试。复现导航、草稿、发送和流式场景可运行 `pnpm test Latency`。
 
 ### 公网域名
 
-一键启动与 `pnpm dev` 使用[同一个插件](vitePublicDomains.ts)。公网请求在 Vite 缓存和 WebSocket 升级之前匹配[精确名单](https://vite.dev/config/server-options.html#server-allowedhosts)。只在有公网热更新连接时监听名单变更。转发时保留公网 Host，回环隧道也设为远端。启用真实后端并保持 `VITE_API_BASE_URL` 为空，浏览器自动使用同源 API 和 WSS。手动指定 `CURIOTREE_DATA` 时前后端应使用同一绝对路径，放在 Web 根目录外。Mock 模式仅在内存中演示编辑，不修改主机配置。
+一键启动与 `pnpm dev` 使用[同一个插件](vitePublicDomains.ts)。公网请求在 Vite 缓存和 WebSocket 升级之前匹配[精确名单](https://vite.dev/config/server-options.html#server-allowedhosts)。只在有公网热更新连接或版本订阅时监听名单变更。转发时保留公网 Host，回环隧道也设为远端。启用真实后端并保持 `VITE_API_BASE_URL` 为空，浏览器自动使用同源 API 和 WSS。手动指定 `CURIOTREE_DATA` 时前后端应使用同一绝对路径，放在 Web 根目录外。Mock 模式仅在内存中演示编辑，不修改主机配置。
 
 本机入口见[公网域名面板](src/components/modals/PublicDomainSettings.vue)。回归使用 `pnpm test tests/components/publicDomains.test.ts tests/viteProxy.test.ts`。
 

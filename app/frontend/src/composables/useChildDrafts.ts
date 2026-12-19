@@ -707,6 +707,19 @@ export function useChildDrafts(deps: {
   return {
     api: {
       childSession,
+      hasPendingChildWork: () =>
+        [...sessions.values()].some(
+          (s) =>
+            !s.draftId ||
+            s.hasUnsyncedText ||
+            s.syncError ||
+            s.conflict ||
+            s.requestId ||
+            queues.has(s) ||
+            s.status === 'discarding' ||
+            s.status === 'preparing' ||
+            s.uploads.some((u) => u.hasLocalFile && u.state !== 'ready'),
+        ),
       childCreated,
       childMaterialsQuery,
       childRows,

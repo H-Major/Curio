@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -63,7 +64,7 @@ export function fingerprint(root) {
   return hash.digest('hex');
 }
 
-function buildProduction(root, directory) {
+function buildProduction(root, directory, signal) {
   const env = { ...mode };
   for (const key of ['PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR']) {
     if (process.env[key]) env[key] = process.env[key];
@@ -72,6 +73,7 @@ function buildProduction(root, directory) {
     const child = spawn(process.execPath, ['build-launcher.mjs', directory], {
       cwd: root,
       env,
+      signal,
       windowsHide: true,
       stdio: ['ignore', 'inherit', 'inherit'],
     });
@@ -79,13 +81,18 @@ function buildProduction(root, directory) {
       process.exitCode = 130;
       child.kill();
     };
-    process.once('SIGINT', interrupt);
-    process.once('SIGTERM', interrupt);
-    child.once('error', reject);
+    // Once serving, Vite owns shutdown. Wait for the child to exit before cleanup.
+    if (!signal) {
+      process.once('SIGINT', interrupt);
+      process.once('SIGTERM', interrupt);
+    }
+    let failure;
+    child.once('error', (error) => (failure = error));
     child.once('close', (code) => {
       process.off('SIGINT', interrupt);
       process.off('SIGTERM', interrupt);
-      if (code === 0) resolve();
+      if (failure) reject(failure);
+      else if (code === 0) resolve();
       else reject(new Error('构建进程未成功退出'));
     });
   });
@@ -127,7 +134,13 @@ function snapshot(directory, id, create = false) {
     }
   }
   if (create) writeFileSync(join(directory, receipt), encoded);
-  return files;
+  // Public files can change without changing any module URL. Bind the HTML
+  // validator to the actual outputs, independent of source-only changes.
+  const version = digest(JSON.stringify(checksums));
+  const meta = `<meta name="curiotree-bundle" content="${version}">`;
+  const bytes = Buffer.from(html.replace(/<head\b[^>]*>/i, '$&' + meta));
+  files.set('index.html', { bytes, hash: digest(bytes) });
+  return { files, version };
 }
 
 function alive(pid) {
@@ -141,7 +154,7 @@ function alive(pid) {
 
 // Rename a nonempty directory so two launchers cannot publish at the same time.
 // Remove only a dead owner's unique file, never a successor's lock.
-async function acquire(cache) {
+async function acquire(cache, signal) {
   const lock = join(cache, '.preparing');
   const owner = process.pid + '-' + randomUUID();
   const claim = join(cache, '.claim-' + owner);
@@ -168,7 +181,7 @@ async function acquire(cache) {
           if (race.code === 'ENOENT' && ['EACCES', 'EPERM'].includes(error.code)) throw error;
           if (!['ENOENT', 'ENOTEMPTY'].includes(race.code)) throw race;
         }
-        await delay(100);
+        await delay(100, undefined, { signal });
       }
     }
   } finally {
@@ -177,6 +190,7 @@ async function acquire(cache) {
 }
 
 function cleanOld(cache, id) {
+  const recent = [];
   for (const name of readdirSync(cache)) {
     if (name === id) continue;
     const path = join(cache, name);
@@ -184,7 +198,14 @@ function cleanOld(cache, id) {
     if (abandoned && !alive(Number(abandoned[1]))) rmSync(path, { recursive: true, force: true });
     if (!/^[0-9a-f]{64}$/.test(name)) continue;
     const stat = lstatSync(path);
-    if (!stat.isDirectory() || Date.now() - stat.mtimeMs < 7 * 86400000) continue;
+    if (stat.isDirectory() && existsSync(join(path, receipt))) {
+      recent.push({ path, name, time: stat.mtimeMs });
+    }
+  }
+  // Frequent saves must not accumulate a week of multi-megabyte builds.
+  recent.sort((a, b) => b.time - a.time);
+  for (const [index, { path, name, time }] of recent.entries()) {
+    if (index < 4 && Date.now() - time < 7 * 86400000) continue;
     if (JSON.parse(readFileSync(join(path, receipt), 'utf8')).id === name) {
       rmSync(path, { recursive: true });
     }
@@ -196,12 +217,15 @@ export async function prepareBundle({
   cache = join(root, '../dist/frontend'),
   build = buildProduction,
   reuseOnly = false,
+  currentId,
+  signal,
 } = {}) {
   mkdirSync(cache, { recursive: true });
-  const release = await acquire(cache);
+  const release = await acquire(cache, signal);
   const temp = join(cache, '.build-' + process.pid + '-' + randomUUID());
   try {
     const id = fingerprint(root);
+    if (id === currentId) return;
     const directory = join(cache, id);
     try {
       cleanOld(cache, id);
@@ -210,16 +234,17 @@ export async function prepareBundle({
     }
     if (existsSync(directory)) {
       try {
-        return { id, files: snapshot(directory, id), reused: true };
+        return { id, ...snapshot(directory, id), reused: true };
       } catch {
         // Repair incomplete entries in a private directory before publishing.
       }
     }
     if (reuseOnly) throw new Error('准备好的前端版本已变化');
     mkdirSync(temp);
-    await build(root, temp);
-    if (fingerprint(root) !== id) throw new Error('构建期间前端源文件已更新');
-    const files = snapshot(temp, id, true);
+    await build(root, temp, signal);
+    signal?.throwIfAborted();
+    if (fingerprint(root) !== id) throw new InputsChanged('构建期间前端源文件已更新');
+    const bundle = snapshot(temp, id, true);
     if (existsSync(directory)) {
       const backup = temp + '-bad';
       renameSync(directory, backup);
@@ -237,9 +262,11 @@ export async function prepareBundle({
     } else {
       renameSync(temp, directory);
     }
-    return { id, files, reused: false };
+    return { id, ...bundle, reused: false };
   } finally {
     release();
     rmSync(temp, { recursive: true, force: true });
   }
 }
+
+export class InputsChanged extends Error {}

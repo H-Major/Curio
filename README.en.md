@@ -124,7 +124,9 @@ In foreground mode the terminal lists LAN addresses on the `Network:` line below
 <details>
 <summary><b>Do I need to restart after editing code?</b></summary>
 
-The dev scripts watch Python files under `app/backend/src/`; the backend restarts on save while Vite keeps running. A reload briefly drops connections and may interrupt an answer being generated. After changing startup arguments, environment variables or dependencies, restart the script manually.
+The launcher rebuilds the frontend in the background when you edit `src/`, `public/` or `index.html` under `app/frontend/`. Local and remote tabs refresh automatically once the new build is ready. Refresh waits for edits, uploads and answers to finish and for Settings to close. If a build fails, the previous version stays available. Save a fix to retry.
+
+Saving Python files in `app/backend/src/` restarts the backend and may interrupt a connection or an answer. Restart the scripts after changing the launcher, configuration, environment or dependencies. For Vite hot updates, run `pnpm dev` in `app/frontend/`.
 
 </details>
 

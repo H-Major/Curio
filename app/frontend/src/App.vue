@@ -29,6 +29,7 @@ import { reloadLibrary } from '@/lib/workspaceAccess';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
+import { useLauncherUpdates } from '@/composables/useLauncherUpdates';
 
 const router = useRouter();
 const settings = useSettingsStore(),
@@ -64,6 +65,7 @@ const activeBranchId = computed(() => String(confirmed.value?.params.branchId ??
 const busy = ref(false),
   legacy = ref(''),
   nameError = ref('');
+useLauncherUpdates(() => busy.value || settingsOpen.value || panoramaOpen.value || blocked.value);
 const labels = {
   'create-project': '添加项目',
   'rename-tree': '重命名对话树',

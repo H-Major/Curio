@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin, WebSocketClient } from 'vite';
+import type { Plugin } from 'vite';
 import { isPublicDomain, maxPublicDomains } from './src/lib/publicDomains';
 
 // Match Settings.data (platformdirs.user_data_path) and the launcher's backend cwd.
@@ -46,31 +46,42 @@ export const publicHosts = new WeakMap<IncomingMessage, string>();
 
 export function publicDomains(): Plugin {
   const file = join(dataDirectory(), 'public-domains.json');
+  const hosts: string[] = [];
+  function refreshHosts() {
+    hosts.splice(0, hosts.length, ...readDomains(file));
+    return hosts;
+  }
+  // FastAPI owns the business sockets. Track only public HMR and launcher streams here.
+  const connections = new Map<() => void, string>();
+  function revokeRemoved() {
+    const domains = refreshHosts();
+    for (const [close, name] of connections) {
+      if (!domains.includes(name)) close();
+    }
+  }
+  function track(req: IncomingMessage, close: () => void) {
+    const name = publicHosts.get(req);
+    if (name) {
+      connections.set(close, name);
+      if (connections.size === 1)
+        watchFile(file, { interval: 500, persistent: false }, revokeRemoved);
+    }
+    return () => {
+      if (connections.delete(close) && !connections.size) unwatchFile(file, revokeRemoved);
+    };
+  }
   return {
     name: 'curiotree-public-domains',
+    api: { track },
     apply: 'serve',
     configureServer({ config, middlewares, httpServer, ws }) {
-      config.server.allowedHosts = readDomains(file);
+      config.server.allowedHosts = refreshHosts();
 
-      // FastAPI closes application sockets on removal. Vite owns the separate
-      // HMR connections, so watch the file only while public HMR clients exist.
-      const hmr = new Map<WebSocketClient['socket'], string>();
-      function revokeRemoved() {
-        const domains = readDomains(file);
-        config.server.allowedHosts = domains;
-        for (const [socket, name] of hmr) {
-          if (!domains.includes(name)) socket.close(1008);
-        }
-      }
       ws.on('connection', (socket, req) => {
-        const name = publicHosts.get(req);
-        if (!name) return;
-        hmr.set(socket, name);
-        if (hmr.size === 1) watchFile(file, { interval: 500, persistent: false }, revokeRemoved);
-        socket.once('close', () => {
-          hmr.delete(socket);
-          if (!hmr.size) unwatchFile(file, revokeRemoved);
-        });
+        socket.once(
+          'close',
+          track(req, () => socket.close(1008)),
+        );
       });
 
       // Vite caches successful Host checks. Recheck public requests before that
@@ -88,8 +99,7 @@ export function publicDomains(): Plugin {
           return !req.headers['cf-connecting-ip'];
         }
         if (host !== name && host !== name + ':443') return false;
-        const domains = readDomains(file);
-        config.server.allowedHosts = domains;
+        const domains = refreshHosts();
         if (!domains.includes(name)) return false;
         const proto = req.headers['x-forwarded-proto'];
         if (proto && proto !== 'https') return false;

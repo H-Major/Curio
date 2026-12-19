@@ -201,7 +201,9 @@ sudo cat /etc/letsencrypt/live/chat.example.com/privkey.pem
 <details>
 <summary><b>修改代码后需要重启吗？</b></summary>
 
-开发脚本会监听 `app/backend/src/` 下的 Python 文件，保存后后端自动重启。重载会短暂断开连接，并可能中断正在生成的回答。修改前端、启动参数、环境变量或依赖后，请停止并重新启动脚本。开发前端时可在 `app/frontend/` 单独运行 [`pnpm dev`](app/frontend/README.md#快速启动) 使用热更新。
+一键启动后，修改 `app/frontend/` 下的 `src/`、`public/` 或 `index.html` 会触发后台构建。新资源就绪后，本机和远程页面会自动刷新。正在编辑、上传、等待回答或打开设置时会等操作完成。构建失败时旧页面仍可使用，修复并保存即可重试。详见[启动器说明](app/frontend/README.md#一键启动与远程反馈)。
+
+修改 `app/backend/src/` 下的 Python 文件会自动重启后端，可能短暂断线或中断回答。修改启动器、配置、环境变量或依赖后仍需重启脚本。开发前端也可单独运行 [`pnpm dev`](app/frontend/README.md#快速启动) 使用热更新。
 
 </details>
 

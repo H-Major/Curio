@@ -1,5 +1,7 @@
 import { extname } from 'node:path';
+import { clearInterval, setInterval } from 'node:timers';
 import { gzipSync } from 'node:zlib';
+import { watchBundle } from './watchBundle.mjs';
 
 const mimeTypes = new Map([
   ['.html', 'text/html; charset=utf-8'],
@@ -24,35 +26,84 @@ function allowsGzip(header) {
   });
 }
 
-export function serveBundle(files) {
+export function serveBundle(bundle) {
+  let stop;
   return {
     name: 'curiotree-verified-bundle',
     enforce: 'post',
-    configureServer({ config, middlewares, httpServer }) {
+    closeBundle() {
+      // Vite awaits this hook on SIGTERM, including child exit and lock release.
+      return stop?.();
+    },
+    transformIndexHtml() {
+      // Only the startup fallback passes through Vite's HTML pipeline. Give it
+      // the same safe transition to a verified build as any other open tab.
+      return [{ tag: 'meta', attrs: { name: 'curiotree-bundle', content: 'pending' } }];
+    },
+    configureServer(server) {
+      const { config, middlewares, httpServer } = server;
       const proxy = config.server.proxy;
-      if (
-        !config.plugins.some((p) => p.name === 'curiotree-public-domains') ||
-        !proxy?.['/api'] ||
-        !proxy['/api/v1/ws']?.ws ||
-        !httpServer
-      ) {
+      const guard = config.plugins.find((p) => p.name === 'curiotree-public-domains');
+      if (!guard?.api?.track || !proxy?.['/api'] || !proxy['/api/v1/ws']?.ws || !httpServer) {
         throw new Error('前端缺少域名检查或同源代理，已停止启动');
       }
-      if (!files) return; // The fallback must have exactly the same Host and proxy checks.
+      const clients = new Set();
+      let previous;
+      function broadcast(message) {
+        for (const res of clients) {
+          if (res.writableNeedDrain) res.destroy();
+          else res.write(message);
+        }
+      }
+      const heartbeat = setInterval(() => broadcast(': keep-alive\n\n'), 25_000);
+      heartbeat.unref();
+      stop = watchBundle(server, bundle?.id, (next) => {
+        if (next.version === bundle?.version) return;
+        if (!bundle) config.server.hmr = false;
+        previous = bundle?.files;
+        bundle = next;
+        config.logger.info('前端构建已更新，正在通知页面刷新。');
+        broadcast(`data: ${bundle.version}\n\n`);
+      });
+      httpServer.once('close', () => {
+        clearInterval(heartbeat);
+        for (const res of clients) res.end();
+      });
       httpServer.prependListener('upgrade', (req, socket) => {
-        if (!businessSocket.test(req.url)) socket.destroy();
+        if (bundle && !businessSocket.test(req.url)) socket.destroy();
       });
       // Registered after the live Host check, before Vite's dev server middlewares.
       middlewares.use((req, res, next) => {
         const path = req.url.split('?', 1)[0];
         if (path === '/api' || path.startsWith('/api/')) return next();
+        if (path === '/__curiotree/updates') {
+          if (req.method !== 'GET') {
+            res.writeHead(405, { Allow: 'GET' }).end();
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-store, no-transform',
+            'X-Accel-Buffering': 'no',
+          });
+          clients.add(res);
+          const untrack = guard.api.track(req, () => res.end());
+          res.once('close', () => {
+            untrack();
+            clients.delete(res);
+          });
+          res.write(bundle ? `retry: 5000\ndata: ${bundle.version}\n\n` : 'retry: 5000\n\n');
+          return;
+        }
+        if (!bundle) return next();
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { Allow: 'GET, HEAD' }).end();
           return;
         }
         const name = pagePath.test(path) ? 'index.html' : path.slice(1);
         const mime = mimeTypes.get(extname(name));
-        const file = files.get(name);
+        const immutable = /^assets\/[^/]+-[\w$-]{8,}\.[a-z0-9]+$/i.test(name);
+        const file = bundle.files.get(name) ?? (immutable && previous?.get(name));
         if (
           !path.startsWith('/') ||
           !file ||
@@ -64,7 +115,6 @@ export function serveBundle(files) {
           res.writeHead(404, { 'Cache-Control': 'no-store' }).end('Not Found');
           return;
         }
-        const immutable = /^assets\/[^/]+-[\w$-]{8,}\.[a-z0-9]+$/i.test(name);
         const tag = 'W/"' + file.hash + '"';
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader(

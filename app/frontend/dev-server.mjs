@@ -25,7 +25,11 @@ function parsePort(raw, fallback) {
 }
 
 function isTruthy(raw) {
-  return ['1', 'true', 'yes'].includes(String(raw ?? '').trim().toLowerCase());
+  return ['1', 'true', 'yes'].includes(
+    String(raw ?? '')
+      .trim()
+      .toLowerCase(),
+  );
 }
 
 function canListen(port, host) {
@@ -120,11 +124,19 @@ if (process.argv.includes('--addresses')) {
   process.chdir(fileURLToPath(new URL('.', import.meta.url)));
   const prepare = process.argv.includes('--prepare');
   const prepared = process.argv.includes('--prepared');
-  const { prepareBundle } = await import('./launcherBundle.mjs');
+  const { InputsChanged, prepareBundle } = await import('./launcherBundle.mjs');
   let bundle;
   try {
     if (!prepared) console.log('正在准备前端，首次启动或更新后需要构建…');
-    bundle = await prepareBundle({ reuseOnly: prepared });
+    for (;;) {
+      try {
+        bundle = await prepareBundle({ reuseOnly: prepared });
+        break;
+      } catch (error) {
+        if (!(error instanceof InputsChanged)) throw error;
+        console.log('准备期间源码有变化，重新构建…');
+      }
+    }
     console.log(bundle.reused ? '已复用前端构建' : '已完成前端构建');
   } catch (error) {
     if (process.exitCode) throw error;
@@ -133,21 +145,24 @@ if (process.argv.includes('--addresses')) {
   if (prepare) process.exit(0);
   const { createServer } = await import('vite');
   const { serveBundle } = await import('./serveBundle.mjs');
+  const { sourceWatch } = await import('./watchBundle.mjs');
   // Both modes inherit the very same Host guard, API proxy and upgrade chain.
   const server = await createServer({
-    plugins: [serveBundle(bundle?.files)],
+    plugins: [serveBundle(bundle)],
     ...(bundle && {
       appType: 'custom',
       optimizeDeps: { noDiscovery: true },
     }),
     server: {
-      ...(bundle && { hmr: false, watch: null }),
+      ...(bundle && { hmr: false }),
+      watch: sourceWatch(process.cwd()),
       host: addresses.length ? '0.0.0.0' : '127.0.0.1',
       port: frontendPort,
       strictPort: true,
     },
   });
   try {
+    process.once('SIGINT', () => void server.close());
     await server.listen();
     const port = server.config.server.port;
     console.log(`  Local:   http://127.0.0.1:${port}/`);
