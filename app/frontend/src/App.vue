@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref } from 'vue';
+import { computed, nextTick, provide, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import CodexLogin from '@/components/CodexLogin.vue';
 import AppShell from '@/components/layout/AppShell.vue';
@@ -21,7 +21,9 @@ import {
 } from '@/stores';
 import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api';
 import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
-import { openConnectionKey, type ConnectionPage } from '@/composables/useConnectionSettings';
+import { provideSidebarLayout } from '@/composables/useSidebarLayout';
+import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
+import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
 
 const router = useRouter();
@@ -32,26 +34,15 @@ const projects = useProjectStore(),
   runs = useRunStore(),
   usage = useUsageStore();
 const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
-const mobileDrawerOpen = ref(false),
-  settingsOpen = ref(false),
-  panoramaOpen = ref(false),
-  startArchived = ref(false);
-const connectionTarget = ref<ConnectionPage>();
-provide(openConnectionKey, (target) => {
-  startArchived.value = false;
-  connectionTarget.value = target;
-  settingsOpen.value = true;
+provideSidebarLayout();
+const mobileDrawerOpen = ref(false);
+const panoramaOpen = ref(false);
+const { confirmed, confirmedChild, failure, retry, settingsPage } = useWorkspace(() => {
+  panoramaOpen.value = false;
 });
-const { confirmed, confirmedChild, failure, retry } = useWorkspace(
-  () => {
-    panoramaOpen.value = false;
-  },
-  () => {
-    connectionTarget.value = undefined;
-    startArchived.value = true;
-    settingsOpen.value = true;
-  },
-);
+const { visible: settingsOpen, target: settingsTarget } = settingsPage;
+provide(settingsVisibleKey, settingsOpen);
+provide(openConnectionKey, settingsPage.open);
 const activeTreeId = computed(() => trees.currentTreeId);
 const activeBranchId = computed(() => String(confirmed.value?.params.branchId ?? '') || null);
 const busy = ref(false),
@@ -79,6 +70,30 @@ const move = ref<{
 const deleting = ref<{ id: string; title: string; count: number; revision: number } | null>(null);
 const exporting = ref<Project | null>(null);
 const impact = ref<Impact | null>(null);
+let settingsTrigger: HTMLElement | null = null;
+let settingsSession = 0;
+watch(settingsOpen, (open) => {
+  settingsSession++;
+  if (open) {
+    settingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    mobileDrawerOpen.value = false;
+    return;
+  }
+  if (impact.value?.action === 'delete_project') impact.value = null;
+  const trigger = settingsTrigger;
+  settingsTrigger = null;
+  void nextTick(() => {
+    if (settingsOpen.value) return;
+    const fallback = document.querySelector<HTMLElement>(
+      '[data-sidebar-trigger], [data-testid="sidebar-settings-section"] button',
+    );
+    const el =
+      trigger?.isConnected && trigger !== document.body && !trigger.closest('[inert]')
+        ? trigger
+        : fallback;
+    el?.focus({ preventScroll: true });
+  });
+});
 const archiving = computed(() => impact.value?.action === 'archive_project');
 const impactName = computed(() => (impact.value?.tree_id ? '对话树' : '项目'));
 const impactText = computed(() => {
@@ -215,7 +230,9 @@ async function preview(kind: ImpactKind, id: string) {
         if (branch) await branches.flushQuestionDraftSync(branch);
       }
     }
-    impact.value = await projects.impact(kind, id);
+    const session = settingsSession;
+    const result = await projects.impact(kind, id);
+    if (session === settingsSession) impact.value = result;
   } catch (e) {
     error(e);
   } finally {
@@ -223,6 +240,7 @@ async function preview(kind: ImpactKind, id: string) {
   }
 }
 async function confirmImpact() {
+  const session = settingsSession;
   const view = impact.value;
   if (!view || busy.value) return;
   busy.value = true;
@@ -241,7 +259,7 @@ async function confirmImpact() {
       await projects
         .impact(view.action, view.tree_id ?? view.project_id)
         .then((v) => {
-          impact.value = v;
+          if (session === settingsSession) impact.value = v;
         })
         .catch(error);
     }
@@ -386,20 +404,19 @@ function selectNode(id: string) {
 }
 </script>
 <template>
-  <AppShell ref="appShellRef" v-model:mobile-drawer-open="mobileDrawerOpen">
-    <template #sidebar="{ closeMobile }">
+  <AppShell
+    ref="appShellRef"
+    v-model:mobile-drawer-open="mobileDrawerOpen"
+    :settings-open="settingsOpen"
+  >
+    <template #sidebar>
       <Sidebar
         :active-branch-id="activeBranchId"
         @create-tree="createTree"
         @select-branch="selectNode"
         @rename-branch="renameBranch"
         @delete-branch="deleteBranch"
-        @open-settings="
-          connectionTarget = undefined;
-          startArchived = false;
-          settingsOpen = true;
-          closeMobile();
-        "
+        @open-settings="settingsPage.open()"
       />
     </template>
     <template #main>
@@ -432,9 +449,10 @@ function selectNode(id: string) {
     @delete-branch="deleteBranch"
   />
   <SettingsModal
-    v-model:open="settingsOpen"
-    :start-archived="startArchived"
-    :connection-target="connectionTarget"
+    :open="settingsOpen"
+    :start-archived="settingsTarget === 'archive'"
+    :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
+    @update:open="settingsPage.close()"
     @restored-backup="restored"
   />
   <RenameDialog

@@ -23,7 +23,8 @@ import {
 import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
-import Dialog from '@/components/ui/Dialog.vue';
+import SettingsLayout from '@/components/settings/SettingsLayout.vue';
+import SettingRow from '@/components/settings/SettingRow.vue';
 import Input from '@/components/ui/Input.vue';
 import Separator from '@/components/ui/Separator.vue';
 import Slider from '@/components/ui/Slider.vue';
@@ -120,10 +121,7 @@ const currentNav = computed(() => {
   return activeTab.value;
 });
 const navigation = ref<HTMLElement>();
-const content = ref<HTMLElement>();
-watch([activeTab, harnessPage], () => {
-  if (content.value) content.value.scrollTop = 0;
-});
+const pageTitle = computed(() => navItems.find((item) => item.id === activeTab.value)?.label);
 function revealNav(selector = '[aria-current="page"]') {
   const nav = navigation.value;
   const target = nav?.querySelector<HTMLElement>(selector);
@@ -133,7 +131,7 @@ function revealNav(selector = '[aria-current="page"]') {
   (fits ? group : target).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 watch(currentNav, () => revealNav(), { flush: 'post' });
-// 重开设置或桌面切换到窄屏横向导航时，当前子项也应可见。
+// 重开设置或桌面切换到窄屏抽屉时，当前子项也应可见。
 watch(navigation, (nav, _, cleanup) => {
   if (!nav || typeof ResizeObserver === 'undefined') return;
   const observer = new ResizeObserver(() => revealNav());
@@ -141,9 +139,18 @@ watch(navigation, (nav, _, cleanup) => {
   cleanup(() => observer.disconnect());
 });
 
+function chooseCategory(id: NavId, select: () => void) {
+  if (id === 'harness') return toggleSection('harness');
+  activeTab.value = id;
+  select();
+}
+
 function toggleSection(section: keyof typeof expanded) {
   expanded[section] = !expanded[section];
-  if (expanded[section] && (section === 'harness' ? !activeHarnessTab.value : activeTab.value !== section)) {
+  if (
+    expanded[section] &&
+    (section === 'harness' ? !activeHarnessTab.value : activeTab.value !== section)
+  ) {
     void nextTick(() => revealNav('#' + section + '-settings-tabs'));
   }
 }
@@ -155,9 +162,9 @@ function selectPage(group: ConnectionPage, page: HarnessPage) {
 }
 
 const tabClass = (selected: boolean) => [
-  'flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors max-[360px]:gap-1 max-[360px]:px-1.5 sm:w-full',
+  'flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-sm w-full transition-colors [overflow-wrap:anywhere]',
   selected
-    ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+    ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)] font-medium'
     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
 ];
 
@@ -171,13 +178,21 @@ const themeOptions: Array<{ value: ThemeMode; label: string }> = [
 ];
 
 watch(
-  () => props.open,
-  (isOpen) => {
+  [() => props.open, () => props.startArchived, () => props.connectionTarget],
+  ([isOpen]) => {
     if (isOpen) {
-      expanded.harness = expanded.codex = expanded.opencode = expanded.antigravity = expanded.dsh = true;
+      expanded.harness =
+        expanded.codex =
+        expanded.opencode =
+        expanded.antigravity =
+        expanded.dsh =
+          true;
       if (props.startArchived) activeTab.value = 'archive';
       else if (props.connectionTarget) selectPage(props.connectionTarget, 'connection');
+      else if (!pageTitle.value && !activeHarnessTab.value) activeTab.value = 'appearance';
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
+    } else {
+      restoreCandidate.value = null;
     }
   },
   { immediate: true },
@@ -298,7 +313,6 @@ async function handleConfirmRestore() {
   try {
     await settingsStore.restoreBackup(restoreCandidate.value.id);
     restoreCandidate.value = null;
-    emit('update:open', false);
     emit('restored-backup');
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '恢复备份失败', { variant: 'danger' });
@@ -307,36 +321,35 @@ async function handleConfirmRestore() {
 </script>
 
 <template>
-  <Dialog
-    :open="open"
-    title="设置"
-    description="偏好修改立即保存，关闭后保持在当前对话位置"
-    max-width-class="max-w-3xl"
-    class="h-[min(680px,90dvh)]"
-    @update:open="emit('update:open', $event)"
+  <SettingsLayout
+    v-if="open"
+    :page="activeTab + '-' + harnessPage"
+    :title="pageTitle"
+    @back="emit('update:open', false)"
+    @reveal="revealNav()"
   >
-    <div class="flex h-full flex-col gap-4 sm:flex-row sm:gap-5">
+    <template #navigation="{ select }">
       <!-- 左侧分组导航 -->
       <nav
         ref="navigation"
         aria-label="设置分组"
-        class="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-r sm:border-[var(--border-default)] sm:pr-3 sm:pb-0"
+        class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain"
       >
-        <div v-for="item in navItems" :key="item.id" class="flex shrink-0 items-center sm:block">
+        <div v-for="item in navItems" :key="item.id" class="shrink-0">
           <button
             type="button"
             :class="tabClass(currentNav === item.id)"
             :aria-expanded="item.id === 'harness' ? expanded.harness : undefined"
             :aria-current="currentNav === item.id ? 'page' : undefined"
             :aria-controls="item.id === 'harness' ? 'harness-settings-tabs' : undefined"
-            @click="item.id === 'harness' ? toggleSection('harness') : activeTab = item.id"
+            @click="chooseCategory(item.id, select)"
           >
-            <component :is="item.icon" :size="15" :stroke-width="1.75" />
+            <component :is="item.icon" :size="17" :stroke-width="1.75" />
             {{ item.label }}
             <ChevronDown
               v-if="item.id === 'harness'"
               :size="13"
-              class="ml-auto transition-transform"
+              class="ml-auto shrink-0 transition-transform"
               :class="{ 'rotate-180': expanded.harness }"
             />
           </button>
@@ -344,7 +357,7 @@ async function handleConfirmRestore() {
             v-if="item.id === 'harness'"
             v-show="expanded.harness"
             id="harness-settings-tabs"
-            class="ml-1 flex gap-1 border-l border-[var(--border-default)] pl-2 sm:mt-1 sm:ml-4 sm:flex-col"
+            class="ml-5 mt-0.5 flex flex-col gap-0.5"
           >
             <template v-for="tab in harnessTabs" :key="tab.id">
               <div
@@ -353,7 +366,7 @@ async function handleConfirmRestore() {
                 data-harness-group
                 role="group"
                 :aria-label="tab.label"
-                class="flex items-center gap-1 sm:flex-col sm:items-stretch"
+                class="flex flex-col gap-0.5"
               >
                 <button
                   type="button"
@@ -364,12 +377,16 @@ async function handleConfirmRestore() {
                   @click="toggleSection(tab.id)"
                 >
                   {{ tab.label }}
-                  <ChevronDown :size="13" class="ml-auto transition-transform" :class="{ 'rotate-180': expanded[tab.id] }" />
+                  <ChevronDown
+                    :size="13"
+                    class="ml-auto shrink-0 transition-transform"
+                    :class="{ 'rotate-180': expanded[tab.id] }"
+                  />
                 </button>
                 <div
                   v-show="expanded[tab.id]"
                   :id="tab.id + '-settings-tabs'"
-                  class="ml-1 flex gap-1 border-l border-[var(--border-default)] pl-2 sm:ml-4 sm:flex-col"
+                  class="ml-4 flex flex-col gap-0.5"
                 >
                   <button
                     v-for="(label, page) in tab.pages"
@@ -377,8 +394,13 @@ async function handleConfirmRestore() {
                     type="button"
                     :aria-current="currentNav === tab.id + '-' + page ? 'page' : undefined"
                     :class="tabClass(currentNav === tab.id + '-' + page)"
-                    @click="selectPage(tab.id, page)"
-                  >{{ label }}</button>
+                    @click="
+                      selectPage(tab.id, page);
+                      select();
+                    "
+                  >
+                    {{ label }}
+                  </button>
                 </div>
               </div>
               <button
@@ -386,20 +408,23 @@ async function handleConfirmRestore() {
                 type="button"
                 :aria-current="currentNav === tab.id ? 'page' : undefined"
                 :class="tabClass(currentNav === tab.id)"
-                @click="activeTab = tab.id"
-              >{{ tab.label }}</button>
+                @click="
+                  activeTab = tab.id;
+                  select();
+                "
+              >
+                {{ tab.label }}
+              </button>
             </template>
           </div>
         </div>
       </nav>
-
-      <!-- 右侧内容面板 -->
-      <div ref="content" class="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-0.5 pb-1 sm:pr-2">
+    </template>
+    <template #default>
         <!-- 1. 外观与阅读 -->
-        <section v-if="activeTab === 'appearance'" class="space-y-5">
-          <div class="space-y-2">
-            <h3 class="text-sm font-semibold text-[var(--text-primary)]">主题模式</h3>
-            <div class="grid grid-cols-3 gap-2">
+        <section v-if="activeTab === 'appearance'">
+          <SettingRow label="主题模式">
+            <div class="flex flex-wrap gap-2">
               <button
                 v-for="opt in themeOptions"
                 :key="opt.value"
@@ -419,13 +444,12 @@ async function handleConfirmRestore() {
                 {{ opt.label }}
               </button>
             </div>
-          </div>
+          </SettingRow>
 
           <Separator />
 
           <!-- 主题色（纯颜色点预设 + 自定义色值） -->
-          <div class="space-y-2.5">
-            <h3 class="text-sm font-semibold text-[var(--text-primary)]">主题色</h3>
+          <SettingRow label="主题色">
             <div class="flex flex-wrap items-center gap-2.5">
               <button
                 v-for="preset in ACCENT_PRESETS"
@@ -490,22 +514,21 @@ async function handleConfirmRestore() {
                 @keydown.enter.prevent="handleCustomHexCommit"
               />
             </div>
-          </div>
+          </SettingRow>
 
           <Separator />
 
           <!-- Markdown 显示主题 -->
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">Markdown 主题</h3>
+          <SettingRow label="Markdown 主题" wide>
+            <template #value>
               <span
                 class="text-xs font-medium text-[var(--accent-primary)]"
                 data-testid="active-markdown-theme-label"
               >
                 {{ settingsStore.activeMarkdownThemeLabel }}
               </span>
-            </div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            </template>
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(172px,100%),1fr))] gap-2">
               <button
                 v-for="mdTheme in MARKDOWN_THEMES"
                 :key="mdTheme.id"
@@ -534,7 +557,7 @@ async function handleConfirmRestore() {
                 <div
                   :data-markdown-theme-swatch="mdTheme.id"
                   :data-testid="`markdown-theme-palette-${mdTheme.id}`"
-                  class="flex flex-wrap items-center gap-1.5"
+                  class="flex flex-wrap items-center gap-1 @[400px]:gap-1.5"
                   aria-hidden="true"
                 >
                   <span
@@ -576,19 +599,18 @@ async function handleConfirmRestore() {
                 </div>
               </button>
             </div>
-          </div>
+          </SettingRow>
 
           <Separator />
 
           <!-- 阅读字号（3 档预设 + 12~22px 自定义） -->
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">阅读字号</h3>
+          <SettingRow label="阅读字号" wide>
+            <template #value>
               <span class="text-xs font-medium text-[var(--accent-primary)]">
                 {{ settingsStore.localPrefs.fontSize }}px
               </span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
+            </template>
+            <div class="flex flex-wrap items-center @[580px]:justify-end gap-2">
               <Button
                 v-for="preset in FONT_SIZE_PRESETS"
                 :key="preset.value"
@@ -610,6 +632,7 @@ async function handleConfirmRestore() {
               />
               <Input
                 type="number"
+                aria-label="阅读字号数值"
                 class="h-8 w-20 text-xs"
                 :min="FONT_SIZE_MIN"
                 :max="FONT_SIZE_MAX"
@@ -617,19 +640,18 @@ async function handleConfirmRestore() {
                 @update:model-value="settingsStore.setFontSize(Number($event) || 15)"
               />
             </div>
-          </div>
+          </SettingRow>
 
           <Separator />
 
           <!-- 对话区宽度（3 档预设 + 560~1200px 自定义） -->
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">对话区宽度</h3>
+          <SettingRow label="对话区宽度" wide>
+            <template #value>
               <span class="text-xs font-medium text-[var(--accent-primary)]">
                 {{ settingsStore.localPrefs.chatWidth }}px
               </span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
+            </template>
+            <div class="flex flex-wrap items-center @[580px]:justify-end gap-2">
               <Button
                 v-for="preset in CHAT_WIDTH_PRESETS"
                 :key="preset.value"
@@ -651,6 +673,7 @@ async function handleConfirmRestore() {
               />
               <Input
                 type="number"
+                aria-label="对话区宽度数值"
                 class="h-8 w-24 text-xs"
                 :min="CHAT_WIDTH_MIN"
                 :max="CHAT_WIDTH_MAX"
@@ -659,11 +682,11 @@ async function handleConfirmRestore() {
                 @update:model-value="settingsStore.setChatWidth(Number($event) || 760)"
               />
             </div>
-          </div>
+          </SettingRow>
 
           <Separator />
 
-          <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center justify-between gap-3 pt-4">
             <p class="text-xs text-[var(--text-secondary)]">
               恢复外观、主题色、Markdown 主题、阅读字号、对话宽度与快捷键为默认值（不影响应用数据）。
             </p>
@@ -676,54 +699,55 @@ async function handleConfirmRestore() {
 
         <!-- 2. 输入设置 -->
         <section v-else-if="activeTab === 'input'" class="space-y-4">
-          <h3 class="text-sm font-semibold text-[var(--text-primary)]">发送快捷键</h3>
-          <div class="space-y-2">
-            <label
-              class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 transition-colors"
-              :class="
-                settingsStore.localPrefs.sendShortcut === 'enter'
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/50'
-                  : 'border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50'
-              "
-            >
-              <input
-                type="radio"
-                name="send-shortcut"
-                :checked="settingsStore.localPrefs.sendShortcut === 'enter'"
-                class="mt-0.5 accent-[var(--accent-primary)]"
-                @change="settingsStore.setSendShortcut('enter')"
-              />
-              <div class="text-xs">
-                <p class="font-medium text-[var(--text-primary)]">Enter 发送，Shift + Enter 换行</p>
-                <p class="mt-0.5 text-[var(--text-secondary)]">适合高频快速追问与短问题输入。</p>
-              </div>
-            </label>
+          <SettingRow label="发送快捷键" wide>
+            <div class="space-y-2">
+              <label
+                class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 transition-colors"
+                :class="
+                  settingsStore.localPrefs.sendShortcut === 'enter'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/50'
+                    : 'border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50'
+                "
+              >
+                <input
+                  type="radio"
+                  name="send-shortcut"
+                  :checked="settingsStore.localPrefs.sendShortcut === 'enter'"
+                  class="mt-0.5 accent-[var(--accent-primary)]"
+                  @change="settingsStore.setSendShortcut('enter')"
+                />
+                <div class="text-xs">
+                  <p class="font-medium text-[var(--text-primary)]">Enter 发送，Shift + Enter 换行</p>
+                  <p class="mt-0.5 text-[var(--text-secondary)]">适合高频快速追问与短问题输入。</p>
+                </div>
+              </label>
 
-            <label
-              class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 transition-colors"
-              :class="
-                settingsStore.localPrefs.sendShortcut === 'ctrl_enter'
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/50'
-                  : 'border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50'
-              "
-            >
-              <input
-                type="radio"
-                name="send-shortcut"
-                :checked="settingsStore.localPrefs.sendShortcut === 'ctrl_enter'"
-                class="mt-0.5 accent-[var(--accent-primary)]"
-                @change="settingsStore.setSendShortcut('ctrl_enter')"
-              />
-              <div class="text-xs">
-                <p class="font-medium text-[var(--text-primary)]">Ctrl / Cmd + Enter 发送，Enter 换行</p>
-                <p class="mt-0.5 text-[var(--text-secondary)]">适合编写多段落、带代码片段的长问题。</p>
-              </div>
-            </label>
-          </div>
+              <label
+                class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 transition-colors"
+                :class="
+                  settingsStore.localPrefs.sendShortcut === 'ctrl_enter'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/50'
+                    : 'border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50'
+                "
+              >
+                <input
+                  type="radio"
+                  name="send-shortcut"
+                  :checked="settingsStore.localPrefs.sendShortcut === 'ctrl_enter'"
+                  class="mt-0.5 accent-[var(--accent-primary)]"
+                  @change="settingsStore.setSendShortcut('ctrl_enter')"
+                />
+                <div class="text-xs">
+                  <p class="font-medium text-[var(--text-primary)]">Ctrl / Cmd + Enter 发送，Enter 换行</p>
+                  <p class="mt-0.5 text-[var(--text-secondary)]">适合编写多段落、带代码片段的长问题。</p>
+                </div>
+              </label>
+            </div>
+          </SettingRow>
         </section>
 
         <!-- 3. 模型与搜索 -->
-        <section v-else-if="activeTab === 'model'" class="space-y-5">
+        <section v-else-if="activeTab === 'model'" class="space-y-4">
           <button
             type="button"
             class="text-left text-xs text-[var(--accent-primary)] hover:underline"
@@ -752,9 +776,8 @@ async function handleConfirmRestore() {
           <BranchSummarySettings />
           <Separator />
 
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">回答详略度</h3>
+          <SettingRow label="回答详略度" wide>
+            <template #value>
               <span
                 class="text-xs font-medium text-[var(--accent-primary)]"
                 data-testid="active-verbosity-label"
@@ -765,8 +788,8 @@ async function handleConfirmRestore() {
                   )?.label ?? '均衡'
                 }}
               </span>
-            </div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            </template>
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(120px,100%),1fr))] gap-2">
               <button
                 v-for="opt in RESPONSE_VERBOSITY_OPTIONS"
                 :key="opt.value"
@@ -799,23 +822,17 @@ async function handleConfirmRestore() {
             <p class="text-[11px] text-[var(--text-muted)]">
               控制主问答及分支提问时附带的篇幅风格指令，立即作用于后续提问，不改变用户问题原文记录。
             </p>
-          </div>
+          </SettingRow>
 
           <Separator />
 
-          <div class="flex items-start justify-between gap-4">
-            <div class="space-y-1">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">按需联网搜索</h3>
-              <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-                支持搜索的模型可按需查网页，也能结合已授权的附件回答。关闭搜索后仍可读附件，模型问答仍可能联网。
-              </p>
-            </div>
+          <SettingRow label="按需联网搜索" description="支持搜索的模型可按需查网页，也能结合已授权的附件回答。关闭搜索后仍可读附件，模型问答仍可能联网。">
             <Switch
               :model-value="settingsStore.globalSettings.search_enabled"
               aria-label="切换按需联网搜索"
               @update:model-value="handleToggleSearch"
             />
-          </div>
+          </SettingRow>
 
           <Separator />
 
@@ -872,13 +889,7 @@ async function handleConfirmRestore() {
 
         <!-- 局域网访问 -->
         <section v-if="activeTab === 'network'" class="space-y-4">
-          <div class="flex items-start justify-between gap-4">
-            <div class="space-y-1">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">开放局域网访问</h3>
-              <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-                开启后，同一局域网设备可通过下方地址访问当前工作区；关闭后立即拦截新的局域网接口请求并断开已连接的局域网实时同步（仅限本机浏览器修改）。
-              </p>
-            </div>
+          <SettingRow label="开放局域网访问" description="开启后，同一局域网设备可通过下方地址访问当前工作区；关闭后立即拦截新的局域网接口请求并断开已连接的局域网实时同步（仅限本机浏览器修改）。">
             <Switch
               data-testid="lan-access-switch"
               :model-value="settingsStore.globalSettings.lan_access_enabled"
@@ -886,7 +897,7 @@ async function handleConfirmRestore() {
               aria-label="切换局域网访问"
               @update:model-value="handleToggleLanAccess"
             />
-          </div>
+          </SettingRow>
 
           <p
             v-if="!isLocalClient"
@@ -936,7 +947,6 @@ async function handleConfirmRestore() {
         </section>
 
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
-          <h3 class="text-sm font-semibold">已归档内容</h3>
           <p class="text-xs text-[var(--text-secondary)]">
             归档项目会一直保留。恢复后即可在侧栏切换到该项目。
           </p>
@@ -1050,25 +1060,24 @@ async function handleConfirmRestore() {
             </div>
           </div>
         </section>
-      </div>
-    </div>
 
-    <!-- 独立二次确认：恢复应用数据 -->
-    <ConfirmDialog
-      :open="restoreCandidate !== null"
-      title="确认恢复应用数据备份"
-      description="恢复后将用所选备份完整替换当前的数据库与全部附件副本（含对话树、分支、问答历史、草稿及原件），当前尚未备份的变更会被覆盖。取消不会修改任何数据。"
-      :detail="
-        restoreCandidate
-          ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支 / 整套大小 ${formatBytes(restoreCandidate.size_bytes)} / ${restoreCandidate.attachment_count ?? 0} 份附件${(restoreCandidate.missing_count ?? 0) > 0 ? `，其中缺失 ${restoreCandidate.missing_count} 份` : ''}）。${restoreCandidate.format === 'sqlite_v1' ? '该备份为旧版无附件单库格式，恢复后附件集将为空。' : ''}恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载对话树与草稿。`
-          : ''
-      "
-      confirm-label="确认覆盖恢复"
-      :danger="true"
-      :loading="settingsStore.isRestoringBackup"
-      @update:open="if (!$event) restoreCandidate = null;"
-      @confirm="handleConfirmRestore"
-      @cancel="restoreCandidate = null"
-    />
-  </Dialog>
+      <!-- 独立二次确认：恢复应用数据 -->
+      <ConfirmDialog
+        :open="restoreCandidate !== null"
+        title="确认恢复应用数据备份"
+        description="恢复后将用所选备份完整替换当前的数据库与全部附件副本（含对话树、分支、问答历史、草稿及原件），当前尚未备份的变更会被覆盖。取消不会修改任何数据。"
+        :detail="
+          restoreCandidate
+            ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支 / 整套大小 ${formatBytes(restoreCandidate.size_bytes)} / ${restoreCandidate.attachment_count ?? 0} 份附件${(restoreCandidate.missing_count ?? 0) > 0 ? `，其中缺失 ${restoreCandidate.missing_count} 份` : ''}）。${restoreCandidate.format === 'sqlite_v1' ? '该备份为旧版无附件单库格式，恢复后附件集将为空。' : ''}恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载对话树与草稿。`
+            : ''
+        "
+        confirm-label="确认覆盖恢复"
+        :danger="true"
+        :loading="settingsStore.isRestoringBackup"
+        @update:open="if (!$event) restoreCandidate = null;"
+        @confirm="handleConfirmRestore"
+        @cancel="restoreCandidate = null"
+      />
+    </template>
+  </SettingsLayout>
 </template>

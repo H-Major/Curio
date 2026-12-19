@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ConversationWelcome from './ConversationWelcome.vue';
 import { ArrowDown } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -134,6 +135,39 @@ function handleReturnToBottom() {
   emit('finish-editing');
 }
 
+// 设置期间侧栏和阅读偏好都能改变换行。按可见段落恢复，避免只记绝对 scrollTop。
+const settingsVisible = inject(settingsVisibleKey, null);
+let restoreReading: (() => void) | undefined;
+if (settingsVisible) {
+  watch(settingsVisible, (open) => {
+    const el = scrollContainer.value;
+    restoreReading?.();
+    restoreReading = undefined;
+    if (!el || !open || locating.value) return;
+    if (follow || (!awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1)) {
+      restoreReading = () => {
+        el.scrollTop = bottomOf(el);
+      };
+      return;
+    }
+    const top = el.getBoundingClientRect().top;
+    const blocks = el.querySelectorAll<HTMLElement>(
+      '[data-testid="question-bubble"], .curio-prose > *',
+    );
+    for (const block of blocks) {
+      const bounds = block.getBoundingClientRect();
+      if (bounds.bottom <= top) continue;
+      const offset = bounds.top - top;
+      restoreReading = () => {
+        if (!el.contains(block)) return;
+        const shift = block.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+        if (Math.abs(shift) > 1) el.scrollTop += shift;
+      };
+      break;
+    }
+  });
+}
+
 // 将输入区的真实高度留在内容尾部。先用原留白判断是否在底部，
 // 只有调整留白这一帧保持贴底，不改变用户手动暂停的跟随状态。
 function syncLayout() {
@@ -147,6 +181,7 @@ function syncLayout() {
     content.style.paddingBottom = padding;
     if (pinned) el.scrollTop = bottomOf(el);
   }
+  restoreReading?.();
   syncPosition();
 }
 
@@ -213,6 +248,7 @@ watch(
   () => props.branch.id,
   (branchId) => {
     submitting.value = false;
+    restoreReading = undefined;
     follow = null;
     if (locating.value) return;
     void nextTick(() => {

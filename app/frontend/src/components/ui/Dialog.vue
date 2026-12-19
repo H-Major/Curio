@@ -32,8 +32,31 @@ function requestClose() {
 }
 
 const layer = ref<HTMLElement>();
+// 传送到 body 的二次确认框接管下层的焦点，关闭后还给原控件。
+watch(
+  layer,
+  (current, _, cleanup) => {
+    if (!current) return;
+    const layers = [
+      ...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
+    ];
+    const previous = layers[layers.indexOf(current) - 1];
+    if (!previous || previous.contains(current)) return;
+    const trigger = document.activeElement;
+    previous.inert = true;
+    current.focus({ preventScroll: true });
+    cleanup(() => {
+      previous.inert = false;
+      if (trigger instanceof HTMLElement && previous.contains(trigger)) {
+        trigger.focus({ preventScroll: true });
+      }
+    });
+  },
+  { flush: 'post' },
+);
+
 function handleKeydown(event: KeyboardEvent) {
-  if (!props.open || event.defaultPrevented) return;
+  if (!props.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const layers = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
   if (layers[layers.length - 1] !== layer.value) return;
   if (event.key === 'Escape') {
@@ -71,6 +94,7 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       ref="layer"
+      tabindex="-1"
       class="fixed inset-0 z-[80] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"

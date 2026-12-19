@@ -10,9 +10,10 @@ import {
 } from '@/stores';
 import { adjacent } from '@/engine/catalog';
 import { pushToast } from '@/lib/toast';
+import { useSettingsNavigation } from './useSettingsNavigation';
 import type { ChildSession } from './useChildDrafts';
 
-export function useWorkspace(closePanorama: () => void, showArchive: () => void) {
+export function useWorkspace(closePanorama: () => void) {
   const router = useRouter(),
     projects = useProjectStore(),
     trees = useTreeStore(),
@@ -20,6 +21,8 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
   const runs = useRunStore(),
     usage = useUsageStore(),
     settings = useSettingsStore();
+  const settingsPage = useSettingsNavigation(router);
+  let pendingArchive = false;
   const confirmed = shallowRef<RouteLocationNormalizedLoaded>();
   // 草稿完成时先从编辑队列释放。保留当前面板，直到目标路由确认，避免中途闪回父节点。
   const confirmedChild = shallowRef<ChildSession | null>(null);
@@ -74,7 +77,8 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
   async function sync(navigating = false) {
     const seq = ++generation;
     const route = router.currentRoute.value;
-    const stale = () => disposed || seq !== generation || router.currentRoute.value !== route;
+    const stale = () =>
+      disposed || seq !== generation || router.currentRoute.value.fullPath !== route.fullPath;
     const tid = String(route.params.treeId ?? ''),
       bid = String(route.params.branchId ?? '');
     const oldPid = projects.currentId,
@@ -121,7 +125,7 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
           hidden = true;
           if (intent) {
             pushToast(e instanceof Error ? e.message : '链接已失效', { variant: 'warning' });
-            if (code === 'PROJECT_ARCHIVED') showArchive();
+            if (code === 'PROJECT_ARCHIVED') pendingArchive = true;
           }
           detail = undefined;
           pid = oldPid;
@@ -132,7 +136,7 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
         if (route.params.projectId && intent) {
           await projects.refreshArchive();
           if (stale()) return;
-          if (projects.archived.some((p) => p.id === pid)) showArchive();
+          if (projects.archived.some((p) => p.id === pid)) pendingArchive = true;
           pushToast('项目已归档或删除，已返回可用项目', { variant: 'warning' });
         }
         const recent = projects.last();
@@ -253,8 +257,12 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
       }
       syncedInvalidation = invalidation;
       if (intent) confirmedChild.value = branches.childSession;
-      confirmed.value = route;
+      confirmed.value = router.currentRoute.value;
       failure.value = '';
+      if (pendingArchive) {
+        pendingArchive = false;
+        void settingsPage.open('archive');
+      }
     } catch (e) {
       if (stale()) return;
       const message = e instanceof Error ? e.message : '加载项目失败';
@@ -275,7 +283,11 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
     if (document.visibilityState === 'visible') schedule();
   }
   watch(() => projects.invalidation, schedule);
-  watch(router.currentRoute, () => {
+  watch(router.currentRoute, (to, from) => {
+    if (settingsPage.handleRoute(to, from)) {
+      if (confirmed.value?.fullPath === to.fullPath) confirmed.value = to;
+      return;
+    }
     if (ready) void sync(true);
   });
   async function start() {
@@ -302,5 +314,11 @@ export function useWorkspace(closePanorama: () => void, showArchive: () => void)
     projects.dispose();
     runs.disposeWs();
   });
-  return { confirmed, confirmedChild, failure, retry: () => (ready ? sync(true) : start()) };
+  return {
+    confirmed,
+    confirmedChild,
+    settingsPage,
+    failure,
+    retry: () => (ready ? sync(true) : start()),
+  };
 }

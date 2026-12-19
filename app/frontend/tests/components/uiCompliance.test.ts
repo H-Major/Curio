@@ -1246,11 +1246,11 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(aside1.attributes('style')).toContain('width: 260px');
 
     // 向左拖拽到小于最小宽度时，夹紧至 240px
-    await wrapper1.get('[data-testid="sidebar-resizer"]').trigger('mousedown');
-    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 }));
+    await wrapper1.get('[data-testid="sidebar-resizer"]').trigger('pointerdown', { button: 0 });
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 100 }));
     await flushPromises();
     expect(aside1.attributes('style')).toContain('width: 240px');
-    window.dispatchEvent(new MouseEvent('mouseup'));
+    window.dispatchEvent(new MouseEvent('pointerup'));
     expect(localStorage.getItem('curiotree.sidebar.width')).toBe('240');
     wrapper1.unmount();
 

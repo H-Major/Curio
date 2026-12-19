@@ -1,21 +1,18 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { clamp } from '@/lib/utils';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import SidebarResizer from './SidebarResizer.vue';
 import { useSidebarPreview } from '@/composables/useSidebarPreview';
 import BrandBadge from './BrandBadge.vue';
 
-const MOBILE_BREAKPOINT = 960;
-const MIN_WIDTH = 240;
-const MAX_WIDTH = 420;
-const DEFAULT_WIDTH = 260;
-const STORAGE_WIDTH_KEY = 'curiotree.sidebar.width';
 const STORAGE_COLLAPSED_KEY = 'curiotree.sidebar.collapsed';
 
 const props = withDefaults(
   defineProps<{
     mobileDrawerOpen?: boolean;
+    settingsOpen?: boolean;
   }>(),
   {
     mobileDrawerOpen: false,
@@ -26,34 +23,21 @@ const emit = defineEmits<{
   'update:mobileDrawerOpen': [value: boolean];
 }>();
 
-function loadInitialWidth(): number {
-  if (typeof localStorage === 'undefined') return DEFAULT_WIDTH;
-  const stored = localStorage.getItem(STORAGE_WIDTH_KEY);
-  if (stored === null || stored.trim() === '') return DEFAULT_WIDTH;
-  const raw = Number(stored);
-  return Number.isFinite(raw) ? clamp(raw, MIN_WIDTH, MAX_WIDTH) : DEFAULT_WIDTH;
-}
-
 function loadInitialCollapsed(): boolean {
   if (typeof localStorage === 'undefined') return false;
   return localStorage.getItem(STORAGE_COLLAPSED_KEY) === 'true';
 }
 
-const sidebarWidth = ref(loadInitialWidth());
+const { sidebarWidth, isMobile } = useSidebarLayout();
 const isCollapsed = ref(loadInitialCollapsed());
-const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT : false);
-const isResizing = ref(false);
 const { phase, visible, exitDuration, onPreviewClick } = useSidebarPreview(
-  () => !isMobile.value && isCollapsed.value,
+  () => !props.settingsOpen && !isMobile.value && isCollapsed.value,
   expandSidebar,
 );
 
-function updateViewport() {
-  isMobile.value = window.innerWidth < MOBILE_BREAKPOINT;
-  if (!isMobile.value && props.mobileDrawerOpen) {
-    emit('update:mobileDrawerOpen', false);
-  }
-}
+watch(isMobile, (mobile) => {
+  if (!mobile && props.mobileDrawerOpen) emit('update:mobileDrawerOpen', false);
+});
 
 function toggleDesktopSidebar() {
   isCollapsed.value = !isCollapsed.value;
@@ -73,27 +57,6 @@ function closeMobileDrawer() {
   emit('update:mobileDrawerOpen', false);
 }
 
-function startResize(event: MouseEvent) {
-  if (isMobile.value || isCollapsed.value) return;
-  event.preventDefault();
-  isResizing.value = true;
-  document.body.style.cursor = 'col-resize';
-  document.body.style.userSelect = 'none';
-}
-
-function onMouseMove(event: MouseEvent) {
-  if (!isResizing.value) return;
-  sidebarWidth.value = clamp(event.clientX, MIN_WIDTH, MAX_WIDTH);
-}
-
-function stopResize() {
-  if (!isResizing.value) return;
-  isResizing.value = false;
-  document.body.style.cursor = '';
-  document.body.style.userSelect = '';
-  localStorage.setItem(STORAGE_WIDTH_KEY, String(sidebarWidth.value));
-}
-
 function handleKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]'))
     return;
@@ -102,20 +65,8 @@ function handleKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => {
-  updateViewport();
-  window.addEventListener('resize', updateViewport);
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', stopResize);
-  window.addEventListener('keydown', handleKeydown);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', updateViewport);
-  window.removeEventListener('mousemove', onMouseMove);
-  window.removeEventListener('mouseup', stopResize);
-  window.removeEventListener('keydown', handleKeydown);
-});
+onMounted(() => window.addEventListener('keydown', handleKeydown));
+onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown));
 
 defineExpose({
   isMobile,
@@ -127,7 +78,10 @@ defineExpose({
 </script>
 
 <template>
-  <div class="flex h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+  <div
+    :inert="settingsOpen"
+    class="flex h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+  >
     <!-- 桌面左侧栏 (>= 960px) -->
     <!-- 滑入时整个目标区域均可接住鼠标，滑回时只保留仍可见的部分。 -->
     <div
@@ -185,18 +139,7 @@ defineExpose({
             <slot name="sidebar" :close-mobile="closeMobileDrawer" />
           </div>
 
-          <div
-            v-if="!isCollapsed"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="调整侧栏宽度"
-            data-testid="sidebar-resizer"
-            class="group absolute top-0 right-0 z-20 h-full w-1.5 cursor-col-resize transition-colors"
-            :class="
-              isResizing ? 'bg-[var(--accent-primary)]/40' : 'hover:bg-[var(--accent-primary)]/25'
-            "
-            @mousedown="startResize"
-          />
+          <SidebarResizer v-if="!isCollapsed && !settingsOpen" />
         </template>
       </aside>
     </div>
