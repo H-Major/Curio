@@ -80,6 +80,11 @@ export interface LoginStatus {
   code?: string | null;
 }
 
+export interface PublicDomainUpdate {
+  previous: string[];
+  domains: string[];
+}
+
 export interface CurioApiClient {
   versions(harness: Program, command: VersionCommand): Promise<VersionSnapshot>;
   dsh(command:DshCommand):Promise<DshState>;
@@ -136,6 +141,7 @@ export interface CurioApiClient {
   getRun(runId: string): Promise<RunSnapshot>;
   replyApproval(approvalId: string, req: ApprovalReplyRequest): Promise<ApprovalReplyResponse>;
 
+  publicDomains(update?: PublicDomainUpdate): Promise<{ domains: string[] }>;
   getSettings(): Promise<GlobalSettings>;
   patchSettings(req: PatchGlobalSettingsRequest): Promise<GlobalSettings>;
   getCapabilities(): Promise<CapabilitiesResponse>;
@@ -440,6 +446,11 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() =>
       this.http.post(`/approvals/${encodeURIComponent(approvalId)}/reply`, req),
     );
+  }
+
+  publicDomains(update?: PublicDomainUpdate): Promise<{ domains: string[] }> {
+    const path = '/settings/public-domains';
+    return this.request(() => (update ? this.http.put(path, update) : this.http.get(path)));
   }
 
   getSettings(): Promise<GlobalSettings> {

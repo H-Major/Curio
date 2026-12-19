@@ -1488,6 +1488,7 @@ export class MockCurioServer {
   private createApiClient(): CurioApiClient {
     const results = new Map<string, { hash: string; value: CatalogResult }>();
     const codex = codexMock();
+    let publicDomains: string[] = [];
     const versions = versionsMock(codex, async (cmd) => mockOpenCode(this.state, cmd));
     return {
       setLibrary: () => {},
@@ -2679,6 +2680,19 @@ export class MockCurioServer {
         };
       },
 
+      publicDomains: async (update) => {
+        if (update) {
+          if (JSON.stringify(update.previous) !== JSON.stringify(publicDomains)) {
+            throw new ApiError(409, {
+              code: 'PUBLIC_DOMAINS_CHANGED',
+              message: DEFAULT_ERROR_MESSAGES.PUBLIC_DOMAINS_CHANGED,
+              retryable: false,
+            });
+          }
+          publicDomains = [...update.domains];
+        }
+        return { domains: [...publicDomains] };
+      },
       getSettings: async (): Promise<GlobalSettings> => {
         return structuredClone(this.state.settings);
       },

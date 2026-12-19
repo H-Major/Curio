@@ -6,6 +6,8 @@ import type { OpenCodeSource } from './opencode';
 
 export type ApiErrorCode =
   | 'LIBRARY_CHANGED'
+  | 'PUBLIC_DOMAINS_CHANGED'
+  | 'PUBLIC_DOMAINS_SAVE_FAILED'
   | 'VALIDATION_ERROR'
   | 'CATALOG_CONFLICT'
   | 'IMPACT_CHANGED'

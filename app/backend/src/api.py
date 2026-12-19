@@ -70,6 +70,7 @@ from maintenance import (
 from opencode import routes as opencode_routes
 from opencode.provider import OpenCodeAcpProvider
 from providers import FakeAgentProvider
+from public_domains import PublicDomains, UpdatePublicDomains
 from reader_broker import ReaderBroker
 from sandbox import routes as sandbox_routes
 from sandbox.policy import Sandbox
@@ -155,7 +156,9 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     lan_access_enabled = True
     current_auth_mode = "app"
     host_probe_cache: tuple[tuple[int, int, int] | None, str, str, bool] | None = None
-    remote_sockets: set[asyncio.Queue] = set()
+    domains_path = cfg.data / "public-domains.json"
+    public = PublicDomains.load(domains_path)
+    remote_sockets: dict[asyncio.Queue, str] = {}
     cookie = session_cookie or secrets.token_urlsafe(32)
     backups = Backups(cfg, store)
 
@@ -406,18 +409,18 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
 
     def is_remote_request(req) -> bool:
         return (
-            req.headers.get("x-curio-remote", "0") != "0"
+            req.headers.get("host") not in hosts
+            or req.headers.get("x-curio-remote", "0") != "0"
             or req.headers.get("origin") not in (None, *local_origins)
             or not req.client
             or req.client.host
             not in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "testclient")
         )
 
-    def allowed_origins() -> set[str]:
-        return origins if lan_access_enabled else local_origins
-
-    def close_remote_sockets() -> None:
-        for q in list(remote_sockets):
+    def close_remote_sockets(removed: set[str] | None = None) -> None:
+        for q, host in list(remote_sockets.items()):
+            if removed is not None and host not in removed:
+                continue
             while not q.empty():
                 q.get_nowait()
             with suppress(asyncio.QueueFull):
@@ -428,13 +431,20 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             request
         )
 
-    def local(req):
+    def allowed_request(req):
         if not lan_access_enabled and is_remote_request(req):
             return False
-        return (
-            req.headers.get("host") in hosts
-            and req.headers.get("origin") in (None, *allowed_origins())
-            and req.headers.get("sec-fetch-site") in (None, "same-origin", "none")
+        if req.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
+            return False
+        host = req.headers.get("host")
+        origin = req.headers.get("origin")
+        if host in hosts:
+            return origin is None or origin in origins
+        # A loopback tunnel must never grant local privileges, even on GETs
+        # without Origin. Bind writes and socket upgrades to this exact host.
+        return host in public.domains and (
+            origin == f"https://{host}"
+            or (origin is None and req.scope.get("method") in ("GET", "HEAD"))
         )
 
     def authenticated(req):
@@ -463,7 +473,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
                 "/openapi.json",
             )
         )
-        if not local(req) or not (bootstrap or authenticated(req)):
+        if not allowed_request(req) or not (bootstrap or authenticated(req)):
             return failure("PERMISSION_DENIED", 403)
         if jobs.stopping:
             return failure("BRANCH_BUSY", 409)
@@ -488,7 +498,13 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             access_check.reset(token)
             remote_request.reset(origin_token)
         if bootstrap:
-            response.set_cookie("curio", cookie, httponly=True, samesite="strict")
+            response.set_cookie(
+                "curio",
+                cookie,
+                httponly=True,
+                samesite="strict",
+                secure=req.headers.get("host") in public.domains,
+            )
         if _is_attachment_content_path(req.url.path) and response.status_code == 200:
             # Preserve attachment-specific sandbox CSP & private no-store headers;
             # do not set X-Frame-Options: DENY so same-origin sandboxed PDF iframe works.
@@ -965,6 +981,25 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             },
         )
 
+    @router.get("/settings/public-domains")
+    async def get_public_domains(request: Request) -> PublicDomains:
+        require(local_management(request), "PERMISSION_DENIED", 403)
+        return public
+
+    @router.put("/settings/public-domains")
+    async def set_public_domains(
+        body: UpdatePublicDomains, request: Request
+    ) -> PublicDomains:
+        nonlocal public
+        require(local_management(request), "PERMISSION_DENIED", 403)
+        require(body.previous == public.domains, "PUBLIC_DOMAINS_CHANGED")
+        updated = PublicDomains(domains=body.domains)
+        updated.save(domains_path)
+        removed = set(public.domains).difference(updated.domains)
+        public = updated
+        close_remote_sockets(removed)
+        return public
+
     @router.get("/settings", response_model=c.GlobalSettings)
     async def settings():
         return await db.read(preferences)
@@ -1368,21 +1403,22 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
     @router.websocket("/ws")
     async def socket(ws: WebSocket):
         if (
-            not local(ws)
-            or ws.headers.get("origin") not in allowed_origins()
+            not allowed_request(ws)
+            or not ws.headers.get("origin")
             or not authenticated(ws)
         ):
             await ws.close(code=1008)
             return
-        is_remote_ws = (
-            is_remote_request(ws) or ws.headers.get("origin") not in local_origins
-        )
+        is_remote_ws = is_remote_request(ws)
         await ws.accept()
+        if not allowed_request(ws):
+            await ws.close(code=1008)
+            return
         q = asyncio.Queue(512)
         ids = set()
         jobs.listeners[q] = ids
         if is_remote_ws:
-            remote_sockets.add(q)
+            remote_sockets[q] = ws.headers["host"]
 
         async def sender():
             while event := await q.get():
@@ -1432,7 +1468,7 @@ def build(cfg=None, provider=None, *, adapters=(), session_cookie: str | None = 
             with suppress(RuntimeError):
                 await ws.close(code=1008)
         finally:
-            remote_sockets.discard(q)
+            remote_sockets.pop(q, None)
             jobs.listeners.pop(q, None)
             jobs.disconnect()
             for task in tasks:

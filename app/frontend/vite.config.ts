@@ -2,6 +2,7 @@ import type { ClientRequest, IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
+import { publicDomains, publicHosts } from './vitePublicDomains';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -18,9 +19,11 @@ const backendPort = parsePort(process.env.CURIOTREE_PORT, 8000);
 const frontendPort = parsePort(process.env.CURIOTREE_FRONTEND_PORT, 5173);
 
 function attachRemoteHeader(outgoing: ClientRequest, incoming: IncomingMessage) {
-  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
-    incoming.socket.remoteAddress ?? '',
-  );
+  const domain = publicHosts.get(incoming);
+  if (domain) outgoing.setHeader('Host', domain);
+  const local =
+    !domain &&
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(incoming.socket.remoteAddress ?? '');
   outgoing.setHeader('X-Curio-Remote', local ? '0' : '1');
 }
 
@@ -61,6 +64,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
   plugins: [
+    publicDomains(),
     vue(),
     tailwindcss(),
     {
@@ -78,12 +82,17 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: frontendPort,
+    // Keep Vite 6's defaults when adding the host-only settings file.
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/public-domains.json'] },
     proxy: {
       '/api/v1/ws': {
         target: `ws://127.0.0.1:${backendPort}`,
         ws: true,
+        // Node still calls other upgrade listeners after the host guard rejects a socket.
+        bypass: (req) => (req.socket.destroyed ? false : undefined),
         changeOrigin: true,
         configure(proxy) {
+          proxy.on('proxyReq', attachRemoteHeader);
           proxy.on('proxyReqWs', attachRemoteHeader);
         },
       },

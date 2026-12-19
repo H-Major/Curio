@@ -2,6 +2,8 @@ import type { ApiErrorCode, ApiErrorPayload } from '@/types/api';
 
 export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   LIBRARY_CHANGED: '数据库已切换，请刷新页面',
+  PUBLIC_DOMAINS_CHANGED: '域名列表已更新，请重新读取后再操作',
+  PUBLIC_DOMAINS_SAVE_FAILED: '无法保存公网域名，已保留原配置',
   VALIDATION_ERROR: '请检查名称、项目和请求条件',
   CATALOG_CONFLICT: '项目列表已更新，请刷新后重试',
   IMPACT_CHANGED: '影响范围已变化，请重新确认',

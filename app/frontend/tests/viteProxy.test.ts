@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Agent, createServer, request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
@@ -8,12 +11,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 describe('Vite API proxy', () => {
   const host = '127.0.0.1';
+  const data = mkdtempSync(join(tmpdir(), 'curio-vite-'));
+  const file = join(data, 'public-domains.json');
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
   const backend = createServer((req, res) => {
     res.setHeader('Connection', 'close, X-Upstream-Only');
     res.setHeader('Keep-Alive', 'timeout=1');
     res.setHeader('X-Upstream-Only', 'drop');
     res.setHeader('Set-Cookie', ['session=test; HttpOnly', 'theme=light']);
+    res.setHeader('X-Host', req.headers.host!);
     res.setHeader('X-Remote', req.headers['x-curio-remote'] ?? 'missing');
     if (req.url === '/api/truncated') {
       res.setHeader('Content-Length', 100);
@@ -28,6 +34,7 @@ describe('Vite API proxy', () => {
   let port: number;
 
   beforeAll(async () => {
+    vi.stubEnv('CURIOTREE_DATA', data);
     backend.listen(0, host);
     await once(backend, 'listening');
     vi.stubEnv('CURIOTREE_PORT', String((backend.address() as AddressInfo).port));
@@ -45,6 +52,7 @@ describe('Vite API proxy', () => {
     agent.destroy();
     await vite?.close();
     backend.close();
+    rmSync(data, { recursive: true, force: true });
     vi.unstubAllEnvs();
   });
 
@@ -74,6 +82,72 @@ describe('Vite API proxy', () => {
     expect(second.reused).toBe(true);
     expect(second.socket).toBe(first.socket);
     expect(second.headers.connection).toBe('keep-alive');
+  });
+
+  it('applies exact public hosts live, including revocation after a Vite cache hit', async () => {
+    const name = 'chat.example.org';
+    async function probe(domain: string, path = '/api/check', extra = {}) {
+      const req = request({
+        host,
+        port,
+        path,
+        agent,
+        headers: { Host: domain, 'X-Curio-Remote': '0', ...extra },
+      });
+      req.end();
+      const [res] = (await once(req, 'response')) as [IncomingMessage];
+      await text(res);
+      return res;
+    }
+    expect((await probe(name)).statusCode).toBe(403);
+    writeFileSync(file, JSON.stringify({ domains: [name] }));
+    const res = await probe(name);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-host']).toBe(name);
+    expect(res.headers['x-remote']).toBe('1');
+    expect(vite.config.server.allowedHosts).toEqual([name]);
+    expect((await probe(name.toUpperCase() + ':443', '/favicon.svg')).statusCode).toBe(200);
+    for (const bad of ['sub.' + name, name + '.evil.test', name + ':8080']) {
+      expect((await probe(bad)).statusCode).toBe(403);
+    }
+    expect((await probe(name, '/', { 'X-Forwarded-Proto': 'http' })).statusCode).toBe(403);
+    expect((await probe('localhost', '/', { 'CF-Connecting-IP': '192.0.2.1' })).statusCode).toBe(
+      403,
+    );
+    writeFileSync(file, JSON.stringify({ domains: ['other.example.org'] }));
+    expect((await probe(name)).statusCode).toBe(403);
+    expect((await probe(name, '/favicon.svg')).statusCode).toBe(403);
+    expect((await probe('other.example.org')).statusCode).toBe(200);
+    for (const invalid of ['{', '{"domains":[".example.org"]}', '{"domains":true}']) {
+      writeFileSync(file, invalid);
+      expect((await probe('other.example.org')).statusCode).toBe(403);
+    }
+    expect((await probe('localhost:5173')).statusCode).toBe(200);
+    expect((await probe('192.168.1.10:5173')).statusCode).toBe(200);
+  });
+
+  it('checks upgrade hosts before forwarding the public host and remote flag', async () => {
+    const name = 'chat.example.org';
+    const upgrades: unknown[] = [];
+    backend.on('upgrade', (req, socket) => {
+      upgrades.push([req.headers.host, req.headers['x-curio-remote']]);
+      socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
+    });
+    async function upgrade() {
+      const req = request({
+        host,
+        port,
+        path: '/api/v1/ws',
+        headers: { Host: name, Connection: 'Upgrade', Upgrade: 'websocket', 'X-Curio-Remote': '0' },
+      });
+      req.end();
+      return once(req, 'response');
+    }
+    writeFileSync(file, JSON.stringify({ domains: [name] }));
+    await upgrade();
+    writeFileSync(file, JSON.stringify({ domains: [] }));
+    await expect(upgrade()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    expect(upgrades).toEqual([[name, '1']]);
   });
 
   it('honors an explicit client close', async () => {

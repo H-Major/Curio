@@ -33,6 +33,12 @@ VITE_USE_MOCK=false pnpm dev
 
 根目录一键启动器会自动探测可用前后端端口并注入环境变量（默认 `8000` / `5173`，被占用时自动顺延），使用浏览器当前地址建立同源 HTTP 和 WebSocket 连接。局域网设备可打开启动时打印的 Network 地址。单独运行 `pnpm dev` 使用 Vite 的本机监听配置。
 
+### 公网域名
+
+一键启动与 `pnpm dev` 使用[同一个插件](vitePublicDomains.ts)。公网请求在 Vite 缓存和 WebSocket 升级之前匹配[精确名单](https://vite.dev/config/server-options.html#server-allowedhosts)。只在有公网热更新连接时监听名单变更。转发时保留公网 Host，回环隧道也设为远端。启用真实后端并保持 `VITE_API_BASE_URL` 为空，浏览器自动使用同源 API 和 WSS。手动指定 `CURIOTREE_DATA` 时前后端应使用同一绝对路径，放在 Web 根目录外。Mock 模式仅在内存中演示编辑，不修改主机配置。
+
+本机入口见[公网域名面板](src/components/modals/PublicDomainSettings.vue)。回归使用 `pnpm test tests/components/publicDomains.test.ts tests/viteProxy.test.ts`。
+
 ### 端口映射与连接复用
 
 UU 等工具只需转发前端端口，保持两端端口相同。[启动器](dev-server.mjs)和 `pnpm dev` 共用 [Vite 配置](vite.config.ts)。普通 `/api` 响应按 [RFC 9110 §7.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.1) 去掉上游逐跳头和 `Connection` 点名的字段，再流式转发。Node 按客户端请求决定能否复用连接，开发服务器的 [HTTP 空闲超时](https://nodejs.org/api/http.html#serverkeepalivetimeout)设为 60 秒。`/api/v1/ws` 独立处理协议升级。原有会话 Cookie、Origin 和来源检查保持不变。

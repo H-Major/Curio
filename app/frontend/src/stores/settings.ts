@@ -9,6 +9,7 @@ import type { OpenCodeCommand } from '@/types/opencode';
 import type { SandboxCommand } from '@/types/sandbox';
 import { ApiError } from '@/api/errors';
 import { useUsageStore } from './usage';
+import type { PublicDomainUpdate } from '@/api/http';
 import { getApiClient } from '@/api/transport';
 import {
   ACCENT_PRESETS,
@@ -74,6 +75,10 @@ export function manageCodex(command: CodexCommand) {
 // Version actions are bound to this machine and never persisted in Pinia.
 export function manageVersions(harness: Program, command: VersionCommand) {
   return getApiClient().versions(harness, command);
+}
+
+export function managePublicDomains(update?: PublicDomainUpdate) {
+  return getApiClient().publicDomains(update);
 }
 
 export function manageSandbox(command: SandboxCommand) {

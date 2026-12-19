@@ -9,6 +9,7 @@ opencode-home/
 antigravity-home/
 .gemini/
 sandbox.json
+public-domains.json
 sandbox-cache/
 sandbox-components/
 /app/backend/components/macos/

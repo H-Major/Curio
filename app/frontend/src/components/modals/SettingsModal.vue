@@ -9,6 +9,7 @@ import {
   Copy,
   Cpu,
   Database,
+  Globe,
   Keyboard,
   Monitor,
   Moon,
@@ -72,11 +73,13 @@ const navItems = [
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
   { id: 'security', label: '安全', icon: ShieldCheck },
   { id: 'network', label: '局域网访问', icon: Wifi },
+  { id: 'domains', label: '公网域名', icon: Globe },
   { id: 'archive', label: '已归档内容', icon: ArchiveRestore },
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
 const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
+const PublicDomainSettings = defineAsyncComponent(() => import('./PublicDomainSettings.vue'));
 const SecuritySettings = defineAsyncComponent(() => import('./SecuritySettings.vue'));
 const DshSettings=defineAsyncComponent(()=>import('./dsh/DshSettings.vue'));
 const AntigravitySettings = defineAsyncComponent(() => import('./antigravity/AntigravitySettings.vue'));
@@ -889,7 +892,7 @@ async function handleConfirmRestore() {
 
         <!-- 局域网访问 -->
         <section v-if="activeTab === 'network'" class="space-y-4">
-          <SettingRow label="开放局域网访问" description="开启后，同一局域网设备可通过下方地址访问当前工作区；关闭后立即拦截新的局域网接口请求并断开已连接的局域网实时同步（仅限本机浏览器修改）。">
+          <SettingRow label="开放局域网访问" description="同时控制局域网和已配置的公网域名。关闭后立即拦截远端数据请求并断开远端实时连接。仅本机可修改。">
             <Switch
               data-testid="lan-access-switch"
               :model-value="settingsStore.globalSettings.lan_access_enabled"
@@ -928,7 +931,7 @@ async function handleConfirmRestore() {
               v-if="lanUrls.length === 0"
               class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] px-3.5 py-4 text-center text-xs text-[var(--text-muted)]"
             >
-              未检测到非回环 IPv4 局域网地址，当前仅本机可访问。
+              未检测到可用的 IPv4 局域网地址。
             </p>
             <div v-else class="space-y-2">
               <div
@@ -945,6 +948,13 @@ async function handleConfirmRestore() {
             </div>
           </div>
         </section>
+
+        <template v-else-if="open && activeTab === 'domains'">
+          <PublicDomainSettings v-if="isLocalClient" />
+          <p v-else class="text-sm text-[var(--text-secondary)]">
+            请在运行 CurioTree 的电脑上通过本机地址管理公网域名。
+          </p>
+        </template>
 
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
           <p class="text-xs text-[var(--text-secondary)]">
