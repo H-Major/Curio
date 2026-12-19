@@ -275,7 +275,7 @@
 }
 
 /* ==========================================================================
-   Markdown 排版与语法配色主题（默认 浮世清川 + Codex 彩韵 + 极简纸感 + 晴岚青蓝）
+   Markdown 排版与语法配色主题（默认 极简纸感 + 浮世清川 + Codex 彩韵 + 晴岚青蓝）
    ========================================================================== */
 
 :root[data-markdown-theme='codex'],
@@ -336,6 +336,7 @@
   --md-hr-color: rgba(142, 174, 201, 0.18);
 }
 
+:root,
 :root[data-markdown-theme='paper'],
 [data-markdown-theme-swatch='paper'] {
   --md-heading-1: var(--text-primary);
@@ -365,6 +366,7 @@
   --md-hr-color: var(--border-default);
 }
 
+:root.dark,
 :root.dark[data-markdown-theme='paper'],
 :root.dark [data-markdown-theme-swatch='paper'] {
   --md-heading-1: var(--text-primary);
@@ -452,7 +454,6 @@
   --md-hr-color: rgba(133, 184, 173, 0.18);
 }
 
-:root,
 :root[data-markdown-theme='kanagawa'],
 [data-markdown-theme-swatch='kanagawa'] {
   --md-heading-1: #4d699b;
@@ -482,7 +483,6 @@
   --md-hr-color: rgba(154, 116, 70, 0.2);
 }
 
-:root.dark,
 :root.dark[data-markdown-theme='kanagawa'],
 :root.dark [data-markdown-theme-swatch='kanagawa'] {
   --md-heading-1: #7e9cd8;

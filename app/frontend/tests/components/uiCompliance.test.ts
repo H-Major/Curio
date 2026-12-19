@@ -840,7 +840,7 @@ describe('accent theme color customization', () => {
     });
 
     const forestBtn = wrapper.get('[data-testid="accent-preset-forest"]');
-    // 设置中的默认选项均排在首位：主题模式（深色）、主题色（静谧蓝）、Markdown 主题（浮世清川）
+    // 设置中的默认选项均排在首位，主题模式为深色，主题色为静谧蓝。
     expect(
       wrapper.findAll('[data-testid^="theme-mode-"]').map((el) => el.attributes('data-testid')),
     ).toEqual(['theme-mode-dark', 'theme-mode-light', 'theme-mode-system']);
@@ -879,22 +879,23 @@ describe('accent theme color customization', () => {
   it('persists markdown theme preset, displays full palette swatches without muted descriptions, and allows switching in SettingsModal', async () => {
     document.documentElement.removeAttribute('data-markdown-theme');
     const store = useSettingsStore();
-    expect(store.localPrefs.markdownTheme).toBe('kanagawa');
+    expect(store.localPrefs.markdownTheme).toBe('paper');
 
     const wrapper = mount(SettingsModal, {
       props: { open: true },
       global: { stubs: { Teleport: true } },
     });
 
-    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('浮世清川');
+    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('极简纸感');
+    expect(wrapper.get('[data-testid="markdown-theme-paper"]').attributes('aria-pressed')).toBe('true');
     expect(
       wrapper
         .findAll('[data-testid^="markdown-theme-"]:not([data-testid^="markdown-theme-palette-"])')
         .map((el) => el.attributes('data-testid')),
     ).toEqual([
+      'markdown-theme-paper',
       'markdown-theme-kanagawa',
       'markdown-theme-codex',
-      'markdown-theme-paper',
       'markdown-theme-ocean',
     ]);
     // Markdown 主题卡片不展示浅色解说文案，并完整展示全部 9 个配色点
@@ -914,10 +915,16 @@ describe('accent theme color customization', () => {
     expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('ocean');
 
     store.resetLocalPreferences();
-    expect(store.localPrefs.markdownTheme).toBe('kanagawa');
-    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('kanagawa');
+    expect(store.localPrefs.markdownTheme).toBe('paper');
+    expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('paper');
 
     wrapper.unmount();
+  });
+
+  it('刷新后保留已保存的浮世清川主题', () => {
+    useSettingsStore().setMarkdownTheme('kanagawa');
+    setActivePinia(createPinia());
+    expect(useSettingsStore().localPrefs.markdownTheme).toBe('kanagawa');
   });
 
   it('SettingsModal model tab switches response_verbosity presets and persists global setting', async () => {

@@ -131,6 +131,9 @@ describe('markdown rendering engine & single-block fallback', () => {
       return `<pre><code>${code}</code></pre>`;
     });
 
+    await renderMarkdownAsync('```ts\nconst a = 1;\n```', { theme: 'dark', codeHighlighter: spy });
+    expect(spy).toHaveBeenCalledWith('const a = 1;', 'ts', 'dark', 'paper');
+
     await renderMarkdownAsync('```ts\nconst a = 1;\n```', {
       theme: 'dark',
       markdownTheme: 'ocean',

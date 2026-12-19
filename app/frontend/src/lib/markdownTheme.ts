@@ -10,9 +10,16 @@ export interface MarkdownThemeOption {
 
 export const MARKDOWN_THEMES: readonly MarkdownThemeOption[] = [
   {
+    id: 'paper',
+    label: '极简纸感',
+    description: '素雅墨纸色调，还原纯粹静读质感（默认）',
+    shikiLightTheme: 'github-light',
+    shikiDarkTheme: 'github-dark',
+  },
+  {
     id: 'kanagawa',
     label: '浮世清川',
-    description: 'Kanagawa 浮世绘暖纸色调，靛蓝、青瓷、抹茶与浅赭温润平衡（默认）',
+    description: 'Kanagawa 浮世绘暖纸色调，靛蓝、青瓷、抹茶与浅赭温润平衡',
     shikiLightTheme: 'kanagawa-lotus',
     shikiDarkTheme: 'kanagawa-wave',
   },
@@ -24,13 +31,6 @@ export const MARKDOWN_THEMES: readonly MarkdownThemeOption[] = [
     shikiDarkTheme: 'github-dark-dimmed',
   },
   {
-    id: 'paper',
-    label: '极简纸感',
-    description: '素雅墨纸色调，还原纯粹静读质感',
-    shikiLightTheme: 'github-light',
-    shikiDarkTheme: 'github-dark',
-  },
-  {
     id: 'ocean',
     label: '晴岚青蓝',
     description: '温和青灰与松林调，适合长篇推导阅读',
@@ -39,7 +39,7 @@ export const MARKDOWN_THEMES: readonly MarkdownThemeOption[] = [
   },
 ] as const;
 
-export const DEFAULT_MARKDOWN_THEME: MarkdownThemeId = 'kanagawa';
+export const DEFAULT_MARKDOWN_THEME: MarkdownThemeId = MARKDOWN_THEMES[0].id;
 
 const MARKDOWN_THEME_MAP = new Map<MarkdownThemeId, MarkdownThemeOption>(
   MARKDOWN_THEMES.map((item) => [item.id, item]),
