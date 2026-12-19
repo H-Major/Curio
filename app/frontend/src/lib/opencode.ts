@@ -1,12 +1,6 @@
 import type { GlobalSettings, ModelCapability } from '@/types/api';
 import type { OpenCodeConnection, OpenCodeSource } from '@/types/opencode';
 
-export const openCodePages = {
-  connection: '连接',
-  providers: '提供商',
-  models: '模型',
-} as const;
-export type OpenCodePage = keyof typeof openCodePages;
 export const effortPresets = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const effortPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { ArrowRight, Plus } from 'lucide-vue-next';
+import { ArrowDown, Plus } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Switch from '@/components/ui/Switch.vue';
@@ -314,7 +314,7 @@ onBeforeUnmount(reset);
     <div v-if="ready && models" class="flex flex-wrap items-center justify-between gap-2">
       <span>可用模型 {{ models }} 个</span>
       <Button size="sm" variant="subtle" @click="emit('models')"
-        >前往模型 <ArrowRight :size="13"
+        >前往模型 <ArrowDown :size="13"
       /></Button>
     </div>
     <ConfirmDialog

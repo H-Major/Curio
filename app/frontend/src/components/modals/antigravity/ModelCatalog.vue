@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ArrowRight, Check, Search } from 'lucide-vue-next';
+import { ArrowUp, Check, Search } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { billingLabel, sourceNames } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
@@ -145,7 +145,7 @@ async function check(m: ModelCapability) {
     >
       <p>暂无可用模型。请先选择程序并启用连接。</p>
       <Button v-if="local" size="sm" variant="subtle" @click="emit('connect')"
-        >前往连接 <ArrowRight :size="13"
+        >前往连接 <ArrowUp :size="13"
       /></Button>
     </div>
     <template v-else>

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowRight } from 'lucide-vue-next';
+import { ArrowUp } from 'lucide-vue-next';
+import HarnessSection from '@/components/settings/HarnessSection.vue';
 import Button from '@/components/ui/Button.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
 
+defineProps<{ waiting?: boolean }>();
 const emit = defineEmits<{ connection: [] }>();
 const settings = useSettingsStore();
 const models = computed(() =>
@@ -34,17 +36,14 @@ async function changeVisibility(id: string, event: Event) {
 </script>
 
 <template>
-  <section class="space-y-4 text-[var(--text-primary)]" data-testid="codex-model-settings">
-    <h3 class="text-base font-semibold">
-      <span class="font-normal text-[var(--text-muted)]">Codex / </span>模型
-    </h3>
+  <HarnessSection name="models" :waiting="waiting" class="text-[var(--text-primary)]" data-testid="codex-model-settings">
     <div
       v-if="!models.length"
       class="space-y-3 rounded-lg border border-dashed border-[var(--border-default)] px-4 py-10 text-center text-xs"
     >
       <p class="text-[var(--text-secondary)]">暂无模型，请登录 Codex 后重新检测。</p>
       <Button variant="outline" size="sm" @click="emit('connection')">
-        前往连接 <ArrowRight :size="13" />
+        前往连接 <ArrowUp :size="13" />
       </Button>
     </div>
     <template v-else>
@@ -112,5 +111,5 @@ async function changeVisibility(id: string, event: Event) {
         </div>
       </fieldset>
     </template>
-  </section>
+  </HarnessSection>
 </template>

@@ -963,7 +963,7 @@ describe('accent theme color customization', () => {
     }
   });
 
-  it('Codex 默认展开连接和模型，独立折叠，切换页面保留程序与适配器路径草稿', async () => {
+  it('Codex 连接和模型同页可见，折叠总组与切换分类保留路径草稿', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest({ api: mock.api, ws: mock.ws });
     try {
@@ -972,14 +972,13 @@ describe('accent theme color customization', () => {
       const wrapper = mount(SettingsModal, { props: { open: true } });
       const dialog = new DOMWrapper(document.body).get('[role="dialog"][aria-label="设置"]');
       const group = dialog.get('[aria-controls="harness-settings-tabs"]');
-      const child = dialog.get('[aria-controls="codex-settings-tabs"]');
-      const openCode = dialog.get('[aria-controls="opencode-settings-tabs"]');
-      const [connection, models] = dialog.findAll('#codex-settings-tabs button');
+      const tabs = dialog.findAll('#harness-settings-tabs > button');
+      expect(tabs.map((el) => el.text())).toEqual(['Codex', 'OpenCode', 'Antigravity', 'DeepSeek Harness']);
+      expect(dialog.find('#harness-settings-tabs [aria-expanded]').exists()).toBe(false);
+      const child = tabs[0];
       const selected = () => dialog.findAll('nav [aria-current="page"]').map((b) => b.text());
       expect(group.text()).toBe('Harness 设置');
       expect(group.attributes('aria-expanded')).toBe('true');
-      expect(child.attributes('aria-expanded')).toBe('true');
-      expect([connection.text(), models.text()]).toEqual(['连接', '模型']);
       expect(child.isVisible()).toBe(true);
       await group.trigger('click');
       expect(group.attributes('aria-expanded')).toBe('false');
@@ -988,23 +987,19 @@ describe('accent theme color customization', () => {
       expect(group.attributes('aria-expanded')).toBe('true');
       expect(child.text()).toBe('Codex');
       expect(child.isVisible()).toBe(true);
-      await connection.trigger('click');
+      await child.trigger('click');
       await flushPromises();
-      expect(selected()).toEqual(['连接']);
+      expect(selected()).toEqual(['Codex']);
+      expect(dialog.get('main h2').text()).toBe('Codex');
+      expect(dialog.findAll('main [data-section] > header h3').map((el) => el.text())).toEqual(['连接', '模型']);
       expect(dialog.text()).toContain('重新检测');
-      expect(dialog.find('[data-testid="codex-model-settings"]').exists()).toBe(false);
       const path = '#codex-program-path';
       await dialog.get(path).setValue('/example/bin/codex');
       await dialog.get('#codex-acp-path').setValue('/example/bin/acp');
       await dialog.findAll('button').find((b) => b.text() === '查看模型')!.trigger('click');
-      expect(selected()).toEqual(['模型']);
-      expect(models.attributes('aria-current')).toBe('page');
+      expect(document.activeElement).toBe(dialog.get('#harness-models').element);
       expect(dialog.get('[data-testid="codex-model-settings"]').text()).toContain('展示的模型');
-      expect(dialog.find(path).exists()).toBe(false);
-      expect(dialog.text()).not.toContain('重新检测');
-      await child.trigger('click');
-      expect(connection.isVisible()).toBe(false);
-      expect(openCode.attributes('aria-expanded')).toBe('true');
+      expect(dialog.get(path).isVisible()).toBe(true);
       expect(selected()).toEqual(['Codex']);
       expect(dialog.text()).toContain('默认模型与思考强度');
       await group.trigger('click');
@@ -1012,10 +1007,12 @@ describe('accent theme color customization', () => {
       expect(selected()).toEqual(['Harness 设置']);
       await dialog.findAll('nav button').find((b) => b.text() === '模型与搜索')!.trigger('click');
       await dialog.findAll('button').find((b) => b.text().startsWith('前往 Codex 设置'))!.trigger('click');
-      expect(models.isVisible()).toBe(true);
-      expect(models.attributes('aria-current')).toBe('page');
+      await flushPromises();
+      expect(child.isVisible()).toBe(true);
+      expect(selected()).toEqual(['Codex']);
+      expect(document.activeElement).toBe(dialog.get('#harness-models').element);
       await dialog.findAll('nav button').find((b) => b.text() === '输入')!.trigger('click');
-      await connection.trigger('click');
+      await child.trigger('click');
       expect((dialog.get(path).element as HTMLInputElement).value).toBe('/example/bin/codex');
       expect(dialog.get<HTMLInputElement>('#codex-acp-path').element.value).toBe('/example/bin/acp');
       await flushPromises();
@@ -1034,7 +1031,7 @@ describe('accent theme color customization', () => {
       await wrapper.setProps({ open: true });
       await flushPromises();
       const reopened = new DOMWrapper(document.body);
-      expect(reopened.get('[aria-controls="codex-settings-tabs"]').attributes('aria-expanded')).toBe('true');
+      expect(reopened.get('[aria-controls="harness-settings-tabs"]').attributes('aria-expanded')).toBe('true');
       expect(reopened.get<HTMLInputElement>(path).element.value).toBe('/example/bin/codex');
       wrapper.unmount();
     } finally {
@@ -1042,7 +1039,7 @@ describe('accent theme color customization', () => {
     }
   });
 
-  it('Codex 无模型时可从模型页前往连接页登录和重新检测', async () => {
+  it('Codex 无模型时可从模型区前往连接区登录和重新检测', async () => {
     const mock = new MockCurioServer({ persist: false });
     mock.state.capabilities.models = [];
     mock.state.capabilities.auth_status = 'unauthenticated';
@@ -1051,15 +1048,16 @@ describe('accent theme color customization', () => {
       await useSettingsStore().init();
       const wrapper = mount(SettingsModal, { props: { open: true } });
       const dialog = new DOMWrapper(document.body).get('[role="dialog"][aria-label="设置"]');
-      await dialog.findAll('#codex-settings-tabs button')[1].trigger('click');
+      await dialog.get('#harness-settings-tabs button').trigger('click');
       expect(dialog.text()).toContain('暂无模型');
       expect(dialog.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
       await dialog.findAll('button').find((b) => b.text() === '前往连接')!.trigger('click');
-      expect(dialog.get('#codex-settings-tabs [aria-current="page"]').text()).toBe('连接');
+      expect(dialog.get('#harness-settings-tabs [aria-current="page"]').text()).toBe('Codex');
+      expect(document.activeElement).toBe(dialog.get('#harness-connection').element);
       await flushPromises();
       expect(dialog.text()).toContain('未认证');
       expect(dialog.text()).toContain('重新检测');
-      expect(dialog.find('[data-testid="codex-model-settings"]').exists()).toBe(false);
+      expect(dialog.find('[data-testid="codex-model-settings"]').exists()).toBe(true);
       wrapper.unmount();
     } finally {
       setTransportForTest(null);

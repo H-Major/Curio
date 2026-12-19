@@ -42,7 +42,7 @@ async function connect() {
   await settings.refreshCapabilities();
 }
 
-it('导航默认展开，两个入口可用，打开设置不检查账号或提问', async () => {
+it('直达设置时选中 Harness，连接与模型同页可用，打开设置不检查账号或提问', async () => {
   const preview = vi.spyOn(server.api, 'previewGoogle');
   const verify = vi.spyOn(server.api, 'verifyAntigravity');
   const dialog = mount(SettingsModal, { props: { open: true, connectionTarget: 'antigravity' } });
@@ -51,13 +51,12 @@ it('导航默认展开，两个入口可用，打开设置不检查账号或提�
     await vi.waitFor(() =>
       expect(body.find('[data-testid="antigravity-settings"]').exists()).toBe(true),
     );
-    expect(body.get('#antigravity-settings-group button').attributes('aria-expanded')).toBe('true');
-    expect(
-      body
-        .get('#antigravity-settings-tabs')
-        .findAll('button')
-        .map((b) => b.text()),
-    ).toEqual(['连接', '模型']);
+    expect(body.get('nav [aria-current="page"]').text()).toBe('Antigravity');
+    expect(body.get('main h2').text()).toBe('Antigravity');
+    expect(body.findAll('main [data-section] > header h3').map((el) => el.text())).toEqual([
+      '连接',
+      '模型',
+    ]);
     expect(body.text()).toContain('使用本机程序');
     expect(body.text()).not.toContain('一键安装 Antigravity CLI');
     expect(preview).not.toHaveBeenCalled();
@@ -68,7 +67,7 @@ it('导航默认展开，两个入口可用，打开设置不检查账号或提�
 });
 
 it('Google 预览、取消、确认，添加密钥后不回显、不存入浏览器', async () => {
-  const panel = mount(AntigravitySettings, { props: { page: 'connection' } });
+  const panel = mount(AntigravitySettings);
   try {
     await flushPromises();
     await button(panel, '使用本机程序').trigger('click');
@@ -157,12 +156,12 @@ it('无需配置 Codex 或全局默认即可切换到 Antigravity，确认模型
 it('模型默认全选，工具需确认才验证，隐藏与默认、标题和摘要一致', async () => {
   await connect();
   const verify = vi.spyOn(server.api, 'verifyAntigravity');
-  const panel = mount(AntigravitySettings, { props: { page: 'models' } });
+  const panel = mount(AntigravitySettings);
   try {
     await flushPromises();
     expect(shown()).toHaveLength(2);
     const [first] = all();
-    const checkbox = panel.get<HTMLInputElement>('input[type=checkbox]');
+    const checkbox = panel.get<HTMLInputElement>('[data-section="models"] input[type=checkbox]');
     expect(checkbox.element.checked).toBe(true);
     await checkbox.setValue(false);
     await flushPromises();
@@ -254,7 +253,7 @@ it('未发布推荐包的平台保留官方安装指引与指定路径，不显�
   state.versions.recommended = {};
   state.versions.unavailable = 'VERSION_UNSUPPORTED';
   vi.spyOn(server.api, 'antigravity').mockResolvedValue(state);
-  const panel = mount(AntigravitySettings, { props: { page: 'connection' } });
+  const panel = mount(AntigravitySettings);
   try {
     await flushPromises();
     expect(panel.text()).toContain('当前系统还不能一键安装');
@@ -274,7 +273,7 @@ it('只有部分下载才提示继续安装，完整缓存和首次下载显示�
   for (const downloaded of [0, 20, 100]) {
     state.versions.installation.downloaded = downloaded;
     state.versions.installation.total = 100;
-    const panel = mount(AntigravitySettings, { props: { page: 'connection' } });
+    const panel = mount(AntigravitySettings);
     try {
       await flushPromises();
       const label = downloaded === 20 ? '继续安装 Antigravity CLI' : '一键安装 Antigravity CLI';

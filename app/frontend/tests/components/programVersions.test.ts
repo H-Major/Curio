@@ -93,20 +93,23 @@ describe('HV 连接页的程序版本与下载', () => {
     expect(backups).toHaveBeenCalledOnce();
   });
 
-  it('仅显示连接页时自动检查，其他选项卡和轮询只读状态', async () => {
+  it('打开 Harness 页只自动检查一次，定位提供商和轮询均不重复检查', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    panel = mount(SettingsModal, { props: { open: true, connectionTarget: 'opencode' } });
+    await vi.dynamicImportSettled();
     await flushPromises();
-    await panel.setProps({ page: 'models' });
-    expect(calls()).toHaveLength(0);
-    await panel.setProps({ page: 'connection' });
-    await flushPromises();
+    const dialog = new DOMWrapper(document.body).get('[role="dialog"][aria-label="设置"]');
+    const click = (label: string) =>
+      dialog.findAll('button').find((b) => b.text() === label)!.trigger('click');
+    await click('添加提供商');
+    expect(document.activeElement).toBe(dialog.get('#harness-providers').element);
+    await click('前往提供商');
     await vi.advanceTimersByTimeAsync(15000);
     expect(calls()).toEqual([{ action: 'check', data: { trigger: 'open' } }]);
-    await button('检查更新').trigger('click');
+    await click('检查更新');
     await flushPromises();
     expect(calls().at(-1)).toEqual({ action: 'check', data: { trigger: 'manual' } });
-    await button('重新检测').trigger('click');
+    await click('重新检测');
     await flushPromises();
     expect(calls()).toHaveLength(2);
   });
@@ -198,7 +201,7 @@ describe('HV 连接页的程序版本与下载', () => {
   it('局域网不读取或展示版本操作', async () => {
     vi.spyOn(navigation, 'localClient').mockReturnValue(false);
     vi.spyOn(server.api, 'opencode').mockResolvedValue({ ...state, local: false });
-    panel = mount(OpenCodeSettings, { props: { page: 'connection' } });
+    panel = mount(OpenCodeSettings);
     await flushPromises();
     expect(panel.text()).not.toContain('检查更新');
     expect(server.api.versions).not.toHaveBeenCalled();

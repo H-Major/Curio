@@ -9,18 +9,18 @@ import {
   ref,
   watch,
 } from 'vue';
-import { ArrowRight, RefreshCw } from 'lucide-vue-next';
+import { ArrowUp, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useSettingsStore, useUsageStore } from '@/stores';
 import { manageOpenCode } from '@/stores/settings';
-import { openCodePages, type OpenCodePage } from '@/lib/opencode';
+import HarnessSection from '@/components/settings/HarnessSection.vue';
+import type { HarnessSectionName } from '@/composables/useConnectionSettings';
 import type { OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 import ProgramSettings from './ProgramSettings.vue';
 import ProviderSettings from './ProviderSettings.vue';
 import ModelCatalog from './ModelCatalog.vue';
 
-const props = defineProps<{ page: OpenCodePage }>();
-const emit = defineEmits<{ navigate: [page: OpenCodePage] }>();
+const emit = defineEmits<{ navigate: [section: HarnessSectionName] }>();
 const settings = useSettingsStore();
 const usage = useUsageStore();
 const state = ref<OpenCodeState>();
@@ -55,18 +55,13 @@ const ready = computed(
 );
 const enabledProviders = computed(() => state.value?.connections.filter((c) => c.enabled) ?? []);
 
-async function viewModels(id: string) {
-  emit('navigate', 'models');
-  await nextTick();
-  catalog.value?.view(id);
+function viewModels(id: string) {
+  if (catalog.value && settings.harness('opencode')?.models.some((m) => m.connection_id === id)) {
+    catalog.value.view(id);
+  } else {
+    emit('navigate', 'models');
+  }
 }
-
-watch(
-  () => props.page,
-  () => {
-    error.value = '';
-  },
-);
 
 const progressLabel = {
   status: '正在读取连接…',
@@ -112,13 +107,7 @@ watch(
 let generation = 0;
 function trackDownload() {
   clearTimeout(timer);
-  if (
-    !active ||
-    !state.value?.local ||
-    loginPending.value ||
-    (!state.value.installing && props.page !== 'connection')
-  )
-    return;
+  if (!active || !state.value?.local || loginPending.value) return;
   const ticket = ++generation;
   timer = setTimeout(
     async () => {
@@ -138,13 +127,6 @@ function trackDownload() {
     state.value.installing ? 350 : 5000,
   );
 }
-
-watch(
-  () => props.page,
-  () => {
-    if (!loginPending.value) trackDownload();
-  },
-);
 
 async function run(command: OpenCodeCommand, polling = false): Promise<boolean> {
   if (progress.value) return false;
@@ -230,113 +212,135 @@ onBeforeUnmount(deactivate);
 </script>
 
 <template>
-  <section class="space-y-4 text-xs text-[var(--text-primary)]" data-testid="opencode-settings">
-    <header class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="text-base font-semibold">
-        <span class="font-normal text-[var(--text-muted)]">OpenCode / </span
-        >{{ openCodePages[page] }}
-      </h3>
-      <Button
-        v-if="state?.local && (page === 'connection' || (ready && state.connections.length))"
-        variant="outline"
-        size="xs"
-        :disabled="busy"
-        @click="run({ action: 'check' })"
-      >
-        <RefreshCw
-          :size="12"
-          :class="{ 'motion-safe:animate-spin': progress === progressLabel.check }"
-        />
-        {{ page === 'models' ? '刷新模型' : '重新检测' }}
-      </Button>
-    </header>
-    <p v-if="progress" role="status" class="text-[var(--text-secondary)]">{{ progress }}</p>
-    <div v-if="error" ref="alert" role="alert" class="leading-relaxed text-[var(--status-danger)]">
-      {{ error }}
-      <Button v-if="!state" size="xs" variant="outline" @click="run({ action: 'status' })"
-        >重试</Button
-      >
-    </div>
-
-    <template v-if="state">
-      <p v-if="!state.local" class="leading-relaxed text-[var(--text-secondary)]">
-        连接、提供商和模型展示由服务所在电脑管理。局域网设备只能调用已获授权的提供商。
-      </p>
-      <div
-        v-if="state.local && !ready && page !== 'connection' && !progress"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] p-3"
-      >
-        <span>{{
-          state.desktop_candidate
-            ? '已找到 OpenCode 桌面端，请先选择是否使用。'
-            : state.version
-              ? '请先启用 OpenCode。'
-              : '请先安装或检测 OpenCode。'
-        }}</span>
-        <Button size="xs" variant="outline" @click="emit('navigate', 'connection')">
-          前往连接 <ArrowRight :size="12" />
-        </Button>
-      </div>
-      <div
-        v-if="loginPending"
-        ref="authorization"
-        class="space-y-2 rounded-lg bg-[var(--bg-subtle)] p-3"
-        role="status"
-      >
-        <p v-if="!state.login.url">正在获取授权地址…</p>
-        <template v-else>
-          <p>请在 OpenCode 网页上完成授权并选择工作区。请勿将授权码发给他人。</p>
-          <code v-if="state.login.code" class="block select-all text-base font-semibold">{{
-            state.login.code
-          }}</code>
-          <a
-            :href="state.login.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="mr-2 text-[var(--accent-primary)] underline"
-            >打开授权页 ↗</a
-          >
-        </template>
+  <div class="text-xs text-[var(--text-primary)]" data-testid="opencode-settings">
+    <HarnessSection name="connection">
+      <template #actions>
         <Button
-          size="xs"
+          v-if="state?.local"
           variant="outline"
-          :disabled="!!progress"
-          @click="run({ action: 'cancel' })"
-          >取消授权</Button
+          size="xs"
+          :disabled="busy"
+          @click="run({ action: 'check' })"
+        >
+          <RefreshCw
+            :size="12"
+            :class="{ 'motion-safe:animate-spin': progress === progressLabel.check }"
+          />
+          重新检测
+        </Button>
+      </template>
+      <p v-if="progress" role="status" class="text-[var(--text-secondary)]">{{ progress }}</p>
+      <div
+        v-if="error"
+        ref="alert"
+        role="alert"
+        class="leading-relaxed text-[var(--status-danger)]"
+      >
+        {{ error }}
+        <Button v-if="!state" size="xs" variant="outline" @click="run({ action: 'status' })"
+          >重试</Button
         >
       </div>
 
-      <ProgramSettings
-        v-if="page === 'connection'"
-        v-model:path="path"
-        :state="state"
-        :busy="busy"
-        :version-busy="!!progress"
-        :ready="ready"
-        @run="run"
-        @providers="emit('navigate', 'providers')"
-      />
-      <ProviderSettings
-        v-else-if="page === 'providers'"
-        ref="providers"
-        :state="state"
-        :busy="busy"
-        :ready="ready"
-        :error="error"
-        :submit="run"
-        @clear-error="error = ''"
-        @models="viewModels"
-      />
-      <ModelCatalog
-        v-else-if="!progress || enabledProviders.length"
-        ref="catalog"
-        :connections="enabledProviders"
-        :submit="run"
-        :providers="state.providers"
-        :disabled="busy || !ready || !state.local"
-        :readonly="!state.local"
-        @providers="emit('navigate', 'providers')"
-      />
+      <template v-if="state">
+        <p v-if="!state.local" class="leading-relaxed text-[var(--text-secondary)]">
+          连接、提供商和模型展示由服务所在电脑管理。局域网设备只能调用已获授权的提供商。
+        </p>
+        <ProgramSettings
+          v-model:path="path"
+          :state="state"
+          :busy="busy"
+          :version-busy="!!progress"
+          :ready="ready"
+          @run="run"
+          @providers="emit('navigate', 'providers')"
+        />
+      </template>
+    </HarnessSection>
+    <template v-if="state">
+      <HarnessSection name="providers">
+        <div
+          v-if="state.local && !ready && !progress"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] p-3"
+        >
+          <span>{{
+            state.desktop_candidate
+              ? '已找到 OpenCode 桌面端，请先选择是否使用。'
+              : state.version
+                ? '请先启用 OpenCode。'
+                : '请先安装或检测 OpenCode。'
+          }}</span>
+          <Button size="xs" variant="outline" @click="emit('navigate', 'connection')">
+            前往连接 <ArrowUp :size="12" />
+          </Button>
+        </div>
+        <div
+          v-if="loginPending"
+          ref="authorization"
+          class="space-y-2 rounded-lg bg-[var(--bg-subtle)] p-3"
+          role="status"
+        >
+          <p v-if="!state.login.url">正在获取授权地址…</p>
+          <template v-else>
+            <p>请在 OpenCode 网页上完成授权并选择工作区。请勿将授权码发给他人。</p>
+            <code v-if="state.login.code" class="block select-all text-base font-semibold">{{
+              state.login.code
+            }}</code>
+            <a
+              :href="state.login.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="mr-2 text-[var(--accent-primary)] underline"
+              >打开授权页 ↗</a
+            >
+          </template>
+          <Button
+            size="xs"
+            variant="outline"
+            :disabled="!!progress"
+            @click="run({ action: 'cancel' })"
+            >取消授权</Button
+          >
+        </div>
+
+        <ProviderSettings
+          ref="providers"
+          :state="state"
+          :busy="busy"
+          :ready="ready"
+          :error="error"
+          :submit="run"
+          @clear-error="error = ''"
+          @models="viewModels"
+        />
+      </HarnessSection>
+      <HarnessSection name="models" :waiting="!!progress && !enabledProviders.length">
+        <template #actions>
+          <Button
+            v-if="state.local && ready && state.connections.length"
+            variant="outline"
+            size="xs"
+            :disabled="busy"
+            @click="run({ action: 'check' })"
+          >
+            <RefreshCw
+              :size="12"
+              :class="{ 'motion-safe:animate-spin': progress === progressLabel.check }"
+            />
+            刷新模型
+          </Button>
+        </template>
+        <ModelCatalog
+          v-if="!progress || enabledProviders.length"
+          ref="catalog"
+          :connections="enabledProviders"
+          :submit="run"
+          :providers="state.providers"
+          :disabled="busy || !ready || !state.local"
+          :readonly="!state.local"
+          @providers="emit('navigate', 'providers')"
+        />
+      </HarnessSection>
     </template>
-  </section>
+  </div>
 </template>

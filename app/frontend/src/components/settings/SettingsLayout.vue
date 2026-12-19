@@ -47,7 +47,6 @@ watch(
   () => {
     if (content.value) content.value.scrollTop = 0;
   },
-  { flush: 'post' },
 );
 
 function keydown(event: KeyboardEvent) {

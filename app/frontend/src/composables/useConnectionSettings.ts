@@ -1,4 +1,4 @@
-import type { InjectionKey } from 'vue';
+import type { InjectionKey, Ref } from 'vue';
 
 export type ConnectionPage = 'codex' | 'opencode' | 'antigravity' | 'dsh';
 export const openConnectionKey: InjectionKey<(target: ConnectionPage) => void> =
@@ -9,3 +9,7 @@ export function localClient() {
     typeof window === 'undefined' || ['127.0.0.1', 'localhost'].includes(window.location.hostname)
   );
 }
+
+export type HarnessSectionName = 'connection' | 'providers' | 'models';
+export const harnessSectionKey: InjectionKey<Ref<HarnessSectionName | undefined>> =
+  Symbol('harness-section');

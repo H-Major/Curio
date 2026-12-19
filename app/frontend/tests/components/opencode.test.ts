@@ -132,51 +132,84 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(settings.defaultsFor('opencode').model).toBe(go.id);
   });
 
-  it('OC-02 两层导航默认展开，折叠不换页，重开恢复展开，子项共享程序路径草稿', async () => {
+  it('OC-02 连接、提供商和模型同页展示，页内跳转和切换分类保留程序路径', async () => {
     const wrapper = mount(SettingsModal, { props: { open: true } });
     const modal = new DOMWrapper(document.body);
     const outer = '[aria-controls="harness-settings-tabs"]';
-    const inner = '[aria-controls="opencode-settings-tabs"]';
-    const tabs = '#opencode-settings-tabs button';
     const current = () => modal.get('nav [aria-current="page"]').text();
-    expect(modal.get(outer).attributes('aria-expanded')).toBe('true');
-    expect(modal.get(inner).attributes('aria-expanded')).toBe('true');
-    expect(modal.findAll(tabs).map((b) => b.text())).toEqual(['连接', '提供商', '模型']);
-    const tab = (name: string) => modal.findAll(tabs).find((b) => b.text() === name)!;
-    await tab('连接').trigger('click');
+    await button(modal, 'OpenCode').trigger('click');
     const path = '[aria-label="OpenCode 程序路径"]';
     await vi.dynamicImportSettled();
     await flushPromises();
+    expect(current()).toBe('OpenCode');
+    expect(modal.get('main h2').text()).toBe('OpenCode');
+    expect(modal.findAll('main [data-section] > header h3').map((el) => el.text())).toEqual([
+      '连接',
+      '提供商',
+      '模型',
+    ]);
     await modal.get(path).setValue('/test/opencode');
     expect(modal.text()).toContain('首次添加提供商时会自动启用。');
     expect(modal.text()).not.toContain('使用应用独立环境');
-    expect(modal.text()).not.toContain('OpenCode Free');
+    expect(modal.text()).toContain('OpenCode Free');
+    expect(modal.text()).toContain('暂无模型');
     await button(modal, '添加提供商').trigger('click');
-    expect(current()).toBe('提供商');
-    expect(modal.text()).toContain('OpenCode Free');
-    expect(modal.find(path).exists()).toBe(false);
-    await modal.get(inner).trigger('click');
+    expect(document.activeElement).toBe(modal.get('#harness-providers').element);
     expect(current()).toBe('OpenCode');
-    expect(modal.get(tabs).isVisible()).toBe(false);
-    expect(modal.text()).toContain('OpenCode Free');
     await modal.get(outer).trigger('click');
     expect(current()).toBe('Harness 设置');
+    expect(modal.get(path).isVisible()).toBe(true);
     await button(modal, '模型与搜索').trigger('click');
     await button(modal, '前往 OpenCode 设置，管理连接、提供商和模型').trigger('click');
-    expect(current()).toBe('连接');
-    expect(modal.get<HTMLInputElement>(path).element.value).toBe('/test/opencode');
-    await tab('模型').trigger('click');
     await flushPromises();
-    expect(modal.text()).toContain('暂无模型');
-    await modal.get(inner).trigger('click');
+    expect(current()).toBe('OpenCode');
+    expect(document.activeElement).toBe(modal.get('#harness-connection').element);
+    expect(modal.get<HTMLInputElement>(path).element.value).toBe('/test/opencode');
     await modal.get(outer).trigger('click');
     await wrapper.setProps({ open: false });
     await wrapper.setProps({ open: true });
     await flushPromises();
-    expect(current()).toBe('模型');
-    await tab('连接').trigger('click');
+    expect(current()).toBe('OpenCode');
     expect(modal.get<HTMLInputElement>(path).element.value).toBe('');
     wrapper.unmount();
+  });
+
+  it.each([false, true])('SET-09 快捷定位等待模型区，期间切换分类 %s', async (leave) => {
+    const { go } = await connect();
+    const snapshot = await server.api.opencode({ action: 'status' });
+    let release!: () => void;
+    const delayed = new Promise<typeof snapshot>((resolve) => {
+      release = () => resolve(snapshot);
+    });
+    const read = vi.spyOn(server.api, 'opencode').mockReturnValueOnce(delayed);
+    const wrapper = mount(SettingsModal, { props: { open: true } });
+    const modal = new DOMWrapper(document.body);
+    try {
+      await button(modal, '模型与搜索').trigger('click');
+      await button(modal, '前往 OpenCode 设置，管理连接、提供商和模型').trigger('click');
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      expect(read).toHaveBeenCalledWith({ action: 'status' });
+      expect(modal.find('#harness-models').exists()).toBe(false);
+      if (leave) await button(modal, 'Codex').trigger('click');
+      release();
+      await flushPromises();
+      if (leave) {
+        expect(modal.get('main h2').text()).toBe('Codex');
+        expect(document.activeElement?.id).not.toBe('harness-models');
+        await button(modal, 'OpenCode').trigger('click');
+        await flushPromises();
+        expect(document.activeElement?.id).not.toBe('harness-models');
+      } else {
+        expect(document.activeElement).toBe(modal.get('#harness-models').element);
+        await modal.get('[aria-label="查看 模拟工作区 的模型"]').trigger('click');
+        await flushPromises();
+        expect(document.activeElement?.id).toBe('provider-models-' + go.connection_id);
+      }
+    } finally {
+      read.mockRestore();
+      wrapper.unmount();
+    }
   });
 
   it('OC-02 只有桌面端时由用户确认，复用后不下载、不自动导入，能恢复自动检测', async () => {
@@ -193,7 +226,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     };
     const requests = vi.spyOn(server.api, 'opencode');
     const imports = vi.spyOn(server.api, 'localOpenCodeProviders');
-    const panel = mount(OpenCodeSettings, { props: { page: 'connection' } });
+    const panel = mount(OpenCodeSettings);
     await flushPromises();
     expect(panel.text()).toContain('发现 OpenCode 桌面端 · v2.6.0');
     expect(panel.text()).toContain(path);
@@ -228,7 +261,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
       program_path: null,
     };
     const requests = vi.spyOn(server.api, 'opencode');
-    const panel = mount(OpenCodeSettings, { props: { page: 'connection' } });
+    const panel = mount(OpenCodeSettings);
     await flushPromises();
     expect(panel.text()).toContain('当前 WSL');
     expect(panel.text()).toContain('Linux 程序路径');
@@ -244,7 +277,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
 
   it('OC-02 已配置提供商时连接卡片不再显示环境与停用说明', async () => {
     await connect();
-    const panel = mount(OpenCodeSettings, { props: { page: 'connection' } });
+    const panel = mount(OpenCodeSettings);
     await flushPromises();
     expect(panel.text()).toContain('查看提供商');
     expect(panel.text()).not.toContain('检测不会发送问题');
@@ -255,7 +288,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
 
   it('OC-02 先选择问答默认，后续目录和新连接不会自动挤进问答菜单', async () => {
     expect(settings.availableHarnessIds).not.toContain('opencode');
-    const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const panel = mount(OpenCodeSettings);
     await flushPromises();
     const terms = 'a[href="https://opencode.ai/docs/console/models/"]';
     expect(panel.text()).toContain('可能留存数据');
@@ -268,8 +301,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(all()).toHaveLength(2);
     expect(shown()).toEqual([]);
     await panel.get('[aria-label="查看 OpenCode Free 的模型"]').trigger('click');
-    expect(panel.emitted('navigate')).toEqual([['models']]);
-    await panel.setProps({ page: 'models' });
+    expect(panel.find('[id^="provider-models-"]').exists()).toBe(true);
     const first = all()[0];
     expect(first.efforts.map((e) => e.value)).toEqual(['default', 'low', 'medium', 'high', 'xhigh', 'max']);
     await button(panel, '设为默认').trigger('click');
@@ -278,7 +310,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(settings.defaultsFor('opencode')).toEqual({ model: first.id, effort: 'default' });
     expect(settings.availableHarnessIds).toContain('opencode');
     expect(shown()).toEqual([first.id]);
-    const search = panel.get('input[type="search"]');
+    const search = panel.get('[aria-label="搜索 OpenCode 模型"]');
     await search.setValue('trial-2');
     await button(panel, '全选').trigger('click');
     await flushPromises();
@@ -298,7 +330,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
   it('OC-02 逐模型保存、恢复档位，保护当前默认，区分同名来源', async () => {
     const { go, zen } = await connect();
     await choose(go, [zen]);
-    const panel = mount(OpenCodeSettings, { props: { page: 'models' } });
+    const panel = mount(OpenCodeSettings);
     await flushPromises();
     const edit = () => panel.get('[aria-label="配置思考档位 ' + go.label + '"]').trigger('click');
     const levels = (id: string) => all().find((m) => m.id === id)!.efforts.map((e) => e.value);
@@ -371,7 +403,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
   });
 
   it('OC-02 提供商从列表直接添加，启停与共享独立，确认删除后可重新添加', async () => {
-    const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const panel = mount(OpenCodeSettings);
     const body = new DOMWrapper(document.body);
     await flushPromises();
     expect(panel.get('[aria-label="添加 OpenCode"]').text()).toContain('Go 订阅');
@@ -423,7 +455,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
   it('OC-02 从本机导入仅按需读取并提交所选标识，保留手动添加入口及原模型偏好', async () => {
     const list = vi.spyOn(server.api, 'localOpenCodeProviders');
     const commands = vi.spyOn(server.api, 'opencode');
-    const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const panel = mount(OpenCodeSettings);
     const body = new DOMWrapper(document.body);
     await flushPromises();
     expect(list).not.toHaveBeenCalled();
@@ -457,7 +489,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
       .spyOn(server.api, 'localOpenCodeProviders')
       .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new Error('读取失败'));
-    const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const panel = mount(OpenCodeSettings);
     const body = new DOMWrapper(document.body);
     await flushPromises();
     await button(panel, '从本机导入').trigger('click');
@@ -471,7 +503,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(body.find('[aria-label="导入 OpenCode"]').exists()).toBe(true);
     panel.unmount();
     server.state.opencode!.local = false;
-    const remote = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const remote = mount(OpenCodeSettings);
     await flushPromises();
     expect(remote.text()).not.toContain('从本机导入');
     expect(list).toHaveBeenCalledTimes(3);
@@ -482,7 +514,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     const { go } = await connect();
     await choose(go);
     await server.api.opencode({ action: 'connect', data: { kind: 'free' } });
-    const panel = mount(OpenCodeSettings, { props: { page: 'models' } });
+    const panel = mount(OpenCodeSettings);
     await flushPromises();
     const free = panel.get('section[aria-label="OpenCode Free 模型"]');
     const account = panel.get('section[aria-label="OpenCode · 模拟工作区 模型"]');
@@ -524,7 +556,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
       },
       branch_summary: { harness_id: 'opencode', model: go.id },
     });
-    const panel = mount(OpenCodeSettings, { props: { page: 'models' } });
+    const panel = mount(OpenCodeSettings);
     const body = new DOMWrapper(document.body);
     await flushPromises();
     const input = panel.get<HTMLInputElement>('[aria-label="展示 ' + go.label + '"]');
@@ -806,12 +838,11 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
   it('OC-05 停用最后一个提供商时仍能清空默认，恢复后保留原有勾选', async () => {
     const { go } = await connect();
     await choose(go);
-    const panel = mount(OpenCodeSettings, { props: { page: 'providers' } });
+    const panel = mount(OpenCodeSettings);
     await flushPromises();
     const toggle = '[aria-label="启用 模拟工作区"]';
     await panel.get(toggle).trigger('click');
     await flushPromises();
-    await panel.setProps({ page: 'models' });
     expect(panel.text()).toContain('暂无模型');
     expect(panel.find('[aria-label="搜索 OpenCode 模型"]').exists()).toBe(false);
     await button(panel, '清空默认').trigger('click');
@@ -819,7 +850,6 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(settings.defaultsFor('opencode').model).toBeNull();
     await button(panel, '前往提供商').trigger('click');
     expect(panel.emitted('navigate')).toEqual([['providers']]);
-    await panel.setProps({ page: 'providers' });
     await panel.get(toggle).trigger('click');
     await flushPromises();
     expect(shown()).toEqual([go.id]);

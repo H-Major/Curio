@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { useWaitPhase } from '@/composables/useWaitPhase';
-import type { ConnectionPage } from '@/composables/useConnectionSettings';
+import {
+  harnessSectionKey,
+  type ConnectionPage,
+  type HarnessSectionName,
+} from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
-import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue';
 import {
   ArchiveRestore,
   Check,
@@ -38,7 +42,6 @@ import CodexConnectionSettings from './CodexConnectionSettings.vue';
 import CodexModelSettings from './CodexModelSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
-import { openCodePages, type OpenCodePage } from '@/lib/opencode';
 import { formatDateTime } from '@/lib/utils';
 import { useProjectStore, useSettingsStore } from '@/stores';
 import {
@@ -82,19 +85,22 @@ const navItems = [
 const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
 const PublicDomainSettings = defineAsyncComponent(() => import('./PublicDomainSettings.vue'));
 const SecuritySettings = defineAsyncComponent(() => import('./SecuritySettings.vue'));
-const DshSettings=defineAsyncComponent(()=>import('./dsh/DshSettings.vue'));
+const DshSettings = defineAsyncComponent(() => import('./dsh/DshSettings.vue'));
 const AntigravitySettings = defineAsyncComponent(() => import('./antigravity/AntigravitySettings.vue'));
-const codexPages = { connection: '连接', models: '模型' } as const;
-type HarnessPage = keyof typeof codexPages | OpenCodePage;
-const harnessPage = ref<HarnessPage>('connection');
-const expanded = reactive({ harness: true, codex: true, opencode: true, antigravity: true, dsh:true });
+const harnessExpanded = ref(true);
+const sectionTarget = ref<HarnessSectionName>();
+provide(harnessSectionKey, sectionTarget);
+const codexConnection = ref<InstanceType<typeof CodexConnectionSettings>>();
+const builtInTabs = [
+  { id: 'codex', label: 'Codex' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'antigravity', label: 'Antigravity' },
+  { id: 'dsh', label: 'DeepSeek Harness' },
+] as const;
 const harnessTabs = computed(() => [
-  { id: 'codex' as const, label: 'Codex', pages: codexPages },
-  { id: 'opencode' as const, label: 'OpenCode', pages: openCodePages },
-  { id: 'antigravity' as const, label: 'Antigravity', pages: codexPages },
-  {id:'dsh' as const,label:'DeepSeek Harness',pages:codexPages},
+  ...builtInTabs,
   ...settingsStore.configuredHarnessIds
-    .filter((id) => id !== settingsStore.activeHarnessId && id !== 'opencode' && id !== 'antigravity' && id !== 'dsh')
+    .filter((id) => id !== settingsStore.activeHarnessId && !builtInTabs.some((tab) => tab.id === id))
     .map((id) => ({
       id: `provider-${id}` as const,
       label: id,
@@ -119,21 +125,18 @@ watch(
 const activeHarnessTab = computed(() =>
   harnessTabs.value.find((tab) => tab.id === activeTab.value),
 );
-const currentNav = computed(() => {
-  const tab = activeHarnessTab.value;
-  if (tab && !expanded.harness) return 'harness';
-  if (tab && 'pages' in tab && expanded[tab.id]) return tab.id + '-' + harnessPage.value;
-  return activeTab.value;
-});
+const currentNav = computed(() =>
+  activeHarnessTab.value && !harnessExpanded.value ? 'harness' : activeTab.value,
+);
 const navigation = ref<HTMLElement>();
-const pageTitle = computed(() => navItems.find((item) => item.id === activeTab.value)?.label);
+const pageTitle = computed(
+  () => activeHarnessTab.value?.label ?? navItems.find((item) => item.id === activeTab.value)?.label,
+);
 function revealNav(selector = '[aria-current="page"]') {
   const nav = navigation.value;
   const target = nav?.querySelector<HTMLElement>(selector);
   if (!nav || !target) return;
-  const group = target.closest<HTMLElement>('[data-harness-group]');
-  const fits = group && group.offsetWidth <= nav.clientWidth && group.offsetHeight <= nav.clientHeight;
-  (fits ? group : target).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 watch(currentNav, () => revealNav(), { flush: 'post' });
 // 重开设置或桌面切换到窄屏抽屉时，当前子项也应可见。
@@ -144,26 +147,25 @@ watch(navigation, (nav, _, cleanup) => {
   cleanup(() => observer.disconnect());
 });
 
-function chooseCategory(id: NavId, select: () => void) {
-  if (id === 'harness') return toggleSection('harness');
+function chooseCategory(id: NavId | SettingsTab, select: () => void) {
+  if (id === 'harness') {
+    harnessExpanded.value = !harnessExpanded.value;
+    if (harnessExpanded.value && !activeHarnessTab.value) {
+      void nextTick(() => revealNav('#harness-settings-tabs'));
+    }
+    return;
+  }
+  sectionTarget.value = undefined;
   activeTab.value = id;
   select();
 }
 
-function toggleSection(section: keyof typeof expanded) {
-  expanded[section] = !expanded[section];
-  if (
-    expanded[section] &&
-    (section === 'harness' ? !activeHarnessTab.value : activeTab.value !== section)
-  ) {
-    void nextTick(() => revealNav('#' + section + '-settings-tabs'));
-  }
-}
-
-function selectPage(group: ConnectionPage, page: HarnessPage) {
-  expanded.harness = expanded[group] = true;
-  activeTab.value = group;
-  harnessPage.value = page;
+function openHarness(id: ConnectionPage) {
+  harnessExpanded.value = true;
+  activeTab.value = id;
+  sectionTarget.value = id === 'codex' || settingsStore.harness(id)?.models.length
+    ? 'models'
+    : 'connection';
 }
 
 const tabClass = (selected: boolean) => [
@@ -186,17 +188,14 @@ watch(
   [() => props.open, () => props.startArchived, () => props.connectionTarget],
   ([isOpen]) => {
     if (isOpen) {
-      expanded.harness =
-        expanded.codex =
-        expanded.opencode =
-        expanded.antigravity =
-        expanded.dsh =
-          true;
+      harnessExpanded.value = true;
+      sectionTarget.value = undefined;
       if (props.startArchived) activeTab.value = 'archive';
-      else if (props.connectionTarget) selectPage(props.connectionTarget, 'connection');
-      else if (!pageTitle.value && !activeHarnessTab.value) activeTab.value = 'appearance';
+      else if (props.connectionTarget) activeTab.value = props.connectionTarget;
+      else if (!pageTitle.value) activeTab.value = 'appearance';
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
     } else {
+      sectionTarget.value = undefined;
       restoreCandidate.value = null;
     }
   },
@@ -328,7 +327,7 @@ async function handleConfirmRestore() {
 <template>
   <SettingsLayout
     v-if="open"
-    :page="activeTab + '-' + harnessPage"
+    :page="activeTab"
     :title="pageTitle"
     @back="emit('update:open', false)"
     @reveal="revealNav()"
@@ -344,7 +343,7 @@ async function handleConfirmRestore() {
           <button
             type="button"
             :class="tabClass(currentNav === item.id)"
-            :aria-expanded="item.id === 'harness' ? expanded.harness : undefined"
+            :aria-expanded="item.id === 'harness' ? harnessExpanded : undefined"
             :aria-current="currentNav === item.id ? 'page' : undefined"
             :aria-controls="item.id === 'harness' ? 'harness-settings-tabs' : undefined"
             @click="chooseCategory(item.id, select)"
@@ -355,72 +354,25 @@ async function handleConfirmRestore() {
               v-if="item.id === 'harness'"
               :size="13"
               class="ml-auto shrink-0 transition-transform"
-              :class="{ 'rotate-180': expanded.harness }"
+              :class="{ 'rotate-180': harnessExpanded }"
             />
           </button>
           <div
             v-if="item.id === 'harness'"
-            v-show="expanded.harness"
+            v-show="harnessExpanded"
             id="harness-settings-tabs"
             class="ml-5 mt-0.5 flex flex-col gap-0.5"
           >
-            <template v-for="tab in harnessTabs" :key="tab.id">
-              <div
-                v-if="'pages' in tab"
-                :id="tab.id + '-settings-group'"
-                data-harness-group
-                role="group"
-                :aria-label="tab.label"
-                class="flex flex-col gap-0.5"
-              >
-                <button
-                  type="button"
-                  :aria-controls="tab.id + '-settings-tabs'"
-                  :aria-expanded="expanded[tab.id]"
-                  :aria-current="currentNav === tab.id ? 'page' : undefined"
-                  :class="tabClass(currentNav === tab.id)"
-                  @click="toggleSection(tab.id)"
-                >
-                  {{ tab.label }}
-                  <ChevronDown
-                    :size="13"
-                    class="ml-auto shrink-0 transition-transform"
-                    :class="{ 'rotate-180': expanded[tab.id] }"
-                  />
-                </button>
-                <div
-                  v-show="expanded[tab.id]"
-                  :id="tab.id + '-settings-tabs'"
-                  class="ml-4 flex flex-col gap-0.5"
-                >
-                  <button
-                    v-for="(label, page) in tab.pages"
-                    :key="page"
-                    type="button"
-                    :aria-current="currentNav === tab.id + '-' + page ? 'page' : undefined"
-                    :class="tabClass(currentNav === tab.id + '-' + page)"
-                    @click="
-                      selectPage(tab.id, page);
-                      select();
-                    "
-                  >
-                    {{ label }}
-                  </button>
-                </div>
-              </div>
-              <button
-                v-else
-                type="button"
-                :aria-current="currentNav === tab.id ? 'page' : undefined"
-                :class="tabClass(currentNav === tab.id)"
-                @click="
-                  activeTab = tab.id;
-                  select();
-                "
-              >
-                {{ tab.label }}
-              </button>
-            </template>
+            <button
+              v-for="tab in harnessTabs"
+              :key="tab.id"
+              type="button"
+              :aria-current="currentNav === tab.id ? 'page' : undefined"
+              :class="tabClass(currentNav === tab.id)"
+              @click="chooseCategory(tab.id, select)"
+            >
+              {{ tab.label }}
+            </button>
           </div>
         </div>
       </nav>
@@ -765,25 +717,25 @@ async function handleConfirmRestore() {
           <button
             type="button"
             class="text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="selectPage('codex', 'models')"
+            @click="openHarness('codex')"
           >
             前往 Codex 设置，管理展示的模型和默认组合
           </button>
           <button
             type="button"
             class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="selectPage('opencode', settingsStore.harness('opencode')?.models.length ? 'models' : 'connection')"
+            @click="openHarness('opencode')"
           >
             前往 OpenCode 设置，管理连接、提供商和模型
           </button>
           <button
             type="button"
             class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="selectPage('antigravity', settingsStore.harness('antigravity')?.models.length ? 'models' : 'connection')"
+            @click="openHarness('antigravity')"
           >
             前往 Antigravity 设置，管理连接和模型
           </button>
-          <button type="button" class="block text-left text-xs text-[var(--accent-primary)] hover:underline" @click="selectPage('dsh', settingsStore.harness('dsh')?.models.length ? 'models' : 'connection')">
+          <button type="button" class="block text-left text-xs text-[var(--accent-primary)] hover:underline" @click="openHarness('dsh')">
             前往 DeepSeek Harness 设置，管理连接和模型
           </button>
           <AuxiliaryModelSettings />
@@ -869,23 +821,15 @@ async function handleConfirmRestore() {
         <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
         <KeepAlive>
           <CodexConnectionSettings
-            v-if="activeTab === 'codex' && harnessPage === 'connection'"
-            @models="selectPage('codex', 'models')"
+            v-if="activeTab === 'codex'"
+            ref="codexConnection"
+            @models="sectionTarget = 'models'"
           />
-          <CodexModelSettings
-            v-else-if="activeTab === 'codex'"
-            @connection="selectPage('codex', 'connection')"
-          />
-          <OpenCodeSettings
-            v-else-if="activeTab === 'opencode'"
-            :page="harnessPage"
-            @navigate="selectPage('opencode', $event)"
-          />
-          <DshSettings v-else-if="activeTab==='dsh'" :page="harnessPage==='models'?'models':'connection'" @navigate="selectPage('dsh',$event)" />
+          <OpenCodeSettings v-else-if="activeTab === 'opencode'" @navigate="sectionTarget = $event" />
+          <DshSettings v-else-if="activeTab === 'dsh'" @navigate="sectionTarget = $event" />
           <AntigravitySettings
             v-else-if="activeTab === 'antigravity'"
-            :page="harnessPage === 'models' ? 'models' : 'connection'"
-            @navigate="selectPage('antigravity', $event)"
+            @navigate="sectionTarget = $event"
           />
           <HarnessDefaults
             v-else-if="activeHarnessTab && 'harnessId' in activeHarnessTab"
@@ -893,6 +837,11 @@ async function handleConfirmRestore() {
             :harness-id="activeHarnessTab.harnessId"
           />
         </KeepAlive>
+        <CodexModelSettings
+          v-if="activeTab === 'codex'"
+          :waiting="!codexConnection || codexConnection.loading"
+          @connection="sectionTarget = 'connection'"
+        />
 
         <template v-if="open && activeTab === 'security'">
           <SecuritySettings v-if="isLocalClient" />

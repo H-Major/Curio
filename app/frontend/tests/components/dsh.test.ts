@@ -42,20 +42,19 @@ async function connect() {
   await settings.refreshCapabilities();
 }
 
-it('导航默认展开，两个入口可用，打开设置不检查账号或提问', async () => {
+it('直达设置时选中 Harness，连接与模型同页可用，打开设置不检查账号或提问', async () => {
   const preview = vi.spyOn(server.api, 'dshImports');
   const verify = vi.spyOn(server.api, 'verifyDsh');
   const dialog = mount(SettingsModal, { props: { open: true, connectionTarget: 'dsh' } });
   try {
     const body = new DOMWrapper(document.body);
     await vi.waitFor(() => expect(body.find('[data-testid="dsh-settings"]').exists()).toBe(true));
-    expect(body.get('#dsh-settings-group button').attributes('aria-expanded')).toBe('true');
-    expect(
-      body
-        .get('#dsh-settings-tabs')
-        .findAll('button')
-        .map((b) => b.text()),
-    ).toEqual(['连接', '模型']);
+    expect(body.get('nav [aria-current="page"]').text()).toBe('DeepSeek Harness');
+    expect(body.get('main h2').text()).toBe('DeepSeek Harness');
+    expect(body.findAll('main [data-section] > header h3').map((el) => el.text())).toEqual([
+      '连接',
+      '模型',
+    ]);
     expect(body.text()).toContain('使用本机程序');
     expect(body.text()).not.toContain('一键安装 dsh CLI');
     expect(preview).not.toHaveBeenCalled();
@@ -67,7 +66,7 @@ it('导航默认展开，两个入口可用，打开设置不检查账号或提�
 
 it('点击才预览导入，确认后按连接启用、停用和断开', async () => {
   const preview = vi.spyOn(server.api, 'dshImports');
-  const p = mount(DshSettings, { props: { page: 'connection' } });
+  const p = mount(DshSettings);
   try {
     await flushPromises();
     await button(p, '使用本机程序').trigger('click');
@@ -81,7 +80,7 @@ it('点击才预览导入，确认后按连接启用、停用和断开', async (
     await button(p, '添加').trigger('click');
     await flushPromises();
     expect(shown()[0].native_id).toBe('example');
-    await p.get('input[type=checkbox]').setValue(false);
+    await p.get('[data-section="connection"] input[type=checkbox]').setValue(false);
     await flushPromises();
     expect(shown()).toHaveLength(0);
     await button(p, '断开').trigger('click');
@@ -94,7 +93,7 @@ it('点击才预览导入，确认后按连接启用、停用和断开', async (
 });
 it('自定义地址预览与协议一致，切换表单清空密钥，登录需要核对身份', async () => {
   await connect();
-  const p = mount(DshSettings, { props: { page: 'connection' } });
+  const p = mount(DshSettings);
   try {
     await flushPromises();
     await button(p, '自定义连接').trigger('click');
@@ -164,12 +163,12 @@ it('无需配置 Codex 或全局默认即可切换到 Dsh，确认模型与强�
 it('模型默认全选，工具需确认才验证，隐藏与默认、标题和摘要一致', async () => {
   await connect();
   const verify = vi.spyOn(server.api, 'verifyDsh');
-  const panel = mount(DshSettings, { props: { page: 'models' } });
+  const panel = mount(DshSettings);
   try {
     await flushPromises();
     expect(shown()).toHaveLength(2);
     const [first] = all();
-    const checkbox = panel.get<HTMLInputElement>('input[type=checkbox]');
+    const checkbox = panel.get<HTMLInputElement>('[data-section="models"] input[type=checkbox]');
     expect(checkbox.element.checked).toBe(true);
     await checkbox.setValue(false);
     await flushPromises();

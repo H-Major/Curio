@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onDeactivated, ref, watch } from 'vue';
-import { ArrowRight, Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-vue-next';
+import { ArrowUp, Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import {
   billingLabel,
@@ -251,7 +251,7 @@ async function onCheck(m: ModelCapability, event: Event) {
     >
       <p class="text-[var(--text-secondary)]">暂无模型，先添加或启用一个提供商。</p>
       <Button v-if="!readonly" variant="outline" size="sm" @click="emit('providers')">
-        前往提供商 <ArrowRight :size="13" />
+        前往提供商 <ArrowUp :size="13" />
       </Button>
     </div>
     <div v-else ref="filters" class="sticky -top-px z-10 space-y-2 bg-[var(--bg-surface)] py-1.5">

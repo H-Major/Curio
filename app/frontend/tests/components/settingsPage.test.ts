@@ -133,7 +133,10 @@ it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点�
   expect(menu.attributes('aria-expanded')).toBe('false');
   await menu.trigger('click');
   await button('Harness 设置').trigger('click');
-  await settings.get('#codex-settings-tabs button').trigger('click');
+  await button('Codex').trigger('click');
+  expect(menu.attributes('aria-expanded')).toBe('false');
+  expect(settings.get('main h2').text()).toBe('Codex');
+  expect(settings.findAll('main [data-section]')).toHaveLength(2);
   await menu.trigger('click');
   vi.stubGlobal('innerWidth', 960);
   window.dispatchEvent(new Event('resize'));
@@ -142,6 +145,28 @@ it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点�
   expect(settings.find('[data-testid="settings-backdrop"]').exists()).toBe(false);
   expect(settings.get<HTMLInputElement>(pathInput).element.value).toBe('/unsaved');
 });
+
+it.each(['Antigravity', 'DeepSeek Harness'])(
+  'SET-09 %s 切换分类时保留程序路径，退出设置后清除',
+  async (name) => {
+    const dialog = mount(SettingsModal, { props: { open: true } });
+    const pathInput = '[aria-label="' + name + ' 程序路径"]';
+    await button(name).trigger('click');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    await button('指定程序').trigger('click');
+    await body().get(pathInput).setValue('/unsaved');
+    await button('输入').trigger('click');
+    await button(name).trigger('click');
+    await flushPromises();
+    expect(body().get<HTMLInputElement>(pathInput).element.value).toBe('/unsaved');
+    await dialog.setProps({ open: false });
+    await dialog.setProps({ open: true });
+    await flushPromises();
+    await button('指定程序').trigger('click');
+    expect(body().get<HTMLInputElement>(pathInput).element.value).toBe('');
+  },
+);
 
 it('SET-05 输入法和备份恢复确认分别处理 Esc，浏览器后退不执行恢复', async () => {
   const { router } = await openFromApp();

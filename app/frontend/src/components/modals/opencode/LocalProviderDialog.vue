@@ -82,7 +82,7 @@ async function add(provider: LocalOpenCodeProvider) {
         CurioTree，使用原账户额度。不会同步后续修改，也不会导入对话和插件。
       </p>
       <p v-if="!ready" class="text-[var(--status-warning)]">
-        请先在「连接」页检测并启用 OpenCode。
+        请先在「连接」区检测并启用 OpenCode。
       </p>
       <p v-if="loadError || error" ref="alert" role="alert" class="text-[var(--status-danger)]">
         {{ loadError || error }}

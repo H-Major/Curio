@@ -13,8 +13,8 @@ import ProgramVersions from '../ProgramVersions.vue';
 
 const props = defineProps<{ state: AntigravityState; busy: boolean; installing: boolean }>();
 const emit = defineEmits<{ run: [cmd: AntigravityCommand] }>();
-const path = ref('');
-const manual = ref(false);
+const path = defineModel<string>('path', { required: true });
+const manual = ref(!!path.value);
 const disabled = computed(() => props.busy || props.installing);
 const program = computed(() => props.state.program);
 const versions = computed(() => props.state.versions);

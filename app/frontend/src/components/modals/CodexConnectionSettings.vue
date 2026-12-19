@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import {
-  ArrowRight,
+  ArrowDown,
   ChevronRight,
   CircleAlert,
   CircleCheck,
   RefreshCw,
 } from 'lucide-vue-next';
+import HarnessSection from '@/components/settings/HarnessSection.vue';
 import CodexLogin from '@/components/CodexLogin.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
@@ -32,6 +33,9 @@ const {
   error,
   unavailable,
 } = useCodexConnection();
+defineExpose({
+  loading: computed(() => local && settings.activeHarnessId === 'codex' && !state.value && !error.value),
+});
 const ready = computed(() => state.value?.program.status === 'ready');
 const blocked = ref(false);
 const advanced = ref<HTMLElement>();
@@ -105,14 +109,8 @@ const guidance = computed(() => {
 </script>
 
 <template>
-  <section
-    class="min-w-0 space-y-4 text-xs text-[var(--text-primary)]"
-    data-testid="codex-connection"
-  >
-    <header class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="text-base font-semibold">
-        <span class="font-normal text-[var(--text-muted)]">Codex / </span>连接
-      </h3>
+  <HarnessSection name="connection" class="text-xs text-[var(--text-primary)]" data-testid="codex-connection">
+    <template #actions>
       <Button
         v-if="local && settings.activeHarnessId === 'codex'"
         variant="outline"
@@ -126,7 +124,7 @@ const guidance = computed(() => {
         />
         {{ settings.isCheckingConnection ? '检测中…' : '重新检测' }}
       </Button>
-    </header>
+    </template>
 
     <template v-if="!local">
       <p class="leading-relaxed text-[var(--text-secondary)]">
@@ -289,6 +287,14 @@ const guidance = computed(() => {
               上次连接检测 {{ formatDateTime(caps.checked_at) }}。
             </template>
           </p>
+          <div v-if="settings.allModels.length" class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[var(--text-secondary)]">
+              已展示 {{ settings.availableModels.length }} / {{ settings.allModels.length }} 个模型
+            </span>
+            <Button size="xs" variant="outline" @click="emit('models')">
+              查看模型 <ArrowDown :size="13" />
+            </Button>
+          </div>
         </section>
 
         <form
@@ -387,21 +393,6 @@ const guidance = computed(() => {
           </p>
         </section>
 
-        <section
-          v-if="settings.allModels.length"
-          class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-default)] pt-4"
-        >
-          <div class="space-y-1.5">
-            <h4 class="text-sm font-medium">模型</h4>
-            <p class="text-[var(--text-secondary)]">
-              已展示 {{ settings.availableModels.length }} / {{ settings.allModels.length }} 个模型
-            </p>
-          </div>
-          <Button size="sm" variant="outline" @click="emit('models')">
-            查看模型 <ArrowRight :size="13" />
-          </Button>
-        </section>
-
         <details
           class="group border-t border-[var(--border-default)] pt-4"
           :open="!!state.adapter.pending_path || (!!state.adapter.manual_path && !canConnect)"
@@ -476,5 +467,5 @@ const guidance = computed(() => {
         </details>
       </div>
     </template>
-  </section>
+  </HarnessSection>
 </template>

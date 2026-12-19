@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowRight, CircleCheck, CircleAlert, Download, Monitor } from 'lucide-vue-next';
+import { ArrowDown, CircleCheck, CircleAlert, Download, Monitor } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import HarnessIcon from '../HarnessIcon.vue';
 import ProgramVersions from '../ProgramVersions.vue';
@@ -117,7 +117,7 @@ const status = computed(() => {
                 >内置程序已变化，请重新确认。</template
               >
               无需另装 CLI。{{
-                state.connections.length ? '保留已配置的提供商。' : '可在提供商页添加或导入账号。'
+                state.connections.length ? '保留已配置的提供商。' : '可在下方「提供商」区添加或导入账号。'
               }}
             </p>
           </div>
@@ -186,9 +186,22 @@ const status = computed(() => {
           </template>
         </ProgramVersions>
       </template>
-      <p v-if="!state.connections.length" class="leading-relaxed text-[var(--text-secondary)]">
-        首次添加提供商时会自动启用。
-      </p>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="leading-relaxed text-[var(--text-secondary)]">
+          <template v-if="state.connections.length">
+            已启用 {{ activeCount }} / {{ state.connections.length }} 个提供商
+          </template>
+          <template v-else>首次添加提供商时会自动启用。</template>
+        </p>
+        <Button
+          size="xs"
+          :variant="state.connections.length ? 'outline' : 'default'"
+          @click="emit('providers')"
+        >
+          {{ state.connections.length || !state.local ? '查看提供商' : '添加提供商' }}
+          <ArrowDown :size="13" />
+        </Button>
+      </div>
     </section>
     <form
       v-if="state.local"
@@ -222,28 +235,6 @@ const status = computed(() => {
         }}
       </p>
     </form>
-    <section
-      class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-default)] pt-4"
-    >
-      <div class="space-y-1.5">
-        <h4 class="text-sm font-medium">提供商</h4>
-        <p class="text-[var(--text-secondary)]">
-          {{
-            state.connections.length
-              ? '已启用 ' + activeCount + ' / ' + state.connections.length + ' 个提供商'
-              : '可使用免费模型、OpenCode 账户或自带 API Key。'
-          }}
-        </p>
-      </div>
-      <Button
-        size="sm"
-        :variant="state.connections.length ? 'outline' : 'default'"
-        @click="emit('providers')"
-      >
-        {{ state.connections.length || !state.local ? '查看提供商' : '添加提供商' }}
-        <ArrowRight :size="13" />
-      </Button>
-    </section>
     <p class="leading-relaxed text-[var(--text-muted)]">
       OpenCode 2.5.1 起，支持工具的模型可在同一轮读取授权附件并通过 Exa 搜索。
       在「模型与搜索」中关闭搜索后仍可读取附件。图片和扫描件通过本地 OCR 识别文字。命令执行始终关闭。

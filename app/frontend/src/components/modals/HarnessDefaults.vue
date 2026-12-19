@@ -44,7 +44,7 @@ async function toggle(id: string, event: Event) {
 </script>
 <template>
   <section class="space-y-3 text-sm">
-    <h3>{{ harnessId }} · 默认模型与思考强度</h3>
+    <h3 class="text-lg font-semibold">默认模型与思考强度</h3>
     <ModelEffortPicker
       :harness-id="harnessId"
       :model="pending ?? saved.model"

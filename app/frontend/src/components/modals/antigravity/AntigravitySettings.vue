@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue';
 import { RefreshCw } from 'lucide-vue-next';
+import HarnessSection from '@/components/settings/HarnessSection.vue';
 import Button from '@/components/ui/Button.vue';
 import { localClient } from '@/composables/useConnectionSettings';
 import { manageAntigravity, useSettingsStore } from '@/stores/settings';
@@ -9,12 +10,11 @@ import ProgramCard from './ProgramCard.vue';
 import Connections from './Connections.vue';
 import ModelCatalog from './ModelCatalog.vue';
 
-type Page = 'connection' | 'models';
-const props = defineProps<{ page: Page }>();
-const emit = defineEmits<{ navigate: [page: Page] }>();
+const emit = defineEmits<{ navigate: [section: 'connection' | 'models'] }>();
 const settings = useSettingsStore();
 const local = localClient();
 const state = ref<AntigravityState>();
+const path = ref('');
 const action = ref('');
 const error = ref('');
 const active = ref(false);
@@ -78,12 +78,6 @@ function leave() {
   state.value = undefined;
   error.value = '';
 }
-watch(
-  () => props.page,
-  () => {
-    error.value = '';
-  },
-);
 onMounted(enter);
 onActivated(enter);
 onDeactivated(leave);
@@ -92,70 +86,67 @@ onBeforeUnmount(leave);
 
 <template>
   <div
-    class="space-y-4 text-xs leading-relaxed text-[var(--text-secondary)]"
+    class="text-xs leading-relaxed text-[var(--text-secondary)]"
     data-testid="antigravity-settings"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-        Antigravity · {{ page === 'connection' ? '连接' : '模型' }}
-      </h3>
-      <Button
-        v-if="local"
-        variant="outline"
-        size="xs"
-        :disabled="busy || installing || pending"
-        @click="run({ action: 'check' })"
-      >
-        <RefreshCw :size="13" :class="{ 'animate-spin': action === 'check' }" />重新检测
-      </Button>
-    </div>
-    <p v-if="!local">
-      请在运行 CurioTree 的电脑上管理
-      Antigravity。局域网设备可使用已启用、且受系统沙箱保护的连接，可能消耗账号额度或产生 Gemini API
-      费用。
-    </p>
-    <p
-      v-if="error && (page !== 'connection' || !state?.program)"
-      role="alert"
-      class="text-[var(--status-danger)]"
-    >
-      {{ error }}
-    </p>
-    <p v-if="action" role="status">
-      {{
-        action === 'status'
-          ? '正在读取程序信息…'
-          : action === 'check' || action === 'program'
-            ? '正在检测程序和模型…'
-            : '正在处理，请稍候…'
-      }}
-    </p>
-    <template v-if="page === 'connection' && state">
-      <ProgramCard
-        :state="state"
-        :busy="busy || pending"
-        :installing="installing"
-        @run="run($event)"
-      />
-      <Connections
-        :state="state"
-        :ready="ready"
-        :busy="busy || installing"
-        :submit="run"
-        @models="emit('navigate', 'models')"
-      />
-      <p v-if="error && state.program" role="alert" class="text-[var(--status-danger)]">
+    <HarnessSection name="connection">
+      <template #actions>
+        <Button
+          v-if="local"
+          variant="outline"
+          size="xs"
+          :disabled="busy || installing || pending"
+          @click="run({ action: 'check' })"
+        >
+          <RefreshCw :size="13" :class="{ 'animate-spin': action === 'check' }" />重新检测
+        </Button>
+      </template>
+      <p v-if="!local">
+        请在运行 CurioTree 的电脑上管理
+        Antigravity。局域网设备可使用已启用、且受系统沙箱保护的连接，可能消耗账号额度或产生 Gemini
+        API 费用。
+      </p>
+      <p v-if="error && !state?.program" role="alert" class="text-[var(--status-danger)]">
         {{ error }}
       </p>
-    </template>
-    <ModelCatalog
-      v-else-if="page === 'models' && (state || !local)"
-      :models="models"
-      :local="local"
-      :reader="!!state?.reader_ready"
-      :busy="busy || installing || pending"
-      @connect="emit('navigate', 'connection')"
-      @refresh="run({ action: 'status' })"
-    />
+      <p v-if="action" role="status">
+        {{
+          action === 'status'
+            ? '正在读取程序信息…'
+            : action === 'check' || action === 'program'
+              ? '正在检测程序和模型…'
+              : '正在处理，请稍候…'
+        }}
+      </p>
+      <template v-if="state">
+        <ProgramCard
+          v-model:path="path"
+          :state="state"
+          :busy="busy || pending"
+          :installing="installing"
+          @run="run($event)"
+        />
+        <Connections
+          :state="state"
+          :ready="ready"
+          :busy="busy || installing"
+          :submit="run"
+          @models="emit('navigate', 'models')"
+        />
+        <p v-if="error && state.program" role="alert" class="text-[var(--status-danger)]">
+          {{ error }}
+        </p>
+      </template>
+    </HarnessSection>
+    <HarnessSection v-if="state || !local" name="models" :waiting="action === 'status'">
+      <ModelCatalog
+        :models="models"
+        :local="local"
+        :reader="!!state?.reader_ready"
+        :busy="busy || installing || pending"
+        @connect="emit('navigate', 'connection')"
+        @refresh="run({ action: 'status' })"
+      />
+    </HarnessSection>
   </div>
 </template>
