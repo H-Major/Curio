@@ -671,6 +671,7 @@ def revoke_job(d, request_id, snapshot, library_id, seq):
             "update sessions set state='stale' where branch_id=(select branch_id from runs where id=?) and state='active'",
             run_id,
         )
+        return d.one("select id,branch_id,seq from runs where id=?", run_id)
 
 
 def finish(d, r):

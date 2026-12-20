@@ -14,6 +14,20 @@ export type ApiErrorCode =
   | 'CSRF_INVALID'
   | 'REFRESH_RACE'
   | 'STATE_CONFLICT'
+  | 'CONNECTION_BUSY'
+  | 'LOGIN_BUSY'
+  | 'LOGIN_EXPIRED'
+  | 'LOGIN_REQUIRED'
+  | 'CAPACITY_EXCEEDED'
+  | 'WORKSPACE_BUSY'
+  | 'WORKSPACE_UNAVAILABLE'
+  | 'SESSION_LOST'
+  | 'INSTALL_CHECK_FAILED'
+  | 'INSTALL_UNSUPPORTED'
+  | 'INSTALL_VERSION_MISMATCH'
+  | 'PROGRAM_UNQUALIFIED'
+  | 'VERSION_DATA'
+  | 'VERSION_STORAGE'
   | 'REGISTRATION_FAILED'
   | 'RECOVERY_FAILED'
   | 'SETUP_FAILED'
@@ -838,6 +852,22 @@ export interface AccountCapabilities extends AccountHarness {
   harnesses: AccountHarness[];
 }
 
+export interface LoginTransaction {
+  state: 'pending' | 'ready' | 'complete' | 'failed' | 'expired';
+  login_id: string;
+  url: string | null;
+  device_code: string | null;
+  expires_at: string;
+  masked_identity: string | null;
+}
+
+export interface ConnectionModel {
+  id: string;
+  label?: string | null;
+  context_window?: number | null;
+  efforts?: string[];
+}
+
 export interface PersonalConnection {
   id: string;
   revision: number;
@@ -849,6 +879,13 @@ export interface PersonalConnection {
   needs_reauth: boolean;
   pending_approval: boolean;
   endpoint_id: string | null;
+  method: 'oauth' | 'api_key' | 'anonymous' | 'host';
+  masked_identity: string | null;
+  protocol: 'openai_chat' | 'anthropic_messages' | null;
+  models: ConnectionModel[];
+  balance: { amount: string; currency: string; checked_at: string } | null;
+  verified: boolean;
+  error: string | null;
 }
 
 export interface PersonalPage {
@@ -856,6 +893,13 @@ export interface PersonalPage {
   revision: number;
   enabled: boolean;
   connections: PersonalConnection[];
+  global_enabled: boolean;
+  login_supported: boolean;
+  key_supported: boolean;
+  reader_ready: boolean;
+  providers: Record<string, string>;
+  reason: string | null;
+  login: LoginTransaction | null;
 }
 
 export interface ContextUsage {

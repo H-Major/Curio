@@ -62,7 +62,9 @@ def terminal_program():
 def unavailable():
     if not manager():
         return "INSTALL_UNSUPPORTED"
-    if os.geteuid() == 0 or system_binary("pkexec"):
+    if os.geteuid() == 0:
+        return "INSTALL_AUTH_UNAVAILABLE"
+    if system_binary("pkexec"):
         return None
     if system_binary("sudo") and (wsl_distribution() or terminal_program()):
         return None
@@ -78,7 +80,7 @@ async def authorize(command: list[str], progress: Installation):
     terminal = terminal_program()
     wsl = wsl_distribution()
     if os.geteuid() == 0:
-        progress.stage = "installing"
+        raise Fault("INSTALL_AUTH_UNAVAILABLE", 503)
     elif sudo and wsl:
         # WSLg often has no polkit agent. A visible OS terminal handles sudo;
         # neither the application nor its HTTP client can submit credentials.
@@ -108,6 +110,23 @@ async def authorize(command: list[str], progress: Installation):
     proc = await asyncio.create_subprocess_exec(
         *command,
         cwd="/",
+        env={
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            **{
+                k: v
+                for k, v in os.environ.items()
+                if k
+                in {
+                    "DISPLAY",
+                    "WAYLAND_DISPLAY",
+                    "XAUTHORITY",
+                    "LANG",
+                    "XDG_RUNTIME_DIR",
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    "WSL_INTEROP",
+                }
+            },
+        },
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
@@ -118,7 +137,9 @@ async def authorize(command: list[str], progress: Installation):
     require(result == 0, "INSTALL_FAILED", 503)
 
 
-async def install(service: Sandbox, source: Source, progress: Installation):
+async def install(
+    service: Sandbox, source: Source, progress: Installation, *, guard=None
+):
     if service.platform == "windows":
         from . import windows
 
@@ -145,9 +166,13 @@ async def install(service: Sandbox, source: Source, progress: Installation):
                 async with serve(
                     candidate, service.path.parent, source, progress
                 ) as proxy:
+                    if guard:
+                        guard()
                     await authorize([program, "-o", proxy, *MANAGERS[name]], progress)
                 return
         progress.source = "system"
+        if guard:
+            guard()
         await authorize(command, progress)
     else:
         raise Fault("INSTALL_UNSUPPORTED", 503)

@@ -1,0 +1,257 @@
+"""Personal connection UI on verified loopback TLS, real auth, private test vault.
+
+The driver is a synthetic substitute for the external providers. This checks
+browser behaviour and routing only. It cannot certify a native program (MU-07).
+"""
+
+import argparse
+import asyncio
+import os
+from functools import partial
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+import browser_instance
+from account_browser import confirm, enroll, issue, no_spill, select, settings
+from browser_instance import authenticate, button, instance, setup
+from personal_driver import URLS, enable_driver
+from playwright.async_api import expect
+
+from identity.security import token
+
+
+def panel(page):
+    return page.get_by_test_id("settings-page").locator(".account-panel").first
+
+
+async def ready(page):
+    await expect(panel(page)).to_have_attribute("aria-busy", "false")
+    await expect(panel(page)).to_contain_text("我的连接")
+    await expect(panel(page)).not_to_contain_text("全局管理")
+    await expect(panel(page)).not_to_contain_text("复用主机")
+
+
+async def activate(page, title):
+    await ready(page)
+    personal = page.get_by_role("switch", name="为本人启用 " + title, exact=True)
+    if not await personal.is_checked():
+        await personal.click()
+        await confirm(page, "为本人启用")
+        await expect(personal).to_be_checked()
+    await ready(page)
+
+
+async def ordinary(ui, admin, local, email):
+    pwd = token()
+    invite = await issue(admin, "邀请码")
+    await enroll(ui, local, email, pwd, invite)
+    await authenticate(local, email, pwd)
+    return local, pwd
+
+
+async def no_storage(page, *materials):
+    payload = await page.evaluate(
+        "()=>JSON.stringify([location.href,history.state,localStorage,sessionStorage,document.body.innerHTML])"
+    )
+    assert not any(value in payload for value in materials)
+
+
+async def key(page, title, kind, alias):
+    await activate(page, title)
+    await button(page, "添加连接").click()
+    await panel(page).locator("select").first.select_option(kind)
+    form = panel(page).locator("form")
+    await form.locator("input[type=text]").first.fill(alias)
+    value = token()
+    await form.locator("input[type=password]").fill(value)
+    await no_storage(page, value)
+    await no_spill(page)
+    await button(page, "保存连接").click()
+    await confirm(page, "添加连接")
+    await ready(page)
+    await expect(panel(page).get_by_role("article")).to_contain_text(alias)
+    await no_storage(page, value)
+    await expect(panel(page)).to_contain_text("本人跨设备使用")
+
+
+async def codex_keys(page):
+    """Create and explicitly replace one account's key without echoing either."""
+    created = None
+    keys = []
+    for action in ("添加连接", "替换连接"):
+        await button(page, action).click()
+        form = panel(page).locator("form")
+        methods = form.locator("select")
+        if created:
+            await expect(methods).to_have_value("api_key")
+        else:
+            await methods.select_option("api_key")
+        await expect(form).to_contain_text("OpenAI 官方 API")
+        secret = form.locator("input[type=password]")
+        await expect(secret).to_have_value("")
+        keys.append(token())
+        await secret.fill(keys[-1])
+        await no_spill(page)
+        await no_storage(page, *keys)
+        await button(page, "保存连接").click()
+        async with page.expect_response(
+            lambda r: (
+                urlsplit(r.url).path == "/api/v1/connection/codex/connections"
+                and r.request.method == "POST"
+            )
+        ) as saved:
+            await confirm(page, action)
+        response = await saved.value
+        assert response.status == 200
+        assert response.request.post_data_json.get("replace_id") == created
+        returned = await response.text()
+        assert not any(value in returned for value in keys)
+        (connection,) = (await response.json())["connections"]
+        assert connection["method"] == "api_key" and connection["id"] != created
+        created = connection["id"]
+        await ready(page)
+        await expect(panel(page).get_by_role("article")).to_contain_text("API Key")
+        await expect(button(page, "添加连接")).to_have_count(0)
+        await no_storage(page, *keys)
+    await button(page, "断开连接").click()
+    await confirm(page, "断开连接")
+    await expect(panel(page)).to_contain_text("暂时没有个人连接")
+    await no_storage(page, *keys)
+
+
+async def login(page, driver, title, harness):
+    driver.resume.clear()
+    await select(page, title)
+    await activate(page, title)
+    await button(page, "添加连接").click()
+    if harness != "codex":
+        await panel(page).locator("form input[type=text]").fill("合成授权")
+    await button(page, "继续授权").click()
+    await confirm(page, "开始授权")
+    link = panel(page).get_by_role("link", name="在官方页面授权", exact=False)
+    await expect(link).to_have_attribute("href", URLS[harness])
+    await expect(link).to_have_attribute("referrerpolicy", "no-referrer")
+    await expect(link).to_have_attribute("rel", "noopener noreferrer")
+    if harness in ("codex", "opencode"):
+        await expect(panel(page).locator("code")).to_have_text("ABCD-1234")
+    code = token()
+    driver.resume.set()
+    if harness == "antigravity":
+        state = parse_qs(urlsplit(URLS[harness]).query)["state"][0]
+        callback = "https://antigravity.google/oauth-callback?" + urlencode(
+            {"state": state, "code": code}
+        )
+        await panel(page).locator("input[type=password]").fill(callback)
+        await button(page, "提交回调链接").click()
+    else:
+        await button(page, "刷新授权状态").click()
+        if harness == "dsh":
+            await expect(panel(page)).to_contain_text("u***@example.invalid")
+            await button(page, "确认使用此账号").click()
+    await expect(panel(page)).to_contain_text("授权已完成")
+    await ready(page)
+    await expect(panel(page).get_by_role("article")).to_have_count(1)
+    await no_storage(page, URLS[harness], "ABCD-1234", code)
+    await button(page, "断开连接").click()
+    await confirm(page, "断开连接")
+    await ready(page)
+    await expect(panel(page)).to_contain_text("暂时没有个人连接")
+
+
+async def exercise(ui):
+    driver = enable_driver(ui.app)
+    errors = []
+    member_requests = []
+
+    async def restricted(width, *, owner=False):
+        page = await ui.page(width, 740)
+        page.on("pageerror", lambda error: errors.append(error.name))
+
+        async def same_instance(route):
+            if not route.request.url.startswith(ui.base + "/"):
+                errors.append("external-request")
+                await route.abort()
+                return
+            path = urlsplit(route.request.url).path
+            if not owner:
+                member_requests.append(path)
+            await route.continue_()
+
+        await page.context.route("**/*", same_instance)
+        return page
+
+    admin = await restricted(1280, owner=True)
+    await setup(ui, admin)
+    await authenticate(admin, ui.email, ui.password)
+    await settings(admin, "用户管理")
+    access = admin.get_by_role("switch", name="开放普通用户注册、登录")
+    await access.click()
+    await confirm(admin, "开放普通用户访问")
+    await expect(access).to_be_checked()
+    alice = "one@example.invalid"
+    a, password = await ordinary(ui, admin, await restricted(360), alice)
+    await settings(a, "OpenCode")
+    await key(a, "OpenCode", "console", "移动设备连接")
+    desktop = await restricted(1280)
+    await desktop.goto(ui.base + "/")
+    await authenticate(desktop, alice, password)
+    await settings(desktop, "OpenCode")
+    await ready(desktop)
+    await expect(panel(desktop)).to_contain_text("移动设备连接")
+
+    b, _ = await ordinary(ui, admin, await restricted(1280), "two@example.invalid")
+    await settings(b, "OpenCode")
+    await activate(b, "OpenCode")
+    await expect(panel(b)).not_to_contain_text("移动设备连接")
+    await key(b, "OpenCode", "console", "第二人连接")
+    await button(desktop, "断开连接").click()
+    await confirm(desktop, "断开连接")
+    await button(a, "刷新").click()
+    await expect(panel(a)).to_contain_text("暂时没有个人连接")
+    await button(b, "刷新").click()
+    await expect(panel(b)).to_contain_text("第二人连接")
+    print(
+        "Personal keys, mobile layout, same-user devices and account boundaries passed"
+    )
+    for title, harness in (
+        ("Codex", "codex"),
+        ("OpenCode", "opencode"),
+        ("Antigravity", "antigravity"),
+        ("DeepSeek Harness", "dsh"),
+    ):
+        await login(a, driver, title, harness)
+        print(f"{title} synthetic subscription passed")
+        if harness == "codex":
+            await codex_keys(a)
+            print("Codex mobile key creation, replacement and disconnect passed")
+    assert not any(
+        path.startswith("/api/v1/admin/") or "/program" in path or "/versions" in path
+        for path in member_requests
+    )
+    assert not errors
+    print("No program or management requests from ordinary users")
+
+
+async def main(dist):
+    async with instance() as ui:
+        keys = ui.tmp / "keys"
+        keys.mkdir(mode=0o700)
+        os.environ["CURIOTREE_VAULT_KEY_FILE"] = str(keys / "vault.key")
+        os.environ["HOME"] = str(ui.tmp)
+        os.environ["XDG_CONFIG_HOME"] = str(ui.tmp / "config")
+        with patch.object(
+            browser_instance, "build", partial(browser_instance.build, dist=dist)
+        ):
+            async with ui.mount():
+                await exercise(ui)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dist",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "app/frontend/dist",
+    )
+    asyncio.run(main(parser.parse_args().dist))

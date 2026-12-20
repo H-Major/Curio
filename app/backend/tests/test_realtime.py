@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from account_client import application
+from anyio import CancelScope
 from starlette.websockets import WebSocket
 from test_identity_races import MEMBER, devices, initialize, member
 
@@ -165,6 +166,42 @@ async def pair(tmp_path):
             hub.shutdown()
             await a.db.engine.dispose()
             await b.db.engine.dispose()
+
+
+async def test_disconnect_during_transport_cancel_drains_children(pair, monkeypatch):
+    a, _, _, _ = pair
+    pipe = Pipe(a.who)
+    draining, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    scope = asyncio.get_running_loop().create_future()
+
+    async def expiry(_):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            draining.set()
+            await release.wait()
+            finished.set()
+
+    async def transport():
+        with CancelScope() as cancel:
+            scope.set_result(cancel)
+            await a.hub.handle(pipe.ws, a.who, a.workspace, a.jobs)
+
+    monkeypatch.setattr(realtime._Device, "expiration", expiry)
+    task = asyncio.create_task(transport())
+    try:
+        assert (await pipe.frame())["type"] == "websocket.accept"
+        pipe.put(a.hello(a.who))
+        assert (await pipe.json())["type"] == "auth.ok"
+        pipe.inbound.put_nowait({"type": "websocket.disconnect", "code": 1000})
+        await asyncio.wait_for(draining.wait(), 4)
+        # The ASGI connection can be cancelled while child tasks clean up.
+        scope.result().cancel()
+    finally:
+        release.set()
+        await asyncio.wait_for(task, 4)
+    assert finished.is_set()
+    assert not a.jobs.listeners and not a.hub.devices
 
 
 async def test_no_delivery_before_cookie_bound_first_frame(pair, monkeypatch):

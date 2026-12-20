@@ -1,0 +1,58 @@
+# 账号版 Harness 进程与出站
+
+对应 [MU-07～09](../../../../docs/技术验证/多用户管理与身份认证系统验证方案.md)。用户和管理员共同遵循[权限与隔离契约](../../../../docs/系统设计/专题设计/Harness接入与会话管理.md#多用户执行隔离)。程序维护、登录和数据恢复分别查[全局程序](../account_programs/README.md)、[个人连接与主密钥](../personal_credentials/README.md)及[账号版升级](../../README.md#从单用户版迁入)。
+
+## 运行条件
+
+- 以非 root 服务账号运行在 [machine](process.py) 支持的平台。使用可信的 Bubblewrap、systemd 用户总线和用户作用域、统一 cgroup v2、libseccomp 及独立用户命名空间。WSL2 仅使用当前发行版内的程序。主机用户和系统软件、主机管理员、内核、服务进程及保管主密钥者属于信任边界。
+- 管理员选择并启用程序，用户再启用个人开关、连接个人账号或 Key 并选择可用模型。管理员也须有自己的连接。沙箱配置关闭时暂停调用，普通用户访问开关仍只看配置。禁止切回宿主执行。环境不满足时保留账户、历史、连接与修复入口。
+- [资格表](../account_programs/qualification.py)只接受明确审核的平台、程序、运行时和适配器组合。[驱动](driver.py)与各适配器进一步限制登录方式。下载签名、程序能启动、设置已打开均不能单独授予资格。新增版本先用只读测试副本完成实测，再补表并复验正式入口。禁止从请求指定命令、环境或可写目录。
+
+## 调用路径
+
+1. [个人 Provider](../workspaces/provider.py) 读取本人目录，按发起入口过滤旧本机限制，绑定模型和来源。[任务票据](../workspaces/tasks.py)分别冻结回答、标题等目标，按 Harness 在整机轮转。答题设备退出只关闭自己的交付。强制撤权按目标阻止新工作、关闭工具、停止进程并废弃迟到结果。
+2. [凭据服务](../personal_connections/service.py)在工作区内取得授权。检测、登录、刷新、工具核对也占用程序名额。重新读取当前程序和许可，仅向本次调用交付必要材料。换号须重新绑定。额度读数仅留在[本人内存](../workspaces/meters.py)，按连接、来源、身份、程序及端点版本分开，缺失或过期显示未知。
+   - 读取节点用量、建立实时订阅或在线订阅每隔 60 秒可触发[只读额度查询](../workspaces/usage_watch.py)。不延长会话，不发模型问题，不为缺失数据触发登录。仅在还有空闲名额时查询当前授权的 Codex 订阅或 OpenCode Go。交互操作优先，设备或入口失效时废弃迟到结果。
+   - 同一连接和来源合并查询，完整结果 30 秒内复用，尝试间隔至少 10 秒。读数最长 180 秒，遇重置时间提前过期。仅完整有效声明可移除窗口，增量不得清空其他窗口。账号或目标授权变更后重查。
+3. [Process](process.py) 为每次调用创建新进程。主机端 [scope](scope.py) 校验 cgroup，单组至多 192 个任务、2 GiB 内存、零交换空间、至多两核，进程限制为 180 CPU 秒、512 个文件描述符、单文件 128 MiB、无 core。另设独立墙钟截止。只有本轮需要的只读程序、依赖、私有回环映射和 IPC 进入命名空间。工作目录、HOME、XDG、系统临时文件和授权暂存均独立。无宿主网络、DNS、通用 shell、SSH 代理、桌面会话或数据目录挂载。
+4. [内部启动器](inside.py) 在专用命名空间准备回环和必要文件，移除能力，限制提权和系统调用后启动 CLI。进程与父端经私有 Unix 套接字握手，执行材料不进入命令行、持久日志或用户备份。退出、超时和重复取消时先同步拒绝接单、取消在途出站，再回收进程及命名空间。[统一关闭](process.py)在受保护的清理任务中等待 ACP 客户端释放标准输出的读取权，再关闭输入、排空输出并等待管道回收。已知退出码或重复取消都不能省略这一步，见[回归](../../tests/test_isolated_process.py)。用户单次停止后，工作区立即禁止这一轮的新出站、附件和回调，保留提交取消终态所需的任务身份。此前已交付的外部请求可能计费。[临时 IPC 清扫](ipc.py)只处理确认已退出的本账号实例及白名单对象。
+5. [出站代理](egress.py) 为每轮构造本地 TLS 与固定服务映射，未注册目标无网络路径。每轮最多 192 次连接且同时最多 6 条，握手计入。限制头部 32 KiB、请求及解压后正文 16 MiB、流响应累计 32 MiB。请求只通过对应适配器，丢弃客户端授权和代理头，检查模型、工具及路径后构造上游认证。每次重新解析并钉住合规公网地址，按原名校验 TLS。无跨目标重定向。Codex 的指定 WebSocket 探测在本地返回 426 以使用受限 HTTP 流，禁止通用升级。
+6. [Codex](codex/__init__.py)、[OpenCode](opencode/__init__.py)、[Antigravity](antigravity/__init__.py)、[DeepSeek Harness](dsh/__init__.py) 分别确定身份、目录、拨号、合成验证与问答。附件只走本轮 [ReaderBroker](../reader_broker.py) 令牌。搜索依本轮许可。禁止把私人上游的原始响应体、凭据、文件路径或异常文本作为客户端错误。
+
+每个模型使用本人目录中的上下文窗口。若进程报告的有效窗口更小，后续预算按较小值计算，既有 80% 系数和全局上限不变。按不透明模型选择、身份、连接与程序和端点版本记录读数，禁止在共享额度池里复用另一模型的窗口。撤权及工作区关闭清除对应缓存。
+
+**阻止重复计费**　每轮先绑定首问和本轮允许的资料，按协议校验工具续轮、原始历史和调用回执。适配器发出请求前登记规范内容，拒绝重复、错轮和越界的外呼。具体规则见[Codex](codex/transport.py)、[OpenCode](opencode/transcript.py)、[Antigravity](antigravity/gemini.py)及 [dsh](dsh/runtime.py)。账号适配器每次执行已按授权重建上下文。交给驱动后即使没有首段回复，遇到会话丢失或上下文不足也[禁止再次自动递交](../../tests/test_isolated_authority.py)。
+
+## 连接检查的计时边界
+
+[检查计时器](../personal_connections/timing.py)按整次操作累计。排队、远端交互、解析和发布共用 12 秒。只允许本地复核程序和本地进程初始化另计，分别累计最多 45、30 秒。一次刷新中的所有连接共享预算，前端最多等待 95 秒。这些上限不改变子进程、TLS、会话或重新验证密码各自的期限。每一阶段按单调时钟和系统时间中先到的期限停止，关闭、退出及策略变更仍立即撤权。
+
+程序复核期间禁止上游连接。需要 Node 的组合并行复核[程序与运行时](../account_programs/selection.py)，每次都校验各自内容。一次复核至多增加一个读文件线程，任一侧失败也先等另一侧停止再释放占用。冷启动期间若 CLI 提前触发上游通信，建立连接前即恢复计入 12 秒。既有问答、工具验证和设备码登录不借用连接检查预算。提交前按需续签仍有 25 秒，前后两次程序复核另共用至多 90 秒，无额外初始化预算。测试见[时限及中断](../../tests/test_connection_timing.py)。
+
+dsh v1 的订阅授权没有刷新接口。执行时仍在连接锁内检查占用、身份、修订和密文引用，读取本次凭据。[生成入口](dsh/__init__.py)在驱动完整复核当前程序、依赖和 Node 后，同一次调用内核对授权的身份、发行方、格式和版本，再允许启动进程。凭据不合规须重新登录。没有令牌交换、自动重试或可跨调用复用的校验结果。检查见[连接绑定](../../tests/test_personal_connections.py)及[程序和凭据的拒绝顺序](../../tests/test_isolated_dsh.py)。
+
+## 隔离验收
+
+在 `app/backend` 使用专用临时 HOME、独立数据和临时密钥。保留用户总线和已锁定的依赖。先按[程序验证](../../../../docs/技术验证/Harness版本管理验证.md#多用户版增量验证)准备已核验的绝对路径。不得指向生产数据或登录目录。以下变量均为测试机本地值，未提供真实程序时须明确记录未执行。首次登录、续签、工具与流式回复使用合成上游。选择生产适配器和正式 HTTP 接口，不能用 Fake 的结果替代。
+
+```bash
+export CURIOTREE_MU_REQUIRE_NATIVE=1
+export CURIOTREE_TEST_CODEX="$TEST_CODEX" CURIOTREE_TEST_CODEX_ACP="$TEST_ACP"
+export CURIOTREE_TEST_NODE="$TEST_NODE" CURIOTREE_TEST_OPENCODE="$TEST_OPENCODE"
+export CURIOTREE_ISOLATED_AGY="$TEST_AGY" CURIOTREE_TEST_DSH="$TEST_DSH"
+uv run --frozen pytest -q -rsf tests/test_isolated_process.py tests/test_isolation_egress.py tests/test_isolated_authority.py tests/test_connection_timing.py
+uv run --frozen pytest -q -rsf tests/test_isolated_codex.py tests/check_isolated_codex.py tests/test_isolated_antigravity.py tests/check_isolated_accounts.py
+uv run --frozen pytest -q -rsf tests/test_opencode_transcript.py tests/check_isolated_opencode.py tests/check_account_opencode.py tests/check_opencode_methods.py
+uv run --frozen pytest -q -rsf tests/test_isolated_dsh.py tests/check_account_dsh.py tests/check_dsh_subscriptions.py
+uv run --frozen env PYTHONPATH=src:tests python tests/check_isolated_dsh.py "$TEST_DSH"
+```
+
+[直接调用夹具](../../tests/reviewed_program.py)核验 CLI、Node 和 ACP 的实际内容及平台组合，缺少程序的严格验收应失败。Codex、OpenCode、Antigravity 的主机与托管版本各运行一次适用组。dsh 只接受经复核的实际 npm 树，另由正式程序入口校验依赖。保留每组的具体版本、用例数量和退出状态。直接协议测试和账号链路互相补充。
+
+- 用[双账号测试](../../tests/check_isolated_accounts.py)复核 Codex 订阅、独立 Key 和 Gemini Key。生成请求须绑定本人，撤权后不得替换为其他账号。Google 订阅继续执行拒绝用例。
+- 用[OpenCode 各登录方式](../../tests/check_opencode_methods.py)和[提供商路由](../../tests/check_isolated_opencode.py)复核两人的凭据与回复、匿名出站、模型档位及私有目录。旧服务地址必须重新批准。
+- 用[dsh 双订阅与自定义端点](../../tests/check_dsh_subscriptions.py)复核本机回环、确认人、授权码、余额和同名模型的两种协议。官方 Key 由[停用测试](../../tests/check_account_dsh.py)独立覆盖。
+
+[浏览器实测](../../../../tests/isolated_browser.py)要求关闭 Mock 的构建、独立 NSS 信任库及同一测试机的 OpenCode。沿用[前端联调说明](../../../frontend/README.md#登录设置和跨页恢复)，额外设置上述 `CURIOTREE_TEST_OPENCODE`。覆盖管理员选择程序、普通用户在窄屏添加连接、本人在另一窗口确认默认模型、增量和终态、管理页隐私及全局停用。第二次提问到达合成提供方时保持请求未完成。此时管理员全局停用，真实请求须取消，两台已订阅该分支的浏览器应各收到一次相同的取消终态，停止按钮均消失。管理员不收到该分支事件。程序回归不能替代真实上游、实际隧道、物理设备及部署资源验证。
+
+协议复核可对照 [OpenCode 设备授权](https://github.com/anomalyco/opencode/blob/v2.6.3/packages/core/src/console-access.ts)、[额度](https://github.com/anomalyco/opencode/blob/v2.6.3/packages/core/src/usage-limits.ts)、[Exa 搜索](https://github.com/anomalyco/opencode/blob/v2.6.3/packages/core/src/plugin/websearch/exa.ts)、[Responses 流](https://developers.openai.com/api/reference/resources/responses/streaming-events)、[Messages 流](https://platform.claude.com/docs/en/build-with-claude/streaming)、[Interactions 流](https://ai.google.dev/gemini-api/docs/streaming)及 [Zstandard 解压边界](https://python-zstandard.readthedocs.io/en/latest/decompressor.html)。版本变更后重跑协议和跨用户用例。

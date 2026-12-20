@@ -1,14 +1,14 @@
 import type { PersonalSettings, ModelCapability } from '@/types/api';
-import type { OpenCodeConnection, OpenCodeSource } from '@/types/opencode';
+import type { OpenCodeSource } from '@/types/opencode';
 
 export const effortPresets = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const effortPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
 
-export function providerName(c: OpenCodeConnection) {
+export function providerName(c: { kind: string; alias: string }) {
   return c.kind === 'free' ? 'OpenCode Free' : c.alias;
 }
 
-export function providerId(c: OpenCodeConnection) {
+export function providerId(c: { kind: string; provider: string }) {
   return c.kind === 'provider' ? c.provider : c.kind;
 }
 

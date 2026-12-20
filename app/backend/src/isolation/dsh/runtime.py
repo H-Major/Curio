@@ -1,0 +1,278 @@
+"""One ACP process and one explicitly bound egress service per operation."""
+
+import secrets
+from contextlib import asynccontextmanager, nullcontext
+
+from db import require
+from dsh_cli.profiles import OFFICIAL, POLICY, Model, Route
+from dsh_cli.runtime import BRIDGE, READ, SEARCH, patch
+from personal_credentials import Model as Native
+
+from ..egress import Forward, Local, Network, Service, allow
+from ..process import HOME, WORK, Process, image
+from .account import API, PLATFORM, decode, encode, fetch, key
+from .dispatch import Dispatch, TrackedClient
+
+PRIVATE = "http://127.0.0.1:18081"
+
+
+def route(profile):
+    if profile.kind != "custom":
+        return Route(kind=profile.kind)
+    require(
+        profile.endpoint_id
+        and profile.base_url
+        and profile.base_url.startswith("https://"),
+        POLICY,
+        403,
+    )
+    return Route(
+        kind="custom",
+        base_url=PRIVATE,
+        protocol=profile.protocol,
+        models=[
+            Model(
+                id=m.id,
+                label=m.label,
+                efforts=m.efforts,
+                context_window=m.context_window,
+            )
+            for m in profile.models
+        ],
+    )
+
+
+class Runtime:
+    def __init__(self, ctx, secret, turn):
+        self.ctx = ctx
+        self.route = route(ctx.profile)
+        self.turn = turn
+        self.search = bool(turn and turn.search)
+        self.reader = bool(turn and turn.reader and turn.token)
+        self.cwd = WORK
+        self.nonce = secrets.token_hex(24)
+        self.login = None
+        self.headers = key(ctx.profile, secret)
+        self.client = TrackedClient(self)
+        self.dispatch = Dispatch()
+        self.process = None
+        self.closed = False
+        self.inspected = set()
+        self.listing = None
+        custom = self.route.kind == "custom"
+        require(not custom or not self.search, "SEARCH_UNAVAILABLE", 422)
+        require(not turn or not turn.images, "MODEL_UNAVAILABLE", 422)
+        self.network = Network(
+            ctx,
+            {
+                PRIVATE if custom else API: Service(
+                    ctx.profile.base_url if custom else API, self.check
+                )
+            },
+        )
+
+    def check(self, req):
+        self.ctx.authorize()
+        allow(not self.closed)
+        custom = self.route.kind == "custom"
+        if not custom and req.path == "/models":
+            allow(req.method == "GET" and not req.query and not req.body)
+            allow(self.turn or self.listing)
+            return (
+                Local(200, self.listing)
+                if self.listing
+                else Forward("/models", dict(self.headers))
+            )
+        allow(self.turn and req.method == "POST" and self.client.callbacks)
+        data = decode(req.body)
+        headers = {**self.headers, "content-type": "application/json"}
+        if not custom and req.path == "/v1/tools/search":
+            allow(
+                self.search
+                and not req.query
+                and data.keys() == {"query", "count", "need_content"}
+                and data.get("need_content") is False
+                and type(data.get("count")) is int
+                and 0 < data["count"] <= 10
+                and isinstance(data.get("query"), str)
+                and 0 < len(data["query"]) <= 4096
+            )
+            # Bind each forwarded query to an approved ACP invocation. An open
+            # approval must never turn the bridge into a generic search proxy.
+            for cid, grant in self.client.allowed.items():
+                if grant != SEARCH:
+                    continue
+                name, args = self.client.calls.get(cid, (None, None))
+                queries = args.get("queries") if isinstance(args, dict) else None
+                if (
+                    name == SEARCH
+                    and isinstance(queries, list)
+                    and len(queries) <= 10
+                    and data["query"] in queries
+                ):
+                    self.dispatch.search(data["query"])
+                    break
+            else:
+                allow(False)
+            return Forward(req.path, headers, encode(data))
+        anthropic = self.route.protocol == "anthropic_messages"
+        expected = (
+            ("/v1/messages" if anthropic else "/chat/completions")
+            if custom
+            else "/anthropic/v1/messages"
+        )
+        data.pop("dsh_session_log", None)
+        data.pop("dsh_plugin_packages", None)
+        options = (
+            {"system", "max_tokens", "thinking", "output_config"}
+            if not custom or anthropic
+            else {"max_completion_tokens", "stream_options", "store"}
+        )
+        allow(
+            req.path == expected
+            and (not req.query or (anthropic and req.query == "beta=true"))
+            and data.keys() <= {"model", "messages", "tools", "stream"} | options
+            and data.get("store", False) is False
+            and data.get("model") == self.turn.model.id
+            and data.get("stream") is True
+            and isinstance(data.get("messages"), list)
+        )
+        allowed = ({READ} if self.reader else set()) | (
+            {SEARCH} if self.search else set()
+        )
+        tools = data.get("tools", [])
+        allow(isinstance(tools, list) and len(tools) <= len(allowed))
+        exposed = set()
+        for tool in tools:
+            allow(isinstance(tool, dict))
+            if custom and not anthropic:
+                allow(
+                    tool.get("type") == "function"
+                    and isinstance(tool.get("function"), dict)
+                )
+                name = tool["function"].get("name")
+            else:
+                name = tool.get("name")
+            allow(isinstance(name, str) and name in allowed and name not in exposed)
+            exposed.add(name)
+        self.dispatch.model(
+            data["messages"],
+            self.turn.prompt,
+            not custom or anthropic,
+            allowed,
+            self.client,
+        )
+        if not custom or anthropic:
+            headers["anthropic-version"] = "2023-06-01"
+        headers["accept"] = "text/event-stream"
+        return Forward(
+            expected + ("?beta=true" if req.query else ""), headers, encode(data)
+        )
+
+    async def prepare(self):
+        # The upstream model request always consumes the normal network budget.
+        self.ctx.authorize()
+        if not self.turn and self.route.kind != "custom":
+            payload = await fetch(self.ctx, "/models", self.headers)
+            rows = payload.get("data")
+            require(
+                isinstance(rows, list) and 0 < len(rows) <= 512,
+                "MODEL_UNAVAILABLE",
+                503,
+            )
+            self.inspected = {
+                item["id"]
+                for item in rows
+                if isinstance(item, dict) and isinstance(item.get("id"), str)
+            }
+            self.listing = encode(payload)
+        self.ctx.authorize()
+
+    async def start(self):
+        self.ctx.authorize()
+        require(self.turn or self.route.kind == "custom" or self.listing, POLICY, 503)
+        plan = image(self.ctx.program)
+        plan.env["DSH_HOME"] = HOME + "/dsh"
+        self.mcp = self.turn.servers(plan) if self.turn else []
+        fake = "isolated-" + secrets.token_hex(24)
+        if self.route.kind == "account":
+            credentials = {
+                "records": {
+                    OFFICIAL: {
+                        "kind": "grant",
+                        "payload": {"version": 1, "issuer": PLATFORM, "token": fake},
+                    }
+                }
+            }
+        else:
+            key_name = (
+                "CURIOTREE_KEY" if self.route.kind == "custom" else "DEEPSEEK_API_KEY"
+            )
+            credentials = {"refs": {key_name: fake}}
+        plan.files[HOME + "/dsh/.credentials.yaml"] = encode(
+            {"version": 1, **credentials}
+        )
+        plan.files[HOME + "/bridge.mjs"] = BRIDGE.read_bytes()
+        plan.files[HOME + "/patch.yml"] = encode(
+            patch(
+                self.route,
+                bool(self.headers),
+                HOME + "/bridge.mjs",
+                self.nonce,
+                self.reader,
+                self.search,
+                None,
+            )
+        )
+        plan.command.extend(["--profile", "acp", "--patch", HOME + "/patch.yml"])
+        self.process = Process(self.ctx.authorize, self.network)
+        self.proc = await self.process.start(plan)
+
+    def valid(self):
+        return self.proc.returncode is None
+
+    async def close(self):
+        self.closed = True
+        try:
+            if self.process:
+                await self.process.close()
+            else:
+                # Authorization or catalog validation can fail before spawning.
+                await self.network.close()
+        finally:
+            self.headers.clear()
+            self.client.results.clear()
+            self.listing = None
+
+
+@asynccontextmanager
+async def client(ctx, secret, turn=None):
+    runtime = Runtime(ctx, secret, turn)
+    try:
+        await runtime.prepare()
+        # Only a catalog probe answers /models locally. A real turn may still
+        # contact its provider while opening, so never suspend its deadline.
+        with ctx.bootstrap() if turn is None else nullcontext():
+            await runtime.client.open()
+        ctx.authorize()
+        yield runtime.client
+    finally:
+        await runtime.close()
+
+
+async def catalog(ctx, secret):
+    async with client(ctx, secret) as session:
+        rows = await session.models()
+        result = [
+            Native(
+                id=name,
+                label=row["label"],
+                context_window=row["context_window"],
+                efforts=[effort["value"] for effort in row["efforts"]],
+            )
+            for name, row in rows.items()
+            if ctx.profile.kind == "custom" or name in session.runtime.inspected
+        ]
+        require(result, "DSH_NO_MODELS", 503)
+        ctx.authorize()
+        return result

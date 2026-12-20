@@ -129,7 +129,20 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
       expect(zone.find('[data-testid="draft-attachments-bar"]').exists()).toBe(true);
       expect(zone.text()).toContain('请输入问题后再发送');
     }
-    await rightDrop.get('[data-testid="composer-toggle"]').trigger('click');
+    const toggle = rightDrop.get<HTMLButtonElement>('[data-testid="composer-toggle"]');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 60_000);
+    try {
+      // Dispatch the actual button click after a wall-clock correction.
+      // Test Utils would predate it relative to the Vue listener.
+      toggle.element.click();
+      await flushPromises();
+      expect(toggle.attributes('aria-expanded')).toBe('true');
+      expect(leftDrop.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe(
+        'false',
+      );
+    } finally {
+      clock.mockRestore();
+    }
     const rightMaterialsBtn = wrapper
       .get('[data-testid="branch-pane-current"]')
       .get('[data-testid="composer-materials-trigger"]');

@@ -68,20 +68,75 @@ afterEach(() => {
 });
 
 describe('identity request contract', () => {
+  it('waits only for local catalog work and never resends an expired request', async () => {
+    const { client, send } = await instance();
+    vi.useFakeTimers();
+    try {
+      for (const [read, budget] of [
+        [() => client.personalPage('opencode'), 15_000],
+        [() => client.connections('opencode').check(), 95_000],
+        [() => client.connections('codex').check(), 95_000],
+      ] as const) {
+        send.mockClear();
+        const aborted = vi.fn();
+        send.mockImplementationOnce(
+          (_url, options) =>
+            new Promise((_resolve, reject) => {
+              options.signal?.addEventListener('abort', () => {
+                aborted();
+                reject(new DOMException('aborted', 'AbortError'));
+              });
+            }),
+        );
+        const result = expect(read()).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+        await vi.advanceTimersByTimeAsync(budget - 1);
+        expect(aborted).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await result;
+        expect(aborted).toHaveBeenCalledTimes(1);
+        expect(send).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps activation per user and never overrides a system disable', async () => {
     const { client, admin, user, policy } = await invited();
     const initial = await user.personalPage('opencode');
-    expect(initial).toEqual({ harness_id: 'opencode', enabled: false, revision: 1, connections: [] });
-    await expect(user.setPersonalEnabled('opencode', 1, true)).rejects.toMatchObject({ status: 403 });
+    expect(initial).toEqual({
+      harness_id: 'opencode',
+      enabled: false,
+      revision: 1,
+      connections: [],
+      global_enabled: false,
+      reason: 'GLOBAL_DISABLED',
+      key_supported: false,
+      login_supported: false,
+      reader_ready: false,
+      providers: {},
+      login: null,
+    });
+    await expect(user.setPersonalEnabled('opencode', 1, true)).rejects.toMatchObject({
+      status: 403,
+    });
     const enabled = await admin.setHarness('opencode', policy.revision, true);
     expect(await user.setPersonalEnabled('opencode', 1, true)).toMatchObject({
       enabled: true,
       revision: 2,
     });
-    await expect(user.setPersonalEnabled('opencode', 1, false)).rejects.toMatchObject({ status: 409 });
-    expect(await client.personalPage('opencode')).toEqual(initial);
+    await expect(user.setPersonalEnabled('opencode', 1, false)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await client.personalPage('opencode')).toEqual({
+      ...initial,
+      global_enabled: true,
+      reason: 'PERSONAL_DISABLED',
+    });
     await admin.setHarness('opencode', enabled.revision, false);
-    await expect(user.setPersonalEnabled('opencode', 2, true)).rejects.toMatchObject({ status: 403 });
+    await expect(user.setPersonalEnabled('opencode', 2, true)).rejects.toMatchObject({
+      status: 403,
+    });
     await expect(user.personalPage('../settings')).rejects.toThrow('标识无效');
   });
 

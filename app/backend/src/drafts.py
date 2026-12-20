@@ -626,7 +626,9 @@ def patch_draft(
         unique_focus = list(dict.fromkeys(patch["focus_attachment_ids"] or []))
         avail_ids, missing_ids = _allowed_focus_for_draft(d, row)
         if d.owner_id is not None:
-            require((avail_ids | missing_ids).issuperset(unique_focus), "NOT_FOUND", 404)
+            require(
+                (avail_ids | missing_ids).issuperset(unique_focus), "NOT_FOUND", 404
+            )
         for fid in unique_focus:
             if fid in missing_ids:
                 raise Fault("ATTACHMENT_MISSING", 410)
@@ -752,7 +754,9 @@ def begin_upload_content(
         # after ASGI admission. Never write more than the approved reservation.
         require(
             current_upload.get()
-            == Upload(d.owner_id, draft_id, upload_id, up["size_bytes"], up["created_at"]),
+            == Upload(
+                d.owner_id, draft_id, upload_id, up["size_bytes"], up["created_at"]
+            ),
             "UPLOAD_CONFLICT",
         )
     clean_name, ext = validate_filename(up["name"], allowed_extensions)
@@ -766,8 +770,10 @@ def fail_upload_content(d: Any, draft_id: str, upload_id: str, error_code: str) 
         upload_id,
         draft_id,
     )
-    if not ups or ups[0]["state"] == "ready" or (
-        d.owner_id is not None and ups[0]["state"] != "uploading"
+    if (
+        not ups
+        or ups[0]["state"] == "ready"
+        or (d.owner_id is not None and ups[0]["state"] != "uploading")
     ):
         return
     ts = now()
@@ -807,7 +813,9 @@ def complete_upload_content(
     if d.owner_id is not None:
         require(
             current_upload.get()
-            == Upload(d.owner_id, draft_id, upload_id, size_bytes, ups[0]["created_at"]),
+            == Upload(
+                d.owner_id, draft_id, upload_id, size_bytes, ups[0]["created_at"]
+            ),
             "UPLOAD_CONFLICT",
         )
 
@@ -1013,7 +1021,8 @@ def validate_submission_draft(
     if d.owner_id is not None:
         require(
             (avail_allowed | missing_allowed).issuperset(focus_attachment_ids),
-            "NOT_FOUND", 404,
+            "NOT_FOUND",
+            404,
         )
     for fid in focus_attachment_ids:
         if fid in missing_allowed:

@@ -1,0 +1,489 @@
+"""MU-07 HTTPS through personal activation, capabilities and scheduled real CLI work."""
+
+import asyncio
+import json
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+from check_isolated_codex import Site
+from leased_client import COMBO, Actor, accounts
+from test_identity_races import MEMBER, devices, member
+from test_isolated_antigravity import check_part, reply
+
+from db import uid
+from isolation import egress
+from isolation.antigravity import gemini
+from isolation.codex import authorization as auth
+from isolation.codex.transport import USAGE
+
+
+def match(revision):
+    return {"if-match": f'"{revision}"'}
+
+
+async def enable(admin, h, actor):
+    if h == "antigravity":
+        fields = {
+            "path": str(Path(os.environ["CURIOTREE_ISOLATED_AGY"]).resolve(strict=True))
+        }
+    else:
+        fields = {
+            "codex_path": os.environ["CURIOTREE_TEST_CODEX"],
+            "acp_adapter_path": os.environ["CURIOTREE_TEST_CODEX_ACP"],
+        }
+    await admin.request("PATCH", f"/connection/{h}/program", fields)
+    program = admin.app.state.gateway.programs.get(h)
+    assert program and program.executable.is_relative_to(
+        admin.app.state.gateway.auth.store.root
+    )
+    policy = await admin.get("/admin/policy")
+    await admin.request(
+        "PATCH",
+        "/admin/harnesses/" + h,
+        {"enabled": True},
+        headers=match(policy["revision"]),
+    )
+    return await activate(actor, h)
+
+
+async def activate(actor, h):
+    prefix = "/connection/" + h
+    initial = await actor.get(prefix)
+    if not initial["enabled"]:
+        await actor.request(
+            "PATCH",
+            prefix + "/activation",
+            {"enabled": True},
+            headers=match(initial["revision"]),
+        )
+    return await actor.get(prefix)
+
+
+async def ask(actor, h, model, expected, forbidden, *, question="synthetic question"):
+    await actor.request("PATCH", "/settings", {"search_enabled": False})
+    current = await actor.get("/projects")
+    tree = await actor.request(
+        "POST",
+        "/trees",
+        {"project_id": actor.project, "title": "isolated", "harness_id": h},
+        headers={
+            "idempotency-key": uid(),
+            "x-catalog-revision": str(current["catalog_revision"]),
+        },
+        status=201,
+    )
+    body = {
+        "model": model["id"],
+        "effort": model["efforts"][0]["value"] if model["efforts"] else None,
+        "question": question,
+        "tip_version_id": None,
+    }
+    branch = tree["root_branch"]["id"]
+    accepted = await actor.request(
+        "POST",
+        f"/branches/{branch}/questions",
+        body,
+        headers={"idempotency-key": uid()},
+        status=202,
+    )
+    async with asyncio.timeout(60):
+        while actor.app.state.gateway.tasks.busy(actor.jobs):
+            await asyncio.sleep(0.1)
+    run = await actor.get("/runs/" + accepted["run_id"])
+    assert run["status"] == "completed", run.get("error_code")
+    data = await actor.send("GET", f"/projects/{actor.project}/export")
+    assert expected in data.text and forbidden not in data.text
+
+
+async def subscribe(actor, revision, sibling):
+    result = await actor.request(
+        "POST", "/connection/login/start", headers=match(revision)
+    )
+    identifier = result["login"]["login_id"]
+    await sibling.get("/connection/codex?login_id=" + identifier, status=404)
+    async with asyncio.timeout(60):
+        while result["login"]["state"] == "pending":
+            await asyncio.sleep(0.15)
+            result = await actor.get("/connection/codex?login_id=" + identifier)
+    assert result["login"]["state"] == "complete"
+    before = result["connections"][0]
+    result = await actor.request("POST", "/connection/check")
+    after = result["connections"][0]
+    assert after["id"] == before["id"] and after["revision"] > before["revision"]
+    return after
+
+
+@pytest.mark.parametrize("h", ["codex", "antigravity"])
+async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    async with accounts(tmp_path, members=2) as (admin, first, second):
+        pages = [await enable(admin, h, first), await activate(second, h)]
+        sites = {actor.id: Site() for actor in (first, second)}
+        for owner, site in sites.items():
+            site.owner = owner
+
+        @asynccontextmanager
+        async def exchange(ctx, service, method, msg):
+            ctx.authorize()
+            site = sites[ctx.owner]
+            if h == "codex":
+                async with site.exchange(ctx, service, method, msg) as resp:
+                    yield resp
+                return
+            assert (
+                service.upstream == gemini.ORIGIN
+                and msg.headers["x-goog-api-key"] == site.api_key
+            )
+            if method == "GET":
+                yield httpx.Response(
+                    200,
+                    json={
+                        "models": [
+                            {
+                                "name": "models/" + name,
+                                "supportedGenerationMethods": ["generateContent"],
+                            }
+                            for name in gemini.MODELS.values()
+                        ]
+                    },
+                )
+            else:
+                part = check_part(json.loads(msg.body))
+                if part.get("text") == "reply":
+                    part["text"] = site.reply
+                data = reply(part)
+                if "stream" in msg.path:
+                    yield httpx.Response(
+                        200,
+                        content="data: " + json.dumps(data) + "\n\n",
+                        headers={"content-type": "text/event-stream"},
+                    )
+                else:
+                    yield httpx.Response(200, json=data)
+
+        monkeypatch.setattr(egress, "exchange", exchange)
+        result = await asyncio.gather(
+            scenario(admin, first, second, sites, pages[0], h),
+            scenario(admin, second, first, sites, pages[1], h),
+        )
+        assert result[0] != result[1]
+        for path in (tmp_path / "state" / "users").rglob("*"):
+            if path.is_file():
+                data = path.read_bytes()
+                for site in sites.values():
+                    assert not any(
+                        x.encode() in data
+                        for x in (site.api_key, site.oauth, site.rotating)
+                    )
+
+
+async def scenario(admin, actor, sibling, sites, page, h):
+    site = sites[actor.id]
+    prefix = "/connection/" + h
+    if h == "codex":
+        assert page["login_supported"]
+        item = await subscribe(actor, page["revision"], sibling)
+    else:
+        assert page["key_supported"] and not page["login_supported"]
+        blocked = await actor.request(
+            "POST",
+            prefix + "/login/start",
+            {"alias": "subscription"},
+            headers=match(page["revision"]),
+            status=503,
+        )
+        assert blocked["code"] == "HARNESS_UNAVAILABLE"
+        page = await actor.request(
+            "POST",
+            prefix + "/connections",
+            {"alias": "gemini", "key": site.api_key},
+            headers=match(page["revision"]),
+        )
+        item = page["connections"][0]
+    caps = await actor.get("/capabilities")
+    own = next(d for d in caps["harnesses"] if d["harness_id"] == h)
+    model = own["models"][0]
+    assert model["connection_id"] == item["id"]
+    assert not (await admin.get(prefix))["connections"]
+    expected_revision = 0
+    if h == "antigravity":
+        evidence = await actor.request(
+            "POST",
+            prefix + "/models/verify",
+            {"model": model["id"], "confirmed": True, "read": True, "search": True},
+            headers=match(item["revision"]),
+        )
+        assert evidence["read_search"]
+    else:
+        # Simulate a prior day's encrypted OAuth grant, with real private
+        # CLI output and no host login. The scheduled job must rotate it.
+        assert site.issued == 2
+        store = actor.app.state.gateway.tasks.vault(actor.jobs)
+        current = store.list(h).connections[0]
+
+        def authorize(actual):
+            return actual == current and store.owner_id == actor.id
+
+        grant = store.reveal(
+            h,
+            item["id"],
+            expected_revision=current.revision,
+            identity_version=current.identity_version,
+            remote=False,
+            authorize=authorize,
+        )
+        grant["last_refresh"] = "2020-01-01T00:00:00Z"
+        stale = store.refresh(
+            h,
+            item["id"],
+            grant,
+            expected_revision=current.revision,
+            identity_version=current.identity_version,
+            identity=current.identity,
+            endpoint_id=None,
+            remote=False,
+            authorize=authorize,
+        )
+        expected_revision = stale.revision + 1
+    await ask(actor, h, model, site.reply, sites[sibling.id].reply)
+    saved = (await actor.get(prefix))["connections"][0]
+    if h == "codex":
+        assert site.issued == 3 and saved["revision"] == expected_revision
+        await actor.request(
+            "POST", "/connection/logout", headers=match(saved["revision"])
+        )
+    else:
+        await actor.request(
+            "DELETE",
+            prefix + "/connections/" + saved["id"],
+            headers=match(saved["revision"]),
+        )
+    assert not (await actor.get(prefix))["connections"]
+    return item["id"]
+
+
+async def test_codex_quota_across_devices(tmp_path, monkeypatch):
+    """Two devices, one personal subscription. GET neither asks a question nor logs in."""
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    async with (
+        accounts(tmp_path, members=1) as (admin, sibling),
+        devices(admin.app, 2) as (mobile, desktop),
+    ):
+        _, password = await member(admin.device, mobile)
+        assert (await desktop.login(MEMBER, password)).status_code == 200
+        first = await Actor(admin.app, mobile).open()
+        second = await Actor(admin.app, desktop).open()
+        assert first.id == second.id != sibling.id
+        assert first.view["session"]["id"] != second.view["session"]["id"]
+        await first.request(
+            "PATCH", "/settings", {**COMBO, "first_use_confirmed": True}
+        )
+        page = await enable(admin, "codex", first)
+        site = Site()
+        site.owner = first.id
+        site.week = True
+        monkeypatch.setattr(egress, "exchange", site.exchange)
+        item = await subscribe(first, page["revision"], sibling)
+        caps = await first.get("/capabilities")
+        model = next(d for d in caps["harnesses"] if d["harness_id"] == "codex")[
+            "models"
+        ][0]
+        assert model["connection_id"] == item["id"]
+        _, branch = await first.tree()
+        await first.request(
+            "PATCH",
+            f"/branches/{branch}/preferences",
+            {
+                "harness_id": "codex",
+                "model": model["id"],
+                "effort": model["efforts"][0]["value"] if model["efforts"] else None,
+                "preference_revision": 1,
+            },
+        )
+        meters = first.jobs.providers["codex"].meters
+        watch = first.workspace.app.state.runtime.usage
+        service = admin.app.state.gateway.connections
+        url = f"/branches/{branch}/usage"
+        expected = [(auth.CHAT, "GET", auth.CHECK), (auth.CHAT, "GET", USAGE)]
+        assert sum(path.endswith("/usercode") for _, _, path in site.calls) == 1
+        site.calls.clear()
+        assert site.issued == 2 and not meters.cache
+        await sibling.get(url, status=404)
+        await admin.get(url, status=404)
+        assert not site.calls
+        for iteration, percent in enumerate((15, 42), start=1):
+            site.percent = percent
+            before = [meter.seq for _, meter, _ in meters.cache.values()]
+            await asyncio.gather(first.get(url), second.get(url), first.get(url))
+            async with asyncio.timeout(60):
+                while (
+                    not meters.cache
+                    or [meter.seq for _, meter, _ in meters.cache.values()] == before
+                    or watch.pending
+                    or service.in_use(first.id)
+                ):
+                    await asyncio.sleep(0.1)
+            views = await asyncio.gather(second.get(url), first.get(url))
+            for view in views:
+                data = view["quota"]
+                assert data["five_hour_percent"] == 100 - percent
+                assert data["week_percent"] == 65
+                assert item["id"] in data["pool_id"]
+            async with asyncio.timeout(60):
+                while watch.pending or service.in_use(first.id):
+                    await asyncio.sleep(0.1)
+            assert site.calls == expected * iteration
+            assert site.issued == 2 and not site.received
+            assert not sibling.jobs.providers["codex"].meters.cache
+            assert not admin.jobs.providers["codex"].meters.cache
+            if iteration == 1:
+                # Age only the successful sample, leaving all production timeouts intact.
+                (key,) = meters.cache
+                meters.cache[key][1].checked_at -= 31
+                meters.attempts[key] -= 31
+
+
+async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
+    """Bind one official API key after an explicit switch; never reuse the prior grant."""
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    async with accounts(tmp_path, members=2) as (admin, member, sibling):
+        page = await enable(admin, "codex", member)
+        await activate(sibling, "codex")
+        site = Site()
+        site.owner = member.id
+        assert page["key_supported"] and page["login_supported"]
+
+        @asynccontextmanager
+        async def exchange(ctx, service, method, msg):
+            if ctx.profile.purpose == "api_key":
+                assert service.upstream == auth.API
+                assert msg.headers["authorization"] == "Bearer " + site.api_key
+                assert "chatgpt-account-id" not in msg.headers
+            async with site.exchange(ctx, service, method, msg) as response:
+                yield response
+
+        monkeypatch.setattr(egress, "exchange", exchange)
+        oauth = await subscribe(member, page["revision"], sibling)
+        assert oauth["method"] == "oauth" and site.issued == 2
+        site.calls.clear()
+        path = "/connection/codex/connections"
+        body = {"alias": "official", "key": site.api_key, "replace_id": oauth["id"]}
+        prior = match(oauth["revision"])
+        for other in (admin, sibling):
+            await other.request("POST", path, body, headers=prior, status=404)
+        assert not site.calls
+        updated = await member.request("POST", path, body, headers=prior)
+        (saved,) = updated["connections"]
+        assert saved["method"] == "api_key" and saved["provider"] == "openai"
+        assert saved["id"] != oauth["id"] and saved["revision"] > oauth["revision"]
+        await member.request("POST", "/connection/logout", headers=prior, status=409)
+        caps = await member.get("/capabilities")
+        own = next(row for row in caps["harnesses"] if row["harness_id"] == "codex")
+        (model,) = own["models"]
+        assert model["connection_id"] == saved["id"]
+        assert not model["supported_usage_fields"]["five_hour"]
+        await ask(member, "codex", model, site.reply, "absent-" + site.reply)
+        assert site.calls == [
+            (auth.API, "GET", "/v1/models"),
+            (auth.API, "POST", "/v1/responses"),
+        ]
+        assert len(site.received) == 1 and site.issued == 2
+        for value in (updated, caps, site.received):
+            assert all(
+                v not in str(value) for v in (site.api_key, site.oauth, site.rotating)
+            )
+        for file in (tmp_path / "state" / "users").rglob("*"):
+            if file.is_file():
+                raw = file.read_bytes()
+                assert all(
+                    v.encode() not in raw
+                    for v in (site.api_key, site.oauth, site.rotating)
+                )
+        empty = await member.request(
+            "POST", "/connection/logout", headers=match(saved["revision"])
+        )
+        assert not empty["connections"]
+
+
+async def test_codex_two_keys_never_exchange_calls_or_replies(tmp_path, monkeypatch):
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    async with accounts(tmp_path, members=2) as (admin, a, b):
+        first = await enable(admin, "codex", a)
+        second = await activate(b, "codex")
+        sites = {a.id: Site(), b.id: Site()}
+        for owner, site in sites.items():
+            site.owner = owner
+        assert sites[a.id].api_key != sites[b.id].api_key
+        both = asyncio.Event()
+        prompts = {a.id: uid(), b.id: uid()}
+
+        @asynccontextmanager
+        async def exchange(ctx, service, method, msg):
+            site = sites[ctx.owner]
+            assert ctx.profile.purpose == "api_key" and service.upstream == auth.API
+            assert msg.headers["authorization"] == "Bearer " + site.api_key
+            assert "chatgpt-account-id" not in msg.headers
+            async with site.exchange(ctx, service, method, msg) as response:
+                if method == "POST":
+                    if all(s.received for s in sites.values()):
+                        both.set()
+                    await asyncio.wait_for(both.wait(), 55)
+                    ctx.authorize()
+                yield response
+
+        monkeypatch.setattr(egress, "exchange", exchange)
+
+        async def exercise(actor, other, initial):
+            own, theirs = sites[actor.id], sites[other.id]
+            page = await actor.request(
+                "POST",
+                "/connection/codex/connections",
+                {"alias": "official", "key": own.api_key},
+                headers=match(initial["revision"]),
+            )
+            (connection,) = page["connections"]
+            assert connection["method"] == "api_key"
+            caps = await actor.get("/capabilities")
+            (model,) = next(
+                h["models"] for h in caps["harnesses"] if h["harness_id"] == "codex"
+            )
+            assert model["connection_id"] == connection["id"]
+            await ask(
+                actor,
+                "codex",
+                model,
+                own.reply,
+                theirs.reply,
+                question=prompts[actor.id],
+            )
+            assert own.calls == [
+                (auth.API, "GET", "/v1/models"),
+                (auth.API, "POST", "/v1/responses"),
+            ]
+            (sent,) = own.received
+            assert prompts[actor.id] in str(sent) and prompts[other.id] not in str(sent)
+            assert not any(s.api_key in str([sent, caps, page]) for s in (own, theirs))
+            return connection
+
+        left, right = await asyncio.gather(
+            exercise(a, b, first), exercise(b, a, second)
+        )
+        assert left["id"] != right["id"] and both.is_set()
+        await a.request("POST", "/connection/logout", headers=match(left["revision"]))
+        assert (await b.get("/connection/codex"))["connections"] == [right]
+        assert not (await admin.get("/connection/codex"))["connections"]

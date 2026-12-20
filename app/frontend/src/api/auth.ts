@@ -7,6 +7,7 @@ import type {
   LoginRequest,
   NewPassword,
   PasswordRequest,
+  Permission,
   RecoverRequest,
   RegisterRequest,
   SetupRequest,
@@ -14,6 +15,8 @@ import type {
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from './errors';
 import { ManagementClient, pathId } from './admin';
+import { PersonalClient } from './personal';
+import type { Adapter } from '@/lib/personal';
 
 function text(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
@@ -74,6 +77,28 @@ interface Options {
   activity?: boolean;
   // A separate, public read never borrows headers from the previous user.
   bootstrap?: boolean;
+}
+
+function requestTimeout(path: string, method: string) {
+  if (/^\/connection\/(antigravity|dsh)\/models\/verify$/.test(path)) return 190_000;
+  // The server budgets file verification and local bootstrap separately.
+  if (
+    (method === 'POST' &&
+      (/^\/connection\/(?:(opencode|antigravity|dsh)\/)?check$/.test(path) ||
+        /^\/connection\/(opencode\/connect|(codex|antigravity|dsh)\/connections)$/.test(path))) ||
+    (method === 'PATCH' &&
+      /^\/connection\/(opencode\/connections\/[^/]+\/activation|(antigravity|dsh)\/connections\/[^/]+)$/.test(
+        path,
+      ))
+  )
+    return 95_000;
+  if (
+    /^\/connection\/(codex|opencode|antigravity|dsh)\/(program|uninstall)$/.test(path) ||
+    path === '/connection/codex/select' ||
+    /^\/admin\/harnesses\/(codex|opencode|antigravity|dsh)\/program\/check$/.test(path)
+  )
+    return 120_000;
+  return 15_000;
 }
 
 function error(code: ApiErrorCode, status: number, ambiguous = false, retryAfter?: number) {
@@ -148,15 +173,25 @@ export class IdentityClient {
     const epoch = this.lifetime;
     return new ManagementClient(async (permission, path, options) => {
       if (epoch !== this.lifetime) stale();
-      const view = this.authenticated();
-      if (
-        view.user.role !== 'admin' ||
-        !view.permissions.includes(permission) ||
-        (permission === 'host.manage' && view.entry !== 'local')
-      )
-        throw error('PERMISSION_DENIED', 403);
-      return this.request(path, options);
+      return this.managementRequest(permission, path, options);
     });
+  }
+
+  async managementRequest<T>(
+    permission: Permission,
+    path: string,
+    options: Pick<Options, 'method' | 'body' | 'revision' | 'status'> = {},
+  ): Promise<T> {
+    const view = this.authenticated();
+    if (
+      view.user.role !== 'admin' ||
+      !view.permissions.includes(permission) ||
+      (permission === 'host.manage' && view.entry !== 'local') ||
+      !(path === '/settings/public-domains' || /^\/(?:admin|security|connection)\//.test(path))
+    )
+      throw error('PERMISSION_DENIED', 403);
+    const { method, body, revision, status } = options;
+    return this.request(path, { method, body, revision, status });
   }
 
   private publish(next: SessionView | null, reason: Change = 'observe') {
@@ -268,7 +303,7 @@ export class IdentityClient {
     }
     const abort = new AbortController();
     const cancel = () => abort.abort();
-    const timeout = setTimeout(cancel, 15_000);
+    const timeout = setTimeout(cancel, requestTimeout(path, method));
     epoch.signal.addEventListener('abort', cancel, { once: true });
     try {
       const response = await this.send('/api/v1' + path, {
@@ -482,6 +517,16 @@ export class IdentityClient {
   async endpointChoices() {
     this.authenticated();
     return this.request<{ items: Endpoint[] }>('/connection/endpoints');
+  }
+
+  connections(harness: Adapter) {
+    this.authenticated();
+    const epoch = this.lifetime;
+    return new PersonalClient(harness, async (path, options) => {
+      if (epoch !== this.lifetime) stale();
+      this.authenticated();
+      return this.request(path, options);
+    });
   }
 
   async personalPage(harness: string) {

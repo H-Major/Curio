@@ -1,20 +1,34 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed, inject, shallowRef, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { harnessLabel } from '@/lib/harnessLabel';
 import type { PersonalPage } from '@/types/api';
-import type { Policy } from '@/types/auth';
+import type { Endpoint, Policy } from '@/types/auth';
+import { isAdapter } from '@/lib/personal';
+import { harnessSectionKey } from '@/composables/useConnectionSettings';
+import HarnessSection from './HarnessSection.vue';
+import CodexModelSettings from '@/components/modals/CodexModelSettings.vue';
+import HarnessDefaults from '@/components/modals/HarnessDefaults.vue';
+import PersonalConnections from './connections/PersonalConnections.vue';
+import PersonalModels from './connections/PersonalModels.vue';
 import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 import SettingRow from './SettingRow.vue';
+import ProgramPanel from './ProgramPanel.vue';
 
 const props = defineProps<{ harnessId: string }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const id = props.harnessId; // The parent keys this panel by id.
 const label = harnessLabel(id);
+const client = isAdapter(id) ? auth.client.connections(id) : null;
+const section = inject(harnessSectionKey, null);
+function connect() {
+  if (section) section.value = id === 'opencode' ? 'providers' : 'connection';
+}
+const endpoints = shallowRef<Endpoint[]>([]);
 const canManage = computed(
   () =>
     auth.view?.state === 'authenticated' &&
@@ -22,22 +36,39 @@ const canManage = computed(
     auth.view.permissions.includes('harness.manage'),
 );
 const policy = shallowRef<Policy>();
+const canEnable = shallowRef(false);
 const page = shallowRef<PersonalPage>();
-const actions = useAccountActions(async () => {
-  const [personal, current] = await Promise.all([
+async function loadPage(refreshCapabilities = true) {
+  const [personal, current, targets] = await Promise.all([
     auth.client.personalPage(id),
     canManage.value ? auth.client.admin.policy() : undefined,
-    settings.refreshCapabilities(),
+    id === 'opencode' || id === 'dsh' ? auth.client.endpointChoices() : undefined,
+    refreshCapabilities ? settings.refreshCapabilities() : undefined,
   ]);
-  if (personal.harness_id !== id) throw new Error();
+  if (personal.harness_id !== id || personal.login) throw new Error();
+  endpoints.value = targets?.items.filter((e) => e.harness_id === id) ?? [];
   page.value = personal;
   policy.value = current;
-});
+}
+const actions = useAccountActions(loadPage);
 const capability = computed(() =>
   settings.accountCapabilities?.harnesses.find((h) => h.harness_id === id),
 );
 const global = computed(() => policy.value?.harnesses.find((item) => item.harness_id === id));
 const enabled = computed(() => capability.value?.global_enabled === true);
+const permitted = computed(
+  () =>
+    enabled.value &&
+    capability.value?.personal_enabled &&
+    page.value?.enabled &&
+    page.value.global_enabled &&
+    page.value.reason === null,
+);
+// A WS invalidation can change the sample reader, credentials or endpoints
+// without changing model IDs. Don't fetch capabilities again on this path.
+watch(capability, () => {
+  if (actions.ready) void actions.reload(() => loadPage(false));
+});
 const status = computed(() => {
   if (!enabled.value) return '管理员已全局停用。历史记录和个人配置仍保留。';
   if (!page.value?.enabled) return '已为本人停用。';
@@ -49,7 +80,8 @@ const status = computed(() => {
 });
 function scopeChange(value: boolean) {
   const current = policy.value;
-  if (!current || !canManage.value || !global.value) return;
+  if (!current || !canManage.value || !global.value || (value && client && !canEnable.value))
+    return;
   void actions.ask({
     title: value ? '全局启用' : '全局停用',
     target: label,
@@ -88,41 +120,70 @@ function personalChange(value: boolean) {
         <Switch
           :aria-label="'全局启用 ' + label"
           :model-value="global.enabled"
-          :disabled="actions.busy"
+          :disabled="actions.busy || (!!client && !global.enabled && !canEnable)"
           @update:model-value="scopeChange"
         />
       </SettingRow>
+      <ProgramPanel
+        v-if="client"
+        :key="id"
+        :harness-id="id"
+        @changed="actions.reload()"
+        @ready="canEnable = $event"
+      />
     </section>
-    <section v-if="page">
-      <h3 class="font-semibold">个人设置</h3>
-      <SettingRow :label="'启用 ' + label + '（仅对我生效）'" :description="status">
-        <Switch
-          :aria-label="'为本人启用 ' + label"
-          :model-value="page.enabled"
-          :disabled="actions.busy || (!enabled && !page.enabled)"
-          @update:model-value="personalChange"
+    <template v-if="page">
+      <HarnessSection name="connection">
+        <SettingRow :label="'启用 ' + label + '（仅对我生效）'" :description="status">
+          <Switch
+            :aria-label="'为本人启用 ' + label"
+            :model-value="page.enabled"
+            :disabled="actions.busy || (!enabled && !page.enabled)"
+            @update:model-value="personalChange"
+          />
+        </SettingRow>
+        <PersonalConnections
+          v-if="client && id !== 'opencode'"
+          :actions="actions"
+          :page="page"
+          :client="client"
+          :endpoints="endpoints"
+          :permitted="!!permitted"
         />
-      </SettingRow>
-      <h3 class="mt-2 font-semibold">我的连接</h3>
-      <p v-if="!page.connections.length" class="meta">暂时没有个人连接。</p>
-      <div v-for="item in page.connections" :key="item.id" class="record">
-        <div>
-          <p class="break-words">{{ item.alias }}</p>
-          <p class="meta">
-            {{
-              item.needs_reauth
-                ? '需重新授权'
-                : item.pending_approval
-                  ? '等待管理员批准端点'
-                  : !item.enabled
-                    ? '已停用'
-                    : item.remote_allowed
-                      ? '本人跨设备使用'
-                      : '仅限本人在本机使用'
-            }}
+        <template v-else-if="!client">
+          <h4 class="font-semibold">我的连接</h4>
+          <p v-for="item in page.connections" :key="item.id" class="meta break-words">
+            {{ item.alias }} · {{ item.enabled ? '已启用' : '已停用' }}
           </p>
-        </div>
-      </div>
-    </section>
+        </template>
+      </HarnessSection>
+      <HarnessSection v-if="client && id === 'opencode'" name="providers">
+        <PersonalConnections
+          :actions="actions"
+          :page="page"
+          :client="client"
+          :endpoints="endpoints"
+          :permitted="!!permitted"
+        />
+      </HarnessSection>
+      <CodexModelSettings
+        v-if="id === 'codex' && settings.activeHarnessId === id && capability?.available"
+        @connection="connect"
+      />
+      <HarnessSection v-else name="models">
+        <p v-if="!capability?.available || (client && !permitted)" class="meta">
+          当前没有可用模型。已有设置与历史记录保留，不会自动换用其他连接。
+        </p>
+        <PersonalModels
+          v-else-if="client && id !== 'codex'"
+          :client="client"
+          :actions="actions"
+          :page="page"
+          @connect="connect"
+        />
+        <HarnessDefaults v-else-if="settings.activeHarnessId !== id" :harness-id="id" />
+        <p v-else class="meta">默认组合可在「模型与搜索」设置。</p>
+      </HarnessSection>
+    </template>
   </AccountActions>
 </template>

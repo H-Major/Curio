@@ -1,0 +1,353 @@
+<script setup lang="ts">
+import { computed, onScopeDispose, ref, watch } from 'vue';
+import Button from '@/components/ui/Button.vue';
+import Input from '@/components/ui/Input.vue';
+import type { NewConnection } from '@/lib/personal';
+import type { PersonalClient } from '@/stores/auth';
+import type { PersonalConnection, PersonalPage } from '@/types/api';
+import type { Endpoint } from '@/types/auth';
+import type { AccountActions } from '../accountActions';
+import { useAuthStore } from '@/stores/auth';
+import { choices } from './choices';
+
+const props = defineProps<{
+  page: PersonalPage;
+  client: PersonalClient;
+  actions: AccountActions;
+  endpoints: Endpoint[];
+  mode: 'auth' | 'rename' | 'models';
+  item?: PersonalConnection;
+  started: (reply: PersonalPage) => void;
+}>();
+const emit = defineEmits<{ close: [] }>();
+const auth = useAuthStore();
+const harness = props.client.harness;
+const item = props.item;
+const page = props.page;
+const methods = choices(harness, page, item);
+const previousKind =
+  item?.method === 'oauth' || item?.method === 'host'
+    ? 'login'
+    : harness === 'codex' && item?.method === 'api_key'
+      ? 'api_key'
+      : item?.kind;
+const selected = ref(methods.find((m) => m.kind === previousKind)?.kind ?? methods[0]?.kind);
+const choice = computed(() => methods.find((m) => m.kind === selected.value));
+const alias = ref(harness === 'codex' ? '' : (item?.alias ?? ''));
+const endpoint = ref(item?.endpoint_id ?? '');
+const provider = ref(item?.kind === 'provider' ? item.provider : '');
+const key = ref<HTMLInputElement>();
+const providers = Object.entries(page.providers).filter(
+  ([id]) =>
+    !page.connections.some((c) => c.id !== item?.id && c.kind === 'provider' && c.provider === id),
+);
+const usingKey = computed(() => selected.value !== 'login' && selected.value !== 'free');
+const destination = computed(
+  () => props.endpoints.find((e) => e.id === endpoint.value && e.harness_id === harness)?.base_url,
+);
+const protocol = ref(item?.protocol ?? 'openai_chat');
+const empty = () => ({ id: '', label: '', limit: '' });
+const rows = ref(
+  item?.models?.length
+    ? item.models.map((m) => ({
+        id: m.id,
+        label: m.label ?? '',
+        limit: String(m.context_window ?? ''),
+      }))
+    : [empty()],
+);
+const migratedModels = computed(() => {
+  if (harness !== 'opencode' || item?.kind !== 'custom' || selected.value !== 'custom') return '';
+  if (item.models.length && rows.value[0].id.trim() !== item.models[0].id)
+    return '首个模型已更改，仅添加填写的模型，原有档位不沿用。';
+  return '服务地址与首个模型 ID 均与原连接相同时，保留原模型列表及对应档位。否则仅添加填写的模型。';
+});
+const target = computed(() => {
+  if (selected.value === 'provider') return providers.find(([id]) => id === provider.value)?.[1];
+  if (selected.value !== 'custom') return choice.value?.title;
+  if (!destination.value) return;
+  return (
+    destination.value.replace(/\/+$/, '') +
+    (protocol.value === 'anthropic_messages' ? '/v1/messages' : '/chat/completions')
+  );
+});
+const error = ref('');
+let generation = 0;
+function clear() {
+  generation++;
+  if (key.value) key.value.value = '';
+}
+watch(
+  [selected, endpoint, provider, protocol],
+  () => {
+    clear();
+    error.value = '';
+  },
+  { flush: 'sync' },
+);
+watch(
+  () => auth.masked,
+  (masked) => {
+    if (masked) {
+      clear();
+      if (!props.actions.busy) props.actions.cancel();
+    }
+  },
+  { flush: 'sync' },
+);
+let disposed = false;
+onScopeDispose(() => {
+  disposed = true;
+  clear();
+});
+
+function save() {
+  if (props.actions.busy || auth.masked) return;
+  const aliasValue = alias.value.trim();
+  if (harness !== 'codex' && selected.value !== 'free' && props.mode !== 'models' && !aliasValue) {
+    error.value = '请填写连接名称。';
+    return;
+  }
+  const models = rows.value.map((m) => ({
+    id: m.id.trim(),
+    label: m.label.trim() || null,
+    context_window: m.limit ? Number(m.limit) : null,
+  }));
+  if (
+    (props.mode === 'models' || (props.mode === 'auth' && selected.value === 'custom')) &&
+    (models.some((m) => !m.id || /\s/.test(m.id)) ||
+      new Set(models.map((m) => m.id)).size !== models.length)
+  ) {
+    error.value = '请填写不同的模型 ID，不能包含空格。';
+    return;
+  }
+  if (item && props.mode !== 'auth') {
+    const change = props.mode === 'models' ? { models } : { alias: aliasValue };
+    void props.actions.ask({
+      title: props.mode === 'models' ? '更新模型列表' : '修改连接名',
+      target: item.alias,
+      danger: false,
+      description:
+        props.mode === 'models'
+          ? '移除原模型会影响已有选择，原有会话不会改用其他模型。'
+          : '新名称仅在本人账号内显示。',
+      submit: async () => {
+        await props.client.update(item, change);
+        if (!disposed) emit('close');
+      },
+    });
+    return;
+  }
+  const kind = choice.value?.kind,
+    address = target.value;
+  if (!kind || !address) {
+    error.value = '请先选择获准的目标。';
+    return;
+  }
+  const title = kind === 'login' ? '开始授权' : item ? '替换连接' : '添加连接';
+  const targetName = [aliasValue, address].filter(Boolean).join(' · ');
+  const expected = generation;
+  void props.actions
+    .ask({
+      title,
+      target: targetName,
+      danger: !!item,
+      description:
+        (item
+          ? '原连接和相关任务将停止，已发出的请求可能计费。历史记录不会改用新身份，原远程限制保留。'
+          : '新连接仅供本人已登录设备使用。') +
+        choice.value!.detail +
+        migratedModels.value,
+      cancel: clear,
+      submit: async () => {
+        if (
+          disposed ||
+          auth.masked ||
+          expected !== generation ||
+          address !== target.value ||
+          kind !== selected.value
+        )
+          throw new Error();
+        const secret = key.value?.value.trim();
+        clear();
+        let data: NewConnection;
+        if (kind === 'free' || kind === 'login') data = { kind };
+        else if (kind === 'custom') {
+          data = {
+            kind,
+            key: secret || undefined,
+            endpoint_id: endpoint.value,
+            protocol: protocol.value,
+            models: harness === 'opencode' ? models.slice(0, 1) : models,
+          };
+        } else {
+          if (!secret) throw new Error();
+          data =
+            kind === 'provider'
+              ? { kind, provider: provider.value, key: secret }
+              : { kind, key: secret };
+        }
+        const reply = await props.client.create(page.revision, aliasValue || address, data, item);
+        if (kind === 'login') props.started(reply);
+        if (!disposed) emit('close');
+      },
+    })
+    .then(() => {
+      if (!props.actions.pending) clear();
+      else if (expected !== generation && !disposed) props.actions.cancel();
+    });
+}
+</script>
+<template>
+  <form
+    class="space-y-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3"
+    autocomplete="off"
+    @submit.prevent="save"
+  >
+    <fieldset class="min-w-0 space-y-3" :disabled="actions.busy || !!actions.pending">
+      <legend class="mb-2 font-semibold break-words">{{ item?.alias ?? '添加个人连接' }}</legend>
+      <template v-if="mode === 'auth'">
+        <label v-if="methods.length > 1"
+          >连接方式
+          <select v-model="selected">
+            <option v-for="m in methods" :key="m.kind" :value="m.kind">{{ m.title }}</option>
+          </select>
+        </label>
+        <p v-else>{{ choice?.title }}</p>
+        <p class="meta">
+          {{ choice?.detail }}
+          <a
+            v-if="selected === 'free'"
+            href="https://opencode.ai/docs/console/models/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline"
+            >查看适用条件</a
+          >
+        </p>
+      </template>
+      <label
+        v-if="mode === 'rename' || (mode === 'auth' && harness !== 'codex' && selected !== 'free')"
+        >连接名称
+        <Input v-model="alias" required maxlength="64" placeholder="用于区分你的账号或服务" />
+      </label>
+      <label v-if="mode === 'auth' && selected === 'provider'"
+        >选择官方提供商
+        <select v-model="provider" required>
+          <option disabled value="">选择提供商</option>
+          <option v-for="[id, name] in providers" :key="id" :value="id">{{ name }}</option>
+        </select>
+      </label>
+      <template v-if="mode === 'auth' && selected === 'custom'">
+        <label v-if="harness === 'dsh'"
+          >接口类型
+          <select v-model="protocol">
+            <option value="openai_chat">OpenAI Chat Completions</option>
+            <option value="anthropic_messages">Anthropic Messages</option>
+          </select>
+        </label>
+        <label
+          >获批服务地址
+          <select v-model="endpoint" required>
+            <option disabled value="">请选择服务地址</option>
+            <option v-for="e in endpoints" :key="e.id" :value="e.id">{{ e.base_url }}</option>
+          </select>
+        </label>
+        <p v-if="!endpoints.length" class="meta">
+          暂无获批地址，请联系管理员在本机「安全」中批准。
+        </p>
+        <template v-if="migratedModels">
+          <p class="meta">{{ migratedModels }}</p>
+          <details v-if="item && item.models.length > 1">
+            <summary>查看原有的 {{ item.models.length }} 个模型</summary>
+            <ul class="break-all">
+              <li v-for="model in item.models" :key="model.id">{{ model.id }}</li>
+            </ul>
+          </details>
+        </template>
+      </template>
+      <template v-if="mode === 'models' || (mode === 'auth' && selected === 'custom')">
+        <div
+          v-for="(m, index) in harness === 'opencode' ? rows.slice(0, 1) : rows"
+          :key="index"
+          class="flex flex-wrap items-end gap-2"
+        >
+          <label class="min-w-28 flex-1"
+            >模型 ID<Input v-model="m.id" required maxlength="256"
+          /></label>
+          <template v-if="harness === 'dsh'">
+            <label class="min-w-24 flex-1"
+              >显示名<Input v-model="m.label" maxlength="64" placeholder="选填"
+            /></label>
+            <label class="min-w-24 flex-1"
+              >上下文上限<Input
+                v-model="m.limit"
+                type="number"
+                :min="1"
+                :max="100000000"
+                placeholder="选填"
+            /></label>
+            <Button v-if="rows.length > 1" size="sm" variant="ghost" @click="rows.splice(index, 1)"
+              >移除</Button
+            >
+          </template>
+        </div>
+        <Button
+          v-if="harness === 'dsh'"
+          variant="outline"
+          size="sm"
+          :disabled="rows.length >= 256"
+          @click="rows.push(empty())"
+          >添加模型</Button
+        >
+      </template>
+      <template v-if="mode === 'auth' && usingKey && target">
+        <p class="break-all">密钥仅用于 {{ target }}</p>
+        <p v-if="selected === 'custom' && item" class="meta">
+          留空将以匿名方式连接，不会沿用原密钥。
+        </p>
+        <label
+          >API Key{{ selected === 'custom' ? '（选填，服务要求时填写）' : '' }}
+          <input
+            ref="key"
+            type="password"
+            :required="selected !== 'custom'"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            maxlength="8192"
+          />
+        </label>
+        <p class="meta">只写入本次提交的新 Key，保存后不再显示。不要填写 CurioTree 登录密码。</p>
+      </template>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <div class="controls">
+        <Button type="submit" size="sm" :disabled="mode === 'auth' && !target">{{
+          mode === 'auth' && selected === 'login' ? '继续授权' : '保存连接'
+        }}</Button>
+        <Button size="sm" variant="ghost" @click="emit('close')">取消</Button>
+      </div>
+    </fieldset>
+  </form>
+</template>
+
+<style scoped>
+label {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+select,
+input {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+  padding: 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+</style>

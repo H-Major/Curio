@@ -1,6 +1,5 @@
 """Stage a whole approved combination. Leave active paths untouched until commit."""
 
-import asyncio
 import errno
 import shutil
 import tarfile
@@ -12,7 +11,7 @@ from uuid import uuid4
 import httpx
 
 from codex_programs import artifacts as codex
-from db import Fault, require
+from db import Fault, file_io, require
 from opencode import installer as opencode
 from private_files import write_private
 
@@ -171,7 +170,7 @@ async def staged(
         with ExitStack() as stack:
             streams = []
             async with httpx.AsyncClient(
-                timeout=httpx.Timeout(15, connect=6)
+                trust_env=False, timeout=httpx.Timeout(15, connect=6)
             ) as client:
                 for group, count in zip(groups, cached, strict=True):
                     base -= count
@@ -187,7 +186,7 @@ async def staged(
             for item, stream in streams:
                 folder = root / "releases" / uuid4().hex
                 folders.append(folder)
-                await asyncio.to_thread(unpack, stream, folder, item)
+                await file_io(unpack, stream, folder, item)
                 write_private(folder / "receipt.json", receipt)
                 selected[item.target] = storage.stored(
                     folder.name, release, release.components()[item.target]

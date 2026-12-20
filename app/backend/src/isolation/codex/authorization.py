@@ -1,0 +1,357 @@
+"""Codex device authorization and CLI-owned credential rotation, never an ACP operation."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import re
+from urllib.parse import parse_qs
+
+from codex import FEATURES
+from db import Fault, require
+from personal_credentials.safe import decode, encode
+
+from ..egress import Forward, Network, Service, allow
+from ..process import HOME, Process, image
+
+AUTH = "https://auth.openai.com"
+CHAT = "https://chatgpt.com"
+API = "https://api.openai.com"
+CALLBACK = AUTH + "/deviceauth/callback"
+DEVICE = AUTH + "/codex/device"
+TOKEN = "/oauth/token"
+CHECK = "/backend-api/wham/accounts/check"
+ROOT = HOME + "/.codex"
+FILE = ROOT + "/auth.json"
+ERROR = "LOGIN_REQUIRED"
+
+
+def plan_for(ctx, *, acp=False, search=False):
+    ctx.authorize()
+    plan = image(ctx.program, adapter=acp)
+    plan.env["CODEX_HOME"] = ROOT
+    plan.env["CODEX_PATH"] = "/bin/codex"
+    cfg = {
+        "cli_auth_credentials_store": "file",
+        "sandbox_mode": "read-only",
+        "approval_policy": "on-request",
+        "project_doc_max_bytes": 0,
+        "check_for_update_on_startup": False,
+        "web_search": "live" if search else "disabled",
+    }
+    lines = (
+        [k + "=" + encode(v).decode() for k, v in cfg.items()]
+        + ["[features]"]
+        + [k + "=false" for k in FEATURES]
+    )
+    plan.files[ROOT + "/config.toml"] = ("\n".join(lines) + "\n").encode()
+    if acp:
+        cfg["features"] = dict.fromkeys(FEATURES, False)
+        plan.env.update(
+            CODEX_CONFIG=encode(cfg).decode(), INITIAL_AGENT_MODE="read-only"
+        )
+    else:
+        plan.outputs = (FILE,)
+    return plan
+
+
+def required(data, key):
+    value = data.get(key)
+    require(
+        isinstance(value, str) and re.fullmatch(r"[!-~]{1,16000}", value), ERROR, 403
+    )
+    return value
+
+
+def identity(auth):
+    require(
+        isinstance(auth, dict)
+        and not auth.get("OPENAI_API_KEY")
+        and isinstance(auth.get("tokens"), dict),
+        ERROR,
+        403,
+    )
+    tokens = auth["tokens"]
+    for k in ("id_token", "access_token", "refresh_token"):
+        required(tokens, k)
+    account = required(tokens, "account_id")
+    return hashlib.sha256(account.encode()).hexdigest()
+
+
+def verify(ctx, auth):
+    if ctx.profile.purpose == "api_key":
+        require(isinstance(auth, dict) and not auth.get("tokens"), ERROR, 403)
+        required(auth, "OPENAI_API_KEY")
+    else:
+        require(
+            ctx.profile.identity and identity(auth) == ctx.profile.identity, ERROR, 403
+        )
+
+
+def snapshot(auth) -> dict:
+    # The trusted gateway supplies the actual key. ACP never receives a
+    # credential that can rotate the account.
+    if auth.get("OPENAI_API_KEY"):
+        return {"OPENAI_API_KEY": "noncredential"}
+    tokens = auth["tokens"]
+    return {
+        "auth_mode": "chatgpt",
+        "OPENAI_API_KEY": None,
+        "last_refresh": auth.get("last_refresh"),
+        "tokens": {
+            "account_id": tokens["account_id"],
+            "access_token": tokens["access_token"],
+            "id_token": tokens["id_token"],
+            "refresh_token": "",
+        },
+    }
+
+
+def headers(auth):
+    if auth.get("OPENAI_API_KEY"):
+        return {"authorization": "Bearer " + required(auth, "OPENAI_API_KEY")}
+    return {
+        "authorization": "Bearer " + required(auth["tokens"], "access_token"),
+        "chatgpt-account-id": required(auth["tokens"], "account_id"),
+    }
+
+
+def routing(auth, status, raw):
+    """Only this account and the qualified origin. Never follow a workspace relocation."""
+    allow(status == 200)
+    seen = decode(raw)["accounts"]
+    account = auth["tokens"]["account_id"]
+    selected = [entry for entry in seen if entry["id"] == account]
+    allow(len(selected) == 1)
+    choice = selected[0]
+    allow(
+        choice["workspace_backend_origin"] in (CHAT, "NO_CONSTRAINT")
+        and choice["account_routing_override"] == "NO_CONSTRAINT"
+    )
+    return encode(
+        {
+            "accounts": [
+                {
+                    "id": account,
+                    "workspace_backend_origin": choice["workspace_backend_origin"],
+                    "account_routing_override": "NO_CONSTRAINT",
+                }
+            ]
+        }
+    )
+
+
+def account_check(req, auth):
+    allow(req.method == "GET" and req.path == CHECK and not req.query and not req.body)
+    return Forward(
+        CHECK, headers(auth), transform=lambda status, raw: routing(auth, status, raw)
+    )
+
+
+class Grant:
+    def __init__(self, present=None, auth=None):
+        self.present = present
+        self.auth = auth
+        self.started = self.consumed = False
+        self.client = self.pending = self.approved = self.issued = None
+
+    def user(self, status, raw):
+        allow(status == 200)
+        result = decode(raw)
+        device = required(result, "device_auth_id")
+        code = required(result, "user_code")
+        allow(re.fullmatch(r"[A-Za-z0-9-]{4,32}", code))
+        self.pending = {"device_auth_id": device, "user_code": code}
+        expires = min(300, int(result.get("expires_in", 300)))
+        allow(expires > 0)
+        if self.present is None:
+            raise Fault(ERROR, 403)
+        self.present(DEVICE, code, expires)
+        return raw
+
+    def poll(self, status, raw):
+        if status == 200:
+            self.pending = None
+            self.approved = decode(raw)
+        else:
+            allow(status in (403, 404))
+        return raw
+
+    def issued_tokens(self, status, raw):
+        allow(status == 200)
+        self.issued = decode(raw)
+        required(self.issued, "access_token")
+        return raw
+
+    def dispatch(self, r):
+        allow(
+            r.method == "POST"
+            and not r.query
+            and not self.consumed
+            and len(r.body) <= 32768
+        )
+        kind = "application/json"
+        if self.auth:
+            data = decode(r.body)
+            allow(
+                r.path == TOKEN
+                and data["grant_type"] == "refresh_token"
+                and set(data)
+                <= {"refresh_token", "client_id", "grant_type", "refresh_reason"}
+                and hmac.compare_digest(
+                    data["refresh_token"], self.auth["tokens"]["refresh_token"]
+                )
+            )
+            self.consumed = True
+            transform = self.issued_tokens
+        elif r.path == "/api/accounts/deviceauth/usercode":
+            data = decode(r.body)
+            allow(not self.started and set(data) == {"client_id"})
+            self.client = required(data, "client_id")
+            self.started = True
+            transform = self.user
+        elif r.path == "/api/accounts/deviceauth/token":
+            allow(self.pending and self.pending == decode(r.body))
+            transform = self.poll
+        else:
+            allow(r.path == TOKEN and self.approved)
+            kind = "application/x-www-form-urlencoded"
+            fields = parse_qs(
+                r.body.decode("ascii"),
+                strict_parsing=True,
+                keep_blank_values=True,
+                max_num_fields=5,
+            )
+            if self.approved is None:
+                raise Fault(ERROR, 403)
+            verifier = self.approved["code_verifier"]
+            challenge = (
+                base64.urlsafe_b64encode(
+                    hashlib.sha256(verifier.encode("ascii")).digest()
+                )
+                .decode()
+                .rstrip("=")
+            )
+            allow(
+                hmac.compare_digest(challenge, self.approved["code_challenge"])
+                and fields
+                == {
+                    "code": [self.approved["authorization_code"]],
+                    "code_verifier": [verifier],
+                    "grant_type": ["authorization_code"],
+                    "redirect_uri": [CALLBACK],
+                    "client_id": [self.client],
+                }
+            )
+            self.consumed = True
+            self.approved = None
+            transform = self.issued_tokens
+        return Forward(r.path, {"content-type": kind}, r.body, transform)
+
+    def check(self, auth):
+        account = identity(auth)
+        require(self.consumed and self.issued, ERROR, 403)
+        if not self.issued:
+            raise Fault(ERROR, 403)
+        for key in ("refresh_token", "access_token", "id_token"):
+            # Partial refresh responses may leave unchanged fields intact.
+            # Never publish a credential added by a subprocess itself.
+            source = (
+                self.issued
+                if key in self.issued
+                else (self.auth or {}).get("tokens", {})
+            )
+            require(
+                hmac.compare_digest(auth["tokens"][key], required(source, key)),
+                ERROR,
+                403,
+            )
+        if self.auth:
+            require(identity(self.auth) == account, ERROR, 403)
+        return account
+
+
+async def device(ctx, present):
+    plan = plan_for(ctx)
+    plan.command += ["login", "--device-auth"]
+    step = Grant(present)
+    process = Process(ctx.authorize, Network(ctx, {AUTH: Service(AUTH, step.dispatch)}))
+    try:
+        async with asyncio.timeout(300):
+            child = await process.start(plan, timeout=300)
+            assert child.stdout and child.stdin
+            child.stdin.close()
+            # Only the signed-in provider's device response can reach the UI.
+            total = 0
+            while data := await child.stdout.read(4096):
+                total += len(data)
+                require(total <= 65536, ERROR, 503)
+            require(await child.wait() == 0, ERROR, 503)
+            if control := getattr(process, "control", None):
+                await control
+            ctx.authorize()
+            auth = decode(process.outputs[FILE])
+            return step.check(auth), auth
+    finally:
+        await process.close()
+
+
+async def refresh(ctx, auth):
+    verify(ctx, auth)
+    plan = plan_for(ctx)
+    plan.files[FILE] = encode(auth)
+    plan.command += ["app-server"]
+    step = Grant(auth=auth)
+
+    def check(r):
+        active = auth
+        if step.issued:
+            active = {
+                "tokens": {
+                    **auth["tokens"],
+                    "access_token": step.issued["access_token"],
+                }
+            }
+        return account_check(r, active)
+
+    process = Process(
+        ctx.authorize,
+        Network(ctx, {AUTH: Service(AUTH, step.dispatch), CHAT: Service(CHAT, check)}),
+    )
+    try:
+        child = await process.start(plan, timeout=12)
+        assert child.stdout and child.stdin
+        for i, (method, params) in enumerate(
+            [
+                ("initialize", {"clientInfo": {"name": "curiotree", "version": "1"}}),
+                ("account/read", {"refreshToken": True}),
+            ]
+        ):
+            ctx.authorize()
+            child.stdin.write(
+                encode({"id": i, "method": method, "params": params}) + b"\n"
+            )
+            await child.stdin.drain()
+            for _ in range(64):
+                line = await child.stdout.readline()
+                require(line and len(line) <= 1024**2, ERROR, 503)
+                answer = decode(line)
+                if answer.get("id") == i:
+                    require(
+                        "error" not in answer
+                        and (not i or answer["result"]["account"]["type"] == "chatgpt"),
+                        ERROR,
+                        403,
+                    )
+                    break
+            else:
+                raise Fault(ERROR, 503)
+        files = await process.request(op="read")
+        updated = decode(base64.b64decode(files[FILE], validate=True))
+        ctx.authorize()
+        step.check(updated)
+        return updated
+    finally:
+        await process.close()

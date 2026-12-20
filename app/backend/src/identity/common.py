@@ -4,12 +4,14 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from starlette.types import Scope
 
 from db import Fault, require, uid
-from entry import Site
+
+if TYPE_CHECKING:
+    from entry import Site
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,7 +22,7 @@ class Principal:
     auth_epoch: int
     task_epoch: int
     access_epoch: int
-    site: Site
+    site: "Site"
 
     @property
     def permissions(self) -> list[str]:
@@ -45,6 +47,7 @@ class Revocation:
     sites: frozenset[str] = frozenset()
     harness_id: str | None = None
     endpoint_id: str | None = None
+    connection_id: str | None = None
     cancel_work: bool = False
 
 

@@ -59,9 +59,11 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 ## 每人工作区与实时授权
 
-[工作区网关](src/workspaces/gateway.py)以认证主体选择独立工作区。业务请求带会话 ID，写请求另带同源 Origin 和 CSRF。先读项目列表取得本人的库标识。工作区写入、分支同步和 WS 首帧均核对库标识，任何操作都不能通过指定用户或库选择另一人的工作区。详见[完整契约](../../docs/系统设计/接口设计.md#93-现有路由收口)。恢复只冻结本人工作区，需要重新验证密码且不得有正在进行的操作。换库后丢弃原页面快照，重新获取项目目录。
+[系统入口](src/api.py)与[工作区](src/workspace.py)各自直接注册路由，避免 FastAPI 在启动枚举时重复构建校验器。系统和个人路由启动时均须与[权限表](src/route_access.py)精确相符，每个工作区装配时再次核对。各方法的错误响应在[接口契约](src/contracts.py)中共同引用一个错误模型，[边界](src/entry.py)实际返回错误前仍按这个模型验证。新路由同时跑 `tests/test_entry.py`、`tests/test_listeners.py` 和下面的回归，检查实际 TLS/WS、启动拒绝及离线 Schema。
 
-M4 在独立实例以 `CURIOTREE_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。M5 接入真实程序。在此之前真实程序不可执行。旧版主机发现与登录仅用于[隔离兼容测试](tests/legacy_service.py)，下文旧 CLI 验证步骤无账号授权效力。账号版不接受旧宿主凭据导入或局域网共享开关。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
+[工作区网关](src/workspaces/gateway.py)以认证主体选择独立工作区。业务请求带会话 ID，写请求另带同源 Origin 和 CSRF。先读项目列表取得本人的库标识。工作区写入、分支同步和 WS 首帧均核对库标识，任何操作都不能通过指定用户或库选择另一人的工作区。详见[完整契约](../../docs/系统设计/接口设计.md#93-现有路由收口)。恢复只冻结本人工作区，须复核密码且没有在途任务、上传、登录或连接检查。被动额度采样由服务排空，结束后按当前代次重启。换库后丢弃原页面快照，重新获取项目目录。
+
+在独立实例以 `CURIOTREE_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。真实调用按[程序隔离与联调](src/isolation/README.md)核对平台资格、程序、沙箱、[主密钥](src/personal_credentials/README.md)及个人连接。旧版主机发现与登录仅用于[隔离兼容测试](tests/legacy_service.py)，下文旧 CLI 验证步骤无账号授权效力。账号版不接受旧宿主凭据导入或局域网共享开关。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
 
 ```bash
 uv run --frozen pytest -q tests/test_workspace_gateway.py tests/test_workspace_transfers.py tests/test_workspace_capacity.py tests/test_task_authority.py tests/test_realtime.py tests/test_realtime_entry.py
@@ -81,6 +83,8 @@ uv run --frozen python src/manage_identity.py reset-admin
 新密码和重复密码均按 NFC 规范化，保留空格，长度为 15～128 个 Unicode 码点。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIOTREE_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
 
 ## 接入 Codex
+
+> 以下至「入口和约定」之前的单用户接入、桌面复用与直接执行步骤仅供旧版兼容测试。账号版只接入审核过的程序副本、签名安装和本人独立授权。勿将旧设置用于公网部署。
 
 [配置与使用](../../README.md#使用-codex)均在运行服务的电脑上完成。配置及启动不处理 OAuth 端口。仅点击登录时尝试网页授权，回调端口被占用时回退设备码。局域网设备只读取脱敏的能力状态。
 
@@ -147,7 +151,7 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
-- 账号版使用[系统库 s0001](system_migrations/versions/identity.py) 和 [个人库 0013](migrations/versions/workspace_owner.py)，每人独立的库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。当前个人备份为带归属的 bundle_v2，旧单库和无归属附件包只在首管升级时校验转换，禁止手工放入用户目录认领。
+- 账号版使用[系统库 s0002](system_migrations/versions/program_selection.py) 和 [个人库 0013](migrations/versions/workspace_owner.py)，每人独立的库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。当前个人备份为带归属的 bundle_v2，旧单库和无归属附件包只在首管升级时校验转换，禁止手工放入用户目录认领。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
 
 ### 从单用户版迁入

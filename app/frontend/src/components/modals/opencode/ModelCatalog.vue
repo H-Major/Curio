@@ -14,13 +14,21 @@ import { formatDateTime } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
 import type { HarnessPreferences, ModelCapability, PatchGlobalSettingsRequest } from '@/types/api';
-import type { OpenCodeCommand, OpenCodeConnection } from '@/types/opencode';
+import type { OpenCodeCommand } from '@/types/opencode';
 import EffortEditor from './EffortEditor.vue';
 import ConfirmDialog from '../ConfirmDialog.vue';
 import ProviderIcon from './ProviderIcon.vue';
 
+type CatalogConnection = {
+  id: string;
+  alias: string;
+  kind: string;
+  provider: string;
+  last_success?: Record<string, string>;
+};
+
 const props = defineProps<{
-  connections: OpenCodeConnection[];
+  connections: CatalogConnection[];
   providers: Record<string, string>;
   disabled: boolean;
   submit: (command: OpenCodeCommand) => Promise<boolean>;
@@ -55,7 +63,7 @@ const sources = computed(() =>
 );
 const filtering = computed(() => !!(query.value.trim() || source.value || shownOnly.value));
 
-function groupName(c: OpenCodeConnection) {
+function groupName(c: CatalogConnection) {
   const brand = c.kind === 'console' ? 'OpenCode' : props.providers[c.provider];
   const name = providerName(c);
   return brand && !name.startsWith(brand) ? brand + ' · ' + name : name;
@@ -367,7 +375,7 @@ async function onCheck(m: ModelCapability, event: Event) {
               >{{ m.native_id }} · {{ billingLabel(m) }}</span
             >
             <span
-              v-if="group.connection.last_success[m.id]"
+              v-if="group.connection.last_success?.[m.id]"
               class="block text-[11px] text-[var(--text-muted)]"
             >
               上次成功 {{ formatDateTime(group.connection.last_success[m.id]) }}

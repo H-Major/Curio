@@ -46,3 +46,15 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 - `list` 读取[个人清单](models.py)。`set_enabled` 与 `create` 使用页 revision，`edit`、`replace`、`refresh`、`disconnect` 使用连接 revision。新建或替换自动产生新 ID。先中止旧连接的任务、客户端及缓存，再断开。更新只接受明确的可编辑字段，改变端点、身份或重新授权使用新连接。
 - `reveal` 与 `refresh` 还需冻结的 identity_version、服务端入口判定 remote、同步 authorize 回调。回调须核对同一用户、任务、全局程序政策及精确服务目标，仅返回真值 `True` 才可继续。OAuth 刷新须先由适配器验证外部身份并传入匹配的身份摘要和 endpoint_id，按用户与连接串行执行。缺少可靠身份信息时需重新登录。准备外部登录、访问网络或等待进程时不持有系统写事务。
 - 旧自有 Codex 保存原授权对象，Google 独立授权保存约定的两个文件名及 base64 字节，Gemini 和 dsh Key 保存字符串，dsh 账户保存官方授权对象，OpenCode 仅迁入对应提供商当前活动的凭据对象。所有内容只在授权后交给对应适配器，在受限临时域中提取操作所需最小字段。禁止导入旧主机环境、扩展、原生历史及任意额外文件。
+- 旧 dsh 独立订阅只保存与原环境绑定的身份摘要，官方票据不含可用来核对新版身份的用户 ID。升级时仍完整加密保存票据、连接 ID 和个人配置，暂停该连接。个人设置会提示本人在运行服务的本机重新登录。登录成功产生新连接，旧任务不得改用新连接。旧独立 API Key 不受此限制，仍按全局程序、个人权限和目标策略核对。
+- 替换时对新旧两份凭据分别检查，避免旧密钥随别名、模型名或档位写入清单、发送给适配器。出站前检查本人输入，正式发布前再核对程序返回的目录。旧密文无法读取时停止替换，HTTP 仅返回通用不可用提示。先在主机上核实主密钥与备份。仅在本人确认旧连接无法恢复后，用近期认证和最新修订号显式断开该连接，再由本人重新添加。缺失的密文文件可在断开时按已清除处理，禁止自动丢弃连接或重建遗失的主密钥。
+- 旧 OpenCode 的 `key`、`api` 对象均原样加密。自定义连接保留原模型列表并等待管理员批准目标及本人重新绑定。Console 仅接受同时可确定账号和组织的官方设备授权。读取顶层 `accountId/orgID` 或 `metadata.accountID/metadata.orgID`，两处同时存在时必须相同。身份摘要为 `sha256(encode([账号,组织]))`，编码见 [safe.py](safe.py)。身份不确定时密文仍保留，禁止调用、重启用和远端放行，提示本人重新登录。不从可用组织列表挑选替代项。
+- [运行期续签](../personal_connections/rotation.py)占用当前任务名额，最长等待外部操作 25 秒。主动复检和续签不能同时兑换同一授权。拒绝迟到的凭据及身份变化，密文或审计写入失败时保留本地原件。提供方可能已撤销旧令牌，此时需要本人重新登录。
+
+## 个人连接与原生登录
+
+[个人接口](../../../../docs/系统设计/接口设计.md#93-现有路由收口)统一使用本人工作区。先读取个人页及 revision，通过当前会话复核后开始授权，保留返回的 login_id 直至结束。设备切换、程序变更或授权过期后重新开始。登录与复检只提交到本人的清单。后台执行依据[任务授权](../workspaces/tasks.py)重新申请私有凭据，不使用登录事务缓存。
+
+- [Codex](../isolation/codex/) 使用独立 CLI 设备码和 app-server 刷新。执行与目录中的 ACP 快照不含 refresh token。每次问答前检查上次刷新时间，已满一天、无法解析或位于将来时先续签。本人主动复检可触发提前续签。本人可提交 OpenAI API Key 或迁入旧自有 Key，仅在固定官方出口使用。替换和删除后重建均不得复用旧连接修订号，避免迟到的断开误删新凭据。工作区要求重定位到未验证域名时不跟随。订阅额度由当前连接的 ACP 数据与同次授权的官方用量响应核对。独立查询不创建对话、不触发登录，禁止依据模型名、其他用户或上次程序的读数补全。
+- [Antigravity](../isolation/antigravity/) 的 Gemini Key 只在固定官方出口由服务端注入。个人工具检查必须在当前连接与程序指纹下单独通过。agy 1.5.30 和 1.6.0 的订阅登录可完成隔离的回填与身份检查，但订阅 ACP 未确认受限命令集。因此隐藏此登录方式，阻止 Google 凭据刷新和使用，保留迁入的密文，绝不自动改投 Gemini Key。重新准入前须分别实测登录、刷新、受限代理、工具与网络边界。
+- 实际组合见[程序资格](../account_programs/README.md#隔离资格与升级)。限已验证组合。可在隔离环境中以已校验的本机二进制绝对路径设置 `CURIOTREE_TEST_CODEX`、`CURIOTREE_TEST_CODEX_ACP`、`CURIOTREE_TEST_NODE`、`CURIOTREE_ISOLATED_AGY`，在后端目录使用临时 HOME 运行 `uv run --frozen pytest tests/check_isolated_codex.py tests/test_isolated_antigravity.py tests/check_isolated_accounts.py`。这些用例运行真实程序，模拟上游，禁止使用真实授权。另见[凭据测试](../../tests/test_personal_credentials.py)、[个人接口测试](../../tests/test_personal_connections.py)和 [Codex 协议测试](../../tests/test_isolated_codex.py)。

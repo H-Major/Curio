@@ -242,3 +242,5 @@ export const useAuthStore = defineStore('auth', () => {
 
   return { view, failed, check, client, start, masked, logoutPending, retryLogout, logout };
 });
+
+export type PersonalClient = ReturnType<ReturnType<typeof useAuthStore>['client']['connections']>;

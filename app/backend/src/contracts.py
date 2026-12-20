@@ -1,4 +1,4 @@
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -94,6 +94,19 @@ class ApiErrorPayload(Contract):
     message: str
     retryable: bool
     details: dict | None = None
+
+
+def error_responses(*extra: int) -> dict[int | str, dict[str, Any]]:
+    """Register the common error component once per route for OpenAPI.
+
+    FastAPI builds a separate field for each supplementary 'model'. These
+    fields describe errors, while the boundary validates the actual responses.
+    """
+    result: dict[int | str, dict[str, Any]] = {401: {"model": ApiErrorPayload}}
+    ref = f"#/components/schemas/{ApiErrorPayload.__name__}"
+    for status in sorted({403, 404, 409, 413, 415, 422, 428, 429, 503, *extra}):
+        result[status] = {"content": {"application/json": {"schema": {"$ref": ref}}}}
+    return result
 
 
 class ActiveRunBrief(Contract):

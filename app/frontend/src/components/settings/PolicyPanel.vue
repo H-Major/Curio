@@ -5,6 +5,7 @@ import Input from '@/components/ui/Input.vue';
 import Switch from '@/components/ui/Switch.vue';
 import SettingRow from './SettingRow.vue';
 import AccountActions from './AccountActions.vue';
+import SandboxPanel from './SandboxPanel.vue';
 import { vFocusPolicy, useAccountActions } from './accountActions';
 import { useAuthStore } from '@/stores/auth';
 import type { Policy, Endpoint, Endpoints, EndpointRequest } from '@/types/auth';
@@ -13,6 +14,7 @@ defineEmits<{ users: [] }>();
 const admin = useAuthStore().client.admin;
 const policy = ref<Policy>();
 const endpoints = ref<Endpoints>();
+const diagnostics = ref(false);
 const harness = ref<EndpointRequest['harness_id']>('opencode');
 const url = ref('');
 const invalid = ref('');
@@ -32,7 +34,7 @@ function changeSandbox(enabled: boolean) {
       ? '使用自动沙箱策略。开放普通访问还需在用户管理中单独开启。'
       : current.ever_multi_user
         ? '本机已承载过多用户数据，关闭后将暂停受管程序。历史记录仍可查看。'
-        : '关闭后，程序可能直接访问当前系统用户的文件和环境。请仅在信任所有执行内容时继续。',
+        : '关闭后将暂停全部受管程序。个人连接和历史记录会保留，重新启用沙箱后可继续使用。',
     danger: !enabled,
     submit: () => admin.updatePolicy(current.revision, { sandbox_mode: enabled ? 'auto' : 'off' }),
   });
@@ -105,6 +107,19 @@ function revoke(item: Endpoint) {
         本机已承载过多用户数据。关闭沙箱会暂停受管程序，不能恢复直接执行。
       </p>
     </div>
+    <details
+      v-if="localAdmin && policy"
+      class="space-y-3"
+      @toggle="diagnostics = ($event.currentTarget as HTMLDetailsElement).open"
+    >
+      <summary class="cursor-pointer font-medium">本机沙箱组件与下载线路</summary>
+      <SandboxPanel
+        v-if="diagnostics"
+        :key="policy.revision"
+        :revision="policy.revision"
+        @changed="actions.reload()"
+      />
+    </details>
     <template v-if="localAdmin && endpoints">
       <div>
         <h3 class="font-semibold">自定义模型端点</h3>

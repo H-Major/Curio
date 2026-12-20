@@ -9,13 +9,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
-from alembic import command
-from alembic.config import Config
 from platformdirs import user_data_path
 from pydantic import Field, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import URL, event
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 if TYPE_CHECKING:
     from identity.common import Principal
@@ -116,6 +112,9 @@ def canonical_id(value: object) -> bool:
 
 def migrate(path: Path, owner_id: str | None = None, *, staged: bool = False):
     """Only the unowned compatibility path stops at the legacy revision."""
+    from alembic import command
+    from alembic.config import Config
+
     guard()
     if owner_id is not None and not canonical_id(owner_id):
         raise RuntimeError("Invalid workspace owner")
@@ -234,6 +233,10 @@ class Query:
 
 class Database:
     def __init__(self, cfg):
+        # An offline identity operation never opens the learning database.
+        from sqlalchemy import URL, event
+        from sqlalchemy.ext.asyncio import create_async_engine
+
         self.cfg = cfg
         self.owner_id = cfg.owner_id
         self.lock = asyncio.Lock()
@@ -281,6 +284,8 @@ class Database:
             cur.close()
 
     async def transact(self, fn, *args, write=True):
+        from sqlalchemy.ext.asyncio import AsyncSession
+
         async with AsyncSession(self.engine) as session, session.begin():
 
             def run(s):

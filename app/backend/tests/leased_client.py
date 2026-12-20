@@ -127,7 +127,8 @@ class Actor:
 
 
 @asynccontextmanager
-async def accounts(tmp_path, *, members=2, **kwargs):
+async def accounts(tmp_path, *, members=2, member_passwords=None, **kwargs):
+    assert member_passwords is None or len(member_passwords) == members
     codes = []
     app = application(tmp_path, display_setup=codes.append, **kwargs)
     async with app.router.lifespan_context(app), devices(app, members + 1) as browsers:
@@ -136,7 +137,7 @@ async def accounts(tmp_path, *, members=2, **kwargs):
         actors = []
         for i, device in enumerate(browsers):
             if i:
-                secret = token()
+                secret = member_passwords[i - 1] if member_passwords else token()
                 email = f"test{i}@example.test"
                 invite = (await admin.invite())["code"]
                 response = await device.send(

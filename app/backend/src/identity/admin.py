@@ -9,7 +9,6 @@ from itsdangerous import BadData
 from db import Fault, require, uid
 
 from . import contracts as dto
-from .accounts import SESSION_ERRORS
 from .common import (
     Revocation,
     audit,
@@ -140,8 +139,7 @@ async def transition(
     return updated
 
 
-def routes(auth: Identity) -> APIRouter:
-    router = APIRouter(prefix="/api/v1/admin", responses=SESSION_ERRORS)
+def register(router: APIRouter, auth: Identity) -> None:
 
     @router.get("/users", response_model=dto.Page[dto.ManagedUser])
     async def users(cursor: Cursor = None, limit: Limit = 30):
@@ -273,5 +271,3 @@ def routes(auth: Identity) -> APIRouter:
             limit,
             lambda r: dict(r, created_at=stamp(r["created_at"])),
         )
-
-    return router

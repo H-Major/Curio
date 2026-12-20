@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ArrowUp, Check, Search } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { billingLabel, sourceNames } from '@/lib/opencode';
@@ -9,6 +9,7 @@ import type { HarnessPreferences, ModelCapability } from '@/types/api';
 
 const props = defineProps<{
   isDsh?: boolean;
+  verifyModel?: typeof verifyDsh;
   models: ModelCapability[];
   paused: boolean;
   reader: boolean;
@@ -50,6 +51,12 @@ const checking = ref(false);
 const status = ref('');
 const busy = computed(() => props.busy || checking.value || settings.isSavingSettings);
 const searchEnabled = computed(() => settings.globalSettings.search_enabled);
+
+// Discard an obsolete confirmation instead of silently changing a billable test.
+watch([() => props.reader, searchEnabled, checking], ([reader, enabled, sending]) => {
+  if (props.verifyModel && !sending && ((read.value && !reader) || (search.value && !enabled)))
+    verify.value = '';
+});
 
 function label(m: ModelCapability) {
   if (props.isDsh) return m.label.replace(' · ' + m.connection_label, '');
@@ -109,7 +116,7 @@ async function check(m: ModelCapability) {
   checking.value = true;
   status.value = '正在使用公开样例验证，请稍候…';
   try {
-    const send = props.isDsh ? verifyDsh : verifyAntigravity;
+    const send = props.verifyModel ?? (props.isDsh ? verifyDsh : verifyAntigravity);
     const result = await send({
       model: m.id,
       read: read.value,
@@ -117,14 +124,18 @@ async function check(m: ModelCapability) {
       confirmed: true,
     });
     const partial = (read.value && !result.read) || (search.value && !result.search);
+    const combined = 'read_search' in result ? result.read_search : result.read && result.search;
     status.value =
-      result.read && result.search
+      result.read && result.search && combined
         ? '已验证同轮读附件和联网搜索。'
         : result.read
           ? '已验证附件读取。'
           : result.search
             ? '已验证联网搜索。'
-            : '已验证文字问答。';
+            : 'text' in result && !result.text
+              ? '文字问答未通过验证。'
+              : '已验证文字问答。';
+    if (read.value && search.value && !combined) status.value += '尚未通过同轮读搜验证。';
     if (partial) status.value += '未通过的工具保持关闭。';
     await settings.refreshCapabilities();
     emit('refresh');
@@ -178,9 +189,13 @@ async function check(m: ModelCapability) {
         </div>
         <p v-if="paused">远端调用已暂停。仍可调整模型的显示范围和默认选择。</p>
         <p v-else>
-          文字问答可直接使用。附件与搜索按连接、模型和程序分别验证。{{
-            !reader ? '附件解析不可用，请检查安全设置。' : ''
-          }}{{ !searchEnabled ? '全局联网搜索已关闭。' : '' }}
+          文字问答可直接使用。附件与搜索按连接、模型和程序分别验证。
+          <span v-if="!reader">{{
+            verifyModel ? '附件读取器暂不可用，请联系管理员。' : '附件解析不可用，请检查安全设置。'
+          }}</span>
+          <span v-if="!searchEnabled">{{
+            verifyModel ? '你已关闭联网搜索。' : '全局联网搜索已关闭。'
+          }}</span>
         </p>
         <label
           class="flex items-center gap-2 rounded-md border border-[var(--border-default)] px-2.5 py-2"

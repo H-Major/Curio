@@ -22,7 +22,8 @@ from reader_broker import ReaderBroker
 from scheduler import Scheduler
 
 from .authorization import AccessBarrier, AccessLock, Publication
-from .personal import Unavailable
+from .provider import Provider
+from .usage_watch import UsageWatch
 
 if TYPE_CHECKING:
     from .gateway import Gateway
@@ -40,7 +41,7 @@ class Runtime:
         broker = ReaderBroker(
             handle.store, tools, timeout=cfg.reader_timeout, capacity=gateway.capacity
         )
-        adapters = [Unavailable(h) for h in HARNESSES]
+        adapters = [Provider(self, h, broker, tools) for h in HARNESSES]
         primary = (
             FakeAgentProvider(tools) if cfg.provider == "fake" else adapters.pop(0)
         )
@@ -53,15 +54,22 @@ class Runtime:
             tool_env=tools,
         )
         self.jobs.on_revoke = self.index.invalidate
+        self.usage = UsageWatch(self)
         handle.db.publish = self.jobs.emit
         barrier = AccessBarrier(gateway.auth)
         self.jobs.gate = AccessLock(barrier)
         handle.db.lock = AccessLock(barrier)
         handle.in_use = self.busy
 
+    def public_usage(self, event):
+        h = event["quota"]["pool_id"].split(":", 1)[0]
+        provider = self.jobs.providers.get(h)
+        return provider.public_usage(event) if isinstance(provider, Provider) else event
+
     def busy(self):
         return bool(
             self.gateway.tasks.busy(self.jobs)
+            or self.gateway.connections.in_use(self.handle.owner)
             or self.jobs.broker.active_reader_count()
             or self.requests
         )
@@ -86,7 +94,12 @@ class Runtime:
         gateway.tasks.attach(self.jobs, handle)
         workers = []
         try:
-            gateway.realtime.attach(self.jobs, handle)
+            gateway.realtime.attach(
+                self.jobs,
+                handle,
+                remote_usage=self.public_usage,
+                request_refresh=lambda remote=None: self.usage.subscriptions(remote),
+            )
             await self.jobs.broker.start()
             await lifecycle.sweep(self.jobs)
             workers = [
@@ -94,10 +107,12 @@ class Runtime:
                 asyncio.create_task(self.jobs.flush()),
                 asyncio.create_task(self.expire_uploads()),
             ]
+            self.usage.start()
             yield
         finally:
             for task in workers:
                 task.cancel()
+            await self.usage.close()
             await asyncio.gather(*workers, return_exceptions=True)
             try:
                 await self.jobs.stop()
@@ -124,6 +139,7 @@ class Runtime:
         handle, jobs = self.handle, self.jobs
         backups = self.backups(scope, "backup.restore")
         async with jobs.gate:
+            require(not await handle.db.read(lifecycle.pending), "PENDING_DELETIONS")
             require(
                 len(self.requests) == 1
                 and not handle.restoring
@@ -133,11 +149,17 @@ class Runtime:
                 and not handle.store.leases.active_total(),
                 "BRANCH_BUSY",
             )
-            require(not await handle.db.read(lifecycle.pending), "PENDING_DELETIONS")
+            require(
+                not self.gateway.connections.in_use(
+                    handle.owner, include_observers=False
+                ),
+                "CONNECTION_BUSY",
+            )
             handle.restoring = jobs.stopping = True
 
         async def replace():
             try:
+                await self.usage.close()
                 result = await backups.restore(handle.db, backup_id, recover)
             finally:
                 # The swap may already be durable even when the post-swap sweep
@@ -152,6 +174,9 @@ class Runtime:
                         await jobs.stop()
                         handle.library_id = stamp
                         self.wake.set()
+                    # Even a failed staging attempt drained the previous watcher.
+                    self.usage = UsageWatch(self)
+                    self.usage.start()
                 except Exception:
                     self.gateway.registry.blocked.add(handle.owner)
                     raise

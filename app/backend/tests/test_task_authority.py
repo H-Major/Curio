@@ -210,6 +210,52 @@ async def test_job_snapshots_fairness_limits_and_receipt_replay(pair, monkeypatc
     assert not user.authority.pool("fake").claims
 
 
+async def test_flush_retains_checks_and_deltas_without_idle_writes(pair, monkeypatch):
+    _, user = pair
+    entered, release = pause(user, monkeypatch)
+    job = await user.ask()
+    await until(entered.is_set)
+    jobs = user.jobs
+    ticket = jobs.tickets[job["run_id"]]
+    row = jobs.runs[ticket.run]
+    calls = []
+    checks = []
+    original, check = user.db.call, ticket.check
+
+    def checked():
+        checks.append(True)
+        return check()
+
+    async def interleave(fn, *args):
+        result = await original(fn, *args)
+        if fn == jobs.flush_one:
+            calls.append(result)
+            if len(calls) == 1:
+                jobs.delta(row, "next")
+        return result
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(ticket, "check", checked)
+            patch.setattr(user.db, "call", interleave)
+            jobs.delta(row, "first")
+            await jobs.flush_ticket(ticket)
+            assert (await user.row(job))["partial_text"] == "first"
+            await jobs.flush_ticket(ticket)
+            assert (await user.row(job))["partial_text"] == "firstnext"
+            assert calls == [row["seq"] - 1, row["seq"]]
+            checks.clear()
+            await jobs.flush_ticket(ticket)
+            assert checks and len(calls) == 2
+            jobs.replace_text(row, "replacement")
+            await jobs.flush_ticket(ticket)
+            assert (await user.row(job))["partial_text"] == "replacement"
+            assert len(calls) == 3
+    finally:
+        release.set()
+    await until(lambda: not jobs.jobs)
+
+
 @pytest.mark.parametrize(
     "reason", ["logout", "logout-all", "gate", "policy", "personal"]
 )

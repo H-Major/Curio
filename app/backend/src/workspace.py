@@ -3,7 +3,7 @@
 import sqlite3
 from types import SimpleNamespace
 
-from fastapi import APIRouter, FastAPI, Request, WebSocket
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,13 +12,12 @@ from starlette.exceptions import HTTPException
 import branch_sync
 import catalog
 import contracts as c
+import personal_connections
 import project_export
-from db import Fault, uid
+from db import Fault, current_principal, uid
 from entry import failure
 from http_compression import JsonEncoding, WorkspaceRoute
-from identity.common import policy
 from personal_credentials import VaultError
-from personal_credentials.models import HARNESSES
 from route_access import WORKSPACE, Audience, validate
 from workspaces import personal, study
 
@@ -95,16 +94,13 @@ def build(runtime=None):
     async def internal(req, exc):
         return failure(req.scope, Fault("SERVICE_UNAVAILABLE", 503))
 
-    router = APIRouter(
-        prefix="/api/v1",
-        route_class=WorkspaceRoute,
-        responses={
-            s: {"model": c.ApiErrorPayload}
-            for s in (401, 403, 404, 409, 410, 413, 415, 422, 428, 429, 503, 507)
-        },
-    )
+    # Each private app owns its router. Register directly so FastAPI doesn't
+    # build a second set of model validators when including a child router.
+    router = app.router
+    router.prefix = "/api/v1"
+    router.route_class = WorkspaceRoute
+    router.responses = c.error_responses(410, 507)
     register(router, jobs, runtime)
-    app.include_router(router)
     validate(
         app,
         {k: v for k, v in WORKSPACE.items() if v.audience != Audience.DENY},
@@ -120,6 +116,7 @@ def register(router, jobs, runtime):
     )
     study.register(router, jobs)
     personal.register(router, runtime)
+    personal_connections.register(router, runtime)
 
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)
     async def usage(id: str):
@@ -139,7 +136,9 @@ def register(router, jobs, runtime):
                 },
             }
 
-        return await jobs.db.read(read)
+        result = await jobs.db.read(read)
+        runtime.usage.request(current_principal.get(), (id,))
+        return result
 
     @router.get("/projects/{id}/export", response_class=FileResponse)
     async def download(id: str):
@@ -179,23 +178,3 @@ def register(router, jobs, runtime):
         await runtime.gateway.realtime.handle(
             ws, ws.scope["curio.principal"], runtime.handle, jobs
         )
-
-    @router.get("/security/sandbox")
-    async def read_sandbox():
-        config = policy(runtime.gateway.auth.db)
-        return {"mode": config["sandbox_mode"], "revision": config["revision"]}
-
-    async def unavailable():
-        raise Fault("HARNESS_UNAVAILABLE", 503)
-
-    # M5 installs reviewed adapter handlers. No legacy host probe is reachable.
-    for (method, template), rule in WORKSPACE.items():
-        path = template.removeprefix("/api/v1")
-        if (
-            rule.audience != Audience.DENY
-            and path.startswith(("/connection/", "/security/"))
-            and (method, path) != ("GET", "/security/sandbox")
-            and path != "/connection/{harness_id}/activation"
-            and path not in {"/connection/" + h for h in (*HARNESSES, "fake")}
-        ):
-            router.add_api_route(path, unavailable, methods=[method], status_code=503)

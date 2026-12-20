@@ -1,3 +1,4 @@
+import { isAdapter } from '@/lib/personal';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { ref, watchEffect } from 'vue';
 import { defineStore } from 'pinia';
@@ -57,11 +58,12 @@ export const useUsageStore = defineStore('usage', () => {
   const requests = new Map<string, number>();
   let allowedConnections: Set<string> | null = null;
   function allowed(pool: string) {
-    return (
-      (!pool.startsWith('opencode:') && !pool.startsWith('antigravity:') && !pool.startsWith('dsh:')) ||
-      !allowedConnections ||
-      allowedConnections.has(pool.split(':', 2).join(':'))
-    );
+    const [harness, connection] = pool.split(':', 2);
+    // Keep the old simulator's unscoped pools. Account quota must correspond
+    // to a currently available personal connection, including Codex.
+    if (!connection || !isAdapter(harness)) return true;
+    if (device.legacy && harness === 'codex') return true;
+    return allowedConnections?.has(harness + ':' + connection) ?? device.legacy;
   }
   function limitConnectionUsage(ids: Set<string>) {
     const restored = Object.entries(branchPool.value).filter(

@@ -69,15 +69,25 @@ it('locates without fetching the gaps, merges toward the bottom and returns dire
   expect(app.findAll(question)).toHaveLength(20);
   expect(app.get(scroll).text()).toContain('下方还有对话');
   expect(app.get(scroll).text()).not.toContain('提问【100】');
-  await app.get(scroll).trigger('wheel', { deltaY: 20 });
+  // A native wheel has no synthetic wall-clock timestamp. Vue can otherwise
+  // reject the test utility's event when the host clock has just moved back.
+  app.get(scroll).element.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, bubbles: true }));
   await flushPromises();
   expect(app.findAll(question)).toHaveLength(40);
   expect(sync.mock.calls[1][1]).toEqual({ mode: 'after', at: 'q20' });
-  await app.get('[data-testid=scroll-to-bottom-button]').trigger('click');
-  await flushPromises();
-  expect(app.findAll(question)).toHaveLength(20);
-  expect(app.get(scroll).text()).toContain('提问【100】');
-  expect(sync).toHaveBeenCalledTimes(2);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 60_000);
+  try {
+    // Test Utils stamps synthetic clicks with Date.now(). A real click
+    // still reaches this mounted listener after the clock moves back.
+    app.get<HTMLButtonElement>('[data-testid=scroll-to-bottom-button]').element.click();
+    await flushPromises();
+    expect(store.reading[id]).toBeUndefined();
+    expect(app.findAll(question)).toHaveLength(20);
+    expect(app.get(scroll).text()).toContain('提问【100】');
+    expect(sync).toHaveBeenCalledTimes(2);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it('shows the confirmed version while selecting, retries locally and restores the draft without downloading the current body', async () => {

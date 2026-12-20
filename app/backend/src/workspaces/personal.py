@@ -4,37 +4,14 @@ from fastapi import Request
 
 import contracts as c
 import model_settings
-from db import Fault, now, require
+from db import now, require
 from identity.admin import Match
 from identity.common import Revocation, audit, revision
 from identity.contracts import Activation
 from maintenance import preferences
+from personal_connections.contracts import Page
 from personal_credentials import Manifest, VaultError
 from personal_credentials.models import HARNESSES
-from providers import AgentProvider
-
-
-class Unavailable(AgentProvider):
-    """Inactive adapter. Opening a library cannot probe programs or host credentials."""
-
-    def __init__(self, h: str):
-        super().__init__()
-        self.harness_id = h
-
-    async def check(self, prefs):
-        return self.caps
-
-    async def open(self, search, *, mcp_servers=None):
-        raise Fault("HARNESS_UNAVAILABLE", 503)
-
-    async def generate(self, *args, **kwargs):
-        raise Fault("HARNESS_UNAVAILABLE", 503)
-
-    async def release(self, sid):
-        pass
-
-    async def close(self):
-        pass
 
 
 def view(data):
@@ -92,6 +69,7 @@ def capabilities(runtime):
     for h, adapter in jobs.providers.items():
         enabled = global_enabled(auth, h)
         personal = False
+        caps = {}
         try:
             personal = personal_state(runtime, h).enabled
             if not enabled:
@@ -100,9 +78,9 @@ def capabilities(runtime):
                 reason = "PERSONAL_DISABLED"
             elif not runtime.gateway.tasks.enabled(jobs, h):
                 reason = "HARNESS_UNAVAILABLE"
-            elif adapter.caps.get("auth_status") != "authenticated":
+            elif (caps := adapter.caps).get("auth_status") != "authenticated":
                 reason = "LOGIN_REQUIRED"
-            elif adapter.caps.get("connection_status") != "connected":
+            elif caps.get("connection_status") != "connected":
                 reason = "DISCONNECTED"
             else:
                 reason = None
@@ -131,14 +109,14 @@ def capabilities(runtime):
             data.update(
                 {
                     k: v
-                    for k, v in adapter.caps.items()
+                    for k, v in caps.items()
                     if k in c.HarnessFields.model_fields
                     and k not in {"harness_id", "auth_account", "connection_message"}
                 }
             )
             data["models"] = [
                 {k: v for k, v in model.items() if k in c.PersonalModel.model_fields}
-                for model in adapter.caps["models"]
+                for model in caps["models"]
                 if model["available"]
             ]
         result.append(
@@ -181,28 +159,30 @@ def register(router, runtime):
     async def read_capabilities():
         return capabilities(runtime)
 
-    def reader(h):
-        async def read_personal_page():
-            return page(personal_state(runtime, h))
+    @router.get("/connection/fake", response_model=c.PersonalPage)
+    async def fake_page():
+        return page(personal_state(runtime, "fake"))
 
-        return read_personal_page
-
-    for h in (*HARNESSES, "fake"):
-        router.add_api_route(
-            "/connection/" + h,
-            reader(h),
-            methods=["GET"],
-            response_model=c.PersonalPage,
-            name=h + "_personal_page",
-        )
-
-    @router.patch("/connection/{harness_id}/activation", response_model=c.PersonalPage)
+    @router.patch(
+        "/connection/{harness_id}/activation", response_model=Page | c.PersonalPage
+    )
     async def activate(
         harness_id: str, body: Activation, req: Request, match: Match = None
     ):
         auth = runtime.gateway.auth
         expected = revision(match)
         vault = runtime.gateway.tasks.vault(runtime.jobs)
+
+        def response(manifest):
+            if harness_id == "fake":
+                return page(manifest)
+            return runtime.gateway.connections.page(
+                vault,
+                req.scope["curio.principal"],
+                harness_id,
+                reader_ready=runtime.jobs.broker.ready,
+            )
+
         previous = changed = None
         try:
             async with auth.write(req.scope) as (db, when):
@@ -221,7 +201,7 @@ def register(router, runtime):
                     target=harness_id,
                 )
                 if previous.enabled == body.enabled:
-                    return page(previous)
+                    return response(previous)
                 changed = vault.set_enabled(
                     previous.harness_id, body.enabled, expected_revision=expected
                 )
@@ -237,4 +217,4 @@ def register(router, runtime):
                 cancel_work=not body.enabled,
             )
         )
-        return page(changed)
+        return response(changed)

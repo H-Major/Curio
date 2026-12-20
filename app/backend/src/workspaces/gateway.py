@@ -10,6 +10,7 @@ from starlette.requests import HTTPConnection
 
 import catalog
 import workspace
+from account_programs import Programs
 from attachments import ToolEnv
 from db import (
     Fault,
@@ -21,6 +22,9 @@ from db import (
 )
 from entry import json_body
 from identity.core import REAUTH
+from isolation import Driver, probe_program
+from personal_connections import Connections
+from personal_credentials.models import HARNESSES
 
 from .authorization import request_check
 from .capacity import JSON_LIMIT, Capacity
@@ -37,6 +41,7 @@ if TYPE_CHECKING:
     from .registry import Registry, Workspace
 
 _QUERY = {
+    **{"/connection/" + h: {"login_id"} for h in HARNESSES},
     "/projects": {"state"},
     "/trees": {"project_id"},
     "/branches/{id}/sync": {"at", "mode"},
@@ -113,6 +118,10 @@ class Transfer:
             require(library == self.library, "LIBRARY_CHANGED")
         params = HTTPConnection(scope).query_params
         allowed = _QUERY.get(self.template, set()) if method == "GET" else set()
+        if method == "DELETE" and self.template in {
+            f"/connection/{h}/login" for h in ("opencode", "antigravity", "dsh")
+        }:
+            allowed = {"login_id"}
         require(
             params.keys() <= allowed and len(params.multi_items()) == len(params),
             "VALIDATION_ERROR",
@@ -163,7 +172,13 @@ class Transfer:
                     )
                     body = read
                 else:
-                    body = await json_body(scope, read, JSON_LIMIT, allow_empty=True)
+                    connection = self.template.startswith("/connection/")
+                    body = await json_body(
+                        scope,
+                        read,
+                        16 * 1024 if connection else JSON_LIMIT,
+                        allow_empty=not connection,
+                    )
                 self.check()
                 # Scope is private to the nested router. Do not expose pathsend
                 # or give it control over the outer delivery principal.
@@ -183,10 +198,18 @@ class Gateway:
         self.registry = registry
         self.capacity = Capacity(auth)
         self.tasks = TaskAuthority(auth)
+        self.programs = Programs(auth, self.program_busy, probe_program)
+        self.driver = Driver(self.tasks, self.programs)
+        self.connections = Connections(
+            auth, self.programs, self.driver, self.tasks.connection_busy
+        )
         self.realtime = Realtime(auth)
         self.transfers: set[Transfer] = set()
         registry.assemble = self.assemble
         auth.on_revoke = self.revoke
+
+    def program_busy(self, h):
+        return bool(self.tasks.pool(h).claims or self.connections.busy(h))
 
     def start(self):
         # Check all operation declarations even on a fresh, unclaimed instance.
@@ -200,6 +223,7 @@ class Gateway:
         await handle.resources.enter_async_context(runtime.open())
 
     def revoke(self, event: Revocation):
+        self.connections.revoke(event)
         self.realtime.revoke(event)
         self.tasks.revoke(event)
         for transfer in tuple(self.transfers):

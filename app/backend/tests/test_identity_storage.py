@@ -7,6 +7,7 @@ import sys
 from contextlib import closing
 
 import pytest
+from alembic import command
 from legacy_workspace import make_legacy
 
 from db import ROOT
@@ -34,7 +35,7 @@ def test_initial_policy_and_lock_across_restart(store):
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert (
-        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0001"
+        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0002"
     )
     assert "projects" not in {
         row[0] for row in db.execute("SELECT name FROM sqlite_schema")
@@ -297,7 +298,7 @@ def test_startup_failure_before_publish_releases_directory(tmp_path, monkeypatch
         raise OSError(28, "full")
 
     with monkeypatch.context() as patch:
-        patch.setattr(storage.command, "upgrade", disk_full)
+        patch.setattr(command, "upgrade", disk_full)
         with pytest.raises(StorageError):
             SystemStore(root).open()
     assert not (root / "system.sqlite3").exists()
@@ -440,3 +441,122 @@ def test_malformed_or_shared_directory_is_never_opened(tmp_path):
     with pytest.raises(StorageError):
         SystemStore(orphan).open()
     assert not (orphan / "system.sqlite3").exists()
+
+
+def install_s0001(root, *, claimed=True):
+    from hashlib import sha256
+
+    path = root / "system.sqlite3"
+    path.touch(mode=0o600)
+    key = root / ".identity.secret"
+    key.touch(mode=0o600)
+    key.write_bytes(os.urandom(32))
+    cfg = storage._config(path)
+    cfg.attributes.update(
+        secret_digest=sha256(key.read_bytes()).digest(),
+        legacy=False,
+        sandbox_preferences=("auto", "official"),
+    )
+    with storage.MIGRATION_LOCK:
+        command.upgrade(cfg, "s0001")
+    with closing(sqlite3.connect(path)) as db:
+        if claimed:
+            add_user(db)
+            add_user(db, "one", role="user")
+            db.execute("UPDATE users SET state='disabled' WHERE id='one'")
+            db.execute("UPDATE system_policy SET ever_multi_user=1,revision=3")
+        db.commit()
+        seal, _ = storage._check_schema(db, key.read_bytes())
+    assert seal.startswith(b"CurioTree:s0001:")
+    lock = root / ".identity.lock"
+    lock.touch(mode=0o600)
+    lock.write_bytes(seal + (sha256(b"admin").digest() if claimed else b""))
+    return path
+
+
+@pytest.mark.parametrize("claimed", [True, False])
+@pytest.mark.parametrize("boundary", ["normal", "before_seal", "sealed", "committed"])
+def test_upgrade_site_programs_keeps_identity_across_interruptions(
+    tmp_path, claimed, boundary, monkeypatch
+):
+    old = install_s0001(tmp_path, claimed=claimed)
+    before = old.read_bytes()
+    if boundary != "normal":
+        append = storage._append_marker
+
+        def stop(fd, data):
+            if boundary == "before_seal" or (
+                boundary == "committed" and data == storage._COMMITTED
+            ):
+                raise OSError("disk full")
+            append(fd, data)
+            if boundary == "sealed":
+                raise OSError("commit interrupted")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(storage, "_append_marker", stop)
+            with pytest.raises(StorageError):
+                SystemStore(tmp_path).open()
+    with closing(SystemStore(tmp_path).open()) as store:
+        db = store.db
+        assert (
+            db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+            == "s0002"
+        )
+        assert not db.execute(
+            "SELECT 1 FROM harness_policy WHERE program_state IS NOT NULL"
+        ).fetchone()
+        assert (
+            db.execute("SELECT download_source FROM system_policy").fetchone()[0]
+            == "official"
+        )
+        if claimed:
+            assert (
+                db.execute("SELECT state FROM users WHERE id='one'").fetchone()[0]
+                == "disabled"
+            )
+            assert db.execute("SELECT revision FROM system_policy").fetchone()[0] == 3
+        else:
+            assert not db.execute("SELECT 1 FROM users").fetchone()
+            with store.transaction() as connection:
+                add_user(connection)
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE harness_policy SET program_state=?", ("X" * 262145,))
+        db.execute(
+            "UPDATE harness_policy SET program_state='{}' WHERE harness_id='codex'"
+        )
+    with closing(SystemStore(tmp_path).open()) as store:
+        assert (
+            store.db.execute("SELECT id FROM users WHERE role='admin'").fetchone()[0]
+            == "admin"
+        )
+        assert (
+            store.db.execute(
+                "SELECT program_state FROM harness_policy WHERE harness_id='codex'"
+            ).fetchone()[0]
+            == "{}"
+        )
+    # Even a consistent schema and the correct old secret must not authorize rollback.
+    old.write_bytes(before)
+    with pytest.raises(StorageError):
+        SystemStore(tmp_path).open()
+
+
+@pytest.mark.parametrize("damage", ["schema", "claim", "seal"])
+def test_corrupt_site_never_advances_to_program_management(tmp_path, damage):
+    path = install_s0001(tmp_path)
+    lock = tmp_path / ".identity.lock"
+    if damage == "schema":
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("DROP TRIGGER keep_admin")
+    elif damage == "claim":
+        lock.write_bytes(lock.read_bytes()[:-32] + os.urandom(32))
+    else:
+        lock.write_bytes(lock.read_bytes() + storage._CURRENT + os.urandom(32))
+    with pytest.raises(StorageError):
+        SystemStore(tmp_path).open()
+    with closing(sqlite3.connect(path)) as db:
+        assert (
+            db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+            == "s0001"
+        )

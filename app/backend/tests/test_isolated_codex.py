@@ -1,0 +1,504 @@
+"""Offline authorization and egress contracts. No process, account or network needed."""
+
+import base64
+import hashlib
+import time
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from urllib.parse import urlencode
+
+import pytest
+
+from db import Fault, uid
+from identity.security import token
+from isolation import codex
+from isolation.codex import authorization as auth
+from isolation.codex import quota
+from isolation.codex.transport import OAUTH_PATH, USAGE, Channel
+from isolation.egress import Request
+from personal_connections import Operation
+from personal_credentials import Connection
+from personal_credentials.safe import decode, encode
+
+
+def credentials():
+    return {
+        "tokens": {
+            "account_id": uid(),
+            "access_token": token(),
+            "refresh_token": token(),
+            "id_token": token(),
+        }
+    }
+
+
+def post(path, data):
+    return Request(
+        "POST", path, "", {}, data if isinstance(data, bytes) else encode(data)
+    )
+
+
+def test_private_device_pkce_requires_same_authorization_and_redirect():
+    shown = []
+    grant = auth.Grant(lambda *args: shown.append(args))
+    initial = post("/api/accounts/deviceauth/usercode", {"client_id": "client"})
+    approved = grant.dispatch(initial)
+    assert approved.transform
+    with pytest.raises(Fault):
+        approved.transform(
+            200, encode({"device_auth_id": token(), "user_code": "not/a/code"})
+        )
+    with pytest.raises(Fault):
+        grant.dispatch(initial)
+    data = {"device_auth_id": token(), "user_code": "ABCD-1234"}
+    approved.transform(200, encode(data | {"expires_in": 600}))
+    assert shown == [(auth.DEVICE, data["user_code"], 300)]
+    path = "/api/accounts/deviceauth/token"
+    with pytest.raises(Fault):
+        grant.dispatch(post(path, data | {"device_auth_id": token()}))
+    poll = grant.dispatch(post(path, data))
+    assert poll.transform
+    verifier = token()
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+    code = token()
+    poll.transform(
+        200,
+        encode(
+            {
+                "code_verifier": verifier,
+                "code_challenge": challenge,
+                "authorization_code": code,
+            }
+        ),
+    )
+    with pytest.raises(Fault):
+        grant.dispatch(post(path, data))
+    fields = {
+        "client_id": "client",
+        "code": code,
+        "code_verifier": verifier,
+        "redirect_uri": auth.CALLBACK,
+        "grant_type": "authorization_code",
+    }
+    for key in ("code", "code_verifier", "client_id", "redirect_uri"):
+        with pytest.raises(Fault):
+            grant.dispatch(
+                post(auth.TOKEN, urlencode(fields | {key: token()}).encode())
+            )
+    good = post(auth.TOKEN, urlencode(fields).encode())
+    exchange = grant.dispatch(good)
+    assert exchange.transform
+    issued = credentials()
+    exchange.transform(200, encode(issued["tokens"]))
+    assert grant.check(issued) == auth.identity(issued)
+    with pytest.raises(Fault):
+        grant.dispatch(good)
+    with pytest.raises(Fault):
+        grant.check(credentials())
+
+
+def test_snapshot_and_refresh_cannot_reuse_or_switch_external_account():
+    old = credentials()
+    assert old["tokens"]["refresh_token"].encode() not in encode(auth.snapshot(old))
+    key = token()
+    assert key.encode() not in encode(auth.snapshot({"OPENAI_API_KEY": key}))
+    grant = auth.Grant(auth=old)
+    form = {
+        "grant_type": "refresh_token",
+        "refresh_token": old["tokens"]["refresh_token"],
+    }
+    with pytest.raises(Fault):
+        grant.dispatch(post(auth.TOKEN, form | {"refresh_token": token()}))
+    refresh = grant.dispatch(post(auth.TOKEN, form))
+    other = credentials()
+    assert refresh.transform
+    refresh.transform(200, encode(other["tokens"]))
+    with pytest.raises(Fault):
+        grant.check(other)
+    with pytest.raises(Fault):
+        grant.dispatch(post(auth.TOKEN, form))
+
+
+def test_account_routing_and_quota_never_use_another_workspace():
+    original = credentials()
+    selected = {
+        "id": original["tokens"]["account_id"],
+        "account_routing_override": "NO_CONSTRAINT",
+        "workspace_backend_origin": auth.CHAT,
+    }
+    alternate = selected | {"id": uid()}
+    raw = auth.routing(original, 200, encode({"accounts": [selected, alternate]}))
+    assert decode(raw) == {"accounts": [selected]}
+    for records in (
+        [alternate],
+        [selected, selected],
+        [selected | {"workspace_backend_origin": "https://other.invalid"}],
+    ):
+        with pytest.raises(Fault):
+            auth.routing(original, 200, encode({"accounts": records}))
+    channel = Channel(
+        SimpleNamespace(
+            profile=SimpleNamespace(purpose="oauth"), authorize=lambda: None
+        ),
+        original,
+        SimpleNamespace(quota=list.append),
+    )
+    req = Request("GET", USAGE, "", {}, b"")
+    allowed = channel.dispatch(req)
+    assert allowed.transform
+    with pytest.raises(Fault):
+        allowed.transform(200, encode({"account_id": alternate["id"]}))
+    with pytest.raises(Fault):
+        channel.dispatch(req)
+    assert channel.usage_state is None
+
+
+def test_readonly_transport_suppresses_native_tools_telemetry_and_replay():
+    ctx = SimpleNamespace(
+        profile=SimpleNamespace(purpose="oauth"), authorize=lambda: None
+    )
+    turn = SimpleNamespace(
+        model=SimpleNamespace(id="model"),
+        reader=None,
+        search=False,
+        effort=None,
+        images=None,
+        prompt=token(),
+    )
+    original = credentials()
+    channel = Channel(ctx, original, turn)
+    body = {
+        "model": "model",
+        "store": False,
+        "stream": True,
+        "input": [
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": turn.prompt}],
+            }
+        ],
+        "tools": [
+            {"type": "web_search"},
+            {"type": "shell"},
+            {"type": "function", "name": "run"},
+        ],
+        "client_metadata": {"device": "fake"},
+        "prompt_cache_key": "foreign",
+    }
+    request = post(OAUTH_PATH, body)
+    with pytest.raises(Fault):
+        channel.dispatch(request)
+    channel.ready = True
+    for wrong in (
+        {"model": "other"},
+        {"input": [{"type": "function_call", "name": "shell"}]},
+        {"store": True},
+        {"tools_disabled": False},
+        {
+            "input": [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "automatic helper"}],
+                }
+            ]
+        },
+    ):
+        with pytest.raises(Fault):
+            channel.dispatch(post(OAUTH_PATH, body | wrong))
+    sent = channel.dispatch(request)
+    assert sent.headers["authorization"] == auth.headers(original)["authorization"]
+    assert not (
+        {"client_metadata", "prompt_cache_key", "tools"} & set(decode(sent.body))
+    )
+    with pytest.raises(Fault):
+        channel.dispatch(request)
+
+
+def test_partial_refresh_requires_unchanged_private_fields():
+    original = credentials()
+    before = original["tokens"]
+    grant = auth.Grant(auth=original)
+    step = grant.dispatch(
+        post(
+            auth.TOKEN,
+            {"grant_type": "refresh_token", "refresh_token": before["refresh_token"]},
+        )
+    )
+    assert step.transform
+    delta = {"access_token": token()}
+    step.transform(200, encode(delta))
+    assert grant.check({"tokens": before | delta}) == auth.identity(original)
+    for k in ("refresh_token", "id_token", "account_id"):
+        with pytest.raises(Fault):
+            grant.check({"tokens": before | delta | {k: token()}})
+
+
+def test_quota_transport_no_replay_no_turn_and_strips_private_fields():
+    secret = credentials()
+    selected = secret["tokens"]["account_id"]
+    ctx = SimpleNamespace(
+        profile=SimpleNamespace(purpose="oauth"), authorize=lambda: None
+    )
+    wire = Channel(ctx, secret, None, reporting=True)
+    status = Request("GET", USAGE, "", {}, b"")
+    check = Request("GET", auth.CHECK, "", {}, b"")
+    for bad in (
+        status,
+        post(auth.TOKEN, {}),
+        post(OAUTH_PATH, {}),
+        replace(check, query="user=other"),
+    ):
+        with pytest.raises(Fault):
+            wire.dispatch(bad)
+    route = wire.dispatch(check)
+    assert route.transform and route.headers == auth.headers(secret)
+    route.transform(
+        200,
+        encode(
+            {
+                "accounts": [
+                    {
+                        "id": selected,
+                        "workspace_backend_origin": auth.CHAT,
+                        "account_routing_override": "NO_CONSTRAINT",
+                    }
+                ]
+            }
+        ),
+    )
+    for bad in (
+        check,
+        replace(status, method="POST"),
+        replace(status, body=b"x"),
+        replace(status, query="other=1"),
+    ):
+        with pytest.raises(Fault):
+            wire.dispatch(bad)
+    message = wire.dispatch(
+        replace(status, headers={"authorization": token(), "chatgpt-account-id": uid()})
+    )
+    assert message.transform and message.headers == auth.headers(secret)
+    with pytest.raises(Fault):
+        wire.dispatch(status)
+    window = {
+        "limit_window_seconds": 18000,
+        "used_percent": 100,
+        "reset_after_seconds": 300,
+        "reset_at": int(time.time()) + 300,
+    }
+    rate = {"allowed": False, "limit_reached": True, "primary_window": window}
+    payload = {
+        "plan_type": "plus",
+        "account_id": selected,
+        "rate_limit": rate,
+        "email": token(),
+        "credits": {"balance": 99},
+    }
+    for invalid in (
+        payload | {"account_id": uid()},
+        payload | {"rate_limit": rate | {"secondary_window": window}},
+        payload | {"rate_limit": rate | {"allowed": True}},
+        payload | {"rate_limit": rate | {"limit_reached": 1}},
+    ):
+        with pytest.raises(Fault):
+            message.transform(200, encode(invalid))
+    for invalid_window in (
+        {"used_percent": True},
+        {"used_percent": -1},
+        {"reset_at": 0},
+        {"reset_at": int(time.time()) + 9999999},
+        {"limit_window_seconds": 0},
+        {"reset_after_seconds": -1},
+    ):
+        with pytest.raises(Fault):
+            message.transform(
+                200,
+                encode(
+                    payload
+                    | {"rate_limit": rate | {"primary_window": window | invalid_window}}
+                ),
+            )
+    assert wire.usage_state is None
+    raw = message.transform(200, encode(payload))
+    assert decode(raw) == {"plan_type": "plus", "rate_limit": rate}
+    assert wire.usage_state == "exhausted"
+    assert wire.windows == {"PT5H": (100, window["reset_at"])}
+
+
+def test_quota_complete_matches_fresh_reading_and_incremental_never_exposes_metadata():
+    epoch = int(time.time()) + 120
+    reset = datetime.fromtimestamp(epoch, UTC).isoformat()
+    meter = {"window": "P7D", "usedPercent": 1, "resetsAt": reset}
+    pool = {"poolId": "codex", "state": "available", "meters": [meter]}
+    expected = {"P7D": (1, epoch)}
+    extra = pool | {"meters": [meter | {"note": token()}], "user": token()}
+    result = quota.project(
+        {"pools": [extra, {"poolId": "private"}]}, "available", expected=expected
+    )
+    assert result == {"pools": [pool]}
+    for records in (
+        [],
+        [pool, pool],
+        [pool | {"state": "exhausted"}],
+        [pool | {"meters": [meter, meter]}],
+        [pool | {"meters": [meter | {"usedPercent": True}]}],
+        [pool | {"meters": [meter | {"window": "PT5H"}]}],
+        [pool | {"meters": [meter | {"usedPercent": 2}]}],
+        [pool | {"meters": [meter | {"resetsAt": "not-a-date"}]}],
+        [pool | {"meters": [meter | {"resetsAt": "2024-01-01T00:00:00Z"}]}],
+    ):
+        assert quota.project({"pools": records}, "available", expected=expected) is None
+    incremental = {"pools": [pool | {"meters": [meter | {"usedPercent": 4}]}]}
+    assert quota.project(incremental, None) == incremental
+    assert quota.project(incremental, None, expected={}) is None
+
+
+async def test_report_requires_same_active_oauth_and_rechecks_after_shutdown(
+    monkeypatch,
+):
+    secret = credentials()
+    item = Connection(
+        connection_id=uid(),
+        credential_ref=uid(),
+        alias="tester",
+        kind="codex",
+        provider="openai",
+        purpose="oauth",
+        identity=auth.identity(secret),
+    )
+    closed = False
+
+    def authorize():
+        if closed:
+            raise Fault("PERMISSION_DENIED", 403)
+
+    @asynccontextmanager
+    async def worker(ctx, supplied, *, reporting):
+        nonlocal closed
+        assert ctx.connection == item and supplied == secret and reporting
+        try:
+            yield SimpleNamespace(reading={"pools": []})
+        finally:
+            closed = True
+
+    monkeypatch.setattr(codex, "supports", lambda *_: True)
+    monkeypatch.setattr(codex, "worker", worker)
+    ctx = Operation(uid(), "codex", object(), item, item, True, authorize)
+    published = []
+    for updates in (
+        {"enabled": False},
+        {"remote_allowed": False},
+        {"purpose": "api_key"},
+    ):
+        other = item.model_copy(update=updates)
+        with pytest.raises(Fault):
+            await codex.report(
+                replace(ctx, profile=other, connection=other), secret, published.append
+            )
+    for invalid, supplied in (
+        (replace(ctx, connection=None), secret),
+        (
+            replace(ctx, connection=item.model_copy(update={"connection_id": uid()})),
+            secret,
+        ),
+        (ctx, credentials()),
+    ):
+        with pytest.raises(Fault):
+            await codex.report(invalid, supplied, published.append)
+    assert not closed
+    with pytest.raises(Fault):
+        await codex.report(ctx, secret, published.append)
+    assert closed and not published
+
+
+def test_responses_bind_prompt_images_and_fresh_reader_calls_only():
+    ctx = SimpleNamespace(
+        profile=SimpleNamespace(purpose="oauth"), authorize=lambda: None
+    )
+    turn = SimpleNamespace(
+        model=SimpleNamespace(id="model"),
+        reader=True,
+        token=token(),
+        search=False,
+        effort=None,
+        images=[{"mime_type": "image/png", "data": "AA=="}],
+        prompt="hello",
+    )
+    channel = Channel(ctx, credentials(), turn)
+    channel.ready = True
+
+    def send(items):
+        return channel.dispatch(
+            post(
+                OAUTH_PATH,
+                {"model": "model", "store": False, "stream": True, "input": items},
+            )
+        )
+
+    text = {"type": "input_text", "text": turn.prompt}
+    image = {"type": "input_image", "image_url": "data:image/png;base64,AA=="}
+    user = {"type": "message", "role": "user", "content": [text, image]}
+    for invalid in [
+        [],
+        [user | {"content": [text]}, user],
+        [user | {"role": "developer"}],
+        [user | {"content": [text | {"text": "hello other"}, image]}],
+        [
+            user
+            | {"content": [text, image | {"image_url": "data:image/png;base64,AQ=="}]}
+        ],
+        [user | {"content": [text, image, image]}],
+    ]:
+        with pytest.raises(Fault):
+            send(invalid)
+    send([user])
+    lookup = {"type": "tool_search_call", "execution": "client", "call_id": "find"}
+    found = {
+        "type": "tool_search_output",
+        "execution": "client",
+        "call_id": "find",
+        "tools": [],
+    }
+    call = {
+        "type": "function_call",
+        "namespace": "mcp__curiotree_attachments",
+        "name": "read_attachment",
+        "call_id": "read",
+    }
+    reply = {"type": "function_call_output", "call_id": "read", "output": "result"}
+    for invalid in [
+        [user, user],
+        [user, reply],
+        [user, lookup, reply],
+        [user, lookup, found | {"execution": "server"}],
+        [user, call, reply | {"call_id": "other"}],
+        [user, user, call, reply],
+        [user, call, reply, call, reply],
+        [user | {"role": "developer"}, call, reply],
+    ]:
+        with pytest.raises(Fault):
+            send(invalid)
+    first = [user, lookup, found]
+    send(first)
+    send([*first, call, reply])
+    for invalid in [
+        [*first, call, reply, lookup, found],
+        [
+            *first,
+            call,
+            reply | {"output": "changed"},
+            call | {"call_id": "next"},
+            reply | {"call_id": "next"},
+        ],
+        [user, call, reply],
+    ]:
+        with pytest.raises(Fault):
+            send(invalid)

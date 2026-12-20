@@ -28,13 +28,14 @@
 
 Researching an unfamiliar field, breaking down a technical design, debugging complex code, or refining a long piece of writing—every deep question spawns new sub-questions and side threads. Real thinking naturally **branches like a tree**, whereas ordinary linear chat UIs pile everything into one endless thread where detours bury the main line and bloat the context.
 
-**CurioTree** is a **local-first AI workspace** built for deep knowledge work. Branch out anytime from a specific passage or an entire reply to explore multiple threads in parallel with isolated contexts, while staying oriented through dual-pane views and a full-tree panorama. It unifies multiple AI Harnesses—including Codex, OpenCode, and Antigravity—with automatic local program reuse and on-demand one-click installation, alongside path-inherited file uploads, sandboxed attachment reading with web search, and responsiveness optimizations tailored for same-origin HTTPS access. Your conversations, drafts, and attachments stay on your machine with accounts managed on the server. when calling remote models, only the current prompt and necessary context are sent to the service you choose.
+**CurioTree** is a **local-first AI workspace** built for deep knowledge work. Branch out anytime from a specific passage or an entire reply to explore multiple threads in parallel with isolated contexts, while staying oriented through dual-pane views and a full-tree panorama. Administrators choose approved programs. Everyone connects their own accounts. Conversations, drafts and attachments are stored on the service computer. The selected model receives your prompt, relevant context and authorized excerpts from attachments. If you enable search, the search provider also receives the query.
 
 ## Features
 
 - **Non-linear tree conversations & context isolation**: Branch directly from any selected passage (including prose, code blocks, math formulas, and Mermaid diagrams) or from an entire answer, with source highlighting and two-way navigation. Each branch inherits only its parent path without sibling interference, keeps original history first with on-demand context compression when over budget, and supports concurrent streaming across branches (with cancellation, resend after interruption, and multi-version regeneration).
 - **Single / dual-pane view & tree panorama**: View parent and child branches side by side on desktop and continue asking or branching from the parent pane without losing your place; open the full-tree panorama anytime to inspect the entire structure and jump across threads.
-- **Multi-Harness integration, local reuse & one-click install**: Connect Codex, OpenCode (Free, Go/Zen, official providers, and custom OpenAI-compatible endpoints), Antigravity (Google accounts & Gemini API keys), and dev-preview DeepSeek Harness, plus an offline Fake provider. Automatically detects and reuses existing local CLIs or bundled desktop binaries, offers on-demand in-app one-click installation when missing (with mirror acceleration, resumable downloads, integrity verification, and zero global PATH pollution), and supports version updates and one-click rollback.
+- **Private accounts** let you use a single administrator account or invite others. Each person has a separate workspace, history, files, preferences, backups and credentials. User administration grants no direct access to other workspaces.
+- **Shared programs** can run Codex, OpenCode, Antigravity or DeepSeek Harness with separate credentials and sandboxed processes. Fake mode is available for offline tests.
 - **Per-branch model control & live quota tracking**: Bind a Harness, model, reasoning effort, and response verbosity per branch, configure lightweight auxiliary models separately for auto-titling and branch summaries, and monitor account quotas alongside branch context remaining in real time.
 - **File uploads, path inheritance & combined tool use**: Upload documents and images via drag-and-drop, file picker, or pasted screenshots; attachments inherit down descendant branches and can be focused per turn. Isolated read-only file readers and local OCR keep parsing safe while allowing authorized attachment reading and on-demand web search in the same turn.
 - **Same-origin HTTPS**. Production pages, APIs and WebSockets share a site. The local and tunnel listeners are separate. LAN IP access is disabled.
@@ -45,7 +46,7 @@ Researching an unfamiliar field, breaking down a technical design, debugging com
 
 ### Prerequisites
 
-- A Codex, OpenCode or Antigravity connection for live requests. You can explore the workspace without a CLI.
+- Live requests currently require an [approved program combination](app/backend/src/isolation/README.md#运行条件) on x86_64 Linux or WSL2 and an unprivileged service account. You can explore the workspace without a CLI.
 - Internet access to download dependencies. Both setup variants prepare the runtime tools and a standalone Codex ACP adapter. Both leave installation of the Codex, OpenCode and Antigravity CLIs to you. No `sudo` is required.
 - Linux / WSL2 requires Bash 4.3+, `curl`, `tar`, `gzip`, `sha256sum` and `setsid`.
 
@@ -76,27 +77,39 @@ Run the script for your OS (safe to re-run). Users in mainland China can use the
 
 Open the printed HTTPS URL, normally `https://localhost:8000/`. Use Ctrl+C to stop a foreground instance. Production serves a verified build and never exposes Vite.
 
-### 3. Connect a service
+### 3. Sign in and invite people
 
-Open the Local address on the computer running CurioTree. With no service connected, a blank conversation offers "配置 Codex", "配置 OpenCode" and "配置 Antigravity" next to the composer. You can still read history and edit a draft. Return to the draft and send it when ready.
+Start in the foreground on the service computer. Use the ten-minute initialization code from the private terminal to claim the single administrator account at the local address. For later visits, sign in with your email and password. Select “保持登录” for persistent sign-in and review devices in “我的账号”. See [account setup](app/backend/README.md#认领与会话) for lost or expired codes.
 
-1. Open Settings → Harness settings → Codex and find the Connection section. CurioTree looks for a local CLI, its own private installation, the desktop app's embedded Codex, then a copy left by an older setup. WSL uses only Linux programs and credentials in the current distribution.
-2. If discovery fails, enter a trusted absolute path and select "检测并使用", or choose "下载安装 Codex CLI". The download is resumable and leaves your global PATH intact. Automatic mode starts with the official registry and compares a domestic mirror on slow or interrupted transfers. You can also prioritize the mirror or use the official registry exclusively.
-3. If only the adapter is missing, select "准备连接组件". If a manually selected program changes, confirm the replacement or return to automatic detection.
-4. Click "登录" to sign in. You can reuse a valid local login or create separate credentials in `codex-login/`. Signing out only affects CurioTree. Choose the model and reasoning effort in the Models section.
-5. OpenCode checks for an existing CLI first. If you only have OpenCode Desktop, select "使用桌面端" in its Connection section to use the bundled CLI. You can also enter the absolute path to a trusted OpenCode 2.x executable or desktop installation folder, or install the CLI on demand. WSL uses only Linux programs in the current distribution. Add or import a provider separately, then select a default model.
+For personal use, leave regular user access disabled. To invite others, first enable the automatic sandbox in Security, then enable regular user access under User management and issue a single-use invitation. Share it privately. Turning access off revokes regular users’ sessions, unused invitations and recovery codes immediately. Their private data stays in place.
 
-### Using Antigravity
+### 4. Connect a service
 
-1. On the computer running CurioTree, open Settings → Harness settings → Antigravity and find the Connection section. Select an existing `agy` or enter its absolute path. The desktop app alone is insufficient. Linux x64 with glibc, including compatible WSL2 distributions, supports a resumable one-click install. On other platforms, follow the [official CLI instructions](https://antigravity.google/docs/install/?tab=cli) and scan again.
-2. Add a named connection and confirm the personal Google account shown, or enter a separately billed Gemini API key. Linux and WSL2 also support independent sign-in. With LAN access and an active system sandbox, other devices can use all enabled connections.
-3. Select Antigravity and a model in the composer. To read attachments and search the web together, scroll to Models, select "验证工具" and confirm both options. This sends a single public test question and may use quota. See [verification coverage](docs/技术验证/Antigravity接入验证.md).
+Without a service you can still read history and work on a draft. In Settings → Harness settings, choose a service.
 
-### Updating your CLI
+1. The administrator installs a managed program or confirms a local executable from the service computer. [Program qualification and sandbox requirements](app/backend/src/account_programs/README.md) govern global activation. Turning the sandbox off suspends live requests.
+2. Each person, including the administrator, enables the program for their own account and adds a connection in “我的连接”. Choose a default model, then check your selection in the composer. CurioTree does not inherit host logins or other users’ credentials. Signing out of CurioTree leaves your personal provider connections intact.
+3. Check the tool permissions for each turn. Model listings do not guarantee access or credit. Tool verification and requests already sent may incur charges.
 
-Open the Connection section of the corresponding Harness settings page on the host computer. Codex and OpenCode share a catalog. Antigravity uses a separate one. Each catalog is checked automatically at most once per 24 hours. Select "检查更新" to check again. A check only fetches the signed version list. If a first install finds that a package is gone or incompatible, CurioTree can try up to two approved alternatives.
+#### Using Codex
 
-Select "更新到推荐版" to update a program installed by CurioTree. If the program is busy, you can cancel while waiting for the switch. Select "换回上一个版本" to restore the previous local combination when available. Update programs you installed yourself through their original channels.
+The administrator prepares a compatible CLI, ACP adapter and Node runtime. Use device authorization or your own OpenAI API key. Legacy host login references require a new personal authorization.
+
+#### Using OpenCode
+
+Choose Free, device sign-in, a Console key, a supported provider key or an approved custom service. A connection works only for its owner. New connections work across that person’s signed-in devices. Older local-only connections require individual confirmation through “允许本人远程使用”. An administrator must approve custom destinations locally before use.
+
+#### Using Antigravity
+
+Use your own Gemini API key. Google subscription sign-in stays disabled pending confirmation of restricted tools. Verify the attachment and web search combination together before using both in one turn.
+
+#### Using DeepSeek Harness
+
+An administrator must select the approved local program and Node runtime. Complete subscription authorization on the service computer. Official API keys and approved custom OpenAI Chat or Anthropic Messages services are also supported.
+
+#### Updating your CLI
+
+An administrator can check for signed updates, install or roll back managed programs when idle. Rollback requires an eligible, compatible previous version. Uninstalling affects only managed files. Detaching a local program leaves the original in place. Global deactivation stops related tasks for all users while keeping personal connections and history.
 
 ## FAQ
 
@@ -115,9 +128,9 @@ Restart after production code or configuration changes. For local development, `
 </details>
 
 <details>
-<summary><b>Sign-in fails on Windows / port 1455 is occupied?</b></summary>
+<summary><b>Why is live Codex sign-in unavailable on native Windows?</b></summary>
 
-Setup and startup leave Windows network settings intact. The callback is needed only during interactive sign-in. If the browser stays closed, select "手动打开登录页". If the callback port is busy, CurioTree switches to device authorization. Click "复制授权码并打开登录页" and enter the one-time code.
+Native Windows has not passed the account isolation checks. On WSL2 use approved Linux programs and the sandbox within the same distribution. Sign in separately in CurioTree and keep Windows login directories outside the sandbox.
 
 </details>
 
@@ -148,7 +161,7 @@ Most project documents are written in Chinese.
 
 - **Frontend**: Vue 3, TypeScript, Pinia, Vue Router, Tailwind CSS v4, shadcn-vue, Vite
 - **Backend**: Python 3.12, FastAPI, SQLAlchemy, Alembic, SQLite
-- **AI integration**: Codex, OpenCode, Antigravity and the offline Fake provider
+- **AI integration** includes Codex, OpenCode, Antigravity, DeepSeek Harness and the offline Fake provider.
 
 ## Contributing
 

@@ -18,16 +18,15 @@ from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
-
 from db import MIGRATION_LOCK, ROOT, guard, setup
 from private_files import is_link
-from sandbox.models import Preferences
 
 _RECOVERY = "身份实例不完整或损坏，请停服并核对一致的离线副本。"
 _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有权和访问权限。"
-_MARKER = b"CurioTree:s0001:"
+_FIRST = b"CurioTree:s0001:"
+_CURRENT = b"CurioTree:s0002:"
+_LEN = len(_CURRENT) + 32
+_COMMITTED = b"!"
 
 
 class StorageError(RuntimeError):
@@ -126,13 +125,13 @@ def _append_marker(fd: int, data: bytes):
 
 
 def _check_schema(db: sqlite3.Connection, secret: bytes) -> tuple[bytes, bool]:
+    version = db.execute(
+        "SELECT group_concat(version_num) FROM alembic_version"
+    ).fetchone()[0]
     if (
         db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
         or db.execute("PRAGMA foreign_key_check").fetchone()
-        or db.execute(
-            "SELECT group_concat(version_num) FROM alembic_version"
-        ).fetchone()[0]
-        != "s0001"
+        or version not in ("s0001", "s0002")
         or not db.execute("SELECT 1 FROM system_policy WHERE id=1").fetchone()
     ):
         raise StorageError(_RECOVERY)
@@ -148,7 +147,20 @@ def _check_schema(db: sqlite3.Connection, secret: bytes) -> tuple[bytes, bool]:
         "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type,name"
     ):
         digest.update(row[0].encode() + b"\x00")
-    return _MARKER + digest.digest(), bool(instance[1])
+    return (_FIRST if version == "s0001" else _CURRENT) + digest.digest(), bool(
+        instance[1]
+    )
+
+
+def _config(path: Path):
+    from alembic.config import Config
+
+    cfg = Config()
+    cfg.set_main_option(
+        "script_location", str(ROOT / "system_migrations").replace("%", "%%")
+    )
+    cfg.attributes["system_path"] = path
+    return cfg
 
 
 class SystemStore:
@@ -196,6 +208,10 @@ class SystemStore:
             raise StorageError(_RECOVERY) from None
 
     def _initialize(self):
+        from alembic import command
+
+        from sandbox.models import Preferences
+
         assert self._lock is not None
         for name in (
             "system.sqlite3",
@@ -245,12 +261,8 @@ class SystemStore:
             staged = pending / self.path.name
             staged.touch(mode=0o600)
             secret = secrets.token_bytes(32)
-            cfg = Config()
-            cfg.set_main_option(
-                "script_location", str(ROOT / "system_migrations").replace("%", "%%")
-            )
+            cfg = _config(staged)
             cfg.attributes.update(
-                system_path=staged,
                 secret_digest=sha256(secret).digest(),
                 legacy=legacy,
                 sandbox_preferences=(preferences.mode, preferences.download_source),
@@ -331,9 +343,69 @@ class SystemStore:
         self.db.execute("PRAGMA secure_delete=ON")
         setup(self.db)
         expected, self.legacy = _check_schema(self.db, self.secret)
+        if marker.startswith(_FIRST):
+            return self._upgrade(marker, expected)
         if not hmac.compare_digest(expected, marker[: len(expected)]):
             raise StorageError(_RECOVERY)
         self._check_claim(marker[len(expected) :])
+
+    def _upgrade(self, marker: bytes, expected: bytes):
+        """Link an existing s0001 site to s0002 without replacing the locked inode.
+
+        Append the new schema seal *before* committing the SQLite transaction.
+        A restart can repeat that exact migration, but a completed seal rejects
+        rollback. A claim that predates the upgrade stays part of the old seal.
+        """
+        assert self._lock is not None
+        cut = _LEN
+        if len(marker) > cut and not marker[cut:].startswith(_CURRENT):
+            cut += 32
+        prior, tail = marker[:cut], marker[cut:]
+        if len(prior) != cut:
+            raise StorageError(_RECOVERY)
+        old_claim = prior[_LEN:]
+        if old_claim:
+            self._check_claim(old_claim)
+
+        def linked(schema: bytes):
+            return _CURRENT + sha256(prior + schema).digest()
+
+        if expected.startswith(_FIRST):
+            from alembic import command
+
+            if not hmac.compare_digest(expected, prior[:_LEN]) or len(tail) > _LEN:
+                raise StorageError(_RECOVERY)
+
+            def seal(db):
+                current, _ = _check_schema(db, self.secret)
+                if not current.startswith(_CURRENT):
+                    raise StorageError(_RECOVERY)
+                change = linked(current)
+                if tail:
+                    if not hmac.compare_digest(change, tail):
+                        raise StorageError(_RECOVERY)
+                else:
+                    assert self._lock is not None
+                    _append_marker(self._lock, change)
+
+            cfg = _config(self.path)
+            cfg.attributes["seal"] = seal
+            with MIGRATION_LOCK:
+                command.upgrade(cfg, "s0002")
+            os.lseek(self._lock, cut, os.SEEK_SET)
+            tail = os.read(self._lock, 256)
+            expected, self.legacy = _check_schema(self.db, self.secret)
+        if not hmac.compare_digest(linked(expected), tail[:_LEN]):
+            raise StorageError(_RECOVERY)
+        if len(tail) == _LEN:
+            _append_marker(self._lock, _COMMITTED)
+            tail += _COMMITTED
+        if tail[_LEN : _LEN + 1] != _COMMITTED:
+            raise StorageError(_RECOVERY)
+        claim = tail[_LEN + 1 :]
+        if old_claim and claim:
+            raise StorageError(_RECOVERY)
+        self._check_claim(old_claim or claim)
 
     def _check_claim(self, claimed: bytes = b""):
         assert self._lock is not None

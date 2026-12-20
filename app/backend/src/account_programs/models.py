@@ -1,0 +1,107 @@
+"""Only the local-admin response exposes host locations."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import Field, model_validator
+
+from contracts import Contract
+from harness_versions import metadata as md
+from harness_versions.models import Action, History, Snapshot, Source
+from sandbox import models as security
+
+HARNESSES: tuple[md.Harness, ...] = ("codex", "opencode", "antigravity", "dsh")
+
+
+@dataclass(frozen=True, slots=True)
+class Program:
+    harness_id: str
+    executable: Path
+    acp: Path | None = None
+    node: Path | None = None
+    fingerprint: str = ""
+    version: str = ""
+    source: str = "host"
+    acp_version: str | None = None
+    dependencies: tuple[Path, ...] = ()
+    script: Path | None = None
+    artifact_digest: str | None = None
+    runtime_digest: str | None = None
+    adapter_digest: str | None = None
+
+
+class Pin(Contract):
+    path: str = Field(min_length=1, max_length=4096)
+    digest: md.Digest
+    directory: str = Field(pattern="^[a-f0-9]{32}$")
+    version: str = Field(
+        default="",
+        max_length=64,
+        pattern=r"^(?:[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-(?:alpha|beta|rc)\.[0-9]{1,6})?)?$",
+    )
+    npm: bool = False
+
+
+class Selection(Contract):
+    history: History = Field(default_factory=History)
+    source: Source = "auto"
+    pins: dict[md.Component, Pin] = Field(default_factory=dict)
+    node: Pin | None = None
+    fingerprint: md.Digest | None = None
+
+
+class Candidate(Contract):
+    candidate_id: md.Digest
+    component: md.Component
+    path: str
+    version: str | None = None
+
+
+class HostState(Contract):
+    harness_id: md.Harness
+    platform: str
+    path: str
+    adapter_path: str
+    candidates: list[Candidate]
+    suggestions: list[str]
+    download_source: Source
+    error: str | None
+    runtime_available: bool | None
+
+
+class Versions(Snapshot):
+    install: Action | None
+    uninstall: Action | None
+    busy: bool
+    runtime_required: bool
+    readiness: Literal[
+        "busy", "sandbox_off", "not_selected", "unqualified", "unavailable", "ready"
+    ]
+
+
+class PathSelection(Contract):
+    path: str | None = Field(default=None, max_length=4096)
+    candidate_id: md.Digest | None = None
+
+    @model_validator(mode="after")
+    def exactly_one(self) -> Self:
+        if len(self.model_fields_set) != 1 or (
+            self.path is None and self.candidate_id is None
+        ):
+            raise ValueError
+        return self
+
+
+class SandboxSource(Contract):
+    download_source: security.Source
+
+
+class SandboxSummary(Contract):
+    mode: security.Mode
+    status: str
+
+
+class SandboxState(security.State):
+    revision: int
+    status: str

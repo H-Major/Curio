@@ -20,6 +20,7 @@ from .safe import (
     check_path,
     decode,
     directory,
+    encode,
     protected,
     read,
     regular,
@@ -71,6 +72,10 @@ def _digest(value):
 
 
 def _profile(cid, profile: Profile, secret):
+    # Preserve unresolved private files for lossless recovery, but never infer
+    # account ownership (or select a default organization) from a refresh token.
+    if profile.purpose == "oauth" and not profile.identity:
+        profile = profile.model_copy(update={"enabled": False, "remote_allowed": False})
     # Only validated profile fields cross into the plaintext manifest.
     return Connection(
         **profile.model_dump(),
@@ -203,7 +208,12 @@ def _scoped(source, h, programs):
                         alias=d.alias,
                         kind=d.kind,
                         provider=d.provider,
-                        identity=d.identity,
+                        # v1 stored Settings.stamp(uid) under a per-profile
+                        # key. The opaque grant carries no uid, and this
+                        # HMAC cannot authorize a new execution identity.
+                        identity=None
+                        if d.kind == "account" and not host
+                        else d.identity,
                         purpose="host"
                         if host
                         else "oauth"
@@ -237,6 +247,37 @@ def _native(data: Path, provider: str):
                 # Never resurrect a removed native credential from auth.json.
                 return decode(rows[0][0]) if rows else None
     return _json(data / "auth.json", {}).get(provider)
+
+
+def _console_identity(profile, secret):
+    if not secret or profile["kind"] != "console" or profile["provider"] != "opencode":
+        return None
+    metadata = secret.get("metadata", {})
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("server")
+        not in (None, "https://opencode.ai/console", "https://console.opencode.ai")
+        or secret.get("enterpriseUrl")
+        or metadata.get("enterpriseUrl")
+        or secret.get("methodID", "device") != "device"
+        or type(secret.get("expires")) is not int
+        or not all(
+            isinstance(secret.get(k), str) and re.fullmatch(r"[!-~]{1,8192}", secret[k])
+            for k in ("access", "refresh")
+        )
+    ):
+        return None
+    values = []
+    for key, nested in (("accountId", "accountID"), ("orgID", "orgID")):
+        value = secret.get(key, metadata.get(nested))
+        if (
+            not isinstance(value, str)
+            or not re.fullmatch(r"[a-zA-Z0-9._-]{1,256}", value)
+            or metadata.get(nested, value) != value
+        ):
+            return None
+        values.append(value)
+    return sha256(encode(values)).hexdigest()
 
 
 def _opencode(source, programs):
@@ -292,7 +333,9 @@ def _opencode(source, programs):
                     models=[Model(id=m) for m in models],
                     imported_efforts=p.get("imported_efforts", {}),
                     effort_overrides=p.get("effort_overrides", {}),
-                    identity=_digest((secret or {}).get("accountId")),
+                    identity=_console_identity(p, secret)
+                    if method == "oauth"
+                    else None,
                 ),
                 secret,
             )

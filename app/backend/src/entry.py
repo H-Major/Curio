@@ -15,6 +15,7 @@ from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from contracts import ApiErrorPayload
 from db import ROOT, Fault, require, uid
 from private_files import is_link
 from records import error
@@ -182,7 +183,10 @@ def failure(scope: Scope, exc: Fault) -> JSONResponse:
         if exc.status == 429
         else None
     )
-    return JSONResponse(payload, exc.status, headers=headers)
+    checked = ApiErrorPayload.model_validate(payload)
+    return JSONResponse(
+        checked.model_dump(exclude_unset=True), exc.status, headers=headers
+    )
 
 
 async def identity_body(scope: Scope, receive: Receive) -> Receive:

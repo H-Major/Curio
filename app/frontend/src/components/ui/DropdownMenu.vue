@@ -20,9 +20,11 @@ const props = withDefaults(defineProps<Props>(), {
 
 const open = ref(false);
 const rootRef = ref<HTMLElement | null>(null);
+const emit = defineEmits<{ opening: [] }>();
 
 function toggle() {
   if (props.disabled) return;
+  if (!open.value) emit('opening');
   open.value = !open.value;
 }
 

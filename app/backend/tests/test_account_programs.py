@@ -1,0 +1,1131 @@
+"""M5 program management over the production identity gateway. No host discovery, install, credential or network."""
+
+import asyncio
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from account_client import application, browser, call, initialize, login
+from version_samples import Samples
+
+from account_programs import inventory
+from db import Fault
+from harness_versions import catalog
+from sandbox import packages, policy
+from sandbox.models import Component
+
+OC = "/connection/opencode"
+HOST = "/admin/harnesses/opencode/program"
+SEC = "/security/sandbox"
+SECRET = "program test fixture password"
+
+
+async def compatible(p):
+    assert p.executable.is_file() and "programs" in p.executable.parts
+    return p.version or "9.0.1"
+
+
+def native(tmp, name):
+    target = tmp / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(sys.executable).resolve(), target)
+    target.chmod(0o500)
+    return target
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    samples = Samples(monkeypatch, tmp_path)
+    codes = []
+    app = application(tmp_path, display_setup=codes.append)
+    with browser(app) as c:
+        view = initialize(c, codes.pop(), SECRET)
+        service = app.state.gateway.programs
+        service.probe = compatible
+
+        def send(method, path, body=None, *, status=200, version=None):
+            res = call(c, view, method, path, body, version=version)
+            assert res.status_code == status, (method, path, res.text)
+            return res.json()
+
+        app.state.test_portal = c.portal
+        yield send, service, samples, app
+
+
+def remote(app, send):
+    send(
+        "PUT",
+        "/settings/public-domains",
+        {"domains": ["chat.example.org"], "previous": []},
+    )
+    send(
+        "PATCH",
+        "/admin/network",
+        {"public_access_enabled": True},
+        version=send("GET", "/admin/network")["revision"],
+    )
+    c = browser(app, "public")
+    c.portal = (
+        app.state.test_portal
+    )  # A single running lifespan and event loop for both entries.
+    return c, login(c, "admin@example.org", SECRET)
+
+
+def finish(send, prefix=OC):
+    for _ in range(100):
+        view = send("GET", prefix + "/versions")
+        if not view["busy"]:
+            return view
+        time.sleep(0.02)
+    pytest.fail("maintenance did not complete")
+
+
+def approve_oc_samples(monkeypatch, *samples):
+    from account_programs import qualification
+    from isolation import process
+
+    monkeypatch.setattr(process, "machine", lambda: "test-platform")
+    monkeypatch.setitem(
+        qualification.QUALIFIED,
+        "test-platform",
+        tuple(
+            {"opencode": (s.program.version, s.program.entry, None, None, None)}
+            for s in samples
+        ),
+    )
+
+
+@pytest.fixture
+def activatable(site, monkeypatch):
+    from isolation import process
+
+    send, service, samples, _ = site
+    approve_oc_samples(monkeypatch, samples.initial[1])
+    monkeypatch.setattr(process, "installed", lambda: True)
+    samples.cache(service.base / "opencode", samples.initial[1])
+    send("POST", OC + "/install")
+    assert finish(send)["readiness"] == "ready"
+
+    def activate(enabled, status=200):
+        return send(
+            "PATCH",
+            "/admin/harnesses/opencode",
+            {"enabled": enabled},
+            version=send("GET", "/admin/policy")["revision"],
+            status=status,
+        )
+
+    return send, service, activate
+
+
+def test_activation_verifies_content_outside_policy_lock(activatable, monkeypatch):
+    send, service, activate = activatable
+    verify = service.verify
+    calls = []
+
+    async def checked(h):
+        assert not service.auth.store.gate.locked()
+        assert not service.auth.db.in_transaction
+        assert service.readiness(h) == "busy"
+        calls.append(h)
+        return await verify(h)
+
+    monkeypatch.setattr(service, "verify", checked)
+    service.discovering.add("opencode")
+    activate(True, 503)
+    service.discovering.clear()
+    assert not calls
+    policy = activate(True)
+    assert activate(True) == policy
+    program = service.get("opencode")
+    program.executable.chmod(0o700)
+    program.executable.write_bytes(b"changed")
+    disabled = activate(False)
+    assert activate(False) == disabled
+    assert calls == ["opencode"]
+    activate(True, 503)
+    assert calls == ["opencode", "opencode"]
+    assert not service.discovering and not service.get("opencode")
+    assert send("GET", "/admin/policy") == disabled
+
+
+@pytest.mark.parametrize(
+    "change,status",
+    [("actor", 403), ("selection", 503), ("busy", 503), ("platform", 503)],
+)
+def test_activation_rechecks_at_commit(activatable, monkeypatch, change, status):
+    from dataclasses import replace
+
+    from isolation import process
+
+    send, service, activate = activatable
+    auth = service.auth
+    original = send("GET", "/admin/policy")
+    prepare = auth.prepare_enable
+
+    async def changed(h):
+        ready = await prepare(h)
+        assert ready()
+        if change == "actor":
+            now = auth.clock()
+            monkeypatch.setattr(auth, "clock", lambda: now + 301)
+        elif change == "selection":
+            service.current[h] = replace(service.get(h))
+        elif change == "busy":
+            service.discovering.add(h)
+        else:
+            monkeypatch.setattr(process, "installed", lambda: False)
+        return ready
+
+    monkeypatch.setattr(auth, "prepare_enable", changed)
+    activate(True, status)
+    assert send("GET", "/admin/policy") == original
+
+
+def test_host_copy_private_immutable_discovery_and_maintenance(
+    tmp_path, site, monkeypatch
+):
+    send, service, _, app = site
+    exe = native(tmp_path, "bin/opencode" + inventory.EXE)
+    monkeypatch.setattr(inventory.paths, "search_dirs", lambda: [exe.parent])
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert send("GET", HOST)["candidates"] == []
+    candidate = send("POST", HOST + "/check")["candidates"][0]
+    assert candidate["path"] == str(exe)
+    body = {"candidate_id": candidate["candidate_id"]}
+    send("PATCH", OC + "/program", body)
+    program = service.get("opencode")
+    assert (
+        program
+        and program.executable != exe
+        and program.executable.read_bytes() == exe.read_bytes()
+    )
+    send("PATCH", OC + "/program", body, status=409)
+    send("PATCH", OC + "/program", {"path": str(exe), "enabled": True}, status=422)
+    send("PATCH", OC + "/program", {"path": str(program.executable)}, status=422)
+    send("POST", OC + "/uninstall", {"action_id": "a" * 64}, status=409)
+    monkeypatch.setattr(service, "busy", lambda h: True)
+    send("PATCH", OC + "/program", {"path": ""}, status=409)
+    monkeypatch.setattr(service, "busy", lambda h: False)
+    c, view = remote(app, send)
+    assert call(c, view, "GET", HOST).status_code == 403
+    assert call(c, view, "POST", HOST + "/check").status_code == 403
+    assert (
+        call(c, view, "PATCH", OC + "/program", {"path": str(exe)}).status_code == 403
+    )
+    assert (
+        call(
+            c, view, "PATCH", OC + "/download-source", {"download_source": "official"}
+        ).status_code
+        == 403
+    )
+    assert call(c, view, "POST", OC + "/install").status_code == 403
+    state = call(c, view, "GET", OC + "/versions")
+    assert state.status_code == 200 and not state.json()["current"]
+    assert str(exe) not in state.text and program.version not in state.text
+    assert set(call(c, view, "GET", SEC).json()) == {"status", "mode"}
+    assert call(c, view, "POST", SEC + "/install").status_code == 403
+    c.close()
+    exe.chmod(0o700)
+    exe.write_bytes(b"changed")
+    assert asyncio.run(service.verify("opencode")) is None
+    assert service.get("opencode") is None
+    send("PATCH", OC + "/program", {"path": ""})
+    assert exe.read_bytes() == b"changed" and not program.executable.exists()
+
+
+def test_install_update_rollback_uninstall_and_no_private_deletion(
+    tmp_path, site, monkeypatch
+):
+    send, service, samples, _ = site
+    root = service.base / "opencode"
+    samples.cache(root, samples.initial[1])
+    send("POST", OC + "/install", {"url": "https://example.org"}, status=422)
+    send("POST", OC + "/install")
+    first = finish(send)
+    assert first["installation"]["stage"] == "completed", first
+    p = service.get("opencode")
+    assert p and p.version == "2.5.1"
+    assert asyncio.run(service.verify("opencode")) == p
+    unrelated = root / "releases" / ("f" * 32)
+    unrelated.mkdir()
+    (unrelated / "untouched").write_bytes(b"original")
+    new = samples.oc("2.5.2")
+    samples.cache(root, new)
+    approve_oc_samples(monkeypatch, samples.initial[1], new)
+
+    async def fetch():
+        return samples.signed([samples.initial[0], new], revision=2)
+
+    monkeypatch.setattr(catalog, "fetch", fetch)
+    refresh = send("POST", OC + "/versions/check", {"trigger": "manual"})
+    update = {"action_id": refresh["update"]["action_id"]}
+    send("POST", OC + "/versions/update", update)
+    changed = finish(send)
+    assert changed["installation"]["stage"] == "completed", changed
+    assert service.get("opencode").version == "2.5.2"
+    send("POST", OC + "/versions/update", update, status=409)
+    send(
+        "POST",
+        OC + "/uninstall",
+        {"action_id": first["uninstall"]["action_id"]},
+        status=409,
+    )
+    send(
+        "POST",
+        OC + "/versions/rollback",
+        {"action_id": changed["rollback"]["action_id"]},
+    )
+    last = finish(send)
+    assert service.get("opencode") == p
+    send("POST", OC + "/uninstall", {"action_id": last["uninstall"]["action_id"]})
+    assert service.get("opencode") is None and not p.executable.exists()
+    assert (unrelated / "untouched").read_bytes() == b"original"
+
+
+@pytest.mark.parametrize(
+    "loss", ["initial", "before_update", "after_update", "receipt"]
+)
+def test_rollback_rechecks_qualification_and_receipt(site, monkeypatch, loss):
+    send, service, samples, _ = site
+    root = service.base / "opencode"
+    first = samples.initial[1]
+    second = samples.oc("2.5.2")
+    samples.cache(root, first)
+    samples.cache(root, second)
+    if loss == "initial":
+        approve_oc_samples(monkeypatch, second)
+    else:
+        approve_oc_samples(monkeypatch, first, second)
+    send("POST", OC + "/install")
+    finish(send)
+    old = service.get("opencode")
+    assert old and old.version == first.program.version
+
+    async def fetch():
+        return samples.signed([samples.initial[0], second], revision=2)
+
+    monkeypatch.setattr(catalog, "fetch", fetch)
+    update = send("POST", OC + "/versions/check", {"trigger": "manual"})["update"]
+    assert update["reversible"] == (loss != "initial")
+    if loss == "before_update":
+        (old.executable.parent / "receipt.json").write_bytes(b"{}")
+    send("POST", OC + "/versions/update", {"action_id": update["action_id"]})
+    changed = finish(send)
+    active = service.get("opencode")
+    assert active and active.version == second.program.version
+    if loss in {"initial", "before_update"}:
+        assert changed["rollback"] is None and not changed["previous"]
+        # Ownership of a release with a broken receipt is unproven.
+        assert old.executable.exists() == (loss == "before_update")
+        return
+    if loss == "after_update":
+        approve_oc_samples(monkeypatch, second)
+    else:
+        (old.executable.parent / "receipt.json").write_bytes(b"{}")
+    service.probe = lambda *_: pytest.fail("must reject before probe")
+    send(
+        "POST",
+        OC + "/versions/rollback",
+        {"action_id": changed["rollback"]["action_id"]},
+    )
+    refused = finish(send)
+    assert refused["installation"]["error"] == (
+        "PROGRAM_UNQUALIFIED" if loss == "after_update" else "INSTALL_INTEGRITY"
+    )
+    assert asyncio.run(service.verify("opencode")) == active
+
+
+@pytest.mark.parametrize("uninstall_first", [False, True])
+def test_release_invalid_mixed_pair_in_either_order(
+    site, tmp_path, monkeypatch, uninstall_first
+):
+    send, service, samples, _ = site
+    prefix = "/connection/codex"
+    root = service.base / "codex"
+    cli = native(tmp_path, "codex" + inventory.EXE)
+    node = native(tmp_path, "node" + inventory.EXE)
+    monkeypatch.setattr(inventory, "node", lambda *_: node)
+    samples.cache(root, samples.initial[0])
+    send("PATCH", prefix + "/program", {"codex_path": str(cli)})
+    send("POST", prefix + "/install", {"target": "adapter"})
+    finish(send, prefix)
+    old = service.get("codex")
+    assert old and old.acp and old.acp_version
+    moved = cli.rename(cli.with_name("moved" + inventory.EXE))
+    original = moved.read_bytes()
+
+    async def fetch():
+        return samples.signed(
+            revision=2,
+            revoked=[
+                {
+                    "component": "adapter",
+                    "version": old.acp_version,
+                    "reason": "fixture",
+                }
+            ],
+        )
+
+    def uninstall():
+        target = send("GET", prefix + "/versions")["uninstall"]
+        send("POST", prefix + "/uninstall", {"action_id": target["action_id"]})
+
+    def detach():
+        send("PATCH", prefix + "/program", {"codex_path": ""})
+
+    monkeypatch.setattr(catalog, "fetch", fetch)
+    send("POST", prefix + "/versions/check", {"trigger": "manual"})
+    assert service.get("codex") is None
+    service.probe = lambda *_: pytest.fail("removal must not start any program")
+    first, last = (uninstall, detach) if uninstall_first else (detach, uninstall)
+    first()
+    state = send("GET", prefix + "/versions")
+    assert set(state["current"]) == ({"cli"} if uninstall_first else {"adapter"})
+    assert state["readiness"] == "not_selected"
+    assert not service.selection["codex"].fingerprint
+    assert asyncio.run(service.verify("codex")) is None
+    last()
+    assert not send("GET", prefix + "/versions")["current"]
+    assert not old.acp.exists() and not old.executable.exists()
+    assert moved.read_bytes() == original and node.read_bytes() == original
+
+
+def test_security_line_revision_control_and_component_execution(site, monkeypatch):
+    send, service, _, _ = site
+    first = send("GET", SEC)
+    send("PATCH", SEC, {"mode": "off"}, status=422)
+    send("PATCH", SEC, {"download_source": "official"}, status=428)
+    source = send(
+        "PATCH", SEC, {"download_source": "official"}, version=first["revision"]
+    )
+    assert source["revision"] == first["revision"] + 1
+    send(
+        "PATCH",
+        SEC,
+        {"download_source": "official"},
+        version=first["revision"],
+        status=409,
+    )
+    called = []
+
+    def inspect(*args):
+        return Component(
+            name="Bubblewrap",
+            status="ready" if called else "missing",
+            installable=not called,
+        )
+
+    async def install(target, line, progress, *, guard):
+        guard()
+        called.append(line)
+
+    monkeypatch.setattr(policy, "inspect_host", inspect)
+    monkeypatch.setattr(packages, "install", install)
+    send("POST", SEC + "/install", {"password": "forbidden"}, status=422)
+    send("POST", SEC + "/install", status=503)
+    assert send("POST", SEC + "/check")["status"] == "missing"
+    send("POST", SEC + "/install")
+    for _ in range(50):
+        if not service.security.running:
+            break
+        time.sleep(0.01)
+    assert called == ["official"]
+    assert send("GET", SEC)["installation"]["stage"] == "completed"
+    send(
+        "PATCH",
+        "/admin/policy",
+        {"sandbox_mode": "off"},
+        version=send("GET", "/admin/policy")["revision"],
+    )
+    assert send("GET", OC + "/versions")["readiness"] == "sandbox_off"
+
+
+def test_other_native_layouts_and_host_reselection(tmp_path, site):
+    send, service, _, _ = site
+    for h in ("codex", "antigravity", "dsh"):
+        exe = native(tmp_path, h + inventory.EXE)
+        body = {"path": str(exe)}
+        if h == "codex":
+            body = {
+                "codex_path": str(exe),
+                "acp_adapter_path": str(native(tmp_path, "adapter" + inventory.EXE)),
+            }
+        send("PATCH", "/connection/" + h + "/program", body)
+        p = service.get(h)
+        assert p and p.executable != exe and asyncio.run(service.verify(h)) == p
+        if h == "codex":
+            assert p.acp
+            exe.unlink()
+            Path(body["acp_adapter_path"]).unlink()
+            assert asyncio.run(service.verify(h)) is None
+            send(
+                "PATCH",
+                "/connection/codex/program",
+                {"codex_path": "", "acp_adapter_path": ""},
+            )
+            assert not p.acp.exists() and not p.executable.exists()
+    send(
+        "PATCH",
+        "/connection/dsh/program",
+        {"path": str(tmp_path / "absent")},
+        status=422,
+    )
+    assert service.get("dsh")
+
+
+def sample_package(tmp_path):
+    npm = tmp_path / "bin/lib/node_modules/@deepseek-ai/dsh"
+    for file in (
+        "lib/bin.js",
+        "node_modules/@deepseek-ai/dsh-base/cordis.patch.yml",
+        "node_modules/@deepseek-ai/dsh-acp-app/cordis.patch.yml",
+        ".npmrc",
+    ):
+        target = npm / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"payload")
+    (npm / "package.json").write_text(
+        json.dumps({"name": "@deepseek-ai/dsh", "bin": {"dsh": "lib/bin.js"}})
+    )
+    return npm
+
+
+def test_dsh_npm_only_approved_payload_is_copied(tmp_path, site, monkeypatch):
+    send, service, _, _ = site
+    npm = sample_package(tmp_path)
+    node = native(tmp_path, "node" + inventory.EXE)
+    monkeypatch.setattr(inventory, "node", lambda *_: node)
+    send("PATCH", "/connection/dsh/program", {"path": str(npm / "lib/bin.js")})
+    p = service.get("dsh")
+    assert p and p.node and p.node != node and p.script.is_file()
+    assert not (p.dependencies[0] / ".npmrc").exists()
+    extra = p.dependencies[0] / "unreviewed"
+    extra.mkdir()
+    with pytest.raises(Fault, match="PROGRAM_INCOMPATIBLE"):
+        inventory.digest(p.dependencies[0], True, snapshot=True)
+    extra.rmdir()
+    (npm / "settings.json").write_bytes(b"private")
+    assert asyncio.run(service.verify("dsh")) is None
+
+
+def test_failed_probe_cannot_publish(tmp_path, site, monkeypatch):
+    send, service, samples, _ = site
+    samples.cache(service.base / "opencode", samples.initial[1])
+
+    async def reject(_):
+        raise Fault("PROGRAM_INCOMPATIBLE", 422)
+
+    service.probe = reject
+    send("POST", OC + "/install")
+    assert finish(send)["installation"]["error"] == "PROGRAM_INCOMPATIBLE"
+    assert service.get("opencode") is None
+    assert not list((service.base / "opencode/releases").iterdir())
+
+
+@pytest.mark.parametrize("elapsed", [300, 301])
+def test_outstanding_install_reserves_all_users_coalesces_and_checks_session(
+    site, monkeypatch, elapsed
+):
+    import threading
+
+    send, service, samples, _ = site
+    samples.cache(service.base / "opencode", samples.initial[1])
+    entered = threading.Event()
+    release = threading.Event()
+
+    async def hold(p):
+        entered.set()
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return p.version
+
+    service.probe = hold
+    first = send("POST", OC + "/install")
+    assert entered.wait(3)
+    try:
+        duplicate = send("POST", OC + "/install")
+        assert duplicate["installation"]["task_id"] == first["installation"]["task_id"]
+        assert duplicate["busy"] and not service.get("opencode")
+        send("POST", OC + "/versions/update", {"action_id": "a" * 64}, status=409)
+        send("PATCH", OC + "/program", {"path": ""}, status=409)
+        send("POST", OC + "/install/cancel", {"task_id": "other"}, status=409)
+        # Anchor the simulated expiry to the actual login timestamp. Host
+        # wall-clock adjustments must not move the test across the boundary.
+        (reauth_at,) = service.auth.db.execute(
+            "SELECT reauth_at FROM web_sessions"
+        ).fetchone()
+        monkeypatch.setattr(service.auth, "clock", lambda: reauth_at + elapsed)
+    finally:
+        release.set()
+    view = finish(send)
+    assert view["installation"]["stage"] == "failed"
+    assert view["installation"]["error"] == "REAUTH_REQUIRED"
+    assert not service.get("opencode")
+    assert not list((service.base / "opencode/releases").iterdir())
+
+
+def test_remote_managed_install_cannot_change_host(site):
+    send, service, samples, app = site
+    samples.cache(service.base / "opencode", samples.initial[1])
+    c, view = remote(app, send)
+    try:
+        result = call(c, view, "POST", OC + "/install")
+        assert result.status_code == 200
+        assert finish(send)["installation"]["stage"] == "completed"
+        snapshot = call(c, view, "GET", OC + "/versions")
+        assert snapshot.status_code == 200
+        assert (
+            "programs/" not in snapshot.text
+            and snapshot.json()["installation"]["source"] is None
+        )
+        action = snapshot.json()["uninstall"]["action_id"]
+        assert (
+            call(
+                c,
+                view,
+                "POST",
+                OC + "/uninstall",
+                {"action_id": action, "path": "/tmp"},
+            ).status_code
+            == 422
+        )
+        assert (
+            call(c, view, "POST", OC + "/uninstall", {"action_id": action}).status_code
+            == 200
+        )
+        assert not service.get("opencode")
+    finally:
+        c.close()
+
+
+def test_host_changed_between_discovery_and_selection(tmp_path, site, monkeypatch):
+    send, service, _, _ = site
+    exe = native(tmp_path, "bin/opencode" + inventory.EXE)
+    monkeypatch.setattr(inventory.paths, "search_dirs", lambda: [exe.parent])
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    candidate = send("POST", HOST + "/check")["candidates"][0]
+    exe.chmod(0o700)
+    with exe.open("ab") as out:
+        out.write(b"different")
+    send(
+        "PATCH",
+        OC + "/program",
+        {"candidate_id": candidate["candidate_id"]},
+        status=409,
+    )
+    assert not service.get("opencode")
+    assert not list((service.base / "opencode/imports").iterdir())
+
+
+@pytest.mark.parametrize(
+    ("reason", "attempts"),
+    [
+        ("INSTALL_VERSION_MISMATCH", 1),
+        ("PROGRAM_TIMEOUT", 1),
+        ("SANDBOX_CHECK_FAILED", 1),
+        ("PROGRAM_INCOMPATIBLE", 2),
+    ],
+)
+def test_codex_pair_selective_fallback(site, tmp_path, monkeypatch, reason, attempts):
+    send, service, samples, _ = site
+    new = samples.codex("0.179.0", "2.15.0")
+    root = service.base / "codex"
+    samples.cache(root, new)
+    samples.cache(root, samples.initial[0])
+    node = native(tmp_path, "node" + inventory.EXE)
+    monkeypatch.setattr(inventory, "node", lambda *_: node)
+    tested = []
+
+    async def fetch():
+        return samples.signed([new, *samples.initial], revision=2)
+
+    async def check_pair(p):
+        assert p.acp and p.acp.is_file() and p.node and p.node.is_file()
+        tested.append((p.version, p.acp_version))
+        if p.version == "0.179.0":
+            if reason == "INSTALL_VERSION_MISMATCH":
+                return "0.111.0"
+            if reason == "PROGRAM_TIMEOUT":
+                raise TimeoutError
+            raise Fault(reason, 503)
+        return p.version
+
+    service.probe = check_pair
+    monkeypatch.setattr(catalog, "fetch", fetch)
+    path = "/connection/codex"
+    send("POST", path + "/versions/check", {"trigger": "manual"})
+    send("POST", path + "/install", {"target": "cli"})
+    result = finish(send, path)["installation"]
+    assert result["attempt"] == attempts and result["attempts"][0]["error"] == reason, (
+        result
+    )
+    assert tested == [("0.179.0", "2.15.0"), ("0.178.0", "2.14.1")][:attempts]
+    if attempts == 2:
+        assert result["stage"] == "completed"
+        assert service.get("codex").version == "0.178.0"
+    else:
+        assert result["stage"] == "failed" and not service.get("codex")
+
+
+def test_exact_digest_and_platform_qualification(tmp_path):
+    from dataclasses import replace
+
+    from account_programs import Program, approved
+    from account_programs.qualification import LINUX_X64, SIGNED_X64, known_version
+
+    assert known_version("opencode", "f" * 64) is None
+    for h, (version, artifact, runtime, adapter_version, adapter) in [
+        *LINUX_X64.items(),
+        *SIGNED_X64.items(),
+    ]:
+        assert known_version(h, artifact) == version
+        p = Program(
+            h,
+            tmp_path / h,
+            version=version,
+            artifact_digest=artifact,
+            node=tmp_path / "node" if runtime else None,
+            script=tmp_path / "bin.js" if h == "dsh" else None,
+            runtime_digest=runtime,
+            acp=tmp_path / "index.js" if adapter else None,
+            acp_version=adapter_version,
+            adapter_digest=adapter,
+        )
+        assert approved(p, "wsl2")
+        assert approved(p, "linux")
+        assert not approved(p, None)
+        assert not approved(p, "windows")
+        for key, different in [
+            ("version", "5.6.7"),
+            ("artifact_digest", "a" * 64),
+            ("runtime_digest", "b" * 64),
+            ("adapter_digest", "c" * 64),
+        ]:
+            assert not approved(replace(p, **{key: different}), "wsl2")
+
+
+def test_unqualified_managed_upgrade_preserves_approved_program(site, monkeypatch):
+    from account_programs import qualification
+    from isolation import process
+
+    send, service, samples, _ = site
+    root = service.base / "opencode"
+    assert send("GET", OC + "/versions")["readiness"] == "not_selected"
+    samples.cache(root, samples.initial[1])
+    send("POST", OC + "/install")
+    first = finish(send)
+    assert first["readiness"] == "unqualified"
+    old = service.get("opencode")
+    assert old and old.artifact_digest == samples.initial[1].program.entry
+    monkeypatch.setattr(process, "machine", lambda: "test-platform")
+    monkeypatch.setitem(
+        qualification.QUALIFIED,
+        "test-platform",
+        ({"opencode": (old.version, old.artifact_digest, None, None, None)},),
+    )
+    monkeypatch.setattr(service.auth, "can_enable", lambda h: h == "opencode")
+    assert send("GET", OC + "/versions")["readiness"] == "ready"
+    new = samples.oc("2.5.2")
+    samples.cache(root, new)
+
+    async def fetch():
+        return samples.signed([samples.initial[0], new], revision=2)
+
+    monkeypatch.setattr(catalog, "fetch", fetch)
+    refresh = send("POST", OC + "/versions/check", {"trigger": "manual"})
+    send("POST", OC + "/versions/update", {"action_id": refresh["update"]["action_id"]})
+    final = finish(send)
+    assert final["installation"]["error"] == "PROGRAM_UNQUALIFIED"
+    assert final["readiness"] == "ready"
+    assert service.get("opencode") == old and old.executable.is_file()
+
+
+def test_remote_codex_uses_only_runtime_approved_by_local_admin(
+    site, tmp_path, monkeypatch
+):
+    from account_programs import dependency
+
+    send, service, samples, app = site
+    path = "/connection/codex"
+    root = service.base / "codex"
+    samples.cache(root, samples.initial[0])
+    exe = native(tmp_path, "bin/node" + inventory.EXE)
+    checksum = inventory.digest(exe)
+    original = dependency.APPROVED
+    monkeypatch.setattr(dependency, "NODE_22_22_2", checksum)
+    monkeypatch.setattr(
+        dependency,
+        "APPROVED",
+        original.model_copy(update={"digest": checksum, "directory": checksum[:32]}),
+    )
+    monkeypatch.setattr(inventory, "discover", lambda *_: [])
+    monkeypatch.setattr(
+        inventory, "node", lambda *_: pytest.fail("remote must not search PATH")
+    )
+    c, view = remote(app, send)
+    try:
+        first = call(c, view, "GET", path + "/versions").json()
+        assert first["runtime_required"] and first["install"] is None
+        assert (
+            call(c, view, "POST", path + "/install", {"target": "cli"}).status_code
+            == 503
+        )
+        with monkeypatch.context() as local:
+            local.setattr(inventory, "node", lambda *_: exe)
+            result = send("POST", "/admin/harnesses/codex/program/check")
+            assert result["runtime_available"]
+        exe.unlink()
+        assert (
+            call(c, view, "POST", path + "/install", {"target": "cli"}).status_code
+            == 200
+        )
+        installed = finish(send, path)
+        assert installed["installation"]["stage"] == "completed", installed
+        p = service.get("codex")
+        assert (
+            p and p.runtime_digest == checksum and p.node == dependency.location(root)
+        )
+        p.node.chmod(0o700)
+        with p.node.open("ab") as stream:
+            stream.write(b"modified")
+        assert asyncio.run(service.verify("codex")) is None
+        assert call(c, view, "GET", path + "/versions").json()["runtime_required"]
+    finally:
+        c.close()
+
+
+def test_program_replacement_at_open_never_becomes_an_import(tmp_path):
+    executable = native(tmp_path, "opencode" + inventory.EXE)
+    stamp = inventory.stamp(inventory.regular(executable))
+    executable.rename(tmp_path / "previous")
+    executable.write_bytes(b"changed")
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        inventory.read_file(executable, stamp)
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        inventory.copied(executable, tmp_path / "unpublished", expected=stamp)
+    assert not (tmp_path / "unpublished").exists()
+    if sys.platform == "linux":
+        executable.unlink()
+        executable.symlink_to(tmp_path / "previous")
+        with pytest.raises(OSError):
+            inventory.read_file(executable, stamp)
+        with pytest.raises(Fault):
+            inventory.digest(executable)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX reviewed-tree verifier")
+def test_dsh_revalidation_rereads_file_even_with_equal_metadata(tmp_path):
+    import os
+
+    from account_programs.projection import Projection, identity
+
+    target = tmp_path / "lib.mjs"
+    target.write_bytes(b"before")
+    target.chmod(0o400)
+    tree = Projection(tmp_path, True)
+    tree.file(target, inventory.regular(target))
+    assert tree.matches()
+    name, original, checksum = tree.files[0]
+    target.chmod(0o600)
+    target.write_bytes(b"change")
+    target.chmod(0o400)
+    # tmpfs can give all of these writes the same ctime tick. Make the
+    # metadata mismatch explicit, then restore mtime for the content check.
+    atime = target.stat().st_atime_ns
+    os.utime(target, ns=(atime, original[-2] - 2_000_000_000))
+    assert target.stat().st_mtime_ns != original[-2]
+    assert not tree.matches()
+    # Simulate an underlying filesystem that returns the same timestamp and
+    # inode tuple for two different equal-length contents.
+    os.utime(target, ns=(atime, original[-2]))
+    current = identity(target.lstat())
+    assert current[:-3] == original[:-3] and current[-2:] == original[-2:]
+    tree.files[0] = name, current, checksum
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        tree.matches()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX reviewed-tree verifier")
+def test_dsh_revalidation_rejects_links_extra_entries_and_unsafe_modes(tmp_path):
+    import os
+
+    from account_programs.projection import Projection, identity
+
+    target = tmp_path / "lib.mjs"
+    target.write_bytes(b"ok")
+    tree = Projection(tmp_path, True)
+    with pytest.raises(Fault, match="PROGRAM_PERMISSION"):
+        tree.file(target, inventory.regular(target))
+    target.chmod(0o400)
+    tree.file(target, inventory.regular(target))
+    other = tmp_path.parent / (tmp_path.name + ".outside")
+    target.rename(other)
+    target.symlink_to(other)
+    assert not tree.matches()
+    target.unlink()
+    os.link(other, target)
+    assert not tree.matches()
+    with pytest.raises(Fault, match="PROGRAM_INCOMPATIBLE"):
+        inventory.regular(target)
+    target.unlink()
+    other.rename(target)
+    directory = Projection(tmp_path, True)
+    with os.scandir(tmp_path) as entries:
+        directory.directory(tmp_path, tmp_path.lstat(), list(entries))
+    assert directory.matches()
+    (tmp_path / "extra.js").write_bytes(b"new")
+    name, _, names = directory.directories[0]
+    directory.directories[0] = name, identity(tmp_path.lstat()), names
+    assert not directory.matches()
+    tmp_path.chmod(0o777)
+    try:
+        with pytest.raises(Fault, match="PROGRAM_PERMISSION"):
+            directory.directory(tmp_path, tmp_path.lstat(), [])
+    finally:
+        tmp_path.chmod(0o700)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX execution snapshots")
+@pytest.mark.parametrize("managed", [False, True])
+def test_snapshot_revalidation_cannot_trust_stale_digest(
+    tmp_path, site, managed, monkeypatch
+):
+    import os
+
+    from harness_versions import storage
+
+    send, service, samples, _ = site
+    if managed:
+        samples.cache(service.base / "opencode", samples.initial[1])
+        send("POST", OC + "/install")
+        assert finish(send)["installation"]["stage"] == "completed"
+    else:
+        exe = native(tmp_path, "bin/opencode")
+        send("PATCH", OC + "/program", {"path": str(exe)})
+    p = service.get("opencode")
+    assert p and asyncio.run(service.verify("opencode")) == p
+    target = p.executable
+    info = target.stat()
+    assert not info.st_mode & 0o222
+    data = target.read_bytes()
+    target.chmod(0o700)
+    target.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    target.chmod(0o500)
+    os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
+    monkeypatch.setattr(storage, "_hash", lambda *_: p.artifact_digest)
+    monkeypatch.setattr(inventory, "_hash", lambda *_: p.artifact_digest)
+    assert asyncio.run(service.verify("opencode")) is None
+    assert service.get("opencode") is None
+
+
+async def test_cancel_capture_waits_for_files_and_removes_unpublished_imports(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    from leased_client import accounts
+
+    async with accounts(tmp_path, members=0) as (admin,):
+        service = admin.app.state.gateway.programs
+        service.probe = compatible
+        exe = native(tmp_path, "bin/opencode" + inventory.EXE)
+        original = inventory.copied
+        entered, release = threading.Event(), threading.Event()
+
+        def copying(*args, **kwargs):
+            original(*args, **kwargs)
+            entered.set()
+            assert release.wait(10)
+
+        monkeypatch.setattr(inventory, "copied", copying)
+        task = asyncio.create_task(
+            admin.send("PATCH", OC + "/program", {"path": str(exe)})
+        )
+        imports = service.base / "opencode/imports"
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            assert list(imports.iterdir())
+            for _ in range(3):
+                task.cancel()
+                await asyncio.sleep(0)
+            assert not task.done() and "opencode" in service.blocked
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not service.blocked and not list(imports.iterdir())
+        assert service.get("opencode") is None and exe.exists()
+        assert not service.selection["opencode"].pins
+        row = service.auth.store.db.execute(
+            "SELECT result FROM audit_events WHERE event='program.select' AND target_id='opencode'"
+        ).fetchone()
+        assert row and row[0] == "cancelled"
+
+
+async def test_verify_timeout_cannot_release_before_worker_finishes(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    from leased_client import accounts
+
+    from account_programs import selection
+
+    async with accounts(tmp_path, members=0) as (admin,):
+        service = admin.app.state.gateway.programs
+        service.probe = compatible
+        exe = native(tmp_path, "bin/opencode" + inventory.EXE)
+        await admin.request("PATCH", OC + "/program", {"path": str(exe)})
+        original = selection.assemble
+        entered, release, done = threading.Event(), threading.Event(), threading.Event()
+
+        def assemble(*args):
+            entered.set()
+            assert release.wait(10)
+            result = original(*args)
+            done.set()
+            return result
+
+        monkeypatch.setattr(selection, "assemble", assemble)
+        limits = []
+
+        async def verified():
+            async with asyncio.timeout(None) as timer:
+                limits.append(timer)
+                return await service.verify("opencode")
+
+        task = asyncio.create_task(verified())
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            limits[0].reschedule(asyncio.get_running_loop().time())
+            await asyncio.sleep(0.02)
+            assert limits[0].expired() and not task.done() and not done.is_set()
+        finally:
+            release.set()
+        with pytest.raises(TimeoutError):
+            await task
+        assert done.is_set() and service.get("opencode")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux private tree durability")
+@pytest.mark.parametrize("failure", [None, "file", "directory"])
+def test_grouped_import_syncs_each_descriptor_and_discards_failures(
+    tmp_path, monkeypatch, failure
+):
+    import os
+    import stat
+
+    npm = sample_package(tmp_path)
+    instance = tmp_path / "isolated"
+    root = instance / "programs" / "dsh"
+    members = [
+        (name, inventory.stamp((npm / name).lstat()))
+        for name, _ in inventory.npm_files(npm)
+    ]
+    monkeypatch.setattr(inventory.projection, "copy_plan", lambda *_: iter(members))
+    monkeypatch.setattr(inventory, "batch_limit", lambda: 3)
+    files, directories = set(), set()
+    order = []
+    original = inventory.write_copy
+
+    def writing(*args):
+        fd = original(*args)
+        order.append("write")
+        return fd
+
+    class IO:
+        def __getattr__(self, key):
+            return getattr(os, key)
+
+        def fsync(self, fd):
+            info = os.fstat(fd)
+            if stat.S_ISDIR(info.st_mode):
+                directories.add(info.st_ino)
+                kind = "directory"
+            else:
+                assert stat.S_ISREG(info.st_mode) and info.st_mode & 0o222 == 0
+                files.add(info.st_ino)
+                kind = "file"
+            order.append(kind)
+            if kind == failure:
+                raise OSError("synthetic I/O failure")
+            os.fsync(fd)
+
+    monkeypatch.setattr(inventory, "write_copy", writing)
+    monkeypatch.setattr(inventory, "os", IO())
+    args = (root, instance, npm / "lib/bin.js", "dsh", None)
+    if failure:
+        with pytest.raises(OSError, match="synthetic I/O failure"):
+            inventory.capture(*args)
+        assert not list((root / "imports").iterdir())
+        return
+    selected = inventory.capture(*args)
+    destination = inventory.destination(root, "dsh", selected)
+    assert order[:8] == ["write"] * 3 + ["file"] * 3 + ["write", "file"]
+    assert files == {(destination / name).stat().st_ino for name, _ in members}
+    assert directories == {
+        p.stat().st_ino for p in (root, *root.rglob("*")) if p.is_dir()
+    }
+
+
+def test_expired_selection_does_not_start_a_probe_or_keep_files(
+    site, tmp_path, monkeypatch
+):
+    send, service, _, _ = site
+    exe = native(tmp_path, "bin/opencode" + inventory.EXE)
+    captured = inventory.capture
+    now = service.auth.clock()
+
+    def expire(*args):
+        pin = captured(*args)
+        monkeypatch.setattr(service.auth, "clock", lambda: now + 301)
+        return pin
+
+    async def denied(_):
+        pytest.fail("expired selection reached the probe")
+
+    monkeypatch.setattr(inventory, "capture", expire)
+    service.probe = denied
+    send("PATCH", OC + "/program", {"path": str(exe)}, status=403)
+    assert not service.get("opencode") and exe.is_file()
+    assert not list((service.base / "opencode/imports").iterdir())
+
+
+@pytest.mark.parametrize("failure", [None, "dsh", "node"])
+def test_runtime_and_application_revalidate_both_pins(monkeypatch, tmp_path, failure):
+    from threading import Barrier
+
+    from account_programs import selection
+    from account_programs.models import Pin, Selection
+
+    state = Selection(
+        pins={"dsh": Pin(path="/app", digest="a" * 64, directory="b" * 32, npm=True)},
+        node=Pin(path="/node", digest="c" * 64, directory="d" * 32),
+    )
+    readers = Barrier(2, timeout=5)
+    seen = []
+
+    def check(root, instance, key, pin, catalog):
+        assert pin == (state.node if key == "node" else state.pins["dsh"])
+        readers.wait()
+        seen.append(key)
+        if key == failure:
+            raise Fault("PROGRAM_CHANGED")
+        return root / key
+
+    monkeypatch.setattr(inventory, "validate_pin", check)
+    for _ in range(2):
+        seen.clear()
+        if failure:
+            with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+                selection.checked_paths(tmp_path, tmp_path, None, "dsh", state)
+        else:
+            assert selection.checked_paths(tmp_path, tmp_path, None, "dsh", state) == (
+                {"dsh": tmp_path / "dsh"},
+                tmp_path / "node",
+            )
+        assert sorted(seen) == ["dsh", "node"]

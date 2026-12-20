@@ -102,6 +102,9 @@ def authenticated(row: sqlite3.Row, site: Site) -> Principal:
     )
 
 
+type PrepareEnable = Callable[[str], Awaitable[Callable[[], bool]]]
+
+
 class Identity:
     def __init__(self, cfg: Settings, clock: Callable[[], float], tunnel: bool):
         self.cfg = cfg
@@ -121,6 +124,9 @@ class Identity:
         self.direct_blocked = False
         self.change_gate = asyncio.Lock()
         self.can_enable: Callable[[str], bool] = lambda _: False
+        # Verify real program bytes outside the transaction. The returned
+        # predicate binds this particular selection to the policy commit.
+        self.prepare_enable: PrepareEnable | None = None
         self.provision: Callable[[str], Awaitable[bool]] | None = None
 
     def start(self):

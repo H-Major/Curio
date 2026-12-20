@@ -118,15 +118,31 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   const pref = vi.spyOn(mock.api, 'savePreference');
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   expect(hasPendingWork()).toBe(false);
+  async function choose(id: string) {
+    const button = app.get<HTMLButtonElement>('[data-testid="' + id + '"]').element;
+    expect(button.disabled).toBe(false);
+    button.click();
+    await nextTick();
+  }
   await app.get(input).setValue('从首页发出');
-  await app.get('[data-testid="composer-toggle"]').trigger('click');
+  await choose('composer-toggle');
   expect(app.find('[data-testid="harness-picker-trigger"]').exists()).toBe(true);
-  await app.get('[data-testid="model-picker-trigger"]').trigger('click');
-  await app.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
-  await app.get('[data-testid="effort-picker-trigger"]').trigger('click');
-  await app.get('[data-testid="effort-option-high"]').trigger('click');
-  await app.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
-  await app.get('[data-testid="verbosity-option-concise"]').trigger('click');
+  await choose('model-picker-trigger');
+  await choose('model-option-gpt-5.4');
+  await choose('effort-picker-trigger');
+  await choose('effort-option-high');
+  // A wall-clock correction must not lose the click between menu measurement
+  // and opening, even when the editor stays mounted across a device resume.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 60_000);
+  try {
+    await choose('verbosity-picker-trigger');
+    expect(app.get('[data-testid="verbosity-picker-trigger"]').attributes('aria-expanded')).toBe(
+      'true',
+    );
+    await choose('verbosity-option-concise');
+  } finally {
+    clock.mockRestore();
+  }
   expect(hasPendingWork()).toBe(true);
   expect(create).not.toHaveBeenCalled();
   expect(draft).not.toHaveBeenCalled();
@@ -200,8 +216,9 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
   app.get<HTMLButtonElement>(send).element.click();
   await nextTick();
   expect(mock.api.catalog).toHaveBeenCalledTimes(1);
-  expect(app.get<HTMLTextAreaElement>('[data-testid="pending-session"] textarea').element.value)
-    .toBe('稍后再发');
+  expect(
+    app.get<HTMLTextAreaElement>('[data-testid="pending-session"] textarea').element.value,
+  ).toBe('稍后再发');
   app.get<HTMLElement>('#branch-row-b-root').element.click();
   await flushPromises();
   gate.resolve();

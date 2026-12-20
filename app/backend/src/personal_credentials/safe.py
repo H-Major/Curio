@@ -82,7 +82,7 @@ def read(path: Path, *, private=True, limit=16 * 1024**2) -> bytes:
     )
     with os.fdopen(fd, "rb") as f:
         check(os.path.samestat(os.fstat(fd), info))
-        value = f.read(limit + 1)
+        value = f.read(info.st_size + 1)
         check(len(value) == info.st_size)
         return value
 

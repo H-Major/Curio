@@ -1,0 +1,583 @@
+"""Per-process HTTP egress.
+
+A private address inside a new network namespace never doubles as the upstream.
+The adapter chooses an exact service and rebuilds the request for each operation.
+Only the parent can perform DNS, establish TLS, or inject an upstream API key.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import ssl
+import zlib
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
+
+import certifi
+import h11
+import httpx
+import zstandard
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from db import require
+from identity import policy
+
+from .process import HOME
+
+BLOCK = "PERMISSION_DENIED"
+LIMIT = 16 * 1024**2
+HEAD = 32 * 1024
+CA_FILE = HOME + "/.ca.pem"
+ORIGIN = re.compile(r"https://[a-z0-9.-]+(?::[1-9][0-9]{0,4})?")
+PATH = re.compile(r"(?:/[a-zA-Z0-9_.~:@-]+)*/?")
+HEADER = re.compile(r"[a-zA-Z][a-zA-Z0-9-]{0,63}")
+FORBIDDEN = {
+    "connection",
+    "proxy-connection",
+    "host",
+    "transfer-encoding",
+    "content-length",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "upgrade",
+    "cookie",
+    "set-cookie",
+    "expect",
+    "trailer",
+    "te",
+    "forwarded",
+    "via",
+    "origin",
+    "referer",
+    "accept-encoding",
+    "content-encoding",
+    "keep-alive",
+}
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Request:
+    method: str
+    path: str
+    query: str
+    headers: dict[str, str]
+    body: bytes
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Forward:
+    path: str
+    headers: dict[str, str] = field(default_factory=dict)
+    body: bytes = b""
+    transform: Callable[[int, bytes], bytes] | None = None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Local:
+    status: int
+    body: bytes
+    content_type: str = "application/json"
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Service:
+    upstream: str
+    check: Callable[[Request], Forward | Local | Awaitable[Forward | Local]]
+    search: bool = False
+
+
+def allow(ok):
+    require(ok, BLOCK, 403)
+
+
+def path_and_query(value):
+    path, _, query = value.partition("?")
+    allow(
+        path.startswith("/")
+        and PATH.fullmatch(path)
+        and not any(part in (".", "..") for part in path.split("/"))
+        and all(32 < ord(c) < 127 and c not in "#\\" for c in query)
+        and len(value) <= 8192
+    )
+    return path, query
+
+
+def destination(ctx, service: Service):
+    address = urlsplit(service.upstream)
+    base = address.path
+    allow(
+        address.hostname
+        and valid_host(address.hostname)
+        and ORIGIN.fullmatch("https://" + address.netloc)
+        and service.upstream == "https://" + address.netloc + base
+        and PATH.fullmatch(base)
+        and not any(part in (".", "..") for part in base.split("/"))
+        and address.hostname not in ctx.denied_hosts()
+    )
+    if service.search:
+        allow(service.upstream in {"https://mcp.exa.ai", "https://api.exa.ai"})
+    elif ctx.profile.endpoint_id:
+        allow(ctx.profile.base_url == service.upstream)
+    return address
+
+
+def upstream_headers(values, host):
+    headers = {"host": host, "connection": "close", "accept-encoding": "identity"}
+    for name, value in values.items():
+        name = name.lower()
+        allow(
+            HEADER.fullmatch(name)
+            and name not in FORBIDDEN
+            and name not in headers
+            and not name.startswith(
+                (
+                    "x-forwarded-",
+                    "proxy-",
+                    "sec-",
+                    "x-original-",
+                    "x-rewrite-",
+                    "x-http-method",
+                )
+            )
+            and all(32 <= ord(c) < 127 for c in value)
+        )
+        headers[name] = value
+    allow(sum(len(k) + len(v) + 4 for k, v in headers.items()) <= HEAD)
+    return headers
+
+
+async def next_event(conn, stream):
+    while True:
+        event = conn.next_event()
+        if event is not h11.NEED_DATA:
+            return event
+        conn.receive_data(await stream.read(16384))
+
+
+class Content(httpx.AsyncByteStream):
+    def __init__(self, conn, reader):
+        self.conn, self.reader = conn, reader
+
+    async def __aiter__(self):
+        received = 0
+        while True:
+            event = await next_event(self.conn, self.reader)
+            if isinstance(event, h11.EndOfMessage):
+                return
+            if not isinstance(event, h11.Data):
+                raise TypeError
+            received += len(event.data)
+            allow(received <= LIMIT * 2)
+            yield bytes(event.data)
+
+
+@asynccontextmanager
+async def exchange(ctx, service: Service, method: str, msg: Forward):
+    """A single TLS connection to a validated numeric IP. Never follow redirects."""
+    if timing := getattr(ctx, "timing", None):
+        timing.contact()
+    ctx.authorize()
+    address = destination(ctx, service)
+    name = address.hostname
+    assert name
+    port = address.port or 443
+    headers = upstream_headers(msg.headers, address.netloc)
+    path_and_query(msg.path)
+    allow(method in {"GET", "POST"} and len(msg.body) <= LIMIT)
+    target = address.path.rstrip("/") + msg.path
+    if method == "POST":
+        headers["content-length"] = str(len(msg.body))
+    else:
+        allow(not msg.body)
+    ips = await policy.resolve_public(name, port)
+    allow(ips and all(policy.public_address(ip) for ip in ips))
+    ctx.authorize()
+    destination(ctx, service)
+    # Use the pinned CA bundle explicitly. The caller's proxy and SSL environment
+    # variables cannot redirect this socket or replace its trust store.
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_verify_locations(cafile=certifi.where())
+    tls.set_alpn_protocols(["http/1.1"])
+    async with asyncio.timeout(12):
+        reader, writer = await asyncio.open_connection(
+            ips[0],
+            port,
+            ssl=tls,
+            server_hostname=name,
+            ssl_handshake_timeout=8,
+        )
+    try:
+        ctx.authorize()
+        destination(ctx, service)
+        conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=HEAD)
+        request = h11.Request(
+            method=method, target=target, headers=list(headers.items())
+        )
+        writer.write(conn.send(request) or b"")
+        if msg.body:
+            writer.write(conn.send(h11.Data(data=msg.body)) or b"")
+        writer.write(conn.send(h11.EndOfMessage()) or b"")
+        await writer.drain()
+        response = await next_event(conn, reader)
+        if not isinstance(response, h11.Response):
+            raise TypeError
+        yield httpx.Response(
+            response.status_code,
+            headers=list(response.headers),
+            stream=Content(conn, reader),
+        )
+    finally:
+        writer.close()
+        with suppress(TimeoutError, OSError):
+            async with asyncio.timeout(1):
+                await writer.wait_closed()
+
+
+def tls_context(sites):
+    """An ephemeral private trust anchor, never written to a filesystem."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    leaf = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.now(UTC)
+    root = x509.Name(
+        [x509.NameAttribute(NameOID.COMMON_NAME, "CurioTree ephemeral egress")]
+    )
+
+    def base(subject, private):
+        return (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(root)
+            .public_key(private.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=1))
+            .not_valid_after(now + timedelta(hours=1))
+        )
+
+    authority = (
+        base(root, key)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(
+            x509.KeyUsage(False, False, False, False, False, True, True, False, False),
+            critical=True,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert = (
+        base(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "CurioTree")]), leaf)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName(name) for name in sites]),
+            critical=False,
+        )
+        .add_extension(
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.set_alpn_protocols(["http/1.1"])
+    pem = serialization.Encoding.PEM
+    with os.fdopen(os.memfd_create("ephemeral", os.MFD_CLOEXEC), "wb") as fp:
+        fp.write(cert.public_bytes(pem))
+        fp.write(
+            leaf.private_bytes(
+                pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            )
+        )
+        fp.flush()
+        context.load_cert_chain(f"/proc/self/fd/{fp.fileno()}")
+    return context, authority.public_bytes(pem)
+
+
+class UpgradeRefused(Exception):
+    """Local protocol negotiation only. No upstream request is permitted."""
+
+
+async def read_request(conn, reader, host, *, codex=False):
+    head = await next_event(conn, reader)
+    if not isinstance(head, h11.Request) or head.method not in {b"GET", b"POST"}:
+        raise ValueError
+    headers = {}
+    size = 0
+    for k, v in head.headers:
+        size += len(k) + len(v) + 4
+        name = k.decode("ascii").lower()
+        allow(size <= HEAD and name not in headers and HEADER.fullmatch(name))
+        headers[name] = v.decode("latin1")
+    allow(headers["host"].lower() == host)
+    if (
+        codex
+        and head.method == b"GET"
+        and head.target in {b"/v1/responses", b"/backend-api/codex/responses"}
+        and headers.get("upgrade", "").lower() == "websocket"
+    ):
+        raise UpgradeRefused
+    allow(
+        not any(k in headers for k in ("upgrade", "expect", "trailer"))
+        and headers.get("content-encoding", "identity") in {"identity", "gzip", "zstd"}
+        and int(headers.get("content-length", "0")) <= LIMIT
+    )
+    path, query = path_and_query(head.target.decode("ascii"))
+    body = bytearray()
+    while True:
+        event = await next_event(conn, reader)
+        if isinstance(event, h11.EndOfMessage):
+            allow(not event.headers)
+            break
+        if not isinstance(event, h11.Data):
+            raise TypeError
+        body.extend(event.data)
+        allow(len(body) <= LIMIT)
+    allow(head.method != b"GET" or not body)
+    encoding = headers.pop("content-encoding", "identity")
+    if encoding == "gzip":
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        body = decoder.decompress(body, LIMIT + 1)
+        allow(len(body) <= LIMIT and decoder.eof and not decoder.unused_data)
+    elif encoding == "zstd":
+        params = zstandard.get_frame_parameters(bytes(body))
+        allow(
+            params.window_size <= LIMIT
+            and (
+                params.content_size == zstandard.CONTENTSIZE_UNKNOWN
+                or params.content_size <= LIMIT
+            )
+        )
+        raw = bytes(body)
+        body = zstandard.ZstdDecompressor().decompress(
+            raw, max_output_size=LIMIT, allow_extra_data=False
+        )
+        allow(len(body) <= LIMIT)
+        # For frames without a declared size, the one-shot decoder can
+        # silently ignore trailing bytes. Check the first frame's exact end
+        # only after the bounded pass has established its actual output size.
+        if params.content_size == zstandard.CONTENTSIZE_UNKNOWN:
+            verify = zstandard.ZstdDecompressor().decompressobj()
+            allow(
+                verify.decompress(raw) == body and verify.eof and not verify.unused_data
+            )
+    headers.pop("content-length", None)
+    return Request(head.method.decode("ascii"), path, query, headers, bytes(body))
+
+
+async def reply(ctx, conn, writer, response):
+    allow(
+        200 <= response.status_code <= 599
+        and not 300 <= response.status_code < 400
+        and response.headers.get("content-encoding", "identity") == "identity"
+    )
+    headers = {"connection": "close"}
+    for key in ("content-type", "retry-after", "request-id", "x-request-id"):
+        if key in response.headers:
+            headers[key] = response.headers[key]
+    ctx.authorize()
+    writer.write(
+        conn.send(
+            h11.Response(
+                status_code=response.status_code, headers=list(headers.items())
+            )
+        )
+        or b""
+    )
+    total = 0
+    async for chunk in response.aiter_bytes():
+        total += len(chunk)
+        allow(total <= LIMIT * 2)
+        ctx.authorize()
+        writer.write(conn.send(h11.Data(data=chunk)) or b"")
+        await writer.drain()
+    writer.write(conn.send(h11.EndOfMessage()) or b"")
+    await writer.drain()
+
+
+async def bounded(response, limit=524288):
+    allow(
+        response.headers.get("content-encoding", "identity") == "identity"
+        and not 300 <= response.status_code < 400
+    )
+    data = bytearray()
+    async for chunk in response.aiter_bytes():
+        data.extend(chunk)
+        allow(len(data) <= limit)
+    return bytes(data)
+
+
+class Network:
+    def __init__(self, ctx, routes: dict[str, Service]):
+        self.ctx = ctx
+        self.routes = routes
+        self.servers = []
+        self.calls = set()
+        self.count = 0
+        self.closed = False
+
+    def authorize(self):
+        allow(not self.closed)
+        self.ctx.authorize()
+
+    async def start(self, root, files, addresses, services, plan):
+        self.ctx.authorize()
+        allow(not self.closed and not self.servers and 0 < len(self.routes) <= 12)
+        hosts = [urlsplit(k).hostname for k in self.routes if k.startswith("https://")]
+        tls = None
+        if hosts:
+            tls, pem = tls_context(hosts)
+            plan.files[CA_FILE] = pem
+            for name in (
+                "SSL_CERT_FILE",
+                "NODE_EXTRA_CA_CERTS",
+                "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
+                "CODEX_CA_CERTIFICATE",
+                "REQUESTS_CA_BUNDLE",
+            ):
+                plan.env[name] = CA_FILE
+        for i, (origin, service) in enumerate(self.routes.items(), 1):
+            destination(self.ctx, service)
+            addr = urlsplit(origin)
+            path = root / f"service{i}"
+            dest = f"/run/service{i}"
+            context = None
+            if ORIGIN.fullmatch(origin):
+                allow(not addr.port and addr.hostname and valid_host(addr.hostname))
+                ip, port = f"127.0.3.{i}", 443
+                addresses.append(f"{ip} {addr.hostname}")
+                context = tls
+            else:
+                allow(
+                    re.fullmatch(r"http://127.0.0.1:[1-9]\d{3,4}", origin)
+                    and addr.port
+                    and addr.port >= 1024
+                )
+                ip, port = "127.0.0.1", addr.port
+
+            def receive(
+                reader, writer, host=addr.netloc, route=service, context=context
+            ):
+                if self.closed or self.count >= 192 or len(self.calls) >= 6:
+                    writer.close()
+                    return
+                self.count += 1
+                if context:
+                    writer.transport.pause_reading()
+                task = asyncio.create_task(
+                    self._handle(reader, writer, host, route, context)
+                )
+                self.calls.add(task)
+                task.add_done_callback(self.calls.discard)
+                # A revocation may cancel a task before its first async step.
+                task.add_done_callback(lambda _: writer.close())
+
+            server = await asyncio.start_unix_server(receive, str(path), backlog=6)
+            self.servers.append(server)
+            if self.closed:
+                server.close()
+                allow(False)
+            services.append((ip, port, dest))
+            files[dest] = path
+
+    async def _handle(self, reader, writer, host, service, tls=None):
+        conn = h11.Connection(h11.SERVER, max_incomplete_event_size=HEAD)
+        try:
+            async with asyncio.timeout(12):
+                self.authorize()
+                if tls:
+                    # Count handshakes in the connection budget before spending
+                    # any CPU on TLS. Never accept a pre-handshake HTTP buffer.
+                    await writer.start_tls(
+                        tls, ssl_handshake_timeout=3, ssl_shutdown_timeout=1
+                    )
+                    allow(writer.get_extra_info("ssl_object") is not None)
+                request = await read_request(
+                    conn,
+                    reader,
+                    host,
+                    codex=getattr(self.ctx, "harness_id", None) == "codex",
+                )
+            self.authorize()
+            message = service.check(request)
+            if isinstance(message, Awaitable):
+                async with asyncio.timeout(4):
+                    message = await message
+                self.authorize()
+            async with asyncio.timeout(300):
+                if isinstance(message, Local):
+                    response = httpx.Response(
+                        message.status,
+                        content=message.body,
+                        headers={"content-type": message.content_type},
+                    )
+                    await reply(self, conn, writer, response)
+                elif isinstance(message, Forward):
+                    destination(self.ctx, service)
+                    path_and_query(message.path)
+                    upstream_headers(message.headers, host)
+                    self.authorize()
+                    async with exchange(
+                        self.ctx, service, request.method, message
+                    ) as response:
+                        if message.transform:
+                            data = await bounded(response)
+                            self.authorize()
+                            data = message.transform(response.status_code, data)
+                            response = httpx.Response(
+                                response.status_code,
+                                content=data,
+                                headers={"content-type": "application/json"},
+                            )
+                        await reply(self, conn, writer, response)
+                else:
+                    raise TypeError
+        except UpgradeRefused:
+            with suppress(Exception):
+                writer.write(
+                    b"HTTP/1.1 426 Upgrade Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+        except Exception:  # noqa: BLE001 - never log an SDK error, bearer token or upstream response
+            # No exception text, URL, payload or upstream body may reach logs.
+            if not writer.is_closing() and conn.our_state is h11.SEND_RESPONSE:
+                with suppress(Exception):
+                    writer.write(
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+        finally:
+            writer.close()
+
+    def stop(self):
+        """Close admission and interrupt outbound I/O before any child cleanup."""
+        if self.closed:
+            return
+        self.closed = True
+        for server in self.servers:
+            server.close()
+        for task in tuple(self.calls):
+            task.cancel()
+
+    async def close(self):
+        self.stop()
+        await asyncio.gather(*self.calls, return_exceptions=True)
+        for server in self.servers:
+            await server.wait_closed()
+        self.servers.clear()
+        # Bound callbacks can own an operation's authorization headers. Detach
+        # them after draining, without modifying the adapter's original table.
+        self.routes = {}
+
+
+def valid_host(host):
+    return (
+        len(host) < 254
+        and "." in host
+        and all(
+            re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", k) and not k.endswith("-")
+            for k in host.split(".")
+        )
+        and not host.rsplit(".", 1)[1].isdigit()
+    )

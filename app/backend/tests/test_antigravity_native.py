@@ -28,8 +28,17 @@ FILE_MARKER = "READ_ONLY_123"
 SEARCH_MARKER = "SEARCH_DONE_456"
 
 
+@pytest.fixture(autouse=True)
+def channels(monkeypatch):
+    from native_loopback import install
+
+    from antigravity_cli import runtime
+
+    yield from install(monkeypatch, runtime)
+
+
 @pytest.fixture
-def upstream(monkeypatch):
+def upstream(monkeypatch, channels):
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -111,6 +120,7 @@ def upstream(monkeypatch):
             self.wfile.write(data.encode())
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    channels(server)
     endpoint = f"http://127.0.0.1:{server.server_port}"
     monkeypatch.setattr(
         runtime,

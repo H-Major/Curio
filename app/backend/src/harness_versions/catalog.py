@@ -27,7 +27,7 @@ class Record(Contract):
 async def fetch(url: str | None = None) -> bytes:
     async with (
         asyncio.timeout(12),
-        httpx.AsyncClient(timeout=8, follow_redirects=False) as client,
+        httpx.AsyncClient(trust_env=False, timeout=8, follow_redirects=False) as client,
         client.stream(
             "GET", url or md.CATALOG_URL, headers={"Accept-Encoding": "identity"}
         ) as res,

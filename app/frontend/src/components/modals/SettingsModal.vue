@@ -2,7 +2,6 @@
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import {
   harnessSectionKey,
-  type ConnectionPage,
   type HarnessSectionName,
 } from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
@@ -222,10 +221,11 @@ function chooseCategory(id: NavId | SettingsTab, select: () => void) {
   select();
 }
 
-function openHarness(id: ConnectionPage) {
+function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
   harnessExpanded.value = true;
   activeTab.value = id;
-  sectionTarget.value = id === 'codex' || settingsStore.harness(id)?.models.length
+  jump.value = undefined;
+  sectionTarget.value = id === 'codex' || settingsStore.harness(selectedHarness.value)?.models.length
     ? 'models'
     : 'connection';
 }
@@ -261,6 +261,7 @@ watch(
           harnessTabs.value.find(tab => ('harnessId' in tab ? tab.harnessId : tab.id) === target.harness)?.id;
         activeTab.value = selected && (navItems.value.some(item => item.id === selected) ||
           harnessTabs.value.some(item => item.id === selected)) ? selected : 'appearance';
+        if (viewer.value && activeHarnessTab.value) sectionTarget.value = 'connection';
       }
       else if (!pageTitle.value) activeTab.value = 'appearance';
       customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
@@ -819,7 +820,7 @@ async function handleConfirmRestore() {
         <!-- 3. 模型与搜索 -->
         <section v-else-if="activeTab === 'model'" class="space-y-4">
           <div v-if="viewer" class="flex flex-wrap gap-3">
-            <button v-for="tab in harnessTabs" :key="tab.id" type="button" class="text-left text-xs text-[var(--accent-primary)] hover:underline" @click="chooseCategory(tab.id, () => {})">前往 {{ tab.label }} 设置</button>
+            <button v-for="tab in harnessTabs" :key="tab.id" type="button" class="text-left text-xs text-[var(--accent-primary)] hover:underline" @click="openHarness(tab.id)">前往 {{ tab.label }} 设置</button>
           </div>
           <template v-else-if="legacy">
           <button

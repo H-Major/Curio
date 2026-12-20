@@ -1,4 +1,5 @@
 import type { IdentityFetch } from '../auth';
+import { mockPage, MockConnections } from './personal';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import type {
   AuditRecord,
@@ -52,6 +53,7 @@ export class MockIdentityServer {
   readonly setupCode = id();
   private readonly setupExpires: number;
   private users: UserRecord[] = [];
+  private connections = new MockConnections();
   private personal = new Map<string, PersonalPage[]>();
   private passwords = new Map<string, string>();
   private sessions = new Map<string, Session>();
@@ -284,12 +286,7 @@ export class MockIdentityServer {
         this.users.unshift(newUser);
         this.personal.set(
           newUser.id,
-          this.policy.harnesses.map(({ harness_id, enabled }) => ({
-            harness_id,
-            enabled,
-            revision: 1,
-            connections: [],
-          })),
+          this.policy.harnesses.map(({ harness_id, enabled }) => mockPage(harness_id, enabled)),
         );
         this.passwords.set(newUser.id, pwd);
         this.record(setup ? 'setup' : 'register', null, newUser.id);
@@ -317,24 +314,28 @@ export class MockIdentityServer {
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });
       if (route.startsWith('/connection/')) {
-        const [, , harness] = route.split('/');
+        const part = route.split('/')[2];
+        const harness = ['login', 'logout', 'check'].includes(part) ? 'codex' : part;
         const page = this.personal.get(owner.id)?.find((item) => item.harness_id === harness);
         if (!page) return absent();
-        if (route === '/connection/' + harness && method === 'GET') return ok(page);
-        if (route !== '/connection/' + harness + '/activation' || method !== 'PATCH')
-          return absent();
-        if (Object.keys(payload).length !== 1 || typeof payload.enabled !== 'boolean')
-          return denied('VALIDATION_ERROR', 422);
-        if (headers.get('if-match') !== '"' + page.revision + '"')
-          return denied('REVISION_CONFLICT', 409);
-        if (payload.enabled && !this.policy.harnesses.find((item) => item.harness_id === harness)?.enabled)
-          return denied();
-        if (page.enabled !== payload.enabled) {
-          page.enabled = payload.enabled;
-          page.revision++;
-        }
-        this.record(payload.enabled ? 'personal.enable' : 'personal.disable', owner.id);
-        return ok(page);
+        const before = page.enabled;
+        const result = this.connections.handle(page, {
+          path: route.slice('/connection'.length),
+          method,
+          payload,
+          headers,
+          params: url.searchParams,
+          endpoints: this.endpoints,
+          session: sessionId,
+          time,
+          local: entry === 'local',
+          recent: Date.parse(details.reauth_until) > time,
+          enabled:
+            this.policy.harnesses.find((item) => item.harness_id === harness)?.enabled === true,
+        });
+        if (page.enabled !== before)
+          this.record(page.enabled ? 'personal.enable' : 'personal.disable', owner.id);
+        return result;
       }
       if (route === '/auth/reauth' && method === 'POST') {
         if (this.passwords.get(owner.id) !== pwd) return denied('LOGIN_FAILED', 401);
@@ -511,6 +512,7 @@ export class MockIdentityServer {
       if (!row) return absent();
       if (row.enabled === body.enabled) return ok(policy);
       row.enabled = body.enabled === true;
+      if (!row.enabled) this.connections.invalidate(row.harness_id);
       policy.revision++;
       return ok(policy);
     }

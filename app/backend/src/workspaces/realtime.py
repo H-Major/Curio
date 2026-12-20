@@ -10,6 +10,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
+from anyio import CancelScope
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import contracts as c
@@ -65,6 +66,7 @@ class _Packet:
     generation: int
     acknowledgement: dict[str, int] | None
     targets: tuple[Target, ...]
+    cancellation: bool
 
 
 class _Device:
@@ -95,6 +97,7 @@ class _Device:
                 continue
             if change and (
                 not packet.branch
+                or packet.cancellation
                 or (
                     packet.targets
                     and not any(t.matches(change) for t in packet.targets)
@@ -201,6 +204,13 @@ class _Device:
                 self.generation.get(branch, 0) if branch else 0,
                 ack,
                 tuple(ticket.targets) if ticket else (),
+                # Repeated policy changes may discard queued generation data,
+                # never a content-free terminal notice from committed cleanup.
+                not ticket
+                and event.get("type") == "run.status"
+                and event.get("status") == event.get("visible_status") == "cancelled"
+                and event.keys()
+                == {"type", "branch_id", "run_id", "seq", "status", "visible_status"},
             )
         )
         self.used += size
@@ -334,7 +344,11 @@ class _Device:
             self.stop(1012)
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            # A transport disconnect can also cancel the enclosing ASGI
+            # scope. Don't inject another cancellation into child finalizers
+            # or propagate a child's cancellation as the transport's own.
+            with CancelScope(shield=True):
+                await asyncio.gather(*tasks, return_exceptions=True)
             with suppress(RuntimeError, OSError, WebSocketDisconnect):
                 await self.ws.close(self.done.result())
 
@@ -353,6 +367,11 @@ class Realtime:
         self.auth = auth
         self.devices: dict[str, set[_Device]] = {}
         self.stopping = False
+
+    def subscriptions(self, jobs):
+        for peer in tuple(self.devices.get(jobs.cfg.owner_id, ())):
+            if peer.ready and peer.runtime.jobs is jobs and peer.ids and peer.check():
+                yield peer.who, frozenset(peer.ids)
 
     def attach(
         self,

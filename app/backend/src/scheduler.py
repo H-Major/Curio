@@ -383,10 +383,8 @@ class Scheduler:
             return result
 
     def budget(self, m, provider=None):
-        return min(
-            self.cfg.budget,
-            int((provider or self.provider).windows.get(m, 258400) * 0.8),
-        )
+        size = (provider or self.provider).model_window(m) or 258400
+        return min(self.cfg.budget, size * 4 // 5)
 
     def busy(self, h):
         return (
@@ -671,17 +669,7 @@ class Scheduler:
             await asyncio.sleep(self.cfg.flush_interval)
             if self.owner_id:
                 for ticket in tuple(self.tickets.values()):
-                    if ticket.valid():
-                        token = task_check.set(ticket.check)
-                        try:
-                            await self.db.call(self.flush_one, ticket)
-                        except Fault:
-                            ticket.revoke()
-                        except STORAGE_FAILURE:
-                            ticket.revoke()
-                            logger.error("Could not persist run fragments")
-                        finally:
-                            task_check.reset(token)
+                    await self.flush_ticket(ticket)
                 continue
 
             def save(d):
@@ -699,6 +687,29 @@ class Scheduler:
             if self.runs:
                 await self.db.call(save)
 
+    async def flush_ticket(self, ticket):
+        # Still check authorization on every tick, including during slow local
+        # program verification. Idle turns need no SQLite writer transaction.
+        if not ticket.valid():
+            return
+        row = self.runs.get(ticket.run)
+        if not row or row["status"] != "running" or row["seq"] == ticket.flushed_seq:
+            return
+        token = task_check.set(ticket.check)
+        try:
+            saved = await self.db.call(self.flush_one, ticket)
+            # Another delta can arrive during commit. Only acknowledge the
+            # sequence captured inside the successful transaction.
+            if saved is not None:
+                ticket.flushed_seq = saved
+        except Fault:
+            ticket.revoke()
+        except STORAGE_FAILURE:
+            ticket.revoke()
+            logger.error("Could not persist run fragments")
+        finally:
+            task_check.reset(token)
+
     def flush_one(self, d, ticket):
         row = self.runs.get(ticket.run)
         if (
@@ -706,15 +717,17 @@ class Scheduler:
             and row["status"] == "running"
             and self.tickets.get(ticket.run) is ticket
         ):
+            sequence = row["seq"]
             d.execute(
                 """update runs set seq=?,partial_text=?,updated_at=?
                    where id=? and status='running' and seq<?""",
-                row["seq"],
+                sequence,
                 row["partial_text"],
                 row["updated_at"],
                 ticket.run,
-                row["seq"],
+                sequence,
             )
+            return sequence
 
     async def _load_native_images(
         self, internal_materials: dict, native_image_ids: set[str]
@@ -961,6 +974,7 @@ class Scheduler:
         except Fault as exc:
             if (
                 force
+                or not provider.rebuild_on_session_error
                 or exc.code not in ("CONTEXT_FULL", "SESSION_LOST")
                 or r["partial_text"]
                 or isinstance(text, tuple)
@@ -1020,6 +1034,9 @@ class Scheduler:
                 return
             if r["cancelled_by_user"]:
                 status = "cancelled"
+                # A late transport callback can fail its invocation check
+                # during cleanup. The accepted stop remains the sole result.
+                r["error_code"] = None
             elif r.get("output_exhausted"):
                 status = "failed"
                 r["error_code"] = "STORAGE_LIMIT"

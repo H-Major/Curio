@@ -12,6 +12,13 @@ const stop = '[data-testid="composer-stop-button"]';
 const toggle = '[data-testid="composer-toggle"]';
 let mock: MockCurioServer;
 
+async function typeQuestion(input: HTMLTextAreaElement, value: string) {
+  expect(input.disabled).toBe(false);
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await flushPromises();
+}
+
 enableAutoUnmount(afterEach);
 beforeEach(async () => {
   localStorage.clear();
@@ -158,11 +165,12 @@ it('停止仅作用于本轮，等待取消时禁止重复停止和提交', asyn
     await pending;
     return actual(...args);
   });
-  await input.setValue('第一问');
-  await view.get(send).trigger('click');
+  await typeQuestion(input.element, '第一问');
+  view.get<HTMLButtonElement>(send).element.click();
   await flushPromises();
-  await input.setValue('下一问');
-  await view.get(stop).trigger('click');
+  await typeQuestion(input.element, '下一问');
+  expect(view.get('.composer-text').attributes('data-value')).toBe('下一问');
+  view.get<HTMLButtonElement>(stop).element.click();
   const run = useRunStore().getActiveRunForBranch(branchId)!;
   mock.emitRawWsEvent({
     type: 'run.status',

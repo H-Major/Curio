@@ -22,12 +22,26 @@ const dialog = () => body().findAll('[role="dialog"]').at(-1)!;
 const click = async (label: string, scope = page()) => {
   const target = scope.findAll('button').find((el) => el.text() === label);
   expect(target, label).toBeDefined();
-  await target!.trigger('click');
+  expect(target!.element.disabled, label).toBe(false);
+  target!.element.click();
   await flushPromises();
 };
 async function confirm(label: string) {
   expect(dialog().attributes('aria-label')).toBe(label);
   await click(label, dialog());
+  await flushPromises();
+}
+async function submitEndpoint(value: string) {
+  // Use the same input and submit events as the browser. A synthetic _vts
+  // can predate the Vue listener after a wall-clock adjustment.
+  const input = page().get<HTMLInputElement>('#endpoint-url').element;
+  expect(input.disabled).toBe(false);
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await flushPromises();
+  const submit = page().get<HTMLButtonElement>('button[type="submit"]').element;
+  expect(submit.disabled).toBe(false);
+  submit.click();
   await flushPromises();
 }
 const toggle = async (label: string) => {
@@ -262,11 +276,9 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   expect((await admin.admin.network()).public_access_enabled).toBe(false);
   await click('安全');
   await vi.waitFor(() => expect(page().find('#endpoint-url').exists()).toBe(true));
-  await page().get('#endpoint-url').setValue('https://api.example.invalid/?secret=test');
-  await page().get('form').trigger('submit');
+  await submitEndpoint('https://api.example.invalid/?secret=test');
   expect(page().text()).toContain('查询参数');
-  await page().get('#endpoint-url').setValue('https://api.example.invalid/v1');
-  await page().get('form').trigger('submit');
+  await submitEndpoint('https://api.example.invalid/v1');
   await confirm('批准端点');
   expect((await admin.admin.endpoints()).items).toHaveLength(1);
   await click('撤销批准');

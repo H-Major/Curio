@@ -1,6 +1,6 @@
 # CurioTree 前端
 
-> 正在按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)分阶段实施。M4 已接入真实认证、分权设置和个人工作区。外部认证必须保留。
+> 正在按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)分阶段实施。M5 已接入认证、分权设置、个人工作区及个人连接页面。外部认证必须保留。
 
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。
 
@@ -65,7 +65,7 @@ Mock 模式内置丰富演示与验证场景：
 
 ```bash
 # 从 app/backend 执行
-for suite in account_browser management_browser resume_browser; do
+for suite in account_browser management_browser resume_browser connections_browser; do
   PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python "../../tests/$suite.py" || exit 1
 done
 ```
@@ -78,11 +78,18 @@ done
 
 旧 Vite 代理方案已退役。禁止映射本机或开发端口。远程入口须按[部署设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#独立入口)保持原始 Host 与 HTTPS/WSS。
 
-## Codex 设置
+## Harness 设置
 
-四种真实程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员可调整全局状态，个人开关和连接只对本人有效。M4 联调选 Fake，真实适配器、连接写入及程序版本管理按 M5 隔离验收。下述单用户组件只用于独立 Mock 与兼容回归，不能作为账号版的授权入口。
+四种程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序，主机程序选择仅供本机管理员。所有账号均可在获准范围内启停自己的服务、维护本人连接。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
 
-- 旧 Codex [连接](src/components/modals/CodexConnectionSettings.vue)与[模型](src/components/modals/CodexModelSettings.vue)使用[本机接口](src/types/codex.ts)。账号版不导入宿主登录。
+- [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。未通过隔离验证的组合保持不可用。旧连接原有的本机限制需逐项确认放开，不能授权其他 CurioTree 账号使用。
+- [编辑器](src/components/settings/connections/ConnectionEditor.vue)只接受获批端点 ID。请先核对地址再提交新密钥。切换目标、遮蔽、取消或离开时会清除输入。授权链接仅限[官方入口](src/lib/personal.ts)，在原窗口确认登录结果，五分钟内有效，服务方可缩短有效期。DeepSeek 订阅登录仅支持本机入口。Codex 的「添加连接」可选择订阅或单独计费的 OpenAI API Key，替换和断开不会自动改投旧会话。OpenCode 自定义替换按[个人连接契约](../../docs/系统设计/接口设计.md#93-现有路由收口)说明继承范围及匿名行为。
+- [模型设置](src/components/settings/connections/PersonalModels.vue)依赖本人当前能力目录。目录可见不代表有余额。验证前需确认可能产生的费用，不使用项目资料。凭据、授权码不进入偏好或设备存储。
+- 运行 `pnpm test tests/stores/personalConnections.test.ts tests/components/personalConnections.test.ts`。上文 [connections_browser](../../tests/connections_browser.py) 通过合成授权驱动验证账号、跨设备和页面交互。真实程序、服务商与平台资格须另按 [MU-07](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#场景与断言) 验收。
+
+下述单用户连接组件只用于独立 Mock 与兼容回归，不能作为账号版授权入口。
+
+- 旧 Codex [连接](src/components/modals/CodexConnectionSettings.vue)使用[本机接口](src/types/codex.ts)。账号版复用[模型设置](src/components/modals/CodexModelSettings.vue)，只使用本人的能力目录和偏好，不导入宿主登录。
 - [旧 OpenCode 面板](src/components/modals/opencode/OpenCodeSettings.vue)的局域网共享与本机导入已停用。所有用户仅用本人连接，旧连接跨设备按[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)重新确认。
 - [旧 Antigravity](src/components/modals/antigravity/AntigravitySettings.vue)和 [DeepSeek Harness](src/components/modals/dsh/DshSettings.vue)的远程程序与连接共管已退役。[单用户版本组件](src/components/modals/ProgramVersions.vue)不提供账号版操作授权。
 

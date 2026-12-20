@@ -36,13 +36,13 @@ const currentOption = computed(
 );
 
 const autoAlign = ref<'left' | 'right'>('right');
+const trigger = ref<HTMLButtonElement | null>(null);
 
-function measureMenu(event: MouseEvent) {
-  if (props.align !== 'auto') return;
+function measureMenu() {
+  if (props.align !== 'auto' || !trigger.value) return;
   // 换行后控件可能靠近视口左侧，按菜单实际宽度（w-56）预留空间。
-  const trigger = event.currentTarget as HTMLButtonElement;
   const menuWidth = 14 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-  autoAlign.value = trigger.getBoundingClientRect().right < menuWidth ? 'left' : 'right';
+  autoAlign.value = trigger.value.getBoundingClientRect().right < menuWidth ? 'left' : 'right';
 }
 
 function selectOption(value: ResponseVerbosity, close: () => void) {
@@ -58,9 +58,11 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
     :disabled="disabled"
     wrapper-class="inline-block"
     class="w-56"
+    @opening="measureMenu"
   >
     <template #trigger="{ open }">
       <button
+        ref="trigger"
         type="button"
         data-testid="verbosity-picker-trigger"
         :disabled="disabled"
@@ -75,7 +77,6 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
             ? 'text-[var(--composer-picker-text)]'
             : 'font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60'
         "
-        @click="measureMenu"
       >
         <span class="inline-flex min-w-0 items-center gap-1">
           <SlidersHorizontal

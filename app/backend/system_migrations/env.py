@@ -16,5 +16,7 @@ try:
             context.run_migrations()
             if conn.exec_driver_sql("PRAGMA foreign_key_check").first():
                 raise RuntimeError("Invalid system references")
+            if seal := context.config.attributes.get("seal"):
+                seal(conn.connection.driver_connection)
 finally:
     engine.dispose()

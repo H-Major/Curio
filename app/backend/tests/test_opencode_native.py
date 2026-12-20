@@ -102,8 +102,17 @@ async def test_native_offline_catalog(tmp_path, source):
     assert not c.runtime.directory.exists()
 
 
+@pytest.fixture(autouse=True)
+def channels(monkeypatch):
+    from native_loopback import install
+
+    from opencode import runtime
+
+    yield from install(monkeypatch, runtime)
+
+
 @pytest.fixture
-def upstream():
+def upstream(channels):
     requests = []
     concurrent = threading.Barrier(2, timeout=30)
     wait = threading.Event()
@@ -194,6 +203,7 @@ def upstream():
                 pass  # An intentionally cancelled request.
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        channels(server)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

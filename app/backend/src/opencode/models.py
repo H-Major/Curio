@@ -223,10 +223,12 @@ class GoUsage:
         ]
 
     def snapshot(self, pool):
-        go = pool.endswith(":go")
+        return self.windows_snapshot(pool, fields(pool.endswith(":go")))
+
+    def windows_snapshot(self, pool, supported):
         result: dict = {
             "pool_id": pool,
-            "supported_usage_fields": fields(go),
+            "supported_usage_fields": supported,
             "resets_at": {},
             "expires_at": {},
         }
@@ -238,12 +240,12 @@ class GoUsage:
                 self.values.pop(field)
                 self.seq += 1
                 value = None
-            if go and value is not None:
+            if supported.get(field) and value is not None:
                 result["expires_at"][field] = round(
                     (time.time() + expires - time.monotonic()) * 1000
                 )
                 if reset:
                     result["resets_at"][field] = reset
-            result[field + "_percent"] = value if go else None
+            result[field + "_percent"] = value if supported.get(field) else None
         result["seq"] = self.seq
         return result

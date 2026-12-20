@@ -1,0 +1,270 @@
+import type { Endpoint } from '@/types/auth';
+import type {
+  PersonalPage,
+  PersonalConnection,
+  LoginTransaction,
+  ConnectionModel,
+} from '@/types/api';
+
+export function mockPage(harness: string, enabled: boolean): PersonalPage {
+  return {
+    harness_id: harness,
+    enabled,
+    revision: 1,
+    connections: [],
+    global_enabled: enabled,
+    login: null,
+    login_supported: false,
+    key_supported: false,
+    reader_ready: false,
+    providers: {},
+    reason: null,
+  };
+}
+const fault = (code: string, status = 403) => Response.json({ code }, { status });
+const absent = () => fault('NOT_FOUND', 404);
+const invalid = () => fault('VALIDATION_ERROR', 422);
+const conflict = () => fault('REVISION_CONFLICT', 409);
+const blocked = () => fault('PERMISSION_DENIED');
+const loginUrls: Record<string, string> = {
+  opencode: 'https://opencode.ai/authorize',
+  codex: 'https://auth.openai.com/codex/device',
+  dsh: 'https://platform.deepseek.com/dsh/authorize',
+  antigravity:
+    'https://accounts.google.com/o/oauth2/auth?state=synthetic&code_challenge_method=S256&code_challenge=' +
+    'x'.repeat(43) +
+    '&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback',
+};
+
+interface Request {
+  path: string;
+  method: string;
+  params: URLSearchParams;
+  headers: Headers;
+  payload: Record<string, unknown>;
+  time: number;
+  session: string;
+  enabled: boolean;
+  recent: boolean;
+  local: boolean;
+  endpoints: Endpoint[];
+}
+
+// In-memory tests only. Synthetic subscriptions complete on an explicit
+// status check. Neither the request nor any supplied key or code is retained.
+export class MockConnections {
+  private previousCodex = new WeakSet<PersonalPage>();
+  private logins = new Map<
+    string,
+    {
+      session: string;
+      page: PersonalPage;
+      login: LoginTransaction;
+      revision: number;
+      item: PersonalConnection;
+      replace?: PersonalConnection;
+    }
+  >();
+
+  invalidate(harness: string) {
+    for (const [id, record] of this.logins)
+      if (record.page.harness_id === harness) this.logins.delete(id);
+  }
+
+  handle(
+    page: PersonalPage,
+    {
+      path,
+      method,
+      params,
+      headers,
+      payload,
+      time,
+      session,
+      enabled,
+      recent,
+      local,
+      endpoints,
+    }: Request,
+  ) {
+    const h = page.harness_id,
+      base = '/' + h;
+    const route = path.startsWith(base) ? path.slice(base.length) : path;
+    const available = () => enabled && page.enabled;
+    const result = (login: LoginTransaction | null = null) =>
+      Response.json({
+        ...page,
+        login,
+        global_enabled: enabled,
+        reason: !enabled ? 'GLOBAL_DISABLED' : !page.enabled ? 'PERSONAL_DISABLED' : null,
+        providers: available() && h === 'opencode' ? { openai: 'OpenAI' } : {},
+        login_supported: available() && (h !== 'dsh' || local),
+        key_supported: available(),
+        reader_ready: available() && (h === 'antigravity' || h === 'dsh'),
+      });
+    const match = (target: { revision: number }) =>
+      headers.get('if-match') === '"' + target.revision + '"';
+    if ('base_url' in payload || 'lan_enabled' in payload || 'owner_id' in payload)
+      return invalid();
+    const loginId = params.get('login_id') ?? payload.login_id;
+    if (loginId) {
+      const record = this.logins.get(String(loginId));
+      if (!record || record.session !== session || record.page !== page) return absent();
+      const { login, item, replace } = record;
+      if (
+        !available() ||
+        time >= Date.parse(login.expires_at) ||
+        page.revision !== record.revision
+      ) {
+        this.logins.delete(login.login_id);
+        return conflict();
+      }
+      if (
+        (method === 'DELETE' && route === '/login') ||
+        (method === 'POST' && route === '/login/cancel')
+      ) {
+        this.logins.delete(login.login_id);
+        return result();
+      }
+      const poll = (!route && method === 'GET') || (route === '/login/status' && method === 'POST');
+      if (poll && h === 'dsh') return result({ ...login, state: 'ready', masked_identity: 'm***' });
+      if (poll && h === 'antigravity') return result(login);
+      if (
+        !poll &&
+        (method !== 'POST' || route !== '/login/complete' || (h === 'antigravity' && !payload.code))
+      )
+        return invalid();
+      this.logins.delete(login.login_id);
+      if (replace) page.connections = page.connections.filter((c) => c !== replace);
+      page.connections.push(item);
+      page.revision++;
+      return result({ ...login, state: 'complete', url: null, device_code: null });
+    }
+    if (!route && method === 'GET') return result();
+    if (method === 'PATCH' && route === '/activation') {
+      if (Object.keys(payload).length !== 1 || typeof payload.enabled !== 'boolean')
+        return invalid();
+      if (!match(page)) return conflict();
+      if (payload.enabled && !enabled) return blocked();
+      if (page.enabled !== payload.enabled) {
+        page.enabled = payload.enabled;
+        page.revision++;
+      }
+      return result();
+    }
+    const [, group, id, operation] = route.split('/');
+    const target =
+      route === '/logout'
+        ? page.connections[0]
+        : group === 'connections' && id
+          ? page.connections.find((c) => c.id === id)
+          : undefined;
+    const remove = method === 'DELETE' || route === '/logout';
+    if (!available() && !remove) return blocked();
+    if (method === 'POST' && route === '/check') return result();
+    if (method === 'POST' && route === '/models/verify') {
+      if (!page.connections.some(match) || !payload.confirmed) return invalid();
+      return Response.json({
+        text: true,
+        read: payload.read,
+        search: payload.search,
+        read_search: payload.search && payload.read,
+      });
+    }
+    if (!recent && !(h === 'opencode' && method === 'PATCH')) return fault('REAUTH_REQUIRED');
+    if (remove || (group === 'connections' && id)) {
+      if (!target) return absent();
+      if (!match(target)) return conflict();
+      if (remove) {
+        if (h === 'codex') this.previousCodex.add(page);
+        page.connections = page.connections.filter((c) => c !== target);
+      } else if (operation === 'allow-remote' && method === 'POST') target.remote_allowed = true;
+      else if (operation === 'efforts' && method === 'PATCH') {
+        if (!payload.model) return invalid();
+      } else if (
+        method === 'PATCH' &&
+        typeof payload.enabled === 'boolean' &&
+        (h !== 'opencode' || operation === 'activation')
+      )
+        target.enabled = payload.enabled;
+      else if (method === 'PATCH' && typeof payload.alias === 'string' && h !== 'opencode')
+        target.alias = payload.alias;
+      else if (method === 'PATCH' && Array.isArray(payload.models) && h === 'dsh')
+        target.models = payload.models;
+      else return invalid();
+      target.revision++;
+      page.revision++;
+      return result();
+    }
+    const login = route === '/login' || route === '/login/start';
+    if (method !== 'POST' || (!login && !['/connect', '/connections'].includes(route)))
+      return absent();
+    if (login && h === 'dsh' && !local) return blocked();
+    const replace = page.connections.find((c) => c.id === payload.replace_id);
+    if (payload.replace_id && !replace) return absent();
+    if (!match(replace ?? page)) return conflict();
+    if (h === 'codex') {
+      if (!replace && page.connections.length) return conflict();
+      if (!login && (route !== '/connections' || !payload.key)) return invalid();
+    }
+    if (
+      payload.kind === 'custom' &&
+      !endpoints.some((e) => e.id === payload.endpoint_id && e.harness_id === h)
+    )
+      return blocked();
+    const custom = h === 'opencode' && payload.kind === 'custom';
+    const retain =
+      custom &&
+      replace?.kind === 'custom' &&
+      replace.endpoint_id === payload.endpoint_id &&
+      replace.models[0]?.id === payload.model_id;
+    const item: PersonalConnection = {
+      id: crypto.randomUUID(),
+      revision: h === 'codex' && (replace || this.previousCodex.has(page)) ? page.revision + 1 : 1,
+      alias: String(payload.alias ?? h),
+      provider: h === 'codex' ? 'openai' : String(payload.provider ?? h),
+      kind: h === 'codex' ? 'codex' : String(payload.kind ?? (login ? 'account' : 'gemini_key')),
+      method: login ? 'oauth' : payload.key ? 'api_key' : 'anonymous',
+      enabled: true,
+      remote_allowed: replace?.remote_allowed ?? true,
+      needs_reauth: false,
+      pending_approval: false,
+      verified: false,
+      error: null,
+      balance: null,
+      protocol: (payload.protocol as PersonalConnection['protocol']) ?? null,
+      models: custom
+        ? retain && replace
+          ? replace.models
+          : [{ id: String(payload.model_id) }]
+        : Array.isArray(payload.models)
+          ? (payload.models as ConnectionModel[])
+          : [],
+      masked_identity: null,
+      endpoint_id: typeof payload.endpoint_id === 'string' ? payload.endpoint_id : null,
+    };
+    if (login) {
+      const tx: LoginTransaction = {
+        login_id: crypto.randomUUID(),
+        state: 'pending',
+        expires_at: new Date(time + 300000).toISOString(),
+        url: loginUrls[h],
+        device_code: h === 'codex' ? 'DEMO' : null,
+        masked_identity: null,
+      };
+      this.logins.set(tx.login_id, {
+        session,
+        page,
+        login: tx,
+        revision: page.revision,
+        item,
+        replace,
+      });
+      return result(tx);
+    }
+    if (replace) page.connections = page.connections.filter((c) => c !== replace);
+    page.connections.push(item);
+    page.revision++;
+    return result();
+  }
+}

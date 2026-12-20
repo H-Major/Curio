@@ -1,0 +1,264 @@
+"""Real task and connection admission with synthetic, local-only credentials."""
+
+import asyncio
+
+import pytest
+from test_isolated_authority import go_connection
+from test_personal_connections import (
+    add,
+    condition,
+    key_body,
+    root,
+    settled,
+    site,
+    start,
+    vault,
+)
+
+from db import Fault, uid
+from identity.security import token
+from personal_connections import Result
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "config"))
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(home / "keys.json"))
+
+
+async def submit(actor, branch, model, *, key=None, status=202):
+    return await actor.request(
+        "POST",
+        f"/branches/{branch}/questions",
+        {"question": "hi", "tip_version_id": None, "model": model, "effort": None},
+        headers={"idempotency-key": key or uid()},
+        status=status,
+    )
+
+
+async def test_running_turn_survives_sibling_rotation(monkeypatch, tmp_path):
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, grant, _, item, branch, model, _ = scenario
+        other = await actor.request(
+            "POST",
+            "/trees",
+            {"title": "second", "harness_id": "opencode", "project_id": actor.project},
+            status=201,
+            headers={
+                "idempotency-key": uid(),
+                "x-catalog-revision": str(
+                    (await actor.get("/projects"))["catalog_revision"]
+                ),
+            },
+        )
+        entered, rotated = asyncio.Event(), asyncio.Event()
+        renewed = dict(grant, access=token(), refresh=token())
+        callbacks = []
+
+        async def rotate(ctx, secret):
+            ctx.authorize()
+            assert secret == grant and ctx.connection == item
+            if entered.is_set():
+                return Result(item.identity, renewed)
+
+        async def generate(ctx, secret, turn):
+            callbacks.append(turn.delta)
+            if not entered.is_set():
+                assert secret == grant
+                turn.delta("first")
+                entered.set()
+                await asyncio.wait_for(rotated.wait(), 4)
+                ctx.authorize()
+                turn.delta(" continued")
+            else:
+                assert secret == renewed
+                assert ctx.connection.execution_revision == item.revision
+                assert ctx.connection.revision == item.revision + 1
+                turn.delta("second")
+                rotated.set()
+
+        monkeypatch.setattr(driver, "rotate", rotate, raising=False)
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        first = await submit(actor, branch, model)
+        await asyncio.wait_for(entered.wait(), 4)
+        second = await submit(actor, other["root_branch"]["id"], model)
+        await actor.wait_jobs()
+        for run, text in [(first, "first continued"), (second, "second")]:
+            state = await actor.get("/runs/" + run["run_id"])
+            assert state["status"] == "completed" and state["text"] == text
+        with pytest.raises(Fault):
+            callbacks[0]("late")
+
+
+async def test_cancelled_check_cannot_reuse_live_device(monkeypatch, tmp_path):
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, _, _, _, _, _, _ = scenario
+        entered, closing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        callbacks = []
+
+        async def inspect(ctx, secret):
+            ctx.authorize()
+            callbacks.append(ctx.authorize)
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                closing.set()
+                await release.wait()
+
+        monkeypatch.setattr(driver, "inspect", inspect)
+        check = asyncio.create_task(actor.send("POST", "/connection/opencode/check"))
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            callbacks[0]()
+            check.cancel()
+            await asyncio.wait_for(closing.wait(), 5)
+            with pytest.raises(Fault, match="PERMISSION_DENIED"):
+                callbacks[0]()
+        finally:
+            release.set()
+            if not check.cancelling() and not check.done():
+                check.cancel()
+            await asyncio.gather(check, return_exceptions=True)
+        assert not gateway.connections.active
+        with pytest.raises(Fault, match="PERMISSION_DENIED"):
+            callbacks[0]()
+        assert (await actor.get("/connection/opencode"))["connections"]
+
+
+@pytest.mark.parametrize("capacity", [1, 2])
+async def test_inspection_wins_before_admission_and_retry_uses_renewal(
+    tmp_path, monkeypatch, capacity
+):
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, grant, _, item, branch, model, _ = scenario
+        entered, resume = asyncio.Event(), asyncio.Event()
+        pool = gateway.tasks.pool("opencode")
+        monkeypatch.setattr(pool, "capacity", capacity)
+        renewed = dict(grant, access=token(), refresh=token())
+
+        async def inspect(ctx, secret):
+            ctx.authorize()
+            assert secret == grant
+            pool.reserve(ctx.owner)
+            try:
+                async with pool.slot(ctx.owner):
+                    entered.set()
+                    await resume.wait()
+                    return Result(item.identity, renewed, item.models)
+            finally:
+                pool.release(ctx.owner)
+
+        async def rotate(ctx, secret):
+            ctx.authorize()
+            assert secret == renewed
+
+        async def generate(ctx, secret, turn):
+            assert secret == renewed
+            turn.delta("ok")
+
+        monkeypatch.setattr(driver, "inspect", inspect)
+        monkeypatch.setattr(driver, "rotate", rotate, raising=False)
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        check = asyncio.create_task(actor.send("POST", "/connection/opencode/check"))
+        key = uid()
+        try:
+            await asyncio.wait_for(entered.wait(), 4)
+            denied = await submit(actor, branch, model, key=key, status=409)
+            assert denied["code"] == "CONNECTION_BUSY"
+            assert not gateway.tasks.active and pool.claims.total() == 1
+        finally:
+            resume.set()
+            response = await asyncio.wait_for(check, 4)
+        assert response.status_code == 200
+        assert response.json()["connections"][0]["revision"] == item.revision + 1
+        accepted = await submit(actor, branch, model, key=key)
+        await actor.wait_jobs()
+        run = await actor.get("/runs/" + accepted["run_id"])
+        assert run["status"] == "completed" and run["text"] == "ok"
+
+
+async def test_background_meter_does_not_prevent_admission(monkeypatch, tmp_path):
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, grant, _, _, branch, model, url = scenario
+        entered, stopped = asyncio.Event(), asyncio.Event()
+
+        async def report(ctx, secret, publish):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        async def rotate(ctx, secret):
+            ctx.authorize()
+            assert secret == grant
+
+        async def generate(ctx, secret, turn):
+            turn.delta("ok")
+
+        monkeypatch.setattr(driver, "rotate", rotate, raising=False)
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        monkeypatch.setattr(gateway.driver, "report", report)
+        await actor.get(url)
+        await asyncio.wait_for(entered.wait(), 4)
+        run = await submit(actor, branch, model)
+        await actor.wait_jobs()
+        await asyncio.wait_for(stopped.wait(), 4)
+        assert (await actor.get("/runs/" + run["run_id"]))["status"] == "completed"
+
+
+async def test_revoked_endpoint_does_not_block_independent_recheck(tmp_path):
+    h = "opencode"
+    async with site(tmp_path, h) as (driver, admin, actor):
+        cid = uid()
+        auth = actor.app.state.gateway.auth
+        with auth.store.transaction() as db:
+            db.execute(
+                "INSERT INTO allowed_endpoints VALUES(?,?,?,1,1)",
+                (cid, h, "https://model.example.invalid/v1"),
+            )
+        custom = await actor.request(
+            "POST",
+            add(h),
+            {"kind": "custom", "model_id": "test", "endpoint_id": cid},
+            headers=condition(vault(actor).list(h).revision),
+        )
+        await actor.request(
+            "POST", add(h), key_body(h, token()), headers=condition(custom["revision"])
+        )
+        policy = await admin.get("/admin/endpoints")
+        await admin.request(
+            "DELETE", "/admin/endpoints/" + cid, headers=condition(policy["revision"])
+        )
+        driver.observed.clear()
+        result = await actor.request("POST", root(h) + "/check")
+        paused, active = result["connections"]
+        assert paused["pending_approval"] and paused["error"] == "ENDPOINT_UNAVAILABLE"
+        assert active["error"] is None
+        assert driver.observed == [(actor.id, h, None)]
+
+
+async def test_empty_public_site_revocation_preserves_local_grants(tmp_path):
+    async with site(tmp_path, "codex", "dsh") as (driver, admin, actor):
+        service = actor.app.state.gateway.connections
+        await actor.request(
+            "POST", add("dsh"), key_body("dsh", token()), headers=condition(2)
+        )
+        summaries = service.summaries.copy()
+        assert summaries and not service.auth.domains
+        flow = await start(actor, "codex")
+        await asyncio.wait_for(driver.started.wait(), 4)
+        policy = await admin.get("/admin/network")
+        await admin.request(
+            "PATCH",
+            "/admin/network",
+            {"public_access_enabled": False},
+            headers=condition(policy["revision"]),
+        )
+        assert flow in service.flows and service.summaries == summaries
+        driver.resume.set()
+        await settled(actor, "codex", flow, "complete")

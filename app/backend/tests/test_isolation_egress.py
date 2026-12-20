@@ -1,0 +1,376 @@
+"""Egress must revalidate the exact target on every connection, even on an approved ID."""
+
+import asyncio
+import gzip
+import json
+import ssl
+from types import SimpleNamespace
+
+import h11
+import httpx
+import pytest
+import zstandard
+
+from db import Fault
+from identity import policy
+from isolation import egress as net
+from isolation.opencode.network import Inference
+from isolation.process import Process
+from isolation.turn import Turn
+from personal_credentials import Model, Profile
+
+SITE = "https://model.example.org:8443/base"
+SECRET = "test-only-alias"
+
+
+def context():
+    native = Model(id="ct-custom/unit", source="custom", billing="provider")
+    profile = Profile(
+        alias="local",
+        provider="ct-custom",
+        purpose="api_key",
+        kind="custom",
+        models=[native],
+        base_url=SITE,
+        protocol="openai_chat",
+        endpoint_id="a" * 32,
+    )
+    return SimpleNamespace(
+        authorize=lambda: None, denied_hosts=frozenset, profile=profile
+    )
+
+
+def service():
+    return net.Service(SITE, lambda req: net.Local(403, b""))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "//host/path",
+        "/a/..",
+        "/a/./b",
+        "/a//b",
+        "/a/%2e%2e/b",
+        "/a\\b",
+        "/a?a=b\r\n",
+        "http://another",
+        "/a#frag",
+        "/?a=#x",
+    ],
+)
+def test_url_smuggling(path):
+    with pytest.raises(Fault, match="PERMISSION_DENIED"):
+        net.path_and_query(path)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Host",
+        "proxy-authorization",
+        "Forwarded",
+        "x-forwarded-host",
+        "X-Original-URI",
+        "Proxy-Connection",
+        "TE",
+        "Content-Length",
+        "Cookie",
+        "Transfer-Encoding",
+        "Content-Encoding",
+        "Connection",
+        "Referer",
+        "X-Rewrite-URL",
+    ],
+)
+def test_no_forwarded_transport_headers(name):
+    with pytest.raises(Fault, match="PERMISSION_DENIED"):
+        net.upstream_headers({name: "value"}, "model.example.org")
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        "http://model.example.org",
+        "https://model.example.org@other.example.org",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://model.example.org:8443/../base",
+        "https://model.example.org:8443/base?",
+        "https://changed.example.org/v1",
+    ],
+)
+def test_service_restrictions(site):
+    ctx = context()
+    with pytest.raises(Fault):
+        net.destination(ctx, net.Service(site, service().check))
+    ctx.denied_hosts = lambda: frozenset({"model.example.org"})
+    with pytest.raises(Fault):
+        net.destination(ctx, service())
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "127.0.0.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "192.168.1.1",
+        "::1",
+        "::ffff:8.8.8.8",
+        "fc00::1",
+        "2002:7f00:1::",
+        "64:ff9b::a00:1",
+        "fe80::1",
+        "ff02::1",
+        "224.1.1.1",
+        "240.1.1.1",
+    ],
+)
+async def test_refuse_entire_mixed_rrset(monkeypatch, bad):
+    async def dns(name, port, **_):
+        return [(None, None, None, None, (ip, port)) for ip in ("8.8.8.8", bad)]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
+    with pytest.raises(Fault):
+        await policy.resolve_public("model.example.org", 443)
+
+
+class Writer:
+    def __init__(self):
+        self.data = bytearray()
+        self.closed = False
+
+    def write(self, value):
+        self.data.extend(value)
+
+    async def drain(self):
+        return
+
+    def close(self):
+        self.closed = True
+
+    def is_closing(self):
+        return self.closed
+
+    async def wait_closed(self):
+        assert self.closed
+
+
+@pytest.mark.parametrize(
+    "name, path, status",
+    [
+        ("codex", "/v1/responses", 426),
+        ("codex", "/backend-api/codex/responses", 426),
+        ("codex", "/v1/responses?extra", 403),
+        ("opencode", "/v1/responses", 403),
+    ],
+)
+async def test_upgrade_terminates_locally(name, path, status):
+    ctx = context()
+    ctx.harness_id = name
+    route = net.Service(SITE, lambda _: pytest.fail("upgrade reached outbound route"))
+    peer, output = asyncio.StreamReader(), Writer()
+    peer.feed_data(
+        f"GET {path} HTTP/1.1\r\nHost: model.example.org\r\n"
+        "Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n".encode()
+    )
+    peer.feed_eof()
+    await net.Network(ctx, {})._handle(peer, output, "model.example.org", route)
+    assert output.closed and output.data.startswith(f"HTTP/1.1 {status} ".encode())
+
+
+@pytest.mark.parametrize("cause", ["timeout", "close"])
+async def test_egress_stops_before_child_is_reaped(monkeypatch, cause):
+    waiting, interrupted = asyncio.Event(), asyncio.Event()
+    outbound = []
+
+    async def delayed(_):
+        waiting.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            # A late adapter result is still forbidden after the channel closes.
+            interrupted.set()
+        return net.Forward("/late")
+
+    def forbidden(*args):
+        outbound.append(True)
+        raise AssertionError
+
+    monkeypatch.setattr(net, "exchange", forbidden)
+    ctx = context()
+    network = net.Network(ctx, {})
+    proc = Process(ctx.authorize, network)
+    reader, output = asyncio.StreamReader(), Writer()
+    reader.feed_data(b"GET / HTTP/1.1\r\nHost: model.example.org\r\n\r\n")
+    reader.feed_eof()
+    task = asyncio.create_task(
+        network._handle(reader, output, "model.example.org", net.Service(SITE, delayed))
+    )
+    network.calls.add(task)
+    task.add_done_callback(network.calls.discard)
+    await asyncio.wait_for(waiting.wait(), 3)
+    async with proc.launch:
+        if cause == "timeout":
+            await proc._timeout(0)
+            assert network.closed and task.cancelling()
+        closing = asyncio.create_task(proc.close())
+        await asyncio.wait_for(interrupted.wait(), 3)
+        assert proc.done and network.closed and not closing.done()
+        with pytest.raises(Fault):
+            network.authorize()
+    await closing
+    assert not outbound and not network.calls and output.closed and not network.routes
+
+
+async def test_pinned_sni_rebinding_revoke_and_no_redirect(monkeypatch):
+    ctx = context()
+    queries = []
+    writes = []
+    answers = ["8.8.8.8", "127.0.0.1", "8.8.8.8", "8.8.8.8"]
+    response = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok"
+    )
+    revoked = False
+
+    async def resolve(name, port):
+        queries.append((name, port))
+        return [answers.pop(0)]
+
+    async def connect(ip, port, *, ssl: ssl.SSLContext, server_hostname, **_):
+        assert (
+            ip == "8.8.8.8" and port == 8443 and server_hostname == "model.example.org"
+        )
+        assert ssl.check_hostname and ssl.verify_mode == 2
+        reader = asyncio.StreamReader()
+        reader.feed_data(response)
+        reader.feed_eof()
+        writer = Writer()
+        writes.append(writer)
+        if revoked:
+            ctx.authorize = lambda: net.allow(False)
+        return reader, writer
+
+    monkeypatch.setattr(policy, "resolve_public", resolve)
+    monkeypatch.setattr(asyncio, "open_connection", connect)
+    monkeypatch.setenv("HTTPS_PROXY", "https://proxy.example.org")
+    message = net.Forward(
+        "/chat/completions", {"authorization": "Bearer " + SECRET}, b"{}"
+    )
+    async with net.exchange(ctx, service(), "POST", message) as resp:
+        assert await net.bounded(resp) == b"ok"
+    assert writes[0].closed and writes[0].data.startswith(
+        b"POST /base/chat/completions HTTP/1.1\r\n"
+    )
+    assert b"host: model.example.org:8443\r\n" in writes[0].data.lower()
+    with pytest.raises(Fault):
+        async with net.exchange(ctx, service(), "POST", message):
+            pytest.fail("connected after DNS rebinding")
+    response = b"HTTP/1.1 302 Found\r\nLocation: https://other.example.org\r\nContent-Length: 0\r\n\r\n"
+    async with net.exchange(ctx, service(), "POST", message) as resp:
+        with pytest.raises(Fault):
+            await net.bounded(resp)
+    revoked = True
+    with pytest.raises(Fault):
+        async with net.exchange(ctx, service(), "POST", message):
+            pytest.fail("request released after revocation")
+    assert len(writes) == 3 and all(w.closed for w in writes)
+    assert not writes[-1].data and queries == [("model.example.org", 8443)] * 4
+
+
+async def read(data, encoding="identity"):
+    peer = asyncio.StreamReader()
+    peer.feed_data(
+        b"POST /example HTTP/1.1\r\nHost: model.example.org\r\nContent-Encoding: "
+        + encoding.encode()
+        + b"\r\nContent-Length: "
+        + str(len(data)).encode()
+        + b"\r\n\r\n"
+        + data
+    )
+    peer.feed_eof()
+    return await net.read_request(h11.Connection(h11.SERVER), peer, "model.example.org")
+
+
+@pytest.mark.parametrize(
+    "encoding,encode",
+    [
+        ("gzip", gzip.compress),
+        ("zstd", zstandard.ZstdCompressor().compress),
+        ("zstd", zstandard.ZstdCompressor(write_content_size=False).compress),
+    ],
+)
+async def test_compression_limits_and_trailing_frame(encoding, encode, monkeypatch):
+    monkeypatch.setattr(net, "LIMIT", 2048)
+    content = b'{"test":true}'
+    request = await read(encode(content), encoding)
+    assert (
+        request.body == content
+        and not {"content-length", "content-encoding"} & request.headers.keys()
+    )
+    for invalid in (encode(b"x" * 8192), encode(content) + encode(content)):
+        with pytest.raises((Fault, zstandard.ZstdError)):
+            await read(invalid, encoding)
+    with pytest.raises(Fault):
+        await read(content, "br")
+
+
+def test_no_ungranted_tools_and_server_selects_key():
+    ctx = context()
+    scope = Turn(ctx.profile.models[0], None, False, "bound question", None, None, None)
+    access = Inference(ctx, {"type": "api", "key": SECRET}, scope)
+
+    def send(data):
+        return access.call(
+            net.Request(
+                "POST",
+                "/v1/chat/completions",
+                "",
+                {
+                    "x-forwarded-host": "evil.example.org",
+                    "authorization": "Bearer unrelated",
+                },
+                json.dumps(data).encode(),
+            )
+        )
+
+    valid = {
+        "model": "unit",
+        "stream": True,
+        "messages": [{"role": "user", "content": scope.prompt}],
+    }
+    with pytest.raises(Fault):
+        send(valid)
+    access.active = True
+    for change in (
+        {"model": "another"},
+        {"store": True},
+        {"tools": [{"function": {"name": "websearch"}}]},
+        {"tools": [{"type": "computer_use"}]},
+        {"background": True},
+        {"previous_response_id": "another"},
+        {"messages": []},
+        {"messages": [{"role": "user", "content": "another"}]},
+    ):
+        with pytest.raises(Fault):
+            send({**valid, **change})
+    with pytest.raises(Fault):
+        access.search(net.Request("POST", "/mcp", "", {}, b"{}"))
+    request = send(valid)
+    assert isinstance(request, net.Forward)
+    assert request.path == "/chat/completions"
+    assert request.headers["authorization"] == "Bearer " + SECRET
+    assert "x-forwarded-host" not in request.headers
+    with pytest.raises(Fault):
+        send(valid)
+
+
+async def test_bounded_rejects_redirect_compression_and_oversize():
+    for response in (
+        httpx.Response(301),
+        httpx.Response(200, headers={"content-encoding": "gzip"}),
+        httpx.Response(200, content=b"x" * 65),
+    ):
+        with pytest.raises(Fault):
+            await net.bounded(response, 64)

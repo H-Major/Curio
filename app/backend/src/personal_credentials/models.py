@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from opencode.efforts import imported_options
+from opencode.models import SAFE_ID
 
 Harness = Literal["codex", "opencode", "antigravity", "dsh", "fake"]
 HARNESSES: tuple[Harness, ...] = ("codex", "opencode", "antigravity", "dsh")
@@ -19,6 +20,12 @@ Positive = Annotated[int, Field(ge=1)]
 ModelId = Annotated[
     str, Field(min_length=1, max_length=256, pattern=r"^[^\s\x00-\x1f\x7f]+$")
 ]
+# A provider prefix is added by OpenCode after validating the raw model ID.
+# It never consumes the user's 256-character budget or enlarges the input DTO.
+CatalogId = (
+    ModelId
+    | Annotated[str, Field(pattern=rf"^[a-zA-Z0-9._-]{{1,128}}/{SAFE_ID.pattern}$")]
+)
 
 
 class Record(BaseModel):
@@ -28,10 +35,19 @@ class Record(BaseModel):
 
 
 class Model(Record):
-    id: ModelId
+    id: CatalogId
     label: Name | None = None
     context_window: Positive | None = None
     efforts: list[Tag] = Field(default_factory=list, max_length=64)
+    billing: Tag | None = None
+    source: Tag | None = None
+    default_effort: Tag | None = None
+    vision: bool = False
+    read_available: bool = False
+    search_available: bool = False
+    read_search_available: bool = False
+    verified: bool = False
+    program_fingerprint: Annotated[str, Field(max_length=256)] | None = None
 
 
 class Profile(Record):
@@ -46,8 +62,10 @@ class Profile(Record):
     base_url: Annotated[str, Field(max_length=2048)] | None = None
     protocol: Literal["openai_chat", "anthropic_messages"] | None = None
     models: list[Model] = Field(default_factory=list, max_length=512)
-    imported_efforts: dict[ModelId, dict] = Field(default_factory=dict, max_length=512)
-    effort_overrides: dict[ModelId, list[Tag]] = Field(
+    imported_efforts: dict[CatalogId, dict] = Field(
+        default_factory=dict, max_length=512
+    )
+    effort_overrides: dict[CatalogId, list[Tag]] = Field(
         default_factory=dict, max_length=512
     )
 
@@ -85,14 +103,27 @@ class Connection(Profile):
     connection_id: Identifier
     revision: Positive = 1
     identity_version: Positive = 1
+    # Only a same-identity token rotation can preserve a frozen task's grant.
+    rotation_base_revision: Positive | None = None
+
+    @property
+    def execution_revision(self):
+        return self.rotation_base_revision or self.revision
+
     credential_ref: Identifier | None = None
 
     @property
     def needs_reauth(self):
-        return self.purpose != "anonymous" and self.credential_ref is None
+        return (self.purpose != "anonymous" and self.credential_ref is None) or (
+            self.purpose == "oauth" and not self.identity
+        )
 
     @model_validator(mode="after")
     def _active(self) -> Self:
+        if self.rotation_base_revision and (
+            self.purpose != "oauth" or self.rotation_base_revision >= self.revision
+        ):
+            raise ValueError("invalid rotation base")
         if (self.enabled and (self.needs_reauth or self.pending_approval)) or (
             self.credential_ref and self.purpose in ("anonymous", "host")
         ):
@@ -105,6 +136,7 @@ class Manifest(Record):
     harness_id: Harness
     format_version: Literal[1] = 1
     revision: Positive = 1
+    activation_revision: Positive = 1
     enabled: bool = False
     connections: list[Connection] = Field(default_factory=list, max_length=512)
 

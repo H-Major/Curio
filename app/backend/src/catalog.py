@@ -39,6 +39,7 @@ def workspace_guard(path, method, library, *, owned=False):
 
     sync = group == "branches" and len(parts) == 3 and parts[2] == "sync"
     version_read = group == "versions" and library is not None
+
     def check(d):
         if writing or sync or version_read:
             require(

@@ -18,6 +18,7 @@ from db import Fault, require
 from identity.common import Revocation
 from identity.security import RateLimit
 from personal_credentials import Vault, VaultError
+from personal_credentials.safe import directory, protected, read
 from providers import FakeAgentProvider
 
 logger = logging.getLogger(__name__)
@@ -97,10 +98,38 @@ class FairPool:
             self._dispatch()
 
 
+class ExecutionVault(Vault):
+    """Only immutable profile records, local to one leased workspace.
+
+    Every call checks the path and reads the current bytes. The cache removes
+    repeated JSON/model validation only. No metadata timestamp, credential,
+    authorization decision or derived permission is cached.
+    """
+
+    def __init__(self, instance, owner_id):
+        super().__init__(instance, owner_id)
+        self.views = {}
+
+    @protected
+    def list(self, harness_id):
+        directory(self.instance, private=False)
+        directory(self.instance / "users", private=False)
+        raw = read(self._manifest(harness_id))
+        prior = self.views.get(harness_id)
+        if prior and prior[0] == raw:
+            return prior[1]
+        self.views.pop(harness_id, None)
+        manifest = self._decode(harness_id, raw)
+        if len(raw) <= 512 * 1024:
+            self.views[harness_id] = raw, manifest
+        return manifest
+
+
 class TaskAuthority:
     def __init__(self, auth):
         self.auth = auth
         self.workspaces = {}
+        self.readers = {}
         self.pools = {}
         self.retiring = {}
         self.active = {}
@@ -119,6 +148,7 @@ class TaskAuthority:
     def detach(self, jobs):
         require(not self.busy(jobs), "WORKSPACE_BUSY")
         self.workspaces.pop(jobs, None)
+        self.readers.pop(jobs, None)
 
     def pool(self, h):
         if h not in self.pools:
@@ -133,27 +163,45 @@ class TaskAuthority:
     def vault(self, jobs):
         return Vault(self.auth.store.root, self.workspaces[jobs].owner)
 
+    def execution_vault(self, jobs):
+        owner = self.workspaces[jobs].owner
+        if jobs not in self.readers:
+            self.readers[jobs] = ExecutionVault(self.auth.store.root, owner)
+        require(self.readers[jobs].owner_id == owner, "PERMISSION_DENIED", 403)
+        return self.readers[jobs]
+
     def enabled(self, jobs, h):
         return self._version(jobs, h) is not None
 
     def _version(self, jobs, h):
-        if (
-            h != "fake"
-            or self.auth.cfg.provider != "fake"
-            or not isinstance(jobs.providers.get(h), FakeAgentProvider)
-        ):
-            return None
+        adapter = jobs.providers.get(h)
+        if h == "fake":
+            if self.auth.cfg.provider != "fake" or not isinstance(
+                adapter, FakeAgentProvider
+            ):
+                return None
+        else:
+            from .provider import Provider
+
+            if not isinstance(adapter, Provider) or not adapter.enabled():
+                return None
         policy = self.auth.db.execute(
             "SELECT revision FROM harness_policy WHERE harness_id=? AND enabled", (h,)
         ).fetchone()
         try:
             if policy and jobs in self.workspaces:
-                manifest = self.vault(jobs).list(h)
+                manifest = self.execution_vault(jobs).list(h)
                 if manifest.enabled:
-                    return policy[0], manifest.revision
+                    return policy[0], manifest
         except VaultError:
             pass
         return None
+
+    def connection_busy(self, owner, harness_id, connection_id):
+        target = Revocation(
+            "connection", owner, harness_id=harness_id, connection_id=connection_id
+        )
+        return any(t.matches(target) for t in self.active.values())
 
     def busy(self, jobs):
         return bool(
@@ -185,6 +233,8 @@ class TaskAuthority:
     def revoke(self, event: Revocation):
         if not event.cancel_work:
             return
+        from .meters import Meters
+
         for ticket in list(self.active.values()):
             if ticket.matches(event):
                 ticket.revoke()
@@ -192,6 +242,9 @@ class TaskAuthority:
             if event.user_id and event.user_id != workspace.owner:
                 continue
             for pool in jobs.pools.values():
+                meters = getattr(pool.provider, "meters", None)
+                if isinstance(meters, Meters):
+                    meters.clear(event)
                 for branch, sid in list(pool.live.items()):
                     scope = pool.scopes.get(branch)
                     if scope:
@@ -239,11 +292,17 @@ class TaskAuthority:
 
         self.retire(jobs, retire(), check)
 
-    def target(self, jobs, h, model, role):
-        version = self._version(jobs, h)
-        if not version:
+    def target(self, jobs, h, model, role, *, remote=False, search=False):
+        current = self._version(jobs, h)
+        if not current:
             raise Fault("HARNESS_UNAVAILABLE", 503)
-        return Target(role, h, model, *version)
+        revision, state = current
+        version = revision, state.activation_revision
+        if h == "fake":
+            return Target(role, h, model, *version)
+        return jobs.providers[h].freeze(
+            role, model, version, remote, search, state=state
+        )
 
     def claim(self, jobs, d, key):
         workspace = self.workspaces[jobs]
@@ -265,18 +324,33 @@ class TaskAuthority:
         )
         req = d.one("SELECT id,execution_json FROM requests WHERE key=?", key)
         data = json.loads(req["execution_json"])
-        targets = [self.target(jobs, data["harness_id"], data["combo"][0], "answer")]
-        if summary := data.get("summary"):
-            targets.append(
-                self.target(jobs, summary["harness_id"], summary["model"], "summary")
+        remote = who.site.entry == "public"
+
+        def freeze(h, model, purpose, *, search=False):
+            frozen = self.target(jobs, h, model, purpose, remote=remote, search=search)
+            if frozen.connection_id:
+                # A manual check may already be redeeming a one-use refresh
+                # token. Reject before the request and its draft are committed.
+                service = jobs.providers[h].gateway.connections
+                key = (who.user_id, h, frozen.connection_id)
+                require(not service.occupied(key, admission=True), "CONNECTION_BUSY")
+            return frozen
+
+        targets = [
+            freeze(
+                data["harness_id"],
+                data["combo"][0],
+                "answer",
+                search=bool(data["combo"][2]),
             )
+        ]
+        if summary := data.get("summary"):
+            targets.append(freeze(summary["harness_id"], summary["model"], "summary"))
         ticket = Ticket(self, jobs, grant, req["id"], tuple(targets))
         try:
             if title := data.get("title"):
                 try:
-                    target = self.target(
-                        jobs, title["harness_id"], title["model"], "title"
-                    )
+                    target = freeze(title["harness_id"], title["model"], "title")
                     ticket.title = Ticket(self, jobs, grant, req["id"], (target,))
                     targets.append(target)
                 except Fault:
@@ -326,10 +400,17 @@ class Target:
     identity_version: int | None = None
     endpoint_id: str | None = None
     endpoint_revision: int | None = None
+    connection_revision: int | None = None
+    program_fingerprint: str | None = None
+    search: bool = False
+    read: bool = False
+    vision: bool = False
 
     def matches(self, event):
-        return (not event.harness_id or self.harness_id == event.harness_id) and (
-            not event.endpoint_id or self.endpoint_id == event.endpoint_id
+        return (
+            (not event.harness_id or self.harness_id == event.harness_id)
+            and (not event.endpoint_id or self.endpoint_id == event.endpoint_id)
+            and (not event.connection_id or self.connection_id == event.connection_id)
         )
 
 
@@ -344,6 +425,7 @@ class Ticket:
         self.targets = targets
         self.snapshot: str | None = None
         self.run = None
+        self.flushed_seq: int | None = None
         self.handle = None
         self.title: Ticket | None = None
         self.output = (
@@ -424,7 +506,12 @@ class Ticket:
         )
         for target in self.targets:
             current = self.authority.target(
-                self.jobs, target.harness_id, target.model, target.purpose
+                self.jobs,
+                target.harness_id,
+                target.model,
+                target.purpose,
+                remote=who.entry == "public",
+                search=target.search,
             )
             require(current == target, "PERMISSION_DENIED", 403)
 
@@ -512,7 +599,7 @@ class Ticket:
     async def _cleanup(self, seq):
         import commands
 
-        await _terminal(
+        stopped = await _terminal(
             self.jobs.db,
             commands.revoke_job,
             self.request_id,
@@ -520,3 +607,19 @@ class Ticket:
             self.grant.library_id,
             seq,
         )
+        # Only the scoped cleanup may report a committed cancellation. Do not
+        # emit anything from the revoked job or when no subscription remains.
+        if stopped and any(
+            stopped["branch_id"] in ids for ids in self.jobs.listeners.values()
+        ):
+            self.scope()
+            self.jobs.emit(
+                {
+                    "type": "run.status",
+                    "run_id": stopped["id"],
+                    "branch_id": stopped["branch_id"],
+                    "seq": stopped["seq"],
+                    "status": "cancelled",
+                    "visible_status": "cancelled",
+                }
+            )

@@ -37,6 +37,14 @@ const menu = () =>
   document.querySelector<HTMLButtonElement>('[aria-label="回答操作"] [role="menuitem"]');
 const childPane = () => document.querySelector<HTMLElement>('[data-testid="child-pane"]');
 
+async function openAnswerMenu(target: Element, clientX = 260, clientY = 170) {
+  // Use a native event so a system clock adjustment cannot predate Vue's listener.
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY });
+  expect(target.dispatchEvent(event)).toBe(false);
+  await flushPromises();
+  expect(menu()?.textContent).toContain('新建分支');
+}
+
 it('branches from the clicked earlier answer, then jumps to its bubble without drawing a quote', async () => {
   const store = useBranchStore();
   const runs = useRunStore();
@@ -64,21 +72,27 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   const anchor = { kind: 'answer' as const, message_version_id: sourceId };
   const snapshot = vi.spyOn(transitions, 'captureTransitionGhost');
   const initial = await mock.api.listBranchDrafts('b-root');
-  await first.get('[data-testid="question-bubble"]').trigger('contextmenu');
+  first.get('[data-testid="question-bubble"]').element.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+  );
+  await flushPromises();
   expect(menu()).toBeNull();
-  await bubble.trigger('contextmenu', { clientX: 260, clientY: 170 });
-  expect(menu()?.textContent).toContain('新建分支');
+  await openAnswerMenu(bubble.element);
   document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
   await flushPromises();
   expect(menu()).toBeNull();
-  await bubble.trigger('keydown', { key: 'F10', shiftKey: true });
+  const shortcut = new KeyboardEvent('keydown', {
+    key: 'F10', shiftKey: true, bubbles: true, cancelable: true,
+  });
+  expect(bubble.element.dispatchEvent(shortcut)).toBe(false);
+  await flushPromises();
   expect(document.activeElement).toBe(menu());
   menu()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
   await flushPromises();
   expect(menu()).toBeNull();
   expect(document.activeElement).toBe(bubble.element);
   expect(await mock.api.listBranchDrafts('b-root')).toEqual(initial);
-  await bubble.trigger('contextmenu', { clientX: 260, clientY: 170 });
+  await openAnswerMenu(bubble.element);
   menu()!.click();
   await flushPromises();
   expect(store.childSession!.anchor).toEqual(anchor);
@@ -119,7 +133,11 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   expect(wrapper.find('[data-testid="source-quote-content"]').exists()).toBe(false);
   expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(true);
   scroll.mockClear();
-  await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+  const toggle = wrapper.get<HTMLButtonElement>('[data-testid="view-mode-toggle"]');
+  expect(toggle.element.disabled).toBe(false);
+  wrapper.get<HTMLElement>('[data-testid="view-mode-dual"]').element.click();
+  await flushPromises();
+  expect(toggle.attributes('data-view-mode')).toBe('dual');
   await vi.waitFor(() =>
     expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' }),
   );
@@ -127,14 +145,16 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   expect(wrapper.find('header [aria-label="定位来源回答"]').exists()).toBe(false);
   expect(wrapper.find('[data-testid="locate-source-in-parent"]').exists()).toBe(false);
   const parent = wrapper.get('[data-testid="branch-pane-parent"]');
-  await parent.get('[data-testid="answer-bubble"]').trigger('contextmenu');
+  await openAnswerMenu(parent.get('[data-testid="answer-bubble"]').element, 0, 0);
   menu()!.click();
   await flushPromises();
   expect(store.childSession!.parentBranchId).toBe('b-root');
   expect(snapshot).not.toHaveBeenCalled(); // 左栏新建兄弟分支，右栏层级未变。
   expect(store.childSession!.anchor).toEqual(anchor);
   expect(childPane()?.querySelector('[data-testid="jump-parent-button"]')).toBeNull();
-  await wrapper.get('header [data-testid="jump-parent-button"]').trigger('click');
+  const back = wrapper.get<HTMLButtonElement>('header [data-testid="jump-parent-button"]');
+  expect(back.element.disabled).toBe(false);
+  back.element.click();
   await vi.waitFor(() => expect(childPane()).toBeNull());
   expect(router.currentRoute.value.params.branchId).toBe('b-root');
   expect(snapshot).toHaveBeenCalledOnce();

@@ -31,7 +31,6 @@ def base_args(program: str, cwd: str) -> list[str]:
     args = [
         program,
         "--unshare-all",
-        "--share-net",
         "--die-with-parent",
         "--new-session",
         "--proc",
@@ -52,11 +51,6 @@ def base_args(program: str, cwd: str) -> list[str]:
         "/usr/lib64",
         "/lib",
         "/lib64",
-        "/etc/ssl/certs",
-        "/etc/resolv.conf",
-        "/etc/hosts",
-        "/etc/nsswitch.conf",
-        "/etc/ca-certificates",
     ):
         if Path(path).exists():
             args.extend(["--ro-bind", path, path])

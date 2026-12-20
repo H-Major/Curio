@@ -1,0 +1,269 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
+import { Plus, RefreshCw } from 'lucide-vue-next';
+import Button from '@/components/ui/Button.vue';
+import { useAuthStore } from '@/stores/auth';
+import { formatDateTime } from '@/lib/utils';
+import { GO_WARNING, FREE_WARNING } from '@/lib/opencode';
+import type { PersonalConnection, PersonalPage } from '@/types/api';
+import type { Endpoint } from '@/types/auth';
+import type { PersonalClient } from '@/stores/auth';
+import type { AccountActions } from '../accountActions';
+import { canExecute, choices } from './choices';
+import ConnectionEditor from './ConnectionEditor.vue';
+import SubscriptionLogin from './SubscriptionLogin.vue';
+
+const props = defineProps<{
+  actions: AccountActions;
+  client: PersonalClient;
+  page: PersonalPage;
+  endpoints: Endpoint[];
+  permitted: boolean;
+}>();
+const auth = useAuthStore();
+const subscription = ref<InstanceType<typeof SubscriptionLogin>>();
+const root = ref<HTMLElement>();
+const harness = props.client.harness;
+const codex = harness === 'codex';
+const openCode = harness === 'opencode';
+const active = computed(() => !!subscription.value?.current);
+const unavailable = computed(
+  () => !!props.actions.pending || props.actions.busy || active.value || auth.masked,
+);
+const mayAdd = computed(() => props.permitted && choices(harness, props.page).length > 0);
+const mayCheck = computed(
+  () =>
+    props.permitted &&
+    props.page.connections.some((c) => c.enabled && canExecute(c, auth.view?.entry)),
+);
+type Editor = { mode: 'auth' | 'rename' | 'models'; item?: PersonalConnection };
+const editor = shallowRef<Editor>();
+const labels: Record<string, string> = {
+  api_key: 'API Key',
+  oauth: '订阅授权',
+  host: '需重新授权',
+  anonymous: '免密钥',
+};
+function destination(c: PersonalConnection) {
+  if (harness === 'dsh' && c.method === 'oauth' && c.needs_reauth)
+    return '请本人在运行 CurioTree 的本机重新登录 DeepSeek 订阅。原授权不能直接使用。';
+  if (c.endpoint_id)
+    return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务已不可用';
+  if (c.pending_approval) return '原端点未获批准，请重新选择服务并提供密钥。';
+  if (c.kind === 'free') return FREE_WARNING;
+  if (c.kind === 'console') return '按 Go 订阅或 Zen 余额计费。' + GO_WARNING;
+  if (c.kind === 'provider') return props.page.providers[c.provider] ?? '原提供商不可用';
+  if (c.method === 'api_key') return '使用对应 API 的额度。';
+  return '使用该账号的额度。';
+}
+
+function canRenew(c: PersonalConnection) {
+  return c.needs_reauth && (c.method !== 'oauth' || props.page.login_supported);
+}
+
+function edit(value: Editor) {
+  editor.value = value;
+  void nextTick(() => {
+    const el = root.value?.querySelector<HTMLElement>('form');
+    el?.scrollIntoView?.({ block: 'nearest' });
+    el?.querySelector<HTMLElement>('input,select,button')?.focus({ preventScroll: true });
+  });
+}
+function started(reply: PersonalPage) {
+  if (subscription.value) subscription.value.accept(reply, true);
+  else if (reply.login && /^[a-zA-Z0-9_-]+$/.test(reply.login.login_id))
+    void props.client.cancel(reply.login.login_id).catch(() => {});
+}
+watch(
+  () => props.permitted,
+  (allowed) => {
+    if (!allowed) {
+      editor.value = undefined;
+      if (!props.actions.busy) props.actions.cancel();
+    }
+  },
+  { flush: 'sync' },
+);
+
+// Authoritative revisions invalidate unsaved edits from another device.
+// Never submit a cached key to a replacement endpoint.
+watch(
+  () => [props.page.revision, props.endpoints] as const,
+  ([revision, endpoints], [last, previous]) => {
+    if (
+      editor.value &&
+      (revision !== last || JSON.stringify(endpoints) !== JSON.stringify(previous))
+    ) {
+      editor.value = undefined;
+      if (!props.actions.busy) props.actions.cancel();
+    }
+  },
+);
+function disconnect(c: PersonalConnection) {
+  void props.actions.ask({
+    title: '断开连接',
+    target: c.alias,
+    description:
+      '清除本应用中的该连接与凭据，停止相关任务。外部账号和 CurioTree 登录均保留。已发出的请求仍可能计费。历史节点不会改用其他连接。',
+    submit: () => props.client.disconnect(c),
+  });
+}
+function allow(c: PersonalConnection) {
+  void props.actions.ask({
+    title: '允许本人远程使用',
+    target: c.alias,
+    danger: false,
+    description:
+      '本人在其他设备登录后也能使用这条连接及其额度，可能产生费用。不会授权其他 CurioTree 账号。',
+    submit: () => props.client.allowRemote(c),
+  });
+}
+function toggle(c: PersonalConnection) {
+  void props.actions.ask({
+    title: c.enabled ? '停用连接' : '启用连接',
+    target: c.alias,
+    danger: c.enabled,
+    recent: !openCode,
+    description: c.enabled
+      ? '将停止此连接的相关任务，保留凭据与历史。已发出的请求仍可能计费。'
+      : '仅供本人使用。' + destination(c),
+    submit: () => props.client.update(c, { enabled: !c.enabled }),
+  });
+}
+function check() {
+  void props.actions.ask({
+    title: '检查个人连接',
+    target: '仅检查本人的连接与模型目录',
+    description: '将联系服务商检查连接。目录可见不代表账号或额度可用，不会发送项目内容。',
+    danger: false,
+    recent: false,
+    submit: () => props.client.check(),
+  });
+}
+</script>
+
+<template>
+  <div ref="root" class="min-w-0 space-y-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <h4 class="mr-auto font-semibold">我的连接</h4>
+      <Button
+        v-if="mayCheck"
+        size="sm"
+        variant="ghost"
+        :disabled="unavailable || !!editor"
+        @click="check"
+      >
+        <RefreshCw :size="14" />检查个人连接
+      </Button>
+      <Button
+        v-if="mayAdd"
+        variant="outline"
+        size="sm"
+        :disabled="unavailable || !!editor"
+        @click="edit({ mode: 'auth' })"
+      >
+        <Plus :size="14" />添加连接
+      </Button>
+    </div>
+    <p v-if="!page.connections.length" class="meta">暂时没有个人连接。</p>
+    <p v-if="permitted && !page.login_supported && !page.key_supported" class="meta">
+      当前环境没有通过隔离验证的授权方式。
+    </p>
+    <p
+      v-if="
+        permitted && harness === 'dsh' && auth.view?.entry === 'public' && !page.login_supported
+      "
+      class="meta"
+    >
+      DeepSeek 订阅登录请在本机完成。登录后可按本人连接的授权范围跨设备使用。
+    </p>
+    <SubscriptionLogin
+      v-if="permitted"
+      ref="subscription"
+      :client="client"
+      @changed="actions.reload()"
+    />
+    <ConnectionEditor
+      v-if="editor && permitted"
+      v-bind="editor"
+      :actions="actions"
+      :page="page"
+      :endpoints="endpoints"
+      :client="client"
+      :started="started"
+      @close="editor = undefined"
+    />
+    <article v-for="c in page.connections" :key="c.id" class="record flex-wrap">
+      <div class="basis-56 [overflow-wrap:anywhere]">
+        <p class="font-medium">{{ c.alias }} · {{ labels[c.method] ?? '个人授权' }}</p>
+        <p v-if="c.masked_identity" class="meta">{{ c.masked_identity }}</p>
+        <p class="meta">
+          <span v-if="!c.enabled">已停用 · </span>
+          {{
+            c.needs_reauth
+              ? '需重新授权'
+              : c.pending_approval
+                ? '等待管理员批准端点'
+                : c.error === 'HARNESS_UNAVAILABLE'
+                  ? '当前版本尚未验证此连接方式，可替换或断开'
+                  : c.error
+                    ? '连接异常，请重新检查'
+                    : c.verified
+                      ? '已验证'
+                      : '尚未验证'
+          }}
+          · {{ c.remote_allowed ? '本人跨设备使用' : '仅限本人在本机使用' }}
+        </p>
+        <p class="meta">{{ destination(c) }}</p>
+        <p v-if="c.balance" class="meta">
+          余额 {{ c.balance.amount }} {{ c.balance.currency }} ·
+          {{ formatDateTime(c.balance.checked_at) }}
+        </p>
+        <p v-else-if="harness === 'dsh' && c.kind !== 'custom'" class="meta">暂无可核实的余额。</p>
+      </div>
+      <fieldset class="controls min-w-0" :disabled="unavailable || !!editor">
+        <template v-if="permitted">
+          <Button
+            v-if="!codex && (c.enabled || canExecute(c, auth.view?.entry))"
+            size="sm"
+            variant="outline"
+            @click="toggle(c)"
+          >
+            {{ c.enabled ? '停用连接' : '启用连接' }}
+          </Button>
+          <Button
+            v-if="!c.remote_allowed && !c.needs_reauth && !c.pending_approval"
+            size="sm"
+            variant="outline"
+            @click="allow(c)"
+            >允许本人远程使用</Button
+          >
+          <Button
+            v-if="!codex && !openCode"
+            size="sm"
+            variant="ghost"
+            @click="edit({ mode: 'rename', item: c })"
+            >改名</Button
+          >
+          <Button
+            v-if="
+              harness === 'dsh' && c.kind === 'custom' && !c.needs_reauth && !c.pending_approval
+            "
+            size="sm"
+            variant="ghost"
+            @click="edit({ mode: 'models', item: c })"
+            >编辑模型</Button
+          >
+          <Button
+            v-if="choices(harness, page, c).length"
+            size="sm"
+            variant="ghost"
+            @click="edit({ mode: 'auth', item: c })"
+            >{{ canRenew(c) ? '重新授权' : '替换连接' }}</Button
+          >
+        </template>
+        <Button size="sm" variant="destructiveOutline" @click="disconnect(c)">断开连接</Button>
+      </fieldset>
+    </article>
+  </div>
+</template>

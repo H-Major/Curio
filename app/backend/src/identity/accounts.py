@@ -8,7 +8,6 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from starlette.types import Scope
 
-from contracts import ApiErrorPayload
 from db import Fault, require, uid
 
 from . import contracts as dto
@@ -26,11 +25,6 @@ from .core import (
     idle,
 )
 from .security import digest, new_password, normalize_email, token
-
-SESSION_ERRORS: dict[int | str, dict[str, Any]] = {
-    status: {"model": ApiErrorPayload}
-    for status in (401, 403, 404, 409, 413, 415, 422, 428, 429, 503)
-}
 
 
 async def enroll(
@@ -327,8 +321,7 @@ async def reset(auth: Identity, scope: Scope, body: dto.Recovery):
     auth.on_revoke(Revocation("recovery", user_id=row["id"], cancel_work=True))
 
 
-def routes(auth: Identity) -> APIRouter:
-    router = APIRouter(prefix="/api/v1/auth", responses=SESSION_ERRORS)
+def register(router: APIRouter, auth: Identity) -> None:
 
     @router.get(
         "/session", response_model=dto.SessionView, response_model_exclude_none=True
@@ -464,5 +457,3 @@ def routes(auth: Identity) -> APIRouter:
             audit(db, req.scope, now, "logout.all")
         auth.on_revoke(Revocation("logout-all", user_id=who.user_id, cancel_work=True))
         clear_device(response)
-
-    return router

@@ -1,6 +1,7 @@
 """Administrative policy commands. No runtime sandbox probe is used for admission."""
 
 import asyncio
+import errno
 import ipaddress
 import re
 import socket
@@ -13,7 +14,6 @@ from db import Fault, require, uid
 from public_domains import PublicDomains, UpdatePublicDomains
 
 from . import contracts as dto
-from .accounts import SESSION_ERRORS
 from .admin import Match
 from .common import Revocation, audit, policy, revision
 from .core import Identity, domain_digest
@@ -74,6 +74,19 @@ def public_address(value: str) -> bool:
     )
 
 
+def foreign_address(value: str) -> bool:
+    """Reject public addresses assigned to this host as well as non-public IPs."""
+    if not public_address(value):
+        return False
+    family = socket.AF_INET6 if ":" in value else socket.AF_INET
+    with socket.socket(family, socket.SOCK_DGRAM) as check:
+        try:
+            check.bind((value, 0))
+        except OSError as exc:
+            return exc.errno == errno.EADDRNOTAVAIL
+    return False
+
+
 async def resolve_public(host: str, port: int) -> list[str]:
     try:
         async with asyncio.timeout(5):
@@ -82,7 +95,7 @@ async def resolve_public(host: str, port: int) -> list[str]:
             )
         addresses = list(dict.fromkeys(str(item[4][0]) for item in answers))
         require(
-            addresses and all(public_address(value) for value in addresses),
+            addresses and all(foreign_address(value) for value in addresses),
             "VALIDATION_ERROR",
             422,
         )
@@ -155,8 +168,7 @@ def close_ordinary(db, now: float):
     db.execute("UPDATE system_policy SET access_epoch=access_epoch+1 WHERE id=1")
 
 
-def routes(auth: Identity) -> APIRouter:
-    router = APIRouter(prefix="/api/v1", responses=SESSION_ERRORS)
+def register(router: APIRouter, auth: Identity) -> None:
 
     @router.get("/admin/policy", response_model=dto.Policy)
     async def read_policy():
@@ -203,6 +215,14 @@ def routes(auth: Identity) -> APIRouter:
     async def harness(
         req: Request, harness_id: str, body: dto.Activation, match: Match = None
     ):
+        ready = None
+        if body.enabled and harness_id != "fake" and auth.prepare_enable:
+            check_version(auth, match)
+            if auth.db.execute(
+                "SELECT 1 FROM harness_policy WHERE harness_id=? AND enabled=0",
+                (harness_id,),
+            ).fetchone():
+                ready = await auth.prepare_enable(harness_id)
         async with auth.write(req.scope) as (db, now):
             row = check_version(auth, match)
             current = db.execute(
@@ -214,11 +234,14 @@ def routes(auth: Identity) -> APIRouter:
                 raise Fault("NOT_FOUND", 404)
             if bool(current["enabled"]) == body.enabled:
                 return snapshot(auth)
-            require(
-                not body.enabled or auth.can_enable(harness_id),
-                "SERVICE_UNAVAILABLE",
-                503,
-            )
+            if body.enabled:
+                require(
+                    auth.can_enable("fake")
+                    if harness_id == "fake"
+                    else ready is not None and ready(),
+                    "SERVICE_UNAVAILABLE",
+                    503,
+                )
             db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
             db.execute(
                 "UPDATE harness_policy SET enabled=?,revision=? WHERE harness_id=?",
@@ -326,6 +349,9 @@ def routes(auth: Identity) -> APIRouter:
         identifier = uid()
         async with auth.write(req.scope) as (db, now):
             row = check_version(auth, match)
+            require(
+                urlsplit(base).hostname not in auth.domains, "VALIDATION_ERROR", 422
+            )
             # Reapproval uses a new ID. A retired connection cannot silently revive.
             existing = db.execute(
                 "SELECT enabled FROM allowed_endpoints WHERE harness_id=? AND base_url=?",
@@ -354,5 +380,3 @@ def routes(auth: Identity) -> APIRouter:
             audit(db, req.scope, now, "endpoint.revoke", target=id)
         auth.on_revoke(Revocation("endpoint", endpoint_id=id, cancel_work=True))
         return endpoints(auth)
-
-    return router

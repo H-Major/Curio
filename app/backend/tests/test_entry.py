@@ -228,6 +228,9 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
 
     exported = http_schema(Settings(data=tmp_path))
     paths = exported["paths"]
+    error = exported["components"]["schemas"]["ApiErrorPayload"]
+    assert set(error["required"]) == {"code", "message", "retryable"}
+    assert error["additionalProperties"] is False
     for (verb, path), rule in (SYSTEM | WORKSPACE).items():
         if verb == "WS":
             continue
@@ -237,6 +240,15 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
         operation = paths[path][verb.lower()]
         assert operation["x-curiotree-audience"] == rule.audience.value
         assert operation["x-curiotree-reauth"] == rule.recent
+        if rule.audience != Audience.READY:
+            statuses = {401, 403, 404, 409, 413, 415, 422, 428, 429, 503}
+            if (verb, path) in WORKSPACE:
+                statuses.update({410, 507})
+            for status in statuses:
+                content = operation["responses"][str(status)]["content"]
+                assert content["application/json"]["schema"] == {
+                    "$ref": "#/components/schemas/ApiErrorPayload"
+                }
         required = {
             p["name"].lower()
             for p in operation["parameters"]

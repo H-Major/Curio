@@ -10,6 +10,8 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+import account_programs
+from contracts import error_responses
 from db import ROOT, Fault, Settings
 from entry import Boundary, Distribution, failure
 from identity import accounts, admin, policy
@@ -44,6 +46,8 @@ def build(
         maintenance = None
         try:
             await asyncio.to_thread(auth.start)
+            await gateway.programs.start()
+            gateway.driver.start()
             await workspaces.start()
             if auth.unclaimed:
                 auth.issue_setup(display_setup)
@@ -57,9 +61,15 @@ def build(
                 maintenance.cancel()
                 await asyncio.gather(maintenance, return_exceptions=True)
             try:
-                await workspaces.close()
+                try:
+                    await gateway.connections.close()
+                finally:
+                    await workspaces.close()
             finally:
-                await asyncio.to_thread(auth.close)
+                try:
+                    await gateway.programs.close()
+                finally:
+                    await asyncio.to_thread(auth.close)
             app.state.dist = None
 
     app = FastAPI(
@@ -88,7 +98,17 @@ def build(
     async def ready():
         return Response(status_code=204 if app.state.ready else 503)
 
-    app.include_router(accounts.routes(auth))
-    app.include_router(admin.routes(auth))
-    app.include_router(policy.routes(auth))
+    # Register directly, as for workspaces. Nested routers otherwise rebuild
+    # every request and error validator when enumerating the permission table.
+    router = app.router
+    prefix, responses = router.prefix, router.responses
+    router.responses = error_responses()
+    router.prefix = "/api/v1/auth"
+    accounts.register(router, auth)
+    router.prefix = "/api/v1/admin"
+    admin.register(router, auth)
+    router.prefix = "/api/v1"
+    policy.register(router, auth)
+    account_programs.register(router, gateway.programs)
+    router.prefix, router.responses = prefix, responses
     return app

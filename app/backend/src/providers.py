@@ -80,11 +80,15 @@ def capabilities(
 class AgentProvider(ABC):
     harness_id: str
     unavailable_code = "CODEX_UNREACHABLE"
+    rebuild_on_session_error = True
 
     def __init__(self):
         self.caps = capabilities({}, None, None, "unknown", "disconnected")
         self.on_quota = lambda pool, h, w: None
         self.windows = {}
+
+    def model_window(self, model):
+        return self.windows.get(model)
 
     def validate(self, m, e):
         require(

@@ -18,8 +18,17 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def channels(monkeypatch):
+    from native_loopback import install
+
+    from dsh_cli import runtime
+
+    yield from install(monkeypatch, runtime)
+
+
 @pytest.fixture
-def gateway():
+def gateway(channels):
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -147,6 +156,7 @@ def gateway():
                 self.wfile.write(b"data: [DONE]\n\n")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    channels(server)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

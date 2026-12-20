@@ -1,6 +1,5 @@
 """Read-only release directories, independently verifiable after a catalog changes."""
 
-import asyncio
 import os
 import shutil
 from contextlib import suppress
@@ -8,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from codex_programs.paths import CLI, TRIPLE
-from db import Fault, require
+from db import Fault, file_io, require
 from opencode.installer import EXE
 from private_files import is_link
 
@@ -114,9 +113,7 @@ async def verify_files(root: Path, catalog: Catalog, files: dict[md.Component, F
             "VERSION_REVOKED",
             503,
         )
-        known = await asyncio.to_thread(
-            identify, root, catalog, component, file.directory
-        )
+        known = await file_io(identify, root, catalog, component, file.directory)
         require(known == file, "INSTALL_INTEGRITY", 503)
 
 

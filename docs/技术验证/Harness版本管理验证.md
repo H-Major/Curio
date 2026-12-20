@@ -2,7 +2,33 @@
 
 2026-12-17 · [AC-20b、HV-01～10](../产品设计/Harness版本管理PRD.md#7-验收场景) · [实施记录](../docs-for-agents/开发日志/2026-12-17-21-Harness版本管理实施.md) · [维护者操作](../../scripts/harness/README.md)
 
-## 当前结论
+## 多用户版增量验证
+
+[管理接口](../../app/backend/src/account_programs/README.md)的回归入口为[后端管理测试](../../app/backend/tests/test_account_programs.py)、[本机只读程序联调](../../app/backend/tests/check_host_programs.py)和[前端面板](../../app/frontend/tests/components/accountPrograms.test.ts)。WSL2 与独立 Linux x86_64 来宾已用隔离目录和三个实际签名发行包完成[归档分段、安装、启动、资格复验、重启和卸载](../docs-for-agents/开发日志/2026-12-20-30-程序与组件管理.md#独立-linux-内核复验)。升级、回退及撤销组合使用测试签名和隔离目录。各平台的发布资格仍按 [MU-07](多用户管理与身份认证系统验证方案.md)判定。
+
+[真实双版本升级和回退](../docs-for-agents/开发日志/2026-12-20-30-程序与组件管理.md#真实双版本升级和回退)另用已核准的两版真实程序、重封装归档和临时测试签名，走完整安装、更新、回退、卸载和逐步重启。每步核验程序组合及个人凭据，正式签名根必须拒绝临时清单。首次安装的官方包验证仍需单独通过。运行命令见[验收脚本](../../app/backend/tests/check_qualified_upgrade.py)与上述记录。
+
+回退与清理在临时 HOME 执行 `uv run --frozen pytest -q tests/test_account_programs.py -k 'rollback or mixed_pair or outstanding'`。检查不可用源不会生成回退项，回退前资格或签名证明失效时保留当前版。让主机 Codex 暂时不可达并通过已签名清单撤销托管 ACP，正反两种顺序解除关联和卸载，检查残项无执行权限且主机文件原样保留。将复核时间推进至第 300 秒以及 301 秒，验证切换拒绝且未发布文件被清理。
+
+在 Linux 或 WSL2 隔离测试目录执行 `uv run --frozen pytest -q tests/test_account_programs.py -k 'revalidation or program_replacement_at_open'`。覆盖目录增项、不安全写权限、符号或硬链接、同长度替换后恢复时间戳、内容改变但旧缓存仍返回原摘要。核对未授权内容无法提交运行。慢速平台可在独立临时 HOME 和已审查 npm 目录下用 `uv run --frozen env PYTHONPATH=src:tests python tests/check_dsh_inventory.py "$TEST_DSH"` 分别记录冷启动、复检、目录和原文件 SHA-256 耗时。该诊断不能代替登录、并发及运行隔离验收。
+
+WSL2 x86_64 已额外从固定官方源取得并验证内置签名的 Codex CLI 0.178.0 和 ACP 2.14.1、OpenCode 2.5.1、Antigravity CLI 1.6.0。在临时实例验证安装、断网运行、重启、卸载，分别执行[隔离 Codex](../../app/backend/tests/check_isolated_codex.py)、[隔离 OpenCode](../../app/backend/tests/check_isolated_opencode.py)和[隔离 Antigravity](../../app/backend/tests/test_isolated_antigravity.py)全部真实程序用例。Antigravity 仅开放经验证的 Gemini Key，未批准 Google 订阅执行。另通过本机管理员准备受审 Node 后再以远程身份安装的正例，以及缺依赖、替换副本后拒绝的反例。所有运行均使用合成上游。
+
+在 `app/backend` 使用独立临时 HOME、显式只读程序绝对路径、独立实例和可用的用户服务管理器执行。先运行 `uv run --frozen env PYTHONPATH=src:tests python tests/check_host_programs.py --help` 查看受支持入口。dsh 实际联调使用 `uv run --frozen env PYTHONPATH=src:tests python tests/check_isolated_dsh.py "$TEST_DSH"`，其中 TEST_DSH 为事先审核的 npm 入口。脚本只在临时数据根创建账号，不会修改主机程序。官方和自定义响应由测试替身提供，不证明真实供应商服务可用。
+
+[dsh 调用边界](../../app/backend/src/isolation/dsh/dispatch.py)的[单元测试](../../app/backend/tests/test_isolated_dsh.py)与[真实程序用例](../../app/backend/tests/check_isolated_dsh.py)共同验收。首条用户文本必须对应本轮授权提示，后续只可追加经过本次 ACP 批准并完成的工具结果，核对调用标识、名称、参数与上一轮历史。模型与搜索共同限制为每次调用最多 64 个不同的计费请求，转发前即占用，中断不退还。验证合成上游在接收一次请求后断开，不能发生二次计费。实际运行需同时覆盖官方协议、OpenAI Chat 和 Anthropic Messages 自定义端点的附件读取，以及官方读取与搜索组合。
+
+大型程序选择与之后的个人连接是不同的敏感动作。测试设备使用本人合成密码再次复核，必须仍在有效会话内，并严格保留过期拒绝与回滚验证。首次选择跨越五分钟且最终复核失败时，不发布候选，也不得以放宽时限使其通过。
+
+双用户联调在同一条件下执行 `uv run --frozen env CURIOTREE_TEST_DSH="$TEST_DSH" pytest -q -s tests/check_account_dsh.py`。两名普通用户创建同名连接和树，等待两份真实 ACP 请求同时抵达合成上游，检查各自的凭据、提示、回答与导出，验证断开连接能终止在途任务，另一账号仍可继续。
+
+[实际托管包验证](../../app/backend/tests/check_managed_programs.py)使用独立临时 HOME 及本机审核过的 Node。运行 `uv run --frozen env PYTHONPATH=src:tests python tests/check_managed_programs.py --official-download --harness codex`，按需替换为 opencode、antigravity。该脚本将访问固定官方包源，按内置签名清单选择，执行安装、断网检测、重启校验和卸载。检查已批准组合时为此脚本或只读程序联调添加 `--require-approved`。不能按版本号、其它平台结果或同品牌程序推定[隔离资格](../../app/backend/src/account_programs/README.md#隔离资格与升级)。
+
+[离线复测](../../app/backend/tests/check_managed_offline.py)使用隔离的空实例和只读归档盘。在 Linux 或 WSL2 准备独立临时 HOME、有效的用户会话运行目录、经批准的 Node 以及系统隔离组件。仅将已验证的完整发行归档从临时测试实例的各个 `programs/<h>/cache/` 取出，按原名 `<内容摘要>.part` 平铺到只读目录，Codex 还需要 ACP 归档。禁止复制系统库、个人文件或已解压程序充当下载结果。执行 `uv run --frozen env PYTHONPATH=src:tests python -u tests/check_managed_offline.py --archive-dir "$ARCHIVES" --harness codex`，分别替换为 opencode 和 antigravity。夹具只替换测试进程内的 HTTP 传输，拒绝不匹配的官方地址、敏感头、重复或遗漏的字节范围。生产代码仍须验证签名清单、长度、归档摘要、解压结果、隔离探测与重启资格。三项均需出现 `ready`、`restart and removal passed`、`all official archive ranges verified`。离线结果不证明当时公网可达。
+
+旧适配器回归在断网的上层命名空间中运行，Linux 子进程维持独立网络命名空间。[测试通道](../../app/backend/tests/native_loopback.py)只转接夹具创建的合成上游和 OpenCode 私有管理接口。生产启动器不导入此模块。
+
+## 原单用户版验证结论
 
 **已完成代码与本机验证，远端发布和其他原生平台仍待验证。** 使用 WSL2 x86_64、Python 3.12、Node.js 22、临时数据目录和 Chromium。模型请求使用回环服务或模拟执行方。未登录个人账号、消耗付费额度或更改全局程序。请分开看三个结果。
 

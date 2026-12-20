@@ -225,19 +225,38 @@ for harness in ("codex", "opencode", "antigravity", "dsh"):
             f"POST {prefix}/models/verify",
         )
 
-# While the private workspace undergoes migration its two historical host
-# handlers are exercised only by the pre-account regression fixture. The
-# network dispatcher registers these paths exclusively with the system router.
+# The compatibility fixture checks the complete single-user inventory. Program
+# management in the account service never needs to open the administrator's DB.
 INTERNAL = WORKSPACE.copy()
+for _key, _permission in INTERNAL.items():
+    if _permission.audience in (Audience.HOST, Audience.ADMIN):
+        SYSTEM[_key] = WORKSPACE.pop(_key)
+declare(SYSTEM, Permission(Audience.HOST), "GET /admin/harnesses/{harness_id}/program")
+declare(
+    SYSTEM,
+    Permission(Audience.HOST, recent=True),
+    "POST /admin/harnesses/{harness_id}/program/check",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.ADMIN, recent=True),
+    *(
+        f"POST /connection/{h}/uninstall"
+        for h in ("codex", "opencode", "antigravity", "dsh")
+    ),
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER, recent=True),
+    "POST /connection/codex/connections",
+    "POST /connection/{harness_id}/connections/{id}/allow-remote",
+)
 declare(
     WORKSPACE,
     Permission(Audience.OWNER),
     "GET /connection/fake",
     "PATCH /connection/{harness_id}/activation",
 )
-for verb in ("GET", "PUT"):
-    _domain_key = verb, "/api/v1/settings/public-domains"
-    SYSTEM[_domain_key] = WORKSPACE.pop(_domain_key)
 declare(
     SYSTEM,
     Permission(Audience.SHELL),
