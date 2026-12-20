@@ -39,7 +39,7 @@ it('LAT-01 derives all deadlines from a single start, and cancels on replacement
 });
 
 it('LAT-02 shows only the intended target and ignores an out of order failure', async () => {
-  const { mock, app, router } = await workspace.open('/');
+  const { mock, app, router } = await workspace.open();
   const wait = deferred<TreeDetail>();
   const getTree = vi.spyOn(mock.api, 'getTree').mockReturnValueOnce(wait.promise);
   const directory = vi.spyOn(mock.api, 'listProjects');

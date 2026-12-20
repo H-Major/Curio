@@ -24,6 +24,7 @@ import {
   mapServerUploadToClient,
 } from '@/lib/attachmentHelpers';
 import { projectBranchPreview } from '@/lib/branchPreview';
+import { pushToast } from '@/lib/toast';
 import { generateUuid } from '@/lib/utils';
 import type {
   AnchorInput,
@@ -1176,6 +1177,33 @@ export const useBranchStore = defineStore('branch', () => {
       canChooseHarness(id) &&
       !submittingByBranch.value[id] &&
       !historicalViewByBranch.value[id]?.is_historical,
+    {
+      async prepare(id, choice) {
+        const matches = () => {
+          const current = combo(id);
+          return (
+            current.harnessId === choice.harnessId &&
+            current.model === choice.model &&
+            current.effort === choice.effort
+          );
+        };
+        if (matches()) return;
+        if (choice.model) await saveCombo(id, choice.model, choice.effort, choice.harnessId);
+        if (!matches()) throw new Error('模型选择有变化，请重新核对。');
+      },
+      complete(id, action) {
+        setQuestionVerbosity(id, action.verbosity);
+        if (action.files) {
+          const { rejected } = enqueueQuestionFiles(id, action.files);
+          if (rejected.length) pushToast(rejected[0].message, { variant: 'warning' });
+          return;
+        }
+        void submitQuestion(id).catch((err) => {
+          if (actions.commands.value[id]?.stage !== 'uncertain' && currentBranchId.value === id)
+            pushToast(err instanceof Error ? err.message : '发送提问失败', { variant: 'danger' });
+        });
+      },
+    },
   );
   async function saveCombo(id: string, model: string, effort: string | null, harnessId?: string) {
     const branch = branchesById.value[id];

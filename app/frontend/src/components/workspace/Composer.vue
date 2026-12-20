@@ -44,6 +44,7 @@ import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import { needsModelRecovery } from '@/stores/branch';
 import type { ChildSession } from '@/composables/useChildDrafts';
+import type { HomeDraft } from '@/composables/useSessionOpening';
 import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
 import type { Attachment } from '@/types/api';
 import ApprovalCard from './ApprovalCard.vue';
@@ -52,12 +53,15 @@ import VerbosityPicker from './VerbosityPicker.vue';
 
 const props = withDefaults(
   defineProps<{
-    branchId: string;
+    branchId?: string;
+    homeProjectId?: string;
     child?: ChildSession;
     compact?: boolean;
     paneRole?: 'primary' | 'parent';
   }>(),
   {
+    branchId: '',
+    homeProjectId: undefined,
     child: undefined,
     compact: false,
     paneRole: 'primary',
@@ -73,6 +77,13 @@ const emit = defineEmits<{
 const settingsStore = useSettingsStore();
 const branchStore = useBranchStore();
 const runStore = useRunStore();
+const home = computed<HomeDraft | undefined>(() =>
+  props.homeProjectId ? (branchStore.homeDrafts[props.homeProjectId] ?? { text: '' }) : undefined,
+);
+function updateHome(patch: Partial<HomeDraft>) {
+  if (props.homeProjectId && home.value)
+    branchStore.homeDrafts[props.homeProjectId] = { ...home.value, ...patch };
+}
 
 const submission = computed(() =>
   props.child ? undefined : branchStore.submittingByBranch[props.branchId],
@@ -128,23 +139,31 @@ const frozen = computed(
       !!props.child.requestId),
 );
 const verbosity = computed({
-  get: () => props.child?.responseVerbosity ?? branchStore.getQuestionVerbosity(props.branchId),
-  set: (v) =>
-    props.child
-      ? branchStore.setChildVerbosity(v)
-      : branchStore.setQuestionVerbosity(props.branchId, v),
+  get: () =>
+    home.value
+      ? (home.value.verbosity ?? settingsStore.globalSettings.response_verbosity)
+      : (props.child?.responseVerbosity ?? branchStore.getQuestionVerbosity(props.branchId)),
+  set: (v) => {
+    if (home.value) updateHome({ verbosity: v });
+    else if (props.child) branchStore.setChildVerbosity(v);
+    else branchStore.setQuestionVerbosity(props.branchId, v);
+  },
 });
 
 const draft = computed({
   get: () =>
-    isSubmitting.value ? '' : (props.child?.question ?? branchStore.getDraft(props.branchId)),
-  set: (val: string) =>
-    props.child
-      ? branchStore.updateChild({ question: val })
-      : branchStore.setDraft(props.branchId, val),
+    isSubmitting.value
+      ? ''
+      : (home.value?.text ?? props.child?.question ?? branchStore.getDraft(props.branchId)),
+  set: (val: string) => {
+    if (home.value) updateHome({ text: val });
+    else if (props.child) branchStore.updateChild({ question: val });
+    else branchStore.setDraft(props.branchId, val);
+  },
 });
 
 const currentMaterialsResp = computed(() => {
+  if (home.value) return null;
   if (!props.child) return branchStore.getCachedMaterials(props.branchId);
   return (
     branchStore.getCachedMaterials(props.branchId, branchStore.childMaterialsQuery) ??
@@ -176,12 +195,19 @@ const branchError = computed(() =>
 
 // A connection can be used before setting a global default. Commit only a complete choice.
 const choosingHarness = ref<string>();
+const original = computed(() => {
+  if (!home.value) return props.child ?? branchStore.combo(props.branchId);
+  const harnessId = settingsStore.newSessionHarnessId;
+  return home.value.choice ?? { harnessId, ...settingsStore.defaultsFor(harnessId) };
+});
 const saved = computed(() =>
   choosingHarness.value
     ? { harnessId: choosingHarness.value, model: null, effort: null }
-    : (props.child ?? branchStore.combo(props.branchId)),
+    : original.value,
 );
-const firstQuestion = computed(() => !!props.child || branchStore.canChooseHarness(props.branchId));
+const firstQuestion = computed(
+  () => !!home.value || !!props.child || branchStore.canChooseHarness(props.branchId),
+);
 const openConnection = inject(openConnectionKey, null);
 const local = localClient();
 const showSetup = computed(
@@ -202,7 +228,7 @@ const repairTarget = computed(() => {
     : null;
 });
 watch(
-  () => firstQuestion.value && props.branchId,
+  () => firstQuestion.value && (props.homeProjectId || props.branchId),
   (id) => {
     if (id && !branchStore.activeSession && window.matchMedia?.('(pointer: fine)').matches) {
       void nextTick(() => textareaRef.value?.focus());
@@ -266,10 +292,7 @@ const mismatch = computed(
 );
 async function selectHarness(id: string) {
   if (id === saved.value.harnessId || saving.value || isSubmitting.value) return;
-  if (
-    choosingHarness.value &&
-    id === (props.child ?? branchStore.combo(props.branchId)).harnessId
-  ) {
+  if (choosingHarness.value && id === original.value.harnessId) {
     choosingHarness.value = undefined;
     pendingModel.value = null;
     return;
@@ -299,7 +322,8 @@ async function selectHarness(id: string) {
   const branchId = props.branchId;
   saving.value = true;
   try {
-    if (props.child) branchStore.setChildHarness(id);
+    if (home.value) updateHome({ choice: { harnessId: id, model, effort } });
+    else if (props.child) branchStore.setChildHarness(id);
     else await branchStore.saveCombo(branchId, model, effort, id);
     if (branchId === props.branchId) {
       choosingHarness.value = undefined;
@@ -322,15 +346,11 @@ async function selectCombo(model: string | null, effort: string | null) {
   }
   saving.value = true;
   try {
-    if (props.child)
-      branchStore.updateChild({ model, effort: cap.supports_effort ? effort : null });
+    const selection = { model, effort: cap.supports_effort ? effort : null };
+    if (home.value) updateHome({ choice: { harnessId: saved.value.harnessId, ...selection } });
+    else if (props.child) branchStore.updateChild(selection);
     else
-      await branchStore.saveCombo(
-        props.branchId,
-        model,
-        cap.supports_effort ? effort : null,
-        choosingHarness.value,
-      );
+      await branchStore.saveCombo(props.branchId, model, selection.effort, choosingHarness.value);
     choosingHarness.value = undefined;
     pendingModel.value = null;
     if (needsConfirmation.value)
@@ -354,7 +374,11 @@ const access = computed(() =>
 );
 const filesEnabled = computed(() => access.value.enabled);
 const filesLocked = computed(() =>
-  props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId),
+  home.value
+    ? offline.value
+    : props.child
+      ? frozen.value
+      : branchStore.questionFilesLocked(props.branchId),
 );
 const acceptAttr = computed(() => buildAcceptAttribute(access.value.extensions));
 
@@ -377,7 +401,8 @@ const needsDraftRetry = computed(() => {
   );
 });
 const quotaBranch = computed(() =>
-  props.child && props.child.harnessId !== branchStore.combo(props.branchId).harnessId
+  home.value ||
+  (props.child && props.child.harnessId !== branchStore.combo(props.branchId).harnessId)
     ? null
     : props.branchId,
 );
@@ -519,11 +544,22 @@ const shortcutHint = computed(() =>
     : 'Ctrl/Cmd+Enter 发送 · Enter 换行',
 );
 
+function openFromHome(files?: readonly File[]) {
+  if (!props.homeProjectId || branchStore.activeSession) return;
+  const { harnessId, model, effort } = saved.value;
+  void branchStore.beginSession(props.homeProjectId, harnessId, false, {
+    choice: { harnessId, model, effort },
+    verbosity: verbosity.value,
+    files,
+  });
+}
+
 function handleIncomingFiles(files: readonly File[]) {
   if (filesLocked.value || !filesEnabled.value) {
     pushToast('暂时无法添加资料，请检查模型或等待提交完成。', { variant: 'warning' });
     return;
   }
+  if (home.value) return openFromHome(files);
   focusInput();
   const { rejected } = props.child
     ? branchStore.enqueueChildFiles(files)
@@ -624,6 +660,7 @@ async function handleSend() {
     }
     return;
   }
+  if (home.value) return openFromHome();
   const branchId = props.branchId;
   if (props.child) {
     await branchStore.submitChild();
@@ -729,7 +766,7 @@ defineExpose({
     aria-label="对话输入区"
     data-testid="composer-section"
     :data-expanded="String(isExpanded)"
-    :data-branch-id="branchId"
+    :data-branch-id="branchId || undefined"
     class="pointer-events-none relative shrink-0"
     :class="compact ? 'px-3.5 pb-2.5' : 'px-4 pb-3 sm:px-6'"
     @keydown.esc="handleEscape"
@@ -1169,7 +1206,7 @@ defineExpose({
 
                   <!-- 输入框旁「可用资料 N」按钮 -->
                   <button
-                    v-if="availableMaterialsCount > 0 || filesEnabled"
+                    v-if="!home && (availableMaterialsCount > 0 || filesEnabled)"
                     type="button"
                     data-testid="composer-materials-trigger"
                     class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
@@ -1213,7 +1250,10 @@ defineExpose({
                   :mode="isExpanded ? 'expanded' : 'collapsed'"
                   class="shrink-0"
                 />
-                <ContextRemainingBadge v-if="isExpanded" :branch-id="child ? null : branchId" />
+                <ContextRemainingBadge
+                  v-if="isExpanded && !home"
+                  :branch-id="child ? null : branchId"
+                />
                 <Button
                   v-if="stopId"
                   data-testid="composer-stop-button"

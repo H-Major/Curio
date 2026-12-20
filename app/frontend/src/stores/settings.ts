@@ -377,6 +377,12 @@ export const useSettingsStore = defineStore('settings', () => {
       );
     }),
   );
+  const newSessionHarnessId = computed(() => {
+    const last = globalSettings.value.last_root_harness_id;
+    return last && askableHarnessIds.value.includes(last)
+      ? last
+      : (askableHarnessIds.value[0] ?? activeHarnessId.value);
+  });
   function harness(id?: string | null) {
     if (!id || id === activeHarnessId.value) return capabilities.value;
     return capabilities.value?.harnesses?.find((h) => h.harness_id === id) ?? null;
@@ -872,6 +878,7 @@ export const useSettingsStore = defineStore('settings', () => {
     configuredHarnessIds,
     availableHarnessIds,
     askableHarnessIds,
+    newSessionHarnessId,
     refreshCapabilities,
     harness,
     defaultsFor,

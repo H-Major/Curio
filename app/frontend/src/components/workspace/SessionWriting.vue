@@ -151,7 +151,7 @@ defineExpose({ focus });
             ref="input"
             v-model="text"
             class="flex-1"
-            :readonly="item.state === 'appending' || !!item.append"
+            :readonly="!!item.action || item.state === 'appending' || !!item.append"
             @keydown="keydown"
             @compositionstart="item.composing = true"
             @compositionend="composed"

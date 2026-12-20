@@ -95,6 +95,7 @@ export function useWorkspace(closePanorama: () => void) {
     const seq = ++generation;
     running = seq;
     const route = router.currentRoute.value;
+    const home = route.name === 'home';
     const stale = () =>
       disposed ||
       seq !== generation ||
@@ -115,7 +116,8 @@ export function useWorkspace(closePanorama: () => void) {
       const cached = trees.treeDetailsById[tid];
       const invalidation = projects.invalidation;
       const summary = trees.summaries[tid];
-      const known = summary?.project_id ?? String(route.params.projectId ?? '');
+      const requestedProject = home ? oldPid : String(route.params.projectId ?? '');
+      const known = summary?.project_id ?? requestedProject;
       const prepared =
         directoryReady ||
         (checked?.path === route.fullPath && checked.invalidation === invalidation);
@@ -165,7 +167,7 @@ export function useWorkspace(closePanorama: () => void) {
       if (stale()) return;
       if (projects.archiveOpen) void projects.refreshArchive();
       const available = projects.projects.map((p) => p.id);
-      let pid = String(route.params.projectId ?? '');
+      let pid = requestedProject;
       let detail = tid ? trees.treeDetailsById[tid] : undefined;
       let hidden = false;
       if (tid) {
@@ -198,11 +200,12 @@ export function useWorkspace(closePanorama: () => void) {
           pushToast('项目已归档或删除，已返回可用项目', { variant: 'warning' });
         }
         const recent = projects.last();
-        pid = oldPid
-          ? adjacent(oldProjects, oldPid, available)
-          : recent && available.includes(recent)
-            ? recent
-            : available[0];
+        pid =
+          oldPid && !home
+            ? adjacent(oldProjects, oldPid, available)
+            : recent && available.includes(recent)
+              ? recent
+              : available[0];
       }
       const concurrent = pid === known ? await rowsRead : null;
       if (concurrent && 'error' in concurrent) throw concurrent.error;
@@ -262,7 +265,8 @@ export function useWorkspace(closePanorama: () => void) {
             .catch(() => {});
         }
       }
-      if (!detail && rows.length) {
+      // The home URL selects a project for the sidebar, never a conversation.
+      if (!home && !detail && rows.length) {
         const recent = projects.recent(pid);
         const next =
           hidden && pid === oldPid ? adjacent(oldTrees, tid, [...members]) : recent?.treeId;
@@ -318,7 +322,7 @@ export function useWorkspace(closePanorama: () => void) {
           );
         }
       } else {
-        if (route.params.projectId !== pid) {
+        if (!home && route.params.projectId !== pid) {
           const target = { name: 'project', params: { projectId: pid } };
           checked = { path: router.resolve(target).fullPath, invalidation };
           await navigation.replace(target);
@@ -326,7 +330,7 @@ export function useWorkspace(closePanorama: () => void) {
         }
         if (intent || oldPid !== pid) projects.remember(pid);
         branches.activateChild(null);
-        trees.activate(null);
+        if (!home || intent || oldPid !== pid) trees.activate(null);
         branches.currentBranchId = null;
         branches.setSecondaryBranch(null);
         branches.syncActiveSubscriptions();

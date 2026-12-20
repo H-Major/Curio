@@ -93,6 +93,7 @@ let settingsSession = 0;
 watch(settingsOpen, (open) => {
   settingsSession++;
   if (open) {
+    if (branches.activeSession?.action) branches.hideSession();
     settingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     mobileDrawerOpen.value = false;
     return;
@@ -172,13 +173,8 @@ function createTree(retryCheck = false) {
   const pid = projects.currentId;
   if (!pid || busy.value || !settings.isInitialized) return;
   mobileDrawerOpen.value = false;
-  const last = settings.globalSettings.last_root_harness_id;
-  const harness =
-    last && settings.askableHarnessIds.includes(last)
-      ? last
-      : (settings.askableHarnessIds[0] ?? settings.activeHarnessId);
   if (retryCheck && failure.value) retry();
-  void branches.beginSession(pid, harness, retryCheck);
+  void branches.beginSession(pid, settings.newSessionHarnessId, retryCheck);
   void nextTick(() => writing.value?.focus());
 }
 
@@ -189,7 +185,8 @@ watch(
   () => {
     const item = branches.activeSession;
     const to = router.currentRoute.value;
-    if (item && (to.params.branchId !== item.branch || to.query.draft)) branches.hideSession();
+    if (item && (!item.branch || to.params.branchId !== item.branch || to.query.draft))
+      branches.hideSession();
   },
 );
 watch(confirmed, (route) => {
@@ -211,6 +208,7 @@ watch(
   ([item, state, composing, route, inSettings, issue]) => {
     if (!item || inSettings || state !== 'opened' || !item.branch || !item.tree) return;
     if (issue) {
+      item.action = undefined;
       item.error = issue;
       item.state = 'failed';
     } else if (route?.params.branchId === item.branch && !route.query.draft && !blocked.value) {
@@ -227,6 +225,9 @@ watch(
 watch(
   () => projects.projects,
   (rows) => {
+    for (const pid of Object.keys(branches.homeDrafts)) {
+      if (!rows.some((row) => row.id === pid)) delete branches.homeDrafts[pid];
+    }
     for (const pid of Object.keys(branches.sessions)) {
       if (!rows.some((row) => row.id === pid)) branches.forgetSession(pid);
     }

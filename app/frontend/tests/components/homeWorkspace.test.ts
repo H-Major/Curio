@@ -1,0 +1,178 @@
+import { flushPromises } from '@vue/test-utils';
+import { expect, it, vi } from 'vitest';
+import { hasPendingWork } from '@/composables/useLauncherUpdates';
+import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
+import { openChild } from '../openChild';
+import { deferred, workspaceFixture } from '../workspaceFixture';
+
+const workspace = workspaceFixture();
+const home = '[data-testid="home-workspace"]';
+const input = '[data-testid="composer-section"] textarea';
+const send = '[data-testid="composer-send-button"]';
+
+it('PJ-03a keeps / unselected, preserves recent position and restores it only on project entry', async () => {
+  const projects = useProjectStore();
+  await projects.refresh();
+  const recent = { treeId: 'tree-recursion', branchId: 'b-tco' };
+  projects.remember('default', recent);
+  const read = vi.spyOn(workspace.mock.api, 'getTree');
+  const create = vi.spyOn(workspace.mock.api, 'catalog');
+  const { app, router } = await workspace.open('/');
+  expect(router.currentRoute.value.fullPath).toBe('/');
+  expect(app.get(home).text()).toContain('想聊点什么');
+  expect(app.find('#branch-row-b-root').exists()).toBe(true);
+  expect(app.find('[aria-current="page"]').exists()).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  expect(projects.recent('default')).toEqual(recent);
+
+  await router.push('/projects/default');
+  await flushPromises();
+  expect(router.currentRoute.value.fullPath).toBe('/trees/tree-recursion/branches/b-tco');
+  router.back();
+  await flushPromises();
+  expect(router.currentRoute.value.fullPath).toBe('/');
+  expect(useTreeStore().currentTreeId).toBeNull();
+  expect(useBranchStore().currentBranchId).toBeNull();
+  expect(app.find(home).exists()).toBe(true);
+  expect(projects.recent('default')).toEqual(recent);
+});
+
+it('PJ-03a remembers even an empty project without opening a draft or switching on refresh', async () => {
+  const projects = useProjectStore();
+  await projects.refresh();
+  const { target_id: id } = await projects.command({ kind: 'create_project', title: '空项目' });
+  projects.remember(id!);
+  projects.currentId = '';
+  const { app, router, mock } = await workspace.open('/');
+  expect(projects.currentId).toBe(id);
+  expect(useTreeStore().trees).toHaveLength(0);
+  const read = vi.spyOn(mock.api, 'listTrees');
+  await app.get(input).setValue('暂存');
+  projects.invalidate();
+  await vi.waitFor(() => expect(read).toHaveBeenCalled());
+  await flushPromises();
+  expect(projects.currentId).toBe(id);
+  expect(router.currentRoute.value.fullPath).toBe('/');
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('暂存');
+});
+
+it('PJ-03a never substitutes the last child draft for / and keeps its explicit link usable', async () => {
+  const branches = useBranchStore();
+  await useTreeStore().fetchTrees();
+  await branches.loadBranch('b-root');
+  const child = await openChild('b-root', {
+    kind: 'answer',
+    message_version_id: branches.branchesById['b-root'].turns[0].active_answer_version_id!,
+  });
+  branches.updateChild({ question: '仅属于此分支的草稿' });
+  await branches.flushChildDraftSync(child);
+  const position = { treeId: 'tree-recursion', branchId: 'b-root', draftId: child.draftId! };
+  const projects = useProjectStore();
+  projects.remember('default', position);
+  const { app, router } = await workspace.open('/');
+  expect(branches.childSession).toBeNull();
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('');
+  expect(projects.recent('default')).toEqual(position);
+  await router.push('/trees/tree-recursion/branches/b-root?draft=' + position.draftId);
+  await flushPromises();
+  expect(branches.childSession?.question).toBe('仅属于此分支的草稿');
+});
+
+it('PJ-03a keeps edits local and sends the first question with its options exactly once', async () => {
+  const { app, router, mock } = await workspace.open('/');
+  const create = vi.spyOn(mock.api, 'catalog');
+  const draft = vi.spyOn(mock.api, 'createBranchDraft');
+  const pref = vi.spyOn(mock.api, 'savePreference');
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  expect(hasPendingWork()).toBe(false);
+  await app.get(input).setValue('从首页发出');
+  await app.get('[data-testid="composer-toggle"]').trigger('click');
+  expect(app.find('[data-testid="harness-picker-trigger"]').exists()).toBe(true);
+  await app.get('[data-testid="model-picker-trigger"]').trigger('click');
+  await app.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
+  await app.get('[data-testid="effort-picker-trigger"]').trigger('click');
+  await app.get('[data-testid="effort-option-high"]').trigger('click');
+  await app.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+  await app.get('[data-testid="verbosity-option-concise"]').trigger('click');
+  expect(hasPendingWork()).toBe(true);
+  expect(create).not.toHaveBeenCalled();
+  expect(draft).not.toHaveBeenCalled();
+  expect(pref).not.toHaveBeenCalled();
+  expect(useBranchStore().questionDraftsByBranch).toEqual({});
+  await Promise.all([app.get(send).trigger('click'), app.get(send).trigger('click')]);
+  await flushPromises();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(router.currentRoute.value.name).toBe('branch');
+  expect(submit).toHaveBeenCalledTimes(1);
+  const [id, body] = submit.mock.calls[0];
+  expect(id).toBe(router.currentRoute.value.params.branchId);
+  expect(body).toMatchObject({
+    question: '从首页发出',
+    response_verbosity: 'concise',
+    model: 'gpt-5.4',
+    effort: 'high',
+  });
+  router.back();
+  await flushPromises();
+  expect(router.currentRoute.value.fullPath).toBe('/');
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('');
+});
+
+it('PJ-03a opens a draft for a pasted file without submitting the question', async () => {
+  const { app, router, mock } = await workspace.open('/');
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const file = new File(['mock image'], 'image.png', { type: 'image/png' });
+  await app.get(input).setValue('先看图');
+  await app.get(input).trigger('paste', { clipboardData: { files: [file] } });
+  await flushPromises();
+  expect(router.currentRoute.value.name).toBe('branch');
+  const id = String(router.currentRoute.value.params.branchId);
+  const slot = useBranchStore().getQuestionDraft(id);
+  await vi.waitFor(() => expect(slot.uploads[0]?.state).toBe('ready'));
+  expect(slot.question).toBe('先看图');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('PJ-03a preserves the original draft when reusing a blank session', async () => {
+  const { app, mock, router } = await workspace.open('/');
+  const { root_branch: root } = await useTreeStore().openSession(
+    useProjectStore().currentId,
+    mock.state.capabilities.harness_id,
+  );
+  const draft = await mock.api.createBranchDraft(root.id, { kind: 'question', anchor: null });
+  await mock.api.patchDraft(draft.draft_id, { question: '原稿' }, draft.draft_revision);
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const patch = vi.spyOn(mock.api, 'patchDraft');
+  await app.get(input).setValue('首页新问题');
+  await app.get(send).trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.params.branchId).toBe(root.id);
+  const comparing = app.get('[data-testid="pending-session"]');
+  expect(comparing.text()).toContain('原稿');
+  expect(comparing.get('textarea').element.value).toBe('首页新问题');
+  expect(submit).not.toHaveBeenCalled();
+  expect(patch).not.toHaveBeenCalled();
+});
+
+it('PJ-03a drops the send intent if the user leaves before the new session arrives', async () => {
+  const { app, router, mock } = await workspace.open('/');
+  const gate = deferred<void>();
+  const catalog = mock.api.catalog;
+  vi.spyOn(mock.api, 'catalog').mockImplementationOnce(async (...args) => {
+    await gate.promise;
+    return catalog(...args);
+  });
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  await app.get(input).setValue('稍后再发');
+  await app.get(send).trigger('click');
+  await app.get('#branch-row-b-root').trigger('click');
+  await flushPromises();
+  gate.resolve();
+  await flushPromises();
+  expect(router.currentRoute.value.params.branchId).toBe('b-root');
+  await app.get('[aria-label="新建对话树"]').trigger('click');
+  await flushPromises();
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('稍后再发');
+  expect(submit).not.toHaveBeenCalled();
+});

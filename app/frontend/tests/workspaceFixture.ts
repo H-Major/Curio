@@ -5,6 +5,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import App from '@/App.vue';
 import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
 import EmptyWorkspaceView from '@/components/views/EmptyWorkspaceView.vue';
+import HomeWorkspaceView from '@/components/views/HomeWorkspaceView.vue';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { useBranchStore, useProjectStore, useRunStore, useSettingsStore } from '@/stores';
@@ -52,7 +53,7 @@ export function workspaceFixture(branchSync = true) {
       const router = createRouter({
         history: createMemoryHistory(),
         routes: [
-          { name: 'home', path: '/', component: EmptyWorkspaceView },
+          { name: 'home', path: '/', component: HomeWorkspaceView },
           { name: 'project', path: '/projects/:projectId', component: EmptyWorkspaceView },
           {
             name: 'branch',

@@ -2,9 +2,28 @@ import { computed, ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { useProjectStore } from '@/stores/project';
 import { useTreeStore } from '@/stores/tree';
-import type { BranchDetail } from '@/types/api';
+import type { BranchDetail, ResponseVerbosity } from '@/types/api';
+import { pushToast } from '@/lib/toast';
 import type { QuestionDraftSlot } from '@/lib/attachmentHelpers';
 import type { useQuestionDraftSync } from './useQuestionDraftSync';
+
+interface HomeChoice {
+  harnessId: string;
+  model: string | null;
+  effort: string | null;
+}
+
+export interface HomeDraft {
+  text: string;
+  choice?: HomeChoice;
+  verbosity?: ResponseVerbosity;
+}
+
+interface HomeAction {
+  choice: HomeChoice;
+  verbosity: ResponseVerbosity;
+  files?: readonly File[];
+}
 
 export interface OpeningSession {
   library: string;
@@ -16,6 +35,7 @@ export interface OpeningSession {
   text: string;
   selection?: [number, number];
   composing: boolean;
+  action?: HomeAction;
   error?: string;
   append?: { id: string; revision: number; question: string };
 }
@@ -30,7 +50,12 @@ export function useSessionOpening(
   slotFor: (id: string) => QuestionDraftSlot,
   setText: (id: string, text: string) => void,
   available: (id: string) => boolean,
+  home: {
+    prepare: (id: string, choice: HomeChoice) => Promise<void>;
+    complete: (id: string, action: HomeAction) => void;
+  },
 ) {
+  const homeDrafts = ref<Record<string, HomeDraft>>({});
   const sessions = ref<Record<string, OpeningSession>>({});
   const visible = ref('');
   const activeSession = computed<OpeningSession | undefined>(() => sessions.value[visible.value]);
@@ -45,6 +70,8 @@ export function useSessionOpening(
     const item = activeSession.value;
     visible.value = '';
     if (item) {
+      // A later visit may recover the text, never a pending send or upload.
+      item.action = undefined;
       item.composing = false;
       if (item.state === 'checking' || item.state === 'merge') item.state = 'opened';
     }
@@ -54,15 +81,25 @@ export function useSessionOpening(
     delete sessions.value[project];
   }
   function removeSessions(ids?: string[]) {
+    if (!ids) homeDrafts.value = {};
     for (const item of Object.values(sessions.value)) {
       if (!ids || (item.branch && ids.includes(item.branch))) forgetSession(item.project);
     }
   }
-  async function beginSession(project: string, harness: string, retry = false) {
+  async function beginSession(
+    project: string,
+    harness: string,
+    retry = false,
+    action?: HomeAction,
+  ) {
     const directory = useProjectStore();
     if (!directory.libraryId || directory.currentId !== project || !directory.current) return;
     const prior = sessions.value[project];
     if (prior && !retry) {
+      if (action) {
+        pushToast('请先处理侧栏中尚未核对的「新建会话」。', { variant: 'warning' });
+        return;
+      }
       visible.value = project;
       return;
     }
@@ -71,11 +108,13 @@ export function useSessionOpening(
       sessions.value[project] = {
         library: directory.libraryId,
         project,
-        text: '',
+        text: action ? (homeDrafts.value[project]?.text ?? '') : '',
+        action,
         composing: false,
         state: 'opening',
         started: performance.now(),
       };
+      if (action) delete homeDrafts.value[project];
     }
     visible.value = project;
     const item = sessions.value[project];
@@ -96,6 +135,7 @@ export function useSessionOpening(
         root.parent_branch_id
       ) {
         item.state = 'invalid';
+        item.action = undefined;
         item.error = '原会话已变更，请复制刚才输入的文字。';
         return;
       }
@@ -104,6 +144,7 @@ export function useSessionOpening(
       item.state = 'opened';
     } catch (err) {
       if (!retained(item)) return;
+      item.action = undefined;
       item.error = err instanceof Error ? err.message : '新建会话失败';
       item.state = 'failed';
     }
@@ -118,6 +159,7 @@ export function useSessionOpening(
     );
   }
   function invalid(item: OpeningSession) {
+    item.action = undefined;
     item.state = 'invalid';
     item.error = '这条会话已被使用或变更，请先复制刚才输入的文字。';
   }
@@ -144,7 +186,7 @@ export function useSessionOpening(
         item.state = 'opened';
         return;
       }
-      if (!item.text) return finish(item);
+      if (!item.text && !item.action) return finish(item);
       let slot = slotFor(id);
       if (
         !slot.draftId &&
@@ -175,21 +217,35 @@ export function useSessionOpening(
       // Only a new explicit choice may append to the newly displayed baseline.
       const hadAttempt = !!item.append;
       item.append = undefined;
-      if (
-        slot.question ||
-        slot.uploads.length ||
-        slot.focusAttachmentIds.length ||
+      const occupied = () =>
+        !!slot.question ||
+        !!slot.uploads.length ||
+        !!slot.focusAttachmentIds.length ||
         slot.hasUnsyncedText ||
-        slot.hasUnsyncedFocus ||
-        hadAttempt
-      ) {
+        slot.hasUnsyncedFocus;
+      const action = item.action;
+      if (action && !occupied()) {
+        await home.prepare(id, action.choice);
+        if (!current()) return;
+        if (!validRoot(item, id)) return invalid(item);
+        if (slot !== slotFor(id) || slot.conflict !== undefined || slot.syncError || slot.isStale)
+          throw new Error('原稿有变化，请重新核对');
+      }
+      if (occupied() || hadAttempt) {
+        item.action = undefined;
+        if (action?.files) {
+          pushToast('已有草稿，请核对后重新添加资料。', { variant: 'warning' });
+          if (!item.text) return finish(item);
+        }
         item.state = 'merge';
         return;
       }
-      setText(id, item.text);
+      if (item.text) setText(id, item.text);
       finish(item);
+      if (action) home.complete(id, action);
     } catch (err) {
       if (!current()) return;
+      item.action = undefined;
       item.error = err instanceof Error ? err.message : '草稿读取失败';
       item.state = 'failed';
     }
@@ -238,6 +294,7 @@ export function useSessionOpening(
     }
   }
   return {
+    homeDrafts,
     sessions,
     activeSession,
     hideSession,

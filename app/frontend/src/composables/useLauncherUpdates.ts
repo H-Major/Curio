@@ -8,6 +8,7 @@ export function hasPendingWork() {
   const runs = useRunStore();
   return Boolean(
     branches.activeSession ||
+    Object.values(branches.homeDrafts).some((draft) => draft.text) ||
     Object.values(branches.sessions).some((s) => s.text || s.composing || s.append) ||
     Object.keys(branches.commands).length ||
     branches.hasPendingChildWork() ||
