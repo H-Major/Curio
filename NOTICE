@@ -1,12 +1,16 @@
 CurioTree
 Copyright 2026 H-Major
+https://github.com/H-Major/CurioTree
 
-Required Notice: Copyright 2026 H-Major (https://github.com/H-Major/CurioTree)
+SPDX-License-Identifier: AGPL-3.0-only
 
-Licensed under the PolyForm Noncommercial License 1.0.0.
-You may obtain a copy of the License at
+CurioTree is free software. You may redistribute and modify it under
+the GNU Affero General Public License, version 3 only, as published by
+the Free Software Foundation.
 
-    https://polyformproject.org/licenses/noncommercial/1.0.0
+CurioTree comes without any warranty, including the implied warranties
+of merchantability and fitness for a particular purpose, to the extent
+permitted by law. See LICENSE for the full terms or visit
+https://www.gnu.org/licenses/agpl-3.0.html.
 
-This software is source-available and may not be used for commercial purposes.
-See LICENSE for the full license terms.
+Third-party dependencies and assets retain their respective licenses.

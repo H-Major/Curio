@@ -114,4 +114,6 @@ pnpm build            # 生产构建验证
 
 ## 许可证
 
-本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 进行源码可用授权，禁止商业使用。向本项目提交贡献即表示你同意你的贡献将以相同许可证发布，并保留 [NOTICE](NOTICE) 中的版权与归属声明。
+CurioTree 采用 [GNU Affero 通用公共许可证第 3 版](LICENSE)（`AGPL-3.0-only`）。提交贡献即表示你有权按此许可证授权你的贡献，并同意项目按同一许可证发布这些贡献。
+
+请保留 [NOTICE](NOTICE) 中的版权与许可声明。引入第三方代码或素材时，请注明来源和许可，保留原有声明，并确认其许可与预期用途兼容。

@@ -37,7 +37,8 @@ CurioTree/
 ├── .gitattributes # Git 文本与换行规则
 ├── .gitignore     # Git 忽略规则
 ├── AGENTS.md      # Agent 工作指南
-├── LICENSE        # 非商业源码许可证
+├── LICENSE        # GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）
+├── NOTICE         # 版权与许可声明
 ├── CHANGELOG.md   # 各开发版本的特性和升级注意事项
 └── README.md      # 项目介绍与使用入口
 ```

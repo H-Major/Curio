@@ -3,7 +3,7 @@
   <h1>CurioTree · 好奇树</h1>
   <p><strong>本地优先的非线性 AI 工作台：随时开分支，多线并行深入，脉络始终清晰。</strong></p>
   <p>
-    <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
+    <a href="LICENSE"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
@@ -46,7 +46,7 @@
 
 | 版本              | 日期       | 主要变化                                                                                                                                                                                                                                                                               |
 | ----------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **v0.3.0** | 2026-12-20 | 多用户与身份认证分阶段开发中，暂勿用于生产。公网访问仍需外部身份认证。 |
+| **v0.3.0** | 2026-12-20 | 项目许可证改为 [AGPL-3.0-only](#许可证)。多用户与身份认证分阶段开发中，暂勿用于生产。公网访问仍需外部身份认证。 |
 | **v0.2.10** | 2026-12-20 | 首页可直接提问，切换与发送有即时反馈。对话分页并增量同步，前端构建成功后自动刷新。各 Harness 的设置集中在同一页，工作台设备可管理 Antigravity 和 DeepSeek Harness。 |
 | **v0.2.9**  | 2026-12-19 | 开发版支持接入本机 DeepSeek Harness。悬停三横线按钮可展开桌面侧栏，右缘与顶栏一样渐隐。图钉随栏滑动，点击固定后显示无箭头的收起按钮。回答操作改为卡片下方的小图标，Markdown 默认使用「极简纸感」。设置改为全屏，与工作区共享侧栏宽度，窄屏使用分类抽屉。支持在本机设置中管理公网域名。 |
 | **v0.2.8**  | 2026-12-18 | 接入 Antigravity；首问和续问均可直接输入，生成中可先写下一问。                                                                                                                                                                                                                         |
@@ -216,6 +216,10 @@ sudo cat /etc/letsencrypt/live/chat.example.com/privkey.pem
 
 ## 许可证
 
-本项目基于 [PolyForm Noncommercial License 1.0.0](LICENSE) 进行**源码可用（source-available）**授权，禁止商业使用；商业用途需另行取得授权。详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+CurioTree 按 [GNU Affero 通用公共许可证第 3 版](LICENSE)（`AGPL-3.0-only`）开源，允许在遵守许可条款的前提下商用、修改和再分发。版权与许可声明见 [NOTICE](NOTICE)。
+
+如果你修改了 CurioTree 并通过网络提供服务，须按第 13 条在显著位置向所有远程交互用户提供免费获取该运行版本完整对应源码的途径。例如，可在界面中提供源码下载链接，包含实际改动和必要的构建、安装脚本。
+
+此前发布的版本仍适用各自随附的许可。第三方依赖和素材沿用各自的许可。
 
 Copyright 2026 H-Major
