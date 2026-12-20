@@ -1,5 +1,7 @@
 # CurioTree 前端
 
+> 这里的启动和权限说明对应现行单用户实现。[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)尚未实施，开发时按其入口与授权约束替换旧流程。
+
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。
 
 ## 快速启动

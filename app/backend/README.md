@@ -1,5 +1,7 @@
 # CurioTree 后端
 
+> 这里的启动和权限说明对应现行单用户实现。[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)尚未实施，开发时按其入口与授权约束替换旧流程。
+
 ## 一键配置环境
 
 在仓库根目录执行，按操作系统分别位于 `scripts/linux/`、`scripts/macos/`、`scripts/windows/`，中国大陆网络可使用对应 `-cn` 镜像加速脚本（如 `./scripts/linux/setup-cn.sh`）。以 Linux / WSL2 为例，需 Bash 4.3+、curl、tar、gzip、sha256sum、setsid 及联网下载权限：

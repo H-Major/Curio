@@ -4,7 +4,7 @@
   <p><strong>本地优先的非线性 AI 工作台：随时开分支，多线并行深入，脉络始终清晰。</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
-    <img alt="Version" src="https://img.shields.io/badge/version-0.2.10-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
@@ -45,11 +45,11 @@
 
 | 版本              | 日期       | 主要变化                                                                                                                                                                                                                                                                               |
 | ----------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **v0.3.0** | 2026-12-20 | 多用户管理与身份认证方案定稿，功能待实施。公网访问仍需外部身份认证。 |
 | **v0.2.10** | 2026-12-20 | 首页可直接提问，切换与发送有即时反馈。对话分页并增量同步，前端构建成功后自动刷新。各 Harness 的设置集中在同一页，工作台设备可管理 Antigravity 和 DeepSeek Harness。 |
 | **v0.2.9**  | 2026-12-19 | 开发版支持接入本机 DeepSeek Harness。悬停三横线按钮可展开桌面侧栏，右缘与顶栏一样渐隐。图钉随栏滑动，点击固定后显示无箭头的收起按钮。回答操作改为卡片下方的小图标，Markdown 默认使用「极简纸感」。设置改为全屏，与工作区共享侧栏宽度，窄屏使用分类抽屉。支持在本机设置中管理公网域名。 |
 | **v0.2.8**  | 2026-12-18 | 接入 Antigravity；首问和续问均可直接输入，生成中可先写下一问。                                                                                                                                                                                                                         |
 | **v0.2.7**  | 2026-12-18 | 分支上下文按需压缩，同一轮支持授权附件与联网搜索，支持复用 OpenCode 桌面端。顶栏悬停可选子分支，首问上方显示引文，侧栏一次展开一棵树，会话随提问和草稿编辑置顶，回答末尾可见时隐藏回底按钮。                                                                                           |
-| **v0.2.6**  | 2026-12-18 | 支持从完整回答创建分支、恢复首问草稿和管理 Harness 版本。续问输入框仅在编辑时展开。                                                                                                                                                                                                    |
 
 [查看完整版本更新与升级说明](CHANGELOG.md)
 
@@ -154,6 +154,8 @@ CurioTree 安装的程序可以点「更新到推荐版」。正在回答时会�
 
 <details>
 <summary><b>已使用 Cloudflare Tunnel 和 Access，如何允许公网域名？</b></summary>
+
+**当前版本仍须使用外部身份认证。** [多用户管理与身份认证](docs/产品设计/多用户管理与身份认证系统PRD.md)尚未实施，不能依据设计文档撤掉 Basic Auth 或 Access。
 
 1. 先让 Access 保护整个站点，包括前端资源、API 和 [WebSocket](https://developers.cloudflare.com/network/websockets/)。Tunnel 指向启动时的前端地址（默认 `http://127.0.0.1:5173`）。保留公网 Host，不要将 [HTTP Host Header](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/#httphostheader) 改为本机地址。无需转发后端端口。
 2. 在服务所在电脑通过本机地址进入「设置 → 公网域名」，输入自己控制的完整域名（如 `chat.example.com`）或粘贴 HTTPS 根地址，点击「添加」。每个域名单独添加，保存后立即生效。修改或删除会断开旧域名的实时连接。

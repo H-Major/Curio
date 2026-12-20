@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+## [0.3.0] - 2026-12-20
+
+### 变更
+
+- 完成多用户管理与身份认证的需求、技术设计及验收方案，功能待实施。当前仍为单用户工作台，公网访问继续使用外部身份认证。
+
 ## [0.2.10] - 2026-12-20
 
 ### 新增
@@ -224,7 +230,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.10-remote-feedback...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.0-multi-user-auth...main
+[0.3.0]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.10-remote-feedback...dev-v0.3.0-multi-user-auth
 [0.2.10]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.9-deepseek-and-sidebar...dev-v0.2.10-remote-feedback
 [0.2.9]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.8-antigravity-and-composer...dev-v0.2.9-deepseek-and-sidebar
 [0.2.8]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.7-context-and-tools...dev-v0.2.8-antigravity-and-composer
