@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="96" height="96" />
   <h1>CurioTree</h1>
-  <p><strong>A local-first, non-linear AI workspace: highlight to branch out, explore threads in parallel, and never lose the big picture.</strong></p>
+  <p><strong>A local-first, non-linear AI workspace: branch out anytime, explore threads in parallel, and never lose the big picture.</strong></p>
   <p>
     <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange.svg" />
     <img alt="Version" src="https://img.shields.io/badge/version-0.2.10-green.svg" />
@@ -26,25 +26,20 @@
 
 ## Introduction
 
-Researching an unfamiliar field, breaking down a technical design, debugging code, refining a long piece of writing: every complex question you ask an AI spawns new sub-questions and leads. Real thinking naturally **branches like a tree**, yet ordinary chat UIs only give you one ever-growing line, where side threads bury the main one.
+Researching an unfamiliar field, breaking down a technical design, debugging complex code, or refining a long piece of writing—every deep question spawns new sub-questions and side threads. Real thinking naturally **branches like a tree**, whereas ordinary linear chat UIs pile everything into one endless thread where detours bury the main line and bloat the context.
 
-CurioTree organizes conversations as a tree. **Select any passage** in an answer and open a dedicated branch to dig into it. Branches keep their contexts isolated, so several lines of thought can move forward in parallel, and you can jump back to the original passage in one click. With projects, file attachments and per-branch model settings, it serves as an everyday AI workspace for research, learning, development, writing and other knowledge work. All data stays on your machine; it is a single-user app and needs no account.
+**CurioTree** is a **local-first AI workspace** built for deep knowledge work. Branch out anytime from a specific passage or an entire reply to explore multiple threads in parallel with isolated contexts, while staying oriented through dual-pane views and a full-tree panorama. It unifies multiple AI Harnesses—including Codex, OpenCode, and Antigravity—with automatic local program reuse and on-demand one-click installation, alongside path-inherited file uploads, sandboxed attachment reading with web search, and responsiveness optimizations tailored for LAN and public remote access. Your conversations, drafts, and attachments stay on your machine with no CurioTree account required; when calling remote models, only the current prompt and necessary context are sent to the service you choose.
 
 ## Features
 
-- **Branch from selection**: select any text in an answer to open a new thread in place. The source is highlighted with two-way navigation.
-- **Precise context isolation**: each branch inherits only the context it was derived from, unaffected by sibling branches.
-- **Rich rendering**: Markdown, syntax-highlighted code, math formulas and Mermaid diagrams, all supporting in-block selection.
-- **Single / dual-pane view**: view the parent conversation side by side, keep asking there, or open further branches.
-- **Panorama**: preview the whole tree at a glance and jump to any branch.
-- **File handling**: drag files into the input box. They are visible only to the questions asked after the upload and their descendant branches.
-- **Streaming output**: cancel, regenerate (history versions are kept), concurrent questions across branches, and automatic reconnection.
-- **Projects and conversation trees**. Group work by topic into projects. Choose or add a project in the top left. Use **+** below it to create a conversation tree. Expand several trees together and drag the handles to reorder projects or roots.
-- **Node actions**. Right-click, long-press, or use Shift+F10 to rename or delete a node. A root shares its tree’s name and can move the whole tree to another project. An auxiliary model can name child branches.
-- **Archiving**. Use the project’s **…** menu to archive it. Restore or delete it from Settings under archived content. You have five seconds to undo an archive, a project deletion, or a whole-tree deletion.
-- **Local data**. Export all visible trees in a project as one JSON file, including version history and attachment names. Use the full backup in Settings to preserve drafts and original files.
-
-**Upgrading from an earlier version**. Back up first, restart the updated service and refresh open tabs. Existing trees move into “默认项目” (Default Project) with their links intact. Use each root’s menu to regroup them. Keep older application versions away from the upgraded database.
+- **Non-linear tree conversations & context isolation**: Branch directly from any selected passage (including prose, code blocks, math formulas, and Mermaid diagrams) or from an entire answer, with source highlighting and two-way navigation. Each branch inherits only its parent path without sibling interference, keeps original history first with on-demand context compression when over budget, and supports concurrent streaming across branches (with cancellation, resend after interruption, and multi-version regeneration).
+- **Single / dual-pane view & tree panorama**: View parent and child branches side by side on desktop and continue asking or branching from the parent pane without losing your place; open the full-tree panorama anytime to inspect the entire structure and jump across threads.
+- **Multi-Harness integration, local reuse & one-click install**: Connect Codex, OpenCode (Free, Go/Zen, official providers, and custom OpenAI-compatible endpoints), Antigravity (Google accounts & Gemini API keys), and dev-preview DeepSeek Harness, plus an offline Fake provider. Automatically detects and reuses existing local CLIs or bundled desktop binaries, offers on-demand in-app one-click installation when missing (with mirror acceleration, resumable downloads, integrity verification, and zero global PATH pollution), and supports version updates and one-click rollback.
+- **Per-branch model control & live quota tracking**: Bind a Harness, model, reasoning effort, and response verbosity per branch, configure lightweight auxiliary models separately for auto-titling and branch summaries, and monitor account quotas alongside branch context remaining in real time.
+- **File uploads, path inheritance & combined tool use**: Upload documents and images via drag-and-drop, file picker, or pasted screenshots; attachments inherit down descendant branches and can be focused per turn. Isolated read-only file readers and local OCR keep parsing safe while allowing authorized attachment reading and on-demand web search in the same turn.
+- **Remote access (LAN / public) performance & responsiveness**: Serves the app, API, and WebSocket over a single origin port with HTTP keep-alive reuse, while the one-click launcher prebuilds and reuses static frontend assets to cut remote request overhead. Built for high-latency networks with instant UI feedback (type immediately in new sessions, optimistic question rendering, batched streaming updates, preserved drafts and loaded history across disconnects with auto-reconnect), host-controlled LAN toggle, public domain allowlist, and mobile-friendly responsive navigation.
+- **Local-first storage & OS-level sandbox security**: Conversations, drafts, original attachments, and full backups stay on your machine with no account required for CurioTree itself. Built-in OS sandboxing (Bubblewrap, AppContainer, etc.) protects tool execution, enforces per-connection remote access permissions (automatically pausing remote calls when sandboxing is unavailable), and isolates credentials from backups and exports.
+- **Paper-inspired rich text & reading experience**: Native rendering for Markdown, syntax-highlighted code, KaTeX math, and Mermaid diagrams, paired with low-saturation reading themes, customizable accent colors, adjustable font size/reading width, and drafting your next question while an answer is still streaming.
 
 ## Quick Start
 
