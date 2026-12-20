@@ -3,7 +3,7 @@
   <h1>CurioTree · 好奇树</h1>
   <p><strong>本地优先的非线性 AI 工作台：随时开分支，多线并行深入，脉络始终清晰。</strong></p>
   <p>
-    <a href="LICENSE"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
+    <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
@@ -216,10 +216,10 @@ sudo cat /etc/letsencrypt/live/chat.example.com/privkey.pem
 
 ## 许可证
 
-CurioTree 按 [GNU Affero 通用公共许可证第 3 版](LICENSE)（`AGPL-3.0-only`）开源，允许在遵守许可条款的前提下商用、修改和再分发。版权与许可声明见 [NOTICE](NOTICE)。
+CurioTree 按 [GNU Affero 通用公共许可证第 3 版](LICENSE.txt)（`AGPL-3.0-only`）开源，允许在遵守许可条款的前提下商用、修改和再分发。版权与许可声明见 [NOTICE](NOTICE)。
 
 如果你修改了 CurioTree 并通过网络提供服务，须按第 13 条在显著位置向所有远程交互用户提供免费获取该运行版本完整对应源码的途径。例如，可在界面中提供源码下载链接，包含实际改动和必要的构建、安装脚本。
 
-此前发布的版本仍适用各自随附的许可。第三方依赖和素材沿用各自的许可。
+此前发布的版本仍适用各自随附的许可。第三方依赖和素材沿用各自的许可，详见[第三方声明与许可全文](THIRD_PARTY_NOTICES.md)。
 
 Copyright 2026 H-Major

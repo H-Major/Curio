@@ -3,7 +3,7 @@
   <h1>CurioTree</h1>
   <p><strong>A local-first, non-linear AI workspace: branch out anytime, explore threads in parallel, and never lose the big picture.</strong></p>
   <p>
-    <a href="LICENSE"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
+    <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
@@ -169,10 +169,10 @@ Issues and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for
 
 ## License
 
-CurioTree is open source under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). You may use it commercially, modify it and redistribute it under the license terms. See [NOTICE](NOTICE) for copyright and licensing information.
+CurioTree is open source under the [GNU Affero General Public License, version 3 only](LICENSE.txt) (`AGPL-3.0-only`). You may use it commercially, modify it and redistribute it under the license terms. See [NOTICE](NOTICE) for copyright and licensing information.
 
 If you modify CurioTree and run it as a network service, section 13 requires you to prominently offer all users who interact with it remotely free access to the complete Corresponding Source of the running version. For example, add a download link in the interface to an archive that includes your changes and the necessary build and installation scripts.
 
-Earlier releases retain the licenses they shipped with. Third-party dependencies and assets retain their respective licenses.
+Earlier releases retain the licenses they shipped with. Third-party dependencies and assets retain their respective licenses. See [third-party notices and license texts](THIRD_PARTY_NOTICES.md).
 
 Copyright 2026 H-Major
