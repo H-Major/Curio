@@ -21,6 +21,7 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   const create = vi.spyOn(mock.api, 'createBranchDraft');
   await app.get(plus).trigger('click');
+  expect(app.get(temp + ' [data-testid="first-question-layout"] h1').text()).toBe('想聊点什么？');
   const field = app.get<HTMLTextAreaElement>(temp + ' textarea');
   const route = router.currentRoute.value;
   await field.setValue('临时文字');

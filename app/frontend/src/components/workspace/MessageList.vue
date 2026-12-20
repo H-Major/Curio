@@ -3,7 +3,7 @@ import { useMessagePages } from '@/composables/useMessagePages';
 import { turnCount, versionsOf } from '@/engine/branchSync';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import ConversationWelcome from './ConversationWelcome.vue';
+import FirstQuestionLayout from './FirstQuestionLayout.vue';
 import { ArrowDown } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore, useRunStore } from '@/stores';
@@ -81,6 +81,9 @@ const outgoing = computed(() => {
   if (props.branch.turns.some((t) => t.question_message_id === item.messageId)) return;
   return item;
 });
+const firstQuestion = computed(
+  () => !isHistorical.value && !turnCount(props.branch) && !outgoing.value,
+);
 const submitting = ref(false);
 const awaitingAnswer = computed(
   () =>
@@ -200,6 +203,7 @@ watch(
 // 将输入区的真实高度留在内容尾部。先用原留白判断是否在底部，
 // 只有调整留白这一帧保持贴底，不改变用户手动暂停的跟随状态。
 function syncLayout() {
+  if (firstQuestion.value) return;
   const el = scrollContainer.value;
   const content = conversation.value;
   const area = composerArea.value;
@@ -352,6 +356,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="relative min-h-0 flex-1 overflow-hidden">
     <div
+      v-show="!firstQuestion"
       ref="scrollContainer"
       data-message-scroll
       tabindex="0"
@@ -386,7 +391,11 @@ onBeforeUnmount(() => {
             重试
           </button>
         </div>
-        <SourceQuote v-if="showSource" :anchor="branch.source?.anchor" class="mb-2!" />
+        <SourceQuote
+          v-if="showSource && !firstQuestion"
+          :anchor="branch.source?.anchor"
+          class="mb-2!"
+        />
 
         <!-- 1. 历史只读版本视图 -->
         <template v-if="isHistorical && historicalView">
@@ -439,8 +448,6 @@ onBeforeUnmount(() => {
 
         <!-- 2. 当前续问路径视图 -->
         <template v-else>
-          <ConversationWelcome v-if="!turnCount(branch) && !outgoing" :title="branch.title" />
-
           <MessageBubble
             v-for="(turn, idx) in turns"
             :key="turn.question_message_id"
@@ -519,43 +526,50 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 回底按钮绝对定位在输入区上方，显隐不会改变测量用的输入区上沿。 -->
-    <div
-      ref="composerArea"
-      class="pointer-events-none absolute bottom-0 left-0 z-20"
-      :style="{ right: gutter }"
+    <FirstQuestionLayout
+      :centered="firstQuestion"
+      :compact="compact"
+      :anchor="branch.source?.anchor"
+      @finish-editing="emit('finish-editing')"
     >
-      <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
-      <Button
-        v-if="showBottomButton"
-        variant="secondary"
-        size="icon"
-        data-testid="scroll-to-bottom-button"
-        aria-label="回到底部"
-        class="group pointer-events-auto absolute inset-x-0 bottom-full mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
-        @mousedown.left.prevent
-        @click="handleReturnToBottom"
+      <div
+        ref="composerArea"
+        class="pointer-events-none"
+        :class="firstQuestion ? 'shrink-0' : 'absolute bottom-0 left-0 z-20'"
+        :style="firstQuestion ? undefined : { right: gutter }"
       >
-        <span
-          v-if="generating"
-          aria-hidden="true"
-          class="flex gap-0.5 group-hover:hidden group-focus-visible:hidden"
+        <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
+        <Button
+          v-if="!firstQuestion && showBottomButton"
+          variant="secondary"
+          size="icon"
+          data-testid="scroll-to-bottom-button"
+          aria-label="回到底部"
+          class="group pointer-events-auto absolute inset-x-0 bottom-full mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+          @mousedown.left.prevent
+          @click="handleReturnToBottom"
         >
           <span
-            v-for="i in 3"
-            :key="i"
-            class="curio-status-pulse h-1 w-1 rounded-full bg-current"
-            :style="{ animationDelay: `${(i - 3) * 180}ms` }"
+            v-if="generating"
+            aria-hidden="true"
+            class="flex gap-0.5 group-hover:hidden group-focus-visible:hidden"
+          >
+            <span
+              v-for="i in 3"
+              :key="i"
+              class="curio-status-pulse h-1 w-1 rounded-full bg-current"
+              :style="{ animationDelay: `${(i - 3) * 180}ms` }"
+            />
+          </span>
+          <ArrowDown
+            aria-hidden="true"
+            :size="18"
+            :stroke-width="2"
+            :class="{ 'hidden group-hover:block group-focus-visible:block': generating }"
           />
-        </span>
-        <ArrowDown
-          aria-hidden="true"
-          :size="18"
-          :stroke-width="2"
-          :class="{ 'hidden group-hover:block group-focus-visible:block': generating }"
-        />
-      </Button>
-      <slot :on-submitting="onSubmitting" />
-    </div>
+        </Button>
+        <slot :on-submitting="onSubmitting" />
+      </div>
+    </FirstQuestionLayout>
   </div>
 </template>

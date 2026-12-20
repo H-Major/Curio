@@ -2,6 +2,7 @@
 import { inject, ref } from 'vue';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Composer from '@/components/workspace/Composer.vue';
+import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { useProjectStore } from '@/stores';
 
@@ -24,23 +25,16 @@ const actions = inject<{
         @click="actions.openSidebar()"
       />
     </header>
-    <div
+    <FirstQuestionLayout
       :inert="navigation?.blocked.value"
-      class="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[12dvh]"
-      @pointerdown.self="composer?.finishEditing()"
+      @finish-editing="composer?.finishEditing()"
     >
-      <h1
-        class="pointer-events-none mt-auto mb-7 text-center text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl"
-      >
-        想聊点什么？
-      </h1>
       <Composer
         v-if="projects.currentId"
         :key="projects.currentId"
         ref="composer"
-        class="mb-auto"
         :home-project-id="projects.currentId"
       />
-    </div>
+    </FirstQuestionLayout>
   </div>
 </template>

@@ -5,9 +5,7 @@ import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import Button from '@/components/ui/Button.vue';
 import { useBranchStore } from '@/stores';
 import { hasChildContent, type ChildSession } from '@/composables/useChildDrafts';
-import { useReadingGutter } from '@/composables/useReadingGutter';
-import SourceQuote from './SourceQuote.vue';
-import ConversationWelcome from './ConversationWelcome.vue';
+import FirstQuestionLayout from './FirstQuestionLayout.vue';
 import Composer from './Composer.vue';
 
 const props = defineProps<{ session: ChildSession; dual: boolean }>();
@@ -17,7 +15,6 @@ const emit = defineEmits<{
 }>();
 const store = useBranchStore();
 const composer = ref<InstanceType<typeof Composer> | null>(null);
-const { scrollContainer, gutter } = useReadingGutter();
 const confirming = ref(false);
 async function discard() {
   confirming.value = false;
@@ -31,17 +28,14 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
     aria-label="新建分支首问"
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"
   >
-    <div
-      ref="scrollContainer"
-      class="min-h-0 flex-1 overflow-y-auto"
-      :class="dual ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
-      @click.capture="composer?.finishEditing()"
+    <FirstQuestionLayout
+      :compact="dual"
+      :anchor="session.anchor"
+      @finish-editing="composer?.finishEditing()"
     >
-      <div class="relative mx-auto w-full max-w-[var(--reading-max-width)]">
-        <ConversationWelcome />
+      <template #action>
         <Button
           v-if="hasChildContent(session) || session.syncError"
-          class="absolute top-2 right-2"
           variant="ghost"
           size="iconSm"
           :disabled="session.status === 'preparing' || !!session.requestId || session.conflict"
@@ -52,18 +46,16 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
         >
           <Trash2 :size="17" />
         </Button>
-        <SourceQuote :anchor="session.anchor" class="mt-4" />
-      </div>
-    </div>
-    <Composer
-      ref="composer"
-      :style="{ marginRight: gutter }"
-      :child="session"
-      :branch-id="session.parentBranchId"
-      :compact="dual"
-      @open-materials="emit('open-materials')"
-      @activate-pane="store.setActiveComposerPane('current')"
-    />
+      </template>
+      <Composer
+        ref="composer"
+        :child="session"
+        :branch-id="session.parentBranchId"
+        :compact="dual"
+        @open-materials="emit('open-materials')"
+        @activate-pane="store.setActiveComposerPane('current')"
+      />
+    </FirstQuestionLayout>
     <ConfirmDialog
       v-model:open="confirming"
       title="丢弃分支草稿？"

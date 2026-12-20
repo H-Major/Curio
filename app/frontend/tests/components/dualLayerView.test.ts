@@ -250,7 +250,11 @@ describe('single and dual-layer workspace view', () => {
 
     expect(branchStore.childSession?.parentBranchId).toBe(rootBranch.id);
     const pane = wrapper.get('[data-testid="child-pane"]');
-    expect(pane.get('[data-testid="source-quote-content"]').text()).toBe(sampleText.trim());
+    const centered = pane.get('[data-testid="first-question-layout"]');
+    expect(centered.get('h1').text()).toBe('想聊点什么？');
+    expect(centered.get('[data-testid="source-quote-content"]').text()).toBe(sampleText.trim());
+    expect(centered.get('textarea').element.value).toBe('');
+    expect(wrapper.findAll('[data-testid="first-question-layout"]')).toHaveLength(1);
     await pane.get('textarea').setValue('请详细解释这个概念');
     await pane.get('[data-testid="composer-send-button"]').trigger('click');
     await waitFor(
@@ -264,7 +268,10 @@ describe('single and dual-layer workspace view', () => {
     const createdBranchId = String(router.currentRoute.value.params.branchId);
     await waitFor(() => Boolean(branchStore.branchesById[createdBranchId]));
 
-    expect(wrapper.get('[data-testid="branch-pane-current"] blockquote').text()).toBe(sampleText.trim());
+    expect(wrapper.find('[data-testid="first-question-layout"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="branch-pane-current"] blockquote').text()).toBe(
+      sampleText.trim(),
+    );
 
     // 从左侧开同层分支再发送，整个过程不推挤，也不卸载左侧阅读面板。
     expect(snapshot).not.toHaveBeenCalled();
@@ -434,7 +441,9 @@ describe('single and dual-layer workspace view', () => {
     const treeDetail = await treeStore.loadTree(trees[0].id);
     const rootBranch = treeDetail.branches.find((b) => b.parent_branch_id === null)!;
     const childBranch = treeDetail.branches.find((b) => b.parent_branch_id === rootBranch.id)!;
-    const grandChildBranch = treeDetail.branches.find((b) => b.parent_branch_id === childBranch.id)!;
+    const grandChildBranch = treeDetail.branches.find(
+      (b) => b.parent_branch_id === childBranch.id,
+    )!;
 
     // 1. 以单层视图打开 childBranch：此时不触发左侧定位
     settingsStore.setWorkspaceViewMode('single');

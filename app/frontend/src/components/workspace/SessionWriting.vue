@@ -9,7 +9,7 @@ import { useBranchStore, useSettingsStore } from '@/stores';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import ComposerWriting from './ComposerWriting.vue';
-import ConversationWelcome from './ConversationWelcome.vue';
+import FirstQuestionLayout from './FirstQuestionLayout.vue';
 
 const props = defineProps<{ session: OpeningSession }>();
 defineEmits<{ retry: [] }>();
@@ -91,26 +91,28 @@ defineExpose({ focus });
     @drop.prevent
     @paste="paste"
   >
-    <header class="flex h-12 shrink-0 items-center gap-3 px-4 text-sm text-[var(--text-secondary)]">
+    <header class="flex h-12 shrink-0 items-center px-3 sm:px-4">
       <SidebarTrigger
         v-if="actions?.isMobile.value || actions?.isSidebarCollapsed.value"
         :mobile="actions.isMobile.value"
         @click="actions.openSidebar()"
       />
-      新建会话
     </header>
-    <div class="min-h-0 flex-1 overflow-hidden px-4 py-5 sm:px-6">
-      <div class="mx-auto" style="max-width: var(--reading-max-width)"><ConversationWelcome /></div>
-    </div>
-    <div class="overflow-y-auto px-4 pb-3 sm:px-6">
+    <FirstQuestionLayout class="px-4 sm:px-6" @finish-editing="input?.el?.blur()">
       <div
-        class="mx-auto grid grid-cols-1 gap-2 text-xs text-[var(--text-secondary)]"
+        class="relative mx-auto grid w-full shrink-0 grid-cols-1 gap-2 pb-3 text-xs text-[var(--text-secondary)]"
         :class="{ 'sm:grid-cols-2': comparing }"
         style="max-width: var(--reading-max-width)"
       >
-        <div class="col-span-full flex flex-wrap items-center gap-2">
+        <!-- 核对提示放在输入框下方，出现复制按钮时仍与正式输入框对齐。 -->
+        <div
+          class="flex flex-wrap items-center gap-2"
+          :class="
+            pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
+          "
+        >
           <LoaderCircle
-            v-if="pending"
+            v-if="item.state === 'appending'"
             :size="14"
             aria-hidden="true"
             class="motion-safe:animate-spin"
@@ -145,8 +147,12 @@ defineExpose({ focus });
           </div>
         </div>
         <div
-          class="flex min-h-[50px] min-w-0 items-center rounded-[24px] border border-[var(--accent-primary)]/35 bg-[var(--bg-surface)] px-5 py-2 shadow-[var(--shadow-popover)] focus-within:border-[var(--accent-primary)]"
+          class="flex min-h-[50px] min-w-0 items-center gap-1.5 rounded-[24px] border border-[var(--accent-primary)]/35 bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-popover)] focus-within:border-[var(--accent-primary)]"
+          :class="{ 'px-5': !pending || comparing }"
         >
+          <span v-if="pending && !comparing" class="grid size-8 shrink-0 place-items-center">
+            <LoaderCircle :size="16" aria-hidden="true" class="motion-safe:animate-spin" />
+          </span>
           <ComposerWriting
             ref="input"
             v-model="text"
@@ -180,6 +186,6 @@ defineExpose({ focus });
           </p>
         </div>
       </div>
-    </div>
+    </FirstQuestionLayout>
   </div>
 </template>

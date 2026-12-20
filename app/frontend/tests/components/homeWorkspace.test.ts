@@ -7,6 +7,7 @@ import { deferred, workspaceFixture } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
 const home = '[data-testid="home-workspace"]';
+const centered = '[data-testid="first-question-layout"]';
 const input = '[data-testid="composer-section"] textarea';
 const send = '[data-testid="composer-send-button"]';
 
@@ -19,7 +20,7 @@ it('PJ-03a keeps / unselected, preserves recent position and restores it only on
   const create = vi.spyOn(workspace.mock.api, 'catalog');
   const { app, router } = await workspace.open('/');
   expect(router.currentRoute.value.fullPath).toBe('/');
-  expect(app.get(home).text()).toContain('想聊点什么');
+  expect(app.get(home + ' ' + centered + ' h1').text()).toBe('想聊点什么？');
   expect(app.find('#branch-row-b-root').exists()).toBe(true);
   expect(app.find('[aria-current="page"]').exists()).toBe(false);
   expect(read).not.toHaveBeenCalled();
@@ -77,6 +78,36 @@ it('PJ-03a never substitutes the last child draft for / and keeps its explicit l
   await router.push('/trees/tree-recursion/branches/b-root?draft=' + position.draftId);
   await flushPromises();
   expect(branches.childSession?.question).toBe('仅属于此分支的草稿');
+  const pane = app.get('[data-testid="child-pane"] ' + centered);
+  expect(pane.get('h1').text()).toBe('想聊点什么？');
+  expect(pane.get('textarea').element.value).toBe('仅属于此分支的草稿');
+  expect(pane.find('[data-testid="source-quote-content"]').exists()).toBe(false);
+  expect(pane.find('[data-testid="child-draft-discard"]').exists()).toBe(true);
+});
+
+it('IN-02 centers a blank session until sending and restores the original editor on rejection', async () => {
+  const { app } = await workspace.open('/');
+  await app.get('[aria-label="新建对话树"]').trigger('click');
+  await flushPromises();
+  expect(app.get(centered + ' h1').text()).toBe('想聊点什么？');
+  const field = app.get<HTMLTextAreaElement>(centered + ' textarea');
+  await field.setValue('[超限] 保留首问');
+  await app.get('[data-testid="composer-toggle"]').trigger('click');
+  await app.get(centered).trigger('pointerdown');
+  expect(app.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
+  await app.get(send).trigger('click');
+  expect(app.find(centered).exists()).toBe(false);
+  expect(app.get('[data-pending]').text()).toContain('发送中');
+  await flushPromises();
+  expect(app.get(centered + ' textarea').element).toBe(field.element);
+  expect(field.element.value).toBe('[超限] 保留首问');
+
+  await field.setValue('可以发送的首问');
+  await app.get(send).trigger('click');
+  await flushPromises();
+  expect(app.find(centered).exists()).toBe(false);
+  expect(app.get(input).element).toBe(field.element);
+  expect(app.get('[data-testid="question-bubble"]').text()).toContain('可以发送的首问');
 });
 
 it('PJ-03a keeps edits local and sends the first question with its options exactly once', async () => {
