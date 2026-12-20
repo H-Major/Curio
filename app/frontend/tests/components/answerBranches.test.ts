@@ -1,4 +1,4 @@
-import App from '@/App.vue';
+import App from '@/Workspace.vue';
 import * as transitions from '@/lib/layerTransition';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';

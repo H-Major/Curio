@@ -1,10 +1,10 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
-import router from './router';
 import './style.css';
 
-const app = createApp(App);
-app.use(createPinia());
-app.use(router);
-app.mount('#app');
+if (__MOCK_WORKSPACE__) {
+  void import('./api/mock/bootstrap').then(({ startMock }) => startMock());
+} else {
+  createApp(App).use(createPinia()).mount('#app');
+}

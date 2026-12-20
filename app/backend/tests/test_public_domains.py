@@ -4,9 +4,9 @@ import catalog_client
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from workspace_client import build
 
 import public_domains
-from api import build
 from db import Settings
 
 LOCAL = "http://127.0.0.1:5173"

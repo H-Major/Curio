@@ -8,8 +8,8 @@ import catalog_client as catalog
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from workspace_client import build
 
-from api import build
 from db import ROOT, Settings, uid
 from maintenance import copy_db
 from providers import FakeAgentProvider

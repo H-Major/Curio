@@ -1,0 +1,225 @@
+"""Exhaustive method and path declarations shared by startup checks and dispatch."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import cache
+
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
+from starlette.routing import compile_path
+
+
+class Audience(StrEnum):
+    SHELL = "public"
+    READY = "local-probe"
+    SETUP = "local-setup"
+    SESSION = "account"
+    REFRESH = "refresh"
+    OWNER = "workspace"
+    ADMIN = "admin"
+    HOST = "local-admin"
+    DENY = "retired"
+
+
+@dataclass(frozen=True, slots=True)
+class Permission:
+    audience: Audience
+    recent: bool = False
+    library: bool = False
+
+
+Registry = dict[tuple[str, str], Permission]
+
+
+def declare(registry: Registry, permission: Permission, *routes: str) -> None:
+    for route in routes:
+        methods, path = route.split(" ")
+        for method in methods.split("|"):
+            key = method, "/api/v1" + path
+            if key in registry:
+                raise RuntimeError(f"Duplicate permission {key}")
+            registry[key] = permission
+
+
+def validate(app: FastAPI, registry: Registry, *, exact: bool = False) -> None:
+    """Include nested routers, aliases, unknown Starlette mounts and WebSockets."""
+    seen = set()
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        if isinstance(route, APIWebSocketRoute):
+            methods = {"WS"}
+        elif isinstance(route, APIRoute):
+            methods = context.methods
+        else:
+            raise TypeError("Undeclared route or mount")
+        if not methods:
+            raise RuntimeError("Missing route method")
+        for method in methods:
+            key = method, context.path
+            if key in seen or key not in registry:
+                raise RuntimeError(f"Duplicate or undeclared route {key}")
+            seen.add(key)
+    if exact and seen != set(registry):
+        raise RuntimeError(f"Missing routes {set(registry) - seen}")
+
+
+@cache
+def _pattern(template: str):
+    return compile_path(template)[0]
+
+
+def resolve(
+    registry: Registry, method: str, path: str
+) -> tuple[str, Permission] | None:
+    for (verb, template), permission in registry.items():
+        if verb == method and _pattern(template).fullmatch(path):
+            return template, permission
+    return None
+
+
+SYSTEM: Registry = {}
+declare(SYSTEM, Permission(Audience.READY), "GET /health/ready")
+declare(SYSTEM, Permission(Audience.SHELL), "GET /auth/session")
+
+WORKSPACE: Registry = {}
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER),
+    "GET /projects",
+    "GET /trees",
+    "GET /trees/{id}",
+    "GET /trees/{id}/legacy-titles",
+    "GET /trees/{id}/impact",
+    "GET /projects/{id}/impact",
+    "GET /branches/{id}",
+    "GET /branches/{branch_id}/preview",
+    "GET /versions/{id}",
+    "GET /requests/{id}",
+    "GET /runs/{id}",
+    "GET /trees/{id}/child-drafts",
+    "GET /branches/{id}/drafts",
+    "GET /drafts/{draft_id}",
+    "GET /branches/{id}/attachments",
+    "GET /branches/{id}/attachments/{attachment_id}/content",
+    "GET /branches/{id}/usage",
+    "GET /projects/{id}/export",
+    "GET /backups",
+    "GET|PATCH /settings",
+    "GET /capabilities",
+    "POST /connection/check",
+    "POST /connection/login/{action}",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER, library=True),
+    "WS /ws",
+    "GET /branches/{id}/sync",
+    "POST /projects",
+    "POST /trees",
+    "PUT /projects/order",
+    "PATCH|DELETE /projects/{id}",
+    "PATCH|DELETE /trees/{id}",
+    "POST /trees/{id}/move",
+    "POST /projects/{id}/restore",
+    "POST /projects/{id}/archive",
+    "POST /catalog-operations/{id}/undo",
+    "PATCH /branches/{id}/preferences",
+    "PATCH|DELETE /branches/{id}",
+    "POST /branches/{id}/children",
+    "POST /requests/{id}/cancel",
+    "POST /branches/{id}/questions",
+    "POST /messages/{id}/regenerate",
+    "POST /runs/{id}/retry",
+    "POST /runs/{id}/cancel",
+    "POST /approvals/{id}/reply",
+    "POST /branches/{id}/drafts",
+    "PATCH|DELETE /drafts/{draft_id}",
+    "PUT|DELETE /drafts/{draft_id}/uploads/{upload_id}",
+    "PUT /drafts/{draft_id}/uploads/{upload_id}/content",
+    "POST /backups",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER, recent=True, library=True),
+    "POST /backups/{id}/restore",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.DENY),
+    "POST /connection/reuse",
+    "POST /connection/opencode/local-providers",
+    "POST /connection/opencode/import",
+    "PATCH /connection/opencode/connections/{id}",
+    "POST /connection/antigravity/login/preview",
+    "POST /connection/antigravity/login/reuse",
+    "POST /connection/dsh/imports/preview",
+    "POST /connection/dsh/imports/confirm",
+)
+declare(WORKSPACE, Permission(Audience.ADMIN), "GET /security/sandbox")
+declare(WORKSPACE, Permission(Audience.HOST), "GET /settings/public-domains")
+declare(
+    WORKSPACE,
+    Permission(Audience.HOST, recent=True),
+    "PUT /settings/public-domains",
+    "PATCH /security/sandbox",
+    "POST /security/sandbox/check",
+    "POST /security/sandbox/install",
+    "POST /security/sandbox/install/cancel",
+    "POST /connection/codex/select",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER, recent=True),
+    "POST /connection/logout",
+    "POST /connection/opencode/connect",
+    "POST /connection/opencode/login",
+    "DELETE /connection/opencode/connections/{id}",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER),
+    "DELETE /connection/opencode/login",
+    "PATCH /connection/opencode/connections/{id}/efforts",
+    "PATCH /connection/opencode/connections/{id}/activation",
+)
+for harness in ("codex", "opencode", "antigravity", "dsh"):
+    prefix = "/connection/" + harness
+    declare(WORKSPACE, Permission(Audience.OWNER), f"GET {prefix}")
+    declare(WORKSPACE, Permission(Audience.ADMIN), f"GET {prefix}/versions")
+    declare(
+        WORKSPACE,
+        Permission(Audience.ADMIN, recent=True),
+        *(
+            f"POST {prefix}/{action}"
+            for action in (
+                "versions/check",
+                "versions/update",
+                "versions/rollback",
+                "install",
+                "install/cancel",
+            )
+        ),
+    )
+    declare(
+        WORKSPACE,
+        Permission(Audience.HOST, recent=True),
+        f"PATCH {prefix}/program",
+        f"PATCH {prefix}/download-source",
+    )
+    if harness != "codex":
+        declare(WORKSPACE, Permission(Audience.OWNER), f"POST {prefix}/check")
+    if harness in ("antigravity", "dsh"):
+        declare(
+            WORKSPACE,
+            Permission(Audience.OWNER, recent=True),
+            f"POST {prefix}/connections",
+            f"PATCH|DELETE {prefix}/connections/{{id}}",
+            f"POST {prefix}/login/start",
+        )
+        declare(
+            WORKSPACE,
+            Permission(Audience.OWNER),
+            f"POST {prefix}/login/complete",
+            f"DELETE {prefix}/login",
+            f"POST {prefix}/models/verify",
+        )

@@ -17,9 +17,9 @@ from test_harness import child_body
 
 import lifecycle
 import project_export
-from api import ProjectDownload
 from db import ROOT, Fault, Settings, migrate, uid
 from maintenance import Backups, copy_db
+from workspace import ProjectDownload
 
 
 @pytest.fixture

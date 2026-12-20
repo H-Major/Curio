@@ -1,0 +1,652 @@
+<script setup lang="ts">
+import { computed, nextTick, provide, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import SessionWriting from '@/components/workspace/SessionWriting.vue';
+import ConnectionFeedback from '@/components/layout/ConnectionFeedback.vue';
+import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
+import CodexLogin from '@/components/CodexLogin.vue';
+import AppShell from '@/components/layout/AppShell.vue';
+import Sidebar from '@/components/layout/Sidebar.vue';
+import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
+import RenameDialog from '@/components/modals/RenameDialog.vue';
+import SettingsModal from '@/components/modals/SettingsModal.vue';
+import ToastContainer from '@/components/modals/ToastContainer.vue';
+import PanoramaOverlay from '@/components/panorama/PanoramaOverlay.vue';
+import Dialog from '@/components/ui/Dialog.vue';
+import { pushToast } from '@/lib/toast';
+import {
+  useBranchStore,
+  useRunStore,
+  useSettingsStore,
+  useTreeStore,
+  useUsageStore,
+  useProjectStore,
+} from '@/stores';
+import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api';
+import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
+import { provideSidebarLayout } from '@/composables/useSidebarLayout';
+import { reloadLibrary } from '@/lib/workspaceAccess';
+import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
+import { openConnectionKey } from '@/composables/useConnectionSettings';
+import { useWorkspace } from '@/composables/useWorkspace';
+
+const router = useRouter();
+const settings = useSettingsStore(),
+  trees = useTreeStore(),
+  branches = useBranchStore();
+const projects = useProjectStore(),
+  runs = useRunStore(),
+  usage = useUsageStore();
+const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
+provideSidebarLayout();
+const mobileDrawerOpen = ref(false);
+const panoramaOpen = ref(false);
+const {
+  confirmed,
+  confirmedChild,
+  failure,
+  retry,
+  settingsPage,
+  navigation,
+  syncError,
+  syncing,
+  retryRecovery,
+  revoked,
+} = useWorkspace(() => {
+  panoramaOpen.value = false;
+});
+const { opening, blocked, go } = navigation;
+const { visible: settingsOpen, target: settingsTarget } = settingsPage;
+provide(settingsVisibleKey, settingsOpen);
+provide(openConnectionKey, settingsPage.open);
+const activeTreeId = computed(() => trees.currentTreeId);
+const activeBranchId = computed(() => String(confirmed.value?.params.branchId ?? '') || null);
+const busy = ref(false),
+  legacy = ref(''),
+  nameError = ref('');
+const labels = {
+  'create-project': '添加项目',
+  'rename-tree': '重命名对话树',
+  'rename-project': '重命名项目',
+  'rename-branch': '重命名分支',
+};
+const rename = ref<{
+  mode: keyof typeof labels;
+  id: string;
+  title: string;
+  revision: number;
+} | null>(null);
+const move = ref<{
+  id: string;
+  title: string;
+  from: string;
+  revision: number;
+  version: number;
+} | null>(null);
+const deleting = ref<{ id: string; title: string; count: number; revision: number } | null>(null);
+const exporting = ref<Project | null>(null);
+const impact = ref<Impact | null>(null);
+let settingsTrigger: HTMLElement | null = null;
+let settingsSession = 0;
+watch(settingsOpen, (open) => {
+  settingsSession++;
+  if (open) {
+    if (branches.activeSession?.action) branches.hideSession();
+    settingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    mobileDrawerOpen.value = false;
+    return;
+  }
+  if (impact.value?.action === 'delete_project') impact.value = null;
+  const trigger = settingsTrigger;
+  settingsTrigger = null;
+  void nextTick(() => {
+    if (settingsOpen.value) return;
+    const fallback = document.querySelector<HTMLElement>(
+      '[data-sidebar-trigger], [data-testid="sidebar-settings-section"] button',
+    );
+    const el =
+      trigger?.isConnected && trigger !== document.body && !trigger.closest('[inert]')
+        ? trigger
+        : fallback;
+    el?.focus({ preventScroll: true });
+  });
+});
+const archiving = computed(() => impact.value?.action === 'archive_project');
+const impactName = computed(() => (impact.value?.tree_id ? '对话树' : '项目'));
+const impactText = computed(() => {
+  const v = impact.value;
+  if (!v) return '';
+  const subject = v.tree_id
+    ? '项目「' + v.project_title + '」中的对话树「' + v.tree_title + '」'
+    : '项目「' + v.project_title + '」';
+  return (
+    subject +
+    '包含 ' +
+    v.tree_count +
+    ' 棵树、' +
+    v.branch_count +
+    ' 个节点（含根节点）。' +
+    (archiving.value
+      ? '归档将保留内容与已提交的问答，可从设置中恢复。'
+      : '涉及 ' +
+        v.draft_count +
+        ' 份草稿和 ' +
+        v.attachment_count +
+        ' 份附件，将停止 ' +
+        v.active_run_count +
+        ' 个未结束任务。')
+  );
+});
+function error(e: unknown) {
+  const message = e instanceof Error ? e.message : '操作失败，请重试';
+  pushToast(message, { variant: 'danger' });
+  return message;
+}
+function navigateToBranch(treeId: string, branchId: string) {
+  if (branches.activeSession && branches.activeSession.branch !== branchId) branches.hideSession();
+  mobileDrawerOpen.value = false;
+  if (activeBranchId.value === branchId) trees.expandAncestors(branchId);
+  void go({ name: 'branch', params: { treeId, branchId } });
+}
+function selectProject(projectId: string) {
+  branches.hideSession();
+  mobileDrawerOpen.value = false;
+  if (projects.currentId !== projectId) void go({ name: 'project', params: { projectId } });
+  else if (blocked.value) navigation.cancel();
+}
+function openName(mode: keyof typeof labels, id = '', title = '', revision = projects.revision) {
+  nameError.value = legacy.value = '';
+  rename.value = { mode, id, title, revision };
+  if (mode === 'rename-tree')
+    void trees
+      .legacyTitles(id)
+      .then((v) => {
+        if (rename.value?.id === id && v.tree_title && v.root_title !== v.tree_title)
+          legacy.value = '迁移前的树名「' + v.tree_title + '」，根标题「' + v.root_title + '」';
+      })
+      .catch(error);
+}
+const writing = ref<InstanceType<typeof SessionWriting>>();
+function createTree(retryCheck = false) {
+  const pid = projects.currentId;
+  if (!pid || busy.value || !settings.isInitialized) return;
+  mobileDrawerOpen.value = false;
+  if (retryCheck && failure.value) retry();
+  void branches.beginSession(pid, settings.newSessionHarnessId, retryCheck);
+  void nextTick(() => writing.value?.focus());
+}
+
+// Only the currently visible opening can navigate. An HTTP response may be
+// useful later, after the user explicitly returns to the same project or row.
+watch(
+  () => router.currentRoute.value.fullPath,
+  () => {
+    const item = branches.activeSession;
+    const to = router.currentRoute.value;
+    if (item && (!item.branch || to.params.branchId !== item.branch || to.query.draft))
+      branches.hideSession();
+  },
+);
+watch(confirmed, (route) => {
+  const item = branches.sessions[projects.currentId];
+  if (!item || !route || route.query.draft || !item.branch || route.params.branchId !== item.branch)
+    return;
+  if (!branches.activeSession && !item.error) createTree();
+});
+watch(
+  () =>
+    [
+      branches.activeSession,
+      branches.activeSession?.state,
+      branches.activeSession?.composing,
+      confirmed.value,
+      settingsOpen.value,
+      failure.value,
+    ] as const,
+  ([item, state, composing, route, inSettings, issue]) => {
+    if (!item || inSettings || state !== 'opened' || !item.branch || !item.tree) return;
+    if (issue) {
+      item.action = undefined;
+      item.error = issue;
+      item.state = 'failed';
+    } else if (route?.params.branchId === item.branch && !route.query.draft && !blocked.value) {
+      if (!composing) void branches.checkSession(item);
+    } else if (
+      router.currentRoute.value.params.branchId !== item.branch ||
+      router.currentRoute.value.query.draft
+    ) {
+      navigateToBranch(item.tree, item.branch);
+    }
+  },
+  { flush: 'post' },
+);
+watch(
+  () => projects.projects,
+  (rows) => {
+    for (const pid of Object.keys(branches.homeDrafts)) {
+      if (!rows.some((row) => row.id === pid)) delete branches.homeDrafts[pid];
+    }
+    for (const pid of Object.keys(branches.sessions)) {
+      if (!rows.some((row) => row.id === pid)) branches.forgetSession(pid);
+    }
+  },
+);
+
+function renameBranch(node: BranchNodeSummary) {
+  const root = !node.parent_branch_id;
+  openName(
+    root ? 'rename-tree' : 'rename-branch',
+    root ? node.tree_id : node.id,
+    node.title,
+    trees.summaries[node.tree_id].revision,
+  );
+}
+async function saveName(title: string) {
+  const form = rename.value;
+  if (!form || busy.value) return;
+  busy.value = true;
+  try {
+    switch (form.mode) {
+      case 'create-project': {
+        const result = await projects.command({ kind: 'create_project', title }, form.revision);
+        if (result.project) selectProject(result.project.id);
+        break;
+      }
+      case 'rename-project':
+        await projects.command({ kind: 'rename_project', id: form.id, title }, form.revision);
+        break;
+      case 'rename-tree':
+        await trees.renameTree(form.id, title, form.revision);
+        if (trees.summaries[form.id])
+          await branches.refreshBranchIfLoaded(trees.summaries[form.id].root_branch_id);
+        break;
+      case 'rename-branch':
+        await trees.renameBranch(form.id, title, form.revision);
+        await branches.refreshBranchIfLoaded(form.id);
+    }
+    rename.value = null;
+  } catch (e) {
+    nameError.value = e instanceof Error ? e.message : '操作失败，请重试';
+    if ((e as { code: string }).code === 'CATALOG_CONFLICT') {
+      await projects.refresh().catch(error);
+      form.revision = projects.revision;
+    }
+    if ((e as { code: string }).code === 'REVISION_CONFLICT') {
+      const tid = form.mode === 'rename-tree' ? form.id : trees.getBranchById(form.id)?.tree_id;
+      if (tid)
+        await trees
+          .loadTree(tid)
+          .then((t) => {
+            form.revision = t.revision;
+          })
+          .catch(error);
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+async function preview(kind: ImpactKind, id: string) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    const current = kind === 'delete_tree' ? activeTreeId.value : projects.currentId;
+    if (id === current) {
+      for (const branch of [branches.currentBranchId, branches.secondaryBranchId]) {
+        if (branch) await branches.flushQuestionDraftSync(branch);
+      }
+    }
+    const session = settingsSession;
+    const result = await projects.impact(kind, id);
+    if (session === settingsSession) impact.value = result;
+  } catch (e) {
+    error(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function confirmImpact() {
+  const session = settingsSession;
+  const view = impact.value;
+  if (!view || busy.value) return;
+  busy.value = true;
+  try {
+    await projects.command({ kind: 'confirm', impact: view });
+    if (
+      (view.tree_id && view.tree_id === activeTreeId.value) ||
+      (!view.tree_id && view.project_id === projects.currentId)
+    )
+      panoramaOpen.value = false;
+    impact.value = null;
+  } catch (e) {
+    error(e);
+    impact.value = null;
+    if (['IMPACT_CHANGED', 'REVISION_CONFLICT'].includes((e as { code: string }).code)) {
+      await projects
+        .impact(view.action, view.tree_id ?? view.project_id)
+        .then((v) => {
+          if (session === settingsSession) impact.value = v;
+        })
+        .catch(error);
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+function deleteBranch(node: BranchNodeSummary) {
+  if (!node.parent_branch_id) return void preview('delete_tree', node.tree_id);
+  deleting.value = {
+    id: node.id,
+    title: node.title,
+    count: trees.getDescendantCount(node.id),
+    revision: trees.treeDetailsById[node.tree_id].revision,
+  };
+}
+async function confirmBranch() {
+  const target = deleting.value;
+  if (!target || busy.value) return;
+  busy.value = true;
+  try {
+    const { treeId, parentBranchId, deletedIds } = await trees.deleteBranch(
+      target.id,
+      target.revision,
+    );
+    runs.markBranchesDeleted(deletedIds);
+    branches.removeDeletedBranches(deletedIds);
+    usage.removeBranchContext(deletedIds);
+    if (parentBranchId) {
+      if (activeBranchId.value && deletedIds.includes(activeBranchId.value))
+        await router.replace({ name: 'branch', params: { treeId, branchId: parentBranchId } });
+      await branches.refreshBranchIfLoaded(parentBranchId);
+    }
+  } catch (e) {
+    error(e);
+  } finally {
+    deleting.value = null;
+    busy.value = false;
+  }
+}
+async function moveTree(to: string) {
+  const target = move.value;
+  if (!target || busy.value) return;
+  busy.value = true;
+  try {
+    await projects.command(
+      { kind: 'move_tree', id: target.id, from: target.from, to, revision: target.revision },
+      target.version,
+    );
+  } catch (e) {
+    error(e);
+  } finally {
+    busy.value = false;
+    move.value = null;
+  }
+}
+async function download() {
+  if (!exporting.value || busy.value) return;
+  busy.value = true;
+  try {
+    const project = await projects.exportProject(exporting.value.id);
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(project)], { type: 'application/json;charset=utf-8' }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'curiotree-project-' + project.project.id + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exporting.value = null;
+  } catch (e) {
+    error(e);
+  } finally {
+    busy.value = false;
+  }
+}
+const projectAction: CatalogActions['project'] = (action, p) => {
+  if (action === 'create') return openName('create-project');
+  if (!p || busy.value) return;
+  switch (action) {
+    case 'rename':
+      openName('rename-project', p.id, p.title);
+      break;
+    case 'archive':
+      void preview('archive_project', p.id);
+      break;
+    case 'delete':
+      void preview('delete_project', p.id);
+      break;
+    case 'restore':
+      busy.value = true;
+      void projects
+        .command({ kind: 'restore_project', id: p.id })
+        .catch(error)
+        .finally(() => {
+          busy.value = false;
+        });
+      break;
+    case 'export':
+      exporting.value = p;
+      break;
+  }
+};
+provide(catalogActionsKey, {
+  project: projectAction,
+  selectProject,
+  move(node) {
+    const t = trees.summaries[node.tree_id];
+    move.value = {
+      id: t.id,
+      title: t.title,
+      from: t.project_id,
+      revision: t.revision,
+      version: projects.revision,
+    };
+  },
+});
+provide('workspaceActions', {
+  openChild(treeId: string, branchId: string, draft: string) {
+    mobileDrawerOpen.value = false;
+    void go({ name: 'branch', params: { treeId, branchId }, query: { draft } });
+  },
+  isMobile: computed(() => appShellRef.value?.isMobile ?? false),
+  isSidebarCollapsed: computed(() => appShellRef.value?.isCollapsed ?? false),
+  openSidebar: () => appShellRef.value?.expandSidebar(),
+  openPanorama: () => {
+    if (activeTreeId.value) panoramaOpen.value = true;
+  },
+  closeMobileSidebar: () => {
+    mobileDrawerOpen.value = false;
+  },
+  openCreateTree: createTree,
+  navigateToBranch,
+});
+function selectNode(id: string) {
+  const node = trees.getBranchById(id);
+  if (node) navigateToBranch(node.tree_id, id);
+}
+</script>
+<template>
+  <OpeningFeedback v-if="revoked" :started="0" :error="failure" @retry="retry" />
+  <template v-else>
+    <AppShell
+      ref="appShellRef"
+      v-model:mobile-drawer-open="mobileDrawerOpen"
+      :settings-open="settingsOpen"
+    >
+      <template #sidebar>
+        <Sidebar
+          :active-branch-id="activeBranchId"
+          @create-tree="createTree()"
+          @select-branch="selectNode"
+          @rename-branch="renameBranch"
+          @delete-branch="deleteBranch"
+          @open-settings="settingsPage.open()"
+        />
+      </template>
+      <template #main>
+        <CodexLogin
+          v-if="
+            !settingsOpen &&
+            !branches.childSession &&
+            activeBranchId &&
+            branches.branchesById[activeBranchId] &&
+            !branches.canChooseHarness(activeBranchId) &&
+            branches.combo(activeBranchId).harnessId === 'codex'
+          "
+        />
+        <div class="relative min-h-0 flex-1">
+          <SessionWriting
+            v-if="branches.activeSession"
+            ref="writing"
+            :session="branches.activeSession"
+            @retry="createTree(true)"
+          />
+          <div v-if="confirmed" :inert="!!branches.activeSession" class="h-full">
+            <RouterView :route="confirmed" :child-session="confirmedChild" />
+          </div>
+          <OpeningFeedback
+            v-if="!confirmed || (confirmed.name !== 'branch' && blocked)"
+            :started="opening?.started ?? 0"
+            :title="opening?.title || '项目'"
+            :error="failure"
+            :can-cancel="!!confirmed"
+            @retry="retry"
+            @cancel="navigation.cancel"
+          />
+        </div>
+      </template>
+    </AppShell>
+    <ConnectionFeedback
+      v-if="confirmed"
+      :syncing="syncing"
+      :error="syncError"
+      @retry="retryRecovery"
+    />
+    <PanoramaOverlay
+      v-model:open="panoramaOpen"
+      :tree-id="activeTreeId"
+      :active-branch-id="activeBranchId"
+      @select-branch="selectNode"
+      @rename-branch="renameBranch"
+      @delete-branch="deleteBranch"
+    />
+    <SettingsModal
+      :open="settingsOpen"
+      :start-archived="settingsTarget === 'archive'"
+      :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
+      @update:open="settingsPage.close()"
+      @restored-backup="reloadLibrary"
+    />
+    <RenameDialog
+      v-if="rename"
+      open
+      :title="labels[rename.mode]"
+      :initial-value="rename.title"
+      :submit-label="rename.mode.startsWith('create') ? '创建' : '保存'"
+      :placeholder="rename.mode.includes('project') ? '请输入项目名称' : '请输入名称'"
+      :loading="busy"
+      @update:open="rename = null"
+      @submit="saveName"
+    >
+      <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
+      <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">
+        {{ nameError }}
+      </p>
+    </RenameDialog>
+    <Dialog
+      v-if="move"
+      open
+      title="移动到项目"
+      max-width-class="max-w-sm"
+      :description="'将「' + move.title + '」及其全部分支移到所选项目。'"
+      :prevent-close="busy"
+      @update:open="move = null"
+    >
+      <p v-if="projects.projects.length < 2" class="text-sm text-[var(--text-secondary)]">
+        请先添加其他项目。
+      </p>
+      <button
+        v-for="p in projects.projects.filter((p) => p.id !== move?.from)"
+        :key="p.id"
+        class="block w-full truncate rounded px-3 py-2 text-left text-sm hover:bg-[var(--bg-subtle)]"
+        :disabled="busy"
+        @click="moveTree(p.id)"
+      >
+        {{ p.title }}
+      </button>
+    </Dialog>
+    <ConfirmDialog
+      v-if="impact"
+      open
+      :title="(archiving ? '确认归档' : '确认删除') + impactName"
+      :description="impactText"
+      :detail="
+        archiving
+          ? '归档后 5 秒内可直接撤销，之后仍可从「已归档内容」恢复。'
+          : '5 秒内可撤销，之后将永久清理。撤销不会重启已停止的任务。'
+      "
+      :confirm-label="archiving ? '确认归档' : '确认删除'"
+      :loading="busy"
+      @update:open="impact = null"
+      @confirm="confirmImpact"
+    />
+    <ConfirmDialog
+      v-if="deleting"
+      open
+      title="确认删除分支子树"
+      :description="
+        '将永久删除「' +
+        deleting.title +
+        '」及其 ' +
+        deleting.count +
+        ' 个后代分支，取消未结束的任务并移除对应高亮。'
+      "
+      detail="该操作无法撤销。"
+      confirm-label="确认级联删除"
+      :loading="busy"
+      @update:open="deleting = null"
+      @confirm="confirmBranch"
+    />
+    <ConfirmDialog
+      v-if="exporting"
+      open
+      title="导出项目"
+      :description="'导出「' + exporting.title + '」中全部对话树的 JSON 文件？'"
+      detail="包括问答历史版本和附件名称。请确认分享范围。文件不含附件原件和草稿，无法用于整库恢复。"
+      confirm-label="确认导出"
+      :danger="false"
+      :loading="busy"
+      @update:open="exporting = null"
+      @confirm="download"
+    />
+    <Teleport to="body">
+      <div
+        aria-live="polite"
+        class="pointer-events-none fixed top-4 left-1/2 z-[100] flex max-h-[60vh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto"
+      >
+        <div
+          v-for="op in projects.operations"
+          :key="op.id"
+          class="pointer-events-auto flex items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+        >
+          <span class="min-w-0 truncate"
+            >{{
+              op.kind === 'archive_project'
+                ? '已归档项目'
+                : op.kind === 'delete_project'
+                  ? '已删除项目'
+                  : '已删除对话树'
+            }}「{{ op.target_title }}」</span
+          >
+          <button
+            class="shrink-0 rounded px-2 py-1 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+            :disabled="projects.undoing.has(op.id) || (busy && impact?.project_id === op.target_id)"
+            @click="projects.undo(op.id)"
+          >
+            撤销
+          </button>
+        </div>
+      </div>
+    </Teleport>
+    <ToastContainer />
+  </template>
+</template>

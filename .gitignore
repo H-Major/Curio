@@ -58,3 +58,14 @@ test-results/
 
 # 个人草稿
 /draft.md
+
+# 独立 HTTPS 入口、实例身份及个人目录
+*.pem
+*.crt
+*.key
+*.pfx
+*.p12
+*.keyring
+users/
+dsh-home/
+.curio-*

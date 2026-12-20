@@ -14,8 +14,8 @@ from openpyxl import Workbook
 from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.util import Inches
+from workspace_client import build
 
-from api import build
 from attachments import BlobStore, ToolEnv
 from db import Fault, Settings, uid
 from providers import FakeAgentProvider

@@ -16,17 +16,6 @@ export interface CurioWsClient {
 }
 
 function resolveWsUrl(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
-  if (configured) {
-    const base = configured.replace(/\/+$/, '');
-    if (base.startsWith('http://')) {
-      return `${base.replace('http://', 'ws://')}/ws`;
-    }
-    if (base.startsWith('https://')) {
-      return `${base.replace('https://', 'wss://')}/ws`;
-    }
-    return `${base}/ws`;
-  }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/api/v1/ws`;
 }

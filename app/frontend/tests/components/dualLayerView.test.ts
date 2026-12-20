@@ -1,4 +1,4 @@
-import App from '@/App.vue';
+import App from '@/Workspace.vue';
 import * as transitions from '@/lib/layerTransition';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';

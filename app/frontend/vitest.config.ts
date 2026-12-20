@@ -10,6 +10,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __MOCK_WORKSPACE__: false,
   },
   plugins: [vue()],
   resolve: {
@@ -20,6 +21,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Bound simultaneous jsdom workspaces without increasing any per-test timeout.
+    minWorkers: 1,
+    maxWorkers: 3,
     include: ['tests/**/*.test.{ts,mjs}'],
     clearMocks: true,
   },

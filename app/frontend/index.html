@@ -3,77 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' blob:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*;"
-    />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>CurioTree · 好奇树</title>
   </head>
   <body>
     <div id="app">
-      <style>
-        #startup {
-          position: fixed; inset: 0; display: flex;
-          font: 15px system-ui, sans-serif;
-          color: #6b655d; background: #faf9f6;
-          --rail: #f3f1ec; --line: #ece8e0;
-        }
-        .dark #startup {
-          color: #ada79e; background: #191816;
-          --rail: #141311; --line: #2a2723;
-        }
-        #startup::before { content: ''; width: var(--rail-width, 260px); background: var(--rail); }
-        @media (max-width: 959px) { #startup::before { display: none; } }
-        #startup main { flex: 1; display: grid; justify-items: center; grid-template-rows: auto 1fr auto; }
-        #startup span { width: min(82%, 48rem); border-radius: 1rem; background: var(--line); }
-        #startup span:first-child { width: min(42%, 19rem); height: 1.6rem; margin-top: 1rem; }
-        #startup span:last-child { height: 3.5rem; margin-bottom: 1rem; }
-        #startup div { align-self: center; text-align: center; }
-        #startup button { color: inherit; font: inherit; border: 0; border-radius: 1rem;
-          padding: .5rem 1rem; background: var(--line); cursor: pointer; }
-        @media (prefers-reduced-motion: no-preference) {
-          #startup span { animation: startup-pulse 1.6s ease-in-out infinite alternate; }
-          @keyframes startup-pulse { to { opacity: .48; } }
-        }
-      </style>
-      <div id="startup">
-        <main>
-          <span></span>
-          <div>
-            <p role="status">正在打开 CurioTree…</p>
-            <button type="button" hidden onclick="location.reload()">重新加载</button>
-            <noscript>请启用 JavaScript 后刷新页面。</noscript>
-          </div>
-          <span></span>
-        </main>
-      </div>
-      <script>
-        (() => {
-          const shell = document.getElementById('startup');
-          try {
-            const theme = JSON.parse(localStorage.getItem('curiotree.ui.prefs.v1'))?.theme;
-            if (theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
-              document.documentElement.classList.remove('dark');
-            }
-            const width = Number(localStorage.getItem('curiotree.sidebar.width')) || 260;
-            const hidden = localStorage.getItem('curiotree.sidebar.collapsed') === 'true';
-            shell.style.setProperty('--rail-width', (hidden ? 0 : Math.min(420, Math.max(240, width))) + 'px');
-          } catch { /* Default appearance is usable without storage. */ }
-          function retry(event) {
-            if (!shell.isConnected) return;
-            if (event) shell.querySelector('p').textContent = '页面加载遇到问题';
-            shell.querySelector('button').hidden = false;
-          }
-          const timer = setTimeout(retry, 8000);
-          addEventListener('error', retry, true);
-          addEventListener('DOMContentLoaded', () => {
-            if (shell.isConnected) retry();
-            clearTimeout(timer);
-            removeEventListener('error', retry, true);
-          }, { once: true });
-        })();
-      </script>
+      <main class="identity-shell">
+        <img width="48" height="48" src="/favicon.svg" alt="CurioTree" />
+        <p role="status">正在打开 CurioTree…</p>
+        <a href="">重新加载</a>
+        <noscript>请启用 JavaScript 后刷新页面。</noscript>
+      </main>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

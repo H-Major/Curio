@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from workspace_client import build
 
 import codex
 import login
-from api import build
 from codex_programs import discovery, paths, probe
 from codex_programs.manager import Programs
 from codex_programs.models import Paths
@@ -272,7 +272,7 @@ def test_no_service_local_only_migration_and_non_destructive_auth(
         def forbidden(*args):
             raise AssertionError("remote request touched local credentials")
 
-        monkeypatch.setattr("api.has_valid_host_credentials", forbidden)
+        monkeypatch.setattr("workspace.has_valid_host_credentials", forbidden)
         http.headers["x-curio-remote"] = "1"
         assert http.get(BASE).status_code == 403
         for path in (

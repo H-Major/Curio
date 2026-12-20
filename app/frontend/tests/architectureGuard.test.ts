@@ -42,7 +42,7 @@ describe('architecture layering & design token constraints', () => {
     }
   });
 
-  it('stores layer never depends on components and strictly defines 6 domain stores', () => {
+  it('stores layer never depends on components and strictly defines auth and 6 domain stores', () => {
     const storeDir = join(SRC_DIR, 'stores');
     const files = collectFiles(storeDir, ['.ts']);
     const domainStoreNames = files
@@ -50,7 +50,7 @@ describe('architecture layering & design token constraints', () => {
       .filter((name) => name !== 'index')
       .sort();
 
-    expect(domainStoreNames).toEqual(['branch', 'project', 'run', 'settings', 'tree', 'usage']);
+    expect(domainStoreNames).toEqual(['auth', 'branch', 'project', 'run', 'settings', 'tree', 'usage']);
 
     for (const file of files) {
       const content = readFileSync(file, 'utf-8');

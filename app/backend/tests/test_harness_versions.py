@@ -13,8 +13,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from version_samples import Samples
+from workspace_client import build
 
-from api import build
 from codex_programs import discovery, probe
 from codex_programs.installer import prepare_adapter
 from codex_programs.manager import Programs

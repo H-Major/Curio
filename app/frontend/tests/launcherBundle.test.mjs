@@ -1,15 +1,12 @@
 // @vitest-environment node
-import { EventEmitter, once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { request, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { buffer } from 'node:stream/consumers';
-import { gunzipSync } from 'node:zlib';
-import { createServer as createViteServer } from 'vite';
+import { build as viteBuild } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fingerprint, prepareBundle } from '../launcherBundle.mjs';
-import { serveBundle } from '../serveBundle.mjs';
 import { sourceWatch, watchBundle } from '../watchBundle.mjs';
 
 const script = 'assets/index-012345ab.js';
@@ -24,6 +21,7 @@ const inputs = [
   'pnpm-lock.yaml',
   'vite.config.ts',
   'vitePublicDomains.ts',
+  'productionReceipt.ts',
   'tsconfig.app.json',
   'build-launcher.mjs',
   'launcherBundle.mjs',
@@ -205,135 +203,62 @@ describe('launcher preparation', () => {
   });
 });
 
-describe('guarded production resources', () => {
-  it('checks Host on every request, serves only public resources and keeps same-origin API and WS', async () => {
-    const host = '127.0.0.1';
-    const domain = 'chat.example.org';
-    const setHosts = (domains) => put(root, 'public-domains.json', JSON.stringify({ domains }));
-    const backend = createServer((req, res) => {
-      res.setHeader('Set-Cookie', 'session=test; HttpOnly');
-      res.end(req.headers.host + ' ' + req.headers['x-curio-remote'] + ' ' + req.url);
-    });
-    const upgrades = [];
-    backend.on('upgrade', (req, socket) => {
-      upgrades.push(req.headers.host);
-      socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
-    });
-    backend.listen(0, host);
-    await once(backend, 'listening');
-    vi.stubEnv('CURIOTREE_PORT', String(backend.address().port));
-    vi.stubEnv('CURIOTREE_DATA', root);
-    const bundle = await prepareBundle(options);
-    const { files, version } = bundle;
-    const vite = await createViteServer({
+describe('production receipt for same-origin FastAPI delivery', () => {
+  let dir;
+  function production() {
+    return viteBuild({
       root,
+      envFile: false,
+      logLevel: 'silent',
       configFile: resolve('vite.config.ts'),
-      appType: 'custom',
-      plugins: [serveBundle(bundle)],
-      server: { hmr: false, watch: sourceWatch(root) },
-      optimizeDeps: { noDiscovery: true },
+      build: { outDir: dir, emptyOutDir: false },
     });
-    try {
-      const server = vite.httpServer;
-      server.listen(0, host);
-      await once(server, 'listening');
-      const get = async (path, headers = {}, method = 'GET') => {
-        const req = request({
-          host,
-          port: server.address().port,
-          method,
-          path,
-          agent: headers.Upgrade ? false : undefined,
-          headers: { Host: domain, ...headers },
-        });
-        req.end();
-        const [res] = await once(req, 'response');
-        return { status: res.statusCode, headers: res.headers, body: await buffer(res) };
-      };
-      const upgrade = () => get('/api/v1/ws', { Connection: 'Upgrade', Upgrade: 'websocket' });
-      expect((await get('/')).status).toBe(403);
-      const updates = '/__curiotree/updates';
-      expect((await get(updates)).status).toBe(403);
-      setHosts([domain]);
-      expect((await get(updates, {}, 'POST')).status).toBe(405);
-      const events = request({
-        host,
-        port: server.address().port,
-        path: updates,
-        headers: { Host: domain },
-      });
-      events.end();
-      const [stream] = await once(events, 'response');
-      expect(stream.headers['content-type']).toContain('text/event-stream');
-      expect(stream.headers['cache-control']).toContain('no-store');
-      expect(stream.headers['x-accel-buffering']).toBe('no');
-      const [first] = await once(stream, 'data');
-      expect(first.toString()).toBe(`retry: 5000\ndata: ${version}\n\n`);
-      for (const path of ['/', '/projects/example', '/trees/t/branches/b?draft=d']) {
-        const res = await get(path);
-        expect(res.body.toString()).toBe(
-          body.replace('<head>', `<head><meta name="curiotree-bundle" content="${version}">`),
-        );
-        expect(res.headers['cache-control']).toBe('no-cache');
-        expect((await get(path, { 'If-None-Match': res.headers.etag })).status).toBe(304);
-        expect((await get(path, {}, 'HEAD')).body.length).toBe(0);
-      }
-      expect((await get('/', {}, 'POST')).status).toBe(405);
-      const asset = await get('/' + script, { 'Accept-Encoding': 'gzip' });
-      expect(asset.headers['cache-control']).toContain('immutable');
-      expect(asset.headers['content-type']).toContain('javascript');
-      expect(gunzipSync(asset.body)).toEqual(files.get(script).bytes);
-      expect((await get('/' + style)).headers['content-type']).toContain('text/css');
-      expect((await get('/favicon.svg')).headers['cache-control']).toBe('no-cache');
-      for (const path of [
-        '/apiary',
-        '/src/main.ts',
-        '/@vite/client',
-        '/assets/unknown.js',
-        '/.curiotree.json',
-        '/.vite/manifest.json',
-        '/../vite.config.ts',
-        '/public-domains.json',
-        '/.env',
-      ]) {
-        expect((await get(path)).status, path).toBe(404);
-      }
-      const api = await get('/api/v1/settings', { 'X-Curio-Remote': '0' });
-      expect(api.body.toString()).toBe(domain + ' 1 /api/v1/settings');
-      expect(api.headers['set-cookie']).toEqual(['session=test; HttpOnly']);
-      expect(api.headers['cache-control']).toBeUndefined();
-      await upgrade();
-      // Simulate a second launcher winning publication during the debounce.
-      const update = once(stream, 'data');
-      put(root, 'src/main.ts', 'changed');
-      const next = await prepareBundle({
-        ...options,
-        build(src, dir) {
-          build(src, dir);
-          put(dir, 'index.html', body + 'updated');
-          rmSync(join(dir, lazy));
-          const newer = 'assets/lazy-abcdef12.js';
-          put(dir, newer, 'export default 2;');
-          const manifest = '.vite/manifest.json';
-          put(dir, manifest, readFileSync(join(dir, manifest), 'utf8').replace(lazy, newer));
-        },
-      });
-      expect((await update)[0].toString()).toBe(`data: ${next.version}\n\n`);
-      expect((await get('/')).body.toString()).toContain(next.version);
-      expect((await get('/' + lazy)).body.toString()).toBe('export default 1;');
-      expect((await get('/src/main.ts')).status).toBe(404);
-      const revoked = once(stream, 'end');
-      setHosts([]);
-      await revoked;
-      expect((await get(updates)).status).toBe(403);
-      expect((await get('/' + script, { 'If-None-Match': asset.headers.etag })).status).toBe(403);
-      expect((await get('/')).status).toBe(403);
-      expect((await get('/api/v1/settings')).status).toBe(403);
-      await expect(upgrade()).rejects.toMatchObject({ code: 'ECONNRESET' });
-      expect(upgrades).toEqual([domain]);
-    } finally {
-      await vite.close();
-      backend.close();
+  }
+
+  beforeEach(() => {
+    dir = join(sandbox, 'dist/app');
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    vi.stubEnv('VITE_API_BASE_URL', '');
+    put(root, 'index.html', '<script type="module" src="/src/main.ts"></script>');
+    put(root, 'src/main.ts', "if (__MOCK_WORKSPACE__) import('./mock'); else import('./lazy');");
+    put(root, 'src/mock.ts', "document.title='forbidden-mock-marker';");
+    put(root, 'src/lazy.ts', "document.title='production-marker';");
+    put(root, 'tsconfig.app.json', '{}');
+  });
+
+  it('hashes every shipped byte including copied files and dynamic chunks in a custom outDir', async () => {
+    await production();
+    const receipt = 'curiotree-build.json';
+    const { assets, mock, version } = JSON.parse(readFileSync(join(dir, receipt), 'utf8'));
+    expect(version).toBe(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version);
+    expect(mock).toBe(false);
+    expect(readdirSync(dir).sort()).toEqual(['assets', receipt, 'favicon.svg', 'index.html']);
+    expect(Object.keys(assets).sort()).toEqual(
+      [
+        'favicon.svg',
+        'index.html',
+        ...readdirSync(join(dir, 'assets')).map((name) => 'assets/' + name),
+      ].sort(),
+    );
+    expect(Object.keys(assets).some((name) => name.startsWith('assets/lazy-'))).toBe(true);
+    for (const [name, hash] of Object.entries(assets)) {
+      const bytes = readFileSync(join(dir, name));
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(hash);
+      expect(bytes.toString()).not.toContain('forbidden-mock-marker');
     }
+  });
+
+  it.each([
+    ['VITE_USE_MOCK', 'true'],
+    ['VITE_API_BASE_URL', 'https://different.invalid'],
+  ])('rejects unsafe production configuration %s', async (name, value) => {
+    vi.stubEnv(name, value);
+    await expect(production()).rejects.toThrow(/同源 API/);
+  });
+
+  it('refuses to publish unexpected output or extra public files', async () => {
+    put(root, 'public/.credentials', 'must not publish');
+    await expect(production()).rejects.toThrow(/意外文件/);
   });
 });

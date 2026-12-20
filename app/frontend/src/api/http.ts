@@ -223,19 +223,11 @@ function requestError(err: unknown) {
   return error;
 }
 
-function resolveApiBaseUrl(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, '');
-  }
-  return '/api/v1';
-}
-
 export class RealHttpClient implements CurioApiClient {
   private readonly http: AxiosInstance;
   private readonly baseURL: string;
 
-  constructor(baseURL = resolveApiBaseUrl()) {
+  constructor(baseURL = '/api/v1') {
     this.baseURL = baseURL;
     this.http = axios.create({
       baseURL,

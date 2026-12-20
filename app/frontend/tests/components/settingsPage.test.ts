@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import App from '@/App.vue';
+import App from '@/Workspace.vue';
 import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';

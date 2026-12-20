@@ -4,9 +4,9 @@ from ipaddress import IPv4Address
 
 import pytest
 from fastapi.testclient import TestClient
+from workspace_client import build
 
 import login
-from api import build
 from codex import CodexAcpProvider
 from db import Settings
 from providers import capabilities

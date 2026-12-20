@@ -1,6 +1,6 @@
 # CurioTree 后端
 
-> 这里的启动和权限说明对应现行单用户实现。[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)尚未实施，开发时按其入口与授权约束替换旧流程。
+> [账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)分阶段实施中。启动器已切至双入口，后文有关旧应用的连接及权限说明不构成账号版授权。保持外部认证。
 
 ## 一键配置环境
 
@@ -14,38 +14,38 @@
 
 ## 一行命令启动前后端
 
-在仓库根目录运行，启动器自动使用上述工具（macOS 为 `./scripts/macos/dev.sh`，Windows 为 `.\scripts\windows\dev.ps1`）：
+[账号版入口](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#独立入口)只在服务电脑上启动。首次先准备**独立数据目录**和浏览器已信任、SAN 仅含 `localhost` 的服务器证书。显式设置[环境变量](.env.example)，所有路径均用绝对路径，证书和私钥放在仓库及数据根外。当前开发阶段使用空目录和合成账号，保留现有外层保护，勿指向原实例。
+
+已配好受信证书时直接导出相应路径。需要新建证书时，可由主机用户在已安装并信任本机开发 CA 的环境中运行下列 Bash 命令。示例用独立临时目录作一次性测试。长期使用请选用受限的固定目录。启动器不会自动修改信任库。若尚未信任签发机构，先由主机用户审核并确认，切勿跳过证书警告。WSL2 还需确认 Windows 浏览器对同一 CA 的信任。
 
 ```bash
-./scripts/linux/dev.sh
+umask 077
+instance="$(mktemp -d)"
+export CURIOTREE_DATA="$instance/data"
+export CURIOTREE_TLS_CERT="$instance/localhost.pem"
+export CURIOTREE_TLS_KEY="$instance/localhost-key.pem"
+export CURIOTREE_TLS_CA="$(mkcert -CAROOT)/rootCA.pem"
+mkcert -key-file "$CURIOTREE_TLS_KEY" -cert-file "$CURIOTREE_TLS_CERT" localhost
+./scripts/linux/dev.sh --provider fake
 ```
 
-支持传入 `--silent`（或 `CURIOTREE_SILENT=1`，Windows 为 `-Silent`）以后台静默模式启动，不占用或弹出终端窗口，并可通过 `./scripts/linux/stop.sh`（macOS 为 `./scripts/macos/stop.sh`，Windows 为 `.\scripts\windows\stop.ps1`）一键停止；另提供双击直达浏览器入口 `scripts/linux/open-curiotree.sh`、`scripts/macos/open-curiotree.command` 与 `scripts/windows/open-curiotree.vbs`。
-
-默认打开 http://127.0.0.1:5173 。若 `8000` 或 `5173` 已被占用，启动器会通过 `app/frontend/dev-server.mjs --pick-ports` 自动顺延至空闲端口并输出实际地址（如需禁止自动顺延可设置 `CURIOTREE_STRICT_PORT=1`）。实际端口和 URL 会写入运行态文件，供重复启动检查、`open-curiotree.*` 与 `stop.*` 复用。启动器先等待 FastAPI 完成迁移与初始化，再启动 Vite，强制关闭前端 Mock，通过 Vite 代理访问后端端口的 HTTP 和 WebSocket。前台模式下按 Ctrl+C 同时停止两个服务；任一服务退出时自动停止另一服务。
-
-一键启动器检测本机非回环 IPv4，将对应的前端端口来源（默认 5173，跟随 `CURIOTREE_FRONTEND_PORT`）加入后端允许列表，并在 Local 下一行打印 Network 地址。局域网设备通过 Vite 同源代理访问，FastAPI 监听 `127.0.0.1:<CURIOTREE_PORT>`。网络地址变化后重新启动以刷新列表。
-
-使用[公网域名](../../docs/系统设计/接口设计.md#公网域名)时，后端在当前数据目录原子保存 `public-domains.json`，只允许本机会话管理。Vite 和 FastAPI 共用这份名单。通过设置修改即可，无需手动改文件、开启 CORS 或暴露后端。应用实时连接按域名撤销，关闭局域网访问仍会停止全部远端 API 和实时同步。运行 `uv run pytest tests/test_public_domains.py` 验证。
-
-端口映射只转发前端端口。FastAPI 可以在返回响应后关闭与 Vite 的连接，浏览器与 Vite 的 HTTP 连接由前端单独管理。无需更改后端监听地址、超时或允许来源。见[前端验证方法](../frontend/README.md#端口映射与连接复用)。
-
-启动脚本默认接入 Codex；仅在需要离线模拟服务时，可传入 `CURIOTREE_PROVIDER=fake ./scripts/linux/dev.sh`（或 `.\scripts\windows\dev.ps1 -Provider fake`）。单独在 `app/backend/` 执行 `python src/main.py` 时默认仍为 Fake，可通过 `CURIOTREE_PROVIDER=codex` 切换。
-
-`scripts/linux/dev.sh`、`scripts/macos/dev.sh` 和 `scripts/windows/dev.ps1` 均启用 Uvicorn 自动重载。修改 `app/backend/src/` 下的 Python 文件后，监控进程替换后端工作进程，Vite 继续运行。同一次启动的本地会话凭据在重载间保持有效，浏览器可重新连接 WebSocket。进行中的任务可能中断。修改依赖或启动参数后需要重新运行脚本。
+- macOS 用 `./scripts/macos/dev.sh --provider fake`，Windows PowerShell 先通过 `$env:CURIOTREE_DATA` 等同名环境变量指向专用目录、证书和私钥，运行 `.\scripts\windows\dev.ps1 -Provider fake`。仅服务账号应有权读取私钥，Windows 用文件 ACL 限制。若 Python 系统信任库已含 CA，省略 `CURIOTREE_TLS_CA`。三端脚本默认选 Codex，可用 `CURIOTREE_PROVIDER=fake` 离线联调。
+- [启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
+- 就绪后自动打开 `https://localhost:8000/`。用 `CURIOTREE_NO_OPEN=1` 关闭自动打开。指定 `CURIOTREE_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIOTREE_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
+- 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIOTREE_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curiotree.sh`、`open-curiotree.command`、`open-curiotree.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
+- [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。另行设置 `CURIOTREE_TUNNEL_PORT` 才为同机受控隧道预留固定 HTTP 上游端口，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
 
 ## 单独启动后端
 
-以下命令在 `app/backend/` 执行。默认主服务为 Fake，模拟回答在本地完成。已启用的 OpenCode 仍可联网。数据保存在 platformdirs 的 CurioTree 用户数据目录，可用 `CURIOTREE_DATA` 指定独立本地目录。切勿让多个进程共享同一个数据目录。
+以下命令在 `app/backend/` 执行，仍须准备同样的环境变量和独立数据目录。默认选 Fake，需要已有的同版构建。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。
 
 ```bash
-uv sync --python 3.12
-uv run python src/main.py
-# 如需自动重载，用下面的命令替代上一行
-# uv run python src/main.py --reload
+uv sync --frozen --python 3.12
+(cd ../frontend && VITE_USE_MOCK=false pnpm build)
+uv run --frozen python src/main.py
+uv run --frozen pytest -q tests/test_listeners.py
+uv run --frozen pytest -q tests/launcher_smoke.py
 ```
-
-单 Worker 监听 `http://127.0.0.1:8000`，启动时自动迁移。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。若存在 `../frontend/dist/` 会同源托管。正式构建需用 `VITE_USE_MOCK=false pnpm build`。
 
 ## 接入 Codex
 
@@ -104,7 +104,7 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 
 ## 入口和约定
 
-- `src/api.py` 和 `contracts.py` 定义 REST、WS、本机会话和静态资源。API 前缀为 `/api/v1`。首次 GET 首页、settings、projects、trees 或 capabilities 获取 HttpOnly SameSite=Strict Cookie。写入、详情与 WS 均需同一 Cookie。WS 必须携带本地 Origin。首次发送前通过 PATCH settings 确认模型和强度。
+- `src/api.py` 与 `contracts.py` 定义 REST、WS 和静态资源。API 前缀为 `/api/v1`，按[入口与权限契约](../../docs/系统设计/接口设计.md#9-多用户身份与授权)执行，旧版引导 Cookie 无效。
 - `db.py`、`migrations/` 管理 SQLite。手动迁移用 `uv run alembic upgrade head`。`records.py` 管理树、锚点和版本，`context.py` 负责规范化和输入预算。
 - `commands.py` 定义事务，`scheduler.py` 调度准备、生成和推送，`sessions.py` 管理会话与用量。`providers.py` 定义接口和 Fake，`codex.py` 封装 SDK 1.1.0、专用搜索与额度协议。
 - `maintenance.py` 管理设置、在线备份和恢复。备份包含私人对话，排除本机程序路径、安装文件及账号复用授权。仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
@@ -135,7 +135,7 @@ uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-wi
   -- .venv/bin/python -m pytest -q -rs tests/test_codex_native.py
 ```
 
-真实问答验收请在隔离的应用数据目录中主动登录并提问，会消耗模型额度。`src/smoke.py` 使用临时库，无法自动继承当前工作台的程序选择和登录授权。
+在已启动的隔离实例上执行 `uv run --frozen python src/smoke.py --port 8000`，仅检查本机受信 HTTPS 探针、匿名业务和实时连接拒绝。账号及工作区接通后可显式加 `--prompt`，使用预先配置好问答服务的专用测试账号。确认后会创建真实对话并可能消耗模型额度。
 
 ## 流式回答验收
 

@@ -4,8 +4,8 @@ import catalog_client as catalog
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from workspace_client import build
 
-from api import build
 from db import Settings, uid
 from providers import FakeAgentProvider
 
@@ -966,8 +966,7 @@ def test_lan_access_toggle_and_persisted_gating(tmp_path):
     from ipaddress import IPv4Address
 
     from fastapi.testclient import TestClient
-
-    from api import build
+    from workspace_client import build
 
     local_origin = "http://127.0.0.1:5173"
     lan_origin = "http://192.168.1.10:5173"
@@ -1076,8 +1075,7 @@ def test_custom_backend_and_frontend_ports(tmp_path):
     from ipaddress import IPv4Address
 
     from fastapi.testclient import TestClient
-
-    from api import build
+    from workspace_client import build
 
     frontend_origin = "http://127.0.0.1:5299"
     lan_origin = "http://192.168.1.10:5299"

@@ -6,8 +6,8 @@ import zipfile
 import catalog_client as catalog
 import pytest
 from fastapi.testclient import TestClient
+from workspace_client import build
 
-from api import build
 from attachments import MAX_FILE_BYTES
 from db import Settings, uid
 from providers import FakeAgentProvider
@@ -200,13 +200,8 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         docx_id = up_docx["attachment"]["attachment_id"]
         png_id = up_png["attachment"]["attachment_id"]
 
-        # Root page CSP must allow blob: frames for in-app PDF viewer while keeping object-src/frame-ancestors locked
-        root_resp = ui.http.get(ORIGIN + "/")
-        root_csp = root_resp.headers.get("content-security-policy", "")
-        assert "frame-src 'self' blob:" in root_csp
-        assert "object-src 'none'" in root_csp
-        assert "frame-ancestors 'none'" in root_csp
-
+        # The shell's PDF and clickjacking policy is exercised on the real
+        # entry in test_entry.py. This suite checks the attachment response.
         # Draft preview allowed in draft_id mode; .docx returns 415 PREVIEW_UNAVAILABLE
         py_prev = ui.http.get(f"branches/{branch_a}/attachments/{py_id}/content", params={"draft_id": did})
         assert py_prev.status_code == 200

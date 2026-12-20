@@ -1,86 +1,164 @@
-"""One real prompt, ephemeral learning data, no prompt or response logging."""
+"""Check a local HTTPS instance. Never read a host profile or persist credentials."""
 
-import tempfile
-from pathlib import Path
+import argparse
+import json
+import os
+import ssl
+import sys
+from getpass import getpass
 
-from fastapi.testclient import TestClient
+import httpx
+from websockets.exceptions import InvalidStatus
+from websockets.sync.client import connect
+from websockets.typing import Origin
 
-from api import build
-from db import Settings, uid
+from db import uid
 
-if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as tmp:
-        cfg = Settings(data=Path(tmp))
-        assert cfg.provider == "codex"
-        origin = f"http://127.0.0.1:{cfg.port}"
-        app = build(cfg)
-        with TestClient(
-            app, base_url=origin + "/api/v1", headers={"origin": origin}
-        ) as client:
-            caps = client.get("capabilities").raise_for_status().json()
-            print(caps["auth_status"], len(caps["models"]))
-            assert caps["auth_status"] == "authenticated"
-            combo = {"model": "gpt-6-luna", "effort": "low"}
-            client.patch(
-                "settings", json=dict(**combo, first_use_confirmed=True)
-            ).raise_for_status()
-            catalog = client.get("projects").raise_for_status().json()
-            client.headers.update(
-                {
-                    "X-Library-Id": catalog["library_id"],
+
+def probe(client: httpx.Client, site: str, context: ssl.SSLContext):
+    ready = client.get("health/ready")
+    if ready.status_code != 204 or ready.content or ready.cookies:
+        raise RuntimeError("服务未就绪")
+    if client.get("settings").status_code != 401:
+        raise RuntimeError("匿名访问检查失败")
+    try:
+        with connect(
+            site.replace("https:", "wss:") + "/api/v1/ws",
+            origin=Origin(site),
+            ssl=context,
+            proxy=None,
+        ):
+            raise RuntimeError("匿名实时连接被接受")
+    except InvalidStatus as exc:
+        if exc.response.status_code != 403:
+            raise RuntimeError("握手检查失败") from None
+    print("HTTPS、匿名业务拒绝和 WSS 握手检查通过。")
+
+
+def prompt(client: httpx.Client, site: str, context: ssl.SSLContext):
+    if (
+        not sys.stdin.isatty()
+        or input("会在测试账号创建对话并可能产生费用，输入 RUN 继续 ") != "RUN"
+    ):
+        return
+    session = client.get("auth/session").raise_for_status().json()
+    client.headers["X-CSRF-Token"] = session["csrf_token"]
+    view = (
+        client.post(
+            "auth/login",
+            json={
+                "email": getpass("测试邮箱 "),
+                "password": getpass("密码 "),
+                "remember": False,
+            },
+        )
+        .raise_for_status()
+        .json()
+    )
+    client.headers.update(
+        {"X-CSRF-Token": view["csrf_token"], "X-Session-Id": view["session"]["id"]}
+    )
+    try:
+        catalog = client.get("projects").raise_for_status().json()
+        client.headers["X-Library-Id"] = catalog["library_id"]
+        branch = (
+            client.post(
+                "trees",
+                json={"title": "Smoke", "project_id": catalog["projects"][0]["id"]},
+                headers={
+                    "Idempotency-Key": uid(),
                     "X-Catalog-Revision": str(catalog["catalog_revision"]),
-                }
+                },
             )
-            b = (
+            .raise_for_status()
+            .json()["tree"]["root_branch_id"]
+        )
+        cookies = client.build_request("GET", "ws").headers["cookie"]
+        with connect(
+            site.replace("https:", "wss:") + "/api/v1/ws",
+            origin=Origin(site),
+            ssl=context,
+            proxy=None,
+            additional_headers={"Cookie": cookies},
+        ) as socket:
+            socket.send(
+                json.dumps(
+                    {
+                        "type": "auth",
+                        "csrf_token": view["csrf_token"],
+                        "session_id": view["session"]["id"],
+                        "library_id": catalog["library_id"],
+                    }
+                )
+            )
+            if json.loads(socket.recv(timeout=5))["type"] != "auth.ok":
+                raise RuntimeError
+            socket.send(json.dumps({"type": "subscribe", "branch_ids": [branch]}))
+            while json.loads(socket.recv(timeout=10))["type"] != "subscribed":
+                pass
+            rid = (
                 client.post(
-                    "trees",
-                    json={"title": "Smoke", "project_id": catalog["projects"][0]["id"]},
+                    f"branches/{branch}/questions",
                     headers={"Idempotency-Key": uid()},
+                    json={
+                        "question": "请只回答数字，1+1 等于几？",
+                        "tip_version_id": None,
+                    },
                 )
                 .raise_for_status()
-                .json()["root_branch"]["id"]
+                .json()["run_id"]
             )
-            with client.websocket_connect(
-                origin.replace("http", "ws") + "/api/v1/ws"
-            ) as socket:
-                socket.send_json({"type": "subscribe", "branch_ids": [b]})
-                assert socket.receive_json()["type"] == "subscribed"
-                rid = (
-                    client.post(
-                        f"branches/{b}/questions",
-                        headers={"Idempotency-Key": uid()},
-                        json=dict(
-                            **combo,
-                            tip_version_id=None,
-                            question="请只回答数字，1+1 等于几？",
-                        ),
-                    )
-                    .raise_for_status()
-                    .json()["run_id"]
-                )
-                chunks = []
-                while True:
-                    event = socket.receive_json()
-                    if event["type"] == "run.delta":
-                        chunks.append(event["delta"])
-                    if event["type"] == "run.status" and event["status"] != "running":
-                        break
-                snap = client.get("runs/" + rid).raise_for_status().json()
-                print(
-                    snap["status"], len(chunks), snap["error"] and snap["error"]["code"]
-                )
-                assert (
-                    snap["status"] == "completed"
-                    and chunks
-                    and "".join(chunks) == snap["text"]
-                )
-                usage = client.get(f"branches/{b}/usage").raise_for_status().json()
-                print(
-                    "usage",
-                    usage["context"]["remaining_percent"],
-                    usage["quota"]["five_hour_percent"],
-                    usage["quota"]["week_percent"],
-                )
-                processes = [c.proc for c in app.state.jobs.provider.clients.values()]
-        assert all(p.returncode is not None for p in processes)
-        print("processes closed")
+            chunks = []
+            while True:
+                event = json.loads(socket.recv(timeout=120))
+                if event.get("run_id") != rid:
+                    continue
+                if event["type"] == "run.delta":
+                    chunks.append(event["delta"])
+                if event["type"] == "run.status" and event["status"] in (
+                    "completed",
+                    "cancelled",
+                    "failed",
+                    "interrupted",
+                ):
+                    break
+            snap = client.get("runs/" + rid).raise_for_status().json()
+            if (
+                snap["status"] != "completed"
+                or not chunks
+                or "".join(chunks) != snap["text"]
+            ):
+                raise RuntimeError
+            client.get(f"branches/{branch}/usage").raise_for_status()
+            print(f"已核对 {len(chunks)} 个分片、终态和用量。")
+    finally:
+        client.post("auth/logout", json={}).raise_for_status()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--prompt",
+        action="store_true",
+        help="Use a dedicated test account for one real prompt",
+    )
+    args = parser.parse_args()
+    try:
+        context = ssl.create_default_context(cafile=os.getenv("CURIOTREE_TLS_CA"))
+        site = (
+            f"https://localhost:{args.port}"
+            if args.port != 443
+            else "https://localhost"
+        )
+        with httpx.Client(
+            base_url=site + "/api/v1/",
+            headers={"Origin": site},
+            verify=context,
+            trust_env=False,
+        ) as http:
+            probe(http, site, context)
+            if args.prompt:
+                prompt(http, site, context)
+    except Exception:  # noqa: BLE001 - keep the request and account private.
+        sys.exit("检查未通过，请核对隔离实例、端口、证书和当前授权。")

@@ -1031,3 +1031,15 @@ a[data-invalid-citation='true'] {
   background-color: var(--accent-primary-soft);
   text-decoration: underline var(--accent-primary);
 }
+
+.identity-shell {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  align-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}

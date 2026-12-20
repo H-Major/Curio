@@ -342,8 +342,8 @@ def test_unloaded_anchor_protection_matches_database(ui):
 def test_capability_can_be_disabled_without_breaking_existing_tabs(tmp_path):
     from fastapi.testclient import TestClient
     from test_api import ORIGIN
+    from workspace_client import build
 
-    from api import build
     from db import Settings
 
     app = build(

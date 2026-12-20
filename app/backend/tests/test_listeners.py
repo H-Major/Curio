@@ -1,0 +1,252 @@
+"""M0. Real loopback HTTP(S) and WS(S), temporary certificates, no trust changes."""
+
+import asyncio
+import os
+import socket
+import sys
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import FastAPI, Request, Response, WebSocket
+from websockets.asyncio.client import connect
+
+from listeners import LaunchError, LocalTLS, bind, serve
+from main import control_directory, control_lock, read_state, stop
+from private_files import write_private
+
+
+def issue(directory: Path, *, names=("localhost",), expired=False):
+    """Create a test-only CA and leaf. Persist only the server key."""
+    ca = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.now(UTC)
+    issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Fixture")])
+    builder = (
+        x509.CertificateBuilder()
+        .issuer_name(issuer)
+        .not_valid_before(now - timedelta(days=2))
+        .serial_number(x509.random_serial_number())
+    )
+    root = (
+        builder.subject_name(issuer)
+        .public_key(ca.public_key())
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .sign(ca, hashes.SHA256())
+    )
+    leaf = (
+        x509.CertificateBuilder()
+        .issuer_name(issuer)
+        .subject_name(
+            x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")])
+        )
+        .not_valid_before(now - timedelta(days=2))
+        .not_valid_after(now + timedelta(days=-1 if expired else 1))
+        .serial_number(x509.random_serial_number())
+        .public_key(key.public_key())
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName(name) for name in names]),
+            critical=False,
+        )
+        .sign(ca, hashes.SHA256())
+    )
+    for file, cert in (("ca", root), ("cert", leaf)):
+        (directory / file).write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (directory / "key").write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    (directory / "key").chmod(0o600)
+    return {
+        f"CURIOTREE_TLS_{file.upper()}": str(directory / file)
+        for file in ("cert", "ca", "key")
+    }
+
+
+@pytest.fixture
+def tls(tmp_path, monkeypatch):
+    for name, path in issue(tmp_path).items():
+        monkeypatch.setenv(name, path)
+    return LocalTLS.load()
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "wrong-name", "extra-name", "untrusted", "expired", "wrong-key"]
+)
+def test_invalid_tls_never_starts(tls, tmp_path, monkeypatch, case):
+    if case == "missing":
+        monkeypatch.delenv("CURIOTREE_TLS_CERT")
+    elif case == "untrusted":
+        monkeypatch.delenv("CURIOTREE_TLS_CA")
+    elif case == "expired":
+        issue(tmp_path, expired=True)
+    elif case == "wrong-key":
+        (tmp_path / "key").write_bytes((tmp_path / "cert").read_bytes())
+    else:
+        issue(
+            tmp_path,
+            names=("other.invalid",)
+            if case == "wrong-name"
+            else ("localhost", "other.invalid"),
+        )
+    with pytest.raises(LaunchError) as exc:
+        LocalTLS.load()
+    assert str(tmp_path) not in str(exc.value)
+
+
+def test_control_files_are_private_and_not_pid_based(tmp_path, monkeypatch):
+    monkeypatch.delenv("CURIOTREE_DATA", raising=False)
+    with pytest.raises(LaunchError):
+        control_directory(tmp_path)
+    monkeypatch.setenv("CURIOTREE_DATA", str(tmp_path))
+    with pytest.raises(LaunchError):
+        control_directory(Path("relative"))
+    run = control_directory(tmp_path)
+    if sys.platform != "win32":
+        assert run.stat().st_mode & 0o077 == 0
+    with control_lock(run) as acquired, control_lock(run) as duplicate:
+        assert acquired and not duplicate
+    write_private(run / "runtime.json", {"pid": os.getpid(), "port": 12345})
+    assert read_state(run)["port"] == 12345
+    stop(run)
+    assert not (run / "stop.json").exists()
+
+
+def test_tls_rejects_shared_private_key(tls, tmp_path):
+    key = tmp_path / "key"
+    if sys.platform == "win32":
+        os.link(key, tmp_path / "alias")
+    else:
+        key.chmod(0o644)
+    with pytest.raises(LaunchError):
+        LocalTLS.load()
+
+
+def test_restart_keeps_the_same_origin(unused_tcp_port):
+    with bind(unused_tcp_port) as server:
+        if sys.platform != "win32":
+            # Exercise POSIX TIME_WAIT after an active close.
+            with socket.create_connection(server.getsockname()) as client:
+                server.accept()[0].close()
+                assert not client.recv(1)
+        else:
+            assert server.getsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE)
+    with bind(unused_tcp_port) as new:
+        assert new.getsockname() == ("127.0.0.1", unused_tcp_port)
+
+
+def test_reserved_ports(unused_tcp_port):
+    with bind(unused_tcp_port) as first:
+        assert first.getsockname() == ("127.0.0.1", unused_tcp_port)
+        with pytest.raises(LaunchError):
+            bind(unused_tcp_port)
+        with bind(unused_tcp_port, strict=False) as other:
+            assert other.getsockname()[1] > unused_tcp_port
+    for port in (0, -1, 65536):
+        with pytest.raises(LaunchError):
+            bind(port)
+
+
+async def test_dual_entry_transport(tls, unused_tcp_port_factory, caplog):
+    lifecycle = []
+
+    @asynccontextmanager
+    async def lifespan(app):
+        lifecycle.append("start")
+        yield
+        lifecycle.append("stop")
+
+    app = FastAPI(lifespan=lifespan)
+    probes = []
+
+    @app.get("/api/v1/health/ready")
+    async def probe(request: Request):
+        probes.append(request.scope["curio.entry"])
+        return Response(status_code=204)
+
+    @app.get("/entry")
+    async def entry(request: Request):
+        return {
+            "name": request.scope["curio.entry"],
+            "scheme": request.scope["scheme"],
+            "ip": request.scope["client"][0],
+            "headers": list(request.headers),
+        }
+
+    @app.websocket("/ws")
+    async def ws(client: WebSocket):
+        await client.accept()
+        await client.send_json(
+            {
+                "name": client.scope["curio.entry"],
+                "scheme": client.scope["scheme"],
+                "headers": list(client.headers),
+            }
+        )
+        await client.receive()
+
+    spoofed = {
+        "Authorization": "sensitive-probe",
+        "Proxy-Authorization": "sensitive-probe",
+        "Forwarded": "host=localhost;proto=https",
+        "X-Forwarded-For": "192.0.2.1",
+        "X-Forwarded-Host": "localhost",
+        "X-Forwarded-Proto": "https",
+        "X-Real-IP": "192.0.2.2",
+        "X-Curio-Remote": "0",
+    }
+    ports = [unused_tcp_port_factory(), unused_tcp_port_factory()]
+    started = asyncio.Event()
+    stopping = asyncio.Event()
+    with bind(ports[0]) as local, bind(ports[1]) as tunnel:
+        task = asyncio.create_task(
+            serve(app, local, tunnel, tls, started.set, stopping.is_set)
+        )
+        try:
+            await asyncio.wait_for(started.wait(), timeout=10)
+            assert lifecycle == ["start"]
+            assert probes == ["local"]
+            async with httpx.AsyncClient(verify=tls.client, trust_env=False) as client:
+                for name, port, scheme, protocol in (
+                    ("local", ports[0], "https", "wss"),
+                    ("public", ports[1], "http", "ws"),
+                ):
+                    url = f"{scheme}://localhost:{port}/entry?secret=sensitive-probe"
+                    data = (await client.get(url, headers=spoofed)).json()
+                    assert data["name"] == name and data["scheme"] == scheme
+                    assert data["ip"] == "127.0.0.1"
+                    assert not {k.lower() for k in spoofed}.intersection(
+                        data["headers"]
+                    )
+                    async with connect(
+                        f"{protocol}://localhost:{port}/ws?secret=sensitive-probe",
+                        additional_headers=spoofed,
+                        proxy=None,
+                        ssl=tls.client if name == "local" else None,
+                    ) as conn:
+                        import json
+
+                        message = json.loads(await conn.recv())
+                        assert message["name"] == name and message["scheme"] == protocol
+                        assert not {k.lower() for k in spoofed}.intersection(
+                            message["headers"]
+                        )
+                with pytest.raises(httpx.TransportError):
+                    await client.get(f"http://127.0.0.1:{ports[0]}/entry")
+        finally:
+            stopping.set()
+            await asyncio.wait_for(task, timeout=10)
+    assert lifecycle == ["start", "stop"]
+    assert "sensitive-probe" not in caplog.text
+    for port in ports:
+        with socket.socket() as sock:
+            assert sock.connect_ex(("127.0.0.1", port)) != 0
