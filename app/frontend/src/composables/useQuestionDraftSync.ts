@@ -51,7 +51,12 @@ export function useQuestionDraftSync(
     delete draftReads.value[id];
   }
   function resetAll() {
-    for (const id of Object.keys(slots.value)) reset(id);
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+    reads.clear();
+    creates.clear();
+    writes.clear();
+    draftReads.value = {};
   }
 
   function conflict(slot: QuestionDraftSlot, remote: DraftRecord | null) {

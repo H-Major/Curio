@@ -95,18 +95,27 @@ async function loadLightweightPreview() {
   }
 
   loading.value = true;
-  abortCtrl = new AbortController();
+  const controller = new AbortController();
+  abortCtrl = controller;
+  const current = () => !controller.signal.aborted && preview.value === p;
   try {
     const res = await branchStore.fetchAttachmentBlob(
       p.branchId,
       p.attachment.attachment_id,
       p.contextQuery,
-      abortCtrl.signal,
+      controller.signal,
     );
-    if (preview.value?.attachment.attachment_id !== p.attachment.attachment_id) return;
+    if (!current()) return;
+    const type = res.contentType.split(';')[0].trim().toLowerCase();
+    if ((kind === 'image' && (!/^image\/(png|jpeg|webp)$/.test(type) ||
+        type !== p.attachment.media_type)) || (kind === 'text' && type !== 'text/plain')) {
+      degradedToNonPreview.value = true;
+      return;
+    }
 
     if (kind === 'text') {
       const fullText = await readBlobAsText(res.blob);
+      if (!current()) return;
       const lines = fullText.replace(/\r\n?/g, '\n').split('\n');
       textSnippet.value = lines.slice(0, 10).join('\n') + (lines.length > 10 ? '\n…' : '');
     } else if (kind === 'image') {
@@ -114,7 +123,7 @@ async function loadLightweightPreview() {
       imageUrl.value = branchStore.trackObjectUrl(url);
     }
   } catch (err) {
-    if (abortCtrl?.signal.aborted) return;
+    if (!current()) return;
     const msg = err instanceof Error ? err.message : '加载预览失败';
     if (msg.includes('不支持站内直接预览') || msg.includes('PREVIEW_UNAVAILABLE')) {
       degradedToNonPreview.value = true;
@@ -122,7 +131,7 @@ async function loadLightweightPreview() {
       errorMessage.value = msg;
     }
   } finally {
-    loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 

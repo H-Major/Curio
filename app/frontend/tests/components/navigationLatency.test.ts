@@ -1,4 +1,4 @@
-import { effectScope, ref } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import { useWaitPhase } from '@/composables/useWaitPhase';
@@ -170,7 +170,11 @@ it('LAT-06 clears unbound text and prevents delayed creation from returning afte
     await gate.promise;
     return command(...args);
   });
-  await app.get('[aria-label="新建对话树"]').trigger('click');
+  // Native clicks let Vue timestamp the event on receipt even if the system
+  // clock steps backwards between rendering and clicking.
+  app.get<HTMLButtonElement>('[aria-label="新建对话树"]').element.click();
+  await nextTick();
+  expect(mock.api.catalog).toHaveBeenCalledTimes(1);
   await app.get('[data-testid="pending-session"] textarea').setValue('暂存文字');
   expect(store.activeSession?.text).toBe('暂存文字');
   window.dispatchEvent(new Event('curiotree:library-changed'));

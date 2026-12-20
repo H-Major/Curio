@@ -1,4 +1,5 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
 import { h, nextTick, ref, Teleport } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AppShell from '@/components/layout/AppShell.vue';
@@ -39,6 +40,7 @@ function render() {
   const menu = ref(false);
   const view = mount(AppShell, {
     attachTo: document.body,
+    global: { plugins: [createPinia()] },
     slots: {
       main: ({ isMobile, isSidebarCollapsed, openSidebar }) => [
         h(WorkspaceHeader, {

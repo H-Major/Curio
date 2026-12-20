@@ -25,8 +25,9 @@ import { clamp } from '@/lib/utils';
 import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
 import type { WorkspaceViewMode } from '@/stores/settings';
 import type { AnchorInput, AnchorRecord, BranchOrigin, MaterialRecord } from '@/types/api';
+import { splitKey, useDevicePreferences } from '@/lib/devicePreferences';
 
-const STORAGE_SPLIT_KEY = 'curiotree.dual.splitRatio';
+const device = useDevicePreferences();
 const MIN_SPLIT_RATIO = 30;
 const MAX_SPLIT_RATIO = 70;
 const DEFAULT_SPLIT_RATIO = 50;
@@ -77,8 +78,7 @@ let activeSlideTransition: ActiveSlideTransition | null = null;
 let transitionSeq = 0;
 
 function loadInitialSplitRatio(): number {
-  if (typeof localStorage === 'undefined') return DEFAULT_SPLIT_RATIO;
-  const stored = localStorage.getItem(STORAGE_SPLIT_KEY);
+  const stored = device.preference(splitKey);
   if (stored === null) return DEFAULT_SPLIT_RATIO;
   const raw = Number(stored);
   return Number.isFinite(raw) ? clamp(raw, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO) : DEFAULT_SPLIT_RATIO;
@@ -495,9 +495,7 @@ function stopResizeSplit() {
   isResizingSplit.value = false;
   document.body.style.cursor = '';
   document.body.style.userSelect = '';
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(STORAGE_SPLIT_KEY, String(leftPanePercent.value));
-  }
+  device.write(splitKey, String(leftPanePercent.value));
 }
 
 onMounted(() => {
@@ -506,6 +504,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (isResizingSplit.value) {
+    document.body.style.cursor = document.body.style.userSelect = '';
+    isResizingSplit.value = false;
+  }
   targetSeq++;
   parentSeq++;
   leftLocateRequestSeq++;

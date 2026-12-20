@@ -6,8 +6,9 @@ import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import SidebarResizer from './SidebarResizer.vue';
 import { useSidebarPreview } from '@/composables/useSidebarPreview';
 import BrandBadge from './BrandBadge.vue';
+import { sidebarCollapsedKey, useDevicePreferences } from '@/lib/devicePreferences';
 
-const STORAGE_COLLAPSED_KEY = 'curiotree.sidebar.collapsed';
+const device = useDevicePreferences();
 
 const props = withDefaults(
   defineProps<{
@@ -24,8 +25,7 @@ const emit = defineEmits<{
 }>();
 
 function loadInitialCollapsed(): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  return localStorage.getItem(STORAGE_COLLAPSED_KEY) === 'true';
+  return device.preference(sidebarCollapsedKey) === 'true';
 }
 
 const { sidebarWidth, isMobile } = useSidebarLayout();
@@ -41,7 +41,7 @@ watch(isMobile, (mobile) => {
 
 function toggleDesktopSidebar() {
   isCollapsed.value = !isCollapsed.value;
-  localStorage.setItem(STORAGE_COLLAPSED_KEY, String(isCollapsed.value));
+  device.write(sidebarCollapsedKey, String(isCollapsed.value));
 }
 
 function expandSidebar() {
@@ -49,7 +49,7 @@ function expandSidebar() {
     emit('update:mobileDrawerOpen', true);
   } else {
     isCollapsed.value = false;
-    localStorage.setItem(STORAGE_COLLAPSED_KEY, 'false');
+    device.write(sidebarCollapsedKey, 'false');
   }
 }
 

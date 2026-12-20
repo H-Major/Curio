@@ -1,3 +1,4 @@
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import { shareReads } from '@/lib/inflight';
 import type { AppendBoundary } from '@/engine/throttledRenderer';
 import { useBranchStore } from './branch';
@@ -17,6 +18,7 @@ export type BranchRefreshHook = (
 ) => Promise<void> | void;
 
 export const useRunStore = defineStore('run', () => {
+  const device = useDevicePreferences();
   const wsState = ref<WsConnectionState>('disconnected');
   const runsById = ref<Record<string, RunSnapshot>>({});
   const activeRunIdByBranch = ref<Record<string, string>>({});
@@ -139,6 +141,7 @@ export const useRunStore = defineStore('run', () => {
   }
 
   function applyRunSnapshot(snapshot: RunSnapshot): void {
+    if (!device.live()) return;
     if (knownDeletedBranchIds.value[snapshot.branch_id]) return;
 
     const existing = runsById.value[snapshot.run_id];
@@ -384,6 +387,7 @@ export const useRunStore = defineStore('run', () => {
   }
 
   function handleWsEvent(event: WsServerEvent): void {
+    if (!device.live()) return;
     const treeStore = useTreeStore();
     const usageStore = useUsageStore();
 
@@ -448,6 +452,7 @@ export const useRunStore = defineStore('run', () => {
   }
 
   function initWs(): void {
+    if (!device.live()) return;
     const ws = getWsClient();
     wsState.value = ws.getState();
 
@@ -478,6 +483,7 @@ export const useRunStore = defineStore('run', () => {
         wsState.value = next;
       });
     }
+    if (subscribedBranchSet.size) ws.setSubscriptions([...subscribedBranchSet]);
     ws.connect();
   }
 
@@ -492,9 +498,11 @@ export const useRunStore = defineStore('run', () => {
       unsubState = null;
     }
     getWsClient().disconnect();
+    if (!device.legacy) wsState.value = getWsClient().getState();
   }
 
   function syncSubscriptions(branchIds: string[]) {
+    if (!device.live()) return [];
     const filtered = Array.from(
       new Set(branchIds.filter((id) => Boolean(id) && !knownDeletedBranchIds.value[id])),
     );
@@ -515,7 +523,9 @@ export const useRunStore = defineStore('run', () => {
     receipt?: { branch_id: string; answer_version_id: string },
     messageId?: string,
   ): Promise<RunSnapshot> {
+    const epoch = lastReset;
     const snap = await snapshotFor(runId);
+    if (epoch !== lastReset || !device.live()) throw new DOMException('任务已失效', 'AbortError');
     if (
       snap.run_id !== runId ||
       (receipt &&
@@ -590,7 +600,10 @@ export const useRunStore = defineStore('run', () => {
     runId: string,
     decision: 'allow_once' | 'deny',
   ): Promise<void> {
+    const epoch = lastReset;
+    if (!device.live()) return;
     await getApiClient().replyApproval(approvalId, { decision });
+    if (!device.live() || epoch !== lastReset) return;
     const run = runsById.value[runId];
     if (run && run.pending_approval?.approval_id === approvalId) {
       const updated: RunSnapshot = {

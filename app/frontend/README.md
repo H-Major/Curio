@@ -1,6 +1,6 @@
 # CurioTree 前端
 
-> 正在按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)分阶段实施。M0 构建提供匿名外壳，登录和工作区联调在 M4 接入。外部认证必须保留。
+> 正在按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)分阶段实施。M4 已接入真实认证、分权设置和个人工作区。外部认证必须保留。
 
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。
 
@@ -37,13 +37,38 @@ Mock 模式内置丰富演示与验证场景：
 
 回归运行 `pnpm test tests/components/identityShell.test.ts tests/launcherBundle.test.mjs tests/viteProxy.test.ts`，覆盖匿名直达、重试、开发入口和正式构建。
 
+### 迁移浏览器设备偏好
+
+同一浏览器、同一来源升级时，仅初始管理员登录后自动迁入旧外观、输入和布局。最近位置、树展开与全景图按当前库中可见的目标逐项核对。已有偏好保持不变，只有新键写入并读回成功才移除旧键。禁用浏览器存储时本页仍可用，刷新后不会保留修改。
+
+浏览器按协议、主机和端口隔离存储。若旧版仍在本机 HTTP 运行，可在停机升级前手动导出外观、输入和布局。
+
+1. 在使用旧版的浏览器中确认当前页确为自己的旧版本机站点，主机仅允许 `localhost`、`127.0.0.1` 或 `[::1]`。检查仓库内的[导出脚本](../../scripts/legacy-ui-export.js)，通过浏览器开发者工具的代码片段功能运行它。若安全策略禁止运行，跳过此可选步骤。无需放宽策略、恢复旧站或关闭身份保护。
+2. 在本机保存 `curiotree-ui.json`。脚本不联网、不修改旧存储，不导出最近项目、树或草稿标识、正文、附件、连接或凭据。不同浏览器和来源需分别处理。
+3. 用初始管理员登录新版 HTTPS，在「设置 → 外观 → 导入旧版设备偏好」选择该文件。文件仅在本页校验和读取，保留已有偏好。重新打开工作区使布局生效，确认结果后移除导出文件。
+
+使用 `pnpm test tests/stores/devicePreferences.test.ts` 回归[设备偏好分区](src/lib/devicePreferences.ts)、导入导出、工作区撤权清理和迟到响应。
+
 ### 认证与管理客户端
 
 [IdentityClient](src/api/auth.ts)按浏览器标签页创建，先调用 `check()` 获取同源会话。匿名表单和管理写入均使用防伪头，登录后另带当前会话 ID。[管理接口](src/api/admin.ts)以角色、权限和入口筛选操作，写入携带读取时的对象修订或域名原值。退出或换号后丢弃原有管理对象和迟到响应。写入结果不明时重新读取，禁止自动重发。
 
 运行 `pnpm test tests/stores/identity.test.ts` 验证 [§9](../../docs/系统设计/接口设计.md#9-多用户身份与授权) 的请求、授权失效和会话竞态。[合成服务](src/api/mock/identity.ts)只在内存中演示账号状态，一次 `browser()` 对应一台设备，同一返回值可模拟多个标签。它没有真实身份或部署能力，密码强度、限流、数据库事务、DNS 与 Cookie 安全均需以后端和实机验证。
 
-以下工作台功能在 M1 仍可用独立 Mock 验证。旧设置中的主机和远程权限以[新权限矩阵](../../docs/产品设计/多用户管理与身份认证系统PRD.md#3-角色权限矩阵)为准。
+### 登录、设置和跨页恢复
+
+[身份路由](src/router/identity.ts)仅保留合法的项目、分支和草稿目标。登录、注册、恢复及本机初始化用[独立页面](src/components/auth/AccessPage.vue)。修改密码、注销设备和管理操作按[权限矩阵](../../docs/产品设计/多用户管理与身份认证系统PRD.md#3-角色权限矩阵)显示，复核与危险动作分两步完成。发码等请求结果不明时先恢复连接、复核身份、核对记录，丢失的码要先作废。网络错误与退出登录分开提示。
+
+[会话状态](src/stores/auth.ts)在隐藏、离线、历史恢复和跨标签变更时先遮蔽工作区，同一会话核验成功后保留输入。切号、撤权与换库时清理旧订阅和请求，重新加载首页。浏览器 Web Locks 串行化同源续期，令牌和私人表单不写入设备存储。管理与工作区的失效恢复见[前端设计](../../docs/系统设计/前端架构设计.md#多用户身份与设置)。
+
+用上文同版正式构建，在 Linux 或 WSL2 准备 Chromium、Playwright 1.48.0 与 NSS 的 `certutil` 后运行下列回归。脚本创建临时数据根、浏览器配置与独立证书库，使用回环 HTTPS、WSS、模拟隧道、合成身份与 Fake，不要求真实域名、账号或密码。浏览器视口模拟不能替代真机测试。
+
+```bash
+# 从 app/backend 执行
+for suite in account_browser management_browser resume_browser; do
+  PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python "../../tests/$suite.py" || exit 1
+done
+```
 
 ## 一键启动与远程反馈
 
@@ -55,23 +80,15 @@ Mock 模式内置丰富演示与验证场景：
 
 ## Codex 设置
 
-「设置 → Harness 设置 → Codex」同页展示[连接](src/components/modals/CodexConnectionSettings.vue)和[模型](src/components/modals/CodexModelSettings.vue)。前者与 OpenCode 连接区统一布局与视觉风格，共用单色官方图标[HarnessIcon](src/components/modals/HarnessIcon.vue)，通过[本机接口](src/types/codex.ts)管理已验证程序、ACP 连接组件和登录。程序路径仅保存在当前本机表单与后端本机偏好中。[连接区](src/composables/useCodexConnection.ts)只在可见时查询状态，[下载进度](src/components/modals/ProgramProgress.vue)按实际字节更新。后者管理默认组合及模型展示范围。「模型与搜索」中的快捷入口定位到模型区。没有可用服务时，空白会话提供各 Harness 的连接入口。参见[专项测试](tests/components/codexConnection.test.ts)。
+四种真实程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员可调整全局状态，个人开关和连接只对本人有效。M4 联调选 Fake，真实适配器、连接写入及程序版本管理按 M5 隔离验收。下述单用户组件只用于独立 Mock 与兼容回归，不能作为账号版的授权入口。
 
-## OpenCode 设置
-
-「设置 → Harness 设置 → OpenCode」同页展示连接、提供商和模型。[独立面板](src/components/modals/opencode/OpenCodeSettings.vue)按需加载，三个分区共享程序路径和检测进度，连接区与 Codex 共用单色官方图标[HarnessIcon](src/components/modals/HarnessIcon.vue)。[提供商](src/components/modals/opencode/ProviderSettings.vue)分别控制启停和局域网授权。[本机导入弹窗](src/components/modals/opencode/LocalProviderDialog.vue)按需读取候选项，只提交所选标识。手动输入的密码仅在本机表单提交时传给[专用接口](src/types/opencode.ts)。[模型目录](src/components/modals/opencode/ModelCatalog.vue)从完整能力中按提供商分组，各 OpenCode 模型选择器统一读取 `settings.modelsFor('opencode')`。Mock 只模拟状态，调试时勿填真实凭据。详见[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)。
-
-## Antigravity 设置
-
-[独立面板](src/components/modals/antigravity/AntigravitySettings.vue)同页展示连接和模型两个分区。[程序与连接](src/types/antigravity.ts)和 [DeepSeek Harness](src/types/dsh.ts) 均可从任意工作台设备管理。服务电脑负责程序检测和配置导入。远端沙箱暂停时，`paused_models` 仅用于模型偏好，不加入问答能力。见[远端组件测试](tests/components/remoteHarnessManagement.test.ts)。提交或离开表单会清空密钥。切换模型时保留服务端给出的连接标识，各选择器统一读取 `settings.modelsFor('antigravity')`。在模型区验证工具前须确认会发一次样例。Mock 只供测试，勿输入真实凭据。见[组件测试](tests/components/antigravity.test.ts)。
-
-## 程序版本
-
-四个内置 Harness 的连接区共用[版本区](src/components/modals/ProgramVersions.vue)和[任务类型](src/types/versions.ts)。打开有管理权限的 Harness 页时通知后端检查版本，轮询仅取状态。首次安装失败可按后端返回的原因和尝试记录展示备用版。更新和恢复仅提交当前按钮绑定的操作标识。外部 Codex 配合应用内安装的 ACP 时，在高级设置管理组件。见[组件测试](tests/components/programVersions.test.ts)。
+- 旧 Codex [连接](src/components/modals/CodexConnectionSettings.vue)与[模型](src/components/modals/CodexModelSettings.vue)使用[本机接口](src/types/codex.ts)。账号版不导入宿主登录。
+- [旧 OpenCode 面板](src/components/modals/opencode/OpenCodeSettings.vue)的局域网共享与本机导入已停用。所有用户仅用本人连接，旧连接跨设备按[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)重新确认。
+- [旧 Antigravity](src/components/modals/antigravity/AntigravitySettings.vue)和 [DeepSeek Harness](src/components/modals/dsh/DshSettings.vue)的远程程序与连接共管已退役。[单用户版本组件](src/components/modals/ProgramVersions.vue)不提供账号版操作授权。
 
 ## 安全设置
 
-[SecuritySettings](src/components/modals/SecuritySettings.vue) 位于「Harness 设置」与「局域网访问」之间。本机按需读取[安全状态](src/types/sandbox.ts)，保存「自动 / 关闭」及下载线路，关闭面板停止轮询。局域网端只显示管理位置。能力变动通过 `capabilities.changed` 通知，使用服务端按来源返回的 `available` 更新模型和额度。切换沙箱不改变原有授权、勾选和默认模型。组件回归见 [security.test.ts](tests/components/security.test.ts)。
+[用户管理](src/components/settings/UserManagement.vue)与[安全](src/components/settings/PolicyPanel.vue)提供普通访问和沙箱互锁提示与跳转，只供管理员使用。[公网访问](src/components/settings/PublicAccess.vue)仅限本机管理员。[我的账号](src/components/settings/MyAccount.vue)列出本人会话。设置入口按[服务端权限](src/components/modals/SettingsModal.vue)筛选，保存前校验对象修订，冲突后重读。所有资源的权限和归属仍由后端判定。
 
 ## 校验与构建命令
 
@@ -84,7 +101,7 @@ pnpm build       # 生产构建（输出至 dist/）
 
 ## 项目导航
 
-根地址 `/` 始终显示[新会话首页](../../docs/产品设计/项目与多树管理PRD.md#新会话首页)，只恢复最近有效项目。发送首问或添加资料时才新建或复用会话。刷新分支或草稿的具体地址仍打开对应内容。首页、侧栏新建时的等待页、空会话和子分支首问共用[居中布局](src/components/workspace/FirstQuestionLayout.vue)。首问进入消息流后，同一输入框回到底部。
+登录后根地址 `/` 显示[新会话首页](../../docs/产品设计/项目与多树管理PRD.md#新会话首页)，只恢复最近有效项目。发送首问或添加资料时才新建或复用会话。刷新分支或草稿的具体地址仍打开对应内容。首页、侧栏新建时的等待页、空会话和子分支首问共用[居中布局](src/components/workspace/FirstQuestionLayout.vue)。首问进入消息流后，同一输入框回到底部。
 
 [useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，保留原分支地址。`project` 按库保存访问位置，管理目录版本、归档和撤销。`tree` 按 ID 合并拓扑请求，展开只取节点结构。侧栏只允许一个根节点展开，跨树导航自动收起原根，后代开合状态独立保留。[NodeMenu](src/components/layout/NodeMenu.vue) 提供根操作。[useProjectSort](src/composables/useProjectSort.ts) 处理项目菜单中的上移和下移。右键项目行与点击「…」共用同一菜单。根节点按服务端返回的最近使用顺序展示，收到目录变更后刷新。协议回归见 [catalog.test.ts](tests/stores/catalog.test.ts)。
 

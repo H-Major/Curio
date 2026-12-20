@@ -4,6 +4,7 @@ import { defineStore } from 'pinia';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
 import { getApiClient } from '@/api/transport';
+import { useDevicePreferences, validId } from '@/lib/devicePreferences';
 import type {
   CatalogConditions,
   ActiveRunBrief,
@@ -16,6 +17,7 @@ import type {
 } from '@/types/api';
 
 export const useTreeStore = defineStore('tree', () => {
+  const device = useDevicePreferences();
   const directory = useProjectStore();
   const summaries = ref<Record<string, TreeSummary>>({});
   const trees = computed(() =>
@@ -35,15 +37,27 @@ export const useTreeStore = defineStore('tree', () => {
     return 'curiotree.expandedRoot.' + directory.libraryId + '.' + projectId;
   }
 
+  function restoredRoot(projectId: string) {
+    const key = rootStorage(projectId);
+    const own = device.read(key);
+    if (own !== null || !device.admin) return own;
+    for (const old of device.candidates('curiotree.expandedRoot.', '.' + projectId)) {
+      const value = device.previous(old);
+      if (value === null || (value !== '' && !Object.values(summaries.value).some(
+        t => t.project_id === projectId && t.root_branch_id === value,
+      ))) continue;
+      device.migrate(key, old, value, value);
+      return value;
+    }
+    return null;
+  }
+
   function setExpandedRoot(root: BranchNodeSummary, open = true) {
     const next = open ? root.id : null;
     if (expandedRootId.value === next) return;
     expandedRootId.value = next;
-    try {
-      localStorage.setItem(rootStorage(summaries.value[root.tree_id].project_id), next ?? '');
-    } catch {
-      /* in memory */
-    }
+    const pid = summaries.value[root.tree_id]?.project_id;
+    if (directory.libraryId && pid) device.write(rootStorage(pid), next ?? '');
   }
 
   function activate(id: string | null) {
@@ -62,7 +76,7 @@ export const useTreeStore = defineStore('tree', () => {
     }
     // 首次进入时仅恢复当前根。旧版可能保存了多个展开的根节点。
     try {
-      const saved = localStorage.getItem(rootStorage(tree.project_id));
+      const saved = restoredRoot(tree.project_id);
       const open =
         saved === null
           ? savedBranches(tree.id)[tree.root_branch_id] === true
@@ -177,13 +191,32 @@ export const useTreeStore = defineStore('tree', () => {
     return 'curiotree.expanded.' + directory.libraryId + '.' + id;
   }
   function savedBranches(treeId: string): Record<string, unknown> {
-    return JSON.parse(localStorage.getItem(storage(treeId)) ?? '{}') ?? {};
+    const key = storage(treeId);
+    const current = device.read(key);
+    if (device.legacy) return JSON.parse(current ?? '{}') ?? {};
+    const tree = treeDetailsById.value[treeId];
+    if (!tree || tree.library_id !== directory.libraryId) return {};
+    const allowed = new Set(tree.branches.map(b => b.id));
+    const sanitize = (raw: string) => Object.fromEntries(
+      Object.entries(JSON.parse(raw) ?? {}).filter(([id, open]) =>
+        validId(id) && allowed.has(id) && typeof open === 'boolean'),
+    );
+    if (current !== null) return sanitize(current);
+    for (const old of device.candidates('curiotree.expanded.', '.' + treeId)) {
+      const value = device.previous(old);
+      if (value === null) continue;
+      const safe = sanitize(value);
+      if (!Object.keys(safe).length) continue;
+      device.migrate(key, old, value, JSON.stringify(safe));
+      return safe;
+    }
+    return {};
   }
   function persist(id: string) {
     const nodes = treeDetailsById.value[id]?.branches;
     if (!nodes) return;
     try {
-      localStorage.setItem(
+      device.write(
         storage(id),
         JSON.stringify(
           Object.fromEntries(
@@ -201,7 +234,7 @@ export const useTreeStore = defineStore('tree', () => {
     for (const t of rows) {
       if (!summaries.value[t.id] || summaries.value[t.id].revision <= t.revision)
         summaries.value[t.id] = t;
-      if (restored.has(t.id)) continue;
+      if (restored.has(t.id) || (!device.legacy && !treeDetailsById.value[t.id])) continue;
       restored.add(t.id);
       try {
         for (const [id, value] of Object.entries(savedBranches(t.id)))
@@ -244,6 +277,7 @@ export const useTreeStore = defineStore('tree', () => {
     delete errors.value[id];
   }
   function loadTree(treeId: string, fresh = false): Promise<TreeDetail> {
+    if (!device.live()) return Promise.reject(new DOMException('访问失效', 'AbortError'));
     const key = directory.readKey();
     const existing = pending.get(treeId);
     if (!fresh && existing?.key === key) return existing.work;
@@ -270,7 +304,7 @@ export const useTreeStore = defineStore('tree', () => {
       throw new Error('对话树正在更新，请重试');
     })()
       .catch((err) => {
-        if (epoch.get(treeId) === requested) errors.value[treeId] = err.message;
+        if (device.live() && epoch.get(treeId) === requested) errors.value[treeId] = err.message;
         throw err;
       })
       .finally(() => {
@@ -301,6 +335,8 @@ export const useTreeStore = defineStore('tree', () => {
     const request = (async () => {
       if (unresolved.has(key)) await directory.refresh();
       for (let attempt = 0; ; attempt++) {
+        if (!device.live() || key !== directory.libraryId + '/' + pid)
+          throw new DOMException('工作区已失效', 'AbortError');
         const entry = unresolved.get(key) ?? {
           body: { project_id: pid, title: '新建会话', harness_id: harnessId, reuse_blank: true },
           conditions: {
@@ -333,6 +369,7 @@ export const useTreeStore = defineStore('tree', () => {
     replay?: CatalogConditions,
   ) {
     const res = await directory.command({ kind: 'create_tree', body }, version, replay);
+    if (!device.live()) throw new DOMException('工作区已失效', 'AbortError');
     if (!res.tree || !res.root_branch) throw new Error('对话树已不可用');
     cacheRoots([res.tree]);
     return { tree: res.tree, root_branch: res.root_branch };
@@ -426,6 +463,8 @@ export const useTreeStore = defineStore('tree', () => {
     openings.clear();
     unresolved.clear();
     restored.clear();
+    isLoadingList.value = isLoadingTree.value = false;
+    errors.value = {};
     summaries.value = {};
     treeDetailsById.value = {};
     activate(null);

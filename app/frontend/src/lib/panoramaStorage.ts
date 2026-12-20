@@ -3,8 +3,9 @@ import {
   type PanoramaViewport,
   clampPanoramaScale,
 } from '@/engine/panoramaLayout';
+import { type DevicePreferences, useDevicePreferences, validId } from './devicePreferences';
 
-const STORAGE_PREFIX = 'curiotree.panorama.v1';
+const STORAGE_PREFIX = 'curiotree.panorama.v1.';
 
 export interface PersistedPanoramaTreeState {
   viewport: PanoramaViewport | null;
@@ -12,79 +13,72 @@ export interface PersistedPanoramaTreeState {
   manualOffsets: Record<string, ManualNodeOffset>;
 }
 
-function keyFor(treeId: string): string {
-  return `${STORAGE_PREFIX}.${treeId}`;
+function parse(raw: string, ids?: ReadonlySet<string>): PersistedPanoramaTreeState {
+  const parsed = JSON.parse(raw) as Partial<PersistedPanoramaTreeState>;
+  const point = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e7;
+  const vp = parsed.viewport;
+  const viewport =
+    vp && point(vp.x) && point(vp.y) && point(vp.scale)
+      ? { x: vp.x, y: vp.y, scale: clampPanoramaScale(vp.scale) }
+      : null;
+  const known = (id: unknown): id is string =>
+    typeof id === 'string' && (ids ? validId(id) && ids.has(id) : id !== '__proto__');
+  const collapsedIds = Array.isArray(parsed.collapsedIds) ? parsed.collapsedIds.filter(known) : [];
+  const manualOffsets: Record<string, ManualNodeOffset> = {};
+  for (const [id, off] of Object.entries(parsed.manualOffsets ?? {}))
+    if (known(id) && off && point(off.dx) && point(off.dy))
+      manualOffsets[id] = { dx: off.dx, dy: off.dy };
+  return { viewport, collapsedIds, manualOffsets };
 }
 
-export function loadPanoramaTreeState(treeId: string, legacy?: string): PersistedPanoramaTreeState {
-  const empty: PersistedPanoramaTreeState = {
-    viewport: null,
-    collapsedIds: [],
-    manualOffsets: {},
-  };
-  if (typeof localStorage === 'undefined' || !treeId) return empty;
+export function loadPanoramaTreeState(
+  treeId: string,
+  legacy?: string,
+  device: DevicePreferences = useDevicePreferences(),
+  ids?: ReadonlySet<string>,
+): PersistedPanoramaTreeState {
+  const empty = { viewport: null, collapsedIds: [], manualOffsets: {} };
+  if (!treeId || (!device.legacy && !ids?.size)) return empty;
+  const key = STORAGE_PREFIX + treeId;
   try {
-    let raw = localStorage.getItem(keyFor(treeId));
-    if (!raw && legacy && treeId !== legacy) {
-      raw = localStorage.getItem(keyFor(legacy));
-      if (raw) {
-        localStorage.setItem(keyFor(treeId), raw);
-        localStorage.removeItem(keyFor(legacy));
-      }
+    const stored = device.read(key);
+    if (stored !== null) return parse(stored, ids);
+    if (!legacy || legacy === treeId) return empty;
+    const prior = STORAGE_PREFIX + legacy;
+    if (device.legacy) {
+      const raw = device.read(prior);
+      if (!raw) return empty;
+      const value = parse(raw);
+      if (device.write(key, JSON.stringify(value))) device.write(prior, null);
+      return value;
     }
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<PersistedPanoramaTreeState>;
-    const vp = parsed.viewport;
-    const viewport =
-      vp &&
-      typeof vp.x === 'number' &&
-      Number.isFinite(vp.x) &&
-      typeof vp.y === 'number' &&
-      Number.isFinite(vp.y) &&
-      typeof vp.scale === 'number' &&
-      Number.isFinite(vp.scale)
-        ? { x: vp.x, y: vp.y, scale: clampPanoramaScale(vp.scale) }
-        : null;
-
-    const collapsedIds = Array.isArray(parsed.collapsedIds)
-      ? parsed.collapsedIds.filter((id): id is string => typeof id === 'string')
-      : [];
-
-    const manualOffsets: Record<string, ManualNodeOffset> = {};
-    if (parsed.manualOffsets && typeof parsed.manualOffsets === 'object') {
-      for (const [id, off] of Object.entries(parsed.manualOffsets)) {
-        if (
-          off &&
-          typeof off.dx === 'number' &&
-          Number.isFinite(off.dx) &&
-          typeof off.dy === 'number' &&
-          Number.isFinite(off.dy)
-        ) {
-          manualOffsets[id] = { dx: off.dx, dy: off.dy };
-        }
-      }
+    if (!validId(legacy)) return empty;
+    for (const old of [...device.candidates(STORAGE_PREFIX, '.' + legacy), prior]) {
+      const raw = device.previous(old);
+      if (!raw) continue;
+      const value = parse(raw, ids);
+      if (!value.viewport && !value.collapsedIds.length && !Object.keys(value.manualOffsets).length)
+        continue;
+      device.migrate(key, old, raw, JSON.stringify(value));
+      return value;
     }
-
-    return { viewport, collapsedIds, manualOffsets };
   } catch {
-    return empty;
+    /* Ignore damaged positions. */
   }
+  return empty;
 }
 
-export function savePanoramaTreeState(treeId: string, state: PersistedPanoramaTreeState): void {
-  if (typeof localStorage === 'undefined' || !treeId) return;
-  try {
-    localStorage.setItem(keyFor(treeId), JSON.stringify(state));
-  } catch {
-    // 忽略存储空间不足等异常，不影响画布交互
-  }
+export function savePanoramaTreeState(
+  treeId: string,
+  state: PersistedPanoramaTreeState,
+  device: DevicePreferences = useDevicePreferences(),
+  ids?: ReadonlySet<string>,
+): void {
+  if (!treeId || (!device.legacy && !ids?.size)) return;
+  device.write(STORAGE_PREFIX + treeId, JSON.stringify(parse(JSON.stringify(state), ids)));
 }
 
 export function clearPanoramaTreeState(treeId: string): void {
-  if (typeof localStorage === 'undefined' || !treeId) return;
-  try {
-    localStorage.removeItem(keyFor(treeId));
-  } catch {
-    // noop
-  }
+  if (treeId) useDevicePreferences().write(STORAGE_PREFIX + treeId, null);
 }

@@ -12,8 +12,16 @@ export class ApiError extends Error {
   public readonly retryable: boolean;
   public readonly details?: Record<string, unknown>;
 
-  constructor(status: number, payload: ApiErrorPayload, public readonly ambiguous = false) {
-    super(payload.message || DEFAULT_ERROR_MESSAGES[payload.code] || DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR);
+  constructor(
+    status: number,
+    payload: ApiErrorPayload,
+    public readonly ambiguous = false,
+  ) {
+    super(
+      payload.message ||
+        DEFAULT_ERROR_MESSAGES[payload.code] ||
+        DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR,
+    );
     this.name = 'ApiError';
     this.status = status;
     this.code = payload.code;
@@ -67,12 +75,16 @@ export function normalizeApiError(err: unknown): ApiError {
         ? data.message
         : DEFAULT_ERROR_MESSAGES[code];
     const retryable = typeof data?.retryable === 'boolean' ? data.retryable : status >= 500;
-    return new ApiError(status, {
-      code,
-      message,
-      retryable,
-      details: data?.details,
-    }, !data?.code || !KNOWN_CODES.has(data.code));
+    return new ApiError(
+      status,
+      {
+        code,
+        message,
+        retryable,
+        details: data?.details,
+      },
+      !data?.code || !KNOWN_CODES.has(data.code),
+    );
   }
   if (err instanceof Error) {
     return new ApiError(500, {
@@ -86,4 +98,27 @@ export function normalizeApiError(err: unknown): ApiError {
     message: DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR,
     retryable: false,
   });
+}
+
+/** Never flow upstream text, echoed payloads or stack traces into the workspace. */
+export function responseError(status: number, body?: unknown, retryAfter?: unknown) {
+  const data = body as Partial<ApiErrorPayload> | null;
+  const code =
+    status === 0
+      ? 'NETWORK_ERROR'
+      : status >= 500 && !data?.code
+        ? 'SERVICE_UNAVAILABLE'
+        : normalizeErrorCode(data?.code, status);
+  const seconds = Number(retryAfter);
+  const wait = status === 429 && Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined;
+  return new ApiError(
+    status,
+    {
+      code,
+      message: wait ? `操作过于频繁，请在 ${wait} 秒后再试。` : DEFAULT_ERROR_MESSAGES[code],
+      retryable: false,
+      details: wait ? { retry_after: wait } : undefined,
+    },
+    !status || status >= 500 || !data?.code || !KNOWN_CODES.has(data.code),
+  );
 }

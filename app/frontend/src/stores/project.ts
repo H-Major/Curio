@@ -17,6 +17,7 @@ import { useTreeStore } from './tree';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { shareReads } from '@/lib/inflight';
 import { pushToast } from '@/lib/toast';
+import { useDevicePreferences, validId } from '@/lib/devicePreferences';
 
 interface Position {
   treeId: string;
@@ -28,6 +29,7 @@ interface Memory {
   recent: Record<string, Position>;
 }
 export const useProjectStore = defineStore('project', () => {
+  const device = useDevicePreferences();
   const projects = ref<Project[]>([]),
     archived = ref<Project[]>([]);
   const branchSync = ref(false);
@@ -69,7 +71,62 @@ export const useProjectStore = defineStore('project', () => {
   function storage() {
     return 'curiotree.catalog.' + libraryId.value;
   }
+  function parseMemory(raw: string | Memory | null) {
+    const result: Memory = { recent: {} };
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const id = (value: unknown) => validId(value) || (device.legacy && typeof value === 'string');
+      if (id(parsed?.last)) result.last = parsed.last;
+      for (const pid of Object.keys(parsed?.recent ?? {})) {
+        const pos = parsed.recent[pid];
+        if (!id(pid) || !id(pos?.treeId) || !id(pos?.branchId)) continue;
+        result.recent[pid] = {
+          treeId: pos.treeId,
+          branchId: pos.branchId,
+          ...(id(pos.draftId) && { draftId: pos.draftId }),
+        };
+      }
+    } catch { /* Keep damaged or unreadable storage out of routing. */ }
+    return result;
+  }
+  let attempted = false;
+  async function migratePositions(data: Directory) {
+    if (!device.admin || attempted || device.read(storage()) !== null) return;
+    attempted = true;
+    const key = storage();
+    const active = new Set(data.projects.map(p => p.id));
+    for (const old of device.candidates('curiotree.catalog.')) {
+      const original = device.previous(old);
+      if (!original) continue;
+      const saved = parseMemory(original);
+      const validated: Memory = { recent: {} };
+      if (saved.last && active.has(saved.last)) validated.last = saved.last;
+      for (const [pid, pos] of Object.entries(saved.recent)) {
+        if (!active.has(pid)) continue;
+        if (!device.live() || revoked || key !== storage()) return;
+        try {
+          const tree = await getApiClient().getTree(pos.treeId);
+          if (tree.library_id !== data.library_id || tree.id !== pos.treeId || tree.project_id !== pid ||
+              !tree.branches.some(b => b.id === pos.branchId && b.tree_id === pos.treeId)) continue;
+          if (pos.draftId && device.live() && !revoked) {
+            const list = await getApiClient().listChildDrafts(tree.id);
+            if (!list.some(d => d.draft_id === pos.draftId && d.branch_id === pos.branchId))
+              delete pos.draftId;
+          }
+          validated.recent[pid] = pos;
+        } catch (error) {
+          if (!(error instanceof ApiError) || !['NOT_FOUND', 'PROJECT_ARCHIVED', 'PENDING_DELETE'].includes(error.code)) return;
+        }
+      }
+      if (!validated.last && !Object.keys(validated.recent).length) continue;
+      if (revoked || key !== storage() || !device.live() || device.read(key) !== null) return;
+      Object.assign(memory, validated);
+      device.migrate(key, old, original, JSON.stringify(validated));
+      return;
+    }
+  }
   function remember(pid: string, position?: Position) {
+    if (revoked || !device.live() || !libraryId.value) return;
     currentId.value = memory.last = pid;
     if (position) {
       for (const [key, record] of Object.entries(memory.recent)) {
@@ -77,15 +134,20 @@ export const useProjectStore = defineStore('project', () => {
       }
       memory.recent[pid] = position;
     }
-    try {
-      localStorage.setItem(storage(), JSON.stringify(memory));
-    } catch {
-      /* in-memory */
-    }
+    device.write(storage(), JSON.stringify(parseMemory(memory)));
   }
   let revoked = false;
   function revoke() {
     revoked = true;
+    restartReads();
+    archiveSeq++;
+    deadlines.clear();
+    undoing.value.clear();
+    pendingDeletes.value = revision.value = 0;
+    archiveError.value = '';
+    archiveOpen.value = archiveLoading.value = false;
+    delete memory.last;
+    memory.recent = {};
     clearTimeout(timer);
     projects.value = [];
     archived.value = [];
@@ -97,7 +159,7 @@ export const useProjectStore = defineStore('project', () => {
     loadedAt.clear();
   }
   function check(s: CatalogSnapshot) {
-    if (revoked) throw new Error('当前访问已失效');
+    if (revoked || !device.live()) throw new Error('当前访问已失效');
     if (!s.library_id || !Number.isFinite(s.catalog_revision))
       throw new Error('无法确认资料库，请重新加载');
     if (libraryId.value && libraryId.value !== s.library_id) {
@@ -107,13 +169,7 @@ export const useProjectStore = defineStore('project', () => {
     if (!libraryId.value) {
       libraryId.value = s.library_id;
       getApiClient().setLibrary(libraryId.value);
-      try {
-        const saved = JSON.parse(localStorage.getItem(storage()) ?? 'null');
-        if (typeof saved?.last === 'string') memory.last = saved.last;
-        if (saved?.recent && typeof saved.recent === 'object') memory.recent = saved.recent;
-      } catch {
-        /* ignore corrupt storage */
-      }
+      Object.assign(memory, parseMemory(device.read(storage())));
     }
     revision.value = Math.max(revision.value, s.catalog_revision);
   }
@@ -144,8 +200,13 @@ export const useProjectStore = defineStore('project', () => {
         start = performance.now();
       const epoch = readEpoch;
       const data = await getApiClient().listProjects(state);
+      if (revoked || !device.live()) throw new Error('当前访问已失效');
       if (epoch !== readEpoch || seq < (loaded.get(state) ?? 0)) return;
       check(data);
+      if (state === 'active' && !attempted && device.admin) {
+        await migratePositions(data);
+        if (revoked || epoch !== readEpoch || !device.live()) return;
+      }
       if (data.catalog_revision < revision.value) continue;
       if (seq < (loaded.get(state) ?? 0)) return;
       loaded.set(state, seq);
@@ -192,6 +253,7 @@ export const useProjectStore = defineStore('project', () => {
     throw new Error('对话树已更新，请重试');
   }
   function invalidate(version?: { library_id: string; catalog_revision: number }) {
+    if (revoked) return;
     if (version && libraryId.value && version.library_id !== libraryId.value) {
       reloadLibrary();
       return;
@@ -204,6 +266,7 @@ export const useProjectStore = defineStore('project', () => {
     version = revision.value,
     replay?: CatalogConditions,
   ) {
+    if (revoked || !device.live()) throw new Error('当前访问已失效');
     restartReads();
     const api = getApiClient();
     const conditions = replay ?? {
@@ -222,7 +285,7 @@ export const useProjectStore = defineStore('project', () => {
     try {
       const send = () => api.catalog(action, conditions);
       const res = await send().catch((e) => {
-        if (e instanceof ApiError && e.code === 'NETWORK_ERROR') return send();
+        if (device.legacy && !revoked && e instanceof ApiError && e.code === 'NETWORK_ERROR') return send();
         throw e;
       });
       check(res);
@@ -266,6 +329,7 @@ export const useProjectStore = defineStore('project', () => {
   }
   async function exportProject(id: string) {
     const data = await getApiClient().exportProject(id);
+    if (revoked || !device.live()) throw new DOMException('导出已失效', 'AbortError');
     if (
       data.kind !== 'project' ||
       data.export_version !== 4 ||

@@ -11,11 +11,15 @@ import {
 import { provideNavigation } from './workspaceNavigation';
 import { adjacent } from '@/engine/catalog';
 import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
-import { pushToast } from '@/lib/toast';
+import { useDevicePreferences } from '@/lib/devicePreferences';
+import { useAuthStore } from '@/stores/auth';
+import { clearToasts, pushToast } from '@/lib/toast';
 import { useSettingsNavigation } from './useSettingsNavigation';
 import type { ChildSession } from './useChildDrafts';
 
 export function useWorkspace(closePanorama: () => void) {
+  const auth = useAuthStore();
+  const device = useDevicePreferences();
   const router = useRouter(),
     projects = useProjectStore(),
     trees = useTreeStore(),
@@ -43,6 +47,7 @@ export function useWorkspace(closePanorama: () => void) {
   let foreground = false;
   let checked: { path: string; invalidation: number } | undefined;
   let startup = 0;
+  const entryPath = router.currentRoute.value.fullPath;
   let syncedInvalidation = -1;
   let generation = 0,
     ready = false,
@@ -96,6 +101,11 @@ export function useWorkspace(closePanorama: () => void) {
     running = seq;
     const route = router.currentRoute.value;
     const home = route.name === 'home';
+    const external = !device.legacy && !confirmed.value && entryPath === route.fullPath && !home;
+    const unavailable = async () => {
+      pushToast('目标不可用，已返回首页', { variant: 'warning' });
+      await navigation.replace({ name: 'home' });
+    };
     const stale = () =>
       disposed ||
       seq !== generation ||
@@ -182,6 +192,7 @@ export function useWorkspace(closePanorama: () => void) {
           if (stale()) return;
           const code = (e as { code?: string }).code;
           if (!['PROJECT_ARCHIVED', 'PENDING_DELETE', 'NOT_FOUND'].includes(code ?? '')) throw e;
+          if (external) return unavailable();
           hidden = true;
           if (intent) {
             pushToast(e instanceof Error ? e.message : '链接已失效', { variant: 'warning' });
@@ -193,6 +204,7 @@ export function useWorkspace(closePanorama: () => void) {
       }
       if (stale()) return;
       if (!available.includes(pid)) {
+        if (external) return unavailable();
         if (route.params.projectId && intent) {
           await projects.refreshArchive();
           if (stale()) return;
@@ -288,6 +300,7 @@ export function useWorkspace(closePanorama: () => void) {
       if (detail) {
         const node = detail.branches.find((n) => n.id === bid);
         if (!node) {
+          if (external) return unavailable();
           pushToast('该节点不属于这棵树或已被删除', { variant: 'warning' });
           await navigation.replace(branchPath(tid, detail.root_branch_id));
           return;
@@ -297,6 +310,7 @@ export function useWorkspace(closePanorama: () => void) {
         const child = intent && token ? await branches.resolveChild(bid, token) : null;
         if (stale()) return;
         if (intent && token && !child) {
+          if (external) return unavailable();
           void branches.loadChildIndex(tid);
           await navigation.replace(branchPath(tid, bid));
           return;
@@ -399,29 +413,61 @@ export function useWorkspace(closePanorama: () => void) {
     recover(true, true);
   }
 
+  // Only a socket suspended for backgrounding may resume after revalidation.
+  // An ordinary renewal or an authorization failure must not start a reconnect loop.
+  let suspended = false;
+  function suspend() {
+    if (device.legacy || revoked.value || suspended) return;
+    if (!ready || runs.wsState !== 'disconnected') {
+      suspended = true;
+      runs.disposeWs();
+    }
+  }
   function visible() {
-    if (document.visibilityState !== 'visible' || recovering.value || !ready) return;
+    if (document.visibilityState !== 'visible') return suspend();
+    if (!ready || !device.live() || (!device.legacy && auth.masked)) return;
+    if (suspended) {
+      suspended = false;
+      runs.initWs();
+    } else if (recovering.value) return;
     foreground = recovering.value = true;
     schedule();
   }
+  watch(() => auth.masked, (masked) => {
+    if (!masked && suspended) visible();
+  });
   function resume(event: PageTransitionEvent) {
     if (event.persisted) visible();
   }
   function clearWorkspace(event: Event) {
     if (revoked.value) return;
+    device.retire();
     generation++;
+    startup++;
+    recoveryId++;
     revoked.value = true;
+    suspended = pendingArchive = foreground = replay = false;
+    recovering.value = false;
+    syncError.value = '';
+    checked = navigation.opening.value = undefined;
+    clearToasts();
     ready = false;
     clearTimeout(timer);
     closePanorama();
     runs.disposeWs();
+    runs.setBranchRefreshHook(null);
     runs.resetAll();
     branches.resetAll();
     trees.resetAll();
-    usage.resetAll();
+    usage.resetAll(true);
     settingsPage.visible.value = false;
+    settingsPage.target.value = undefined;
     settings.resetBackendCache();
     projects.revoke();
+    const history = router.options.history;
+    if (history.state.curioSettings) {
+      history.replace(history.location, { ...history.state, curioSettings: null });
+    }
     confirmed.value = undefined;
     confirmedChild.value = null;
     failure.value =
@@ -441,6 +487,7 @@ export function useWorkspace(closePanorama: () => void) {
   );
   watch(() => projects.invalidation, schedule);
   watch(router.currentRoute, (to, from) => {
+    if (revoked.value) return;
     if (settingsPage.handleRoute(to, from)) {
       if (confirmed.value?.fullPath === to.fullPath) confirmed.value = to;
       return;
@@ -466,7 +513,8 @@ export function useWorkspace(closePanorama: () => void) {
       await Promise.all([settings.init(), router.isReady(), projects.refresh()]);
       if (disposed || startup !== id || revoked.value) return;
       ready = true;
-      runs.initWs();
+      suspended = !device.legacy && (auth.masked || document.hidden);
+      if (!suspended) runs.initWs();
       await sync(true, true);
     } catch (e) {
       if (startup === id && !revoked.value)
@@ -475,6 +523,7 @@ export function useWorkspace(closePanorama: () => void) {
   }
   onMounted(() => {
     document.addEventListener('visibilitychange', visible);
+    window.addEventListener('pagehide', suspend);
     window.addEventListener('pageshow', resume);
     window.addEventListener(accessDenied, clearWorkspace);
     window.addEventListener(libraryChanged, clearWorkspace);
@@ -484,11 +533,13 @@ export function useWorkspace(closePanorama: () => void) {
     disposed = true;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', visible);
+    window.removeEventListener('pagehide', suspend);
     window.removeEventListener('pageshow', resume);
     window.removeEventListener(accessDenied, clearWorkspace);
     window.removeEventListener(libraryChanged, clearWorkspace);
+    if (!device.legacy) clearWorkspace(new Event(accessDenied));
+    else runs.disposeWs();
     projects.dispose();
-    runs.disposeWs();
   });
   return {
     confirmed,

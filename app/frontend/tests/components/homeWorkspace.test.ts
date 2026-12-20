@@ -1,4 +1,5 @@
 import { flushPromises } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import { hasPendingWork } from '@/composables/useLauncherUpdates';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
@@ -196,13 +197,17 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
   });
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   await app.get(input).setValue('稍后再发');
-  await app.get(send).trigger('click');
-  await app.get('#branch-row-b-root').trigger('click');
+  app.get<HTMLButtonElement>(send).element.click();
+  await nextTick();
+  expect(mock.api.catalog).toHaveBeenCalledTimes(1);
+  expect(app.get<HTMLTextAreaElement>('[data-testid="pending-session"] textarea').element.value)
+    .toBe('稍后再发');
+  app.get<HTMLElement>('#branch-row-b-root').element.click();
   await flushPromises();
   gate.resolve();
   await flushPromises();
   expect(router.currentRoute.value.params.branchId).toBe('b-root');
-  await app.get('[aria-label="新建对话树"]').trigger('click');
+  app.get<HTMLButtonElement>('[aria-label="新建对话树"]').element.click();
   await flushPromises();
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('稍后再发');
   expect(submit).not.toHaveBeenCalled();

@@ -1043,3 +1043,98 @@ a[data-invalid-citation='true'] {
   background: var(--bg-canvas);
   color: var(--text-primary);
 }
+
+.identity-content {
+  display: contents;
+}
+
+/* Apply synchronously, before the first frame on a history/visibility return.
+   Modal layers and previews teleported outside #app share the same barrier. */
+html[data-curio-covered] body > :not(#app),
+html[data-curio-covered] #app > .identity-content {
+  display: none !important;
+}
+
+.access-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--bg-canvas);
+}
+.access-card {
+  margin: auto;
+  width: min(100%, 400px);
+  padding: 28px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 6px 24px rgb(50 40 20 / 4%);
+}
+.auth-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+.auth-field label {
+  font-weight: 500;
+}
+.auth-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  color: var(--text-primary);
+  font-size: 16px;
+  background: var(--bg-surface);
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  scroll-margin-block: 60px;
+}
+.auth-input[aria-invalid='true'] {
+  border-color: var(--status-danger);
+}
+.auth-note, .auth-notice, .auth-error {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.auth-notice {
+  background: var(--accent-primary-soft);
+  color: var(--text-primary);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+}
+.auth-error {
+  color: var(--status-danger);
+}
+.access-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  column-gap: 12px;
+}
+.access-links a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-primary);
+  font-size: 14px;
+}
+.access-links a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 480px) {
+  .access-card {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}

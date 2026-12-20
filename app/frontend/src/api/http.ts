@@ -14,13 +14,16 @@ import type {
   TreeList,
   LegacyTitles,
   ProjectExport,
+  AccountCapabilities,
+  PersonalSettings,
+  PersonalPatch,
 } from '@/types/api';
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
-import { accessDenied, reloadLibrary } from '@/lib/workspaceAccess';
-import { ApiError, normalizeApiError, normalizeErrorCode } from './errors';
+import { reloadLibrary } from '@/lib/workspaceAccess';
+import { ApiError, responseError } from './errors';
+import { rejection, type IdentityClient } from './auth';
 import type {
-  ApiErrorPayload,
   ApprovalReplyRequest,
   ApprovalReplyResponse,
   AsyncRequestStatus,
@@ -90,6 +93,9 @@ export interface PublicDomainUpdate {
 }
 
 export interface CurioApiClient {
+  getPersonalSettings?(): Promise<PersonalSettings>;
+  patchPersonalSettings?(req: PersonalPatch): Promise<PersonalSettings>;
+  getAccountCapabilities?(): Promise<AccountCapabilities>;
   versions(harness: Program, command: VersionCommand): Promise<VersionSnapshot>;
   dsh(command:DshCommand):Promise<DshState>;
   dshImports():Promise<{items:DshImport[]}>;
@@ -218,24 +224,150 @@ function buildAttachmentQueryParams(query?: AttachmentContextQuery): Record<stri
 }
 
 function requestError(err: unknown) {
-  const error = normalizeApiError(err);
-  if (error.code === 'LIBRARY_CHANGED') reloadLibrary();
-  return error;
+  if (err instanceof DOMException && err.name === 'AbortError') return err;
+  if (err instanceof ApiError) return err;
+  if (axios.isAxiosError(err) && err.response) {
+    const { status, data, headers } = err.response;
+    return responseError(status, data, headers?.['retry-after']);
+  }
+  return responseError(0);
+}
+
+function aborted(): never {
+  throw new DOMException('操作已中止', 'AbortError');
 }
 
 export class RealHttpClient implements CurioApiClient {
   private readonly http: AxiosInstance;
-  private readonly baseURL: string;
+  private readonly lifetime = new AbortController();
 
-  constructor(baseURL = '/api/v1') {
-    this.baseURL = baseURL;
+  constructor(
+    private readonly baseURL = '/api/v1',
+    private readonly identity?: IdentityClient,
+  ) {
+    if (baseURL !== '/api/v1') throw new TypeError('无效服务入口');
+    identity?.signal.addEventListener('abort', () => this.close(), { once: true });
     this.http = axios.create({
       baseURL,
       timeout: 30_000,
-      headers: {
-        'Content-Type': 'application/json',
+      headers: { 'Content-Type': 'application/json' },
+      withXSRFToken: false,
+      fetchOptions: {
+        cache: 'no-store',
+        mode: 'same-origin',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
       },
-      withCredentials: true,
+      validateStatus: () => true,
+      transformResponse: [(value) => value],
+      adapter: async (config) => {
+        const method = config.method!.toUpperCase();
+        const path = config.url!;
+        const personal =
+          /^\/(?:connection|security)\//.test(path) || path === '/settings/public-domains';
+        const send = axios.getAdapter('fetch');
+        return this.run(
+          method,
+          !personal && (method !== 'GET' || path.endsWith('/sync')),
+          async (headers, signal) => {
+            const previous = config.headers.get('X-Library-Id');
+            if (previous && previous !== this.library) aborted();
+            const outgoing = new axios.AxiosHeaders(config.headers);
+            outgoing.delete(['X-Curio-Activity', 'X-CSRF-Token', 'X-Session-Id']);
+            if (personal) outgoing.delete('X-Library-Id');
+            headers.forEach((value, key) => {
+              if (!personal || key !== 'x-library-id') outgoing.set(key, value);
+            });
+            const response = await send({ ...config, headers: outgoing, signal });
+            if (response.status === 204) return response;
+            let payload: unknown;
+            if (/^application\/json(?:;|$)/i.test(String(response.headers['content-type'] ?? ''))) {
+              try {
+                payload = JSON.parse(response.data);
+              } catch {
+                /* upstream text is not a valid result */
+              }
+            }
+            if (response.status < 200 || response.status >= 300)
+              throw responseError(response.status, payload, response.headers['retry-after']);
+            if (!payload || typeof payload !== 'object') throw responseError(503);
+            response.data = payload;
+            return response;
+          },
+        );
+      },
+    });
+  }
+
+  close() {
+    this.lifetime.abort();
+    this.library = '';
+    delete this.http.defaults.headers.common['X-Library-Id'];
+  }
+
+  private async run<T>(
+    method: string,
+    requireLibrary: boolean,
+    operation: (headers: Headers, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const library = this.library;
+    const signal = this.lifetime.signal;
+    if (signal.aborted || !this.identity || (requireLibrary && !library)) aborted();
+    try {
+      const result = await this.identity.authorized(method, async (headers) => {
+        if (signal.aborted || (library && library !== this.library)) aborted();
+        if (library) headers.set('X-Library-Id', library);
+        try {
+          return await operation(headers, signal);
+        } catch (error) {
+          if (signal.aborted || (library && library !== this.library)) aborted();
+          throw requestError(error);
+        }
+      });
+      if (signal.aborted || (library && library !== this.library)) aborted();
+      return result;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'LIBRARY_CHANGED') reloadLibrary();
+      throw error;
+    }
+  }
+
+  private download<T>(
+    path: string,
+    read: (response: Response, type: string) => Promise<T>,
+    external?: AbortSignal,
+  ) {
+    return this.run('GET', true, async (headers, signal) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      if (external?.aborted) aborted();
+      signal.addEventListener('abort', cancel, { once: true });
+      external?.addEventListener('abort', cancel, { once: true });
+      try {
+        const response = await fetch(this.baseURL + path, {
+          mode: 'same-origin',
+          credentials: 'same-origin',
+          redirect: 'error',
+          cache: 'no-store',
+          referrerPolicy: 'no-referrer',
+          headers,
+          signal: controller.signal,
+        });
+        if (!response.ok) throw await rejection(response);
+        if (response.status !== 200) throw responseError(503);
+        const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+        if (!type) throw responseError(503);
+        const result = await read(response, type);
+        if (controller.signal.aborted) aborted();
+        return result;
+      } catch (error) {
+        if (controller.signal.aborted) aborted();
+        if (error instanceof ApiError) throw error;
+        throw responseError(0);
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        external?.removeEventListener('abort', cancel);
+      }
     });
   }
 
@@ -263,6 +395,8 @@ export class RealHttpClient implements CurioApiClient {
     return this.library;
   }
   setLibrary(id: string) {
+    if (this.lifetime.signal.aborted) return;
+    if (this.library && this.library !== id) return reloadLibrary();
     this.library = id;
     this.http.defaults.headers.common['X-Library-Id'] = id;
   }
@@ -270,18 +404,10 @@ export class RealHttpClient implements CurioApiClient {
   listProjects(state: 'active' | 'archived' = 'active'): Promise<Directory> {
     return this.requestWithResponse<Directory>(() =>
       this.http.get('/projects', { params: { state } }),
-    )
-      .then(({ data, headers }) => ({
-        ...data,
-        branchSync: state === 'active' && headers['x-curio-branch-sync'] === '1',
-      }))
-      .catch((error) => {
-        // Unlike a restricted command, a denied bootstrap GET revokes the workspace.
-        if (error instanceof ApiError && [401, 403].includes(error.status)) {
-          window.dispatchEvent(new Event(accessDenied));
-        }
-        throw error;
-      });
+    ).then(({ data, headers }) => ({
+      ...data,
+      branchSync: state === 'active' && headers['x-curio-branch-sync'] === '1',
+    }));
   }
   listTrees(projectId: string): Promise<TreeList> {
     return this.request(() => this.http.get('/trees', { params: { project_id: projectId } }));
@@ -296,8 +422,20 @@ export class RealHttpClient implements CurioApiClient {
     );
   }
   exportProject(id: string): Promise<ProjectExport> {
-    return this.request(() =>
-      this.http.get('/projects/' + encodeURIComponent(id) + '/export', { timeout: 0 }),
+    return this.download(
+      '/projects/' + encodeURIComponent(id) + '/export',
+      async (response, type) => {
+        if (type !== 'application/json') throw responseError(503);
+        const result: ProjectExport = await response.json();
+        if (
+          result?.kind !== 'project' ||
+          result.export_version !== 4 ||
+          result.project?.id !== id ||
+          !Array.isArray(result.trees)
+        )
+          throw responseError(503);
+        return result;
+      },
     );
   }
   catalog(action: CatalogCommand, conditions: CatalogConditions): Promise<CatalogResult> {
@@ -485,6 +623,18 @@ export class RealHttpClient implements CurioApiClient {
 
   getSettings(): Promise<GlobalSettings> {
     return this.request(() => this.http.get('/settings'));
+  }
+
+  getPersonalSettings(): Promise<PersonalSettings> {
+    return this.request(() => this.http.get('/settings'));
+  }
+
+  patchPersonalSettings(req: PersonalPatch): Promise<PersonalSettings> {
+    return this.request(() => this.http.patch('/settings', req));
+  }
+
+  getAccountCapabilities(): Promise<AccountCapabilities> {
+    return this.request(() => this.http.get('/capabilities'));
   }
 
   patchSettings(req: PatchGlobalSettingsRequest): Promise<GlobalSettings> {
@@ -711,109 +861,74 @@ export class RealHttpClient implements CurioApiClient {
     file: Blob,
     options: UploadContentOptions = {},
   ): Promise<UploadMutationResult> {
-    return new Promise<UploadMutationResult>((resolve, reject) => {
-      if (options.signal?.aborted) {
-        reject(
-          new ApiError(0, {
-            code: 'UPLOAD_INTERRUPTED',
-            message: '上传已取消',
-            retryable: false,
-          }),
-        );
-        return;
-      }
-
-      const xhr = new XMLHttpRequest();
-      const url = `${this.baseURL}/drafts/${encodeURIComponent(draftId)}/uploads/${encodeURIComponent(uploadId)}/content`;
-
-      const cleanupAbort = () => {
-        options.signal?.removeEventListener('abort', onAbort);
-      };
-
-      const onAbort = () => {
-        xhr.abort();
-      };
-
-      if (options.signal) {
-        options.signal.addEventListener('abort', onAbort, { once: true });
-      }
-
-      xhr.upload.onprogress = (ev) => {
-        const total = ev.lengthComputable && ev.total > 0 ? ev.total : file.size;
-        options.onProgress?.(Math.min(ev.loaded, total), total);
-      };
-
-      xhr.onerror = () => {
-        cleanupAbort();
-        reject(
-          new ApiError(0, {
-            code: 'NETWORK_ERROR',
-            message: '上传连接中断，正在核对上传状态。',
-            retryable: true,
-          }),
-        );
-      };
-
-      xhr.onabort = () => {
-        cleanupAbort();
-        reject(
-          new ApiError(0, {
-            code: 'UPLOAD_INTERRUPTED',
-            message: '上传已取消',
-            retryable: false,
-          }),
-        );
-      };
-
-      xhr.onload = () => {
-        cleanupAbort();
-        const status = xhr.status;
-        const headerRevRaw = xhr.getResponseHeader('X-Draft-Revision');
-        const draftRevision =
-          headerRevRaw && Number.isInteger(Number(headerRevRaw)) && Number(headerRevRaw) > 0
-            ? Number(headerRevRaw)
-            : null;
-
-        let parsedBody: unknown = null;
-        if (xhr.responseText) {
+    return this.run(
+      'PUT',
+      true,
+      (headers, signal) =>
+        new Promise<UploadMutationResult>((resolve, reject) => {
+          if (options.signal?.aborted) aborted();
+          const xhr = new XMLHttpRequest();
+          const url = `${this.baseURL}/drafts/${encodeURIComponent(draftId)}/uploads/${encodeURIComponent(uploadId)}/content`;
+          const cancel = () => xhr.abort();
+          const cleanup = () => {
+            options.signal?.removeEventListener('abort', cancel);
+            signal.removeEventListener('abort', cancel);
+          };
+          xhr.upload.onprogress = (ev) => {
+            if (signal.aborted || options.signal?.aborted) return;
+            const total = ev.lengthComputable && ev.total > 0 ? ev.total : file.size;
+            options.onProgress?.(Math.min(ev.loaded, total), total);
+          };
+          xhr.onerror = xhr.ontimeout = () => {
+            cleanup();
+            reject(responseError(0));
+          };
+          xhr.onabort = () => {
+            cleanup();
+            reject(
+              new ApiError(0, {
+                code: 'UPLOAD_INTERRUPTED',
+                message: '上传已取消',
+                retryable: false,
+              }),
+            );
+          };
+          xhr.onload = () => {
+            cleanup();
+            let body;
+            try {
+              body = JSON.parse(xhr.responseText);
+            } catch {
+              /* ignore untrusted text */
+            }
+            if (xhr.status !== 200)
+              return reject(responseError(xhr.status, body, xhr.getResponseHeader('Retry-After')));
+            if (
+              !/^application\/json(?:;|$)/i.test(xhr.getResponseHeader('Content-Type') ?? '') ||
+              body?.upload_id !== uploadId ||
+              body.state !== 'ready'
+            )
+              return reject(responseError(503));
+            resolve({
+              upload: body,
+              draftRevision: parseDraftRevisionHeader({
+                'X-Draft-Revision': xhr.getResponseHeader('X-Draft-Revision'),
+              }),
+            });
+          };
+          xhr.open('PUT', url, true);
+          headers.forEach((value, key) => xhr.setRequestHeader(key, value));
+          xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+          signal.addEventListener('abort', cancel, { once: true });
+          options.signal?.addEventListener('abort', cancel, { once: true });
           try {
-            parsedBody = JSON.parse(xhr.responseText);
+            xhr.send(file);
           } catch {
-            parsedBody = null;
+            cleanup();
+            reject(responseError(0));
           }
-        }
-
-        if (status >= 200 && status < 300 && parsedBody && typeof parsedBody === 'object') {
-          resolve({
-            upload: parsedBody as UploadRecord,
-            draftRevision,
-          });
-          return;
-        }
-
-        const errData = (
-          parsedBody && typeof parsedBody === 'object' ? parsedBody : {}
-        ) as Partial<ApiErrorPayload>;
-        const code = normalizeErrorCode(errData.code, status);
-        reject(
-          new ApiError(status, {
-            code,
-            message:
-              typeof errData.message === 'string' && errData.message.trim().length > 0
-                ? errData.message
-                : '',
-            retryable: typeof errData.retryable === 'boolean' ? errData.retryable : status >= 500,
-            details: errData.details,
-          }),
-        );
-      };
-
-      xhr.open('PUT', url, true);
-      xhr.withCredentials = true;
-      xhr.setRequestHeader('X-Library-Id', this.library);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.send(file);
-    });
+        }),
+    );
   }
 
   async deleteDraftUpload(draftId: string, uploadId: string): Promise<UploadDeleteResult> {
@@ -844,42 +959,18 @@ export class RealHttpClient implements CurioApiClient {
     query?: AttachmentContextQuery,
     signal?: AbortSignal,
   ): Promise<AttachmentContentResult> {
-    try {
-      const res = await this.http.get<Blob>(
-        `/branches/${encodeURIComponent(branchId)}/attachments/${encodeURIComponent(attachmentId)}/content`,
-        {
-          params: buildAttachmentQueryParams(query),
-          responseType: 'blob',
-          signal,
-        },
-      );
-      const rawType = res.headers?.['content-type'];
-      const contentType =
-        typeof rawType === 'string' && rawType.trim()
-          ? rawType.split(';')[0].trim().toLowerCase()
-          : res.data.type || 'application/octet-stream';
-      return {
-        blob: res.data,
-        contentType,
-      };
-    } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
-        try {
-          const text = await err.response.data.text();
-          const parsed = JSON.parse(text) as Partial<ApiErrorPayload>;
-          const status = err.response.status;
-          const code = normalizeErrorCode(parsed.code, status);
-          throw new ApiError(status, {
-            code,
-            message: typeof parsed.message === 'string' ? parsed.message : '',
-            retryable: typeof parsed.retryable === 'boolean' ? parsed.retryable : status >= 500,
-            details: parsed.details,
-          });
-        } catch (inner) {
-          if (inner instanceof ApiError) throw inner;
-        }
-      }
-      throw requestError(err);
-    }
+    const params = new URLSearchParams(buildAttachmentQueryParams(query)).toString();
+    const path = `/branches/${encodeURIComponent(branchId)}/attachments/${encodeURIComponent(attachmentId)}/content`;
+    return this.download(
+      path + (params ? '?' + params : ''),
+      async (response, contentType) => {
+        if (!/^(text\/plain|application\/pdf|image\/(png|jpeg|webp))$/.test(contentType))
+          throw responseError(415);
+        const blob = await response.blob();
+        if (!blob.size) throw responseError(503);
+        return { blob, contentType };
+      },
+      signal,
+    );
   }
 }

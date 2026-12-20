@@ -1,4 +1,4 @@
-import type { GlobalSettings, ModelCapability } from '@/types/api';
+import type { PersonalSettings, ModelCapability } from '@/types/api';
 import type { OpenCodeConnection, OpenCodeSource } from '@/types/opencode';
 
 export const effortPresets = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -12,7 +12,7 @@ export function providerId(c: OpenCodeConnection) {
   return c.kind === 'provider' ? c.provider : c.kind;
 }
 
-export function openCodeUses(s: GlobalSettings) {
+export function openCodeUses(s: PersonalSettings) {
   return [
     {
       key: 'default',

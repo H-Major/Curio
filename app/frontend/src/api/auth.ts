@@ -57,6 +57,15 @@ function isSessionView(value: SessionView): boolean {
 }
 
 export type IdentityFetch = (path: string, options: RequestInit) => Promise<Response>;
+export type Change = 'observe' | 'login' | 'refresh' | 'reauth' | 'end' | 'denied';
+export interface BrowserSession {
+  ready(): boolean;
+  canRenew(): boolean;
+  activity(): boolean;
+  renew(): Promise<void>;
+  unknown(): void;
+}
+
 interface Options {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   body?: object;
@@ -85,7 +94,7 @@ function error(code: ApiErrorCode, status: number, ambiguous = false, retryAfter
   );
 }
 
-async function rejection(response: Response) {
+export async function rejection(response: Response) {
   const body = await response.json().catch(() => null);
   // Never expose an upstream error page, request values, raw details or stack traces.
   const known = typeof body?.code === 'string' && Object.hasOwn(DEFAULT_ERROR_MESSAGES, body.code);
@@ -123,11 +132,12 @@ export class IdentityClient {
   private lifetime = new AbortController();
   private checking?: Promise<SessionView>;
   private renewing?: Promise<Authenticated>;
-  private changing = false;
+  private changing?: Promise<void>;
 
   constructor(
     private readonly send: IdentityFetch = (path, init) => fetch(path, init),
-    private readonly changed?: (view: SessionView | null) => void,
+    private readonly changed?: (view: SessionView | null, reason: Change) => void,
+    private readonly browser?: BrowserSession,
   ) {}
 
   get view() {
@@ -149,8 +159,15 @@ export class IdentityClient {
     });
   }
 
-  private publish(next: SessionView | null) {
-    if (identity(this.current) !== identity(next) || !next) {
+  private publish(next: SessionView | null, reason: Change = 'observe') {
+    if (
+      !next ||
+      identity(this.current) !== identity(next) ||
+      this.current?.entry !== next.entry ||
+      (this.current.state === 'authenticated' &&
+        next.state === 'authenticated' &&
+        this.current.user.id !== next.user.id)
+    ) {
       const previous = this.lifetime;
       this.lifetime = new AbortController();
       this.checking = undefined;
@@ -158,23 +175,91 @@ export class IdentityClient {
       previous.abort();
     }
     this.current = next;
-    this.changed?.(next);
+    this.changed?.(next, reason);
   }
 
   clear() {
-    this.publish(null);
+    this.publish(null, 'denied');
   }
 
-  private async request<T>(path: string, options: Options = {}): Promise<T> {
+  get signal() {
+    return this.lifetime.signal;
+  }
+
+  get changingDevice() {
+    return Boolean(this.changing);
+  }
+
+  async settled() {
+    if (this.changing) await this.changing;
+  }
+
+  // Capture a device before the first asynchronous step. Never adopt a later
+  // login, including a new session for the very same user, when retrying.
+  async authorized<T>(
+    method: string,
+    operation: (headers: Headers, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const epoch = this.lifetime;
+    const activity = this.browser?.activity();
+    const run = async (retry: boolean): Promise<T> => {
+      if (epoch !== this.lifetime || (this.browser && !this.browser.ready())) stale();
+      const view = this.authenticated();
+      const headers = new Headers({ 'X-Session-Id': view.session.id });
+      if (method !== 'GET') headers.set('X-CSRF-Token', view.csrf_token);
+      if (activity && !retry) headers.set('X-Curio-Activity', '1');
+      try {
+        const result = await operation(headers, epoch.signal);
+        if (epoch !== this.lifetime) stale();
+        return result;
+      } catch (reason) {
+        if (epoch !== this.lifetime) stale();
+        if (reason instanceof ApiError) {
+          if (
+            reason.code === 'SESSION_INVALID' ||
+            (reason.code === 'USER_ACCESS_CLOSED' && view.user.role === 'user')
+          )
+            this.clear();
+          else if (!retry && reason.code === 'ACCESS_EXPIRED' && this.browser) {
+            await this.browser.renew();
+            if (method === 'GET') return run(true);
+          } else if (
+            reason.status === 401 ||
+            reason.code === 'CSRF_INVALID' ||
+            reason.code === 'NETWORK_ERROR'
+          )
+            this.browser?.unknown();
+        }
+        throw reason;
+      }
+    };
+    if (this.renewing) await this.renewing;
+    return run(false);
+  }
+
+  private request<T>(path: string, options: Options = {}): Promise<T> {
+    if (this.browser && !options.bootstrap && !['/auth/refresh', '/auth/logout'].includes(path)) {
+      if (!this.browser.ready())
+        return Promise.reject(new DOMException('登录状态待确认', 'AbortError'));
+      if (this.current?.state === 'authenticated' && (!this.changing || !path.startsWith('/auth/')))
+        return this.authorized(options.method ?? 'GET', (headers) =>
+          this.exchange<T>(path, options, headers),
+        );
+    }
+    return this.exchange<T>(path, options);
+  }
+
+  private async exchange<T>(path: string, options: Options, authorized?: Headers): Promise<T> {
     const { method = 'GET', status = 200, revision, body, activity, bootstrap } = options;
     const snapshot = this.current;
     const epoch = this.lifetime;
-    const headers = new Headers();
-    if (!bootstrap) {
+    const headers = authorized ?? new Headers();
+    if (!bootstrap && !authorized) {
       if (!snapshot) throw error('SESSION_INVALID', 401);
       if (snapshot.state !== 'anonymous') headers.set('X-Session-Id', snapshot.session.id);
       if (method !== 'GET') headers.set('X-CSRF-Token', snapshot.csrf_token);
-      if (activity) headers.set('X-Curio-Activity', '1');
+      if (activity || (path !== '/auth/refresh' && this.browser?.activity()))
+        headers.set('X-Curio-Activity', '1');
     }
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     if (revision !== undefined) {
@@ -217,13 +302,25 @@ export class IdentityClient {
       if (epoch !== this.lifetime) stale();
       if (!(reason instanceof ApiError)) throw error('NETWORK_ERROR', 0, true);
       if (
+        !authorized &&
         snapshot &&
         snapshot.state !== 'anonymous' &&
-        (reason.code === 'SESSION_INVALID' ||
+        ((bootstrap && reason.code === 'PERMISSION_DENIED') ||
+          reason.code === 'SESSION_INVALID' ||
           (reason.code === 'USER_ACCESS_CLOSED' &&
             (snapshot.state === 'refresh_required' || snapshot.user.role === 'user')))
       )
         this.clear();
+      else if (
+        !authorized &&
+        !bootstrap &&
+        path !== '/auth/refresh' &&
+        reason.code === 'ACCESS_EXPIRED'
+      ) {
+        // Device writes hold the Web Lock. Recheck after releasing it but
+        // never resubmit the password or destructive operation.
+        void this.browser?.renew();
+      }
       throw reason;
     } finally {
       clearTimeout(timeout);
@@ -260,14 +357,18 @@ export class IdentityClient {
   // Serialize operations that can replace or clear the HTTP-only cookies. Recheck the
   // captured generation after waiting. Browsers without Web Locks use server races.
   private async exclusive<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.changing) throw error('STATE_CONFLICT', 409);
     const epoch = this.lifetime;
+    if (this.renewing) await this.renewing;
+    if (epoch !== this.lifetime) stale();
+    if (this.changing) throw error('STATE_CONFLICT', 409);
     const run = () => (epoch === this.lifetime ? operation() : stale());
-    this.changing = true;
+    let finished!: () => void;
+    this.changing = new Promise<void>((resolve) => (finished = resolve));
     try {
       return await (navigator.locks ? navigator.locks.request('curiotree.identity', run) : run());
     } finally {
-      this.changing = false;
+      this.changing = undefined;
+      finished();
     }
   }
 
@@ -288,7 +389,7 @@ export class IdentityClient {
       this.clear();
       throw error('SERVICE_UNAVAILABLE', 503, true);
     }
-    this.publish(next);
+    this.publish(next, action);
     return next;
   }
 
@@ -334,9 +435,7 @@ export class IdentityClient {
 
   async reauth(password: string) {
     this.authenticated();
-    return this.exclusive(() =>
-      this.establish('reauth', { password: password.normalize('NFC') }, true),
-    );
+    return this.exclusive(() => this.establish('reauth', { password: password.normalize('NFC') }));
   }
 
   refresh(activity = false): Promise<Authenticated> {
@@ -357,6 +456,7 @@ export class IdentityClient {
           latest.session.access_expires_at !== original.session.access_expires_at)
       )
         return latest;
+      if (this.browser && !this.browser.canRenew()) stale();
       try {
         return await this.establish('refresh', {}, activity);
       } catch (reason) {
@@ -395,7 +495,6 @@ export class IdentityClient {
       method: 'PATCH',
       revision,
       body: { enabled },
-      activity: true,
     });
   }
 
@@ -404,16 +503,24 @@ export class IdentityClient {
     const remove = () =>
       this.request<void>('/auth/sessions/' + pathId(id), { method: 'DELETE', status: 204 });
     if (current !== id) return remove();
-    await this.exclusive(remove);
-    this.clear();
+    await this.terminate(remove);
+  }
+
+  private async terminate(remove: () => Promise<void>) {
+    try {
+      await this.exclusive(remove);
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.ambiguous) this.browser?.unknown();
+      throw reason;
+    }
+    this.publish(null, 'end');
   }
 
   private async end(action: 'logout' | 'logout-all' | 'password', body: object = {}) {
     if (action !== 'logout') this.authenticated();
-    await this.exclusive(() =>
+    await this.terminate(() =>
       this.request<void>('/auth/' + action, { method: 'POST', status: 204, body }),
     );
-    this.clear();
   }
 
   logout() {

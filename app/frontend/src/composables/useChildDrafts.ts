@@ -90,6 +90,8 @@ export function useChildDrafts(deps: {
   const index = ref<Record<string, ChildDraftSummary[]>>({});
   const indexErrors = ref<Record<string, boolean>>({});
   const generations = new Map<string, number>();
+  let generation = 0;
+  let lifetime = 0;
   const timers = new Map<ChildSession, ReturnType<typeof setTimeout>>();
   const queues = new Map<ChildSession, Promise<void>>();
   const saved = new WeakMap<ChildSession, DraftRecord>();
@@ -103,7 +105,7 @@ export function useChildDrafts(deps: {
   }
 
   async function loadChildIndex(treeId: string) {
-    const seq = (generations.get(treeId) ?? 0) + 1;
+    const seq = ++generation;
     generations.set(treeId, seq);
     try {
       const rows = await getApiClient().listChildDrafts(treeId);
@@ -192,6 +194,7 @@ export function useChildDrafts(deps: {
 
   // Resolve without changing the visible page. The workspace checks the navigation sequence before activation.
   async function resolveChild(parentId: string, id: string): Promise<ChildSession | null> {
+    const epoch = lifetime;
     let s = [...sessions.values()].find(
       (x) => x.parentBranchId === parentId && (x.key === id || x.draftId === id),
     );
@@ -203,6 +206,7 @@ export function useChildDrafts(deps: {
     }
     if (s?.status === 'discarding') {
       await queues.get(s);
+      if (epoch !== lifetime) return null;
       if (!live(s)) s = undefined;
     }
     if (
@@ -223,6 +227,7 @@ export function useChildDrafts(deps: {
         (d) =>
           d.kind === 'child' && d.anchor && buildChildDraftScopeKey(parentId, d.anchor) === key,
       );
+      if (epoch !== lifetime) return null;
       if (draft && !savedContent(draft)) draft = undefined;
       if (s && s.draftId !== draft?.draft_id && !s.hasUnsyncedText) {
         release(s);
@@ -236,8 +241,10 @@ export function useChildDrafts(deps: {
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 404)) throw e;
       }
+      if (epoch !== lifetime) return null;
       if (
         !draft ||
+        draft.draft_id !== draftId ||
         draft.kind !== 'child' ||
         draft.branch_id !== parentId ||
         !draft.anchor ||
@@ -341,7 +348,7 @@ export function useChildDrafts(deps: {
     if (childSession.value === s) childSession.value = null;
     if (s.draftId) {
       const treeId = useTreeStore().getBranchById(s.parentBranchId)?.tree_id;
-      if (treeId) generations.set(treeId, (generations.get(treeId) ?? 0) + 1);
+      if (treeId) generations.set(treeId, ++generation);
       for (const [tree, rows] of Object.entries(index.value)) {
         index.value[tree] = rows.filter((d) => d.draft_id !== s.draftId);
       }
@@ -354,7 +361,13 @@ export function useChildDrafts(deps: {
       index.value[tree] = ids ? rows.filter((d) => !ids.has(d.branch_id)) : [];
     }
     staged.clear();
-    if (!ids) generations.clear();
+    if (!ids) {
+      lifetime++;
+      generations.clear();
+      queues.clear();
+      index.value = {};
+      indexErrors.value = {};
+    }
   }
 
   // Never adopt another tab's revision just to make a write or DELETE succeed.

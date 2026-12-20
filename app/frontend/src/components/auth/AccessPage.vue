@@ -1,0 +1,284 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
+import { LoaderCircle } from 'lucide-vue-next';
+import BrandBadge from '@/components/layout/BrandBadge.vue';
+import Button from '@/components/ui/Button.vue';
+import { useAuthStore } from '@/stores/auth';
+import {
+  authMessage,
+  authFailure,
+  confirmationError,
+  emailError,
+  passwordError,
+  passwordHint,
+} from '@/lib/authForms';
+import type { AccessRoute } from '@/router/identity';
+import OneTimeCode from './OneTimeCode.vue';
+import PasswordField from './PasswordField.vue';
+
+const props = defineProps<{ page: AccessRoute; notice: string }>();
+const emit = defineEmits<{
+  complete: [message: string];
+  revisit: [];
+  submitting: [active: boolean];
+}>();
+const auth = useAuthStore();
+const login = computed(() => props.page === 'login');
+const setup = computed(() => props.page === 'setup');
+const recover = computed(() => props.page === 'recover');
+const disabled = computed(() => !login.value && !setup.value && !auth.view?.user_access_enabled);
+const titles = { setup: '创建管理员账号', login: '登录', register: '注册', recover: '重设密码' };
+const codeLabel = computed(() => (setup.value ? '初始化码' : recover.value ? '恢复码' : '邀请码'));
+const newPasswordLabel = computed(() => (recover.value ? '新密码' : '密码'));
+const email = ref('');
+const password = ref('');
+const confirmation = ref('');
+const code = ref('');
+const remember = ref(true);
+const busy = ref(false);
+const problem = ref('');
+const faults = reactive({ code: '', email: '', password: '', confirm: '' });
+const form = ref<HTMLFormElement>();
+const failed = ref<HTMLElement>();
+const uncertain = ref(false);
+let disposed = false;
+
+function clearSecrets() {
+  password.value = confirmation.value = code.value = '';
+}
+onBeforeUnmount(() => {
+  disposed = true;
+  clearSecrets();
+  email.value = '';
+});
+function compare() {
+  faults.confirm = confirmationError(password.value, confirmation.value);
+}
+function validate() {
+  faults.email = emailError(email.value);
+  faults.code = !login.value && !code.value.trim() ? '请输入' + codeLabel.value + '。' : '';
+  faults.password = login.value
+    ? password.value
+      ? ''
+      : '请输入密码。'
+    : passwordError(password.value, email.value);
+  if (!login.value) compare();
+  return !Object.values(faults).some(Boolean);
+}
+function keydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) event.preventDefault();
+}
+function uncertainMessage() {
+  if (login.value) return '登录结果尚未确认，请先检查登录状态。';
+  if (recover.value) return '无法确认密码是否已重设，请先尝试用新密码登录。';
+  return '无法确认是否已受理，请检查登录状态，稍后尝试登录。请勿重复提交。';
+}
+async function submit() {
+  if (busy.value || disabled.value || uncertain.value || auth.masked) return;
+  problem.value = '';
+  if (!validate()) {
+    await nextTick();
+    form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    return;
+  }
+  busy.value = true;
+  try {
+    const details = { email: email.value.trim().toLowerCase(), password: password.value };
+    if (login.value) {
+      emit('submitting', true);
+      await auth.client.login({ ...details, remember: remember.value });
+      clearSecrets();
+      return;
+    }
+    const pair = { ...details, password_confirm: confirmation.value };
+    let message = '';
+    if (recover.value) {
+      await auth.client.recover({ ...pair, recovery_code: code.value.trim() });
+      message = '密码已重设，请使用新密码登录。';
+    } else {
+      const result = setup.value
+        ? await auth.client.setup({ ...pair, setup_code: code.value.trim() })
+        : await auth.client.register({ ...pair, invite_code: code.value.trim() });
+      message =
+        result.state === 'provisioning'
+          ? '已受理，正在准备工作区。请稍后登录。'
+          : setup.value
+            ? '管理员账号已创建，请登录。'
+            : '注册成功，请登录。';
+    }
+    clearSecrets();
+    if (!disposed) emit('complete', message);
+  } catch (err) {
+    if (disposed) return;
+    emit('submitting', false);
+    const issue = authFailure(err);
+    if (issue.invalid && !login.value) {
+      faults.password = '请检查邮箱和密码，避免使用常见或已泄露的密码。';
+    } else {
+      uncertain.value = issue.uncertain;
+      if (uncertain.value) clearSecrets();
+      problem.value = authMessage(err, uncertainMessage());
+      if (issue.checkSession) await auth.check();
+    }
+  } finally {
+    busy.value = false;
+  }
+  if (disposed) return;
+  await nextTick();
+  (failed.value ?? form.value?.querySelector<HTMLElement>('[aria-invalid="true"]'))?.focus();
+}
+</script>
+
+<template>
+  <main class="access-screen">
+    <section class="access-card" aria-labelledby="access-title">
+      <BrandBadge />
+      <h1 id="access-title" class="mt-6 text-2xl font-semibold tracking-tight">
+        {{ titles[page] }}
+      </h1>
+      <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
+      <p v-if="disabled" class="mt-4 text-sm" role="status">普通用户访问已关闭。请联系管理员。</p>
+      <template v-else>
+        <p v-if="setup" class="auth-note mt-2">
+          首位管理员将接收原有数据。在服务电脑的启动器中查看初始化码，10
+          分钟内有效。若已过期，请重启服务获取新码。
+        </p>
+        <p v-else-if="page === 'register'" class="auth-note mt-2">
+          邮箱用作登录名。无需验证，不会发送验证邮件。
+        </p>
+        <p v-else-if="recover" class="auth-note mt-2">
+          请向管理员索取本人专用的恢复码，15 分钟内有效。管理员账号须在服务电脑执行离线恢复。
+        </p>
+        <p v-else class="sr-only">请登录后继续。</p>
+
+        <form
+          ref="form"
+          method="post"
+          novalidate
+          class="mt-5 grid gap-4"
+          :aria-busy="busy"
+          @submit.prevent="submit"
+          @keydown.enter="keydown"
+        >
+          <fieldset class="grid min-w-0 gap-4" :disabled="busy || uncertain">
+            <OneTimeCode
+              v-if="setup"
+              id="setup-code"
+              v-model="code"
+              :label="codeLabel"
+              :error="faults.code"
+              @update:model-value="faults.code = ''"
+            />
+            <div class="auth-field">
+              <label for="email">邮箱</label>
+              <input
+                id="email"
+                v-model="email"
+                type="email"
+                name="email"
+                autocomplete="username"
+                inputmode="email"
+                autocapitalize="none"
+                spellcheck="false"
+                class="auth-input"
+                required
+                :aria-invalid="!!faults.email"
+                :aria-describedby="faults.email ? 'email-error' : undefined"
+                @input="faults.email = ''"
+              />
+              <p v-if="faults.email" id="email-error" role="alert" class="auth-error">
+                {{ faults.email }}
+              </p>
+            </div>
+            <OneTimeCode
+              v-if="recover"
+              id="recovery-code"
+              v-model="code"
+              :label="codeLabel"
+              :error="faults.code"
+              @update:model-value="faults.code = ''"
+            />
+            <PasswordField
+              id="password"
+              v-model="password"
+              :label="newPasswordLabel"
+              :autocomplete="login ? 'current-password' : 'new-password'"
+              :hint="login ? undefined : passwordHint"
+              :error="faults.password"
+              @update:model-value="
+                faults.password = '';
+                faults.confirm = '';
+              "
+            />
+            <PasswordField
+              v-if="!login"
+              id="password-confirm"
+              v-model="confirmation"
+              :label="'重复' + newPasswordLabel"
+              autocomplete="new-password"
+              :error="faults.confirm"
+              @update:model-value="faults.confirm = ''"
+              @blur="compare"
+            />
+            <OneTimeCode
+              v-if="page === 'register'"
+              id="invite-code"
+              v-model="code"
+              :label="codeLabel"
+              :error="faults.code"
+              @update:model-value="faults.code = ''"
+            />
+            <div v-if="login" class="-mt-1">
+              <label
+                class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"
+              >
+                <input
+                  v-model="remember"
+                  type="checkbox"
+                  class="size-[18px] accent-[var(--accent-primary)]"
+                  aria-describedby="keep-hint"
+                />保持登录
+              </label>
+              <p id="keep-hint" class="auth-note">
+                {{
+                  remember
+                    ? '空闲 14 天，最长 90 天。共用设备请取消勾选。'
+                    : '仅当前浏览器会话。空闲 30 分钟，最长 12 小时。'
+                }}
+              </p>
+            </div>
+          </fieldset>
+          <p v-if="problem" ref="failed" role="alert" tabindex="-1" class="auth-error">
+            {{ problem }}
+          </p>
+          <Button
+            v-if="uncertain"
+            class="min-h-11"
+            @click="
+              uncertain = false;
+              problem = '';
+              emit('revisit');
+            "
+            >检查登录状态</Button
+          >
+          <Button v-else type="submit" class="min-h-11 w-full" :disabled="busy">
+            <LoaderCircle v-if="busy" :size="17" class="animate-spin" aria-hidden="true" />
+            {{ busy ? '正在提交…' : titles[page] }}
+          </Button>
+        </form>
+      </template>
+      <nav v-if="!setup && !busy" class="access-links" aria-label="登录与注册">
+        <template v-if="login">
+          <RouterLink to="/recover">忘记密码</RouterLink>
+          <RouterLink v-if="auth.view?.user_access_enabled" to="/register"
+            >有邀请码？注册</RouterLink
+          >
+          <span v-else class="auth-note">普通用户访问已关闭</span>
+        </template>
+        <RouterLink v-else to="/login">{{
+          page === 'register' && !disabled ? '已有账号？登录' : '返回登录'
+        }}</RouterLink>
+      </nav>
+    </section>
+  </main>
+</template>

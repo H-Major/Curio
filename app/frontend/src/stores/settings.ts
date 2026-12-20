@@ -7,11 +7,14 @@ import type { CodexCommand } from '@/types/codex';
 import type { OpenCodeCommand } from '@/types/opencode';
 import type { SandboxCommand } from '@/types/sandbox';
 import { ApiError } from '@/api/errors';
+import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
+import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useUsageStore } from './usage';
 import type { PublicDomainUpdate } from '@/api/http';
 import { getApiClient } from '@/api/transport';
 import {
   ACCENT_PRESETS,
+  ACCENT_CSS_VARS,
   applyAccentToDom,
   DEFAULT_ACCENT_COLOR,
   DEFAULT_CUSTOM_ACCENT_HEX,
@@ -28,6 +31,9 @@ import {
 import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
 import type {
+  AccountCapabilities,
+  AccountHarness,
+  PersonalSettings,
   BackupRecord,
   CapabilitiesResponse,
   GlobalSettings,
@@ -36,52 +42,58 @@ import type {
   ResponseVerbosity,
 } from '@/types/api';
 
+function legacyClient() {
+  const device = useDevicePreferences();
+  if (!device.legacy || !device.live()) throw new Error('旧版接口不可用');
+  return getApiClient();
+}
+
 // 本机候选项只在导入弹窗打开时读取，不进入 Pinia 或浏览器存储。
 export function listLocalOpenCodeProviders() {
-  return getApiClient().localOpenCodeProviders();
+  return legacyClient().localOpenCodeProviders();
 }
 
 // 认证命令含一次性凭据，在状态层直接发送，避免 Pinia action 记录参数。
 export function manageOpenCode(command: OpenCodeCommand) {
-  return getApiClient().opencode(command);
+  return legacyClient().opencode(command);
 }
 
 export function manageDsh(command: DshCommand) {
-  return getApiClient().dsh(command);
+  return legacyClient().dsh(command);
 }
 export function previewDsh() {
-  return getApiClient().dshImports();
+  return legacyClient().dshImports();
 }
 export function verifyDsh(data: DshVerify) {
-  return getApiClient().verifyDsh(data);
+  return legacyClient().verifyDsh(data);
 }
 
 export function manageAntigravity(command: AntigravityCommand) {
-  return getApiClient().antigravity(command);
+  return legacyClient().antigravity(command);
 }
 export function previewGoogle() {
-  return getApiClient().previewGoogle();
+  return legacyClient().previewGoogle();
 }
 export function verifyAntigravity(data: AntigravityTest) {
-  return getApiClient().verifyAntigravity(data);
+  return legacyClient().verifyAntigravity(data);
 }
 
 // Keep local paths and candidate IDs out of global settings, state snapshots and backups.
 export function manageCodex(command: CodexCommand) {
-  return getApiClient().codex(command);
+  return legacyClient().codex(command);
 }
 
 // Version actions are bound to this machine and never persisted in Pinia.
 export function manageVersions(harness: Program, command: VersionCommand) {
-  return getApiClient().versions(harness, command);
+  return legacyClient().versions(harness, command);
 }
 
 export function managePublicDomains(update?: PublicDomainUpdate) {
-  return getApiClient().publicDomains(update);
+  return legacyClient().publicDomains(update);
 }
 
 export function manageSandbox(command: SandboxCommand) {
-  return getApiClient().sandbox(command);
+  return legacyClient().sandbox(command);
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -113,7 +125,17 @@ export interface LocalUiPreferences {
   materialsDrawerOpen: boolean;
 }
 
-const PREFS_STORAGE_KEY = 'curiotree.ui.prefs.v1';
+type WorkspaceSettings = PersonalSettings & Partial<Pick<GlobalSettings,
+  'codex_path' | 'acp_adapter_path' | 'lan_access_enabled'>>;
+
+function visibleCapabilities(h: AccountHarness): CapabilitiesResponse {
+  const allowed = h.global_enabled && h.personal_enabled && h.available;
+  return {
+    ...h,
+    files: allowed ? h.files ?? undefined : undefined,
+    models: allowed ? h.models.map(m => ({ ...m, files: m.files ?? undefined })) : [],
+  };
+}
 
 export const FONT_SIZE_MIN = 12;
 export const FONT_SIZE_MAX = 22;
@@ -143,10 +165,8 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   materialsDrawerOpen: false,
 };
 
-function readLocalPrefs(): LocalUiPreferences {
-  if (typeof localStorage === 'undefined') return { ...DEFAULT_LOCAL_PREFS };
+function readLocalPrefs(raw: string | null): LocalUiPreferences {
   try {
-    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_LOCAL_PREFS };
     const parsed = JSON.parse(raw) as Partial<LocalUiPreferences>;
     const normalizedCustom =
@@ -192,9 +212,27 @@ function readLocalPrefs(): LocalUiPreferences {
 }
 
 export const useSettingsStore = defineStore('settings', () => {
-  const localPrefs = ref<LocalUiPreferences>(readLocalPrefs());
+  const device = useDevicePreferences();
+  const localPrefs = ref<LocalUiPreferences>(readLocalPrefs(device.preference(uiKey)));
+  const accountCapabilities = ref<AccountCapabilities | null>(null);
+  function setCapabilities(data: CapabilitiesResponse | AccountCapabilities) {
+    if ('global_enabled' in data) {
+      accountCapabilities.value = data;
+      capabilities.value = { ...visibleCapabilities(data), harnesses: data.harnesses.map(visibleCapabilities) };
+    } else {
+      capabilities.value = data;
+    }
+  }
+  function valid(epoch: number) {
+    if (epoch !== lifetime || !device.live()) throw new DOMException('设置已失效', 'AbortError');
+  }
+  function reloadPreferences() {
+    if (!device.live()) return;
+    localPrefs.value = readLocalPrefs(device.preference(uiKey));
+    applyLocalPrefsToDom();
+  }
   const savedModel = ref<string | null>(null);
-  const defaultSettings = (): GlobalSettings => ({
+  const defaultSettings = (): WorkspaceSettings => ({
     hidden_models: [],
     model: null,
     effort: null,
@@ -202,10 +240,9 @@ export const useSettingsStore = defineStore('settings', () => {
     auxiliary_effort: null,
     first_use_confirmed: false,
     search_enabled: true,
-    codex_path: '',
-    acp_adapter_path: '',
+
     response_verbosity: 'balanced',
-    lan_access_enabled: true,
+    ...(device.legacy ? { codex_path: '', acp_adapter_path: '', lan_access_enabled: true } : {}),
   });
   const globalSettings = ref(defaultSettings());
   let lifetime = 0;
@@ -258,7 +295,7 @@ export const useSettingsStore = defineStore('settings', () => {
   );
 
   function applyLocalPrefsToDom(): void {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || !device.live()) return;
     const root = document.documentElement;
     const mode = resolvedTheme.value;
     root.classList.toggle('dark', mode === 'dark');
@@ -269,9 +306,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function persistLocalPrefs(): void {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(localPrefs.value));
-    }
+    device.write(uiKey, JSON.stringify(localPrefs.value));
     applyLocalPrefsToDom();
   }
 
@@ -355,11 +390,11 @@ export const useSettingsStore = defineStore('settings', () => {
   // 首选服务保留旧版设置字段。其他服务按 Harness 读取独立的默认与展示范围。
   const activeHarnessId = computed(() => capabilities.value?.harness_id ?? 'codex');
   const configuredHarnessIds = computed(
-    () => capabilities.value?.harnesses?.map((h) => h.harness_id) ?? [activeHarnessId.value],
+    () => capabilities.value?.harnesses?.map((h) => h.harness_id) ?? (device.legacy ? [activeHarnessId.value] : []),
   );
   const availableHarnessIds = computed(() =>
     configuredHarnessIds.value.filter((id) => {
-      if (id === 'antigravity' || id === 'dsh') return modelsFor(id).some(m => m.available);
+      if (!device.legacy || id === 'antigravity' || id === 'dsh') return modelsFor(id).some(m => m.available);
       if (id !== 'opencode') return true;
       const { model, effort } = defaultsFor(id);
       const cap = modelsFor(id).find((m) => m.id === model);
@@ -369,6 +404,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const askableHarnessIds = computed(() =>
     configuredHarnessIds.value.filter((id) => {
       const caps = harness(id);
+      if (!device.legacy) return availableHarnessIds.value.includes(id);
       // OpenCode reports credentials per provider and may have a free connection.
       return (
         caps?.connection_status === 'connected' &&
@@ -379,6 +415,7 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   const newSessionHarnessId = computed(() => {
     const last = globalSettings.value.last_root_harness_id;
+    if (!device.legacy && last && configuredHarnessIds.value.includes(last)) return last;
     return last && askableHarnessIds.value.includes(last)
       ? last
       : (askableHarnessIds.value[0] ?? activeHarnessId.value);
@@ -497,25 +534,47 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function init(): Promise<void> {
+    valid(lifetime);
     applyLocalPrefsToDom();
     bindSystemThemeListener();
     const api = getApiClient();
     const version = ++initVersion;
-    const [settingsRes, capsRes] = await Promise.all([api.getSettings(), api.getCapabilities()]);
+    const epoch = lifetime;
+    valid(epoch);
+    let settingsRes: WorkspaceSettings;
+    let capsRes: AccountCapabilities | CapabilitiesResponse;
+    if (device.legacy) {
+      [settingsRes, capsRes] = await Promise.all([api.getSettings(), api.getCapabilities()]);
+    } else {
+      if (!api.getPersonalSettings || !api.getAccountCapabilities) throw new Error('账号服务不可用');
+      [settingsRes, capsRes] = await Promise.all([api.getPersonalSettings(), api.getAccountCapabilities()]);
+    }
     if (version !== initVersion) return;
+    valid(epoch);
     savedModel.value = settingsRes.model;
     globalSettings.value = settingsRes;
-    capabilities.value = capsRes;
+    setCapabilities(capsRes);
     prefillDefault();
     isInitialized.value = true;
   }
 
-  async function patchGlobalSettings(patch: PatchGlobalSettingsRequest): Promise<GlobalSettings> {
+  async function patchGlobalSettings(patch: PatchGlobalSettingsRequest): Promise<WorkspaceSettings> {
+    const epoch = lifetime;
+    valid(epoch);
     if (++saves === 1) savingSince.value = performance.now();
     try {
-      const epoch = lifetime;
-      const updated = await getApiClient().patchSettings(patch);
-      if (epoch !== lifetime) throw new Error('设置已失效');
+      const api = getApiClient();
+      let updated: WorkspaceSettings;
+      if (device.legacy) updated = await api.patchSettings(patch);
+      else {
+        if (!api.patchPersonalSettings || Object.keys(patch).some(key => ![
+          'model','effort','first_use_confirmed','search_enabled','response_verbosity',
+          'branch_summary','title_config','auxiliary_model','auxiliary_effort','hidden_models',
+          'harness_preferences',
+        ].includes(key))) throw new Error('仅可修改本人偏好');
+        updated = await api.patchPersonalSettings(patch);
+      }
+      valid(epoch);
       // 修改展示范围等其他设置时，保留尚待选择有效档位的本地模型。
       const pending = hasEffortMismatch.value && !('model' in patch || 'effort' in patch)
         ? globalSettings.value.model
@@ -527,11 +586,11 @@ export const useSettingsStore = defineStore('settings', () => {
       prefillDefault();
       return updated;
     } finally {
-      if (--saves === 0) savingSince.value = undefined;
+      if (epoch === lifetime && --saves === 0) savingSince.value = undefined;
     }
   }
 
-  async function confirmFirstUse(model?: string | null, effort?: string | null): Promise<GlobalSettings> {
+  async function confirmFirstUse(model?: string | null, effort?: string | null): Promise<WorkspaceSettings> {
     const targetModel = model !== undefined ? model : globalSettings.value.model;
     const targetEffort = effort !== undefined ? effort : globalSettings.value.effort;
     return patchGlobalSettings({
@@ -616,7 +675,7 @@ export const useSettingsStore = defineStore('settings', () => {
     });
   }
 
-  async function useHarnessDefaultCombo(): Promise<GlobalSettings> {
+  async function useHarnessDefaultCombo(): Promise<WorkspaceSettings> {
     if (harnessDefaultHidden.value) throw new Error('请先在 Codex 设置中勾选 Harness 默认模型。');
     const defaultModel = capabilities.value?.default_model ?? null;
     const defaultEffort = capabilities.value?.default_effort ?? null;
@@ -627,19 +686,19 @@ export const useSettingsStore = defineStore('settings', () => {
     });
   }
 
-  async function setSearchEnabled(enabled: boolean): Promise<GlobalSettings> {
+  async function setSearchEnabled(enabled: boolean): Promise<WorkspaceSettings> {
     return patchGlobalSettings({ search_enabled: enabled });
   }
 
-  async function setResponseVerbosity(verbosity: ResponseVerbosity): Promise<GlobalSettings> {
+  async function setResponseVerbosity(verbosity: ResponseVerbosity): Promise<WorkspaceSettings> {
     return patchGlobalSettings({ response_verbosity: verbosity });
   }
 
-  async function setLanAccessEnabled(enabled: boolean): Promise<GlobalSettings> {
+  async function setLanAccessEnabled(enabled: boolean): Promise<WorkspaceSettings> {
     return patchGlobalSettings({ lan_access_enabled: enabled });
   }
 
-  async function resetGlobalSettingsToDefault(): Promise<GlobalSettings> {
+  async function resetGlobalSettingsToDefault(): Promise<WorkspaceSettings> {
     const defaultModel = capabilities.value?.default_model ?? null;
     const defaultEffort = capabilities.value?.default_effort ?? null;
     return patchGlobalSettings({
@@ -660,6 +719,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const signingOut = ref(false);
 
   async function logoutCodex() {
+    if (!device.legacy) return;
     if (signingOut.value || loginPending.value || isCheckingConnection.value || reusingHostLogin.value) return;
     signingOut.value = true;
     try {
@@ -678,6 +738,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function reuseHostCodexLogin(): Promise<CapabilitiesResponse | null> {
+    if (!device.legacy) return null;
     if (reusingHostLogin.value || loginPending.value || signingOut.value || isCheckingConnection.value) {
       return capabilities.value;
     }
@@ -703,6 +764,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function cancelLogin() {
+    if (!device.legacy) return;
     loginAttempt++;
     loginUrl.value = null;
     loginCode.value = null;
@@ -717,6 +779,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function startLogin() {
+    if (!device.legacy) return;
     if (loginPending.value || isCheckingConnection.value || reusingHostLogin.value) return;
     loginPending.value = true;
     loginMessage.value = '';
@@ -771,17 +834,23 @@ export const useSettingsStore = defineStore('settings', () => {
   let refreshRevision = 0;
   async function refreshCapabilities(): Promise<CapabilitiesResponse> {
     const revision = ++refreshRevision;
-    const res = await getApiClient().getCapabilities();
+    const api = getApiClient();
+    const epoch = lifetime;
+    valid(epoch);
+    if (!device.legacy && !api.getAccountCapabilities) throw new Error('账号服务不可用');
+    const res = device.legacy ? await api.getCapabilities() : await api.getAccountCapabilities!();
+    valid(epoch);
     if (revision === refreshRevision) {
-      capabilities.value = res;
+      setCapabilities(res);
       prefillDefault();
     }
-    return res;
+    return capabilities.value!;
   }
 
   async function recheckConnection(id?: string): Promise<CapabilitiesResponse> {
     isCheckingConnection.value = true;
     try {
+      if (!device.legacy) return await refreshCapabilities();
       if (id === 'dsh') {
         await manageDsh({ action: 'check' });
         return await refreshCapabilities();
@@ -808,7 +877,10 @@ export const useSettingsStore = defineStore('settings', () => {
   async function loadBackups(): Promise<BackupRecord[]> {
     isLoadingBackups.value = true;
     try {
+      const epoch = lifetime;
+      valid(epoch);
       const list = await getApiClient().listBackups();
+      valid(epoch);
       backups.value = list;
       return list;
     } finally {
@@ -819,7 +891,10 @@ export const useSettingsStore = defineStore('settings', () => {
   async function createBackup(): Promise<BackupRecord> {
     isCreatingBackup.value = true;
     try {
+      const epoch = lifetime;
+      valid(epoch);
       const created = await getApiClient().createBackup();
+      valid(epoch);
       backups.value = [created, ...backups.value.filter((b) => b.id !== created.id)];
       return created;
     } finally {
@@ -830,7 +905,11 @@ export const useSettingsStore = defineStore('settings', () => {
   async function restoreBackup(backupId: string): Promise<void> {
     isRestoringBackup.value = true;
     try {
+      const epoch = lifetime;
+      valid(epoch);
       await getApiClient().restoreBackup(backupId, { confirm: true });
+      valid(epoch);
+      if (!device.legacy) return reloadLibrary();
       await init();
       await loadBackups();
     } finally {
@@ -842,6 +921,25 @@ export const useSettingsStore = defineStore('settings', () => {
     lifetime++;
     initVersion++;
     refreshRevision++;
+    loginAttempt++;
+    saves = 0;
+    savingSince.value = undefined;
+    loginUrl.value = loginCode.value = null;
+    loginMessage.value = '';
+    loginPending.value = signingOut.value = reusingHostLogin.value = false;
+    isCheckingConnection.value = isLoadingBackups.value = isCreatingBackup.value = isRestoringBackup.value = false;
+    if (mediaQueryList && mediaListener) mediaQueryList.removeEventListener('change', mediaListener);
+    mediaQueryList = mediaListener = null;
+    localPrefs.value = { ...DEFAULT_LOCAL_PREFS };
+    if (typeof document !== 'undefined') {
+      const root = document.documentElement;
+      root.classList.remove('dark');
+      root.removeAttribute('data-accent');
+      root.removeAttribute('data-markdown-theme');
+      for (const key of [...ACCENT_CSS_VARS, '--reading-font-size','--reading-max-width'])
+        root.style.removeProperty(key);
+    }
+    accountCapabilities.value = null;
     capabilities.value = null;
     globalSettings.value = defaultSettings();
     savedModel.value = null;
@@ -851,6 +949,8 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     localPrefs,
+    reloadPreferences,
+    accountCapabilities,
     resolvedTheme,
     activeAccentLabel,
     activeMarkdownThemeLabel,

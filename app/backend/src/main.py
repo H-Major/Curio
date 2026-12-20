@@ -15,6 +15,7 @@ import webbrowser
 from pathlib import Path
 
 from db import ROOT, Settings
+from identity.storage import StorageError
 from listeners import LaunchError, LocalTLS, bind, serve
 from private_files import is_link, write_private
 
@@ -254,7 +255,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except LaunchError as exc:
+    except (LaunchError, StorageError) as exc:
         sys.exit(str(exc))
     except KeyboardInterrupt:
         sys.exit(130)

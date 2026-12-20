@@ -5,34 +5,29 @@ Produces one JSON line of counters per action, plus per-scenario medians.
 """
 
 import argparse
+import asyncio
 import collections
 import json
-import os
 import re
-import select
 import shutil
-import socket
-import socketserver
 import statistics
-import subprocess
 import tempfile
-import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-import uvicorn
-from playwright.sync_api import sync_playwright
+import browser_instance
+from browser_instance import authenticate, instance, setup
 from test_api import Browser
 
 import branch_sync
-from api import build
-from db import Settings
+import catalog
+from entry import Distribution
+from http_compression import JsonEncoding
 
 ROOT = Path(__file__).resolve().parents[1]
-FRONT = ROOT / "app/frontend"
-HOST = "127.0.0.1"
 BUBBLE = '[data-testid="question-bubble"]'
 SCROLL = "[data-message-scroll]"
 
@@ -42,6 +37,7 @@ def seed(data):
         :16000
     ]
     assert len(source) == 16000
+    data.mkdir(mode=0o700)
     routes = {}
     with Browser(data) as ui:
         ui.confirm()
@@ -74,95 +70,108 @@ def seed(data):
     return routes
 
 
-def unused_port():
-    with socket.socket() as s:
-        s.bind((HOST, 0))
-        return s.getsockname()[1]
+class Wire:
+    """Count bytes before TLS encoding, including HTTP/1.1 framing."""
+
+    def __init__(self, connection, transport):
+        self.connection = connection
+        self.transport = transport
+
+    def __getattr__(self, name):
+        return getattr(self.transport, name)
+
+    def write(self, data):
+        self.connection.count("down", len(data))
+        self.transport.write(data)
+
+    def writelines(self, chunks):
+        for data in chunks:
+            self.write(data)
+
+    def set_protocol(self, protocol):
+        # Uvicorn hands the same connection to its WebSocket protocol.
+        # Keep the meter outside both so the upgrade request counts once.
+        self.connection.protocol = protocol
+
+    def get_protocol(self):
+        return self.connection.protocol
 
 
-class Relay(socketserver.BaseRequestHandler):
-    """Count actual HTTP/1.1 bytes, including framing, without disabling the browser cache."""
+class Connection:
+    def __init__(self, meter, protocol):
+        self.meter = meter
+        self.protocol = protocol
+        self.kind = "assets"
 
-    def handle(self):
-        src = self.request
-        meter = self.server
-        assert isinstance(meter, Meter)
-        kind = "assets"
-        try:
-            with socket.create_connection((HOST, meter.frontend)) as dst:
-                while True:
-                    ready = select.select([src, dst], [], [], 60)[0]
-                    if not ready:
-                        break
-                    for sock in ready:
-                        data = sock.recv(65536)
-                        if not data:
-                            return
-                        if sock == src and kind != "ws":
-                            match = re.match(
-                                rb"(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD) ([^ ]+)",
-                                data,
-                            )
-                            if match:
-                                path = match[1]
-                                kind = "api" if path.startswith(b"/api/") else "assets"
-                                if path.startswith(b"/api/v1/ws"):
-                                    kind = "ws"
-                                    meter.sockets.add(src)
-                                elif re.fullmatch(rb"/api/v1/branches/[^/?]+", path):
-                                    meter.stats["full"] += 1
-                                elif b"/sync" in path:
-                                    meter.stats["sync"] += 1
-                                elif b"/versions/" in path:
-                                    meter.stats["versions"] += 1
-                        meter.stats[kind + ("_up" if sock == src else "_down")] += len(
-                            data
-                        )
-                        (dst if sock == src else src).sendall(data)
-        except OSError:
-            pass
-        finally:
-            meter.sockets.discard(src)
+    def __getattr__(self, name):
+        return getattr(self.protocol, name)
+
+    def connection_made(self, transport):
+        self.transport = Wire(self, transport)
+        self.protocol.connection_made(self.transport)
+
+    def connection_lost(self, exc):
+        self.meter.sockets.discard(self)
+        self.protocol.connection_lost(exc)
+
+    def count(self, direction, size):
+        self.meter.stats[self.kind + "_" + direction] += size
+
+    def data_received(self, data):
+        if self.kind != "ws":
+            match = re.match(
+                rb"(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD) ([^ ]+)", data
+            )
+            if match:
+                path = match[1]
+                self.kind = "api" if path.startswith(b"/api/") else "assets"
+                if path.startswith(b"/api/v1/ws"):
+                    self.kind = "ws"
+                    self.meter.sockets.add(self)
+                elif re.fullmatch(rb"/api/v1/branches/[^/?]+", path):
+                    self.meter.stats["full"] += 1
+                elif b"/sync" in path:
+                    self.meter.stats["sync"] += 1
+                elif b"/versions/" in path:
+                    self.meter.stats["versions"] += 1
+        self.count("up", len(data))
+        self.protocol.data_received(data)
 
 
-class Meter(socketserver.ThreadingTCPServer):
-    daemon_threads = True
-
+class Meter:
     def __init__(self):
-        super().__init__((HOST, 0), Relay)
         self.stats = collections.Counter()
         self.sockets = set()
-        self.frontend = unused_port()
-        self.origin = f"http://{HOST}:{self.server_address[1]}"
 
     def disconnect(self):
         assert self.sockets
         for connection in list(self.sockets):
-            try:
-                connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+            connection.transport.abort()
 
 
-@contextmanager
-def instance(seed_path, sync, gzip):
-    with tempfile.TemporaryDirectory() as tmp, Meter() as meter:
-        data = Path(tmp) / "data"
-        shutil.copytree(seed_path, data)
-        cfg = Settings(
-            data=data,
-            provider="fake",
-            port=unused_port(),
-            frontend_port=meter.server_address[1],
-        )
-        app = build(cfg, branch_sync=sync, compression=gzip)
-        encode = app.state.json_encoding.encode
+@asynccontextmanager
+async def measured(seed_path, dist, sync, gzip):
+    async with instance() as ui:
+        shutil.copytree(seed_path, ui.tmp / "instance")
+        meter = Meter()
+        loop = asyncio.get_running_loop()
+        create = loop.create_server
+        encode = JsonEncoding.encode
         compare = branch_sync.compare
         project = branch_sync.project
+        register = catalog.register
 
-        async def timed_encode(request, response):
+        async def measured_server(factory, *args, **kwargs):
+            assert kwargs.get("ssl") is ui.tls.server
+            return await create(lambda: Connection(meter, factory()), *args, **kwargs)
+
+        def register_mode(router, jobs, wake):
+            return register(router, jobs, wake, branch_sync=sync)
+
+        async def timed_encode(self, request, response):
+            self.enabled = gzip
             start = time.perf_counter_ns()
-            result = await encode(request, response)
+            result = await encode(self, request, response)
             if result.headers.get("content-encoding") == "gzip":
                 meter.stats["encode_us"] += (time.perf_counter_ns() - start) // 1000
             return result
@@ -186,71 +195,48 @@ def instance(seed_path, sync, gzip):
                 )
             return result, changes
 
-        app.state.json_encoding.encode = timed_encode
-        server = uvicorn.Server(
-            uvicorn.Config(
-                app, host=HOST, port=cfg.port, log_level="error", access_log=False
-            )
-        )
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        worker = threading.Thread(target=meter.serve_forever, daemon=True)
-        worker.start()
-        env = {
-            **os.environ,
-            "CURIOTREE_DATA": str(data),
-            "CURIOTREE_PORT": str(cfg.port),
-            "CURIOTREE_FRONTEND_PORT": str(meter.frontend),
-            "CURIOTREE_LAN_ADDRESSES": "[]",
-        }
-        front = subprocess.Popen(
-            ["node", "dev-server.mjs", "--prepared"],
-            cwd=FRONT,
-            env=env,
-            stdout=subprocess.DEVNULL,
-        )
-        try:
-            for _ in range(300):
-                time.sleep(0.05)
-                if not thread.is_alive() or front.poll() is not None:
-                    raise RuntimeError("Test server exited")
-                if server.started:
-                    try:
-                        socket.create_connection(
-                            (HOST, meter.frontend), timeout=0.5
-                        ).close()
-                        break
-                    except OSError:
-                        pass
-            else:
-                raise RuntimeError("Test server not ready")
-            with (
-                patch.object(branch_sync, "compare", checked_compare),
-                patch.object(branch_sync, "project", timed_project),
-            ):
-                yield meter
-        finally:
-            server.should_exit = True
-            front.terminate()
-            meter.shutdown()
-            front.wait(timeout=15)
-            thread.join(timeout=15)
-            assert not thread.is_alive()
+        with (
+            patch.dict("os.environ", CURIOTREE_UPGRADE_LEGACY="1"),
+            patch.object(
+                browser_instance, "build", partial(browser_instance.build, dist=dist)
+            ),
+            patch.object(loop, "create_server", measured_server),
+            patch.object(catalog, "register", register_mode),
+            patch.object(JsonEncoding, "encode", timed_encode),
+            patch.object(branch_sync, "compare", checked_compare),
+            patch.object(branch_sync, "project", timed_project),
+        ):
+            async with ui.mount():
+                meter.origin = ui.base
+                page = await ui.page()
+                await setup(ui, page)
+                await page.context.close()
+                yield ui, meter
 
 
-def scenario(page, meter, routes, count, sync, emit):
+async def cold_page(ui):
+    page = await ui.page(1360, 850)
+    await page.goto(ui.base + "/login")
+    await authenticate(page, ui.email, ui.password)
+    context = page.context
+    # Keep real HTTP-only cookies, discard only the warmed HTTP cache.
+    # The next page starts cold and reloads normally with caching enabled.
+    await page.goto("about:blank")
+    session = await context.new_cdp_session(page)
+    await session.send("Network.clearBrowserCache")
+    await session.detach()
+    await page.close()
+    return await context.new_page()
+
+
+async def scenario(page, meter, routes, count, sync, emit):
     root, tree, child = routes[count]
     question = page.locator(BUBBLE)
     field = page.locator('textarea[aria-label="输入问题"]').last
     pane = page.locator(SCROLL)
     pending = set()
     errors = []
-    # A launcher update stream stays open across actions. The relay counts
-    # every byte, but waiting for the stream to finish would never settle.
-    page.on(
-        "request",
-        lambda r: pending.add(r) if r.resource_type != "eventsource" else None,
-    )
+    page.on("request", lambda r: pending.add(r))
     page.on("requestfinished", lambda r: pending.discard(r))
     page.on("requestfailed", lambda r: pending.discard(r))
     page.on("pageerror", lambda _: errors.append("page"))
@@ -273,11 +259,11 @@ def scenario(page, meter, routes, count, sync, emit):
 
     page.on("websocket", lambda ws: ws.on("framereceived", frame))
 
-    def capture(label=None):
-        question.first.wait_for()
-        field.wait_for()
+    async def capture(label=None):
+        await question.first.wait_for()
+        await field.wait_for()
         for _ in range(30):
-            page.wait_for_timeout(250)
+            await page.wait_for_timeout(250)
             if pending:
                 continue
             reads = meter.stats["sync"] + meter.stats["full"]
@@ -289,17 +275,31 @@ def scenario(page, meter, routes, count, sync, emit):
                 continue
             break
         else:
-            raise AssertionError((count, label, "did not settle"))
+            raise AssertionError(
+                (
+                    count,
+                    label,
+                    "did not settle",
+                    [r.resource_type for r in pending],
+                    dict(meter.stats),
+                    errors,
+                )
+            )
         assert not pending and not errors, (count, label, errors)
         if label:
             if label == "cold":
-                assert not page.locator('script[src*="@vite/client"]').count(), (
+                assert not await page.locator('script[src*="@vite/client"]').count(), (
                     "dev server fallback"
                 )
             values = dict(meter.stats)
             values["total"] = sum(
                 v for k, v in values.items() if k.endswith(("_up", "_down"))
             )
+            if label in ("cold", "reload", "reconnect"):
+                assert values.get("ws_up") and values.get("ws_down")
+                assert values.get("sync" if sync else "full")
+            if label == "cold":
+                assert values.get("assets_down")
             if sync:
                 assert not values.get("full")
                 if label in ("ask", "switch_back", "reconnect"):
@@ -312,73 +312,75 @@ def scenario(page, meter, routes, count, sync, emit):
             emit(count, label, values)
         meter.stats.clear()
 
-    def open_branch(branch):
-        page.goto(f"{meter.origin}/trees/{tree}/branches/{branch}")
-        question.first.wait_for()
+    async def open_branch(branch):
+        await page.goto(f"{meter.origin}/trees/{tree}/branches/{branch}")
+        await question.first.wait_for()
 
-    def switch(branch):
-        page.locator("#branch-row-" + branch).click()
-        page.locator(f'section[data-branch-id="{branch}"] {BUBBLE}').first.wait_for()
+    async def switch(branch):
+        await page.locator("#branch-row-" + branch).click()
+        await page.locator(
+            f'section[data-branch-id="{branch}"] {BUBBLE}'
+        ).first.wait_for()
 
     meter.stats.clear()
-    open_branch(root)
-    capture("cold")
-    assert question.count() == (min(count, 20) if sync else count)
-    page.reload()
-    capture("reload")
+    await open_branch(root)
+    await capture("cold")
+    assert await question.count() == (min(count, 20) if sync else count)
+    await page.reload()
+    await capture("reload")
     meter.disconnect()
-    capture("reconnect")
+    await capture("reconnect")
     if count == 100:
-        pane.evaluate("e=>e.scrollTop=0")
-        pane.hover()
-        page.mouse.wheel(0, -120)
+        await pane.evaluate("e=>e.scrollTop=0")
+        await pane.hover()
+        await page.mouse.wheel(0, -120)
         if sync:
-            question.nth(39).wait_for()
-        capture("earlier")
-        assert question.count() == (40 if sync else 100)
-    switch(routes[1 if count != 1 else 20][0])
-    capture()
-    switch(root)
-    capture("switch_back")
+            await question.nth(39).wait_for()
+        await capture("earlier")
+        assert await question.count() == (40 if sync else 100)
+    await switch(routes[1 if count != 1 else 20][0])
+    await capture()
+    await switch(root)
+    await capture("switch_back")
     if child:
-        open_branch(child)
-        capture()
-        page.locator("[data-testid=jump-parent-button]").click()
-        page.locator("[data-anchor-ids]").first.wait_for()
-        capture("locate")
-        assert question.count() == (20 if sync else 100)
+        await open_branch(child)
+        await capture()
+        await page.locator("[data-testid=jump-parent-button]").click()
+        await page.locator("[data-anchor-ids]").first.wait_for()
+        await capture("locate")
+        assert await question.count() == (20 if sync else 100)
         if sync:
-            page.locator("[data-testid=scroll-to-bottom-button]").click()
-            page.get_by_text("样本第 100 轮", exact=True).first.wait_for()
-            capture()
-    field.fill("请简述。")
-    page.wait_for_timeout(500)
+            await page.locator("[data-testid=scroll-to-bottom-button]").click()
+            await page.get_by_text("样本第 100 轮", exact=True).first.wait_for()
+            await capture()
+    await field.fill("请简述。")
+    await page.wait_for_timeout(500)
     started = time.perf_counter_ns()
-    field.press("Enter")
-    page.get_by_text("请简述。", exact=True).last.wait_for()
-    page.locator("[data-testid=answer-bubble]").filter(
-        has_text="同类问题"
-    ).last.wait_for()
-    capture("ask")
+    await field.press("Enter")
+    await page.get_by_text("请简述。", exact=True).last.wait_for()
+    await (
+        page.locator("[data-testid=answer-bubble]")
+        .filter(has_text="同类问题")
+        .last.wait_for()
+    )
+    await capture("ask")
 
 
-def main():
+async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--dist", type=Path, default=ROOT / "app/frontend/dist")
     args = parser.parse_args()
     assert args.repeats > 0
-    subprocess.run(
-        ["node", "dev-server.mjs", "--prepare"],
-        check=True,
-        cwd=FRONT,
-        stdout=subprocess.DEVNULL,
-    )
     results = collections.defaultdict(list)
-    with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+    with tempfile.TemporaryDirectory() as folder:
+        dist = Path(folder) / "dist"
+        shutil.copytree(args.dist, dist, symlinks=True)
+        assert Distribution.load(dist) is not None, (
+            "Build the matching production frontend first"
+        )
         data = Path(folder) / "seed"
         routes = seed(data)
-        browser = pw.chromium.launch()
-        print(json.dumps({"browser": browser.version}))
         for index in range(args.repeats):
             for sync, gzip in [
                 (False, False),
@@ -388,7 +390,9 @@ def main():
             ]:
                 mode = f"{int(sync)}{int(gzip)}"
 
-                def emit(n, label, values, mode=mode, index=index):
+                def emit(n, label, values, mode=mode, index=index, gzip=gzip):
+                    if label == "cold" and n == 100:
+                        assert bool(values.get("encode_us")) == gzip
                     results[mode, n, label].append(values)
                     print(
                         json.dumps(
@@ -403,15 +407,18 @@ def main():
                         flush=True,
                     )
 
-                with instance(data, sync, gzip) as meter:
+                async with measured(data, dist, sync, gzip) as (ui, meter):
+                    print(json.dumps({"browser": ui.browser.version}), flush=True)
                     for n in routes:
-                        page = browser.new_page(viewport={"width": 1360, "height": 850})
+                        page = await cold_page(ui)
                         try:
-                            scenario(page, meter, routes, n, sync, emit)
+                            await scenario(page, meter, routes, n, sync, emit)
                         finally:
-                            page.context.close()
-        browser.close()
+                            await page.context.close()
+
+    assert len(results) == 4 * (5 + 5 + 7)
     for (mode, n, label), samples in results.items():
+        assert len(samples) == args.repeats
         keys = sorted({k for s in samples for k in s})
         print(
             json.dumps(
@@ -427,6 +434,16 @@ def main():
             )
         )
 
+    if args.repeats >= 3:
+        for action in ("cold", "reload", "ask"):
+            before, after = (
+                statistics.median(
+                    sample["total"] for sample in results[mode, 100, action]
+                )
+                for mode in ("00", "11")
+            )
+            assert after < before, (action, before, after)
+
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

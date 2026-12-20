@@ -113,6 +113,8 @@ def test_frozen_legacy_wal_all_backups_credentials_and_preferences(tmp_path):
         admin = login(client, ADMIN, password)
         owner = admin["user"]["id"]
         home = paths.home(root, owner)
+        paths.directory(home / "attachments")
+        paths.directory(home / "attachments" / "objects")
         assert inventory(root, legacy=True) == before
         assert not list((root / ".curio-preparation").iterdir())
         assert not admin["user_access_enabled"]
@@ -168,6 +170,11 @@ def test_frozen_legacy_wal_all_backups_credentials_and_preferences(tmp_path):
         assert not app.state.identity.db.execute(
             "SELECT 1 FROM maintenance_jobs"
         ).fetchone()
+        # Opening the catalog expires pending operations. Inspect the imported
+        # snapshot above before exercising the first real workspace requests.
+        for path in ("/projects", "/settings", "/capabilities", "/backups"):
+            ok(call(client, admin, "GET", path))
+        assert inventory(root, legacy=True) == before
         cookies = dict(client.cookies)
     # A normal subsequent start must not repeat the upgrade or rediscover the old account.
     app = application(tmp_path, display_setup=codes.append)

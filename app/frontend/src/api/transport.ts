@@ -1,7 +1,7 @@
 import { type CurioApiClient, RealHttpClient } from './http';
 import { type CurioWsClient, RealWsClient } from './ws';
 import { useAuthStore } from '@/stores/auth';
-import { reloadLibrary } from '@/lib/workspaceAccess';
+import { bindTransport, reloadLibrary } from '@/lib/workspaceAccess';
 
 export interface CurioTransport {
   api: CurioApiClient;
@@ -12,12 +12,13 @@ let activeTransport: CurioTransport | null = null;
 
 function initTransport(): CurioTransport {
   if (activeTransport) return activeTransport;
-  const api = new RealHttpClient();
+  const auth = useAuthStore();
+  const api = new RealHttpClient('/api/v1', auth.client);
   activeTransport = {
     api,
     ws: new RealWsClient({
       current() {
-        const view = useAuthStore().client.view;
+        const view = auth.view;
         if (view?.state !== 'authenticated' || !api.libraryId) return null;
         return {
           session_id: view.session.id,
@@ -26,19 +27,25 @@ function initTransport(): CurioTransport {
         };
       },
       async revalidate(code, previous) {
-        const auth = useAuthStore().client;
-        const next = await auth.check();
-        if (code === 4403 || next.state === 'anonymous' || next.session.id !== previous.session_id)
-          return false;
-        if (next.state === 'refresh_required') {
-          if (document.hidden) return false;
-          await auth.refresh();
-        }
-        return true;
+        await auth.check();
+        const next = auth.view;
+        if (auth.failed) throw new Error('无法验证登录状态');
+        return (
+          !auth.masked &&
+          code !== 4403 &&
+          next?.state === 'authenticated' &&
+          next.session.id === previous.session_id &&
+          api.libraryId === previous.library_id
+        );
       },
       libraryChanged: reloadLibrary,
     }),
   };
+  const ws = activeTransport.ws;
+  bindTransport(() => {
+    api.close();
+    ws.disconnect();
+  });
   return activeTransport;
 }
 

@@ -1,3 +1,4 @@
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useBranchSync } from '@/composables/useBranchSync';
 import { useVersionView } from '@/composables/useVersionView';
 import { hasPreviewEnds, turnCount } from '@/engine/branchSync';
@@ -102,6 +103,12 @@ function isDraftUnsupportedError(err: unknown): boolean {
 }
 
 export const useBranchStore = defineStore('branch', () => {
+  const device = useDevicePreferences();
+  let lifetime = 0;
+  function guard() {
+    const epoch = lifetime;
+    return () => epoch === lifetime && device.live();
+  }
   // An archive/delete can be undone before old fetches return. Invalidate their generation.
   const scopeEpoch = new Map<string, number>();
   const snapshotSeq = new Map<string, number>();
@@ -177,6 +184,7 @@ export const useBranchStore = defineStore('branch', () => {
   );
 
   function ensureQuestionSlot(branchId: string): QuestionDraftSlot {
+    if (!device.live()) return createEmptyQuestionDraftSlot(branchId);
     let slot = questionDraftsByBranch.value[branchId];
     if (!slot) {
       slot = createEmptyQuestionDraftSlot(branchId);
@@ -208,6 +216,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function setDraft(branchId: string, text: string): void {
+    if (!device.live()) return;
     if (submittingByBranch.value[branchId] === 'sending') return;
     const slot = ensureQuestionSlot(branchId);
     const changed = slot.question !== text;
@@ -295,6 +304,10 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function trackObjectUrl(url: string): string {
+    if (!device.live()) {
+      revokeObjectUrl(url);
+      return '';
+    }
     trackedObjectUrls.add(url);
     return url;
   }
@@ -368,6 +381,8 @@ export const useBranchStore = defineStore('branch', () => {
     branchId: string,
     options?: { force?: boolean },
   ): Promise<BranchPreview | null> {
+    const valid = guard();
+    if (!valid()) return null;
     if (!options?.force) {
       const cached = getOrProjectPreview(branchId);
       if (cached) return cached;
@@ -380,6 +395,7 @@ export const useBranchStore = defineStore('branch', () => {
     const req = getApiClient()
       .getBranchPreview(branchId, !useProjectStore().branchSync)
       .then((preview) => {
+        if (!valid()) return null;
         const treeStore = useTreeStore();
         if (
           epoch !== scopeEpoch.get(branchId) ||
@@ -394,7 +410,7 @@ export const useBranchStore = defineStore('branch', () => {
       })
       .catch(() => null)
       .finally(() => {
-        if (epoch !== scopeEpoch.get(branchId)) return;
+        if (!valid() || epoch !== scopeEpoch.get(branchId)) return;
         inflightPreviewRequests.delete(branchId);
         previewLoadingById.value[branchId] = false;
       });
@@ -450,12 +466,14 @@ export const useBranchStore = defineStore('branch', () => {
     query?: AttachmentContextQuery,
   ): Promise<BranchAttachmentsResponse | null> {
     const key = buildMaterialsCacheKey(branchId, query);
+    const valid = guard();
+    if (!valid()) return null;
     const seq = (materialsReqSeq.get(key) ?? 0) + 1;
     materialsReqSeq.set(key, seq);
     materialsLoadingByKey.value[key] = true;
     try {
       const res = await getApiClient().getBranchAttachments(branchId, query);
-      if (materialsReqSeq.get(key) !== seq) return null;
+      if (!valid() || materialsReqSeq.get(key) !== seq) return null;
       materialsByKey.value[key] = res;
       return res;
     } catch (err) {
@@ -464,7 +482,7 @@ export const useBranchStore = defineStore('branch', () => {
       }
       return null;
     } finally {
-      if (materialsReqSeq.get(key) === seq) {
+      if (valid() && materialsReqSeq.get(key) === seq) {
         materialsLoadingByKey.value[key] = false;
       }
     }
@@ -558,6 +576,8 @@ export const useBranchStore = defineStore('branch', () => {
     getDraftId: () => string | null;
     syncServerDraftAfterAmbiguousError: (draftId: string) => Promise<void>;
   }): Promise<void> {
+    const valid = guard();
+    if (!valid()) return;
     const { uploadId, file } = params;
     const findItem = () => params.getUploadsList().find((u) => u.uploadId === uploadId);
 
@@ -567,6 +587,7 @@ export const useBranchStore = defineStore('branch', () => {
 
     try {
       const draft = await params.ensureDraft();
+      if (!valid()) return;
       if (!draft) {
         const item = findItem();
         if (item) {
@@ -589,13 +610,14 @@ export const useBranchStore = defineStore('branch', () => {
         name: file.name,
         size_bytes: file.size,
       });
+      if (!valid()) return;
       params.updateDraftRevision?.(reserved.draftRevision);
 
       // 预留请求返回前用户已点击取消：立刻补发 DELETE 释放占位
       if (cancelledUploadIds.has(uploadId)) {
         try {
           const delRes = await getApiClient().deleteDraftUpload(draft.draft_id, uploadId);
-          params.updateDraftRevision?.(delRes.draftRevision);
+          if (valid()) params.updateDraftRevision?.(delRes.draftRevision);
         } catch {
           // 忽略重复删除
         }
@@ -621,6 +643,7 @@ export const useBranchStore = defineStore('branch', () => {
       const uploaded = await getApiClient().uploadDraftContent(draft.draft_id, uploadId, file, {
         signal: controller.signal,
         onProgress: (loaded, total) => {
+          if (!valid()) return;
           const cur = findItem();
           if (!cur || cur.state === 'ready' || cur.state === 'failed') return;
           const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
@@ -631,12 +654,13 @@ export const useBranchStore = defineStore('branch', () => {
           }
         },
       });
+      if (!valid()) return;
       params.updateDraftRevision?.(uploaded.draftRevision);
 
       if (cancelledUploadIds.has(uploadId)) {
         try {
           const delRes = await getApiClient().deleteDraftUpload(draft.draft_id, uploadId);
-          params.updateDraftRevision?.(delRes.draftRevision);
+          if (valid()) params.updateDraftRevision?.(delRes.draftRevision);
         } catch {
           // 忽略
         }
@@ -653,7 +677,7 @@ export const useBranchStore = defineStore('branch', () => {
         markUploadJustCompleted(uploadId, findItem);
       }
     } catch (err) {
-      if (cancelledUploadIds.has(uploadId)) {
+      if (!valid() || cancelledUploadIds.has(uploadId)) {
         return;
       }
       const draftId = params.getDraftId();
@@ -664,6 +688,7 @@ export const useBranchStore = defineStore('branch', () => {
         (err.code === 'NETWORK_ERROR' || err.code === 'UPLOAD_CONFLICT')
       ) {
         await params.syncServerDraftAfterAmbiguousError(draftId);
+        if (!valid()) return;
         const reconciled = findItem();
         if (reconciled?.state === 'ready') {
           markUploadJustCompleted(uploadId, findItem);
@@ -689,6 +714,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function questionFilesLocked(branchId: string) {
+    if (!device.live()) return true;
     const read = draftSync.draftReads.value[branchId];
     return (
       submittingByBranch.value[branchId] === 'sending' ||
@@ -934,7 +960,7 @@ export const useBranchStore = defineStore('branch', () => {
     const file = replacementFile ?? uploadFileHandles.get(uploadId);
     if (!s || !file) return;
     await removeChildUpload(uploadId);
-    if (!s.uploads.some((u) => u.uploadId === uploadId)) enqueueChildFiles([file], s);
+    if (children.live(s) && !s.uploads.some((u) => u.uploadId === uploadId)) enqueueChildFiles([file], s);
   }
 
   // ============================================================================
@@ -1208,12 +1234,15 @@ export const useBranchStore = defineStore('branch', () => {
   async function saveCombo(id: string, model: string, effort: string | null, harnessId?: string) {
     const branch = branchesById.value[id];
     if (!branch || submittingByBranch.value[id] === 'sending') return;
+    const valid = guard();
+    if (!valid()) return;
     const saved = await getApiClient().savePreference(id, {
       ...(harnessId ? { harness_id: harnessId } : {}),
       model,
       effort,
       preference_revision: branch.preference_revision ?? 1,
     });
+    if (!valid()) return;
     const current = branchesById.value[id];
     if (current && (current.preference_revision ?? 0) < saved.preference_revision) {
       if (saved.harness_id && current.harness_id !== saved.harness_id) {
@@ -1429,6 +1458,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function resetAll(): void {
+    lifetime++;
     for (const id of snapshotSeq.keys()) {
       nextSnapshot(id);
       scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);

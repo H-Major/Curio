@@ -14,6 +14,14 @@ const state = reactive<{ items: ToastItem[] }>({
   items: [],
 });
 
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function clearToasts() {
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  state.items.splice(0);
+}
+
 export function useToasts() {
   return state;
 }
@@ -32,14 +40,14 @@ export function pushToast(
   state.items.push(item);
   const duration = options.durationMs ?? (item.variant === 'danger' ? 5000 : 3200);
   if (duration > 0) {
-    setTimeout(() => {
-      dismissToast(id);
-    }, duration);
+    timers.set(id, setTimeout(() => dismissToast(id), duration));
   }
   return id;
 }
 
 export function dismissToast(id: string): void {
+  clearTimeout(timers.get(id));
+  timers.delete(id);
   const idx = state.items.findIndex((t) => t.id === id);
   if (idx >= 0) {
     state.items.splice(idx, 1);

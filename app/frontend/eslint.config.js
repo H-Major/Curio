@@ -18,6 +18,7 @@ export default tseslint.config(
         ...globals.browser,
         ...globals.es2022,
         __APP_VERSION__: 'readonly',
+        __MOCK_WORKSPACE__: 'readonly',
       },
       parserOptions: {
         parser: tseslint.parser,

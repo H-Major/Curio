@@ -29,6 +29,7 @@ import {
   computeHorizontalTreeLayout,
   getAncestorIdSet,
 } from '@/engine/panoramaLayout';
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import { loadPanoramaTreeState, savePanoramaTreeState } from '@/lib/panoramaStorage';
 import { useBranchStore, useProjectStore, useRunStore, useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
@@ -51,6 +52,10 @@ const emit = defineEmits<{
 
 const treeStore = useTreeStore();
 const directory = useProjectStore();
+const device = useDevicePreferences();
+function visibleNodes() {
+  return device.legacy ? undefined : new Set(branches.value.map(b => b.id));
+}
 const storageKey = (id: string) => directory.libraryId ? directory.libraryId + '.' + id : id;
 const branchStore = useBranchStore();
 const runStore = useRunStore();
@@ -229,7 +234,7 @@ function persistTreeState() {
     viewport: viewport.value,
     collapsedIds: Array.from(collapsedIds.value),
     manualOffsets: manualOffsets.value,
-  });
+  }, device, visibleNodes());
 }
 
 function fitToTree() {
@@ -622,11 +627,12 @@ function initializeForTree(treeId: string) {
   contextMenu.value = null;
   clearAndCollapseSearch();
 
-  const saved = loadPanoramaTreeState(storageKey(treeId), treeId);
+  const saved = loadPanoramaTreeState(storageKey(treeId), treeId, device, visibleNodes());
   collapsedIds.value = new Set(saved.collapsedIds);
   manualOffsets.value = saved.manualOffsets;
 
   void nextTick(() => {
+    if (!device.live() || !props.open || treeId !== props.treeId) return;
     measureStage();
     if (saved.viewport) {
       viewport.value = saved.viewport;
@@ -669,7 +675,9 @@ watch(
 );
 
 // 删除节点时同步清理悬停/选中/已删节点的手动偏移
-watch(branches, (list) => {
+watch(branches, (list, previous) => {
+  if (!device.legacy && !previous.length && list.length && props.open && props.treeId)
+    initializeForTree(props.treeId);
   const validIds = new Set(list.map((b) => b.id));
   if (selectedBranchId.value && !validIds.has(selectedBranchId.value)) {
     selectedBranchId.value = null;

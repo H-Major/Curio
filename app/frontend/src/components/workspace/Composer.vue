@@ -30,10 +30,12 @@ import {
 } from '@/lib/attachmentHelpers';
 import { GO_WARNING } from '@/lib/opencode';
 import {
+  type ConnectionPage,
   localClient,
   openConnectionKey,
   supportsRemoteManagement,
 } from '@/composables/useConnectionSettings';
+import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import ModelEffortPicker from './ModelEffortPicker.vue';
@@ -209,20 +211,29 @@ const firstQuestion = computed(
   () => !!home.value || !!props.child || branchStore.canChooseHarness(props.branchId),
 );
 const openConnection = inject(openConnectionKey, null);
-const local = localClient();
+const identity = useAuthStore();
+const legacy = (__MOCK_WORKSPACE__ || import.meta.env.MODE === 'test') && !identity.view;
+const local = legacy && localClient();
+const configurable = computed(() => {
+  const viewer = identity.view;
+  if (viewer?.state !== 'authenticated') return [];
+  return (settingsStore.accountCapabilities?.harnesses ?? [])
+    .filter((h) => h.global_enabled || viewer.permissions.includes('harness.manage'))
+    .map((h) => h.harness_id);
+});
 const showSetup = computed(
   () =>
     settingsStore.isInitialized &&
     firstQuestion.value &&
     !settingsStore.askableHarnessIds.length &&
-    settingsStore.activeHarnessId !== 'fake',
+    (!legacy || settingsStore.activeHarnessId !== 'fake'),
 );
 const repairTarget = computed(() => {
   const id = saved.value.harnessId;
   return !firstQuestion.value &&
     settingsStore.isInitialized &&
     !activeRun.value &&
-    (id === 'codex' || id === 'opencode' || id === 'antigravity' || id === 'dsh') &&
+    (!legacy || id === 'codex' || id === 'opencode' || id === 'antigravity' || id === 'dsh') &&
     !settingsStore.askableHarnessIds.includes(id)
     ? id
     : null;
@@ -804,12 +815,42 @@ defineExpose({
         data-testid="harness-setup"
         class="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-secondary)] shadow-[var(--shadow-popover)]"
       >
-        <span v-if="repairTarget && !local && !supportsRemoteManagement(repairTarget)"
+        <template v-if="!legacy">
+          <span v-if="repairTarget"
+            >当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。{{
+              configurable.includes(repairTarget) ? '' : '请联系管理员。'
+            }}</span
+          >
+          <span v-else>{{
+            configurable.length
+              ? '配置自己的问答服务即可发送，草稿会保留。'
+              : '当前没有已开放的问答服务，请联系管理员。草稿会保留。'
+          }}</span>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              v-for="key in configurable.filter((id) => !repairTarget || repairTarget === id)"
+              :key="key"
+              variant="subtle"
+              size="sm"
+              @click="openConnection?.({ harness: key })"
+            >
+              配置 {{ harnessLabel(key) }}
+            </Button>
+          </div>
+        </template>
+        <span
+          v-else-if="
+            repairTarget && !local && !supportsRemoteManagement(repairTarget as ConnectionPage)
+          "
           >请在运行 CurioTree 的电脑上配置 {{ harnessLabel(repairTarget) }}。</span
         >
         <template v-else-if="repairTarget">
           <span>当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。</span>
-          <Button variant="subtle" size="xs" @click="openConnection?.(repairTarget)">
+          <Button
+            variant="subtle"
+            size="xs"
+            @click="openConnection?.(repairTarget as ConnectionPage)"
+          >
             配置 {{ harnessLabel(repairTarget) }}
           </Button>
         </template>

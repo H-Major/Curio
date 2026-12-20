@@ -151,12 +151,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
 <style scoped>
 .back-button {
   display: flex;
+  min-height: 44px;
   align-items: center;
   gap: 10px;
   padding: 10px;
   border-radius: var(--radius-md);
   font-size: 14px;
   font-weight: 500;
+}
+.settings-drawer :deep(nav button) {
+  min-height: 44px;
 }
 .back-button:hover {
   background: var(--bg-subtle);

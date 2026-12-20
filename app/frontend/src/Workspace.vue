@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, provide, ref, watch } from 'vue';
+import { useAuthStore } from '@/stores/auth';
 import { useRouter } from 'vue-router';
 import SessionWriting from '@/components/workspace/SessionWriting.vue';
 import ConnectionFeedback from '@/components/layout/ConnectionFeedback.vue';
@@ -31,6 +32,8 @@ import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
 
 const router = useRouter();
+const auth = useAuthStore();
+const standalone = (__MOCK_WORKSPACE__ || import.meta.env.MODE === 'test') && !auth.view;
 const settings = useSettingsStore(),
   trees = useTreeStore(),
   branches = useBranchStore();
@@ -385,7 +388,18 @@ async function download() {
   if (!exporting.value || busy.value) return;
   busy.value = true;
   try {
+    const session = auth.view?.state === 'authenticated' ? auth.view.session.id : null;
+    const library = projects.libraryId;
     const project = await projects.exportProject(exporting.value.id);
+    if (
+      revoked.value ||
+      (!standalone &&
+        (auth.masked ||
+          auth.view?.state !== 'authenticated' ||
+          session !== auth.view.session.id ||
+          library !== projects.libraryId))
+    )
+      return;
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(project)], { type: 'application/json;charset=utf-8' }),
     );
@@ -485,6 +499,7 @@ function selectNode(id: string) {
       <template #main>
         <CodexLogin
           v-if="
+            standalone &&
             !settingsOpen &&
             !branches.childSession &&
             activeBranchId &&

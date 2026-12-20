@@ -242,6 +242,24 @@ def test_expiration_and_audit_rotation(store):
             )
 
 
+def test_non_private_upgrade_root_is_rejected_before_claim_or_lock(tmp_path):
+    root = tmp_path / "upgrade"
+    source = make_legacy(root, all_backups=False)
+    original = source.read_bytes()
+    if os.name == "posix":
+        for mode in (0o755, 0o750, 0o711):
+            root.chmod(mode)
+            with pytest.raises(StorageError, match="0700"):
+                SystemStore(root, upgrade_legacy=True).open()
+            assert not (root / ".identity.lock").exists()
+            assert not (root / "system.sqlite3").exists()
+            assert root.stat().st_mode & 0o777 == mode
+        root.chmod(0o700)
+    with closing(SystemStore(root, upgrade_legacy=True).open()) as store:
+        assert store.legacy
+    assert source.read_bytes() == original
+
+
 def test_legacy_import_requires_opt_in_and_uses_sandbox_only_at_bootstrap(tmp_path):
     root = tmp_path / "old"
     path = make_legacy(root, all_backups=False)
@@ -268,7 +286,7 @@ def test_legacy_import_requires_opt_in_and_uses_sandbox_only_at_bootstrap(tmp_pa
 
 def test_startup_failure_before_publish_releases_directory(tmp_path, monkeypatch):
     root = tmp_path / "new"
-    root.mkdir()
+    root.mkdir(mode=0o700)
     sandbox = root / "sandbox.json"
     sandbox.write_bytes(b"broken")
     with pytest.raises(StorageError, match="沙箱"):
@@ -417,7 +435,8 @@ def test_malformed_or_shared_directory_is_never_opened(tmp_path):
         with pytest.raises(StorageError):
             SystemStore(root).open()
     orphan = tmp_path / "orphan"
-    (orphan / "users").mkdir(parents=True)
+    orphan.mkdir(mode=0o700)
+    (orphan / "users").mkdir()
     with pytest.raises(StorageError):
         SystemStore(orphan).open()
     assert not (orphan / "system.sqlite3").exists()

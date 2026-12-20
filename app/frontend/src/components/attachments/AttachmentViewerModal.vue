@@ -103,18 +103,27 @@ async function loadViewerContent() {
   }
 
   loading.value = true;
-  abortCtrl = new AbortController();
+  const controller = new AbortController();
+  abortCtrl = controller;
+  const current = () => !controller.signal.aborted && viewer.value === v;
   try {
     const res = await branchStore.fetchAttachmentBlob(
       v.branchId,
       v.attachment.attachment_id,
       v.contextQuery,
-      abortCtrl.signal,
+      controller.signal,
     );
-    if (viewer.value?.attachment.attachment_id !== v.attachment.attachment_id) return;
+    if (!current()) return;
+    const type = res.contentType.split(';')[0].trim().toLowerCase();
+    if ((kind === 'image' && (!/^image\/(png|jpeg|webp)$/.test(type) ||
+        type !== v.attachment.media_type)) || (kind === 'text' && type !== 'text/plain')) {
+      degradedPreview.value = true;
+      return;
+    }
 
     if (kind === 'text') {
       const fullText = await readBlobAsText(res.blob);
+      if (!current()) return;
       const lines = fullText.replace(/\r\n?/g, '\n').split('\n');
       textLines.value = lines;
 
@@ -148,9 +157,10 @@ async function loadViewerContent() {
         });
       }
     } else if (kind === 'image' || kind === 'pdf') {
-      const normalizedMime = res.contentType.split(';')[0].trim().toLowerCase();
       if (kind === 'pdf') {
-        if (normalizedMime !== 'application/pdf' || !(await hasPdfMagicHeader(res.blob))) {
+        const valid = type === 'application/pdf' && await hasPdfMagicHeader(res.blob);
+        if (!current()) return;
+        if (!valid) {
           degradedPreview.value = true;
           return;
         }
@@ -170,7 +180,7 @@ async function loadViewerContent() {
       }
     }
   } catch (err) {
-    if (abortCtrl?.signal.aborted) return;
+    if (!current()) return;
     const msg = err instanceof Error ? err.message : '加载原件失败';
     if (msg.includes('不支持站内直接预览') || msg.includes('PREVIEW_UNAVAILABLE')) {
       degradedPreview.value = true;
@@ -178,7 +188,7 @@ async function loadViewerContent() {
       errorMessage.value = msg;
     }
   } finally {
-    loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 

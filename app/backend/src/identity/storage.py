@@ -177,8 +177,10 @@ class SystemStore:
                 raise StorageError(_PERMISSIONS)
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
             require_owned(self.root)
-            if os.name != "nt" and self.root.stat().st_mode & 0o022:
-                raise StorageError(_PERMISSIONS)
+            if os.name != "nt" and self.root.stat().st_mode & 0o777 != 0o700:
+                raise StorageError(
+                    "数据根目录权限须为 0700。请停服并核对服务账号、目录和离线副本后收紧权限。"
+                )
             self._lock = _acquire(self.root / ".identity.lock")
             marker = os.read(self._lock, 256)
             if not marker:

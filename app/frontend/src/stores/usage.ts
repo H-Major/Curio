@@ -1,3 +1,4 @@
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import { ref, watchEffect } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient } from '@/api/transport';
@@ -48,6 +49,7 @@ export function useQuotaValue(snapshot: () => QuotaPoolState | null) {
 }
 
 export const useUsageStore = defineStore('usage', () => {
+  const device = useDevicePreferences();
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
   const pools = ref<Record<string, QuotaUsage>>({});
   const branchPool = ref<Record<string, string>>({});
@@ -93,12 +95,14 @@ export const useUsageStore = defineStore('usage', () => {
   });
 
   function applyQuota(next: QuotaUsage) {
+    if (!device.live()) return;
     if (!allowed(next.pool_id)) return;
     const prior = pools.value[next.pool_id];
     if (!prior || prior.seq <= next.seq) pools.value[next.pool_id] = next;
   }
 
   function applyUsageSnapshot(snapshot: UsageSnapshot): void {
+    if (!device.live()) return;
     // 1. 按 branch_id + generation + context.seq 严格合并节点上下文余量
     const existingCtx = contextByBranch.value[snapshot.branch_id];
     if (
@@ -134,7 +138,7 @@ export const useUsageStore = defineStore('usage', () => {
     requests.set(branchId, seq);
     try {
       const snap = await getApiClient().getBranchUsage(branchId);
-      if (requests.get(branchId) !== seq) return null;
+      if (!device.live() || requests.get(branchId) !== seq || snap.branch_id !== branchId) return null;
       applyUsageSnapshot(snap);
       return snap;
     } catch {
@@ -155,7 +159,8 @@ export const useUsageStore = defineStore('usage', () => {
     }
   }
 
-  function resetAll(): void {
+  function resetAll(forgetConnections = false): void {
+    if (forgetConnections) allowedConnections = new Set();
     requests.clear();
     contextByBranch.value = {};
     branchPool.value = {};

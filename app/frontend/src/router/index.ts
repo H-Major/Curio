@@ -1,6 +1,10 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 
-const routes: RouteRecordRaw[] = [
+import AccessPage from '@/components/auth/AccessPage.vue';
+import { accessRoutes } from './identity';
+
+export const routes: RouteRecordRaw[] = [
+  ...accessRoutes.map((name) => ({ path: '/' + name, name, component: AccessPage })),
   {
     path: '/',
     name: 'home',

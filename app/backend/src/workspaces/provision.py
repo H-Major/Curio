@@ -158,8 +158,10 @@ def transfer_attachments(snapshot: Path, stage: Path):
             "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='attachment_blobs'"
         ).fetchone():
             return {"count": 0, "missing": []}
-        target = stage / "attachments" / "objects"
-        target.mkdir(mode=0o700, parents=True)
+        # mkdir(parents=True) would ignore mode for the intermediate directory
+        # and make a migrated library unusable under a common 0022 umask.
+        attachments = paths.directory(stage / "attachments", create=True)
+        target = paths.directory(attachments / "objects", create=True)
         for identifier, digest, size, state in db.execute(
             "SELECT id,sha256,size_bytes,state FROM attachment_blobs ORDER BY id"
         ):

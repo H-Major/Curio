@@ -1,11 +1,12 @@
 import { ref, type InjectionKey, type Ref } from 'vue';
 import type { Router, RouteLocationNormalizedLoaded } from 'vue-router';
 import { generateUuid } from '@/lib/utils';
-import type { ConnectionPage } from './useConnectionSettings';
+import type { ConnectionTarget } from './useConnectionSettings';
 
 export const settingsVisibleKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('settingsVisible');
 
-type Target = ConnectionPage | 'archive';
+export type SettingsTarget = ConnectionTarget | 'account' | 'users' | 'security';
+type Target = SettingsTarget | 'archive';
 
 // 一次打开只占一个同地址的历史项。分类、凭据和未提交的表单不进入历史。
 export function useSettingsNavigation(router: Router) {

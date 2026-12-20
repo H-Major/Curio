@@ -4,6 +4,9 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '@/App.vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { routes } from '@/router';
+import { guardIdentity } from '@/router/identity';
 import { useAuthStore } from '@/stores/auth';
 
 const anonymous = {
@@ -12,6 +15,13 @@ const anonymous = {
   csrf_token: 'synthetic-csrf',
   user_access_enabled: false,
 };
+
+function start(pinia = createPinia()) {
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  router.options.history.push(location.pathname + location.search);
+  guardIdentity(router, useAuthStore(pinia));
+  return mount(App, { global: { plugins: [pinia, router] } });
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -38,7 +48,7 @@ it('coalesces session reads, stays private on deep links, and permits explicit r
   vi.stubGlobal('WebSocket', socket);
   vi.stubGlobal('EventSource', events);
   const pinia = createPinia();
-  const wrapper = mount(App, { global: { plugins: [pinia] } });
+  const wrapper = start(pinia);
   expect(wrapper.text()).toContain('正在确认');
   await useAuthStore(pinia).check();
   await flushPromises();
@@ -73,7 +83,7 @@ it.each([
   { ...anonymous, entry: 'remote' },
 ])('fails closed on inconsistent session response %o', async (value) => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(value)));
-  const wrapper = mount(App, { global: { plugins: [createPinia()] } });
+  const wrapper = start();
   await flushPromises();
   expect(wrapper.get('[role="alert"]').text()).toContain('无法确认');
   expect(wrapper.text()).not.toContain('初始化');

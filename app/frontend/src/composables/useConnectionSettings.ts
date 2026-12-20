@@ -1,7 +1,8 @@
 import type { InjectionKey, Ref } from 'vue';
 
 export type ConnectionPage = 'codex' | 'opencode' | 'antigravity' | 'dsh';
-export const openConnectionKey: InjectionKey<(target: ConnectionPage) => void> =
+export type ConnectionTarget = ConnectionPage | { harness: string };
+export const openConnectionKey: InjectionKey<(target: ConnectionTarget) => void> =
   Symbol('open-connection');
 
 export function localClient() {

@@ -1,13 +1,15 @@
 import { inject, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue';
+import { sidebarWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { clamp } from '@/lib/utils';
 
 export const sidebarMin = 240;
 export const sidebarMax = 420;
-const storageKey = 'curiotree.sidebar.width';
+
 const key: InjectionKey<ReturnType<typeof createLayout>> = Symbol('sidebarLayout');
 
 function createLayout() {
-  const stored = typeof window === 'undefined' ? null : localStorage.getItem(storageKey);
+  const device = useDevicePreferences();
+  const stored = device.preference(sidebarWidthKey);
   const sidebarWidth = ref(
     stored?.trim() && Number.isFinite(Number(stored))
       ? clamp(Number(stored), sidebarMin, sidebarMax)
@@ -21,7 +23,7 @@ function createLayout() {
   onBeforeUnmount(() => window.removeEventListener('resize', refresh));
   function resize(value: number, persist = false) {
     sidebarWidth.value = clamp(Math.round(value), sidebarMin, sidebarMax);
-    if (persist) localStorage.setItem(storageKey, String(sidebarWidth.value));
+    if (persist) device.write(sidebarWidthKey, String(sidebarWidth.value));
   }
   return { sidebarWidth, isMobile, resize };
 }

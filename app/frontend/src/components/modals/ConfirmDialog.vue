@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { nextTick, ref, watch } from 'vue';
 import { AlertTriangle } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     open: boolean;
     title: string;
@@ -13,6 +14,7 @@ withDefaults(
     cancelLabel?: string;
     danger?: boolean;
     loading?: boolean;
+    focusCancel?: boolean;
   }>(),
   {
     detail: '',
@@ -22,6 +24,11 @@ withDefaults(
     loading: false,
   },
 );
+
+const cancelButton = ref<InstanceType<typeof Button>>();
+watch(cancelButton, (button) => {
+  if (props.focusCancel && button) void nextTick(() => button.$el.focus());
+});
 
 const emit = defineEmits<{
   'update:open': [value: boolean];
@@ -54,7 +61,9 @@ function onCancel() {
       >
         <AlertTriangle :size="18" :stroke-width="1.75" />
       </div>
-      <div class="min-w-0 flex-1 space-y-2 text-sm leading-relaxed text-[var(--text-primary)]">
+      <div
+        class="min-w-0 flex-1 space-y-2 text-sm leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]"
+      >
         <p>{{ description }}</p>
         <p
           v-if="detail"
@@ -66,7 +75,7 @@ function onCancel() {
     </div>
 
     <template #footer>
-      <Button variant="outline" size="sm" :disabled="loading" @click="onCancel">
+      <Button ref="cancelButton" variant="outline" size="sm" :disabled="loading" @click="onCancel">
         {{ cancelLabel }}
       </Button>
       <Button
