@@ -15,8 +15,9 @@ import webbrowser
 from pathlib import Path
 
 from db import ROOT, Settings
-from identity.storage import StorageError
+from identity.storage import StorageError, require_owned
 from listeners import LaunchError, LocalTLS, bind, serve
+from local_https import ManagedHTTPS, launch_settings, manual
 from private_files import is_link, write_private
 
 FRONTEND = ROOT.parent / "frontend"
@@ -25,11 +26,15 @@ FRONTEND = ROOT.parent / "frontend"
 def control_directory(data: Path) -> Path:
     if not os.getenv("CURIOTREE_DATA") or not data.is_absolute():
         raise LaunchError("请先将 CURIOTREE_DATA 指向专用实例的绝对目录。")
-    if is_link(data):
+    if ".." in data.parts or any(is_link(p) for p in (data, *data.parents)):
         raise LaunchError("数据根不能是链接。")
     data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require_owned(data)
+    if os.name != "nt" and data.stat().st_mode & 0o077:
+        raise LaunchError("实例数据目录须由服务账号独占，请检查目录权限。")
     run = data / ".launcher"
     run.mkdir(mode=0o700, exist_ok=True)
+    require_owned(run)
     if is_link(run) or (os.name != "nt" and run.stat().st_mode & 0o077):
         raise LaunchError("启动控制目录须仅由服务账号访问。")
     return run
@@ -133,7 +138,13 @@ def build_frontend(dist: Path):
 
 
 def run_service(
-    settings: Settings, run: Path, tls: LocalTLS, *, build: bool, child: bool
+    settings: Settings,
+    run: Path,
+    tls: LocalTLS,
+    *,
+    build: bool,
+    child: bool,
+    managed: ManagedHTTPS | None = None,
 ):
     from api import build as build_app
 
@@ -175,7 +186,19 @@ def run_service(
             return command.exists() and json.loads(command.read_bytes()) == instance
 
         try:
-            asyncio.run(serve(app, local, tunnel, tls, ready, stopping))
+            if managed:
+                managed.attach(tls)
+            asyncio.run(
+                serve(
+                    app,
+                    local,
+                    tunnel,
+                    tls,
+                    ready,
+                    stopping,
+                    renew=managed.renew if managed else None,
+                )
+            )
         finally:
             status.unlink(missing_ok=True)
             command.unlink(missing_ok=True)
@@ -224,11 +247,11 @@ def main():
         os.environ["CURIOTREE_PROVIDER"] = args.provider
     if os.name != "nt":
         os.umask(0o077)
-    settings = Settings()
+    settings = launch_settings()
     if args.stop:
         stop(control_directory(settings.data))
         return
-    tls = LocalTLS.load()
+    configured = LocalTLS.load() if manual() else None
     run = control_directory(settings.data)
     silent = args.silent or os.getenv("CURIOTREE_SILENT", "").lower() in {
         "1",
@@ -236,6 +259,12 @@ def main():
         "yes",
     }
     with control_lock(run) as acquired:
+        managed = None
+        if configured is None:
+            managed = ManagedHTTPS(settings.data)
+            tls = managed.load(active_only=not acquired)
+        else:
+            tls = configured
         if not acquired:
             if (
                 not args.child
@@ -246,7 +275,9 @@ def main():
                 return
             raise LaunchError("当前实例已在启动或运行。")
         if args.child or not silent:
-            run_service(settings, run, tls, build=args.build, child=args.child)
+            run_service(
+                settings, run, tls, build=args.build, child=args.child, managed=managed
+            )
             return
         (run / "runtime.json").unlink(missing_ok=True)
     background(run, tls, args.build)

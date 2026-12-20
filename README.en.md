@@ -67,7 +67,7 @@ Run the script for your OS (safe to re-run). Users in mainland China can use the
 
 ### 2. Start and open the app
 
-**This development branch is for isolated testing only.** Keep existing external authentication in place. Configure a dedicated `CURIOTREE_DATA` directory, trusted localhost-only HTTPS certificate and private key as described in the [backend guide](app/backend/README.md).
+**Start with the foreground command below.** The launcher uses a separate `~/.curiotree-local/instance` by default and automatically configures and renews localhost HTTPS for the current user. Manual TLS settings take precedence. The OS may display a security prompt. See the [backend guide](app/backend/README.md). Keep this development branch isolated from production data and retain external authentication.
 
 | Platform     | Foreground                    | Silent background                     | Stop background services       |
 | ------------ | ----------------------------- | ------------------------------------- | ------------------------------ |

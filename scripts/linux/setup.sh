@@ -85,6 +85,7 @@ install_archive() {
 }
 
 echo '[1/4] 检查并准备开发工具（uv / Node.js / pnpm）'
+"$script_dir/prepare-nss.sh" || echo '未能准备浏览器证书工具，请安装 libnss3-tools 或 nss-tools，或手动配置证书。' >&2
 if ! command -v uv >/dev/null; then
     uv_official="https://github.com/astral-sh/uv/releases/download/0.13.15/uv-$(uname -m)-unknown-linux-gnu.tar.gz"
     if [[ "$use_cn" == 1 ]]; then
@@ -169,4 +170,4 @@ echo '[4/4] 离线校验内置 Codex 和 ACP 签名资料，不检测或安装�
 if ! (cd app/backend && uv run --no-sync python src/prepare_codex.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
-echo '环境配置完成。请按 app/backend/README.md 设置专用数据目录和受信任的 localhost HTTPS 证书，首次在交互终端运行 ./scripts/linux/dev.sh 认领管理员账号。'
+echo '环境配置完成。首次在交互终端运行 ./scripts/linux/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'

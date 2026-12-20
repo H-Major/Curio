@@ -9,6 +9,7 @@ import signal
 import socket
 import ssl
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +19,10 @@ from cryptography import x509
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from identity.storage import require_owned
 from private_files import is_link
+
+RENEWAL_CHECK_SECONDS = 3600
 
 
 class LaunchError(Exception):
@@ -32,20 +36,32 @@ class LocalTLS:
 
     @classmethod
     def load(cls) -> "LocalTLS":
+        """Explicit configuration only. Never replace an invalid operator certificate."""
+        cert = os.getenv("CURIOTREE_TLS_CERT")
+        key = os.getenv("CURIOTREE_TLS_KEY")
+        ca = os.getenv("CURIOTREE_TLS_CA")
+        if not cert or not key or ca == "":
+            raise LaunchError(
+                "手动 HTTPS 配置不完整。请同时设置 CURIOTREE_TLS_CERT 和 CURIOTREE_TLS_KEY，"
+                "可选 CURIOTREE_TLS_CA。要自动配置，请取消设置这三个变量。"
+            )
+        return cls.from_files(Path(cert), Path(key), Path(ca) if ca else None)
+
+    @classmethod
+    def from_files(cls, cert: Path, key: Path, ca: Path | None) -> "LocalTLS":
         try:
-            cert = Path(os.environ["CURIOTREE_TLS_CERT"])
-            key = Path(os.environ["CURIOTREE_TLS_KEY"])
-            if not cert.is_absolute() or not key.is_absolute():
-                raise ValueError
+            if not all(p.is_absolute() for p in (cert, key, ca) if p is not None):
+                raise LaunchError("本机 HTTPS 证书、私钥和 CA 须使用绝对路径。")
             if is_link(key) or not key.is_file() or key.stat().st_nlink != 1:
-                raise ValueError
+                raise LaunchError("请检查本机 TLS 私钥文件，不能使用链接或共享副本。")
+            require_owned(key)
             if os.name != "nt" and key.stat().st_mode & 0o077:
                 raise LaunchError("本机 TLS 私钥只允许服务账号访问，请检查权限。")
             server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             server.load_cert_chain(cert, key, password=b"")
             client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            if ca := os.getenv("CURIOTREE_TLS_CA"):
-                client.load_verify_locations(cafile=ca)
+            if ca is not None:
+                client.load_verify_locations(cafile=str(ca))
             else:
                 client.load_default_certs()
             client.hostname_checks_common_name = False
@@ -70,10 +86,10 @@ class LocalTLS:
             if list(names.value) != [x509.DNSName("localhost")]:
                 raise ValueError
             return cls(server, client)
-        except (KeyError, OSError, ValueError, x509.ExtensionNotFound) as exc:
+        except (OSError, ValueError, x509.ExtensionNotFound) as exc:
             raise LaunchError(
-                "请先准备仅含 localhost 的受信证书并设置 CURIOTREE_TLS_CERT、"
-                "CURIOTREE_TLS_KEY，必要时设置 CURIOTREE_TLS_CA。见后端 README。"
+                "本机 HTTPS 校验失败。请检查证书与私钥配对、有效期、信任链"
+                "以及 SAN 是否仅含 localhost。见后端 README。"
             ) from exc
 
     def ready(self, port: int) -> bool:
@@ -169,12 +185,16 @@ async def serve(
     tls: LocalTLS,
     on_ready: Callable[[], None],
     stopping: Callable[[], bool],
+    *,
+    renew: Callable[[], None] | None = None,
 ):
     servers = [(listener(app, "local", tls.server), local)]
     if tunnel is not None:
         servers.append((listener(app, "public", None), tunnel))
 
     shutdown = asyncio.Event()
+    check_at = time.time() + RENEWAL_CHECK_SECONDS
+    renewal = None
     signals = [signal.SIGINT, signal.SIGTERM]
     if sys.platform != "win32":
         signals.append(signal.SIGHUP)
@@ -196,11 +216,23 @@ async def serve(
                 while not shutdown.is_set() and not stopping():
                     if any(t.done() for t in tasks):
                         raise LaunchError("监听器意外停止，已同时关闭两个入口。")
+                    if renewal is not None and renewal.done():
+                        if renewal.exception() is not None:
+                            print(
+                                "自动续签检查失败，请核对本机 HTTPS 文件和信任库。",
+                                file=sys.stderr,
+                            )
+                        renewal = None
+                    if renew and renewal is None and time.time() >= check_at:
+                        check_at = time.time() + RENEWAL_CHECK_SECONDS
+                        renewal = asyncio.create_task(asyncio.to_thread(renew))
                     await asyncio.sleep(0.2)
             finally:
                 for server, _ in servers:
                     server.should_exit = True
                 await asyncio.gather(*tasks)
+                if renewal is not None:
+                    await asyncio.gather(renewal, return_exceptions=True)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)

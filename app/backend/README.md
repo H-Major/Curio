@@ -39,24 +39,38 @@ uv --version
 
 ## 一行命令启动前后端
 
-[账号版入口](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#独立入口)只在服务电脑上启动。首次先准备**独立数据目录**和浏览器已信任、SAN 仅含 `localhost` 的服务器证书。显式设置[环境变量](.env.example)，所有路径均用绝对路径，证书和私钥放在仓库及数据根外。当前开发阶段使用空目录和合成账号，保留现有外层保护，勿指向原实例。
+首次在服务电脑的交互终端运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，按终端显示的一次性初始化码认领管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认选 Codex，离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
-POSIX 下数据根须归服务账号所有且权限为 0700，首次安装和升级认领前均检查。旧副本不满足时先离线核实所有者和访问权限，修正独立副本后再启动。禁止让其他用户取得身份库、主密钥或凭据目录权限。
+**默认本机启动无需设置环境变量。** 当前用户的 `~/.curiotree-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIOTREE_DATA`，启动和停止保持一致。设置隧道端口或迁移旧版时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
 
-已配好受信证书时直接导出相应路径。需要新建证书时，可由主机用户在已安装并信任本机开发 CA 的环境中运行下列 Bash 命令。示例用独立临时目录作一次性测试。长期使用请选用受限的固定目录。启动器不会自动修改信任库。若尚未信任签发机构，先由主机用户审核并确认，切勿跳过证书警告。WSL2 还需确认 Windows 浏览器对同一 CA 的信任。
+### 自动管理本机证书
+
+三个 TLS 变量均未设置时，启动器按[本机 HTTPS 生命周期](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#本机-https-生命周期)自动签发、安装当前用户信任和续签，无需安装 mkcert 或在应用中确认。系统自身的安全提示仍可能出现。证书仅用于 localhost，自动续签不处理公网域名、NATAPP 或 Cloudflare 的证书。
+
+| 环境 | 信任位置及依赖 |
+| --- | --- |
+| WSL2 | 通过 Windows PowerShell 将公开签发证书写入 Windows 当前用户的受信任根证书颁发机构。仅传公开证书，私钥保留在 WSL。需启用 Windows 互操作，使用 Windows 浏览器 |
+| Windows | 当前用户的 `CurrentUser\Root`，使用系统 Windows PowerShell。参见 [Chromium 的 Windows 信任库](https://chromium.googlesource.com/chromium/src/+/main/net/cert/internal/trust_store_win.cc) |
+| macOS | 使用 [Apple security 工具](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c)及当前用户登录钥匙串，仅授权 localhost 的 SSL 策略 |
+| 原生 Linux | 使用 [Chromium 的用户 NSS 证书库](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/cert_management.md)。缺少 `certutil` 时，Debian/Ubuntu 的配置和启动脚本尝试使用已配置的系统软件源、索引摘要及 `dpkg-deb` 单独取出工具到仓库忽略的 `.local/nss`，不使用 sudo。离线、包不可用时请准备 `libnss3-tools` 或 `nss-tools` |
+
+自动证书和服务私钥按实例保存在 `~/.curiotree-local/https/`，独立于数据根、账号密钥和备份。不要复制私钥或将其提交到仓库。重启时复用有效证书。运行中每小时检查，剩余 30 天内自动更换。续签失败时查看终端，修复用户证书库权限后可重启重试。浏览器若仍提示不受信，请先重启浏览器，确认使用相同系统用户及对应信任库。使用独立证书库的浏览器或受组织策略限制的设备可改用手动配置，切勿跳过警告。
+
+### 手动提供本机证书
+
+在启动终端导出[环境变量](.env.example)。任一 TLS 变量存在（含空字符串）即选择手动模式。证书和私钥须成对提供。证书的 SAN 只能包含 `DNS:localhost`，私钥不能有链接或共享权限。若 Python 默认信任库已包含颁发者，可省略 CA。浏览器也要信任该颁发者。启动器严格校验，不会为手动证书写入信任库、改写文件或续签。
 
 ```bash
-umask 077
-instance="$(mktemp -d)"
-export CURIOTREE_DATA="$instance/data"
-export CURIOTREE_TLS_CERT="$instance/localhost.pem"
-export CURIOTREE_TLS_KEY="$instance/localhost-key.pem"
-export CURIOTREE_TLS_CA="$(mkcert -CAROOT)/rootCA.pem"
-mkcert -key-file "$CURIOTREE_TLS_KEY" -cert-file "$CURIOTREE_TLS_CERT" localhost
-./scripts/linux/dev.sh --provider fake
+export CURIOTREE_TLS_CERT=/absolute/path/to/localhost.pem
+export CURIOTREE_TLS_KEY=/absolute/path/to/localhost-key.pem
+export CURIOTREE_TLS_CA=/absolute/path/to/issuer.pem
+./scripts/linux/dev.sh
 ```
 
-- macOS 用 `./scripts/macos/dev.sh --provider fake`，Windows PowerShell 先通过 `$env:CURIOTREE_DATA` 等同名环境变量指向专用目录、证书和私钥，运行 `.\scripts\windows\dev.ps1 -Provider fake`。仅服务账号应有权读取私钥，Windows 用文件 ACL 限制。若 Python 系统信任库已含 CA，省略 `CURIOTREE_TLS_CA`。三端脚本默认选 Codex，可用 `CURIOTREE_PROVIDER=fake` 离线联调。
+手动路径均须为绝对路径，证书和私钥放在仓库和数据根外。POSIX 私钥权限用 0600，Windows 使用受限 ACL。切换模式或更换手动证书时先停止服务。恢复自动管理时执行 `unset CURIOTREE_TLS_CERT CURIOTREE_TLS_KEY CURIOTREE_TLS_CA`，PowerShell 可执行 `Remove-Item Env:CURIOTREE_TLS_CERT,Env:CURIOTREE_TLS_KEY,Env:CURIOTREE_TLS_CA -ErrorAction SilentlyContinue`。
+
+### 启动、停止及入口
+
 - [启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
 - 就绪后自动打开 `https://localhost:8000/`。用 `CURIOTREE_NO_OPEN=1` 关闭自动打开。指定 `CURIOTREE_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIOTREE_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
 - 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIOTREE_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curiotree.sh`、`open-curiotree.command`、`open-curiotree.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
@@ -64,13 +78,13 @@ mkcert -key-file "$CURIOTREE_TLS_KEY" -cert-file "$CURIOTREE_TLS_CERT" localhost
 
 ## 单独启动后端
 
-以下命令在 `app/backend/` 执行，仍须准备同样的环境变量和独立数据目录。默认选 Fake，需要已有的同版构建。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。
+以下命令在 `app/backend/` 执行，与三端脚本共用上述数据目录和 HTTPS 规则。默认选 Fake，需要已有的同版构建。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。
 
 ```bash
 uv sync --frozen --python 3.12
 (cd ../frontend && VITE_USE_MOCK=false pnpm build)
 uv run --frozen python src/main.py
-uv run --frozen pytest -q tests/test_listeners.py
+uv run --frozen pytest -q tests/test_listeners.py tests/test_local_https.py
 uv run --frozen pytest -q tests/launcher_smoke.py
 ```
 

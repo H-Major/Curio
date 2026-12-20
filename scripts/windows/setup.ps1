@@ -160,7 +160,7 @@ try {
     } finally {
         Pop-Location
     }
-    Write-Host 'Environment ready. Follow app/backend/README.md to set a dedicated data directory and trusted localhost TLS. First run .\scripts\windows\dev.ps1 -Provider fake in an interactive terminal to claim the administrator account.'
+    Write-Host 'Environment ready. Run .\scripts\windows\dev.ps1 in a terminal to claim the administrator account. The launcher manages localhost HTTPS automatically unless configured manually. See app/backend/README.md.'
 } finally {
     Pop-Location
     $env:Path = $oldPath

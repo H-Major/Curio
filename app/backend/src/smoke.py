@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import ssl
 import sys
 from getpass import getpass
@@ -13,6 +12,7 @@ from websockets.sync.client import connect
 from websockets.typing import Origin
 
 from db import uid
+from local_https import probe_context
 
 
 def probe(client: httpx.Client, site: str, context: ssl.SSLContext):
@@ -145,7 +145,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     try:
-        context = ssl.create_default_context(cafile=os.getenv("CURIOTREE_TLS_CA"))
+        context = probe_context()
         site = (
             f"https://localhost:{args.port}"
             if args.port != 443

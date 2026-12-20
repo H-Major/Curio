@@ -114,7 +114,9 @@ Harness 设置 ▾      │ OpenCode
 
 > 下表记录现行实现。[跨平台沙箱与安全设置 V1.0](../../产品设计/Harness沙箱与安全设置PRD.md)已接入[后端统一策略](../后端架构设计.md#harness-沙箱策略)。各系统的实测范围见[专项记录](../../技术验证/Harness沙箱与安全设置验证.md)。
 
-[OpenCodeAcpProvider](../../../app/backend/src/opencode/provider.py) 作为附加 Harness 注册。未连接时不启动原生进程，主 Harness 仍由原有启动配置控制。接入后，各节点保持自己的 Harness、连接、模型和档位。OpenCode 缺失或不可用时保留历史，允许继续使用其他 Harness。
+单用户版的 [OpenCodeAcpProvider](../../../app/backend/src/opencode/provider.py) 作为附加 Harness 注册。未连接时不启动原生进程，主 Harness 仍由原有启动配置控制。接入后，各节点保持自己的 Harness、连接、模型和档位。OpenCode 缺失或不可用时保留历史，允许继续使用其他 Harness。
+
+账号版的注册现状和取消主次之分的目标见[平级插件架构草案](Harness平级插件架构.md#1-现状与改造入口)。新增模型与摘要展示范围见[待决差异](../../docs-for-agents/开发计划.md#harness-平级插件架构)。
 
 | 入口 | 当前实现与边界 |
 | --- | --- |

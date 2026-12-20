@@ -176,4 +176,4 @@ echo '[4/4] 离线校验内置 Codex 和 ACP 签名资料，不检测或安装�
 if ! (cd app/backend && uv run --no-sync python src/prepare_codex.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
-echo '环境配置完成。请按 app/backend/README.md 设置专用数据目录和受信任的 localhost HTTPS 证书，首次在交互终端运行 ./scripts/macos/dev.sh --provider fake 认领管理员账号。'
+echo '环境配置完成。首次在交互终端运行 ./scripts/macos/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'
