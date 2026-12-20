@@ -91,7 +91,7 @@ class Runtime:
             cfg.data.lstat(),
         )
         self.jobs = SimpleNamespace(
-            db=self.db, cfg=cfg, listeners={}, disconnect=lambda: None
+            db=self.db, cfg=cfg, listeners={}, tickets={}, disconnect=lambda: None
         )
         self.refresh = []
         hub.attach(self.jobs, self.workspace, request_refresh=self.refresh.append)
@@ -472,3 +472,54 @@ async def test_revocation_drops_pending_matching_target_but_retains_other_grants
         assert await pipe.json() == CHANGED
         a.hub.revoke(Revocation("network"))
         assert await pipe.subscribe() == sorted([left, right])
+
+
+@pytest.mark.parametrize("matching", [True, False])
+async def test_checkpoint_wait_counts_against_queue_and_obeys_target_revocation(
+    pair, matching
+):
+    from workspaces.tasks import RunCheckpoint, Target
+
+    a, _, _, _ = pair
+    branch, run = await a.branch(), uid()
+    checkpoint = RunCheckpoint()
+    a.jobs.tickets[run] = SimpleNamespace(
+        jobs=a.jobs,
+        grant=SimpleNamespace(user_id=a.who.user_id, library_id=a.workspace.library_id),
+        targets=[Target("answer", "fake", "example", 1, 1)],
+        revoked=False,
+        checkpoint=checkpoint,
+    )
+    async with a.socket() as first, a.socket() as second:
+        for pipe in (first, second):
+            assert await pipe.subscribe(branch) == [branch]
+        packet = {
+            "type": "run.delta",
+            "branch_id": branch,
+            "run_id": run,
+            "seq": 5,
+            "delta": "piece",
+        }
+        a.emit(packet)
+        peers = a.hub.devices[a.who.user_id]
+        async with asyncio.timeout(5):
+            while not all(peer.waiting for peer in peers):
+                await asyncio.sleep(0)
+        assert len(peers) == 2
+        assert all(peer.waiting and peer.used == peer.waiting.size for peer in peers)
+        assert first.out.empty() and second.out.empty()
+        checkpoint.confirm(4)
+        a.hub.revoke(
+            Revocation(
+                "harness",
+                harness_id="fake" if matching else "codex",
+                cancel_work=True,
+            )
+        )
+        checkpoint.confirm(5)
+        for pipe in (first, second):
+            if not matching:
+                assert await pipe.json() == packet
+            assert await pipe.json() == CHANGED
+            assert pipe.out.empty()
+        assert all(not peer.used and not peer.waiting for peer in peers)

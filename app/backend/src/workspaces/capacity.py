@@ -300,6 +300,16 @@ class Capacity:
             or (parts[0] == "approvals" and parts[2:] == ["reply"])
         )
         if (
+            method == "POST"
+            and parts[0] == "catalog-operations"
+            and parts[2:] == ["undo"]
+        ):
+            # Undo restores existing rows once per open operation. The gateway
+            # still bounds the streamed body and the catalog checks ownership.
+            length = _length(scope)
+            require(length is None or length <= JSON_LIMIT, "PAYLOAD_TOO_LARGE", 413)
+            control = True
+        if (
             method in ("GET", "HEAD", "OPTIONS", "DELETE") and not exporting
         ) or control:
             yield

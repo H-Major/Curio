@@ -22,7 +22,7 @@ import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { ApiError, responseError } from './errors';
-import { rejection, type IdentityClient } from './auth';
+import { apiReferrerPolicy, rejection, type IdentityClient } from './auth';
 import type {
   ApprovalReplyRequest,
   ApprovalReplyResponse,
@@ -256,7 +256,6 @@ export class RealHttpClient implements CurioApiClient {
         cache: 'no-store',
         mode: 'same-origin',
         redirect: 'error',
-        referrerPolicy: 'no-referrer',
       },
       validateStatus: () => true,
       transformResponse: [(value) => value],
@@ -278,7 +277,12 @@ export class RealHttpClient implements CurioApiClient {
             headers.forEach((value, key) => {
               if (!personal || key !== 'x-library-id') outgoing.set(key, value);
             });
-            const response = await send({ ...config, headers: outgoing, signal });
+            const response = await send({
+              ...config,
+              fetchOptions: { ...config.fetchOptions, referrerPolicy: apiReferrerPolicy(method) },
+              headers: outgoing,
+              signal,
+            });
             if (response.status === 204) return response;
             let payload: unknown;
             if (/^application\/json(?:;|$)/i.test(String(response.headers['content-type'] ?? ''))) {

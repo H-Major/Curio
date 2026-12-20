@@ -1,6 +1,6 @@
 # CurioTree 前端
 
-> 正在按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)分阶段实施。M5 已接入认证、分权设置、个人工作区及个人连接页面。外部认证必须保留。
+> 按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)接入认证、分权设置、个人工作区及个人连接页面。外部认证必须保留。
 
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。
 
@@ -59,6 +59,8 @@ Mock 模式内置丰富演示与验证场景：
 
 [身份路由](src/router/identity.ts)仅保留合法的项目、分支和草稿目标。登录、注册、恢复及本机初始化用[独立页面](src/components/auth/AccessPage.vue)。修改密码、注销设备和管理操作按[权限矩阵](../../docs/产品设计/多用户管理与身份认证系统PRD.md#3-角色权限矩阵)显示，复核与危险动作分两步完成。发码等请求结果不明时先恢复连接、复核身份、核对记录，丢失的码要先作废。网络错误与退出登录分开提示。
 
+登录页的「忘记密码」始终提供[管理员离线重置指引](../backend/README.md#离线重置唯一管理员密码)。只有开放普通用户访问时，恢复页才显示普通用户的定向恢复码表单。
+
 [会话状态](src/stores/auth.ts)在隐藏、离线、历史恢复和跨标签变更时先遮蔽工作区，同一会话核验成功后保留输入。切号、撤权与换库时清理旧订阅和请求，重新加载首页。浏览器 Web Locks 串行化同源续期，令牌和私人表单不写入设备存储。管理与工作区的失效恢复见[前端设计](../../docs/系统设计/前端架构设计.md#多用户身份与设置)。
 
 用上文同版正式构建，在 Linux 或 WSL2 准备 Chromium、Playwright 1.48.0 与 NSS 的 `certutil` 后运行下列回归。脚本创建临时数据根、浏览器配置与独立证书库，使用回环 HTTPS、WSS、模拟隧道、合成身份与 Fake，不要求真实域名、账号或密码。浏览器视口模拟不能替代真机测试。
@@ -69,6 +71,10 @@ for suite in account_browser management_browser resume_browser connections_brows
   PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python "../../tests/$suite.py" || exit 1
 done
 ```
+
+[冷启动验证](../../tests/persistent_browser.py)使用独立 Chromium 用户目录和真实进程退出，覆盖保持登录、一次静默续期、轮换后重启、注销及取消保持登录。[受控切换](../../tests/cutover_browser.py)覆盖保护切换、匿名拒绝、三账号和恢复外层保护。两组的准备、命令和范围见[浏览器记录](../../docs/docs-for-agents/开发日志/2026-12-20-37-受控入口切换演练.md)。
+
+在安装了 Bubblewrap 的 Linux 或 WSL2 上，准备同版 Playwright 的 WebKit 和系统依赖后，从 `app/backend` 运行 `PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python ../../tests/webkit_browser.py`。[WebKit 回归](../../tests/webkit_browser.py)在独立挂载空间校验错误 CA 被拒和临时 CA 受信，复用完整账号流程。检查站内写入的精确 Origin 和 Referer 边界。不要使用忽略证书错误的选项，也不修改主机证书库。
 
 ## 一键启动与远程反馈
 

@@ -147,6 +147,25 @@ it('keeps local setup off public routes and does not leak anonymous failure deta
   expect(document.activeElement).toBe(page.get('[role=alert]').element);
 });
 
+it.each([true, false])(
+  'keeps offline admin recovery visible from login when ordinary access is closed=%s',
+  async (closed) => {
+    const { page, router, calls } = await fixture('/login', { closed });
+    await page.get('a[href="/recover"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/recover');
+    expect(page.text()).toContain('管理员请先在服务电脑上停止 CurioTree 服务');
+    expect(page.text()).toContain('离线重置唯一管理员密码');
+    expect(page.find('form').exists()).toBe(!closed);
+    expect(page.find('#recovery-code').exists()).toBe(!closed);
+    expect(page.text().includes('15 分钟内有效')).toBe(!closed);
+    await page.get('a[href="/login"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/login');
+    expect(calls).toHaveLength(0);
+  },
+);
+
 it.each(['register', 'recover'])(
   'suppresses closed ordinary %s and preserves administrator access',
   async (path) => {

@@ -1,6 +1,6 @@
 # CurioTree 后端
 
-> [账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)分阶段实施中。启动器已切至双入口，后文有关旧应用的连接及权限说明不构成账号版授权。保持外部认证。
+> [账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)已接入。启动器已切至双入口，后文有关旧应用的连接及权限说明不构成账号版授权。保持外部认证。
 
 ## 一键配置环境
 
@@ -10,7 +10,32 @@
 ./scripts/linux/setup.sh
 ```
 
-脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 目录补齐（macOS 位于 `.local/macos/`，Windows 位于 `.local/windows/`）。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite，最后执行 [prepare_codex.py](src/prepare_codex.py)。仅复用或下载独立 ACP 连接组件，普通及 `-cn` 配置均不安装 Codex CLI 或 OpenCode CLI。连接组件准备失败可先启动，稍后在连接页重试。
+Linux 和 macOS 脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 或 `.local/macos/` 目录补齐。Windows 使用 `.local/windows/` 下的工具。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite。
+
+普通及 `-cn` 配置末步都运行 [prepare_codex.py](src/prepare_codex.py)，离线检查内置签名、有效期、应用兼容范围、撤销记录和 Linux x86_64 推荐组合的 CLI、ACP 与 Node 资格。此步不访问实例、不探测本机程序、不安装 CLI 或 ACP。校验失败仍可启动，请先核对时钟和安装来源。复查可在后端目录执行 `uv run --frozen python src/prepare_codex.py`。此结果不能证明本机已具备运行条件。
+
+管理员认领后在「设置 → Harness 设置 → Codex」明确安装或复用程序。构建前端可用的 Node 版本范围较宽，真实问答还需满足[托管依赖](src/account_programs/README.md#codex-托管依赖)与[平台资格](src/account_programs/qualification.py)。当前 Linux x86_64 和 WSL2 的 Codex 组合要求受审 Node 22.22.2。若已安装的其它 Node 使配置脚本跳过下载，先检查启动脚本的工具目录和 PATH，确保服务进程优先找到已审核的版本。重启后由本机管理员确认「检测本机程序」。已选用不合格组合时，移除该组合后重新选用并检查就绪状态。
+
+### 维护终端准备
+
+启动脚本只在运行期间设置工具路径。手动执行下文的 `uv`、`pnpm` 命令前，先在已完成配置的仓库根目录打开终端。若使用仓库内的工具，在当前终端执行对应命令，再进入所需子目录。
+
+Linux、WSL2 或 macOS 使用 Bash。
+
+```bash
+tools="$PWD/.local"
+if [[ "$(uname -s)" == Darwin ]]; then tools="$tools/macos"; fi
+export PATH="$tools/uv:$tools/node/bin:$tools/pnpm/node_modules/.bin:$PATH"
+uv --version
+```
+
+Windows 使用 PowerShell。
+
+```powershell
+$tools = Join-Path (Get-Location) '.local\windows'
+$env:Path = "$tools\node;$tools\uv;$tools\pnpm\node_modules\.bin;$env:Path"
+uv --version
+```
 
 ## 一行命令启动前后端
 
@@ -89,7 +114,7 @@ uv run --frozen python src/manage_identity.py reset-admin
 [配置与使用](../../README.md#使用-codex)均在运行服务的电脑上完成。配置及启动不处理 OAuth 端口。仅点击登录时尝试网页授权，回调端口被占用时回退设备码。局域网设备只读取脱敏的能力状态。
 
 - [检测](src/codex_programs/discovery.py)优先使用已确认的手动路径。自动查找顺序为本机 CLI、应用专用 CLI、桌面端内置程序、旧项目副本。WSL 仅接受当前发行版内的 Linux 程序。路径失效后需要确认候选或恢复自动检测。
-- ACP 组件按手动绝对路径、系统 PATH、CurioTree 本地安装（专用目录及旧后端依赖）、`experiments/acp-verify` 验证目录的顺序查找。连接页的高级设置可以指定路径。独立准备命令为 `uv run --no-sync python src/prepare_codex.py`，需 Node.js 在 PATH 内。直接通过 npm 安装适配器会连带下载 CLI。
+- 旧 ACP 组件按手动绝对路径、系统 PATH、CurioTree 本地安装（专用目录及旧后端依赖）、`experiments/acp-verify` 验证目录的顺序查找。直接通过 npm 安装适配器会连带下载 CLI。账号版不使用旧配置脚本安装组件。
 - 在 `CURIOTREE_DATA/codex-programs/` 下按系统、架构及 WSL 发行版隔离 [偏好](src/codex_programs/manager.py)、缓存和安装文件。按[签名清单](src/harness_versions/catalog.json)选择当前平台的 CLI 与 ACP。校验归档和[实际入口](src/codex_programs/probe.py)，两者通过配对检查后再整组切换。
 - 登录、凭据刷新、问答和后台任务共用同一套已验证程序。独立登录目录为 `codex-login/`。仅在主动登录且本机凭据可用时询问是否复用。退出只影响应用。切换程序后旧会话和授权失效，保留历史与节点归属。详见[本机接口](../../docs/系统设计/接口设计.md#codex-程序管理)。
 
@@ -163,6 +188,18 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 5. 登录首管复核项目、顺序、正文、锚点、草稿、原件、缺失项、历史备份和连接。初始核验摘要保存在本人目录的 `.provision.json`。迁入保留原来源，须限制访问并在验证后由运维移至受保护的离线位置，特别是旧明文授权。不得直接移除同名的托管程序、版本、系统策略、锁或新身份数据。新写入后禁止降级覆盖。
 6. 本地回归运行 `uv run --frozen pytest -q tests/test_account_workspaces.py tests/test_owned_library.py tests/test_owned_backups.py tests/test_personal_credentials.py`。覆盖 0001～0012、副本校验、断点接续、密钥轮换与到期清理。真实设备及生产验收另见[验证方案](../../docs/技术验证/多用户管理与身份认证系统验证方案.md)。
 
+迁入或切换程序版本后，如果已有连接但看不到模型，先核对全局启用和「仅对我生效」，再在「我的连接」点击「检查个人连接」取得当前程序的模型目录。旧连接若仅限本机，可在本机检查，或由本人先确认允许远程使用。检查会联系服务商。仅在确需重新授权或重新绑定端点时替换连接，替换后会分配新 ID。例外与限制见[旧连接迁入说明](src/personal_credentials/README.md#给工作区和适配器调用方)。
+
+### 账号版整机恢复
+
+[整机操作手册](src/site_recovery/README.md)适用于已认领的 s0002 和个人库 0013。保全停服副本，分别保管加密归档、解密文件、凭据主密钥和独立登记簿。登记会锁住原实例。先核验，再决定原机复服或新目录恢复。两者互斥，重新运行过的实例须重新停服备份。无最新有效登记不得凭旧副本重新上线。
+
+在 `app/backend` 用临时数据复测。原版 0.2.10 数据库层另按[回退演练](tests/CUTOVER.md)验证。原生终端、真实链路、物理设备及提供方授权仍须按[放行条件](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#取消-basic-auth-前的检查)逐项验证。
+
+```bash
+uv run --frozen --group recovery pytest -q tests/test_setup_preflight.py tests/test_cutover_upgrade.py tests/test_offline_drill.py tests/test_site_recovery.py
+```
+
 ## 验证
 
 ```bash
@@ -203,4 +240,4 @@ uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-wi
 
 在「设置 → 模型与搜索」选择辅助模型和思考强度。「新建会话」首问受理后用首问开头暂命名，已配置的标题辅助模型在后台生成标题并同步树名与根标题。手动命名优先。非根节点首问会在后台生成标题，创建时填写自定义标题可跳过。可通过侧栏或全景图中的节点菜单改名。
 
-如需批量覆盖所有已有首问的非根节点标题（包括手动标题），停止服务，在本目录执行 `uv run python src/backfill_titles.py --replace-all`。该操作会调用真实 Codex 并消耗额度，逐个处理首问和来源选文。全部生成成功后先在线备份，再以单个事务更新。日常启动无需执行。
+账号版请通过节点菜单改名。[旧版批量命名工具](src/backfill_titles.py)仅用于明确授权的 0012 单用户库。必须先停服、备份，再显式设置 `CURIOTREE_DATA` 为该库所在目录的绝对路径。该工具会将首问和选文发往旧版配置的 Codex，消耗额度并覆盖非根节点的手动标题。禁止用于账号实例、保留的迁入来源及个人目录。

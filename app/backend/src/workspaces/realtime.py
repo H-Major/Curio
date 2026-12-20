@@ -20,7 +20,7 @@ from identity.core import Identity, authenticated
 from identity.security import RateLimit
 
 from .registry import Workspace
-from .tasks import Target, current_ticket
+from .tasks import RunCheckpoint, Target, current_ticket
 
 HANDSHAKE_SECONDS = 5
 EXPIRY_CHECK = 30
@@ -67,6 +67,17 @@ class _Packet:
     acknowledgement: dict[str, int] | None
     targets: tuple[Target, ...]
     cancellation: bool
+    fragment: tuple[RunCheckpoint, int] | None
+
+    def keep(self, change: Revocation | None) -> bool:
+        return bool(
+            change
+            and (
+                not self.branch
+                or self.cancellation
+                or (self.targets and not any(t.matches(change) for t in self.targets))
+            )
+        )
 
 
 class _Device:
@@ -81,6 +92,7 @@ class _Device:
         self.done = asyncio.get_running_loop().create_future()
         self.ready = False
         self.queue: asyncio.Queue[_Packet | None] = asyncio.Queue(QUEUE_ITEMS)
+        self.waiting: _Packet | None = None
         self.used = 0
         self.ids: set[str] = set()
         self.generation: dict[str, int] = {}
@@ -91,18 +103,14 @@ class _Device:
         # A program change must not discard another program's stream, an
         # acknowledgement or a catalog invalidation. Fail closed on unknown
         # branch-event provenance. Never keep the task or its cookie alive.
+        if self.waiting and not self.waiting.keep(change):
+            self.used -= self.waiting.size
+            self.waiting = None
         for _ in range(self.queue.qsize()):
             packet = self.queue.get_nowait()
             if not packet:
                 continue
-            if change and (
-                not packet.branch
-                or packet.cancellation
-                or (
-                    packet.targets
-                    and not any(t.matches(change) for t in packet.targets)
-                )
-            ):
+            if packet.keep(change):
                 self.queue.put_nowait(packet)
             else:
                 self.used -= packet.size
@@ -168,6 +176,17 @@ class _Device:
         if event.get("library_id", self.library) != self.library:
             return
         ticket = current_ticket.get() if branch else None
+        fragment = None
+        if event.get("type") in ("run.delta", "run.replace"):
+            active = self.runtime.jobs.tickets.get(event.get("run_id"))
+            if active is not None:
+                if ticket is not None and ticket is not active:
+                    return
+                ticket = active
+                if type(event.get("seq")) is not int:
+                    self.stop(1012)
+                    return
+                fragment = (ticket.checkpoint, event["seq"])
         if ticket and (
             ticket.jobs is not self.runtime.jobs
             or ticket.grant.library_id != self.library
@@ -190,7 +209,11 @@ class _Device:
             self.stop(1012)
             return
         size = len(body.encode())
-        if self.queue.full() or size > FRAME_BYTES or self.used + size > QUEUE_BYTES:
+        if (
+            self.queue.qsize() + int(self.waiting is not None) >= self.queue.maxsize
+            or size > FRAME_BYTES
+            or self.used + size > QUEUE_BYTES
+        ):
             self.stop(1013)
             return
         ack = (
@@ -211,12 +234,26 @@ class _Device:
                 and event.get("status") == event.get("visible_status") == "cancelled"
                 and event.keys()
                 == {"type", "branch_id", "run_id", "seq", "status", "visible_status"},
+                fragment,
             )
         )
         self.used += size
 
     async def sender(self):
         while packet := await self.queue.get():
+            if packet.fragment:
+                # Wait on the existing batched writer, never inside a DB or
+                # authorization lock. The packet still counts toward both
+                # queue limits and can be discarded by a scope revocation.
+                self.waiting = packet
+                checkpoint, seq = packet.fragment
+                saved = await checkpoint.saved(seq)
+                if self.waiting is None:
+                    continue
+                self.waiting = None
+                if not saved:
+                    self.used -= packet.size
+                    continue
             self.used -= packet.size
             if not self.check():
                 return

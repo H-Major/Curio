@@ -71,7 +71,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
       expect(init).toMatchObject({
         credentials: 'same-origin',
         mode: 'same-origin',
-        referrerPolicy: 'no-referrer',
+        referrerPolicy: init.method === 'GET' ? 'no-referrer' : 'strict-origin',
         cache: 'no-store',
         redirect: 'error',
       });

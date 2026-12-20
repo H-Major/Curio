@@ -30,6 +30,17 @@ class Clock:
         return time.time() + self.offset
 
 
+def browser_environment(home):
+    return {
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local/share"),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "PATH": os.environ["PATH"],
+        "LANG": "C.UTF-8",
+    }
+
+
 @asynccontextmanager
 async def isolated_browser(directory, ca, *, public_entry=None, font=None):
     if platform.system() != "Linux" or not shutil.which("certutil"):
@@ -70,14 +81,7 @@ async def isolated_browser(directory, ca, *, public_entry=None, font=None):
             check=True,
         )
         args.append(f"--host-resolver-rules=MAP {host} 127.0.0.1:{port}")
-    env = {
-        "HOME": str(home),
-        "XDG_CONFIG_HOME": str(home / ".config"),
-        "XDG_DATA_HOME": str(home / ".local/share"),
-        "XDG_CACHE_HOME": str(home / ".cache"),
-        "PATH": os.environ["PATH"],
-        "LANG": "C.UTF-8",
-    }
+    env = browser_environment(home)
     async with async_playwright() as pw:
         # Verify the real certificate with a private trust store. No --ignore-*
         # option, request replay, pre-filled session storage or cookie injection.

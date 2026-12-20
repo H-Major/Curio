@@ -29,8 +29,9 @@ async def until(test):
 
 
 class Actor:
-    def __init__(self, site, client):
+    def __init__(self, site, client, password=None):
         self.client = client
+        self.password = password
         self.auth = site.state.identity
         self.who = authenticated(
             self.auth.by_id(client.view["session"]["id"]),
@@ -106,8 +107,8 @@ async def pair(tmp_path, monkeypatch):
     app = application(tmp_path, display_setup=codes.append, settings=cfg)
     async with app.router.lifespan_context(app), devices(app, 2) as (owner, guest):
         await initialize(owner, codes.pop())
-        await member(owner, guest)
-        left, right = Actor(app, owner), Actor(app, guest)
+        _, password = await member(owner, guest)
+        left, right = Actor(app, owner), Actor(app, guest, password)
         registry = app.state.workspaces.registry
         async with registry.lease(left.who) as one, registry.lease(right.who) as two:
             await left.open(one)
@@ -318,6 +319,86 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
     assert (await admin.row(control))["status"] == (
         "cancelled" if reason == "policy" else "completed"
     )
+
+
+@pytest.mark.parametrize("reason", ["gate", "logout-all"])
+async def test_revocation_preserves_every_delivered_fragment_but_no_late_write(
+    pair, monkeypatch, reason
+):
+    from test_identity_races import MEMBER
+    from test_realtime import Pipe
+
+    from workspaces.tasks import current_ticket
+
+    admin, user = pair
+    entered, release = pause(user, monkeypatch)
+    result = await user.ask()
+    await until(entered.is_set)
+    jobs = user.jobs
+    ticket = jobs.tickets[result["run_id"]]
+    run = jobs.runs[ticket.run]
+    path = "/runs/" + ticket.run
+    pipe = Pipe(user.who)
+    hub = user.workspace.app.state.runtime.gateway.realtime
+    task = asyncio.create_task(hub.handle(pipe.ws, user.who, user.workspace, jobs))
+
+    def emit(fn, text):
+        ctx = current_ticket.set(ticket)
+        try:
+            fn(run, text)
+        finally:
+            current_ticket.reset(ctx)
+
+    try:
+        assert (await pipe.frame())["type"] == "websocket.accept"
+        pipe.put(
+            {
+                "type": "auth",
+                "library_id": user.workspace.library_id,
+                "session_id": user.who.session_id,
+                "csrf_token": user.client.view["csrf_token"],
+            }
+        )
+        assert (await pipe.json())["type"] == "auth.ok"
+        branch = run["branch_id"]
+        assert await pipe.subscribe(branch) == [branch]
+        previous = await user.client.read(path)
+        emit(jobs.delta, "one")
+        # The periodic writer is held at its normal test barrier. Neither
+        # a snapshot nor a WS frame may get ahead of the private database.
+        view = await user.client.read(path)
+        assert (view["text"], view["seq"]) == (previous["text"], previous["seq"])
+        assert pipe.out.empty()
+        await jobs.flush_ticket(ticket)
+        assert (await pipe.json())["delta"] == "one"
+        emit(jobs.replace_text, "corrected")
+        assert (await user.client.read(path))["text"] == "one"
+        assert pipe.out.empty()
+        await jobs.flush_ticket(ticket)
+        assert (await pipe.json())["text"] == "corrected"
+        emit(jobs.delta, "not yet committed")
+        assert (await user.client.read(path))["text"] == "corrected"
+        assert pipe.out.empty()
+        if reason == "gate":
+            await admin.client.gate(False)
+            await pipe.close(4403)
+            await admin.client.gate(True)
+        else:
+            assert (await user.client.send("/auth/logout-all")).status_code == 204
+            await pipe.close(4401)
+        emit(jobs.delta, "late")
+        await jobs.flush_ticket(ticket)
+        await user.authority.drain()
+        assert await user.client.check() == "anonymous"
+        assert (await user.client.login(MEMBER, user.password)).status_code == 200
+        final = await user.client.read(path)
+        assert final["text"] == "corrected" and final["status"] == "cancelled"
+        assert not (await user.row(result))["answer_version_id"]
+        assert pipe.out.empty()
+    finally:
+        release.set()
+        pipe.inbound.put_nowait({"type": "websocket.disconnect", "code": 1000})
+        await asyncio.wait_for(task, 5)
 
 
 async def test_approval_scoped_to_current_user_and_stale_approval_rejected(pair):

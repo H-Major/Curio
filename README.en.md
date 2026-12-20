@@ -47,7 +47,7 @@ Researching an unfamiliar field, breaking down a technical design, debugging com
 ### Prerequisites
 
 - Live requests currently require an [approved program combination](app/backend/src/isolation/README.md#运行条件) on x86_64 Linux or WSL2 and an unprivileged service account. You can explore the workspace without a CLI.
-- Internet access to download dependencies. Both setup variants prepare the runtime tools and a standalone Codex ACP adapter. Both leave installation of the Codex, OpenCode and Antigravity CLIs to you. No `sudo` is required.
+- Internet access to download dependencies. Both setup variants prepare the runtime tools and check the bundled Codex and ACP catalog offline. After signing in, the administrator can install or reuse a CLI and its adapter. Setup requires no `sudo`.
 - Linux / WSL2 requires Bash 4.3+, `curl`, `tar`, `gzip`, `sha256sum` and `setsid`.
 
 ### 1. Clone and set up the environment

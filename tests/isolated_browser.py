@@ -4,10 +4,11 @@ Set CURIOTREE_TEST_OPENCODE to a qualified standalone absolute binary. The only
 upstream is a synthetic provider served by the test. Never use real credentials.
 """
 
+import argparse
 import asyncio
 import json
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,8 @@ from account_browser import back, confirm, no_spill, select, settings
 from browser_instance import authenticate, button, instance, setup
 from check_isolated_opencode import completion
 from connections_browser import activate, no_storage, ordinary, panel, ready
+from cutover_browser import gated, open_site
+from cutover_edge import REMOTE, laboratory
 from playwright.async_api import expect
 
 from db import require
@@ -23,7 +26,7 @@ from identity.security import token
 from isolation import egress
 
 
-async def exercise(ui, program, secret):
+async def exercise(ui, program, secret, *, edge=None):
     failures = []
     routes = []
     calls = []
@@ -62,7 +65,10 @@ async def exercise(ui, program, secret):
             return
         yield completion(body["model"], "account-private-answer")
 
-    async def browser(width):
+    device_base = REMOTE if edge is not None else ui.base
+
+    async def browser(width, *, base=None):
+        base = base or ui.base
         page = await ui.page(width, 800)
         page.on("pageerror", lambda e: failures.append(e.name))
         terminals[page] = []
@@ -73,10 +79,15 @@ async def exercise(ui, program, secret):
             if frame.get("type") == "run.status" and frame["status"] == "cancelled":
                 terminals[page].append(frame)
 
-        page.on("websocket", lambda socket: socket.on("framereceived", events))
+        def socket_open(socket):
+            if socket.url != base.replace("https://", "wss://") + "/api/v1/ws":
+                failures.append("unexpected socket endpoint")
+            socket.on("framereceived", events)
+
+        page.on("websocket", socket_open)
 
         async def local(route):
-            if not route.request.url.startswith(ui.base + "/"):
+            if not route.request.url.startswith(base + "/"):
                 failures.append("offsite")
                 await route.abort()
                 return
@@ -132,8 +143,17 @@ async def exercise(ui, program, secret):
         await ready(mobile)
         await no_storage(mobile, secret, program)
         print("Member linked on narrow screen", flush=True)
-        desk = await browser(1280)
-        await desk.goto(ui.base + "/")
+        if edge is not None:
+            # The new connection was created on localhost. The same account
+            # must be able to use it from another device on a different site.
+            await select(admin, "公网访问")
+            await open_site(admin)
+            await gated(edge)
+            await edge.protect(False)
+            status, headers = await edge.probe("/api/v1/projects")
+            assert status == 401 and b"www-authenticate" not in headers
+        desk = await browser(1280, base=device_base)
+        await desk.goto(device_base + "/")
         await authenticate(desk, email, password)
         await settings(desk, "OpenCode")
         await ready(desk)
@@ -171,7 +191,7 @@ async def exercise(ui, program, secret):
         await no_storage(desk, secret, program)
         # A second device actively watches the same private branch. Revoking
         # the program must retire the pending answer for both without reload.
-        observer = await browser(390)
+        observer = await browser(390, base=device_base)
         await observer.goto(desk.url)
         await authenticate(observer, email, password)
         await expect(
@@ -205,30 +225,55 @@ async def exercise(ui, program, secret):
         await no_storage(mobile, secret, program)
         assert not failures and not routes, (failures, routes)
         print("Native answer, role separation and live disable passed", flush=True)
+        if edge is not None:
+            assert edge.upgrades >= 2
+            await asyncio.gather(desk.context.close(), observer.context.close())
+            await edge.protect(True)
+            await gated(edge)
+            print(
+                "Cross-site owner, two WSS clients and re-protection passed", flush=True
+            )
+
+
+@contextmanager
+def configure(ui):
+    keys = ui.tmp / "keys"
+    keys.mkdir(mode=0o700)
+    factory = browser_instance.build
+
+    def production(**kwargs):
+        kwargs["settings"].provider = "codex"
+        return factory(**kwargs)
+
+    with (
+        patch.dict(
+            os.environ,
+            {
+                "CURIOTREE_VAULT_KEY_FILE": str(keys / "vault.key"),
+                "HOME": str(ui.tmp),
+                "XDG_CONFIG_HOME": str(ui.tmp / "config"),
+            },
+        ),
+        patch.object(browser_instance, "build", production),
+    ):
+        yield
 
 
 async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--cutover",
+        action="store_true",
+        help="exercise the loopback TLS edge with a second site",
+    )
+    args = parser.parse_args()
     program = str(Path(os.environ["CURIOTREE_TEST_OPENCODE"]).resolve(strict=True))
+    if args.cutover:
+        async with laboratory(configure=configure) as (ui, edge):
+            await exercise(ui, program, token(), edge=edge)
+        return
     async with instance() as ui:
-        keys = ui.tmp / "keys"
-        keys.mkdir(mode=0o700)
-        factory = browser_instance.build
-
-        def production(**kwargs):
-            kwargs["settings"].provider = "codex"
-            return factory(**kwargs)
-
-        with (
-            patch.dict(
-                os.environ,
-                {
-                    "CURIOTREE_VAULT_KEY_FILE": str(keys / "vault.key"),
-                    "HOME": str(ui.tmp),
-                    "XDG_CONFIG_HOME": str(ui.tmp / "config"),
-                },
-            ),
-            patch.object(browser_instance, "build", production),
-        ):
+        with configure(ui):
             async with ui.mount():
                 await exercise(ui, program, token())
 

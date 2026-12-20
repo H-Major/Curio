@@ -275,6 +275,7 @@ describe('private transport', () => {
         mode: 'same-origin',
         cache: 'no-store',
         redirect: 'error',
+        referrerPolicy: request.method === 'get' ? 'no-referrer' : 'strict-origin',
       });
     }
   });
@@ -326,6 +327,7 @@ describe('private transport', () => {
       mode: 'same-origin',
       credentials: 'same-origin',
       redirect: 'error',
+      referrerPolicy: 'no-referrer',
     });
     expect(new Headers(options.headers).get('X-Session-Id')).toBe(actor.session.id);
     expect(new Headers(options.headers).get('X-Library-Id')).toBe('private');

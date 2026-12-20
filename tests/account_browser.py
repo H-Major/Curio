@@ -191,6 +191,15 @@ async def exercise(ui):
     await select(a, "fake")
     await expect(a.get_by_role("switch", name="为本人启用 Fake")).to_be_checked()
     await expect(a.get_by_role("switch", name="全局启用 Fake")).to_have_count(0)
+    await select(a, "模型与搜索")
+    search = a.get_by_role("switch", name="切换按需联网搜索")
+    start = await search.is_checked()
+    async with a.expect_response(
+        lambda r: r.url.endswith("/api/v1/settings") and r.request.method == "PATCH"
+    ) as saved:
+        await search.tap()
+    assert (await saved.value).status == 200
+    await expect(search).to_be_checked(checked=not start)
     await no_spill(a)
     print("MU-04 narrow screen, personal settings passed", flush=True)
     await back(a)

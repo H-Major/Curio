@@ -2,7 +2,13 @@
 
 2026-12-17 · [AC-20a 与 CX-01～08](../产品设计/Codex本机复用与按需安装PRD.md#6-验收标准) · [实施记录](../docs-for-agents/开发日志/2026-12-17-16-Codex本机复用与按需安装实施.md)
 
-## 本次环境与结论
+## 账号版配置复验
+
+2026-12-20 在 WSL2 的后端目录运行 `uv run --offline --frozen --no-sync pytest -q tests/test_setup_preflight.py tests/test_codex_programs.py tests/test_harness_versions.py`，合计 62 项通过。保留原有单用户安装测试。[新增回归](../../app/backend/tests/test_setup_preflight.py)核对三端普通与镜像脚本对同一预检入口的调用，用临时签名清单验证错误签名、撤销、失效、应用不兼容与未审核组合均遭拒绝。另以隔离 HOME 和模拟 PATH 启动真实 Python 预检，分别指定和省略实例路径，拦截对主机程序、旧数据、网络和子进程的访问。两个场景均通过真实内置签名校验且未触及哨兵。
+
+本次覆盖三端脚本静态检查、四个 Bash 脚本语法与 WSL2 下的独立预检。完整依赖下载、原生 Windows 与 macOS 脚本运行、物理双击及真实升级另验。管理员后续安装见[多用户分平台验证](多用户管理与身份认证系统验证方案.md)。
+
+## 原单用户版环境与结论
 
 CX-06、CX-07 补充回归见[进度条类型修正](../docs-for-agents/开发日志/2026-12-17-22-Codex安装进度条类型修正.md)。空任务 ID 的处理已通过应用严格类型检查，下载进度与取消操作的组件测试通过。
 

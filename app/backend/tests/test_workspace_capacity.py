@@ -12,12 +12,14 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from account_client import API, LOCAL, application, browser, call, initialize
+from leased_client import accounts
 from legacy_workspace import BLOB, legacy_id, make_legacy
 from test_identity_api import ok
 
 import catalog
 import contracts
 import drafts
+import lifecycle
 import project_export
 from attachments import MAX_FILE_BYTES, ToolEnv
 from db import Fault, Settings, uid
@@ -263,6 +265,74 @@ async def test_batch_ownership_checked_before_receipts_or_writes(server):
     assert not await a.db.read(
         lambda d: d.value("select 1 from catalog_commands where key=?", key)
     )
+
+
+@pytest.mark.parametrize("kind", ["tree", "project"])
+async def test_overquota_delete_undo(tmp_path, monkeypatch, kind):
+    async with accounts(tmp_path, members=1) as (admin, user):
+        tree, branch = await user.tree()
+        project = user.project
+        if kind == "project":
+            directory = await user.get("/projects")
+            await user.request(
+                "POST",
+                "/projects",
+                {"title": "second"},
+                status=201,
+                headers={
+                    "idempotency-key": uid(),
+                    "x-catalog-revision": str(directory["catalog_revision"]),
+                },
+            )
+            impact = await user.get(
+                f"/projects/{project}/impact?action=archive_project"
+            )
+            await user.request(
+                "POST",
+                f"/projects/{project}/archive",
+                headers={
+                    "idempotency-key": uid(),
+                    "x-impact-digest": impact["impact_digest"],
+                },
+            )
+
+        limits = user.app.state.gateway.capacity
+        if kind == "tree":
+            limits.cfg.user_storage_bytes = 1
+        else:
+            limits.cfg.disk_reserve_bytes = shutil.disk_usage(tmp_path).total
+        await user.request("POST", "/backups", status=507)
+        path = f"/trees/{tree}" if kind == "tree" else f"/projects/{project}"
+        impact = await user.get(path + "/impact?action=delete_" + kind)
+        headers = {"idempotency-key": uid(), "x-impact-digest": impact["impact_digest"]}
+        if kind == "tree":
+            headers["if-match"] = str(impact["tree_revision"])
+        deleted = await user.request("DELETE", path, status=202, headers=headers)
+        operation = deleted["operation"]
+        undo = f"/catalog-operations/{operation['id']}/undo"
+        key = {"idempotency-key": uid()}
+        await admin.request("POST", undo, headers=key, status=404)
+        await user.request(
+            "POST", undo, {"data": "x" * capacity.JSON_LIMIT}, headers=key, status=413
+        )
+        with monkeypatch.context() as clock:
+            clock.setattr(lifecycle, "now", lambda: operation["expires_at"])
+            await user.request("POST", undo, headers=key, status=410)
+        restored = await user.request("POST", undo, headers=key, content=b"")
+        assert restored["operation"]["state"] == "undone"
+        assert not restored["replayed"]
+        replay = await user.request("POST", undo, headers=key)
+        assert (
+            replay["replayed"]
+            and replay["catalog_revision"] == restored["catalog_revision"]
+        )
+        await user.request("POST", undo, headers={"idempotency-key": uid()}, status=409)
+        if kind == "tree":
+            assert (await user.get(path))["root_branch_id"] == branch
+        else:
+            archived = await user.get("/projects?state=archived")
+            assert [p["id"] for p in archived["projects"]] == [project]
+        assert not limits.reserved
 
 
 async def test_overquota_reads_export_delete_and_stop_available(server, monkeypatch):

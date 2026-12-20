@@ -309,20 +309,44 @@ it('本人设备、跨端撤销、密码校验与注销警告', async () => {
   await confirm('确认修改密码');
   await vi.waitFor(() => expect(auth.view).toBeNull());
 });
+function backup() {
+  return {
+    id: crypto.randomUUID(),
+    created_at: new Date().toISOString(),
+    schema_version: '0013',
+    tree_count: 1,
+    branch_count: 2,
+    size_bytes: 1000,
+    compatible: true,
+  };
+}
+it.each([
+  ['bundle_v2', 0, 0, '整套备份（无附件）', true],
+  ['bundle_v2', 2, 0, '整套备份（含附件）', false],
+  ['bundle_v2', 2, 1, '整套备份（附件缺失）', false],
+  ['bundle_v2', 2, 2, '整套备份（附件缺失）', true],
+  ['sqlite_v1', 0, 0, '旧版单库（无附件）', true],
+] as const)(
+  '恢复 %s 共 %i 份附件缺失 %i 份，按实际内容提示覆盖后果',
+  async (format, attachment_count, missing_count, label, clears) => {
+    await fixture();
+    useSettingsStore().backups = [{ ...backup(), format, attachment_count, missing_count }];
+    await show();
+    await click('数据备份与恢复');
+    expect(page().text()).toContain(label);
+    expect(page().text()).toContain(`${attachment_count} 份附件`);
+    await click('恢复此备份');
+    const detail = dialog().text();
+    expect(detail).toContain(`${attachment_count} 份附件`);
+    if (missing_count) expect(detail).toContain(`缺失 ${missing_count} 份`);
+    expect(detail.includes('清空现有附件')).toBe(clears);
+    await click('取消', dialog());
+  },
+);
 it('恢复本人备份需复核，取消后不发送覆盖请求', async () => {
   const { auth } = await fixture();
   const settings = useSettingsStore();
-  settings.backups = [
-    {
-      id: crypto.randomUUID(),
-      created_at: new Date().toISOString(),
-      schema_version: '0013',
-      tree_count: 1,
-      branch_count: 2,
-      size_bytes: 1000,
-      compatible: true,
-    },
-  ];
+  settings.backups = [backup()];
   const restore = vi.spyOn(settings, 'restoreBackup').mockResolvedValue(undefined);
   if (auth.view?.state === 'authenticated')
     auth.view.session.reauth_until = new Date(0).toISOString();
@@ -337,6 +361,7 @@ it('恢复本人备份需复核，取消后不发送覆盖请求', async () => {
   await dialog().get('form').trigger('submit');
   await vi.waitFor(() => expect(dialog().attributes('aria-label')).toBe('恢复我的备份'));
   expect(dialog().text()).toContain('登录、凭据和系统策略不会改变');
+  expect(dialog().text()).toContain('附件数量未知');
   await click('确认覆盖恢复', dialog());
   expect(restore).toHaveBeenCalledWith(settings.backups[0].id);
 });

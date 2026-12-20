@@ -27,6 +27,8 @@ _FIRST = b"CurioTree:s0001:"
 _CURRENT = b"CurioTree:s0002:"
 _LEN = len(_CURRENT) + 32
 _COMMITTED = b"!"
+RECOVERY_HOLD = ".curio-recovery-pending"
+SOURCE_HOLD = ".curio-source-frozen"
 
 
 class StorageError(RuntimeError):
@@ -179,6 +181,15 @@ class SystemStore:
         self.legacy = False
 
     def open(self):
+        return self._open(sealed=False, pending=False)
+
+    @contextmanager
+    def snapshot(self, *, pending=False):
+        """Offline inspection must not initialize, repair or migrate a source."""
+        with closing(self._open(sealed=True, pending=pending)) as store:
+            yield store
+
+    def _open(self, *, sealed: bool, pending: bool):
         if self._lock is not None:
             raise StorageError("身份目录已经打开。")
         try:
@@ -187,14 +198,36 @@ class SystemStore:
                 is_link(p) for p in (self.root, *self.root.parents)
             ):
                 raise StorageError(_PERMISSIONS)
-            self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.path.lexists(self.root / RECOVERY_HOLD) != pending:
+                raise StorageError(_RECOVERY)
+            if sealed:
+                if not _file(self.root / ".identity.lock") or os.path.lexists(
+                    self.staging
+                ):
+                    raise StorageError(_RECOVERY)
+            else:
+                self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
             require_owned(self.root)
             if os.name != "nt" and self.root.stat().st_mode & 0o777 != 0o700:
                 raise StorageError(
                     "数据根目录权限须为 0700。请停服并核对服务账号、目录和离线副本后收紧权限。"
                 )
             self._lock = _acquire(self.root / ".identity.lock")
+            # A pending restore may have been renamed into place between
+            # preflight and acquiring this particular directory's lock.
+            if os.path.lexists(self.root / RECOVERY_HOLD) != pending:
+                raise StorageError(_RECOVERY)
+            if not sealed and os.path.lexists(self.root / SOURCE_HOLD):
+                raise StorageError(
+                    "实例已登记停服状态，请先按离线恢复流程核对最新记录和复服选择。"
+                )
             marker = os.read(self._lock, 256)
+            if sealed:
+                if not marker:
+                    raise StorageError(_RECOVERY)
+                self._connect(marker, sealed=True)
+                self.seal = marker
+                return self
             if not marker:
                 self._initialize()
             if os.path.lexists(self.staging):
@@ -321,7 +354,7 @@ class SystemStore:
         _sync_directory(self.root)
         return expected
 
-    def _connect(self, marker: bytes):
+    def _connect(self, marker: bytes, *, sealed=False):
         if (
             not _file(self.path)
             or not _file(self.secret_path)
@@ -341,15 +374,22 @@ class SystemStore:
         self.db.execute("PRAGMA trusted_schema=OFF")
         self.db.execute("PRAGMA recursive_triggers=ON")
         self.db.execute("PRAGMA secure_delete=ON")
-        setup(self.db)
+        if sealed:
+            self.db.execute("PRAGMA foreign_keys=ON")
+            if self.db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+                raise StorageError(_RECOVERY)
+        else:
+            setup(self.db)
         expected, self.legacy = _check_schema(self.db, self.secret)
+        if sealed and not expected.startswith(_CURRENT):
+            raise StorageError(_RECOVERY)
         if marker.startswith(_FIRST):
-            return self._upgrade(marker, expected)
+            return self._upgrade(marker, expected, sealed=sealed)
         if not hmac.compare_digest(expected, marker[: len(expected)]):
             raise StorageError(_RECOVERY)
-        self._check_claim(marker[len(expected) :])
+        self._check_claim(marker[len(expected) :], sealed=sealed)
 
-    def _upgrade(self, marker: bytes, expected: bytes):
+    def _upgrade(self, marker: bytes, expected: bytes, *, sealed=False):
         """Link an existing s0001 site to s0002 without replacing the locked inode.
 
         Append the new schema seal *before* committing the SQLite transaction.
@@ -398,6 +438,8 @@ class SystemStore:
         if not hmac.compare_digest(linked(expected), tail[:_LEN]):
             raise StorageError(_RECOVERY)
         if len(tail) == _LEN:
+            if sealed:
+                raise StorageError(_RECOVERY)
             _append_marker(self._lock, _COMMITTED)
             tail += _COMMITTED
         if tail[_LEN : _LEN + 1] != _COMMITTED:
@@ -405,10 +447,12 @@ class SystemStore:
         claim = tail[_LEN + 1 :]
         if old_claim and claim:
             raise StorageError(_RECOVERY)
-        self._check_claim(old_claim or claim)
+        self._check_claim(old_claim or claim, sealed=sealed)
 
-    def _check_claim(self, claimed: bytes = b""):
+    def _check_claim(self, claimed: bytes = b"", *, sealed=False):
         assert self._lock is not None
+        if sealed and not claimed:
+            raise StorageError(_RECOVERY)
         result = self.db.execute("SELECT id FROM users WHERE role='admin'").fetchone()
         if not result:
             if (

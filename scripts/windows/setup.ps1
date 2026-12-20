@@ -151,16 +151,16 @@ try {
     Invoke-CurioTool $pnpm (@('--dir', $frontend, 'install', '--frozen-lockfile') + $pnpmFlags)
     Invoke-CurioTool "$tools\node\node.exe" @("$frontend\node_modules\vite\bin\vite.js", '--version')
 
-    Write-Host '[4/4] Preparing the Codex adapter only (no CLI installation)'
+    Write-Host '[4/4] Checking the bundled Codex and ACP catalog offline. No program discovery or installation.'
     Push-Location -LiteralPath $backend
     try {
         Invoke-CurioTool "$tools\uv\uv.exe" @('run', '--no-sync', 'python', 'src\prepare_codex.py')
     } catch {
-        Write-Warning 'Adapter unavailable. You can still start CurioTree and retry in Codex connection settings.'
+        Write-Warning 'Catalog check failed. You can still start CurioTree. Check your clock and release, then review the catalog in administrator settings.'
     } finally {
         Pop-Location
     }
-    Write-Host 'Ready. Run .\scripts\windows\dev.ps1 or double-click scripts\windows\open-curiotree.vbs.'
+    Write-Host 'Environment ready. Follow app/backend/README.md to set a dedicated data directory and trusted localhost TLS. First run .\scripts\windows\dev.ps1 -Provider fake in an interactive terminal to claim the administrator account.'
 } finally {
     Pop-Location
     $env:Path = $oldPath

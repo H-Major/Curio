@@ -145,6 +145,8 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
 it('只有管理员加载全局管理，普通用户只能管理本人连接', async () => {
   const { owner, auth, openPanel, send } = await setup('opencode');
   await openPanel();
+  expect(panel().text()).toContain('请添加本人的连接');
+  expect(panel().text()).not.toContain('检查个人连接');
   expect(panel().text()).not.toMatch(/全局管理|复用主机|宿主机|全局启用/);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/opencode',
@@ -182,7 +184,12 @@ it.each([
   ['antigravity', 'Antigravity', true, 'models'],
   ['dsh', 'DeepSeek Harness', false, 'connection'],
 ] as const)('管理员进入 %s 时按快捷入口定位个人设置', async (harness, name, models, target) => {
-  const { settings, setCaps, send } = await setup(harness, true);
+  const { settings, setCaps, send, auth, api } = await setup(harness, true);
+  if (harness === 'codex') {
+    const { revision } = await auth.client.personalPage(harness);
+    await api.create(revision, '已有连接', { kind: 'api_key', key: crypto.randomUUID() });
+    send.mockClear();
+  }
   if (models) setCaps([sample('own')]);
   settings.capabilities!.harnesses = [{ ...settings.capabilities! }];
   const connectionTarget = { harness };
@@ -200,6 +207,11 @@ it.each([
   const group = body().get('[aria-controls="harness-settings-tabs"]');
   expect(group.attributes('aria-expanded')).toBe('true');
   expect(document.activeElement).toBe(panel().get('#harness-' + target).element);
+  if (harness === 'codex') {
+    await click('前往我的连接');
+    expect(document.activeElement).toBe(panel().get('#harness-connection').element);
+    expect(panel().text()).toContain('请先检查个人连接');
+  }
   expect(send.mock.calls.every(([, init]) => (init.method ?? 'GET') === 'GET')).toBe(true);
 });
 
@@ -292,6 +304,7 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当
   item.endpoint_id = null;
   vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
   await openPanel();
+  expect(panel().text()).not.toContain('检查个人连接');
   await click('替换连接');
   expect(select().element.value).toBe('custom');
   expect(panel().get('details').text()).toContain('2 个模型');
@@ -397,6 +410,36 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
   },
 );
 
+it.each(['local', 'public'] as const)(
+  '迁入 Codex 连接无有效模型目录，%s 入口仅在允许检查时引导本人确认',
+  async (entry) => {
+    const { api, auth, openPanel, send } = await setup('codex', true, entry);
+    const { revision } = await auth.client.personalPage('codex');
+    const page = await api.create(revision, '旧连接', {
+      kind: 'api_key',
+      key: crypto.randomUUID(),
+    });
+    page.connections[0].remote_allowed = false;
+    vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
+    send.mockClear();
+    await openPanel();
+    const writes = () => send.mock.calls.filter(([, init]) => init.method === 'POST');
+    expect(writes()).toHaveLength(0);
+    expect(panel().text()).not.toMatch(/请添加|重新授权/);
+    if (entry === 'public') {
+      expect(panel().text()).toContain('仅限本人在本机使用');
+      expect(panel().text()).toContain('允许本人远程使用');
+      expect(panel().text()).not.toContain('检查个人连接');
+      return;
+    }
+    expect(panel().text()).toContain('请先检查个人连接');
+    await click('检查个人连接');
+    expect(writes()).toHaveLength(0);
+    await confirm('检查个人连接');
+    expect(writes().map(([path]) => path)).toEqual(['/api/v1/connection/check']);
+  },
+);
+
 it('全局停用撤下编辑与执行入口，保留本人断开功能', async () => {
   const { api, owner, policy, openPanel, setCaps } = await setup('antigravity');
   await api.create(1, '仅本人', { kind: 'gemini_key', key: crypto.randomUUID() });
@@ -432,6 +475,7 @@ it.each([true, false])(
     vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
     await openPanel();
     expect(panel().text()).toContain('本人在运行 CurioTree 的本机重新登录 DeepSeek 订阅');
+    expect(panel().text()).not.toContain('检查个人连接');
     expect(panel().text()).not.toContain('允许本人远程使用');
     await click(local ? '重新授权' : '替换连接');
     expect(panel().text().includes('登录 DeepSeek 账号')).toBe(local);
@@ -456,7 +500,7 @@ it.each(['local', 'public'] as const)('旧连接按 %s 入口决定能否直接�
   }
   await click('启用连接');
   await confirm('启用连接');
-  expect(panel().text()).toContain('检查个人连接');
+  expect(panel().text()).toContain('请先检查个人连接');
   expect(panel().text()).toContain('停用连接');
 });
 

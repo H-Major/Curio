@@ -241,6 +241,36 @@ const customAccentHexInput = ref(settingsStore.localPrefs.customAccentColor);
 const choosingRestore = ref(false);
 const restoreCandidate = ref<BackupRecord | null>(null);
 
+// 旧单库迁入个人工作区后也会成为 bundle_v2，格式本身不能说明是否含附件。
+function backupLabel(item: BackupRecord) {
+  if (item.format === 'sqlite_v1') return '旧版单库（无附件）';
+  if ((item.missing_count ?? 0) > 0) return '整套备份（附件缺失）';
+  if (item.attachment_count == null) return '整套备份';
+  return item.attachment_count > 0 ? '整套备份（含附件）' : '整套备份（无附件）';
+}
+
+const restoreDetail = computed(() => {
+  const item = restoreCandidate.value;
+  if (!item) return '';
+  const single = item.format === 'sqlite_v1';
+  const count = single ? 0 : item.attachment_count;
+  const missing = item.missing_count ?? 0;
+  const attachments = count == null ? '附件数量未知' : `${count} 份附件`;
+  const warning = count != null && count <= missing ? '恢复后将清空现有附件。' : '';
+  const summary = [
+    `${item.tree_count} 棵树`,
+    `${item.branch_count} 个分支`,
+    attachments + (missing > 0 ? `（缺失 ${missing} 份）` : ''),
+    formatBytes(item.size_bytes),
+  ].join(' · ');
+  return (
+    (single ? '该备份为旧版无附件单库格式。' : '') +
+    warning +
+    `备份于 ${formatDateTime(item.created_at)}，${summary}。` +
+    '恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载对话树与草稿。'
+  );
+});
+
 const themeOptions: Array<{ value: ThemeMode; label: string }> = [
   { value: 'dark', label: '深色' },
   { value: 'light', label: '浅色' },
@@ -1060,7 +1090,7 @@ async function handleConfirmRestore() {
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ viewer ? '我的工作区备份' : '应用内完整备份与恢复' }}</h3>
               <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
                 <span v-if="viewer">仅备份本人的工作区，存放在服务电脑上。登录、凭据与系统策略不受影响。</span>
-                备份包含全部项目（含归档）、对话树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
+                新备份包含全部项目（含归档）、对话树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
               </p>
             </div>
             <Button
@@ -1102,7 +1132,7 @@ async function handleConfirmRestore() {
                     {{ item.compatible ? `兼容 v${item.schema_version}` : '版本不兼容' }}
                   </Badge>
                   <Badge v-if="item.format" variant="default">
-                    {{ item.format === 'sqlite_v1' ? '旧版单库（无附件）' : '整套备份（含附件）' }}
+                    {{ backupLabel(item) }}
                   </Badge>
                 </div>
                 <p class="text-[11px] text-[var(--text-secondary)]">
@@ -1139,11 +1169,7 @@ async function handleConfirmRestore() {
         :focus-cancel="!!viewer"
         :title="viewer ? '恢复我的备份' : '确认恢复应用数据备份'"
         :description="viewer ? '用所选备份覆盖我的工作区和附件，尚未备份的修改将丢失。登录、凭据和系统策略不会改变。' : '恢复后将用所选备份完整替换当前的数据库与全部附件副本（含对话树、分支、问答历史、草稿及原件），当前尚未备份的变更会被覆盖。取消不会修改任何数据。'"
-        :detail="
-          restoreCandidate
-            ? `备份时间：${formatDateTime(restoreCandidate.created_at)}（${restoreCandidate.tree_count} 棵树 / ${restoreCandidate.branch_count} 个分支 / 整套大小 ${formatBytes(restoreCandidate.size_bytes)} / ${restoreCandidate.attachment_count ?? 0} 份附件${(restoreCandidate.missing_count ?? 0) > 0 ? `，其中缺失 ${restoreCandidate.missing_count} 份` : ''}）。${restoreCandidate.format === 'sqlite_v1' ? '该备份为旧版无附件单库格式，恢复后附件集将为空。' : ''}恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载对话树与草稿。`
-            : ''
-        "
+        :detail="restoreDetail"
         confirm-label="确认覆盖恢复"
         :danger="true"
         :loading="settingsStore.isRestoringBackup"

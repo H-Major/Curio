@@ -310,22 +310,24 @@ class OwnedBackups:
             raise
         return dict(info, id=final.name)
 
-    def _registry(self) -> dict:
-        path = self.b.folder / ".legacy.json"
+    @staticmethod
+    def _registry(folder: Path, owner: str) -> dict:
+        path = folder / ".legacy.json"
         if not os.path.lexists(path):
             return {}
         registry = _json(path)
-        require(registry["owner_id"] == self.owner, "NOT_FOUND", 404)
+        require(registry["owner_id"] == owner, "NOT_FOUND", 404)
         _check(isinstance(registry["sources"], dict))
         return registry["sources"]
 
-    def _inspect(self, bundle: Path, records: dict, *, verify=False):
+    @staticmethod
+    def _inspect(bundle: Path, owner: str, records: dict, *, verify=False):
         _check(canonical_id(bundle.name))
         _directory(bundle)
         manifest_path = bundle / "manifest.json"
         manifest = _json(manifest_path)
-        require(manifest.get("owner_id") == self.owner, "NOT_FOUND", 404)
-        info = _inspect_bundle(bundle, verify=verify, owner_id=self.owner)
+        require(manifest.get("owner_id") == owner, "NOT_FOUND", 404)
+        info = _inspect_bundle(bundle, verify=verify, owner_id=owner)
         _verify_ids(manifest)
         if "legacy" in manifest or bundle.name in records:
             _check(
@@ -337,25 +339,45 @@ class OwnedBackups:
             )
         return info, manifest
 
+    @classmethod
+    def verify_all(cls, home: Path, owner: str):
+        """Fail the entire offline drill on a missing or invalid bundle."""
+        _check(canonical_id(owner) and home.name == owner)
+        folder = home / "backups"
+        _directory(folder, optional=True)
+        if not folder.exists():
+            return
+        records = cls._registry(folder, owner)
+        found = set()
+        for bundle in folder.iterdir():
+            if bundle.name == ".legacy.json":
+                continue
+            cls._inspect(bundle, owner, records, verify=True)
+            verify_owner(bundle / "learning.sqlite3", owner)
+            found.add(bundle.name)
+        _check(records.keys() <= found)
+
     def list(self):
         self.check_live()
         result = []
         with _validate():
             try:
-                records = self._registry()
+                records = self._registry(self.b.folder, self.owner)
             except Fault:
                 return []
         for item in self.b.folder.iterdir():
             if canonical_id(item.name):
                 with suppress(Fault), _validate():
-                    info, _ = self._inspect(item, records)
+                    info, _ = self._inspect(item, self.owner, records)
                     result.append(info)
         return sorted(result, key=lambda row: row["created_at"], reverse=True)
 
     def _stage(self, backup_id, recover):
         bundle = self.b.folder / backup_id
         require(bundle.exists() and not is_link(bundle), "NOT_FOUND", 404)
-        info, manifest = self._inspect(bundle, self._registry(), verify=True)
+        info, manifest = self._inspect(
+            bundle, self.owner, self._registry(self.b.folder, self.owner), verify=True
+        )
         new_db = self.stage / "new.sqlite3"
         objects = self.stage / "objects"
         # Recheck the actual staged bytes. Never assign ownership to a

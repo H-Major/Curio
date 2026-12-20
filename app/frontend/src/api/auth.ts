@@ -79,6 +79,12 @@ interface Options {
   bootstrap?: boolean;
 }
 
+// Fetch can serialize Origin as null on same-origin writes under no-referrer
+// (notably WebKit). Keep the exact origin, never the page path or query.
+export function apiReferrerPolicy(method: string): ReferrerPolicy {
+  return method === 'GET' || method === 'HEAD' ? 'no-referrer' : 'strict-origin';
+}
+
 function requestTimeout(path: string, method: string) {
   if (/^\/connection\/(antigravity|dsh)\/models\/verify$/.test(path)) return 190_000;
   // The server budgets file verification and local bootstrap separately.
@@ -313,7 +319,7 @@ export class IdentityClient {
         mode: 'same-origin',
         credentials: 'same-origin',
         redirect: 'error',
-        referrerPolicy: 'no-referrer',
+        referrerPolicy: apiReferrerPolicy(method),
         signal: abort.signal,
         body: body === undefined ? undefined : JSON.stringify(body),
       });

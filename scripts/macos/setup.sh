@@ -172,8 +172,8 @@ else
 fi
 echo "  -> Vite 就绪: $(app/frontend/node_modules/.bin/vite --version)"
 
-echo '[4/4] 准备 Codex 连接组件（不安装 Codex 或 OpenCode CLI）'
+echo '[4/4] 离线校验内置 Codex 和 ACP 签名资料，不检测或安装问答程序'
 if ! (cd app/backend && uv run --no-sync python src/prepare_codex.py); then
-    echo '  -> 暂时无法准备连接组件，仍可正常启动。稍后可在 Codex 连接页重试。' >&2
+    echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
-echo '配置完成。运行 ./scripts/macos/dev.sh 启动服务，或双击 scripts/macos/open-curiotree.command 直接打开 Web App。'
+echo '环境配置完成。请按 app/backend/README.md 设置专用数据目录和受信任的 localhost HTTPS 证书，首次在交互终端运行 ./scripts/macos/dev.sh --provider fake 认领管理员账号。'

@@ -159,6 +159,7 @@ describe('identity request contract', () => {
         credentials: 'same-origin',
         mode: 'same-origin',
         redirect: 'error',
+        referrerPolicy: init.method === 'GET' ? 'no-referrer' : 'strict-origin',
       });
       expect(path).not.toContain(actor.csrf_token);
       const headers = new Headers(init.headers);

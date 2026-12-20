@@ -414,6 +414,32 @@ class Target:
         )
 
 
+class RunCheckpoint:
+    """Share only a durable sequence number with per-device senders."""
+
+    def __init__(self):
+        self.seq = -1
+        self.closed = False
+        self.changed = asyncio.Event()
+
+    def confirm(self, seq: int):
+        if not self.closed and seq > self.seq:
+            self.seq = seq
+            self.changed.set()
+
+    def close(self):
+        self.closed = True
+        self.changed.set()
+
+    async def saved(self, seq: int) -> bool:
+        # One event loop. A sender going away must not cancel the wait
+        # for another device or trigger a write of its own.
+        while self.seq < seq and not self.closed:
+            self.changed.clear()
+            await self.changed.wait()
+        return self.seq >= seq
+
+
 class Ticket:
     """An accepted job has no device cookie, session ID or request credentials."""
 
@@ -425,7 +451,7 @@ class Ticket:
         self.targets = targets
         self.snapshot: str | None = None
         self.run = None
-        self.flushed_seq: int | None = None
+        self.checkpoint = RunCheckpoint()
         self.handle = None
         self.title: Ticket | None = None
         self.output = (
@@ -456,6 +482,7 @@ class Ticket:
         if self.closed:
             return
         self.closed = True
+        self.checkpoint.close()
         if self.output:
             self.output.close()
         self.authority.active.pop(id(self), None)
@@ -565,6 +592,7 @@ class Ticket:
         if self.revoked or self.closed:
             return
         self.revoked = True
+        self.checkpoint.close()
         if self.handle and not self.handle.done():
             self.handle.cancel()
         if not self.handle:

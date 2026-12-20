@@ -137,6 +137,10 @@ async function submit() {
         {{ titles[page] }}
       </h1>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
+      <p v-if="recover" class="auth-note mt-2">
+        管理员请先在服务电脑上停止 CurioTree 服务，再按后端 README
+        中的「离线重置唯一管理员密码」运行维护命令。
+      </p>
       <p v-if="disabled" class="mt-4 text-sm" role="status">普通用户访问已关闭。请联系管理员。</p>
       <template v-else>
         <p v-if="setup" class="auth-note mt-2">
@@ -147,7 +151,7 @@ async function submit() {
           邮箱用作登录名。无需验证，不会发送验证邮件。
         </p>
         <p v-else-if="recover" class="auth-note mt-2">
-          请向管理员索取本人专用的恢复码，15 分钟内有效。管理员账号须在服务电脑执行离线恢复。
+          普通用户请向管理员索取本人专用的恢复码，15 分钟内有效。
         </p>
         <p v-else class="sr-only">请登录后继续。</p>
 

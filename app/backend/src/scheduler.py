@@ -113,6 +113,15 @@ class Scheduler:
     def snapshot(self, row, d=None):
         i = row["id"]
         r = self.runs.get(i, row)
+        # An HTTP read must not expose text still awaiting its first
+        # checkpoint. Preserve the matching sequence for delta replay.
+        if d is not None and self.owner_id and r["partial_text"] != row["partial_text"]:
+            r = dict(
+                r,
+                partial_text=row["partial_text"],
+                seq=row["seq"],
+                updated_at=row["updated_at"],
+            )
         qfiles = r.get("question_files")
         if qfiles is None:
             qv = r["question_version_id"]
@@ -193,6 +202,7 @@ class Scheduler:
         if (
             not text
             or r["status"] != "running"
+            or r.get("finishing")
             or self.runs.get(r["id"]) is not r
             or not self.live(r["id"])
         ):
@@ -204,7 +214,8 @@ class Scheduler:
     def replace_text(self, r, text):
         if (
             r["status"] != "running"
-            or r["id"] not in self.runs
+            or r.get("finishing")
+            or self.runs.get(r["id"]) is not r
             or not self.live(r["id"])
             or r["partial_text"] == text
         ):
@@ -693,7 +704,7 @@ class Scheduler:
         if not ticket.valid():
             return
         row = self.runs.get(ticket.run)
-        if not row or row["status"] != "running" or row["seq"] == ticket.flushed_seq:
+        if not row or row["status"] != "running" or row["seq"] == ticket.checkpoint.seq:
             return
         token = task_check.set(ticket.check)
         try:
@@ -701,7 +712,7 @@ class Scheduler:
             # Another delta can arrive during commit. Only acknowledge the
             # sequence captured inside the successful transaction.
             if saved is not None:
-                ticket.flushed_seq = saved
+                ticket.checkpoint.confirm(saved)
         except Fault:
             ticket.revoke()
         except STORAGE_FAILURE:
@@ -1046,6 +1057,8 @@ class Scheduler:
             )
             self.tick(final)
             await self.db.transact(cmd.finish, final)
+            if ticket := self.tickets.get(i):
+                ticket.checkpoint.confirm(final["seq"])
             self.jobs.pop(i, None)
             self.runs.pop(i, None)
             self.status(final)
@@ -1105,6 +1118,8 @@ class Scheduler:
                         updated_at=r["updated_at"],
                     )
                 )
+                if ticket := self.tickets.get(i):
+                    ticket.checkpoint.confirm(r["seq"])
                 if i in self.pending:
                     _, future = self.pending.pop(i)
                     if not future.done():

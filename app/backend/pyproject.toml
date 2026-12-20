@@ -32,7 +32,11 @@ dependencies = [
 ]
 
 [dependency-groups]
+recovery = [
+  "pyrage==1.4.0",
+]
 dev = [
+  { include-group = "recovery" },
   "httpx2>=2.18.1",
   "pyright",
   "pytest",

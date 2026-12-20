@@ -19,6 +19,7 @@ const props = defineProps<{
   page: PersonalPage;
   endpoints: Endpoint[];
   permitted: boolean;
+  mayCheck: boolean;
 }>();
 const auth = useAuthStore();
 const subscription = ref<InstanceType<typeof SubscriptionLogin>>();
@@ -31,11 +32,6 @@ const unavailable = computed(
   () => !!props.actions.pending || props.actions.busy || active.value || auth.masked,
 );
 const mayAdd = computed(() => props.permitted && choices(harness, props.page).length > 0);
-const mayCheck = computed(
-  () =>
-    props.permitted &&
-    props.page.connections.some((c) => c.enabled && canExecute(c, auth.view?.entry)),
-);
 type Editor = { mode: 'auth' | 'rename' | 'models'; item?: PersonalConnection };
 const editor = shallowRef<Editor>();
 const labels: Record<string, string> = {

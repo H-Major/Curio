@@ -12,6 +12,8 @@ import CodexModelSettings from '@/components/modals/CodexModelSettings.vue';
 import HarnessDefaults from '@/components/modals/HarnessDefaults.vue';
 import PersonalConnections from './connections/PersonalConnections.vue';
 import PersonalModels from './connections/PersonalModels.vue';
+import { canExecute } from './connections/choices';
+import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
@@ -25,6 +27,7 @@ const id = props.harnessId; // The parent keys this panel by id.
 const label = harnessLabel(id);
 const client = isAdapter(id) ? auth.client.connections(id) : null;
 const section = inject(harnessSectionKey, null);
+const canNavigate = section !== null;
 function connect() {
   if (section) section.value = id === 'opencode' ? 'providers' : 'connection';
 }
@@ -64,6 +67,17 @@ const permitted = computed(
     page.value.global_enabled &&
     page.value.reason === null,
 );
+const mayCheck = computed(
+  () =>
+    !!client &&
+    !!permitted.value &&
+    !!page.value?.connections.some((c) => c.enabled && canExecute(c, auth.view?.entry)),
+);
+// A migrated connection or a new program fingerprint can leave the catalog empty.
+const needsCheck = computed(
+  () =>
+    mayCheck.value && !capability.value?.available && capability.value?.reason === 'LOGIN_REQUIRED',
+);
 // A WS invalidation can change the sample reader, credentials or endpoints
 // without changing model IDs. Don't fetch capabilities again on this path.
 watch(capability, () => {
@@ -73,7 +87,15 @@ const status = computed(() => {
   if (!enabled.value) return '管理员已全局停用。历史记录和个人配置仍保留。';
   if (!page.value?.enabled) return '已为本人停用。';
   if (capability.value?.available) return '可用';
-  if (capability.value?.reason === 'LOGIN_REQUIRED') return '请添加或重新授权本人的连接。';
+  if (needsCheck.value) return '请先检查个人连接，刷新模型目录。';
+  if (capability.value?.reason === 'LOGIN_REQUIRED' && client && permitted.value) {
+    const { connections } = page.value;
+    if (!connections.length) return '请添加本人的连接。';
+    if (connections.every((c) => c.needs_reauth)) return '请重新授权本人的连接。';
+    if (id !== 'codex' && connections.some((c) => !c.enabled && canExecute(c, auth.view?.entry)))
+      return '请启用本人的连接。';
+    return '请查看个人连接的状态与使用范围。';
+  }
   if (capability.value?.reason === 'VAULT_UNAVAILABLE')
     return '无法读取个人凭据，请联系管理员检查密钥。';
   return '程序或连接暂不可用，请联系管理员。';
@@ -149,6 +171,7 @@ function personalChange(value: boolean) {
           :client="client"
           :endpoints="endpoints"
           :permitted="!!permitted"
+          :may-check="mayCheck"
         />
         <template v-else-if="!client">
           <h4 class="font-semibold">我的连接</h4>
@@ -164,6 +187,7 @@ function personalChange(value: boolean) {
           :client="client"
           :endpoints="endpoints"
           :permitted="!!permitted"
+          :may-check="mayCheck"
         />
       </HarnessSection>
       <CodexModelSettings
@@ -173,6 +197,9 @@ function personalChange(value: boolean) {
       <HarnessSection v-else name="models">
         <p v-if="!capability?.available || (client && !permitted)" class="meta">
           当前没有可用模型。已有设置与历史记录保留，不会自动换用其他连接。
+          <Button v-if="needsCheck && canNavigate" size="sm" variant="ghost" @click="connect">
+            前往我的连接
+          </Button>
         </p>
         <PersonalModels
           v-else-if="client && id !== 'codex'"
