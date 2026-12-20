@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
 from alembic import command
@@ -16,6 +16,9 @@ from pydantic import Field, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, event
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+if TYPE_CHECKING:
+    from identity.common import Principal
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE = "('queued','running','cancelling')"
@@ -28,6 +31,14 @@ class Settings(BaseSettings):
     owner_id: str | None = Field(default=None, exclude=True)
     upgrade_legacy: bool = False
     workspace_capacity: PositiveInt = 16
+    queue_user_waiting: PositiveInt = 8
+    queue_total_waiting: PositiveInt = 64
+    upload_per_user: PositiveInt = 2
+    upload_total: PositiveInt = 8
+    archive_per_user: PositiveInt = 1
+    archive_total: PositiveInt = 2
+    ocr_per_user: PositiveInt = 1
+    ocr_total: PositiveInt = 2
     disk_reserve_bytes: PositiveInt = 2 * 1024**3
     user_storage_bytes: PositiveInt = 10 * 1024**3
     provider: Literal["fake", "codex"] = "fake"
@@ -117,6 +128,14 @@ def migrate(path: Path, owner_id: str | None = None, *, staged: bool = False):
 
 # Per HTTP request. Background jobs get a fresh context and check their own run IDs.
 access_check: ContextVar[Callable | None] = ContextVar("access_check", default=None)
+resource_check: ContextVar[Callable | None] = ContextVar("resource_check", default=None)
+reading: ContextVar[bool] = ContextVar("reading", default=False)
+current_principal: ContextVar["Principal | None"] = ContextVar(
+    "current_principal", default=None
+)
+task_check: ContextVar[Callable[[], None] | None] = ContextVar(
+    "task_check", default=None
+)
 remote_request: ContextVar[bool] = ContextVar("remote_request", default=False)
 
 
@@ -129,7 +148,28 @@ def execution_context():
     return ctx
 
 
+async def finish_io[T](task: asyncio.Task[T]) -> T:
+    """Keep leases until uncancellable I/O and the associated cleanup have ended."""
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+    result = task.result()
+    if cancelled:
+        raise asyncio.CancelledError
+    return result
+
+
+async def file_io[T](fn: Callable[..., T], *args) -> T:
+    """Wait for a filesystem worker before closing its file or lease."""
+    return await finish_io(asyncio.create_task(asyncio.to_thread(fn, *args)))
+
+
 class Query:
+    owner_id: str | None = None
+
     def __init__(self, session):
         self.conn = session.connection()
         self.events = []
@@ -245,7 +285,10 @@ class Database:
 
             def run(s):
                 db = Query(s)
+                db.owner_id = self.owner_id
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                if check := task_check.get():
+                    check()
                 if self.owner_id is not None:
                     require(
                         db.value("select owner_id from catalog_state where id=1")
@@ -255,7 +298,16 @@ class Database:
                     )
                 if guard_request := access_check.get():
                     guard_request(db)
-                return fn(db, *args), db.events
+                if guard_resource := resource_check.get():
+                    guard_resource(db)
+                result = fn(db, *args)
+                if write and guard_request and self.owner_id is not None:
+                    # Time can expire inside a transaction even though no other
+                    # policy writer can enter it. The target may now be deleted.
+                    guard_request(db)
+                if check:
+                    check()
+                return result, db.events
 
             result, events = await session.run_sync(run)
         if self.publish:
@@ -268,5 +320,9 @@ class Database:
             return await self.transact(fn, *args)
 
     async def read(self, fn, *args):
-        async with self.lock:
-            return await self.transact(fn, *args, write=False)
+        token = reading.set(True)
+        try:
+            async with self.lock:
+                return await self.transact(fn, *args, write=False)
+        finally:
+            reading.reset(token)

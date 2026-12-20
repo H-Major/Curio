@@ -1,0 +1,445 @@
+"""Authenticated, per-device WebSocket delivery on the single ASGI event loop."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import sqlite3
+from contextlib import suppress
+from dataclasses import dataclass
+from typing import Any
+
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+import contracts as c
+from db import Fault, require, uid
+from identity.common import Principal, Revocation
+from identity.core import Identity, authenticated
+from identity.security import RateLimit
+
+from .registry import Workspace
+from .tasks import Target, current_ticket
+
+HANDSHAKE_SECONDS = 5
+EXPIRY_CHECK = 30
+MAX_CONNECTIONS = 8
+MAX_BRANCHES = 64
+FRAME_BYTES = 16 * 1024
+QUEUE_ITEMS = 512
+QUEUE_BYTES = 4 * 1024**2
+_POLICY = {"access", "disable", "delete", "domain", "network"}
+_CAPABILITIES = {"harness", "sandbox", "endpoint", "connection"}
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError
+        result[key] = value
+    return result
+
+
+def _visible(d, library, branches):
+    require(
+        d.value("select library_id from catalog_state") == library, "LIBRARY_CHANGED"
+    )
+    return {
+        bid
+        for bid in branches
+        if d.value(
+            """SELECT 1 FROM branches b JOIN trees t ON b.tree_id=t.id
+            JOIN projects p ON t.project_id=p.id
+            WHERE b.id=? AND p.state='active' AND t.state='active'""",
+            bid,
+        )
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class _Packet:
+    text: str
+    size: int
+    branch: str | None
+    generation: int
+    acknowledgement: dict[str, int] | None
+    targets: tuple[Target, ...]
+
+
+class _Device:
+    def __init__(
+        self, auth: Identity, ws: WebSocket, who: Principal, runtime: _Runtime
+    ):
+        self.auth = auth
+        self.ws = ws
+        self.who = who
+        self.runtime = runtime
+        self.library = runtime.workspace.library_id
+        self.done = asyncio.get_running_loop().create_future()
+        self.ready = False
+        self.queue: asyncio.Queue[_Packet | None] = asyncio.Queue(QUEUE_ITEMS)
+        self.used = 0
+        self.ids: set[str] = set()
+        self.generation: dict[str, int] = {}
+        self.serial = 0
+        self.connection_id = uid()
+
+    def discard(self, change: Revocation | None = None):
+        # A program change must not discard another program's stream, an
+        # acknowledgement or a catalog invalidation. Fail closed on unknown
+        # branch-event provenance. Never keep the task or its cookie alive.
+        for _ in range(self.queue.qsize()):
+            packet = self.queue.get_nowait()
+            if not packet:
+                continue
+            if change and (
+                not packet.branch
+                or (
+                    packet.targets
+                    and not any(t.matches(change) for t in packet.targets)
+                )
+            ):
+                self.queue.put_nowait(packet)
+            else:
+                self.used -= packet.size
+
+    def stop(self, code: int):
+        if self.done.done():
+            return
+        self.done.set_result(code)
+        self.discard()
+        if self.ready:
+            self.ready = False
+            jobs = self.runtime.jobs
+            jobs.listeners.pop(self.queue, None)
+            if self.runtime.remote_sockets is not None:
+                self.runtime.remote_sockets.pop(self.queue, None)
+            self.ids.clear()
+            self.generation.clear()
+            jobs.disconnect()
+
+    def check(self) -> float:
+        """No await between this check and enqueue or entry into ASGI send."""
+        if self.done.done():
+            return 0
+        who = self.who
+        workspace = self.runtime.workspace
+        if workspace.restoring or workspace.library_id != self.library:
+            self.stop(4409)
+            return 0
+        try:
+            row = self.auth.by_id(who.session_id)
+            if not self.auth.same_entry(self.ws.scope):
+                self.stop(4403)
+                return 0
+            if (
+                row is None
+                or not self.auth.valid(row, who.site)
+                or authenticated(row, who.site) != who
+                or workspace.owner != who.user_id
+            ):
+                self.stop(4403 if row and row["revoke_reason"] in _POLICY else 4401)
+                return 0
+            return min(
+                row["access_expires_at"],
+                row["idle_expires_at"],
+                row["absolute_expires_at"],
+            )
+        except (sqlite3.Error, KeyError, Fault):
+            self.stop(4403)
+            return 0
+
+    async def expiration(self):
+        # A refresh rotates digests but preserves the same device ID. Use the
+        # newest expiry when waking without extending the idle timer ourselves.
+        while until := self.check():
+            await asyncio.sleep(min(EXPIRY_CHECK, max(0, until - self.auth.clock())))
+
+    def enqueue(self, event: dict, *, acknowledgement=False):
+        if not self.ready or not self.check():
+            return
+        branch = event.get("branch_id")
+        if branch is not None and branch not in self.ids:
+            return
+        if event.get("library_id", self.library) != self.library:
+            return
+        ticket = current_ticket.get() if branch else None
+        if ticket and (
+            ticket.jobs is not self.runtime.jobs
+            or ticket.grant.library_id != self.library
+            or ticket.grant.user_id != self.who.user_id
+            or ticket.revoked
+        ):
+            return
+        try:
+            if (
+                self.who.site.entry == "public"
+                and "quota" in event
+                and self.runtime.remote_usage
+            ):
+                event = self.runtime.remote_usage(event)
+            body = c.server_events.validate_python(event).model_dump_json(
+                exclude_unset=True
+            )
+        except (TypeError, ValueError):
+            # Never send unvalidated task data or leak validation details.
+            self.stop(1012)
+            return
+        size = len(body.encode())
+        if self.queue.full() or size > FRAME_BYTES or self.used + size > QUEUE_BYTES:
+            self.stop(1013)
+            return
+        ack = (
+            {bid: self.generation[bid] for bid in self.ids} if acknowledgement else None
+        )
+        self.queue.put_nowait(
+            _Packet(
+                body,
+                size,
+                branch,
+                self.generation.get(branch, 0) if branch else 0,
+                ack,
+                tuple(ticket.targets) if ticket else (),
+            )
+        )
+        self.used += size
+
+    async def sender(self):
+        while packet := await self.queue.get():
+            self.used -= packet.size
+            if not self.check():
+                return
+            branch = packet.branch
+            # Scheduler.isolate removes branches from this same set on
+            # archive/deletion. A later resubscribe must not revive old frames.
+            if branch is not None and (
+                branch not in self.ids
+                or self.generation.get(branch) != packet.generation
+            ):
+                continue
+            text = packet.text
+            if packet.acknowledgement is not None:
+                visible = sorted(
+                    bid
+                    for bid, serial in packet.acknowledgement.items()
+                    if bid in self.ids and self.generation.get(bid) == serial
+                )
+                text = c.WsSubscribedEvent(
+                    type="subscribed", branch_ids=visible
+                ).model_dump_json()
+            await self.ws.send_text(text)
+        self.stop(1012)
+
+    async def receive(self):
+        msg = await self.ws.receive()
+        if msg["type"] == "websocket.disconnect":
+            raise WebSocketDisconnect
+        text = msg.get("text")
+        if not isinstance(text, str):
+            raise TypeError
+        if len(text.encode()) > FRAME_BYTES:
+            self.stop(1013)
+            return None
+        return json.loads(text, object_pairs_hook=_unique)
+
+    async def authenticate(self):
+        async with asyncio.timeout(HANDSHAKE_SECONDS):
+            frame = c.WsAuthMessage.model_validate(await self.receive())
+        if not self.check():
+            return
+        who = self.who
+        if frame.session_id != who.session_id or not hmac.compare_digest(
+            frame.csrf_token.encode(),
+            self.auth.device_csrf(who.site, who.session_id).encode(),
+        ):
+            self.stop(4403)
+            return
+        if frame.library_id != self.library:
+            self.stop(4409)
+            return
+        self.ready = True
+        self.runtime.jobs.listeners[self.queue] = self.ids
+        if who.site.entry == "public" and self.runtime.remote_sockets is not None:
+            self.runtime.remote_sockets[self.queue] = who.site.host
+        await self.ws.send_text(c.WsAuthOk(library_id=self.library).model_dump_json())
+
+    async def receiver(self):
+        jobs = self.runtime.jobs
+        while True:
+            raw = await self.receive()
+            if not self.check():
+                return
+            self.auth.limits.request(self.connection_id, "ws")
+            msg = c.client_events.validate_python(raw)
+            if len(msg.branch_ids) > MAX_BRANCHES:
+                self.stop(1013)
+                return
+            requested = set(msg.branch_ids)
+            if msg.type == "unsubscribe":
+                self.ids.difference_update(requested)
+                for bid in requested:
+                    self.generation.pop(bid, None)
+                jobs.disconnect()
+                continue
+            db = self.runtime.workspace.db
+            async with db.lock:
+                visible = await db.transact(
+                    _visible, self.library, requested, write=False
+                )
+                if not self.check():
+                    return
+                if len(self.ids | visible) > MAX_BRANCHES:
+                    self.stop(1013)
+                    return
+                self.serial += 1
+                self.generation = {bid: self.generation[bid] for bid in self.ids}
+                self.generation.update({bid: self.serial for bid in visible - self.ids})
+                self.ids.update(visible)
+                self.enqueue(
+                    {"type": "subscribed", "branch_ids": sorted(self.ids)},
+                    acknowledgement=True,
+                )
+            if self.ready and self.runtime.request_refresh:
+                self.runtime.request_refresh(self.who.site.entry == "public")
+
+    async def serve(self):
+        tasks = [
+            asyncio.create_task(self.authenticate()),
+            asyncio.create_task(self.expiration()),
+        ]
+        try:
+            await asyncio.wait([*tasks, self.done], return_when=asyncio.FIRST_COMPLETED)
+            if not self.done.done():
+                tasks[0].result()
+                tasks.extend(
+                    asyncio.create_task(fn()) for fn in (self.receiver, self.sender)
+                )
+                completed, _ = await asyncio.wait(
+                    [*tasks[1:], self.done], return_when=asyncio.FIRST_COMPLETED
+                )
+                for result in completed:
+                    result.result()
+        except WebSocketDisconnect:
+            self.stop(1000)
+        except RateLimit:
+            self.stop(1013)
+        except Fault as exc:
+            self.stop(4409 if exc.code == "LIBRARY_CHANGED" else 4403)
+        except (ValueError, TypeError, TimeoutError, RecursionError):
+            self.stop(4403)
+        except (RuntimeError, OSError):
+            self.stop(1012)
+        finally:
+            self.stop(1012)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            with suppress(RuntimeError, OSError, WebSocketDisconnect):
+                await self.ws.close(self.done.result())
+
+
+@dataclass(frozen=True, slots=True)
+class _Runtime:
+    workspace: Workspace
+    jobs: Any
+    request_refresh: Any
+    remote_usage: Any
+    remote_sockets: dict | None
+
+
+class Realtime:
+    def __init__(self, auth: Identity):
+        self.auth = auth
+        self.devices: dict[str, set[_Device]] = {}
+        self.stopping = False
+
+    def attach(
+        self,
+        jobs,
+        workspace: Workspace,
+        *,
+        request_refresh=None,
+        remote_usage=None,
+        remote_sockets=None,
+    ):
+        require(
+            jobs.db is workspace.db and jobs.cfg.owner_id == workspace.owner,
+            "PERMISSION_DENIED",
+            403,
+        )
+        runtime = _Runtime(
+            workspace, jobs, request_refresh, remote_usage, remote_sockets
+        )
+
+        def deliver(event: dict):
+            if event.get("type") == "subscribed":
+                return
+            for peer in tuple(self.devices.get(workspace.owner, ())):
+                if peer.runtime is runtime:
+                    peer.enqueue(event)
+
+        jobs.realtime = runtime
+        jobs.deliver = deliver
+
+    async def handle(self, ws: WebSocket, who: Principal, workspace: Workspace, jobs):
+        runtime = getattr(jobs, "realtime", None)
+        if (
+            self.stopping
+            or runtime is None
+            or runtime.workspace is not workspace
+            or workspace.owner != who.user_id
+            or ws.scope.get("curio.site") != who.site
+            or ws.scope.get("query_string")
+            or not self.auth.live(who)
+        ):
+            await ws.close(4403)
+            return
+        peers = self.devices.setdefault(who.user_id, set())
+        if len(peers) >= MAX_CONNECTIONS:
+            await ws.accept()
+            await ws.close(1013)
+            return
+        peer = _Device(self.auth, ws, who, runtime)
+        peers.add(peer)
+        try:
+            await ws.accept()
+            await peer.serve()
+        finally:
+            peer.stop(1012)
+            peers.discard(peer)
+            if not peers:
+                self.devices.pop(who.user_id, None)
+
+    def revoke(self, event: Revocation):
+        for owner, peers in tuple(self.devices.items()):
+            if event.user_id and owner != event.user_id:
+                continue
+            for peer in tuple(peers):
+                who = peer.who
+                if (
+                    (event.session_id and who.session_id != event.session_id)
+                    or (event.ordinary and who.role != "user")
+                    or (event.sites and who.site.origin not in event.sites)
+                    or (
+                        event.reason in {"network", "domain"}
+                        and who.site.entry != "public"
+                    )
+                ):
+                    continue
+                if event.reason in _CAPABILITIES:
+                    if event.cancel_work:
+                        peer.discard(event)
+                    peer.enqueue({"type": "capabilities.changed"})
+                else:
+                    peer.stop(4403 if event.reason in _POLICY else 4401)
+
+    def close_library(self, owner_id: str):
+        for peer in tuple(self.devices.get(owner_id, ())):
+            peer.stop(4409)
+
+    def shutdown(self):
+        self.stopping = True
+        for peers in tuple(self.devices.values()):
+            for peer in tuple(peers):
+                peer.stop(1012)

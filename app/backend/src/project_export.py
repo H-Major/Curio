@@ -1,6 +1,8 @@
 """Write a complete, shareable project snapshot before starting the download."""
 
+import errno
 import json
+import os
 from contextlib import contextmanager
 
 from pydantic import TypeAdapter
@@ -9,8 +11,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from contracts import AnchorRecord
-from db import Query, now, require
+from db import Fault, Query, now, require
 from records import anchor_record, batch_question_files
+from workspaces import paths
+from workspaces.capacity import export_budget
 
 anchor_adapter = TypeAdapter(AnchorRecord)
 
@@ -22,6 +26,7 @@ def connection(path, *, write=False):
         with Session(engine) as session, session.begin():
             d = Query(session)
             d.execute("pragma foreign_keys=on")
+            d.execute("pragma trusted_schema=off")
             if not write:
                 d.execute("pragma query_only=on")
             d.execute("begin immediate" if write else "begin")
@@ -108,9 +113,54 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def export(path, pid, destination):
+class Output:
+    def __init__(self, file, grow):
+        self.file, self.grow, self.size = file, grow, 0
+
+    def write(self, text):
+        block = text.encode("utf-8")
+        self.size += len(block)
+        if self.grow is not None:
+            self.grow(self.size)
+        self.file.write(block)
+
+
+def export(path, pid, destination, owner_id=None):
+    budget = export_budget.get()
+    if owner_id is not None:
+        from owned_library import verify_owner
+
+        require(
+            path.parent.name == owner_id
+            and destination.parent == path.parent / "exports"
+            and budget is not None,
+            "WORKSPACE_UNAVAILABLE",
+            503,
+        )
+        paths.directory(destination.parent)
+        verify_owner(path, owner_id)
+    created = False
     try:
-        with connection(path) as d, destination.open("x", encoding="utf-8") as out:
+        with connection(path) as d, destination.open("xb") as file:
+            created = True
+            if owner_id is not None:
+                require(
+                    d.value("select owner_id from catalog_state where id=1")
+                    == owner_id,
+                    "WORKSPACE_UNAVAILABLE",
+                    503,
+                )
+                if os.name != "nt":
+                    os.fchmod(file.fileno(), 0o600)
+            else:
+                require(
+                    not d.value(
+                        "select 1 from pragma_table_info('catalog_state') where name='owner_id'"
+                    ),
+                    "WORKSPACE_UNAVAILABLE",
+                    503,
+                )
+            out = Output(file, budget)
             project = d.one("select id,title,state from projects where id=?", pid)
             state = project.pop("state")
             require(
@@ -138,6 +188,9 @@ def export(path, pid, destination):
                     out.write(",")
                 write_tree(d, out, t)
             out.write("]}")
-    except BaseException:
-        destination.unlink(missing_ok=True)
+    except BaseException as exc:
+        if created:
+            destination.unlink(missing_ok=True)
+        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            raise Fault("STORAGE_LIMIT", 507) from None
         raise

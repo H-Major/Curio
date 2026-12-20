@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from db import Fault, canonical_id, now, require, uid
+from db import Fault, canonical_id, finish_io, now, require, uid
 from lifecycle import pending
 from maintenance import (
     LEGACY_ATTACHMENT_VERSIONS,
@@ -504,11 +504,6 @@ class OwnedBackups:
             task = asyncio.create_task(
                 asyncio.to_thread(self._replace, backup_id, recover)
             )
-            try:
-                result = await asyncio.shield(task)
-            except asyncio.CancelledError:
-                # A thread cannot be cancelled. Do not release db.lock mid-swap.
-                await task
-                raise
+            result = await finish_io(task)
         await self.b.store.startup_sweep(db)
         return result

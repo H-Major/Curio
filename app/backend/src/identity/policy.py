@@ -205,13 +205,15 @@ def routes(auth: Identity) -> APIRouter:
     ):
         async with auth.write(req.scope) as (db, now):
             row = check_version(auth, match)
-            require(
-                db.execute(
-                    "SELECT 1 FROM harness_policy WHERE harness_id=?", (harness_id,)
-                ).fetchone(),
-                "NOT_FOUND",
-                404,
-            )
+            current = db.execute(
+                "SELECT enabled FROM harness_policy WHERE harness_id=?", (harness_id,)
+            ).fetchone()
+            if current is None or (
+                harness_id == "fake" and auth.cfg.provider != "fake"
+            ):
+                raise Fault("NOT_FOUND", 404)
+            if bool(current["enabled"]) == body.enabled:
+                return snapshot(auth)
             require(
                 not body.enabled or auth.can_enable(harness_id),
                 "SERVICE_UNAVAILABLE",

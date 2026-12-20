@@ -9,13 +9,15 @@ import secrets
 import signal
 import sys
 import tempfile
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from attachments import BlobStore, ToolEnv
 from db import Fault, require
+from identity.security import RateLimit
+from workspaces.capacity import Capacity
 
 ALLOWED_TOOL_ARGS = frozenset({"attachment_id", "page", "sheet", "line_start", "line_end", "ocr"})
 WORKER_PATH = Path(__file__).resolve().with_name("reader_worker.py")
@@ -99,7 +101,13 @@ def _probe_bwrap(bwrap_bin: str | None) -> bool:
 class ReaderBroker:
     """Authenticates MCP read_attachment calls against live run grants and spawns sandboxed workers."""
 
-    def __init__(self, store: BlobStore, tool_env: ToolEnv, timeout: float = 30.0) -> None:
+    def __init__(
+        self, store: BlobStore, tool_env: ToolEnv, timeout: float = 30.0,
+        *, capacity: Capacity | None = None,
+    ) -> None:
+        self.capacity = capacity
+        self.owner_id = getattr(store.cfg, "owner_id", None)
+        require(self.owner_id is None or capacity is not None, "WORKSPACE_UNAVAILABLE", 503)
         self.store = store
         self.tool_env = tool_env
         self.timeout = timeout
@@ -174,6 +182,7 @@ class ReaderBroker:
     ) -> str:
         self.revoke_run(run_id)
         token = session_token or secrets.token_urlsafe(32)
+        require(token not in self._grants_by_token, "PERMISSION_DENIED", 403)
         grant = RunGrant(
             run_id=run_id,
             branch_id=branch_id,
@@ -402,6 +411,22 @@ class ReaderBroker:
                 "message": "该资料原件已缺失，无法读取",
             }
 
+        # All parsers can spawn subprocesses, including image/PDF readers.
+        # Charge the same pool before hashing the file or starting any worker.
+        slot = (self.capacity.slot(self.owner_id, "ocr")
+                if self.capacity and self.owner_id else nullcontext())
+        try:
+            with slot:
+                return await self._read(grant, item, clean)
+        except RateLimit:
+            return {
+                "ok": False, "error_code": "RATE_LIMITED",
+                "message": "文档读取任务已满，请稍后重试",
+            }
+
+    async def _read(
+        self, grant: RunGrant, item: AuthorizedBlob, clean: dict[str, Any],
+    ) -> dict[str, Any]:
         async with self.store.leases.lease(item.blob_id):
             verified_path = await asyncio.to_thread(
                 self.store.verify_or_quarantine, item.blob_id, item.sha256
@@ -473,7 +498,7 @@ class ReaderBroker:
                     proc.communicate(json.dumps(payload).encode("utf-8")),
                     timeout=self.timeout,
                 )
-            except TimeoutError:
+            except (TimeoutError, asyncio.CancelledError) as exc:
                 with suppress(ProcessLookupError, OSError):
                     if os.name == "posix":
                         os.killpg(proc.pid, signal.SIGKILL)
@@ -481,6 +506,8 @@ class ReaderBroker:
                         proc.kill()
                 with suppress(Exception):
                     await proc.wait()
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
                 return {
                     "ok": False,
                     "error_code": "FILE_READER_UNAVAILABLE",

@@ -119,6 +119,9 @@ def identify(scope: Scope, port: int, public_allowed: Callable[[str], bool]) -> 
         "x-csrf-token",
         "x-library-id",
         "x-curio-activity",
+        "idempotency-key",
+        "x-catalog-revision",
+        "x-impact-digest",
         "if-match",
     ):
         require(len(headers.getlist(key)) <= 1, *denied)
@@ -184,7 +187,6 @@ def failure(scope: Scope, exc: Fault) -> JSONResponse:
 
 async def identity_body(scope: Scope, receive: Receive) -> Receive:
     """Enforce the limit on the wire, including requests without Content-Length."""
-    headers = Headers(scope=scope)
     template = scope["curio.route"][0]
     params = HTTPConnection(scope).query_params
     paged = template in {
@@ -205,9 +207,17 @@ async def identity_body(scope: Scope, receive: Receive) -> Receive:
         "VALIDATION_ERROR",
         422,
     )
-    maximum = 16 * 1024 if scope["method"] not in {"GET", "DELETE"} else 0
+    return await json_body(scope, receive, 16 * 1024, allow_empty=False)
+
+
+async def json_body(
+    scope: Scope, receive: Receive, maximum: int, *, allow_empty: bool
+) -> Receive:
+    headers = Headers(scope=scope)
+    if scope["method"] in {"GET", "DELETE"}:
+        maximum = 0
     require(not headers.get("content-encoding"), "VALIDATION_ERROR", 415)
-    if maximum:
+    if maximum and (not allow_empty or headers.get("content-type")):
         require(
             headers.get("content-type", "").partition(";")[0].strip().lower()
             == "application/json",
@@ -231,11 +241,17 @@ async def identity_body(scope: Scope, receive: Receive) -> Receive:
             if message["type"] != "http.request":
                 raise Fault("VALIDATION_ERROR", 400)
             chunk = message.get("body", b"")
-            require(len(data) + len(chunk) <= maximum, "PAYLOAD_TOO_LARGE", 413)
+            require(
+                len(data) + len(chunk) <= (int(size) if size is not None else maximum),
+                "PAYLOAD_TOO_LARGE",
+                413,
+            )
             data.extend(chunk)
             if not message.get("more_body"):
                 break
+    require(size is None or int(size) == len(data), "VALIDATION_ERROR", 400)
     if data:
+        require(headers.get("content-type"), "VALIDATION_ERROR", 415)
 
         def unique(pairs):
             result = dict(pairs)
@@ -244,7 +260,11 @@ async def identity_body(scope: Scope, receive: Receive) -> Receive:
             return result
 
         try:
-            value = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+            value = json.loads(
+                data.decode("utf-8"),
+                object_pairs_hook=unique,
+                parse_constant=lambda raw: int(raw),
+            )
             if not isinstance(value, dict):
                 raise TypeError
         except (TypeError, ValueError, RecursionError):
@@ -290,8 +310,8 @@ class Boundary:
             if message["type"] == "http.response.start":
                 guarded = 200 <= message["status"] < 300 and message["status"] != 204
             who = scope.get("curio.delivery") or scope.get("curio.principal")
-            if guarded and who and not state.identity.live(who):
-                raise Fault("SESSION_INVALID", 401)
+            if guarded and who:
+                state.identity.check_live(who)
             if (
                 who
                 and guarded
@@ -331,10 +351,9 @@ class Boundary:
                 return await self.app(scope, receive, reply)
             route = resolve(WORKSPACE, method, path)
             require(route and route[1].audience != Audience.DENY, "NOT_FOUND", 404)
-            # No workspace traffic until a verified account owns a leased workspace.
             scope["curio.route"] = route
             state.identity.admit(scope)
-            raise Fault("SERVICE_UNAVAILABLE", 503)
+            return await state.gateway(scope, receive, reply)
         except Fault as exc:
             problem = exc
         except Exception:  # noqa: BLE001 - do not expose provider or request details.

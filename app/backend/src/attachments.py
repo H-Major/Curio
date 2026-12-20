@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import struct
+import weakref
 import zipfile
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
@@ -16,7 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from db import ROOT, Fault, require, uid
+from db import ROOT, Fault, canonical_id, file_io, require, uid
+from private_files import is_link
+from workspaces import paths
+from workspaces.capacity import current_upload
 
 MAX_NEW_FILES = 10
 MAX_FILE_BYTES = 104_857_600  # 100 MiB
@@ -256,7 +260,7 @@ def _is_symlink_anywhere(path: Path, stop_at: Path) -> bool:
     cur = path
     stop_resolved = stop_at.resolve()
     while True:
-        if cur.is_symlink():
+        if is_link(cur):
             return True
         if cur == stop_resolved or cur == cur.parent:
             break
@@ -455,27 +459,51 @@ class BlobStore:
 
     def __init__(self, cfg: Any) -> None:
         self.cfg = cfg
+        self.owner_id = getattr(cfg, "owner_id", None)
         self.root: Path = Path(cfg.attachments_dir).absolute()
+        if self.owner_id is not None:
+            require(
+                canonical_id(self.owner_id)
+                and self.root.parent.name == self.owner_id
+                and self.root == cfg.data.absolute() / "attachments",
+                "WORKSPACE_UNAVAILABLE",
+                503,
+            )
         self.tmp_dir = self.root / ".tmp"
         self.objects_dir = self.root / "objects"
         self.quarantine_dir = self.root / "quarantine"
         self.leases = ReadLeaseManager()
-        self._sha_locks: dict[str, asyncio.Lock] = {}
+        self._sha_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
         self._active_uploads: dict[str, asyncio.Event] = {}
         self._active_tmp_files: set[Path] = set()
         self.ensure_dirs()
 
     def ensure_dirs(self) -> None:
         for d in (self.root, self.tmp_dir, self.objects_dir, self.quarantine_dir):
-            d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if self.owner_id is None:
+                d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            else:
+                paths.directory(d, create=True, private=False)
 
     def object_path(self, blob_id: str) -> Path:
+        if self.owner_id is not None:
+            require(canonical_id(blob_id), "NOT_FOUND", 404)
+            paths.directory(self.objects_dir, private=False)
+            candidate = self.objects_dir / blob_id
+            if os.path.lexists(candidate):
+                paths.file(candidate)
+            return candidate
         if "/" in blob_id or "\\" in blob_id or ".." in blob_id or not blob_id:
             raise Fault("PERMISSION_DENIED", 403)
         return self.objects_dir / blob_id
 
     def active_upload_count(self) -> int:
         return len(self._active_uploads)
+
+    def active_temporaries(self) -> frozenset[Path]:
+        return frozenset(self._active_tmp_files)
 
     def register_upload_cancel(self, upload_id: str) -> asyncio.Event:
         ev = asyncio.Event()
@@ -507,6 +535,25 @@ class BlobStore:
         declared_size: int,
         cancel_event: asyncio.Event,
     ) -> tuple[Path, str, int]:
+        if self.owner_id is not None:
+            transfer = current_upload.get()
+            require(
+                transfer and transfer.owner == self.owner_id and declared_size == transfer.size,
+                "UPLOAD_CONFLICT",
+            )
+            try:
+                async with asyncio.timeout(self.cfg.upload_timeout):
+                    return await self._write_temp(chunks, declared_size, cancel_event)
+            except TimeoutError:
+                raise Fault("UPLOAD_INTERRUPTED", 409) from None
+        return await self._write_temp(chunks, declared_size, cancel_event)
+
+    async def _write_temp(
+        self,
+        chunks: AsyncIterator[bytes],
+        declared_size: int,
+        cancel_event: asyncio.Event,
+    ) -> tuple[Path, str, int]:
         self.ensure_dirs()
         tmp_path = self.tmp_dir / f"{uid()}.part"
         self._active_tmp_files.add(tmp_path)
@@ -530,9 +577,9 @@ class BlobStore:
                     if total > limit:
                         raise Fault("SIZE_MISMATCH", 422)
                     hasher.update(chunk)
-                    await asyncio.to_thread(fh.write, chunk)
-                await asyncio.to_thread(fh.flush)
-                await asyncio.to_thread(os.fsync, fh.fileno())
+                    await file_io(fh.write, chunk)
+                await file_io(fh.flush)
+                await file_io(os.fsync, fh.fileno())
             if cancel_event.is_set():
                 raise Fault("UPLOAD_INTERRUPTED", 409)
             if total == 0:
@@ -544,6 +591,8 @@ class BlobStore:
             tmp_path.unlink(missing_ok=True)
             self._active_tmp_files.discard(tmp_path)
             if exc.errno == errno.ENOSPC:
+                if self.owner_id is not None:
+                    raise Fault("STORAGE_LIMIT", 507) from None
                 raise Fault("STORAGE_FULL", 507) from None
             raise Fault("UPLOAD_INTERRUPTED", 409) from None
         except BaseException:
@@ -576,21 +625,21 @@ class BlobStore:
                         existing_state != "available"
                         or not existing_path.is_file()
                         or existing_path.is_symlink()
-                        or not await asyncio.to_thread(
+                        or not await file_io(
                             verify_file_sha256, existing_path, sha256_hex
                         )
                     )
                     if needs_restore:
                         if existing_path.exists() or existing_path.is_symlink():
                             existing_path.unlink(missing_ok=True)
-                        await asyncio.to_thread(os.replace, tmp_path, existing_path)
+                        os.replace(tmp_path, existing_path)
                         os.chmod(existing_path, 0o400)
                     else:
                         tmp_path.unlink(missing_ok=True)
                     self._active_tmp_files.discard(tmp_path)
                     return await db_commit(existing_id)
 
-                await asyncio.to_thread(os.replace, tmp_path, target_path)
+                os.replace(tmp_path, target_path)
                 os.chmod(target_path, 0o400)
                 moved_new = True
                 self._active_tmp_files.discard(tmp_path)
@@ -622,6 +671,17 @@ class BlobStore:
         return None
 
     async def gc_pending_blobs(self, db: Any) -> int:
+        # Only after the mutation succeeded is its now-deleted target allowed
+        # to be absent. Keep the actor, owner, task and library guards in force.
+        from db import resource_check
+
+        token = resource_check.set(None)
+        try:
+            return await self._collect_unreferenced(db)
+        finally:
+            resource_check.reset(token)
+
+    async def _collect_unreferenced(self, db: Any) -> int:
         if self.leases.gc_is_paused():
             return 0
         pending = await db.read(

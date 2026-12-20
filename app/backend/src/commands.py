@@ -190,6 +190,9 @@ def defaults(provider, prefs, primary):
 def admit(d, scheduler, op, i, data, key):
     digest = _canonical_payload(op, i, data)
     old = d.rows("select * from requests where key=?", key)
+    drafts.check_targets(
+        d, op, i, data, replay=bool(old and old[0]["payload_hash"] == digest)
+    )
     if old:
         require(old[0]["payload_hash"] == digest, "KEY_CONFLICT")
         return accepted(d, old[0]), None
@@ -640,8 +643,42 @@ def plan(
     )
 
 
+def revoke_job(d, request_id, snapshot, library_id, seq):
+    """A revoked task can only retire its own still-active row. No content writes."""
+    if d.value("select library_id from catalog_state") != library_id:
+        return
+    request = d.rows(
+        "select state,result_id from requests where id=? and execution_json=?",
+        request_id,
+        snapshot,
+    )
+    if not request:
+        return
+    if request[0]["state"] == "preparing":
+        d.update("requests", request_id, state="failed", error_code="SUMMARY_CANCELLED")
+        unlock_child_draft(d, request_id)
+        return
+    run_id = request[0]["result_id"]
+    stopped = d.execute(
+        f"""update runs set status='cancelled',seq=max(seq,?)+1,updated_at=?
+            where id=? and status in {ACTIVE}""",
+        seq,
+        now(),
+        run_id,
+    )
+    if stopped.rowcount:
+        d.execute(
+            "update sessions set state='stale' where branch_id=(select branch_id from runs where id=?) and state='active'",
+            run_id,
+        )
+
+
 def finish(d, r):
     b = r["branch_id"]
+    require(
+        d.value(f"select 1 from runs where id=? and status in {ACTIVE}", r["id"]),
+        "INTERRUPTED",
+    )
     if r["status"] == "completed":
         require(d.get("branches", b)["active_tip_id"] == r["previous_tip"])
         v = r["planned_id"]

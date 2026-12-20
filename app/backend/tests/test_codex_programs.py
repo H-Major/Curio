@@ -272,7 +272,7 @@ def test_no_service_local_only_migration_and_non_destructive_auth(
         def forbidden(*args):
             raise AssertionError("remote request touched local credentials")
 
-        monkeypatch.setattr("workspace.has_valid_host_credentials", forbidden)
+        monkeypatch.setattr("legacy_service.has_valid_host_credentials", forbidden)
         http.headers["x-curio-remote"] = "1"
         assert http.get(BASE).status_code == 403
         for path in (

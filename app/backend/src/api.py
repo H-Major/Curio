@@ -15,6 +15,7 @@ from entry import Boundary, Distribution, failure
 from identity import accounts, admin, policy
 from identity.core import Identity, console_setup
 from route_access import SYSTEM, validate
+from workspaces.gateway import Gateway
 from workspaces.service import Workspaces
 
 
@@ -30,10 +31,12 @@ def build(
     root = dist or ROOT.parent / "frontend/dist"
     auth = Identity(cfg, clock, tunnel_configured)
     workspaces = Workspaces(auth)
+    gateway = Gateway(auth, workspaces.registry)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         validate(app, SYSTEM, exact=True)
+        gateway.start()
         app.state.dist = await asyncio.to_thread(Distribution.load, root)
         if app.state.dist is None:
             yield
@@ -49,6 +52,7 @@ def build(
             yield
         finally:
             app.state.ready = False
+            gateway.shutdown()
             if maintenance:
                 maintenance.cancel()
                 await asyncio.gather(maintenance, return_exceptions=True)
@@ -64,6 +68,7 @@ def build(
     app.state.ready = False
     app.state.identity = auth
     app.state.workspaces = workspaces
+    app.state.gateway = gateway
     app.state.public_allowed = auth.public_allowed
     app.add_middleware(Boundary, port=cfg.port, tunnel_configured=tunnel_configured)
 

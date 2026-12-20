@@ -23,10 +23,12 @@ def bind(d, b, sid, tip, search):
 
 
 class Sessions:
-    def __init__(self, provider, emit):
+    def __init__(self, provider, emit, *, allowed=None):
         self.provider = provider
         self.emit = emit
+        self.allowed = allowed
         self.live = {}
+        self.scopes = {}
         self.auth_sigs = {}
         self.session_tokens = {}
         self.context = {}
@@ -42,6 +44,8 @@ class Sessions:
         provider.on_usage = self.refresh_pools
 
     def refresh_pools(self):
+        if self.allowed and not self.allowed():
+            return
         for b in self.context:
             self.push(b)
 
@@ -50,8 +54,18 @@ class Sessions:
         if b in self.context:
             self.push(b)
 
-    def attach(self, b, sid, gen, auth_sig=frozenset(), session_token=None, model=None):
+    def attach(
+        self,
+        b,
+        sid,
+        gen,
+        auth_sig=frozenset(),
+        session_token=None,
+        model=None,
+        scope=None,
+    ):
         self.live[b] = sid
+        self.scopes[b] = scope
         self.selected.setdefault(b, model)
         self.auth_sigs[b] = auth_sig
         if session_token is not None:
@@ -109,6 +123,8 @@ class Sessions:
         )
 
     def update_context(self, b, sid, used, size):
+        if self.allowed and not self.allowed():
+            return
         if self.live.get(b) != sid or not size or size < 0 or used is None or used < 0:
             return
         ctx = self.context[b]
@@ -118,6 +134,8 @@ class Sessions:
         self.push(b)
 
     def update_quota(self, pool, h, w):
+        if self.allowed and not self.allowed():
+            return
         self.quota = {
             "pool_id": self.provider.harness_id
             + ":"
@@ -136,6 +154,7 @@ class Sessions:
 
     async def drop(self, b, broker=None):
         sid = self.live.pop(b, None)
+        self.scopes.pop(b, None)
         self.auth_sigs.pop(b, None)
         tok = self.session_tokens.pop(b, None)
         if broker and tok:

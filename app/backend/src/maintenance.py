@@ -78,6 +78,8 @@ def preferences(d, patch=None):
             d.value("select value_json from settings where key='global'") or "{}"
         )
     )
+    if getattr(d, "owner_id", None) is not None:
+        current.pop("lan_access_enabled", None)
     if patch:
         current.update(patch)
         d.execute(

@@ -7,11 +7,11 @@ import pytest
 from account_client import API, LOCAL, PUBLIC, application, browser
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from legacy_service import build as workspace
 from starlette.websockets import WebSocketDisconnect
 
 from db import Settings, uid
 from route_access import INTERNAL, SYSTEM, WORKSPACE, Audience, validate
-from workspace import build as workspace
 
 READY = API + "/health/ready"
 

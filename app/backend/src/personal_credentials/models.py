@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from opencode.efforts import imported_options
 
-Harness = Literal["codex", "opencode", "antigravity", "dsh"]
+Harness = Literal["codex", "opencode", "antigravity", "dsh", "fake"]
 HARNESSES: tuple[Harness, ...] = ("codex", "opencode", "antigravity", "dsh")
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 Identifier = Annotated[str, Field(pattern=f"^({UUID_PATTERN}|[0-9a-f]{{32}})$")]

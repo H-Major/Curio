@@ -89,7 +89,8 @@ async def enroll(
         enabled = [
             r[0]
             for r in db.execute(
-                "SELECT harness_id FROM harness_policy WHERE enabled=1 AND harness_id!='fake' ORDER BY harness_id"
+                "SELECT harness_id FROM harness_policy WHERE enabled=1 AND (harness_id!='fake' OR ?) ORDER BY harness_id",
+                (auth.cfg.provider == "fake",),
             )
         ]
         db.execute(

@@ -1,7 +1,20 @@
-import type { WsClientMessage, WsConnectionState, WsServerEvent } from '@/types/ws';
+import type {
+  WsAuthMessage,
+  WsAuthOk,
+  WsClientMessage,
+  WsConnectionState,
+  WsProof,
+  WsServerEvent,
+} from '@/types/ws';
 
 export type WsEventListener = (event: WsServerEvent) => void;
 export type WsStateListener = (state: WsConnectionState) => void;
+
+export interface WsAccess {
+  current(): WsProof | null;
+  revalidate(code: number, previous: WsProof): Promise<boolean>;
+  libraryChanged(): void;
+}
 
 export interface CurioWsClient {
   connect(): void;
@@ -15,11 +28,6 @@ export interface CurioWsClient {
   getState(): WsConnectionState;
 }
 
-function resolveWsUrl(): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/api/v1/ws`;
-}
-
 export class RealWsClient implements CurioWsClient {
   private socket: WebSocket | null = null;
   private state: WsConnectionState = 'disconnected';
@@ -27,10 +35,11 @@ export class RealWsClient implements CurioWsClient {
   private readonly eventListeners = new Set<WsEventListener>();
   private readonly stateListeners = new Set<WsStateListener>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private authTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
-  private manualDisconnect = false;
+  private proof: WsProof | null = null;
 
-  constructor(private readonly refreshSession?: () => Promise<void>) {}
+  constructor(private readonly access: WsAccess) {}
 
   getState(): WsConnectionState {
     return this.state;
@@ -45,70 +54,119 @@ export class RealWsClient implements CurioWsClient {
   }
 
   connect(): void {
-    this.manualDisconnect = false;
-    if (
-      this.socket &&
-      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
-    ) {
-      return;
-    }
-    this.clearReconnectTimer();
+    const proof = this.access.current();
+    if (window.location.protocol !== 'https:') return this.disconnect();
+    if (!proof?.csrf_token || !proof.library_id || !proof.session_id) return this.disconnect();
+    if (this.proof && !this.current()) this.disconnect();
+    if (this.socket || this.reconnectTimer) return;
+    this.proof = { ...proof };
     this.setState(this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting');
-
-    const url = resolveWsUrl();
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(`wss://${window.location.host}/api/v1/ws`);
     this.socket = ws;
 
     ws.onopen = () => {
-      if (this.socket !== ws) return;
-      this.reconnectAttempt = 0;
-      this.setState('connected');
-      if (this.desiredBranches.size > 0) {
-        this.send({ type: 'subscribe', branch_ids: Array.from(this.desiredBranches) });
-      }
+      if (!this.active(ws)) return;
+      const hello: WsAuthMessage = { type: 'auth', ...proof };
+      this.authTimer = setTimeout(() => {
+        if (this.socket !== ws) return;
+        this.detach();
+        this.scheduleReconnect(1006, proof);
+      }, 5000);
+      ws.send(JSON.stringify(hello));
     };
 
     ws.onmessage = (evt) => {
-      if (this.socket !== ws) return;
+      if (!this.active(ws)) return;
+      let parsed: WsAuthOk | WsServerEvent;
       try {
-        const parsed = JSON.parse(String(evt.data)) as WsServerEvent;
-        for (const listener of this.eventListeners) {
-          listener(parsed);
-        }
+        parsed = JSON.parse(String(evt.data));
       } catch {
-        // 忽略非法 JSON 帧
+        return this.disconnect();
       }
+      if (!parsed || typeof parsed.type !== 'string') return this.disconnect();
+      if (this.state !== 'connected') {
+        if (this.authTimer === null || parsed.type !== 'auth.ok') return this.disconnect();
+        if (parsed.library_id !== proof.library_id) return this.changed();
+        this.clearAuthTimer();
+        this.reconnectAttempt = 0;
+        this.setState('connected');
+        if (this.desiredBranches.size > 0)
+          this.send({ type: 'subscribe', branch_ids: Array.from(this.desiredBranches) });
+        return;
+      }
+      if (parsed.type === 'auth.ok') return this.disconnect();
+      if ('library_id' in parsed && parsed.library_id !== proof.library_id) return this.changed();
+      if ('branch_id' in parsed && !this.desiredBranches.has(parsed.branch_id)) return;
+      if (parsed.type === 'subscribed') {
+        if (!Array.isArray(parsed.branch_ids)) return this.disconnect();
+        parsed.branch_ids = parsed.branch_ids.filter((id) => this.desiredBranches.has(id));
+      }
+      for (const listener of this.eventListeners) listener(parsed);
     };
 
     ws.onerror = () => {
       // onclose 会紧随触发重连
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (this.socket !== ws) return;
       this.socket = null;
-      if (this.manualDisconnect) {
-        this.setState('disconnected');
+      this.clearAuthTimer();
+      if (!this.current()) return this.disconnect();
+      if (event.code === 4409) return this.changed();
+      if (event.code === 4403) {
+        this.disconnect();
+        void this.access.revalidate(4403, proof).catch(() => {});
         return;
       }
-      this.scheduleReconnect();
+      this.scheduleReconnect(event.code, proof);
     };
   }
 
-  disconnect(): void {
-    this.manualDisconnect = true;
+  private current(): boolean {
+    const next = this.access.current();
+    return Boolean(
+      this.proof &&
+      next &&
+      next.session_id === this.proof.session_id &&
+      next.library_id === this.proof.library_id &&
+      next.csrf_token === this.proof.csrf_token,
+    );
+  }
+
+  private active(socket: WebSocket): boolean {
+    if (this.socket !== socket) return false;
+    if (this.current()) return true;
+    this.disconnect();
+    return false;
+  }
+
+  private changed() {
+    this.disconnect();
+    this.access.libraryChanged();
+  }
+
+  private detach() {
+    this.clearAuthTimer();
     this.clearReconnectTimer();
-    if (this.socket) {
-      this.socket.close();
-      this.socket = null;
-    }
+    const old = this.socket;
+    this.socket = null;
+    old?.close();
+  }
+
+  disconnect(): void {
+    this.detach();
+    this.proof = null;
+    this.desiredBranches.clear();
+    this.reconnectAttempt = 0;
     this.setState('disconnected');
   }
 
   reconnect(): void {
-    this.disconnect();
-    this.reconnectAttempt = 0;
-    this.connect();
+    if (!this.proof) return this.connect();
+    if (!this.current()) return this.disconnect();
+    this.detach();
+    this.scheduleReconnect(0, this.proof, 0);
   }
 
   subscribe(branchIds: string[]): void {
@@ -119,7 +177,7 @@ export class RealWsClient implements CurioWsClient {
         added.push(id);
       }
     }
-    if (added.length > 0 && this.socket?.readyState === WebSocket.OPEN) {
+    if (added.length > 0 && this.state === 'connected') {
       this.send({ type: 'subscribe', branch_ids: added });
     }
   }
@@ -131,7 +189,7 @@ export class RealWsClient implements CurioWsClient {
         removed.push(id);
       }
     }
-    if (removed.length > 0 && this.socket?.readyState === WebSocket.OPEN) {
+    if (removed.length > 0 && this.state === 'connected') {
       this.send({ type: 'unsubscribe', branch_ids: removed });
     }
   }
@@ -167,26 +225,41 @@ export class RealWsClient implements CurioWsClient {
   }
 
   private send(msg: WsClientMessage) {
-    if (this.socket?.readyState === WebSocket.OPEN) {
+    if (
+      this.socket &&
+      this.state === 'connected' &&
+      this.active(this.socket) &&
+      this.socket.readyState === WebSocket.OPEN
+    ) {
       this.socket.send(JSON.stringify(msg));
     }
   }
 
-  private scheduleReconnect() {
+  private scheduleReconnect(
+    code: number,
+    proof: WsProof,
+    delay = Math.min(8000, 600 * 2 ** this.reconnectAttempt),
+  ) {
     this.setState('reconnecting');
-    const delay = Math.min(8000, 600 * 2 ** this.reconnectAttempt);
     this.reconnectAttempt += 1;
     const timer = setTimeout(async () => {
-      // A full restart rotates the HttpOnly cookie. Revalidate the library before
-      // resubscribing, and ignore this attempt if another connection replaced it.
+      if (!this.current()) return this.disconnect();
       try {
-        await this.refreshSession?.();
-        if (this.reconnectTimer === timer) this.connect();
+        const allowed = await this.access.revalidate(code, proof);
+        if (this.reconnectTimer !== timer) return;
+        this.reconnectTimer = null;
+        if (!allowed || !this.current()) return this.disconnect();
+        this.connect();
       } catch {
-        if (this.reconnectTimer === timer) this.scheduleReconnect();
+        if (this.reconnectTimer === timer) this.scheduleReconnect(code, proof);
       }
     }, delay);
     this.reconnectTimer = timer;
+  }
+
+  private clearAuthTimer() {
+    if (this.authTimer !== null) clearTimeout(this.authTimer);
+    this.authTimer = null;
   }
 
   private clearReconnectTimer() {

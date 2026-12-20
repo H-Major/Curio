@@ -11,7 +11,7 @@ import type {
   RegisterRequest,
   SetupRequest,
 } from '@/types/auth';
-import type { ApiErrorCode } from '@/types/api';
+import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from './errors';
 import { ManagementClient, pathId } from './admin';
 
@@ -382,6 +382,21 @@ export class IdentityClient {
   async endpointChoices() {
     this.authenticated();
     return this.request<{ items: Endpoint[] }>('/connection/endpoints');
+  }
+
+  async personalPage(harness: string) {
+    this.authenticated();
+    return this.request<PersonalPage>('/connection/' + pathId(harness));
+  }
+
+  async setPersonalEnabled(harness: string, revision: number, enabled: boolean) {
+    this.authenticated();
+    return this.request<PersonalPage>('/connection/' + pathId(harness) + '/activation', {
+      method: 'PATCH',
+      revision,
+      body: { enabled },
+      activity: true,
+    });
   }
 
   async revoke(id: string) {

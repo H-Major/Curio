@@ -7,10 +7,9 @@ identity tests always exercise api.build and the two real entry types.
 
 import secrets
 
+import legacy_service as workspace
 from starlette.datastructures import MutableHeaders
 from starlette.requests import HTTPConnection
-
-import workspace
 
 
 def build(*args, **kwargs):

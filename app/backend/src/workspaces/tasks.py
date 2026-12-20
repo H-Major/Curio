@@ -1,0 +1,522 @@
+"""One task owner and one fair admission pool per Harness, independent of devices."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sqlite3
+from collections import Counter, OrderedDict, deque
+from contextlib import asynccontextmanager
+from contextvars import Context, ContextVar
+from dataclasses import asdict, dataclass
+
+from sqlalchemy.exc import SQLAlchemyError
+
+import db
+from db import Fault, require
+from identity.common import Revocation
+from identity.security import RateLimit
+from personal_credentials import Vault, VaultError
+from providers import FakeAgentProvider
+
+logger = logging.getLogger(__name__)
+current_ticket: ContextVar[Ticket | None] = ContextVar("job_grant", default=None)
+STORAGE_FAILURE = (OSError, sqlite3.Error, SQLAlchemyError)
+
+
+async def _terminal(db, fn, *args):
+    """Only idempotent terminal writes may retry after a transient disk failure."""
+    for delay in (0.05, 0.2, 0.8):
+        try:
+            return await db.call(fn, *args)
+        except STORAGE_FAILURE:
+            await asyncio.sleep(delay)
+    return await db.call(fn, *args)
+
+
+class FairPool:
+    def __init__(self, capacity: int, per_user: int, total: int):
+        self.capacity = capacity
+        self.per_user = per_user
+        self.total = total
+        self.claims = Counter()
+        self.active = Counter()
+        self.pending = OrderedDict()
+        self.last = None
+
+    def reserve(self, owner):
+        # Reserve before the DB accepts the request, including work that has
+        # not yet run its first async step. Waiting never consumes a live slot.
+        waiting = self.claims[owner] - self.active[owner]
+        if (
+            self.claims.total() >= self.capacity + self.total
+            or waiting >= self.per_user + max(0, self.capacity - self.claims.total())
+        ):
+            raise RateLimit()
+        self.claims[owner] += 1
+
+    @staticmethod
+    def _drop(counter, owner):
+        counter[owner] -= 1
+        if not counter[owner]:
+            del counter[owner]
+
+    def release(self, owner):
+        self._drop(self.claims, owner)
+
+    def _dispatch(self):
+        while self.pending and self.active.total() < self.capacity:
+            if len(self.pending) > 1 and next(iter(self.pending)) == self.last:
+                self.pending.move_to_end(self.last)
+            user, lane = self.pending.popitem(last=False)
+            waiter = lane.popleft()
+            if lane:
+                self.pending[user] = lane
+            if not waiter.done():
+                self.active[user] += 1
+                self.last = user
+                waiter.set_result(True)
+
+    @asynccontextmanager
+    async def slot(self, owner):
+        waiter = asyncio.get_running_loop().create_future()
+        lane = self.pending.setdefault(owner, deque())
+        lane.append(waiter)
+        self._dispatch()
+        try:
+            await waiter
+            yield
+        finally:
+            if waiter.done() and not waiter.cancelled():
+                self._drop(self.active, owner)
+            elif waiter in lane:
+                lane.remove(waiter)
+                if not lane:
+                    self.pending.pop(owner, None)
+            self._dispatch()
+
+
+class TaskAuthority:
+    def __init__(self, auth):
+        self.auth = auth
+        self.workspaces = {}
+        self.pools = {}
+        self.retiring = {}
+        self.active = {}
+
+    def attach(self, jobs, workspace):
+        require(
+            workspace.owner == jobs.db.owner_id and jobs not in self.workspaces,
+            "PERMISSION_DENIED",
+            403,
+        )
+        self.workspaces[jobs] = workspace
+        jobs.authority = self
+        for h in jobs.providers:
+            self.pool(h)
+
+    def detach(self, jobs):
+        require(not self.busy(jobs), "WORKSPACE_BUSY")
+        self.workspaces.pop(jobs, None)
+
+    def pool(self, h):
+        if h not in self.pools:
+            cfg = self.auth.cfg
+            self.pools[h] = FairPool(
+                cfg.harness_concurrency.get(h, cfg.concurrency),
+                cfg.queue_user_waiting,
+                cfg.queue_total_waiting,
+            )
+        return self.pools[h]
+
+    def vault(self, jobs):
+        return Vault(self.auth.store.root, self.workspaces[jobs].owner)
+
+    def enabled(self, jobs, h):
+        return self._version(jobs, h) is not None
+
+    def _version(self, jobs, h):
+        if (
+            h != "fake"
+            or self.auth.cfg.provider != "fake"
+            or not isinstance(jobs.providers.get(h), FakeAgentProvider)
+        ):
+            return None
+        policy = self.auth.db.execute(
+            "SELECT revision FROM harness_policy WHERE harness_id=? AND enabled", (h,)
+        ).fetchone()
+        try:
+            if policy and jobs in self.workspaces:
+                manifest = self.vault(jobs).list(h)
+                if manifest.enabled:
+                    return policy[0], manifest.revision
+        except VaultError:
+            pass
+        return None
+
+    def busy(self, jobs):
+        return bool(
+            jobs.jobs
+            or jobs.title_tasks
+            or jobs.preparing
+            or jobs.retiring
+            or jobs in self.retiring.values()
+            or any(t.jobs is jobs for t in self.active.values())
+        )
+
+    async def drain(self, jobs=None):
+        while True:
+            pending = [
+                t for t, owner in self.retiring.items() if jobs is None or owner is jobs
+            ]
+            pending.extend(
+                ticket.handle
+                for ticket in self.active.values()
+                if ticket.revoked
+                and ticket.handle
+                and (jobs is None or ticket.jobs is jobs)
+            )
+            if not pending:
+                return
+            await asyncio.gather(*pending, return_exceptions=True)
+            await asyncio.sleep(0)
+
+    def revoke(self, event: Revocation):
+        if not event.cancel_work:
+            return
+        for ticket in list(self.active.values()):
+            if ticket.matches(event):
+                ticket.revoke()
+        for jobs, workspace in self.workspaces.items():
+            if event.user_id and event.user_id != workspace.owner:
+                continue
+            for pool in jobs.pools.values():
+                for branch, sid in list(pool.live.items()):
+                    scope = pool.scopes.get(branch)
+                    if scope:
+                        grant, target = scope
+                        if (
+                            event.ordinary
+                            and grant.role != "user"
+                            or not target.matches(event)
+                        ):
+                            continue
+                    self.drop_session(jobs, pool, branch, sid)
+
+    def drop_session(self, jobs, pool, b, sid):
+        # Detach synchronously. Delayed release must never close the next session.
+        pool.live.pop(b, None)
+        pool.scopes.pop(b, None)
+        pool.auth_sigs.pop(b, None)
+        pool.context.pop(b, None)
+        pool.selected.pop(b, None)
+        jobs.broker.revoke_session_token(pool.session_tokens.pop(b, None))
+        workspace = self.workspaces[jobs]
+        library = workspace.library_id
+
+        def check():
+            require(
+                self.workspaces.get(jobs) is workspace
+                and workspace.library_id == library
+                and not workspace.restoring,
+                "LIBRARY_CHANGED",
+            )
+
+        async def retire():
+            try:
+                await _terminal(
+                    jobs.db,
+                    lambda d: d.execute(
+                        "update sessions set state='stale' where branch_id=? and provider_session_id=? and state='active'",
+                        b,
+                        sid,
+                    ),
+                )
+            finally:
+                async with asyncio.timeout(10):
+                    await pool.provider.release(sid)
+
+        self.retire(jobs, retire(), check)
+
+    def target(self, jobs, h, model, role):
+        version = self._version(jobs, h)
+        if not version:
+            raise Fault("HARNESS_UNAVAILABLE", 503)
+        return Target(role, h, model, *version)
+
+    def claim(self, jobs, d, key):
+        workspace = self.workspaces[jobs]
+        who = db.current_principal.get()
+        if who is None or who.user_id != workspace.owner or not self.auth.live(who):
+            raise Fault("SESSION_INVALID", 401)
+        library = d.value("select library_id from catalog_state")
+        require(
+            library == workspace.library_id and not workspace.restoring,
+            "LIBRARY_CHANGED",
+        )
+        grant = Grant(
+            who.user_id,
+            library,
+            who.role,
+            who.site.entry,
+            who.task_epoch,
+            who.access_epoch,
+        )
+        req = d.one("SELECT id,execution_json FROM requests WHERE key=?", key)
+        data = json.loads(req["execution_json"])
+        targets = [self.target(jobs, data["harness_id"], data["combo"][0], "answer")]
+        if summary := data.get("summary"):
+            targets.append(
+                self.target(jobs, summary["harness_id"], summary["model"], "summary")
+            )
+        ticket = Ticket(self, jobs, grant, req["id"], tuple(targets))
+        try:
+            if title := data.get("title"):
+                try:
+                    target = self.target(
+                        jobs, title["harness_id"], title["model"], "title"
+                    )
+                    ticket.title = Ticket(self, jobs, grant, req["id"], (target,))
+                    targets.append(target)
+                except Fault:
+                    # Naming is optional; keep the durable fallback label.
+                    data["title"] = None
+            data.update(asdict(grant), targets=[asdict(x) for x in targets])
+            ticket.snapshot = json.dumps(data)
+            d.update("requests", req["id"], execution_json=ticket.snapshot)
+            return ticket
+        except BaseException:
+            ticket.close()
+            raise
+
+    def retire(self, jobs, cleanup, check):
+        context = Context()
+        context.run(db.task_check.set, check)
+        task = asyncio.create_task(cleanup, context=context)
+        self.retiring[task] = jobs
+
+        def finished(done):
+            self.retiring.pop(done, None)
+            if not done.cancelled() and done.exception() is not None:
+                # Never log provider text, database paths or a query traceback.
+                logger.error("Restricted job cleanup failed")
+
+        task.add_done_callback(finished, context=Context())
+
+
+@dataclass(frozen=True, slots=True)
+class Grant:
+    user_id: str
+    library_id: str
+    role: str
+    entry: str
+    task_epoch: int
+    access_epoch: int
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    purpose: str
+    harness_id: str
+    model: str
+    program_revision: int
+    personal_revision: int
+    connection_id: str | None = None
+    identity_version: int | None = None
+    endpoint_id: str | None = None
+    endpoint_revision: int | None = None
+
+    def matches(self, event):
+        return (not event.harness_id or self.harness_id == event.harness_id) and (
+            not event.endpoint_id or self.endpoint_id == event.endpoint_id
+        )
+
+
+class Ticket:
+    """An accepted job has no device cookie, session ID or request credentials."""
+
+    def __init__(self, authority, jobs, grant, request_id, targets):
+        self.authority = authority
+        self.jobs = jobs
+        self.grant = grant
+        self.request_id = request_id
+        self.targets = targets
+        self.snapshot: str | None = None
+        self.run = None
+        self.handle = None
+        self.title: Ticket | None = None
+        self.output = (
+            jobs.broker.capacity.output(jobs.cfg)
+            if targets[0].purpose == "answer"
+            else None
+        )
+        self.revoked = False
+        self.closed = False
+        self.reserved = set()
+        try:
+            for h in dict.fromkeys(t.harness_id for t in targets):
+                authority.pool(h).reserve(grant.user_id)
+                self.reserved.add(h)
+        except BaseException:
+            self.close()
+            raise
+        authority.active[id(self)] = self
+
+    def matches(self, event):
+        return (
+            (not event.user_id or self.grant.user_id == event.user_id)
+            and (not event.ordinary or self.grant.role == "user")
+            and any(t.matches(event) for t in self.targets)
+        )
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        if self.output:
+            self.output.close()
+        self.authority.active.pop(id(self), None)
+        if self.title and not self.title.handle:
+            self.title.close()
+        for h in self.reserved:
+            self.authority.pool(h).release(self.grant.user_id)
+        self.reserved.clear()
+
+    def scope(self):
+        workspace = self.authority.workspaces.get(self.jobs)
+        require(
+            workspace is not None
+            and workspace.owner == self.grant.user_id
+            and workspace.library_id == self.grant.library_id
+            and not workspace.restoring,
+            "LIBRARY_CHANGED",
+        )
+
+    def check(self):
+        try:
+            self._check()
+        except (Fault, VaultError, sqlite3.Error):
+            self.revoke()
+            raise
+
+    def _check(self):
+        require(not self.revoked and not self.closed, "PERMISSION_DENIED", 403)
+        self.scope()
+        who = self.grant
+        row = self.authority.auth.db.execute(
+            """SELECT state, role, task_epoch, user_access_enabled, access_epoch
+               FROM users CROSS JOIN system_policy WHERE users.id=? AND system_policy.id=1""",
+            (who.user_id,),
+        ).fetchone()
+        require(
+            row
+            and row["state"] == "active"
+            and row["role"] == who.role
+            and row["task_epoch"] == who.task_epoch
+            and (
+                who.role == "admin"
+                or row["user_access_enabled"]
+                and row["access_epoch"] == who.access_epoch
+            ),
+            "PERMISSION_DENIED",
+            403,
+        )
+        for target in self.targets:
+            current = self.authority.target(
+                self.jobs, target.harness_id, target.model, target.purpose
+            )
+            require(current == target, "PERMISSION_DENIED", 403)
+
+    def valid(self):
+        try:
+            self.check()
+        except (Fault, VaultError, sqlite3.Error):
+            return False
+        return True
+
+    def start(self, coro):
+        context = Context()
+        context.run(db.remote_request.set, self.grant.entry == "public")
+        context.run(db.task_check.set, self.check)
+        context.run(current_ticket.set, self)
+        self.handle = asyncio.create_task(coro, context=context)
+        self.handle.add_done_callback(self._done, context=Context())
+        return self.handle
+
+    def _done(self, task):
+        # A child hands off its reservation to its answer before returning.
+        if task is self.handle:
+            # A cancelled open or a failed preparation rollback can leave an
+            # accepted draft locked even though no answer has been scheduled.
+            aborted = self.run is None and (task.cancelled() or task.exception())
+            if (
+                not self.revoked
+                and not self.jobs.stopping
+                and (aborted or self.run in self.jobs.runs)
+            ):
+                self.revoke()
+            self.close()
+        if not task.cancelled() and task.exception() is not None and not self.revoked:
+            logger.error("Background job terminated without a clean result")
+
+    def ready(self, r):
+        self.run = r["id"]
+        self.targets = self.targets[:1]
+        for h in self.reserved - {r["harness_id"]}:
+            self.authority.pool(h).release(self.grant.user_id)
+            self.reserved.remove(h)
+
+    @asynccontextmanager
+    async def slot(self, h):
+        require(h in self.reserved, "PERMISSION_DENIED", 403)
+        async with self.authority.pool(h).slot(self.grant.user_id):
+            self.check()
+            yield
+
+    def revoke(self):
+        if self.revoked or self.closed:
+            return
+        self.revoked = True
+        if self.handle and not self.handle.done():
+            self.handle.cancel()
+        if not self.handle:
+            self.close()
+            return
+        if self.targets[0].purpose == "title":
+            return
+        if self.title and not self.title.handle:
+            self.title.revoke()
+        jobs = self.jobs
+        seq = 0
+        if self.run:
+            jobs.broker.revoke_run(self.run)
+            row = jobs.runs.pop(self.run, None)
+            if row:
+                seq = row["seq"]
+                pool = jobs.pools[row["harness_id"]]
+                branch = row["branch_id"]
+                if sid := pool.live.get(branch):
+                    self.authority.drop_session(jobs, pool, branch, sid)
+            jobs.jobs.pop(self.run, None)
+            pending = jobs.pending.pop(self.run, None)
+            if pending and not pending[1].done():
+                pending[1].set_result(False)
+        else:
+            jobs.preparing.pop(self.request_id, None)
+            jobs.prepare_owners.pop(self.request_id, None)
+            jobs.prepare_models.pop(self.request_id, None)
+            jobs.progress.pop(self.request_id, None)
+        self.authority.retire(jobs, self._cleanup(seq), self.scope)
+
+    async def _cleanup(self, seq):
+        import commands
+
+        await _terminal(
+            self.jobs.db,
+            commands.revoke_job,
+            self.request_id,
+            self.snapshot,
+            self.grant.library_id,
+            seq,
+        )

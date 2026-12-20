@@ -44,4 +44,22 @@ def initialize_connections(
             check(vault.list(h) == manifest)
         else:
             write(path, manifest.model_dump(), new=True)
+    if enabled is not None:
+        ensure_fake(home, owner_id, instance, enabled="fake" in enabled)
     return verify_connections(home, owner_id, instance)
+
+
+@protected
+def ensure_fake(home: Path, owner_id: str, instance: Path, *, enabled: bool = False):
+    """The test-only provider has no credentials and never authorizes real programs."""
+    vault = Vault._stage(instance, owner_id, home)
+    path = vault._manifest("fake", create=True)
+    if not path.exists():
+        write(
+            path,
+            Manifest(
+                owner_id=owner_id, harness_id="fake", enabled=enabled
+            ).model_dump(),
+            new=True,
+        )
+    check(not vault.list("fake").connections)

@@ -53,7 +53,18 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 [账号版认证协议](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。普通注册登录和公网入口初始均关闭。先在本机检查域名与专用入口，单独开启公网。设为自动沙箱才允许开放普通用户。关闭普通访问立即撤销普通会话、未用邀请码和恢复码，原用户数据保留。管理员能用自己签发的恢复码重设普通用户密码，须线下确认身份并安全传递。管理员密码只能由本人修改或由本机所有者离线恢复。
 
-M1 已接入身份和策略，M2 已接入个人库。建户通常返回 201，长时间迁入或可接续故障返回 202，勿重新注册。M3 前业务路径保持拒绝，M4 接入页面。只用隔离测试实例。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
+建户通常返回 201，长时间迁入或可接续故障返回 202，勿重新注册。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
+
+## 每人工作区与实时授权
+
+[工作区网关](src/workspaces/gateway.py)以认证主体选择独立工作区。业务请求带会话 ID，写请求另带同源 Origin 和 CSRF。先读项目列表取得本人的库标识。工作区写入、分支同步和 WS 首帧均核对库标识，任何操作都不能通过指定用户或库选择另一人的工作区。详见[完整契约](../../docs/系统设计/接口设计.md#93-现有路由收口)。恢复只冻结本人工作区，需要重新验证密码且不得有正在进行的操作。换库后丢弃原页面快照，重新获取项目目录。
+
+M3 使用独立实例和 `CURIOTREE_PROVIDER=fake` 联调受控问答。M4 接入页面，M5 接入真实程序。在此之前真实程序不可执行。旧版主机发现与登录仅用于[隔离兼容测试](tests/legacy_service.py)，下文旧 CLI 验证步骤无账号授权效力。账号版不接受旧宿主凭据导入或局域网共享开关。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
+
+```bash
+uv run --frozen pytest -q tests/test_workspace_gateway.py tests/test_workspace_transfers.py tests/test_workspace_capacity.py tests/test_task_authority.py tests/test_realtime.py tests/test_realtime_entry.py
+uv run --frozen python src/schema.py
+```
 
 ## 离线重置唯一管理员密码
 

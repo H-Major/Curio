@@ -6,6 +6,15 @@ import type {
   VisibleRunStatus,
 } from './api';
 
+export interface WsProof {
+  session_id: string;
+  csrf_token: string;
+  library_id: string;
+}
+
+export type WsAuthMessage = WsProof & { type: 'auth' };
+export type WsAuthOk = { type: 'auth.ok'; library_id: string };
+
 export interface WsSubscribeMessage {
   type: 'subscribe';
   branch_ids: string[];

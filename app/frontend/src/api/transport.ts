@@ -1,5 +1,7 @@
 import { type CurioApiClient, RealHttpClient } from './http';
 import { type CurioWsClient, RealWsClient } from './ws';
+import { useAuthStore } from '@/stores/auth';
+import { reloadLibrary } from '@/lib/workspaceAccess';
 
 export interface CurioTransport {
   api: CurioApiClient;
@@ -13,7 +15,29 @@ function initTransport(): CurioTransport {
   const api = new RealHttpClient();
   activeTransport = {
     api,
-    ws: new RealWsClient(() => api.refreshSession()),
+    ws: new RealWsClient({
+      current() {
+        const view = useAuthStore().client.view;
+        if (view?.state !== 'authenticated' || !api.libraryId) return null;
+        return {
+          session_id: view.session.id,
+          csrf_token: view.csrf_token,
+          library_id: api.libraryId,
+        };
+      },
+      async revalidate(code, previous) {
+        const auth = useAuthStore().client;
+        const next = await auth.check();
+        if (code === 4403 || next.state === 'anonymous' || next.session.id !== previous.session_id)
+          return false;
+        if (next.state === 'refresh_required') {
+          if (document.hidden) return false;
+          await auth.refresh();
+        }
+        return true;
+      },
+      libraryChanged: reloadLibrary,
+    }),
   };
   return activeTransport;
 }

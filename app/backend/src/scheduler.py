@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import logging
+from collections import OrderedDict
 from collections.abc import Callable
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
@@ -10,12 +11,21 @@ import drafts
 import titles
 from attachments import BlobStore, ToolEnv
 from context import BranchHistory, compress
-from db import Fault, execution_context, now, require, uid
+from db import (
+    Fault,
+    current_principal,
+    execution_context,
+    now,
+    require,
+    task_check,
+    uid,
+)
 from maintenance import preferences
 from model_settings import opencode_visible, summary_effort
 from reader_broker import AuthorizedBlob, ReaderBroker
 from records import batch_question_files, error, remove, subtree, visible
 from sessions import Sessions, bind
+from workspaces.tasks import STORAGE_FAILURE, TaskAuthority, current_ticket
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +52,10 @@ class Scheduler:
         self.providers = {p.harness_id: p for p in (provider, *adapters)}
         if len(self.providers) != 1 + len(adapters):
             raise ValueError("Duplicate harness id")
-        self.pools = {h: Sessions(p, self.emit) for h, p in self.providers.items()}
+        self.pools = {
+            h: Sessions(p, self.emit, allowed=self.callback_allowed)
+            for h, p in self.providers.items()
+        }
         self.sessions = self.pools[provider.harness_id]
         self.limits = {
             h: asyncio.Semaphore(
@@ -61,11 +74,30 @@ class Scheduler:
         self.preparing = {}
         self.pending = {}
         self.listeners = {}
+        self.deliver: Callable[[dict], None] | None = None
+        self.authority: TaskAuthority | None = None
+        self.owner_id = getattr(db, "owner_id", None)
+        self.tickets = {}
+        self.approval_history = OrderedDict()
         self.retiring = set()
         self.stopping = False
         self.gate = asyncio.Lock()
 
+    def callback_allowed(self):
+        if not self.owner_id:
+            return True
+        ticket = current_ticket.get()
+        return bool(ticket and ticket.jobs is self and ticket.valid())
+
     def emit(self, event):
+        if self.owner_id:
+            if (ticket := current_ticket.get()) and (
+                ticket.jobs is not self or not ticket.valid()
+            ):
+                return
+            if self.deliver:
+                self.deliver(event)
+            return
         for q, ids in self.listeners.items():
             if "branch_id" not in event or event["branch_id"] in ids:
                 if q.full():
@@ -143,9 +175,29 @@ class Scheduler:
         r.update(seq=r["seq"] + 1, updated_at=now())
         return {"run_id": r["id"], "branch_id": r["branch_id"], "seq": r["seq"]}
 
-    def delta(self, r, text):
-        if not text or r["status"] != "running" or r["id"] not in self.runs:
+    def charge(self, r, text, *, replace=False):
+        if not self.owner_id:
             return
+        i = r["id"]
+        require(not r.get("output_exhausted"), "STORAGE_LIMIT", 507)
+        try:
+            self.tickets[i].output.consume(text, replace=replace)
+        except Fault:
+            r["output_exhausted"] = True
+            self.broker.revoke_run(i)
+            if self.jobs[i] is not asyncio.current_task():
+                self.jobs[i].cancel()
+            raise
+
+    def delta(self, r, text):
+        if (
+            not text
+            or r["status"] != "running"
+            or self.runs.get(r["id"]) is not r
+            or not self.live(r["id"])
+        ):
+            return
+        self.charge(r, text)
         r["partial_text"] += text
         self.emit(dict(type="run.delta", delta=text, **self.tick(r)))
 
@@ -153,9 +205,11 @@ class Scheduler:
         if (
             r["status"] != "running"
             or r["id"] not in self.runs
+            or not self.live(r["id"])
             or r["partial_text"] == text
         ):
             return
+        self.charge(r, text, replace=True)
         r["partial_text"] = text
         self.emit(dict(type="run.replace", text=text, **self.tick(r)))
 
@@ -163,6 +217,8 @@ class Scheduler:
         i, b = r["id"], r["branch_id"]
         if (
             not r["search_enabled"]
+            or self.runs.get(i) is not r
+            or not self.live(i)
             or i in self.pending
             or r["status"] != "running"
             or not any(b in ids for ids in self.listeners.values())
@@ -182,10 +238,15 @@ class Scheduler:
         self.tick(r)
         self.emit(dict(type="approval.requested", seq=r["seq"], **info))
         try:
-            return await asyncio.wait_for(future, timeout)
+            granted = await asyncio.wait_for(future, timeout)
+            return granted and self.runs.get(i) is r and self.live(i)
         except TimeoutError:
             return False
         finally:
+            if self.owner_id:
+                self.approval_history[info["approval_id"]] = True
+                if len(self.approval_history) > 512:
+                    self.approval_history.popitem(last=False)
             self.pending.pop(i, None)
             if i in self.runs and r["status"] == "running":
                 self.tick(r)
@@ -199,18 +260,70 @@ class Scheduler:
                 future.set_result(False)
 
     def reply(self, i, decision):
+        self.check_actor()
+        known = i in self.approval_history
         for info, future in self.pending.values():
+            if info["approval_id"] == i:
+                known = True
             if (
                 info["approval_id"] == i
                 and not future.done()
                 and now() < info["expires_at"]
+                and self.live(info["run_id"])
             ):
                 future.set_result(decision == "allow_once")
                 return {"approval_id": i, "decision": decision, "resolved_at": now()}
+        if self.owner_id and not known:
+            raise Fault("NOT_FOUND", 404)
         raise Fault("PERMISSION_DENIED", 403)
+
+    def check_actor(self):
+        if self.owner_id:
+            who = current_principal.get()
+            require(
+                self.authority
+                and who
+                and who.user_id == self.owner_id
+                and self.authority.auth.live(who),
+                "SESSION_INVALID",
+                401,
+            )
+
+    async def summarize(self, provider, text, model, effort):
+        self.scope()
+        return await provider.summarize(text, model, effort)
+
+    def live(self, run_id):
+        if not self.owner_id:
+            return True
+        ticket = self.tickets.get(run_id)
+        return bool(ticket and ticket.valid())
+
+    def slot(self, h):
+        if self.owner_id:
+            ticket = current_ticket.get()
+            if not ticket or ticket.jobs is not self:
+                raise Fault("PERMISSION_DENIED", 403)
+            return ticket.slot(h)
+        return self.limits[h]
+
+    def scope(self):
+        if not self.owner_id:
+            return None
+        ticket = current_ticket.get()
+        if not ticket or ticket.jobs is not self:
+            raise Fault("PERMISSION_DENIED", 403)
+        ticket.check()
+        return ticket.grant, ticket.targets[0]
 
     def resolve(self, h):
         require(h in self.providers, "HARNESS_UNAVAILABLE", 422)
+        if self.owner_id:
+            require(
+                self.authority and self.authority.enabled(self, h),
+                "HARNESS_UNAVAILABLE",
+                503,
+            )
         return self.providers[h]
 
     def check_visible(self, p, prefs, model):
@@ -249,6 +362,7 @@ class Scheduler:
         return result
 
     async def cancel_request(self, i):
+        self.check_actor()
         async with self.db.lock:
 
             def cancel(d):
@@ -295,6 +409,8 @@ class Scheduler:
         )
 
     async def maintain_credentials(self, *, reconnect=False):
+        if self.owner_id:
+            return
         async with self.gate:
             if self.busy(self.provider.harness_id) or self.stopping:
                 return
@@ -312,7 +428,8 @@ class Scheduler:
                 await self.provider.check(prefs)
 
     async def submit(self, op, i, data, key):
-        if hasattr(self.provider, "rotation_due"):
+        self.check_actor()
+        if not self.owner_id and hasattr(self.provider, "rotation_due"):
 
             def owner(d):
                 if op == "retry":
@@ -327,14 +444,36 @@ class Scheduler:
 
         async with self.gate, self.db.lock:
             require(not self.stopping, "BRANCH_BUSY")
-            result, work = await self.db.transact(
-                cmd.admit,
-                self,
-                op,
-                i,
-                data,
-                key,
-            )
+            ticket = None
+
+            def admission(d):
+                nonlocal ticket
+                result, work = cmd.admit(d, self, op, i, data, key)
+                if self.owner_id and work:
+                    if self.authority is None:
+                        raise Fault("PERMISSION_DENIED", 403)
+                    ticket = self.authority.claim(self, d, key)
+                return result, work
+
+            disconnected = False
+            try:
+                if self.owner_id:
+                    # The access and scheduler barriers stay with this coroutine
+                    # through the commit and handoff. A lost response cannot leave
+                    # an accepted row without a scheduled job.
+                    commit = asyncio.create_task(self.db.transact(admission))
+                    while not commit.done():
+                        try:
+                            await asyncio.shield(commit)
+                        except asyncio.CancelledError:
+                            disconnected = True
+                    result, work = commit.result()
+                else:
+                    result, work = await self.db.transact(admission)
+            except BaseException:
+                if ticket:
+                    ticket.close()
+                raise
             if work:
                 if op == "children":
                     req = result["request_id"]
@@ -349,14 +488,17 @@ class Scheduler:
                         self.prepare_owners[req].add(
                             payload["branch_summary"]["harness_id"]
                         )
+                    coro = self.prepare(req, *work)
                     self.preparing[req] = (
                         work[0],
-                        asyncio.create_task(
-                            self.prepare(req, *work), context=execution_context()
-                        ),
+                        ticket.start(coro)
+                        if ticket
+                        else asyncio.create_task(coro, context=execution_context()),
                     )
                 else:
-                    self.queue(work)
+                    self.queue(work, ticket)
+            if disconnected:
+                raise asyncio.CancelledError
             return result
 
     async def prepare(self, req, b, data, combo, background: BranchHistory):
@@ -379,7 +521,7 @@ class Scheduler:
                 if not service:
                     raise Fault("SUMMARY_UNAVAILABLE", 503)
                 model = config["model"]
-                async with self.limits[service.harness_id]:
+                async with self.slot(service.harness_id):
                     effort = summary_effort(service, config)
                     if service.harness_id not in ("opencode", "dsh"):
                         require(
@@ -394,7 +536,7 @@ class Scheduler:
                         background.turns[: background.covered],
                         background.summary_room(background.covered),
                         self.budget(model, service) - 128,
-                        lambda x: service.summarize(x, model, effort),
+                        lambda x: self.summarize(service, x, model, effort),
                         report,
                         expand=background.expand,
                     )
@@ -404,7 +546,11 @@ class Scheduler:
                     lambda d: drafts.compute_materials(d, b, fork_version_id=fork_vid)
                 )
                 if not data.get("attachment_ids") and not inherited["items"]:
-                    sid = await provider.open_for(combo[0], combo[2])
+                    if self.owner_id:
+                        async with self.slot(provider.harness_id):
+                            sid = await provider.open_for(combo[0], combo[2])
+                    else:
+                        sid = await provider.open_for(combo[0], combo[2])
 
             def commit(d):
                 require(
@@ -423,10 +569,10 @@ class Scheduler:
                 r, t, revision = await self.db.transact(commit)
                 if sid:
                     self.pools[provider.harness_id].attach(
-                        r["branch_id"], sid, 1, model=r["model"]
+                        r["branch_id"], sid, 1, model=r["model"], scope=self.scope()
                     )
                     sid = None
-                self.queue(r)
+                self.queue(r, current_ticket.get())
                 self.changed(t, revision)
         except Exception as exc:  # noqa: BLE001 - sanitize errors at the job boundary
             if isinstance(exc, Fault):
@@ -460,15 +606,32 @@ class Scheduler:
             if sid:
                 await provider.release(sid)
 
-    def queue(self, r):
+    def queue(self, r, ticket=None):
         i = r["id"]
+        if self.owner_id:
+            require(ticket and ticket.jobs is self, "PERMISSION_DENIED", 403)
         self.runs[i] = r
-        self.jobs[i] = asyncio.create_task(self.execute(r), context=execution_context())
+        if ticket:
+            ticket.ready(r)
+            self.tickets[i] = ticket
+            handle = ticket.start(self.execute(r))
+            handle.add_done_callback(
+                lambda _: self.tickets.pop(i, None), context=Context()
+            )
+            self.jobs[i] = handle
+        else:
+            self.jobs[i] = asyncio.create_task(
+                self.execute(r), context=execution_context()
+            )
         job = r.pop("title_job", None)
-        if job:
+        if job and (not ticket or ticket.title and not ticket.title.closed):
             b = r["branch_id"]
-            task = asyncio.create_task(
-                self.name_branch(*job), context=execution_context()
+            task = (
+                ticket.title.start(self.name_branch(*job))
+                if ticket
+                else asyncio.create_task(
+                    self.name_branch(*job), context=execution_context()
+                )
             )
             self.title_tasks[b] = task
             self.title_configs[b] = job[1]
@@ -485,7 +648,7 @@ class Scheduler:
             target = self.resolve(config["harness_id"])
             async with (
                 self.title_slots[target.harness_id],
-                self.limits[target.harness_id],
+                self.slot(target.harness_id),
             ):
                 title = await titles.generate(
                     target, row, config["model"], config["effort"]
@@ -506,6 +669,20 @@ class Scheduler:
     async def flush(self):
         while True:
             await asyncio.sleep(self.cfg.flush_interval)
+            if self.owner_id:
+                for ticket in tuple(self.tickets.values()):
+                    if ticket.valid():
+                        token = task_check.set(ticket.check)
+                        try:
+                            await self.db.call(self.flush_one, ticket)
+                        except Fault:
+                            ticket.revoke()
+                        except STORAGE_FAILURE:
+                            ticket.revoke()
+                            logger.error("Could not persist run fragments")
+                        finally:
+                            task_check.reset(token)
+                continue
 
             def save(d):
                 for r in self.runs.values():
@@ -521,6 +698,23 @@ class Scheduler:
 
             if self.runs:
                 await self.db.call(save)
+
+    def flush_one(self, d, ticket):
+        row = self.runs.get(ticket.run)
+        if (
+            row
+            and row["status"] == "running"
+            and self.tickets.get(ticket.run) is ticket
+        ):
+            d.execute(
+                """update runs set seq=?,partial_text=?,updated_at=?
+                   where id=? and status='running' and seq<?""",
+                row["seq"],
+                row["partial_text"],
+                row["updated_at"],
+                ticket.run,
+                row["seq"],
+            )
 
     async def _load_native_images(
         self, internal_materials: dict, native_image_ids: set[str]
@@ -582,6 +776,7 @@ class Scheduler:
                     sessions.context.get(b, {}).get("account")
                     == provider.caps.get("auth_account")
                     and sessions.context.get(b, {}).get("model") == r["model"]
+                    and sessions.scopes.get(b) == self.scope()
                 )
                 else None,
                 sessions.auth_sigs.get(b),
@@ -640,7 +835,7 @@ class Scheduler:
                         history,
                         room,
                         budget - 128,
-                        lambda x: provider.summarize(x, r["model"], r["effort"]),
+                        lambda x: self.summarize(provider, x, r["model"], r["effort"]),
                         report,
                     )
                     current = await self.db.read(
@@ -677,9 +872,14 @@ class Scheduler:
                     require(cfg, "FILE_READER_UNAVAILABLE", 422)
                 if cfg:
                     mcp_servers.append(cfg)
-            sid = await provider.open_for(
-                r["model"], effective_search, mcp_servers=mcp_servers
-            )
+            try:
+                self.scope()
+                sid = await provider.open_for(
+                    r["model"], effective_search, mcp_servers=mcp_servers
+                )
+            except BaseException:
+                self.broker.revoke_session_token(session_token)
+                raise
             try:
                 async with self.db.lock:
                     require(r["id"] in self.runs, "INTERRUPTED")
@@ -697,6 +897,7 @@ class Scheduler:
                 auth_sig=auth_sig,
                 session_token=session_token,
                 model=r["model"],
+                scope=self.scope(),
             )
 
         require(r["id"] in self.runs, "INTERRUPTED")
@@ -726,6 +927,7 @@ class Scheduler:
         def activity(value):
             if (
                 r["id"] not in self.runs
+                or not self.live(r["id"])
                 or r["status"] != "running"
                 or r.get("tool_activity") == value
             ):
@@ -735,13 +937,18 @@ class Scheduler:
             self.status(r)
 
         try:
+            self.scope()
             await provider.generate(
                 sid,
                 r["model"],
                 r["effort"],
                 text,
                 lambda x: self.delta(r, x),
-                lambda u, s: sessions.update_context(b, sid, u, s),
+                lambda u, s: (
+                    sessions.update_context(b, sid, u, s)
+                    if self.live(r["id"])
+                    else None
+                ),
                 lambda: self.approve(r),
                 images=images,
                 activity=activity,
@@ -772,7 +979,7 @@ class Scheduler:
         try:
             provider = self.resolve(r["harness_id"])
             sessions = self.pools[r["harness_id"]]
-            async with self.limits[r["harness_id"]]:
+            async with self.slot(r["harness_id"]):
                 async with self.db.lock:
                     if i not in self.runs:
                         return
@@ -813,6 +1020,9 @@ class Scheduler:
                 return
             if r["cancelled_by_user"]:
                 status = "cancelled"
+            elif r.get("output_exhausted"):
+                status = "failed"
+                r["error_code"] = "STORAGE_LIMIT"
             final = dict(r, status=status)
             final["remaining_percent"] = sessions.context.get(b, {}).get(
                 "remaining_percent"
@@ -824,6 +1034,7 @@ class Scheduler:
             self.status(final)
             if status != "completed":
                 sid = sessions.live.pop(b, None)
+                sessions.scopes.pop(b, None)
                 sessions.auth_sigs.pop(b, None)
                 tok = sessions.session_tokens.pop(b, None)
                 self.broker.revoke_session_token(tok)
@@ -837,6 +1048,7 @@ class Scheduler:
             await provider.release(sid)
 
     async def cancel(self, i, seq):
+        self.check_actor()
         provider = self.provider
         self.broker.revoke_run(i)
         async with self.db.lock:
@@ -848,6 +1060,7 @@ class Scheduler:
                     provider = sessions.provider
                     self.status(r)
                     sid = sessions.live.pop(r["branch_id"], None)
+                    sessions.scopes.pop(r["branch_id"], None)
                     sessions.auth_sigs.pop(r["branch_id"], None)
                     tok = sessions.session_tokens.pop(r["branch_id"], None)
                     self.broker.revoke_session_token(tok)
@@ -892,49 +1105,24 @@ class Scheduler:
         return result
 
     async def delete(self, table, i, rev):
-        async with self.gate:
-            async with self.db.lock:
-                ids = await self.db.transact(subtree, table, i, rev, write=False)
-                # Stop active attachment reads and in-flight draft uploads for deleted branches
-                for b in ids:
-                    self.broker.revoke_branch(b)
-                upload_ids = await self.db.transact(
-                    lambda d: [
-                        r["id"]
-                        for r in d.rows(
-                            "select u.id from draft_uploads u join drafts dr on dr.id=u.draft_id where dr.branch_id in ("
-                            + ",".join("?" for _ in ids)
-                            + ")",
-                            *ids,
-                        )
-                    ],
-                    write=False,
-                )
-                for uid_item in upload_ids:
-                    self.store.cancel_upload(uid_item)
-                tasks = []
-                for req, (b, task) in list(self.preparing.items()):
-                    if b in ids:
-                        tasks.append(task)
-                        del self.preparing[req]
-                for rid, r in list(self.runs.items()):
-                    if r["branch_id"] in ids:
-                        tasks.append(self.jobs.pop(rid))
-                        del self.runs[rid]
-                tasks.extend(self.title_tasks[b] for b in ids if b in self.title_tasks)
-                for task in tasks:
-                    task.cancel()
-                t, revision, _ = await self.db.transact(remove, table, i, rev)
-                if self.on_revoke:
-                    self.on_revoke(branches=ids)
-            await asyncio.gather(*tasks, return_exceptions=True)
-            for b in ids:
-                for pool in self.pools.values():
-                    await pool.drop(b, self.broker)
-                    pool.context.pop(b, None)
-                    pool.selected.pop(b, None)
-            await self.store.gc_pending_blobs(self.db)
-            self.changed(t, revision)
+        async with self.gate, self.db.lock:
+            ids = await self.db.transact(subtree, table, i, rev, write=False)
+            upload_ids = await self.db.transact(
+                lambda d: [
+                    r["id"]
+                    for r in d.rows(
+                        "select u.id from draft_uploads u join drafts dr on dr.id=u.draft_id where dr.branch_id in ("
+                        + ",".join("?" for _ in ids)
+                        + ")",
+                        *ids,
+                    )
+                ],
+                write=False,
+            )
+            t, revision, _ = await self.db.transact(remove, table, i, rev)
+            self.isolate(ids, upload_ids, True)
+        await self.store.gc_pending_blobs(self.db)
+        self.changed(t, revision)
 
     def isolate(self, branches, upload_ids, remove):
         """Detach old handles under db.lock. Never release a replacement session."""
@@ -967,6 +1155,7 @@ class Scheduler:
                 self.broker.revoke_branch(b)
                 for pool in self.pools.values():
                     sid = pool.live.pop(b, None)
+                    pool.scopes.pop(b, None)
                     pool.auth_sigs.pop(b, None)
                     pool.context.pop(b, None)
                     pool.selected.pop(b, None)
@@ -1001,6 +1190,9 @@ class Scheduler:
         await asyncio.gather(*tasks, return_exceptions=True)
         self.jobs.clear()
         self.runs.clear()
+        self.pending.clear()
+        self.approval_history.clear()
+        self.tickets.clear()
         self.preparing.clear()
         self.prepare_owners.clear()
         self.prepare_models.clear()
@@ -1009,5 +1201,8 @@ class Scheduler:
         await asyncio.gather(
             *(p.close() for p in self.providers.values()), return_exceptions=True
         )
-        self.pools = {h: Sessions(p, self.emit) for h, p in self.providers.items()}
+        self.pools = {
+            h: Sessions(p, self.emit, allowed=self.callback_allowed)
+            for h, p in self.providers.items()
+        }
         self.sessions = self.pools[self.provider.harness_id]

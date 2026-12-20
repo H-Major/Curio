@@ -15,6 +15,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   SETUP_FAILED: '初始化失败，请检查填写的信息及初始化码有效期。',
   RATE_LIMITED: '操作过于频繁，请稍后再试。',
   STORAGE_LIMIT: '存储空间不足，请先释放空间。',
+  PAYLOAD_TOO_LARGE: '提交的内容过大，请缩短后再试。',
   SERVICE_UNAVAILABLE: '服务暂时不可用，请稍后重试。',
   SANDBOX_REQUIRED: '请先启用沙箱。',
   USER_ACCESS_OPEN: '请先关闭普通用户注册、登录。',

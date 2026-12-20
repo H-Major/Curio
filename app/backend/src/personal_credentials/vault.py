@@ -77,7 +77,7 @@ class Vault:
         self.home = directory(home)
 
     def _manifest(self, harness_id: Harness, *, create=False):
-        check(harness_id in HARNESSES)
+        check(harness_id in HARNESSES or harness_id == "fake")
         directory(self.home)
         root = directory(self.home / "connections", create=create)
         return directory(root / harness_id, create=create) / "connections.json"
@@ -107,6 +107,17 @@ class Vault:
         previous = self.list(harness_id)
         check(previous.revision == expected_revision, "REVISION_CONFLICT")
         return self._commit(previous, enabled=enabled)
+
+    @protected
+    def rollback_activation(self, changed: Manifest, previous: Manifest):
+        """Undo exactly the unacknowledged toggle if the audit commit failed."""
+        check(
+            changed == self.list(previous.harness_id)
+            and previous.model_copy(
+                update={"revision": previous.revision + 1, "enabled": changed.enabled}
+            ) == changed, "REVISION_CONFLICT"
+        )
+        write(self._manifest(previous.harness_id), previous.model_dump())
 
     def _binding(self, h: Harness, item: Connection):
         # Include immutable target details and ref, so a metadata-only swap of

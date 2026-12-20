@@ -259,6 +259,9 @@ export class RealHttpClient implements CurioApiClient {
   }
 
   private library = '';
+  get libraryId() {
+    return this.library;
+  }
   setLibrary(id: string) {
     this.library = id;
     this.http.defaults.headers.common['X-Library-Id'] = id;
@@ -279,13 +282,6 @@ export class RealHttpClient implements CurioApiClient {
         }
         throw error;
       });
-  }
-  async refreshSession(): Promise<void> {
-    const snapshot = await this.listProjects();
-    if (this.library && snapshot.library_id !== this.library) {
-      reloadLibrary();
-      throw new Error('数据库已切换，正在重新加载');
-    }
   }
   listTrees(projectId: string): Promise<TreeList> {
     return this.request(() => this.http.get('/trees', { params: { project_id: projectId } }));

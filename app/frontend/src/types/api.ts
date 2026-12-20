@@ -19,6 +19,7 @@ export type ApiErrorCode =
   | 'SETUP_FAILED'
   | 'RATE_LIMITED'
   | 'STORAGE_LIMIT'
+  | 'PAYLOAD_TOO_LARGE'
   | 'SERVICE_UNAVAILABLE'
   | 'SANDBOX_REQUIRED'
   | 'USER_ACCESS_OPEN'
@@ -649,6 +650,13 @@ export interface GlobalSettings {
 
 export type PatchGlobalSettingsRequest = Partial<Omit<GlobalSettings, 'codex_path' | 'acp_adapter_path'>>;
 
+/** Account HTTP DTOs exclude all legacy host selectors and sharing flags. */
+export type PersonalSettings = Omit<
+  GlobalSettings,
+  'codex_path' | 'acp_adapter_path' | 'lan_access_enabled'
+>;
+export type PersonalPatch = Partial<Omit<PersonalSettings, 'last_root_harness_id'>>;
+
 export interface EffortOption {
   value: string;
   label: string;
@@ -812,6 +820,42 @@ export interface CapabilitiesResponse {
   host_login_available?: boolean;
   auth_mode?: 'app' | 'reuse';
   checked_at: string;
+}
+
+export interface AccountHarness extends Omit<
+  CapabilitiesResponse,
+  'harnesses' | 'lan_urls' | 'host_login_available' | 'auth_mode' | 'models' | 'files'
+> {
+  global_enabled: boolean;
+  personal_enabled: boolean;
+  available: boolean;
+  reason: string | null;
+  files: FilesCapability | null;
+  models: Array<Omit<ModelCapability, 'lan_enabled' | 'files'> & { files: ModelFilesCapability | null }>;
+}
+
+export interface AccountCapabilities extends AccountHarness {
+  harnesses: AccountHarness[];
+}
+
+export interface PersonalConnection {
+  id: string;
+  revision: number;
+  alias: string;
+  kind: string;
+  provider: string;
+  enabled: boolean;
+  remote_allowed: boolean;
+  needs_reauth: boolean;
+  pending_approval: boolean;
+  endpoint_id: string | null;
+}
+
+export interface PersonalPage {
+  harness_id: string;
+  revision: number;
+  enabled: boolean;
+  connections: PersonalConnection[];
 }
 
 export interface ContextUsage {

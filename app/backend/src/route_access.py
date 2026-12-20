@@ -104,7 +104,7 @@ declare(
     "GET /branches/{id}/usage",
     "GET /projects/{id}/export",
     "GET /backups",
-    "GET|PATCH /settings",
+    "GET /settings",
     "GET /capabilities",
     "POST /connection/check",
     "POST /connection/login/{action}",
@@ -114,6 +114,7 @@ declare(
     Permission(Audience.OWNER, library=True),
     "WS /ws",
     "GET /branches/{id}/sync",
+    "PATCH /settings",
     "POST /projects",
     "POST /trees",
     "PUT /projects/order",
@@ -228,6 +229,12 @@ for harness in ("codex", "opencode", "antigravity", "dsh"):
 # handlers are exercised only by the pre-account regression fixture. The
 # network dispatcher registers these paths exclusively with the system router.
 INTERNAL = WORKSPACE.copy()
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER),
+    "GET /connection/fake",
+    "PATCH /connection/{harness_id}/activation",
+)
 for verb in ("GET", "PUT"):
     _domain_key = verb, "/api/v1/settings/public-domains"
     SYSTEM[_domain_key] = WORKSPACE.pop(_domain_key)

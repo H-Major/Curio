@@ -87,7 +87,7 @@ import type {
   UsageSnapshot,
   VersionLookupResponse,
 } from '@/types/api';
-import type { WsConnectionState, WsServerEvent } from '@/types/ws';
+import type { WsConnectionState, WsProof, WsServerEvent } from '@/types/ws';
 import {
   buildAttachmentDto,
   buildQuestionFilesDto,
@@ -140,6 +140,7 @@ interface PendingAsyncRequest {
 }
 
 export interface MockServerOptions {
+  wsProof?: () => WsProof | null;
   branchSync?: boolean;
   persist?: boolean;
   chunkIntervalMs?: number;
@@ -174,6 +175,9 @@ export class MockCurioServer {
   private readonly eventListeners = new Set<WsEventListener>();
   private readonly stateListeners = new Set<WsStateListener>();
   private wsState: WsConnectionState = 'disconnected';
+  private readonly wsProof: () => WsProof | null;
+  private wsGeneration = 0;
+  private bound: WsProof | null = null;
   private nextDropCount = 0;
   private nextUploadFailCode: ApiErrorCode | null = null;
   private dropResponseAfterUploadOnce = false;
@@ -190,6 +194,11 @@ export class MockCurioServer {
     this.approvalTimeoutMs = options.approvalTimeoutMs ?? 30_000;
     this.uploadStepDelayMs = options.uploadStepDelayMs ?? 35;
     this.state = this.loadState();
+    const session_id = generateUuid();
+    const csrf_token = generateUuid();
+    this.wsProof = options.wsProof ?? (() => ({
+      session_id, csrf_token, library_id: directory(this.state).library,
+    }));
     if (seedRecentOrder(this.state)) this.saveState();
 
     this.api = this.createApiClient();
@@ -300,7 +309,7 @@ export class MockCurioServer {
    * 测试辅助：主动推送一条 WS 事件（如验证已删节点迟到事件、断线重连或外部 tree.changed）
    */
   public emitRawWsEvent(event: WsServerEvent): void {
-    if (this.wsState !== 'connected') return;
+    if (this.wsState !== 'connected' || !this.checkSocket()) return;
     for (const listener of this.eventListeners) {
       listener(event);
     }
@@ -310,16 +319,45 @@ export class MockCurioServer {
    * 测试辅助：模拟断线后重连
    */
   public simulateDisconnectAndReconnect(delayMs = 50): void {
-    this.setWsState('reconnecting');
-    setTimeout(() => {
-      this.setWsState('connected');
-      if (this.subscribedBranches.size > 0) {
-        this.emitRawWsEvent({
-          type: 'subscribed',
-          branch_ids: Array.from(this.subscribedBranches),
-        });
+    this.openSocket('reconnecting', delayMs);
+  }
+
+  private checkSocket(): boolean {
+    const proof = this.wsProof();
+    if (this.bound && proof?.session_id && proof.csrf_token &&
+        this.bound.session_id === proof.session_id &&
+        this.bound.csrf_token === proof.csrf_token &&
+        this.bound.library_id === proof.library_id &&
+        proof.library_id === directory(this.state).library) return true;
+    this.ws.disconnect();
+    return false;
+  }
+
+  private confirmSubscriptions(generation: number) {
+    if (generation !== this.wsGeneration || !this.checkSocket()) return;
+    for (const id of this.subscribedBranches) {
+      try {
+        this.visibleBranch(id);
+      } catch {
+        this.subscribedBranches.delete(id);
       }
-    }, delayMs);
+    }
+    this.emitRawWsEvent({ type: 'subscribed', branch_ids: [...this.subscribedBranches].sort() });
+  }
+
+  private openSocket(state: 'connecting' | 'reconnecting', delayMs?: number) {
+    const proof = this.wsProof();
+    if (!proof || (this.bound && !this.checkSocket())) return this.ws.disconnect();
+    this.bound = { ...proof };
+    const generation = ++this.wsGeneration;
+    this.setWsState(state);
+    const acknowledge = () => {
+      if (generation !== this.wsGeneration || !this.checkSocket()) return;
+      this.setWsState('connected');
+      if (this.subscribedBranches.size > 0) this.confirmSubscriptions(generation);
+    };
+    if (delayMs === undefined) queueMicrotask(acknowledge);
+    else setTimeout(acknowledge, delayMs);
   }
 
   private setWsState(next: WsConnectionState): void {
@@ -342,7 +380,7 @@ export class MockCurioServer {
         tree_ids: [event.tree_id],
       });
     }
-    if (this.wsState !== 'connected') return;
+    if (this.wsState !== 'connected' || !this.checkSocket()) return;
     if (
       event.type === 'run.delta' ||
       event.type === 'run.replace' ||
@@ -367,33 +405,16 @@ export class MockCurioServer {
   private createWsClient(): CurioWsClient {
     return {
       connect: () => {
-        if (this.wsState === 'connected') return;
-        this.setWsState('connecting');
-        queueMicrotask(() => {
-          this.setWsState('connected');
-          if (this.subscribedBranches.size > 0) {
-            this.emitRawWsEvent({
-              type: 'subscribed',
-              branch_ids: Array.from(this.subscribedBranches),
-            });
-          }
-        });
+        if (this.wsState === 'connected' && this.checkSocket()) return;
+        this.openSocket('connecting');
       },
       disconnect: () => {
+        this.wsGeneration++;
+        this.bound = null;
+        this.subscribedBranches.clear();
         this.setWsState('disconnected');
       },
-      reconnect: () => {
-        this.setWsState('reconnecting');
-        queueMicrotask(() => {
-          this.setWsState('connected');
-          if (this.subscribedBranches.size > 0) {
-            this.emitRawWsEvent({
-              type: 'subscribed',
-              branch_ids: Array.from(this.subscribedBranches),
-            });
-          }
-        });
-      },
+      reconnect: () => this.openSocket('reconnecting'),
       subscribe: (branchIds: string[]) => {
         const added: string[] = [];
         for (const id of branchIds) {
@@ -403,9 +424,8 @@ export class MockCurioServer {
           }
         }
         if (added.length > 0 && this.wsState === 'connected') {
-          queueMicrotask(() => {
-            this.emitRawWsEvent({ type: 'subscribed', branch_ids: added });
-          });
+          const generation = this.wsGeneration;
+          queueMicrotask(() => this.confirmSubscriptions(generation));
         }
       },
       unsubscribe: (branchIds: string[]) => {
@@ -426,9 +446,8 @@ export class MockCurioServer {
           }
         }
         if (added.length > 0 && this.wsState === 'connected') {
-          queueMicrotask(() => {
-            this.emitRawWsEvent({ type: 'subscribed', branch_ids: added });
-          });
+          const generation = this.wsGeneration;
+          queueMicrotask(() => this.confirmSubscriptions(generation));
         }
       },
       onEvent: (listener: WsEventListener) => {

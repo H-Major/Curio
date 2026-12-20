@@ -1,6 +1,7 @@
 """M0. Real loopback HTTP(S) and WS(S), temporary certificates, no trust changes."""
 
 import asyncio
+import json
 import os
 import socket
 import sys
@@ -15,6 +16,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI, Request, Response, WebSocket
 from websockets.asyncio.client import connect
+from websockets.typing import Origin
 
 from listeners import LaunchError, LocalTLS, bind, serve
 from main import control_directory, control_lock, read_state, stop
@@ -233,8 +235,6 @@ async def test_dual_entry_transport(tls, unused_tcp_port_factory, caplog):
                         proxy=None,
                         ssl=tls.client if name == "local" else None,
                     ) as conn:
-                        import json
-
                         message = json.loads(await conn.recv())
                         assert message["name"] == name and message["scheme"] == protocol
                         assert not {k.lower() for k in spoofed}.intersection(
@@ -343,12 +343,42 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                 assert (
                     await upstream.get("/admin/users", headers={**headers, **attacker})
                 ).status_code == 401
-                assert (
-                    await c.post("/auth/refresh", headers=headers, json={})
-                ).status_code == 200
-                assert (
-                    await c.post("/auth/logout", headers=headers, json={})
-                ).status_code == 204
+                catalog = await c.get("/projects", headers=headers)
+                library = catalog.raise_for_status().json()["library_id"]
+                async with connect(
+                    f"wss://localhost:{ports[0]}{API}/ws",
+                    additional_headers={"cookie": attacker["cookie"]},
+                    origin=Origin(local_origin),
+                    proxy=None,
+                    ssl=tls.client,
+                ) as conn:
+                    await conn.send(
+                        json.dumps(
+                            {
+                                "type": "auth",
+                                "session_id": view["session"]["id"],
+                                "csrf_token": view["csrf_token"],
+                                "library_id": library,
+                            }
+                        )
+                    )
+                    assert json.loads(await asyncio.wait_for(conn.recv(), 5)) == {
+                        "type": "auth.ok",
+                        "library_id": library,
+                    }
+                    assert (
+                        await c.post("/auth/refresh", headers=headers, json={})
+                    ).status_code == 200
+                    await conn.send(json.dumps({"type": "subscribe", "branch_ids": []}))
+                    assert json.loads(await asyncio.wait_for(conn.recv(), 5)) == {
+                        "type": "subscribed",
+                        "branch_ids": [],
+                    }
+                    assert (
+                        await c.post("/auth/logout", headers=headers, json={})
+                    ).status_code == 204
+                    await asyncio.wait_for(conn.wait_closed(), 5)
+                    assert conn.close_code == 4401
                 assert not c.cookies
                 assert (await c.get("/admin/users", headers=headers)).status_code == 401
                 for value in (

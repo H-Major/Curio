@@ -1,0 +1,234 @@
+"""Dispatch only after both the device and server-selected library are authorized."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING
+
+from starlette.datastructures import Headers
+from starlette.requests import HTTPConnection
+
+import catalog
+import workspace
+from attachments import ToolEnv
+from db import (
+    Fault,
+    access_check,
+    current_principal,
+    remote_request,
+    require,
+    resource_check,
+)
+from entry import json_body
+from identity.core import REAUTH
+
+from .authorization import request_check
+from .capacity import JSON_LIMIT, Capacity
+from .realtime import Realtime
+from .runtime import Runtime
+from .tasks import TaskAuthority
+
+if TYPE_CHECKING:
+    from starlette.types import Message, Receive, Scope, Send
+
+    from identity.common import Principal, Revocation
+    from identity.core import Identity
+
+    from .registry import Registry, Workspace
+
+_QUERY = {
+    "/projects": {"state"},
+    "/trees": {"project_id"},
+    "/branches/{id}/sync": {"at", "mode"},
+    "/branches/{id}/attachments": {"version_id", "fork_version_id", "draft_id"},
+    "/branches/{id}/attachments/{attachment_id}/content": {
+        "version_id",
+        "fork_version_id",
+        "draft_id",
+    },
+    "/trees/{id}/impact": {"action"},
+    "/projects/{id}/impact": {"action"},
+}
+_UPLOAD = "/drafts/{draft_id}/uploads/{upload_id}/content"
+_RESTORE = "/backups/{id}/restore"
+
+
+class Transfer:
+    """Wake slow HTTP clients on revocation. Never interrupt an admitted job."""
+
+    def __init__(self, scope: Scope, runtime: Runtime):
+        self.who: Principal = scope["curio.principal"]
+        self.auth = runtime.gateway.auth
+        self.runtime = runtime
+        self.library = runtime.handle.library_id
+        self.template = scope["curio.route"][0].removeprefix("/api/v1")
+        self.recent = scope["curio.route"][1].recent
+        self.generation = runtime.index.generation
+        self.waiting: set[asyncio.Timeout] = set()
+        self.sending = False
+
+    def check(self):
+        self.auth.check_live(self.who)
+        handle = self.runtime.handle
+        require(handle.owner == self.who.user_id, "PERMISSION_DENIED", 403)
+        if self.template != _RESTORE or not self.sending:
+            require(
+                not handle.restoring and self.library == handle.library_id,
+                "LIBRARY_CHANGED",
+            )
+        if self.recent and not self.sending:
+            row = self.auth.by_id(self.who.session_id)
+            require(
+                row and self.auth.clock() < row["reauth_at"] + REAUTH,
+                "REAUTH_REQUIRED",
+                403,
+            )
+
+    def interrupt(self):
+        for timer in tuple(self.waiting):
+            if not timer.expired():
+                timer.reschedule(asyncio.get_running_loop().time())
+
+    async def io(self, fn, *args):
+        self.check()
+        timer = None
+        try:
+            async with asyncio.timeout(self.runtime.handle.cfg.upload_timeout) as timer:
+                self.waiting.add(timer)
+                return await fn(*args)
+        except TimeoutError:
+            self.check()
+            raise Fault("SERVICE_UNAVAILABLE", 503) from None
+        finally:
+            if timer is not None:
+                self.waiting.discard(timer)
+
+    async def serve(self, scope: Scope, receive: Receive, send: Send):
+        runtime = self.runtime
+        handle = runtime.handle
+        method = scope["method"]
+        headers = Headers(scope=scope)
+        library = headers.get("x-library-id")
+        if scope["curio.route"][1].library or library is not None:
+            require(library == self.library, "LIBRARY_CHANGED")
+        params = HTTPConnection(scope).query_params
+        allowed = _QUERY.get(self.template, set()) if method == "GET" else set()
+        require(
+            params.keys() <= allowed and len(params.multi_items()) == len(params),
+            "VALIDATION_ERROR",
+            422,
+        )
+        guard = catalog.workspace_guard(scope["path"], method, library, owned=True)
+
+        def validate(db):
+            self.check()
+            require(
+                db.value("select library_id from catalog_state") == self.library,
+                "LIBRARY_CHANGED",
+            )
+
+        async def read():
+            message = await self.io(receive)
+            self.check()
+            return message
+
+        async def reply(message: Message):
+            if message["type"] == "http.response.start":
+                self.sending = 200 <= message["status"] < 300
+            if self.sending:
+                if method == "GET" and self.generation != runtime.index.generation:
+                    await handle.db.read(lambda d: None)
+                    self.generation = runtime.index.generation
+                await self.io(send, message)
+            else:
+                await send(message)
+
+        actor = current_principal.set(self.who)
+        access = access_check.set(validate)
+        resource = resource_check.set(guard)
+        device = request_check.set(self.check)
+        runtime.requests.add(self)
+        try:
+            self.check()
+            if method != "GET":
+                await handle.db.read(lambda d: None)
+            async with runtime.gateway.capacity.request(scope, handle):
+                if self.template == _UPLOAD:
+                    require(
+                        headers.get("content-type", "").lower()
+                        == "application/octet-stream"
+                        and not headers.get("content-encoding"),
+                        "VALIDATION_ERROR",
+                        415,
+                    )
+                    body = read
+                else:
+                    body = await json_body(scope, read, JSON_LIMIT, allow_empty=True)
+                self.check()
+                # Scope is private to the nested router. Do not expose pathsend
+                # or give it control over the outer delivery principal.
+                assert handle.app is not None
+                await handle.app(scope, body, reply)
+        finally:
+            runtime.requests.discard(self)
+            request_check.reset(device)
+            resource_check.reset(resource)
+            access_check.reset(access)
+            current_principal.reset(actor)
+
+
+class Gateway:
+    def __init__(self, auth: Identity, registry: Registry):
+        self.auth = auth
+        self.registry = registry
+        self.capacity = Capacity(auth)
+        self.tasks = TaskAuthority(auth)
+        self.realtime = Realtime(auth)
+        self.transfers: set[Transfer] = set()
+        registry.assemble = self.assemble
+        auth.on_revoke = self.revoke
+
+    def start(self):
+        # Check all operation declarations even on a fresh, unclaimed instance.
+        workspace.build()
+        self.realtime.stopping = False
+
+    async def assemble(self, handle: Workspace):
+        tools = await asyncio.to_thread(ToolEnv.detect, handle.cfg)
+        runtime = Runtime(self, handle, tools)
+        handle.app = workspace.build(runtime)
+        await handle.resources.enter_async_context(runtime.open())
+
+    def revoke(self, event: Revocation):
+        self.realtime.revoke(event)
+        self.tasks.revoke(event)
+        for transfer in tuple(self.transfers):
+            if not self.auth.live(transfer.who):
+                transfer.interrupt()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        who = scope["curio.principal"]
+        async with self.registry.lease(who) as handle:
+            if not handle.app:
+                raise Fault("WORKSPACE_UNAVAILABLE", 503)
+            runtime = handle.app.state.runtime
+            extensions = dict(scope.get("extensions", {}))
+            extensions.pop("http.response.pathsend", None)
+            private = {**scope, "curio.lease": runtime, "extensions": extensions}
+            token = remote_request.set(who.site.entry == "public")
+            try:
+                if scope["type"] == "websocket":
+                    return await handle.app(private, receive, send)
+                transfer = Transfer(scope, runtime)
+                self.transfers.add(transfer)
+                try:
+                    return await transfer.serve(private, receive, send)
+                finally:
+                    self.transfers.discard(transfer)
+            finally:
+                remote_request.reset(token)
+
+    def shutdown(self):
+        self.realtime.shutdown()
+        for transfer in tuple(self.transfers):
+            transfer.interrupt()

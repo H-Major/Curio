@@ -46,7 +46,10 @@ def describe(schema: dict):
             headers["X-Library-Id"] = True
         parameters = operation.setdefault("parameters", [])
         existing = {p["name"].lower(): p for p in parameters if p["in"] == "header"}
-        if (verb, path) in SYSTEM and "if-match" in existing:
+        if "if-match" in existing and (
+            (verb, path) in SYSTEM
+            or path.startswith(("/api/v1/connection/", "/api/v1/security/"))
+        ):
             existing["if-match"].update(
                 required=True,
                 schema={"type": "string", "pattern": r'^"[1-9][0-9]{0,18}"$'},
@@ -69,7 +72,7 @@ def describe(schema: dict):
 def http_schema(cfg: Settings):
     app = build(settings=cfg)
     # Offline schema assembly never mounts a real workspace on a listener.
-    app.include_router(workspace_app(cfg).router)
+    app.include_router(workspace_app().router)
     return describe(app.openapi())
 
 

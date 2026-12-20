@@ -65,7 +65,7 @@ class HarnessOverride(Contract):
     harness_id: str | None = None
 
 
-class Patch(Contract):
+class PersonalPatch(Contract):
     title_config: TitleConfig | None = None
     branch_summary: SummaryConfig | None = None
     harness_preferences: dict[str, Defaults] = Field(default_factory=dict)
@@ -78,9 +78,14 @@ class Patch(Contract):
     effort: str | None = None
     first_use_confirmed: bool = False
     search_enabled: bool = True
+    response_verbosity: ResponseVerbosity = "balanced"
+
+
+class Patch(PersonalPatch):
+    """Legacy storage and compatibility fixture only."""
+
     codex_path: str = ""
     acp_adapter_path: str = ""
-    response_verbosity: ResponseVerbosity = "balanced"
     lan_access_enabled: bool = True
 
 
@@ -693,7 +698,7 @@ class ApprovalReplyResponse(Contract):
     resolved_at: str
 
 
-class GlobalSettings(Contract):
+class PersonalSettings(Contract):
     title_config: TitleConfig | None = None
     branch_summary: SummaryConfig | None = None
     harness_preferences: dict[str, Defaults]
@@ -705,9 +710,12 @@ class GlobalSettings(Contract):
     effort: str | None
     first_use_confirmed: bool
     search_enabled: bool
+    response_verbosity: ResponseVerbosity = "balanced"
+
+
+class GlobalSettings(PersonalSettings):
     codex_path: str
     acp_adapter_path: str
-    response_verbosity: ResponseVerbosity = "balanced"
     lan_access_enabled: bool = True
 
 
@@ -733,7 +741,7 @@ class FilesCapability(Contract):
     source_extensions: list[str]
 
 
-class ModelCapability(Contract):
+class PersonalModel(Contract):
     id: str
     label: str
     search_available: bool | None = None
@@ -753,6 +761,9 @@ class ModelCapability(Contract):
     pool_id: str | None = None
     supported_usage_fields: UsageFields | None = None
     context_window: int | None = None
+
+
+class ModelCapability(PersonalModel):
     lan_enabled: bool = False
 
 
@@ -762,7 +773,7 @@ class LoginStatus(Contract):
     code: str | None = None
 
 
-class HarnessCapabilities(Contract):
+class HarnessFields(Contract):
     harness_id: str
     search_available: bool = True
     supports_logout: bool = False
@@ -772,13 +783,48 @@ class HarnessCapabilities(Contract):
     auth_account: str | None
     default_model: str | None
     default_effort: str | None
-    models: list[ModelCapability]
     supported_usage_fields: UsageFields
     files: FilesCapability | None = None
+    checked_at: str
+
+
+class AccountHarness(HarnessFields):
+    models: list[PersonalModel]
+    global_enabled: bool
+    personal_enabled: bool
+    available: bool
+    reason: str | None
+
+
+class AccountCapabilities(AccountHarness):
+    harnesses: list[AccountHarness]
+
+
+class PersonalConnection(Contract):
+    id: str
+    revision: int
+    alias: str
+    kind: str
+    provider: str
+    enabled: bool
+    remote_allowed: bool
+    needs_reauth: bool
+    pending_approval: bool
+    endpoint_id: str | None
+
+
+class PersonalPage(Contract):
+    harness_id: str
+    enabled: bool
+    revision: int
+    connections: list[PersonalConnection]
+
+
+class HarnessCapabilities(HarnessFields):
+    models: list[ModelCapability]
     lan_urls: list[str] = Field(default_factory=list)
     host_login_available: bool = False
     auth_mode: Literal["app", "reuse"] = "app"
-    checked_at: str
 
 
 class CapabilitiesResponse(HarnessCapabilities):
@@ -833,6 +879,18 @@ class RestoreBackupResponse(Contract):
     tree_count: int
     attachment_count: int
     missing_count: int
+
+
+class WsAuthMessage(Contract):
+    type: Literal["auth"]
+    session_id: str
+    csrf_token: str
+    library_id: str
+
+
+class WsAuthOk(Contract):
+    type: Literal["auth.ok"] = "auth.ok"
+    library_id: str
 
 
 class WsSubscribeMessage(Contract):

@@ -1,5 +1,5 @@
 import type { IdentityFetch } from '../auth';
-import type { ApiErrorCode } from '@/types/api';
+import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import type {
   AuditRecord,
   Authenticated,
@@ -52,6 +52,7 @@ export class MockIdentityServer {
   readonly setupCode = id();
   private readonly setupExpires: number;
   private users: UserRecord[] = [];
+  private personal = new Map<string, PersonalPage[]>();
   private passwords = new Map<string, string>();
   private sessions = new Map<string, Session>();
   private invitations: Invitation[] = [];
@@ -281,6 +282,15 @@ export class MockIdentityServer {
           recovery: null,
         };
         this.users.unshift(newUser);
+        this.personal.set(
+          newUser.id,
+          this.policy.harnesses.map(({ harness_id, enabled }) => ({
+            harness_id,
+            enabled,
+            revision: 1,
+            connections: [],
+          })),
+        );
         this.passwords.set(newUser.id, pwd);
         this.record(setup ? 'setup' : 'register', null, newUser.id);
         return ok({ state: 'active' }, 201);
@@ -306,6 +316,26 @@ export class MockIdentityServer {
       if (view().state !== 'authenticated') return denied('ACCESS_EXPIRED', 401);
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });
+      if (route.startsWith('/connection/')) {
+        const [, , harness] = route.split('/');
+        const page = this.personal.get(owner.id)?.find((item) => item.harness_id === harness);
+        if (!page) return absent();
+        if (route === '/connection/' + harness && method === 'GET') return ok(page);
+        if (route !== '/connection/' + harness + '/activation' || method !== 'PATCH')
+          return absent();
+        if (Object.keys(payload).length !== 1 || typeof payload.enabled !== 'boolean')
+          return denied('VALIDATION_ERROR', 422);
+        if (headers.get('if-match') !== '"' + page.revision + '"')
+          return denied('REVISION_CONFLICT', 409);
+        if (payload.enabled && !this.policy.harnesses.find((item) => item.harness_id === harness)?.enabled)
+          return denied();
+        if (page.enabled !== payload.enabled) {
+          page.enabled = payload.enabled;
+          page.revision++;
+        }
+        this.record(payload.enabled ? 'personal.enable' : 'personal.disable', owner.id);
+        return ok(page);
+      }
       if (route === '/auth/reauth' && method === 'POST') {
         if (this.passwords.get(owner.id) !== pwd) return denied('LOGIN_FAILED', 401);
         details.reauth_until = stamp(time + 5 * minute);
@@ -479,6 +509,7 @@ export class MockIdentityServer {
     if (group === 'harnesses') {
       const row = policy.harnesses.find((h) => h.harness_id === target);
       if (!row) return absent();
+      if (row.enabled === body.enabled) return ok(policy);
       row.enabled = body.enabled === true;
       policy.revision++;
       return ok(policy);

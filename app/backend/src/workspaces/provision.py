@@ -275,6 +275,8 @@ class Install:
             report["connections"] = credentials.migrate_connections(
                 source, dest, self.owner, self.root
             )
+            if "fake" in report["enabled"]:
+                credentials.ensure_fake(dest, self.owner, self.root, enabled=True)
         else:
             report["connections"] = credentials.initialize_connections(
                 dest, self.owner, self.root, enabled=set(report["enabled"])

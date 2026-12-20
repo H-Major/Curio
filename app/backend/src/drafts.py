@@ -23,12 +23,14 @@ from records import (
     require_tree,
     visible,
 )
+from workspaces.capacity import Upload, current_upload
 
 __all__ = [
     "authorize_content",
     "batch_question_files",
     "begin_upload_content",
     "bind_and_consume_draft",
+    "check_targets",
     "cleanup_orphans",
     "complete_upload_content",
     "compute_materials",
@@ -47,6 +49,61 @@ __all__ = [
     "reserve_upload",
     "validate_submission_draft",
 ]
+
+
+def _branch_version(d, branch, version):
+    if d.owner_id is not None:
+        d.one(
+            """select v.id from message_versions v join messages m on v.message_id=m.id
+               where m.branch_id=?1 and v.id=?2 union all
+               select planned_id from runs where branch_id=?1 and planned_id=?2""",
+            branch,
+            version,
+        )
+
+
+def check_targets(d, op, target, data, *, replay):
+    """Check body references in this library before provider and receipt lookup."""
+    if d.owner_id is None or replay:
+        # An exact replay inside this owner's request table may reference an
+        # already consumed draft. Changed payloads may not take this path.
+        return
+    if op == "regenerate":
+        d.one(
+            """select v.id from message_versions v join messages a on a.id=v.message_id
+               join message_versions q on q.id=a.predecessor_version_id
+               join messages m on q.message_id=m.id and m.branch_id=a.branch_id
+               where v.id=? and m.id=? and m.role='user' and a.role='assistant'""",
+            data["answer_version_id"],
+            target,
+        )
+    if op not in ("children", "questions"):
+        return
+    anchor = data.get("anchor")
+    version = anchor["message_version_id"] if anchor else data.get("tip_version_id")
+    if version is not None:
+        _branch_version(d, target, version)
+    if draft_id := data.get("draft_id"):
+        draft = d.get("drafts", draft_id)
+        require(
+            draft["branch_id"] == target
+            and draft["kind"] == ("child" if op == "children" else "question")
+            and (not anchor or draft["anchor_version_id"] == version),
+            "NOT_FOUND",
+            404,
+        )
+        ready = {
+            row["id"]
+            for row in d.rows(
+                """select a.id from attachments a join draft_uploads u on a.upload_id=u.id
+                   where u.draft_id=? and u.state='ready'""",
+                draft_id,
+            )
+        }
+        require(ready.issuperset(data["attachment_ids"]), "NOT_FOUND", 404)
+        if focus := data["focus_attachment_ids"]:
+            available, missing = _allowed_focus_for_draft(d, draft)
+            require((available | missing).issuperset(focus), "NOT_FOUND", 404)
 
 
 def _upload_dto(d: Any, up: dict[str, Any]) -> dict[str, Any]:
@@ -138,6 +195,8 @@ def _collect_question_chain(
 
     b = d.get("branches", branch_id)
     if expected_tree_id is not None and b["tree_id"] != expected_tree_id:
+        if d.owner_id is not None:
+            raise Fault("NOT_FOUND", 404)
         raise Fault("PERMISSION_DENIED", 403)
     tree_id = b["tree_id"]
 
@@ -248,6 +307,7 @@ def compute_materials(
                 "SELECT branch_id FROM runs WHERE planned_id=?", version_id
             )
             if planned:
+                require(planned[0]["branch_id"] == branch_id, "NOT_FOUND", 404)
                 raise Fault("INVALID_ATTACHMENT_INPUT", 422)
             raise Fault("NOT_FOUND", 404)
         vrow = rows[0]
@@ -258,6 +318,7 @@ def compute_materials(
         new_qv = target_qv
         tip_out = version_id
     elif fork_version_id is not None:
+        _branch_version(d, branch_id, fork_version_id)
         p = PathView(d, branch_id)
         require(
             fork_version_id in p.attempts
@@ -372,7 +433,7 @@ def authorize_content(
     fork_version_id: str | None = None,
     draft_id: str | None = None,
 ) -> dict[str, Any]:
-    """Authorize content access strictly against context; unknown/unauthorized -> 403."""
+    """Authorize before revealing existence, file type or missing content."""
     _, internal = compute_materials(
         d,
         branch_id,
@@ -406,6 +467,8 @@ def authorize_content(
 
     meta = internal.get(attachment_id)
     if not meta:
+        if d.owner_id is not None:
+            raise Fault("NOT_FOUND", 404)
         raise Fault("PERMISSION_DENIED", 403)
     if meta["blob_state"] != "available":
         raise Fault("ATTACHMENT_MISSING", 410)
@@ -473,6 +536,7 @@ def create_or_get_draft(
     # kind == "child"
     require(anchor is not None, "INVALID_ANCHOR", 422)
     assert anchor is not None
+    _branch_version(d, branch_id, anchor["message_version_id"])
     v = p.validate_anchor(anchor)
     fields = anchor_columns(anchor)
 
@@ -559,8 +623,10 @@ def patch_draft(
         and bool((patch["question"] or "").strip())
     )
     if "focus_attachment_ids" in patch:
-        unique_focus = list(dict.fromkeys(patch["focus_attachment_ids"]))
+        unique_focus = list(dict.fromkeys(patch["focus_attachment_ids"] or []))
         avail_ids, missing_ids = _allowed_focus_for_draft(d, row)
+        if d.owner_id is not None:
+            require((avail_ids | missing_ids).issuperset(unique_focus), "NOT_FOUND", 404)
         for fid in unique_focus:
             if fid in missing_ids:
                 raise Fault("ATTACHMENT_MISSING", 410)
@@ -624,6 +690,8 @@ def reserve_upload(
     existing = d.rows("SELECT * FROM draft_uploads WHERE id=?", upload_id)
     if existing:
         ex = existing[0]
+        if d.owner_id is not None:
+            require(ex["draft_id"] == draft_id, "NOT_FOUND", 404)
         if (
             ex["draft_id"] == draft_id
             and ex["name"] == name.strip()
@@ -679,6 +747,14 @@ def begin_upload_content(
         raise Fault("NOT_FOUND", 404)
     up = ups[0]
     require(up["state"] == "reserved", "UPLOAD_CONFLICT", 409)
+    if d.owner_id is not None:
+        # The same client-generated ID may have been deleted and re-reserved
+        # after ASGI admission. Never write more than the approved reservation.
+        require(
+            current_upload.get()
+            == Upload(d.owner_id, draft_id, upload_id, up["size_bytes"], up["created_at"]),
+            "UPLOAD_CONFLICT",
+        )
     clean_name, ext = validate_filename(up["name"], allowed_extensions)
     d.update("draft_uploads", upload_id, state="uploading", updated_at=now())
     return up["size_bytes"], ext, clean_name
@@ -690,7 +766,9 @@ def fail_upload_content(d: Any, draft_id: str, upload_id: str, error_code: str) 
         upload_id,
         draft_id,
     )
-    if not ups or ups[0]["state"] == "ready":
+    if not ups or ups[0]["state"] == "ready" or (
+        d.owner_id is not None and ups[0]["state"] != "uploading"
+    ):
         return
     ts = now()
     d.update(
@@ -726,6 +804,12 @@ def complete_upload_content(
     )
     if not ups or ups[0]["state"] != "uploading":
         raise Fault("NOT_FOUND", 404)
+    if d.owner_id is not None:
+        require(
+            current_upload.get()
+            == Upload(d.owner_id, draft_id, upload_id, size_bytes, ups[0]["created_at"]),
+            "UPLOAD_CONFLICT",
+        )
 
     ts = now()
     existing_blob = d.rows("SELECT id FROM attachment_blobs WHERE sha256=?", sha256_hex)
@@ -768,6 +852,8 @@ def delete_upload(d: Any, draft_id: str, upload_id: str) -> tuple[int, list[str]
         "SELECT * FROM draft_uploads WHERE id=? AND draft_id=?", upload_id, draft_id
     )
     if not ups:
+        if d.owner_id is not None:
+            raise Fault("NOT_FOUND", 404)
         return row["draft_revision"], []
 
     # Remove focus references to the attachment owned by this upload
@@ -860,6 +946,12 @@ def validate_submission_draft(
 ) -> dict[str, Any]:
     """Validate draft scope, revision, ready attachment set, availability, and focus subset."""
     draft = d.get("drafts", draft_id)
+    if d.owner_id is not None:
+        require(
+            draft["branch_id"] == branch_id and draft["kind"] == kind,
+            "NOT_FOUND",
+            404,
+        )
     require(
         draft["branch_id"] == branch_id and draft["kind"] == kind,
         "INVALID_ATTACHMENT_INPUT",
@@ -903,6 +995,8 @@ def validate_submission_draft(
         draft_id,
     )
     ready_map = {r["id"]: r["blob_state"] for r in ready_rows}
+    if d.owner_id is not None:
+        require(set(attachment_ids) <= ready_map.keys(), "NOT_FOUND", 404)
     if len(attachment_ids) != len(set(attachment_ids)) or set(attachment_ids) != set(
         ready_map.keys()
     ):
@@ -916,6 +1010,11 @@ def validate_submission_draft(
     if len(focus_attachment_ids) != len(set(focus_attachment_ids)):
         raise Fault("INVALID_ATTACHMENT_INPUT", 422)
     avail_allowed, missing_allowed = _allowed_focus_for_draft(d, draft)
+    if d.owner_id is not None:
+        require(
+            (avail_allowed | missing_allowed).issuperset(focus_attachment_ids),
+            "NOT_FOUND", 404,
+        )
     for fid in focus_attachment_ids:
         if fid in missing_allowed:
             raise Fault("ATTACHMENT_MISSING", 410)

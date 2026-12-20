@@ -19,7 +19,7 @@ import lifecycle
 import project_export
 from db import ROOT, Fault, Settings, migrate, uid
 from maintenance import Backups, copy_db
-from workspace import ProjectDownload
+from workspaces.study import ProjectDownload
 
 
 @pytest.fixture

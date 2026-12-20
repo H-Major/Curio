@@ -18,7 +18,7 @@ Match = Annotated[int, Header(alias="If-Match", ge=1)]
 Digest = Annotated[str, Header(alias="X-Impact-Digest")]
 
 
-def workspace_guard(path, method, library):
+def workspace_guard(path, method, library, *, owned=False):
     parts = path.removeprefix("/api/v1/").split("/")
     group = parts[0]
     owner = {
@@ -34,18 +34,35 @@ def workspace_guard(path, method, library):
         "connection",
         "security",
     )
-    if not writing and not owner:
+    if not writing and not owner and not owned:
         return None
 
     sync = group == "branches" and len(parts) == 3 and parts[2] == "sync"
     version_read = group == "versions" and library is not None
-
     def check(d):
         if writing or sync or version_read:
             require(
                 library and d.value("select library_id from catalog_state") == library,
                 "LIBRARY_CHANGED",
             )
+        if owned and len(parts) > 1:
+            if group == "projects" and not (method == "PUT" and parts[1] == "order"):
+                d.one("select id from projects where id=?", parts[1])
+            elif group == "trees":
+                d.one(
+                    """select t.id from trees t join projects p on p.id=t.project_id
+                    where t.id=?""",
+                    parts[1],
+                )
+            elif group == "catalog-operations":
+                d.one(
+                    """select o.id from catalog_operations o
+                    join projects p on p.id=o.project_id
+                    left join trees t on t.id=o.target_id and t.project_id=p.id
+                    where o.id=? and case when o.kind='delete_tree'
+                    then t.id is not null else o.target_id=p.id end""",
+                    parts[1],
+                )
         if owner and len(parts) > 1:
             state = d.value(
                 f"""select case when t.state='pending_delete' then t.state else p.state end
@@ -53,11 +70,17 @@ def workspace_guard(path, method, library):
                 where b.id=({owner})""",
                 parts[1],
             )
-            if sync or version_read:
+            if owned or sync or version_read:
                 require(state is not None, "NOT_FOUND", 404)
             require(state != "archived", "PROJECT_ARCHIVED")
             require(state != "pending_delete", "PENDING_DELETE")
         if group == "drafts" and len(parts) >= 4 and parts[2] == "uploads":
+            if owned and (method == "DELETE" or len(parts) == 5):
+                d.one(
+                    "select id from draft_uploads where id=? and draft_id=?",
+                    parts[3],
+                    parts[1],
+                )
             require(
                 not d.value(
                     "select 1 from draft_uploads where id=? and draft_id<>?",
@@ -193,6 +216,16 @@ def project_title(d, pid, title):
 
 
 def create_tree(d, jobs, body):
+    h = body.get("harness_id")
+    if h is None:
+        h = jobs.provider.harness_id
+        if d.owner_id is None and not body.get("reuse_blank"):
+            # Pre-account catalogs used Codex by default in mixed installations.
+            h = (
+                "fake"
+                if set(jobs.providers) - {"opencode", "antigravity", "dsh"} == {"fake"}
+                else "codex"
+            )
     if body.get("reuse_blank"):
         pid = body["project_id"]
         active(d, pid)
@@ -207,17 +240,11 @@ def create_tree(d, jobs, body):
         )
         if existing:
             return existing
-        # Opening the composer must also work before sign-in or model setup.
-        h = body.get("harness_id") or jobs.provider.harness_id
-        combo = defaults(jobs.resolve(h), preferences(d), jobs.provider)
+        # Only an inert branch is created here. No probe, provider session or
+        # grant. Admission still calls jobs.resolve before the first question.
+        require(h in jobs.providers, "HARNESS_UNAVAILABLE", 422)
+        combo = defaults(jobs.providers[h], preferences(d), jobs.provider)
         return records.create(d, pid, body["title"], h, *combo)
-    h = body.get("harness_id")
-    if h is None:
-        h = (
-            "fake"
-            if set(jobs.providers) - {"opencode", "antigravity", "dsh"} == {"fake"}
-            else "codex"
-        )
     target = jobs.resolve(h)
     prefs = preferences(d, {"last_root_harness_id": h})
     combo = defaults(target, prefs, jobs.provider)
@@ -263,12 +290,32 @@ def execute(
 ):
     snap = records.snapshot(d)
     payload = body.model_dump() if body else {}
+    if d.owner_id is not None:
+        if kind == "project_order":
+            known = {row["id"] for row in d.rows("select id from projects")}
+            require(known.issuperset(payload["project_ids"]), "NOT_FOUND", 404)
+        elif kind == "create_tree":
+            d.one("select id from projects where id=?", payload["project_id"])
+        elif kind == "move_tree":
+            for key_name in ("source_project_id", "target_project_id"):
+                d.one("select id from projects where id=?", payload[key_name])
     if kind == "create_tree" and not payload["reuse_blank"]:
         del payload["reuse_blank"]  # Preserve pre-0009 idempotency digests.
     digest = lifecycle.digest(
         [snap["library_id"], kind, target, payload, revision, match, impact]
     )
-    if old := d.rows("select * from catalog_commands where key=?", key):
+    old = d.rows("select * from catalog_commands where key=?", key)
+    if (
+        d.owner_id is not None
+        and kind == "move_tree"
+        and not (old and old[0]["payload_hash"] == digest)
+    ):
+        d.one(
+            "select id from trees where id=? and project_id=?",
+            target,
+            payload["source_project_id"],
+        )
+    if old:
         require(old[0]["payload_hash"] == digest, "KEY_CONFLICT")
         return response(
             d, jobs, kind, old[0]["target_id"], old[0]["operation_id"], True

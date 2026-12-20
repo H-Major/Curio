@@ -119,7 +119,10 @@ it('promotes a whole conversation on meaningful edits at any depth, without reor
 
 it('initializes persisted manual lists once using drafts and keeps later activity after reload', async () => {
   const [a, b] = await useTreeStore().fetchTrees();
-  const draft = await mock.api.createBranchDraft(b.root_branch_id, { kind: 'question', anchor: null });
+  const draft = await mock.api.createBranchDraft(b.root_branch_id, {
+    kind: 'question',
+    anchor: null,
+  });
   mock.state.drafts[draft.draft_id].question = '稍后继续';
   mock.state.drafts[draft.draft_id].updated_at = '2099-01-01T00:00:00Z';
   delete mock.state.catalog!.recentOrder;
@@ -238,6 +241,8 @@ it('renews the local session before resubscribing and ignores a replaced socket'
   vi.useFakeTimers();
   const sockets: WebSocket[] = [];
   class Socket {
+    static OPEN = 1;
+    readyState = Socket.OPEN;
     send = vi.fn();
     close = vi.fn();
     constructor() {
@@ -245,6 +250,7 @@ it('renews the local session before resubscribing and ignores a replaced socket'
     }
   }
   vi.stubGlobal('WebSocket', Socket);
+  vi.stubGlobal('location', new URL('https://localhost:8000'));
   let release!: () => void;
   const resume = vi.fn(
     () =>
@@ -252,11 +258,22 @@ it('renews the local session before resubscribing and ignores a replaced socket'
         release = resolve;
       }),
   );
-  const client = new RealWsClient(resume);
+  const proof = { session_id: 'device', csrf_token: 'csrf', library_id: 'lib' };
+  const client = new RealWsClient({
+    current: () => proof,
+    revalidate: async () => {
+      await resume();
+      return true;
+    },
+    libraryChanged: vi.fn(),
+  });
   try {
     client.connect();
     sockets[0].onopen?.(new Event('open'));
     client.subscribe(['x']);
+    expect(sockets[0].send).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ type: 'auth', ...proof }),
+    );
     sockets[0].onclose?.(new CloseEvent('close'));
     await vi.advanceTimersByTimeAsync(600);
     expect(resume).toHaveBeenCalledTimes(1);
@@ -264,6 +281,12 @@ it('renews the local session before resubscribing and ignores a replaced socket'
     release();
     await vi.advanceTimersByTimeAsync(0);
     sockets[1].onopen?.(new Event('open'));
+    expect(sockets[1].send).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ type: 'auth', ...proof }),
+    );
+    sockets[1].onmessage?.(
+      new MessageEvent('message', { data: JSON.stringify({ type: 'auth.ok', library_id: 'lib' }) }),
+    );
     expect(sockets[1].send).toHaveBeenCalledWith(
       JSON.stringify({ type: 'subscribe', branch_ids: ['x'] }),
     );

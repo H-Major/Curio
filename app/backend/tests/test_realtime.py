@@ -1,0 +1,437 @@
+"""MU-03 through 05, 08 and 09. Exercise the ASGI WebSocket manager on real accounts."""
+
+import asyncio
+import json
+from contextlib import AsyncExitStack, asynccontextmanager
+from types import SimpleNamespace
+
+import pytest
+from account_client import application
+from starlette.websockets import WebSocket
+from test_identity_races import MEMBER, devices, initialize, member
+
+from attachments import BlobStore
+from db import Database, uid
+from entry import Site
+from identity.common import Revocation
+from identity.core import authenticated
+from owned_library import verify_owner
+from records import create
+from workspaces import realtime
+from workspaces.registry import Workspace, settings
+
+LOCAL = Site("local", "localhost:8000")
+CHANGED = {"type": "capabilities.changed"}
+
+
+class Pipe:
+    """In-memory ASGI duplex. An explicit barrier can block actual frame delivery."""
+
+    def __init__(self, subject, *, query=b""):
+        self.out = asyncio.Queue()
+        self.inbound = asyncio.Queue()
+        self.inbound.put_nowait({"type": "websocket.connect"})
+        self.pause = asyncio.Event()
+        self.blocked = asyncio.Event()
+        self.pause.set()
+        self.ws = WebSocket(
+            {
+                "type": "websocket",
+                "curio.site": subject.site,
+                "query_string": query,
+                "headers": [],
+            },
+            self.inbound.get,
+            self.send,
+        )
+
+    async def send(self, frame):
+        if frame["type"] == "websocket.send":
+            self.blocked.set()
+            await self.pause.wait()
+        self.out.put_nowait(frame)
+
+    def put(self, frame):
+        text = frame if isinstance(frame, str) else json.dumps(frame)
+        self.inbound.put_nowait({"type": "websocket.receive", "text": text})
+
+    async def frame(self):
+        return await asyncio.wait_for(self.out.get(), 5)
+
+    async def json(self):
+        frame = await self.frame()
+        assert frame["type"] == "websocket.send", frame
+        return json.loads(frame["text"])
+
+    async def close(self, code):
+        frame = await self.frame()
+        assert frame["type"] == "websocket.close" and frame["code"] == code
+
+    async def subscribe(self, *ids):
+        self.put({"type": "subscribe", "branch_ids": list(ids)})
+        ack = await self.json()
+        assert ack["type"] == "subscribed"
+        return ack["branch_ids"]
+
+
+class Runtime:
+    def __init__(self, hub, device):
+        self.hub = hub
+        self.device = device
+        self.who = authenticated(hub.auth.by_id(device.view["session"]["id"]), LOCAL)
+        cfg = settings(hub.auth, self.who.user_id)
+        self.db = Database(cfg)
+        self.workspace = Workspace(
+            self.who.user_id,
+            cfg,
+            self.db,
+            BlobStore(cfg),
+            verify_owner(cfg.path, self.who.user_id),
+            cfg.data.lstat(),
+        )
+        self.jobs = SimpleNamespace(
+            db=self.db, cfg=cfg, listeners={}, disconnect=lambda: None
+        )
+        self.refresh = []
+        hub.attach(self.jobs, self.workspace, request_refresh=self.refresh.append)
+
+    async def branch(self):
+        def insert(d):
+            project = d.value("select id from projects")
+            tree = create(d, project, uid())
+            return d.value("select id from branches where tree_id=?", tree)
+
+        return await self.db.call(insert)
+
+    def hello(self, who):
+        return {
+            "type": "auth",
+            "session_id": who.session_id,
+            "csrf_token": self.hub.auth.device_csrf(who.site, who.session_id),
+            "library_id": self.workspace.library_id,
+        }
+
+    @asynccontextmanager
+    async def socket(self, *, who=None, authenticate=True, query=b""):
+        subject = who or self.who
+        pipe = Pipe(subject, query=query)
+        task = asyncio.create_task(
+            self.hub.handle(pipe.ws, subject, self.workspace, self.jobs)
+        )
+        try:
+            if not query:
+                assert (await pipe.frame())["type"] == "websocket.accept"
+            if authenticate:
+                pipe.put(self.hello(subject))
+                assert await pipe.json() == {
+                    "type": "auth.ok",
+                    "library_id": self.workspace.library_id,
+                }
+            yield pipe
+        finally:
+            pipe.pause.set()
+            pipe.inbound.put_nowait({"type": "websocket.disconnect", "code": 1000})
+            await asyncio.wait_for(task, 5)
+
+    def emit(self, packet):
+        self.jobs.deliver(packet)
+
+
+@pytest.fixture
+async def pair(tmp_path):
+    codes = []
+    clock = [1_800_000_000.0]
+    app = application(tmp_path, display_setup=codes.append, clock=lambda: clock[0])
+    async with (
+        app.router.lifespan_context(app),
+        devices(app, 3) as (owner, user, phone),
+    ):
+        await initialize(owner, codes.pop())
+        _, password = await member(owner, user)
+        assert (await phone.login(MEMBER, password)).status_code == 200
+        auth = app.state.identity
+        hub = realtime.Realtime(auth)
+        previous = auth.on_revoke
+
+        def revoke(change):
+            previous(change)
+            hub.revoke(change)
+
+        auth.on_revoke = revoke
+        a, b = Runtime(hub, owner), Runtime(hub, user)
+        try:
+            yield a, b, phone, clock
+        finally:
+            hub.shutdown()
+            await a.db.engine.dispose()
+            await b.db.engine.dispose()
+
+
+async def test_no_delivery_before_cookie_bound_first_frame(pair, monkeypatch):
+    a, b, _, _ = pair
+    good = a.hello(a.who)
+    for packet, code in (
+        ({"type": "subscribe", "branch_ids": []}, 4403),
+        (dict(good, csrf_token="wrong"), 4403),
+        (dict(good, session_id=b.who.session_id), 4403),
+        (dict(good, owner_id=b.who.user_id), 4403),
+        (dict(good, library_id=b.workspace.library_id), 4409),
+        ('{"type":"subscribe",' + json.dumps(good)[1:], 4403),
+        ("broken", 4403),
+        ("x" * (16 * 1024 + 1), 1013),
+    ):
+        async with a.socket(authenticate=False) as pipe:
+            assert not a.jobs.listeners
+            a.emit(CHANGED)
+            pipe.put(packet)
+            await pipe.close(code)
+        assert not a.hub.devices
+    async with a.socket(authenticate=False, query=b"token=unsupported") as pipe:
+        await pipe.close(4403)
+    async with a.socket() as pipe:
+        pipe.put(good)
+        await pipe.close(4403)
+    assert realtime.HANDSHAKE_SECONDS == 5
+    monkeypatch.setattr(realtime, "HANDSHAKE_SECONDS", 0.01)
+    async with a.socket(authenticate=False) as pipe:
+        await pipe.close(4403)
+    assert not a.refresh
+
+
+async def test_account_filter_for_mixed_subscription_and_personal_events(pair):
+    a, b, _, _ = pair
+    left, right = await a.branch(), await b.branch()
+    async with a.socket() as first, b.socket() as second:
+        assert await first.subscribe(left, right, uid(), left) == [left]
+        assert await second.subscribe(left, right) == [right]
+        assert a.refresh == b.refresh == [False]
+        packets = [
+            {
+                "type": "run.delta",
+                "branch_id": left,
+                "run_id": uid(),
+                "seq": 1,
+                "delta": "private",
+            },
+            {
+                "type": "run.replace",
+                "branch_id": left,
+                "run_id": uid(),
+                "seq": 2,
+                "text": "edited",
+            },
+            {
+                "type": "approval.requested",
+                "branch_id": left,
+                "run_id": uid(),
+                "seq": 3,
+                "approval_id": uid(),
+                "capability": "search",
+                "expires_at": "2030-01-01",
+            },
+            {
+                "type": "usage.updated",
+                "branch_id": left,
+                "generation": 2,
+                "context": {"seq": 1, "remaining_percent": 42},
+                "quota": {
+                    "pool_id": "mine",
+                    "seq": 2,
+                    "five_hour_percent": None,
+                    "week_percent": None,
+                },
+            },
+            {
+                "type": "catalog.changed",
+                "library_id": a.workspace.library_id,
+                "catalog_revision": 2,
+                "project_ids": [],
+                "tree_ids": [],
+            },
+            {"type": "tree.changed", "tree_id": uid(), "revision": 2},
+            CHANGED,
+        ]
+        a.emit(dict(packets[4], library_id=b.workspace.library_id))
+        a.emit(dict(packets[0], branch_id=right))
+        for packet in packets:
+            a.emit(packet)
+        b.emit(CHANGED)
+        assert await second.json() == CHANGED
+        assert [await first.json() for _ in packets] == packets
+        a.emit(packets[0])
+        # Same set updated by Scheduler.isolate on archive, delete or removal.
+        next(iter(a.jobs.listeners.values())).discard(left)
+        a.emit(CHANGED)
+        assert await first.json() == CHANGED
+        first.put({"type": "unsubscribe", "branch_ids": [left]})
+        assert await first.subscribe(right) == []
+        assert not second.out.qsize()
+
+
+async def test_revoke_one_device_then_all_ordinary_and_change_library(pair):
+    a, b, phone, _ = pair
+    who = authenticated(b.hub.auth.by_id(phone.view["session"]["id"]), LOCAL)
+    async with (
+        a.socket() as admin,
+        b.socket() as member_ws,
+        b.socket(who=who) as other_device,
+    ):
+        assert (await phone.send("/auth/logout")).status_code == 204
+        await other_device.close(4401)
+        assert len(b.jobs.listeners) == 1
+        b.hub.revoke(Revocation("harness", user_id=b.who.user_id, harness_id="codex"))
+        assert await member_ws.json() == CHANGED
+        await a.device.gate(False)
+        assert not b.jobs.listeners
+        await member_ws.close(4403)
+        a.hub.close_library(a.who.user_id)
+        await admin.close(4409)
+    assert not a.hub.devices
+
+
+async def test_stalled_delivery_rechecked_before_send_and_at_enqueue(pair):
+    a, b, _, clock = pair
+    async with a.socket() as admin, b.socket() as member_ws:
+        branch = await a.branch()
+        assert await admin.subscribe(branch) == [branch]
+        admin.blocked.clear()
+        admin.pause.clear()
+        a.emit(CHANGED)
+        await asyncio.wait_for(admin.blocked.wait(), 2)
+        a.emit(
+            {
+                "type": "run.delta",
+                "branch_id": branch,
+                "run_id": uid(),
+                "seq": 1,
+                "delta": "private",
+            }
+        )
+        clock[0] += 900
+        admin.pause.set()
+        assert await admin.json() == CHANGED
+        await admin.close(4401)
+        b.emit(CHANGED)
+        await member_ws.close(4401)
+    assert not a.jobs.listeners and not b.jobs.listeners
+
+
+async def test_refresh_does_not_require_new_socket_or_extend_idle_by_ping(pair):
+    a, _, _, clock = pair
+    auth = a.hub.auth
+    sid = a.who.session_id
+    async with a.socket() as pipe:
+        initial = auth.by_id(sid)
+        clock[0] += 840
+        assert (await a.device.send("/auth/refresh")).status_code == 200
+        clock[0] += 60
+        assert await pipe.subscribe() == []
+        a.emit(CHANGED)
+        assert await pipe.json() == CHANGED
+        assert auth.by_id(sid)["idle_expires_at"] == initial["idle_expires_at"]
+        a.hub.shutdown()
+        await pipe.close(1012)
+
+
+async def test_socket_control_budget_and_slow_consumer(pair):
+    a, b, _, _ = pair
+    async with AsyncExitStack() as stack:
+        for _ in range(8):
+            await stack.enter_async_context(a.socket())
+        async with a.socket(authenticate=False) as refused:
+            await refused.close(1013)
+        assert len(a.jobs.listeners) == 8
+        async with b.socket() as valid:
+            assert await valid.subscribe() == []
+    async with a.socket() as pipe:
+        for _ in range(10):
+            assert await pipe.subscribe() == []
+        pipe.put({"type": "subscribe", "branch_ids": []})
+        await pipe.close(1013)
+    async with a.socket() as pipe:
+        pipe.put({"type": "subscribe", "branch_ids": [uid() for _ in range(65)]})
+        await pipe.close(1013)
+    async with a.socket() as pipe:
+        for _ in range(513):
+            a.emit(CHANGED)
+        assert not a.jobs.listeners
+        await pipe.close(1013)
+    async with a.socket() as pipe:
+        branch = await a.branch()
+        assert await pipe.subscribe(branch) == [branch]
+        for seq in range(300):
+            a.emit(
+                {
+                    "type": "run.delta",
+                    "branch_id": branch,
+                    "run_id": uid(),
+                    "seq": seq,
+                    "delta": "x" * 16000,
+                }
+            )
+        await pipe.close(1013)
+
+
+async def test_silent_expiration_after_refresh_uses_latest_deadline(pair, monkeypatch):
+    a, _, _, clock = pair
+    monkeypatch.setattr(realtime, "EXPIRY_CHECK", 0.01)
+    async with a.socket() as pipe:
+        clock[0] += 840
+        assert (await a.device.send("/auth/refresh")).status_code == 200
+        clock[0] += 60
+        assert await pipe.subscribe() == []
+        clock[0] += 840
+        await pipe.close(4401)
+    assert not a.jobs.listeners
+
+
+async def test_revocation_drops_pending_matching_target_but_retains_other_grants(pair):
+    from workspaces.tasks import Grant, Target, TaskAuthority, Ticket, current_ticket
+
+    a, _, _, _ = pair
+    authority = TaskAuthority(a.hub.auth)
+    grant = Grant(
+        a.who.user_id,
+        a.workspace.library_id,
+        a.who.role,
+        a.who.site.entry,
+        a.who.task_epoch,
+        a.who.access_epoch,
+    )
+    async with a.socket() as pipe:
+        left, right = await a.branch(), await a.branch()
+        assert await pipe.subscribe(left, right) == sorted([left, right])
+        for branch, harness in [(left, "codex"), (right, "fake")]:
+            ticket = Ticket(
+                authority=authority,
+                jobs=a.jobs,
+                grant=grant,
+                request_id=uid(),
+                targets=[Target("run", harness, "example", 1, 1)],
+            )
+            marker = current_ticket.set(ticket)
+            try:
+                a.emit(
+                    {
+                        "type": "run.delta",
+                        "branch_id": branch,
+                        "run_id": uid(),
+                        "seq": 1,
+                        "delta": "piece",
+                    }
+                )
+            finally:
+                current_ticket.reset(marker)
+                ticket.close()
+        a.hub.revoke(
+            Revocation(
+                "connection",
+                user_id=a.who.user_id,
+                harness_id="codex",
+                cancel_work=True,
+            )
+        )
+        assert (await pipe.json())["branch_id"] == right
+        assert await pipe.json() == CHANGED
+        a.hub.revoke(Revocation("network"))
+        assert await pipe.subscribe() == sorted([left, right])

@@ -247,6 +247,18 @@ class Identity:
             and authenticated(row, who.site) == who
         )
 
+    def check_live(self, who: Principal):
+        """Distinguish expiry mid-operation from a revoked or replaced device."""
+        row = self.by_id(who.session_id)
+        require(
+            row is not None
+            and authenticated(row, who.site) == who
+            and self.valid(row, who.site, need_access=False),
+            "SESSION_INVALID",
+            401,
+        )
+        require(self.valid(row, who.site), "ACCESS_EXPIRED", 401)
+
     def lookup(self, scope: Scope, *, refresh: bool = False) -> sqlite3.Row | None:
         site = scope["curio.site"]
         name = REFRESH if refresh else ACCESS
