@@ -1,0 +1,356 @@
+"""Administrative policy commands. No runtime sandbox probe is used for admission."""
+
+import asyncio
+import ipaddress
+import re
+import socket
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Request
+
+from db import Fault, require, uid
+from public_domains import PublicDomains, UpdatePublicDomains
+
+from . import contracts as dto
+from .accounts import SESSION_ERRORS
+from .admin import Match
+from .common import Revocation, audit, policy, revision
+from .core import Identity, domain_digest
+from .security import token
+
+
+def snapshot(auth: Identity):
+    row = policy(auth.db)
+    programs = auth.db.execute(
+        "SELECT harness_id,enabled FROM harness_policy ORDER BY harness_id"
+    )
+    return {
+        "revision": row["revision"],
+        "user_access_enabled": bool(row["user_access_enabled"]),
+        "sandbox_mode": row["sandbox_mode"],
+        "ever_multi_user": bool(row["ever_multi_user"]),
+        "harnesses": [
+            {"harness_id": h, "enabled": bool(enabled)}
+            for h, enabled in programs
+            if h != "fake" or auth.cfg.provider == "fake"
+        ],
+    }
+
+
+def network(auth: Identity):
+    row = policy(auth.db)
+    return {
+        "revision": row["revision"],
+        "public_access_enabled": bool(row["public_access_enabled"]),
+    }
+
+
+def endpoints(auth: Identity):
+    rows = auth.db.execute(
+        "SELECT endpoint_id AS id,harness_id,base_url FROM allowed_endpoints WHERE enabled=1 ORDER BY harness_id,base_url"
+    )
+    return {"revision": policy(auth.db)["revision"], "items": [dict(r) for r in rows]}
+
+
+def check_version(auth: Identity, match: str | None):
+    row = policy(auth.db)
+    require(row["revision"] == revision(match), "REVISION_CONFLICT")
+    return row
+
+
+def public_address(value: str) -> bool:
+    ip = ipaddress.ip_address(value)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped or ip.sixtofour or ip.teredo or ip.is_site_local:
+            return False
+        if ip in ipaddress.ip_network("64:ff9b::/96"):
+            return False
+    return (
+        ip.is_global
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_link_local
+    )
+
+
+async def resolve_public(host: str, port: int) -> list[str]:
+    try:
+        async with asyncio.timeout(5):
+            answers = await asyncio.get_running_loop().getaddrinfo(
+                host, port, type=socket.SOCK_STREAM
+            )
+        addresses = list(dict.fromkeys(str(item[4][0]) for item in answers))
+        require(
+            addresses and all(public_address(value) for value in addresses),
+            "VALIDATION_ERROR",
+            422,
+        )
+        return addresses
+    except (OSError, ValueError):
+        raise Fault("VALIDATION_ERROR", 422) from None
+
+
+async def approved_url(raw: str) -> str:
+    try:
+        if not re.fullmatch(
+            r"https://[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?(?:/[a-zA-Z0-9._~-]+)*/?", raw
+        ):
+            raise ValueError
+        value = urlsplit(raw)
+        host = value.hostname or ""
+        PublicDomains(domains=[host])
+        if host.endswith((".local", ".lan", ".internal", ".home.arpa")) or any(
+            part in (".", "..") for part in value.path.split("/")
+        ):
+            raise ValueError
+        port = value.port or 443
+        await resolve_public(host, port)
+        return (
+            "https://"
+            + host
+            + (f":{port}" if port != 443 else "")
+            + value.path.rstrip("/")
+        )
+    except ValueError:
+        raise Fault("VALIDATION_ERROR", 422) from None
+
+
+@asynccontextmanager
+async def barrier(
+    auth: Identity, req: Request, match: str | None, enabling: bool, ordinary=False
+):
+    """Retire direct children outside the system transaction, then recheck."""
+    async with auth.change_gate:
+        row = check_version(auth, match)
+        if enabling and ordinary:
+            require(row["sandbox_mode"] == "auto", "SANDBOX_REQUIRED")
+        auth.direct_blocked = enabling
+        try:
+            if enabling and auth.retire_direct:
+                await auth.retire_direct()
+            async with auth.write(req.scope) as (db, now):
+                row = check_version(auth, match)
+                yield db, now, row
+        finally:
+            auth.direct_blocked = False
+
+
+def close_ordinary(db, now: float):
+    db.execute(
+        """UPDATE web_sessions SET revoked_at=?,revoke_reason='access'
+        WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE role='user')""",
+        (now,),
+    )
+    db.execute(
+        "UPDATE invitations SET revoked_at=? WHERE used_at IS NULL AND revoked_at IS NULL",
+        (now,),
+    )
+    db.execute("""UPDATE users SET revision=revision+1 WHERE id IN
+               (SELECT user_id FROM recovery_codes WHERE used_at IS NULL AND revoked_at IS NULL)""")
+    db.execute(
+        "UPDATE recovery_codes SET revoked_at=? WHERE used_at IS NULL AND revoked_at IS NULL",
+        (now,),
+    )
+    db.execute("UPDATE system_policy SET access_epoch=access_epoch+1 WHERE id=1")
+
+
+def routes(auth: Identity) -> APIRouter:
+    router = APIRouter(prefix="/api/v1", responses=SESSION_ERRORS)
+
+    @router.get("/admin/policy", response_model=dto.Policy)
+    async def read_policy():
+        return snapshot(auth)
+
+    @router.patch("/admin/policy", response_model=dto.Policy)
+    async def update(req: Request, body: dto.ChangePolicy, match: Match = None):
+        enable = body.user_access_enabled
+        change = None
+        async with barrier(auth, req, match, enable is True, ordinary=True) as (
+            db,
+            now,
+            old,
+        ):
+            if enable is not None:
+                require(not enable or old["sandbox_mode"] == "auto", "SANDBOX_REQUIRED")
+                if not enable and old["user_access_enabled"]:
+                    close_ordinary(db, now)
+                    change = Revocation("access", ordinary=True, cancel_work=True)
+                db.execute(
+                    """UPDATE system_policy SET user_access_enabled=?,ever_multi_user=max(ever_multi_user,?),
+                             revision=revision+1 WHERE id=1""",
+                    (enable, enable),
+                )
+                event = "policy.open" if enable else "policy.close"
+            else:
+                require(
+                    body.sandbox_mode != "off" or not old["user_access_enabled"],
+                    "USER_ACCESS_OPEN",
+                )
+                db.execute(
+                    "UPDATE system_policy SET sandbox_mode=?,revision=revision+1 WHERE id=1",
+                    (body.sandbox_mode,),
+                )
+                event = "sandbox." + str(body.sandbox_mode)
+                if body.sandbox_mode != old["sandbox_mode"]:
+                    change = Revocation("sandbox", cancel_work=True)
+            audit(db, req.scope, now, event)
+        if change:
+            auth.on_revoke(change)
+        return snapshot(auth)
+
+    @router.patch("/admin/harnesses/{harness_id}", response_model=dto.Policy)
+    async def harness(
+        req: Request, harness_id: str, body: dto.Activation, match: Match = None
+    ):
+        async with auth.write(req.scope) as (db, now):
+            row = check_version(auth, match)
+            require(
+                db.execute(
+                    "SELECT 1 FROM harness_policy WHERE harness_id=?", (harness_id,)
+                ).fetchone(),
+                "NOT_FOUND",
+                404,
+            )
+            require(
+                not body.enabled or auth.can_enable(harness_id),
+                "SERVICE_UNAVAILABLE",
+                503,
+            )
+            db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
+            db.execute(
+                "UPDATE harness_policy SET enabled=?,revision=? WHERE harness_id=?",
+                (body.enabled, row["revision"] + 1, harness_id),
+            )
+            audit(
+                db,
+                req.scope,
+                now,
+                "harness.enable" if body.enabled else "harness.disable",
+                target=harness_id,
+            )
+        auth.on_revoke(
+            Revocation("harness", harness_id=harness_id, cancel_work=not body.enabled)
+        )
+        return snapshot(auth)
+
+    @router.get("/admin/network", response_model=dto.Network)
+    async def read_network():
+        return network(auth)
+
+    @router.patch("/admin/network", response_model=dto.Network)
+    async def update_network(
+        req: Request, body: dto.NetworkSwitch, match: Match = None
+    ):
+        enabled = body.public_access_enabled
+        async with barrier(auth, req, match, enabled) as (db, now, _):
+            require(not enabled or (auth.domains and auth.tunnel), "STATE_CONFLICT")
+            db.execute(
+                "UPDATE system_policy SET revision=revision+1,public_access_enabled=?,domains_digest=? WHERE id=1",
+                (enabled, domain_digest(auth.domain_list)),
+            )
+            if not enabled:
+                db.execute(
+                    "UPDATE web_sessions SET revoked_at=?,revoke_reason='network' WHERE entry='public' AND revoked_at IS NULL",
+                    (now,),
+                )
+            audit(db, req.scope, now, "network.open" if enabled else "network.close")
+        if not enabled:
+            auth.public_generation = {h: token() for h in auth.domains}
+            auth.on_revoke(
+                Revocation(
+                    "network", sites=frozenset("https://" + h for h in auth.domains)
+                )
+            )
+        return network(auth)
+
+    @router.get("/settings/public-domains", response_model=PublicDomains)
+    async def domains():
+        return {"domains": list(auth.domain_list)}
+
+    @router.put("/settings/public-domains", response_model=PublicDomains)
+    async def update_domains(req: Request, body: UpdatePublicDomains):
+        updated = PublicDomains(domains=body.domains)
+        async with auth.change_gate:
+            require(body.previous == list(auth.domain_list), "PUBLIC_DOMAINS_CHANGED")
+            removed = auth.domains.difference(updated.domains)
+            sites = frozenset("https://" + h for h in removed)
+            auth.pending_hosts.update(removed)
+            try:
+                async with auth.write(req.scope) as (db, now):
+                    if not updated.domains:
+                        db.execute(
+                            "UPDATE system_policy SET public_access_enabled=0,revision=revision+1 WHERE id=1"
+                        )
+                    for site in sites:
+                        db.execute(
+                            """UPDATE web_sessions SET revoked_at=?,revoke_reason='domain'
+                            WHERE entry='public' AND site=? AND revoked_at IS NULL""",
+                            (now, site),
+                        )
+                    audit(db, req.scope, now, "domains.prepare")
+                if sites:
+                    auth.on_revoke(Revocation("domain", sites=sites))
+                async with auth.write(req.scope) as (db, now):
+                    db.execute(
+                        "UPDATE system_policy SET domains_digest=? WHERE id=1",
+                        (domain_digest(updated.domains),),
+                    )
+                    audit(db, req.scope, now, "domains.update")
+                    updated.save(auth.domains_path)
+                auth.domain_list = tuple(updated.domains)
+                auth.domains = frozenset(updated.domains)
+                auth.public_generation = {
+                    h: auth.public_generation.get(h) or token() for h in auth.domains
+                }
+            finally:
+                auth.pending_hosts.difference_update(removed)
+        return updated
+
+    @router.get("/admin/endpoints", response_model=dto.ManagedEndpoints)
+    async def read_endpoints():
+        return endpoints(auth)
+
+    @router.get("/connection/endpoints", response_model=dto.Endpoints)
+    async def choices():
+        return {"items": endpoints(auth)["items"]}
+
+    @router.post(
+        "/admin/endpoints", response_model=dto.ManagedEndpoints, status_code=201
+    )
+    async def add_endpoint(req: Request, body: dto.EndpointInput, match: Match = None):
+        check_version(auth, match)
+        base = await approved_url(body.base_url)
+        identifier = uid()
+        async with auth.write(req.scope) as (db, now):
+            row = check_version(auth, match)
+            # Reapproval uses a new ID. A retired connection cannot silently revive.
+            existing = db.execute(
+                "SELECT enabled FROM allowed_endpoints WHERE harness_id=? AND base_url=?",
+                (body.harness_id, base),
+            ).fetchone()
+            require(not existing or not existing["enabled"], "STATE_CONFLICT")
+            db.execute(
+                """INSERT INTO allowed_endpoints(endpoint_id,harness_id,base_url,enabled,revision) VALUES(?,?,?,1,?)
+                ON CONFLICT(harness_id,base_url) DO UPDATE SET endpoint_id=excluded.endpoint_id,enabled=1,revision=excluded.revision""",
+                (identifier, body.harness_id, base, row["revision"] + 1),
+            )
+            db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
+            audit(db, req.scope, now, "endpoint.approve", target=identifier)
+        return endpoints(auth)
+
+    @router.delete("/admin/endpoints/{id}", response_model=dto.ManagedEndpoints)
+    async def remove_endpoint(req: Request, id: str, match: Match = None):
+        async with auth.write(req.scope) as (db, now):
+            row = check_version(auth, match)
+            changed = db.execute(
+                "UPDATE allowed_endpoints SET enabled=0,revision=? WHERE enabled=1 AND endpoint_id=?",
+                (row["revision"] + 1, id),
+            )
+            require(changed.rowcount == 1, "NOT_FOUND", 404)
+            db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
+            audit(db, req.scope, now, "endpoint.revoke", target=id)
+        auth.on_revoke(Revocation("endpoint", endpoint_id=id, cancel_work=True))
+        return endpoints(auth)
+
+    return router

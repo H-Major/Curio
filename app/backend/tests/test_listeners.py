@@ -250,3 +250,114 @@ async def test_dual_entry_transport(tls, unused_tcp_port_factory, caplog):
     for port in ports:
         with socket.socket() as sock:
             assert sock.connect_ex(("127.0.0.1", port)) != 0
+
+
+async def test_identity_over_actual_tls_and_loopback_upstream(
+    tls, tmp_path, unused_tcp_port_factory, monkeypatch, caplog
+):
+    from account_client import API, PUBLIC, application
+
+    from identity.core import ACCESS, REFRESH
+    from identity.security import token
+
+    ports = [unused_tcp_port_factory(), unused_tcp_port_factory()]
+    local_origin = f"https://localhost:{ports[0]}"
+    monkeypatch.setenv("CURIOTREE_PORT", str(ports[0]))
+    codes = []
+    app = application(tmp_path, display_setup=codes.append)
+    password = token()
+    started = asyncio.Event()
+    stopping = asyncio.Event()
+    with bind(ports[0]) as local, bind(ports[1]) as tunnel:
+        task = asyncio.create_task(
+            serve(app, local, tunnel, tls, started.set, stopping.is_set)
+        )
+        try:
+            await asyncio.wait_for(started.wait(), timeout=10)
+            async with (
+                httpx.AsyncClient(
+                    verify=tls.client, trust_env=False, base_url=local_origin + API
+                ) as c,
+                httpx.AsyncClient(
+                    trust_env=False,
+                    base_url=f"http://127.0.0.1:{ports[1]}" + API,
+                    headers={"host": PUBLIC[8:]},
+                ) as upstream,
+            ):
+                assert (await upstream.get("/auth/session")).status_code == 403
+                view = (await c.get("/auth/session")).json()
+                headers = {"origin": local_origin, "x-csrf-token": view["csrf_token"]}
+                creds = {"email": "admin@example.org", "password": password}
+                response = await c.post(
+                    "/auth/setup",
+                    json={
+                        **creds,
+                        "password_confirm": password,
+                        "setup_code": codes[0],
+                    },
+                    headers=headers,
+                )
+                assert response.status_code == 201 and not response.cookies
+                signed = await c.post(
+                    "/auth/login", json={**creds, "remember": True}, headers=headers
+                )
+                assert signed.status_code == 200
+                assert {
+                    item.name
+                    for item in signed.cookies.jar
+                    if item.secure and not item.domain_specified
+                } == {ACCESS, REFRESH}
+                view = signed.json()
+                headers.update(
+                    {
+                        "x-session-id": view["session"]["id"],
+                        "x-csrf-token": view["csrf_token"],
+                    }
+                )
+                response = await c.put(
+                    "/settings/public-domains",
+                    json={"previous": [], "domains": [PUBLIC[8:]]},
+                    headers=headers,
+                )
+                assert response.status_code == 200
+                revision = (await c.get("/admin/network", headers=headers)).json()[
+                    "revision"
+                ]
+                response = await c.patch(
+                    "/admin/network",
+                    json={"public_access_enabled": True},
+                    headers={**headers, "if-match": f'"{revision}"'},
+                )
+                assert response.status_code == 200
+                # A dedicated tunnel sees only its exact host. Even a copied
+                # local Cookie and matching login headers cannot cross sites.
+                attacker = {
+                    "origin": PUBLIC,
+                    "x-forwarded-host": local_origin[8:],
+                    "x-forwarded-for": "127.0.0.1",
+                    "cookie": "; ".join(f"{k}={v}" for k, v in c.cookies.items()),
+                }
+                assert (await upstream.get("/auth/session", headers=attacker)).json()[
+                    "state"
+                ] == "anonymous"
+                assert (
+                    await upstream.get("/admin/users", headers={**headers, **attacker})
+                ).status_code == 401
+                assert (
+                    await c.post("/auth/refresh", headers=headers, json={})
+                ).status_code == 200
+                assert (
+                    await c.post("/auth/logout", headers=headers, json={})
+                ).status_code == 204
+                assert not c.cookies
+                assert (await c.get("/admin/users", headers=headers)).status_code == 401
+                for value in (
+                    password,
+                    codes[0],
+                    view["csrf_token"],
+                    *signed.cookies.values(),
+                ):
+                    assert value not in caplog.text
+        finally:
+            stopping.set()
+            await asyncio.wait_for(task, timeout=20)

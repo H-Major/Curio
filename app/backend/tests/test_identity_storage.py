@@ -1,0 +1,423 @@
+"""System storage tests. Every DB, key and lock lives under tmp_path."""
+
+import os
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+
+import pytest
+from legacy_workspace import make_legacy
+
+from db import ROOT
+from identity import storage
+from identity.storage import StorageError, SystemStore
+
+
+@pytest.fixture
+def store(tmp_path):
+    with closing(SystemStore(tmp_path).open()) as site:
+        yield site
+
+
+def add_user(db, uid="admin", *, role="admin"):
+    db.execute(
+        """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
+           VALUES(?,?,?,'test',?,'active',1,1)""",
+        (uid, uid + "@example.invalid", uid.lower() + "@example.invalid", role),
+    )
+
+
+def test_initial_policy_and_lock_across_restart(store):
+    db = store.db
+    assert not store.legacy
+    assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert (
+        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0001"
+    )
+    assert "projects" not in {
+        row[0] for row in db.execute("SELECT name FROM sqlite_schema")
+    }
+    assert dict(db.execute("SELECT * FROM system_policy").fetchone()) == {
+        "id": 1,
+        "user_access_enabled": 0,
+        "public_access_enabled": 0,
+        "domains_digest": None,
+        "ever_multi_user": 0,
+        "sandbox_mode": "auto",
+        "download_source": "domestic_first",
+        "access_epoch": 1,
+        "revision": 1,
+    }
+    assert dict(db.execute("SELECT harness_id,enabled FROM harness_policy")) == {
+        h: 0 for h in ("codex", "opencode", "antigravity", "dsh")
+    }
+    assert isinstance(store.secret, bytes) and len(store.secret) == 32
+    assert store.secret not in store.path.read_bytes()
+    if os.name == "posix":
+        for name in (
+            "system.sqlite3",
+            "system.sqlite3-shm",
+            "system.sqlite3-wal",
+            ".identity.lock",
+            ".identity.secret",
+        ):
+            assert (store.root / name).stat().st_mode & 0o077 == 0
+    with pytest.raises(StorageError):
+        SystemStore(store.root).open()
+    # An independent service / maintenance command cannot acquire the lock either.
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from identity.storage import SystemStore, StorageError
+from pathlib import Path
+import sys
+try:
+    SystemStore(Path(sys.argv[1])).open()
+except StorageError:
+    sys.exit(0)
+sys.exit(1)
+""",
+            str(store.root),
+        ],
+        cwd=ROOT / "src",
+        timeout=15,
+        check=False,
+    )
+    assert child.returncode == 0
+    with store.transaction() as db:
+        add_user(db)
+    secret = store.secret
+    store.close()
+    store.open()
+    assert store.secret == secret
+    assert store.db.execute("SELECT id FROM users").fetchone()[0] == "admin"
+
+
+def test_global_interlocks_and_unique_admin(store):
+    with store.transaction() as db:
+        add_user(db)
+        add_user(db, "regular", role="user")
+        db.execute("UPDATE system_policy SET sandbox_mode='off'")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "UPDATE system_policy SET user_access_enabled=1,ever_multi_user=1"
+            )
+        db.execute("UPDATE system_policy SET sandbox_mode='auto'")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE system_policy SET user_access_enabled=1")
+        db.execute("UPDATE system_policy SET ever_multi_user=1,user_access_enabled=1")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE system_policy SET sandbox_mode='off'")
+        db.execute("UPDATE system_policy SET user_access_enabled=0,sandbox_mode='off'")
+        with pytest.raises(sqlite3.IntegrityError):
+            add_user(db, "second")
+        with pytest.raises(sqlite3.IntegrityError):
+            add_user(db, "Regular", role="user")
+        for statement in (
+            "UPDATE system_policy SET ever_multi_user=0",
+            "DELETE FROM system_policy",
+            "INSERT OR REPLACE INTO system_policy(id) VALUES(1)",
+            "UPDATE users SET state='disabled' WHERE role='admin'",
+            "UPDATE users SET role='user' WHERE role='admin'",
+            "UPDATE users SET id='replaced' WHERE role='admin'",
+            "DELETE FROM users WHERE role='admin'",
+            "UPDATE users SET delete_after=1 WHERE role='user'",
+            "UPDATE users SET state='pending_delete' WHERE role='user'",
+            "UPDATE users SET task_epoch=0",
+            "UPDATE harness_policy SET enabled=2",
+            "INSERT INTO allowed_endpoints VALUES('1','dsh','https://user@example.invalid',1,1)",
+            "INSERT INTO allowed_endpoints VALUES('1','opencode','http://localhost',1,1)",
+            "INSERT INTO allowed_endpoints VALUES('1','unknown','https://example.invalid',1,1)",
+            "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('other','provision','new')",
+        ):
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute(statement)
+        db.execute(
+            "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('regular','provision','new')"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('regular','provision','new')"
+            )
+
+
+def test_rollback_never_commits_changed_policy_or_users(store):
+    with pytest.raises(sqlite3.IntegrityError), store.transaction() as db:
+        add_user(db)
+        db.execute("UPDATE system_policy SET public_access_enabled=1")
+        db.execute("INSERT INTO audit_events(id) VALUES('failure')")
+    assert not store.db.in_transaction
+    assert store.db.execute("SELECT count(*) FROM users").fetchone()[0] == 0
+    assert (
+        store.db.execute("SELECT public_access_enabled FROM system_policy").fetchone()[
+            0
+        ]
+        == 0
+    )
+    store.close()
+    store.open()
+    with store.transaction() as db:
+        add_user(db)
+
+
+def test_consumed_invitation_and_audit_survive_account_deletion(store):
+    with store.transaction() as db:
+        add_user(db)
+        add_user(db, "guest", role="user")
+        db.execute(
+            "INSERT INTO invitations VALUES('invite',zeroblob(32),'admin',0,20,1,10,'guest',NULL)"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE invitations SET revoked_at=10")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO invitations VALUES('bad',randomblob(32),'guest',0,20,1,NULL,NULL,NULL)"
+            )
+        db.execute(
+            "INSERT INTO audit_events VALUES('event',1,'delete','ok','admin','guest','request')"
+        )
+        db.execute(
+            "INSERT INTO recovery_codes VALUES('code',zeroblob(32),'guest','admin',0,10,1,1,NULL,NULL)"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO recovery_codes VALUES('code2',randomblob(32),'guest','admin',0,10,1,1,NULL,NULL)"
+            )
+        db.execute("UPDATE users SET state='purging',delete_after=2 WHERE id='guest'")
+        db.execute("DELETE FROM users WHERE id='guest'")
+        db.execute("INSERT INTO deleted_users VALUES('guest',10)")
+        with pytest.raises(sqlite3.IntegrityError):
+            add_user(db, "guest", role="user")
+        add_user(db, "Guest", role="user")
+        assert tuple(
+            db.execute("SELECT used_at,used_by FROM invitations").fetchone()
+        ) == (10, None)
+        assert db.execute("SELECT target_id FROM audit_events").fetchone()[0] == "guest"
+        assert not db.execute("SELECT 1 FROM recovery_codes").fetchone()
+
+
+def test_expiration_and_audit_rotation(store):
+    instant = 100 * 86400
+    with store.transaction() as db:
+        add_user(db)
+        add_user(db, "guest", role="user")
+        db.execute(
+            """INSERT INTO web_sessions VALUES(
+            's','guest',randomblob(32),randomblob(32),2,1,1,1,'local','https://localhost',
+            'device',0,1,1,10,20,?,3,'logout')""",
+            (instant,),
+        )
+        db.execute(
+            "INSERT INTO spent_refresh VALUES(zeroblob(32),'s',1,1,?)", (instant,)
+        )
+        db.execute(
+            "INSERT INTO recovery_codes VALUES('code',zeroblob(32),'guest','admin',0,?,1,1,NULL,NULL)",
+            (instant,),
+        )
+        db.execute(
+            "INSERT INTO audit_events VALUES('event',?,'login','ok',NULL,NULL,'request')",
+            (instant - 90 * 86400,),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO spent_refresh VALUES(randomblob(32),'s',1,1,?)", (instant,)
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE web_sessions SET access_digest='raw'")
+    for now, expected in [(instant - 0.1, 1), (instant, 0)]:
+        store.prune(now)
+        for table in (
+            "web_sessions",
+            "spent_refresh",
+            "audit_events",
+            "recovery_codes",
+        ):
+            assert (
+                store.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                == expected
+            )
+
+
+def test_legacy_import_requires_opt_in_and_uses_sandbox_only_at_bootstrap(tmp_path):
+    root = tmp_path / "old"
+    path = make_legacy(root, all_backups=False)
+    original = path.read_bytes()
+    with pytest.raises(StorageError, match="升级"):
+        SystemStore(root).open()
+    assert not (root / "system.sqlite3").exists()
+    with closing(SystemStore(root, upgrade_legacy=True).open()) as store:
+        assert store.legacy
+        policy = store.db.execute("SELECT * FROM system_policy").fetchone()
+        assert (
+            policy["sandbox_mode"] == "off" and policy["download_source"] == "official"
+        )
+        assert not policy["user_access_enabled"] and not policy["public_access_enabled"]
+    (root / "sandbox.json").write_text("{}", encoding="utf-8")
+    with closing(SystemStore(root).open()) as store:
+        assert store.legacy
+        assert (
+            store.db.execute("SELECT sandbox_mode FROM system_policy").fetchone()[0]
+            == "off"
+        )
+    assert path.read_bytes() == original
+
+
+def test_startup_failure_before_publish_releases_directory(tmp_path, monkeypatch):
+    root = tmp_path / "new"
+    root.mkdir()
+    sandbox = root / "sandbox.json"
+    sandbox.write_bytes(b"broken")
+    with pytest.raises(StorageError, match="沙箱"):
+        SystemStore(root).open()
+    sandbox.unlink()
+
+    def disk_full(*args):
+        raise OSError(28, "full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.command, "upgrade", disk_full)
+        with pytest.raises(StorageError):
+            SystemStore(root).open()
+    assert not (root / "system.sqlite3").exists()
+    assert not (root / ".identity.secret").exists()
+    SystemStore(root).open().close()
+
+
+@pytest.mark.parametrize(
+    "file", ["system.sqlite3", ".identity.secret", ".identity.lock"]
+)
+def test_cannot_reclaim_after_loss_of_one_component(tmp_path, file):
+    with closing(SystemStore(tmp_path).open()) as store, store.transaction() as db:
+        add_user(db)
+    (tmp_path / file).unlink()
+    with pytest.raises(StorageError):
+        SystemStore(tmp_path, upgrade_legacy=True).open()
+
+
+def test_empty_system_db_copy_cannot_replace_a_claimed_instance(tmp_path):
+    with closing(SystemStore(tmp_path).open()) as store:
+        filename = store.path
+        unclaimed = filename.read_bytes()
+        with store.transaction() as db:
+            add_user(db)
+    filename.write_bytes(unclaimed)
+    with pytest.raises(StorageError):
+        SystemStore(tmp_path).open()
+
+
+@pytest.mark.parametrize(
+    "damage", ["wrong_secret", "db", "trigger", "version", "partial"]
+)
+def test_damage_never_reinitializes(tmp_path, damage):
+    with closing(SystemStore(tmp_path).open()) as store:
+        if damage == "trigger":
+            store.db.execute("DROP TRIGGER keep_admin")
+        elif damage == "version":
+            store.db.execute("UPDATE alembic_version SET version_num='s0000'")
+    if damage == "db":
+        store.path.write_bytes(b"invalid")
+    elif damage == "wrong_secret":
+        store.secret_path.write_bytes(bytes(32))
+    elif damage == "partial":
+        (tmp_path / "users").mkdir()
+    with pytest.raises(StorageError):
+        SystemStore(tmp_path).open()
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["system.sqlite3", ".identity.lock", ".identity.secret", "system.sqlite3-wal"],
+)
+def test_reject_links_to_private_storage(tmp_path, name):
+    root = tmp_path / "new"
+    SystemStore(root).open().close()
+    target = root / name
+    target.unlink(missing_ok=True)
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"untouched")
+    if os.name == "posix":
+        target.symlink_to(outside)
+        with pytest.raises(StorageError):
+            SystemStore(root).open()
+        target.unlink()
+    target.hardlink_to(outside)
+    with pytest.raises(StorageError):
+        SystemStore(root).open()
+    assert outside.read_bytes() == b"untouched"
+
+
+@pytest.mark.parametrize("name", [".identity.secret", "system.sqlite3"])
+def test_interrupted_initial_publication_reuses_pair(tmp_path, monkeypatch, name):
+    site = SystemStore(tmp_path)
+    rename = storage.Path.rename
+
+    def interrupted(path, target):
+        if target == tmp_path / name:
+            raise OSError(28, "full")
+        return rename(path, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.Path, "rename", interrupted)
+        with pytest.raises(StorageError):
+            site.open()
+    key = (
+        site.secret_path
+        if site.secret_path.exists()
+        else site.staging / site.secret_path.name
+    )
+    secret = key.read_bytes()
+    with closing(site.open()):
+        assert secret == site.secret
+        assert not site.staging.exists()
+        assert not site.db.execute("SELECT 1 FROM users").fetchone()
+
+
+def test_interrupted_admin_commit_resumes_same_administrator(tmp_path, monkeypatch):
+    with closing(SystemStore(tmp_path).open()) as site:
+
+        def power_loss(fd, data):
+            raise OSError(28, "full")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(storage, "_append_marker", power_loss)
+            with pytest.raises(OSError), site.transaction() as db:
+                add_user(db)
+                db.execute("UPDATE users SET state='provisioning'")
+                db.execute(
+                    "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('admin','provision','new')"
+                )
+    with closing(site.open()):
+        assert (
+            site.db.execute("SELECT user_id FROM maintenance_jobs").fetchone()[0]
+            == "admin"
+        )
+        with pytest.raises(sqlite3.IntegrityError), site.transaction() as db:
+            add_user(db, "other")
+
+
+def test_malformed_or_shared_directory_is_never_opened(tmp_path):
+    if os.name == "posix":
+        root = tmp_path / "real"
+        root.mkdir()
+        alias = tmp_path / "alias"
+        alias.symlink_to(root, target_is_directory=True)
+        with pytest.raises(StorageError):
+            SystemStore(alias / "instance").open()
+        assert not (root / "instance").exists()
+        root.chmod(0o777)
+        with pytest.raises(StorageError):
+            SystemStore(root).open()
+        root.chmod(0o700)
+        SystemStore(root).open().close()
+        (root / ".identity.secret").chmod(0o644)
+        with pytest.raises(StorageError):
+            SystemStore(root).open()
+    orphan = tmp_path / "orphan"
+    (orphan / "users").mkdir(parents=True)
+    with pytest.raises(StorageError):
+        SystemStore(orphan).open()
+    assert not (orphan / "system.sqlite3").exists()

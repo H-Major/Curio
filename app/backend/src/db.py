@@ -23,6 +23,7 @@ ACTIVE = "('queued','running','cancelling')"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CURIOTREE_")
     data: Path = user_data_path("CurioTree")
+    upgrade_legacy: bool = False
     provider: Literal["fake", "codex"] = "fake"
     concurrency: PositiveInt = 3
     harness_concurrency: dict[str, PositiveInt] = {}

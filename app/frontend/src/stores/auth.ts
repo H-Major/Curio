@@ -1,29 +1,26 @@
 import { defineStore } from 'pinia';
-import { ref, shallowRef } from 'vue';
-import { readSession } from '@/api/auth';
+import { markRaw, ref, shallowRef } from 'vue';
+import { IdentityClient } from '@/api/auth';
 import type { SessionView } from '@/types/auth';
 
 export const useAuthStore = defineStore('auth', () => {
   const view = shallowRef<SessionView | null>(null);
   const failed = ref(false);
-  let pending: Promise<void> | undefined;
+  const client = markRaw(
+    new IdentityClient(undefined, (next) => {
+      view.value = next;
+      failed.value = false;
+    }),
+  );
 
-  function check() {
-    if (pending) return pending;
+  async function check() {
     failed.value = false;
-    pending = readSession()
-      .then((value) => {
-        view.value = value;
-      })
-      .catch(() => {
-        view.value = null;
-        failed.value = true;
-      })
-      .finally(() => {
-        pending = undefined;
-      });
-    return pending;
+    try {
+      await client.check();
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) failed.value = true;
+    }
   }
 
-  return { view, failed, check };
+  return { view, failed, check, client };
 });

@@ -16,10 +16,120 @@ export interface Authenticated extends SessionContext {
     absolute_expires_at: string;
     reauth_until: string;
   };
-  permissions: string[];
+  permissions: Permission[];
 }
 
 export type SessionView =
   | (SessionContext & { state: 'anonymous' })
   | (SessionContext & { state: 'refresh_required'; session: { id: string } })
   | Authenticated;
+
+export type Permission =
+  'workspace' | 'users.manage' | 'policy.manage' | 'harness.manage' | 'audit.read' | 'host.manage';
+
+export interface NewPassword {
+  password: string;
+  password_confirm: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+  remember: boolean;
+}
+
+export type SetupRequest = NewPassword & { email: string; setup_code: string };
+export type RegisterRequest = NewPassword & { email: string; invite_code: string };
+export type RecoverRequest = NewPassword & { email: string; recovery_code: string };
+export type PasswordRequest = NewPassword & { current_password: string };
+export interface AccountResult {
+  state: 'active' | 'provisioning';
+}
+
+export interface DeviceSession {
+  id: string;
+  device: string;
+  current: boolean;
+  entry: SessionContext['entry'];
+  created_at: string;
+  last_active_at: string;
+  absolute_expires_at: string;
+}
+
+export interface ListOptions {
+  cursor?: string | null;
+  limit?: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  next_cursor: string | null;
+}
+
+export interface UserRecord {
+  id: string;
+  email: string;
+  role: 'admin' | 'user';
+  state: 'provisioning' | 'active' | 'disabled' | 'pending_delete' | 'purging';
+  revision: number;
+  created_at: string;
+  delete_after: string | null;
+  recovery: { id: string; expires_at: string } | null;
+}
+
+export type UserAction = 'disable' | 'enable' | 'undo-delete';
+export interface RecoveryCode {
+  id: string;
+  expires_at: string;
+  revision: number;
+  code: string;
+}
+
+export interface Invitation {
+  id: string;
+  state: 'unused' | 'used' | 'expired' | 'revoked';
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+  revoked_at: string | null;
+}
+
+export type IssuedInvitation = Invitation & { code: string };
+export interface Policy {
+  revision: number;
+  user_access_enabled: boolean;
+  sandbox_mode: 'auto' | 'off';
+  ever_multi_user: boolean;
+  harnesses: { harness_id: string; enabled: boolean }[];
+}
+
+export type PolicyChange =
+  | { user_access_enabled: boolean; sandbox_mode?: never }
+  | { sandbox_mode: Policy['sandbox_mode']; user_access_enabled?: never };
+
+export interface AuditRecord {
+  id: string;
+  created_at: string;
+  event: string;
+  result: string;
+  actor_id: string | null;
+  target_id: string | null;
+  request_id: string;
+}
+
+export interface Network {
+  revision: number;
+  public_access_enabled: boolean;
+}
+
+export interface EndpointRequest {
+  harness_id: 'opencode' | 'dsh';
+  base_url: string;
+}
+
+export type Endpoint = EndpointRequest & { id: string };
+
+export interface Endpoints {
+  revision: number;
+  items: Endpoint[];
+}

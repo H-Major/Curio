@@ -1,5 +1,6 @@
 """One fail-closed boundary for the local HTTPS site and the tunnel listener."""
 
+import asyncio
 import hashlib
 import json
 import mimetypes
@@ -10,10 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from db import ROOT, Fault, require
+from db import ROOT, Fault, require, uid
 from private_files import is_link
 from records import error
 from route_access import SYSTEM, WORKSPACE, Audience, resolve
@@ -161,6 +163,104 @@ def harden(message: Message, site: Site | None):
         )
 
 
+def failure(scope: Scope, exc: Fault) -> JSONResponse:
+    state = scope["app"].state
+    payload = error(exc.code) or {}
+    if state.ready:
+        state.identity.failure(scope, exc.code)
+        if exc.code in {"SANDBOX_REQUIRED", "USER_ACCESS_OPEN"}:
+            payload["details"] = {
+                "revision": state.identity.db.execute(
+                    "SELECT revision FROM system_policy"
+                ).fetchone()[0]
+            }
+    headers = (
+        {"Retry-After": str(getattr(exc, "retry_after", 1))}
+        if exc.status == 429
+        else None
+    )
+    return JSONResponse(payload, exc.status, headers=headers)
+
+
+async def identity_body(scope: Scope, receive: Receive) -> Receive:
+    """Enforce the limit on the wire, including requests without Content-Length."""
+    headers = Headers(scope=scope)
+    template = scope["curio.route"][0]
+    params = HTTPConnection(scope).query_params
+    paged = template in {
+        "/api/v1/admin/users",
+        "/api/v1/admin/audit",
+        "/api/v1/admin/invitations",
+    }
+    require(
+        not params
+        or (
+            paged
+            and scope.get("method") == "GET"
+            and all(
+                key in ("cursor", "limit") and len(params.getlist(key)) == 1
+                for key in params
+            )
+        ),
+        "VALIDATION_ERROR",
+        422,
+    )
+    maximum = 16 * 1024 if scope["method"] not in {"GET", "DELETE"} else 0
+    require(not headers.get("content-encoding"), "VALIDATION_ERROR", 415)
+    if maximum:
+        require(
+            headers.get("content-type", "").partition(";")[0].strip().lower()
+            == "application/json",
+            "VALIDATION_ERROR",
+            415,
+        )
+    size = headers.get("content-length")
+    if size is not None:
+        require(
+            size.isascii()
+            and size.isdigit()
+            and len(size) <= 10
+            and int(size) <= maximum,
+            "PAYLOAD_TOO_LARGE",
+            413,
+        )
+    data = bytearray()
+    async with asyncio.timeout(15):
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                raise Fault("VALIDATION_ERROR", 400)
+            chunk = message.get("body", b"")
+            require(len(data) + len(chunk) <= maximum, "PAYLOAD_TOO_LARGE", 413)
+            data.extend(chunk)
+            if not message.get("more_body"):
+                break
+    if data:
+
+        def unique(pairs):
+            result = dict(pairs)
+            if len(result) != len(pairs):
+                raise ValueError
+            return result
+
+        try:
+            value = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+            if not isinstance(value, dict):
+                raise TypeError
+        except (TypeError, ValueError, RecursionError):
+            raise Fault("VALIDATION_ERROR", 422) from None
+    first = True
+
+    async def replay():
+        nonlocal first
+        if first:
+            first = False
+            return {"type": "http.request", "body": bytes(data), "more_body": False}
+        return await receive()
+
+    return replay
+
+
 class Boundary:
     def __init__(self, app: ASGIApp, *, port: int, tunnel_configured: bool):
         self.app = app
@@ -170,15 +270,37 @@ class Boundary:
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "lifespan":
             return await self.app(scope, receive, send)
+        scope["curio.request_id"] = uid()
         site = None
         started = False
         state = scope["app"].state
 
-        async def reply(message: Message):
+        guarded = False
+
+        async def deliver(message: Message):
             nonlocal started
             harden(message, site)
             started = True
             await send(message)
+
+        async def reply(message: Message):
+            nonlocal guarded
+            # No body follows an intentionally self-revoking 204. For data
+            # responses recheck at headers and every subsequent handoff.
+            if message["type"] == "http.response.start":
+                guarded = 200 <= message["status"] < 300 and message["status"] != 204
+            who = scope.get("curio.delivery") or scope.get("curio.principal")
+            if guarded and who and not state.identity.live(who):
+                raise Fault("SESSION_INVALID", 401)
+            if (
+                who
+                and guarded
+                and message["type"] == "http.response.start"
+                and scope.get("curio.principal")
+                and Headers(scope=scope).get("x-curio-activity") == "1"
+            ):
+                state.identity.touch(who.session_id)
+            await deliver(message)
 
         try:
             site = identify(
@@ -201,20 +323,32 @@ class Boundary:
             route = resolve(SYSTEM, method, path)
             if route:
                 scope["curio.route"] = route
+                state.identity.admit(scope)
+                receive = await identity_body(scope, receive)
+                require(state.identity.same_entry(scope), "PERMISSION_DENIED", 403)
+                if "curio.principal" in scope:
+                    state.identity.require_device(scope, route[1])
                 return await self.app(scope, receive, reply)
             route = resolve(WORKSPACE, method, path)
             require(route and route[1].audience != Audience.DENY, "NOT_FOUND", 404)
             # No workspace traffic until a verified account owns a leased workspace.
-            raise Fault("SESSION_INVALID", 401)
+            scope["curio.route"] = route
+            state.identity.admit(scope)
+            raise Fault("SERVICE_UNAVAILABLE", 503)
         except Fault as exc:
-            code, status = exc.code, exc.status
+            problem = exc
         except Exception:  # noqa: BLE001 - do not expose provider or request details.
-            code, status = "SERVICE_UNAVAILABLE", 503
+            problem = Fault("SERVICE_UNAVAILABLE", 503)
         if started:
             raise RuntimeError("Delivery interrupted") from None
         if scope["type"] == "websocket":
+            if state.ready:
+                state.identity.failure(scope, problem.code)
             await send(
-                {"type": "websocket.close", "code": 4401 if status == 401 else 4403}
+                {
+                    "type": "websocket.close",
+                    "code": 4401 if problem.status == 401 else 4403,
+                }
             )
         else:
-            await JSONResponse(error(code), status)(scope, receive, reply)
+            await failure(scope, problem)(scope, receive, deliver)

@@ -6,10 +6,12 @@ dependencies = [
   "agent-client-protocol==1.1.0",
   "aiosqlite",
   "alembic",
+  "argon2-cffi>=25.1,<26",
   "cryptography>=46,<55",
   "fastapi",
   "h11>=0.16,<1",
   "httpx>=0.28,<1",
+  "itsdangerous>=2.2,<3",
   "markdown-it-py[linkify]>=4,<5",
   "openpyxl>=3.1.5",
   "packaging>=24",
@@ -19,6 +21,7 @@ dependencies = [
   "pydantic-settings",
   "python-docx>=1.2.0",
   "python-pptx>=1.0.2",
+  "pywin32>=308 ; sys_platform == 'win32'",
   "pyyaml>=6,<7",
   "sqlalchemy[asyncio]>=2,<3",
   "uvicorn[standard]",
@@ -38,6 +41,10 @@ testpaths = ["tests"]
 pythonpath = ["src", "../.."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[[tool.uv.index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true
 
 [tool.ruff]
 src = ["src"]

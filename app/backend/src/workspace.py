@@ -988,12 +988,12 @@ def build(
             },
         )
 
-    @router.get("/settings/public-domains")
+    @router.get("/settings/public-domains", include_in_schema=False)
     async def get_public_domains(request: Request) -> PublicDomains:
         require(local_management(request), "PERMISSION_DENIED", 403)
         return public
 
-    @router.put("/settings/public-domains")
+    @router.put("/settings/public-domains", include_in_schema=False)
     async def set_public_domains(
         body: UpdatePublicDomains, request: Request
     ) -> PublicDomains:
@@ -1484,7 +1484,7 @@ def build(
                 await asyncio.gather(*tasks, return_exceptions=True)
 
     app.include_router(router)
-    from route_access import WORKSPACE, validate
+    from route_access import INTERNAL, validate
 
-    validate(app, WORKSPACE)
+    validate(app, INTERNAL)
     return app

@@ -37,7 +37,13 @@ Mock 模式内置丰富演示与验证场景：
 
 回归运行 `pnpm test tests/components/identityShell.test.ts tests/launcherBundle.test.mjs tests/viteProxy.test.ts`，覆盖匿名直达、重试、开发入口和正式构建。
 
-以下工作台功能在 M0 仍可用独立 Mock 验证。旧设置中的主机和远程权限以[新权限矩阵](../../docs/产品设计/多用户管理与身份认证系统PRD.md#3-角色权限矩阵)为准。
+### 认证与管理客户端
+
+[IdentityClient](src/api/auth.ts)按浏览器标签页创建，先调用 `check()` 获取同源会话。匿名表单和管理写入均使用防伪头，登录后另带当前会话 ID。[管理接口](src/api/admin.ts)以角色、权限和入口筛选操作，写入携带读取时的对象修订或域名原值。退出或换号后丢弃原有管理对象和迟到响应。写入结果不明时重新读取，禁止自动重发。
+
+运行 `pnpm test tests/stores/identity.test.ts` 验证 [§9](../../docs/系统设计/接口设计.md#9-多用户身份与授权) 的请求、授权失效和会话竞态。[合成服务](src/api/mock/identity.ts)只在内存中演示账号状态，一次 `browser()` 对应一台设备，同一返回值可模拟多个标签。它没有真实身份或部署能力，密码强度、限流、数据库事务、DNS 与 Cookie 安全均需以后端和实机验证。
+
+以下工作台功能在 M1 仍可用独立 Mock 验证。旧设置中的主机和远程权限以[新权限矩阵](../../docs/产品设计/多用户管理与身份认证系统PRD.md#3-角色权限矩阵)为准。
 
 ## 一键启动与远程反馈
 

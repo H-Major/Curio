@@ -223,3 +223,64 @@ for harness in ("codex", "opencode", "antigravity", "dsh"):
             f"DELETE {prefix}/login",
             f"POST {prefix}/models/verify",
         )
+
+# While the private workspace undergoes migration its two historical host
+# handlers are exercised only by the pre-account regression fixture. The
+# network dispatcher registers these paths exclusively with the system router.
+INTERNAL = WORKSPACE.copy()
+for verb in ("GET", "PUT"):
+    _domain_key = verb, "/api/v1/settings/public-domains"
+    SYSTEM[_domain_key] = WORKSPACE.pop(_domain_key)
+declare(
+    SYSTEM,
+    Permission(Audience.SHELL),
+    "POST /auth/login",
+    "POST /auth/register",
+    "POST /auth/recover",
+)
+declare(SYSTEM, Permission(Audience.SETUP), "POST /auth/setup")
+declare(SYSTEM, Permission(Audience.REFRESH), "POST /auth/refresh", "POST /auth/logout")
+declare(
+    SYSTEM,
+    Permission(Audience.SESSION),
+    "POST /auth/reauth",
+    "POST /auth/password",
+    "GET /auth/sessions",
+    "GET /connection/endpoints",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.SESSION, recent=True),
+    "DELETE /auth/sessions/{id}",
+    "POST /auth/logout-all",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.ADMIN),
+    "GET /admin/users",
+    "GET /admin/invitations",
+    "GET /admin/policy",
+    "GET /admin/audit",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.ADMIN, recent=True),
+    "POST /admin/users/{id}/enable",
+    "POST /admin/users/{id}/disable",
+    "POST /admin/users/{id}/undo-delete",
+    "DELETE /admin/users/{id}",
+    "POST /admin/users/{id}/recovery-codes",
+    "DELETE /admin/users/{id}/recovery-codes/{code_id}",
+    "POST /admin/invitations",
+    "DELETE /admin/invitations/{id}",
+    "PATCH /admin/policy",
+    "PATCH /admin/harnesses/{harness_id}",
+)
+declare(SYSTEM, Permission(Audience.HOST), "GET /admin/network", "GET /admin/endpoints")
+declare(
+    SYSTEM,
+    Permission(Audience.HOST, recent=True),
+    "PATCH /admin/network",
+    "POST /admin/endpoints",
+    "DELETE /admin/endpoints/{id}",
+)

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from db import Settings, uid
-from route_access import SYSTEM, WORKSPACE, Audience, validate
+from route_access import INTERNAL, SYSTEM, WORKSPACE, Audience, validate
 from workspace import build as workspace
 
 READY = API + "/health/ready"
@@ -20,11 +20,18 @@ def test_every_route_is_declared_and_denies_anonymous_access(tmp_path):
     app = application(tmp_path)
     validate(app, SYSTEM, exact=True)
     private = workspace(Settings(data=tmp_path / "isolated"))
-    validate(private, WORKSPACE, exact=True)
+    validate(private, INTERNAL, exact=True)
     assert not SYSTEM.keys() & WORKSPACE.keys()
     with browser(app) as c:
         c.cookies.set("curio", "obsolete")
-        for (method, path), permission in WORKSPACE.items():
+        for (method, path), permission in (WORKSPACE | SYSTEM).items():
+            if permission.audience in {
+                Audience.READY,
+                Audience.SHELL,
+                Audience.SETUP,
+                Audience.REFRESH,
+            }:
+                continue
             url = re.sub(r"\{[^{}]+\}", uid(), path)
             if method == "WS":
                 with (
@@ -214,3 +221,40 @@ def test_entry_is_socket_bound_and_exact(tmp_path):
                     client.websocket_connect(API + "/ws", headers=headers),
                 ):
                     pytest.fail("cross-site socket accepted")
+
+
+def test_exported_schema_documents_origin_and_session_proof(tmp_path):
+    from schema import http_schema
+
+    exported = http_schema(Settings(data=tmp_path))
+    paths = exported["paths"]
+    for (verb, path), rule in (SYSTEM | WORKSPACE).items():
+        if verb == "WS":
+            continue
+        if rule.audience == Audience.DENY:
+            assert verb.lower() not in paths.get(path, {})
+            continue
+        operation = paths[path][verb.lower()]
+        assert operation["x-curiotree-audience"] == rule.audience.value
+        assert operation["x-curiotree-reauth"] == rule.recent
+        required = {
+            p["name"].lower()
+            for p in operation["parameters"]
+            if p["in"] == "header" and p["required"]
+        }
+        if rule.library:
+            assert "x-library-id" in required
+        if verb != "GET":
+            assert {"x-csrf-token", "origin"} <= required
+        if rule.audience in {
+            Audience.HOST,
+            Audience.ADMIN,
+            Audience.OWNER,
+            Audience.SESSION,
+        }:
+            assert "x-session-id" in required
+            assert operation["security"] == [{"access": []}]
+    invitation = paths[API + "/admin/invitations"]["post"]
+    assert invitation["x-curiotree-reauth"]
+    assert paths[API + "/auth/refresh"]["post"]["security"] == [{"refresh": []}]
+    assert paths[API + "/auth/register"]["post"]["security"] == [{"anonymous": []}]

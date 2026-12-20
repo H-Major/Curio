@@ -1,6 +1,23 @@
 import type { ApiErrorCode, ApiErrorPayload } from '@/types/api';
 
 export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
+  PRECONDITION_REQUIRED: '请先读取最新版本，再确认操作。',
+  ACCESS_EXPIRED: '登录凭证需要续期。',
+  SESSION_INVALID: '登录已失效，请重新登录。',
+  LOGIN_FAILED: '邮箱或密码错误，或账号当前不可用。',
+  REAUTH_REQUIRED: '请重新验证当前密码。',
+  USER_ACCESS_CLOSED: '普通用户访问已关闭。',
+  CSRF_INVALID: '请求已过期，请重新确认登录状态。',
+  REFRESH_RACE: '另一页面正在续期，请稍后检查登录状态。',
+  STATE_CONFLICT: '状态已变化，请刷新后再操作。',
+  REGISTRATION_FAILED: '注册失败，请检查填写的信息。',
+  RECOVERY_FAILED: '重设失败，请检查填写的信息。',
+  SETUP_FAILED: '初始化失败，请检查填写的信息及初始化码有效期。',
+  RATE_LIMITED: '操作过于频繁，请稍后再试。',
+  STORAGE_LIMIT: '存储空间不足，请先释放空间。',
+  SERVICE_UNAVAILABLE: '服务暂时不可用，请稍后重试。',
+  SANDBOX_REQUIRED: '请先启用沙箱。',
+  USER_ACCESS_OPEN: '请先关闭普通用户注册、登录。',
   LIBRARY_CHANGED: '数据库已切换，请刷新页面',
   PUBLIC_DOMAINS_CHANGED: '域名列表已更新，请重新读取后再操作',
   PUBLIC_DOMAINS_SAVE_FAILED: '无法保存公网域名，已保留原配置',

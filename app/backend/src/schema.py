@@ -1,3 +1,5 @@
+"""Offline export, including the controls enforced by the ASGI boundary."""
+
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -5,16 +7,77 @@ from tempfile import TemporaryDirectory
 from api import build
 from contracts import client_events, server_events
 from db import Settings
+from identity.core import ACCESS, ANON, REFRESH
+from route_access import SYSTEM, WORKSPACE, Audience
 from workspace import build as workspace_app
+
+
+def describe(schema: dict):
+    schemes = schema["components"].setdefault("securitySchemes", {})
+    for name, cookie in (("access", ACCESS), ("refresh", REFRESH), ("anonymous", ANON)):
+        schemes[name] = {"type": "apiKey", "in": "cookie", "name": cookie}
+    for (verb, path), rule in (SYSTEM | WORKSPACE).items():
+        if verb == "WS":
+            continue
+        methods = schema["paths"].get(path, {})
+        if rule.audience == Audience.DENY:
+            methods.pop(verb.lower(), None)
+            if not methods:
+                schema["paths"].pop(path, None)
+            continue
+        operation = methods[verb.lower()]
+        operation["x-curiotree-audience"] = rule.audience.value
+        operation["x-curiotree-reauth"] = rule.recent
+        public = rule.audience in (Audience.SHELL, Audience.READY, Audience.SETUP)
+        headers = {}
+        if not public:
+            operation["security"] = [{"access": []}]
+            headers["X-Session-Id"] = True
+            if rule.audience == Audience.REFRESH:
+                operation["security"] = [{"refresh": []}]
+                if path.endswith("/logout"):
+                    operation["security"] += [{"access": []}, {"anonymous": []}]
+                    headers["X-Session-Id"] = False
+        if verb != "GET":
+            if public:
+                operation["security"] = [{"anonymous": []}]
+            headers.update({"Origin": True, "X-CSRF-Token": True})
+        if rule.library:
+            headers["X-Library-Id"] = True
+        parameters = operation.setdefault("parameters", [])
+        existing = {p["name"].lower(): p for p in parameters if p["in"] == "header"}
+        if (verb, path) in SYSTEM and "if-match" in existing:
+            existing["if-match"].update(
+                required=True,
+                schema={"type": "string", "pattern": r'^"[1-9][0-9]{0,18}"$'},
+            )
+        for name, required in headers.items():
+            if name.lower() in existing:
+                existing[name.lower()]["required"] = required
+            else:
+                parameters.append(
+                    {
+                        "in": "header",
+                        "name": name,
+                        "required": required,
+                        "schema": {"type": "string"},
+                    }
+                )
+    return schema
+
+
+def http_schema(cfg: Settings):
+    app = build(settings=cfg)
+    # Offline schema assembly never mounts a real workspace on a listener.
+    app.include_router(workspace_app(cfg).router)
+    return describe(app.openapi())
+
 
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         cfg = Settings(data=Path(tmp))
-        app = build(settings=cfg)
-        # Offline schema assembly never mounts a real workspace on a listener.
-        app.include_router(workspace_app(cfg).router)
         for name, model in [
-            ("openapi", app.openapi()),
+            ("openapi", http_schema(cfg)),
             ("ws-client", client_events.json_schema()),
             ("ws-server", server_events.json_schema()),
         ]:

@@ -66,6 +66,8 @@ it('coalesces session reads, stays private on deep links, and permits explicit r
 it.each([
   { ...anonymous, state: 'authenticated' },
   { ...anonymous, state: 'refresh_required' },
+  { ...anonymous, state: 'refresh_required', session: { id: 'old', remember: true } },
+  { ...anonymous, user: { id: 'stale' } },
   { ...anonymous, setup_required: true },
   { ...anonymous, csrf_token: null },
   { ...anonymous, entry: 'remote' },

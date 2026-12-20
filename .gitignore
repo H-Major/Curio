@@ -69,3 +69,8 @@ test-results/
 users/
 dsh-home/
 .curio-*
+
+# Identity and host controls
+.identity.lock
+.identity.secret
+.launcher/

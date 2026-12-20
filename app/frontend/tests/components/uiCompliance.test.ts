@@ -1510,7 +1510,17 @@ describe('sidebar minimum width and floating tooltip', () => {
 
   it('SelectionPopover dismisses when clicking outside or clearing text selection, while clicking inside triggers create-child', async () => {
     const outside = document.createElement('div');
+    outside.textContent = '尾调用优化';
     document.body.appendChild(outside);
+    const selection = window.getSelection()!;
+    const selectionChange = () =>
+      new Promise<void>((resolve) => {
+        document.addEventListener('selectionchange', () => resolve(), { once: true });
+      });
+    const selected = selectionChange();
+    selection.selectAllChildren(outside);
+    await selected;
+    expect(selection.toString()).toBe('尾调用优化');
 
     const wrapper = mount(SelectionPopover, {
       attachTo: outside,
@@ -1547,9 +1557,10 @@ describe('sidebar minimum width and floating tooltip', () => {
     await flushPromises();
     expect(wrapper.emitted('dismiss')).toHaveLength(1);
 
-    // 浏览器选区被清空（selectionchange）时同样触发 dismiss
-    window.getSelection()?.removeAllRanges();
-    document.dispatchEvent(new Event('selectionchange'));
+    // jsdom 与浏览器一样异步派发 selectionchange，手动再派发会重复取消。
+    const cleared = selectionChange();
+    selection.removeAllRanges();
+    await cleared;
     await flushPromises();
     expect(wrapper.emitted('dismiss')).toHaveLength(2);
 

@@ -47,6 +47,26 @@ uv run --frozen pytest -q tests/test_listeners.py
 uv run --frozen pytest -q tests/launcher_smoke.py
 ```
 
+## 认领与会话
+
+首个管理员仅在本机入口认领。全新实例的首次前台启动只在服务电脑交互终端显示一次 10 分钟初始化码。不要重定向输出、复制到链接或发往群聊。若过期、丢失或先以后台方式启动，正常停服后在受保护的前台终端重启同一实例，旧码立即失效。认领后禁止删除 `.identity.lock`、`.identity.secret` 或 `system.sqlite3` 重置实例。身份文件不一致时停服恢复成套副本。
+
+[账号版认证协议](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。普通注册登录和公网入口初始均关闭。先在本机检查域名与专用入口，单独开启公网。设为自动沙箱才允许开放普通用户。关闭普通访问立即撤销普通会话、未用邀请码和恢复码，原用户数据保留。管理员能用自己签发的恢复码重设普通用户密码，须线下确认身份并安全传递。管理员密码只能由本人修改或由本机所有者离线恢复。
+
+M1 接入身份和策略，建户记录先进入 provisioning，M2 接入正式建库，M3 前业务路径保持拒绝，M4 接入页面。只用隔离测试实例。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
+
+## 离线重置唯一管理员密码
+
+保留外部认证，正常停止服务。在服务电脑交互终端使用实例文件所有者账号，确认 `CURIOTREE_DATA` 指向目标实例且已有完整系统库、身份秘密及认领记录。在 `app/backend/` 运行以下命令。
+
+```bash
+uv run --frozen python src/manage_identity.py reset-admin
+```
+
+[维护命令](src/manage_identity.py)取得与服务相同的排他锁，显示脱敏目标。核对后输入 `RESET`，再按提示输入两次新密码。不要通过命令行参数、环境变量、重定向或管道传密码。服务占用、目标异常、身份文件不全或终端无法隐藏输入时拒绝操作。管理员密码、授权代次、会话撤销和成功审计同事务提交。重新启动后验证旧设备失效、新密码可登录，核对 `admin.offline_reset` 审计。普通用户通过管理员签发的一次性恢复码找回。
+
+新密码和重复密码均按 NFC 规范化，保留空格，长度为 15～128 个 Unicode 码点。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIOTREE_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
+
 ## 接入 Codex
 
 [配置与使用](../../README.md#使用-codex)均在运行服务的电脑上完成。配置及启动不处理 OAuth 端口。仅点击登录时尝试网页授权，回调端口被占用时回退设备码。局域网设备只读取脱敏的能力状态。
