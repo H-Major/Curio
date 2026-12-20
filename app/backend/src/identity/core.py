@@ -117,6 +117,7 @@ class Identity:
         self.consumed: dict[str, float] = {}
         self.on_revoke: Callable[[Revocation], None] = lambda event: None
         self.retire_direct: Callable[[], Awaitable[None]] | None = None
+        self.maintenance_changed: Callable[[], None] = lambda: None
         self.direct_blocked = False
         self.change_gate = asyncio.Lock()
         self.can_enable: Callable[[str], bool] = lambda _: False

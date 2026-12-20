@@ -9,6 +9,7 @@ def error(code):
     if not code:
         return None
     messages = {
+        "WORKSPACE_UNAVAILABLE": "个人工作区暂时无法打开，请稍后再试或联系管理员",
         "SESSION_INVALID": "登录已失效，请重新登录",
         "ACCESS_EXPIRED": "需要续期",
         "LOGIN_FAILED": "邮箱或密码错误，或暂时无法登录",

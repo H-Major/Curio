@@ -21,7 +21,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 
-from db import ROOT, guard, setup
+from db import MIGRATION_LOCK, ROOT, guard, setup
 from private_files import is_link
 from sandbox.models import Preferences
 
@@ -202,6 +202,9 @@ class SystemStore:
             "system.sqlite3-journal",
             ".identity.secret",
             "users",
+            ".curio-preparation",
+            ".curio-purge",
+            "credential-system",
         ):
             if os.path.lexists(self.root / name):
                 raise StorageError(_RECOVERY)
@@ -250,7 +253,8 @@ class SystemStore:
                 legacy=legacy,
                 sandbox_preferences=(preferences.mode, preferences.download_source),
             )
-            command.upgrade(cfg, "head")
+            with MIGRATION_LOCK:
+                command.upgrade(cfg, "head")
             secret_file = pending / self.secret_path.name
             secret_file.touch(mode=0o600)
             with secret_file.open("wb") as out:

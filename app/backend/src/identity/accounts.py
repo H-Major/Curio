@@ -1,6 +1,7 @@
 """Anonymous enrollment and login, session rotation, password and device actions."""
 
 import hmac
+import json
 import sqlite3
 from typing import Any
 
@@ -83,9 +84,17 @@ async def enroll(
                 (target, now, code, site["access_epoch"], now),
             )
             require(used.rowcount == 1, *failed)
+        # Freeze the personal defaults at enrollment, not when a delayed
+        # provisioning job retries after a policy change.
+        enabled = [
+            r[0]
+            for r in db.execute(
+                "SELECT harness_id FROM harness_policy WHERE enabled=1 AND harness_id!='fake' ORDER BY harness_id"
+            )
+        ]
         db.execute(
-            "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES(?,?,'snapshot')",
-            (target, kind),
+            "INSERT INTO maintenance_jobs(user_id,kind,stage,manifest_ref) VALUES(?,?,'snapshot',?)",
+            (target, kind, json.dumps(enabled)),
         )
         audit(db, scope, now, "setup" if setup else "register", target=target)
     if setup:

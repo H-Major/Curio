@@ -36,23 +36,13 @@ def bundle(tmp: Path):
 
 def application(tmp: Path, **kwargs):
     app = build(
-        settings=Settings(data=tmp / "state", provider="fake"),
+        settings=kwargs.pop("settings", None)
+        or Settings(data=tmp / "state", provider="fake"),
         dist=bundle(tmp),
         tunnel_configured=True,
         **kwargs,
     )
 
-    # M1 protocol tests stand in for M2's provisioning worker only.
-    async def activate(identifier):
-        with app.state.identity.store.transaction() as db:
-            changed = db.execute(
-                "UPDATE users SET state='active',revision=revision+1 WHERE id=? AND state='provisioning'",
-                (identifier,),
-            )
-            db.execute("DELETE FROM maintenance_jobs WHERE user_id=?", (identifier,))
-        return changed.rowcount == 1
-
-    app.state.identity.provision = activate
     return app
 
 

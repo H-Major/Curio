@@ -15,6 +15,7 @@ from entry import Boundary, Distribution, failure
 from identity import accounts, admin, policy
 from identity.core import Identity, console_setup
 from route_access import SYSTEM, validate
+from workspaces.service import Workspaces
 
 
 def build(
@@ -28,6 +29,7 @@ def build(
     cfg = settings or Settings()
     root = dist or ROOT.parent / "frontend/dist"
     auth = Identity(cfg, clock, tunnel_configured)
+    workspaces = Workspaces(auth)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -39,6 +41,7 @@ def build(
         maintenance = None
         try:
             await asyncio.to_thread(auth.start)
+            await workspaces.start()
             if auth.unclaimed:
                 auth.issue_setup(display_setup)
             maintenance = asyncio.create_task(auth.maintain())
@@ -49,7 +52,10 @@ def build(
             if maintenance:
                 maintenance.cancel()
                 await asyncio.gather(maintenance, return_exceptions=True)
-            await asyncio.to_thread(auth.close)
+            try:
+                await workspaces.close()
+            finally:
+                await asyncio.to_thread(auth.close)
             app.state.dist = None
 
     app = FastAPI(
@@ -57,6 +63,7 @@ def build(
     )
     app.state.ready = False
     app.state.identity = auth
+    app.state.workspaces = workspaces
     app.state.public_allowed = auth.public_allowed
     app.add_middleware(Boundary, port=cfg.port, tunnel_configured=tunnel_configured)
 

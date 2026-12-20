@@ -1,0 +1,48 @@
+# 个人连接与主密钥
+
+适用于 M2 以后的工作区。参见[凭据存储契约](../../../../docs/系统设计/数据库设计.md#个人工作区与凭据)、[运行隔离](../../../../docs/系统设计/专题设计/Harness接入与会话管理.md#个人登录与密钥)与[回归用例](../../tests/test_personal_credentials.py)。下列命令均在服务主机以服务账号运行，仓库、工作区、普通备份、环境变量值和命令行不得放密钥内容。
+
+## 第一次使用
+
+- 建议在启动服务前配置 `CURIOTREE_VAULT_KEY_FILE` 为仓库及数据根之外、仅该实例使用的绝对文件路径。从同一环境执行维护。默认使用系统用户配置目录下的 `CurioTree/vault/<实例绝对路径摘要>/master.json`。迁移主机、服务账号或目录前先备份，并在新环境显式指定目标路径。
+- 使用独立受限目录。POSIX 下目录 0700、文件 0600，Windows 限服务账号和受信系统管理员。拒绝符号链接、重解析点、文件硬链接与非本人文件。仅第一次写入自有凭据时自动初始化。空连接或仅用 Fake 不需要主密钥。
+- 文件保存 256 位随机密钥及其 ID。数据根的 `credential-system/key.json` 保存当前及轮换目标 ID，`nonce.sqlite3` 持久保留按密钥分组的 96 位随机 nonce 分配记录。密钥标记、清单或已引用密文核对失败时禁止回退到主机授权。遇到丢失的文件切勿创建空文件、删除标记或重置账本。
+- 使用一致的停服副本备份系统库、账号目录及整个 `credential-system`。主密钥另存于受保护的离线介质。避免用同一套密钥启动多个不同时间点的实例。旧快照、明文单用户升级来源和过期密钥副本由运维保护并按保留策略销毁。
+
+## 停服维护
+
+先停止服务和工具，确认工作区迁入、换库和清理均已完成，保留外部认证。命令使用已有系统库的排他锁并记录审计。以下终端示例中 `INSTANCE` 为数据根的绝对路径，`COPY`、`BOTH` 为独立受限目录中两个尚不存在的备份文件绝对路径。替换为部署环境实际变量，Windows PowerShell 使用 `$env:INSTANCE` 等变量表达式。
+
+```sh
+cd app/backend/src
+uv run --frozen --project .. python -m personal_credentials init --instance "$INSTANCE"
+uv run --frozen --project .. python -m personal_credentials verify --instance "$INSTANCE"
+uv run --frozen --project .. python -m personal_credentials backup --instance "$INSTANCE" --backup "$COPY"
+```
+
+`init` 可在已初始化身份系统后预建主密钥。已有主密钥时只校验。备份命令核对已安装用户的所有密文，拒绝覆盖已有副本。
+
+```sh
+uv run --frozen --project .. python -m personal_credentials rotate --instance "$INSTANCE" --backup "$BOTH"
+uv run --frozen --project .. python -m personal_credentials verify --instance "$INSTANCE"
+uv run --frozen --project .. python -m personal_credentials retire --instance "$INSTANCE" --backup "$BOTH"
+```
+
+1. 轮换先保存双钥并复核离线副本，然后逐条写入、回读、验证、按版本切换、删除旧密文。中断时保持停服，保全标记和双钥文件，原参数重跑 `rotate`。已切换的项不再重复改写。
+2. 若双钥已写入但目标标记尚未提交，`rotate` 报 `VAULT_RETIRE_REQUIRED`。先 `verify`，再用新路径 `backup`，配合这份副本 `retire` 仅保留当前钥，重新开始轮换。目标标记非空时禁止退休旧钥。
+3. `retire` 要求双钥离线副本与当前环完全一致，核对成功后仅从在线环移除未引用的密钥。请保留旧快照对应的离线密钥，完成新部署的独立备份和恢复演练后再开放服务。
+
+主密钥丢失或放错时，先停服，把错误文件保全在受限离线位置。让目标文件保持不存在，使用与当前实例和轮换阶段匹配的 `COPY` 或 `BOTH`。命令先核对密钥 ID 和已安装用户的密文，成功后才发布文件。轮换中恢复时另需按上节接续。损坏的不止主密钥时，使用同一时间点的整套服务副本恢复，避免只还原某一用户的密文。
+
+```sh
+uv run --frozen --project .. python -m personal_credentials recover --instance "$INSTANCE" --backup "$COPY"
+uv run --frozen --project .. python -m personal_credentials verify --instance "$INSTANCE"
+```
+
+## 给工作区和适配器调用方
+
+- [初始化与校验](setup.py)只接受服务端任务选择的暂存目录和账号 UUID。新建用户传入注册时启用的 Harness 集合。升级使用[冻结副本导入](legacy.py)，包括已合并 WAL 的旧学习库和 OpenCode 库。旧宿主凭据仅保留停用引用。未批准端点保留配置并停用，需要新授权。旧 OpenCode 本机限制需要本人确认。主机程序建议单列在 `credential-system/legacy-programs.json`，不授予执行权限。
+- [Vault](vault.py) 为同步接口。已认证主体或受限任务取得工作区租约后创建 `Vault(instance, owner_id)`。只解析服务端 UUID，不接受请求路径。系统身份、程序策略、端点许可及用户代次仍由调用方在统一授权保护内核对。不得把磁盘清单或 `reveal` 结果用作 HTTP 响应、日志、缓存或普通备份。
+- `list` 读取[个人清单](models.py)。`set_enabled` 与 `create` 使用页 revision，`edit`、`replace`、`refresh`、`disconnect` 使用连接 revision。新建或替换自动产生新 ID。先中止旧连接的任务、客户端及缓存，再断开。更新只接受明确的可编辑字段，改变端点、身份或重新授权使用新连接。
+- `reveal` 与 `refresh` 还需冻结的 identity_version、服务端入口判定 remote、同步 authorize 回调。回调须核对同一用户、任务、全局程序政策及精确服务目标，仅返回真值 `True` 才可继续。OAuth 刷新须先由适配器验证外部身份并传入匹配的身份摘要和 endpoint_id，按用户与连接串行执行。缺少可靠身份信息时需重新登录。准备外部登录、访问网络或等待进程时不持有系统写事务。
+- 旧自有 Codex 保存原授权对象，Google 独立授权保存约定的两个文件名及 base64 字节，Gemini 和 dsh Key 保存字符串，dsh 账户保存官方授权对象，OpenCode 仅迁入对应提供商当前活动的凭据对象。所有内容只在授权后交给对应适配器，在受限临时域中提取操作所需最小字段。禁止导入旧主机环境、扩展、原生历史及任意额外文件。

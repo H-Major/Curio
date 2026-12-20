@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 from contextlib import closing, suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,15 +13,26 @@ from uuid import UUID
 from sqlalchemy.exc import SQLAlchemyError
 
 from attachments import BlobStore, compute_file_sha256, verify_file_sha256
-from db import Fault, migrate, now, require, uid
+from db import Fault, Settings, migrate, now, require, uid
 from lifecycle import pending, validate
+from private_files import is_link, write_private
 from project_export import connection
 
 LEGACY_VERSIONS = ("0001", "0002", "0003")
 CURRENT_SCHEMA_VERSION = "0012"
-ATTACHMENT_VERSIONS = (
-    "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", CURRENT_SCHEMA_VERSION
+OWNED_SCHEMA_VERSION = "0013"
+LEGACY_ATTACHMENT_VERSIONS = (
+    "0004",
+    "0005",
+    "0006",
+    "0007",
+    "0008",
+    "0009",
+    "0010",
+    "0011",
+    "0012",
 )
+ATTACHMENT_VERSIONS = (*LEGACY_ATTACHMENT_VERSIONS, OWNED_SCHEMA_VERSION)
 SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, *ATTACHMENT_VERSIONS)
 
 
@@ -29,7 +41,9 @@ PROGRAM_PATHS = ("codex_path", "acp_adapter_path")
 
 def remove_program_paths(d, programs=None):
     """One-time migration only. Restores and backup copies drop paths unconditionally."""
-    saved = json.loads(d.value("select value_json from settings where key='global'") or "{}")
+    saved = json.loads(
+        d.value("select value_json from settings where key='global'") or "{}"
+    )
     if not any(key in saved for key in PROGRAM_PATHS):
         return
     if programs is not None:
@@ -118,28 +132,63 @@ def copy_db(src: Path, dst: Path):
         writer.execute("pragma journal_mode=delete")
 
 
+def _safe_node(path: Path) -> bool:
+    info = path.lstat()
+    attributes = getattr(info, "st_file_attributes", 0)
+    return (
+        not is_link(path)
+        and not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        and info.st_dev == path.parent.stat().st_dev
+        and (
+            stat.S_ISDIR(info.st_mode)
+            or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+        )
+    )
+
+
 def _safe_no_symlinks(root: Path) -> bool:
-    if root.is_symlink():
+    if not _safe_node(root):
         return False
     if root.is_dir():
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+
+        def fail(exc):
+            raise exc
+
+        for dirpath, dirnames, filenames in os.walk(
+            root, onerror=fail, followlinks=False
+        ):
             dp = Path(dirpath)
             for name in dirnames + filenames:
-                if (dp / name).is_symlink():
+                if not _safe_node(dp / name):
                     return False
     return True
 
 
 def inspect_sqlite(
-    path: Path, verify: bool = False, *, allow_v4: bool = True
+    path: Path,
+    verify: bool = False,
+    *,
+    allow_v4: bool = True,
+    owner_id: str | None = None,
 ) -> dict[str, Any]:
-    require(path.is_file() and not path.is_symlink(), "NOT_FOUND", 404)
-    allowed = SUPPORTED_VERSIONS if allow_v4 else LEGACY_VERSIONS
+    require(path.is_file() and _safe_node(path), "NOT_FOUND", 404)
+    allowed = (
+        (*LEGACY_VERSIONS, *LEGACY_ATTACHMENT_VERSIONS) if allow_v4 else LEGACY_VERSIONS
+    )
+    if owner_id is not None:
+        from owned_library import verify_owner
+
+        verify_owner(path, owner_id)
+        allowed = (OWNED_SCHEMA_VERSION,)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as con:
+        con.execute("pragma trusted_schema=off")
 
         def scalar(sql: str):
             return con.execute(sql).fetchone()[0]
 
+        require(
+            scalar("select count(*) from alembic_version") == 1, "INVALID_BACKUP", 422
+        )
         ver = scalar("select version_num from alembic_version")
         if verify:
             require(
@@ -167,9 +216,16 @@ def inspect_sqlite(
 inspect = inspect_sqlite
 
 
-def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
+def _inspect_bundle(
+    bundle_dir: Path, verify: bool = False, *, owner_id: str | None = None
+) -> dict[str, Any]:
     require(
-        bundle_dir.is_dir() and _safe_no_symlinks(bundle_dir), "INVALID_BACKUP", 422
+        bundle_dir.is_dir()
+        and _safe_no_symlinks(bundle_dir)
+        and {p.name for p in bundle_dir.iterdir()}
+        == {"objects", "manifest.json", "learning.sqlite3"},
+        "INVALID_BACKUP",
+        422,
     )
     manifest_path = bundle_dir / "manifest.json"
     require(
@@ -183,7 +239,9 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
         raise Fault("INVALID_BACKUP", 422) from None
 
     require(
-        isinstance(manifest, dict) and manifest.get("format") == "bundle_v2",
+        isinstance(manifest, dict)
+        and manifest.get("format") == "bundle_v2"
+        and manifest.get("owner_id") == owner_id,
         "INVALID_BACKUP",
         422,
     )
@@ -216,10 +274,11 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
         422,
     )
 
-    db_meta = inspect_sqlite(db_file, verify=verify, allow_v4=True)
+    db_meta = inspect_sqlite(db_file, verify=verify, owner_id=owner_id)
 
     require(
-        manifest.get("schema_version") == db_meta["schema_version"],
+        manifest.get("schema_version") == db_meta["schema_version"]
+        and db_meta["compatible"],
         "INVALID_BACKUP",
         422,
     )
@@ -231,10 +290,16 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
             422,
         )
         listed: dict[str, tuple[str, int]] = {}
+        missing = set(missing_ids)
+        require(len(missing_ids) == len(missing), "INVALID_BACKUP", 422)
+        actual_names = {p.name for p in objects_dir.iterdir()}
         for entry in blobs_list:
             bid = str(entry.get("id", ""))
             require(
-                bool(bid) and "/" not in bid and "\\" not in bid and ".." not in bid,
+                bid in actual_names
+                and bid not in missing
+                and "\\" not in bid
+                and ".." not in bid,
                 "INVALID_BACKUP",
                 422,
             )
@@ -249,7 +314,6 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
                 "INVALID_BACKUP",
                 422,
             )
-        actual_names = {p.name for p in objects_dir.iterdir()}
         require(actual_names == set(listed), "INVALID_BACKUP", 422)
 
         # Verify DB referenced blobs match manifest (no missing undeclared or extra blobs)
@@ -257,6 +321,7 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
             with closing(
                 sqlite3.connect(db_file.as_uri() + "?mode=ro", uri=True)
             ) as con:
+                con.execute("pragma trusted_schema=off")
                 ref_rows = con.execute(
                     """SELECT DISTINCT b.id, b.sha256, b.size_bytes, b.state
                        FROM attachment_blobs b
@@ -267,7 +332,7 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
                 }
                 expected_missing = {r[0] for r in ref_rows if r[3] != "available"}
                 require(
-                    listed == expected_avail and set(missing_ids) == expected_missing,
+                    listed == expected_avail and missing == expected_missing,
                     "INVALID_BACKUP",
                     422,
                 )
@@ -283,7 +348,7 @@ def _inspect_bundle(bundle_dir: Path, verify: bool = False) -> dict[str, Any]:
         "id": bundle_dir.name,
         "created_at": str(manifest.get("created_at") or db_meta["created_at"]),
         "schema_version": db_meta["schema_version"],
-        "compatible": db_meta["schema_version"] in SUPPORTED_VERSIONS,
+        "compatible": db_meta["compatible"],
         "format": "bundle_v2",
         "attachment_count": len(blobs_list) + len(missing_ids),
         "missing_count": len(missing_ids),
@@ -310,9 +375,10 @@ def _copy_dir_objects(src_dir: Path, dst_dir: Path) -> None:
 def _rmtree_writable(path: Path) -> None:
     if not path.exists() and not path.is_symlink():
         return
-    if path.is_symlink() or path.is_file():
+    if is_link(path) or path.is_file():
         path.unlink(missing_ok=True)
         return
+    require(_safe_no_symlinks(path), "INVALID_BACKUP", 422)
     for dirpath, _, filenames in os.walk(path):
         dp = Path(dirpath)
         with suppress(OSError):
@@ -323,17 +389,78 @@ def _rmtree_writable(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
+def recover_legacy_restore(source: Path, original: Path) -> None:
+    """Rebase only the two expected rollback names in a private, frozen copy."""
+    source = source.absolute()
+    original = original.absolute()
+    journal = source / ".restore-journal.json"
+    if not journal.exists() and not is_link(journal):
+        return
+    require(
+        source.resolve() != original.resolve()
+        and _safe_no_symlinks(source)
+        and _safe_node(journal),
+        "INVALID_BACKUP",
+        422,
+    )
+    try:
+        record = json.loads(journal.read_bytes())
+        rollback = Path(record["rollback_db"])
+        objects = Path(record["rollback_objects"])
+    except (TypeError, ValueError, KeyError):
+        raise Fault("INVALID_BACKUP", 422) from None
+    require(
+        rollback in (original / "learning.rollback", source / "learning.rollback")
+        and objects.parent == rollback.parent / "attachments"
+        and objects.name.startswith(".rollback-objects-")
+        and (source / "attachments").is_dir()
+        and (source / "learning.rollback").is_file()
+        and _safe_node(source / "learning.rollback"),
+        "INVALID_BACKUP",
+        422,
+    )
+    write_private(
+        journal,
+        {
+            "rollback_db": str(source / "learning.rollback"),
+            "rollback_objects": str(source / "attachments" / objects.name),
+        },
+    )
+    Backups(Settings(data=source, owner_id=None)).recover_interrupted_restore()
+
+
+def import_legacy_backups(source: Path, home: Path, owner_id: str) -> dict:
+    from owned_backups import import_legacy
+
+    return import_legacy(source.absolute(), home.absolute(), owner_id)
+
+
 class Backups:
-    def __init__(self, cfg, store: BlobStore | None = None):
+    def __init__(self, cfg, store: BlobStore | None = None, *, authorize=None):
         self.cfg = cfg
         self.path = cfg.path.absolute()
+        self.owner_id = cfg.owner_id
+        self.owned = None
+        if self.owner_id is not None:
+            from owned_backups import OwnedBackups
+
+            self.owned = OwnedBackups(self, self.owner_id, authorize)
         self.store = store or BlobStore(cfg)
+        if self.owned:
+            require(
+                self.store.root == self.path.parent / "attachments",
+                "INVALID_BACKUP",
+                422,
+            )
         self.folder = self.path.parent / "backups"
         self.folder.mkdir(exist_ok=True, parents=True, mode=0o700)
         self.journal_path = self.path.parent / ".restore-journal.json"
 
     def recover_interrupted_restore(self) -> None:
         """If a previous restore crashed mid-swap, roll back to the consistent pre-restore copy."""
+        if self.owned:
+            self.owned.recover()
+            return
         if not self.journal_path.is_file():
             return
         journal = json.loads(self.journal_path.read_text(encoding="utf-8"))
@@ -366,6 +493,11 @@ class Backups:
         _rmtree_writable(rb_objs)
 
     def create(self) -> dict[str, Any]:
+        if self.owned:
+            return self.owned.create()
+        return self._create()
+
+    def _create(self) -> dict[str, Any]:
         backup_id = uid()
         final_dir = self.folder / backup_id
         stage_dir = self.folder / f".stage-{backup_id}"
@@ -379,7 +511,9 @@ class Backups:
             stage_objs.mkdir(parents=True, exist_ok=True, mode=0o700)
             stage_db = stage_dir / "learning.sqlite3"
             copy_db(self.path, stage_db)
-            if (
+            if self.owned:
+                self.owned.clean_snapshot(stage_db)
+            elif (
                 inspect_sqlite(stage_db, True)["schema_version"]
                 == CURRENT_SCHEMA_VERSION
             ):
@@ -401,6 +535,8 @@ class Backups:
                     ref_rows = []
 
             for bid, _, _, state in ref_rows:
+                if self.owned:
+                    self.owned.check_blob_id(bid)
                 if state == "available":
                     self.store.leases.acquire(bid)
                     leased_ids.append(bid)
@@ -418,7 +554,7 @@ class Backups:
                 src_obj = self.store.object_path(bid)
                 if (
                     not src_obj.is_file()
-                    or src_obj.is_symlink()
+                    or not _safe_node(src_obj)
                     or src_obj.stat().st_size != size_bytes
                     or not verify_file_sha256(src_obj, sha)
                 ):
@@ -442,10 +578,9 @@ class Backups:
                 "blobs": blobs_manifest,
                 "missing_blob_ids": sorted(missing_ids),
             }
-            (stage_dir / "manifest.json").write_text(
-                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            if self.owned:
+                return self.owned.publish(stage_dir, final_dir, manifest)
+            write_private(stage_dir / "manifest.json", manifest)
             _inspect_bundle(stage_dir, verify=True)
             os.replace(stage_dir, final_dir)
             return _inspect_bundle(final_dir, verify=False)
@@ -459,6 +594,8 @@ class Backups:
                 self.store.leases.release(bid)
 
     def list(self) -> list[dict[str, Any]]:
+        if self.owned:
+            return self.owned.list()
         result: list[dict[str, Any]] = []
         for p in self.folder.iterdir():
             if p.name.startswith("."):
@@ -477,6 +614,8 @@ class Backups:
             require(str(UUID(i)) == i, "NOT_FOUND", 404)
         except ValueError:
             raise Fault("NOT_FOUND", 404) from None
+        if self.owned:
+            return await self.owned.restore(db, i, recover)
 
         bundle_dir = self.folder / i
         legacy_file = self.folder / f"{i}.sqlite3"

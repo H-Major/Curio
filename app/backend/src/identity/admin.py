@@ -135,6 +135,8 @@ async def transition(
         updated = account(auth, user(db, identifier))
     if action in ("delete", "disable"):
         auth.on_revoke(Revocation(action, user_id=identifier, cancel_work=True))
+    if action in {"delete", "undo-delete"}:
+        auth.maintenance_changed()
     return updated
 
 

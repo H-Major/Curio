@@ -1,0 +1,118 @@
+"""Disk-only connection metadata. Never return these objects as public DTOs."""
+
+from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from opencode.efforts import imported_options
+
+Harness = Literal["codex", "opencode", "antigravity", "dsh"]
+HARNESSES: tuple[Harness, ...] = ("codex", "opencode", "antigravity", "dsh")
+UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+Identifier = Annotated[str, Field(pattern=f"^({UUID_PATTERN}|[0-9a-f]{{32}})$")]
+Name = Annotated[
+    str, Field(min_length=1, max_length=128, pattern=r"^[^\x00-\x1f\x7f]+$")
+]
+Tag = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9._-]+$")]
+Positive = Annotated[int, Field(ge=1)]
+ModelId = Annotated[
+    str, Field(min_length=1, max_length=256, pattern=r"^[^\s\x00-\x1f\x7f]+$")
+]
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(
+        strict=True, extra="forbid", frozen=True, hide_input_in_errors=True
+    )
+
+
+class Model(Record):
+    id: ModelId
+    label: Name | None = None
+    context_window: Positive | None = None
+    efforts: list[Tag] = Field(default_factory=list, max_length=64)
+
+
+class Profile(Record):
+    alias: Name
+    kind: Tag
+    provider: Tag
+    purpose: Literal["api_key", "oauth", "anonymous", "host"]
+    identity: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
+    enabled: bool = True
+    remote_allowed: bool = True
+    endpoint_id: Identifier | None = None
+    base_url: Annotated[str, Field(max_length=2048)] | None = None
+    protocol: Literal["openai_chat", "anthropic_messages"] | None = None
+    models: list[Model] = Field(default_factory=list, max_length=512)
+    imported_efforts: dict[ModelId, dict] = Field(default_factory=dict, max_length=512)
+    effort_overrides: dict[ModelId, list[Tag]] = Field(
+        default_factory=dict, max_length=512
+    )
+
+    @property
+    def pending_approval(self):
+        return self.base_url is not None and self.endpoint_id is None
+
+    @model_validator(mode="after")
+    def _destination(self) -> Self:
+        if any(
+            imported_options(config, compatible=bool(self.base_url)) != config
+            for config in self.imported_efforts.values()
+        ):
+            raise ValueError("invalid effort profile")
+        if self.purpose == "host" and (self.enabled or self.remote_allowed):
+            raise ValueError("inactive reference required")
+        if self.base_url is not None:
+            parsed = urlsplit(self.base_url)
+            if (
+                not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or any(c in self.base_url for c in ("#", "?", "\\", "\r", "\n", "\t"))
+                or parsed.scheme not in ("https", "http")
+                or (self.endpoint_id and parsed.scheme != "https")
+                or not self.protocol
+            ):
+                raise ValueError("invalid service")
+        elif self.endpoint_id or self.protocol:
+            raise ValueError("incomplete service")
+        return self
+
+
+class Connection(Profile):
+    connection_id: Identifier
+    revision: Positive = 1
+    identity_version: Positive = 1
+    credential_ref: Identifier | None = None
+
+    @property
+    def needs_reauth(self):
+        return self.purpose != "anonymous" and self.credential_ref is None
+
+    @model_validator(mode="after")
+    def _active(self) -> Self:
+        if (self.enabled and (self.needs_reauth or self.pending_approval)) or (
+            self.credential_ref and self.purpose in ("anonymous", "host")
+        ):
+            raise ValueError("invalid credential state")
+        return self
+
+
+class Manifest(Record):
+    owner_id: Identifier
+    harness_id: Harness
+    format_version: Literal[1] = 1
+    revision: Positive = 1
+    enabled: bool = False
+    connections: list[Connection] = Field(default_factory=list, max_length=512)
+
+    @model_validator(mode="after")
+    def _unique(self) -> Self:
+        ids = {p.connection_id for p in self.connections}
+        if len(ids) != len(self.connections) or (
+            self.harness_id == "codex" and len(ids) > 1
+        ):
+            raise ValueError("duplicate credential")
+        return self

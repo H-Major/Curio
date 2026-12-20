@@ -39,11 +39,7 @@ def _change(
         )
 
 
-def reset_admin(root: Path):
-    require(
-        all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)),
-        "TERMINAL_REQUIRED",
-    )
+def existing(root: Path):
     # Never let the general startup path provision a new instance during recovery.
     require(root.is_absolute() and not is_link(root), "INVALID_INSTANCE")
     for name in ("system.sqlite3", ".identity.secret", ".identity.lock"):
@@ -52,6 +48,39 @@ def reset_admin(root: Path):
             path.is_file() and not is_link(path) and path.stat().st_nlink == 1,
             "INVALID_INSTANCE",
         )
+
+
+def status(root: Path):
+    """Offline summary only. No user IDs, personal data, raw exception text or paths."""
+    existing(root)
+    phases = {"snapshot", "stage", "verified", "installed", "draining", "detached"}
+    diagnostics = {
+        "WORKSPACE_UNAVAILABLE",
+        "WORKSPACE_BUSY",
+        "INVALID_BACKUP",
+        "STORAGE_LIMIT",
+    }
+    with closing(SystemStore(root).open()) as store:
+        rows = store.db.execute(
+            """SELECT kind,stage,coalesce(error_code,''),count(*),max(attempts) FROM maintenance_jobs
+            GROUP BY kind,stage,error_code ORDER BY kind,stage"""
+        ).fetchall()
+        if not rows:
+            print("没有待处理的工作区维护任务。")
+        for kind, phase, code, count, attempts in rows:
+            label = phase if phase in phases else "unknown"
+            result = code if code in diagnostics else "pending"
+            print(
+                f"{kind} / {label} / {result} · {count} 个任务，当前步骤最多重试 {attempts} 次"
+            )
+
+
+def reset_admin(root: Path):
+    require(
+        all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)),
+        "TERMINAL_REQUIRED",
+    )
+    existing(root)
     with closing(SystemStore(root).open()) as store:
         account = store.db.execute(
             "SELECT id,email_key,revision FROM users WHERE role='admin' AND state='active'"
@@ -93,16 +122,20 @@ def reset_admin(root: Path):
 
 
 def main() -> int:
-    if sys.argv[1:] != ["reset-admin"]:
-        print("用法：uv run python src/manage_identity.py reset-admin", file=sys.stderr)
+    if sys.argv[1:] not in (["reset-admin"], ["status"]):
+        print(
+            "用法：uv run python src/manage_identity.py {reset-admin,status}",
+            file=sys.stderr,
+        )
         return 2
     try:
-        reset_admin(Path(os.environ["CURIOTREE_DATA"]))
+        run = status if sys.argv[1] == "status" else reset_admin
+        run(Path(os.environ["CURIOTREE_DATA"]))
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - terminal errors must be sanitized
         message = (
             "请检查密码长度、强度与两次输入是否一致。"
             if isinstance(exc, Fault) and exc.code == "VALIDATION_ERROR"
-            else "重置未完成。请确认服务已停止，并由实例所有者在交互终端核对数据和权限。"
+            else "操作未完成。请确认服务已停止，并由实例所有者在交互终端核对数据和权限。"
         )
         print(message, file=sys.stderr)
         return 1

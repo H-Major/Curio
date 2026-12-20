@@ -74,3 +74,5 @@ dsh-home/
 .identity.lock
 .identity.secret
 .launcher/
+credential-system/
+.provision.json

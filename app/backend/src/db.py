@@ -1,12 +1,13 @@
 import asyncio
 import sqlite3
+import threading
 from collections.abc import Callable
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -18,12 +19,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE = "('queued','running','cancelling')"
+MIGRATION_LOCK = threading.Lock()  # Alembic uses process-global context proxies.
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CURIOTREE_")
     data: Path = user_data_path("CurioTree")
+    owner_id: str | None = Field(default=None, exclude=True)
     upgrade_legacy: bool = False
+    workspace_capacity: PositiveInt = 16
+    disk_reserve_bytes: PositiveInt = 2 * 1024**3
+    user_storage_bytes: PositiveInt = 10 * 1024**3
     provider: Literal["fake", "codex"] = "fake"
     concurrency: PositiveInt = 3
     harness_concurrency: dict[str, PositiveInt] = {}
@@ -37,6 +43,10 @@ class Settings(BaseSettings):
     tessdata_dir: Path | None = None
     upload_timeout: PositiveFloat = 300.0
     reader_timeout: PositiveFloat = 30.0
+
+    def __init__(self, *, owner_id: str | None = None, **kwargs: Any):
+        # Explicit None also takes precedence over CURIOTREE_OWNER_ID.
+        super().__init__(owner_id=owner_id, **kwargs)
 
     @property
     def path(self):
@@ -86,12 +96,23 @@ def setup(conn, *args):
     cur.close()
 
 
-def migrate(path):
+def canonical_id(value: object) -> bool:
+    try:
+        return isinstance(value, str) and str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def migrate(path: Path, owner_id: str | None = None, *, staged: bool = False):
+    """Only the unowned compatibility path stops at the legacy revision."""
     guard()
+    if owner_id is not None and not canonical_id(owner_id):
+        raise RuntimeError("Invalid workspace owner")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.attributes["path"] = path
-    command.upgrade(cfg, "head")
+    cfg.attributes.update(path=path, owner_id=owner_id, staged=staged)
+    with MIGRATION_LOCK:
+        command.upgrade(cfg, "head" if owner_id else "0012")
 
 
 # Per HTTP request. Background jobs get a fresh context and check their own run IDs.
@@ -174,14 +195,50 @@ class Query:
 class Database:
     def __init__(self, cfg):
         self.cfg = cfg
+        self.owner_id = cfg.owner_id
         self.lock = asyncio.Lock()
         self.publish: Callable | None = None
+        location = URL.create("sqlite+aiosqlite", database=str(cfg.path))
+        if self.owner_id is not None:
+            require(
+                canonical_id(self.owner_id) and cfg.data.name == self.owner_id,
+                "INVALID_BACKUP",
+                422,
+            )
+            location = URL.create(
+                "sqlite+aiosqlite",
+                database=cfg.path.absolute().as_uri(),
+                query={"uri": "true", "mode": "rw"},
+            )
         self.engine = create_async_engine(
-            URL.create("sqlite+aiosqlite", database=str(cfg.path)),
+            location,
             pool_size=3,
             hide_parameters=True,
         )
+        if self.owner_id is not None:
+            from owned_library import check_files
+
+            event.listen(
+                self.engine.sync_engine, "do_connect", lambda *_: check_files(cfg.path)
+            )
+        event.listen(self.engine.sync_engine, "connect", self._check_database)
         event.listen(self.engine.sync_engine, "connect", setup)
+
+    def _check_database(self, conn, *_):
+        cur = conn.cursor()
+        try:
+            cur.execute("pragma trusted_schema=off")
+            cur.execute("select version_num from alembic_version")
+            versions = cur.fetchall()
+            if self.owner_id is None:
+                require(versions == [("0012",)], "INVALID_BACKUP", 422)
+            else:
+                from owned_library import check_catalog
+
+                require(versions == [("0013",)], "INVALID_BACKUP", 422)
+                check_catalog(cur, self.owner_id)
+        finally:
+            cur.close()
 
     async def transact(self, fn, *args, write=True):
         async with AsyncSession(self.engine) as session, session.begin():
@@ -189,6 +246,13 @@ class Database:
             def run(s):
                 db = Query(s)
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                if self.owner_id is not None:
+                    require(
+                        db.value("select owner_id from catalog_state where id=1")
+                        == self.owner_id,
+                        "INVALID_BACKUP",
+                        422,
+                    )
                 if guard_request := access_check.get():
                     guard_request(db)
                 return fn(db, *args), db.events

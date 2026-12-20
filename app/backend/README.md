@@ -53,7 +53,7 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 [账号版认证协议](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。普通注册登录和公网入口初始均关闭。先在本机检查域名与专用入口，单独开启公网。设为自动沙箱才允许开放普通用户。关闭普通访问立即撤销普通会话、未用邀请码和恢复码，原用户数据保留。管理员能用自己签发的恢复码重设普通用户密码，须线下确认身份并安全传递。管理员密码只能由本人修改或由本机所有者离线恢复。
 
-M1 接入身份和策略，建户记录先进入 provisioning，M2 接入正式建库，M3 前业务路径保持拒绝，M4 接入页面。只用隔离测试实例。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
+M1 已接入身份和策略，M2 已接入个人库。建户通常返回 201，长时间迁入或可接续故障返回 202，勿重新注册。M3 前业务路径保持拒绝，M4 接入页面。只用隔离测试实例。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
 
 ## 离线重置唯一管理员密码
 
@@ -125,7 +125,7 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 ## 入口和约定
 
 - `src/api.py` 与 `contracts.py` 定义 REST、WS 和静态资源。API 前缀为 `/api/v1`，按[入口与权限契约](../../docs/系统设计/接口设计.md#9-多用户身份与授权)执行，旧版引导 Cookie 无效。
-- `db.py`、`migrations/` 管理 SQLite。手动迁移用 `uv run alembic upgrade head`。`records.py` 管理树、锚点和版本，`context.py` 负责规范化和输入预算。
+- `db.py`、`migrations/` 管理 SQLite。个人库由服务端指定所有者后在隔离副本升级，不要直接对实例执行 Alembic。`records.py` 管理树、锚点和版本，`context.py` 负责规范化和输入预算。
 - `commands.py` 定义事务，`scheduler.py` 调度准备、生成和推送，`sessions.py` 管理会话与用量。`providers.py` 定义接口和 Fake，`codex.py` 封装 SDK 1.1.0、专用搜索与额度协议。
 - `maintenance.py` 管理设置、在线备份和恢复。备份包含私人对话，排除本机程序路径、安装文件及账号复用授权。仅恢复受管备份。恢复前需结束运行和准备中的任务，恢复成功需重新订阅并获取快照。
 - 配置项见 `.env.example`，变量需导出到终端。输入预算按 UTF-8 字节保守估算，取配置上限与已知窗口 80% 的较小值。新建子节点时优先带入来源轮及其之前的问答原文，超预算才用分支摘要服务压缩最早的若干轮，完整保留来源轮。会话失效且合法历史超限时由本轮问答模型压缩。两种流程均取消摘要内容比对，保留非空和最终预算检查。每次最多 12 次调用、累计 300 秒。
@@ -134,8 +134,17 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
-- 升级前先在旧版备份并停止其他进程。首次启动自动升级到 [0012](migrations/versions/recent_trees.py)，按创建、已受理请求及有效草稿的时间初始化每个项目的会话顺序，此后提问和编辑草稿时置顶。[0011](migrations/versions/branch_history.py) 为新节点记录摘要覆盖轮数，旧节点的原有背景保持不变。沿用 [0010](migrations/versions/answer_anchors.py) 的回答锚点，保留原选区和草稿的关联。请同时更新前端并刷新打开的页面。[0009](migrations/versions/first_question.py)，仅允许空白根节点在首问前切换 Harness。[0008](migrations/versions/projects.py) 负责旧库项目迁移。兼容 0001～0003 单库和 0004～0012 附件包。迁移失败时停止服务，保留数据库、WAL、SHM 与附件目录，按[回退流程](../../docs/系统设计/数据库设计.md#63-升级步骤与回退)核对 `.pre-migration`。它只含升级前数据库，不能单独恢复附件。
+- 账号版使用[系统库 s0001](system_migrations/versions/identity.py) 和 [个人库 0013](migrations/versions/workspace_owner.py)，每人独立的库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。当前个人备份为带归属的 bundle_v2，旧单库和无归属附件包只在首管升级时校验转换，禁止手工放入用户目录认领。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
+
+### 从单用户版迁入
+
+1. 保持外部认证。按[冻结与回退](../../docs/系统设计/数据库设计.md#单用户升级校验与回退)停写并离线备份旧版全部数据、附件、配置、原有备份、未完换库日志和应用独立授权。在独立受限的目录里验证恢复，防止其他系统账号访问。演练只使用合成副本。不可将测试命令连接到在用数据。
+2. 为迁入准备旧版的一致副本，POSIX 根目录权限为 0700，按[主密钥维护](src/personal_credentials/README.md)准备仓库和数据根之外的专用密钥路径。迁入需要冻结副本、暂存库、待转换备份和主机预留空间。先查看可用容量与所有权。若旧版有未完成恢复，先停服按原路径完成成套核对，禁止手工编辑恢复日志。
+3. 在受保护的本机入口首次启动时，仅对待迁入的副本设置 `CURIOTREE_UPGRADE_LEGACY=true`。用首次初始化码认领。工作区在 `.curio-preparation/<账号 ID>` 分阶段核验，完成后安装到 `users/<账号 ID>/`。操作完成即撤掉升级变量，保留锁与身份秘密。默认关闭公网和普通访问。旧宿主机账号仅保留停用引用。程序、端点和跨设备访问分别确认。
+4. 页面收到 202 时已受理。服务定时或重启后以同一 ID 继续。异常时先停服，由实例所有者在后端目录运行 `uv run --frozen python src/manage_identity.py status` 查看脱敏阶段和错误。空间不足时扩容，凭据问题按离线维护恢复原密钥，校验不一致时保存现场并核对原副本。不要删任务、释放邀请码、手工改用户状态或移动半套目录。
+5. 登录首管复核项目、顺序、正文、锚点、草稿、原件、缺失项、历史备份和连接。初始核验摘要保存在本人目录的 `.provision.json`。迁入保留原来源，须限制访问并在验证后由运维移至受保护的离线位置，特别是旧明文授权。不得直接移除同名的托管程序、版本、系统策略、锁或新身份数据。新写入后禁止降级覆盖。
+6. 本地回归运行 `uv run --frozen pytest -q tests/test_account_workspaces.py tests/test_owned_library.py tests/test_owned_backups.py tests/test_personal_credentials.py`。覆盖 0001～0012、副本校验、断点接续、密钥轮换与到期清理。真实设备及生产验收另见[验证方案](../../docs/技术验证/多用户管理与身份认证系统验证方案.md)。
 
 ## 验证
 
