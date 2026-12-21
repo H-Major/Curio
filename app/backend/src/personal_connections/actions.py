@@ -11,7 +11,7 @@ from personal_credentials import Model
 from . import contracts as dto
 from . import login, profiles
 from .driver import Verification
-from .policy import bind, pending_approval, settings, target
+from .policy import bind, pending_approval, settings
 from .profiles import valid
 from .timing import InspectionExpired, inspection
 
@@ -93,22 +93,6 @@ class Actions:
         require(manifest.connections, "NOT_FOUND", 404)
         return await self.disconnect(manifest.connections[0].connection_id, match)
 
-    async def allow_remote(self, cid, match):
-        grant = self.grant(match, cid, reauth=True)
-        item = grant.existing
-        require(not item.intranet_pin, "PERMISSION_DENIED", 403)
-        require(
-            item and not item.remote_allowed and not item.needs_reauth, "STATE_CONFLICT"
-        )
-        target(self.service.auth, self.h, item, owner=self.who.user_id, remote=True)
-        await grant.commit(
-            "connection.allow-remote",
-            lambda: self.vault.edit(
-                self.h, cid, expected_revision=grant.expected, remote_allowed=True
-            ),
-        )
-        return self.page()
-
     async def update(self, cid, body, match):
         enabled = body.enabled
         alias = getattr(body, "alias", None)
@@ -161,11 +145,8 @@ class Actions:
                     # provider on the same Harness from refreshing its catalog.
                     if (
                         item.enabled
-                        and (item.remote_allowed or self.who.site.entry == "local")
                         and not item.needs_reauth
-                        and not pending_approval(
-                            self.service.auth, self.h, item, self.who
-                        )
+                        and not pending_approval(self.service.auth, self.h, item)
                         and self.service.driver.supports(self.h, program, item)
                     ):
                         grant = self.grant(

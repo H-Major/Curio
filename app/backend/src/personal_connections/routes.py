@@ -179,12 +179,3 @@ def register(router, runtime, registry=BUILTINS):
         req: Request, harness_id: str, body: dto.LocalConfirm, match: Match = None
     ):
         return await local.confirm(Actions(runtime, req, harness_id), body, match)
-
-    @router.post(
-        "/connection/{harness_id}/connections/{id}/allow-remote",
-        response_model=dto.Page,
-    )
-    async def allow_remote(
-        req: Request, harness_id: str, id: str, body: dto.Empty, match: Match = None
-    ):
-        return await Actions(runtime, req, harness_id).allow_remote(id, match)

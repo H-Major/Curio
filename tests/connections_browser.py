@@ -83,7 +83,7 @@ async def key(page, title, kind, alias):
     await ready(page)
     await expect(panel(page).get_by_role("article")).to_contain_text(alias)
     await no_storage(page, value)
-    await expect(panel(page)).to_contain_text("本人跨设备使用")
+    await expect(button(page, "允许跨设备使用")).to_have_count(0)
 
 
 async def codex_notice(page):

@@ -214,9 +214,7 @@ class Connections:
         key_supported = available
         summaries = []
         for c in manifest.connections:
-            if c.intranet_pin and "host.manage" not in who.permissions:
-                continue
-            pending = pending_approval(self.auth, h, c, who)
+            pending = pending_approval(self.auth, h, c)
             fp = program.fingerprint if program else None
             label, balance = self.summaries.get(
                 (
@@ -239,8 +237,7 @@ class Connections:
                 if available and not self.driver.supports(h, program, c)
                 else None
             )
-            restricted = who.site.entry == "public" and not c.remote_allowed
-            if restricted or not available or error or not c.enabled:
+            if not available or error or not c.enabled:
                 label = balance = None
             summaries.append(
                 dto.Summary(
@@ -250,7 +247,6 @@ class Connections:
                     kind=c.kind,
                     provider=c.provider,
                     enabled=c.enabled,
-                    remote_allowed=c.remote_allowed,
                     needs_reauth=c.needs_reauth,
                     pending_approval=pending,
                     endpoint_id=c.endpoint_id,
@@ -303,13 +299,10 @@ class Connections:
         )
 
     async def install(self, grant, result, secret):
-        # Replacement always has a fresh ID. An old local-only grant remains restricted.
         profile = Profile.model_validate(
             {
                 **grant.profile.model_dump(),
                 "identity": result.identity,
-                "remote_allowed": grant.profile.remote_allowed
-                and (not grant.item or grant.item.remote_allowed),
                 "models": result.models
                 if result.models is not None
                 else grant.profile.models,
@@ -402,7 +395,6 @@ class Connections:
                         alias=alias,
                         identity=result.identity,
                         secret=result.secret,
-                        remote=grant.remote,
                         authorize=lambda current: current == old,
                     )
 

@@ -38,7 +38,6 @@ def descriptor(p):
         "kind": p.kind,
         "provider": p.provider,
         "alias": p.alias,
-        "lan_enabled": False,
         "id": "session",
         "method": "anonymous" if p.purpose == "anonymous" else "key",
         "imported_efforts": p.imported_efforts,

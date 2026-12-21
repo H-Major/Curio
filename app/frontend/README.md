@@ -90,7 +90,7 @@ done
 
 所有注册程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序。打开全局开关时，后端同时为操作者本人启用。前端只提交一次全局变更，再读取个人状态。全局停用保留个人开关。未安装或缺组件时隐藏「检查更新」，具备条件时「一键安装」和「使用已有程序」并列，后者仅供本机管理员。配置完成后点「管理」查看维护详情。所有账号均可在获准范围内启停自己的服务、维护本人连接。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
 
-- [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。多连接的名称可留空，确认前按连接方式或提供商显示建议名。需要修复时直接操作，其他维护入口在「管理连接」中。未通过隔离验证的组合保持不可用。旧连接原有的本机限制需逐项确认放开，不能授权其他 CurioTree 账号使用。
+- [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。多连接的名称可留空，确认前按连接方式或提供商显示建议名。需要修复时直接操作，其他维护入口在「管理连接」中。未通过隔离验证的组合保持不可用。管理和使用本人连接时不区分设备。所有插件的旧连接、本机导入和内网连接均无需跨设备放行。
 - [编辑器](src/components/settings/connections/ConnectionEditor.vue)只接受获批端点 ID。请先核对地址再提交新密钥。切换目标、遮蔽、取消或离开时会清除输入。授权链接仅限[官方入口](src/lib/personal.ts)，在原窗口确认登录结果，五分钟内有效，服务方可缩短有效期。DeepSeek 订阅登录仅支持本机入口。Codex 的「添加连接」可选择订阅或单独计费的 OpenAI API Key，替换和断开不会自动改投旧会话。OpenCode 自定义替换按[个人连接契约](../../docs/系统设计/接口设计.md#93-现有路由收口)说明继承范围及匿名行为。
 - Codex 本机订阅登录在最终确认时[预留窗口](src/components/settings/connections/loginWindow.ts)，清除 opener 后由[事务面板](src/components/settings/connections/useSubscription.ts)核验并打开官方链接。面板保留相同的手动链接，轮询不重复弹窗。公网入口和手动设备代码模式不预留窗口。独立 Mock 模拟端口占用，禁止自动打开真实授权页。详见[交互规范](../../docs/系统设计/UI设计规范.md#多用户身份与设置)。
 - [模型设置](src/components/settings/connections/PersonalModels.vue)依赖本人当前能力目录。[模型列表](src/components/settings/connections/ModelCatalog.vue)按能力[分组和筛选](src/components/settings/connections/ModelGroups.vue)，支持按名称、原生 ID 和连接搜索，调整展示范围与默认组合、配置档位和验证工具。默认及新增模型全选，隐藏只影响问答和标题。摘要独立按支持范围列出模型。目录可见不代表有余额。验证前需确认可能产生的费用，不使用项目资料。凭据、授权码不进入偏好或设备存储。

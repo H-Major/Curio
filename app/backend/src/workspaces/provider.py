@@ -80,7 +80,7 @@ class Provider(AgentProvider):
         h = self.harness_id
         return self.gateway.driver.supports(h, self.gateway.programs.get(h))
 
-    def actor(self):
+    def require_actor(self):
         ticket = current_ticket.get()
         if ticket:
             require(
@@ -91,17 +91,17 @@ class Provider(AgentProvider):
                 DENIED,
                 403,
             )
-            return ticket.grant.entry == "public"
+            return
         who = db.current_principal.get()
         if who and who.user_id == self.owner and self.gateway.auth.live(who):
-            return who.site.entry == "public"
+            return
         raise Fault(DENIED, 403)
 
     @property
     def vault(self):
         return self.gateway.tasks.execution_vault(self.runtime.jobs)
 
-    def catalog(self, remote, *, state=None, key=None):
+    def catalog(self, *, state=None, key=None):
         h = self.harness_id
         program = self.gateway.programs.get(h)
         if not program or not self.gateway.driver.supports(h, program):
@@ -115,17 +115,13 @@ class Provider(AgentProvider):
                 not item.enabled
                 or item.needs_reauth
                 or item.pending_approval
-                or remote
-                and not item.remote_allowed
                 or not self.gateway.driver.supports(h, program, item)
                 or item.purpose == "oauth"
                 and not item.identity
             ):
                 continue
             try:
-                version = target(
-                    self.gateway.auth, h, item, owner=self.owner, remote=remote
-                )
+                version = target(self.gateway.auth, h, item)
             except Fault:
                 continue
             for native in item.models:
@@ -142,21 +138,21 @@ class Provider(AgentProvider):
                 if key is None or key == label:
                     yield label, Binding(item, native, version, program.fingerprint)
 
-    def bind(self, key, remote, *, state=None):
+    def bind(self, key, *, state=None):
         require(key, "MODEL_UNAVAILABLE", 503)
         match = next(
-            (v for k, v in self.catalog(remote, state=state, key=key) if k == key), None
+            (v for k, v in self.catalog(state=state, key=key) if k == key), None
         )
         if not match:
             raise Fault("MODEL_UNAVAILABLE", 503)
         return match
 
-    def freeze(self, role, key, version, remote, search, *, state):
+    def freeze(self, role, key, version, search, *, state):
         if role == "summary":
             require(self.spec.features.supports_summary, "SUMMARY_UNAVAILABLE", 503)
         if role == "title":
             require(self.spec.features.supports_title, "MODEL_UNAVAILABLE", 503)
-        binding = self.bind(key, remote, state=state)
+        binding = self.bind(key, state=state)
         c, m = binding.item, binding.native
         tools = role == "answer" and binding.verified
         require(not search or (tools and m.search_available), "SEARCH_UNAVAILABLE", 503)
@@ -222,7 +218,8 @@ class Provider(AgentProvider):
         h = self.harness_id
         try:
             if model and self.gateway.tasks.enabled(self.runtime.jobs, h):
-                return self.meters.snapshot(self.bind(model, self.actor()))
+                self.require_actor()
+                return self.meters.snapshot(self.bind(model))
         except (Fault, VaultError):
             pass
         return meters.empty(h + ":pending")
@@ -232,7 +229,7 @@ class Provider(AgentProvider):
         name = event["quota"]["pool_id"]
         try:
             if self.gateway.tasks.enabled(self.runtime.jobs, h):
-                for _, binding in self.catalog(True):
+                for _, binding in self.catalog():
                     if name == meters.pool(h, binding):
                         return dict(event, quota=self.meters.snapshot(binding))
         except (Fault, VaultError):
@@ -240,6 +237,7 @@ class Provider(AgentProvider):
         return dict(event, quota=meters.empty(h + ":pending"))
 
     def selected(self):
+        self.require_actor()
         require(
             self.gateway.tasks.enabled(self.runtime.jobs, self.harness_id),
             UNAVAILABLE,
@@ -248,23 +246,22 @@ class Provider(AgentProvider):
 
     def resolve(self, model):
         self.selected()
-        binding = self.bind(model, self.actor())
+        binding = self.bind(model)
         return binding, self.project(model, binding)
 
     def model_window(self, model):
         self.selected()
-        return self.meters.window(model, self.bind(model, self.actor()))
+        return self.meters.window(model, self.bind(model))
 
     @property
     def models(self):
         self.selected()
-        return {k: self.project(k, b) for k, b in self.catalog(self.actor())}
+        return {k: self.project(k, b) for k, b in self.catalog()}
 
     def capabilities(self):
         try:
-            actors = self.actor()
             self.selected()
-            items = list(self.catalog(actors))
+            items = list(self.catalog())
         except (Fault, VaultError):
             items = []
         if not items:
@@ -424,7 +421,7 @@ class Provider(AgentProvider):
         )
         self.validate(model, effort)
         remote = ticket.grant.entry == "public"
-        binding = self.bind(model, remote)
+        binding = self.bind(model)
         item = binding.item
         operation = asyncio.current_task()
 

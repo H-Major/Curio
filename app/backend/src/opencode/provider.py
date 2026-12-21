@@ -116,7 +116,6 @@ class OpenCodeAcpProvider(AgentProvider):
             and not c.retired
             and self.connections.get(c.id) is c
             and c.enabled
-            and c.profile["lan_enabled"]
             and not c.error
         )
 
@@ -177,7 +176,6 @@ class OpenCodeAcpProvider(AgentProvider):
                 supports_tools = model.pop("supports_tools") and tools
                 model.update(
                     available=bool(usable and not c.error),
-                    lan_enabled=c.profile["lan_enabled"],
                     search_available=supports_tools,
                 )
                 if supports_tools and reader:

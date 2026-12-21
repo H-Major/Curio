@@ -559,7 +559,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
 );
 
 it.each(['local', 'public'] as const)(
-  '迁入 Codex 连接无有效模型目录，%s 入口仅在允许检查时引导本人确认',
+  '迁入 Codex 连接无有效模型目录，%s 入口均可直接检查',
   async (entry) => {
     const { api, auth, openPanel, send } = await setup('codex', true, entry);
     const { revision } = await auth.client.personalPage('codex');
@@ -567,19 +567,13 @@ it.each(['local', 'public'] as const)(
       kind: 'api_key',
       key: crypto.randomUUID(),
     });
-    page.connections[0].remote_allowed = false;
     vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
     send.mockClear();
     await openPanel();
     const writes = () => send.mock.calls.filter(([, init]) => init.method === 'POST');
     expect(writes()).toHaveLength(0);
     expect(panel().text()).not.toMatch(/请添加|重新授权/);
-    if (entry === 'public') {
-      expect(panel().text()).toContain('仅限本机使用');
-      expect(panel().text()).toContain('允许跨设备使用');
-      expect(panel().text()).not.toContain('检查连接');
-      return;
-    }
+    expect(panel().text()).not.toMatch(/仅限本机使用|允许跨设备使用/);
     expect(panel().text()).toContain('请点一下「检查连接」');
     await click('检查连接');
     expect(writes()).toHaveLength(0);
@@ -674,7 +668,6 @@ it.each([true, false])(
     const page = await api.create(1, '旧订阅', { kind: 'api_key', key: crypto.randomUUID() });
     page.login_supported = local;
     Object.assign(page.connections[0], {
-      remote_allowed: false,
       kind: 'account',
       method: 'oauth',
       needs_reauth: true,
@@ -691,22 +684,17 @@ it.each([true, false])(
   },
 );
 
-it.each(['local', 'public'] as const)('旧连接按 %s 入口决定能否直接启用', async (entry) => {
+it.each(['local', 'public'] as const)('本人在 %s 入口可直接启用已停用的连接', async (entry) => {
   const { api, auth, openPanel } = await setup('opencode', false, entry);
   const created = await api.create(1, '个人连接', { kind: 'free' });
   const paused = await api.update(created.connections[0], { enabled: false });
-  paused.connections[0].remote_allowed = false;
   vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(paused);
   await openPanel();
   expect(panel().text()).toContain('已停用');
   await click('管理连接');
   expect(panel().text()).toContain('断开连接');
   expect(panel().text()).not.toContain('检查连接');
-  if (entry === 'public') {
-    expect(panel().text()).not.toContain('启用连接');
-    await click('允许跨设备使用');
-    await confirm('允许跨设备使用');
-  }
+  expect(panel().text()).not.toContain('允许跨设备使用');
   await click('启用连接');
   await confirm('启用连接');
   expect(panel().text()).toContain('请点一下「检查连接」');
@@ -783,11 +771,10 @@ it('收到同一模型的新能力快照后重读本人连接，读取器离线�
   expect(send.mock.calls.some(([path]) => path.endsWith('/models/verify'))).toBe(false);
 });
 
-it('迁移连接必须单独确认远程使用，模型只绑定本人不透明选择且验证需要确认', async () => {
-  const { api, auth, openPanel, setCaps, settings, send } = await setup('dsh');
+it('公网直接使用本人的模型，测试模型仍需确认', async () => {
+  const { api, auth, openPanel, setCaps, settings, send } = await setup('dsh', false, 'public');
   const page = await api.create(1, '本人密钥', { kind: 'api_key', key: crypto.randomUUID() });
   const item = page.connections[0];
-  item.remote_allowed = false;
   const read = vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
   const model: ModelCapability = {
     id: 'opaque',
@@ -803,11 +790,8 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
   setCaps([model, { ...model, id: 'other', label: '不可用连接', connection_id: 'other' }]);
   await openPanel();
   expect(panel().text()).not.toContain('不可用连接');
-  await click('允许跨设备使用');
-  expect(dialog().text()).toContain('不会分享给其他用户');
-  await confirm('允许跨设备使用');
-  expect(read).toHaveBeenCalledTimes(2);
-  expect(panel().text()).toContain('支持跨设备使用');
+  expect(panel().text()).not.toContain('允许跨设备使用');
+  expect(read).toHaveBeenCalledTimes(1);
   const patch = vi.spyOn(settings, 'savePreferences').mockResolvedValue();
   await click('设为默认');
   await panel().get('[aria-label="默认思考强度"]').setValue('high');
@@ -821,7 +805,7 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
   const calls = send.mock.calls.filter(([path]) => path.endsWith('/models/verify'));
   expect(calls).toHaveLength(1);
   expect(JSON.parse(String(calls[0][1].body))).toMatchObject({ model: 'opaque', confirmed: true });
-  expect(new Headers(calls[0][1].headers).get('If-Match')).toBe('"2"');
+  expect(new Headers(calls[0][1].headers).get('If-Match')).toBe('"' + item.revision + '"');
 });
 
 it.each([
@@ -979,7 +963,7 @@ it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服�
   expect(calls()).toHaveLength(1);
   expect(send.mock.calls.some(([url]) => url.endsWith('/admin/endpoints'))).toBe(!intranet_token);
   await click('导入连接');
-  expect(dialog().text()).toContain(intranet_token ? '内网' : '默认仅限本机使用');
+  expect(dialog().text()).toContain('跨设备使用');
   send.mockResolvedValueOnce(Response.json(page));
   await confirm('导入连接');
   const [url, options] = calls()[1];

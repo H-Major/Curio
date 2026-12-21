@@ -87,7 +87,6 @@ def verify_connections(home: Path, owner_id: str, instance: Path) -> dict:
         "encrypted": 0,
         "host_paused": 0,
         "endpoint_pending": 0,
-        "remote_pending": 0,
     }
     for h in vault.installed():
         manifest = vault.list(h)
@@ -95,7 +94,6 @@ def verify_connections(home: Path, owner_id: str, instance: Path) -> dict:
             report["connections"] += 1
             report["host_paused"] += int(item.purpose == "host")
             report["endpoint_pending"] += int(item.pending_approval)
-            report["remote_pending"] += int(h == "opencode" and not item.remote_allowed)
             if item.credential_ref:
                 vault._read(h, item)
                 report["encrypted"] += 1

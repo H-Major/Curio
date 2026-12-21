@@ -454,7 +454,6 @@ async def scenario(admin, actor, sibling, sites, page, h):
             item["id"],
             expected_revision=current.revision,
             identity_version=current.identity_version,
-            remote=False,
             authorize=authorize,
         )
         grant["last_refresh"] = "2020-01-01T00:00:00Z"
@@ -466,7 +465,6 @@ async def scenario(admin, actor, sibling, sites, page, h):
             identity_version=current.identity_version,
             identity=current.identity,
             endpoint_id=None,
-            remote=False,
             authorize=authorize,
         )
         expected_revision = stale.revision + 1

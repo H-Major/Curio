@@ -701,7 +701,6 @@ async def test_report_requires_same_active_oauth_and_rechecks_after_shutdown(
     published = []
     for updates in (
         {"enabled": False},
-        {"remote_allowed": False},
         {"purpose": "api_key"},
     ):
         other = item.model_copy(update=updates)

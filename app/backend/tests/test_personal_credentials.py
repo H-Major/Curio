@@ -72,13 +72,12 @@ def account(vault):
     return item, data
 
 
-def reveal(vault, item, *, remote=False, authorized=True):
+def reveal(vault, item, *, authorized=True):
     return vault.reveal(
         "opencode",
         item.connection_id,
         expected_revision=item.revision,
         identity_version=item.identity_version,
-        remote=remote,
         authorize=lambda _: authorized,
     )
 
@@ -92,7 +91,6 @@ def refresh(vault, item, data, *, identity=None, endpoint_id=None):
         identity_version=item.identity_version,
         identity=identity or item.identity,
         endpoint_id=endpoint_id,
-        remote=False,
         authorize=lambda _: True,
     )
 
@@ -280,13 +278,10 @@ def test_visibility_route_policy_and_replacement_are_not_aliases(site):
         item.connection_id,
         expected_revision=1,
         alias="Personal",
-        remote_allowed=False,
     )
     assert reveal(vault, renamed) == secret
     with pytest.raises(VaultError, match="REVISION_CONFLICT"):
         reveal(vault, item)
-    with pytest.raises(VaultError, match="PERMISSION_DENIED"):
-        reveal(vault, renamed, remote=True)
     with pytest.raises(VaultError, match="REVISION_CONFLICT"):
         vault.set_enabled("opencode", False, expected_revision=1)
     vault.set_enabled("opencode", False, expected_revision=3)
@@ -548,7 +543,6 @@ def test_refresh_rechecks_authority_before_publication(site):
             identity_version=1,
             identity=str(item.identity),
             endpoint_id=None,
-            remote=False,
             authorize=lambda _: next(decisions),
         )
     assert reveal(vault, item) == original

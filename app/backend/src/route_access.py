@@ -254,7 +254,6 @@ declare(
 declare(
     WORKSPACE,
     Permission(Audience.OWNER, recent=True),
-    "POST /connection/{harness_id}/connections/{id}/allow-remote",
 )
 # Local discovery uses both host authority and the caller's leased workspace.
 declare(

@@ -119,16 +119,6 @@ function disconnect(c: PersonalConnection) {
     submit: () => props.client.disconnect(c),
   });
 }
-function allow(c: PersonalConnection) {
-  void props.actions.ask({
-    title: '允许跨设备使用',
-    target: c.alias,
-    danger: false,
-    description:
-      '开启后，你在手机或其他电脑登录自己的 CurioTree 账号时也能使用这条连接（不会分享给其他用户）。',
-    submit: () => props.client.allowRemote(c),
-  });
-}
 function toggle(c: PersonalConnection) {
   void props.actions.ask({
     title: c.enabled ? '停用连接' : '启用连接',
@@ -288,20 +278,12 @@ function check() {
                             : '未验证'
                 }}
               </span>
-              · {{ c.remote_allowed ? '支持跨设备使用' : '仅限本机使用' }}
             </p>
           </div>
         </div>
         <fieldset v-if="permitted" class="controls min-w-0" :disabled="unavailable || !!editor">
           <Button
-            v-if="!c.intranet_url && !c.remote_allowed && !c.needs_reauth && !c.pending_approval"
-            size="sm"
-            variant="outline"
-            @click="allow(c)"
-            >允许跨设备使用</Button
-          >
-          <Button
-            v-if="!single && (c.enabled || canExecute(c, auth.view?.entry))"
+            v-if="!single && (c.enabled || canExecute(c))"
             size="sm"
             :variant="c.enabled ? 'ghost' : 'outline'"
             @click="toggle(c)"

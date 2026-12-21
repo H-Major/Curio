@@ -147,11 +147,10 @@ class UsageWatch:
         if slots.claims.total() >= slots.capacity or not tasks.enabled(self.jobs, h):
             return None
         provider = self.jobs.providers[h]
-        remote = who.site.entry == "public"
-        binding = provider.bind(model, remote)
+        binding = provider.bind(model)
         if not provider.meters.due(binding):
             return None
-        frozen = tasks.target(self.jobs, h, model, "quota", remote=remote)
+        frozen = tasks.target(self.jobs, h, model, "quota")
         service = self.gateway.connections
         grant = bind(
             service,

@@ -315,7 +315,6 @@ def reveal(vault, item):
         item.connection_id,
         expected_revision=item.revision,
         identity_version=item.identity_version,
-        remote=False,
         authorize=lambda current: current == item,
     )
 

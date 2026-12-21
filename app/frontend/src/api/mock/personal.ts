@@ -112,7 +112,7 @@ export class MockConnections {
       });
     const match = (target: { revision: number }) =>
       headers.get('if-match') === '"' + target.revision + '"';
-    if ('base_url' in payload || 'lan_enabled' in payload || 'owner_id' in payload)
+    if (['base_url', 'lan_enabled', 'remote_allowed', 'owner_id'].some((key) => key in payload))
       return invalid();
     // Simulate an occupied port. The offline mock never launches a real OAuth grant.
     if (
@@ -197,8 +197,7 @@ export class MockConnections {
       if (remove) {
         if (flow === 'device') this.previousDevice.add(page);
         page.connections = page.connections.filter((c) => c !== target);
-      } else if (operation === 'allow-remote' && method === 'POST') target.remote_allowed = true;
-      else if (operation === 'efforts' && method === 'PATCH') {
+      } else if (operation === 'efforts' && method === 'PATCH') {
         if (!payload.model) return invalid();
       } else if (
         method === 'PATCH' &&
@@ -246,7 +245,7 @@ export class MockConnections {
       kind: flow === 'device' ? h : String(payload.kind ?? (login ? 'account' : 'gemini_key')),
       method: login ? 'oauth' : payload.key ? 'api_key' : 'anonymous',
       enabled: true,
-      remote_allowed: replace?.remote_allowed ?? true,
+      remote_allowed: true,
       needs_reauth: false,
       pending_approval: false,
       verified: false,

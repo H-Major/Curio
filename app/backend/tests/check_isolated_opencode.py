@@ -551,7 +551,6 @@ async def test_same_approved_service_rechecks_legacy_model_list(program, monkeyp
         base_url=destination.base_url,
         protocol="openai_chat",
         enabled=False,
-        remote_allowed=False,
         models=[Model(id=raw) for raw in raw_ids],
         imported_efforts={
             "ct-custom/test-model": {

@@ -7,10 +7,11 @@ import time
 import pytest
 from personal_driver import enable_driver
 from test_personal_connections import (
+    ask_remote,
     condition,
     first,
-    site,
     signed_in_devices,
+    site,
     vault,
 )
 
@@ -143,7 +144,7 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
         configure(key)
         saved = await confirm(admin, h, listing)
         item = first(saved)
-        assert not item["remote_allowed"] and item["endpoint_id"] == target
+        assert item["remote_allowed"] and item["endpoint_id"] == target
         assert [m["id"] for m in item["models"]] == ["first", "second"]
         assert key not in str(saved) and not vault(user).list(h).connections
         assert driver.observed == [(admin.id, h, target)]
@@ -152,14 +153,13 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
             item["id"],
             expected_revision=item["revision"],
             identity_version=1,
-            remote=False,
             authorize=lambda actual: True,
         ) == {"type": "api", "key": key}
         await confirm(admin, h, listing, 409)
         assert (await preview(admin, h))["items"][0]["replace_id"] == item["id"]
 
 
-async def test_intranet_import_belongs_only_to_local_admin(
+async def test_intranet_import_follows_owner_across_devices(
     tmp_path, home, addresses, monkeypatch
 ):
     write_private(
@@ -188,9 +188,12 @@ async def test_intranet_import_belongs_only_to_local_admin(
         if not state.enabled:
             store.set_enabled(h, True, expected_revision=state.revision)
 
+        entries = []
+
         async def inspect(ctx, secret):
             ctx.authorize()
-            assert ctx.owner == admin.id and not ctx.remote and secret["key"] == key
+            entries.append(ctx.remote)
+            assert ctx.owner == admin.id and secret["key"] == key
             return Result(
                 models=[
                     Model(
@@ -246,22 +249,30 @@ async def test_intranet_import_belongs_only_to_local_admin(
         addresses[1] = "10.8.0.5"
         saved = await admin.request("POST", path, choice | proof, headers=headers)
         item = next(c for c in saved["connections"] if c["intranet_url"] == address)
-        assert not item["remote_allowed"] and not item["pending_approval"]
+        assert item["remote_allowed"] and not item["pending_approval"]
         assert key not in str(saved) and proof["intranet_token"] not in str(saved)
         assert await admin.get("/admin/endpoints") == shared
-        assert item["id"] in await opencode_options(admin)
+        options = await opencode_options(admin)
+        assert item["id"] in options and await opencode_options(remote) == options
+        assert first(await remote.get(root)) == item
+        assert address not in str(await user.get(root))
+        assert item["id"] not in await opencode_options(user)
         for actor in (user, remote):
-            assert address not in str(await actor.get(root))
-            assert item["id"] not in await opencode_options(actor)
             assert address not in str(await actor.get("/connection/endpoints"))
+        checked = first(await remote.request("POST", root + "/check"))
+        assert entries == [False, True]
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            assert ctx.remote and ctx.connection.intranet_pin and secret["key"] == key
+            turn.delta("answer")
+
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        await ask_remote(remote, h, options[item["id"]])
         endpoint = root + "/connections/" + item["id"]
-        version = condition(item["revision"])
-        for actor in (admin, remote):
-            await actor.request(
-                "POST", endpoint + "/allow-remote", headers=version, status=403
-            )
-        await remote.request("DELETE", endpoint, headers=version, status=403)
-        await admin.request("DELETE", endpoint, headers=version)
+        version = condition(checked["revision"])
+        await user.request("DELETE", endpoint, headers=version, status=404)
+        await remote.request("DELETE", endpoint, headers=version)
         assert item["id"] not in await opencode_options(admin)
 
 
@@ -384,5 +395,7 @@ async def test_local_dsh_grant_checks_account_and_denies_public_admin(
         await remote.request("POST", "/connection/dsh/local/preview", status=403)
         await confirm(remote, "dsh", listing, 403)
         item = first(await confirm(admin, "dsh", listing))
-        assert item["method"] == "oauth" and not item["remote_allowed"]
+        assert item["method"] == "oauth" and item["remote_allowed"]
         assert store.list("dsh").connections[0].identity
+        checked = await remote.request("POST", "/connection/dsh/check")
+        assert first(checked)["id"] == item["id"]

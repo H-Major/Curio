@@ -61,7 +61,6 @@ class Profile(Record):
     purpose: Literal["api_key", "oauth", "anonymous", "host"]
     identity: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     enabled: bool = True
-    remote_allowed: bool = True
     endpoint_id: Identifier | None = None
     intranet_pin: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda pin: pin is None
@@ -83,8 +82,7 @@ class Profile(Record):
     @model_validator(mode="after")
     def _destination(self) -> Self:
         if self.intranet_pin and (
-            self.remote_allowed
-            or not self.endpoint_id
+            not self.endpoint_id
             or self.kind != "custom"
             or self.purpose != "api_key"
             or self.protocol != "openai_chat"
@@ -95,7 +93,7 @@ class Profile(Record):
             for config in self.imported_efforts.values()
         ):
             raise ValueError("invalid effort profile")
-        if self.purpose == "host" and (self.enabled or self.remote_allowed):
+        if self.purpose == "host" and self.enabled:
             raise ValueError("inactive reference required")
         if self.base_url is not None:
             parsed = urlsplit(self.base_url)
@@ -115,6 +113,17 @@ class Profile(Record):
 
 
 class Connection(Profile):
+    @model_validator(mode="before")
+    @classmethod
+    def _read_legacy_scope(cls, data):
+        # Old manifests stored a device flag outside the credential binding.
+        # Drop it on read without changing IDs, revisions or ciphertext.
+        if isinstance(data, dict) and "remote_allowed" in data:
+            data = data.copy()
+            if type(data.pop("remote_allowed")) is not bool:
+                raise ValueError("invalid legacy connection scope")
+        return data
+
     connection_id: Identifier
     revision: Positive = 1
     identity_version: Positive = 1

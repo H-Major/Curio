@@ -73,7 +73,7 @@ const permitted = computed(
 const mayCheck = computed(
   () =>
     !!permitted.value &&
-    !!page.value?.connections.some((c) => c.enabled && canExecute(c, auth.view?.entry)),
+    !!page.value?.connections.some((c) => c.enabled && canExecute(c)),
 );
 // A migrated connection or a new program fingerprint can leave the catalog empty.
 const needsCheck = computed(
@@ -100,10 +100,10 @@ const status = computed(() => {
     if (connections.every((c) => c.needs_reauth)) return '你的连接已失效，请重新授权。';
     if (
       features.connections === 'multiple' &&
-      connections.some((c) => !c.enabled && canExecute(c, auth.view?.entry))
+      connections.some((c) => !c.enabled && canExecute(c))
     )
       return '请启用一条连接后再使用。';
-    return '请检查下面连接的状态和跨设备权限。';
+    return '请检查下方的连接状态。';
   }
   if (capability.value?.reason === 'VAULT_UNAVAILABLE')
     return '暂时无法读取你保存的账号与密钥，请联系管理员检查服务端密钥配置。';

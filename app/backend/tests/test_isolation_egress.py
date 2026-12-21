@@ -226,7 +226,6 @@ async def test_egress_stops_before_child_is_reaped(monkeypatch, cause):
 
 async def test_intranet_only_dials_approved_private_addresses(monkeypatch):
     ctx = context()
-    ctx.remote = False
     addresses = ["8.8.8.8", "10.2.3.4"]
     calls = []
 
@@ -247,17 +246,12 @@ async def test_intranet_only_dials_approved_private_addresses(monkeypatch):
     monkeypatch.setenv("no_proxy", "model.example.org")
     pinned = await policy.intranet_target("model.example.org", 8443)
     assert pinned
-    ctx.profile = ctx.profile.model_copy(
-        update={"remote_allowed": False, "intranet_pin": pinned[1]}
-    )
+    ctx.profile = ctx.profile.model_copy(update={"intranet_pin": pinned[1]})
     msg = net.Forward("/chat/completions", body=b"{}")
-    async with net.exchange(ctx, service(), "POST", msg) as response:
-        assert response.status_code == 200
-    ctx.remote = True
-    with pytest.raises(Fault):
-        async with net.exchange(ctx, service(), "POST", msg):
-            pytest.fail("remote")
-    ctx.remote = False
+    for remote in (False, True):
+        ctx.remote = remote
+        async with net.exchange(ctx, service(), "POST", msg) as response:
+            assert response.status_code == 200
     for replacement in (
         ["8.8.8.8"],
         ["10.2.3.5"],
@@ -270,7 +264,7 @@ async def test_intranet_only_dials_approved_private_addresses(monkeypatch):
         with pytest.raises(Fault):
             async with net.exchange(ctx, service(), "POST", msg):
                 pytest.fail("changed or forbidden address")
-    assert calls == [("10.2.3.4", 8443, "model.example.org")]
+    assert calls == [("10.2.3.4", 8443, "model.example.org")] * 2
 
 
 async def test_pinned_sni_rebinding_revoke_and_no_redirect(monkeypatch):

@@ -5,10 +5,10 @@ from contextlib import asynccontextmanager
 
 import httpx
 import pytest
+from account_client import application
 from leased_client import Actor, accounts
 from personal_driver import enable_driver, fingerprint
-from account_client import application
-from test_identity_races import ADMIN, Device, devices, pair
+from test_identity_races import ADMIN, MEMBER, Device, devices, pair
 from test_identity_races import member as register_member
 
 from db import current_principal, uid
@@ -104,12 +104,6 @@ async def test_create_and_replace_only_own_secret(tmp_path, h):
                 "POST",
                 add(h),
                 dict(body, replace_id=cid),
-                headers=condition(item["revision"]),
-                status=404,
-            )
-            await outsider.request(
-                "POST",
-                route + "/allow-remote",
                 headers=condition(item["revision"]),
                 status=404,
             )
@@ -324,9 +318,9 @@ async def test_provider_links_are_exact_and_malformed_login_never_publishes(
         assert tuple(entry) == (user.id, h, "LOGIN_REQUIRED")
 
 
-async def test_revision_authority_redaction_and_explicit_legacy_release(tmp_path):
+async def test_revision_authority_redaction_and_replacement(tmp_path):
     h = "opencode"
-    async with site(tmp_path, h) as (driver, admin, user):
+    async with site(tmp_path, h) as (driver, _, user):
         store = vault(user)
         old = store.create(
             h,
@@ -335,16 +329,12 @@ async def test_revision_authority_redaction_and_explicit_legacy_release(tmp_path
                 kind="free",
                 provider="opencode",
                 purpose="anonymous",
-                remote_allowed=False,
             ),
             None,
             expected_revision=2,
         )
         route = root(h) + "/connections/" + old.connection_id
         await user.request("PATCH", route, {"enabled": True}, status=404)
-        await admin.request(
-            "POST", route + "/allow-remote", headers=condition(1), status=404
-        )
         replacement = await user.request(
             "POST",
             add(h),
@@ -352,28 +342,17 @@ async def test_revision_authority_redaction_and_explicit_legacy_release(tmp_path
             headers=condition(1),
         )
         item = first(replacement)
-        assert item["id"] != old.connection_id and not item["remote_allowed"]
+        assert item["id"] != old.connection_id and item["remote_allowed"]
         route = root(h) + "/connections/" + item["id"]
         await user.request(
-            "POST",
-            route + "/allow-remote",
-            {"lan_enabled": True},
-            headers=condition(1),
-            status=422,
-        )
-        changed = await user.request(
-            "POST", route + "/allow-remote", headers=condition(1)
-        )
-        assert first(changed)["remote_allowed"]
-        await user.request(
-            "POST", route + "/allow-remote", headers=condition(1), status=409
+            "POST", route + "/allow-remote", headers=condition(1), status=404
         )
         disabled = await user.request(
-            "PATCH", route + "/activation", {"enabled": False}, headers=condition(2)
+            "PATCH", route + "/activation", {"enabled": False}, headers=condition(1)
         )
         assert not first(disabled)["enabled"]
         enabled = await user.request(
-            "PATCH", route + "/activation", {"enabled": True}, headers=condition(3)
+            "PATCH", route + "/activation", {"enabled": True}, headers=condition(2)
         )
         assert first(enabled)["enabled"] and len(driver.observed) == 2
         for body in (
@@ -588,7 +567,6 @@ async def test_audit_failure_rolls_back_credential_publication_and_removal(tmp_p
                 cid,
                 expected_revision=1,
                 identity_version=1,
-                remote=False,
                 authorize=lambda _: True,
             )
             == body["key"]
@@ -649,7 +627,7 @@ def capability(actor, h, connection, monkeypatch):
     def view():
         if current_principal.get() is None:
             return original()
-        provider.actor()
+        provider.require_actor()
         return {"models": models}
 
     monkeypatch.setattr(provider, "capabilities", view)
@@ -1217,7 +1195,6 @@ async def test_reapprove_legacy_opencode_custom_preserves_only_same_target_choic
             kind="custom",
             purpose="api_key",
             enabled=False,
-            remote_allowed=False,
             base_url=old_url,
             alias="previous",
             protocol="openai_chat",
@@ -1287,7 +1264,7 @@ async def test_reapprove_legacy_opencode_custom_preserves_only_same_target_choic
                 current.connection_id != previous.connection_id
                 and current.endpoint_id == endpoint
             )
-            assert current.enabled and not current.remote_allowed
+            assert current.enabled and first(updated)["remote_allowed"]
             assert not store._path(previous).exists()
             assert store._read(h, current)[1] == {"type": "api", "key": secret}
             assert all(k not in str(updated) for k in (secret, old_key, old_url))
@@ -1308,10 +1285,45 @@ async def test_reapprove_legacy_opencode_custom_preserves_only_same_target_choic
         assert observed == [["one", "two"]] * 3 + [["three"]] * 2
 
 
+async def ask_remote(actor, h, model):
+    await actor.patch_settings(
+        {
+            "confirm_selection": {"harness_id": h, "model": model, "effort": None},
+            "search_enabled": False,
+        }
+    )
+    catalog = await actor.get("/projects")
+    tree = await actor.request(
+        "POST",
+        "/trees",
+        {"project_id": actor.project, "title": "remote", "harness_id": h},
+        status=201,
+        headers={
+            "idempotency-key": uid(),
+            "x-catalog-revision": str(catalog["catalog_revision"]),
+        },
+    )
+    branch = tree["root_branch"]["id"]
+    accepted = await actor.request(
+        "POST",
+        f"/branches/{branch}/questions",
+        {
+            "question": "hello",
+            "tip_version_id": None,
+            "model": model,
+            "effort": None,
+            "harness_id": h,
+        },
+        status=202,
+        headers={"idempotency-key": uid()},
+    )
+    await actor.wait_jobs()
+    run = await actor.get("/runs/" + accepted["run_id"])
+    assert run["status"] == "completed", run.get("error_code")
 
 
 @asynccontextmanager
-async def signed_in_devices(tmp_path):
+async def signed_in_devices(tmp_path, *, member=False):
     codes = []
     app = application(tmp_path, display_setup=codes.append)
     public = "https://legacy.invalid"
@@ -1335,7 +1347,7 @@ async def signed_in_devices(tmp_path):
         assert setup.status_code == 201
         assert (await owner.login(ADMIN, password)).status_code == 200
         await owner.gate(True)
-        await register_member(owner, other)
+        _, member_password = await register_member(owner, other)
         local = await Actor(app, owner).open()
         path = "/admin/network"
         await local.request(
@@ -1346,7 +1358,8 @@ async def signed_in_devices(tmp_path):
         )
         remote = Device(client)
         assert await remote.check() == "anonymous"
-        assert (await remote.login(ADMIN, password)).status_code == 200
+        credentials = (MEMBER, member_password) if member else (ADMIN, password)
+        assert (await remote.login(*credentials)).status_code == 200
         yield (
             local,
             await Actor(app, remote).open(),
@@ -1354,6 +1367,63 @@ async def signed_in_devices(tmp_path):
         )
 
 
+async def test_member_can_use_legacy_connections_on_another_device(
+    tmp_path, monkeypatch
+):
+    write_private(
+        tmp_path / "state" / "public-domains.json", {"domains": ["legacy.invalid"]}
+    )
+    async with signed_in_devices(tmp_path, member=True) as (admin, remote, local):
+        gateway = admin.app.state.gateway
+        driver = enable_driver(admin.app)
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        store = vault(local)
+        calls = []
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            assert ctx.remote and ctx.owner == local.id and secret == key
+            calls.append(ctx.harness_id)
+            turn.delta("answer")
+
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        for h in HARNESSES:
+            key = token()
+            state = store.list(h)
+            if not state.enabled:
+                state = store.set_enabled(h, True, expected_revision=state.revision)
+            model = Model(
+                id="sample",
+                source="provider",
+                billing="paid",
+                program_fingerprint=driver.programs[h].fingerprint,
+            )
+            item = store.create(
+                h,
+                Profile(
+                    alias="legacy",
+                    kind="provider",
+                    provider="test",
+                    purpose="api_key",
+                    models=[model],
+                ),
+                key,
+                expected_revision=state.revision,
+            )
+            legacy = store.list(h).model_dump()
+            legacy["connections"][0]["remote_allowed"] = False
+            path = store._manifest(h)
+            original = write_private(path, legacy)
+            entry = first(await remote.get(root(h)))
+            assert entry["remote_allowed"] and entry["id"] == item.connection_id
+            assert not (await admin.get(root(h)))["connections"]
+            caps = await remote.get("/capabilities")
+            view = next(c for c in caps["harnesses"] if c["harness_id"] == h)
+            (choice,) = view["models"]
+            await ask_remote(remote, h, choice["id"])
+            assert path.read_bytes() == original
+        assert calls == list(HARNESSES)
 
 
 async def test_codex_browser_preference_cannot_override_entry_or_switch_sessions(

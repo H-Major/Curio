@@ -218,11 +218,7 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
     )
     ip = None
     if ctx.profile.intranet_pin and not service.search:
-        allow(
-            not ctx.remote
-            and not ctx.profile.remote_allowed
-            and ctx.profile.endpoint_id
-        )
+        allow(ctx.profile.endpoint_id)
         require(relay is None, "INTRANET_PROXY", 422)
         pinned = await policy.intranet_target(name, port)
         if not pinned or pinned[1] != ctx.profile.intranet_pin:

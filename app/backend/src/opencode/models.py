@@ -143,7 +143,6 @@ def catalog(profile, raw):
             "billing": rate,
             "connection_id": connection,
             "connection_label": profile["alias"],
-            "lan_enabled": profile["lan_enabled"],
             "pool_id": f"opencode:{connection}:{source}",
             "context_window": size,
             "supported_usage_fields": fields(source == "go"),

@@ -25,7 +25,7 @@ const busy = computed(
   () => writing.value || auth.masked || props.actions.busy || !!props.actions.pending,
 );
 const allowed = computed(() =>
-  props.page.connections.filter((c) => c.enabled && canExecute(c, auth.view?.entry)),
+  props.page.connections.filter((c) => c.enabled && canExecute(c)),
 );
 const models = computed(() =>
   settings

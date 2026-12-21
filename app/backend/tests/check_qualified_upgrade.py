@@ -217,7 +217,6 @@ def seed(root, owner, h):
             item.connection_id,
             expected_revision=item.revision,
             identity_version=item.identity_version,
-            remote=False,
             authorize=lambda record: record == item and owner == view["user"]["id"],
         )
         assert isinstance(actual, str) and secrets.compare_digest(actual, secret)

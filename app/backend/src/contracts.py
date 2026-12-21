@@ -837,7 +837,7 @@ class PersonalConnection(Contract):
     kind: str
     provider: str
     enabled: bool
-    remote_allowed: bool
+    remote_allowed: Literal[True] = True  # Read-only compatibility for older clients.
     needs_reauth: bool
     pending_approval: bool
     endpoint_id: str | None

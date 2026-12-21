@@ -238,8 +238,7 @@ async def report(ctx, secret, publish):
         and supports(ctx.program, ctx.profile)
         and ctx.profile.purpose == "oauth"
         and ctx.connection == ctx.profile
-        and ctx.profile.enabled
-        and (not ctx.remote or ctx.profile.remote_allowed),
+        and ctx.profile.enabled,
         "PERMISSION_DENIED",
         403,
     )

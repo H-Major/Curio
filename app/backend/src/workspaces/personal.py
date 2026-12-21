@@ -29,7 +29,6 @@ def page(manifest: Manifest):
                 kind=item.kind,
                 provider=item.provider,
                 enabled=item.enabled,
-                remote_allowed=item.remote_allowed,
                 needs_reauth=item.needs_reauth,
                 pending_approval=item.pending_approval,
                 endpoint_id=item.endpoint_id,

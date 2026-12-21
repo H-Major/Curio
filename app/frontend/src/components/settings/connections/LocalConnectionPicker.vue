@@ -82,7 +82,7 @@ async function choose(item: LocalConnection) {
       void props.actions.ask({
         title: '允许使用内网服务地址',
         target: address,
-        description: '仅限你在这台电脑上使用，不会开放给其他用户，也不支持跨设备使用。请确认信任这个内网服务。',
+        description: '导入后，你可以在自己的所有设备上使用这个内网服务。其他用户无法使用这条连接。',
         reloadAfterSubmit: false,
         submit: async () => {
           approvals.value.set(item.candidate_id, proof);
@@ -113,7 +113,7 @@ async function choose(item: LocalConnection) {
     danger: !!old,
     description:
       (old ? '会替换「' + old.alias + '」并停止它正在生成的回答。' : '') +
-      (proof ? '内网连接仅限你在这台电脑使用。' : '会加密保存给你自己用，默认仅限本机使用。') +
+      '连接会加密保存，登录你的 CurioTree 账号即可跨设备使用。' +
       '导入时会顺便检查连接是否正常。' +
       (accessOnly ? '登录过期后，请先在原程序重新登录再导入，或者直接在 CurioTree 里独立登录。' : ''),
     submit: async () => {

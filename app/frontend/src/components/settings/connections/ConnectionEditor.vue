@@ -172,7 +172,7 @@ function save() {
       reloadAfterSubmit: kind !== 'login',
       description:
         (item
-          ? '替换后会停用旧连接并停止它正在生成的回答，历史对话会保留，跨设备权限维持原样。'
+          ? '替换后会停用旧连接并停止它正在生成的回答，历史对话会保留。'
           : '添加后只供你自己的账号在各设备上使用。') +
         choice.value!.detail +
         migratedModels.value,

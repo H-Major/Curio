@@ -342,7 +342,6 @@ class Vault:
         expected_revision: int,
         alias: str | None = None,
         enabled: bool | None = None,
-        remote_allowed: bool | None = None,
         effort_overrides: dict | None = None,
         models: list[Model] | None = None,
     ) -> Connection:
@@ -350,7 +349,6 @@ class Vault:
         fields = {
             "alias": alias,
             "enabled": enabled,
-            "remote_allowed": remote_allowed,
             "effort_overrides": effort_overrides,
             "models": models,
         }
@@ -368,7 +366,6 @@ class Vault:
         cid: str,
         revision: int,
         identity_version: int,
-        remote: bool,
         authorize: Authorize,
     ):
         manifest, item = self._find(h, cid, revision)
@@ -377,7 +374,6 @@ class Vault:
             and item.enabled
             and not item.needs_reauth
             and not item.pending_approval
-            and (not remote or item.remote_allowed)
             and item.identity_version == identity_version
             and authorize(item) is True,
             "PERMISSION_DENIED",
@@ -392,7 +388,6 @@ class Vault:
         *,
         expected_revision: int,
         identity_version: int,
-        remote: bool,
         authorize: Authorize,
     ):
         _, item = self._allowed(
@@ -400,7 +395,6 @@ class Vault:
             connection_id,
             expected_revision,
             identity_version,
-            remote,
             authorize,
         )
         if item.purpose == "anonymous":
@@ -414,7 +408,6 @@ class Vault:
         connection_id: str,
         *,
         expected_revision: int,
-        remote: bool,
         authorize: Authorize,
     ):
         """Only for the explicit enable command. Never authorizes a task."""
@@ -424,7 +417,6 @@ class Vault:
             and not item.enabled
             and not item.needs_reauth
             and not item.pending_approval
-            and (not remote or item.remote_allowed)
             and authorize(item) is True,
             "PERMISSION_DENIED",
         )
@@ -440,7 +432,6 @@ class Vault:
         alias: str | None,
         secret,
         identity: str | None,
-        remote: bool,
         authorize: Authorize,
     ) -> Connection:
         """Re-enable only the checked connection. A refreshed grant must have the same identity."""
@@ -450,7 +441,6 @@ class Vault:
             and manifest.enabled
             and not item.needs_reauth
             and not item.pending_approval
-            and (not remote or item.remote_allowed)
             and authorize(current) is True,
             "PERMISSION_DENIED",
         )
@@ -485,7 +475,6 @@ class Vault:
         identity_version: int,
         identity: str,
         endpoint_id: str | None,
-        remote: bool,
         authorize: Authorize,
         models: list[Model] | None = None,
     ) -> Connection:
@@ -494,7 +483,6 @@ class Vault:
             connection_id,
             expected_revision,
             identity_version,
-            remote,
             authorize,
         )
         check(

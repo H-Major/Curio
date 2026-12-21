@@ -7,15 +7,9 @@ import {
   type NewConnection,
 } from '@/lib/personal';
 import type { HarnessFeatures, PersonalConnection, PersonalPage } from '@/types/api';
-import type { SessionContext } from '@/types/auth';
 
-export function canExecute(c: PersonalConnection, entry: SessionContext['entry'] | undefined) {
-  return (
-    !c.needs_reauth &&
-    !c.pending_approval &&
-    !c.error &&
-    (entry === 'local' || (entry === 'public' && c.remote_allowed))
-  );
+export function canExecute(c: PersonalConnection) {
+  return !c.needs_reauth && !c.pending_approval && !c.error;
 }
 
 export interface Choice {

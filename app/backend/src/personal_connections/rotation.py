@@ -56,14 +56,13 @@ def bind(service, vault, ctx):
         )
 
     current = replace(ctx, profile=item, connection=item, authorize=authorize)
-    target(service.auth, h, item, owner=ctx.owner, remote=ctx.remote)
+    target(service.auth, h, item)
     # Both reveal and refresh still require the exact revision and reference.
     secret = vault.reveal(
         h,
         item.connection_id,
         expected_revision=item.revision,
         identity_version=item.identity_version,
-        remote=ctx.remote,
         authorize=lambda actual: actual == item and authorize() is None,
     )
     return current, secret
@@ -93,7 +92,6 @@ def publish(service, vault, current, result, request_id):
             identity_version=item.identity_version,
             identity=result.identity,
             endpoint_id=item.endpoint_id,
-            remote=current.remote,
             authorize=lambda actual: actual == item and current.authorize() is None,
         )
         audit(

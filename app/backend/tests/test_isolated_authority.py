@@ -348,7 +348,6 @@ async def go_connection(monkeypatch, tmp_path):
             purpose="oauth",
             provider="opencode",
             identity=device.identity(user, org),
-            remote_allowed=False,
             models=[model],
         )
         item = stored.create(
@@ -356,8 +355,6 @@ async def go_connection(monkeypatch, tmp_path):
         )
         mid = selection(h, a.id, item, model)
         provider = a.jobs.providers[h]
-        with pytest.raises(Fault):
-            provider.bind(mid, True)
         await a.patch_settings(
             {
                 "search_enabled": False,
@@ -413,7 +410,13 @@ async def test_user_stop_closes_delivery_before_driver_cleanup(
         result = await user.request(
             "POST",
             f"/branches/{branch}/questions",
-            {"question": "stop", "tip_version_id": None, "model": mid, "effort": None},
+            {
+                "question": "stop",
+                "tip_version_id": None,
+                "harness_id": "opencode",
+                "model": mid,
+                "effort": None,
+            },
             status=202,
             headers={"idempotency-key": uid()},
         )
@@ -459,7 +462,13 @@ async def test_isolated_failure_before_first_delta_never_redispatches(
         result = await user.request(
             "POST",
             f"/branches/{branch}/questions",
-            {"question": "once", "tip_version_id": None, "model": mid, "effort": None},
+            {
+                "question": "once",
+                "tip_version_id": None,
+                "harness_id": "opencode",
+                "model": mid,
+                "effort": None,
+            },
             status=202,
             headers={"idempotency-key": uid()},
         )
@@ -544,7 +553,13 @@ async def test_go_windows_bind_to_private_session_and_revision(monkeypatch, tmp_
         run = await a.request(
             "POST",
             f"/branches/{branch}/questions",
-            {"question": "hi", "tip_version_id": None, "model": mid, "effort": None},
+            {
+                "question": "hi",
+                "tip_version_id": None,
+                "harness_id": "opencode",
+                "model": mid,
+                "effort": None,
+            },
             status=202,
             headers={"idempotency-key": uid()},
         )
@@ -557,15 +572,11 @@ async def test_go_windows_bind_to_private_session_and_revision(monkeypatch, tmp_
             0,
         ]
         public = provider.public_usage(point)["quota"]
-        assert (
-            public["pool_id"] == "opencode:pending"
-            and public["monthly_percent"] is None
-        )
+        assert public["pool_id"] == quota["pool_id"] and public["monthly_percent"] == 0
         for other in (admin, b):
             await other.get(url, status=404)
         route = f"/connection/{h}/connections/{item.connection_id}"
         for method, path, data in (
-            ("POST", route + "/allow-remote", {}),
             ("PATCH", route + "/efforts", {"model": mid, "efforts": ["default"]}),
             ("POST", "/connection/opencode/check", {}),
         ):
@@ -712,7 +723,7 @@ async def test_subscribe_refreshes_only_owned_go_without_prompts(monkeypatch, tm
                 and current["monthly_percent"] == 99
             )
             assert calls == [a.id] and other.out.empty()
-            meter = provider.meters.get(provider.bind(mid, False))
+            meter = provider.meters.get(provider.bind(mid))
             meter.checked_at -= 31
             provider.meters.attempts.clear()
             watch.subscriptions()

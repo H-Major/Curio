@@ -891,7 +891,7 @@ export interface PersonalConnection {
   kind: string;
   provider: string;
   enabled: boolean;
-  remote_allowed: boolean;
+  readonly remote_allowed: true;
   needs_reauth: boolean;
   pending_approval: boolean;
   endpoint_id: string | null;

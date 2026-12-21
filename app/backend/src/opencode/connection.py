@@ -204,9 +204,7 @@ class Connection:
 
     def describe(self, local, *, allow_remote=False):
         profile = self.profile
-        show_usage = self.enabled and (
-            local or (allow_remote and profile["lan_enabled"])
-        )
+        show_usage = self.enabled and (local or allow_remote)
         return {
             "id": self.id,
             "kind": profile["kind"],
@@ -214,7 +212,6 @@ class Connection:
             "method": profile["method"],
             "provider": profile["provider"],
             "enabled": self.enabled,
-            "lan_enabled": profile["lan_enabled"],
             "base_url": profile.get("base_url") if local else None,
             "model_id": profile.get("model_id"),
             "error": self.error,

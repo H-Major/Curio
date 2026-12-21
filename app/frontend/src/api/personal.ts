@@ -44,14 +44,6 @@ export class PersonalClient {
       : this.request(this.path(target), { method: 'DELETE', revision: target.revision });
   }
 
-  allowRemote(target: Target) {
-    return this.request(this.path(target) + '/allow-remote', {
-      method: 'POST',
-      body: {},
-      revision: target.revision,
-    });
-  }
-
   update(
     target: Target,
     change: { enabled: boolean } | { alias: string } | { models: ConnectionModel[] },

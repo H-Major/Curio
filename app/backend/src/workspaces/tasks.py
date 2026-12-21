@@ -292,7 +292,7 @@ class TaskAuthority:
 
         self.retire(jobs, retire(), check)
 
-    def target(self, jobs, h, model, role, *, remote=False, search=False):
+    def target(self, jobs, h, model, role, *, search=False):
         current = self._version(jobs, h)
         if not current:
             raise Fault("HARNESS_UNAVAILABLE", 503)
@@ -300,9 +300,7 @@ class TaskAuthority:
         version = revision, state.activation_revision
         if h == "fake":
             return Target(role, h, model, *version)
-        return jobs.providers[h].freeze(
-            role, model, version, remote, search, state=state
-        )
+        return jobs.providers[h].freeze(role, model, version, search, state=state)
 
     def claim(self, jobs, d, key):
         workspace = self.workspaces[jobs]
@@ -324,10 +322,9 @@ class TaskAuthority:
         )
         req = d.one("SELECT id,execution_json FROM requests WHERE key=?", key)
         data = json.loads(req["execution_json"])
-        remote = who.site.entry == "public"
 
         def freeze(h, model, purpose, *, search=False):
-            frozen = self.target(jobs, h, model, purpose, remote=remote, search=search)
+            frozen = self.target(jobs, h, model, purpose, search=search)
             if frozen.connection_id:
                 # A manual check may already be redeeming a one-use refresh
                 # token. Reject before the request and its draft are committed.
@@ -544,7 +541,6 @@ class Ticket:
                 target.harness_id,
                 target.model,
                 target.purpose,
-                remote=who.entry == "public",
                 search=target.search,
             )
             require(current == target, "PERMISSION_DENIED", 403)

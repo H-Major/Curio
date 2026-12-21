@@ -35,18 +35,12 @@ def settings(auth, h):
     return row[0], bool(row[1])
 
 
-def target(auth, h, profile, *, owner: str, remote: bool):
+def target(auth, h, profile):
     require(not profile.pending_approval, "PERMISSION_DENIED", 403)
     if profile.intranet_pin:
         require(
-            not remote
-            and not profile.remote_allowed
-            and BUILTINS.require(h).local_intranet
-            and urlsplit(profile.base_url).hostname not in auth.domains
-            and auth.db.execute(
-                "SELECT 1 FROM users WHERE id=? AND role='admin' AND state='active'",
-                (owner,),
-            ).fetchone(),
+            BUILTINS.require(h).local_intranet
+            and urlsplit(profile.base_url).hostname not in auth.domains,
             "PERMISSION_DENIED",
             403,
         )
@@ -57,9 +51,9 @@ def target(auth, h, profile, *, owner: str, remote: bool):
         return version
 
 
-def pending_approval(auth, h, profile, who):
+def pending_approval(auth, h, profile):
     try:
-        target(auth, h, profile, owner=who.user_id, remote=who.site.entry != "local")
+        target(auth, h, profile)
     except Fault:
         return True
     return False
@@ -152,8 +146,6 @@ class Grant:
         require(self.expires is None or auth.clock() < self.expires, "LOGIN_EXPIRED")
         manifest = self.vault.list(self.h)
         current = lookup(manifest, self.cid) if self.cid else None
-        if current and current.intranet_pin:
-            require("host.manage" in self.who.permissions, "PERMISSION_DENIED", 403)
         require(
             (current or manifest).revision == self.expected and self.item == current,
             "REVISION_CONFLICT",
@@ -173,10 +165,7 @@ class Grant:
             )
             require(
                 self.profile
-                and target(
-                    auth, self.h, self.profile, owner=self.owner, remote=self.remote
-                )
-                == self.endpoint_version,
+                and target(auth, self.h, self.profile) == self.endpoint_version,
                 "PERMISSION_DENIED",
                 403,
             )
@@ -211,14 +200,13 @@ class Grant:
     def reveal(self, *, enabling=False):
         self.check()
         item = self.item
-        if not item or self.remote and not item.remote_allowed or item.needs_reauth:
+        if not item or item.needs_reauth:
             raise Fault("PERMISSION_DENIED", 403)
         if enabling:
             return self.vault.inspect_disabled(
                 self.h,
                 item.connection_id,
                 expected_revision=self.expected,
-                remote=self.remote,
                 authorize=lambda entry: entry == item,
             )
         return self.vault.reveal(
@@ -226,7 +214,6 @@ class Grant:
             item.connection_id,
             expected_revision=self.expected,
             identity_version=item.identity_version,
-            remote=self.remote,
             authorize=lambda entry: entry == item,
         )
 
@@ -238,7 +225,7 @@ class Grant:
         """Call with auth.store.gate held. Detach affected clients before deleting old ciphertext."""
         auth = self.service.auth
         self.check()
-        # Even an alias or a new device grant changes the revision frozen
+        # Even an alias change affects the revision frozen
         # by a ticket. Only explicit disable, remove and replace may interrupt.
         if not interrupt:
             self.require_idle()
@@ -295,20 +282,12 @@ def bind(
         require(program, "HARNESS_UNAVAILABLE", 503)
         if profile is None:
             require(
-                item
-                and (who.site.entry == "local" or item.remote_allowed)
-                and not item.needs_reauth,
+                item and not item.needs_reauth,
                 "PERMISSION_DENIED",
                 403,
             )
             profile = item
-        destination = target(
-            service.auth,
-            h,
-            profile,
-            owner=who.user_id,
-            remote=who.site.entry != "local",
-        )
+        destination = target(service.auth, h, profile)
     grant = Grant(
         service,
         vault,

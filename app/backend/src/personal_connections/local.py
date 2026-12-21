@@ -181,7 +181,6 @@ async def confirm(actions, body, match):
         ).fetchone()
         require(row, "PERMISSION_DENIED", 403)
         fields["endpoint_id"] = row[0]
-    fields["remote_allowed"] = False
     grant = actions.grant(
         f'"{old.revision}"' if old else match,
         old.connection_id if old else None,
