@@ -1,3 +1,4 @@
+import { recoverRead } from '@/lib/readRecovery';
 import { computed, ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { useProjectStore } from '@/stores/project';
@@ -180,7 +181,7 @@ export function useSessionOpening(
     const current = () => activeSession.value === item && visit === token && retained(item);
     item.state = 'checking';
     try {
-      const branch = await read(id, { setCurrent: false });
+      const branch = await recoverRead(() => read(id, { setCurrent: false }), current);
       if (!current()) return;
       if (branch.id !== id || branch.tree_id !== item.tree || !validRoot(item, id))
         return invalid(item);

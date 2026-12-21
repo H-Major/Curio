@@ -484,6 +484,11 @@ function handleEscape(event: KeyboardEvent) {
   focusInput();
 }
 
+function activateComposer() {
+  emit('activate-pane');
+  if (reading.value?.status === 'failed') void branchStore.loadBranchDrafts(props.branchId);
+}
+
 function handleBoxFocusOut(event: FocusEvent) {
   const nextTarget = event.relatedTarget as Node | null;
   if (nextTarget && composerBoxRef.value?.contains(nextTarget)) {
@@ -919,21 +924,7 @@ defineExpose({
         {{ child.stageMessage }}
       </Alert>
       <div
-        v-if="reading?.status === 'failed'"
-        role="status"
-        class="pointer-events-auto flex items-center gap-2 text-xs text-[var(--text-secondary)]"
-      >
-        <span>加载草稿失败，{{ reading.error }}</span>
-        <Button
-          aria-label="重试加载草稿"
-          variant="outline"
-          size="xs"
-          @click="branchStore.loadBranchDrafts(branchId, true)"
-          >重试</Button
-        >
-      </div>
-      <div
-        v-else-if="savePhase === 'slow' || savePhase === 'long'"
+        v-if="savePhase === 'slow' || savePhase === 'long'"
         role="status"
         class="text-right text-xs text-[var(--text-muted)]"
       >
@@ -1040,7 +1031,7 @@ defineExpose({
           ref="composerBoxRef"
           data-testid="composer-box"
           class="composer-box composer-surface pointer-events-auto relative"
-          @focusin="emit('activate-pane')"
+          @focusin="activateComposer"
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
         >

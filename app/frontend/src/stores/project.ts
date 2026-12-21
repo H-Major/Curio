@@ -1,3 +1,4 @@
+import { recoverRead } from '@/lib/readRecovery';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient } from '@/api/transport';
@@ -39,7 +40,7 @@ export const useProjectStore = defineStore('project', () => {
   const current = computed(() => projects.value.find((p) => p.id === currentId.value));
   const order = ref<Record<string, string[]>>({});
   const archiveOpen = ref(false),
-    archiveError = ref(''),
+    archiveUnavailable = ref(false),
     archiveLoading = ref(false);
   const operations = ref<CatalogOperation[]>([]),
     pendingDeletes = ref(0);
@@ -108,7 +109,7 @@ export const useProjectStore = defineStore('project', () => {
     deadlines.clear();
     undoing.value.clear();
     pendingDeletes.value = revision.value = 0;
-    archiveError.value = '';
+    archiveUnavailable.value = false;
     archiveOpen.value = archiveLoading.value = false;
     delete memory.last;
     memory.recent = {};
@@ -183,11 +184,14 @@ export const useProjectStore = defineStore('project', () => {
   async function refreshArchive() {
     const seq = ++archiveSeq;
     archiveLoading.value = true;
-    archiveError.value = '';
+    archiveUnavailable.value = false;
     try {
-      await refresh('archived');
-    } catch (e) {
-      if (seq === archiveSeq) archiveError.value = message(e);
+      await recoverRead(
+        () => refresh('archived'),
+        () => archiveOpen.value && seq === archiveSeq && device.live(),
+      );
+    } catch {
+      if (seq === archiveSeq) archiveUnavailable.value = true;
     } finally {
       if (seq === archiveSeq) archiveLoading.value = false;
     }
@@ -306,7 +310,7 @@ export const useProjectStore = defineStore('project', () => {
     projects,
     archived,
     archiveOpen,
-    archiveError,
+    archiveUnavailable,
     archiveLoading,
     order,
     revision,

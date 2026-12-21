@@ -873,14 +873,7 @@ async function handleConfirmRestore() {
           <p class="text-xs text-[var(--text-secondary)]">
             归档项目会一直保留。恢复后即可在侧栏切换到该项目。
           </p>
-          <button
-            v-if="directory.archiveError"
-            class="text-sm text-[var(--status-danger)]"
-            @click="directory.refreshArchive"
-          >
-            {{ directory.archiveError }} · 点击重试
-          </button>
-          <p v-else-if="!directory.archived.length" class="text-sm text-[var(--text-muted)]">
+          <p v-if="!directory.archiveUnavailable && !directory.archived.length" class="text-sm text-[var(--text-muted)]">
             {{ directory.archiveLoading ? '正在读取…' : '暂无已归档项目' }}
           </p>
           <div

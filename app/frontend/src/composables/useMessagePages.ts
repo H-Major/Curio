@@ -1,3 +1,4 @@
+import { recoverRead } from '@/lib/readRecovery';
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 import { turnCount, visibleRange, type Direction } from '@/engine/branchSync';
 import { useBranchStore } from '@/stores/branch';
@@ -110,7 +111,11 @@ export function useMessagePages(
     delete failed.value[direction];
     loading.value = { direction, started: performance.now() };
     try {
-      await store.loadPage(branch().id, direction, boundary.question_version_id);
+      const id = branch().id;
+      await recoverRead(
+        () => store.loadPage(id, direction, boundary.question_version_id),
+        () => visit === generation && branch().id === id,
+      );
     } catch (error) {
       if (visit === generation && !(error instanceof DOMException && error.name === 'AbortError'))
         failed.value[direction] = true;

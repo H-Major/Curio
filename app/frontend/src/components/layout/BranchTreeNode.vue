@@ -204,20 +204,6 @@ function closeContextMenu() {
         @delete="emit('delete', $event)"
       />
     </Teleport>
-    <button
-      v-if="expanded && isRoot && treeStore.errors[node.tree_id]"
-      class="ml-8 p-1 text-[var(--status-danger)]"
-      @click="treeStore.loadTree(node.tree_id).catch(() => {})"
-    >
-      加载失败，点击重试
-    </button>
-    <button
-      v-if="isRoot && branches.childIndexErrors[node.tree_id]"
-      class="ml-8 text-[var(--status-warning)]"
-      @click="branches.loadChildIndex(node.tree_id)"
-    >
-      草稿加载失败，点击重试
-    </button>
     <!-- 递归渲染子分支（不设缩进上限） -->
     <div v-if="hasChildren && expanded" class="mt-0.5 space-y-0.5">
       <button

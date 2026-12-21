@@ -1,3 +1,4 @@
+import { recoverRead } from '@/lib/readRecovery';
 import { ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { versionsOf } from '@/engine/branchSync';
@@ -75,7 +76,7 @@ export function useVersionView(bindings: {
       (!options.current || options.current());
     versionRequests.value[id] = { id: versionId, started: performance.now(), failed: false };
     try {
-      if (!bindings.detail(id)) await bindings.load(id);
+      if (!bindings.detail(id)) await recoverRead(() => bindings.load(id), valid);
       if (!valid()) return;
       let view: VersionLookupResponse | null = null;
       let focus: string | undefined;
@@ -88,7 +89,7 @@ export function useVersionView(bindings: {
           );
         let historical = false;
         if (!turn || highlight) {
-          const { target } = await bindings.locate(id, versionId);
+          const { target } = await recoverRead(() => bindings.locate(id, versionId), valid);
           if (!valid()) return;
           if (!target) throw new Error('找不到要查看的回答版本');
           historical = target.view === 'history';
@@ -101,7 +102,8 @@ export function useVersionView(bindings: {
         if (historical) {
           const saved = cache.get(id);
           const revision = bindings.detail(id)?.revision;
-          const response = saved?.get(versionId) ?? (await getApiClient().getVersion(versionId));
+          const response =
+            saved?.get(versionId) ?? (await recoverRead(() => getApiClient().getVersion(versionId), valid));
           if (!valid()) return;
           if (
             response.branch_id !== id ||
@@ -113,7 +115,7 @@ export function useVersionView(bindings: {
             throw new Error('回答版本加载异常，请重试');
           }
           if (!response.is_historical || revision !== bindings.detail(id)?.revision) {
-            const { target } = await bindings.locate(id, versionId);
+            const { target } = await recoverRead(() => bindings.locate(id, versionId), valid);
             if (!valid()) return;
             if (target?.view !== 'current') throw new Error('对话内容刚有变动，请重试');
             focus = target.question_version_id;
@@ -125,7 +127,7 @@ export function useVersionView(bindings: {
           }
         }
       } else {
-        const response = await getApiClient().getVersion(versionId);
+        const response = await recoverRead(() => getApiClient().getVersion(versionId), valid);
         if (!valid()) return;
         if (response.branch_id !== id || response.version.id !== versionId)
           throw new Error('回答版本加载异常，请重试');

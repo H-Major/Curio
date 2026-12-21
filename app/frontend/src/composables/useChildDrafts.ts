@@ -1,3 +1,4 @@
+import { recoverRead } from '@/lib/readRecovery';
 import { computed, reactive, ref } from 'vue';
 import { ApiError } from '@/api/errors';
 import { createIdempotencyKey } from '@/api/idempotency';
@@ -88,7 +89,6 @@ export function useChildDrafts(deps: {
   const childSession = ref<ChildSession | null>(null);
   const childCreated = ref<(Created & { requestId: string }) | null>(null);
   const index = ref<Record<string, ChildDraftSummary[]>>({});
-  const indexErrors = ref<Record<string, boolean>>({});
   const generations = new Map<string, number>();
   let generation = 0;
   let lifetime = 0;
@@ -107,14 +107,13 @@ export function useChildDrafts(deps: {
   async function loadChildIndex(treeId: string) {
     const seq = ++generation;
     generations.set(treeId, seq);
-    try {
-      const rows = await getApiClient().listChildDrafts(treeId);
-      if (generations.get(treeId) !== seq) return;
-      index.value[treeId] = rows;
-      delete indexErrors.value[treeId];
-    } catch {
-      if (generations.get(treeId) === seq) indexErrors.value[treeId] = true;
-    }
+    const trees = useTreeStore();
+    const current = () => generations.get(treeId) === seq;
+    const rows = await recoverRead(
+      () => getApiClient().listChildDrafts(treeId),
+      () => current() && trees.trees.some((tree) => tree.id === treeId),
+    ).catch(() => null);
+    if (current() && rows) index.value[treeId] = rows;
   }
 
   function childRows(parentId: string, treeId: string) {
@@ -366,7 +365,6 @@ export function useChildDrafts(deps: {
       generations.clear();
       queues.clear();
       index.value = {};
-      indexErrors.value = {};
     }
   }
 
@@ -566,7 +564,10 @@ export function useChildDrafts(deps: {
     const job = (async () => {
       try {
         while (live(s) && s.requestId === requestId) {
-          const result = await getApiClient().getRequest(requestId);
+          const result = await recoverRead(
+            () => getApiClient().getRequest(requestId),
+            () => live(s) && s.requestId === requestId,
+          );
           if (!live(s) || s.requestId !== requestId) return null;
           s.compression = result.compression;
           if (result.status === 'preparing') {
@@ -577,8 +578,8 @@ export function useChildDrafts(deps: {
           if (result.status === 'ready' && result.branch_id) {
             const trees = useTreeStore();
             const treeId = result.tree_id ?? trees.getBranchById(s.parentBranchId)!.tree_id;
-            await trees.loadTree(treeId);
-            if (!live(s)) return null;
+            await recoverRead(() => trees.loadTree(treeId), () => live(s) && s.requestId === requestId);
+            if (!live(s) || s.requestId !== requestId) return null;
             const created = { treeId, branchId: result.branch_id, runId: result.run_id ?? null };
             if (s === childSession.value) childCreated.value = { ...created, requestId };
             release(s);
@@ -610,11 +611,12 @@ export function useChildDrafts(deps: {
           if (s !== childSession.value) pushToast(s.error.message, { variant: 'warning' });
         }
       } catch (e) {
+        if (!live(s) || s.requestId !== requestId) return null;
         s.status = 'failed';
         s.error =
           e instanceof ApiError
             ? e.toPayload()
-            : { code: 'NETWORK_ERROR', message: '获取创建进度失败，请点击重试。', retryable: true };
+            : { code: 'NETWORK_ERROR', message: '尚未确认分支创建结果，草稿已保留。', retryable: true };
       }
       return null;
     })().finally(() => polling.delete(s));
@@ -738,7 +740,6 @@ export function useChildDrafts(deps: {
       childMaterialsQuery,
       childRows,
       loadChildIndex,
-      childIndexErrors: indexErrors,
       resolveChild,
       activateChild,
       stageChild,

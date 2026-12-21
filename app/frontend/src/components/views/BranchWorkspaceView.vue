@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { recoverRead } from '@/lib/readRecovery';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
 import { useRouter } from 'vue-router';
@@ -225,11 +226,10 @@ async function loadParentBranch(targetParentId: string, fresh = false) {
   parentLoadError.value = null;
   try {
     const alreadyCached = Boolean(branchStore.branchesById[targetParentId]);
-    await branchStore.loadBranch(targetParentId, {
-      silent: alreadyCached,
-      fresh,
-      setCurrent: false,
-    });
+    await recoverRead(
+      () => branchStore.loadBranch(targetParentId, { silent: alreadyCached, fresh, setCurrent: false }),
+      () => parentSeq === visit && parentBranchId.value === targetParentId,
+    );
   } catch (err) {
     if (parentSeq === visit && parentBranchId.value === targetParentId) {
       parentLoadError.value = err instanceof Error ? err.message : '加载上级对话失败';
@@ -239,15 +239,16 @@ async function loadParentBranch(targetParentId: string, fresh = false) {
 
 async function syncRouteTarget(treeId: string, branchId: string, fresh = false) {
   const visit = ++targetSeq;
+  const current = () => visit === targetSeq && props.treeId === treeId && props.branchId === branchId;
   loadError.value = null;
   anchorPopover.value = null;
   branchStore.clearActiveSelection();
 
   try {
     if (treeStore.currentTreeId !== treeId || !treeStore.treeDetailsById[treeId]) {
-      await treeStore.loadTree(treeId);
+      await recoverRead(() => treeStore.loadTree(treeId), current);
     }
-    if (visit !== targetSeq || props.treeId !== treeId || props.branchId !== branchId) return;
+    if (!current()) return;
     if (!treeStore.treeDetailsById[treeId]?.branches.some((b) => b.id === branchId)) {
       const fallbackRoot = treeStore.treeDetailsById[treeId]?.root_branch_id;
       if (fallbackRoot && fallbackRoot !== branchId) {
@@ -261,9 +262,9 @@ async function syncRouteTarget(treeId: string, branchId: string, fresh = false) 
       return;
     }
     treeStore.expandAncestors(branchId);
-    await branchStore.loadBranch(branchId, { setCurrent: true, fresh });
+    await recoverRead(() => branchStore.loadBranch(branchId, { setCurrent: true, fresh }), current);
   } catch (err) {
-    if (visit === targetSeq && props.treeId === treeId && props.branchId === branchId) {
+    if (current()) {
       loadError.value = err instanceof Error ? err.message : '加载对话失败';
     }
   }

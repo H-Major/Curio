@@ -1,3 +1,4 @@
+import { recoverRead } from '@/lib/readRecovery';
 import { useProjectStore } from './project';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
@@ -23,7 +24,6 @@ export const useTreeStore = defineStore('tree', () => {
   const trees = computed(() =>
     (directory.order[directory.currentId] ?? []).map((id) => summaries.value[id]).filter(Boolean),
   );
-  const errors = ref<Record<string, string>>({});
   const pending = new Map<string, { key: string; work: Promise<TreeDetail> }>();
   const epoch = new Map<string, number>();
   const restored = new Set<string>();
@@ -231,7 +231,13 @@ export const useTreeStore = defineStore('tree', () => {
       return;
     }
     setExpandedRoot(node, open);
-    if (open && !treeDetailsById.value[node.tree_id]) void loadTree(node.tree_id).catch(() => {});
+    if (open && !treeDetailsById.value[node.tree_id]) {
+      const treeId = node.tree_id;
+      void recoverRead(
+        () => loadTree(treeId),
+        () => device.live() && isExpanded(id) && !treeDetailsById.value[treeId],
+      ).catch(() => {});
+    }
   }
   async function fetchTrees() {
     isLoadingList.value = true;
@@ -250,7 +256,6 @@ export const useTreeStore = defineStore('tree', () => {
     pending.delete(id);
     delete treeDetailsById.value[id];
     delete summaries.value[id];
-    delete errors.value[id];
   }
   function loadTree(treeId: string, fresh = false): Promise<TreeDetail> {
     if (!device.live()) return Promise.reject(new DOMException('访问失效', 'AbortError'));
@@ -260,7 +265,6 @@ export const useTreeStore = defineStore('tree', () => {
     if (existing) epoch.set(treeId, (epoch.get(treeId) ?? 0) + 1);
     const requested = epoch.get(treeId);
     isLoadingTree.value = true;
-    delete errors.value[treeId];
     const work = (async () => {
       for (let attempt = 0; attempt < 4; attempt++) {
         const detail = await getApiClient().getTree(treeId);
@@ -278,15 +282,10 @@ export const useTreeStore = defineStore('tree', () => {
         return detail;
       }
       throw new Error('对话正在更新，请重试');
-    })()
-      .catch((err) => {
-        if (device.live() && epoch.get(treeId) === requested) errors.value[treeId] = err.message;
-        throw err;
-      })
-      .finally(() => {
-        if (epoch.get(treeId) === requested) pending.delete(treeId);
-        isLoadingTree.value = pending.size > 0;
-      });
+    })().finally(() => {
+      if (epoch.get(treeId) === requested) pending.delete(treeId);
+      isLoadingTree.value = pending.size > 0;
+    });
     pending.set(treeId, { key, work });
     return work;
   }
@@ -440,7 +439,6 @@ export const useTreeStore = defineStore('tree', () => {
     unresolved.clear();
     restored.clear();
     isLoadingList.value = isLoadingTree.value = false;
-    errors.value = {};
     summaries.value = {};
     treeDetailsById.value = {};
     activate(null);
@@ -473,7 +471,6 @@ export const useTreeStore = defineStore('tree', () => {
     openSession,
     renameTree,
     activate,
-    errors,
     evict,
     cacheRoots,
     summaries,
