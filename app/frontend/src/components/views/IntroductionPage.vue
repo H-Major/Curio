@@ -49,7 +49,7 @@ const questions = [
       <div
         class="mx-auto flex h-17 max-w-400 items-center justify-between px-3 min-[380px]:px-5 sm:px-9"
       >
-        <a href="#overview" aria-label="Curio 首页"><BrandBadge /></a>
+        <a href="#overview" aria-label="Curio 首页"><BrandBadge prominent /></a>
         <nav
           class="absolute left-1/2 hidden -translate-x-1/2 gap-7 text-sm text-zinc-300 min-[1100px]:flex"
           aria-label="页内导航"
