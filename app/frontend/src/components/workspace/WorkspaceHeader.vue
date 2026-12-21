@@ -64,6 +64,7 @@ function toggleViewMode() {
     />
 
     <BranchBreadcrumbs
+      class="sidebar-heading"
       :path="ancestorPath"
       :children-map="childrenMap"
       :composing-child="composingChild"

@@ -29,7 +29,7 @@ const workspaceActions = inject<{
         class="focus-visible:outline-[var(--text-secondary)]"
         @click="workspaceActions.openSidebar()"
       />
-      <span class="text-sm font-medium text-[var(--text-secondary)]">CurioTree</span>
+      <span class="sidebar-heading text-sm font-medium text-[var(--text-secondary)]">CurioTree</span>
     </header>
 
     <div :inert="navigation?.blocked.value" class="flex flex-1 items-center justify-center p-6">
