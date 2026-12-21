@@ -6,6 +6,16 @@
 
 ## [未发布]
 
+## [0.3.2] - 2026-12-21
+
+> **升级提示**　环境变量前缀由 `CURIOTREE_*` 变更为 `CURIO_*`，默认运行目录改为 `~/.curio-local`，开发站地址改为 `https://curio-dev.localhost:8100/`，快捷启动脚本更名为 `open-curio.*`。代码保留了既有身份库落盘格式常量，已有 `~/.curiotree-local/instance` 实例与 `~/.config/CurioTree/vault/.../master.json` 主密钥可按新路径复制后直接沿用，无需重新初始化账号。
+
+### 变更
+
+- 项目正式更名为 **Curio**（中文副名 **Curio · 好奇树**），同步更新前后端包名（`curio-frontend` / `curio-backend`）、界面品牌、PWA 清单、启动脚本、环境变量、本地存储键与现行文档，并将仓库链接更新为 `H-Major/Curio`。
+- 所有用户的新旧个人连接、本机导入连接与内网连接均默认允许跨设备使用，简化多设备连接管理。
+- 侧栏项目选择器下方常驻新对话入口，空项目可直接提问，发送第一个问题前不再重复列出空白对话。
+
 ## [0.3.1] - 2026-12-21
 
 > **升级提示**　账号库与个人库有[新迁移](docs/系统设计/数据库设计.md#平级-harness-偏好)。旧页面须刷新，单用户数据和无归属备份不再迁入。若旧备份缺少 OpenCode 原目录，无法推断的旧勾选按新模型显示，可在设置中调整。
@@ -270,7 +280,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.1-harness-plugins...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.2-rename-to-curio...main
+[0.3.2]: https://github.com/H-Major/Curio/compare/dev-v0.3.1-harness-plugins...dev-v0.3.2-rename-to-curio
 [0.3.1]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.0-multi-user-auth...dev-v0.3.1-harness-plugins
 [0.3.0]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.10-remote-feedback...dev-v0.3.0-multi-user-auth
 [0.2.10]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.9-deepseek-and-sidebar...dev-v0.2.10-remote-feedback
