@@ -23,6 +23,19 @@
 
 **阻止重复计费**　每轮先绑定首问和本轮允许的资料，按协议校验工具续轮、原始历史和调用回执。适配器发出请求前登记规范内容，拒绝重复、错轮和越界的外呼。具体规则见[Codex](codex/transport.py)、[OpenCode](opencode/transcript.py)、[Antigravity](antigravity/gemini.py)及 [dsh](dsh/runtime.py)。账号适配器每次执行已按授权重建上下文。交给驱动后即使没有首段回复，遇到会话丢失或上下文不足也[禁止再次自动递交](../../tests/test_isolated_authority.py)。
 
+## 继承主机代理
+
+账号版所有 Harness 的登录、刷新、目录、额度、问答、工具和已批准的自定义服务，通过 [exchange](egress.py) 使用同一个[代理选择规则](proxy.py)。只有后端读取服务启动环境。所有账号共用这一网络配置，每个请求独立建连。浏览器设置、入站请求头、个人设置、项目文件和 CLI 都不能修改它。沙箱继续清空宿主变量并设置内部 `NO_PROXY=*`，仅通过私有通道访问适配器。程序安装、沙箱组件下载和入站隧道各自维持原规则。
+
+| 启动终端的环境变量 | 行为 |
+| --- | --- |
+| `HTTPS_PROXY`、`ALL_PROXY`、`HTTP_PROXY` | 按左列顺序选第一个非空值，同名小写形式优先。未配置时直连。接受 `http://主机:端口`、`https://主机:端口` 和省略协议的 HTTP 地址，默认端口分别为 80、443。代理须支持 [HTTP CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)。不支持 SOCKS、PAC、额外路径、查询或片段 |
+| `NO_PROXY` / `no_proxy` | 逗号分隔，按原目标域名匹配，可附端口。域名或前导点匹配本域与子域，`*.example.org` 只匹配子域，`*` 全部直连。域名解析结果不参与排除，不按 IP 或 CIDR 改道。排除只改变传输路径，仍执行目标检查 |
+
+可信的服务启动环境可以指定回环或内网代理。仅在 HTTPS 代理或实际回环的 HTTP 代理上，才允许用 URL 中的用户名和密码发送 Basic 代理认证。特殊字符需百分号编码。认证头只出现在外层 CONNECT，禁止写入业务请求、子进程、日志或备份。只应使用可信代理，代理可见目标地址、端口和连接元数据。不要将带凭据的配置提交仓库。
+
+每次连接先完成[目标校验](../../../../docs/系统设计/专题设计/Harness接入与会话管理.md#隔离与网络)。CONNECT 只提交固定的公网 IP 和端口，代理无法通过重新解析目标域名改变获准地址。进入隧道后按原域名建立 TLS，业务 Host 仍为原服务。HTTPS 代理自身的证书也单独验证。两层都使用 certifi 根证书，不采信环境中的 CA 覆盖。建连共用 12 秒，每次 TLS 握手上限 8 秒。仅接受合规的 200 响应，拒绝跳转、夹带明文和超过 32 KiB 的应答头。配置无效、认证失败、超时或 TLS 失败均中止，不改用其他代理或直连。
+
 ## 连接检查的计时边界
 
 [检查计时器](../personal_connections/timing.py)按整次操作累计。排队、远端交互、解析和发布共用 12 秒。只允许本地复核程序和本地进程初始化另计，分别累计最多 45、30 秒。一次刷新中的所有连接共享预算，前端最多等待 95 秒。这些上限不改变子进程、TLS、会话或重新验证密码各自的期限。每一阶段按单调时钟和系统时间中先到的期限停止，关闭、退出及策略变更仍立即撤权。
@@ -40,7 +53,7 @@ export CURIOTREE_MU_REQUIRE_NATIVE=1
 export CURIOTREE_TEST_CODEX="$TEST_CODEX" CURIOTREE_TEST_CODEX_ACP="$TEST_ACP"
 export CURIOTREE_TEST_NODE="$TEST_NODE" CURIOTREE_TEST_OPENCODE="$TEST_OPENCODE"
 export CURIOTREE_ISOLATED_AGY="$TEST_AGY" CURIOTREE_TEST_DSH="$TEST_DSH"
-uv run --frozen pytest -q -rsf tests/test_isolated_process.py tests/test_isolation_egress.py tests/test_isolated_authority.py tests/test_connection_timing.py
+uv run --frozen pytest -q -rsf tests/test_isolated_process.py tests/test_isolation_egress.py tests/test_egress_proxy.py tests/test_isolated_authority.py tests/test_connection_timing.py
 uv run --frozen pytest -q -rsf tests/test_isolated_codex.py tests/check_isolated_codex.py tests/test_isolated_antigravity.py tests/check_isolated_accounts.py
 uv run --frozen pytest -q -rsf tests/test_opencode_transcript.py tests/check_isolated_opencode.py tests/check_account_opencode.py tests/check_opencode_methods.py
 uv run --frozen pytest -q -rsf tests/test_isolated_dsh.py tests/check_account_dsh.py tests/check_dsh_subscriptions.py

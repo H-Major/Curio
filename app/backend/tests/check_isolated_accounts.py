@@ -116,6 +116,77 @@ async def subscribe(actor, revision, sibling):
     return after
 
 
+async def check_private_refusal(tmp_path, monkeypatch, reason, marker):
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    async with accounts(tmp_path, members=1) as (admin, actor):
+        page = await enable(admin, "codex", actor)
+        path = "/connection/codex/login/"
+        result = await actor.request(
+            "POST", path + "start", headers=match(page["revision"])
+        )
+        assert result["login"]["failure_reason"] is None
+        body = {"login_id": result["login"]["login_id"]}
+        async with asyncio.timeout(60):
+            while result["login"]["state"] == "pending":
+                await asyncio.sleep(0.15)
+                result = await actor.request("POST", path + "status", body)
+        login = result["login"]
+        assert login["state"] == "failed" and login["failure_reason"] == reason
+        assert login["url"] is None and login["device_code"] is None
+        assert marker not in json.dumps(result) and not result["connections"]
+        assert (await actor.get("/connection/codex"))["login"] is None
+        await admin.request("POST", path + "status", body, status=404)
+
+
+async def test_codex_device_region_refusal_is_private(tmp_path, monkeypatch):
+    marker = uid()
+    calls = []
+
+    @asynccontextmanager
+    async def refused(ctx, service, method, msg):
+        ctx.authorize()
+        calls.append((service.upstream, method, msg.path))
+        error = {"code": "unsupported_country_region_territory", "message": marker}
+        yield httpx.Response(403, json={"error": error})
+
+    monkeypatch.setattr(egress, "exchange", refused)
+    await check_private_refusal(tmp_path, monkeypatch, "UNSUPPORTED_REGION", marker)
+    assert calls == [(auth.AUTH, "POST", "/api/accounts/deviceauth/usercode")]
+
+
+async def test_codex_device_proxy_failure_is_private(tmp_path, monkeypatch):
+    marker = uid()
+    calls = []
+
+    async def reject(reader, writer):
+        calls.append(await reader.readuntil(b"\r\n\r\n"))
+        writer.write(f"HTTP/1.1 407 {marker}\r\n\r\n".encode())
+        writer.close()
+        await writer.wait_closed()
+
+    async def resolve(host, port):
+        assert "https://" + host == auth.AUTH and port == 443
+        return ["8.8.8.8"]
+
+    direct = asyncio.open_connection
+
+    async def only_proxy(host, port, **kwargs):
+        assert host == "127.0.0.1" and port == listen
+        return await direct(host, port, **kwargs)
+
+    async with await asyncio.start_server(reject, "127.0.0.1", 0) as server:
+        listen = server.sockets[0].getsockname()[1]
+        monkeypatch.setattr(egress.policy, "resolve_public", resolve)
+        monkeypatch.setattr(asyncio, "open_connection", only_proxy)
+        monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{listen}")
+        monkeypatch.setenv("no_proxy", "localhost")
+        await check_private_refusal(tmp_path, monkeypatch, "PROXY_UNAVAILABLE", marker)
+    assert calls == [b"CONNECT 8.8.8.8:443 HTTP/1.1\r\nHost: 8.8.8.8:443\r\n\r\n"]
+
+
 @pytest.mark.parametrize("h", ["codex", "antigravity"])
 async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
     keys = tmp_path / "keys"

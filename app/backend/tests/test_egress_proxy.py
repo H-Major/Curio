@@ -1,0 +1,303 @@
+"""Offline host proxy tests. Real CONNECT and nested TLS on loopback only."""
+
+import asyncio
+import base64
+import os
+import ssl
+from contextlib import asynccontextmanager, suppress
+
+import pytest
+from test_isolation_egress import context, service
+from test_listeners import issue
+
+from db import Fault
+from identity import policy
+from identity.security import token
+from isolation import egress, proxy
+
+HOST = "model.example.org"
+OK = b"HTTP/1.1 200 Connection established\r\n\r\n"
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    for name in tuple(os.environ):
+        if name.lower() in {"http_proxy", "https_proxy", "all_proxy", "no_proxy"}:
+            monkeypatch.delenv(name)
+    monkeypatch.delenv("REQUEST_METHOD", raising=False)
+    connect = asyncio.open_connection
+
+    async def only_local(host, port, **options):
+        if host not in ("localhost", "127.0.0.1"):
+            pytest.fail("unapproved direct connection")
+        return await connect(host, port, **options)
+
+    monkeypatch.setattr(asyncio, "open_connection", only_local)
+
+
+def test_host_environment_precedence(monkeypatch):
+    assert proxy.select(HOST, 443) is None
+    for name, value, port, secure in [
+        ("HTTP_PROXY", "localhost:8888", 8888, False),
+        ("all_proxy", "http://localhost/", 80, False),
+        ("HTTPS_PROXY", "https://localhost", 443, True),
+        ("https_proxy", "http://[::1]:1080", 1080, False),
+    ]:
+        monkeypatch.setenv(name, value)
+        chosen = proxy.select(HOST, 443)
+        assert chosen and chosen.port == port and chosen.secure is secure
+
+
+@pytest.mark.parametrize(
+    ("rule", "excluded"),
+    [
+        ("*", True),
+        ("localhost, .EXAMPLE.org", True),
+        ("example.org:8443", True),
+        ("*.example.org", True),
+        ("model.example.org", True),
+        ("model.example.org:443", False),
+        ("xample.org", False),
+        ("elsewhere.example.org", False),
+        ("8.8.8.8", False),
+    ],
+)
+def test_no_proxy_only_matches_original_name_and_port(monkeypatch, rule, excluded):
+    monkeypatch.setenv("https_proxy", "http://localhost:8888")
+    monkeypatch.setenv("NO_PROXY", rule)
+    assert (proxy.select(HOST, 8443) is None) is excluded
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "socks5://localhost:1080",
+        "https://",
+        "http://[bad",
+        "http://localhost:65536",
+        "http://localhost:0",
+        "http://localhost/path",
+        "http://localhost?arg",
+        "http://localhost#target",
+        "http://localhost\r\nHeader:value",
+        "http://one@two@localhost",
+        "http://name:%0A@localhost",
+    ],
+)
+def test_invalid_selected_proxy_does_not_fall_back(monkeypatch, value):
+    monkeypatch.setenv("https_proxy", value)
+    monkeypatch.setenv("http_proxy", "http://localhost:8888")
+    with pytest.raises(proxy.ProxyError) as err:
+        proxy.select(HOST, 443)
+    assert value not in repr(err.value)
+
+
+def certificates(tmp_path, monkeypatch, names):
+    issue(tmp_path, names=names)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(tmp_path / "cert", tmp_path / "key")
+    monkeypatch.setattr(egress.certifi, "where", lambda: str(tmp_path / "ca"))
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing"))
+    return context
+
+
+@asynccontextmanager
+async def relay(monkeypatch, callback, *, outer=None, ip="8.8.8.8", auth=""):
+    async def accept(reader, writer):
+        try:
+            await callback(reader, writer)
+        finally:
+            writer.close()
+            with suppress(OSError):
+                await writer.wait_closed()
+
+    async def resolve(host, port):
+        assert (host, port) == (HOST, 8443)
+        return [ip]
+
+    monkeypatch.setattr(policy, "resolve_public", resolve)
+    scheme = "https" if outer else "http"
+    async with asyncio.timeout(6), asyncio.TaskGroup() as tasks:
+
+        def connected(reader, writer):
+            tasks.create_task(accept(reader, writer))
+
+        async with await asyncio.start_server(
+            connected, "127.0.0.1", 0, ssl=outer
+        ) as server:
+            port = server.sockets[0].getsockname()[1]
+            monkeypatch.setenv("HTTPS_PROXY", f"{scheme}://{auth}localhost:{port}")
+            yield
+
+
+@pytest.mark.parametrize(
+    ("secure", "ip", "authority"),
+    [
+        (False, "8.8.8.8", "8.8.8.8:8443"),
+        (True, "2001:4860:4860::8888", "[2001:4860:4860::8888]:8443"),
+    ],
+)
+async def test_pinned_connect_then_origin_tls(
+    monkeypatch, tmp_path, secure, ip, authority
+):
+    server = certificates(tmp_path, monkeypatch, ("localhost", HOST))
+    sni = []
+    server.set_servername_callback(lambda _, host, __: sni.append(host))
+    password, key = token(), token()
+    basic = base64.b64encode(f"user:{password}@".encode())
+    expected = (
+        f"CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n".encode()
+        + b"Proxy-Authorization: Basic "
+        + basic
+        + b"\r\n\r\n"
+    )
+
+    async def respond(reader, writer):
+        assert await reader.readuntil(b"\r\n\r\n") == expected
+        writer.write(OK[:15])
+        await writer.drain()
+        writer.write(OK[15:])
+        await writer.start_tls(server)
+        request = await reader.readuntil(b"\r\n\r\n")
+        assert request.startswith(b"POST /base/ask HTTP/1.1\r\n")
+        assert b"host: model.example.org:8443\r\n" in request.lower()
+        assert b"Bearer " + key.encode() in request
+        assert b"proxy-" not in request.lower() and basic not in request
+        assert await reader.readexactly(2) == b"{}"
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+        await writer.drain()
+
+    async with relay(
+        monkeypatch,
+        respond,
+        outer=server if secure else None,
+        ip=ip,
+        auth=f"user:{password}%40@",
+    ):
+        assert password not in repr(proxy.select(HOST, 8443))
+        msg = egress.Forward("/ask", {"authorization": "Bearer " + key}, b"{}")
+        async with egress.exchange(context(), service(), "POST", msg) as response:
+            assert await egress.bounded(response) == b"ok"
+    assert sni == (["localhost", HOST] if secure else [HOST])
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n",
+        b"HTTP/1.1 302 Found\r\nLocation: https://elsewhere.example.org\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nX: " + b"x" * egress.HEAD + b"\r\n\r\n",
+        OK + b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+    ],
+    ids=["407", "redirect", "framing", "oversize", "trailing-plaintext"],
+)
+async def test_bad_connect_never_sends_origin_request(monkeypatch, reply):
+    async def respond(reader, writer):
+        assert b"authorization" not in (await reader.readuntil(b"\r\n\r\n")).lower()
+        writer.write(reply)
+        await writer.drain()
+        with suppress(ConnectionResetError):
+            assert not await reader.read()
+
+    async with relay(monkeypatch, respond):
+        msg = egress.Forward("/ask", {"authorization": "Bearer " + token()})
+        with pytest.raises(proxy.ProxyError):
+            async with egress.exchange(context(), service(), "GET", msg):
+                pytest.fail("invalid CONNECT was accepted")
+
+
+async def test_wrong_origin_certificate(monkeypatch, tmp_path):
+    server = certificates(tmp_path, monkeypatch, ("localhost",))
+
+    async def respond(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(OK)
+        with pytest.raises(OSError):
+            await writer.start_tls(server)
+
+    async with relay(monkeypatch, respond, outer=server):
+        with pytest.raises(proxy.ProxyError):
+            async with egress.exchange(
+                context(), service(), "GET", egress.Forward("/")
+            ):
+                pytest.fail("accepted a certificate for the proxy as the origin")
+
+
+async def test_verify_outer_proxy_before_sending_auth(monkeypatch, tmp_path):
+    server = certificates(tmp_path, monkeypatch, (HOST,))
+    seen = []
+    server.set_servername_callback(lambda _, host, __: seen.append(host))
+
+    async def unexpected(reader, writer):
+        pytest.fail("untrusted proxy received a request")
+
+    async with relay(monkeypatch, unexpected, outer=server, auth=f"user:{token()}@"):
+        with pytest.raises(proxy.ProxyError):
+            async with egress.exchange(
+                context(), service(), "GET", egress.Forward("/")
+            ):
+                pytest.fail("accepted the origin certificate for the proxy")
+    assert seen == ["localhost"]
+
+
+async def test_no_basic_over_remote_plaintext_proxy(monkeypatch):
+    async def respond(reader, writer):
+        assert not await reader.read()
+
+    original = asyncio.StreamWriter.get_extra_info
+
+    def nonlocal_peer(self, name, default=None):
+        if name == "peername":
+            return ("192.0.2.1", 8888)
+        return original(self, name, default)
+
+    monkeypatch.setattr(asyncio.StreamWriter, "get_extra_info", nonlocal_peer)
+    async with relay(monkeypatch, respond, auth=f"user:{token()}@"):
+        with pytest.raises(proxy.ProxyError):
+            async with egress.exchange(
+                context(), service(), "GET", egress.Forward("/")
+            ):
+                pytest.fail("sent authentication over a non-loopback HTTP proxy")
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_close_tunnel_on_cancellation_or_revocation(monkeypatch, cancel):
+    ctx = context()
+    started = asyncio.Event()
+
+    async def respond(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        started.set()
+        if not cancel:
+            ctx.denied_hosts = lambda: frozenset({HOST})
+            writer.write(OK)
+            await writer.drain()
+        assert not await reader.read()
+
+    async def contact():
+        async with egress.exchange(ctx, service(), "GET", egress.Forward("/")):
+            pytest.fail("request after revocation")
+
+    async with relay(monkeypatch, respond):
+        task = asyncio.create_task(contact())
+        await started.wait()
+        if cancel:
+            task.cancel()
+        with pytest.raises(asyncio.CancelledError if cancel else Fault):
+            await task
+
+
+async def test_reject_local_destination_before_proxy_contact(monkeypatch):
+    async def dns(*_args, **_kwargs):
+        return [(None, None, None, None, (ip, 8443)) for ip in ("8.8.8.8", "127.0.0.1")]
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("attempt to contact proxy for unapproved target")
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
+    monkeypatch.setattr(asyncio, "open_connection", forbidden)
+    with pytest.raises(Fault):
+        async with egress.exchange(context(), service(), "GET", egress.Forward("/")):
+            pytest.fail("unapproved target")

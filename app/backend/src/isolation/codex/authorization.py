@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 
 from codex import FEATURES
 from db import Fault, require
-from personal_credentials.safe import decode, encode
+from personal_credentials.safe import VaultError, decode, encode
 
 from ..egress import Forward, Network, Service, allow
 from ..process import HOME, Process, image
@@ -155,9 +155,21 @@ class Grant:
         self.present = present
         self.auth = auth
         self.started = self.consumed = False
+        self.region_blocked = False
         self.client = self.pending = self.approved = self.issued = None
 
     def user(self, status, raw):
+        # Only the pinned device issuer can set this flag. The sandbox still
+        # receives the same generic refusal, never the provider's error body.
+        if status == 403 and len(raw) <= 16384:
+            try:
+                body = decode(raw)
+            except (ValueError, VaultError, RecursionError):
+                body = None
+            if isinstance(body, dict) and isinstance(error := body.get("error"), dict):
+                self.region_blocked = (
+                    error.get("code") == "unsupported_country_region_territory"
+                )
         allow(status == 200)
         result = decode(raw)
         device = required(result, "device_auth_id")
@@ -277,7 +289,8 @@ async def device(ctx, present):
     plan = plan_for(ctx)
     plan.command += ["login", "--device-auth"]
     step = Grant(present)
-    process = Process(ctx.authorize, Network(ctx, {AUTH: Service(AUTH, step.dispatch)}))
+    network = Network(ctx, {AUTH: Service(AUTH, step.dispatch)})
+    process = Process(ctx.authorize, network)
     try:
         async with asyncio.timeout(300):
             child = await process.start(plan, timeout=300)
@@ -288,7 +301,11 @@ async def device(ctx, present):
             while data := await child.stdout.read(4096):
                 total += len(data)
                 require(total <= 65536, ERROR, 503)
-            require(await child.wait() == 0, ERROR, 503)
+            status = await child.wait()
+            require(not step.region_blocked, "UNSUPPORTED_REGION", 403)
+            if status and network.proxy_failed:
+                raise Fault("PROXY_UNAVAILABLE", 503)
+            require(status == 0, ERROR, 503)
             if control := getattr(process, "control", None):
                 await control
             ctx.authorize()

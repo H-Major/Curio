@@ -619,6 +619,42 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
   expect(new Headers(calls[0][1].headers).get('If-Match')).toBe('"2"');
 });
 
+it.each([
+  ['UNSUPPORTED_REGION', '不支持的地区'],
+  ['PROXY_UNAVAILABLE', '无法通过代理连接授权服务'],
+  [null, '授权未完成，请重新登录'],
+  ['untrusted-detail', '授权未完成，请重新登录'],
+] as const)(
+  'Codex 发码前明确显示进度，失败时只展示已知原因 %s',
+  async (reason, text) => {
+    const { openPanel, send, auth } = await setup('codex');
+    await openPanel();
+    const page = await auth.client.personalPage('codex');
+    const login = {
+      login_id: crypto.randomUUID(),
+      state: 'pending',
+      expires_at: new Date(Date.now() + 300000).toISOString(),
+      device_code: null,
+      url: null,
+      masked_identity: null,
+      failure_reason: null,
+    };
+    await click('添加连接');
+    await submit();
+    send.mockResolvedValueOnce(Response.json({ ...page, login }));
+    await confirm('开始授权');
+    expect(panel().text()).toContain('正在获取设备码和授权链接');
+    send.mockResolvedValueOnce(
+      Response.json({ ...page, login: { ...login, state: 'failed', failure_reason: reason } }),
+    );
+    await click('刷新授权状态');
+    expect(panel().text()).toContain(text);
+    expect(panel().text()).not.toContain('untrusted-detail');
+    expect(panel().find('a,code').exists()).toBe(false);
+    expect(send.mock.calls.filter(([path]) => path.endsWith('/login/start'))).toHaveLength(1);
+  },
+);
+
 it('切后台移除设备码，恢复时仍是原事务，离开页面时撤销在途轮询', async () => {
   const { openPanel, send, auth } = await setup('codex');
   const wrapper = await openPanel();

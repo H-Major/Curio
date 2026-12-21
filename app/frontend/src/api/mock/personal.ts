@@ -254,6 +254,7 @@ export class MockConnections {
       const tx: LoginTransaction = {
         login_id: crypto.randomUUID(),
         state: 'pending',
+        failure_reason: null,
         expires_at: new Date(time + 300000).toISOString(),
         url: loginUrl(h),
         device_code: flow === 'device' ? 'DEMO' : null,

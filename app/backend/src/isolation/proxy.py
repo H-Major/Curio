@@ -1,0 +1,173 @@
+"""Host-only transport for already approved HTTPS requests.
+
+The proxy receives a numeric CONNECT target. Only the inner TLS connection
+sees the provider's HTTP request. Nothing here is supplied by a sandbox.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import ipaddress
+import re
+import ssl
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import cast
+from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.request import getproxies_environment
+
+import h11
+
+from db import Fault
+
+
+class ProxyError(Exception):
+    """A fixed failure without proxy configuration or response data."""
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Proxy:
+    host: str
+    port: int
+    secure: bool
+    authorization: bytes | None
+
+
+def _bypass(host: str, port: int, exclusions: str) -> bool:
+    # The approved origin is always a DNS name. Never let its DNS answers
+    # select a different route, even when an address matches a local subnet.
+    for entry in exclusions.lower().split(","):
+        name, sep, number = entry.strip().partition(":")
+        if sep and number != str(port):
+            continue
+        if name == "*":
+            return True
+        if name.startswith("*."):
+            if host.endswith(name[1:]):
+                return True
+            continue
+        name = name.removeprefix(".")
+        if name and (host == name or host.endswith("." + name)):
+            return True
+    return False
+
+
+def select(host: str, port: int) -> Proxy | None:
+    # Environment only. Never consult browser settings, OS auto-discovery,
+    # incoming request headers, a provider profile or a project config.
+    env = getproxies_environment()
+    raw = env.get("https") or env.get("all") or env.get("http")
+    if not raw or _bypass(host, port, env.get("no", "")):
+        return None
+    if not re.fullmatch(r"[!-~]{1,4096}", raw) or any(c in raw for c in "?#\\"):
+        raise ProxyError
+    try:
+        url = urlsplit(raw if "://" in raw else "http://" + raw)
+        name, number = url.hostname, url.port
+    except ValueError:
+        raise ProxyError from None
+    if (
+        url.scheme not in ("http", "https")
+        or url.path not in ("", "/")
+        or not name
+        or not re.fullmatch(r"[a-z0-9.:-]{1,253}", name)
+        or url.netloc.endswith(":")
+        or number == 0
+        or url.netloc.count("@") > 1
+    ):
+        raise ProxyError
+    secure = url.scheme == "https"
+    authorization = None
+    if url.username is not None:
+        user = unquote_to_bytes(url.username)
+        pair = user + b":" + unquote_to_bytes(url.password or "")
+        if not user or b":" in user or any(c < 32 or c == 127 for c in pair):
+            raise ProxyError
+        authorization = b"Basic " + base64.b64encode(pair)
+    return Proxy(name, number or (443 if secure else 80), secure, authorization)
+
+
+async def _connect(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    proxy: Proxy,
+    target: str,
+    limit: int,
+):
+    headers = [(b"Host", target.encode("ascii"))]
+    if proxy.authorization is not None:
+        if not proxy.secure:
+            peer = writer.get_extra_info("peername")
+            if not peer or not ipaddress.ip_address(peer[0]).is_loopback:
+                raise ProxyError
+        headers.append((b"Proxy-Authorization", proxy.authorization))
+    conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=limit)
+    writer.write(
+        conn.send(h11.Request(method="CONNECT", target=target, headers=headers)) or b""
+    )
+    writer.write(conn.send(h11.EndOfMessage()) or b"")
+    await writer.drain()
+
+    # Consume the entire buffered prefix. Plaintext beyond the CONNECT
+    # response must never become part of the authenticated HTTP response.
+    remaining = limit
+    while True:
+        data = await reader.read(remaining + 1)
+        if not data or len(data) > remaining:
+            raise ProxyError
+        remaining -= len(data)
+        conn.receive_data(data)
+        event = conn.next_event()
+        if event is h11.NEED_DATA:
+            continue
+        if (
+            not isinstance(event, h11.Response)
+            or event.status_code != 200
+            or conn.trailing_data[0]
+            or any(
+                k == b"transfer-encoding" or (k == b"content-length" and v != b"0")
+                for k, v in event.headers
+            )
+        ):
+            raise ProxyError
+        cast(asyncio.Transport, writer.transport).pause_reading()
+        return
+
+
+async def tunnel(
+    proxy: Proxy,
+    ip: str,
+    port: int,
+    hostname: str,
+    tls: ssl.SSLContext,
+    check: Callable[[], None],
+    limit: int,
+):
+    address = ipaddress.ip_address(ip)
+    target = f"[{address}]:{port}" if address.version == 6 else f"{address}:{port}"
+    writer = None
+    try:
+        async with asyncio.timeout(12):
+            reader, writer = await asyncio.open_connection(
+                proxy.host,
+                proxy.port,
+                ssl=tls if proxy.secure else None,
+                server_hostname=proxy.host if proxy.secure else None,
+                ssl_handshake_timeout=8 if proxy.secure else None,
+            )
+            check()
+            await _connect(reader, writer, proxy, target, limit)
+            check()
+            await writer.start_tls(
+                tls, server_hostname=hostname, ssl_handshake_timeout=8
+            )
+            if not writer.get_extra_info("ssl_object"):
+                raise ProxyError
+            return reader, writer
+    except BaseException as exc:
+        if writer is not None:
+            writer.transport.abort()
+        if isinstance(exc, Fault) or not isinstance(exc, Exception):
+            raise
+        raise ProxyError from None

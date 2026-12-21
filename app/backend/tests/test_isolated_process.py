@@ -68,6 +68,9 @@ async def empty_scope(scope):
         "HOME",
         "LD_PRELOAD",
         "HTTPS_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "no_proxy",
         "PYTHONPATH",
         "NODE_OPTIONS",
         "AWS_PROFILE",
@@ -98,6 +101,9 @@ async def test_host_file_process_environment_memory_and_namespaces(
     marker.write_text("unrelated")
     monkeypatch.setenv("CURIO_DO_NOT_PASS", "host-only")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:12345")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:12345")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:12345")
+    monkeypatch.setenv("no_proxy", "private.example.org")
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -110,6 +116,8 @@ from pathlib import Path
 assert not Path(sys.argv[1]).exists()
 assert not (Path('/proc')/sys.argv[2]/'environ').exists()
 assert 'CURIO_DO_NOT_PASS' not in os.environ and 'HTTPS_PROXY' not in os.environ
+assert not {'http_proxy', 'https_proxy', 'HTTP_PROXY', 'ALL_PROXY', 'all_proxy'} & os.environ.keys()
+assert os.environ['no_proxy'] == os.environ['NO_PROXY'] == '*'
 assert Path.cwd() == Path('/work') and not list(Path.cwd().iterdir())
 assert not Path('/mnt/c').exists() and not Path('/run/user').exists()
 assert not Path('/etc/resolv.conf').exists() and not Path('/bin/sh').exists()

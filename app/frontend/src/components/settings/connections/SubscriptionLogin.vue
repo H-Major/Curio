@@ -65,7 +65,13 @@ defineExpose({ accept, current });
       <p>将使用 {{ current.masked_identity }} 的额度。请核对本人账号。</p>
       <Button size="sm" :disabled="busy" @click="act('complete')">确认使用此账号</Button>
     </div>
-    <p v-else role="status">正在等待授权…</p>
+    <p v-else role="status">
+      {{
+        client.form.flow === 'device' && !current.url
+          ? '正在获取设备码和授权链接…'
+          : '正在等待授权…'
+      }}
+    </p>
     <div class="controls">
       <Button size="sm" variant="outline" :disabled="busy" @click="act('poll')"
         >刷新授权状态</Button

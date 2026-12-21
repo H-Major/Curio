@@ -57,6 +57,10 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
       return;
     }
     if (next.state === 'complete') return finish('授权已完成，请核对连接及可用模型。');
+    if (next.state === 'failed' && next.failure_reason === 'UNSUPPORTED_REGION')
+      return finish('服务商将 CurioTree 服务器的网络出口识别为不支持的地区，未发放设备码。');
+    if (next.state === 'failed' && next.failure_reason === 'PROXY_UNAVAILABLE')
+      return finish('无法通过代理连接授权服务。请检查启动 CurioTree 的终端代理设置和代理服务。');
     if (next.state !== 'pending' && next.state !== 'ready') {
       return finish(
         next.state === 'expired' ? '授权已过期，请重新登录。' : '授权未完成，请重新登录。',

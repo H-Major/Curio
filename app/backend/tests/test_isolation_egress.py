@@ -255,6 +255,8 @@ async def test_pinned_sni_rebinding_revoke_and_no_redirect(monkeypatch):
     monkeypatch.setattr(policy, "resolve_public", resolve)
     monkeypatch.setattr(asyncio, "open_connection", connect)
     monkeypatch.setenv("HTTPS_PROXY", "https://proxy.example.org")
+    # Direct connections still pin and revalidate the target under NO_PROXY.
+    monkeypatch.setenv("no_proxy", "model.example.org:8443")
     message = net.Forward(
         "/chat/completions", {"authorization": "Bearer " + SECRET}, b"{}"
     )

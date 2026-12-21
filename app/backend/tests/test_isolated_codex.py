@@ -40,6 +40,24 @@ def post(path, data):
     )
 
 
+@pytest.mark.parametrize(
+    ("status", "body", "blocked"),
+    [
+        (403, {"error": {"code": "unsupported_country_region_territory"}}, True),
+        (403, {"error": {"message": "unsupported_country_region_territory"}}, False),
+        (403, {"error": {"code": "access_denied"}}, False),
+        (403, b"not JSON", False),
+        (429, {"error": {"code": "unsupported_country_region_territory"}}, False),
+    ],
+)
+def test_only_explicit_device_region_refusal_is_identified(status, body, blocked):
+    grant = auth.Grant(lambda *_: pytest.fail("no device grant"))
+    with pytest.raises(Fault, match="PERMISSION_DENIED"):
+        grant.user(status, body if isinstance(body, bytes) else encode(body))
+    assert grant.region_blocked is blocked
+    assert grant.pending is None
+
+
 def test_private_device_pkce_requires_same_authorization_and_redirect():
     shown = []
     grant = auth.Grant(lambda *args: shown.append(args))

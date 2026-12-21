@@ -30,6 +30,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from db import require
 from identity import policy
 
+from . import proxy
 from .process import HOME
 
 BLOCK = "PERMISSION_DENIED"
@@ -199,24 +200,32 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         allow(not msg.body)
     ips = await policy.resolve_public(name, port)
     allow(ips and all(policy.public_address(ip) for ip in ips))
-    ctx.authorize()
-    destination(ctx, service)
-    # Use the pinned CA bundle explicitly. The caller's proxy and SSL environment
-    # variables cannot redirect this socket or replace its trust store.
+
+    def recheck():
+        ctx.authorize()
+        destination(ctx, service)
+
+    recheck()
+    # Both TLS layers use the bundled roots, never an environment CA override.
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_verify_locations(cafile=certifi.where())
     tls.set_alpn_protocols(["http/1.1"])
-    async with asyncio.timeout(12):
-        reader, writer = await asyncio.open_connection(
-            ips[0],
-            port,
-            ssl=tls,
-            server_hostname=name,
-            ssl_handshake_timeout=8,
+    relay = proxy.select(name, port)
+    if relay:
+        reader, writer = await proxy.tunnel(
+            relay, ips[0], port, name, tls, recheck, HEAD
         )
+    else:
+        async with asyncio.timeout(12):
+            reader, writer = await asyncio.open_connection(
+                ips[0],
+                port,
+                ssl=tls,
+                server_hostname=name,
+                ssl_handshake_timeout=8,
+            )
     try:
-        ctx.authorize()
-        destination(ctx, service)
+        recheck()
         conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=HEAD)
         request = h11.Request(
             method=method, target=target, headers=list(headers.items())
@@ -418,6 +427,7 @@ class Network:
         self.calls = set()
         self.count = 0
         self.closed = False
+        self.proxy_failed = False
 
     def authorize(self):
         allow(not self.closed)
@@ -540,7 +550,9 @@ class Network:
                 writer.write(
                     b"HTTP/1.1 426 Upgrade Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 )
-        except Exception:  # noqa: BLE001 - never log an SDK error, bearer token or upstream response
+        except Exception as exc:  # noqa: BLE001 - never log an SDK error, bearer token or upstream response
+            if isinstance(exc, proxy.ProxyError):
+                self.proxy_failed = True
             # No exception text, URL, payload or upstream body may reach logs.
             if not writer.is_closing() and conn.our_state is h11.SEND_RESPONSE:
                 with suppress(Exception):

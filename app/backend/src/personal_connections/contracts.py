@@ -118,10 +118,12 @@ class Tools(Contract):
 
 
 LoginState = Literal["pending", "ready", "failed", "expired", "complete"]
+LoginFailure = Literal["UNSUPPORTED_REGION", "PROXY_UNAVAILABLE"]
 
 
 class Login(Contract):
     state: LoginState
+    failure_reason: LoginFailure | None = None
     login_id: LoginId
     url: str | None = Field(repr=False)
     device_code: str | None = Field(repr=False)

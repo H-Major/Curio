@@ -891,6 +891,7 @@ export interface AccountCapabilities {
 
 export interface LoginTransaction {
   state: 'pending' | 'ready' | 'complete' | 'failed' | 'expired';
+  failure_reason: 'UNSUPPORTED_REGION' | 'PROXY_UNAVAILABLE' | null;
   login_id: string;
   url: string | null;
   device_code: string | null;

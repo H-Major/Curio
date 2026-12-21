@@ -93,6 +93,8 @@ Without a service you can still read history and work on a draft. In Settings �
 2. Each person, including the administrator, enables the program for their own account and adds a connection in “我的连接”. Choose a default model, then check your selection in the composer. CurioTree does not inherit host logins or other users’ credentials. Signing out of CurioTree leaves your personal provider connections intact.
 3. Check the tool permissions for each turn. Model listings do not guarantee access or credit. Tool verification and requests already sent may incur charges.
 
+If the server requires a proxy, start CurioTree from a shell with `HTTPS_PROXY` or `HTTP_PROXY` set. The backend applies the [outbound proxy](app/backend/src/isolation/README.md#继承主机代理) to Harness requests for all accounts. Restart the service after changing these variables. On WSL, the proxy must be reachable from the distribution running CurioTree.
+
 #### Using Codex
 
 The administrator prepares a compatible CLI, ACP adapter and Node runtime. Use device authorization or your own OpenAI API key. Legacy host login references require a new personal authorization.

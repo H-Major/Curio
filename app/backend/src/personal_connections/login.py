@@ -22,6 +22,7 @@ class Flow:
         self.id = token()
         self.expires = self.service.auth.clock() + 300
         self.state: dto.LoginState = "pending"
+        self.failure_reason: dto.LoginFailure | None = None
         self.url = self.device_code = self.masked = None
         self.code = asyncio.get_running_loop().create_future()
         self.confirmed = False
@@ -50,6 +51,7 @@ class Flow:
                 raise
         return dto.Login(
             state=self.state,
+            failure_reason=self.failure_reason,
             login_id=self.id,
             url=self.url,
             device_code=self.device_code,
@@ -137,6 +139,11 @@ class Flow:
         except (Exception, asyncio.CancelledError) as error:  # noqa: BLE001 - never log upstream driver details
             # Keep raw exceptions and authorization parameters out of detached task logs.
             if self.pending:
+                if isinstance(error, Fault) and error.code in (
+                    "UNSUPPORTED_REGION",
+                    "PROXY_UNAVAILABLE",
+                ):
+                    self.failure_reason = error.code
                 self.finish("expired" if isinstance(error, TimeoutError) else "failed")
         finally:
             # The only remaining fields in terminal states are non-secret status data.
