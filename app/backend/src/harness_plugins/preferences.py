@@ -76,20 +76,46 @@ def migrate_settings(
     ).model_dump()
 
 
+def _previous_root_combo(d, harness_id):
+    # Older V2 settings only kept the Harness. Use the original admission,
+    # never a retry, a later edit to the branch preference or another Harness.
+    rows = d.rows("""
+        SELECT r.harness_id, r.model, r.effort FROM requests q
+        JOIN runs r ON r.id=q.result_id
+        JOIN branches b ON b.id=r.branch_id
+        WHERE q.operation='questions' AND b.parent_id IS NULL AND r.previous_tip IS NULL
+        ORDER BY q.rowid DESC LIMIT 1
+    """)
+    if rows and rows[0]["harness_id"] == harness_id:
+        return combination(rows[0])
+    return None
+
+
 def stored_settings(d, patch=None):
     raw = d.value("select value_json from settings where key='global'")
-    current = (
-        PersonalSettingsV2.model_validate_json(raw).model_dump()
-        if raw
-        else migrate_settings({})
-    )
-    if patch and any(current.get(k) != v for k, v in patch.items()):
-        updated = current | patch
-        updated["settings_revision"] = current["settings_revision"] + 1
-        current = PersonalSettingsV2.model_validate(updated).model_dump()
-        d.execute(
-            "insert or replace into settings values('global',?)", json.dumps(current)
-        )
+    missing_combo = False
+    if raw:
+        saved = PersonalSettingsV2.model_validate_json(raw)
+        current = saved.model_dump()
+        missing_combo = "last_root_combo" not in saved.model_fields_set
+        if saved.last_root_harness_id and missing_combo:
+            current["last_root_combo"] = _previous_root_combo(
+                d, saved.last_root_harness_id
+            )
+    else:
+        current = migrate_settings({})
+    if not patch:
+        return current
+    updated = current | patch
+    # A legacy named tree can change only the Harness.
+    if updated["last_root_harness_id"] != current["last_root_harness_id"]:
+        updated["last_root_combo"] = patch.get("last_root_combo")
+    if updated != current:
+        updated["settings_revision"] += 1
+    elif not missing_combo:
+        return current
+    current = PersonalSettingsV2.model_validate(updated).model_dump()
+    d.execute("insert or replace into settings values('global',?)", json.dumps(current))
     return current
 
 

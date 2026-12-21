@@ -746,6 +746,7 @@ class PersonalSettingsV2(Contract):
     settings_revision: int = Field(ge=1)
     first_use_confirmed: bool
     last_root_harness_id: str | None
+    last_root_combo: Combo | None = None
     search_enabled: bool
     response_verbosity: ResponseVerbosity
     harness_preferences: dict[str, HarnessPreferences]

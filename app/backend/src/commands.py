@@ -412,7 +412,10 @@ def admit(d, scheduler, op, i, data, key):
             )
         rebuild([], p.quote, data["question"], budget)
         if first_root:
-            preferences(d, {"last_root_harness_id": owner})
+            remembered = {"last_root_harness_id": owner}
+            if d.owner_id:
+                remembered["last_root_combo"] = {"model": combo[0], "effort": combo[1]}
+            preferences(d, remembered)
             if name_root:
                 # Persist a fallback even if the optional title task never finishes.
                 tree = d.get("trees", node["tree_id"])

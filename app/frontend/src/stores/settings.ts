@@ -244,9 +244,9 @@ export const useSettingsStore = defineStore('settings', () => {
     accountSettings.value = next;
     // Only shared controls need a common view across the legacy simulator and accounts.
     const { title_config, branch_summary, first_use_confirmed, response_verbosity,
-      search_enabled, last_root_harness_id } = next;
+      search_enabled, last_root_harness_id, last_root_combo } = next;
     globalSettings.value = { ...defaultSettings(), title_config, branch_summary,
-      first_use_confirmed, response_verbosity, search_enabled, last_root_harness_id };
+      first_use_confirmed, response_verbosity, search_enabled, last_root_harness_id, last_root_combo };
   }
   function valid(epoch: number) {
     if (epoch !== lifetime || !device.live()) throw new DOMException('设置已失效', 'AbortError');
@@ -455,6 +455,11 @@ export const useSettingsStore = defineStore('settings', () => {
     if (!device.legacy) return id ? byId.value.get(id) ?? null : null;
     if (!id || id === activeHarnessId.value) return capabilities.value;
     return capabilities.value?.harnesses?.find((h) => h.harness_id === id) ?? null;
+  }
+  function newSessionCombo(id: string) {
+    const last = globalSettings.value;
+    if (id && id === last.last_root_harness_id && last.last_root_combo) return last.last_root_combo;
+    return defaultsFor(id);
   }
   function defaultsFor(id: string | null) {
     if (!id) return { model: null, effort: null };
@@ -1120,6 +1125,7 @@ export const useSettingsStore = defineStore('settings', () => {
     availableHarnessIds,
     askableHarnessIds,
     newSessionHarnessId,
+    newSessionCombo,
     refreshCapabilities,
     harness,
     defaultsFor,

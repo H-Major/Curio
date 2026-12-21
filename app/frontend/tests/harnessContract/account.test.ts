@@ -255,6 +255,33 @@ it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新�
   await settings.refreshCapabilities();
   expect(view.text()).toContain('还没有可用的工具');
 });
+it('HP-05 首页刷新后可直接沿用上次首问组合，隐藏后不改投默认模型', async () => {
+  const { api, rows, settings } = await setup([fifth, 'codex'], fifth);
+  rows[0].models[2].supports_effort = true;
+  rows[0].models[2].efforts = [{ value: 'high', label: '高' }];
+  const combo = { model: 'choice-2', effort: 'high' };
+  api.settings.first_use_confirmed = true;
+  api.settings.last_root_combo = combo;
+  api.settings.settings_revision++;
+  await settings.init();
+  const open = vi.spyOn(useBranchStore(), 'beginSession').mockResolvedValue();
+  const view = mount(Composer, { props: { branchId: '', homeProjectId: 'home' } });
+  await view.get('textarea').setValue('直接发送');
+  await view.get('[data-testid=composer-send-button]').trigger('click');
+  expect(open).toHaveBeenCalledWith(
+    'home',
+    fifth,
+    false,
+    expect.objectContaining({ choice: { harnessId: fifth, ...combo } }),
+  );
+  await settings.savePreferences({
+    harness_preferences: {
+      [fifth]: { default: { model: 'choice-1', effort: null }, hidden_models: [combo.model] },
+    },
+  });
+  await view.get('[data-testid=composer-send-button]').trigger('click');
+  expect(open).toHaveBeenCalledTimes(1);
+});
 it('HP-05 上次工具已被移除时保留旧 ID，唯一可用项不会覆盖它', async () => {
   const { settings } = await setup([fifth], 'gone');
   expect(settings.newSessionHarnessId).toBe('gone');

@@ -45,6 +45,7 @@ async def test_versioned_preferences_and_old_tab(actor):
     await actor.get("/settings", headers={"x-harness-contract": "3"}, status=422)
     await patch(actor, {"model": "fixed"}, rev, 422)
     await patch(actor, {"first_use_confirmed": True}, rev, 422)
+    await patch(actor, {"last_root_combo": COMBO}, rev, 422)
     await patch(actor, {"confirm_selection": dict(CHOICE, effort="unknown")}, rev, 422)
     assert (await actor.get("/settings", headers=V2)) == current
     saved = await patch(actor, {"confirm_selection": CHOICE}, rev)
@@ -159,6 +160,7 @@ async def test_unselected_root_and_first_admission(actor):
     ] == "MODEL_CONFIRMATION_REQUIRED"
     before = await actor.get("/settings", headers=V2)
     assert before["last_root_harness_id"] is None
+    assert before["last_root_combo"] is None
     await patch(actor, {"confirm_selection": CHOICE}, before["settings_revision"])
     accepted = await actor.request("POST", url, question, headers=key, status=202)
     repeated = await actor.request("POST", url, question, headers=key, status=202)
@@ -170,3 +172,56 @@ async def test_unselected_root_and_first_admission(actor):
         and after["settings_revision"] == before["settings_revision"] + 2
     )
     assert len(actor.jobs.providers["fake"].calls) == 1
+    assert after["last_root_combo"] == COMBO
+    assert after["harness_preferences"]["fake"]["default"] is None
+
+    fixed = {"model": "fixed", "effort": None}
+    await actor.request(
+        "POST",
+        url,
+        question | fixed | {"tip_version_id": accepted["answer_version_id"]},
+        headers=V2 | {"idempotency-key": uid()},
+        status=202,
+    )
+    await actor.wait_jobs()
+    assert await actor.get("/settings", headers=V2) == after
+
+    async def open_root():
+        current = await actor.get("/projects")
+        result = await actor.request(
+            "POST",
+            "/trees",
+            dict(body, harness_id="fake"),
+            headers=V2
+            | {
+                "idempotency-key": uid(),
+                "x-catalog-revision": str(current["catalog_revision"]),
+            },
+            status=201,
+        )
+        assert not result["reused"]
+        return await actor.get(f"/branches/{result['root_branch']['id']}", headers=V2)
+
+    # Simulate an existing account that previously stored only the Harness.
+    await actor.jobs.db.call(
+        lambda d: d.execute(
+            "UPDATE settings SET value_json=json_remove(value_json,'$.last_root_combo') "
+            "WHERE key='global'"
+        )
+    )
+    assert await actor.get("/settings", headers=V2) == after
+    second = await open_root()
+    assert (second["next_model"], second["next_effort"]) == (COMBO["model"], "low")
+    await actor.request(
+        "POST",
+        f"/branches/{second['id']}/questions",
+        question | fixed,
+        headers=V2 | {"idempotency-key": uid()},
+        status=202,
+    )
+    await actor.wait_jobs()
+    latest = await actor.get("/settings", headers=V2)
+    assert latest["settings_revision"] == after["settings_revision"] + 1
+    assert latest["last_root_combo"] == fixed
+    third = await open_root()
+    assert (third["next_model"], third["next_effort"]) == ("fixed", None)

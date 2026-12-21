@@ -1420,10 +1420,15 @@ export class MockCurioServer {
     const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
 
     const harness = req.harness_id ?? this.state.capabilities.harness_id;
-    const defaults = (harness === 'opencode' || harness === 'antigravity' || harness === 'dsh') ? this.state.settings.harness_preferences?.[harness] : this.state.settings;
+    const settings = this.state.settings;
+    const last = req.reuse_blank && harness === settings.last_root_harness_id
+      ? settings.last_root_combo : null;
+    const defaults = last ?? (harness === 'opencode' || harness === 'antigravity' || harness === 'dsh'
+      ? settings.harness_preferences?.[harness] : settings);
     if (!req.reuse_blank) {
       if (harness === 'opencode' || harness === 'antigravity' || harness === 'dsh') this.validateModelAndEffort(defaults?.model ?? null, defaults?.effort ?? null, harness);
-      this.state.settings.last_root_harness_id = harness;
+      if (settings.last_root_harness_id !== harness) settings.last_root_combo = null;
+      settings.last_root_harness_id = harness;
     }
     const rootBranch: MockBranchRecord = {
       harness_id: req.harness_id === null ? null : harness,
@@ -2419,6 +2424,7 @@ export class MockCurioServer {
         let renamed = false;
         if (!branch.turns.length && !branch.parent_branch_id) {
           this.state.settings.last_root_harness_id = owner;
+          this.state.settings.last_root_combo = { model: resolvedModel, effort: resolvedEffort };
           if (branch.title === '新建会话') {
             const tree = this.state.trees[branch.tree_id].summary;
             const title = sliceByCodePoints(req.question.trim().replace(/\s+/g, ' '), 0, 20).trimEnd();

@@ -50,6 +50,7 @@ export function mockAccount(harnesses: AccountHarnessV2[]) {
     settings_revision: 1,
     first_use_confirmed: false,
     last_root_harness_id: null,
+    last_root_combo: null,
     title_config: null,
     branch_summary: null,
     search_enabled: true,

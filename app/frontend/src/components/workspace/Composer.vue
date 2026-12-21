@@ -199,7 +199,7 @@ const choosingHarness = ref<string>();
 const original = computed(() => {
   if (!home.value) return props.child ?? branchStore.combo(props.branchId);
   const harnessId = settingsStore.newSessionHarnessId ?? '';
-  return home.value.choice ?? { harnessId, ...settingsStore.defaultsFor(harnessId) };
+  return home.value.choice ?? { harnessId, ...settingsStore.newSessionCombo(harnessId) };
 });
 const saved = computed(() =>
   choosingHarness.value

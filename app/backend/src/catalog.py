@@ -260,11 +260,13 @@ def create_tree(d, jobs, body):
                 "HARNESS_UNAVAILABLE",
                 422,
             )
-            combo = (
-                defaults(jobs.providers[h], prefs)
-                if h in jobs.providers
-                else (None, None)
-            )
+            last = prefs.get("last_root_combo")
+            if h == prefs["last_root_harness_id"] and isinstance(last, dict):
+                combo = last["model"], last["effort"]
+            elif h in jobs.providers:
+                combo = defaults(jobs.providers[h], prefs)
+            else:
+                combo = None, None
             return records.create(d, pid, body["title"], h, *combo)
         # Only an inert branch is created here. No probe, provider session or
         # grant. Admission still calls jobs.resolve before the first question.

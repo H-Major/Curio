@@ -1183,7 +1183,9 @@ export const useBranchStore = defineStore('branch', () => {
           model: branch.next_model,
           effort: branch.next_effort ?? (device.legacy && harnessId === 'opencode' ? 'default' : null),
         }
-      : settings.defaultsFor(harnessId);
+      : canChooseHarness(id)
+        ? settings.newSessionCombo(harnessId)
+        : settings.defaultsFor(harnessId);
     return { harnessId, ...selection };
   }
   function canChooseHarness(id: string) {
@@ -1265,8 +1267,12 @@ export const useBranchStore = defineStore('branch', () => {
   function acceptQuestion(id: string, body: SubmitQuestionRequest) {
     if (body.harness_id && !body.tip_version_id) {
       const settings = useSettingsStore();
-      if (device.legacy) settings.globalSettings.last_root_harness_id = body.harness_id;
-      else void settings.refreshSettings().catch(() => {
+      if (device.legacy) {
+        settings.globalSettings.last_root_harness_id = body.harness_id;
+        settings.globalSettings.last_root_combo = body.model
+          ? { model: body.model, effort: body.effort }
+          : null;
+      } else void settings.refreshSettings().catch(() => {
         if (device.live()) pushToast('首问已受理，暂时无法刷新上次选择。', { variant: 'warning' });
       });
     }

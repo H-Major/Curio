@@ -654,6 +654,7 @@ export interface HarnessPreferences {
 export interface GlobalSettings {
   title_config?: TitleConfig | null;
   last_root_harness_id?: string | null;
+  last_root_combo?: ModelChoice | null;
   branch_summary?: { harness_id: string; model: string; effort?: string | null } | null;
   harness_preferences?: Record<string, HarnessPreferences>;
   hidden_models: string[];
@@ -683,6 +684,7 @@ export interface AccountSettings extends Pick<GlobalSettings, 'first_use_confirm
   preferences_version: 2;
   settings_revision: number;
   last_root_harness_id: string | null;
+  last_root_combo: ModelChoice | null;
   harness_preferences: Record<string, AccountPreference>;
   title_config: (ModelChoice & { harness_id: string }) | null;
   branch_summary: (ModelChoice & { harness_id: string }) | null;

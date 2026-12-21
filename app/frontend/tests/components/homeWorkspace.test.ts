@@ -165,6 +165,17 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/');
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('');
+  await app.get(input).setValue('沿用刚才的选择');
+  await app.get(send).trigger('click');
+  await flushPromises();
+  const [nextId, nextBody] = submit.mock.calls[1];
+  expect(nextId).not.toBe(id);
+  expect(nextBody).toMatchObject({
+    harness_id: body.harness_id,
+    model: body.model,
+    effort: body.effort,
+  });
+  expect(pref).toHaveBeenCalledTimes(1);
 });
 
 it('PJ-03a opens a draft for a pasted file without submitting the question', async () => {
