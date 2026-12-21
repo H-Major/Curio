@@ -40,15 +40,17 @@ const candidates = computed(() =>
 <template>
   <div class="space-y-3 rounded-lg bg-[var(--bg-subtle)] p-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 class="font-medium">本机已安装的程序 · {{ platformLabel }}</h4>
+      <h4 class="font-medium">服务电脑已安装的程序 · {{ platformLabel }}</h4>
       <Button size="sm" variant="outline" :disabled="disabled" @click="emit('discover')">
-        检测本机程序
+        检测服务电脑程序
       </Button>
     </div>
     <p v-if="searched && !candidates.length" role="status" class="meta">
       没有自动找到可用程序，你可以手动填写程序路径。
     </p>
-    <p v-else class="meta">点「检测本机程序」自动查找，或手动填写程序文件的完整路径。自行更新后请重新检测。</p>
+    <p v-else class="meta">
+      点「检测服务电脑程序」自动查找，或手动填写程序文件的完整路径。自行更新后请重新检测。
+    </p>
     <p v-if="host.runtime_available != null || dual" class="meta">
       {{
         host.runtime_available

@@ -32,7 +32,10 @@ def supports(program, profile=None) -> bool:
                 and program.node
                 and program.wheel_package is None
             )
-            or (program.wheel_package is not None and qualified_here(program))
+            or (
+                program.wheel_package is not None
+                and (program.accepted() if program.permits else qualified_here(program))
+            )
         )
         and (
             profile is None

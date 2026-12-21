@@ -27,7 +27,8 @@ const statuses = {
   error: '检测失败',
 };
 const messages: Record<string, string> = {
-  INSTALL_AUTH_UNAVAILABLE: '无法弹出系统管理员授权窗口，请在运行 Curio 的电脑上手动安装组件后再点检测。',
+  INSTALL_AUTH_UNAVAILABLE:
+    '无法弹出系统管理员授权窗口，请在运行 Curio 的电脑上手动安装组件后再点检测。',
   INSTALL_DENIED: '已取消系统授权，安装未完成。',
   INSTALL_CHECK_FAILED: '安装后检测未通过，请在运行电脑上检查组件状态。',
   INSTALL_UNSUPPORTED: '当前系统不支持自动安装。',
@@ -87,8 +88,8 @@ function line() {
 <template>
   <AccountActions :key="props.revision" :actions="actions">
     <template #intro>
-      <h3 class="text-sm font-semibold text-[var(--text-primary)]">本机沙箱组件与下载线路</h3>
-      这里用来查看和安装这台电脑的沙箱组件，确认沙箱能否正常工作。
+      <h3 class="text-sm font-semibold text-[var(--text-primary)]">服务电脑沙箱组件与下载线路</h3>
+      这里用来查看和安装服务电脑的沙箱组件，确认沙箱能否正常工作。
     </template>
     <div v-if="data && job" class="space-y-2 rounded-lg border p-3">
       <p>{{ data.component.name }} · {{ data.platform }} · {{ statuses[data.status] }}</p>

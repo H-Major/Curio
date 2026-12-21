@@ -1,0 +1,276 @@
+"""Project intake, independent retest and offline review. Not part of Curio Web."""
+
+import hashlib
+import hmac
+import secrets
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
+from typing import Literal
+from uuid import UUID, uuid4
+
+import httpx
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import Field, model_validator
+
+from account_programs import helpers
+from account_programs.execution import checked
+from account_programs.project_review import URL, ProjectReview, Receipt, exchange
+from account_programs.receipts import SUITE, evidence, proposal
+from contracts import Contract
+from harness_plugins.registry import BUILTINS
+from harness_versions import metadata as md
+from isolation.process import machine
+
+from . import registry
+from .hq_service import atomic, ensure, envelope
+
+
+class Part(Contract):
+    component: md.Component
+    version: md.Version | md.DshVersion
+
+
+class Submission(Contract):
+    schema_version: Literal[1] = Field(alias="schema")
+    harness_id: md.Harness
+    release: list[Part] = Field(min_length=1, max_length=2)
+    machine: Literal["linux", "wsl2"]
+    arch: Literal["x86_64"]
+    driver_abi: Literal[1]
+    sandbox_abi: Literal[1]
+
+    @model_validator(mode="after")
+    def components(self):
+        spec = BUILTINS.require(self.harness_id)
+        required = ["adapter", "cli"] if spec.program.paired else [spec.program.entry]
+        if [p.component for p in self.release] != required:
+            raise ValueError("unexpected components")
+        return self
+
+
+def connect(path):
+    db = sqlite3.connect(path, timeout=3)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    return db
+
+
+def intake(path: Path, receipt_key: Ed25519PrivateKey):
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    with closing(connect(path)) as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS submissions(
+            digest TEXT PRIMARY KEY,payload TEXT NOT NULL,state TEXT NOT NULL,
+            sequence INTEGER NOT NULL DEFAULT 1,updated INTEGER NOT NULL,
+            reason TEXT,execution_id TEXT,revision INTEGER);
+        CREATE TABLE IF NOT EXISTS tickets(
+            id TEXT PRIMARY KEY,token TEXT NOT NULL,digest TEXT NOT NULL REFERENCES submissions,
+            created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS ticket_time ON tickets(created);
+        """)
+
+    @app.api_route("/v1/requests/{application}", methods=["PUT", "GET"])
+    async def handle(application: UUID, request: Request):
+        token = request.headers.get("authorization", "")
+        if not token.startswith("Bearer ") or len(token) != 71:
+            raise HTTPException(401)
+        secret = hashlib.sha256(token.encode()).hexdigest()
+        key = str(application)
+        with closing(connect(path)) as db:
+            ticket = db.execute("SELECT * FROM tickets WHERE id=?", (key,)).fetchone()
+            if ticket and not hmac.compare_digest(ticket["token"], secret):
+                raise HTTPException(404)
+            if request.method == "PUT":
+                raw = bytearray()
+                async for block in request.stream():
+                    raw.extend(block)
+                    if len(raw) > 4096:
+                        raise HTTPException(413)
+                try:
+                    data = Submission.model_validate(md.strict_json(bytes(raw)))
+                except ValueError:
+                    raise HTTPException(422) from None
+                payload = data.model_dump(by_alias=True)
+                digest = md.digest(payload)
+                if ticket and digest != ticket["digest"]:
+                    raise HTTPException(409)
+                if not ticket:
+                    now = int(time.time())
+                    if (
+                        db.execute(
+                            "SELECT count(*) FROM tickets WHERE created>?", (now - 60,)
+                        ).fetchone()[0]
+                        >= 60
+                    ):
+                        raise HTTPException(429, headers={"Retry-After": "60"})
+                    try:
+                        async with httpx.AsyncClient(
+                            trust_env=False, timeout=10
+                        ) as client:
+                            versions, _ = await registry.discover(
+                                client, BUILTINS.require(data.harness_id), "linux-x64"
+                            )
+                    except (*helpers.FAILURES, httpx.HTTPError):
+                        raise HTTPException(503) from None
+                    if versions != {p.component: p.version for p in data.release}:
+                        raise HTTPException(422)
+                    with db:
+                        db.execute(
+                            "INSERT OR IGNORE INTO submissions(digest,payload,state,updated) VALUES(?,?,'submitted',?)",
+                            (digest, md.canonical(payload).decode(), now),
+                        )
+                        db.execute(
+                            "INSERT OR IGNORE INTO tickets VALUES(?,?,?,?)",
+                            (key, secret, digest, now),
+                        )
+                        row = db.execute(
+                            "SELECT * FROM tickets WHERE id=?", (key,)
+                        ).fetchone()
+                        if row["token"] != secret or row["digest"] != digest:
+                            raise HTTPException(409)
+            elif ticket:
+                digest = ticket["digest"]
+            else:
+                raise HTTPException(404)
+            row = db.execute(
+                "SELECT * FROM submissions WHERE digest=?", (digest,)
+            ).fetchone()
+            result = Receipt(
+                application_id=key,
+                payload_digest=digest,
+                state=row["state"],
+                sequence=row["sequence"],
+                reason=row["reason"],
+                execution_id=row["execution_id"],
+                execution_revision=row["revision"],
+                install_revision=None,
+                issued_at=row["updated"],
+            )
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(
+                envelope(receipt_key, result.model_dump()),
+                status_code=202 if request.method == "PUT" else 200,
+                headers={"Cache-Control": "no-store"},
+            )
+
+    return app
+
+
+def advance(db, digest, old, state, *, reason=None, key=None, revision=None):
+    with db:
+        ensure(
+            db.execute(
+                """UPDATE submissions SET state=?,reason=?,execution_id=coalesce(?,execution_id),
+            revision=coalesce(?,revision),updated=?,sequence=sequence+1 WHERE digest=? AND state=?""",
+                (state, reason, key, revision, int(time.time()), digest, old),
+            ).rowcount
+            == 1
+        )
+
+
+async def retest(path, digest, out):
+    """Run this only on a project-owned runner with an independent trust binding."""
+    trust = helpers.installed()
+    ensure(trust)
+    with closing(connect(path)) as db:
+        row = db.execute(
+            "SELECT * FROM submissions WHERE digest=?", (digest,)
+        ).fetchone()
+        payload = md.strict_json(row["payload"].encode())
+        ensure(md.digest(payload) == digest and payload["machine"] == machine())
+        ensure(row["state"] in ("submitted", "blocked"))
+        advance(db, digest, row["state"], "retesting")
+        task = str(uuid4())
+        nonce = secrets.token_hex(32)
+
+        async def progress(n):
+            print(n, flush=True)
+
+        try:
+            receipt = await helpers.call(
+                trust,
+                "runner",
+                "run",
+                task=task,
+                nonce=nonce,
+                deadline=int(time.time()) + 1800,
+                harness=payload["harness_id"],
+                expected=None,
+                confirmed=True,
+                skip=None,
+                suite=SUITE,
+                progress=progress,
+            )
+            result = evidence(receipt, trust.runner, machine(), time.time())
+            ensure(result.task == task and result.nonce == nonce)
+            ensure(ProjectReview.outbound(result.combo.model_dump()) == payload)
+            atomic(out, receipt)
+        except Exception:
+            advance(db, digest, "retesting", "blocked", reason="test_failed")
+            raise
+        advance(
+            db,
+            digest,
+            "retesting",
+            "reviewing",
+            key=md.digest(result.combo.model_dump()),
+        )
+
+
+def approve(receipt, runner_public, private, previous, *, reviewed_digest):
+    """Offline only. A maintainer must supply the reviewed evidence digest."""
+    ensure(md.digest(receipt["signed"]) == reviewed_digest)
+    now = int(time.time())
+    platform = receipt["signed"]["combo"]["machine"]
+    result = evidence(receipt, runner_public, platform, now)
+    public = private.public_key().public_bytes_raw().hex()
+    old = checked(previous, public, None, now) if previous else None
+    key = md.digest(result.combo.model_dump())
+    action = (
+        "renew"
+        if old
+        and any(g.execution_id == key and g.valid_until > now for g in old.grants)
+        else "grant"
+    )
+    snap = proposal(
+        old,
+        None,
+        public,
+        action,
+        [{"execution_id": key, "receipt": receipt}],
+        runner_public,
+        platform,
+        now,
+    )
+    return envelope(private, snap.model_dump())
+
+
+async def readback(path, digest, public, revision):
+    with closing(connect(path)) as db:
+        row = db.execute(
+            "SELECT * FROM submissions WHERE digest=?", (digest,)
+        ).fetchone()
+        if row["state"] == "reviewing":
+            advance(db, digest, "reviewing", "publishing", revision=revision)
+        else:
+            ensure(row["revision"] == revision)
+        now = time.time()
+        published = checked(await exchange("GET", URL), public, None, now)
+        ensure(
+            published.revision == revision
+            and any(
+                g.execution_id == row["execution_id"] and g.valid_until > now
+                for g in published.grants
+            )
+        )
+        ensure(
+            not any(
+                d.execution_id == row["execution_id"] and d.action == "disable"
+                for d in published.decisions
+            )
+        )
+        advance(db, digest, "publishing", "published")

@@ -1,6 +1,7 @@
-"""Only the local-admin response exposes host locations."""
+"""Only the Harness administrator response exposes host locations."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Self
 
@@ -32,6 +33,11 @@ class Program:
     adapter_digest: str | None = None
     # Derived from the verified managed receipt, never from a host selection.
     wheel_package: md.Package | None = None
+    # Assigned by the owning service only. Never serialized or compared as file identity.
+    permits: Callable | None = field(default=None, compare=False, repr=False)
+
+    def accepted(self):
+        return bool(self.permits and self.permits(self))
 
 
 class Pin(Contract):
@@ -79,7 +85,17 @@ class ComponentState(Contract):
     version: str | None
 
 
+class Qualification(Contract):
+    reason: str
+    execution_id: md.Digest | None
+    sources: list[str]
+    actions: list[str]
+    job_id: str | None
+    resume_required: bool
+
+
 class Versions(Snapshot):
+    qualification: Qualification
     components: list[ComponentState]
     install_reason: (
         Literal["no_approved_package", "runtime_required", "busy", "unavailable"] | None

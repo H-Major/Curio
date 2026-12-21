@@ -1,0 +1,625 @@
+<script setup lang="ts">
+import { computed, onScopeDispose, ref, watch, nextTick } from 'vue';
+import { ShieldCheck } from 'lucide-vue-next';
+import Button from '@/components/ui/Button.vue';
+import { useAuthStore } from '@/stores/auth';
+import { harnessLabel } from '@/lib/harnessLabel';
+import {
+  useAcceptance,
+  type Qualification,
+  type Job,
+  type Item,
+  type Report,
+  type Preview,
+  type Publication,
+  type Environment,
+} from '@/composables/useAcceptance';
+
+const props = defineProps<{ harnessId: string; qualification: Qualification; expanded: boolean }>();
+const emit = defineEmits<{ changed: [] }>();
+const auth = useAuthStore();
+const api = useAcceptance();
+const job = ref<Job>();
+const recentJobs = ref<Job[]>([]);
+const publications = ref<Publication[]>([]);
+const catalogs = ref<
+  {
+    scope: string;
+    revision: number;
+    entries: {
+      execution_id: string;
+      combo: { cli_version: string; machine: string };
+      valid_until?: number;
+    }[];
+  }[]
+>([]);
+const env = ref<Environment>();
+const reports = ref<Record<string, Report>>({});
+const selected = ref<string[]>([]);
+const preview = ref<Preview>();
+const dialog = ref<HTMLDialogElement>();
+const publication = ref<Publication>();
+const busy = ref(false);
+const batch = ref(false);
+const error = ref('');
+const projectAvailable = ref(false);
+const open = ref(false);
+const resume = ref(false);
+const messages: Record<string, string> = {
+  queued: '排队中',
+  discovering: '正在检测官方来源',
+  verifying: '正在核对官方文件',
+  testing: '隔离验收中',
+  cleaning: '正在清理临时环境',
+  needs_choice: '请选择程序',
+  passed: '验收通过',
+  unchanged: '已具备执行资格，无需重复验收',
+  cancelled: '已取消',
+  interrupted: '验收已中断',
+  failed: '验收未通过',
+  blocked: '暂不能验收',
+  cleanup: '需清理上次的临时环境',
+  sandbox_off: '请先在安全设置中开启沙箱',
+  sandbox: '请在安全设置中准备沙箱组件',
+  runner: '缺少独立验收运行器',
+  signer: '缺少实例签发服务',
+  environment_missing: '缺少验收环境',
+  unsupported: '此平台或程序布局暂不支持自动验收',
+  source_unavailable: '暂时无法获取官方文件',
+  file_mismatch: '官方文件与服务电脑上的程序不一致',
+  evidence_incomplete: '验收证据不完整，不能发布',
+  test_failed: '验收未通过',
+  cleanup_failed: '清理失败，请检查运行器',
+  session_lost: '操作授权已失效',
+  expired: '已过期，请重新验收',
+  revoked: '此组合已停用',
+  resume_required: '资格已恢复，等待管理员确认恢复使用',
+  pending: '待处理',
+  signing: '正在签发',
+  committed: '正在核对清单',
+  active: '本实例清单已生效',
+  conflict: '程序或策略已变化，请重新预览',
+  reconciling: '等待核对结果',
+  submitted: '项目已收件',
+  retesting: '项目正在复验',
+  reviewing: '待项目审核',
+  publishing: '正在公开发布',
+  published: '已公开发布',
+  returned: '项目已退回',
+  partial: '部分完成',
+  grant: '发布到本实例',
+  renew: '续期本实例资格',
+  reinstate: '解除本实例停用',
+  disable: '在本实例停用',
+  submit: '提交项目审核',
+  builtin: '内置',
+  instance: '本实例',
+  project: '项目',
+  qualified: '已具备执行资格',
+  unqualified: '尚无执行资格',
+};
+const text = (key: string) => messages[key] ?? key;
+const date = (n: number) => new Date(n * 1000).toLocaleString();
+const visible = computed(
+  () =>
+    batch.value ||
+    open.value ||
+    props.expanded ||
+    !!job.value ||
+    !!publication.value ||
+    !props.qualification.sources.length ||
+    props.qualification.resume_required,
+);
+const ready = computed(() => Object.values(reports.value).filter((r) => !r.reason));
+const chosen = computed(() => ready.value.filter((r) => selected.value.includes(r.id)));
+const instanceAction = computed(() => {
+  const actions = chosen.value.map((r) => r.actions.find((x) => x !== 'submit'));
+  return actions.length && actions.every((x) => x === actions[0]) ? actions[0] : undefined;
+});
+const running = computed(() => job.value?.state === 'running');
+const publishing = computed(
+  () =>
+    publication.value?.scope === 'instance' &&
+    ['pending', 'signing', 'committed'].includes(publication.value.state),
+);
+let timer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
+let sequence = 0;
+function schedule() {
+  clearTimeout(timer);
+  if (
+    !disposed &&
+    (running.value || publishing.value || env.value?.state === 'preparing') &&
+    !document.hidden
+  )
+    timer = setTimeout(follow, 1600);
+}
+async function follow() {
+  if (busy.value || document.hidden || disposed || auth.masked) {
+    schedule();
+    return;
+  }
+  const token = sequence;
+  try {
+    if (env.value?.state === 'preparing') {
+      const current = await api.get<Environment>('/environment');
+      if (sequence === token) env.value = current;
+    }
+    if (running.value) {
+      const latest = await api.get<Job>('/jobs/' + job.value!.id);
+      if (sequence === token) await showJob(latest);
+    }
+    if (publishing.value) {
+      const latest = await api.get<Publication>('/publications/' + publication.value!.id);
+      if (sequence === token) await showPublication(latest);
+    }
+  } catch {
+    /* Keep the last readable status during a dropped connection. */
+  } finally {
+    schedule();
+  }
+}
+document.addEventListener('visibilitychange', schedule);
+onScopeDispose(() => {
+  disposed = true;
+  sequence++;
+  clearTimeout(timer);
+  document.removeEventListener('visibilitychange', schedule);
+});
+async function act(fn: () => Promise<void>) {
+  if (busy.value || disposed) return;
+  busy.value = true;
+  sequence++;
+  error.value = '';
+  try {
+    await fn();
+  } catch (e) {
+    error.value =
+      e instanceof Error && e.message.startsWith('请先')
+        ? e.message
+        : '操作未完成。请核对程序、验收环境和最新清单后重试。';
+  } finally {
+    busy.value = false;
+    schedule();
+  }
+}
+async function showJob(value: Job) {
+  if (disposed) return;
+  job.value = value;
+  batch.value = value.items.length > 1;
+  if (value.state === 'running' && !value.items.some((i) => i.report_id)) return;
+  const results = await Promise.all(
+    value.items.flatMap((i) =>
+      i.report_id
+        ? [
+            reports.value[i.report_id] && value.state === 'running'
+              ? reports.value[i.report_id]
+              : api.get<Report>('/reports/' + i.report_id),
+          ]
+        : [],
+    ),
+  );
+  reports.value = Object.fromEntries(results.map((r) => [r.id, r]));
+  selected.value = !batch.value && results.length === 1 ? [results[0].id] : [];
+  if (
+    value.items.some((i) =>
+      ['environment_missing', 'cleanup_failed', 'unsupported'].includes(i.reason ?? ''),
+    )
+  )
+    env.value = await api.get<Environment>('/environment');
+  if (results.length && value.state !== 'running')
+    projectAvailable.value = (
+      await api.get<{ project_available: boolean }>('/catalogs')
+    ).project_available;
+}
+watch(
+  () => props.qualification.job_id,
+  (id) => {
+    if (id && id !== job.value?.id)
+      void act(async () => showJob(await api.get<Job>('/jobs/' + id)));
+  },
+  { immediate: true },
+);
+function start(force = false) {
+  void act(async () => {
+    open.value = true;
+    env.value = undefined;
+    reports.value = {};
+    selected.value = [];
+    publication.value = undefined;
+    await showJob(
+      await api.post<Job>('/jobs', {
+        targets: batch.value ? 'all' : [{ harness_id: props.harnessId }],
+        force,
+      }),
+    );
+  });
+}
+function choose(item: Item) {
+  const current = job.value!;
+  void act(async () =>
+    showJob(
+      await api.post<Job>(
+        '/jobs/' + current.id + '/choose',
+        { item_id: item.id, candidate_id: item.candidate_id },
+        202,
+        current.revision,
+      ),
+    ),
+  );
+}
+function cancel() {
+  const current = job.value!;
+  void act(async () =>
+    showJob(await api.post<Job>('/jobs/' + current.id + '/cancel', {}, 202, current.revision)),
+  );
+}
+async function showPublication(value: Publication) {
+  publication.value = value;
+  if (value.state === 'active') {
+    selected.value = [];
+    emit('changed');
+    if (catalogs.value.length) await history();
+    if (job.value) await showJob(job.value);
+  }
+}
+function prepare(action: 'prepare' | 'cleanup' | 'cancel' = 'prepare') {
+  void act(async () => {
+    env.value = await api.post<Environment>('/environment/actions', {
+      action,
+      operation_id: action === 'cancel' ? env.value?.operation_id : undefined,
+    });
+  });
+}
+function review(action: string, executionId = props.qualification.execution_id) {
+  void act(async () => {
+    resume.value = action === 'resume';
+    preview.value = undefined;
+    if (!resume.value) {
+      let items: object[] = [];
+      if (action === 'disable') items = [{ execution_id: executionId }];
+      else
+        for (const r of chosen.value) {
+          const report_id = r.id;
+          if (action === 'submit') items.push({ report_id });
+          else {
+            const match = await api.post<{ candidates: { candidate_id: string }[] }>(
+              '/reports/' + report_id + '/match',
+              {},
+              200,
+            );
+            if (match.candidates.length !== 1) throw Error('请先在服务电脑选择与报告一致的程序。');
+            items.push({ report_id, candidate_id: match.candidates[0].candidate_id });
+          }
+        }
+      preview.value = await api.post<Preview>(
+        '/previews',
+        { action, items, ...(action === 'disable' ? { reason: 'withdrawn' } : {}) },
+        201,
+      );
+    }
+    await nextTick();
+    if (!disposed) dialog.value?.showModal();
+  });
+}
+function confirm() {
+  dialog.value?.close();
+  void act(async () => {
+    if (resume.value) {
+      const policy = await auth.client.admin.policy();
+      await api.post(
+        '/resumptions',
+        { harness_id: props.harnessId, execution_id: props.qualification.execution_id },
+        200,
+        policy.revision,
+      );
+      emit('changed');
+      return;
+    }
+    const p = preview.value!;
+    selected.value = [];
+    await showPublication(
+      await api.post<Publication>(
+        '/publications',
+        { preview_id: p.id, preview_digest: p.digest },
+        202,
+        p.base_revision,
+      ),
+    );
+  });
+}
+async function history() {
+  const query = '?harness_id=' + props.harnessId + '&limit=10';
+  const [jobs, results, list, environment] = await Promise.all([
+    api.get<{ items: Job[] }>('/jobs' + query),
+    api.get<{ items: Publication[] }>('/publications' + query),
+    api.get<{ sources: typeof catalogs.value }>('/catalogs?harness_id=' + props.harnessId),
+    api.get<Environment>('/environment'),
+  ]);
+  recentJobs.value = jobs.items;
+  publications.value = results.items;
+  catalogs.value = list.sources;
+  env.value = environment;
+  open.value = true;
+}
+function readPublication(id: string) {
+  void act(async () => {
+    const current = await api.get<Publication>('/publications/' + id);
+    publication.value = current;
+    publications.value = publications.value.map((p) => (p.id === current.id ? current : p));
+  });
+}
+function readJob(id: string) {
+  void act(async () => {
+    reports.value = {};
+    selected.value = [];
+    await showJob(await api.get<Job>('/jobs/' + id));
+  });
+}
+</script>
+<template>
+  <section v-if="visible" class="space-y-2 rounded-xl border border-[var(--border-default)] p-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <ShieldCheck :size="16" /><strong class="font-medium">{{
+        batch ? '全部 Harness' : '服务电脑 · 沙箱验收'
+      }}</strong>
+      <span class="meta"
+        >{{ text(qualification.reason) }} {{ qualification.sources.map(text).join('、') }}</span
+      >
+    </div>
+    <p class="meta">
+      从官方来源下载程序，在服务电脑临时隔离运行，可能需要几分钟。不会使用个人账号或自动发布。
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <Button v-if="running" size="sm" :disabled="busy" @click="cancel">取消验收</Button>
+      <template v-else>
+        <Button size="sm" :disabled="busy || publishing" @click="start()">{{
+          batch ? '检测并验收全部' : '检测并验收新版'
+        }}</Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          :disabled="busy"
+          @click="
+            batch = !batch;
+            job = undefined;
+            reports = {};
+            selected = [];
+            open = true;
+          "
+          >{{ batch ? '返回当前程序' : '全部 Harness' }}</Button
+        >
+        <Button
+          v-if="qualification.resume_required"
+          size="sm"
+          :disabled="busy"
+          @click="review('resume')"
+          >恢复使用</Button
+        >
+        <Button
+          v-if="!batch && qualification.sources.length"
+          size="sm"
+          variant="ghost"
+          :disabled="busy"
+          @click="review('disable')"
+          >停用此组合</Button
+        >
+        <Button
+          v-if="job || qualification.sources.length"
+          size="sm"
+          variant="ghost"
+          :disabled="busy"
+          @click="start(true)"
+          >重新验收</Button
+        >
+        <Button size="sm" variant="ghost" :disabled="busy" @click="act(history)"
+          >环境与最近发布</Button
+        >
+      </template>
+    </div>
+    <div aria-live="polite" class="space-y-2">
+      <div v-for="item in job?.items" :key="item.id" class="space-y-1">
+        <p>
+          {{ harnessLabel(item.harness_id) }} · {{ text(item.reason || item.stage) }}
+          <span v-if="item.progress.downloaded">
+            · 已下载 {{ (item.progress.downloaded / 1048576).toFixed(1) }} MiB</span
+          >
+          <span v-if="item.progress.completed"
+            >{{ item.progress.completed }} / {{ item.progress.total }}</span
+          >
+        </p>
+        <Button
+          v-if="item.stage === 'needs_choice' && item.candidates.length"
+          size="sm"
+          :disabled="busy"
+          @click="choose(item)"
+          >验收预发布版 {{ item.candidates[0].cli_version }}</Button
+        >
+        <p v-else-if="item.stage === 'needs_choice'" class="meta">候选已过期，请取消后重新检测。</p>
+        <template v-if="item.report_id && reports[item.report_id]">
+          <label class="flex items-center gap-2"
+            ><input
+              v-if="batch"
+              v-model="selected"
+              type="checkbox"
+              :value="item.report_id"
+              :disabled="!!reports[item.report_id].reason"
+            />
+            {{ reports[item.report_id].combo.cli_version }} ·
+            {{ reports[item.report_id].combo.machine }} /
+            {{ reports[item.report_id].combo.arch }}</label
+          >
+          <details class="meta">
+            <summary class="cursor-pointer">
+              查看报告 ·
+              {{
+                reports[item.report_id].reason
+                  ? '已过期'
+                  : '有效至 ' + date(reports[item.report_id].expires_at)
+              }}
+            </summary>
+            <p>实包验收，使用模拟上游，未验证真实账号。</p>
+            <p
+              v-for="part in reports[item.report_id].combo.components"
+              :key="part.name"
+              class="break-all"
+            >
+              {{ part.name }} {{ part.version }} · {{ part.sha256 }}
+            </p>
+            <p v-for="check in reports[item.report_id].checks" :key="check.id">
+              {{ check.id }} · 通过 · {{ check.duration_ms }} ms
+            </p>
+          </details>
+        </template>
+      </div>
+      <div v-if="env" class="meta">
+        {{ env.machine || '暂不支持' }} · {{ env.arch }} ·
+        {{ env.state === 'ready' ? '环境已就绪' : env.missing.map(text).join('，') }}
+        <Button
+          v-if="env.state === 'preparing'"
+          size="sm"
+          variant="ghost"
+          @click="prepare('cancel')"
+          >取消环境准备</Button
+        >
+        <Button
+          v-if="env.state === 'cleanup_required'"
+          size="sm"
+          variant="ghost"
+          @click="prepare('cleanup')"
+          >清理临时环境</Button
+        >
+        <p v-if="env.missing.includes('runner') || env.missing.includes('signer')">
+          需要在服务电脑安装并授权独立验收服务。完成后可重新检测。
+          <span v-if="env.instance_id" class="block break-all"
+            >实例编号 · {{ env.instance_id }}</span
+          >
+        </p>
+        <Button
+          v-if="env.state === 'missing'"
+          size="sm"
+          variant="ghost"
+          :disabled="busy"
+          @click="prepare()"
+          >{{ env.instance_id ? '重新检测环境' : '准备验收环境' }}</Button
+        >
+      </div>
+      <div v-if="chosen.length" class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="instanceAction"
+          size="sm"
+          :disabled="busy || publishing"
+          @click="review(instanceAction)"
+          >{{ text(instanceAction) }}</Button
+        >
+        <span v-else class="meta">本实例发布需选择与服务电脑文件匹配且操作相同的报告。</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          :disabled="busy || !projectAvailable"
+          @click="review('submit')"
+          >提交项目审核</Button
+        >
+        <span v-if="!projectAvailable" class="meta">项目审核服务未接入</span>
+      </div>
+      <p v-if="publication">
+        {{ text(publication.action) }} · {{ text(publication.state) }}
+        {{ publication.revision ? ' · #' + publication.revision : '' }}
+      </p>
+      <p v-if="error" role="alert" class="text-[var(--status-danger)]">{{ error }}</p>
+    </div>
+    <details v-if="catalogs.length" class="space-y-2">
+      <summary class="cursor-pointer">可用清单与最近记录</summary>
+      <div v-for="source in catalogs" :key="source.scope">
+        <p class="font-medium">
+          {{ text(source.scope) }} {{ source.revision ? ' · #' + source.revision : '' }}
+        </p>
+        <p v-if="!source.entries.length" class="meta">此程序暂无条目</p>
+        <div v-for="entry in source.entries" :key="entry.execution_id" class="break-all">
+          {{ entry.combo.cli_version }} · {{ entry.combo.machine }}
+          {{ entry.valid_until ? ' · 到期 ' + date(entry.valid_until) : '' }}
+          <span class="meta">{{ entry.execution_id.slice(0, 12) }}</span>
+          <Button
+            v-if="entry.execution_id !== qualification.execution_id"
+            size="xs"
+            variant="ghost"
+            :disabled="busy || publishing"
+            @click="review('disable', entry.execution_id)"
+            >停用此组合</Button
+          >
+        </div>
+      </div>
+      <p v-if="recentJobs.length" class="meta">最近验收</p>
+      <Button
+        v-for="record in recentJobs"
+        :key="record.id"
+        size="xs"
+        variant="ghost"
+        :disabled="busy || running"
+        @click="readJob(record.id)"
+      >
+        {{ date(record.created_at) }} ·
+        {{ text(record.items.find((i) => i.harness_id === harnessId)?.stage || record.state) }}
+      </Button>
+      <p v-if="publications.length" class="meta">最近发布 · 点击查询进度</p>
+      <Button
+        v-for="record in publications"
+        :key="record.id"
+        size="xs"
+        variant="ghost"
+        :disabled="busy || publishing"
+        @click="readPublication(record.id)"
+      >
+        {{ text(record.action) }} · {{ text(record.state) }}
+        {{ record.revision ? '#' + record.revision : '' }}
+      </Button>
+    </details>
+    <dialog
+      ref="dialog"
+      class="m-auto max-h-[85dvh] w-[min(92vw,30rem)] space-y-3 overflow-auto rounded-xl bg-[var(--bg-primary)] p-5 text-[var(--text-primary)] shadow-xl backdrop:bg-black/35"
+    >
+      <h3 class="font-semibold">{{ resume ? '恢复已启用程序' : text(preview?.action || '') }}</h3>
+      <p v-if="resume">恢复当前程序的执行资格，个人连接及开关保持不变。</p>
+      <template v-else-if="preview">
+        <template v-if="preview.action === 'submit'">
+          <p class="break-all">将以下信息发送至 {{ preview.recipient }}</p>
+          <pre class="whitespace-pre-wrap break-all text-xs">{{
+            JSON.stringify(preview.outbound, null, 2)
+          }}</pre>
+        </template>
+        <template v-else>
+          <p>
+            {{
+              preview.action === 'disable'
+                ? '停用将中断相关任务。重新验收并解除停用后仍需确认恢复。'
+                : '批准仅适用于以下组合，不会自动安装、切换或启用。'
+            }}
+          </p>
+          <p>
+            使用中的程序数 · {{ preview.impact.busy_harnesses }}，执行及排队任务 ·
+            {{ preview.impact.tasks }}
+          </p>
+          <div v-for="c in preview.changes" :key="c.combo.harness_id">
+            <strong
+              >{{ harnessLabel(c.combo.harness_id) }} · {{ c.combo.machine }}
+              {{ c.combo.arch }}</strong
+            >
+            <p class="meta">
+              原资格 · {{ c.sources.map(text).join('、') || '无' }}
+              {{ c.valid_until ? ' · 有效至 ' + date(c.valid_until) : '' }}
+            </p>
+            <p v-for="part in c.combo.components" :key="part.name" class="break-all text-xs">
+              {{ part.name }} {{ part.version }} · {{ part.sha256 }}
+            </p>
+          </div>
+        </template>
+      </template>
+      <div class="flex justify-end gap-2">
+        <Button variant="ghost" autofocus @click="dialog?.close()">取消</Button
+        ><Button :disabled="busy" @click="confirm">{{
+          resume ? '确认恢复' : '确认' + text(preview?.action || '')
+        }}</Button>
+      </div>
+    </dialog>
+  </section>
+</template>

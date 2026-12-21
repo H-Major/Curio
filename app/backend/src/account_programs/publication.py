@@ -1,0 +1,385 @@
+"""Two-phase instance decisions. A prepared signature is never a runtime grant."""
+
+import asyncio
+import json
+from contextlib import suppress
+
+from db import Fault, execution_context, require, uid
+from harness_versions import metadata as md
+from identity.common import audit, policy
+
+from . import helpers, maintenance
+from .execution import LIFETIME, checked, combo
+from .project_review import ProjectReview
+from .receipts import proposal
+
+CONFLICT = "STATE_CONFLICT"
+
+
+class Publications(ProjectReview):
+    def catalogs(self, h=None):
+        from .ledger import machine
+
+        selected = []
+        for name, p in self.programs.current.items():
+            if not h or name == h:
+                key, sources, reason = self.decision(p)
+                selected.append(
+                    {
+                        "execution_id": key,
+                        "combo": combo(p, machine()),
+                        "sources": sources,
+                        "reason": reason,
+                    }
+                )
+        sources = [
+            {
+                "scope": "builtin",
+                "revision": 0,
+                "expires_at": None,
+                "entries": [e for e in selected if "builtin" in e["sources"]],
+            }
+        ]
+        for s in self.resolver.snapshots:
+            entries = [
+                g.model_dump() for g in s.grants if not h or h == g.combo.harness_id
+            ]
+            sources.append(
+                {
+                    "scope": s.scope,
+                    "revision": s.revision,
+                    "expires_at": s.expires_at,
+                    "entries": entries,
+                    "decisions": [d.model_dump() for d in s.decisions],
+                }
+            )
+        return {
+            "sources": sources,
+            "selected": selected,
+            "project_available": self.project_available(),
+        }
+
+    def make_preview(self, scope, body):
+        from .ledger import machine, owner
+
+        action = body.action
+        dest = "project" if action == "submit" else "instance"
+        require(
+            not self.resolver.suspended
+            and (self.trust if dest == "instance" else self.project_available()),
+            "SERVICE_UNAVAILABLE",
+            503,
+        )
+        changes = []
+        outbound = []
+        seen = set()
+        expires = self.now + 86400
+        for item in body.items:
+            if action == "disable":
+                key = item.execution_id
+                found = next(
+                    (
+                        (h, p)
+                        for h, p in self.programs.current.items()
+                        if self.decision(p)[0] == key
+                    ),
+                    None,
+                )
+                grant = next(
+                    (
+                        g
+                        for s in self.resolver.snapshots
+                        for g in s.grants
+                        if g.execution_id == key
+                    ),
+                    None,
+                )
+                if found:
+                    combination = combo(found[1], machine())
+                elif grant:
+                    combination = grant.combo.model_dump()
+                else:
+                    raise Fault(CONFLICT, 409)
+                if not combination:
+                    raise Fault(CONFLICT, 409)
+                h = combination["harness_id"]
+                require(self.action(key) != "reinstate", CONFLICT)
+                change = {"reason": body.reason}
+            else:
+                report = self.report(item.report_id)
+                require(not report["reason"], CONFLICT)
+                key = report["execution_id"]
+                combination = report["combo"]
+                h = combination["harness_id"]
+                expires = min(expires, report["expires_at"])
+                change = {
+                    "report_id": report["id"],
+                    "evidence_id": report["evidence_id"],
+                }
+                if dest == "instance":
+                    entry = self.handle(scope, h, item.candidate_id)
+                    require(entry[4] == key and self.action(key) == action, CONFLICT)
+                    expires = min(expires, entry[0])
+                    change.update(
+                        candidate_id=item.candidate_id,
+                        valid_until=int(self.now) + LIFETIME,
+                    )
+                else:
+                    outbound.append(self.outbound(combination))
+            require(h not in seen, "VALIDATION_ERROR", 422)
+            seen.add(h)
+            current, sources, _ = self.decision(self.programs.current.get(h))
+            changes.append(
+                dict(
+                    harness_id=h,
+                    execution_id=key,
+                    combo=combination,
+                    selected=current == key,
+                    sources=sources if current == key else [],
+                    **change,
+                )
+            )
+        id = uid()
+        affected = [c["harness_id"] for c in changes if c["selected"]]
+        payload = {
+            "id": id,
+            "action": action,
+            "scope": dest,
+            "base_revision": self.revision(dest),
+            "expires_at": expires,
+            "changes": changes,
+            "impact": {
+                "active": bool(affected),
+                "busy_harnesses": sum(bool(self.programs.busy(h)) for h in affected),
+                "tasks": sum(self.programs.claims(h) for h in affected),
+                "resume_required": action in ("disable", "reinstate"),
+            },
+            "outbound": outbound,
+            "recipient": self.recipient() if outbound else None,
+        }
+        self.db.execute(
+            "INSERT INTO hq_previews VALUES(?,?,?,?,?,?,?,?,?,NULL)",
+            (
+                id,
+                *owner(scope),
+                policy(self.db)["revision"],
+                json.dumps(payload),
+                md.digest(payload),
+                expires,
+            ),
+        )
+        return id
+
+    def reserve(self, scope, body, rev):
+        preview = self.preview(scope, body.preview_id)
+        require(
+            preview["digest"] == body.preview_digest
+            and preview["base_revision"] == rev,
+            "REVISION_CONFLICT",
+        )
+        dest = preview["scope"]
+        if dest == "instance":
+            require(
+                not self.resolver.suspended
+                and not self.db.execute(
+                    "SELECT 1 FROM hq_publications WHERE scope='instance' AND state IN ('pending','signing','committed','reconciling')"
+                ).fetchone(),
+                CONFLICT,
+            )
+        id = uid()
+        self.db.execute(
+            "UPDATE hq_previews SET consumed_at=? WHERE id=?",
+            (self.now, body.preview_id),
+        )
+        self.db.execute(
+            "INSERT INTO hq_publications VALUES(?,?,?,?,'pending',?,?,NULL,NULL,NULL,?,?)",
+            (
+                id,
+                body.preview_id,
+                dest,
+                preview["action"],
+                scope["curio.principal"].user_id,
+                rev,
+                self.now,
+                self.now,
+            ),
+        )
+        for c in preview["changes"]:
+            self.db.execute(
+                """INSERT INTO hq_publication_items(publication_id,harness_id,execution_id,evidence_id,state)
+                VALUES(?,?,?,?,'pending')""",
+                (id, c["harness_id"], c["execution_id"], c.get("evidence_id")),
+            )
+        asyncio.get_running_loop().call_soon(
+            self.launch,
+            maintenance.actor(scope),
+            id,
+            preview,
+            context=execution_context(),
+        )
+        return id
+
+    def launch(self, actor, id, preview):
+        if self.programs.closed:
+            return
+        task = asyncio.create_task(
+            self.publish(actor, id, preview)
+            if preview["scope"] == "instance"
+            else self.submit(actor, id, preview)
+        )
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
+
+    def mark(self, id, state, reason=None):
+        self.db.execute(
+            "UPDATE hq_publications SET state=?,reason=?,updated_at=? WHERE id=?",
+            (state, reason, self.now, id),
+        )
+        self.db.execute(
+            "UPDATE hq_publication_items SET state=?,reason=? WHERE publication_id=?",
+            (state, reason, id),
+        )
+
+    async def validate_changes(self, actor, preview):
+        changes = []
+        for c in preview["changes"]:
+            key = c["execution_id"]
+            if preview["action"] == "disable":
+                changes.append({"execution_id": key, "reason": c["reason"]})
+            else:
+                h = c["harness_id"]
+                await self.verify_handle(actor, h, c["candidate_id"], c["combo"])
+                require(self.handle(actor, h, c["candidate_id"])[4] == key, CONFLICT)
+                receipt = json.loads(
+                    self.one(
+                        "SELECT receipt FROM hq_reports WHERE id=? AND evidence_id=?",
+                        c["report_id"],
+                        c["evidence_id"],
+                    )[0]
+                )
+                require(md.digest(receipt["signed"]) == c["evidence_id"], CONFLICT)
+                changes.append({"execution_id": key, "receipt": receipt})
+        maintenance.check(self.auth, actor)
+        self.preview(actor, preview["id"], consumed=True)
+        return changes
+
+    async def publish(self, actor, id, preview):
+        from .ledger import machine
+
+        committed = False
+        try:
+            if not self.trust:
+                raise Fault("SERVICE_UNAVAILABLE", 503)
+            changes = await self.validate_changes(actor, preview)
+            previous = self.snapshot()
+            issued = int(self.now)
+            expected = proposal(
+                previous,
+                self.instance,
+                self.trust.signer,
+                preview["action"],
+                changes,
+                self.trust.runner,
+                machine(),
+                issued,
+            )
+            async with maintenance.commit(self.auth, actor):
+                self.mark(id, "signing")
+            envelope = await helpers.call(
+                self.trust,
+                "signer",
+                "prepare",
+                operation=id,
+                decision=preview["action"],
+                changes=changes,
+                issued=issued,
+                base=preview["base_revision"],
+            )
+            signed = checked(
+                envelope, self.trust.signer, self.instance, self.now, previous
+            )
+            require(signed == expected, CONFLICT)
+            await self.validate_changes(actor, preview)
+            async with maintenance.commit(self.auth, actor) as (db, now):
+                self.preview(actor, preview["id"], consumed=True)
+                digest = self.install_head(signed, envelope)
+                db.execute(
+                    "UPDATE hq_instance SET issuer=?,generation=?",
+                    (signed.issuer, signed.generation),
+                )
+                db.execute(
+                    "UPDATE hq_publications SET revision=?,digest=? WHERE id=?",
+                    (signed.revision, digest, id),
+                )
+                self.mark(id, "committed")
+                audit(db, actor, now, "hq." + preview["action"], target=id)
+            committed = True
+            if preview["action"] == "disable":
+                await self.activate(signed)
+            await helpers.call(
+                self.trust, "signer", "commit", operation=id, digest=digest
+            )
+            status = await helpers.call(self.trust, "signer", "status")
+            require(status["digest"] == digest, CONFLICT)
+            if preview["action"] != "disable":
+                await self.activate(signed)
+            async with self.auth.store.gate:
+                with self.auth.store.transaction():
+                    self.mark(id, "active")
+        except helpers.FAILURES as exc:
+            if not committed:
+                with suppress(*helpers.FAILURES):
+                    await helpers.call(self.trust, "signer", "abort", operation=id)
+            async with self.auth.store.gate:
+                with self.auth.store.transaction():
+                    self.mark(
+                        id,
+                        "reconciling"
+                        if committed
+                        else "conflict"
+                        if isinstance(exc, Fault)
+                        else "failed",
+                        "file_mismatch"
+                        if isinstance(exc, Fault)
+                        else "evidence_incomplete",
+                    )
+
+    async def reconcile(self):
+        status = await helpers.call(self.trust, "signer", "status")
+        head = self.snapshot()
+        digest = md.digest(head.model_dump()) if head else None
+        if pending := status.get("pending"):
+            row = self.db.execute(
+                "SELECT digest FROM hq_publications WHERE id=?", (pending,)
+            ).fetchone()
+            if row and row[0] and row[0] == digest:
+                await helpers.call(
+                    self.trust, "signer", "commit", operation=pending, digest=digest
+                )
+            else:
+                await helpers.call(self.trust, "signer", "abort", operation=pending)
+            status = await helpers.call(self.trust, "signer", "status")
+        require(status["digest"] == digest, CONFLICT)
+        async with self.auth.store.gate:
+            with self.auth.store.transaction():
+                for r in self.db.execute(
+                    "SELECT id,digest FROM hq_publications WHERE scope='instance' AND state IN ('pending','signing','committed','reconciling')"
+                ).fetchall():
+                    self.mark(r[0], "active" if digest and r[1] == digest else "failed")
+
+    def resume(self, body, rev, verified):
+        h = body.harness_id
+        require(policy(self.db)["revision"] == rev, "REVISION_CONFLICT")
+        require(
+            verified
+            and verified is self.programs.get(h)
+            and self.decision(verified)[0] == body.execution_id
+            and self.decision(verified)[2] == "resume_required"
+            and policy(self.db)["sandbox_mode"] == "auto"
+            and self.one("SELECT enabled FROM harness_policy WHERE harness_id=?", h)[0],
+            CONFLICT,
+        )
+        self.db.execute("DELETE FROM hq_holds WHERE harness_id=?", (h,))
+        require(self.auth.can_enable(h), CONFLICT)
+        self.db.execute("UPDATE system_policy SET revision=revision+1")
+        return h

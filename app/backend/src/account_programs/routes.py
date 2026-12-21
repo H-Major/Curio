@@ -80,6 +80,9 @@ def connection(api: APIRouter, programs, h):
 
 
 def register(api: APIRouter, programs) -> None:
+    from . import acceptance_routes
+
+    acceptance_routes.register(api, programs)
     for h in HARNESSES:
         connection(api, programs, h)
 

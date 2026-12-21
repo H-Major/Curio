@@ -34,7 +34,7 @@ class Security:
         row = policy(self.auth.db)
         component = self.service.component
         status = "checking" if self.checking else component.status
-        if not maintenance.local(scope):
+        if not maintenance.can_manage(scope):
             return SandboxSummary(mode=row["sandbox_mode"], status=status)
         return SandboxState(
             mode=row["sandbox_mode"],
@@ -96,7 +96,7 @@ class Security:
 
     async def _install(self, scope, source):
         def guard():
-            maintenance.check(self.auth, scope, host=True)
+            maintenance.check(self.auth, scope)
             require(
                 not self.programs.closed
                 and not any(self.programs.busy(h) for h in HARNESSES),

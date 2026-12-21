@@ -39,7 +39,10 @@ def describe(schema: dict):
             headers.update({"Origin": True, "X-CSRF-Token": True})
         if rule.library:
             headers["X-Library-Id"] = True
-        if path in ("/api/v1/settings", "/api/v1/capabilities"):
+        if path.startswith("/api/v1/admin/harness-qualifications/") or path in (
+            "/api/v1/settings",
+            "/api/v1/capabilities",
+        ):
             headers["X-Harness-Contract"] = True
         parameters = operation.setdefault("parameters", [])
         existing = {p["name"].lower(): p for p in parameters if p["in"] == "header"}
@@ -50,7 +53,12 @@ def describe(schema: dict):
         ):
             existing["if-match"].update(
                 required=True,
-                schema={"type": "string", "pattern": r'^"[1-9][0-9]{0,18}"$'},
+                schema={
+                    "type": "string",
+                    "pattern": r'^"(0|[1-9][0-9]{0,18})"$'
+                    if path.endswith("/harness-qualifications/publications")
+                    else r'^"[1-9][0-9]{0,18}"$',
+                },
             )
         for name, required in headers.items():
             if name.lower() in existing:

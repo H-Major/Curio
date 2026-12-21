@@ -103,7 +103,7 @@ def verify_reservations(root: Path):
 def validate(store: SystemStore):
     root, db = store.root, store.db
     schema = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    check(schema in ("s0002", "s0003"))
+    check(schema in ("s0002", "s0003", "s0004"))
     version = "0013" if schema == "s0002" else owned_library.VERSION
     check(db.execute("SELECT 1 FROM maintenance_jobs LIMIT 1").fetchone() is None)
     for name in (".curio-purge", ".curio-preparation"):

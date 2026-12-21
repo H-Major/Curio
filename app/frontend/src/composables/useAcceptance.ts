@@ -1,0 +1,105 @@
+import { useAuthStore } from '@/stores/auth';
+
+export interface Qualification {
+  reason: string;
+  sources: string[];
+  job_id: string | null;
+  execution_id: string | null;
+  resume_required: boolean;
+}
+export interface Item {
+  candidate_id: string | null;
+  candidates: Combo[];
+  id: string;
+  harness_id: string;
+  stage: string;
+  reason: string | null;
+  progress: { completed: number; total: number; downloaded?: number | null };
+  report_id: string | null;
+  actions: string[];
+}
+export interface Job {
+  created_at: number;
+  id: string;
+  revision: number;
+  state: string;
+  items: Item[];
+}
+export interface Combo {
+  harness_id: string;
+  machine: string;
+  arch: string;
+  cli_version: string;
+  components: { name: string; version: string | null; sha256: string }[];
+}
+export interface Report {
+  id: string;
+  combo: Combo;
+  actions: string[];
+  host_match: boolean;
+  reason: string | null;
+  expires_at: number;
+  checks: { id: string; duration_ms: number; state: string }[];
+}
+export interface Preview {
+  id: string;
+  digest: string;
+  base_revision: number;
+  action: string;
+  expires_at: number;
+  changes: { combo: Combo; valid_until?: number; sources: string[] }[];
+  impact: { active: boolean; busy_harnesses: number; tasks: number; resume_required: boolean };
+  outbound: object[];
+  recipient: string | null;
+}
+export interface Publication {
+  id: string;
+  scope: string;
+  action: string;
+  state: string;
+  revision: number | null;
+  items: { harness_id: string; state: string }[];
+}
+export interface Environment {
+  instance_id?: string;
+  operation_id?: string;
+  state: string;
+  machine: string | null;
+  arch: string;
+  missing: string[];
+}
+const root = '/admin/harness-qualifications';
+
+export function useAcceptance() {
+  const { client } = useAuthStore();
+  function get<T>(path: string) {
+    return client.managementRequest<T>('harness.manage', root + path);
+  }
+  async function post<T>(path: string, data: object, status = 202, revision?: number) {
+    const request_id = crypto.randomUUID();
+    try {
+      return await client.managementRequest<T>('harness.manage', root + path, {
+        method: 'POST',
+        status,
+        revision,
+        body: { ...data, request_id },
+      });
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'status' in error &&
+        Number(error.status) > 0 &&
+        Number(error.status) < 500
+      )
+        throw error;
+      const record = await get<{ kind: string; id: string }>('/requests/' + request_id).catch(
+        () => null,
+      );
+      if (record && ['jobs', 'previews', 'publications'].includes(record.kind))
+        return get<T>('/' + record.kind + '/' + record.id);
+      throw error;
+    }
+  }
+  return { get, post };
+}

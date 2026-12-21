@@ -25,23 +25,21 @@ def actor(scope):
     }
 
 
-def local(scope):
-    return "host.manage" in scope["curio.principal"].permissions
+def can_manage(scope):
+    return "harness.manage" in scope["curio.principal"].permissions
 
 
-def check(auth, scope, host=False):
+def check(auth, scope):
     who = scope["curio.principal"]
     require(auth.live(who) and auth.same_entry(scope), "SESSION_INVALID", 401)
-    require(
-        who.role == "admin" and (not host or local(scope)), "PERMISSION_DENIED", 403
-    )
+    require(who.role == "admin" and can_manage(scope), "PERMISSION_DENIED", 403)
 
 
 @asynccontextmanager
-async def commit(auth, scope, host=False):
+async def commit(auth, scope):
     async with auth.store.gate:
         with auth.store.transaction() as db:
-            check(auth, scope, host)
+            check(auth, scope)
             yield db, auth.clock()
 
 

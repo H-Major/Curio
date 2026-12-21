@@ -31,7 +31,7 @@ def supports(program, profile=None):
     return bool(
         machine() in {"wsl2", "linux"}
         and program.harness_id == "antigravity"
-        and program.version in {"1.5.30", "1.6.0"}
+        and (program.version in {"1.5.30", "1.6.0"} or program.accepted())
         and (
             profile is None
             or (

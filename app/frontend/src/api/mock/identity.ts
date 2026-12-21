@@ -56,6 +56,7 @@ export class MockIdentityServer {
   readonly setupCode = id();
   private readonly setupExpires: number;
   private users: UserRecord[] = [];
+  private acceptanceJobs = new Map<string, { id: string; items: { harness_id: string }[] }>();
   private connections = new MockConnections();
   private personal = new Map<string, PersonalPage[]>();
   private passwords = new Map<string, string>();
@@ -77,7 +78,10 @@ export class MockIdentityServer {
     })),
   };
 
-  constructor(private readonly now: () => number = Date.now, private readonly adminId = id()) {
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly adminId = id(),
+  ) {
     this.setupExpires = now() + 10 * minute;
   }
 
@@ -320,6 +324,31 @@ export class MockIdentityServer {
       const recent = owner.role === 'admin' || Date.parse(details.reauth_until) > time;
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });
+      if (owner.role === 'admin' && /^\/connection\/[^/]+\/versions(\/check)?$/.test(route)) {
+        const h = route.split('/')[2];
+        if (!mockHarnessIds.includes(h)) return absent();
+        const job = [...this.acceptanceJobs.values()]
+          .reverse()
+          .find((job) => job.items.some((i) => i.harness_id === h));
+        return ok({
+          current: {},
+          recommended: {},
+          previous: {},
+          components: [],
+          busy: false,
+          installation: { stage: 'idle', task_id: null },
+          install_reason: 'no_approved_package',
+          readiness: 'not_selected',
+          qualification: {
+            execution_id: null,
+            reason: 'unqualified',
+            sources: [],
+            actions: ['detect'],
+            job_id: job?.id ?? null,
+            resume_required: false,
+          },
+        });
+      }
       if (route.startsWith('/connection/')) {
         const harness = route.split('/')[2];
         const page = this.personal.get(owner.id)?.find((item) => item.harness_id === harness);
@@ -387,7 +416,63 @@ export class MockIdentityServer {
         return done();
       }
       if (owner.role !== 'admin') return denied();
-      if (!write && route === '/security/sandbox' && entry === 'local') {
+      if (/^\/admin\/harnesses\/[^/]+\/program(\/check)?$/.test(route))
+        return ok({
+          platform: 'mock',
+          path: '',
+          adapter_path: '',
+          candidates: [],
+          download_source: 'auto',
+          error: null,
+          runtime_available: null,
+        });
+      if (route.startsWith('/admin/harness-qualifications/')) {
+        const [, , , resource, target] = route.split('/');
+        if (resource === 'environment')
+          return ok(
+            { state: 'unsupported', machine: null, arch: 'mock', missing: [], actions: [] },
+            write ? 202 : 200,
+          );
+        if (resource === 'publications') return page(url, []);
+        if (resource === 'catalogs')
+          return ok({ sources: [], selected: [], project_available: false });
+        if (resource === 'jobs') {
+          if (!write)
+            return target
+              ? this.acceptanceJobs.has(target)
+                ? ok(this.acceptanceJobs.get(target))
+                : absent()
+              : page(url, [...this.acceptanceJobs.values()]);
+          const ids: string[] =
+            payload.targets === 'all'
+              ? mockHarnessIds
+              : Array.isArray(payload.targets)
+                ? payload.targets.map((t: { harness_id: string }) => t.harness_id)
+                : [];
+          if (!ids.length || !ids.every((h) => mockHarnessIds.includes(h)))
+            return denied('VALIDATION_ERROR', 422);
+          const job = {
+            id: id(),
+            revision: 1,
+            state: 'finished',
+            created_at: Date.now() / 1000,
+            items: ids.map((harness_id) => ({
+              id: id(),
+              harness_id,
+              stage: 'blocked',
+              reason: 'unsupported',
+              progress: { completed: 0, total: 6 },
+              report_id: null,
+              actions: [],
+              candidates: [],
+            })),
+          };
+          this.acceptanceJobs.set(job.id, job);
+          return ok(job, 202);
+        }
+        return absent();
+      }
+      if (!write && route === '/security/sandbox') {
         const state = await sandboxMock()({ action: 'status' });
         return ok({
           ...state,

@@ -2,7 +2,6 @@
 
 from contextlib import asynccontextmanager, nullcontext
 
-from account_programs import approved
 from db import Fault, require
 from harness_plugins.registry import BUILTINS
 from identity.common import policy
@@ -56,7 +55,7 @@ class Driver:
             and self.qualified
             and h == program.harness_id
             and program.fingerprint
-            and approved(program, process.machine())
+            and self.programs.acceptance.allows(program)
             and policy(self.authority.auth.db)["sandbox_mode"] == "auto"
             and adapter(h).supports(program, profile)
         )

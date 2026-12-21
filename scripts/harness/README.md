@@ -130,3 +130,7 @@ uv run --frozen --project app/backend python -m scripts.harness list --harness d
 ```
 
 在另一空测试环境使用[正式包复验命令](../../docs/技术验证/Harness版本管理验证.md#多用户版增量验证)验证安装、重启与卸载。单独批准公开发布后，为 `verify-release` 加 `--online` 核对固定公开地址，按第 3 节验证客户端。未内置首版的旧客户端需先更新应用。续期、撤下和停用用 `draft --harness dsh`，不删除首版或回退修订。
+
+## 设置页验收与执行清单
+
+[验收服务部署与接续](验收服务.md)说明实例审核、独立服务及项目收件、复验和签发。此流程不修改安装清单的既有信任根与签名格式。

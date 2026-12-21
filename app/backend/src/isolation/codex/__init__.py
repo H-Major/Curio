@@ -36,9 +36,14 @@ def supports(program, profile=None):
     return bool(
         program
         and program.harness_id == "codex"
-        and program.version in {"0.178.0", "0.179.0"}
+        and (
+            (
+                program.version in {"0.178.0", "0.179.0"}
+                and program.acp_version == "2.14.1"
+            )
+            or program.accepted()
+        )
         and program.acp
-        and program.acp_version == "2.14.1"
         and machine() in {"linux", "wsl2"}
         and (
             profile is None

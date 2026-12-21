@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,14 +19,26 @@ from identity.common import Revocation, audit, policy
 
 from . import dependency, inventory, maintenance
 from . import selection as selected
-from .maintenance import local
-from .models import HARNESSES, ComponentState, HostState, Program, Selection, Versions
-from .qualification import qualified_here, qualified_wheel
+from .acceptance import Acceptance
+from .execution import wheel_program
+from .maintenance import can_manage
+from .models import (
+    HARNESSES,
+    ComponentState,
+    HostState,
+    Program,
+    Qualification,
+    Selection,
+    Versions,
+)
+from .qualification import qualified_wheel
 from .security import Security
 
 
 class AccountCatalog(Catalog):
     """Hide wheel installations and upgrades without an execution qualification."""
+
+    acceptance: Acceptance | None = None
 
     def match(self, harness):
         from isolation.process import machine
@@ -33,14 +46,21 @@ class AccountCatalog(Catalog):
         return [
             r
             for r in super().match(harness)
-            if not r.program.wheel or qualified_wheel(harness, r.program, machine())
+            if not r.program.wheel
+            or (
+                self.acceptance.allows(wheel_program(harness, r.program))
+                if self.acceptance
+                else qualified_wheel(harness, r.program, machine())
+            )
         ]
 
 
 class Programs:
-    def __init__(self, auth, busy, probe=None):
+    def __init__(self, auth, busy, probe=None, *, claims=None):
         self.auth = auth
+        self.acceptance = Acceptance(self)
         self.busy = busy
+        self.claims = claims or (lambda h: int(busy(h)))
         self.probe = probe
         self.current: dict[str, Program] = {}
         self.selection = {h: Selection() for h in HARNESSES}
@@ -58,12 +78,13 @@ class Programs:
 
     def _prepare(self):
         private_dir(self.base)
-        catalogs: dict[str, Catalog] = {}
+        catalogs: dict[str, AccountCatalog] = {}
         for spec in BUILTINS.all():
             key = spec.release.catalog_id
             if key not in catalogs:
                 catalogs[key] = AccountCatalog(self.base, release=spec.release)
             self.catalog[spec.id] = catalogs[key]
+            catalogs[key].acceptance = self.acceptance
         for h, catalog in self.catalog.items():
             catalog.notify = self._revocations
             private_dir(self.base / h)
@@ -87,14 +108,19 @@ class Programs:
                         self.base / h, self.instance, self.catalog[h], h, state
                     )
                     if program:
-                        self.current[h] = program
+                        self.current[h] = replace(
+                            program, permits=self.acceptance.allows
+                        )
                 except inventory.IGNORED as exc:
                     self.errors[h] = (
                         exc.code if isinstance(exc, Fault) else "PROGRAM_CHANGED"
                     )
 
+        await self.acceptance.start()
+
     async def close(self):
         self.closed = True
+        await self.acceptance.close()
         await self.security.close()
         for h, task in self.tasks.items():
             if self.progress[h].cancellable:
@@ -178,7 +204,7 @@ class Programs:
         return selected.plans(h, self.catalog[h], self.base / h, self.selection[h])
 
     def host(self, scope, h):
-        require(local(scope), "PERMISSION_DENIED", 403)
+        require(can_manage(scope), "PERMISSION_DENIED", 403)
         require(h in HARNESSES, "NOT_FOUND", 404)
         state = self.selection[h]
 
@@ -209,7 +235,7 @@ class Programs:
                 inventory.discover, h, self.instance, self.catalog[h], plan.identity()
             )
             if BUILTINS.require(h).program.paired:
-                maintenance.check(self.auth, scope, host=True)
+                maintenance.check(self.auth, scope)
                 self.node_available[h] = await file_io(
                     dependency.prepare, self.base / h, self.instance
                 )
@@ -228,7 +254,7 @@ class Programs:
         audit(db, scope, now, event, target=h)
 
     async def source(self, scope, h, source):
-        require(local(scope), "PERMISSION_DENIED", 403)
+        require(can_manage(scope), "PERMISSION_DENIED", 403)
         with self.reserve(h):
             new = self.selection[h].model_copy(update={"source": source})
             async with self.auth.write(scope) as (db, now):
@@ -238,7 +264,7 @@ class Programs:
             return self.host(scope, h)
 
     async def select(self, scope, h, body):
-        require(local(scope), "PERMISSION_DENIED", 403)
+        require(can_manage(scope), "PERMISSION_DENIED", 403)
         with self.reserve(h):
             async with self.auth.write(scope) as (db, now):
                 audit(db, scope, now, "program.select.start", target=h)
@@ -325,24 +351,26 @@ class Programs:
         old = self.selection[h]
         root = self.base / h
         catalog = self.catalog[h]
-        host = event == "program.select"
         original = self.current.get(h)
-        reversible = qualified_here(original)
+        reversible = self.acceptance.allows(original)
         require_qualified = event == "program.rollback" or (
             event == "program.update" and reversible
         )
 
         async def probe(program):
-            maintenance.check(self.auth, scope, host)
+            maintenance.check(self.auth, scope)
             require(not self.closed and h in self.blocked, "VERSION_BUSY")
             if require_qualified:
-                require(qualified_here(program), "PROGRAM_UNQUALIFIED", 503)
+                require(self.acceptance.allows(program), "PROGRAM_UNQUALIFIED", 503)
+            require(
+                policy(self.auth.db)["sandbox_mode"] == "auto", "SANDBOX_REQUIRED", 503
+            )
             require(self.probe is not None, "PROGRAM_INCOMPATIBLE", 503)
             assert self.probe is not None
             return await self.probe(program)
 
         try:
-            maintenance.check(self.auth, scope, host)
+            maintenance.check(self.auth, scope)
             detaching = selected.detach(h, old, new, event)
             p = None
             if not detaching:
@@ -352,7 +380,12 @@ class Programs:
                 ):
                     new.history.previous = None
                 await file_io(
-                    selected.runtime, new, root, self.instance, catalog, local(scope)
+                    selected.runtime,
+                    new,
+                    root,
+                    self.instance,
+                    catalog,
+                    can_manage(scope),
                 )
                 if (
                     BUILTINS.require(h).program.paired
@@ -363,10 +396,10 @@ class Programs:
                     root, self.instance, catalog, h, new, probe=probe, install=True
                 )
                 if require_qualified:
-                    require(qualified_here(p), "PROGRAM_UNQUALIFIED", 503)
+                    require(self.acceptance.allows(p), "PROGRAM_UNQUALIFIED", 503)
             if progress:
                 progress.stage = "switching"
-            async with maintenance.commit(self.auth, scope, host=host) as (db, now):
+            async with maintenance.commit(self.auth, scope) as (db, now):
                 require(
                     not self.closed and h in self.blocked and not self.busy(h),
                     "VERSION_BUSY",
@@ -375,6 +408,12 @@ class Programs:
                     catalog.ensure(revision)
                 if not detaching:
                     selected.authorize(h, catalog, new)
+                if (
+                    not p
+                    or self.acceptance.decision(original)[0]
+                    != self.acceptance.decision(p)[0]
+                ):
+                    db.execute("DELETE FROM hq_holds WHERE harness_id=?", (h,))
                 self._write(db, scope, h, new, now, event)
         except BaseException as exc:
             if (
@@ -388,7 +427,7 @@ class Programs:
         self.selection[h] = new
         self.current.pop(h, None)
         if p:
-            self.current[h] = p
+            self.current[h] = replace(p, permits=self.acceptance.allows)
         self.errors.pop(h, None)
         self.candidates[h] = []
         if stack:
@@ -411,14 +450,14 @@ class Programs:
         p = self.get(h)
         if not p:
             return "not_selected"
-        if not qualified_here(p):
+        if not self.acceptance.allows(p):
             return "unqualified"
         return "ready" if self.auth.can_enable(h) else "unavailable"
 
     def components(self, scope, h, snapshot):
         spec = BUILTINS.require(h)
         state = self.selection[h]
-        visible = local(scope)
+        require(can_manage(scope), "PERMISSION_DENIED", 403)
         result = []
         for c in spec.components:
             if c.bundled:
@@ -448,7 +487,7 @@ class Programs:
                     id=c.id,
                     label=label,
                     source=source,
-                    version=version or None if visible or source != "host" else None,
+                    version=version or None,
                 )
             )
         return result
@@ -456,7 +495,7 @@ class Programs:
     def versions(self, scope, h, *, completing=False):
         plans = self.plans(h)
         snapshot = plans.snapshot(self.progress[h])
-        if not qualified_here(self.current.get(h)):
+        if not self.acceptance.allows(self.current.get(h)):
             for action in (snapshot.update, snapshot.rollback):
                 if action:
                     action.reversible = False
@@ -480,23 +519,7 @@ class Programs:
                 reversible=False,
             )
         install = plans.describe(choices[0]) if choices else None
-        runtime_required = (
-            BUILTINS.require(h).program.paired
-            and not local(scope)
-            and not self.node_available[h]
-            and not self.selection[h].pins
-        )
-        if runtime_required:
-            install = None
         components = self.components(scope, h, snapshot)
-        if not local(scope):
-            snapshot.download_source = "auto"
-            snapshot.mirror = False
-            snapshot.installation.source = None
-            snapshot.current = {k: v for k, v in snapshot.current.items() if v.managed}
-            if self.selection[h].pins:
-                snapshot.update = snapshot.rollback = install = uninstall = None
-                snapshot.update_error = "VERSION_EXTERNAL"
         busy = (
             (h in self.blocked and not completing)
             or h in self.discovering
@@ -508,19 +531,20 @@ class Programs:
             reason = "busy"
         elif snapshot.unavailable == "VERSION_UNSUPPORTED":
             reason = "no_approved_package"
-        elif snapshot.unavailable or (not local(scope) and self.selection[h].pins):
-            reason = "unavailable"
-        elif runtime_required:
-            reason = "runtime_required"
-        elif not install and not selected.bundled(h) <= plans.active.keys():
+        elif (
+            snapshot.unavailable
+            or not install
+            and not selected.bundled(h) <= plans.active.keys()
+        ):
             reason = "unavailable"
         return Versions(
             **snapshot.model_dump(),
             components=components,
             install_reason=reason,
             busy=busy,
-            runtime_required=runtime_required,
+            runtime_required=False,
             readiness=self.readiness(h),
+            qualification=Qualification.model_validate(self.acceptance.summary(h)),
             install=None if busy else install,
             uninstall=uninstall,
         )
@@ -528,18 +552,14 @@ class Programs:
     async def refresh(self, scope, h, trigger):
         async with self.auth.write(scope) as (db, now):
             audit(db, scope, now, "program.versions", target=h)
-        await self.catalog[h].check(trigger)
+        await asyncio.gather(
+            self.catalog[h].check(trigger), self.acceptance.refresh_project(trigger)
+        )
         return self.versions(scope, h)
 
     async def run(self, scope, h, operation, argument):
         require(not self.closed, "VERSION_BUSY")
-        require(local(scope) or not self.selection[h].pins, "PERMISSION_DENIED", 403)
-        if (
-            BUILTINS.require(h).program.paired
-            and not local(scope)
-            and operation != "uninstall"
-        ):
-            require(self.node_available[h], dependency.REQUIRED, 503)
+        require(can_manage(scope), "PERMISSION_DENIED", 403)
         if h in self.blocked:
             task = self.tasks.get(h)
             require(
@@ -603,7 +623,7 @@ class Programs:
         return self.versions(scope, h)
 
     async def cancel(self, scope, h, task_id):
-        require(local(scope) or not self.selection[h].pins, "PERMISSION_DENIED", 403)
+        require(can_manage(scope), "PERMISSION_DENIED", 403)
         progress = self.progress[h]
         async with self.auth.write(scope) as (db, now):
             require(

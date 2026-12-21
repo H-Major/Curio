@@ -6,6 +6,7 @@ import json
 import re
 import tempfile
 import zipfile
+from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
 
@@ -339,6 +340,10 @@ async def sources(
     )
 
 
+# The native acceptance controller observes transfers only within its own task.
+transfers: ContextVar[list[Installation] | None] = ContextVar("transfers", default=None)
+
+
 async def retrieve(client, folder: Path, item: files.Artifact, *, mirror=False):
     """Use only one origin per check. A mirror must independently pass the official digest."""
     route = "domestic" if mirror else "official"
@@ -347,6 +352,9 @@ async def retrieve(client, folder: Path, item: files.Artifact, *, mirror=False):
         with target.open("rb") as stream:
             if await asyncio.to_thread(item.valid, stream):
                 return target
+    progress = Installation()
+    if (active := transfers.get()) is not None:
+        active.append(progress)
     with target.open("w+b") as stream:
         async with asyncio.timeout(1200):
             for attempt in range(3):
@@ -356,7 +364,7 @@ async def retrieve(client, folder: Path, item: files.Artifact, *, mirror=False):
                         item,
                         stream,
                         route,
-                        Installation(),
+                        progress,
                         0,
                         detect_slow=False,
                         segmented=attempt == 0,

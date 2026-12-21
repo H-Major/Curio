@@ -15,7 +15,7 @@ def supports(program, profile=None):
     if (
         not program
         or program.harness_id != "opencode"
-        or program.version not in {"2.6.3", "2.5.1"}
+        or (program.version not in {"2.6.3", "2.5.1"} and not program.accepted())
     ):
         return False
     if profile is None:

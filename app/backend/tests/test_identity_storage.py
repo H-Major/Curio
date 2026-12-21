@@ -33,7 +33,7 @@ def test_initial_policy_and_lock_across_restart(store):
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert (
-        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0003"
+        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0004"
     )
     assert "projects" not in {
         row[0] for row in db.execute("SELECT name FROM sqlite_schema")
@@ -446,9 +446,15 @@ def install_prior_site(root, *, claimed=True, version="s0001"):
     return path
 
 
-@pytest.mark.parametrize("version", ["s0001", "s0002"])
-@pytest.mark.parametrize("claimed", [True, False])
-@pytest.mark.parametrize("boundary", ["normal", "before_seal", "sealed", "committed"])
+@pytest.mark.parametrize(
+    ("boundary", "claimed", "version"),
+    [
+        (boundary, claimed, version)
+        for boundary in ("normal", "before_seal", "sealed", "committed")
+        for claimed in (True, False)
+        for version in ("s0001", "s0002")
+    ] + [("sealed", True, "s0003")],
+)
 def test_upgrade_site_programs_keeps_identity_across_interruptions(
     tmp_path, claimed, boundary, monkeypatch, version
 ):
@@ -474,7 +480,7 @@ def test_upgrade_site_programs_keeps_identity_across_interruptions(
         db = store.db
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "s0003"
+            == "s0004"
         )
         assert not db.execute(
             "SELECT 1 FROM harness_policy WHERE program_state IS NOT NULL"

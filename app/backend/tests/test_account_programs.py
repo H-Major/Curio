@@ -285,23 +285,18 @@ def test_host_copy_private_immutable_discovery_and_maintenance(
     send("PATCH", OC + "/program", {"path": ""}, status=409)
     monkeypatch.setattr(service, "busy", lambda h: False)
     c, view = remote(app, send)
-    assert call(c, view, "GET", HOST).status_code == 403
-    assert call(c, view, "POST", HOST + "/check").status_code == 403
-    assert (
-        call(c, view, "PATCH", OC + "/program", {"path": str(exe)}).status_code == 403
-    )
+    assert call(c, view, "GET", HOST).json()["path"] == str(exe)
+    assert call(c, view, "POST", HOST + "/check").status_code == 200
     assert (
         call(
             c, view, "PATCH", OC + "/download-source", {"download_source": "official"}
         ).status_code
-        == 403
+        == 200
     )
-    assert call(c, view, "POST", OC + "/install").status_code == 403
-    state = call(c, view, "GET", OC + "/versions")
-    assert state.status_code == 200 and not state.json()["current"]
-    assert str(exe) not in state.text and program.version not in state.text
-    assert set(call(c, view, "GET", SEC).json()) == {"status", "mode"}
-    assert call(c, view, "POST", SEC + "/install").status_code == 403
+    assert call(c, view, "GET", OC + "/versions").json()["current"]
+    assert "component" in call(c, view, "GET", SEC).json()
+    assert call(c, view, "GET", "/admin/network").status_code == 403
+    assert call(c, view, "POST", OC + "/local/preview").status_code == 403
     c.close()
     exe.chmod(0o700)
     exe.write_bytes(b"changed")
@@ -636,7 +631,7 @@ def test_outstanding_install_reserves_all_users_until_session_expiry(site, monke
     assert service.get("opencode")
 
 
-def test_remote_managed_install_cannot_change_host(site):
+def test_remote_managed_install_rejects_extra_path(site):
     send, service, samples, app = site
     samples.cache(service.base / "opencode", samples.initial[1])
     c, view = remote(app, send)
@@ -648,7 +643,8 @@ def test_remote_managed_install_cannot_change_host(site):
         assert snapshot.status_code == 200
         assert (
             "programs/" not in snapshot.text
-            and snapshot.json()["installation"]["source"] is None
+            and snapshot.json()["installation"]
+            == send("GET", OC + "/versions")["installation"]
         )
         action = snapshot.json()["uninstall"]["action_id"]
         assert (
@@ -812,9 +808,7 @@ def test_unqualified_managed_upgrade_preserves_approved_program(site, monkeypatc
     assert service.get("opencode") == old and old.executable.is_file()
 
 
-def test_remote_codex_uses_only_runtime_approved_by_local_admin(
-    site, tmp_path, monkeypatch
-):
+def test_remote_codex_prepares_reviewed_runtime(site, tmp_path, monkeypatch):
     from account_programs import dependency
 
     send, service, samples, app = site
@@ -831,21 +825,11 @@ def test_remote_codex_uses_only_runtime_approved_by_local_admin(
         original.model_copy(update={"digest": checksum, "directory": checksum[:32]}),
     )
     monkeypatch.setattr(inventory, "discover", lambda *_: [])
-    monkeypatch.setattr(
-        inventory, "node", lambda *_: pytest.fail("remote must not search PATH")
-    )
+    monkeypatch.setattr(inventory, "node", lambda *_: exe)
     c, view = remote(app, send)
     try:
-        first = call(c, view, "GET", path + "/versions").json()
-        assert first["runtime_required"] and first["install"] is None
-        assert (
-            call(c, view, "POST", path + "/install", {"target": "cli"}).status_code
-            == 503
-        )
-        with monkeypatch.context() as local:
-            local.setattr(inventory, "node", lambda *_: exe)
-            result = send("POST", "/admin/harnesses/codex/program/check")
-            assert result["runtime_available"]
+        result = call(c, view, "POST", "/admin/harnesses/codex/program/check")
+        assert result.json()["runtime_available"]
         exe.unlink()
         assert (
             call(c, view, "POST", path + "/install", {"target": "cli"}).status_code
@@ -861,7 +845,9 @@ def test_remote_codex_uses_only_runtime_approved_by_local_admin(
         with p.node.open("ab") as stream:
             stream.write(b"modified")
         assert asyncio.run(service.verify("codex")) is None
-        assert call(c, view, "GET", path + "/versions").json()["runtime_required"]
+        assert not call(c, view, "GET", "/admin/harnesses/codex/program").json()[
+            "runtime_available"
+        ]
     finally:
         c.close()
 
@@ -1197,3 +1183,121 @@ def test_runtime_and_application_revalidate_both_pins(monkeypatch, tmp_path, fai
                 tmp_path / "node",
             )
         assert sorted(seen) == ["dsh", "node"]
+
+
+def test_instance_qualification_requires_confirmation_and_honors_disable(
+    site, tmp_path, monkeypatch
+):
+    """Synthetic runner only. Use real receipts, durable signer, gateway and policy."""
+    from uuid import uuid4
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from scripts.harness.hq_service import Signer, atomic, envelope
+
+    from account_programs import helpers
+    from account_programs.receipts import CASES, SUITE, expected
+    from isolation import process
+
+    send, programs, samples, _ = site
+    service = programs.acceptance
+    release = samples.initial[1]
+    if release.platform != "linux-x64":
+        pytest.skip("Linux execution ABI")
+    monkeypatch.setattr(process, "machine", lambda: "linux")
+    monkeypatch.setattr("scripts.harness.hq_service.machine", process.machine)
+    monkeypatch.setattr(process, "installed", lambda: True)
+    samples.cache(programs.base / "opencode", release)
+    send("POST", OC + "/install")
+    assert finish(send)["readiness"] == "unqualified"
+    keys = [Ed25519PrivateKey.generate() for _ in range(2)]
+    runner, signer = [key.public_key().public_bytes_raw().hex() for key in keys]
+    trust = helpers.Trust(
+        instance=service.instance,
+        service_uid=1,
+        runner_uid=2,
+        signer_uid=3,
+        runner=runner,
+        signer=signer,
+    )
+    service.trust = trust
+    atomic(tmp_path / "state.json", {"head": None, "pending": None})
+    authority = Signer(trust, keys[1], tmp_path)
+
+    async def local(trust, role, action, *, progress=None, **fields):
+        if role == "signer":
+            return await authority.dispatch(dict(action=action, **fields), None)
+        if action == "status":
+            return {"machine": "linux", "suite": SUITE, "ready": True}
+        assert action == "run"
+        return envelope(
+            keys[0],
+            {
+                "task": fields["task"],
+                "nonce": fields["nonce"],
+                "suite": SUITE,
+                "combo": expected(release, "linux"),
+                "release": release.model_dump(),
+                "cleaned": True,
+                "created_at": int(service.now),
+                "checks": [
+                    {"id": case, "state": "passed", "duration_ms": 1} for case in CASES
+                ],
+            },
+        )
+
+    monkeypatch.setattr(helpers, "call", local)
+    root = "/admin/harness-qualifications"
+
+    def post(path, status=202, version=None, **body):
+        return send(
+            "POST",
+            root + path,
+            {"request_id": str(uuid4())} | body,
+            v2=True,
+            status=status,
+            version=version,
+        )
+
+    def final(path, entry):
+        for _ in range(50):
+            result = send("GET", root + path + "/" + entry["id"], v2=True)
+            if result["state"] not in ("running", "pending", "signing", "committed"):
+                return result
+            time.sleep(0.01)
+        pytest.fail("No terminal status")
+
+    request = {"targets": [{"harness_id": "opencode"}], "request_id": str(uuid4())}
+    job = final("/jobs", post("/jobs", **request))
+    assert job["items"][0]["stage"] == "passed", (
+        job["items"][0]["reason"],
+        send("GET", root + "/environment", v2=True),
+    )
+    assert post("/jobs", **request)["id"] == job["id"]
+    assert programs.readiness("opencode") == "unqualified"
+    report = job["items"][0]["report_id"]
+    match = post("/reports/" + report + "/match", 200)
+
+    def approve(revision, **body):
+        preview = post("/previews", 201, **body)
+        publication = post(
+            "/publications",
+            version=revision,
+            preview_id=preview["id"],
+            preview_digest=preview["digest"],
+        )
+        assert final("/publications", publication)["state"] == "active"
+
+    approve(
+        0,
+        action="grant",
+        items=[
+            {
+                "report_id": report,
+                "candidate_id": match["candidates"][0]["candidate_id"],
+            }
+        ],
+    )
+    assert programs.readiness("opencode") == "ready"
+    key = job["items"][0]["execution_id"]
+    approve(1, action="disable", reason="security", items=[{"execution_id": key}])
+    assert not programs.acceptance.allows(programs.current["opencode"])

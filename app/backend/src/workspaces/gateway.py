@@ -192,7 +192,12 @@ class Gateway:
         self.registry = registry
         self.capacity = Capacity(auth)
         self.tasks = TaskAuthority(auth)
-        self.programs = Programs(auth, self.program_busy, probe_program)
+        self.programs = Programs(
+            auth,
+            self.program_busy,
+            probe_program,
+            claims=lambda h: self.tasks.pool(h).claims.total(),
+        )
         self.driver = Driver(self.tasks, self.programs)
         self.connections = Connections(
             auth, self.programs, self.driver, self.tasks.connection_busy

@@ -149,6 +149,10 @@ declare(
     WORKSPACE,
     Permission(Audience.HOST),
     "PUT /settings/public-domains",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.ADMIN),
     "PATCH /security/sandbox",
     "POST /security/sandbox/check",
     "POST /security/sandbox/install",
@@ -162,7 +166,7 @@ def plugin_permissions(registry):
         harness = spec.id
         prefix = "/connection/" + harness
         if spec.program.paired:
-            declare(routes, Permission(Audience.HOST), f"POST {prefix}/select")
+            declare(routes, Permission(Audience.ADMIN), f"POST {prefix}/select")
         if spec.routes == "device":
             declare(
                 routes, Permission(Audience.OWNER), f"POST {prefix}/login/{{action}}"
@@ -211,7 +215,7 @@ def plugin_permissions(registry):
         )
         declare(
             routes,
-            Permission(Audience.HOST),
+            Permission(Audience.ADMIN),
             f"PATCH {prefix}/program",
             f"PATCH {prefix}/download-source",
         )
@@ -240,10 +244,10 @@ WORKSPACE.update(plugin_permissions(BUILTINS))
 for _key, _permission in WORKSPACE.copy().items():
     if _permission.audience in (Audience.HOST, Audience.ADMIN):
         SYSTEM[_key] = WORKSPACE.pop(_key)
-declare(SYSTEM, Permission(Audience.HOST), "GET /admin/harnesses/{harness_id}/program")
+declare(SYSTEM, Permission(Audience.ADMIN), "GET /admin/harnesses/{harness_id}/program")
 declare(
     SYSTEM,
-    Permission(Audience.HOST),
+    Permission(Audience.ADMIN),
     "POST /admin/harnesses/{harness_id}/program/check",
 )
 declare(
@@ -321,4 +325,26 @@ declare(
     "PATCH /admin/network",
     "POST /admin/endpoints",
     "DELETE /admin/endpoints/{id}",
+)
+
+declare(
+    SYSTEM,
+    Permission(Audience.ADMIN),
+    "GET /admin/harness-qualifications/environment",
+    "POST /admin/harness-qualifications/environment/actions",
+    "POST /admin/harness-qualifications/jobs",
+    "GET /admin/harness-qualifications/jobs",
+    "GET /admin/harness-qualifications/jobs/{id}",
+    "POST /admin/harness-qualifications/jobs/{id}/cancel",
+    "POST /admin/harness-qualifications/jobs/{id}/choose",
+    "GET /admin/harness-qualifications/reports/{id}",
+    "POST /admin/harness-qualifications/reports/{id}/match",
+    "GET /admin/harness-qualifications/catalogs",
+    "POST /admin/harness-qualifications/previews",
+    "GET /admin/harness-qualifications/previews/{id}",
+    "POST /admin/harness-qualifications/publications",
+    "GET /admin/harness-qualifications/publications",
+    "GET /admin/harness-qualifications/publications/{id}",
+    "POST /admin/harness-qualifications/resumptions",
+    "GET /admin/harness-qualifications/requests/{request_id}",
 )

@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { ChevronDown, Download, FolderOpen, Package, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import AcceptancePanel from './AcceptancePanel.vue';
 import HostProgramPicker from './HostProgramPicker.vue';
 import ProgramProgress from '@/components/modals/ProgramProgress.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -30,20 +31,13 @@ const allowed = computed(
     auth.view.permissions.includes('harness.manage') &&
     supported(id),
 );
-const local = computed(
-  () =>
-    allowed.value &&
-    auth.view?.state === 'authenticated' &&
-    auth.view.entry === 'local' &&
-    auth.view.permissions.includes('host.manage'),
-);
 const api = allowed.value ? programClient(id) : undefined;
 const versions = ref<ProgramStatus>();
 const host = ref<HostProgram>();
 const paths = ref({ path: '', adapter_path: '' });
 const installMessages = {
   no_approved_package: '当前系统暂无现成的安装包。',
-  runtime_required: '远程安装前，请先在运行 Curio 的电脑上点一次「检测本机程序」以准备 Node 运行环境。',
+  runtime_required: '请点击「检测服务电脑程序」以准备 Node 运行环境。',
   busy: '程序正在使用中，请等当前对话结束后再试。',
   unavailable: '当前系统暂不支持自动安装这个程序。',
 };
@@ -80,10 +74,7 @@ const actions = useAccountActions(async () => {
   if (!api || !allowed.value) return;
   const ticket = ++epoch;
   const wasRunning = maintaining.value;
-  const [current, machine] = await Promise.all([
-    api.versions(),
-    local.value ? api.host() : undefined,
-  ]);
+  const [current, machine] = await Promise.all([api.versions(), api.host()]);
   versions.value = current;
   if (
     host.value?.path !== machine?.path ||
@@ -120,7 +111,6 @@ const disabled = computed(() => actions.busy || maintaining.value || !!versions.
 const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
 const managing = ref(false);
 const existing = ref(false);
-// Remote snapshots omit host versions and omit host entries from current.
 // A prepared runtime by itself doesn't mean a Harness is installed.
 const components = computed(() => {
   const state = versions.value;
@@ -153,7 +143,7 @@ const revoked = computed(() =>
   Object.values(versions.value?.current ?? {}).some((v) => v?.revoked),
 );
 const details = computed(() => !installed.value || managing.value);
-const canUseExisting = computed(() => local.value && !!host.value && fields.value.length > 0);
+const canUseExisting = computed(() => !!host.value && fields.value.length > 0);
 watch(installed, (complete) => {
   managing.value = complete && uncertain.value;
   existing.value = false;
@@ -162,7 +152,7 @@ const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在安装或更新，页面会自动刷新进度，不用重复点击。',
   not_selected: '请先安装或选择程序，然后再打开「全局启用」。',
   sandbox_off: '请先去「设置 → 安全」开启沙箱，才能启用程序。',
-  unqualified: '当前系统上的这个程序版本暂未通过安全沙箱测试，目前只能检测和管理，还不能启用。',
+  unqualified: '此程序组合尚不可启用，请查看下方沙箱验收状态。',
   unavailable: '当前系统缺少可用的沙箱环境，请在运行 Curio 的电脑上检查「安全」设置。',
   ready: '',
 };
@@ -231,9 +221,7 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
     effect =
       '会删除由 Curio 安装的程序和可回退的旧版本，所有用户将无法继续使用此 Harness。每个人的连接、历史对话和自行安装的程序都会保留。';
   } else if (action === 'install') {
-    const fallback = versions.value?.fallback_count
-      ? '如主版本不可用，会自动改用备选版本。'
-      : '';
+    const fallback = versions.value?.fallback_count ? '如主版本不可用，会自动改用备选版本。' : '';
     effect =
       '将在运行 Curio 的电脑上安装程序，供所有用户使用。' +
       download +
@@ -245,15 +233,17 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
   ask(programActions[action], target, effect, () => api!.apply(action, body), action !== 'install');
 }
 function source(value: DownloadSource) {
-  ask('切换下载线路', sources[value], '只改变之后下载此程序时优先使用的线路。', () => api!.source(value));
+  ask('切换下载线路', sources[value], '只改变之后下载此程序时优先使用的线路。', () =>
+    api!.source(value),
+  );
 }
 function discover() {
   ask(
-    '检测本机程序',
-    '仅本机管理员可用',
+    '检测服务电脑程序',
+    '运行 Curio 的服务电脑',
     host.value?.runtime_available != null || api?.dual
-      ? '扫描这台电脑上已安装的程序，并顺便准备好 Node 运行环境（不会自动切换或登录）。'
-      : '扫描这台电脑上已安装的程序（不会自动切换或登录）。',
+      ? '扫描服务电脑上已安装的程序，并顺便准备好 Node 运行环境（不会自动切换或登录）。'
+      : '扫描服务电脑上已安装的程序（不会自动切换或登录）。',
     async () => {
       await api!.discover();
       searched.value = true;
@@ -261,7 +251,7 @@ function discover() {
   );
 }
 const confirmExisting =
-  '请确认这个程序来源可信。Curio 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测本机程序」即可。';
+  '请确认这个程序来源可信。Curio 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测服务电脑程序」即可。';
 function choose(item: HostProgram['candidates'][number]) {
   ask(existingProgramLabel, item.path, confirmExisting, () => api!.choose(item.candidate_id), true);
 }
@@ -322,6 +312,16 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       <p v-if="notices[versions.readiness] && !installing" class="meta" role="status">
         {{ notices[versions.readiness] }}
       </p>
+      <AcceptancePanel
+        v-if="versions.qualification"
+        :harness-id="id"
+        :qualification="versions.qualification"
+        :expanded="details"
+        @changed="
+          actions.reload();
+          emit('changed');
+        "
+      />
       <p v-if="uncertain" role="status" class="meta">
         {{
           maintaining
@@ -329,8 +329,8 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             : '暂不确定操作是否生效，请查看下方的最新程序状态。'
         }}
       </p>
-      <p v-if="local && host?.error" role="alert" class="text-[var(--status-warning)]">
-        本机程序已变动或不兼容，请重新检测并确认。
+      <p v-if="host?.error" role="alert" class="text-[var(--status-warning)]">
+        服务电脑程序已变动或不兼容，请重新检测并确认。
       </p>
       <p v-if="revoked" role="alert" class="text-[var(--status-danger)]">
         当前版本已停用，请更换其他版本。
@@ -483,7 +483,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             {{ programActions.uninstall }}
           </Button>
         </div>
-        <template v-if="local && host">
+        <template v-if="host">
           <HostProgramPicker
             v-if="canUseExisting && (installed || existing)"
             :id="'existing-' + id"

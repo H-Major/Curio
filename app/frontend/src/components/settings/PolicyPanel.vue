@@ -116,7 +116,7 @@ function revoke(item: Endpoint) {
       </p>
     </div>
     <SandboxPanel
-      v-if="localAdmin && policy"
+      v-if="policy"
       :key="policy.revision"
       :revision="policy.revision"
       @changed="actions.reload()"

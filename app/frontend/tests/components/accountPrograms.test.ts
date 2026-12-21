@@ -119,19 +119,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-it('远端管理员只读由 Curio 管理的版本，复核后确认卸载仅提交对应操作 ID', async () => {
+it('远端管理员能管理服务电脑的版本，复核后确认卸载仅提交对应操作 ID', async () => {
   const calls = await fixture('public', 'opencode');
   expect(doc().text()).toContain('2.0.1');
   expect(doc().text()).toContain('由 Curio 管理');
   expect(doc().text()).not.toMatch(/使用已有程序|下载线路/);
   expect(calls.map((c) => c.path)).toEqual([
     '/api/v1/connection/opencode/versions',
+    '/api/v1/admin/harnesses/opencode/program',
     '/api/v1/connection/opencode/versions/check',
   ]);
   expect(doc().text()).not.toMatch(/检查更新|卸载程序/);
   await click('管理');
   await click('卸载程序');
-  expect(doc().get('[role="dialog"]').text()).toContain('每个人的连接、历史对话和自行安装的程序都会保留');
+  expect(doc().get('[role="dialog"]').text()).toContain(
+    '每个人的连接、历史对话和自行安装的程序都会保留',
+  );
   expect(calls.some((c) => c.path.endsWith('/uninstall'))).toBe(false);
   expect(document.activeElement?.textContent?.trim()).toBe('取消');
   await click('卸载程序', true);
@@ -160,7 +163,7 @@ it.each([
       [field]: { ...target, versions: { opencode: field === 'rollback' ? '2.0.0' : '2.0.2' } },
     });
   });
-  expect(doc().text()).not.toContain('使用已有程序');
+  if (field === 'install') expect(doc().text()).toContain('使用已有程序');
   if (field !== 'install') {
     expect(doc().text()).toContain('由 Curio 管理');
     await click('管理');
@@ -171,7 +174,9 @@ it.each([
   const sent = () => calls.filter((c) => c.path.endsWith('/' + operation));
   await click(label);
   const dialog = doc().get('[role="dialog"]');
-  expect(dialog.text()).toContain(field === 'install' ? '将在运行 Curio 的电脑上安装程序' : '此次操作对所有用户生效');
+  expect(dialog.text()).toContain(
+    field === 'install' ? '将在运行 Curio 的电脑上安装程序' : '此次操作对所有用户生效',
+  );
   expect(sent()).toHaveLength(0);
   await click(label, true);
   expect(sent()).toHaveLength(1);
@@ -233,11 +238,11 @@ it('两个旧路径同时失效时能一起解除关联', async () => {
 it('远程缺少可信的运行时须提示本机准备且不探测主机', async () => {
   const calls = await fixture('public', 'codex', 'not_selected');
   expect(doc().text()).toContain('准备 Node 运行环境');
-  expect(calls.some((item) => item.path.includes('/program'))).toBe(false);
+  expect(calls.some((item) => item.path.endsWith('/program/check'))).toBe(false);
 });
 it.each([
   ['ready', '由 Curio 管理'],
-  ['unqualified', '暂未通过安全沙箱测试'],
+  ['unqualified', '尚不可启用'],
   ['sandbox_off', '设置 → 安全'],
   ['not_selected', '请先安装或选择程序'],
   ['unavailable', '缺少可用的沙箱环境'],
@@ -317,7 +322,7 @@ it.each([...mockHarnessIds, 'test-extra'])(
     expect(doc().text()).toContain('未安装');
     expect(doc().text()).not.toContain('检查更新');
     await click('使用已有程序');
-    expect(doc().text()).toContain('检测本机程序');
+    expect(doc().text()).toContain('检测服务电脑程序');
     expect(doc().text()).not.toContain('一键安装');
     expect(calls.every((c) => c.headers.get('X-Harness-Contract') === '2')).toBe(true);
   },
@@ -343,7 +348,7 @@ it.each([...mockHarnessIds, 'test-extra'])(
     expect(doc().find('input').exists()).toBe(false);
     const before = calls.length;
     await click('使用已有程序');
-    expect(doc().text()).toContain('检测本机程序');
+    expect(doc().text()).toContain('检测服务电脑程序');
     await doc().get('input').setValue('/opt/custom');
     await click('使用已有程序');
     expect(doc().find('input').exists()).toBe(false);
@@ -467,8 +472,8 @@ it('HP-04a 管理已有程序时，收起再打开保留未提交路径，检测
   await click('管理');
   expect(doc().get('input').element.value).toBe('/opt/new');
   expect(calls.some((c) => c.path.endsWith('/program/check'))).toBe(false);
-  await click('检测本机程序');
-  await click('检测本机程序', true);
+  await click('检测服务电脑程序');
+  await click('检测服务电脑程序', true);
   expect(doc().text()).toContain('没有自动找到可用程序');
   expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
 });
@@ -493,4 +498,53 @@ it('首次安装失败时保留原因，不提示操作缺失的更新按钮', a
   expect(doc().text()).toContain('安装包已下架');
   expect(doc().text()).toContain('一键安装');
   expect(doc().text()).not.toContain('检查更新');
+});
+
+it('公网管理员点击验收才创建任务，缺环境时不自动批准或送审', async () => {
+  const calls = await fixture('public', 'opencode', 'unqualified', undefined, (url) => {
+    if (url.includes('/versions'))
+      return Response.json({
+        ...listing,
+        readiness: 'unqualified',
+        qualification: {
+          sources: [],
+          reason: 'unqualified',
+          job_id: null,
+          execution_id: action_id,
+        },
+      });
+    if (url.endsWith('/jobs'))
+      return Response.json(
+        {
+          id: 'job',
+          revision: 2,
+          state: 'finished',
+          items: [
+            {
+              id: 'i',
+              harness_id: 'opencode',
+              stage: 'blocked',
+              reason: 'environment_missing',
+              progress: { completed: 0, total: 6 },
+            },
+          ],
+        },
+        { status: 202 },
+      );
+    if (url.endsWith('/environment'))
+      return Response.json({
+        state: 'missing',
+        missing: ['runner'],
+        machine: 'linux',
+        arch: 'x86_64',
+      });
+  });
+  expect(calls.some((c) => c.path.endsWith('/jobs'))).toBe(false);
+  await click('检测并验收新版');
+  const writes = calls.filter(
+    (c) => c.method === 'POST' && c.path.includes('harness-qualifications'),
+  );
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body).toMatchObject({ targets: [{ harness_id: 'opencode' }], force: false });
+  expect(doc().text()).toContain('缺少独立验收运行器');
 });

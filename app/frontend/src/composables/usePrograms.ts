@@ -18,6 +18,7 @@ export interface ProgramStatus extends VersionSnapshot {
   uninstall: VersionAction | null;
   busy: boolean;
   runtime_required: boolean;
+  qualification?: import('./useAcceptance').Qualification;
   readiness: 'busy' | 'sandbox_off' | 'not_selected' | 'unqualified' | 'unavailable' | 'ready';
 }
 
@@ -67,24 +68,24 @@ export function programClient(h: string) {
         method: 'POST',
         body,
       }),
-    host: () => client.managementRequest<HostProgram>('host.manage', host),
+    host: () => client.managementRequest<HostProgram>('harness.manage', host),
     discover: () =>
-      client.managementRequest<HostProgram>('host.manage', host + '/check', {
+      client.managementRequest<HostProgram>('harness.manage', host + '/check', {
         method: 'POST',
         body: {},
       }),
     choose: (candidate_id: string) =>
-      client.managementRequest<HostProgram>('host.manage', path + '/program', {
+      client.managementRequest<HostProgram>('harness.manage', path + '/program', {
         method: 'PATCH',
         body: { candidate_id },
       }),
     select: (body: object) =>
-      client.managementRequest<HostProgram>('host.manage', path + '/program', {
+      client.managementRequest<HostProgram>('harness.manage', path + '/program', {
         method: 'PATCH',
         body,
       }),
     source: (download_source: DownloadSource) =>
-      client.managementRequest<HostProgram>('host.manage', path + '/download-source', {
+      client.managementRequest<HostProgram>('harness.manage', path + '/download-source', {
         method: 'PATCH',
         body: { download_source },
       }),
@@ -95,15 +96,15 @@ export function componentClient() {
   const { client } = useAuthStore();
   const path = '/security/sandbox';
   return {
-    read: () => client.managementRequest<SecurityStatus>('host.manage', path),
+    read: () => client.managementRequest<SecurityStatus>('harness.manage', path),
     source: (revision: number, download_source: SandboxState['download_source']) =>
-      client.managementRequest<SecurityStatus>('host.manage', path, {
+      client.managementRequest<SecurityStatus>('harness.manage', path, {
         method: 'PATCH',
         body: { download_source },
         revision,
       }),
     apply: (action: 'check' | 'install' | 'install/cancel') =>
-      client.managementRequest<SecurityStatus>('host.manage', path + '/' + action, {
+      client.managementRequest<SecurityStatus>('harness.manage', path + '/' + action, {
         method: 'POST',
         body: {},
       }),

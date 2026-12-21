@@ -26,8 +26,13 @@ _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有�
 # Frozen on-disk seal prefixes for existing identity stores.
 _FIRST = b"CurioTree:s0001:"
 _PROGRAMS = b"CurioTree:s0002:"
-_CURRENT = b"CurioTree:s0003:"
-_SEALS = {"s0001": _FIRST, "s0002": _PROGRAMS, "s0003": _CURRENT}
+_CURRENT = b"CurioTree:s0004:"
+_SEALS = {
+    "s0001": _FIRST,
+    "s0002": _PROGRAMS,
+    "s0003": b"CurioTree:s0003:",
+    "s0004": _CURRENT,
+}
 _LEN = len(_CURRENT) + 32
 _COMMITTED = b"!"
 RECOVERY_HOLD = ".curio-recovery-pending"
@@ -140,9 +145,7 @@ def _check_schema(db: sqlite3.Connection, secret: bytes) -> bytes:
         or not db.execute("SELECT 1 FROM system_policy WHERE id=1").fetchone()
     ):
         raise StorageError(_RECOVERY)
-    instance = db.execute(
-        "SELECT secret_digest FROM instance WHERE id=1"
-    ).fetchone()
+    instance = db.execute("SELECT secret_digest FROM instance WHERE id=1").fetchone()
     if not instance or not hmac.compare_digest(instance[0], sha256(secret).digest()):
         raise StorageError(_RECOVERY)
     # Bind the external marker to this particular DB and the installed schema,
@@ -543,6 +546,19 @@ class SystemStore:
     def prune(self, now: float):
         """Call under gate. Preserve unexpired spent refreshes and used invitations."""
         with self.transaction() as db:
+            # Expired evidence cannot be approved again. Retain only the public
+            # combination for history, never reuse the unsigned summary.
+            db.execute(
+                """UPDATE hq_reports SET receipt=json_object('summary',json_extract(receipt,'$.signed.combo'))
+                WHERE expires_at<=? AND json_type(receipt,'$.signed')='object'""",
+                (now,),
+            )
+            db.execute(
+                """UPDATE hq_previews SET payload='{}' WHERE expires_at<=? AND payload!='{}'
+                AND NOT EXISTS(SELECT 1 FROM hq_publications p WHERE p.preview_id=hq_previews.id
+                AND p.state IN ('pending','signing','committed','reconciling'))""",
+                (now,),
+            )
             db.execute("DELETE FROM spent_refresh WHERE expires_at<=?", (now,))
             db.execute("DELETE FROM web_sessions WHERE absolute_expires_at<=?", (now,))
             db.execute("DELETE FROM recovery_codes WHERE expires_at<=?", (now,))

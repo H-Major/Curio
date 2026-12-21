@@ -308,7 +308,7 @@ export class IdentityClient {
       headers.set('X-Harness-Contract', '2');
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     if (revision !== undefined) {
-      if (!Number.isSafeInteger(revision) || revision < 1) throw new RangeError('修订版本无效');
+      if (!Number.isSafeInteger(revision) || revision < (path === '/admin/harness-qualifications/publications' ? 0 : 1)) throw new RangeError('修订版本无效');
       headers.set('If-Match', '"' + revision + '"');
     }
     const abort = new AbortController();
