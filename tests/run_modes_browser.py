@@ -241,8 +241,20 @@ async def open_remote(ui, page):
     await confirm(page, "开放公网访问")
     await expect(access).to_be_checked()
     await back(page)
+    # The public login bundle may never arrive. The HTML must be usable on
+    # its own and must not offer an immediate reload on a normal first paint.
+    await remote.route(
+        "**/__dev/access/assets/*.js", lambda route: route.abort(), times=1
+    )
     await remote.goto(REMOTE + "/")
+    startup = remote.locator("#startup")
+    await expect(startup).to_be_visible()
+    retry = startup.get_by_role("link", include_hidden=True)
+    await expect(retry).to_be_hidden()
+    await expect(retry).to_be_visible(timeout=12000)
+    await retry.click()
     await remote.locator("#password").wait_for()
+    await expect(startup).to_be_hidden()
     assert not sockets
     assert not any(
         p.startswith("/__dev/") and not p.startswith("/__dev/access/") for p in requests
@@ -304,6 +316,9 @@ async def exercise(ui):
         await expect(page.locator("html")).to_have_css(
             "outline-offset", "13px", timeout=15000
         )
+        # The mobile workspace only mounts its brand in the open drawer.
+        await remote.locator("[data-sidebar-trigger]").first.click()
+        await expect(remote.get_by_test_id("brand-icon")).to_be_visible()
         brand = ui.frontend / "src/components/layout/BrandBadge.vue"
         brand.write_text(
             brand.read_text().replace(
@@ -314,7 +329,10 @@ async def exercise(ui):
         await page.locator('[data-checked="yes"]').first.wait_for(state="attached")
         assert await page.evaluate("window.kept") and sockets.count("/api/v1/ws") == 1
         await expect(remote.locator("html")).to_have_css("outline-offset", "13px")
-        await remote.locator('[data-checked="yes"]').first.wait_for(state="attached")
+        await expect(remote.locator('[data-checked="yes"]')).to_be_visible(
+            timeout=15000
+        )
+        await button(remote, "关闭侧栏").click()
         assert await remote.evaluate("window.kept") and len(public_sockets) == 2
         print("local and public CSS and Vue HMR OK", flush=True)
         path = urlsplit(await private_question(page, text)).path

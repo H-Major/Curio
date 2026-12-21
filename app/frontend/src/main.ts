@@ -16,5 +16,5 @@ if (__RUN_MODE__ === 'mock') {
     const hot = import.meta.hot;
     void import('./lib/developmentReload').then(({ protectReload }) => protectReload(hot, auth));
   }
-  createApp(App).use(session).use(router).mount('#app');
+  createApp(App).use(session).use(router).mount('#root');
 }

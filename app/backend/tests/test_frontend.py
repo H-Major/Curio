@@ -77,6 +77,8 @@ async def upstream(tmp_path, unused_tcp_port):
                 b'<script src="/__dev/@vite/client"></script>',
                 media_type="text/html",
             )
+        if path in {"__dev/@vite/client", "__dev/src/bundle.ts"}:
+            return Response(b"void 0;\n" * 256, media_type="text/javascript")
         if path.endswith("missing.ts"):
             return Response("secret", status_code=404)
         if path.endswith("slow.ts"):
@@ -219,6 +221,14 @@ async def test_development_is_same_origin_and_fail_closed(
             assert "access-control-allow-origin" not in response.headers
             assert "script-src 'self'" in response.headers["content-security-policy"]
             assert response.headers["cache-control"] == "no-store"
+            compressed = client.get(
+                "/__dev/src/bundle.ts", headers={"Accept-Encoding": "gzip"}
+            )
+            assert compressed.headers["content-encoding"] == "gzip"
+            assert compressed.headers["cache-control"] == "no-store"
+            assert compressed.content == b"void 0;\n" * 256
+            hmr = client.get("/__dev/@vite/client", headers={"Accept-Encoding": "gzip"})
+            assert "content-encoding" not in hmr.headers
             before = len(received)
             for path in (
                 "/api",

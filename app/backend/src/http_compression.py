@@ -1,4 +1,4 @@
-"""Negotiate content encoding only for fully serialized, public-contract JSON reads."""
+"""Negotiate encoding for allowlisted, fully buffered GET responses."""
 
 import asyncio
 import gzip
@@ -6,6 +6,7 @@ import re
 
 from fastapi import Request, Response
 from fastapi.routing import APIRoute
+from starlette.requests import HTTPConnection
 
 MIN_BYTES = 1024
 ROUTES = frozenset(
@@ -39,12 +40,14 @@ def acceptable(value: str) -> tuple[bool, bool]:
     return gz > 0 and gz >= weights.get("identity", 0), identity > 0
 
 
-class JsonEncoding:
+class _Encoding:
+    media_types: frozenset[str]
+
     def __init__(self, enabled: bool):
         self.enabled = enabled
         self.slots = asyncio.Semaphore(2)
 
-    async def encode(self, request: Request, response: Response) -> Response:
+    async def encode(self, request: HTTPConnection, response: Response) -> Response:
         headers = response.headers
         if (
             response.status_code != 200
@@ -52,7 +55,7 @@ class JsonEncoding:
             or "content-encoding" in headers
             or "content-range" in headers
             or headers.get("content-type", "").partition(";")[0].strip().lower()
-            != "application/json"
+            not in self.media_types
             or not isinstance(getattr(response, "body", None), bytes)
         ):
             return response
@@ -82,6 +85,14 @@ class JsonEncoding:
             headers["Content-Length"] = "0"
             del headers["Content-Type"]
         return response
+
+
+class JsonEncoding(_Encoding):
+    media_types = frozenset({"application/json"})
+
+
+class AssetEncoding(_Encoding):
+    media_types = frozenset({"text/javascript", "application/javascript", "text/css"})
 
 
 class WorkspaceRoute(APIRoute):

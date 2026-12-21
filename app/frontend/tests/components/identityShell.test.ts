@@ -9,6 +9,7 @@ import { routes } from '@/router';
 import { guardIdentity } from '@/router/identity';
 import { useAuthStore } from '@/stores/auth';
 
+const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
 const anonymous = {
   state: 'anonymous',
   entry: 'public',
@@ -16,20 +17,21 @@ const anonymous = {
   user_access_enabled: false,
 };
 
-function start(pinia = createPinia()) {
-  const router = createRouter({ history: createMemoryHistory(), routes });
+function start(pinia = createPinia(), records = routes) {
+  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+  const router = createRouter({ history: createMemoryHistory(), routes: records });
   router.options.history.push(location.pathname + location.search);
   guardIdentity(router, useAuthStore(pinia));
   return mount(App, { global: { plugins: [pinia, router] } });
 }
 
 afterEach(() => {
+  document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 it('has no inline scripts, inline event handlers or preference reads before startup', () => {
-  const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
   expect(html).not.toMatch(/localStorage|sessionStorage|unsafe-inline|\son\w+=/);
   const page = new DOMParser().parseFromString(html, 'text/html');
   for (const script of page.scripts) expect(script.src).toBeTruthy();
@@ -49,14 +51,18 @@ it('coalesces session reads, stays private on deep links, and permits explicit r
   vi.stubGlobal('EventSource', events);
   const pinia = createPinia();
   const wrapper = start(pinia);
-  expect(wrapper.text()).toContain('正在确认');
+  const startup = document.getElementById('startup')!;
+  expect(startup.hidden).toBe(false);
+  expect(wrapper.find('[role="status"]').exists()).toBe(false);
   await useAuthStore(pinia).check();
   await flushPromises();
   expect(wrapper.get('[role="alert"]').text()).toContain('无法确认');
+  expect(startup.hidden).toBe(true);
   expect(fetch).toHaveBeenCalledTimes(1);
   await wrapper.get('button').trigger('click');
   await flushPromises();
   expect(wrapper.text()).toContain('请登录');
+  expect(startup.hidden).toBe(true);
   expect(fetch).toHaveBeenCalledTimes(2);
   for (const [path, params] of fetch.mock.calls) {
     expect(path).toBe('/api/v1/auth/session');
@@ -71,6 +77,56 @@ it('coalesces session reads, stays private on deep links, and permits explicit r
   expect(events).not.toHaveBeenCalled();
   expect(wrapper.text()).not.toContain(anonymous.csrf_token);
   wrapper.unmount();
+});
+
+it('keeps the outline until both verified imports finish and offers recovery on route failure', async () => {
+  history.replaceState(null, '', '/');
+  const expires = new Date(Date.now() + 600_000).toISOString();
+  const signedIn = {
+    ...anonymous,
+    state: 'authenticated',
+    user: { id: 'a', role: 'admin', email: 'a@example.invalid' },
+    permissions: ['workspace'],
+    session: {
+      id: 'device',
+      remember: true,
+      access_expires_at: expires,
+      idle_expires_at: expires,
+      absolute_expires_at: expires,
+      reauth_until: expires,
+    },
+  };
+  let verify!: (response: Response) => void;
+  const session = new Promise<Response>((resolve) => (verify = resolve));
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(session));
+  const shell = vi.fn(() => ({ default: { template: '<div>private</div>' } }));
+  vi.doMock('@/Workspace.vue', shell);
+  let reject!: (error: Error) => void;
+  const route = new Promise<never>((_, fail) => (reject = fail));
+  const load = vi.fn(() => route);
+  const wrapper = start(createPinia(), [{ path: '/', name: 'home', component: load }]);
+  const startup = document.getElementById('startup')!;
+  try {
+    await flushPromises();
+    expect(shell).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+    verify(Response.json(signedIn));
+    await vi.waitFor(() => expect(shell).toHaveBeenCalledOnce());
+    expect(load).toHaveBeenCalledOnce();
+    expect(startup.hidden).toBe(false);
+    expect(wrapper.text()).not.toContain('private');
+    // Vue Router logs the rejected import as both an error and a startup warning.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    reject(new Error('unavailable'));
+    await flushPromises();
+    expect(startup.hidden).toBe(true);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+    expect(wrapper.find('button').exists()).toBe(true);
+  } finally {
+    wrapper.unmount();
+    vi.doUnmock('@/Workspace.vue');
+  }
 });
 
 it.each([

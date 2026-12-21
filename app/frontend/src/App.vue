@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+  watchEffect,
+  type Component,
+} from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
@@ -15,20 +23,17 @@ let first = safeTarget(router.resolve(router.options.history.location || '/'));
 const notice = ref('');
 const leaving = ref(false);
 const loadFailed = ref(false);
-const Workspace = defineAsyncComponent({
-  loader: () => import('./Workspace.vue'),
-  onError(_error, _retry, fail) {
-    loadFailed.value = true;
-    fail();
-  },
-});
+const Workspace = shallowRef<Component>();
 const page = computed(() => (accessRoute(route.value.name) ? route.value.name : null));
 const wasPrivate = ref(false);
-const covered = computed(
-  () => leaving.value || auth.masked || auth.failed || auth.logoutPending || loadFailed.value,
+const problem = computed(
+  () => leaving.value || auth.failed || auth.logoutPending || loadFailed.value,
 );
+const covered = computed(() => auth.masked || problem.value);
+const access = computed(() => (auth.view?.state === 'anonymous' ? page.value : null));
 const workspace = computed(
   () =>
+    Workspace.value &&
     !leaving.value &&
     !page.value &&
     route.value.name &&
@@ -37,6 +42,30 @@ const workspace = computed(
 );
 const stop = auth.start();
 let submitting = false;
+
+// Download the shell alongside the protected route, never before verification.
+// Mount only once both are ready and the current session still permits it.
+watch(
+  () => !covered.value && auth.view?.state === 'authenticated',
+  async (allowed) => {
+    if (!allowed || Workspace.value) return;
+    try {
+      Workspace.value = (await import('./Workspace.vue')).default;
+    } catch {
+      loadFailed.value = true;
+    }
+  },
+  { immediate: true },
+);
+
+// Keep the original HTML and its slow-load timer across Vue startup and routing.
+const startup = document.getElementById('startup');
+watchEffect(() => {
+  if (!startup) return;
+  startup.hidden = problem.value || (!covered.value && !!(access.value || workspace.value));
+  // A foreground recheck must not offer to discard an open form or draft.
+  startup.toggleAttribute('data-rechecking', !!(access.value || wasPrivate.value));
+});
 
 function retire() {
   if (leaving.value) return;
@@ -67,11 +96,18 @@ watch(
   async (next, last) => {
     if (leaving.value) return;
     if (!next || next.state === 'refresh_required') return;
-    await router.isReady();
+    try {
+      await router.isReady();
+    } catch {
+      loadFailed.value = true;
+      return;
+    }
     if (leaving.value || auth.view !== next) return;
     if (next.state === 'authenticated' && page.value) {
       notice.value = '';
-      await router.replace(submitting || !last ? first : { name: 'home' });
+      await router.replace(submitting || !last ? first : { name: 'home' }).catch(() => {
+        loadFailed.value = true;
+      });
     } else if (next.state === 'anonymous') {
       if (next.entry === 'local' && next.setup_required && page.value !== 'setup') {
         await router.replace({ name: 'setup' });
@@ -114,30 +150,22 @@ onBeforeUnmount(() => {
   <div v-if="!leaving" class="identity-content" :inert="covered">
     <ReauthBoundary v-if="workspace"><Workspace /></ReauthBoundary>
     <RouterView
-      v-else-if="page && auth.view?.state === 'anonymous'"
-      :key="page"
-      :page="page"
+      v-else-if="access"
+      :key="access"
+      :page="access"
       :notice="notice"
       @complete="completed"
       @revisit="auth.check()"
       @submitting="submitting = $event"
     />
   </div>
-  <main
-    v-show="covered || !auth.view || (!page && !workspace) || auth.view.state === 'refresh_required'"
-    class="identity-shell"
-  >
+  <main v-if="problem" class="identity-shell">
     <BrandBadge />
     <p v-if="leaving" role="status">正在重新加载…</p>
     <p v-else-if="auth.logoutPending" role="alert">尚未确认退出结果，请恢复网络后重试退出。</p>
     <p v-else-if="auth.failed" role="alert">暂时无法确认登录状态，请稍后重试。</p>
     <p v-else-if="loadFailed" role="alert">无法加载工作区，请刷新页面。</p>
-    <p v-else role="status">正在确认登录状态…</p>
-    <Button
-      v-if="!leaving && (auth.failed || auth.logoutPending || loadFailed)"
-      class="min-h-11"
-      @click="retry"
-    >
+    <Button v-if="!leaving" class="min-h-11" @click="retry">
       {{ auth.logoutPending ? '重试退出' : '重试' }}
     </Button>
   </main>

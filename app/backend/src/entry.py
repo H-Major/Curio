@@ -17,6 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from contracts import ApiErrorPayload
 from db import ROOT, Fault, require, uid
+from http_compression import AssetEncoding
 from listeners import DEVELOPMENT_HOST
 from private_files import is_link
 from records import error
@@ -317,6 +318,7 @@ class Boundary:
         self.app = app
         self.port = port
         self.tunnel_configured = tunnel_configured
+        self.asset_encoding = AssetEncoding(True)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "lifespan":
@@ -412,6 +414,19 @@ class Boundary:
                 )
                 if asset is None:
                     raise Fault("NOT_FOUND", 404)
+                # Only verified bundles and filtered frontend modules. Exclude
+                # HTML and Vite's client, which carries the HMR token.
+                if path.startswith(
+                    (
+                        "/assets/",
+                        "/__dev/access/assets/",
+                        "/__dev/src/",
+                        "/__dev/node_modules/.vite-dev/deps/",
+                    )
+                ):
+                    asset = await self.asset_encoding.encode(
+                        HTTPConnection(scope), asset
+                    )
                 if remote_dev:
                     require(state.identity.same_entry(scope), "PERMISSION_DENIED", 403)
                 return await asset(scope, receive, reply)
