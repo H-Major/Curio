@@ -37,7 +37,7 @@ it('has no inline scripts, inline event handlers or preference reads before star
   for (const script of page.scripts) expect(script.src).toBeTruthy();
 });
 
-it('coalesces session reads, stays private on deep links, and permits explicit retry', async () => {
+it('coalesces session reads and recovers deep links without prompting on a transient failure', async () => {
   history.replaceState(null, '', '/trees/one/branches/two?draft=three');
   const fetch = vi
     .fn()
@@ -56,10 +56,10 @@ it('coalesces session reads, stays private on deep links, and permits explicit r
   expect(wrapper.find('[role="status"]').exists()).toBe(false);
   await useAuthStore(pinia).check();
   await flushPromises();
-  expect(wrapper.get('[role="alert"]').text()).toContain('无法检查登录状态');
-  expect(startup.hidden).toBe(true);
+  expect(wrapper.find('[role="alert"],button').exists()).toBe(false);
+  expect(startup.hidden).toBe(false);
   expect(fetch).toHaveBeenCalledTimes(1);
-  await wrapper.get('button').trigger('click');
+  window.dispatchEvent(new Event('online'));
   await flushPromises();
   expect(wrapper.text()).toContain('请登录');
   expect(startup.hidden).toBe(true);
@@ -72,14 +72,14 @@ it('coalesces session reads, stays private on deep links, and permits explicit r
       redirect: 'error',
     });
   }
-  expect(reads).not.toHaveBeenCalled();
+  expect(reads.mock.calls.some(([key]) => key.startsWith('curiotree.account.'))).toBe(false);
   expect(socket).not.toHaveBeenCalled();
   expect(events).not.toHaveBeenCalled();
   expect(wrapper.text()).not.toContain(anonymous.csrf_token);
   wrapper.unmount();
 });
 
-it('keeps the outline until both verified imports finish and offers recovery on route failure', async () => {
+it('keeps the canvas while automatically recovering a failed route import', async () => {
   history.replaceState(null, '', '/');
   const expires = new Date(Date.now() + 600_000).toISOString();
   const signedIn = {
@@ -120,9 +120,9 @@ it('keeps the outline until both verified imports finish and offers recovery on 
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     reject(new Error('unavailable'));
     await flushPromises();
-    expect(startup.hidden).toBe(true);
-    expect(wrapper.find('[role="alert"]').exists()).toBe(true);
-    expect(wrapper.find('button').exists()).toBe(true);
+    expect(startup.hidden).toBe(false);
+    expect(wrapper.find('[role="alert"],button').exists()).toBe(false);
+    expect(load.mock.calls.length).toBeGreaterThan(1);
   } finally {
     wrapper.unmount();
     vi.doUnmock('@/Workspace.vue');
@@ -141,7 +141,7 @@ it.each([
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(value)));
   const wrapper = start();
   await flushPromises();
-  expect(wrapper.get('[role="alert"]').text()).toContain('无法检查登录状态');
+  expect(wrapper.find('[role="alert"],button').exists()).toBe(false);
   expect(wrapper.text()).not.toContain('初始化');
   wrapper.unmount();
 });

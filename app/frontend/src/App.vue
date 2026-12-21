@@ -168,7 +168,6 @@ onBeforeUnmount(() => {
       :page="access"
       :notice="notice"
       @complete="completed"
-      @revisit="auth.check()"
       @submitting="signingIn"
     />
   </div>

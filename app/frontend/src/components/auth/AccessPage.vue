@@ -19,7 +19,6 @@ import PasswordField from './PasswordField.vue';
 const props = defineProps<{ page: AccessRoute; notice: string }>();
 const emit = defineEmits<{
   complete: [message: string];
-  revisit: [];
   submitting: [active: boolean];
 }>();
 const auth = useAuthStore();
@@ -40,7 +39,6 @@ const problem = ref('');
 const faults = reactive({ code: '', email: '', password: '', confirm: '' });
 const form = ref<HTMLFormElement>();
 const failed = ref<HTMLElement>();
-const uncertain = ref(false);
 let disposed = false;
 
 function clearSecrets() {
@@ -69,12 +67,11 @@ function keydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) event.preventDefault();
 }
 function uncertainMessage() {
-  if (login.value) return '暂时无法确认是否已登录，请先检查登录状态。';
   if (recover.value) return '暂时无法确认密码是否已重设，请先尝试用新密码登录。';
-  return '暂时无法确认是否已提交成功，请检查登录状态或稍后尝试登录，不要重复提交。';
+  return '暂时无法确认是否已提交成功，请稍后尝试登录，不要重复提交。';
 }
 async function submit() {
-  if (busy.value || disabled.value || uncertain.value || auth.masked) return;
+  if (busy.value || disabled.value || auth.masked) return;
   problem.value = '';
   if (!validate()) {
     await nextTick();
@@ -110,15 +107,22 @@ async function submit() {
     if (!disposed) emit('complete', message);
   } catch (err) {
     if (disposed) return;
-    emit('submitting', false);
     const issue = authFailure(err);
+    if (login.value && (issue.uncertain || issue.checkSession || issue.code === 'SESSION_INVALID')) {
+      // A missing response can still mean the server set the login cookie.
+      // Observe it once. Session recovery handles any further interruption.
+      clearSecrets();
+      await auth.check();
+      if (!disposed && !auth.masked && auth.view?.state === 'anonymous') emit('submitting', false);
+      return;
+    }
+    emit('submitting', false);
     if (issue.invalid && !login.value) {
       faults.password = '请检查邮箱和密码，避免使用过于简单或常见的密码。';
     } else {
-      uncertain.value = issue.uncertain;
-      if (uncertain.value) clearSecrets();
+      if (issue.uncertain) clearSecrets();
       problem.value = authMessage(err, uncertainMessage());
-      if (issue.checkSession) await auth.check();
+      if (issue.checkSession || issue.uncertain) await auth.check();
     }
   } finally {
     busy.value = false;
@@ -145,7 +149,7 @@ async function submit() {
       </p>
       <template v-else>
         <p v-if="setup" class="auth-note mt-2">
-          首位管理员将接管原有数据。请在运行 CurioTree 的电脑启动界面查看初始化码（10
+          个人使用只需创建这个管理员账号。请在运行 CurioTree 的电脑启动界面查看初始化码（10
           分钟内有效，过期可重启服务重新获取）。
         </p>
         <p v-else-if="page === 'register'" class="auth-note mt-2">
@@ -165,7 +169,7 @@ async function submit() {
           @submit.prevent="submit"
           @keydown.enter="keydown"
         >
-          <fieldset class="grid min-w-0 gap-4" :disabled="busy || uncertain">
+          <fieldset class="grid min-w-0 gap-4" :disabled="busy">
             <OneTimeCode
               v-if="setup"
               id="setup-code"
@@ -256,17 +260,7 @@ async function submit() {
           <p v-if="problem" ref="failed" role="alert" tabindex="-1" class="auth-error">
             {{ problem }}
           </p>
-          <Button
-            v-if="uncertain"
-            class="min-h-11"
-            @click="
-              uncertain = false;
-              problem = '';
-              emit('revisit');
-            "
-            >检查登录状态</Button
-          >
-          <Button v-else type="submit" class="min-h-11 w-full" :disabled="busy">
+          <Button type="submit" class="min-h-11 w-full" :disabled="busy">
             <LoaderCircle v-if="busy" :size="17" class="animate-spin" aria-hidden="true" />
             {{ busy ? '正在提交…' : titles[page] }}
           </Button>
