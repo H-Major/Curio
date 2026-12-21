@@ -17,7 +17,7 @@ from websockets.exceptions import WebSocketException
 from websockets.typing import Origin, Subprotocol
 
 from db import ROOT, Fault, require
-from entry import _ASSET, _PAGE, HMR_PATH, Distribution
+from entry import _ASSET, _PAGE, _PUBLIC_ASSETS, HMR_PATH, Distribution
 
 type PublicView = Literal["login", "application"] | None
 
@@ -123,13 +123,18 @@ def resource(path: str, query: bytes, *, public: PublicView = None) -> str | Non
         return None
     if public and path.startswith(_ACCESS):
         name = path.removeprefix(_ACCESS)
-        if name == "favicon.svg" and not query:
-            return "/__dev/favicon.svg"
+        if name in _PUBLIC_ASSETS and not query:
+            return "/__dev/" + name
         return path if not query and _ASSET.fullmatch(name) else None
+    if not query and path.startswith("/") and path[1:] in _PUBLIC_ASSETS:
+        return "/__dev" + path
     if public == "login":
-        return "/__dev/favicon.svg" if path == "/favicon.svg" and not query else None
+        return None
     if path == "/favicon.svg":
         path = "/__dev/favicon.svg"
+    if path.startswith("/__dev/") and not query:
+        if path.removeprefix("/__dev/") in _PUBLIC_ASSETS:
+            return path
     if not _RESOURCE.fullmatch(path):
         return None
     if query:
@@ -272,6 +277,8 @@ class DevelopmentFrontend:
         allowed = _ASSET_TYPES
         if target in (_INDEX, _LOGIN):
             allowed = {"text/html"}
+        elif mime := _PUBLIC_ASSETS.get(target.removeprefix("/__dev/")):
+            allowed = {mime}
         elif target.partition("?")[0] == _CLIENT:
             allowed = _JS
         size = headers.get("content-length")

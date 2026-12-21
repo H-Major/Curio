@@ -46,6 +46,7 @@ export function fingerprint(root) {
     'vite.config.ts',
     'vitePublicDomains.ts',
     'productionReceipt.ts',
+    'publicAssets.json',
     'build-launcher.mjs',
     'launcherBundle.mjs',
     'package.json',

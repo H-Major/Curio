@@ -1,6 +1,8 @@
 """RM-02/07/08/09. A real pinned TLS upstream with synthetic browser traffic."""
 
 import asyncio
+import hashlib
+import json
 import secrets
 
 import pytest
@@ -11,6 +13,7 @@ from account_client import (
     PUBLIC,
     application,
     browser,
+    bundle,
     call,
     initialize,
     login,
@@ -21,7 +24,8 @@ from starlette.websockets import WebSocketDisconnect
 from api import build
 from db import ROOT, Fault, Settings, uid
 from development import upstream_identity
-from frontend import DevelopmentFrontend, ProductionFrontend, public_frame
+from entry import Distribution
+from frontend import DevelopmentFrontend, ProductionFrontend, public_frame, resource
 from listeners import Listener, bind
 
 SITE = "https://curiotree-dev.localhost:8100"
@@ -154,6 +158,32 @@ async def upstream(tmp_path, unused_tcp_port):
         finally:
             server.should_exit = True
             await asyncio.wait_for(waiter, timeout=5)
+
+
+def test_home_screen_assets(tmp_path):
+    frontend = ROOT.parent / "frontend"
+    dist = bundle(tmp_path)
+    receipt = dist / "curiotree-build.json"
+    build_info = json.loads(receipt.read_bytes())
+    for name in json.loads((frontend / "publicAssets.json").read_bytes()):
+        data = (frontend / "public" / name).read_bytes()
+        (dist / name).write_bytes(data)
+        build_info["assets"][name] = hashlib.sha256(data).hexdigest()
+    receipt.write_text(json.dumps(build_info))
+    site = Distribution.load(dist)
+    assert site is not None
+    manifest = site.response("/manifest.webmanifest")
+    assert manifest.media_type == "application/manifest+json"
+    icons = json.loads(manifest.body)["icons"]
+    paths = ["/apple-touch-icon.png", *(icon["src"] for icon in icons)]
+    for path in paths:
+        assert site.response(path).media_type == "image/png"
+    for path in [*paths, "/manifest.webmanifest"]:
+        target = "/__dev" + path
+        assert resource(target, b"") == target
+        assert resource(path, b"", public="login") == target
+        assert resource("/__dev/access" + path, b"", public="login") == target
+    assert resource("/__dev/access/other.png", b"", public="login") is None
 
 
 def test_production_rejects_dev_requests_and_mixed_sources(tmp_path):

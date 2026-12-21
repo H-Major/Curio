@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import publicAssets from './publicAssets.json' with { type: 'json' };
 
 const receipt = 'curiotree-build.json';
 
-// Hash final emitted bytes (including Vite's copied favicon), never the source inputs.
+// Hash final emitted bytes (including copied public assets), never the source inputs.
 // Do not bless stale files in a reused output directory.
 export function productionReceipt(version: string): Plugin {
   let root: string;
@@ -32,7 +33,7 @@ export function productionReceipt(version: string): Plugin {
       handler(options, bundle) {
         if (!options.dir) throw new Error('缺少前端构建目录');
         const dir = resolve(root, options.dir);
-        const expected = new Set([...Object.keys(bundle), 'favicon.svg']);
+        const expected = new Set([...Object.keys(bundle), ...publicAssets]);
         const assets: Record<string, string> = {};
         for (const name of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort()) {
           const file = join(dir, name);

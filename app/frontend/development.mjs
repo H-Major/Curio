@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import process from 'node:process';
 import { Worker } from 'node:worker_threads';
 import { createServer as createVite, loadConfigFromFile } from 'vite';
+import publicAssets from './publicAssets.json' with { type: 'json' };
 
 const host = '127.0.0.1';
 const base = '/__dev/';
@@ -45,11 +46,11 @@ function allowed(path) {
   if (
     !/^[\w.@$+/-]+$/.test(file) ||
     file.split('/').some((part) => !part || part === '..' || part === '.') ||
-    (!['index.html', 'favicon.svg', 'src/lib/harnessIndex.json'].includes(file) &&
+    (!['index.html', ...publicAssets, 'src/lib/harnessIndex.json'].includes(file) &&
       !assets.some((r) => r.test(file)))
   )
     return false;
-  const target = resolve(file === 'favicon.svg' ? 'public/favicon.svg' : file);
+  const target = resolve(publicAssets.includes(file) ? 'public/' + file : file);
   try {
     // Vite resolves a dependency import before esbuild publishes its cache.
     // Let Vite wait for that file, but reject any link along the way.

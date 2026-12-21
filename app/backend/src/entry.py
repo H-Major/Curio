@@ -30,6 +30,13 @@ _PAGE = re.compile(
 _ASSET = re.compile(
     r"assets/[a-zA-Z0-9_.$+-]+\.(?:js|mjs|css|woff2?|ttf|svg|png|webp|jpg|wasm)"
 )
+_PUBLIC_ASSETS = {
+    "favicon.svg": "image/svg+xml",
+    "apple-touch-icon.png": "image/png",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+    "manifest.webmanifest": "application/manifest+json",
+}
 _MAX_BUILD_BYTES = 128 * 1024 * 1024
 _PROBE = "/api/v1/health/ready"
 HMR_PATH = "/__dev/hmr"
@@ -66,8 +73,10 @@ class Distribution:
             files: dict[str, bytes] = {}
             remaining = _MAX_BUILD_BYTES
             for name, expected in receipt["assets"].items():
-                if name not in {"index.html", "favicon.svg"} and not _ASSET.fullmatch(
-                    name
+                if (
+                    name != "index.html"
+                    and name not in _PUBLIC_ASSETS
+                    and not _ASSET.fullmatch(name)
                 ):
                     return None
                 data = _regular(root / name, remaining)
@@ -88,7 +97,7 @@ class Distribution:
             kind = (
                 "text/javascript"
                 if path.endswith((".js", ".mjs"))
-                else mimetypes.guess_type(path)[0]
+                else _PUBLIC_ASSETS.get(path[1:]) or mimetypes.guess_type(path)[0]
             )
             return Response(
                 self.assets[path], media_type=kind or "application/octet-stream"

@@ -8,6 +8,7 @@ import { build as viteBuild } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fingerprint, prepareBundle } from '../launcherBundle.mjs';
 import { sourceWatch, watchBundle } from '../watchBundle.mjs';
+import publicAssets from '../publicAssets.json' with { type: 'json' };
 
 const script = 'assets/index-012345ab.js';
 const style = 'assets/index-012345ab.css';
@@ -22,6 +23,7 @@ const inputs = [
   'vite.config.ts',
   'vitePublicDomains.ts',
   'productionReceipt.ts',
+  'publicAssets.json',
   'tsconfig.app.json',
   'build-launcher.mjs',
   'launcherBundle.mjs',
@@ -218,6 +220,8 @@ describe('production receipt for same-origin FastAPI delivery', () => {
 
   beforeEach(() => {
     dir = join(sandbox, 'dist/app');
+    for (const name of publicAssets)
+      put(root, 'public/' + name, readFileSync(resolve('public', name)));
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('VITE_USE_MOCK', 'false');
     vi.stubEnv('VITE_API_BASE_URL', '');
@@ -240,10 +244,12 @@ describe('production receipt for same-origin FastAPI delivery', () => {
     const { assets, mock, version } = JSON.parse(readFileSync(join(dir, receipt), 'utf8'));
     expect(version).toBe(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version);
     expect(mock).toBe(false);
-    expect(readdirSync(dir).sort()).toEqual(['assets', receipt, 'favicon.svg', 'index.html']);
+    expect(readdirSync(dir).sort()).toEqual(
+      ['assets', receipt, ...publicAssets, 'index.html'].sort(),
+    );
     expect(Object.keys(assets).sort()).toEqual(
       [
-        'favicon.svg',
+        ...publicAssets,
         'index.html',
         ...readdirSync(join(dir, 'assets')).map((name) => 'assets/' + name),
       ].sort(),
