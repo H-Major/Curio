@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { ArrowDown, ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
-import computer from '@/components/intro/computer.png';
-import phone from '@/components/intro/phone.png';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  Github,
+  GitBranch,
+  MessageSquare,
+  Plus,
+} from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
@@ -118,23 +124,30 @@ const questions = [
         </p>
         <div class="screens mt-9">
           <a href="#preview" @click="preview?.selectDevice(false)">
-            <img
-              :src="computer"
-              width="1024"
-              height="561"
-              loading="lazy"
-              alt="电脑端并排显示原对话和处理请求竞态的分支"
-            />
+            <div class="desktop">
+              <div class="window-bar" aria-hidden="true"></div>
+              <div class="panes">
+                <div class="thread">
+                  <strong><MessageSquare :size="20" />原对话</strong>
+                  <p class="question">搜索请求太频繁，怎么办？</p>
+                  <p>等用户停止输入 300 毫秒后，再发起搜索。</p>
+                </div>
+                <div class="thread">
+                  <strong><GitBranch :size="20" />分支</strong>
+                  <p class="question">旧请求更晚返回呢？</p>
+                  <p>只显示最新请求的结果，取消之前的请求。</p>
+                </div>
+              </div>
+            </div>
             <span>体验电脑端 <ArrowUpRight :size="16" /></span>
           </a>
           <a href="#preview" @click="preview?.selectDevice(true)">
-            <img
-              :src="phone"
-              width="314"
-              height="658"
-              loading="lazy"
-              alt="手机端在同一分支继续追问"
-            />
+            <div class="phone thread">
+              <strong><GitBranch :size="20" />分支</strong>
+              <p>只显示最新请求的结果，取消之前的请求。</p>
+              <p class="question">怎么取消？</p>
+              <p>用 AbortController 中止上一次请求。</p>
+            </div>
             <span>体验手机端 <ArrowUpRight :size="16" /></span>
           </a>
         </div>
@@ -253,7 +266,7 @@ h1 {
 }
 .screens {
   display: grid;
-  grid-template-columns: 1fr 20%;
+  grid-template-columns: 1fr 218px;
   align-items: end;
   gap: 4%;
   width: min(960px, 88vw);
@@ -267,32 +280,117 @@ h1 {
   gap: 1rem;
   color: #d4d4d8;
 }
-.screens img {
-  width: 100%;
-  border-radius: 1.8% / 3.3%;
+.desktop,
+.phone {
+  color: white;
+  background: var(--bg-canvas);
   box-shadow: 0 10px 32px #0007;
+  width: 100%;
 }
-.screens a:last-child img {
-  border-radius: 15% / 7.2%;
-  outline: 1px solid #666;
+.desktop {
+  border: 1px solid #ffffff30;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.window-bar {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding-left: 24px;
+  background: var(--bg-sidebar);
+}
+.window-bar::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #666;
+  box-shadow:
+    17px 0 #666,
+    34px 0 #666;
+}
+.panes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 360px;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: clamp(1rem, 2vw, 2rem);
+  font-size: clamp(18px, 1.7vw, 22px);
+  line-height: 1.55;
+}
+.panes .thread + .thread {
+  border-left: 1px solid var(--border-default);
+}
+.thread strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: #b4d9ff;
+}
+.question {
+  align-self: end;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: #383838;
+}
+.phone {
+  width: 218px;
+  min-height: 456px;
+  border: 5px solid #050505;
+  outline: 2px solid #777;
+  border-radius: 36px;
+  padding: 12px 16px;
+  font-size: 18px;
+  gap: 1rem;
+}
+.phone::before,
+.phone::after {
+  content: '';
+  margin-inline: auto;
+  width: 68px;
+  height: 19px;
+  border-radius: 99px;
+  background: black;
+}
+.phone::after {
+  margin-top: auto;
+  height: 3px;
+  background: white;
 }
 .screens span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 .screens a:hover span {
   color: white;
   text-decoration: underline;
 }
-@media (max-width: 640px) {
+@media (max-width: 850px) {
   .screens {
     grid-template-columns: 1fr;
     gap: 2rem;
   }
-  .screens a:last-child img {
-    width: min(60%, 220px);
+  .panes {
+    min-height: 0;
+  }
+}
+@media (max-width: 540px) {
+  .panes {
+    grid-template-columns: 1fr;
+  }
+  .panes .thread + .thread {
+    border-left: 0;
+    border-top: 1px solid var(--border-default);
+  }
+  .thread {
+    gap: 1rem;
   }
 }
 .action {
