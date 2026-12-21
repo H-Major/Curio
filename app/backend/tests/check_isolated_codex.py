@@ -16,7 +16,7 @@ import pytest
 from reviewed_program import reviewed
 
 import codex as sdk
-from db import uid
+from db import Fault, uid
 from identity.security import token
 from isolation import codex, egress
 from isolation.codex import authorization as auth
@@ -107,7 +107,8 @@ def sse(step, text):
 
 
 class Site:
-    def __init__(self):
+    def __init__(self, model="gpt-5.5"):
+        self.model = model
         self.account = uid()
         self.api_key = token()
         self.oauth = sample_identity(self.account)
@@ -207,9 +208,9 @@ class Site:
             and target == auth.CHAT
             and msg.path == OAUTH_MODELS + ctx.program.version
         ):
-            data = {"models": [{"slug": "gpt-5.5", "visibility": "list"}]}
+            data = {"models": [{"slug": self.model, "visibility": "list"}]}
         elif method == "GET" and target == auth.API and msg.path == "/v1/models":
-            data = {"data": [{"id": "gpt-5.5"}]}
+            data = {"data": [{"id": self.model}]}
         else:
             assert (target, msg.path) in [
                 (auth.API, API_PATH),
@@ -218,7 +219,7 @@ class Site:
             expected = self.api_key if target == auth.API else self.oauth
             assert msg.headers["authorization"] == "Bearer " + expected
             value = json.loads(msg.body)
-            assert value["model"] == "gpt-5.5" and not value["store"]
+            assert value["model"] == self.model and not value["store"]
             self.received.append(value)
             yield sse(self.steps.pop(0) if self.steps else None, self.reply)
             return
@@ -326,15 +327,80 @@ async def test_native_device_directory_rotation_ask(tmp_path, monkeypatch, oauth
 
 
 @pytest.mark.parametrize("oauth", [True, False])
+@pytest.mark.parametrize("name", ["gpt-6.3-astra", "gpt-5.6-luna"])
+async def test_native_search_only(tmp_path, monkeypatch, oauth, name):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    site = Site(model=name)
+    monkeypatch.setattr(egress, "exchange", site.exchange)
+    ctx, secret, model = await account(site, program(), oauth)
+    assert model.id == name and model.search_available and not site.received
+    assert model.read_available and model.read_search_available and model.vision
+
+    async def deny():
+        return False
+
+    for enabled in (True, False):
+        if enabled:
+            site.steps.append(
+                {
+                    "type": "web_search_call",
+                    "id": "ws_local",
+                    "status": "completed",
+                    "action": {"type": "search", "query": "Python documentation"},
+                }
+            )
+        events, answer = [], []
+        turn = Turn(
+            model,
+            model.default_effort,
+            enabled,
+            "synthetic check",
+            answer.append,
+            lambda *_: None,
+            deny,
+            activity=events.append,
+        )
+        async with asyncio.timeout(60):
+            await codex.generate(ctx, secret, turn)
+        assert len(site.received) == 1 and not site.steps
+        body = site.received.pop()
+        expected = [{"type": "web_search", "external_web_access": True}]
+        assert body.get("tools", []) == (expected if enabled else [])
+        assert all(item["type"] == "message" for item in body["input"])
+        assert events == (["search", None] if enabled else [])
+        assert "".join(answer) == "合成" + site.reply
+
+
+async def test_native_search_rejects_rewritten_effort_before_forwarding(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    site = Site(model="gpt-6.3-astra")
+    monkeypatch.setattr(egress, "exchange", site.exchange)
+    ctx, secret, model = await account(site, program(), False)
+    for effort in ("ultra", "persistent"):
+        assert effort in model.efforts
+        output = []
+        turn = Turn(
+            model, effort, True, "synthetic check", output.append, lambda *_: None, None
+        )
+        async with asyncio.timeout(45):
+            with pytest.raises(Fault, match="UNSUPPORTED_EFFORT"):
+                await codex.generate(ctx, secret, turn)
+        assert not site.received and not output
+
+
+@pytest.mark.parametrize("oauth", [True, False])
+@pytest.mark.parametrize("name", ["gpt-5.5", "gpt-6.3-astra", "gpt-5.6-luna"])
 async def test_native_combined_private_attachment_search_and_image(
-    tmp_path, monkeypatch, oauth
+    tmp_path, monkeypatch, oauth, name
 ):
     from attachments import BlobStore, ToolEnv
     from db import Settings
     from reader_broker import AuthorizedBlob, ReaderBroker
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    site = Site()
+    site = Site(model=name)
     monkeypatch.setattr(egress, "exchange", site.exchange)
     selected = program()
     ctx, secret, model = await account(site, selected, oauth)

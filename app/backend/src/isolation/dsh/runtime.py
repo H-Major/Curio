@@ -1,5 +1,6 @@
 """One ACP process and one explicitly bound egress service per operation."""
 
+import re
 import secrets
 from contextlib import asynccontextmanager, nullcontext
 
@@ -57,7 +58,7 @@ class Runtime:
         self.dispatch = Dispatch()
         self.process = None
         self.closed = False
-        self.inspected = set()
+        self.inspected: tuple[str, ...] = ()
         self.listing = None
         custom = self.route.kind == "custom"
         require(not custom or not self.search, "SEARCH_UNAVAILABLE", 422)
@@ -180,11 +181,23 @@ class Runtime:
                 "MODEL_UNAVAILABLE",
                 503,
             )
-            self.inspected = {
+            self.inspected = tuple(
                 item["id"]
                 for item in rows
-                if isinstance(item, dict) and isinstance(item.get("id"), str)
-            }
+                if isinstance(item, dict)
+                and isinstance(item.get("id"), str)
+                and re.fullmatch(r"[^\s\x00-\x1f\x7f]{1,256}", item["id"])
+                and (
+                    "api_capabilities" not in item
+                    or (
+                        isinstance(item["api_capabilities"], dict)
+                        and isinstance(
+                            item["api_capabilities"].get("anthropic_messages"), dict
+                        )
+                    )
+                )
+            )
+            require(self.inspected, "DSH_NO_MODELS", 503)
             self.listing = encode(payload)
         self.ctx.authorize()
 
@@ -222,6 +235,9 @@ class Runtime:
                 self.reader,
                 self.search,
                 None,
+                model=self.turn.model.id
+                if self.turn
+                else next(iter(self.inspected), None),
             )
         )
         plan.command.extend(["--profile", "acp", "--patch", HOME + "/patch.yml"])

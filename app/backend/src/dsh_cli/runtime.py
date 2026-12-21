@@ -41,9 +41,13 @@ DISABLED = [
 ]
 
 
-def patch(route: Route, has_key, bridge, nonce, read, search, login):
+def patch(route: Route, has_key, bridge, nonce, read, search, login, *, model=None):
     provider = route.provider
-    chosen = route.models[0].id if route.models else "deepseek-flash"
+    # Bind turns to the selected model. Discovery can use its own directory
+    # or leave the choice to the CLI when no directory is available.
+    selection = {"provider": provider}
+    if model or route.models:
+        selection["model"] = model or route.models[0].id
     rows = [{"id": i, "disabled": True} for i in DISABLED]
     rows.extend(
         [
@@ -55,10 +59,10 @@ def patch(route: Route, has_key, bridge, nonce, read, search, login):
             },
             {"id": "web", "config": {"searchProvider": "deepseek-search-api"}},
             {"id": "web-deepseek-api", "config": {"sendOriginalQuestion": False}},
-            {"id": "acp", "config": {"provider": provider, "model": chosen}},
+            {"id": "acp", "config": selection},
             {
                 "id": "agent-default-model",
-                "config": {"provider": provider, "model": chosen},
+                "config": selection,
             },
         ]
     )

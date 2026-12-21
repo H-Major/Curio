@@ -47,14 +47,15 @@ def plan_for(ctx, *, acp=False, search=False):
         "check_for_update_on_startup": False,
         "web_search": "live" if search else "disabled",
     }
+    disabled = (*FEATURES, "code_mode", "code_mode_only", "code_mode_host")
     lines = (
         [k + "=" + encode(v).decode() for k, v in cfg.items()]
         + ["[features]"]
-        + [k + "=false" for k in FEATURES]
+        + [k + "=false" for k in disabled]
     )
     plan.files[ROOT + "/config.toml"] = ("\n".join(lines) + "\n").encode()
     if acp:
-        cfg["features"] = dict.fromkeys(FEATURES, False)
+        cfg["features"] = dict.fromkeys(disabled, False)
         plan.env.update(
             CODEX_CONFIG=encode(cfg).decode(), INITIAL_AGENT_MODE="read-only"
         )

@@ -12,7 +12,7 @@ import pytest
 from check_isolated_codex import Site
 from leased_client import COMBO, Actor, accounts
 from test_identity_races import MEMBER, devices, member
-from test_isolated_antigravity import check_part, reply
+from test_isolated_antigravity import GEMINI_CATALOG, check_part, reply
 
 from db import uid
 from isolation import egress
@@ -327,7 +327,7 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
                                 "name": "models/" + name,
                                 "supportedGenerationMethods": ["generateContent"],
                             }
-                            for name in gemini.MODELS.values()
+                            for name in GEMINI_CATALOG.values()
                         ]
                     },
                 )

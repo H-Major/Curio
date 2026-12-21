@@ -686,6 +686,7 @@ async def test_first_sample_verification_does_not_require_file_grants(
         assert not (await admin.get(root(h)))["reader_ready"]
         caps = await capabilities()
         (model,) = caps["models"]
+        assert caps["files"]["enabled"] and "txt" in caps["files"]["extensions"]
         assert not caps["files"]["reader_ready"]
         assert model["files"]["readable_extensions"] == []
         path = root(h) + "/models/verify"

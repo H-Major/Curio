@@ -163,7 +163,7 @@ async def inspect(ctx, secret):
         models = []
         for row in await client.models():
             native = row["native_id"]
-            if gemini.MODELS.get(native) not in allowed:
+            if gemini.inference_id(native) not in allowed:
                 continue
             levels = [entry["value"] for entry in row["efforts"]]
             models.append(

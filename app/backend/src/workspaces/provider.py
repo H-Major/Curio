@@ -13,7 +13,7 @@ from isolation.turn import Turn
 from personal_connections.driver import Operation
 from personal_connections.policy import target
 from personal_credentials import Connection, Harness, Model, VaultError
-from providers import AgentProvider, capabilities, default_files_capability
+from providers import AgentProvider, capabilities
 
 from . import meters
 from .tasks import Target, current_ticket
@@ -210,9 +210,8 @@ class Provider(AgentProvider):
                 effort_source=(
                     "manual"
                     if m.id in c.effort_overrides
-                    else "imported"
-                    if m.id in c.imported_efforts
-                    else "native"
+                    else m.effort_source
+                    or ("imported" if m.id in c.imported_efforts else "native")
                 ),
             )
         return data
@@ -283,18 +282,9 @@ class Provider(AgentProvider):
             )
         files = self.tools.files_capability()
         if not any(m["files"]["readable_extensions"] for m in models):
-            files = default_files_capability(False)
-            if any(m["files"]["vision"] for m in models):
-                files.update(
-                    enabled=True,
-                    extensions=list(
-                        dict.fromkeys(
-                            e
-                            for m in models
-                            for e in m["files"]["native_image_extensions"]
-                        )
-                    ),
-                )
+            # Draft uploads depend on installed parsers, not model grants.
+            # Reading remains independently authorized when a turn is sent.
+            files.update(reader_ready=False, ocr_ready=False)
         data = capabilities(
             {},
             items[0][0] if unique else None,

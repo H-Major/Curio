@@ -783,6 +783,15 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
       expect(panel.text()).not.toContain('已关闭联网搜索');
       expect(panel.text()).not.toContain('当前模型不支持联网搜索');
       const model = settings.harness('opencode')!.models.find((m) => m.id === go.id)!;
+      model.read_search_available = false;
+      await flushPromises();
+      expect(panel.get(submit).attributes('disabled')).toBeDefined();
+      branches.materialsByKey[key]!.items[0]!.extension = 'png';
+      model.files!.native_image_extensions = ['png'];
+      await flushPromises();
+      expect(panel.get(submit).attributes('disabled')).toBeUndefined();
+      branches.materialsByKey[key]!.items[0]!.extension = 'txt';
+      model.files!.native_image_extensions = [];
       model.search_available = false;
       await flushPromises();
       expect(panel.text()).toContain('当前模型不支持联网搜索');

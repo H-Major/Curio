@@ -21,12 +21,42 @@ from db import Fault, uid
 from identity.common import Revocation
 from identity.core import authenticated
 from isolation import egress, opencode
-from isolation.opencode import device
+from isolation.opencode import device, runtime
+from opencode.efforts import DEFAULT_LEVELS
 from personal_credentials import Connection, Model, Profile, VaultError
 from personal_credentials.safe import decode, encode
 from workspaces.meters import Meters
 from workspaces.provider import Binding, selection
 from workspaces.tasks import Target
+
+
+async def test_opencode_native_levels_matching_fallback_keep_provider_settings(
+    tmp_path,
+):
+    program = Program("opencode", tmp_path / "opencode", version="2.6.3")
+    profile = Profile(
+        alias="test", kind="provider", provider="deepseek", purpose="api_key"
+    )
+    ctx = SimpleNamespace(profile=profile, program=program)
+
+    async def call(_):
+        base = {
+            "providerID": profile.provider,
+            "enabled": True,
+            "type": "chat",
+            "capabilities": {"input": ["text"], "output": ["text"], "tools": True},
+        }
+        variants = [{"id": v} for v in DEFAULT_LEVELS if v != "default"]
+        return [dict(base, id="native", variants=variants), dict(base, id="generated")]
+
+    native, fallback = await runtime.models(SimpleNamespace(call=call), ctx)
+    assert native.efforts == fallback.efforts
+    assert native.read_search_available and fallback.read_search_available
+    for item in (native, fallback):
+        restored = Model.model_validate(item.model_dump())
+        plan = runtime.plan(ctx, model=restored)
+        config = decode(plan.files[runtime.HOME + "/opencode.json"])
+        assert ("providers" in config) == (item == fallback)
 
 
 @pytest.mark.parametrize("name", list(LINUX_X64))

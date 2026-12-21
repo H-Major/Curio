@@ -293,7 +293,9 @@ async def test_dsh_upstream_never_uses_local_bootstrap_budget(monkeypatch, answe
     async def fetch(op, path, headers):
         assert op is ctx and path == "/models" and not events
         events.append("upstream")
-        return {"data": [{"id": "approved"}]}
+        return {
+            "data": [{"id": "unsupported", "api_capabilities": {}}, {"id": "approved"}]
+        }
 
     async def opened(client):
         response = client.runtime.check(request_models)
@@ -302,6 +304,7 @@ async def test_dsh_upstream_never_uses_local_bootstrap_budget(monkeypatch, answe
         else:
             assert events == ["upstream", "local"]
             assert isinstance(response, egress.Local)
+            assert client.runtime.inspected == ("approved",)
         events.append("opened")
 
     monkeypatch.setattr(runtime, "fetch", fetch)

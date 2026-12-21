@@ -57,10 +57,7 @@ async def choose(actor, page, key):
     item = page["connections"][0]
     h = next(h for h in caps["harnesses"] if h["harness_id"] == "opencode")
     assert h["models"], h
-    model = next(
-        (m for m in h["models"] if m["native_id"].endswith("/deepseek-v4.1-flash")),
-        h["models"][0],
-    )
+    model = next(m for m in h["models"] if m["connection_id"] == item["id"])
     cid = model["connection_id"]
     assert cid in model["id"] and item["id"] == cid
     choice = {
@@ -72,9 +69,7 @@ async def choose(actor, page, key):
         "/settings",
         {
             "search_enabled": False,
-            "harness_preferences": {
-                "opencode": {**choice, "visible_models": {cid: [model["id"]]}}
-            },
+            "harness_preferences": {"opencode": choice},
         },
     )
     return item, choice

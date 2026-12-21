@@ -8,6 +8,8 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -23,12 +25,49 @@ from isolation.turn import Turn
 from personal_connections import Operation
 from personal_credentials import Model, Profile
 
+# Sample upstream directory for the real ACP fixture. Production discovers
+# the intersection each time and does not import this list.
+GEMINI_CATALOG = {
+    "gemini-3.1-pro": "gemini-3.1-pro-preview",
+    "gemini-4-neon": "gemini-4-neon",
+    "gemini-4-carbon": "gemini-4-carbon",
+    "gemini-4-hydrogen": "gemini-4-hydrogen",
+    "gemini-4-argon": "gemini-4-argon",
+    "gemini-3.8-flash": "gemini-3.8-flash",
+    "gemini-3.7-flash": "gemini-3.7-flash",
+    "gemini-3.6-flash": "gemini-3.6-flash",
+}
+
 
 def operation(program, authorized=lambda: None):
     profile = Profile(
         alias="example", provider="google", kind="gemini_key", purpose="api_key"
     )
     return Operation(uid(), "antigravity", program, profile, None, False, authorized)
+
+
+async def test_catalog_accepts_new_shared_model_without_opening_other_routes(
+    tmp_path, monkeypatch
+):
+    ctx = operation(Program("antigravity", tmp_path / "agy", version="1.5.30"))
+    invalid = ["../other", "other:generateContent", "a?b", "gemini-3.1-flash-lite"]
+    rows = [
+        {"native_id": name, "label": name, "efforts": [], "context_window": None}
+        for name in ["future.model", "client-only", *invalid]
+    ]
+
+    @asynccontextmanager
+    async def worker(*args):
+        yield SimpleNamespace(models=AsyncMock(return_value=rows))
+
+    monkeypatch.setattr(adapter, "worker", worker)
+    monkeypatch.setattr(
+        gemini,
+        "catalog",
+        AsyncMock(return_value={"future.model", "remote-only", *invalid}),
+    )
+    result = await adapter.inspect(ctx, "synthetic")
+    assert [m.id for m in result.models] == ["future.model"]
 
 
 def test_inference_pinned_to_one_service_model_and_approved_tools(tmp_path):
@@ -194,7 +233,7 @@ async def test_real_isolated_gemini_concurrent_accounts_and_tools(program, monke
                             "name": "models/" + name,
                             "supportedGenerationMethods": ["generateContent"],
                         }
-                        for name in gemini.MODELS.values()
+                        for name in GEMINI_CATALOG.values()
                     ]
                 },
             )
@@ -216,7 +255,7 @@ async def test_real_isolated_gemini_concurrent_accounts_and_tools(program, monke
     async def ask(ctx):
         secret = secrets[ctx.owner]
         result = await adapter.inspect(ctx, secret)
-        assert result.models and {m.id for m in result.models} == set(gemini.MODELS)
+        assert result.models and {m.id for m in result.models} == set(GEMINI_CATALOG)
         model = result.models[0]
         bound = replace(
             ctx, profile=ctx.profile.model_copy(update={"models": result.models})

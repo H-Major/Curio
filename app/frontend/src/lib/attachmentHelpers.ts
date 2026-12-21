@@ -50,9 +50,10 @@ export function attachmentAccess(
   const readable = uploadExtensions.filter((ext) => !supported || supported.has(ext));
   const enabled = readable.length > 0;
   const hasFiles = !!(inherited.length || draft.uploads.length || draft.focusAttachmentIds.length);
-  const unreadable = [...inherited, ...draft.uploads.map((u) => u.attachment)].some(
-    (file) => file?.availability === 'available' && !readable.includes(file.extension),
+  const available = [...inherited, ...draft.uploads.map((u) => u.attachment)].filter(
+    (file): file is Attachment => file?.availability === 'available',
   );
+  const unreadable = available.some((file) => !readable.includes(file.extension));
   let blocked: string | undefined;
   if (hasFiles && (!enabled || unreadable)) {
     blocked = '当前模型或读取环境无法处理这些资料。请改选支持该格式的模型，或移除本次新增的附件。';
@@ -70,15 +71,16 @@ export function attachmentAccess(
         '暂不可用，请在服务电脑的 DeepSeek Harness 设置的「模型」区验证。' +
         (model.source === 'custom' ? hint : '');
     }
-    if (
-      !blocked &&
-      hasFiles &&
-      searchEnabled &&
-      supportsSearch(caps, model) &&
-      !model.read_search_available
-    )
-      blocked = '请在 DeepSeek Harness 设置的「模型」区验证同轮读附件与搜索，或手动关闭搜索。';
   }
+  if (
+    !blocked &&
+    searchEnabled &&
+    model?.available &&
+    supportsSearch(caps, model) &&
+    model.read_search_available === false &&
+    available.some((file) => !model.files?.native_image_extensions.includes(file.extension))
+  )
+    blocked = '当前模型暂无法同轮读附件与搜索，请在模型设置中验证或手动关闭搜索。';
   return { uploadExtensions, blocked, hint };
 }
 

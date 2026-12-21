@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from db import Fault, require
 from opencode.client import Client, classify
+from opencode.efforts import DEFAULT_LEVELS
 from opencode.models import catalog
 from opencode.runtime import ISOLATION, READER, SEARCH, configuration
 from personal_credentials import Model
@@ -74,11 +75,15 @@ def plan(ctx, *, tools=frozenset(), model=None):
             native: {
                 "native_id": native,
                 "efforts": [{"value": v, "label": v} for v in model.efforts],
-                "effort_source": "imported"
-                if native in ctx.profile.imported_efforts
-                else "fallback"
-                if model.efforts == ["default", "low", "medium", "high", "xhigh", "max"]
-                else "native",
+                "effort_source": model.effort_source
+                or (
+                    # Only pre-upgrade directories lack source metadata.
+                    "imported"
+                    if native in ctx.profile.imported_efforts
+                    else "fallback"
+                    if tuple(model.efforts) == DEFAULT_LEVELS
+                    else "native"
+                ),
             }
         }
     payload.files[HOME + "/opencode.json"] = encode(
@@ -227,6 +232,7 @@ async def models(api, ctx):
                 context_window=row["context_window"],
                 efforts=[v["value"] for v in row["efforts"]],
                 default_effort="default",
+                effort_source=row["effort_source"],
                 source=row["source"],
                 billing=row["billing"],
                 verified=True,

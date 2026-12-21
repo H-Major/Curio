@@ -12,17 +12,9 @@ from .transcript import Transcript, text
 
 ORIGIN = "https://generativelanguage.googleapis.com"
 BRIDGE = "http://127.0.0.1:18081"
-# The 1.5.30 ACP option names differ from the inference API for 3.1 Pro.
-MODELS = {
-    "gemini-3.1-pro": "gemini-3.1-pro-preview",
-    "gemini-4-neon": "gemini-4-neon",
-    "gemini-4-carbon": "gemini-4-carbon",
-    "gemini-4-hydrogen": "gemini-4-hydrogen",
-    "gemini-4-argon": "gemini-4-argon",
-    "gemini-3.8-flash": "gemini-3.8-flash",
-    "gemini-3.7-flash": "gemini-3.7-flash",
-    "gemini-3.6-flash": "gemini-3.6-flash",
-}
+# Wire aliases are protocol translations, not a model allowlist. The CLI uses
+# this separate route for native titles and approved searches only.
+INFERENCE_ALIASES = {"gemini-3.1-pro": "gemini-3.1-pro-preview"}
 UTILITY = "/v1beta/models/gemini-3.1-flash-lite:"
 # agy attempts to title sessions on a model the user did not select. Satisfy
 # that internal UI request locally. CurioTree schedules its own authorized titles.
@@ -31,6 +23,17 @@ NO_TITLE = Local(
     b'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"CurioTree"}]},"finishReason":"STOP"}]}\n\n',
     "text/event-stream",
 )
+
+
+def inference_id(native):
+    # An ACP option must be a single safe path component. Keep the internal
+    # utility endpoint separate from user-selectable generation routes.
+    if not isinstance(native, str) or not re.fullmatch(
+        r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", native
+    ):
+        return None
+    model = INFERENCE_ALIASES.get(native, native)
+    return None if f"/v1beta/models/{model}:" == UTILITY else model
 
 
 def key(secret):
@@ -60,7 +63,10 @@ async def catalog(ctx, secret):
     return {
         entry["name"].removeprefix("models/")
         for entry in entries
-        if "generateContent" in entry.get("supportedGenerationMethods", [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("name"), str)
+        and isinstance(entry.get("supportedGenerationMethods"), list)
+        and "generateContent" in entry["supportedGenerationMethods"]
         and entry["name"].startswith("models/")
     }
 
@@ -108,7 +114,7 @@ def tools(body, read, search):
 
 def gateway(ctx, secret, turn, history=None):
     history = history or Transcript()
-    model = MODELS.get(turn.model.id)
+    model = inference_id(turn.model.id)
     require(model, "MODEL_UNAVAILABLE", 503)
     selected = f"/v1beta/models/{model}:streamGenerateContent"
     sent = set()

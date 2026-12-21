@@ -43,6 +43,9 @@ class Model(Record):
     billing: Tag | None = None
     source: Tag | None = None
     default_effort: Tag | None = None
+    effort_source: Literal["native", "fallback", "imported"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     vision: bool = False
     read_available: bool = False
     search_available: bool = False

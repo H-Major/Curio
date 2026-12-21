@@ -23,6 +23,20 @@
 
 **阻止重复计费**　每轮先绑定首问和本轮允许的资料，按协议校验工具续轮、原始历史和调用回执。适配器发出请求前登记规范内容，拒绝重复、错轮和越界的外呼。具体规则见[Codex](codex/transport.py)、[OpenCode](opencode/transcript.py)、[Antigravity](antigravity/gemini.py)及 [dsh](dsh/runtime.py)。账号适配器每次执行已按授权重建上下文。交给驱动后即使没有首段回复，遇到会话丢失或上下文不足也[禁止再次自动递交](../../tests/test_isolated_authority.py)。
 
+## 模型能力与附件
+
+四个适配器按本人连接、程序指纹和当前目录判断能力。测试中的型号仅用于模拟上游。草稿按本机已支持的格式上传，发送时逐项核对原生图片、读取授权和本轮搜索。只有需要读取器的资料才要求读附件与搜索可同时使用。
+
+- [Antigravity](antigravity/gemini.py) 取 ACP 选项与本人可生成内容的 Gemini 目录交集。只接受安全的单段模型 ID，保留 CLI 协议别名，隔离内部标题与搜索路由。
+- [DeepSeek Harness](dsh/runtime.py) 发现时使用本人目录中首个兼容协议的条目启动 ACP，实际问答绑定已选模型。它与 Antigravity 沿用逐模型工具验证，目录刷新不会自行授予读取权。
+- [OpenCode](opencode/runtime.py) 从目录读取工具支持和思考档位来源。仅缺少来源的旧记录沿用兼容判断。原生档位即便与备用档位同名，也保留提供商参数。
+
+## Codex 联网搜索
+
+登录、添加 API Key 和「检查个人连接」按完整 ID 取本人目录和 ACP 选项交集。[能力识别](codex/capabilities.py)在无网络、无凭据的沙箱中读取已核准 CLI 的 `debug models --bundled`，每次刷新一次，最多 8 秒、4 MiB。读取要求文本输入和客户端工具发现，图片要求目录及 ACP 支持，搜索另查 `web_search_tool_type`。账号目录只能进一步收紧权限。未知工具格式、内置目录重复记录或解析失败均不授予相应能力。旧连接用「检查个人连接」刷新。
+
+[出口](codex/transport.py)过滤普通请求的工具列表。遇到开发者 `additional_tools` 时丢弃整项，按本轮授权重建搜索和附件工具发现声明，禁止混用顶层工具或透传本地执行器。续轮仍校验提示词、图片、工具返回、调用配对和重放。`configuration_update` 只可重复已声明档位，档位与用户选择不一致时拒绝转发。用[原生用例](../../tests/check_isolated_codex.py)配合合成上游验证两种协议。
+
 ## Codex 本机网页登录
 
 1. [个人登录事务](../personal_connections/login.py)将浏览器偏好与已认证入口、本人会话、程序和连接修订号绑定。只有本机入口可以使用[网页登录驱动](codex/browser.py)。先独占 IPv4 回环 `127.0.0.1:1455`，仅绑定冲突时自动回退到原 `login --device-auth`，不探测、不终止占用者。远程、旧客户端和手动设备代码请求不绑定端口。

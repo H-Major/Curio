@@ -25,6 +25,7 @@ from ..process import WORK, Process, machine
 from ..proxy import ProxyError
 from . import authorization as auth
 from . import browser, quota
+from .capabilities import Capability, bundled_capabilities
 from .transport import Channel, directory
 
 ERROR = "HARNESS_UNAVAILABLE"
@@ -218,6 +219,8 @@ async def worker(ctx, secret, turn=None, *, reporting=False):
     except Fault:
         raise
     except Exception:  # noqa: BLE001 - suppress SDK payloads and raw provider diagnostics
+        if client.channel.refusal:
+            raise client.channel.refusal from None
         raise Fault(ERROR, 503) from None
     finally:
         await client.close()
@@ -245,6 +248,7 @@ async def report(ctx, secret, publish):
 
 async def catalog(ctx, secret):
     allowed = await directory(ctx, secret)
+    bundled = await bundled_capabilities(ctx)
     async with worker(ctx, secret) as client:
         models = []
         for name in codex.values(codex.option(client.opts, "model")):
@@ -252,9 +256,9 @@ async def catalog(ctx, secret):
                 continue
             await client.select(name)
             choices = codex.efforts(client.opts)
-            # Bind the tool matrix to combinations exercised by the native
-            # acceptance fixture, never infer it from a model name supplied by a user.
-            tools = name == "gpt-5.5"
+            available = allowed[name] & bundled.get(name, Capability.NONE)
+            read = Capability.READ in available
+            search = Capability.SEARCH in available
             models.append(
                 Model(
                     id=name,
@@ -262,10 +266,10 @@ async def catalog(ctx, secret):
                     default_effort=choices.get("currentValue"),
                     verified=True,
                     program_fingerprint=ctx.program.fingerprint,
-                    vision=tools and client.supports_image,
-                    read_available=tools,
-                    search_available=tools,
-                    read_search_available=tools,
+                    vision=Capability.IMAGE in available and client.supports_image,
+                    read_available=read,
+                    search_available=search,
+                    read_search_available=read and search,
                 )
             )
         require(models, "MODEL_UNAVAILABLE", 503)
@@ -325,8 +329,15 @@ async def generate(ctx, secret, turn):
                     type="image", data=img["data"], mime_type=img["mime_type"]
                 )
             )
+
+        def answer(text):
+            # ACP also emits startup diagnostics as agent text. Nothing before
+            # the channel has accepted this turn's prompt is an answer.
+            if client.channel.hashes:
+                turn.delta(text)
+
         callbacks = codex._Turn(
-            turn.delta, turn.usage, turn.approve, model.id, turn.activity
+            answer, turn.usage, turn.approve, model.id, turn.activity
         )
         client.callbacks[client.sid] = callbacks
         try:
@@ -334,6 +345,8 @@ async def generate(ctx, secret, turn):
             client.channel.ready = True
             result = await client.conn.prompt(session_id=client.sid, prompt=blocks)
             client.confirm()
+            if client.channel.refusal:
+                raise client.channel.refusal
             if callbacks.error:
                 raise Fault(callbacks.error, 503)
             require(

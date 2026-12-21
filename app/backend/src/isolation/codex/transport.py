@@ -3,13 +3,14 @@
 import hashlib
 import re
 
-from db import require
-from personal_credentials.safe import decode, encode
+from db import Fault, require
+from personal_credentials.safe import VaultError, decode, encode
 
 from .. import egress
 from ..egress import Forward, Network, Service, allow
 from . import quota
 from .authorization import API, CHAT, CHECK, account_check, headers, routing, upstream
+from .capabilities import Capability, supported
 
 OAUTH_MODELS = "/backend-api/codex/models?client_version="
 USAGE = "/backend-api/wham/usage"
@@ -18,7 +19,7 @@ API_PATH = "/v1/responses"
 READER = "mcp__curiotree_attachments"
 
 
-async def directory(ctx, auth):
+async def directory(ctx, auth) -> dict[str, Capability]:
     ctx.authorize()
     oauth = ctx.profile.purpose == "oauth"
     request = Forward(
@@ -33,18 +34,95 @@ async def directory(ctx, auth):
             else "MODEL_UNAVAILABLE",
             503,
         )
-        data = decode(await egress.bounded(response, 4 * 1024**2))
+        raw = await egress.bounded(response, 4 * 1024**2)
+        try:
+            data = decode(raw)
+        except (VaultError, ValueError, RecursionError):
+            raise Fault("MODEL_UNAVAILABLE", 503) from None
     ctx.authorize()
-    result = set()
-    for item in data["models" if oauth else "data"]:
-        name = item["slug" if oauth else "id"]
-        if (
-            re.fullmatch(r"[a-zA-Z0-9.-]{1,128}", name)
-            and item.get("visibility", "list") == "list"
+    result: dict[str, Capability] = {}
+    rows = data.get("models" if oauth else "data") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise Fault("MODEL_UNAVAILABLE", 503)
+    hidden = set()
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("slug" if oauth else "id")
+        if not isinstance(name, str) or not re.fullmatch(
+            r"[a-zA-Z0-9._-]{1,128}", name
         ):
-            result.add(name)
+            continue
+        if item.get("visibility", "list") != "list":
+            hidden.add(name)
+            result.pop(name, None)
+        elif name not in hidden:
+            flags = supported(item, bundled=False)
+            result[name] = result.get(name, flags) & flags
     require(result, "MODEL_UNAVAILABLE", 503)
     return result
+
+
+def native_tools(body, turn, effort):
+    """Normalize the two reviewed CLI wire formats before binding the prompt."""
+    items = body["input"]
+    allow(isinstance(items, list) and items and isinstance(items[0], dict))
+    first = items[0]
+    if first.get("type") != "additional_tools":
+        return body.pop("tools", [])
+
+    # Code-mode models declare local executors in a developer envelope instead
+    # of top-level tools. Drop the ENTIRE envelope. No client tool, namespace,
+    # schema or supplied argument may cross the boundary. Rebuild the allowed
+    # tools from the frozen turn, never from this envelope.
+    allow(
+        "tools" not in body
+        and first.get("role") == "developer"
+        and set(first) <= {"type", "role", "id", "tools"}
+        and isinstance(first.get("tools"), list)
+        and first["tools"]
+        and all(isinstance(tool, dict) for tool in first["tools"])
+        and len(items) >= 2
+        and isinstance(items[-1], dict)
+    )
+    items.pop(0)
+    # The update stays after the original user message on subsequent MCP calls.
+    for i, item in enumerate(items):
+        allow(isinstance(item, dict))
+        if item.get("type") == "configuration_update":
+            allow(
+                i > 0
+                and (
+                    i == len(items) - 1
+                    or (
+                        turn.reader
+                        and items[i - 1].get("role") == "user"
+                        and items[i - 1].get("content")
+                        and items[i - 1]["content"][0].get("text") == turn.prompt
+                    )
+                )
+                and item
+                == {"type": "configuration_update", "reasoning": {"effort": effort}}
+            )
+            items.pop(i)
+            break
+    tools = [{"type": "web_search"}] if turn.search else []
+    if turn.reader:
+        allow(turn.token and turn.model.read_available)
+        tools.append(
+            {
+                "type": "tool_search",
+                "execution": "client",
+                "description": "Discover the read_attachment tool for authorized attachments.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+            }
+        )
+    return tools
 
 
 def project(tools, read, search):
@@ -128,6 +206,7 @@ class Channel:
         self.hashes = set()
         self.prefix = ()
         self.quota_requested = False
+        self.refusal: Fault | None = None
         self.usage_state = None
         self.windows = {}
         self.check_requested = self.checked = False
@@ -203,9 +282,25 @@ class Channel:
                 "client_metadata",
             }
         )
-        allow(body.get("reasoning", {}).get("effort") == turn.effort)
+        if self.refusal:
+            return egress.Local(403, b"{}")
+        effort = body.get("reasoning", {}).get("effort")
+        allow(not turn.search or turn.model.search_available)
+        declared = native_tools(body, turn, effort)
         content(body["input"], read, turn.search, bool(turn.images))
-        tools = project(body.pop("tools", []), read, turn.search)
+        if effort != turn.effort:
+            # Some native effort modes also append developer messages after
+            # the user input. Never forward those or retry at another effort.
+            # A CLI-generated title for the same model must not fail our turn.
+            if any(
+                item.get("role") == "user"
+                and item.get("content")
+                and item["content"][0].get("text") == turn.prompt
+                for item in body["input"]
+            ):
+                self.refusal = Fault("UNSUPPORTED_EFFORT", 422)
+            return egress.Local(403, b"{}")
+        tools = project(declared, read, turn.search)
         if tools:
             body["tools"] = tools
         # Do not persist native installation, workspace or turn identifiers
@@ -215,6 +310,13 @@ class Channel:
         key = hashlib.sha256(encode(body["input"])).digest()
         allow(key not in self.hashes and len(self.hashes) < 64)
         self.bind_input(body["input"])
+        if (
+            turn.search
+            and not self.hashes
+            and not any(t["type"] == "web_search" for t in tools)
+        ):
+            self.refusal = Fault("SEARCH_UNAVAILABLE", 503)
+            return egress.Local(403, b"{}")
         self.hashes.add(key)
         return Forward(
             req.path,
