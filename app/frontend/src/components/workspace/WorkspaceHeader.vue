@@ -54,8 +54,8 @@ function toggleViewMode() {
 
 <template>
   <header
-    class="relative flex h-12 shrink-0 items-center gap-1 bg-[var(--bg-sidebar)]/70 px-1.5 sm:gap-2 sm:px-4
-      after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-4 after:bg-linear-to-b after:from-[var(--bg-sidebar)]/70 after:via-[var(--bg-sidebar)]/25 after:to-transparent"
+    class="relative flex h-[var(--workspace-header-height)] shrink-0 items-center gap-1 bg-[var(--bg-canvas)] px-2 sm:gap-2 sm:px-4
+      after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-4 after:bg-linear-to-b after:from-[var(--bg-canvas)]/70 after:via-[var(--bg-canvas)]/25 after:to-transparent"
   >
     <SidebarTrigger
       v-if="isMobile || isSidebarCollapsed"
@@ -75,7 +75,7 @@ function toggleViewMode() {
       v-if="parentAnchor"
       variant="ghost"
       size="iconSm"
-      class="w-9 hover:bg-transparent"
+      class="size-9 rounded-full"
       data-testid="jump-parent-button"
       title="返回上一层"
       aria-label="返回上一层"
@@ -101,16 +101,16 @@ function toggleViewMode() {
       :disabled="isMobile"
       :title="viewModeToggleLabel"
       :aria-label="viewModeToggleLabel"
-      class="view-mode-toggle inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5 transition-colors hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-45"
+      class="view-mode-toggle inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-[var(--bg-subtle)] p-0.5 transition-colors hover:bg-[var(--border-default)] disabled:cursor-not-allowed disabled:opacity-45"
       @click="toggleViewMode"
     >
       <span
         data-testid="view-mode-single"
         aria-hidden="true"
-        class="inline-flex h-6 w-6 items-center justify-center rounded-[calc(var(--radius-md)-2px)] transition-colors"
+        class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
         :class="
           effectiveViewMode === 'single'
-            ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+            ? 'bg-[var(--bg-segment-selected)] text-[var(--accent-primary)] shadow-sm'
             : 'text-[var(--text-secondary)]'
         "
       >
@@ -119,10 +119,10 @@ function toggleViewMode() {
       <span
         data-testid="view-mode-dual"
         aria-hidden="true"
-        class="inline-flex h-6 w-6 items-center justify-center rounded-[calc(var(--radius-md)-2px)] transition-colors"
+        class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
         :class="
           effectiveViewMode === 'dual'
-            ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+            ? 'bg-[var(--bg-segment-selected)] text-[var(--accent-primary)] shadow-sm'
             : 'text-[var(--text-secondary)]'
         "
       >
@@ -137,7 +137,7 @@ function toggleViewMode() {
       :disabled="!canOpenPanorama"
       :title="canOpenPanorama ? '打开当前对话树全景图' : '正在加载当前会话'"
       aria-label="全景图"
-      class="w-[42px] hover:bg-transparent disabled:pointer-events-auto disabled:cursor-not-allowed"
+      class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
       @click="emit('open-panorama')"
     >
       <svg

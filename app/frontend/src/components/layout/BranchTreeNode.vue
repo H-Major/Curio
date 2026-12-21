@@ -106,7 +106,7 @@ function closeContextMenu() {
     <div
       :id="'branch-row-' + node.id"
       v-node-menu
-      class="group flex cursor-pointer items-center gap-1 rounded-[var(--radius-md)] py-1.5 pr-2 transition-colors duration-150"
+      class="group flex h-9 min-w-min cursor-pointer items-center gap-1 rounded-[var(--radius-md)] pr-2 transition-colors duration-150"
       :class="
         isActive
           ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
@@ -143,17 +143,17 @@ function closeContextMenu() {
         />
       </span>
 
-      <!-- 分支标题（单行显示 + Tooltip 完整标题） -->
+      <!-- 标题不参与整行的最小宽度计算，只有层级缩进过深时才横向滚动。 -->
       <button
         type="button"
-        class="flex min-w-[84px] flex-1 items-center gap-1.5 text-left"
+        class="flex min-w-[72px] flex-1 items-center [contain:inline-size] gap-1.5 text-left"
         :aria-current="isActive ? 'page' : undefined"
       >
         <Tooltip
           :text="node.title"
           position="right"
           content-class="text-sm"
-          class="min-w-0 max-w-[145px]"
+          class="min-w-0 flex-1"
         >
           <span class="block truncate whitespace-nowrap">
             {{ node.title }}
@@ -229,7 +229,7 @@ function closeContextMenu() {
         :aria-current="draft.active ? 'page' : undefined"
         :title="draft.hint"
         :style="{ paddingLeft: 12 + (depth + 1) * 16 + 'px' }"
-        class="flex w-full items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
+        class="flex w-full min-w-max items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
         :class="
           draft.active
             ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'

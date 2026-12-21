@@ -61,6 +61,7 @@ import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
   CHAT_WIDTH_PRESETS,
+  DEFAULT_LOCAL_PREFS,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   FONT_SIZE_PRESETS,
@@ -742,7 +743,7 @@ async function handleConfirmRestore() {
                 :min="FONT_SIZE_MIN"
                 :max="FONT_SIZE_MAX"
                 :model-value="settingsStore.localPrefs.fontSize"
-                @update:model-value="settingsStore.setFontSize(Number($event) || 15)"
+                @update:model-value="settingsStore.setFontSize(Number($event) || DEFAULT_LOCAL_PREFS.fontSize)"
               />
             </div>
           </SettingRow>
@@ -784,7 +785,7 @@ async function handleConfirmRestore() {
                 :max="CHAT_WIDTH_MAX"
                 :step="10"
                 :model-value="settingsStore.localPrefs.chatWidth"
-                @update:model-value="settingsStore.setChatWidth(Number($event) || 760)"
+                @update:model-value="settingsStore.setChatWidth(Number($event) || DEFAULT_LOCAL_PREFS.chatWidth)"
               />
             </div>
           </SettingRow>

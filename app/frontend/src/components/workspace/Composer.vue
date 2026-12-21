@@ -806,7 +806,7 @@ defineExpose({
     :data-expanded="String(isExpanded)"
     :data-branch-id="branchId || undefined"
     class="pointer-events-none relative shrink-0"
-    :class="compact ? 'px-3.5 pb-2.5' : 'px-4 pb-3 sm:px-6'"
+    :class="compact ? 'px-3.5 pb-3' : 'px-4 pb-4 sm:px-6'"
     @keydown.esc="handleEscape"
   >
     <div
@@ -1085,13 +1085,13 @@ defineExpose({
       <AttachmentDropZone
         :disabled="filesLocked || !filesEnabled"
         :test-id="`composer-drop-zone-${paneRole}`"
-        class="rounded-[24px]"
+        class="rounded-[28px]"
         @files-dropped="handleIncomingFiles"
       >
         <div
           ref="composerBoxRef"
           data-testid="composer-box"
-          class="composer-box pointer-events-auto relative rounded-[24px] border border-[var(--accent-primary)]/35 bg-[var(--bg-surface)]/95 p-2 shadow-[var(--shadow-popover)] ring-1 ring-[var(--accent-primary)]/10 backdrop-blur-md transition-colors hover:border-[var(--accent-primary)]/60 focus-within:border-[var(--accent-primary)] focus-within:ring-[var(--accent-primary)]/25"
+          class="composer-box composer-surface pointer-events-auto relative"
           @focusin="emit('activate-pane')"
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
@@ -1225,7 +1225,7 @@ defineExpose({
             </div>
             <div
               v-if="needsConfirmation && selected.model && !showSetup && !repairTarget"
-              class="first-use col-span-full flex flex-wrap items-center gap-2 px-1 text-xs text-[var(--text-secondary)]"
+              class="first-use col-span-full flex flex-wrap items-center gap-2 px-2 pt-1 text-xs text-[var(--text-secondary)]"
             >
               <span v-if="!isExpanded">
                 首次使用请确认 {{ legacy ? '' : harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
@@ -1247,7 +1247,7 @@ defineExpose({
                   data-testid="composer-toggle"
                   size="icon"
                   variant="ghost"
-                  class="rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  class="size-9 rounded-full text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   :aria-expanded="isExpanded"
                   :aria-label="isExpanded ? '收起输入工具' : '展开输入工具'"
                   :title="isExpanded ? '收起输入工具' : '展开输入工具'"
@@ -1337,8 +1337,7 @@ defineExpose({
                   v-if="stopId"
                   data-testid="composer-stop-button"
                   size="icon"
-                  variant="secondary"
-                  class="rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   :disabled="stopping"
                   :aria-label="stopping ? '正在停止生成' : stop?.retry ? '重试停止' : '停止生成'"
                   :aria-busy="stopping"
@@ -1356,7 +1355,7 @@ defineExpose({
                 <Button
                   v-else-if="hasQuestion || isExpanded || isSubmitting"
                   size="icon"
-                  class="rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   data-testid="composer-send-button"
                   :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || offline || composing || saving"
                   :aria-busy="isSubmitting"
@@ -1413,11 +1412,11 @@ defineExpose({
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.5rem;
 }
 
 .composer-text {
-  font-size: calc(var(--reading-font-size) + 3px);
+  font-size: var(--composer-font-size);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1527,6 +1526,36 @@ defineExpose({
 .composer-pickers :deep([role='menu']) {
   max-height: max(4rem, 100dvh - 16rem);
   overflow-y: auto;
+}
+
+@container (width < 18rem) {
+  .expanded .composer-right {
+    gap: 0.25rem;
+    --quota-track-width: 1.5rem;
+  }
+}
+
+/* 侧栏加宽且分栏拖到极限时，优先保留完整的文字编辑行。 */
+@container (width < 15rem) {
+  .composer-layout:not(.expanded) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .composer-layout:not(.expanded) .writing {
+    order: -1;
+    flex-basis: 100%;
+    margin: 0.25rem 0.5rem 0;
+  }
+
+  .composer-layout:not(.expanded) .first-use {
+    order: -2;
+  }
+
+  .composer-right {
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
 }
 
 @container (width < 31rem) {

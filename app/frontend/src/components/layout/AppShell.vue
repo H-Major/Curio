@@ -108,13 +108,14 @@ defineExpose({
       >
         <template v-if="!isCollapsed || visible">
           <div
-            class="flex items-center gap-2"
-            :class="isCollapsed ? 'pr-3 pl-4 pt-2 pb-0.5' : 'justify-between px-3 pt-2.5 pb-1'"
+            class="flex h-[var(--workspace-header-height)] shrink-0 items-center gap-2"
+            :class="isCollapsed ? 'pr-3 pl-4' : 'justify-between pr-2 pl-4'"
           >
             <Button
               v-if="isCollapsed"
               variant="ghost"
               size="icon"
+              class="size-9"
               data-sidebar-pin
               title="固定侧栏"
               aria-label="固定侧栏"
@@ -126,12 +127,12 @@ defineExpose({
             <button
               v-if="!isCollapsed"
               type="button"
-              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              class="inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               title="收起侧栏"
               aria-label="收起侧栏"
               @click="toggleDesktopSidebar"
             >
-              <PanelLeft :size="18" :stroke-width="1.75" />
+              <PanelLeft :size="20" :stroke-width="1.75" />
             </button>
           </div>
 
@@ -156,11 +157,11 @@ defineExpose({
           class="relative z-10 flex h-full w-[280px] max-w-[84vw] flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]"
           aria-label="对话树与分支导航抽屉"
         >
-          <div class="flex items-center justify-between px-3 pt-2.5 pb-1">
+          <div class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-4">
             <BrandBadge />
             <button
               type="button"
-              class="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              class="inline-flex size-9 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               aria-label="关闭侧栏"
               @click="closeMobileDrawer"
             >

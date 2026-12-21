@@ -658,8 +658,8 @@ describe('UI design spec self-check compliance', () => {
     store2.resetLocalPreferences();
     expect(store2.localPrefs.theme).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(store2.localPrefs.fontSize).toBe(15);
-    expect(store2.localPrefs.chatWidth).toBe(760);
+    expect(store2.localPrefs.fontSize).toBe(16);
+    expect(store2.localPrefs.chatWidth).toBe(768);
     expect(store2.localPrefs.sendShortcut).toBe('enter');
   });
 });
@@ -787,10 +787,12 @@ describe('accent theme color customization', () => {
     setActivePinia(createPinia());
   });
 
-  it('persists preset and custom accent colors across reload and resets to ocean blue', () => {
+  it('persists preset and custom accent colors across reload and resets to neutral', () => {
     const store1 = useSettingsStore();
-    expect(store1.localPrefs.accentColor).toBe('ocean');
+    expect(store1.localPrefs.accentColor).toBe('neutral');
 
+    store1.setAccentColor('ocean');
+    expect(store1.localPrefs.accentColor).toBe('ocean');
     store1.setAccentColor('terracotta');
     expect(document.documentElement.getAttribute('data-accent')).toBe('terracotta');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
@@ -809,12 +811,12 @@ describe('accent theme color customization', () => {
     // 切换深色模式时自动重算适配深底的主题色
     store2.setTheme('dark');
     const darkPrimary = document.documentElement.style.getPropertyValue('--accent-primary');
-    expect(contrastRatio(darkPrimary, '#22201D')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkPrimary, '#303030')).toBeGreaterThanOrEqual(4.5);
 
-    // 恢复默认后回到静谧蓝并清空内联变量覆写
+    // 恢复默认后回到黑白并清空内联变量覆写
     store2.resetLocalPreferences();
-    expect(store2.localPrefs.accentColor).toBe('ocean');
-    expect(document.documentElement.getAttribute('data-accent')).toBe('ocean');
+    expect(store2.localPrefs.accentColor).toBe('neutral');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('neutral');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
   });
 
@@ -825,11 +827,11 @@ describe('accent theme color customization', () => {
 
     // 极亮黄在浅底上自动压暗保证对比度
     const yellowLight = deriveCustomAccentTokens('#FACC15', 'light');
-    expect(contrastRatio(yellowLight['--accent-primary'], '#FAF9F6')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(yellowLight['--accent-primary'], '#F9F9F9')).toBeGreaterThanOrEqual(4.5);
 
     // 极暗色在深底上自动提亮保证对比度
     const darkOnDark = deriveCustomAccentTokens('#111827', 'dark');
-    expect(contrastRatio(darkOnDark['--accent-primary'], '#22201D')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkOnDark['--accent-primary'], '#303030')).toBeGreaterThanOrEqual(4.5);
   });
 
   it('SettingsModal appearance tab lets user switch dot-only accent presets and custom accent colors', async () => {
@@ -840,13 +842,14 @@ describe('accent theme color customization', () => {
     });
 
     const forestBtn = wrapper.get('[data-testid="accent-preset-forest"]');
-    // 设置中的默认选项均排在首位，主题模式为深色，主题色为静谧蓝。
+    // 设置中的默认选项均排在首位，主题模式为深色，主题色为黑白。
     expect(
       wrapper.findAll('[data-testid^="theme-mode-"]').map((el) => el.attributes('data-testid')),
     ).toEqual(['theme-mode-dark', 'theme-mode-light', 'theme-mode-system']);
     expect(
       wrapper.findAll('[data-testid^="accent-preset-"]').map((el) => el.attributes('data-testid')),
     ).toEqual([
+      'accent-preset-neutral',
       'accent-preset-ocean',
       'accent-preset-terracotta',
       'accent-preset-forest',
@@ -1286,6 +1289,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(switcher.get('span').classes()).toContain('truncate');
     expect(switcher.attributes('title')).toBe(directory.projects[0].title);
     expect(createBtn.classes()).toContain('shrink-0');
+    expect(createBtn.classes()).toContain('size-9');
+    expect(switcher.classes()).toContain('h-9');
 
     expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
 
@@ -1423,6 +1428,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(wrapper.find('[data-testid="composer-harness"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="composer-quota"]').exists()).toBe(false);
     expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(toggle.classes()).toContain('size-9');
+    expect(wrapper.get(send).classes()).toContain('size-9');
     await toggle.trigger('click');
     expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(true);
     expect(wrapper.get('textarea').element).toBe(input.element);

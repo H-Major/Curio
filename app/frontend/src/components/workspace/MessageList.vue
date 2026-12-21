@@ -535,7 +535,10 @@ onBeforeUnmount(() => {
       <div
         ref="composerArea"
         class="pointer-events-none"
-        :class="firstQuestion ? 'shrink-0' : 'absolute bottom-0 left-0 z-20'"
+        :class="[
+          firstQuestion ? 'shrink-0' : 'absolute bottom-0 left-0 z-20',
+          { 'composer-dock': !firstQuestion && !isHistorical },
+        ]"
         :style="firstQuestion ? undefined : { right: gutter }"
       >
         <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
@@ -573,3 +576,13 @@ onBeforeUnmount(() => {
     </FirstQuestionLayout>
   </div>
 </template>
+
+<style scoped>
+/* 遮住输入框圆角和底边下滚过的文字，保留侧边空白处的滚轮穿透。 */
+.composer-dock::before {
+  content: '';
+  position: absolute;
+  inset: -16px 0 0;
+  background: linear-gradient(transparent, var(--bg-canvas) 24px);
+}
+</style>

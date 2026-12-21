@@ -156,11 +156,11 @@ onBeforeUnmount(keepOpen);
         :aria-expanded="menu?.parentId === (node?.id ?? null)"
         aria-haspopup="menu"
         aria-keyshortcuts="ArrowDown"
-        class="cursor-pointer rounded-[var(--radius-sm)] py-1 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
+        class="cursor-pointer rounded-[var(--radius-md)] py-2 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
         :class="[
           node ? 'truncate sm:px-1.5' : 'shrink-0 px-1.5',
           node && node.id === currentId
-            ? 'max-w-[240px] font-semibold text-[var(--text-primary)]'
+            ? 'max-w-[240px] font-medium sm:text-base text-[var(--text-primary)]'
             : 'max-w-[160px] text-[var(--text-secondary)]',
         ]"
         @mousemove="node && hoverTab($event, node.id)"

@@ -693,17 +693,13 @@ function handleSelectionCheck() {
     :data-version-id="version?.id"
     :data-pending="delivery || undefined"
   >
-    <!-- 用户提问气泡（暖纸对称气泡，紧凑偏右）+ 本轮新增附件卡片 -->
-    <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end">
+    <!-- 用户提问气泡（紧凑偏右）+ 本轮新增附件卡片 -->
+    <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end sm:max-w-3/4">
       <div
         data-testid="question-bubble"
         :data-question-flashing="String(questionFlashing)"
-        class="max-w-full rounded-[var(--radius-lg)] border bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] shadow-[var(--shadow-bubble)] transition-[box-shadow,border-color] duration-200 motion-reduce:transition-none"
-        :class="
-          questionFlashing
-            ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/45'
-            : 'border-[var(--accent-primary)]/35 ring-1 ring-[var(--accent-primary)]/10'
-        "
+        class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] transition-shadow duration-200 motion-reduce:transition-none"
+        :class="{ 'ring-2 ring-[var(--accent-primary)]/60': questionFlashing }"
         style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
       >
         <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
@@ -720,7 +716,7 @@ function handleSelectionCheck() {
       />
     </div>
 
-    <!-- AI 回答气泡（宽卡片铺满阅读区宽度） -->
+    <!-- 回答与正文栏齐边，保留整块定位和键盘操作区域 -->
     <div
       v-if="version || activeRun"
       ref="answerBubbleRef"
@@ -729,12 +725,8 @@ function handleSelectionCheck() {
       :tabindex="canBranchFromAnswer ? 0 : undefined"
       :aria-haspopup="canBranchFromAnswer ? 'menu' : undefined"
       :aria-keyshortcuts="canBranchFromAnswer ? 'Shift+F10' : undefined"
-      class="relative mt-3 clear-both scroll-mt-3 rounded-[var(--radius-lg)] border bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-bubble)] transition-colors duration-150 focus-visible:outline-[var(--accent-primary)]"
-      :class="
-        answerFlashing
-          ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/35'
-          : 'border-[var(--border-default)]'
-      "
+      class="relative mt-6 clear-both scroll-mt-3 rounded-[var(--radius-lg)] transition-shadow duration-150 focus-visible:outline-[var(--accent-primary)]"
+      :class="{ 'ring-2 ring-[var(--accent-primary)]/60 ring-offset-4 ring-offset-transparent': answerFlashing }"
       @contextmenu="openAnswerMenu"
       @keydown.shift.f10.self="openAnswerMenu"
     >

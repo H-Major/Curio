@@ -143,15 +143,15 @@ export const FONT_SIZE_MIN = 12;
 export const FONT_SIZE_MAX = 22;
 export const FONT_SIZE_PRESETS = [
   { label: '小', value: 14 },
-  { label: '默认', value: 15 },
-  { label: '大', value: 16 },
+  { label: '默认', value: 16 },
+  { label: '大', value: 18 },
 ] as const;
 
 export const CHAT_WIDTH_MIN = 560;
 export const CHAT_WIDTH_MAX = 1200;
 export const CHAT_WIDTH_PRESETS = [
   { label: '紧凑', value: 680 },
-  { label: '默认', value: 760 },
+  { label: '默认', value: 768 },
   { label: '宽屏', value: 920 },
 ] as const;
 
@@ -160,8 +160,8 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   accentColor: DEFAULT_ACCENT_COLOR,
   customAccentColor: DEFAULT_CUSTOM_ACCENT_HEX,
   markdownTheme: DEFAULT_MARKDOWN_THEME,
-  fontSize: 15,
-  chatWidth: 760,
+  fontSize: FONT_SIZE_PRESETS[1].value,
+  chatWidth: CHAT_WIDTH_PRESETS[1].value,
   sendShortcut: 'enter',
   workspaceViewMode: 'single',
   materialsDrawerOpen: false,
@@ -312,7 +312,7 @@ export const useSettingsStore = defineStore('settings', () => {
       return `自定义 ${localPrefs.value.customAccentColor}`;
     }
     const found = ACCENT_PRESETS.find((preset) => preset.id === localPrefs.value.accentColor);
-    return found ? found.label : '静谧蓝';
+    return found?.label ?? ACCENT_PRESETS[0].label;
   });
 
   const activeMarkdownThemeLabel = computed<string>(

@@ -116,7 +116,7 @@ function trackClass(percent: number): string {
       ? 'h-1.5 w-14 border border-[var(--status-danger-muted)]'
       : 'h-1.5 w-14 bg-[var(--border-default)]';
   }
-  const size = props.stacked ? 'h-1.5 w-12' : 'h-1 w-10';
+  const size = props.stacked ? 'h-1.5 w-12' : 'h-1 w-[var(--quota-track-width,2.5rem)]';
   if (percent === 0) return `${size} border border-[var(--status-danger)] bg-transparent`;
   const background = props.stacked ? 'bg-[var(--border-default)]/55' : 'bg-[var(--bg-subtle)]';
   return `${size} border border-transparent ${background}`;

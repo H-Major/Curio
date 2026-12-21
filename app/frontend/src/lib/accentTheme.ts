@@ -1,6 +1,6 @@
 import { clamp } from './utils';
 
-export type AccentPresetId = 'terracotta' | 'forest' | 'ocean' | 'indigo' | 'rose' | 'amber';
+export type AccentPresetId = 'neutral' | 'terracotta' | 'forest' | 'ocean' | 'indigo' | 'rose' | 'amber';
 export type AccentColorPreference = AccentPresetId | 'custom';
 
 export interface AccentPresetOption {
@@ -9,6 +9,7 @@ export interface AccentPresetOption {
 }
 
 export const ACCENT_PRESETS: readonly AccentPresetOption[] = [
+  { id: 'neutral', label: '黑白' },
   { id: 'ocean', label: '静谧蓝' },
   { id: 'terracotta', label: '陶土橙' },
   { id: 'forest', label: '森林绿' },
@@ -17,7 +18,7 @@ export const ACCENT_PRESETS: readonly AccentPresetOption[] = [
   { id: 'amber', label: '琥珀金' },
 ] as const;
 
-export const DEFAULT_ACCENT_COLOR: AccentColorPreference = 'ocean';
+export const DEFAULT_ACCENT_COLOR: AccentColorPreference = 'neutral';
 export const DEFAULT_CUSTOM_ACCENT_HEX = '#2E6B9E';
 
 const ACCENT_PRESET_SET = new Set<string>(ACCENT_PRESETS.map((preset) => preset.id));
@@ -157,7 +158,7 @@ export function deriveCustomAccentTokens(
 ): Record<AccentCssVarName, string> {
   const safeHex = normalizeHexColor(rawHex) ?? DEFAULT_CUSTOM_ACCENT_HEX;
   const baseHsl = rgbToHsl(hexToRgb(safeHex));
-  const bgHex = mode === 'dark' ? '#22201D' : '#FAF9F6';
+  const bgHex = mode === 'dark' ? '#303030' : '#F9F9F9';
 
   const primaryHsl = adjustForContrast(baseHsl, bgHex, mode, 4.5);
   const primaryRgb = hslToRgb(primaryHsl);
@@ -174,8 +175,8 @@ export function deriveCustomAccentTokens(
     l: clamp(primaryHsl.l + (mode === 'dark' ? 0.1 : -0.1), 0.12, 0.92),
   };
 
-  const lightFg = '#FAF9F6';
-  const darkFg = '#191816';
+  const lightFg = '#FFFFFF';
+  const darkFg = '#0D0D0D';
   const foreground =
     contrastRatio(primaryHex, lightFg) >= contrastRatio(primaryHex, darkFg) ? lightFg : darkFg;
 

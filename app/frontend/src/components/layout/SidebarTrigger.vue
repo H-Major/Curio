@@ -15,6 +15,7 @@ const label = computed(() => (props.mobile ? '打开导航菜单' : '展开侧�
   <Button
     variant="ghost"
     size="icon"
+    class="size-9 text-[var(--text-primary)]"
     data-sidebar-trigger
     data-sidebar-region
     :tabindex="temporary ? -1 : undefined"

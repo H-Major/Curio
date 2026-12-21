@@ -71,7 +71,7 @@ watch(
     >
       {{ projects.current ? '暂无对话树' : '' }}
     </div>
-    <div v-else class="min-w-max space-y-0.5 pb-4">
+    <div v-else class="space-y-0.5 pb-4">
       <BranchTreeNode
         v-for="tree in treeStore.trees"
         :key="tree.id"

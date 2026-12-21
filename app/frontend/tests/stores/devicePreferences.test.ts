@@ -147,6 +147,7 @@ it('exports strictly local, allowlisted values and imports validated preferences
     uiKey,
     JSON.stringify({
       theme: 'light',
+      accentColor: 'neutral',
       chatWidth: 800,
       credentials: 'ignored',
       customAccentColor: 'invalid',
@@ -162,7 +163,7 @@ it('exports strictly local, allowlisted values and imports validated preferences
   run('127.0.0.1', 'http:');
   expect(click).toHaveBeenCalledOnce();
   expect(JSON.parse(json).values).toEqual({
-    [uiKey]: '{"theme":"light","chatWidth":800}',
+    [uiKey]: '{"theme":"light","accentColor":"neutral","chatWidth":800}',
     [sidebarWidthKey]: '301',
     [splitKey]: '65',
   });

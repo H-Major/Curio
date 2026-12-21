@@ -18,7 +18,7 @@ const actions = inject<{
 
 <template>
   <div class="flex h-full min-h-0 flex-col" data-testid="home-workspace">
-    <header class="flex h-12 shrink-0 items-center px-3 sm:px-4">
+    <header class="flex h-[var(--workspace-header-height)] shrink-0 items-center px-3 sm:px-4">
       <SidebarTrigger
         v-if="actions?.isMobile.value || actions?.isSidebarCollapsed.value"
         :mobile="actions.isMobile.value"

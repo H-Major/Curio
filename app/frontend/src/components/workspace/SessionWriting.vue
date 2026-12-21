@@ -91,7 +91,7 @@ defineExpose({ focus });
     @drop.prevent
     @paste="paste"
   >
-    <header class="flex h-12 shrink-0 items-center px-3 sm:px-4">
+    <header class="flex h-[var(--workspace-header-height)] shrink-0 items-center px-3 sm:px-4">
       <SidebarTrigger
         v-if="actions?.isMobile.value || actions?.isSidebarCollapsed.value"
         :mobile="actions.isMobile.value"
@@ -100,7 +100,7 @@ defineExpose({ focus });
     </header>
     <FirstQuestionLayout class="px-4 sm:px-6" @finish-editing="input?.el?.blur()">
       <div
-        class="relative mx-auto grid w-full shrink-0 grid-cols-1 gap-2 pb-3 text-xs text-[var(--text-secondary)]"
+        class="relative mx-auto grid w-full shrink-0 grid-cols-1 gap-2 pb-4 text-xs text-[var(--text-secondary)]"
         :class="{ 'sm:grid-cols-2': comparing }"
         style="max-width: var(--reading-max-width)"
       >
@@ -147,10 +147,10 @@ defineExpose({ focus });
           </div>
         </div>
         <div
-          class="flex min-h-[50px] min-w-0 items-center gap-1.5 rounded-[24px] border border-[var(--accent-primary)]/35 bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-popover)] focus-within:border-[var(--accent-primary)]"
+          class="composer-surface flex min-w-0 items-center gap-2"
           :class="{ 'px-5': !pending || comparing }"
         >
-          <span v-if="pending && !comparing" class="grid size-8 shrink-0 place-items-center">
+          <span v-if="pending && !comparing" class="grid size-9 shrink-0 place-items-center">
             <LoaderCircle :size="16" aria-hidden="true" class="motion-safe:animate-spin" />
           </span>
           <ComposerWriting

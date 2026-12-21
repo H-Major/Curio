@@ -14,6 +14,7 @@
   const options = {
     theme: ["dark", "light", "system"],
     accentColor: [
+      "neutral",
       "terracotta",
       "forest",
       "ocean",

@@ -28,18 +28,18 @@ const { step, saving } = useProjectSort();
 const expanded = ref('');
 </script>
 <template>
-  <div class="px-3 pt-2.5 pb-1.5">
+  <div class="px-2 pt-1 pb-2">
     <div data-testid="tree-switcher-row" class="flex min-w-0 items-center gap-1.5">
       <DropdownMenu wrapper-class="min-w-0 flex-1" class="w-full" align="left">
         <template #trigger>
           <button
             type="button"
-            class="flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+            class="flex h-9 w-full min-w-0 items-center gap-2.5 rounded-[var(--radius-md)] px-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
             aria-label="切换项目"
             :title="store.current?.title"
             @click="expanded = ''"
           >
-            <Folder :size="17" class="shrink-0 text-[var(--accent-primary)]" />
+            <Folder :size="18" :stroke-width="1.75" class="shrink-0" />
             <span class="flex-1 truncate text-left">{{ store.current?.title ?? '选择项目' }}</span>
             <span
               v-if="navigation?.opening.value?.projectId"
@@ -151,7 +151,7 @@ const expanded = ref('');
       <Button
         variant="ghost"
         size="icon"
-        class="shrink-0"
+        class="size-9 shrink-0 text-[var(--text-primary)]"
         aria-label="新建对话树"
         title="新建对话树"
         :disabled="!store.current"
@@ -165,7 +165,7 @@ const expanded = ref('');
           class="size-3 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin"
           aria-label="正在打开"
         />
-        <Plus v-else :size="18" />
+        <Plus v-else :size="20" />
       </Button>
     </div>
   </div>

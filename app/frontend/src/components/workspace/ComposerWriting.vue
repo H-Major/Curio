@@ -29,7 +29,7 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
 
 <style scoped>
 .composer-text {
-  font-size: calc(var(--reading-font-size) + 3px);
+  font-size: var(--composer-font-size);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

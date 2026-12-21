@@ -153,17 +153,17 @@ const panelProps = {
 </script>
 
 <template>
-  <!-- 左侧留 14px，加上按钮内约 7px 的图标留白，对齐卡片边框和 px-5 内距后的正文。 -->
+  <!-- 抵消复制按钮内侧留白，让图标左缘与回答正文对齐。 -->
   <div
     data-testid="answer-actions"
     role="group"
     aria-label="回答快捷操作"
-    class="flex w-fit max-w-full flex-wrap items-center gap-0.5 pt-1 pl-3.5 text-[var(--text-secondary)]"
+    class="-ml-2 flex w-fit max-w-full flex-wrap items-center gap-0.5 pt-2 text-[var(--text-secondary)]"
   >
     <Tooltip :text="copied ? '已复制' : '复制'" :disabled="!rawText">
       <Button
         variant="ghost"
-        size="iconSm"
+        size="icon"
         aria-label="复制"
         :disabled="!rawText"
         @click="handleCopy"
@@ -171,11 +171,11 @@ const panelProps = {
         <Check
           v-if="copied"
           aria-hidden="true"
-          :size="16"
+          :size="17"
           :stroke-width="1.75"
           class="text-[var(--status-success)]"
         />
-        <Copy v-else aria-hidden="true" :size="16" :stroke-width="1.75" />
+        <Copy v-else aria-hidden="true" :size="17" :stroke-width="1.75" />
       </Button>
     </Tooltip>
 
@@ -184,11 +184,11 @@ const panelProps = {
         <PopoverTrigger as-child>
           <Button
             variant="ghost"
-            size="iconSm"
+            size="icon"
             aria-label="详情"
             class="aria-expanded:bg-[var(--bg-subtle)]"
           >
-            <Info aria-hidden="true" :size="16" :stroke-width="1.75" />
+            <Info aria-hidden="true" :size="17" :stroke-width="1.75" />
           </Button>
         </PopoverTrigger>
       </Tooltip>
@@ -232,7 +232,7 @@ const panelProps = {
       <Tooltip text="重新回答">
         <Button
           variant="ghost"
-          size="iconSm"
+          size="icon"
           :aria-label="regenerating ? '正在重新回答' : '重新回答'"
           :disabled="!!command"
           :aria-busy="regenerating"
@@ -241,7 +241,7 @@ const panelProps = {
         >
           <RefreshCw
             aria-hidden="true"
-            :size="16"
+            :size="17"
             :stroke-width="1.75"
             :class="{ 'motion-safe:animate-spin': regenerating }"
           />
@@ -253,7 +253,7 @@ const panelProps = {
           <PopoverTrigger as-child>
             <Button
               variant="ghost"
-              size="iconSm"
+              size="icon"
               class="aria-expanded:bg-[var(--bg-subtle)]"
               :disabled="!!command"
               aria-label="重新生成模型选项"
@@ -313,7 +313,7 @@ const panelProps = {
     >
       <Button
         variant="ghost"
-        size="iconSm"
+        size="icon"
         aria-label="上一版本"
         title="查看上一版本"
         :disabled="selectionPos <= 0"
@@ -324,7 +324,7 @@ const panelProps = {
       <span>v{{ version?.version_index }} / {{ allVersions.length }}</span>
       <Button
         variant="ghost"
-        size="iconSm"
+        size="icon"
         aria-label="下一版本"
         title="查看下一版本"
         :disabled="selectionPos >= allVersions.length - 1"

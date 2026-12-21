@@ -26,13 +26,13 @@ defineEmits<{ 'finish-editing': [] }>();
   >
     <div
       v-if="centered"
-      class="pointer-events-none mb-7 shrink-0"
+      class="pointer-events-none mb-8 shrink-0"
       :class="compact ? 'px-3.5' : 'px-4 sm:px-6'"
     >
       <div class="mx-auto w-full max-w-[var(--reading-max-width)]">
         <div class="relative">
           <h1
-            class="text-center text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl"
+            class="text-center text-2xl font-medium tracking-tight text-[var(--text-primary)] sm:text-[28px] sm:leading-9"
           >
             想聊点什么？
           </h1>

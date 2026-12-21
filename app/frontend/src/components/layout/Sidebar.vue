@@ -39,15 +39,15 @@ const wsStatusLabel = computed(() => {
       @delete="emit('delete-branch', $event)"
     />
 
-    <div data-testid="sidebar-bottom-panel" class="shrink-0 px-2.5 pt-2.5 pb-2">
+    <div data-testid="sidebar-bottom-panel" class="shrink-0 p-2">
       <div data-testid="sidebar-settings-section" class="pt-0.5">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center justify-between rounded-[var(--radius-md)] px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          class="flex h-11 w-full cursor-pointer items-center justify-between rounded-[var(--radius-md)] px-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           @click="emit('open-settings')"
         >
           <span class="flex shrink-0 items-center gap-2 whitespace-nowrap">
-            <Settings :size="17" :stroke-width="1.75" />
+            <Settings :size="20" :stroke-width="1.75" />
             设置
           </span>
           <span

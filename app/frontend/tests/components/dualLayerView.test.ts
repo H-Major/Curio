@@ -65,7 +65,7 @@ describe('single and dual-layer workspace view', () => {
     expect(toggleBtn.attributes('disabled')).toBeUndefined();
     const panoramaBtn = wrapper.get('[data-testid="open-panorama-button"]');
     expect(toggleBtn.element.nextElementSibling).toBe(panoramaBtn.element);
-    expect(panoramaBtn.classes()).toContain('w-[42px]');
+    expect(panoramaBtn.classes()).toContain('size-9');
 
     // 点击控件内单层图标区域也会直接切换为双层（无需精准点到双层图标）
     await wrapper.get('[data-testid="view-mode-single"]').trigger('click');
@@ -80,14 +80,18 @@ describe('single and dual-layer workspace view', () => {
       expect(action.classes()).toEqual(
         expect.arrayContaining([
           'bg-transparent',
-          'hover:bg-transparent',
+          'hover:bg-[var(--bg-subtle)]',
+          'rounded-full',
           'text-[var(--text-secondary)]',
           'hover:text-[var(--text-primary)]',
         ]),
       );
       expect(action.classes()).not.toContain('border');
     }
-    expect(toggleBtn.classes()).toContain('border');
+    expect(toggleBtn.classes()).toContain('rounded-full');
+    expect(wrapper.get('[data-testid="view-mode-dual"]').classes()).toContain(
+      'bg-[var(--bg-segment-selected)]',
+    );
     await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
 
