@@ -87,7 +87,7 @@ function line() {
 <template>
   <AccountActions :key="props.revision" :actions="actions">
     <template #intro>
-      <h3 class="text-sm font-semibold text-[var(--text-primary)]">本机沙箱组件</h3>
+      <h3 class="text-sm font-semibold text-[var(--text-primary)]">本机沙箱组件与下载线路</h3>
       检测结果仅供诊断，普通用户访问开关依据沙箱策略。
     </template>
     <div v-if="data && job" class="space-y-2 rounded-lg border p-3">

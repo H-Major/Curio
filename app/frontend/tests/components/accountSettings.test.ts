@@ -123,11 +123,27 @@ it('普通用户只读取个人设备，旧管理入口与越权定位均不可�
   expect(page().text()).toContain('当前设备');
   expect(send.mock.calls.map((args) => args[0])).toEqual(['/api/v1/auth/sessions']);
 });
+it('本机管理员进入安全页直接看到沙箱组件和线路，只读取状态', async () => {
+  const { send } = await fixture();
+  await show('security');
+  await vi.waitFor(() => expect(page().text()).toContain('更改组件线路'));
+  const heading = page()
+    .findAll('h3')
+    .find((el) => el.text() === '本机沙箱组件与下载线路');
+  expect(heading?.element.closest('details')).toBeNull();
+  expect(page().text()).toContain('检测沙箱组件');
+  expect(page().text()).toContain('国内镜像优先');
+  expect(
+    send.mock.calls
+      .filter(([path]) => path.startsWith('/api/v1/security/'))
+      .map(([path, init]) => [path, init?.method ?? 'GET']),
+  ).toEqual([['/api/v1/security/sandbox', 'GET']]);
+});
 it('远程管理员只加载安全策略，隐藏端点、域名和旧局域网入口', async () => {
   const { send } = await fixture('public');
   await show('security');
   await vi.waitFor(() => expect(page().text()).toContain('已启用'));
-  expect(page().text()).not.toMatch(/端点|公网访问|局域网/);
+  expect(page().text()).not.toMatch(/本机沙箱组件与下载线路|端点|公网访问|局域网/);
   expect(send.mock.calls.map((args) => args[0])).toEqual(['/api/v1/admin/policy']);
   await click('安全审计');
   await vi.waitFor(() => expect(page().text()).toContain('操作人'));

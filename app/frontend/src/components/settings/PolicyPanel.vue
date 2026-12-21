@@ -15,9 +15,10 @@ defineEmits<{ users: [] }>();
 const admin = useAuthStore().client.admin;
 const policy = ref<Policy>();
 const endpoints = ref<Endpoints>();
-const diagnostics = ref(false);
 const settings = useSettingsStore();
-const targets = computed(() => [...settings.registered.values()].filter(h => h.features.custom_endpoint));
+const targets = computed(() =>
+  [...settings.registered.values()].filter((h) => h.features.custom_endpoint),
+);
 const harness = ref<EndpointRequest['harness_id']>('');
 const url = ref('');
 const invalid = ref('');
@@ -55,7 +56,7 @@ function approve() {
     return;
   }
   const harness_id = harness.value;
-  if (!targets.value.some(h => h.harness_id === harness_id)) {
+  if (!targets.value.some((h) => h.harness_id === harness_id)) {
     invalid.value = '请选择适用的工具。';
     return;
   }
@@ -114,19 +115,12 @@ function revoke(item: Endpoint) {
         本机已承载过多用户数据。关闭沙箱会暂停受管程序，不能恢复直接执行。
       </p>
     </div>
-    <details
+    <SandboxPanel
       v-if="localAdmin && policy"
-      class="space-y-3"
-      @toggle="diagnostics = ($event.currentTarget as HTMLDetailsElement).open"
-    >
-      <summary class="cursor-pointer font-medium">本机沙箱组件与下载线路</summary>
-      <SandboxPanel
-        v-if="diagnostics"
-        :key="policy.revision"
-        :revision="policy.revision"
-        @changed="actions.reload()"
-      />
-    </details>
+      :key="policy.revision"
+      :revision="policy.revision"
+      @changed="actions.reload()"
+    />
     <template v-if="localAdmin && endpoints">
       <div>
         <h3 class="font-semibold">自定义模型端点</h3>
@@ -144,7 +138,9 @@ function revoke(item: Endpoint) {
             class="max-w-full rounded-md border bg-[var(--bg-surface)] px-2"
           >
             <option disabled value="">选择工具</option>
-            <option v-for="h in targets" :key="h.harness_id" :value="h.harness_id">{{ h.display_name }}</option>
+            <option v-for="h in targets" :key="h.harness_id" :value="h.harness_id">
+              {{ h.display_name }}
+            </option>
           </select>
           <Input
             id="endpoint-url"

@@ -1,6 +1,7 @@
 import { mockHarnessIds } from './accountHarness';
 import type { IdentityFetch } from '../auth';
 import { mockPage, MockConnections } from './personal';
+import { sandboxMock } from './sandbox';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import type {
   AuditRecord,
@@ -377,6 +378,15 @@ export class MockIdentityServer {
         return done();
       }
       if (owner.role !== 'admin') return denied();
+      if (!write && route === '/security/sandbox' && entry === 'local') {
+        const state = await sandboxMock()({ action: 'status' });
+        return ok({
+          ...state,
+          mode: this.policy.sandbox_mode,
+          revision: this.policy.revision,
+          status: state.component.status,
+        });
+      }
       const response = this.admin(owner, entry, url, route, method, headers, payload);
       if (response.ok && write) this.record(method + ' ' + route.split('/')[2], owner.id);
       return response;

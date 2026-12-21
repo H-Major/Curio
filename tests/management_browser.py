@@ -61,6 +61,10 @@ async def simulated_tunnel():
 
 async def interlock(page):
     await settings(page, "安全")
+    await expect(
+        page.get_by_role("heading", name="本机沙箱组件与下载线路")
+    ).to_be_visible()
+    await expect(button(page, "检测沙箱组件")).to_be_visible()
     sandbox = page.get_by_role("switch", name="沙箱")
     await expect(sandbox).to_be_checked()
     await sandbox.click()
@@ -114,6 +118,7 @@ async def members(ui, page):
 
 async def endpoints(page):
     await select(page, "安全")
+    await page.get_by_label("端点所属 Harness").select_option("opencode")
     field = page.locator("#endpoint-url")
     await field.fill("https://127.0.0.1/v1")
     await button(page, "批准端点").click()
@@ -159,6 +164,7 @@ async def public_access(ui, page):
     await authenticate(remote, ui.email, ui.password)
     await settings(remote, "安全")
     await expect(remote.get_by_role("switch", name="沙箱")).to_be_disabled()
+    await expect(remote.get_by_text("本机沙箱组件与下载线路")).to_have_count(0)
     await expect(remote.locator("#endpoint-url")).to_have_count(0)
     assert "公网访问" not in await remote.locator("#settings-sidebar").text_content()
     await select(remote, "用户管理")
@@ -170,6 +176,7 @@ async def public_access(ui, page):
         {
             "/api/v1/admin/endpoints",
             "/api/v1/admin/network",
+            "/api/v1/security/sandbox",
             "/api/v1/settings/public-domains",
         }
     )
