@@ -33,7 +33,7 @@ import { useWorkspace } from '@/composables/useWorkspace';
 
 const router = useRouter();
 const auth = useAuthStore();
-const standalone = (__MOCK_WORKSPACE__ || import.meta.env.MODE === 'test') && !auth.view;
+const standalone = (__RUN_MODE__ === 'mock' || import.meta.env.MODE === 'test') && !auth.view;
 const settings = useSettingsStore(),
   trees = useTreeStore(),
   branches = useBranchStore();

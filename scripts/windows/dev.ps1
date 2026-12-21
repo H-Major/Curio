@@ -3,7 +3,9 @@ param(
     [ValidateSet('registered', 'codex', 'fake')]
     [string]$Provider,
     [switch]$Silent,
-    [switch]$Stop
+    [switch]$Stop,
+    [ValidateSet('production','development')]
+    [string]$Mode = 'production'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -19,7 +21,7 @@ try {
     $env:UV_PROJECT_ENVIRONMENT = "$backend\.venv"
     if ($Provider) { $env:CURIOTREE_PROVIDER = $Provider.ToLowerInvariant() }
     elseif (!$env:CURIOTREE_PROVIDER) { $env:CURIOTREE_PROVIDER = 'registered' }
-    $options = @('--build')
+    $options = @('--launcher', '--mode', $Mode.ToLowerInvariant())
     if ($Silent) { $options += '--silent' }
     if ($Stop) { $options += '--stop' }
     & uv.exe run --frozen python src/main.py @options

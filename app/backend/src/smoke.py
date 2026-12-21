@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import ssl
 import sys
 from getpass import getpass
@@ -12,6 +13,7 @@ from websockets.sync.client import connect
 from websockets.typing import Origin
 
 from db import uid
+from listeners import LoopbackTransport, local_hostname, local_origin
 from local_https import probe_context
 
 
@@ -27,6 +29,7 @@ def probe(client: httpx.Client, site: str, context: ssl.SSLContext):
             origin=Origin(site),
             ssl=context,
             proxy=None,
+            address=("127.0.0.1", client.base_url.port or 443),
         ):
             raise RuntimeError("匿名实时连接被接受")
     except InvalidStatus as exc:
@@ -79,6 +82,7 @@ def prompt(client: httpx.Client, site: str, context: ssl.SSLContext):
             origin=Origin(site),
             ssl=context,
             proxy=None,
+            address=("127.0.0.1", client.base_url.port or 443),
             additional_headers={"Cookie": cookies},
         ) as socket:
             socket.send(
@@ -137,7 +141,10 @@ def prompt(client: httpx.Client, site: str, context: ssl.SSLContext):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--mode", choices=("production", "development"), default="production"
+    )
+    parser.add_argument("--port", type=int)
     parser.add_argument(
         "--prompt",
         action="store_true",
@@ -145,16 +152,21 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     try:
-        context = probe_context()
-        site = (
-            f"https://localhost:{args.port}"
-            if args.port != 443
-            else "https://localhost"
-        )
+        context = probe_context(args.mode)
+        port = args.port
+        if port is None:
+            port = int(
+                os.getenv("CURIOTREE_DEV_PORT", "8100")
+                if args.mode == "development"
+                else os.getenv("CURIOTREE_PORT", "8000")
+            )
+        if not 1 <= port <= 65535:
+            raise ValueError
+        site = local_origin(local_hostname(args.mode), port)
         with httpx.Client(
             base_url=site + "/api/v1/",
             headers={"Origin": site},
-            verify=context,
+            transport=LoopbackTransport(verify=context, trust_env=False),
             trust_env=False,
         ) as http:
             probe(http, site, context)

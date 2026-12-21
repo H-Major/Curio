@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
 
 declare const __APP_VERSION__: string;
-declare const __MOCK_WORKSPACE__: boolean;
+type RunMode = 'production' | 'development' | 'mock';
+declare const __RUN_MODE__: RunMode;

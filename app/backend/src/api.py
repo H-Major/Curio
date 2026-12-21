@@ -3,7 +3,7 @@
 import asyncio
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -13,7 +13,8 @@ from fastapi.responses import JSONResponse
 import account_programs
 from contracts import error_responses
 from db import ROOT, Fault, Settings
-from entry import Boundary, Distribution, failure
+from entry import Boundary, failure
+from frontend import FrontendProvider, ProductionFrontend
 from identity import accounts, admin, policy
 from identity.core import Identity, console_setup
 from route_access import SYSTEM, validate
@@ -25,12 +26,21 @@ def build(
     *,
     settings: Settings | None = None,
     dist: Path | None = None,
+    frontend: FrontendProvider | None = None,
     tunnel_configured: bool = False,
     clock: Callable[[], float] = time.time,
     display_setup: Callable[[str], None] = console_setup,
 ) -> FastAPI:
     cfg = settings or Settings()
-    root = dist or ROOT.parent / "frontend/dist"
+    if frontend is not None and dist is not None:
+        raise ValueError("Choose one frontend source")
+    ui = (
+        frontend
+        if frontend is not None
+        else ProductionFrontend(dist or ROOT.parent / "frontend/dist")
+    )
+    if ui.development and tunnel_configured:
+        raise ValueError("Development is loopback-only")
     auth = Identity(cfg, clock, tunnel_configured)
     workspaces = Workspaces(auth)
     gateway = Gateway(auth, workspaces.registry)
@@ -38,11 +48,16 @@ def build(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         validate(app, SYSTEM, exact=True)
-        gateway.start()
-        app.state.dist = await asyncio.to_thread(Distribution.load, root)
-        if app.state.dist is None:
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(ui.close)
+            await ui.start()
+            if ui.ready:
+                await stack.enter_async_context(services(app))
             yield
-            return
+
+    @asynccontextmanager
+    async def services(app: FastAPI):
+        gateway.start()
         maintenance = None
         try:
             await asyncio.to_thread(auth.start)
@@ -70,12 +85,12 @@ def build(
                     await gateway.programs.close()
                 finally:
                     await asyncio.to_thread(auth.close)
-            app.state.dist = None
 
     app = FastAPI(
         title="CurioTree", lifespan=lifespan, openapi_url=None, redirect_slashes=False
     )
     app.state.ready = False
+    app.state.frontend = ui
     app.state.identity = auth
     app.state.workspaces = workspaces
     app.state.gateway = gateway
@@ -96,7 +111,7 @@ def build(
         responses={503: {"description": "Not ready"}},
     )
     async def ready():
-        return Response(status_code=204 if app.state.ready else 503)
+        return Response(status_code=204 if app.state.ready and ui.ready else 503)
 
     # Register directly, as for workspaces. Nested routers otherwise rebuild
     # every request and error validator when enumerating the permission table.

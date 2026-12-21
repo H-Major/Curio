@@ -9,7 +9,7 @@ from personal_credentials.safe import decode, encode
 from .. import egress
 from ..egress import Forward, Network, Service, allow
 from . import quota
-from .authorization import API, CHAT, CHECK, account_check, headers, routing
+from .authorization import API, CHAT, CHECK, account_check, headers, routing, upstream
 
 OAUTH_MODELS = "/backend-api/codex/models?client_version="
 USAGE = "/backend-api/wham/usage"
@@ -24,7 +24,7 @@ async def directory(ctx, auth):
     request = Forward(
         OAUTH_MODELS + ctx.program.version if oauth else "/v1/models", headers(auth)
     )
-    service = Service(CHAT if oauth else API, lambda _: egress.Local(403, b"{}"))
+    service = upstream(CHAT if oauth else API, lambda _: egress.Local(403, b"{}"))
     async with egress.exchange(ctx, service, "GET", request) as response:
         require(
             response.status_code == 200,
@@ -302,7 +302,7 @@ class Channel:
 
     def network(self):
         origin = CHAT if self.oauth else API
-        routes = {origin: Service(origin, self.dispatch)}
+        routes = {origin: upstream(origin, self.dispatch)}
         if not self.oauth:
             # API-key mode must never contact ChatGPT for OAuth or catalog
             # discovery. Keep the CLI from retrying an inaccessible host.

@@ -90,3 +90,107 @@ def test_launcher_smoke(tmp_path, unused_tcp_port_factory, monkeypatch):
     for candidate in (port, upstream):
         with socket.socket() as sock:
             assert sock.connect_ex(("127.0.0.1", candidate)) != 0
+
+
+def development(name):
+    return [
+        *command(name),
+        "-Mode" if PLATFORM == "windows" else "--mode",
+        "development",
+    ]
+
+
+def test_development_launcher(tmp_path, unused_tcp_port_factory, monkeypatch):
+    from listeners import DEVELOPMENT_HOST, LoopbackTransport
+
+    for key in os.environ.copy():
+        if key.startswith("CURIOTREE_"):
+            monkeypatch.delenv(key)
+    port = unused_tcp_port_factory()
+    tunnel = unused_tcp_port_factory()
+    data = tmp_path / "shared"
+    run = data / ".launcher"
+    for name, path in issue(tmp_path, names=(DEVELOPMENT_HOST,)).items():
+        monkeypatch.setenv(name.replace("_TLS_", "_DEV_TLS_"), path)
+    monkeypatch.setenv("CURIOTREE_DATA", str(data))
+    monkeypatch.setenv("CURIOTREE_NO_OPEN", "1")
+    monkeypatch.setenv("CURIOTREE_DEV_PORT", str(port))
+    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", str(tunnel))
+    monkeypatch.setenv("CURIOTREE_PROVIDER", "fake")
+    tls = LocalTLS.load("development")
+    silent = "-Silent" if PLATFORM == "windows" else "--silent"
+    try:
+        subprocess.run([*development("dev"), silent], timeout=90, check=True)
+        state = read_state(run)
+        assert (
+            state["mode"] == "development" and state["port"] == port and state["ready"]
+        )
+        assert state["tunnel_port"] is None
+        with socket.socket() as sock:
+            assert sock.connect_ex(("127.0.0.1", tunnel)) != 0
+        subprocess.run(development("dev"), check=True, timeout=20)
+        for name in ("stop", "dev"):
+            conflict = subprocess.run(command(name), timeout=20, check=False)
+            assert conflict.returncode != 0
+        assert state == read_state(run) and not (run / "stop.json").exists()
+        subprocess.run(
+            [sys.executable, "src/smoke.py", "--mode", "development"],
+            cwd=ROOT,
+            timeout=20,
+            check=True,
+        )
+        site = f"https://{DEVELOPMENT_HOST}:{port}"
+        with httpx.Client(
+            transport=LoopbackTransport(verify=tls.client, trust_env=False),
+            trust_env=False,
+            base_url=site,
+        ) as client:
+            assert "/__dev/@vite/client" in client.get("/login").text
+            assert client.get("/__dev/src/main.ts").status_code == 200
+            assert client.get("/__dev/.env").status_code == 404
+            assert client.get("/api/v1/settings").status_code == 401
+            assert (
+                client.get("/", headers={"Origin": "https://localhost"}).status_code
+                == 403
+            )
+    finally:
+        subprocess.run(development("stop"), timeout=60, check=True)
+    assert not read_state(run)
+    with socket.socket() as sock:
+        assert sock.connect_ex(("127.0.0.1", port)) != 0
+
+
+async def test_internal_vite_rejects_direct_http_and_ws(unused_tcp_port):
+    import ssl
+
+    from websockets.asyncio.client import connect as ws_connect
+    from websockets.exceptions import WebSocketException
+    from websockets.typing import Subprotocol
+
+    from development import vite
+    from main import node_environment
+
+    async with vite(unused_tcp_port, node_environment()) as (_, upstream):
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        tls.load_verify_locations(cadata=upstream["cert"])
+        host = f"127.0.0.1:{upstream['port']}"
+        async with httpx.AsyncClient(
+            base_url="https://" + host, verify=tls, trust_env=False
+        ) as client:
+            assert (await client.get("/__dev/index.html")).status_code == 403
+            proof = {"X-Curio-Upstream": upstream["secret"]}
+            assert (
+                await client.get("/__dev/index.html", headers=proof)
+            ).status_code == 200
+            assert (await client.get("/__dev/.env", headers=proof)).status_code == 403
+            assert (await client.get("/api/v1/ws", headers=proof)).status_code == 403
+        with pytest.raises((WebSocketException, OSError)):
+            async with ws_connect(
+                f"wss://{host}/__dev/hmr",
+                origin=Origin("https://" + host),
+                subprotocols=[Subprotocol("vite-ping")],
+                ssl=tls,
+                proxy=None,
+                open_timeout=5,
+            ):
+                pytest.fail("Unauthenticated upstream socket was accepted")

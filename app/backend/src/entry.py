@@ -17,6 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from contracts import ApiErrorPayload
 from db import ROOT, Fault, require, uid
+from listeners import DEVELOPMENT_HOST
 from private_files import is_link
 from records import error
 from route_access import SYSTEM, WORKSPACE, Audience, resolve
@@ -30,6 +31,7 @@ _ASSET = re.compile(
 )
 _MAX_BUILD_BYTES = 128 * 1024 * 1024
 _PROBE = "/api/v1/health/ready"
+HMR_PATH = "/__dev/hmr"
 
 
 def _regular(path: Path, limit: int) -> bytes:
@@ -103,7 +105,13 @@ class Site:
         return "https://" + self.host
 
 
-def identify(scope: Scope, port: int, public_allowed: Callable[[str], bool]) -> Site:
+def identify(
+    scope: Scope,
+    port: int,
+    public_allowed: Callable[[str], bool],
+    *,
+    development: bool = False,
+) -> Site:
     """Only the bound socket sets entry. Proxy metadata never confers authority."""
     entry = scope.get("curio.entry", "")
     client = scope.get("client")
@@ -114,6 +122,7 @@ def identify(scope: Scope, port: int, public_allowed: Callable[[str], bool]) -> 
         "host",
         "origin",
         "sec-fetch-site",
+        "sec-websocket-protocol",
         "content-type",
         "content-length",
         "x-session-id",
@@ -128,8 +137,18 @@ def identify(scope: Scope, port: int, public_allowed: Callable[[str], bool]) -> 
         require(len(headers.getlist(key)) <= 1, *denied)
     host = headers.get("host", "").lower()
     require(host and host.isascii(), *denied)
+    if development:
+        # Don't let the ASGI server's URL decoding turn an ambiguous request
+        # into a development module path or a different API operation.
+        require(
+            entry == "local"
+            and scope["path"].isascii()
+            and scope.get("raw_path") == scope["path"].encode("ascii"),
+            *denied,
+        )
     if entry == "local":
-        expected = "localhost" if port == 443 else f"localhost:{port}"
+        name = DEVELOPMENT_HOST if development else "localhost"
+        expected = name if port == 443 else f"{name}:{port}"
         require(host == expected and scope["scheme"] in {"https", "wss"}, *denied)
     else:
         require(entry == "public" and public_allowed(host), *denied)
@@ -138,12 +157,21 @@ def identify(scope: Scope, port: int, public_allowed: Callable[[str], bool]) -> 
     origin = headers.get("origin")
     if scope.get("method") != "GET" or origin is not None:
         require(origin == site.origin, *denied)
-    if scope["type"] == "websocket":
-        require(
-            not scope.get("query_string") and not headers.get("sec-websocket-protocol"),
-            *denied,
-        )
     return site
+
+
+def socket_protocol(scope: Scope, development: bool) -> str | None:
+    """The Vite exception never applies to business sockets."""
+    protocol = Headers(scope=scope).get("sec-websocket-protocol")
+    query = scope.get("query_string", b"")
+    if development and scope["path"] == HMR_PATH:
+        if protocol == "vite-hmr" and re.fullmatch(rb"token=[A-Za-z0-9_-]{12}", query):
+            return protocol
+        if protocol == "vite-ping" and not query:
+            return protocol
+        raise Fault("PERMISSION_DENIED", 403)
+    require(not query and protocol is None, "PERMISSION_DENIED", 403)
+    return None
 
 
 def harden(message: Message, site: Site | None):
@@ -334,10 +362,12 @@ class Boundary:
             await deliver(message)
 
         try:
+            frontend = state.frontend
             site = identify(
                 scope,
                 self.port,
                 lambda host: self.tunnel_configured and state.public_allowed(host),
+                development=frontend.development,
             )
             scope["curio.site"] = site
             method = scope.get("method", "WS")
@@ -346,9 +376,22 @@ class Boundary:
                 require(site.entry == "local", "NOT_FOUND", 404)
                 return await self.app(scope, receive, reply)
             require(state.ready, "SERVICE_UNAVAILABLE", 503)
+            if scope["type"] == "websocket":
+                protocol = socket_protocol(scope, frontend.development)
+                if protocol:
+                    return await frontend.hmr(
+                        protocol, scope["query_string"], receive, deliver
+                    )
             if not path.startswith("/api/v1/"):
-                asset = state.dist.response(path) if method == "GET" else None
-                if asset is None or (path == "/setup" and site.entry != "local"):
+                if (
+                    method != "GET"
+                    or path == "/api"
+                    or path.startswith("/api/")
+                    or (path == "/setup" and site.entry != "local")
+                ):
+                    raise Fault("NOT_FOUND", 404)
+                asset = await frontend.get(path, scope.get("query_string", b""))
+                if asset is None:
                     raise Fault("NOT_FOUND", 404)
                 return await asset(scope, receive, reply)
             versions = Headers(scope=scope).getlist("x-harness-contract")

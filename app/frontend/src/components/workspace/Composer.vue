@@ -212,7 +212,7 @@ const firstQuestion = computed(
 );
 const openConnection = inject(openConnectionKey, null);
 const identity = useAuthStore();
-const legacy = (__MOCK_WORKSPACE__ || import.meta.env.MODE === 'test') && !identity.view;
+const legacy = (__RUN_MODE__ === 'mock' || import.meta.env.MODE === 'test') && !identity.view;
 const local = legacy && localClient();
 const configurable = computed(() => {
   const viewer = identity.view;

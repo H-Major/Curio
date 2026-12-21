@@ -11,11 +11,12 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
+import httpx
 import pytest
 
 from db import Fault, uid
 from identity.security import token
-from isolation import codex
+from isolation import codex, egress, proxy
 from isolation.codex import authorization as auth
 from isolation.codex import browser, quota
 from isolation.codex.transport import OAUTH_PATH, USAGE, Channel
@@ -88,6 +89,70 @@ def test_browser_grant_is_local_only_fixed_and_single_use():
         grant.dispatch(good)
     with pytest.raises(Fault):
         grant.dispatch(post("/api/accounts/deviceauth/usercode", {}))
+
+
+@pytest.mark.parametrize("case", ["accepted", "other_account", "revoked"])
+async def test_browser_account_check_is_private_to_verified_grant(monkeypatch, case):
+    original = credentials()
+    record = {
+        "id": original["tokens"]["account_id"],
+        "account_routing_override": "NO_CONSTRAINT",
+        "workspace_backend_origin": auth.CHAT,
+    }
+    grant = browser.BrowserGrant()
+    req = Request("GET", auth.CHECK, "", {}, b"")
+    calls = []
+
+    def authorize():
+        if case == "revoked" and calls:
+            raise Fault("PERMISSION_DENIED", 403)
+
+    @asynccontextmanager
+    async def exchange(ctx, service, method, msg):
+        ctx.authorize()
+        assert (service.upstream, method, msg.path) == (auth.CHAT, "GET", auth.CHECK)
+        assert msg.headers == auth.headers(original)
+        calls.append(True)
+        data = [record | {"id": uid()}]
+        if case != "other_account":
+            data.append(record | {"private": "omit"})
+        yield httpx.Response(200, json={"accounts": data})
+
+    monkeypatch.setattr(egress, "exchange", exchange)
+    ctx = SimpleNamespace(authorize=authorize)
+    with pytest.raises(Fault):
+        grant.account(req)
+    if case != "accepted":
+        with pytest.raises(Fault):
+            await grant.verify_account(ctx, original)
+        with pytest.raises(Fault):
+            grant.account(req)
+        return
+    await grant.verify_account(ctx, original)
+    for invalid in (
+        replace(req, query="x=y"),
+        replace(req, path=USAGE),
+        replace(req, method="POST"),
+    ):
+        with pytest.raises(Fault):
+            grant.account(invalid)
+    for _ in range(2):
+        reply = grant.account(req)
+        assert reply.status == 200 and decode(reply.body) == {"accounts": [record]}
+    assert calls == [True]
+    with pytest.raises(Fault):
+        browser.BrowserGrant().account(req)
+
+
+async def test_login_maps_proxy_failure_after_callback(monkeypatch):
+    async def fail(*_args):
+        raise proxy.ProxyError
+
+    monkeypatch.setattr(codex, "supports_login", lambda _: True)
+    monkeypatch.setattr(browser, "login", fail)
+    ctx = SimpleNamespace(program=None, profile=SimpleNamespace(purpose="oauth"))
+    with pytest.raises(Fault, match="PROXY_UNAVAILABLE"):
+        await codex.login(ctx, None, None)
 
 
 async def test_browser_preference_fallback_only_for_busy_port(monkeypatch):

@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Plugin } from 'vite';
 
-// Production owns public domains. A local development server must not consult the data root,
+// Production owns public domains. The standalone Mock server must not consult the data root,
 // proxy requests, or treat a reverse proxy as a browser on the machine.
 function localRequest(req: IncomingMessage, upgrade = false) {
   const { host, origin } = req.headers;
@@ -21,9 +21,9 @@ function localRequest(req: IncomingMessage, upgrade = false) {
 
 const retired = /^\/(?:api|__curiotree)(?:[/?]|$)/;
 
-export function developmentOnly(): Plugin {
+export function mockOnly(): Plugin {
   return {
-    name: 'curiotree-development-only',
+    name: 'curiotree-mock-only',
     apply: 'serve',
     configurePreviewServer() {
       throw new Error('请通过 HTTPS 启动器预览构建。');
@@ -31,6 +31,7 @@ export function developmentOnly(): Plugin {
     configureServer({ config, middlewares, httpServer }) {
       const { server } = config;
       if (
+        config.define?.__RUN_MODE__ !== JSON.stringify('mock') ||
         server.host !== '127.0.0.1' ||
         server.proxy ||
         server.cors ||

@@ -45,13 +45,13 @@ uv --version
 
 ### 自动管理本机证书
 
-三个 TLS 变量均未设置时，启动器按[本机 HTTPS 生命周期](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#本机-https-生命周期)自动签发、安装当前用户信任和续签，无需安装 mkcert 或在应用中确认。系统自身的安全提示仍可能出现。证书仅用于 localhost，自动续签不处理公网域名、NATAPP 或 Cloudflare 的证书。
+三个 TLS 变量均未设置时，启动器按[本机 HTTPS 生命周期](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#本机-https-生命周期)自动签发、安装当前用户信任和续签，无需安装 mkcert 或在应用中确认。系统自身的安全提示仍可能出现。生产证书仅用于 localhost，开发站单独签发 curiotree-dev.localhost 证书，自动续签不处理公网域名、NATAPP 或 Cloudflare 的证书。
 
 | 环境 | 信任位置及依赖 |
 | --- | --- |
 | WSL2 | 通过 Windows PowerShell 将公开签发证书写入 Windows 当前用户的受信任根证书颁发机构。仅传公开证书，私钥保留在 WSL。需启用 Windows 互操作，使用 Windows 浏览器 |
 | Windows | 当前用户的 `CurrentUser\Root`，使用系统 Windows PowerShell。参见 [Chromium 的 Windows 信任库](https://chromium.googlesource.com/chromium/src/+/main/net/cert/internal/trust_store_win.cc) |
-| macOS | 使用 [Apple security 工具](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c)及当前用户登录钥匙串，仅授权 localhost 的 SSL 策略 |
+| macOS | 使用 [Apple security 工具](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c)及当前用户登录钥匙串，按各自的本机站点名授权 SSL 策略 |
 | 原生 Linux | 使用 [Chromium 的用户 NSS 证书库](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/cert_management.md)。缺少 `certutil` 时，Debian/Ubuntu 的配置和启动脚本尝试使用已配置的系统软件源、索引摘要及 `dpkg-deb` 单独取出工具到仓库忽略的 `.local/nss`，不使用 sudo。离线、包不可用时请准备 `libnss3-tools` 或 `nss-tools` |
 
 自动证书和服务私钥按实例保存在 `~/.curiotree-local/https/`，独立于数据根、账号密钥和备份。不要复制私钥或将其提交到仓库。重启时复用有效证书。运行中每小时检查，剩余 30 天内自动更换。续签失败时查看终端，修复用户证书库权限后可重启重试。浏览器若仍提示不受信，请先重启浏览器，确认使用相同系统用户及对应信任库。使用独立证书库的浏览器或受组织策略限制的设备可改用手动配置，切勿跳过警告。
@@ -71,18 +71,24 @@ export CURIOTREE_TLS_CA=/absolute/path/to/issuer.pem
 
 ### 启动、停止及入口
 
-- [启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
+- 默认生产模式由[启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
 - 就绪后自动打开 `https://localhost:8000/`。用 `CURIOTREE_NO_OPEN=1` 关闭自动打开。指定 `CURIOTREE_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIOTREE_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
 - 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIOTREE_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curiotree.sh`、`open-curiotree.command`、`open-curiotree.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
 - [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。另行设置 `CURIOTREE_TUNNEL_PORT` 才为同机受控隧道预留固定 HTTP 上游端口，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
 
-### 开发联调（待实施）
+### 开发联调
 
-平台脚本中的 `dev` 是沿用的文件名。当前启动方式见上文。按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIOTREE_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间只有本机入口，FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
+在仓库根目录运行 `./scripts/linux/dev.sh --mode development`，停止用 `./scripts/linux/stop.sh --mode development`。macOS 用 `scripts/macos` 下的同名脚本，Windows 用 `dev.ps1 -Mode development` 和 `stop.ps1 -Mode development`。不带模式的命令和双击入口均为生产。后台开关同上。参见[三端命令](../../README.md#开发联调与演示)。
+
+按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIOTREE_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间只有本机入口，FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
+
+- 浏览器只打开 `https://curiotree-dev.localhost:8100/`。可调整 `CURIOTREE_DEV_PORT`，端口被占用时提示换端口。开发不启用 `CURIOTREE_TUNNEL_PORT`。手动证书变量为 `CURIOTREE_DEV_TLS_CERT`、`CURIOTREE_DEV_TLS_KEY` 和可选的 `CURIOTREE_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
+- [开发监护](src/development.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
+- [资源提供器](src/frontend.py)不接收账号材料，Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
 
 ## 单独启动后端
 
-以下命令在 `app/backend/` 执行，与三端脚本共用上述数据目录和 HTTPS 规则。默认使用 `registered`，可传 `--provider fake`。不加 `--build` 需要已有的同版构建。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。
+以下命令在 `app/backend/` 执行，与三端脚本共用上述数据目录和 HTTPS 规则。默认使用 `registered`，可传 `--provider fake`。生产模式不加 `--build` 需要已有的同版构建。直接运行 `uv run --frozen python src/main.py --mode development` 则需 Node 和已安装的前端依赖，无需 dist。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。
 
 ```bash
 uv sync --frozen --python 3.12
@@ -130,6 +136,10 @@ uv run --frozen python src/manage_identity.py reset-admin
 服务进程自动读取启动终端导出的 HTTP 或 HTTPS 代理和 `NO_PROXY`。已配置时照常启动，无需为每个账号或程序重复填写。前台和后台启动相同。已有实例会沿用启动时的环境，修改变量后请先正常停止该实例，再从目标终端启动。代理只影响[受控出站](src/isolation/README.md#继承主机代理)，程序下载线路和公网入口另行管理。
 
 Codex 提示无法通过代理连接时，检查后端所在环境能否访问该代理、代理能否为公网 IP 建立 CONNECT 隧道，以及证书是否有效。[本机网页登录](src/isolation/README.md#codex-本机网页登录)使用当前浏览器打开官方页面，浏览器需能直接回到服务电脑的 `127.0.0.1:1455`。请勿把该端口加入公网转发或反向代理。无法回调时取消并[改用设备代码登录](../../README.md#使用-codex)。排查时不要分享代理 URL、授权链接、凭据或设备码。
+
+若浏览器能登录但回到 CurioTree 后报代理错误，服务电脑的 DNS 可能返回了无法通过证书验证的公网地址。Codex 订阅会在发送业务请求前经同一代理尝试[备用解析](src/isolation/README.md#codex-订阅的备用解析)。若代理限制了 DNS 服务，请检查服务电脑的 DNS 和代理规则，修复后从「我的连接」重新授权。
+
+若官方页面已经关闭，CurioTree 仍在核验账号或读取模型，请等待原事务结束。0.2.10 版由宿主 CLI 接收回调并按退出状态报告登录结果。账号版还会在隔离环境核对本人身份和模型目录。为避免首次代理建连超过 CLI 的等待时间，后端会在通知 CLI 完成前先核验账号，详见[本机网页登录](src/isolation/README.md#codex-本机网页登录)。若最后显示「授权未完成」，排查时请注明提示出现在哪一步和大致等待时长。
 
 若回调页显示「授权链接无效」，说明请求已到达监听器，但未通过校验。页面会主动清除查询参数。请关闭此页，在「我的连接」取消未完成的授权，重新发起登录并只使用最新打开的窗口。刷新或复制地址栏里的回调地址无法恢复授权。
 

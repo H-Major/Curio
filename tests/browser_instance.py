@@ -42,7 +42,9 @@ def browser_environment(home):
 
 
 @asynccontextmanager
-async def isolated_browser(directory, ca, *, public_entry=None, font=None):
+async def isolated_browser(
+    directory, ca, *, public_entry=None, font=None, extra_ca=None
+):
     if platform.system() != "Linux" or not shutil.which("certutil"):
         raise RuntimeError("Use Linux/WSL2 with libnss3-tools (certutil) on PATH.")
     home = directory / "browser"
@@ -61,6 +63,12 @@ async def isolated_browser(directory, ca, *, public_entry=None, font=None):
         [*certutil, "-A", "-t", "C,,", "-n", "curiotree-test", "-i", str(ca)],
         check=True,
     )
+    if extra_ca is not None:
+        await asyncio.to_thread(
+            subprocess.run,
+            [*certutil, "-A", "-t", "C,,", "-n", "curiotree-dev", "-i", str(extra_ca)],
+            check=True,
+        )
     args = []
     if public_entry:
         host, port = public_entry

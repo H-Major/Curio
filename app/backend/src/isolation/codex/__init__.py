@@ -22,6 +22,7 @@ from personal_credentials import Model
 from personal_credentials.safe import encode
 
 from ..process import WORK, Process, machine
+from ..proxy import ProxyError
 from . import authorization as auth
 from . import browser, quota
 from .transport import Channel, directory
@@ -273,8 +274,11 @@ async def catalog(ctx, secret):
 
 async def login(ctx, present, get_code):
     require(supports_login(ctx.program) and ctx.profile.purpose == "oauth", ERROR, 503)
-    identity, secret = await browser.login(ctx, present)
-    return Result(identity, secret, await catalog(ctx, secret))
+    try:
+        identity, secret = await browser.login(ctx, present)
+        return Result(identity, secret, await catalog(ctx, secret))
+    except ProxyError:
+        raise Fault("PROXY_UNAVAILABLE", 503) from None
 
 
 async def inspect(ctx, secret):

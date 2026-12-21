@@ -1,2 +1,6 @@
 #requires -Version 5.1
-& (Join-Path $PSScriptRoot 'dev.ps1') -Stop
+param(
+    [ValidateSet('production','development')]
+    [string]$Mode = 'production'
+)
+& (Join-Path $PSScriptRoot 'dev.ps1') -Stop -Mode $Mode

@@ -188,7 +188,7 @@ export type DevicePreferences = ReturnType<typeof bindDevice>;
 
 export function useDevicePreferences(): DevicePreferences {
   const auth = useAuthStore();
-  const mock = import.meta.env.MODE === 'test' || __MOCK_WORKSPACE__;
+  const mock = import.meta.env.MODE === 'test' || __RUN_MODE__ === 'mock';
   let binding = devices.get(auth);
   if (!binding) {
     binding = bindDevice(() => auth.view, mock);

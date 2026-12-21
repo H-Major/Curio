@@ -85,7 +85,7 @@ watch(
 
 watch(page, (next, prev) => {
   if (prev && next !== 'login') notice.value = '';
-  document.title = 'CurioTree';
+  document.title = __RUN_MODE__ === 'development' ? '开发 · CurioTree' : 'CurioTree';
 });
 async function completed(message: string) {
   first = { name: 'home' };

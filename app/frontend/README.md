@@ -37,9 +37,13 @@ Mock 模式内置丰富演示与验证场景：
 
 回归运行 `pnpm test tests/components/identityShell.test.ts tests/launcherBundle.test.mjs tests/viteProxy.test.ts`，覆盖匿名直达、重试、开发入口和正式构建。
 
-### 3. 真实后端热更新联调（待实施）
+### 3. 真实后端热更新联调
 
-[AC-34 设计](../../docs/系统设计/专题设计/三种运行模式.md#前端入口)保留 `pnpm dev` 为独立 Mock。计划由平台脚本显式启动联调，FastAPI 在开发站同源提供 Vite 模块和热更新。开发与生产[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，用同一账号访问原工作区。登录会话按站点校验，开发站的操作会写入共用数据库。当前仍须按上文第 2 节构建后联调，单设 `VITE_USE_MOCK=false` 无法让 `pnpm dev` 接入真实后端。
+从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。浏览器只访问 `https://curiotree-dev.localhost:8100/`。开发与生产[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，登录会话按站点校验，原账号和工作区共用，写入和删除会保留。
+
+[模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。FastAPI 转发 Vite 模块和 HMR，业务请求与生产共用相对路径及同源 WebSocket。Vue 和样式通常原位更新，整页更新时[等待登录、输入和同步](src/lib/developmentReload.ts)。结果未确认的写入请先核对再手动刷新。配置、依赖或环境改动需完整重启。
+
+`pnpm dev` 固定为 Mock，可与真实联调并行。设置 `VITE_USE_MOCK=false` 不会改变独立 Vite 的模式。
 
 ### 迁移浏览器设备偏好
 
@@ -82,7 +86,7 @@ done
 
 ## 一键启动与远程反馈
 
-账号版启动器以[受信 HTTPS](../backend/README.md#一行命令启动前后端)提供同源构建。代码变更后重启，生产不开放更新通知。
+生产模式以[受信 HTTPS](../backend/README.md#一行命令启动前后端)提供同源构建。代码变更后重启，生产不开放更新通知。
 
 ## 端口映射与连接复用
 

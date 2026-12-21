@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { relative } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig } from 'vite';
-import { developmentOnly } from './vitePublicDomains';
+import { defineConfig, type ConfigEnv, type ServerOptions } from 'vite';
+import { mockOnly } from './vitePublicDomains';
 import { productionReceipt } from './productionReceipt';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
@@ -15,22 +17,64 @@ function parsePort(raw: string | undefined, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : fallback;
 }
 
-export default defineConfig(({ command }) => ({
-  define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
-    __MOCK_WORKSPACE__: command === 'serve',
-  },
-  plugins: [developmentOnly(), productionReceipt(pkg.version), vue(), tailwindcss()],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+// Only development.mjs supplies this in-memory server. CLI --mode and environment
+// variables cannot turn the independent Mock server into a real client.
+interface Launcher extends ConfigEnv {
+  gateway?: { port: number; upgrades: Server };
+}
+
+function privateServer({ port, upgrades }: NonNullable<Launcher['gateway']>): ServerOptions {
+  return {
+    middlewareMode: true,
+    strictPort: true,
+    hmr: { server: upgrades, protocol: 'wss', path: 'hmr', clientPort: port },
+    watch: {
+      followSymlinks: false,
+      ignored(file) {
+        const path = relative(process.cwd(), file).replaceAll('\\', '/');
+        return !!path && !/^(?:src|public)(?:\/|$)|^index\.html$/.test(path);
+      },
     },
-  },
-  server: {
-    host: '127.0.0.1',
-    port: parsePort(process.env.CURIOTREE_FRONTEND_PORT, 5173),
-    cors: false,
-    fs: { deny: ['.env', '.env.*', '*.{crt,pem,key}', '**/.git/**', '**/public-domains.json'] },
-  },
-  build: { target: 'es2022', sourcemap: false },
-}));
+    fs: { strict: true, allow: ['src', 'index.html', 'public', 'node_modules'] },
+  };
+}
+
+export default defineConfig(({ command, mode, gateway }: Launcher) => {
+  if (command === 'build' && (mode !== 'production' || gateway))
+    throw new Error('仅支持生产模式构建。');
+  const runMode: RunMode = command === 'build' ? 'production' : gateway ? 'development' : 'mock';
+  const server = gateway ? privateServer(gateway) : {};
+  return {
+    base: gateway ? '/__dev/' : '/',
+    cacheDir: gateway ? 'node_modules/.vite-dev' : undefined,
+    appType: gateway ? 'mpa' : 'spa',
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+      __RUN_MODE__: JSON.stringify(runMode),
+    },
+    plugins: [
+      !gateway && mockOnly(),
+      productionReceipt(pkg.version),
+      vue(),
+      tailwindcss(),
+      {
+        name: 'curiotree-page-title',
+        apply: 'serve',
+        transformIndexHtml: (html) =>
+          html.replace('<title>', '<title>' + (gateway ? '开发' : '模拟') + ' · '),
+      },
+    ],
+    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    server: {
+      host: '127.0.0.1',
+      port: parsePort(process.env.CURIOTREE_FRONTEND_PORT, 5173),
+      cors: false,
+      ...server,
+      fs: {
+        ...server.fs,
+        deny: ['.env', '.env.*', '*.{crt,pem,key}', '**/.git/**', '**/public-domains.json'],
+      },
+    },
+    build: { target: 'es2022', sourcemap: false },
+  };
+});

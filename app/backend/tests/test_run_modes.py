@@ -1,0 +1,476 @@
+"""RM-01/06/10/11/12. Exercise the launcher without starting any subprocess."""
+
+import asyncio
+import contextlib
+import os
+import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+import development
+import development_worker as worker
+import main
+from api import build
+from db import ROOT, Settings
+from listeners import LaunchError
+from private_files import write_private
+
+
+@pytest.fixture(autouse=True)
+def instance(tmp_path, monkeypatch):
+    data = tmp_path / "instance"
+    for key in list(os.environ):
+        if key.startswith("CURIOTREE_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("CURIOTREE_DATA", str(data))
+    monkeypatch.setenv("CURIOTREE_NO_OPEN", "1")
+    monkeypatch.setattr(main, "manual", lambda mode: True)
+    monkeypatch.setattr(main, "ManagedHTTPS", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(main, "LocalTLS", Mock())
+    monkeypatch.setattr(main, "build_frontend", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(development, "supervise", Mock(side_effect=AssertionError))
+    mask = os.umask(0o077)
+    try:
+        yield data
+    finally:
+        os.umask(mask)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "--mode mock",
+        "--mode production --mode development",
+        "--mode development --mode development",
+        "--mode development --build",
+        "--stop --build",
+        "--stop --silent",
+        "--mode unknown",
+        "--mod development",
+        "--child invalid",
+    ],
+)
+def test_invalid_arguments_fail_before_instance_access(monkeypatch, instance, args):
+    monkeypatch.setattr(sys, "argv", ["main.py", *args.split()])
+    with pytest.raises(SystemExit) as error:
+        main.main()
+    assert error.value.code == 2 and not instance.exists()
+
+
+def test_launcher_defaults_and_platform_forwarding(monkeypatch):
+    def parse(*args):
+        monkeypatch.setattr(sys, "argv", ["main.py", *args])
+        return main.arguments()
+
+    monkeypatch.setenv("CURIOTREE_MODE", "development")
+    assert parse().mode == "production" and not parse().build
+    assert parse("--launcher").build and parse("--launcher", "--silent").build
+    assert parse("--launcher", "--mode", "production").build
+    assert not parse("--launcher", "--stop").build
+    dev = parse("--launcher", "--mode", "development", "-s", "--provider", "fake")
+    assert dev.mode == "development" and dev.silent and not dev.build
+    assert dev.provider == "fake"
+
+    scripts = ROOT.parents[1] / "scripts"
+    for platform in ("linux", "macos"):
+        folder = scripts / platform
+        suffix = ".sh" if platform == "linux" else ".command"
+        assert 'src/main.py --launcher "$@"' in (folder / "dev.sh").read_text()
+        assert '--stop "$@"' in (folder / "stop.sh").read_text()
+        assert "--silent" in (folder / ("open-curiotree" + suffix)).read_text()
+    windows = scripts / "windows"
+    start = (windows / "dev.ps1").read_text()
+    assert (
+        "$Mode = 'production'" in start
+        and "'--mode', $Mode.ToLowerInvariant()" in start
+    )
+    assert "'--launcher'" in start and "'--stop'" in start
+    assert "-Stop -Mode $Mode" in (windows / "stop.ps1").read_text()
+    assert "-Silent" in (windows / "open-curiotree.ps1").read_text()
+
+
+def test_development_uses_strict_local_port_and_no_tunnel(
+    monkeypatch, instance, capsys
+):
+    monkeypatch.setattr(sys, "argv", ["main.py", "--launcher", "--mode", "development"])
+    monkeypatch.setenv("CURIOTREE_PORT", "8190")
+    monkeypatch.setenv("CURIOTREE_DEV_PORT", "8191")
+    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", "8192")
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(instance / "secret"))
+    monkeypatch.setenv("VITE_SECRET", "private")
+    local = Mock()
+    local.getsockname.return_value = ("127.0.0.1", 8191)
+    bind = Mock(return_value=contextlib.nullcontext(local))
+    monkeypatch.setattr(main, "bind", bind)
+    run = instance / ".launcher"
+
+    def supervise(session, settings, sock, env):
+        assert sock is local and settings.data == instance
+        assert not any(k.startswith(("CURIOTREE_", "VITE_")) for k in env)
+        with main.control_lock(run) as acquired:
+            assert not acquired
+        state = main.check_state(run, "development")
+        assert not state["ready"] and state["tunnel_port"] is None
+        for ready in (True, False, True):
+            session.publish(ready)
+            assert main.read_state(run) == {**state, "ready": ready}
+        raise LaunchError("mock exit")
+
+    monkeypatch.setattr(development, "supervise", supervise)
+    with pytest.raises(LaunchError, match="mock exit"):
+        main.main()
+    bind.assert_called_once_with(8191, strict=True)
+    assert capsys.readouterr().out.count("https://curiotree-dev.localhost:8191/") == 1
+    assert not main.read_state(run) and not (run / "stop.json").exists()
+    with main.control_lock(run) as acquired:
+        assert acquired
+
+
+@pytest.mark.parametrize("mode", ["production", "development"])
+def test_background_start_forwards_mode_and_waits_for_its_own_launch(
+    instance, monkeypatch, mode
+):
+    run = main.control_directory(instance)
+    process = Mock()
+    process.poll.return_value = None
+    tls, announce = Mock(), Mock()
+    launches = []
+
+    def spawn(command, **kw):
+        assert command[command.index("--mode") + 1] == mode
+        assert ("--build" in command) == (mode == "production")
+        child = command[command.index("--child") + 1]
+        launches.append(main.Session(run, mode, 8100, child))
+        main.Session(run, mode, 8181, "a" * 32).publish(True)
+        return process
+
+    def wait(_seconds):
+        assert len(launches) == 1
+        launches.pop().publish(True)
+
+    monkeypatch.setattr(main.subprocess, "Popen", spawn)
+    monkeypatch.setattr(main, "time", SimpleNamespace(sleep=wait))
+    monkeypatch.setattr(main, "announce", announce)
+    main.background(run, tls, mode == "production", mode)
+    tls.ready.assert_called_once_with(8100)
+    announce.assert_called_once_with(8100, mode)
+    process.terminate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "active,other", [("development", "production"), ("production", "development")]
+)
+def test_conflicting_start_and_stop_never_target_the_running_site(
+    instance, monkeypatch, active, other
+):
+    run = main.control_directory(instance)
+    session = main.Session(run, active, 8191, None)
+    announce = Mock()
+    monkeypatch.setattr(main, "announce", announce)
+    monkeypatch.setattr(main, "bind", Mock(side_effect=AssertionError))
+    with main.control_lock(run) as acquired:
+        assert acquired
+        session.publish(True)
+        original = main.read_state(run)
+        for flags in ([], ["--stop"]):
+            monkeypatch.setattr(sys, "argv", ["main.py", "--mode", other, *flags])
+            with pytest.raises(LaunchError, match=active):
+                main.main()
+        assert main.read_state(run) == original and not session.command.exists()
+        monkeypatch.setattr(sys, "argv", ["main.py", "--mode", active])
+        session.publish(False)
+        with pytest.raises(LaunchError):
+            main.main()
+        session.publish(True)
+        announce.reset_mock()
+        main.main()
+        announce.assert_called_once_with(8191, active)
+
+
+def test_stop_checks_legacy_record_and_launch_id(instance, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["main.py", "--stop", "--mode", "development"])
+    main.main()
+    assert not instance.exists()
+    run = main.control_directory(instance)
+    session = main.Session(run, "production", 8000, None)
+    legacy = {"id": session.id, "port": session.port, "tunnel_port": 8001}
+    write_private(session.status, legacy)
+    assert main.check_state(run, "production") == legacy
+    with main.control_lock(run) as acquired:
+        assert acquired
+        with pytest.raises(LaunchError, match="production"):
+            main.stop(run, "development")
+        assert not session.command.exists()
+        session.command.write_bytes(b"{")
+        assert not session.stopping()
+        write_private(session.command, "old-launch")
+        assert not session.stopping()
+        new = main.Session(run, "production", 8000, None)
+
+        def replace(_seconds):
+            assert session.stopping() and not new.stopping()
+            new.publish(False)
+
+        monkeypatch.setattr(main, "time", SimpleNamespace(sleep=replace))
+        with pytest.raises(LaunchError, match="换代"):
+            main.stop(run)
+        assert not new.stopping()
+
+
+def test_invalid_state_does_not_write_a_stop_command(instance):
+    run = main.control_directory(instance)
+    session = main.Session(run, "development", 8100, None)
+    with main.control_lock(run) as acquired:
+        assert acquired
+        session.publish(False)
+        state = main.read_state(run)
+        session.status.write_bytes(b"{")
+        assert not main.read_state(run)
+        for record in (
+            [],
+            {},
+            {k: v for k, v in state.items() if k != "mode"},
+            {**state, "id": "short"},
+            {**state, "ready": 1},
+            {**state, "port": True},
+            {**state, "port": 65536},
+            {**state, "mode": "mock"},
+            {**state, "tunnel_port": 8192},
+        ):
+            write_private(session.status, record)
+            with pytest.raises(LaunchError):
+                main.stop(run, "development")
+            assert not session.command.exists()
+
+
+@pytest.fixture
+def sources(tmp_path, monkeypatch):
+    monkeypatch.setattr(development, "ROOT", tmp_path)
+    for name in ("src", "src/__pycache__", "tests", "migrations", "system_migrations"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "src/service.py").write_text("value = 1")
+    return development.Sources()
+
+
+def test_sources_use_content_and_preflight_without_executing(sources, tmp_path, capsys):
+    for name in ("tests/a.py", "src/a.log", "src/__pycache__/a.py"):
+        (tmp_path / name).write_text("bad syntax")
+    path = tmp_path / "src/service.py"
+    path.write_text("value = 1")
+    assert not sources.inspect()
+    path.write_text("value = 2\nprivate =")
+    assert not sources.inspect()
+    output = capsys.readouterr().out
+    assert "service.py" in output and "2" in output and "private" not in output
+    path.write_text("raise AssertionError")
+    assert sources.inspect() and not sources.inspect()
+    sources.running = sources.seen
+    path = path.rename(path.with_name("new.py"))
+    assert sources.inspect()
+    sources.running = sources.seen
+    path.unlink()
+    assert sources.inspect()
+
+
+@pytest.mark.parametrize("folder", ["migrations", "system_migrations"])
+def test_changed_migration_blocks_even_forced_reloads(sources, tmp_path, folder):
+    migration = tmp_path / folder / "change.py"
+    migration.write_text("pass")
+    (tmp_path / "src/service.py").write_text("value = 2")
+    assert not sources.inspect() and sources.blocked
+    migration.unlink()
+    assert not sources.inspect(force=True)
+
+
+@pytest.mark.parametrize("repeat", ["same", "revert", "syntax", "migration"])
+async def test_recheck_while_draining(sources, tmp_path, repeat):
+    session = main.Session(tmp_path, "development", 8100, None)
+    (tmp_path / "src/service.py").write_text("value = 2")
+    changed = asyncio.Event()
+    changed.set()
+    stream = asyncio.StreamReader()
+    stream.feed_data(b"ready\n")
+    commands = []
+
+    def write(command):
+        commands.append(command)
+        if len(commands) == 1:
+            if repeat == "migration":
+                # A schema change doesn't raise a Python source notification.
+                (tmp_path / "migrations/change.py").write_text("pass")
+            else:
+                if repeat == "revert":
+                    (tmp_path / "src/service.py").write_text("value = 1")
+                elif repeat == "syntax":
+                    (tmp_path / "src/service.py").write_text("value =")
+                # Include duplicate watcher notifications for exactly the same bytes.
+                changed.set()
+            stream.feed_data(b"busy\nidle\n")
+            stream.feed_eof()
+
+    child = Mock(stdout=stream, stdin=Mock(write=write, drain=AsyncMock()))
+    restart = await asyncio.wait_for(
+        development.generation(
+            session, child, Mock(returncode=None), sources, changed, asyncio.Event()
+        ),
+        timeout=5,
+    )
+    assert commands[0] == b"P"
+    if repeat == "same":
+        assert restart and commands.count(b"R") == 1 and b"C" not in commands
+    else:
+        assert not restart and b"R" not in commands and commands[-1] == b"C"
+    assert not main.read_state(tmp_path)["ready"]
+
+
+@pytest.fixture
+def app(instance):
+    app = build(settings=Settings(data=instance, provider="fake"))
+    app.state.ready = True
+    app.state.frontend = Mock()
+    return app
+
+
+async def test_busy_covers_global_operations_and_only_active_workspaces(app):
+    state, gateway = app.state, app.state.gateway
+    registry = state.workspaces.registry
+    assert not worker.busy(app)
+    for collection in (
+        state.workspaces.tasks,
+        gateway.tasks.active,
+        gateway.tasks.retiring,
+    ):
+        collection["operation"] = object()
+        assert worker.busy(app)
+        collection.clear()
+    for collection in (
+        registry.closing,
+        registry.blocked,
+        gateway.transfers,
+        gateway.connections.active,
+        gateway.programs.blocked,
+        gateway.programs.discovering,
+    ):
+        collection.add("operation")
+        assert worker.busy(app)
+        collection.clear()
+    for gate in (state.identity.change_gate, state.identity.store.gate):
+        async with gate:
+            assert worker.busy(app)
+    flow = SimpleNamespace(pending=True)
+    gateway.connections.flows["login"] = flow
+    assert worker.busy(app)
+    flow.pending = False
+    loop = asyncio.get_running_loop()
+    pending = loop.create_future()
+    gateway.programs.tasks["install"] = pending
+    assert worker.busy(app)
+    pending.set_result(None)
+    security = gateway.programs.security
+    security.task = loop.create_future()
+    assert worker.busy(app)
+    security.task.set_result(None)
+    security.checking = True
+    assert worker.busy(app)
+    security.checking = False
+    assert not worker.busy(app)
+    opening = loop.create_future()
+    registry.slots["owner"] = SimpleNamespace(future=opening, leases=1)
+    assert worker.busy(app)
+    workspace = Mock()
+    workspace.busy.return_value = False
+    opening.set_result(workspace)
+    assert not worker.busy(app)  # An idle WS holds a lease.
+    workspace.busy.return_value = True
+    assert worker.busy(app)
+
+
+@pytest.fixture
+def control(app, monkeypatch):
+    read = Mock(side_effect=BlockingIOError)
+    monkeypatch.setattr(worker, "os", SimpleNamespace(read=read))
+    events = []
+    return worker.Control(app, events.append), read, events
+
+
+def test_drain_allows_cancellation_then_rechecks_before_closing(app, control):
+    gate, read, events = control
+    peer = Mock()
+    app.state.gateway.realtime.devices["user"] = {peer}
+    read.side_effect = [b"P", BlockingIOError, b"C", b"P", b"R", BlockingIOError, b"R"]
+    gate.requests = 1
+    assert not gate.stopping() and not gate.stopping() and events == ["busy"]
+    gate.requests = 0
+    assert not gate.stopping() and events == ["busy"]
+    assert not gate.stopping() and events[-1] == "idle"
+    # An approval or upload was admitted between the idle notice and confirmation.
+    gate.requests = 1
+    assert not gate.stopping() and app.state.ready
+    peer.stop.assert_not_called()
+    assert events[-2:] == ["resumed", "busy"]
+    gate.requests = 0
+    assert not gate.stopping() and events[-1] == "idle"
+    assert gate.stopping() and not app.state.ready
+    peer.stop.assert_called_once_with(1012)
+    app.state.frontend.invalidate.assert_called_once()
+
+
+def test_vite_loss_invalidates_resources_before_work_drains(app, control):
+    gate, read, _ = control
+    read.side_effect = [b"V", BlockingIOError]
+    gate.requests = 1
+    assert not gate.stopping() and app.state.ready
+    app.state.frontend.invalidate.assert_called_once()
+    gate.requests = 0
+    assert gate.stopping() and not app.state.ready
+
+
+@pytest.mark.parametrize("command", [b"", b"PSR"])
+def test_control_pipe_loss_or_explicit_stop_preempts_reload(control, command):
+    gate, read, _ = control
+    read.side_effect = [command]
+    assert gate.stopping()
+
+
+async def test_only_business_http_counts_and_exception_releases_lease(control):
+    gate, _, _ = control
+    counts = []
+
+    async def cancelled(scope, receive, send):
+        counts.append(gate.requests)
+        raise asyncio.CancelledError
+
+    track = worker.TrackRequests(cancelled, control=gate)
+    for kind, path in (
+        ("http", "/api/v1/auth/session"),
+        ("http", "/__dev/main.js"),
+        ("websocket", "/api/v1/ws"),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await track({"type": kind, "path": path}, AsyncMock(), AsyncMock())
+        assert gate.requests == 0
+    assert counts == [1, 0, 0]
+
+
+async def test_missing_source_event_is_reconciled_by_content(sources, monkeypatch):
+    file = sources.source / "service.py"
+    edited = file.stat().st_mtime_ns
+    changed = asyncio.Event()
+
+    async def timeouts(*_args, **kwargs):
+        assert kwargs["yield_on_timeout"]
+        yield set()
+        assert not changed.is_set()
+        # Same size and date can occur with coalesced notifications on a mounted filesystem.
+        file.write_text("value = 2")
+        os.utime(file, ns=(edited, edited))
+        yield set()
+        assert changed.is_set() and sources.inspect()
+        changed.clear()
+        yield set()
+
+    monkeypatch.setattr(development, "awatch", timeouts)
+    await sources.watch(changed)
+    assert not changed.is_set()

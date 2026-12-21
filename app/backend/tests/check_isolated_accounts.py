@@ -117,8 +117,12 @@ async def subscribe(actor, revision, sibling):
     return after
 
 
-@pytest.mark.parametrize("with_issuer", [False, True])
-async def test_codex_local_browser_private_callback(tmp_path, monkeypatch, with_issuer):
+@pytest.mark.parametrize(
+    ("with_issuer", "slow_check"), [(False, False), (True, False), (True, True)]
+)
+async def test_codex_local_browser_private_callback(
+    tmp_path, monkeypatch, with_issuer, slow_check
+):
     """Real isolated App Server and ACP with a synthetic provider. No external sign-in."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
@@ -128,7 +132,22 @@ async def test_codex_local_browser_private_callback(tmp_path, monkeypatch, with_
         page = await enable(admin, "codex", actor)
         site = Site()
         site.owner = actor.id
-        monkeypatch.setattr(egress, "exchange", site.exchange)
+        checks_before_directory = 0
+
+        @asynccontextmanager
+        async def exchange(ctx, service, method, msg):
+            nonlocal checks_before_directory
+            if msg.path == auth.CHECK and not any(
+                "models" in p for _, _, p in site.calls
+            ):
+                checks_before_directory += 1
+                if slow_check:
+                    # A cold proxy connection can outlive the App Server's first read.
+                    await asyncio.sleep(7)
+            async with site.exchange(ctx, service, method, msg) as response:
+                yield response
+
+        monkeypatch.setattr(egress, "exchange", exchange)
         path = "/connection/codex/login/"
 
         async def start():
@@ -200,6 +219,7 @@ async def test_codex_local_browser_private_callback(tmp_path, monkeypatch, with_
         assert not result["login"]["url"] and len(result["connections"]) == 1
         assert not (await admin.get("/connection/codex"))["connections"]
         assert site.issued == 1 and not site.started
+        assert checks_before_directory == 1
         assert not any("deviceauth" in call[2] for call in site.calls)
 
 

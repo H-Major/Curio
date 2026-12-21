@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
-from fastapi import FastAPI, Response, WebSocket
+from fastapi import FastAPI, Request, Response, WebSocket
 from test_listeners import issue
 from websockets.asyncio.client import connect
 
@@ -19,8 +20,9 @@ import listeners
 import local_https
 import local_trust
 import main
+from db import ROOT
 from identity.storage import StorageError
-from listeners import LaunchError, bind, serve
+from listeners import DEVELOPMENT_HOST, LaunchError, LocalTLS, bind, serve
 from local_https import ManagedHTTPS
 
 
@@ -42,7 +44,8 @@ def managed(tmp_path, monkeypatch):
     store = set()
     events = []
 
-    def trust(action, folder, der):
+    def trust(action, folder, der, hostname):
+        assert (folder / f"{hostname}.pem").is_file()
         issuer = x509.load_pem_x509_certificate((folder / "issuer.pem").read_bytes())
         assert issuer.public_bytes(serialization.Encoding.DER) == der
         events.append(action)
@@ -293,7 +296,8 @@ def test_windows_wsl_only_public_der_in_current_user_store(monkeypatch, tmp_path
         local_trust.trust("remove", tmp_path, b"public")
 
 
-def test_macos_limited_to_login_keychain_and_localhost(monkeypatch, tmp_path):
+@pytest.mark.parametrize("hostname", ["localhost", DEVELOPMENT_HOST])
+def test_macos_limited_to_login_keychain_and_localhost(monkeypatch, tmp_path, hostname):
     calls = []
 
     def run(args, **kw):
@@ -301,13 +305,13 @@ def test_macos_limited_to_login_keychain_and_localhost(monkeypatch, tmp_path):
         return subprocess.CompletedProcess(args, 0, b'"/private/login.keychain-db"')
 
     monkeypatch.setattr(local_trust, "_run", run)
-    assert local_trust._mac("add", tmp_path)
+    assert local_trust._mac("add", tmp_path, hostname)
     assert all(
-        "-d" not in args and "-s" in args and "localhost" in args and "ssl" in args
+        "-d" not in args and "-s" in args and hostname in args and "ssl" in args
         for args in calls[1:]
     )
     assert "/private/login.keychain-db" in calls[1]
-    assert "-L" in calls[2]
+    assert "-L" in calls[2] and str(tmp_path / f"{hostname}.pem") in calls[2]
 
 
 def test_probe_only_reads_current_public_issuer(tmp_path, managed, monkeypatch):
@@ -333,6 +337,136 @@ def test_isolated_directories_and_no_trust_for_overlapping_roots(tmp_path, manag
     with pytest.raises(LaunchError):
         ManagedHTTPS(manager.root / "instance")
     assert events == ["add", "add"]
+
+
+def test_modes_share_instance_and_select_only_their_own_port(tmp_path, monkeypatch):
+    monkeypatch.setenv("CURIOTREE_PORT", "9200")
+    production = local_https.launch_settings()
+    monkeypatch.delenv("CURIOTREE_DATA")
+    development = local_https.launch_settings("development")
+    assert production.data == development.data == tmp_path / ".curiotree-local/instance"
+    assert production.port == 9200 and development.port == 8100
+
+    monkeypatch.setenv("CURIOTREE_DATA", str(tmp_path / "explicit"))
+    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", "9001")
+    monkeypatch.setenv("CURIOTREE_DEV_PORT", "9000")
+    development = local_https.launch_settings("development")
+    production = local_https.launch_settings("production")
+    assert production.data == development.data == tmp_path / "explicit"
+    assert production.port == 9200 and development.port == 9000
+    for bad in ("0", "", "abc", "65536"):
+        monkeypatch.setenv("CURIOTREE_DEV_PORT", bad)
+        with pytest.raises(LaunchError, match="CURIOTREE_DEV_PORT"):
+            local_https.launch_settings("development")
+        assert local_https.launch_settings().port == 9200
+    with pytest.raises(LaunchError):
+        local_https.launch_settings("mock")
+
+
+def test_mode_specific_manual_tls_is_required_when_configured(tmp_path, monkeypatch):
+    for key, value in issue(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    assert local_https.manual() and not local_https.manual("development")
+    monkeypatch.setenv("CURIOTREE_DEV_TLS_CA", "")
+    assert local_https.manual("development")
+    with pytest.raises(LaunchError, match="CURIOTREE_DEV_TLS_CERT"):
+        LocalTLS.load("development")
+    folder = tmp_path / "dev"
+    folder.mkdir()
+    for names in (("localhost",), (DEVELOPMENT_HOST, "localhost"), (DEVELOPMENT_HOST,)):
+        for key, value in issue(folder, names=names).items():
+            monkeypatch.setenv(key.replace("_TLS_", "_DEV_TLS_"), value)
+        if len(names) != 1 or names[0] == "localhost":
+            with pytest.raises(LaunchError, match=DEVELOPMENT_HOST):
+                LocalTLS.load("development")
+        else:
+            assert LocalTLS.load("development").hostname == DEVELOPMENT_HOST
+        assert LocalTLS.load().hostname == "localhost"
+
+
+def test_managed_development_cert_and_rotation_leave_production_intact(
+    tmp_path, monkeypatch, managed
+):
+    production, store, _ = managed
+    data = tmp_path / "separate"
+    monkeypatch.setenv("CURIOTREE_DATA", str(data))
+    tls = production.load()
+    folder = current(production)
+    original = store.copy()
+    assert (
+        production.root.name
+        == hashlib.sha256(os.fsencode(os.path.normcase(data.resolve()))).hexdigest()
+    )
+    development = ManagedHTTPS(data, "development")
+    assert development.root != production.root
+    with pytest.raises(LaunchError):
+        development.attach(tls)
+    assert development.load().hostname == DEVELOPMENT_HOST
+    old = current(development)
+    issuer = x509.load_der_x509_certificate(next(iter(store - original)))
+    assert issuer.extensions.get_extension_for_class(
+        x509.NameConstraints
+    ).value.permitted_subtrees == [x509.DNSName(DEVELOPMENT_HOST)]
+    assert local_https.probe_context("development").get_ca_certs(
+        binary_form=True
+    ) == list(store - original)
+    monkeypatch.setattr(local_https, "RENEW_BEFORE", timedelta(days=370))
+    development.renew()
+    assert not old.exists() and len(store) == 2
+    assert folder == current(production)
+    assert local_https.probe_context().get_ca_certs(binary_form=True) == list(original)
+    assert original <= store
+    assert production.load(active_only=True).hostname == "localhost"
+
+
+async def test_development_ready_and_smoke_use_real_https_and_wss(
+    tmp_path, monkeypatch, managed, unused_tcp_port_factory
+):
+    data = tmp_path / "separate"
+    port = unused_tcp_port_factory()
+    monkeypatch.setenv("CURIOTREE_DATA", str(data))
+    monkeypatch.setenv("CURIOTREE_DEV_PORT", str(port))
+    monkeypatch.setenv("HTTPS_PROXY", "http://unavailable.invalid:8888")
+    tls = ManagedHTTPS(data, "development").load()
+    app = FastAPI()
+    hosts = []
+    started, stop = asyncio.Event(), asyncio.Event()
+
+    @app.get("/api/v1/health/ready")
+    async def ready(request: Request):
+        hosts.append(request.headers["host"])
+        return Response(status_code=204)
+
+    @app.get("/api/v1/settings")
+    async def private(request: Request):
+        hosts.append(request.headers["host"])
+        return Response(status_code=401)
+
+    @app.websocket("/api/v1/ws")
+    async def reject(ws: WebSocket):
+        hosts.append(ws.headers["host"])
+        assert ws.headers["origin"] == f"https://{DEVELOPMENT_HOST}:{port}"
+        await ws.close()
+
+    with bind(port) as local:
+        with bind(unused_tcp_port_factory()) as tunnel, pytest.raises(LaunchError):
+            await serve(app, local, tunnel, tls, started.set, stop.is_set)
+        task = asyncio.create_task(
+            serve(app, local, None, tls, started.set, stop.is_set)
+        )
+        try:
+            await asyncio.wait_for(started.wait(), 10)
+            await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "src/smoke.py", "--mode", "development"],
+                cwd=ROOT,
+                check=True,
+                timeout=20,
+            )
+            assert hosts == [f"{DEVELOPMENT_HOST}:{port}"] * 4
+        finally:
+            stop.set()
+            await task
 
 
 def test_nss_exact_identity_and_ssl_only(tmp_path, monkeypatch):

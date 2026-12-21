@@ -19,17 +19,23 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from db import ROOT, Settings
 from identity.storage import require_owned
-from listeners import LaunchError, LocalTLS
+from listeners import (
+    DEVELOPMENT_HOST,
+    LaunchError,
+    LocalTLS,
+    local_hostname,
+    tls_prefix,
+)
 from local_trust import trust
 from private_files import is_link, write_private
 
 RENEW_BEFORE = timedelta(days=30)
-_MANUAL = ("CURIOTREE_TLS_CERT", "CURIOTREE_TLS_KEY", "CURIOTREE_TLS_CA")
 _INVALID = "本机 HTTPS 文件不完整或权限异常。请检查个人 HTTPS 目录，或手动配置证书。"
 
 
-def manual() -> bool:
-    return any(name in os.environ for name in _MANUAL)
+def manual(mode: str = "production") -> bool:
+    prefix = tls_prefix(mode)
+    return any(prefix + name in os.environ for name in ("CERT", "KEY", "CA"))
 
 
 def _private(path: Path, *, directory: bool = False):
@@ -55,8 +61,14 @@ def _home() -> Path:
     return base
 
 
-def launch_settings() -> Settings:
-    settings = Settings()
+def launch_settings(mode: str = "production") -> Settings:
+    if local_hostname(mode) == DEVELOPMENT_HOST:
+        raw = os.getenv("CURIOTREE_DEV_PORT", "8100")
+        if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
+            raise LaunchError("CURIOTREE_DEV_PORT 须在 1 至 65535 范围内。")
+        settings = Settings(port=int(raw))
+    else:
+        settings = Settings()
     if "CURIOTREE_DATA" not in os.environ:
         if settings.upgrade_legacy or os.getenv("CURIOTREE_TUNNEL_PORT"):
             raise LaunchError(
@@ -69,24 +81,28 @@ def launch_settings() -> Settings:
     return settings
 
 
-def _folder(data: Path) -> Path:
+def _folder(data: Path, hostname: str = "localhost") -> Path:
     data = data.resolve()
     base = Path.home() / ".curiotree-local/https"
     if data.is_relative_to(base.resolve()) or base.resolve().is_relative_to(data):
         raise LaunchError("本机 HTTPS 目录与实例数据目录不能相互包含。")
-    return base / hashlib.sha256(os.fsencode(os.path.normcase(data))).hexdigest()
+    # Keep existing production certificates in place. A path cannot contain NUL.
+    identity = os.fsencode(os.path.normcase(data))
+    if hostname != "localhost":
+        identity += b"\0" + hostname.encode("ascii")
+    return base / hashlib.sha256(identity).hexdigest()
 
 
-def probe_context() -> ssl.SSLContext:
+def probe_context(mode: str = "production") -> ssl.SSLContext:
     """Smoke checks never issue certificates, read server keys or change browser trust."""
-    if manual():
-        return ssl.create_default_context(cafile=os.getenv("CURIOTREE_TLS_CA"))
+    if manual(mode):
+        return ssl.create_default_context(cafile=os.getenv(tls_prefix(mode) + "CA"))
     data = Path(
         os.environ.get("CURIOTREE_DATA", Path.home() / ".curiotree-local/instance")
     )
-    if not (_folder(data) / "active.json").is_file():
+    if not (_folder(data, local_hostname(mode)) / "active.json").is_file():
         return ssl.create_default_context()
-    manager = ManagedHTTPS(data)
+    manager = ManagedHTTPS(data, mode)
     _private(manager.state)
     _, der = manager._read(json.loads(manager.state.read_bytes())["slot"])
     return ssl.create_default_context(cadata=der)
@@ -99,15 +115,23 @@ def _write(path: Path, data: bytes):
         os.fsync(out.fileno())
 
 
-def _issue(folder: Path, now: datetime) -> x509.Certificate:
+def _issuer_name(slot: str, hostname: str) -> x509.Name:
+    # Preserve production names and fit both names within the 64 character CN limit.
+    tag = "dev" if hostname == DEVELOPMENT_HOST else "localhost"
+    return x509.Name(
+        [x509.NameAttribute(NameOID.COMMON_NAME, f"CurioTree {tag} {slot}")]
+    )
+
+
+def _issue(
+    folder: Path, now: datetime, hostname: str = "localhost"
+) -> x509.Certificate:
     """One-use signing key, path length zero. Never serialize the issuer key."""
     issuer_key = ec.generate_private_key(ec.SECP256R1())
     server_key = ec.generate_private_key(ec.SECP256R1())
-    issuer = x509.Name(
-        [x509.NameAttribute(NameOID.COMMON_NAME, "CurioTree localhost " + folder.name)]
-    )
+    issuer = _issuer_name(folder.name, hostname)
     usage = x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH])
-    localhost = x509.DNSName("localhost")
+    dns = x509.DNSName(hostname)
     shared = (
         x509.CertificateBuilder()
         .issuer_name(issuer)
@@ -132,12 +156,12 @@ def _issue(folder: Path, now: datetime) -> x509.Certificate:
             x509.KeyUsage(False, False, False, False, False, True, True, False, False),
             critical=True,
         )
-        .add_extension(x509.NameConstraints([localhost], None), critical=True)
+        .add_extension(x509.NameConstraints([dns], None), critical=True)
         .sign(issuer_key, hashes.SHA256())
     )
     leaf = (
         shared.subject_name(
-            x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+            x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
         )
         .public_key(server_key.public_key())
         .serial_number(x509.random_serial_number())
@@ -146,14 +170,14 @@ def _issue(folder: Path, now: datetime) -> x509.Certificate:
             x509.KeyUsage(True, False, False, False, False, False, False, False, False),
             critical=True,
         )
-        .add_extension(x509.SubjectAlternativeName([localhost]), critical=False)
+        .add_extension(x509.SubjectAlternativeName([dns]), critical=False)
         .sign(issuer_key, hashes.SHA256())
     )
     pem = serialization.Encoding.PEM
     _write(folder / "issuer.pem", ca.public_bytes(pem))
-    _write(folder / "localhost.pem", leaf.public_bytes(pem))
+    _write(folder / f"{hostname}.pem", leaf.public_bytes(pem))
     _write(
-        folder / "localhost-key.pem",
+        folder / f"{hostname}-key.pem",
         server_key.private_bytes(
             pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
         ),
@@ -164,8 +188,11 @@ def _issue(folder: Path, now: datetime) -> x509.Certificate:
 class ManagedHTTPS:
     """The launcher holds the instance lock throughout issuance and renewal."""
 
-    def __init__(self, data: Path):
-        self.root = _folder(data)
+    def __init__(self, data: Path, mode: str = "production"):
+        self.hostname = local_hostname(mode)
+        self.cert = f"{self.hostname}.pem"
+        self.key = f"{self.hostname}-key.pem"
+        self.root = _folder(data, self.hostname)
         _home()
         _private(self.root.parent, directory=True)
         _private(self.root, directory=True)
@@ -176,6 +203,8 @@ class ManagedHTTPS:
     def attach(self, tls: LocalTLS):
         # Select a fully verified, immutable context for new handshakes.
         # Existing TLS and WSS connections keep their negotiated contexts.
+        if tls.hostname != self.hostname:
+            raise LaunchError("本机 HTTPS 站点与证书不匹配。")
         self._replacement = None
 
         def choose(connection, _hostname, _initial):
@@ -196,23 +225,23 @@ class ManagedHTTPS:
         if not folder.is_dir():
             raise LaunchError(_INVALID)
         _private(folder, directory=True)
-        for file in ("issuer.pem", "localhost.pem", "localhost-key.pem"):
+        for file in ("issuer.pem", self.cert, self.key):
             _private(folder / file)
         pem = (folder / "issuer.pem").read_bytes()
         ca = x509.load_pem_x509_certificate(pem)
         if pem != ca.public_bytes(serialization.Encoding.PEM):
             raise LaunchError(_INVALID)
         der = ca.public_bytes(serialization.Encoding.DER)
-        if hashlib.sha256(der).hexdigest() != digest or ca.subject != x509.Name(
-            [x509.NameAttribute(NameOID.COMMON_NAME, "CurioTree localhost " + name)]
+        if hashlib.sha256(der).hexdigest() != digest or ca.subject != _issuer_name(
+            name, self.hostname
         ):
             raise LaunchError(_INVALID)
         return folder, der
 
     def _retire(self, previous: str):
         folder, der = self._read(previous)
-        trust("remove", folder, der)
-        for name in ("localhost-key.pem", "localhost.pem", "issuer.pem"):
+        trust("remove", folder, der, self.hostname)
+        for name in (self.key, self.cert, "issuer.pem"):
             (folder / name).unlink()
         folder.rmdir()
 
@@ -230,17 +259,17 @@ class ManagedHTTPS:
             _private(self.state)
             previous = json.loads(self.state.read_bytes())["slot"]
             folder, der = self._read(previous)
-            cert = folder / "localhost.pem"
+            cert = folder / self.cert
             self.expires = x509.load_pem_x509_certificate(
                 cert.read_bytes()
             ).not_valid_after_utc
             if self.expires > now:
                 active = LocalTLS.from_files(
-                    cert, folder / "localhost-key.pem", folder / "issuer.pem"
+                    cert, folder / self.key, folder / "issuer.pem", self.hostname
                 )
                 if active_only:
                     return active
-                if not trust("check", folder, der):
+                if not trust("check", folder, der, self.hostname):
                     active = None
                 elif self.expires - now > RENEW_BEFORE:
                     return active
@@ -250,24 +279,25 @@ class ManagedHTTPS:
         folder.mkdir(mode=0o700)
         fresh = None
         try:
-            ca = _issue(folder, now)
+            ca = _issue(folder, now, self.hostname)
             issued = ca.public_bytes(serialization.Encoding.DER)
             slot = folder.name + ":" + hashlib.sha256(issued).hexdigest()
             self._read(slot)
             tls = LocalTLS.from_files(
-                folder / "localhost.pem",
-                folder / "localhost-key.pem",
+                folder / self.cert,
+                folder / self.key,
                 folder / "issuer.pem",
+                self.hostname,
             )
             # Only trust a freshly generated issuer. Never import a CA from disk,
             # from a backup or from a manually configured certificate chain.
             fresh = issued
-            trust("add", folder, issued)
+            trust("add", folder, issued, self.hostname)
             write_private(self.state, {"slot": slot})
         except (LaunchError, OSError, ValueError):
             if fresh:
                 try:
-                    trust("remove", folder, fresh)
+                    trust("remove", folder, fresh, self.hostname)
                 except LaunchError:
                     print(
                         "清理未启用的本机证书信任失败，请检查用户信任库。",

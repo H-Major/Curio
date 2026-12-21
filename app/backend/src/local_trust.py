@@ -12,7 +12,7 @@ from listeners import LaunchError
 from private_files import is_link
 
 _HINT = (
-    "无法配置当前用户的 localhost 证书信任。请检查系统安全提示和用户信任库权限，"
+    "无法配置当前用户的本机证书信任。请检查系统安全提示和用户信任库权限，"
     "或手动指定受信证书。未降低 HTTPS 校验要求。"
 )
 
@@ -80,10 +80,10 @@ def _windows(shell: str, action: str, der: bytes) -> bool:
     return answer == b"present"
 
 
-def _mac(action: str, folder: Path) -> bool:
+def _mac(action: str, folder: Path, hostname: str = "localhost") -> bool:
     security = "/usr/bin/security"
     issuer = str(folder / "issuer.pem")
-    policy = ["-p", "ssl", "-s", "localhost"]
+    policy = ["-p", "ssl", "-s", hostname]
     if action == "remove":
         _checked([security, "remove-trusted-cert", issuer])
         return False
@@ -116,14 +116,14 @@ def _mac(action: str, folder: Path) -> bool:
                 "-L",
                 *policy,
                 "-c",
-                str(folder / "localhost.pem"),
+                str(folder / f"{hostname}.pem"),
             ]
         ).returncode
         == 0
     )
 
 
-def _nss(action: str, der: bytes) -> bool:
+def _nss(action: str, der: bytes, hostname: str = "localhost") -> bool:
     exe = shutil.which("certutil") or shutil.which("nsscertutil")
     if not exe:
         raise LaunchError(
@@ -145,7 +145,7 @@ def _nss(action: str, der: bytes) -> bool:
             return False
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         _checked([*args, "-N", "--empty-password"])
-    nickname = "CurioTree-localhost-" + hashlib.sha256(der).hexdigest()
+    nickname = f"CurioTree-{hostname}-" + hashlib.sha256(der).hexdigest()
     selector = ["-n", nickname]
     if (
         action == "add"
@@ -196,15 +196,15 @@ def windows_shell() -> str | None:
     return None
 
 
-def trust(action: str, folder: Path, der: bytes) -> bool:
+def trust(action: str, folder: Path, der: bytes, hostname: str = "localhost") -> bool:
     if action not in {"check", "add", "remove"}:
         raise ValueError
     if shell := windows_shell():
         present = _windows(shell, action, der)
     elif sys.platform == "darwin":
-        present = _mac(action, folder)
+        present = _mac(action, folder, hostname)
     elif sys.platform == "linux":
-        present = _nss(action, der)
+        present = _nss(action, der, hostname)
     else:
         raise LaunchError(_HINT)
     if action != "check" and present != (action == "add"):

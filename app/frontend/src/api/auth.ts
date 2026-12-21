@@ -14,6 +14,7 @@ import type {
 } from '@/types/auth';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from './errors';
+import { trackWrite } from '@/lib/developmentWrites';
 import { ManagementClient, pathId } from './admin';
 import { PersonalClient } from './personal';
 import type { HarnessFeatures } from '@/types/api';
@@ -245,7 +246,10 @@ export class IdentityClient {
       if (method !== 'GET') headers.set('X-CSRF-Token', view.csrf_token);
       if (activity && !retry) headers.set('X-Curio-Activity', '1');
       try {
-        const result = await operation(headers, epoch.signal);
+        const pending = operation(headers, epoch.signal);
+        const result = await (__RUN_MODE__ === 'development' && method !== 'GET'
+          ? trackWrite(pending)
+          : pending);
         if (epoch !== this.lifetime) stale();
         return result;
       } catch (reason) {
@@ -282,7 +286,10 @@ export class IdentityClient {
           this.exchange<T>(path, options, headers),
         );
     }
-    return this.exchange<T>(path, options);
+    const pending = this.exchange<T>(path, options);
+    return __RUN_MODE__ === 'development' && options.method && options.method !== 'GET'
+      ? trackWrite(pending)
+      : pending;
   }
 
   private async exchange<T>(path: string, options: Options, authorized?: Headers): Promise<T> {

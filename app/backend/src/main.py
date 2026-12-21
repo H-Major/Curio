@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -16,24 +17,28 @@ from pathlib import Path
 
 from db import ROOT, Settings
 from identity.storage import StorageError, require_owned
-from listeners import LaunchError, LocalTLS, bind, serve
+from listeners import LaunchError, LocalTLS, bind, local_hostname, local_origin, serve
 from local_https import ManagedHTTPS, launch_settings, manual
 from private_files import is_link, write_private
 
 FRONTEND = ROOT.parent / "frontend"
 
 
-def control_directory(data: Path) -> Path:
+def control_directory(data: Path, *, create: bool = True) -> Path:
     if not os.getenv("CURIOTREE_DATA") or not data.is_absolute():
         raise LaunchError("请先将 CURIOTREE_DATA 指向专用实例的绝对目录。")
     if ".." in data.parts or any(is_link(p) for p in (data, *data.parents)):
         raise LaunchError("数据根不能是链接。")
-    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not create and not (data / ".launcher").exists():
+        return data / ".launcher"
+    if create:
+        data.mkdir(mode=0o700, parents=True, exist_ok=True)
     require_owned(data)
     if os.name != "nt" and data.stat().st_mode & 0o077:
         raise LaunchError("实例数据目录须由服务账号独占，请检查目录权限。")
     run = data / ".launcher"
-    run.mkdir(mode=0o700, exist_ok=True)
+    if create:
+        run.mkdir(mode=0o700, exist_ok=True)
     require_owned(run)
     if is_link(run) or (os.name != "nt" and run.stat().st_mode & 0o077):
         raise LaunchError("启动控制目录须仅由服务账号访问。")
@@ -62,32 +67,76 @@ def control_lock(run: Path):
 
 def read_state(run: Path) -> dict:
     try:
-        return json.loads((run / "runtime.json").read_bytes())
+        state = json.loads((run / "runtime.json").read_bytes())
+        return state if isinstance(state, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def stop(run: Path):
+def check_state(run: Path, mode: str) -> dict:
+    state = read_state(run)
+    actual = state.get("mode", "production")  # Pre-mode launchers host production.
+    port = state.get("port")
+    tunnel = state.get("tunnel_port")
+    if (
+        ("mode" not in state and set(state) != {"id", "port", "tunnel_port"})
+        or actual not in ("production", "development")
+        or not isinstance(state.get("id"), str)
+        or not re.fullmatch(r"[a-f0-9]{32}", state["id"])
+        or type(port) is not int
+        or not 1 <= port <= 65535
+        or "tunnel_port" not in state
+        or (
+            tunnel is not None
+            and (
+                actual != "production"
+                or type(tunnel) is not int
+                or not 1 <= tunnel <= 65535
+                or port == tunnel
+            )
+        )
+        or type(state.get("ready", True)) is not bool
+    ):
+        raise LaunchError("无法确认当前实例，服务可能正在启动或停止，请稍后重试。")
+    if actual != mode:
+        command = (
+            f"stop.ps1 -Mode {actual}"
+            if os.name == "nt"
+            else f"stop.sh --mode {actual}"
+        )
+        raise LaunchError(f"当前实例正在运行 {actual}，请先使用 {command} 停止该模式。")
+    return state
+
+
+def stop(run: Path, mode: str = "production"):
+    if not (run / "lock").exists():
+        print("当前实例未运行。")
+        return
     with control_lock(run) as acquired:
         if acquired:
             print("当前实例未运行。")
             return
-    state = read_state(run)
-    if not state.get("id"):
-        raise LaunchError("服务正在启动或停止，请稍后重试。")
+    state = check_state(run, mode)
     write_private(run / "stop.json", state["id"])
     for _ in range(200):
         with control_lock(run) as acquired:
             if acquired:
                 print("已停止 CurioTree。")
                 return
+        if read_state(run).get("id", state["id"]) != state["id"]:
+            raise LaunchError("实例已换代，停止指令不会影响新服务。")
         time.sleep(0.2)
     raise LaunchError("服务仍在退出，请检查后台任务。")
 
 
-def announce(port: int):
-    url = f"https://localhost:{port}/"
-    print(f"CurioTree {url}", flush=True)
+def announce(port: int, mode: str = "production"):
+    url = local_origin(local_hostname(mode), port) + "/"
+    detail = (
+        "开发联调，前端热更新，后端空闲时重载，正在使用当前实例的真实数据"
+        if mode == "development"
+        else "生产运行，不自动重载"
+    )
+    print(f"CurioTree {url} （{detail}）", flush=True)
     if os.getenv("CURIOTREE_NO_OPEN") == "1":
         return
     if sys.platform == "linux" and shutil.which("wslview"):
@@ -98,9 +147,9 @@ def announce(port: int):
         webbrowser.open(url)
 
 
-def build_frontend(dist: Path):
+def node_environment() -> dict[str, str]:
     # Do not pass any application credentials or unrelated VITE_* values to Node.
-    env = {
+    return {
         key: value
         for key, value in os.environ.items()
         if key.upper()
@@ -120,6 +169,10 @@ def build_frontend(dist: Path):
             "LC_ALL",
         }
     }
+
+
+def build_frontend(dist: Path):
+    env = node_environment()
     env["VITE_USE_MOCK"] = "false"
     pnpm = shutil.which("pnpm.cmd" if os.name == "nt" else "pnpm")
     if not pnpm:
@@ -137,55 +190,87 @@ def build_frontend(dist: Path):
         raise LaunchError("前端构建失败，请在 app/frontend 检查 pnpm build。")
 
 
+class Session:
+    """One start id for the whole launch, including periods without a worker."""
+
+    def __init__(self, run: Path, mode: str, port: int, child: str | None):
+        self.status = run / "runtime.json"
+        self.command = run / "stop.json"
+        self.mode = mode
+        self.port = port
+        self.child = child
+        self.id = child or secrets.token_hex(16)
+        self.opened = False
+        self.tunnel_port: int | None = None
+
+    def publish(self, ready: bool):
+        write_private(
+            self.status,
+            {
+                "id": self.id,
+                "mode": self.mode,
+                "port": self.port,
+                "tunnel_port": self.tunnel_port,
+                "ready": ready,
+            },
+        )
+        if ready and not self.opened:
+            self.opened = True
+            if not self.child:
+                announce(self.port, self.mode)
+
+    def stopping(self):
+        try:
+            return json.loads(self.command.read_bytes()) == self.id
+        except (OSError, ValueError):
+            return False
+
+    def clear(self):
+        self.status.unlink(missing_ok=True)
+        self.command.unlink(missing_ok=True)
+
+
 def run_service(
     settings: Settings,
     run: Path,
     tls: LocalTLS,
     *,
     build: bool,
-    child: bool,
+    child: str | None,
     managed: ManagedHTTPS | None = None,
+    mode: str = "production",
 ):
-    from api import build as build_app
+    session = Session(run, mode, settings.port, child)
+    session.clear()
+    try:
+        with contextlib.ExitStack() as stack:
+            tunnel = None
+            if mode == "production" and (raw := os.getenv("CURIOTREE_TUNNEL_PORT")):
+                tunnel = stack.enter_context(bind(int(raw)))
+                session.tunnel_port = tunnel.getsockname()[1]
+            strict = mode == "development" or os.getenv("CURIOTREE_STRICT_PORT") == "1"
+            local = stack.enter_context(bind(settings.port, strict=strict))
+            settings.port = session.port = local.getsockname()[1]
+            session.publish(False)
+            if mode == "development":
+                from development import supervise
 
-    with contextlib.ExitStack() as stack:
-        tunnel = None
-        if raw := os.getenv("CURIOTREE_TUNNEL_PORT"):
-            tunnel = stack.enter_context(bind(int(raw)))
-        strict = os.getenv("CURIOTREE_STRICT_PORT") == "1"
-        local = stack.enter_context(bind(settings.port, strict=strict))
-        settings.port = local.getsockname()[1]
-        dist = FRONTEND / "dist"
-        if build:
-            dist = Path(
-                stack.enter_context(tempfile.TemporaryDirectory(prefix="ct-ui-"))
+                supervise(session, settings, local, node_environment())
+                return
+
+            from api import build as build_app
+
+            dist = FRONTEND / "dist"
+            if build:
+                dist = Path(
+                    stack.enter_context(tempfile.TemporaryDirectory(prefix="ct-ui-"))
+                )
+                build_frontend(dist)
+            if session.stopping():
+                return
+            app = build_app(
+                settings=settings, dist=dist, tunnel_configured=tunnel is not None
             )
-            build_frontend(dist)
-        app = build_app(
-            settings=settings, dist=dist, tunnel_configured=tunnel is not None
-        )
-        instance = secrets.token_hex(16)
-        status = run / "runtime.json"
-        command = run / "stop.json"
-        status.unlink(missing_ok=True)
-        command.unlink(missing_ok=True)
-
-        def ready():
-            write_private(
-                status,
-                {
-                    "id": instance,
-                    "port": settings.port,
-                    "tunnel_port": tunnel.getsockname()[1] if tunnel else None,
-                },
-            )
-            if not child:
-                announce(settings.port)
-
-        def stopping():
-            return command.exists() and json.loads(command.read_bytes()) == instance
-
-        try:
             if managed:
                 managed.attach(tls)
             asyncio.run(
@@ -194,18 +279,25 @@ def run_service(
                     local,
                     tunnel,
                     tls,
-                    ready,
-                    stopping,
+                    lambda: session.publish(True),
+                    session.stopping,
                     renew=managed.renew if managed else None,
                 )
             )
-        finally:
-            status.unlink(missing_ok=True)
-            command.unlink(missing_ok=True)
+    finally:
+        session.clear()
 
 
-def background(run: Path, tls: LocalTLS, build: bool):
-    args = [sys.executable, str(Path(__file__).resolve()), "--child"]
+def background(run: Path, tls: LocalTLS, build: bool, mode: str):
+    instance = secrets.token_hex(16)
+    args = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--child",
+        instance,
+        "--mode",
+        mode,
+    ]
     if build:
         args.append("--build")
     process = subprocess.Popen(
@@ -222,8 +314,18 @@ def background(run: Path, tls: LocalTLS, build: bool):
                 raise LaunchError(
                     "后台启动失败，请以前台模式检查证书、构建和服务状态。"
                 )
-            if (port := read_state(run).get("port")) and tls.ready(port):
-                announce(port)
+            state = read_state(run)
+            if (
+                state.get("id") == instance
+                and state.get("mode") == mode
+                and state.get("ready")
+                and tls.ready(state["port"])
+                and read_state(run) == state
+            ):
+                print(
+                    "若实例尚未认领，请先停止后台服务，再从交互终端启动获取初始化码。"
+                )
+                announce(state["port"], mode)
                 return
             time.sleep(0.2)
         raise LaunchError("后台启动超时。")
@@ -234,24 +336,46 @@ def background(run: Path, tls: LocalTLS, build: bool):
         raise
 
 
-def main():
-    parser = argparse.ArgumentParser(description="CurioTree HTTPS")
-    parser.add_argument("--build", action="store_true")
+def arguments():
+    parser = argparse.ArgumentParser(description="CurioTree HTTPS", allow_abbrev=False)
+    parser.add_argument("--launcher", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--mode",
+        action="append",
+        choices=("production", "development"),
+        help="默认 production 使用构建产物。development 启用本机热更新并共用当前数据库。",
+    )
+    parser.add_argument("--build", action="store_true", help="启动生产模式前构建页面。")
     parser.add_argument("--provider", choices=("registered", "codex", "fake"))
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
-    mode.add_argument("--stop", action="store_true")
-    mode.add_argument("-s", "--silent", action="store_true")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--child", help=argparse.SUPPRESS)
+    operation.add_argument(
+        "--stop", action="store_true", help="停止当前实例的指定模式。"
+    )
+    operation.add_argument("-s", "--silent", action="store_true", help="在后台运行。")
     args = parser.parse_args()
+    if args.mode and len(args.mode) != 1:
+        parser.error("--mode 只能指定一次。")
+    args.mode = args.mode[0] if args.mode else "production"
+    if args.child is not None and not re.fullmatch(r"[a-f0-9]{32}", args.child):
+        parser.error("无效后台启动标识。")
+    if args.build and (args.mode == "development" or args.stop):
+        parser.error("--build 仅可用于生产启动。")
+    if args.launcher and args.mode == "production" and not args.stop:
+        args.build = True
+    return args
+
+
+def main():
+    args = arguments()
     if args.provider:
         os.environ["CURIOTREE_PROVIDER"] = args.provider
     if os.name != "nt":
         os.umask(0o077)
-    settings = launch_settings()
+    settings = launch_settings(args.mode)
     if args.stop:
-        stop(control_directory(settings.data))
+        stop(control_directory(settings.data, create=False), args.mode)
         return
-    configured = LocalTLS.load() if manual() else None
     run = control_directory(settings.data)
     silent = args.silent or os.getenv("CURIOTREE_SILENT", "").lower() in {
         "1",
@@ -259,28 +383,48 @@ def main():
         "yes",
     }
     with control_lock(run) as acquired:
-        managed = None
-        if configured is None:
-            managed = ManagedHTTPS(settings.data)
-            tls = managed.load(active_only=not acquired)
-        else:
-            tls = configured
+        state = None
         if not acquired:
-            if (
-                not args.child
-                and (port := read_state(run).get("port"))
-                and tls.ready(port)
-            ):
-                announce(port)
+            state = check_state(run, args.mode)
+            if args.child or not state.get("ready", True):
+                raise LaunchError("当前实例正在启动、重载或退出，请稍后重试。")
+        else:
+            (run / "runtime.json").unlink(missing_ok=True)
+        managed = None
+        if manual(args.mode):
+            tls = LocalTLS.load(args.mode)
+        else:
+            if acquired and args.launcher and sys.platform == "linux":
+                prepare = ROOT.parents[1] / "scripts/linux/prepare-nss.sh"
+                env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if not k.startswith("CURIOTREE_TLS_")
+                }
+                if subprocess.run([prepare], env=env, check=False).returncode:
+                    print(
+                        "请检查浏览器 NSS 工具，见 app/backend/README.md。",
+                        file=sys.stderr,
+                    )
+            managed = ManagedHTTPS(settings.data, args.mode)
+            tls = managed.load(active_only=not acquired)
+        if state is not None:
+            if tls.ready(state["port"]) and read_state(run) == state:
+                announce(state["port"], args.mode)
                 return
-            raise LaunchError("当前实例已在启动或运行。")
+            raise LaunchError("当前实例尚未就绪，请检查运行终端。")
         if args.child or not silent:
             run_service(
-                settings, run, tls, build=args.build, child=args.child, managed=managed
+                settings,
+                run,
+                tls,
+                build=args.build,
+                child=args.child,
+                managed=managed,
+                mode=args.mode,
             )
             return
-        (run / "runtime.json").unlink(missing_ok=True)
-    background(run, tls, args.build)
+    background(run, tls, args.build, args.mode)
 
 
 if __name__ == "__main__":

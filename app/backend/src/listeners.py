@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import errno
-import http.client
 import os
 import signal
 import socket
@@ -14,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 import uvicorn
 from cryptography import x509
 from fastapi import FastAPI
@@ -23,32 +23,79 @@ from identity.storage import require_owned
 from private_files import is_link
 
 RENEWAL_CHECK_SECONDS = 3600
+DEVELOPMENT_HOST = "curiotree-dev.localhost"
 
 
 class LaunchError(Exception):
     """Only static, non-sensitive diagnostics can be shown by the launcher."""
 
 
+def local_hostname(mode: str) -> str:
+    if mode == "production":
+        return "localhost"
+    if mode == "development":
+        return DEVELOPMENT_HOST
+    raise LaunchError("未知运行模式。")
+
+
+def local_origin(hostname: str, port: int) -> str:
+    return f"https://{hostname}" if port == 443 else f"https://{hostname}:{port}"
+
+
+def tls_prefix(mode: str) -> str:
+    return (
+        "CURIOTREE_DEV_TLS_"
+        if local_hostname(mode) == DEVELOPMENT_HOST
+        else "CURIOTREE_TLS_"
+    )
+
+
+class LoopbackTransport(httpx.HTTPTransport):
+    """Pin TCP to IPv4 loopback even where *.localhost lacks a DNS record."""
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        # Keep the original URL for Host, cookie scope and certificate validation.
+        if request.url.scheme != "https" or request.url.host not in (
+            "localhost",
+            DEVELOPMENT_HOST,
+        ):
+            raise LaunchError("探针仅可访问本机 HTTPS 站点。")
+        target = httpx.Request(
+            request.method,
+            request.url.copy_with(host="127.0.0.1"),
+            headers=request.headers,
+            stream=request.stream,
+            extensions={**request.extensions, "sni_hostname": request.url.host},
+        )
+        return super().handle_request(target)
+
+
 @dataclass(frozen=True)
 class LocalTLS:
     server: ssl.SSLContext
     client: ssl.SSLContext
+    hostname: str = "localhost"
 
     @classmethod
-    def load(cls) -> "LocalTLS":
+    def load(cls, mode: str = "production") -> "LocalTLS":
         """Explicit configuration only. Never replace an invalid operator certificate."""
-        cert = os.getenv("CURIOTREE_TLS_CERT")
-        key = os.getenv("CURIOTREE_TLS_KEY")
-        ca = os.getenv("CURIOTREE_TLS_CA")
+        prefix = tls_prefix(mode)
+        cert = os.getenv(prefix + "CERT")
+        key = os.getenv(prefix + "KEY")
+        ca = os.getenv(prefix + "CA")
         if not cert or not key or ca == "":
             raise LaunchError(
-                "手动 HTTPS 配置不完整。请同时设置 CURIOTREE_TLS_CERT 和 CURIOTREE_TLS_KEY，"
-                "可选 CURIOTREE_TLS_CA。要自动配置，请取消设置这三个变量。"
+                f"手动 HTTPS 配置不完整。请同时设置 {prefix}CERT 和 {prefix}KEY，"
+                f"可选 {prefix}CA。要自动配置，请取消设置这三个变量。"
             )
-        return cls.from_files(Path(cert), Path(key), Path(ca) if ca else None)
+        return cls.from_files(
+            Path(cert), Path(key), Path(ca) if ca else None, local_hostname(mode)
+        )
 
     @classmethod
-    def from_files(cls, cert: Path, key: Path, ca: Path | None) -> "LocalTLS":
+    def from_files(
+        cls, cert: Path, key: Path, ca: Path | None, hostname: str = "localhost"
+    ) -> "LocalTLS":
         try:
             if not all(p.is_absolute() for p in (cert, key, ca) if p is not None):
                 raise LaunchError("本机 HTTPS 证书、私钥和 CA 须使用绝对路径。")
@@ -68,9 +115,7 @@ class LocalTLS:
             # Validate the loaded key pair and chain before opening any listener.
             client_in, server_in = ssl.MemoryBIO(), ssl.MemoryBIO()
             client_out, server_out = ssl.MemoryBIO(), ssl.MemoryBIO()
-            browser = client.wrap_bio(
-                client_in, client_out, server_hostname="localhost"
-            )
+            browser = client.wrap_bio(client_in, client_out, server_hostname=hostname)
             site = server.wrap_bio(server_in, server_out, server_side=True)
             while True:
                 try:
@@ -83,26 +128,30 @@ class LocalTLS:
                     client_in.write(server_out.read())
             leaf = x509.load_der_x509_certificate(browser.getpeercert(True) or b"")
             names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName)
-            if list(names.value) != [x509.DNSName("localhost")]:
+            if list(names.value) != [x509.DNSName(hostname)]:
                 raise ValueError
-            return cls(server, client)
+            return cls(server, client, hostname)
         except (OSError, ValueError, x509.ExtensionNotFound) as exc:
             raise LaunchError(
                 "本机 HTTPS 校验失败。请检查证书与私钥配对、有效期、信任链"
-                "以及 SAN 是否仅含 localhost。见后端 README。"
+                f"以及 SAN 是否仅含 {hostname}。见后端 README。"
             ) from exc
 
     def ready(self, port: int) -> bool:
-        conn = http.client.HTTPSConnection(
-            "localhost", port, timeout=2, context=self.client
-        )
         try:
-            conn.request("GET", "/api/v1/health/ready")
-            return conn.getresponse().status == 204
-        except (OSError, http.client.HTTPException):
+            with (
+                httpx.Client(
+                    transport=LoopbackTransport(verify=self.client, trust_env=False),
+                    trust_env=False,
+                    timeout=2,
+                ) as client,
+                client.stream(
+                    "GET", local_origin(self.hostname, port) + "/api/v1/health/ready"
+                ) as response,
+            ):
+                return response.status_code == 204
+        except (OSError, httpx.HTTPError):
             return False
-        finally:
-            conn.close()
 
 
 def bind(port: int, *, strict: bool = True) -> socket.socket:
@@ -190,6 +239,8 @@ async def serve(
 ):
     servers = [(listener(app, "local", tls.server), local)]
     if tunnel is not None:
+        if tls.hostname != "localhost":
+            raise LaunchError("开发站仅允许本机访问，不能启用隧道监听。")
         servers.append((listener(app, "public", None), tunnel))
 
     shutdown = asyncio.Event()

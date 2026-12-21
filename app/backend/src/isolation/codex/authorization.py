@@ -15,6 +15,7 @@ from personal_credentials.safe import VaultError, decode, encode
 
 from ..egress import Forward, Network, Service, allow
 from ..process import HOME, Process, image
+from ..proxy_dns import Resolver
 
 AUTH = "https://auth.openai.com"
 CHAT = "https://chatgpt.com"
@@ -26,6 +27,11 @@ CHECK = "/backend-api/wham/accounts/check"
 ROOT = HOME + "/.codex"
 FILE = ROOT + "/auth.json"
 ERROR = "LOGIN_REQUIRED"
+RESOLVERS = {site: Resolver(site.removeprefix("https://")) for site in (AUTH, CHAT)}
+
+
+def upstream(site, check):
+    return Service(site, check, resolver=RESOLVERS.get(site))
 
 
 def plan_for(ctx, *, acp=False, search=False):
@@ -143,8 +149,12 @@ def routing(auth, status, raw):
     )
 
 
-def account_check(req, auth):
+def check_account_request(req):
     allow(req.method == "GET" and req.path == CHECK and not req.query and not req.body)
+
+
+def account_check(req, auth):
+    check_account_request(req)
     return Forward(
         CHECK, headers(auth), transform=lambda status, raw: routing(auth, status, raw)
     )
@@ -300,7 +310,7 @@ async def device(ctx, present):
     plan = plan_for(ctx)
     plan.command += ["login", "--device-auth"]
     step = Grant(present)
-    network = Network(ctx, {AUTH: Service(AUTH, step.dispatch)})
+    network = Network(ctx, {AUTH: upstream(AUTH, step.dispatch)})
     process = Process(ctx.authorize, network)
     try:
         async with asyncio.timeout(300):
@@ -378,7 +388,9 @@ async def refresh(ctx, auth):
 
     process = Process(
         ctx.authorize,
-        Network(ctx, {AUTH: Service(AUTH, step.dispatch), CHAT: Service(CHAT, check)}),
+        Network(
+            ctx, {AUTH: upstream(AUTH, step.dispatch), CHAT: upstream(CHAT, check)}
+        ),
     )
     try:
         child = await process.start(plan, timeout=12)

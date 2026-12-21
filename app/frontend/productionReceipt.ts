@@ -17,6 +17,8 @@ export function productionReceipt(version: string): Plugin {
       root = config.root;
       if (
         !config.isProduction ||
+        config.define?.__RUN_MODE__ !== JSON.stringify('production') ||
+        config.base !== '/' ||
         config.build.sourcemap ||
         config.env.VITE_API_BASE_URL ||
         ![undefined, 'false', '0'].includes(config.env.VITE_USE_MOCK)

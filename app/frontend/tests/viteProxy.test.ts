@@ -65,6 +65,12 @@ describe('isolated Vite development entry', () => {
     return { res, body: await text(res), socket: req.socket, reused: req.reusedSocket };
   }
 
+  it('selects only the simulation for a standalone server, regardless of Vite mode', async () => {
+    expect(vite.config.mode).toBe('development');
+    expect(JSON.parse(vite.config.define!.__RUN_MODE__)).toBe('mock');
+    expect((await probe('/')).body).toContain('<title>模拟 · CurioTree');
+  });
+
   it('only serves local static resources, including on a reused connection', async () => {
     const first = await probe('/favicon.svg');
     expect(first.res.statusCode).toBe(200);
@@ -155,6 +161,12 @@ describe('isolated Vite development entry', () => {
   it('fails closed if the caller tries to expose Vite or preview a real bundle over HTTP', async () => {
     await expect(
       createViteServer({ server: { host: '0.0.0.0', watch: null, hmr: false } }),
+    ).rejects.toThrow(/回环/);
+    await expect(
+      createViteServer({
+        define: { __RUN_MODE__: JSON.stringify('development') },
+        server: { watch: null, hmr: false },
+      }),
     ).rejects.toThrow(/回环/);
     await expect(preview({ preview: { host: '127.0.0.1', port: 0 } })).rejects.toThrow(/HTTPS/);
   });

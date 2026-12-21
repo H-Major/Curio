@@ -9,7 +9,8 @@ from harness_plugins.codex.spec import BROWSER
 from personal_connections.profiles import validate_link
 from personal_credentials.safe import decode
 
-from ..egress import Forward, Network, Service, allow
+from .. import egress
+from ..egress import Forward, Local, Network, allow
 from ..loopback import Callback
 from ..process import Process
 from . import authorization as auth
@@ -28,7 +29,7 @@ class BrowserGrant(auth.Grant):
         super().__init__()
         self.code: str | None = None
         self.challenge: str | None = None
-        self.credentials = None
+        self.route: bytes | None = None
 
     def dispatch(self, r):
         allow(
@@ -58,8 +59,21 @@ class BrowserGrant(auth.Grant):
         )
 
     def account(self, r):
-        allow(self.credentials)
-        return auth.account_check(r, self.credentials)
+        auth.check_account_request(r)
+        if self.route is None:
+            raise Fault(auth.ERROR, 403)
+        return Local(200, self.route)
+
+    async def verify_account(self, ctx, credentials):
+        # /success starts the CLI's short account routing deadline. Complete
+        # the one upstream check first, keeping only this grant's verified row.
+        service = auth.upstream(auth.CHAT, self.account)
+        msg = Forward(auth.CHECK, auth.headers(credentials))
+        async with egress.exchange(ctx, service, "GET", msg) as response:
+            raw = await egress.bounded(response)
+            route = auth.routing(credentials, response.status_code, raw)
+        ctx.authorize()
+        self.route = route
 
 
 async def inside(process, path, status):
@@ -97,8 +111,8 @@ async def authorize(ctx, present, callback):
     network = Network(
         ctx,
         {
-            auth.AUTH: Service(auth.AUTH, step.dispatch),
-            auth.CHAT: Service(auth.CHAT, step.account),
+            auth.AUTH: auth.upstream(auth.AUTH, step.dispatch),
+            auth.CHAT: auth.upstream(auth.CHAT, step.account),
         },
     )
     process = Process(ctx.authorize, network)
@@ -121,7 +135,7 @@ async def authorize(ctx, present, callback):
         await inside(process, REDIRECT.path + "?" + query, 302)
         credentials = await auth.read_auth(process)
         identity = step.check(credentials)
-        step.credentials = credentials
+        await step.verify_account(ctx, credentials)
         # The CLI finalizes the transaction after its internal success page.
         await inside(process, "/success", 200)
         await completed(ctx, child, login_id)

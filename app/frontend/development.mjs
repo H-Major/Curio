@@ -1,0 +1,159 @@
+// Private Vite worker. The supervisor pins this process's ephemeral TLS leaf,
+// and only FastAPI knows the separate request credential sent over stdin.
+import { Buffer } from 'node:buffer';
+import { timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { lstatSync, realpathSync } from 'node:fs';
+import { Server } from 'node:http';
+import { createServer } from 'node:https';
+import { resolve } from 'node:path';
+import process from 'node:process';
+import { createServer as createVite, loadConfigFromFile } from 'vite';
+
+const host = '127.0.0.1';
+const base = '/__dev/';
+const assets = [
+  /^src\/[\w./-]+\.(?:vue|[cm]?[jt]s|css|svg|png|webp|woff2?|ttf|wasm)$/,
+  /^node_modules\/\.vite-dev\/deps\/[\w.@$+-]+\.js$/,
+  /^node_modules\/\.pnpm\/vite@[^/]+\/node_modules\/vite\/dist\/client\/env\.mjs$/,
+  /^node_modules\/(?:\.pnpm\/katex@[^/]+\/node_modules\/)?katex\/dist\/fonts\/KaTeX_[\w-]+\.(?:woff2?|ttf)$/,
+];
+
+function allowed(path) {
+  if (!path.startsWith(base)) return false;
+  const file = path.slice(base.length);
+  if (['@vite/client', '@vite/env', '@id/__x00__plugin-vue:export-helper'].includes(file))
+    return true;
+  if (
+    !/^[\w.@$+/-]+$/.test(file) ||
+    file.split('/').some((part) => !part || part === '..' || part === '.') ||
+    (!['index.html', 'favicon.svg', 'src/lib/harnessIndex.json'].includes(file) &&
+      !assets.some((r) => r.test(file)))
+  )
+    return false;
+  const target = resolve(file === 'favicon.svg' ? 'public/favicon.svg' : file);
+  try {
+    // Vite resolves a dependency import before esbuild publishes its cache.
+    // Let Vite wait for that file, but reject any link along the way.
+    if (file.startsWith('node_modules/.vite-dev/deps/')) {
+      let prefix = process.cwd();
+      for (const part of file.split('/')) {
+        prefix = resolve(prefix, part);
+        if (lstatSync(prefix, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+      }
+      return true;
+    }
+    return realpathSync(target) === target;
+  } catch {
+    return false;
+  }
+}
+
+function authenticate(req, secret, upgrade = false) {
+  const authority = host + ':' + req.socket.localPort;
+  const headers = req.headersDistinct;
+  const proof = headers['x-curio-upstream'];
+  if (
+    req.method !== 'GET' ||
+    req.socket.remoteAddress !== host ||
+    headers.host?.length !== 1 ||
+    headers.host[0] !== authority ||
+    proof?.length !== 1 ||
+    !/^[a-f0-9]{64}$/.test(proof[0]) ||
+    !timingSafeEqual(Buffer.from(proof[0]), secret)
+  )
+    return false;
+
+  if (upgrade) {
+    if (headers.origin?.length !== 1 || headers.origin[0] !== 'https://' + authority) return false;
+    const protocol = headers['sec-websocket-protocol'];
+    return (
+      protocol?.length === 1 &&
+      ((protocol[0] === 'vite-hmr' && /^\/__dev\/hmr\?token=[\w-]+$/.test(req.url)) ||
+        (protocol[0] === 'vite-ping' && req.url === '/__dev/hmr'))
+    );
+  }
+  return !headers.origin && allowed(req.url.split('?', 1)[0]);
+}
+
+function handshake() {
+  return new Promise((accept, reject) => {
+    if (process.stdin.isTTY) return reject();
+    let line = '';
+    const timeout = setTimeout(reject, 10000);
+    let received = false;
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => {
+      if (received) return void stop(1);
+      line += chunk;
+      if (line.length > 32768) return reject();
+      if (!line.includes('\n')) return;
+      clearTimeout(timeout);
+      received = true;
+      try {
+        const { port, secret, cert, key } = JSON.parse(line);
+        line = '';
+        if (
+          !Number.isInteger(port) ||
+          port < 1 ||
+          port > 65535 ||
+          typeof secret !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(secret) ||
+          typeof cert !== 'string' ||
+          typeof key !== 'string'
+        )
+          return reject();
+        accept({ port, secret: Buffer.from(secret), cert, key });
+      } catch {
+        reject();
+      }
+    });
+  });
+}
+
+let vite;
+let site;
+async function stop(status) {
+  site?.close();
+  site?.closeAllConnections();
+  setTimeout(() => process.exit(status), 2000).unref();
+  try {
+    await vite?.close();
+  } finally {
+    process.exit(status);
+  }
+}
+process.stdin.on('end', () => stop(site ? 0 : 1));
+process.stdin.on('error', () => stop(1));
+process.on('SIGTERM', () => stop(0));
+process.on('SIGINT', () => stop(0));
+
+try {
+  const { port, secret, cert, key } = await handshake();
+  // No listener on this server. Even upgrades rejected before parsing must
+  // never reach Vite's own WebSocket handler.
+  const upgrades = new Server();
+  const { config } = await loadConfigFromFile(
+    { command: 'serve', mode: 'development', gateway: { port, upgrades } },
+    'vite.config.ts',
+    process.cwd(),
+    'silent',
+  );
+  if (!config.server.middlewareMode || config.base !== base) throw new Error();
+  vite = await createVite({ ...config, configFile: false, envFile: false, logLevel: 'silent' });
+  site = createServer({ cert, key }, (req, res) => {
+    if (!authenticate(req, secret)) return res.writeHead(403).end();
+    delete req.headers['x-curio-upstream'];
+    vite.middlewares(req, res);
+  });
+  site.on('upgrade', (req, socket, head) => {
+    if (!authenticate(req, secret, true)) return socket.destroy();
+    delete req.headers['x-curio-upstream'];
+    upgrades.emit('upgrade', req, socket, head);
+  });
+  site.listen(0, host);
+  await once(site, 'listening');
+  process.stdout.write(JSON.stringify({ port: site.address().port }) + '\n');
+} catch {
+  await stop(1);
+}

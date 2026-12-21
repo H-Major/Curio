@@ -205,13 +205,14 @@ describe('launcher preparation', () => {
 
 describe('production receipt for same-origin FastAPI delivery', () => {
   let dir;
-  function production() {
+  function production(override = {}) {
     return viteBuild({
       root,
       envFile: false,
       logLevel: 'silent',
       configFile: resolve('vite.config.ts'),
       build: { outDir: dir, emptyOutDir: false },
+      ...override,
     });
   }
 
@@ -221,7 +222,13 @@ describe('production receipt for same-origin FastAPI delivery', () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
     vi.stubEnv('VITE_API_BASE_URL', '');
     put(root, 'index.html', '<script type="module" src="/src/main.ts"></script>');
-    put(root, 'src/main.ts', "if (__MOCK_WORKSPACE__) import('./mock'); else import('./lazy');");
+    put(
+      root,
+      'src/main.ts',
+      "if (__RUN_MODE__ === 'mock') import('./mock'); else import('./lazy');" +
+        "if (__RUN_MODE__ === 'development') import('./dev-only');",
+    );
+    put(root, 'src/dev-only.ts', "document.title='forbidden-development-marker';");
     put(root, 'src/mock.ts', "document.title='forbidden-mock-marker';");
     put(root, 'src/lazy.ts', "document.title='production-marker';");
     put(root, 'tsconfig.app.json', '{}');
@@ -245,7 +252,9 @@ describe('production receipt for same-origin FastAPI delivery', () => {
     for (const [name, hash] of Object.entries(assets)) {
       const bytes = readFileSync(join(dir, name));
       expect(createHash('sha256').update(bytes).digest('hex')).toBe(hash);
-      expect(bytes.toString()).not.toContain('forbidden-mock-marker');
+      expect(bytes.toString()).not.toMatch(
+        /forbidden-(mock|development)-marker|@vite\/client|vite-hmr/,
+      );
     }
   });
 
@@ -255,6 +264,14 @@ describe('production receipt for same-origin FastAPI delivery', () => {
   ])('rejects unsafe production configuration %s', async (name, value) => {
     vi.stubEnv(name, value);
     await expect(production()).rejects.toThrow(/同源 API/);
+  });
+
+  it('rejects nonproduction modes and injected client mode overrides', async () => {
+    await expect(production({ mode: 'development' })).rejects.toThrow(/生产模式/);
+    for (const mode of ['mock', 'development'])
+      await expect(production({ define: { __RUN_MODE__: JSON.stringify(mode) } })).rejects.toThrow(
+        /同源 API/,
+      );
   });
 
   it('refuses to publish unexpected output or extra public files', async () => {

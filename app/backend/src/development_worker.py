@@ -1,0 +1,184 @@
+"""Private worker for a single generation of the development backend."""
+
+import asyncio
+import contextlib
+import json
+import os
+import socket
+import sys
+from collections.abc import Callable
+
+from fastapi import FastAPI
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from api import build
+from db import Settings
+from frontend import DevelopmentFrontend
+from identity.storage import StorageError
+from listeners import LaunchError, LocalTLS, serve
+from local_https import ManagedHTTPS, manual
+
+
+def busy(app: FastAPI) -> bool:
+    """Read on the event loop. A WS lease alone must not delay a restart."""
+    workspaces = app.state.workspaces
+    registry = workspaces.registry
+    gateway = app.state.gateway
+    programs = gateway.programs
+    if (
+        workspaces.tasks
+        or registry.closing
+        or registry.blocked
+        or gateway.transfers
+        or gateway.tasks.active
+        or gateway.tasks.retiring
+        or gateway.connections.active
+        or any(flow.pending for flow in gateway.connections.flows.values())
+        or programs.blocked
+        or programs.discovering
+        or any(not task.done() for task in programs.tasks.values())
+        or programs.security.running
+        or programs.security.checking
+        or app.state.identity.change_gate.locked()
+        or app.state.identity.store.gate.locked()
+    ):
+        return True
+    for slot in registry.slots.values():
+        if not slot.future.done():
+            return True
+        if (
+            not slot.future.cancelled()
+            and not slot.future.exception()
+            and slot.future.result().busy()
+        ):
+            return True
+    return False
+
+
+class TrackRequests:
+    """Include auth, administration and the entire upload/download lifetime."""
+
+    def __init__(self, app: ASGIApp, *, control: "Control"):
+        self.app = app
+        self.control = control
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+        self.control.requests += 1
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.control.requests -= 1
+
+
+class Control:
+    """P prepares a reload, C cancels it, R commits. V drains after Vite exits.
+
+    Commands are single bytes on the private pipe. Only the latest reload
+    decision matters. An explicit stop or EOF takes priority over all of them.
+    """
+
+    def __init__(self, app: FastAPI, notify: Callable[[str], None]):
+        self.app = app
+        self.notify = notify
+        self.requests = 0
+        self.action = b""
+        self.waiting = False
+
+    def stopping(self) -> bool:
+        try:
+            commands = os.read(0, 4096)
+        except BlockingIOError:
+            commands = None
+        except OSError:
+            commands = b""
+        if commands == b"" or (commands and b"S" in commands):
+            return True  # EOF or explicit stop
+        if commands:
+            self.action = commands[-1:]
+            if self.action == b"V":
+                self.app.state.frontend.invalidate()
+        if not self.action or self.action == b"C":
+            self.waiting = False
+            return False
+        if self.requests or busy(self.app):
+            # Work may have arrived while the parent rechecked migrations.
+            # Request another preflight after it drains, including newer edits.
+            if self.action == b"R":
+                self.action = b"P"
+                self.notify("resumed")
+            if not self.waiting:
+                self.notify("busy")
+                self.waiting = True
+            return False
+        if self.action == b"P":
+            self.action = b""
+            self.waiting = False
+            self.notify("idle")
+            return False
+        if self.action not in {b"R", b"V"}:
+            return False
+        # No await between the last idle check and closing admission in Boundary.
+        self.app.state.ready = False
+        self.app.state.gateway.realtime.shutdown()
+        self.app.state.frontend.invalidate()
+        return True
+
+
+def run():
+    pipe = sys.stdout
+    sys.stdout = sys.stderr
+
+    def notify(message: str):
+        with contextlib.suppress(BrokenPipeError):
+            print(message, file=pipe, flush=True)
+
+    config = json.loads(sys.stdin.buffer.readline(65536))
+    os.set_blocking(0, False)
+    cfg = Settings(**config["settings"])
+    if sys.platform == "win32":
+        local = socket.fromshare(bytes.fromhex(config["socket"]))
+    else:
+        local = socket.socket(fileno=config["socket"])
+    with local:
+        if local.getsockname() != ("127.0.0.1", cfg.port):
+            raise ValueError
+        managed = None
+        if manual("development"):
+            tls = LocalTLS.load("development")
+        else:
+            managed = ManagedHTTPS(cfg.data, "development")
+            tls = managed.load(active_only=True)
+            managed.attach(tls)
+        frontend = DevelopmentFrontend(**config["upstream"])
+
+        def setup(code: str):
+            if config["interactive"]:
+                notify("setup " + code)
+
+        app = build(settings=cfg, frontend=frontend, display_setup=setup)
+        control = Control(app, notify)
+        app.add_middleware(TrackRequests, control=control)
+        try:
+            asyncio.run(
+                serve(
+                    app,
+                    local,
+                    None,
+                    tls,
+                    lambda: notify("ready"),
+                    control.stopping,
+                    renew=managed.renew if managed else None,
+                )
+            )
+        except StorageError:
+            notify("storage")
+            sys.exit(1)
+        except LaunchError:
+            notify("unavailable")
+            sys.exit(1)
+
+
+if __name__ == "__main__":
+    run()

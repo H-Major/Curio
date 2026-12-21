@@ -26,6 +26,10 @@ class ProxyError(Exception):
     """A fixed failure without proxy configuration or response data."""
 
 
+class OriginHandshakeError(ProxyError):
+    """CONNECT succeeded, but TLS to the pinned origin failed before HTTP."""
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class Proxy:
     host: str
@@ -159,15 +163,18 @@ async def tunnel(
             check()
             await _connect(reader, writer, proxy, target, limit)
             check()
-            await writer.start_tls(
-                tls, server_hostname=hostname, ssl_handshake_timeout=8
-            )
+            try:
+                await writer.start_tls(
+                    tls, server_hostname=hostname, ssl_handshake_timeout=8
+                )
+            except OSError:
+                raise OriginHandshakeError from None
             if not writer.get_extra_info("ssl_object"):
                 raise ProxyError
             return reader, writer
     except BaseException as exc:
         if writer is not None:
             writer.transport.abort()
-        if isinstance(exc, Fault) or not isinstance(exc, Exception):
+        if isinstance(exc, (Fault, ProxyError)) or not isinstance(exc, Exception):
             raise
         raise ProxyError from None

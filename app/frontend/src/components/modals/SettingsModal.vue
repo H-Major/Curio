@@ -2,6 +2,7 @@
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import {
   harnessSectionKey,
+  localClient,
   type HarnessSectionName,
 } from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
@@ -346,10 +347,7 @@ function handleCustomHexCommit() {
   customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
 }
 
-const isLocalClient = computed(() => {
-  if (typeof window === 'undefined') return true;
-  return ['127.0.0.1', 'localhost'].includes(window.location.hostname);
-});
+const isLocalClient = computed(() => legacy.value && localClient());
 
 const lanUrls = computed(() => settingsStore.capabilities?.lan_urls ?? []);
 

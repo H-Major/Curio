@@ -2,7 +2,7 @@
 export type LoginWindow = (checkedUrl?: string) => void;
 
 export function reserveLoginWindow(): LoginWindow {
-  if (__MOCK_WORKSPACE__) return () => {};
+  if (__RUN_MODE__ === 'mock') return () => {};
   let popup: Window | null = null;
   try {
     popup = window.open('about:blank', '_blank', 'popup,width=560,height=760');

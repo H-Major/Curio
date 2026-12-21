@@ -30,7 +30,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from db import require
 from identity import policy
 
-from . import proxy
+from . import proxy, proxy_dns
 from .process import HOME
 
 BLOCK = "PERMISSION_DENIED"
@@ -93,6 +93,7 @@ class Service:
     upstream: str
     check: Callable[[Request], Forward | Local | Awaitable[Forward | Local]]
     search: bool = False
+    resolver: proxy_dns.Resolver | None = None
 
 
 def allow(ok):
@@ -211,7 +212,41 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
     tls.load_verify_locations(cafile=certifi.where())
     tls.set_alpn_protocols(["http/1.1"])
     relay = proxy.select(name, port)
-    if relay:
+    if relay and service.resolver:
+        allow(
+            not ctx.profile.endpoint_id
+            and not service.search
+            and service.upstream == "https://" + service.resolver.host
+        )
+
+        def dial(ip):
+            recheck()
+            return proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
+
+        async def query(kind):
+            def check_dns():
+                recheck()
+                allow(proxy_dns.RESOLVER not in ctx.denied_hosts())
+
+            check_dns()
+            streams = await proxy.tunnel(
+                relay, proxy_dns.ADDRESS, 443, proxy_dns.RESOLVER, tls, check_dns, HEAD
+            )
+            path = f"/dns-query?name={name}&type={kind}"
+            dns_headers = upstream_headers(
+                {"accept": "application/dns-json"}, proxy_dns.RESOLVER
+            )
+            async with _request(
+                *streams, check_dns, "GET", path, dns_headers, b""
+            ) as response:
+                if response.status_code != 200:
+                    raise proxy.ProxyError
+                return await bounded(response, 16384)
+
+        reader, writer = await service.resolver.connect(
+            relay, ips[0], dial, query, recheck
+        )
+    elif relay:
         reader, writer = await proxy.tunnel(
             relay, ips[0], port, name, tls, recheck, HEAD
         )
@@ -224,6 +259,14 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
                 server_hostname=name,
                 ssl_handshake_timeout=8,
             )
+    async with _request(
+        reader, writer, recheck, method, target, headers, msg.body
+    ) as response:
+        yield response
+
+
+@asynccontextmanager
+async def _request(reader, writer, recheck, method, target, headers, body):
     try:
         recheck()
         conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=HEAD)
@@ -231,8 +274,8 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
             method=method, target=target, headers=list(headers.items())
         )
         writer.write(conn.send(request) or b"")
-        if msg.body:
-            writer.write(conn.send(h11.Data(data=msg.body)) or b"")
+        if body:
+            writer.write(conn.send(h11.Data(data=body)) or b"")
         writer.write(conn.send(h11.EndOfMessage()) or b"")
         await writer.drain()
         response = await next_event(conn, reader)
