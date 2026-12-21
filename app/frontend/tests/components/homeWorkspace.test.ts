@@ -111,6 +111,32 @@ it('IN-02 centers a blank session until sending and restores the original editor
   expect(app.get('[data-testid="question-bubble"]').text()).toContain('可以发送的首问');
 });
 
+it('IN-02 changes all four options from the capsule without expanding the composer', async () => {
+  const { app } = await workspace.open('/');
+  const capsule = app.get('[data-testid="composer-harness"]');
+  await capsule.trigger('click');
+  await flushPromises();
+  const panel = document.querySelector<HTMLElement>('[data-testid="composer-options"]')!;
+  async function choose(name: string, value: string) {
+    panel.querySelector<HTMLButtonElement>(`[data-testid="${name}-picker-trigger"]`)!.click();
+    await nextTick();
+    panel.querySelector<HTMLButtonElement>(`[data-testid="${name}-option-${value}"]`)!.click();
+    await flushPromises();
+  }
+  await choose('harness', 'codex');
+  await choose('model', 'gpt-5.4');
+  await choose('effort', 'high');
+  await choose('verbosity', 'concise');
+  expect(app.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
+  expect(useBranchStore().homeDrafts.default).toMatchObject({
+    choice: { harnessId: 'codex', model: 'gpt-5.4', effort: 'high' },
+    verbosity: 'concise',
+  });
+  await capsule.trigger('click');
+  await flushPromises();
+  expect(document.body.contains(panel)).toBe(false);
+});
+
 it('PJ-03a keeps edits local and sends the first question with its options exactly once', async () => {
   const { app, router, mock } = await workspace.open('/');
   const create = vi.spyOn(mock.api, 'catalog');

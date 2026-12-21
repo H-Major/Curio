@@ -39,6 +39,7 @@ import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 import HarnessPicker from './HarnessPicker.vue';
+import ComposerOptions from './ComposerOptions.vue';
 import CompressionProgress from './CompressionProgress.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
@@ -1287,23 +1288,20 @@ defineExpose({
                 data-testid="composer-right-actions"
                 class="composer-right flex min-w-0 items-center justify-end gap-2"
               >
-                <button
-                  v-if="!legacy && !isExpanded && firstQuestion && !isSubmitting"
-                  type="button"
-                  class="h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer truncate rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)]"
-                  data-testid="composer-harness"
-                  aria-haspopup="menu"
-                  @click="chooseTarget(true)"
-                >
-                  {{ settingsStore.isInitialized ? harnessLabel(saved.harnessId) : '加载工具中…' }}
-                </button>
-                <span
-                  v-else-if="!isExpanded && !hasQuestion && !isSubmitting"
-                  class="h-8 min-w-0 max-w-[min(9rem,40cqi)] truncate rounded-full bg-[var(--bg-subtle)] px-3 text-sm leading-8 text-[var(--text-muted)]"
-                  data-testid="composer-harness"
-                >
-                  {{ harnessLabel(saved.harnessId) }}
-                </span>
+                <ComposerOptions
+                  v-if="!isExpanded && !isSubmitting && ((!legacy && firstQuestion) || !hasQuestion)"
+                  :key="child?.key ?? homeProjectId ?? branchId"
+                  v-model:verbosity="verbosity"
+                  :harness-id="saved.harnessId"
+                  :can-change-harness="firstQuestion"
+                  :model="selected.model"
+                  :effort="selected.effort"
+                  :disabled="frozen || !!activeRun"
+                  :saving="saving"
+                  @update:harness-id="selectHarness"
+                  @update:model="selectCombo($event, selected.effort)"
+                  @update:effort="selectCombo(selected.model, $event)"
+                />
                 <ContextRemainingBadge
                   v-if="isExpanded && !home"
                   :branch-id="child ? null : branchId"
