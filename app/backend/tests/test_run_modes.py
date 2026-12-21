@@ -5,7 +5,7 @@ import contextlib
 import os
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
@@ -91,28 +91,37 @@ def test_launcher_defaults_and_platform_forwarding(monkeypatch):
     assert "-Silent" in (windows / "open-curiotree.ps1").read_text()
 
 
-def test_development_uses_strict_local_port_and_no_tunnel(
-    monkeypatch, instance, capsys
+@pytest.mark.parametrize("tunnel_port", [None, 8001])
+def test_development_keeps_both_configured_loopback_ports(
+    monkeypatch, instance, capsys, tunnel_port
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--launcher", "--mode", "development"])
     monkeypatch.setenv("CURIOTREE_PORT", "8190")
     monkeypatch.setenv("CURIOTREE_DEV_PORT", "8191")
-    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", "8192")
+    if tunnel_port:
+        monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", str(tunnel_port))
     monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(instance / "secret"))
     monkeypatch.setenv("VITE_SECRET", "private")
     local = Mock()
     local.getsockname.return_value = ("127.0.0.1", 8191)
-    bind = Mock(return_value=contextlib.nullcontext(local))
+    tunnel = Mock()
+    tunnel.getsockname.return_value = ("127.0.0.1", tunnel_port)
+    bind = Mock(
+        side_effect=lambda port, **_: contextlib.nullcontext(
+            tunnel if port == tunnel_port else local
+        )
+    )
     monkeypatch.setattr(main, "bind", bind)
     run = instance / ".launcher"
 
-    def supervise(session, settings, sock, env):
+    def supervise(session, settings, sock, public, env):
         assert sock is local and settings.data == instance
+        assert public is (tunnel if tunnel_port else None)
         assert not any(k.startswith(("CURIOTREE_", "VITE_")) for k in env)
         with main.control_lock(run) as acquired:
             assert not acquired
         state = main.check_state(run, "development")
-        assert not state["ready"] and state["tunnel_port"] is None
+        assert not state["ready"] and state["tunnel_port"] == tunnel_port
         for ready in (True, False, True):
             session.publish(ready)
             assert main.read_state(run) == {**state, "ready": ready}
@@ -121,11 +130,26 @@ def test_development_uses_strict_local_port_and_no_tunnel(
     monkeypatch.setattr(development, "supervise", supervise)
     with pytest.raises(LaunchError, match="mock exit"):
         main.main()
-    bind.assert_called_once_with(8191, strict=True)
-    assert capsys.readouterr().out.count("https://curiotree-dev.localhost:8191/") == 1
+    expected = [call(tunnel_port)] if tunnel_port else []
+    assert bind.call_args_list == [*expected, call(8191, strict=True)]
+    output = capsys.readouterr().out
+    assert output.count("https://curiotree-dev.localhost:8191/") == 1
+    assert ("127.0.0.1:8001" in output) == bool(tunnel_port)
     assert not main.read_state(run) and not (run / "stop.json").exists()
     with main.control_lock(run) as acquired:
         assert acquired
+
+
+@pytest.mark.parametrize("value", ["8100", "-5", "65536", "abc", "0"])
+def test_development_rejects_invalid_or_overlapping_tunnel(
+    instance, monkeypatch, value
+):
+    monkeypatch.setattr(sys, "argv", ["main.py", "--mode", "development"])
+    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", value)
+    monkeypatch.setattr(main, "bind", Mock(side_effect=AssertionError))
+    with pytest.raises(LaunchError):
+        main.main()
+    assert not main.read_state(instance / ".launcher")
 
 
 @pytest.mark.parametrize("mode", ["production", "development"])
@@ -155,7 +179,7 @@ def test_background_start_forwards_mode_and_waits_for_its_own_launch(
     monkeypatch.setattr(main, "announce", announce)
     main.background(run, tls, mode == "production", mode)
     tls.ready.assert_called_once_with(8100)
-    announce.assert_called_once_with(8100, mode)
+    announce.assert_called_once_with(8100, mode, None)
     process.terminate.assert_not_called()
 
 
@@ -186,7 +210,7 @@ def test_conflicting_start_and_stop_never_target_the_running_site(
         session.publish(True)
         announce.reset_mock()
         main.main()
-        announce.assert_called_once_with(8191, active)
+        announce.assert_called_once_with(8191, active, None)
 
 
 def test_stop_checks_legacy_record_and_launch_id(instance, monkeypatch):
@@ -237,7 +261,9 @@ def test_invalid_state_does_not_write_a_stop_command(instance):
             {**state, "port": True},
             {**state, "port": 65536},
             {**state, "mode": "mock"},
-            {**state, "tunnel_port": 8192},
+            {**state, "tunnel_port": 8100},
+            {**state, "tunnel_port": False},
+            {**state, "tunnel_port": 65536},
         ):
             write_private(session.status, record)
             with pytest.raises(LaunchError):

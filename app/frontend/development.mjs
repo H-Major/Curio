@@ -8,10 +8,28 @@ import { Server } from 'node:http';
 import { createServer } from 'node:https';
 import { resolve } from 'node:path';
 import process from 'node:process';
+import { Worker } from 'node:worker_threads';
 import { createServer as createVite, loadConfigFromFile } from 'vite';
 
 const host = '127.0.0.1';
 const base = '/__dev/';
+const accessBase = base + 'access/';
+
+// The Vue compiler has module-level descriptor caches. Keep the login build
+// separate so that it cannot replace the live server's HMR descriptors.
+async function accessFiles({ define, resolve }) {
+  const worker = new Worker(new URL('./developmentAccess.mjs', import.meta.url), {
+    workerData: { define, resolve, accessBase },
+    env: { ...process.env, NODE_ENV: 'production' },
+  });
+  try {
+    const [files] = await once(worker, 'message');
+    return files;
+  } finally {
+    await worker.terminate();
+  }
+}
+
 const assets = [
   /^src\/[\w./-]+\.(?:vue|[cm]?[jt]s|css|svg|png|webp|woff2?|ttf|wasm)$/,
   /^node_modules\/\.vite-dev\/deps\/[\w.@$+-]+\.js$/,
@@ -73,7 +91,7 @@ function authenticate(req, secret, upgrade = false) {
         (protocol[0] === 'vite-ping' && req.url === '/__dev/hmr'))
     );
   }
-  return !headers.origin && allowed(req.url.split('?', 1)[0]);
+  return !headers.origin && (access?.has(req.url) || allowed(req.url.split('?', 1)[0]));
 }
 
 function handshake() {
@@ -91,19 +109,20 @@ function handshake() {
       clearTimeout(timeout);
       received = true;
       try {
-        const { port, secret, cert, key } = JSON.parse(line);
+        const { port, secret, cert, key, public: tunnel } = JSON.parse(line);
         line = '';
         if (
           !Number.isInteger(port) ||
           port < 1 ||
           port > 65535 ||
+          typeof tunnel !== 'boolean' ||
           typeof secret !== 'string' ||
           !/^[a-f0-9]{64}$/.test(secret) ||
           typeof cert !== 'string' ||
           typeof key !== 'string'
         )
           return reject();
-        accept({ port, secret: Buffer.from(secret), cert, key });
+        accept({ port, secret: Buffer.from(secret), cert, key, tunnel });
       } catch {
         reject();
       }
@@ -113,6 +132,7 @@ function handshake() {
 
 let vite;
 let site;
+let access;
 async function stop(status) {
   site?.close();
   site?.closeAllConnections();
@@ -129,7 +149,7 @@ process.on('SIGTERM', () => stop(0));
 process.on('SIGINT', () => stop(0));
 
 try {
-  const { port, secret, cert, key } = await handshake();
+  const { port, secret, cert, key, tunnel } = await handshake();
   // No listener on this server. Even upgrades rejected before parsing must
   // never reach Vite's own WebSocket handler.
   const upgrades = new Server();
@@ -141,9 +161,15 @@ try {
   );
   if (!config.server.middlewareMode || config.base !== base) throw new Error();
   vite = await createVite({ ...config, configFile: false, envFile: false, logLevel: 'silent' });
+  if (tunnel) access = await accessFiles(config);
   site = createServer({ cert, key }, (req, res) => {
     if (!authenticate(req, secret)) return res.writeHead(403).end();
     delete req.headers['x-curio-upstream'];
+    if (req.url.startsWith(accessBase)) {
+      const file = access?.get(req.url);
+      if (!file) return res.writeHead(404).end();
+      return res.writeHead(200, { 'Content-Type': file.type }).end(file.data);
+    }
     vite.middlewares(req, res);
   });
   site.on('upgrade', (req, socket, head) => {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { relative } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig, type ConfigEnv, type ServerOptions } from 'vite';
+import { defineConfig, type ConfigEnv, type Plugin, type ServerOptions } from 'vite';
 import { mockOnly } from './vitePublicDomains';
 import { productionReceipt } from './productionReceipt';
 import vue from '@vitejs/plugin-vue';
@@ -21,6 +21,20 @@ function parsePort(raw: string | undefined, fallback: number): number {
 // variables cannot turn the independent Mock server into a real client.
 interface Launcher extends ConfigEnv {
   gateway?: { port: number; upgrades: Server };
+}
+
+// Vite 6 uses one clientPort for every origin. Supply the actual HTTPS port
+// before its client injection, always truthy to prevent a direct-port retry.
+function sameOriginHmr(): Plugin {
+  return {
+    name: 'curiotree-same-origin-hmr',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.endsWith('/vite/dist/client/client.mjs')) return;
+      if (!code.includes('__HMR_PORT__')) throw new Error('请检查 Vite 客户端端口配置。');
+      return code.replace('__HMR_PORT__', 'Number(new URL(import.meta.url).port || 443)');
+    },
+  };
 }
 
 function privateServer({ port, upgrades }: NonNullable<Launcher['gateway']>): ServerOptions {
@@ -54,6 +68,7 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
     },
     plugins: [
       !gateway && mockOnly(),
+      gateway && sameOriginHmr(),
       productionReceipt(pkg.version),
       vue(),
       tailwindcss(),

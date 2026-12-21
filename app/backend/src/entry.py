@@ -141,8 +141,7 @@ def identify(
         # Don't let the ASGI server's URL decoding turn an ambiguous request
         # into a development module path or a different API operation.
         require(
-            entry == "local"
-            and scope["path"].isascii()
+            scope["path"].isascii()
             and scope.get("raw_path") == scope["path"].encode("ascii"),
             *denied,
         )
@@ -376,11 +375,23 @@ class Boundary:
                 require(site.entry == "local", "NOT_FOUND", 404)
                 return await self.app(scope, receive, reply)
             require(state.ready, "SERVICE_UNAVAILABLE", 503)
+            remote_dev = frontend.development and site.entry == "public"
             if scope["type"] == "websocket":
                 protocol = socket_protocol(scope, frontend.development)
                 if protocol:
+                    alive = None
+                    if remote_dev:
+                        who = state.identity.frontend_session(scope)
+                        require(who, "SESSION_INVALID", 401)
+
+                        def still_allowed():
+                            return state.identity.same_entry(
+                                scope
+                            ) and state.identity.live(who)
+
+                        alive = still_allowed
                     return await frontend.hmr(
-                        protocol, scope["query_string"], receive, deliver
+                        protocol, scope["query_string"], receive, deliver, alive=alive
                     )
             if not path.startswith("/api/v1/"):
                 if (
@@ -390,9 +401,19 @@ class Boundary:
                     or (path == "/setup" and site.entry != "local")
                 ):
                     raise Fault("NOT_FOUND", 404)
-                asset = await frontend.get(path, scope.get("query_string", b""))
+                public = None
+                if remote_dev:
+                    device = state.identity.frontend_session(scope)
+                    public = "application" if device else "login"
+                    if device:
+                        scope["curio.delivery"] = device
+                asset = await frontend.get(
+                    path, scope.get("query_string", b""), public=public
+                )
                 if asset is None:
                     raise Fault("NOT_FOUND", 404)
+                if remote_dev:
+                    require(state.identity.same_entry(scope), "PERMISSION_DENIED", 403)
                 return await asset(scope, receive, reply)
             versions = Headers(scope=scope).getlist("x-harness-contract")
             require(not versions or versions == ["2"], "VALIDATION_ERROR", 422)

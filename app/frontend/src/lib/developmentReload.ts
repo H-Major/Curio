@@ -10,14 +10,18 @@ interface Hot {
 }
 
 async function revalidate(auth: Auth) {
-  const probe = await fetch('/api/v1/health/ready', {
-    cache: 'no-store',
-    credentials: 'omit',
-    mode: 'same-origin',
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-  });
-  if (probe.status !== 204) return false;
+  // The launcher probe stays local. Public pages check the real same-origin
+  // session, including the tunnel's outer authentication, after a restart.
+  if (auth.view?.entry === 'local') {
+    const probe = await fetch('/api/v1/health/ready', {
+      cache: 'no-store',
+      credentials: 'omit',
+      mode: 'same-origin',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (probe.status !== 204) return false;
+  }
   await auth.check();
   if (!auth.view || auth.masked || auth.failed) return false;
   if (auth.view.state === 'authenticated') {

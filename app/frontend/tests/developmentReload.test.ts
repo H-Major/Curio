@@ -17,6 +17,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
   const auth = useAuthStore();
   auth.view = {
+    entry: 'local',
     state: 'authenticated',
     user: { id: 'a', role: 'admin' },
     session: { id: 's' },
@@ -37,6 +38,28 @@ beforeEach(() => {
     },
     auth,
   );
+});
+
+it('rechecks public sessions and the library without requesting the local readiness probe', async () => {
+  const auth = useAuthStore();
+  auth.view = { ...auth.view!, entry: 'public' };
+  check.mockImplementationOnce(() => {
+    auth.failed = true;
+  });
+  check.mockImplementationOnce(() => {
+    auth.failed = false;
+  });
+  const done = vi.fn();
+  void listeners['vite:ws:disconnect']().then(done);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(check).toHaveBeenCalledOnce();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(probe).not.toHaveBeenCalled();
+  expect(done).toHaveBeenCalledOnce();
 });
 
 afterEach(async () => {

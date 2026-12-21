@@ -39,8 +39,6 @@ def build(
         if frontend is not None
         else ProductionFrontend(dist or ROOT.parent / "frontend/dist")
     )
-    if ui.development and tunnel_configured:
-        raise ValueError("Development is loopback-only")
     auth = Identity(cfg, clock, tunnel_configured)
     workspaces = Workspaces(auth)
     gateway = Gateway(auth, workspaces.registry)

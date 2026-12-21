@@ -88,12 +88,7 @@ def check_state(run: Path, mode: str) -> dict:
         or "tunnel_port" not in state
         or (
             tunnel is not None
-            and (
-                actual != "production"
-                or type(tunnel) is not int
-                or not 1 <= tunnel <= 65535
-                or port == tunnel
-            )
+            and (type(tunnel) is not int or not 1 <= tunnel <= 65535 or port == tunnel)
         )
         or type(state.get("ready", True)) is not bool
     ):
@@ -129,7 +124,7 @@ def stop(run: Path, mode: str = "production"):
     raise LaunchError("服务仍在退出，请检查后台任务。")
 
 
-def announce(port: int, mode: str = "production"):
+def announce(port: int, mode: str = "production", tunnel: int | None = None):
     url = local_origin(local_hostname(mode), port) + "/"
     detail = (
         "开发联调，前端热更新，后端空闲时重载，正在使用当前实例的真实数据"
@@ -137,6 +132,11 @@ def announce(port: int, mode: str = "production"):
         else "生产运行，不自动重载"
     )
     print(f"CurioTree {url} （{detail}）", flush=True)
+    if tunnel is not None:
+        print(
+            f"专用隧道上游 127.0.0.1:{tunnel}，公网访问仍需登记域名并打开公网开关。",
+            flush=True,
+        )
     if os.getenv("CURIOTREE_NO_OPEN") == "1":
         return
     if sys.platform == "linux" and shutil.which("wslview"):
@@ -217,7 +217,7 @@ class Session:
         if ready and not self.opened:
             self.opened = True
             if not self.child:
-                announce(self.port, self.mode)
+                announce(self.port, self.mode, self.tunnel_port)
 
     def stopping(self):
         try:
@@ -245,7 +245,11 @@ def run_service(
     try:
         with contextlib.ExitStack() as stack:
             tunnel = None
-            if mode == "production" and (raw := os.getenv("CURIOTREE_TUNNEL_PORT")):
+            if raw := os.getenv("CURIOTREE_TUNNEL_PORT"):
+                if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
+                    raise LaunchError("CURIOTREE_TUNNEL_PORT 须在 1 至 65535 范围内。")
+                if mode == "development" and int(raw) == settings.port:
+                    raise LaunchError("开发站端口和专用隧道端口不能相同。")
                 tunnel = stack.enter_context(bind(int(raw)))
                 session.tunnel_port = tunnel.getsockname()[1]
             strict = mode == "development" or os.getenv("CURIOTREE_STRICT_PORT") == "1"
@@ -255,7 +259,7 @@ def run_service(
             if mode == "development":
                 from development import supervise
 
-                supervise(session, settings, local, node_environment())
+                supervise(session, settings, local, tunnel, node_environment())
                 return
 
             from api import build as build_app
@@ -325,7 +329,7 @@ def background(run: Path, tls: LocalTLS, build: bool, mode: str):
                 print(
                     "若实例尚未认领，请先停止后台服务，再从交互终端启动获取初始化码。"
                 )
-                announce(state["port"], mode)
+                announce(state["port"], mode, state["tunnel_port"])
                 return
             time.sleep(0.2)
         raise LaunchError("后台启动超时。")
@@ -343,7 +347,7 @@ def arguments():
         "--mode",
         action="append",
         choices=("production", "development"),
-        help="默认 production 使用构建产物。development 启用本机热更新并共用当前数据库。",
+        help="默认 production 使用构建产物。development 启用热更新。两者共用数据库和可选的专用隧道。",
     )
     parser.add_argument("--build", action="store_true", help="启动生产模式前构建页面。")
     parser.add_argument("--provider", choices=("registered", "codex", "fake"))
@@ -410,7 +414,7 @@ def main():
             tls = managed.load(active_only=not acquired)
         if state is not None:
             if tls.ready(state["port"]) and read_state(run) == state:
-                announce(state["port"], args.mode)
+                announce(state["port"], args.mode, state["tunnel_port"])
                 return
             raise LaunchError("当前实例尚未就绪，请检查运行终端。")
         if args.child or not silent:

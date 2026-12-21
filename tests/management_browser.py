@@ -7,7 +7,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from account_browser import confirm, enroll, issue, select, settings
-from browser_instance import authenticate, button, instance, setup
+from browser_instance import authenticate, button, instance, setup, tunnel_relay
 from playwright.async_api import expect
 
 from identity.security import token
@@ -23,40 +23,12 @@ async def simulated_tunnel():
     with bind(46980, strict=False) as edge, bind(46880, strict=False) as tunnel:
         route = (PUBLIC, edge.getsockname()[1])
         upstream = tunnel.getsockname()[1]
-        active = set()
-
-        async def pipe(source, destination):
-            try:
-                while data := await source.read(65536):
-                    destination.write(data)
-                    await destination.drain()
-            except ConnectionError:
-                pass
-            finally:
-                destination.close()
-
-        async def connect(reader, writer):
-            task = asyncio.current_task()
-            active.add(task)
-            try:
-                local, service = await asyncio.open_connection("127.0.0.1", upstream)
-                await asyncio.gather(pipe(reader, service), pipe(local, writer))
-            finally:
-                # Chromium may keep a preconnected TLS socket open until its
-                # own context closes. The fixture exits before that context.
-                writer.transport.abort()
-                active.discard(task)
-
-        async with instance(public_entry=route) as ui, ui.mount(tunnel=tunnel):
-            relay = await asyncio.start_server(connect, sock=edge, ssl=ui.public_tls)
-            try:
-                yield ui
-            finally:
-                relay.close()
-                for task in active:
-                    task.cancel()
-                await asyncio.gather(*active, return_exceptions=True)
-                await relay.wait_closed()
+        async with (
+            instance(public_entry=route) as ui,
+            ui.mount(tunnel=tunnel),
+            tunnel_relay(edge, upstream, ui.public_tls),
+        ):
+            yield ui
 
 
 async def interlock(page):

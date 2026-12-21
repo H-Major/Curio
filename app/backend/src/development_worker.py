@@ -137,13 +137,24 @@ def run():
     config = json.loads(sys.stdin.buffer.readline(65536))
     os.set_blocking(0, False)
     cfg = Settings(**config["settings"])
-    if sys.platform == "win32":
-        local = socket.fromshare(bytes.fromhex(config["socket"]))
-    else:
-        local = socket.socket(fileno=config["socket"])
-    with local:
-        if local.getsockname() != ("127.0.0.1", cfg.port):
+    ports = [cfg.port]
+    if raw := os.getenv("CURIOTREE_TUNNEL_PORT"):
+        ports.append(int(raw))
+    with contextlib.ExitStack() as stack:
+        listeners = []
+        for handle, port in zip(config["sockets"], ports, strict=True):
+            sock = stack.enter_context(
+                socket.fromshare(bytes.fromhex(handle))
+                if sys.platform == "win32"
+                else socket.socket(fileno=handle)
+            )
+            if sock.getsockname() != ("127.0.0.1", port):
+                raise ValueError
+            listeners.append(sock)
+        if len(set(ports)) != len(ports):
             raise ValueError
+        local = listeners[0]
+        tunnel = listeners[1] if len(listeners) == 2 else None
         managed = None
         if manual("development"):
             tls = LocalTLS.load("development")
@@ -157,7 +168,12 @@ def run():
             if config["interactive"]:
                 notify("setup " + code)
 
-        app = build(settings=cfg, frontend=frontend, display_setup=setup)
+        app = build(
+            settings=cfg,
+            frontend=frontend,
+            display_setup=setup,
+            tunnel_configured=tunnel is not None,
+        )
         control = Control(app, notify)
         app.add_middleware(TrackRequests, control=control)
         try:
@@ -165,7 +181,7 @@ def run():
                 serve(
                     app,
                     local,
-                    None,
+                    tunnel,
                     tls,
                     lambda: notify("ready"),
                     control.stopping,

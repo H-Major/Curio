@@ -100,6 +100,46 @@ async def isolated_browser(
             await browser.close()
 
 
+@asynccontextmanager
+async def tunnel_relay(edge, upstream, tls):
+    """Synthetic public HTTPS/WSS to the dedicated loopback socket."""
+    active = set()
+
+    async def pipe(source, destination):
+        try:
+            while data := await source.read(65536):
+                destination.write(data)
+                await destination.drain()
+        except (ConnectionError, ssl.SSLError):
+            pass
+        finally:
+            destination.close()
+
+    async def connect(reader, writer):
+        task = asyncio.current_task()
+        active.add(task)
+        try:
+            local, service = await asyncio.open_connection("127.0.0.1", upstream)
+            await asyncio.gather(pipe(reader, service), pipe(local, writer))
+        except ConnectionError:
+            pass  # A real launcher may be between runs.
+        finally:
+            # Chromium may keep a preconnected TLS socket open until its
+            # own context closes. The fixture exits before that context.
+            writer.transport.abort()
+            active.discard(task)
+
+    relay = await asyncio.start_server(connect, sock=edge, ssl=tls)
+    try:
+        yield
+    finally:
+        relay.close()
+        for task in active:
+            task.cancel()
+        await asyncio.gather(*active, return_exceptions=True)
+        await relay.wait_closed()
+
+
 class Instance:
     def __init__(self, tmp: Path):
         self.tmp = tmp
@@ -181,11 +221,16 @@ async def authenticate(page, email, password, remember=True):
             accepted.set()
 
     def connected(socket):
-        socket.on("framereceived", authenticated)
+        if socket.url.endswith("/api/v1/ws"):
+            socket.on("framereceived", authenticated)
 
-    page.once("websocket", connected)
-    await button(page, "登录").click()
-    await asyncio.wait_for(accepted.wait(), 10)
+    # The public login handoff also opens the HMR socket.
+    page.on("websocket", connected)
+    try:
+        await button(page, "登录").click()
+        await asyncio.wait_for(accepted.wait(), 30)
+    finally:
+        page.remove_listener("websocket", connected)
     await page.locator(
         "[data-testid=sidebar-settings-section], [data-sidebar-trigger]"
     ).first.wait_for()

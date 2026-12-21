@@ -239,8 +239,6 @@ async def serve(
 ):
     servers = [(listener(app, "local", tls.server), local)]
     if tunnel is not None:
-        if tls.hostname != "localhost":
-            raise LaunchError("开发站仅允许本机访问，不能启用隧道监听。")
         servers.append((listener(app, "public", None), tunnel))
 
     shutdown = asyncio.Event()

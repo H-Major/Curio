@@ -5,14 +5,23 @@ import secrets
 
 import pytest
 import uvicorn
-from account_client import API, LOCAL, application, browser
+from account_client import (
+    API,
+    LOCAL,
+    PUBLIC,
+    application,
+    browser,
+    call,
+    initialize,
+    login,
+)
 from fastapi import FastAPI, Request, Response, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
 from api import build
-from db import Fault, Settings, uid
+from db import ROOT, Fault, Settings, uid
 from development import upstream_identity
-from frontend import DevelopmentFrontend, ProductionFrontend
+from frontend import DevelopmentFrontend, ProductionFrontend, public_frame
 from listeners import Listener, bind
 
 SITE = "https://curiotree-dev.localhost:8100"
@@ -47,6 +56,7 @@ async def upstream(tmp_path, unused_tcp_port):
     def record(request):
         assert request.headers["host"] == authority
         assert request.headers["x-curio-upstream"] == secret
+        assert "cookie" not in request.headers
         assert "private" not in str(dict(request.headers))
         if isinstance(request, WebSocket):
             assert request.headers["origin"] == "https://" + authority
@@ -57,6 +67,11 @@ async def upstream(tmp_path, unused_tcp_port):
     @app.get("/{path:path}")
     async def module(path: str, request: Request):
         record(request)
+        if path == "__dev/access/index.html":
+            return Response(
+                b'<script src="/__dev/access/assets/login.js"></script>',
+                media_type="text/html",
+            )
         if path == "__dev/index.html":
             return Response(
                 b'<script src="/__dev/@vite/client"></script>',
@@ -66,6 +81,12 @@ async def upstream(tmp_path, unused_tcp_port):
             return Response("secret", status_code=404)
         if path.endswith("slow.ts"):
             await asyncio.sleep(0.25)
+        if path.endswith("example.ts"):
+            filename = (ROOT.parent / "frontend/src/example.ts").as_posix()
+            return Response(
+                f'const id="{filename}"\n//# sourceMappingURL=data:application/json;base64,XXXX',
+                media_type="text/javascript",
+            )
         if path.endswith("fallback.ts"):
             return Response("secret", media_type="text/html")
         if path.endswith("redirect.ts"):
@@ -153,13 +174,6 @@ def test_production_rejects_dev_requests_and_mixed_sources(tmp_path):
             settings=Settings(data=tmp_path),
             dist=tmp_path,
             frontend=ProductionFrontend(tmp_path),
-        )
-    cert, _ = upstream_identity()
-    with pytest.raises(ValueError):
-        build(
-            settings=Settings(data=tmp_path),
-            tunnel_configured=True,
-            frontend=DevelopmentFrontend(port=8000, secret="a" * 64, cert=cert),
         )
 
 
@@ -343,11 +357,164 @@ async def test_hmr_and_business_socket_have_separate_protocols(upstream, tmp_pat
     assert provider._sockets == 0
 
 
+def test_public_vue_updates_hide_server_paths_and_compiler_diagnostics():
+    import json
+
+    path = (ROOT.parent / "frontend/src/App.vue").as_posix()
+    event = {"type": "custom", "event": "file-changed", "data": {"file": path}}
+    assert json.loads(public_frame(json.dumps(event)))["data"]["file"] == "/src/App.vue"
+    error = public_frame(
+        json.dumps({"type": "error", "err": {"stack": path, "message": "private"}})
+    )
+    assert (
+        path not in error
+        and "private" not in error
+        and json.loads(error)["type"] == "error"
+    )
+
+
+@pytest.mark.parametrize("revoke", ["logout", "network", "domain", "expiry"])
+async def test_public_development_authentication_and_hmr(upstream, tmp_path, revoke):
+    from identity.core import ACCESS_LIFETIME
+    from identity.security import token
+
+    provider, received = upstream
+    email, password = "admin@example.org", token()
+    codes = []
+    clock = [1_800_000_000.0]
+    app = build(
+        settings=Settings(data=tmp_path / "data", provider="fake", port=8100),
+        frontend=provider,
+        tunnel_configured=True,
+        display_setup=codes.append,
+        clock=lambda: clock[0],
+    )
+
+    def exercise():
+        with browser(app, base=SITE) as local:
+            public = browser(app, "public")
+            # Both listeners share exactly one lifespan and event loop.
+            public.portal = local.portal
+            channel = CHANNEL.replace(WS, PUBLIC.replace("https:", "wss:"))
+            ping = channel.partition("?")[0]
+
+            def connect(url=channel, origin=PUBLIC, protocol="vite-hmr"):
+                return public.websocket_connect(
+                    url, headers={"Origin": origin}, subprotocols=[protocol]
+                )
+
+            def network(enabled):
+                policy = (
+                    call(local, admin, "GET", "/admin/network")
+                    .raise_for_status()
+                    .json()
+                )
+                call(
+                    local,
+                    admin,
+                    "PATCH",
+                    "/admin/network",
+                    {"public_access_enabled": enabled},
+                    version=policy["revision"],
+                ).raise_for_status()
+
+            assert public.get("/").status_code == 403
+            admin = initialize(local, codes[0], password, email)
+            domains = [PUBLIC[8:]]
+            call(
+                local,
+                admin,
+                "PUT",
+                "/settings/public-domains",
+                {"previous": [], "domains": domains},
+            ).raise_for_status()
+            assert public.get("/").status_code == 403
+            network(True)
+            assert (
+                public.get(SITE + "/").status_code
+                == local.get(PUBLIC + "/").status_code
+                == 403
+            )
+            assert public.get("/", headers={"Origin": SITE}).status_code == 403
+            assert (
+                public.get("/setup").status_code == public.get(READY).status_code == 404
+            )
+            assert public.get(API + "/projects").status_code == 401
+            public.cookies.update(dict(local.cookies))
+            shell = public.get(f"/projects/{uid()}?private")
+            assert "/__dev/access/assets/login.js" in shell.text
+            assert (
+                "@vite" not in shell.text
+                and "strict-transport-security" in shell.headers
+            )
+            assert received[-1] == "/__dev/access/index.html?"
+            assert public.get("/__dev/access/assets/login.js").status_code == 200
+            before = len(received)
+            for path in (
+                "/__dev/@vite/client",
+                "/__dev/src/main.ts",
+                "/__dev/access/index.html",
+                "/__dev/access/assets/login.js?raw",
+            ):
+                assert public.get(path).status_code == 404
+            for url, protocol in ((channel, "vite-hmr"), (ping, "vite-ping")):
+                with (
+                    pytest.raises(WebSocketDisconnect),
+                    connect(url, protocol=protocol),
+                ):
+                    pytest.fail("An unverified device reached HMR")
+            assert len(received) == before
+            public.cookies.clear()
+            remote = login(public, email, password)
+            assert (
+                remote["entry"] == "public"
+                and "host.manage" not in remote["permissions"]
+            )
+            assert call(public, remote, "GET", "/admin/network").status_code == 403
+            assert call(public, remote, "GET", "/projects").status_code == 200
+            assert "/__dev/@vite/client" in public.get("/").text
+            assert public.get("/__dev/src/main.ts").status_code == 200
+            assert (
+                public.get("/__dev/src/example.ts").text
+                == 'const id="/src/example.ts"\n'
+            )
+            assert public.get("/__dev/%73rc/main.ts").status_code == 403
+            with pytest.raises(WebSocketDisconnect), connect(origin=SITE):
+                pytest.fail("Cross-site HMR")
+            with connect(ping, protocol="vite-ping") as probe:
+                assert probe.receive()["code"] == 1000
+            with connect() as ws:
+                ws.send_json({"type": "ping"})
+                assert ws.receive_json() == {"type": "ping"}
+                if revoke == "logout":
+                    call(public, remote, "POST", "/auth/logout").raise_for_status()
+                elif revoke == "network":
+                    network(False)
+                    network(True)
+                elif revoke == "domain":
+                    call(
+                        local,
+                        admin,
+                        "PUT",
+                        "/settings/public-domains",
+                        {"previous": domains, "domains": []},
+                    ).raise_for_status()
+                else:
+                    clock[0] += ACCESS_LIFETIME + 1
+                assert ws.receive()["code"] == 4401
+            assert public.get("/__dev/@vite/client").status_code in (403, 404)
+            assert local.get("/__dev/@vite/client").status_code == 200
+            public.close()
+
+    await asyncio.to_thread(exercise)
+    assert provider._sockets == 0
+
+
 @pytest.mark.parametrize("revoke", [False, True])
 async def test_shared_instance_preserves_site_binding_and_public_policy(
     upstream, tmp_path, revoke
 ):
-    from account_client import bootstrap, call, initialize, login
+    from account_client import bootstrap
 
     from identity.security import token
 
@@ -388,6 +555,7 @@ async def test_shared_instance_preserves_site_binding_and_public_policy(
         development = build(
             settings=Settings(data=tmp_path / "state", provider="fake", port=8100),
             frontend=provider,
+            tunnel_configured=True,
             display_setup=codes.append,
         )
         with browser(development, base=SITE) as dev:
@@ -404,6 +572,10 @@ async def test_shared_instance_preserves_site_binding_and_public_policy(
                 == catalog["library_id"]
             )
             dev_cookies = dict(dev.cookies)
+            public = browser(development, "public")
+            public.cookies.update(public_cookies)
+            assert bootstrap(public)["session"]["id"] == remote["session"]["id"]
+            public.close()
             if revoke:
                 assert call(dev, user, "POST", "/auth/logout-all").status_code == 204
 

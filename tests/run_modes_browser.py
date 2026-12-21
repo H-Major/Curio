@@ -9,18 +9,30 @@ import shutil
 import signal
 import socket
 import sqlite3
+import ssl
 import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from account_browser import home, private_question
-from browser_instance import Instance, authenticate, button, isolated_browser, setup
+from account_browser import back, confirm, home, private_question, settings
+from browser_instance import (
+    Instance,
+    authenticate,
+    button,
+    isolated_browser,
+    setup,
+    tunnel_relay,
+)
 from playwright.async_api import expect
 from test_listeners import issue
 
 from db import ROOT
+from listeners import bind
 from main import read_state
+
+PUBLIC = "remote.example.invalid"
+REMOTE = "https://" + PUBLIC
 
 
 def port():
@@ -145,9 +157,8 @@ class Site(Instance):
             await until(lambda: self.ready() or process.returncode is not None)
             assert process.returncode is None, "service failed during startup"
             state = read_state(self.run)
-            assert state["mode"] == mode and bool(state["tunnel_port"]) == (
-                mode == "production"
-            )
+            assert state["mode"] == mode
+            assert state["tunnel_port"] == int(self.env["CURIOTREE_TUNNEL_PORT"])
             if not self.codes:
                 init = re.search(rb"[A-Za-z0-9_-]{43}", os.read(read, 4096))
                 assert init
@@ -208,6 +219,52 @@ async def check_mock(ui):
         await asyncio.wait_for(process.wait(), 15)
 
 
+async def open_remote(ui, page):
+    remote = await ui.page(390, 844)
+    remote.set_default_timeout(30000)
+    sockets = []
+    requests = []
+
+    def connect(ws):
+        url = urlsplit(ws.url)
+        sockets.append((url.scheme, url.netloc, url.path, bool(url.query)))
+
+    remote.on("websocket", connect)
+    remote.on("request", lambda req: requests.append(urlsplit(req.url).path))
+    assert (await remote.goto(REMOTE + "/")).status == 403
+    await settings(page, "公网访问")
+    await page.locator("#domain-draft").fill(PUBLIC)
+    await button(page, "添加域名").click()
+    await confirm(page, "添加域名")
+    access = page.get_by_role("switch", name="开放公网访问")
+    await access.click()
+    await confirm(page, "开放公网访问")
+    await expect(access).to_be_checked()
+    await back(page)
+    await remote.goto(REMOTE + "/")
+    await remote.locator("#password").wait_for()
+    assert not sockets
+    assert not any(
+        p.startswith("/__dev/") and not p.startswith("/__dev/access/") for p in requests
+    )
+    assert (
+        await remote.evaluate("fetch('/__dev/@vite/client').then(r=>r.status)") == 404
+    )
+    await authenticate(remote, ui.email, ui.password)
+    await home(remote)
+    assert await remote.evaluate(
+        "fetch('/api/v1/auth/session').then(r=>r.json()).then(s=>s.entry==='public' && !s.permissions.includes('host.manage'))"
+    )
+    assert ("wss", PUBLIC, "/__dev/hmr", True) in sockets
+    assert ("wss", PUBLIC, "/api/v1/ws", False) in sockets
+    await remote.evaluate("window.kept = true")
+    print(
+        "public login, restricted access and both same-origin WSS channels OK",
+        flush=True,
+    )
+    return remote, sockets, requests
+
+
 async def exercise(ui):
     page = await ui.page()
     page.set_default_timeout(30000)
@@ -237,6 +294,7 @@ async def exercise(ui):
         db = identity(ui.data)
         print("login and two sockets OK", flush=True)
         await check_mock(ui)
+        remote, public_sockets, public_requests = await open_remote(ui, page)
         await page.bring_to_front()
         await page.evaluate("window.kept = true")
         css = ui.frontend / "src/style.css"
@@ -255,7 +313,10 @@ async def exercise(ui):
         )
         await page.locator('[data-checked="yes"]').first.wait_for(state="attached")
         assert await page.evaluate("window.kept") and sockets.count("/api/v1/ws") == 1
-        print("CSS and Vue HMR OK", flush=True)
+        await expect(remote.locator("html")).to_have_css("outline-offset", "13px")
+        await remote.locator('[data-checked="yes"]').first.wait_for(state="attached")
+        assert await remote.evaluate("window.kept") and len(public_sockets) == 2
+        print("local and public CSS and Vue HMR OK", flush=True)
         path = urlsplit(await private_question(page, text)).path
         source = ui.backend / "src/api.py"
         original = source.read_text()
@@ -276,9 +337,35 @@ async def exercise(ui):
         await field.blur()
         await until(lambda: sockets.count("/__dev/hmr") >= 2)
         await page.get_by_text(text, exact=True).first.wait_for()
+        await until(
+            lambda: public_sockets.count(("wss", PUBLIC, "/__dev/hmr", True)) >= 2
+        )
+        await until(
+            lambda: public_sockets.count(("wss", PUBLIC, "/api/v1/ws", False)) >= 2
+        )
+        await home(remote)
+        assert all(
+            scheme == "wss" and host == PUBLIC for scheme, host, *_ in public_sockets
+        )
+        assert "/api/v1/health/ready" not in public_requests
+        css.write_text(
+            css.read_text() + "\n:root { outline-offset: 14px !important; }\n"
+        )
+        await expect(remote.locator("html")).to_have_css(
+            "outline-offset", "14px", timeout=15000
+        )
+        await remote.goto("about:blank")
         print("backend restart and recovery OK", flush=True)
         await page.goto("about:blank")
     async with ui.start("production"):
+        await remote.goto(REMOTE + path)
+        await remote.get_by_text(text, exact=True).first.wait_for()
+        assert "开发" not in await remote.title()
+        assert (
+            await remote.evaluate("fetch('/__dev/@vite/client').then(r=>r.status)")
+            == 404
+        )
+        await remote.context.close()
         await page.goto(ui.prod + "/")
         await authenticate(page, ui.email, ui.password)
         await page.goto(ui.prod + path)
@@ -340,10 +427,20 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="curio-modes-") as name:
         tmp = Path(name)
         ui = Site(tmp)
-        async with isolated_browser(
-            tmp, tmp / "ca", extra_ca=tmp / "dev/ca"
-        ) as ui.browser:
-            await exercise(ui)
+        public = tmp / "public"
+        public.mkdir(mode=0o700)
+        issue(public, names=(PUBLIC,))
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(public / "cert", public / "key")
+        with bind(port()) as edge:
+            route = (PUBLIC, edge.getsockname()[1])
+            async with (
+                isolated_browser(
+                    tmp, tmp / "ca", public_entry=route, extra_ca=tmp / "dev/ca"
+                ) as ui.browser,
+                tunnel_relay(edge, int(ui.env["CURIOTREE_TUNNEL_PORT"]), tls),
+            ):
+                await exercise(ui)
 
 
 if __name__ == "__main__":

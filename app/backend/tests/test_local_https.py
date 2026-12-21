@@ -448,11 +448,9 @@ async def test_development_ready_and_smoke_use_real_https_and_wss(
         assert ws.headers["origin"] == f"https://{DEVELOPMENT_HOST}:{port}"
         await ws.close()
 
-    with bind(port) as local:
-        with bind(unused_tcp_port_factory()) as tunnel, pytest.raises(LaunchError):
-            await serve(app, local, tunnel, tls, started.set, stop.is_set)
+    with bind(port) as local, bind(unused_tcp_port_factory()) as tunnel:
         task = asyncio.create_task(
-            serve(app, local, None, tls, started.set, stop.is_set)
+            serve(app, local, tunnel, tls, started.set, stop.is_set)
         )
         try:
             await asyncio.wait_for(started.wait(), 10)

@@ -100,7 +100,10 @@ def development(name):
     ]
 
 
-def test_development_launcher(tmp_path, unused_tcp_port_factory, monkeypatch):
+@pytest.mark.parametrize("with_tunnel", [False, True])
+def test_development_launcher(
+    tmp_path, unused_tcp_port_factory, monkeypatch, with_tunnel
+):
     from listeners import DEVELOPMENT_HOST, LoopbackTransport
 
     for key in os.environ.copy():
@@ -115,7 +118,8 @@ def test_development_launcher(tmp_path, unused_tcp_port_factory, monkeypatch):
     monkeypatch.setenv("CURIOTREE_DATA", str(data))
     monkeypatch.setenv("CURIOTREE_NO_OPEN", "1")
     monkeypatch.setenv("CURIOTREE_DEV_PORT", str(port))
-    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", str(tunnel))
+    if with_tunnel:
+        monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", str(tunnel))
     monkeypatch.setenv("CURIOTREE_PROVIDER", "fake")
     tls = LocalTLS.load("development")
     silent = "-Silent" if PLATFORM == "windows" else "--silent"
@@ -125,9 +129,13 @@ def test_development_launcher(tmp_path, unused_tcp_port_factory, monkeypatch):
         assert (
             state["mode"] == "development" and state["port"] == port and state["ready"]
         )
-        assert state["tunnel_port"] is None
-        with socket.socket() as sock:
-            assert sock.connect_ex(("127.0.0.1", tunnel)) != 0
+        assert state["tunnel_port"] == (tunnel if with_tunnel else None)
+        if with_tunnel:
+            with httpx.Client(
+                trust_env=False, base_url=f"http://127.0.0.1:{tunnel}"
+            ) as upstream:
+                for host in (f"{DEVELOPMENT_HOST}:{port}", "chat.example.org"):
+                    assert upstream.get("/", headers={"Host": host}).status_code == 403
         subprocess.run(development("dev"), check=True, timeout=20)
         for name in ("stop", "dev"):
             conflict = subprocess.run(command(name), timeout=20, check=False)
@@ -156,8 +164,9 @@ def test_development_launcher(tmp_path, unused_tcp_port_factory, monkeypatch):
     finally:
         subprocess.run(development("stop"), timeout=60, check=True)
     assert not read_state(run)
-    with socket.socket() as sock:
-        assert sock.connect_ex(("127.0.0.1", port)) != 0
+    for candidate in (port, tunnel):
+        with socket.socket() as sock:
+            assert sock.connect_ex(("127.0.0.1", candidate)) != 0
 
 
 async def test_internal_vite_rejects_direct_http_and_ws(unused_tcp_port):

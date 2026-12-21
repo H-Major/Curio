@@ -80,11 +80,28 @@ export CURIOTREE_TLS_CA=/absolute/path/to/issuer.pem
 
 在仓库根目录运行 `./scripts/linux/dev.sh --mode development`，停止用 `./scripts/linux/stop.sh --mode development`。macOS 用 `scripts/macos` 下的同名脚本，Windows 用 `dev.ps1 -Mode development` 和 `stop.ps1 -Mode development`。不带模式的命令和双击入口均为生产。后台开关同上。参见[三端命令](../../README.md#开发联调与演示)。
 
-按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIOTREE_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间只有本机入口，FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
+按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIOTREE_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
 
-- 浏览器只打开 `https://curiotree-dev.localhost:8100/`。可调整 `CURIOTREE_DEV_PORT`，端口被占用时提示换端口。开发不启用 `CURIOTREE_TUNNEL_PORT`。手动证书变量为 `CURIOTREE_DEV_TLS_CERT`、`CURIOTREE_DEV_TLS_KEY` 和可选的 `CURIOTREE_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
+- 本机浏览器打开 `https://curiotree-dev.localhost:8100/`。可调整 `CURIOTREE_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIOTREE_DEV_TLS_CERT`、`CURIOTREE_DEV_TLS_KEY` 和可选的 `CURIOTREE_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
 - [开发监护](src/development.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
 - [资源提供器](src/frontend.py)不接收账号材料，Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
+
+#### 开发模式公网联调
+
+1. 保留原实例的 `CURIOTREE_DATA` 绝对路径和主密钥设置。先停当前服务。若已配置 `CURIOTREE_TUNNEL_PORT=8001`，直接用上方开发命令启动。首次配置可在 Linux / WSL2 的同一终端执行下方示例。使用自定义实例时将第一行换成实际路径。
+2. 受保护的同机隧道指向 `http://127.0.0.1:8001`。公网域名提供 HTTPS 和 WSS，保留原始 Host、Origin、Cookie 和 WebSocket 子协议。业务 `/api/v1/ws` 与热更新 `/__dev/hmr` 都需要升级，保留热更新查询参数，禁止记录令牌或缓存页面和模块。继续使用外部认证。不要映射 8000、8100、5173 或内部 Vite 端口。
+3. 在本机开发站用管理员账号进入「设置 → 公网访问」，核对精确域名并开启公网访问。手机打开原 HTTPS 域名。登录后才能加载开发模块和热更新，仍无本机管理权限。同域已有会话会重新校验。
+4. 开发与生产切换时刷新旧标签页。要恢复仅本机联调，停止开发服务，取消导出 `CURIOTREE_TUNNEL_PORT` 再启动。若需立即撤销所有公网会话，在本机关闭公网开关。端口配置本身不会改动开关和名单。
+
+```bash
+export CURIOTREE_DATA="$HOME/.curiotree-local/instance"
+export CURIOTREE_TUNNEL_PORT=8001
+./scripts/linux/dev.sh --mode development
+```
+
+macOS 改用 `./scripts/macos/dev.sh --mode development`。Windows PowerShell 在已指定 `$env:CURIOTREE_DATA` 的终端执行 `$env:CURIOTREE_TUNNEL_PORT = '8001'`，再执行 `.\scripts\windows\dev.ps1 -Mode development`。实际隧道端口以启动器输出为准，修改启动参数或环境后需完整重启。
+
+开发代码及依赖须可信。所有允许登录的公网用户都能读取浏览器运行所需的前端模块。公网登录页在启动时独立编译到内存，修改登录前界面后需重启开发服务才能更新该页。
 
 ## 单独启动后端
 

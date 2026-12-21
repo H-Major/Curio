@@ -5,8 +5,9 @@ import json
 import logging
 import re
 import ssl
+from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 from starlette.responses import Response
@@ -15,8 +16,10 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
 from websockets.typing import Origin, Subprotocol
 
-from db import Fault, require
-from entry import _PAGE, HMR_PATH, Distribution
+from db import ROOT, Fault, require
+from entry import _ASSET, _PAGE, HMR_PATH, Distribution
+
+type PublicView = Literal["login", "application"] | None
 
 
 class FrontendProvider(Protocol):
@@ -25,9 +28,17 @@ class FrontendProvider(Protocol):
     @property
     def ready(self) -> bool: ...
     async def start(self) -> None: ...
-    async def get(self, path: str, query: bytes) -> Response | None: ...
+    async def get(
+        self, path: str, query: bytes, *, public: PublicView = None
+    ) -> Response | None: ...
     async def hmr(
-        self, protocol: str, query: bytes, receive: Receive, send: Send
+        self,
+        protocol: str,
+        query: bytes,
+        receive: Receive,
+        send: Send,
+        *,
+        alive: Callable[[], bool] | None = None,
     ) -> None: ...
     async def close(self) -> None: ...
 
@@ -46,10 +57,20 @@ class ProductionFrontend:
     async def start(self):
         self.dist = await asyncio.to_thread(Distribution.load, self.root)
 
-    async def get(self, path: str, query: bytes) -> Response | None:
+    async def get(
+        self, path: str, query: bytes, *, public: PublicView = None
+    ) -> Response | None:
         return self.dist.response(path) if self.dist else None
 
-    async def hmr(self, protocol: str, query: bytes, receive: Receive, send: Send):
+    async def hmr(
+        self,
+        protocol: str,
+        query: bytes,
+        receive: Receive,
+        send: Send,
+        *,
+        alive: Callable[[], bool] | None = None,
+    ):
         raise Fault("NOT_FOUND", 404)
 
     async def close(self):
@@ -57,7 +78,11 @@ class ProductionFrontend:
 
 
 _INDEX = "/__dev/index.html"
+_ACCESS = "/__dev/access/"
+_LOGIN = _ACCESS + "index.html"
 _CLIENT = "/__dev/@vite/client"
+_FRONTEND_ROOT = (ROOT.parent / "frontend").as_posix() + "/"
+_INLINE_MAP = re.compile(rb"(?m)^//[#@] sourceMappingURL=data:[^\r\n]+$")
 _MAX_RESPONSE = 16 * 1024 * 1024
 _FETCH_TIMEOUT = 15
 _JS = {"text/javascript", "application/javascript"}
@@ -91,17 +116,21 @@ _PARAMETER = re.compile(
 )
 
 
-def resource(path: str, query: bytes) -> str | None:
+def resource(path: str, query: bytes, *, public: PublicView = None) -> str | None:
     if _PAGE.fullmatch(path):
-        return _INDEX  # Neither the route nor any page parameters go to Vite.
+        return _LOGIN if public == "login" else _INDEX  # Never forward the page URL.
+    if len(path) > 1024 or len(query) > 256 or ".." in path:
+        return None
+    if public and path.startswith(_ACCESS):
+        name = path.removeprefix(_ACCESS)
+        if name == "favicon.svg" and not query:
+            return "/__dev/favicon.svg"
+        return path if not query and _ASSET.fullmatch(name) else None
+    if public == "login":
+        return "/__dev/favicon.svg" if path == "/favicon.svg" and not query else None
     if path == "/favicon.svg":
         path = "/__dev/favicon.svg"
-    if (
-        len(path) > 1024
-        or len(query) > 256
-        or ".." in path
-        or not _RESOURCE.fullmatch(path)
-    ):
+    if not _RESOURCE.fullmatch(path):
         return None
     if query:
         fields = query.split(b"&")
@@ -111,6 +140,15 @@ def resource(path: str, query: bytes) -> str | None:
             return None
         return path + "?" + query.decode("ascii")
     return path
+
+
+def public_frame(frame: str) -> str:
+    """Vue compares the changed filename with its module id. Relativize both."""
+    payload = json.loads(frame)
+    if payload.get("type") == "error":
+        # Compiler diagnostics can include server paths and code frames.
+        return '{"type":"error","err":{"message":"前端编译失败，请在服务电脑上检查源码。","stack":""}}'
+    return frame.replace(_FRONTEND_ROOT, "/")
 
 
 class _UpstreamSocket(connect):
@@ -192,12 +230,21 @@ class DevelopmentFrontend:
             self._transport = None
         self._modules.clear()
 
-    async def get(self, path: str, query: bytes) -> Response | None:
-        target = resource(path, query)
+    async def get(
+        self, path: str, query: bytes, *, public: PublicView = None
+    ) -> Response | None:
+        target = resource(path, query, public=public)
         if target is None:
             return None
         require(self.ready, "SERVICE_UNAVAILABLE", 503)
-        return await self._fetch(target)
+        response = await self._fetch(target)
+        if public and response and response.media_type in (*_JS, "text/css"):
+            body = _INLINE_MAP.sub(b"", bytes(response.body))
+            return Response(
+                body.replace(_FRONTEND_ROOT.encode(), b"/"),
+                media_type=response.media_type,
+            )
+        return response
 
     async def _fetch(self, target: str) -> Response | None:
         if self._transport is None or self._invalid.is_set():
@@ -223,7 +270,7 @@ class DevelopmentFrontend:
         headers = response.headers
         kind = headers.get("content-type", "").partition(";")[0].strip().lower()
         allowed = _ASSET_TYPES
-        if target == _INDEX:
+        if target in (_INDEX, _LOGIN):
             allowed = {"text/html"}
         elif target.partition("?")[0] == _CLIENT:
             allowed = _JS
@@ -257,7 +304,15 @@ class DevelopmentFrontend:
             self._modules.add(target.removeprefix("/__dev").partition("?")[0])
         return Response(bytes(body), media_type=kind)
 
-    async def hmr(self, protocol: str, query: bytes, receive: Receive, send: Send):
+    async def hmr(
+        self,
+        protocol: str,
+        query: bytes,
+        receive: Receive,
+        send: Send,
+        *,
+        alive: Callable[[], bool] | None = None,
+    ):
         target = f"wss://{self._authority}{HMR_PATH}"
         if query:
             target += "?" + query.decode("ascii")
@@ -283,6 +338,7 @@ class DevelopmentFrontend:
             ) as socket:
                 require(
                     self.ready
+                    and (alive is None or alive())
                     and socket.subprotocol == protocol
                     and socket.response is not None
                     and "set-cookie" not in socket.response.headers,
@@ -293,7 +349,7 @@ class DevelopmentFrontend:
                 code = (
                     1000
                     if protocol == "vite-ping"
-                    else await self._bridge(socket, receive, send)
+                    else await self._bridge(socket, receive, send, alive)
                 )
             if code is not None:
                 await send({"type": "websocket.close", "code": code})
@@ -301,13 +357,19 @@ class DevelopmentFrontend:
             self._sockets -= 1
 
     async def _bridge(
-        self, socket: ClientConnection, receive: Receive, send: Send
+        self,
+        socket: ClientConnection,
+        receive: Receive,
+        send: Send,
+        alive: Callable[[], bool] | None,
     ) -> int | None:
         async def upload():
             while True:
                 message = await receive()
                 if message["type"] == "websocket.disconnect":
                     return None
+                if alive and not alive():
+                    return 4401
                 frame = message.get("text")
                 if not isinstance(frame, str) or not (
                     safe := _message(frame, self._modules)
@@ -320,22 +382,34 @@ class DevelopmentFrontend:
             async for frame in socket:
                 if not isinstance(frame, str):
                     return 1008
+                if alive:
+                    if not alive():
+                        return 4401
+                    frame = public_frame(frame)
                 async with asyncio.timeout(5):
                     await send({"type": "websocket.send", "text": frame})
             return 1012
+
+        async def revoked():
+            # Also close idle sockets on logout, expiry or a policy change.
+            while alive and alive():
+                await asyncio.sleep(1)
+            return 4401
 
         tasks = [
             asyncio.create_task(upload()),
             asyncio.create_task(download()),
             asyncio.create_task(self._invalid.wait()),
         ]
+        if alive:
+            tasks.append(asyncio.create_task(revoked()))
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             if tasks[0] in done:
                 return tasks[0].result()
             if tasks[1] in done:
                 return tasks[1].result()
-            return 1012
+            return 1012 if tasks[2] in done else 4401
         except (WebSocketException, OSError, TimeoutError):
             return 1012
         finally:

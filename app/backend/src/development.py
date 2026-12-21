@@ -167,7 +167,7 @@ def line(data: dict) -> bytes:
 
 
 @contextlib.asynccontextmanager
-async def vite(port: int, env: dict[str, str]):
+async def vite(port: int, env: dict[str, str], *, public: bool = False):
     node = shutil.which("node")
     if node is None:
         raise LaunchError("请先运行当前系统的 setup 脚本安装 Node.js。")
@@ -189,7 +189,15 @@ async def vite(port: int, env: dict[str, str]):
             async with asyncio.timeout(30):
                 await send(
                     child,
-                    line({"port": port, "secret": secret, "cert": cert, "key": key}),
+                    line(
+                        {
+                            "port": port,
+                            "secret": secret,
+                            "cert": cert,
+                            "key": key,
+                            "public": public,
+                        }
+                    ),
                 )
                 address = json.loads(await child.stdout.readline())["port"]
                 if type(address) is not int or not 1 <= address <= 65535:
@@ -211,8 +219,12 @@ async def vite(port: int, env: dict[str, str]):
 
 @contextlib.asynccontextmanager
 async def backend(
-    settings: Settings, local: socket.socket, upstream: dict
+    settings: Settings,
+    local: socket.socket,
+    tunnel: socket.socket | None,
+    upstream: dict,
 ) -> AsyncIterator[asyncio.subprocess.Process]:
+    listeners = [local] if tunnel is None else [local, tunnel]
     # Use a fresh cache namespace to avoid stale same-size, same-second .pyc hits.
     with tempfile.TemporaryDirectory(prefix="ct-worker-") as cache:
         child = await asyncio.create_subprocess_exec(
@@ -225,20 +237,21 @@ async def backend(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             start_new_session=os.name != "nt",
-            pass_fds=() if os.name == "nt" else (local.fileno(),),
+            pass_fds=() if os.name == "nt" else tuple(s.fileno() for s in listeners),
         )
         assert child.stdin
         try:
-            shared = (
-                local.share(child.pid).hex()
-                if sys.platform == "win32"
-                else local.fileno()
-            )
+            # Keep both originals open in the supervisor, including during
+            # import failures. The worker only gets this generation's handles.
+            shared = [
+                s.share(child.pid).hex() if sys.platform == "win32" else s.fileno()
+                for s in listeners
+            ]
             await send(
                 child,
                 line(
                     {
-                        "socket": shared,
+                        "sockets": shared,
                         "settings": settings.model_dump(mode="json"),
                         "interactive": sys.stdin.isatty() and sys.stdout.isatty(),
                         "upstream": upstream,
@@ -345,6 +358,7 @@ async def monitor(
     session: "Session",
     settings: Settings,
     local: socket.socket,
+    tunnel: socket.socket | None,
     env: dict[str, str],
     stop: asyncio.Event,
 ):
@@ -352,7 +366,10 @@ async def monitor(
     changed = asyncio.Event()
     watcher = asyncio.create_task(sources.watch(changed))
     try:
-        async with vite(settings.port, env) as (node, upstream):
+        async with vite(settings.port, env, public=tunnel is not None) as (
+            node,
+            upstream,
+        ):
             retry = True
             while not stop.is_set() and not session.stopping():
                 if watcher.done():
@@ -369,7 +386,7 @@ async def monitor(
                         and (retry or sources.seen != before)
                     ):
                         sources.running = sources.seen
-                        async with backend(settings, local, upstream) as child:
+                        async with backend(settings, local, tunnel, upstream) as child:
                             retry = await generation(
                                 session, child, node, sources, changed, stop
                             )
@@ -382,7 +399,11 @@ async def monitor(
 
 
 def supervise(
-    session: "Session", settings: Settings, local: socket.socket, env: dict[str, str]
+    session: "Session",
+    settings: Settings,
+    local: socket.socket,
+    tunnel: socket.socket | None,
+    env: dict[str, str],
 ):
     stop = asyncio.Event()
     signals = [signal.SIGINT, signal.SIGTERM]
@@ -390,7 +411,7 @@ def supervise(
         signals.append(signal.SIGHUP)
     previous = {sig: signal.signal(sig, lambda *_: stop.set()) for sig in signals}
     try:
-        asyncio.run(monitor(session, settings, local, env, stop))
+        asyncio.run(monitor(session, settings, local, tunnel, env, stop))
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
