@@ -193,7 +193,6 @@ it('模型默认全选，工具需确认才验证，隐藏与默认、标题和�
     expect(settings.defaultsFor('dsh')).toEqual({ model: first.id, effort: null });
     await button(panel, '验证模型').trigger('click');
     expect(verify).not.toHaveBeenCalled();
-    expect(panel.text()).toContain('产生费用');
     await button(panel, '确认发送一次').trigger('click');
     await flushPromises();
     expect(verify).toHaveBeenCalledOnce();

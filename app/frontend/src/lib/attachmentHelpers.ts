@@ -45,13 +45,13 @@ export function attachmentAccess(
   const supported = model?.files
     ? new Set([...model.files.readable_extensions, ...model.files.native_image_extensions])
     : null;
-  const extensions = files?.enabled
-    ? files.extensions.filter((ext) => !supported || supported.has(ext))
-    : [];
-  const enabled = extensions.length > 0;
+  // Draft uploads use the Harness allowlist. Only sending depends on the selected model.
+  const uploadExtensions = files?.enabled ? files.extensions : [];
+  const readable = uploadExtensions.filter((ext) => !supported || supported.has(ext));
+  const enabled = readable.length > 0;
   const hasFiles = !!(inherited.length || draft.uploads.length || draft.focusAttachmentIds.length);
   const unreadable = [...inherited, ...draft.uploads.map((u) => u.attachment)].some(
-    (file) => file?.availability === 'available' && !extensions.includes(file.extension),
+    (file) => file?.availability === 'available' && !readable.includes(file.extension),
   );
   let blocked: string | undefined;
   if (hasFiles && (!enabled || unreadable)) {
@@ -79,7 +79,7 @@ export function attachmentAccess(
     )
       blocked = '请在 DeepSeek Harness 设置的「模型」区验证同轮读附件与搜索，或手动关闭搜索。';
   }
-  return { enabled, extensions, blocked, hint };
+  return { uploadExtensions, blocked, hint };
 }
 
 export interface ClientUploadItem {

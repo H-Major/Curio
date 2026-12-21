@@ -145,7 +145,10 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     expect(settings.modelsFor(id, 'summary')).toHaveLength(10);
     expect(api.settings.branch_summary).toEqual(ref);
     const summary = mount(BranchSummarySettings);
-    expect(summary.get('option[value=choice-2]').text()).not.toContain('隐藏');
+    if (rows[0].features.group_by === 'provider')
+      await summary.get('[aria-label="摘要来源"]').setValue('conn-2:');
+    await summary.get('[data-testid="model-picker-trigger"]').trigger('click');
+    expect(summary.get('[data-testid="model-option-choice-2"]').text()).not.toContain('隐藏');
     rows[0].models.push({
       ...rows[0].models[0],
       id: 'choice-new',
@@ -266,6 +269,9 @@ it('HP-05 首页刷新后可直接沿用上次首问组合，隐藏后不改投�
   await settings.init();
   const open = vi.spyOn(useBranchStore(), 'beginSession').mockResolvedValue();
   const view = mount(Composer, { props: { branchId: '', homeProjectId: 'home' } });
+  await view.get('[data-testid=composer-toggle]').trigger('click');
+  expect(view.get<HTMLButtonElement>('[data-testid=composer-attach-button]').element.disabled).toBe(true);
+  await view.get('[data-testid=composer-toggle]').trigger('click');
   await view.get('textarea').setValue('直接发送');
   await view.get('[data-testid=composer-send-button]').trigger('click');
   expect(open).toHaveBeenCalledWith(

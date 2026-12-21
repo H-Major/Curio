@@ -56,7 +56,12 @@ it('只用＋开合工具，菜单优先响应 Esc，保留选区和多行原文
   input.element.setSelectionRange(1, 5);
   expect(view.get('.composer-layout').classes()).toContain('stacked');
   expect(view.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
+  const attach = '[data-testid="composer-attach-button"]';
+  expect(view.find(attach).exists()).toBe(false);
   await view.get(toggle).trigger('click');
+  const picker = vi.spyOn(view.get<HTMLInputElement>('[data-testid="composer-file-input"]').element, 'click');
+  await view.get(attach).trigger('click');
+  expect(picker).toHaveBeenCalledOnce();
   await view.get('[data-testid="model-picker-trigger"]').trigger('click');
   expect(view.find('[role="menu"]').exists()).toBe(true);
   await input.trigger('keydown', { key: 'Escape' });
@@ -64,6 +69,7 @@ it('只用＋开合工具，菜单优先响应 Esc，保留选区和多行原文
   expect(view.get(toggle).attributes('aria-expanded')).toBe('true');
   await input.trigger('keydown', { key: 'Escape' });
   expect(view.get(toggle).attributes('aria-expanded')).toBe('false');
+  expect(view.find(attach).exists()).toBe(false);
   expect(view.get('textarea').element).toBe(input.element);
   expect([input.element.selectionStart, input.element.selectionEnd]).toEqual([1, 5]);
   await input.setValue('一行');

@@ -118,7 +118,7 @@ function scopeChange(value: boolean) {
     danger: !value,
     description: value
       ? '同时打开你的「为我启用」，其他用户的个人开关保持不变。'
-      : '将中止所有用户在此服务的任务，保留每个人的开关、历史记录和凭据。已发出的请求仍可能计费。',
+      : '将中止所有用户在此服务的任务，保留每个人的开关、历史记录和凭据。',
     submit: () => auth.client.admin.setHarness(id, current.revision, value),
   });
 }
@@ -132,7 +132,7 @@ function personalChange(value: boolean) {
     recent: false,
     description: value
       ? '只使用你自己的连接与配置。'
-      : '将中止本人在此服务的任务，保留历史记录和凭据。已经发出的请求仍可能计费。',
+      : '将中止本人在此服务的任务，保留历史记录和凭据。',
     submit: () => auth.client.setPersonalEnabled(id, current.revision, value),
   });
 }

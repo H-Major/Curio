@@ -35,8 +35,8 @@ const confirmation = ref<{
 }>();
 
 const options = computed(() => [
-  { id: 'free', name: 'OpenCode Free', detail: '免登录 · 免费额度有限' },
-  { id: 'console', name: 'OpenCode', detail: 'Go 订阅、Zen 余额 · 网页授权或工作区 Key' },
+  { id: 'free', name: 'OpenCode Free', detail: '免登录' },
+  { id: 'console', name: 'OpenCode', detail: 'Go、Zen · 网页授权或工作区 Key' },
   ...Object.entries(props.state.providers).map(([id, name]) => ({ id, name, detail: id })),
   { id: 'custom', name: '自定义提供商', detail: 'OpenAI 兼容服务' },
 ]);
@@ -274,7 +274,6 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
                   >查看条款</a
                 >
               </p>
-              <p v-else-if="c.kind !== 'console'">费用和限额以提供商账单为准。</p>
               <div class="flex flex-wrap items-center gap-1.5">
                 <label class="mr-auto flex items-center gap-2">
                   <Switch

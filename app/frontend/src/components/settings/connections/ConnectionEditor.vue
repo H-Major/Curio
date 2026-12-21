@@ -182,7 +182,7 @@ function save() {
       reloadAfterSubmit: kind !== 'login',
       description:
         (item
-          ? '原连接和相关任务将停止，已发出的请求可能计费。历史记录不会改用新身份，原远程限制保留。'
+          ? '原连接和相关任务将停止。历史记录不会改用新身份，原远程限制保留。'
           : '新连接仅供本人已登录设备使用。') +
         choice.value!.detail +
         migratedModels.value,

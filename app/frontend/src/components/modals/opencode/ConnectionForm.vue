@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
-import { GO_WARNING } from '@/lib/opencode';
 import type { OpenCodeCommand, OpenCodeConnection, OpenCodeState } from '@/types/opencode';
 
 const props = defineProps<{
@@ -103,7 +102,7 @@ async function connect() {
   <form ref="form" class="space-y-3 text-xs" autocomplete="off" @submit.prevent="connect">
     <template v-if="account">
       <p class="leading-relaxed text-[var(--text-secondary)]">
-        在授权页选择工作区，或填写该工作区的 Key。Go 订阅与 Zen 按量模型共用此连接。{{ GO_WARNING }}
+        在授权页选择工作区，或填写该工作区的 Key。Go 与 Zen 共用此连接。
       </p>
       <div class="flex gap-4">
         <label><input v-model="useKey" type="radio" :value="false" /> 网页授权</label>
@@ -135,7 +134,7 @@ async function connect() {
     <template v-else>
       <label class="block space-y-1">
         <span>{{ account ? '工作区别名' : '连接别名' }}（可选）</span>
-        <Input v-model="alias" maxlength="64" placeholder="方便识别费用来源，请勿填写密钥" />
+        <Input v-model="alias" maxlength="64" placeholder="方便识别连接，请勿填写密钥" />
       </label>
       <label v-if="!account || useKey" class="block space-y-1">
         <span>API Key{{ custom ? '（可选）' : '' }}</span>
@@ -158,7 +157,7 @@ async function connect() {
       </label>
       <p class="leading-relaxed text-[var(--text-secondary)]">
         凭据由本机独立的 OpenCode
-        环境保存。读取模型目录不会试发问题，仍需在首次使用时确认权限与费用。
+        环境保存。读取模型目录不会试发问题，仍需在首次使用时确认权限。
       </p>
     </template>
     <p v-if="error" role="alert" class="leading-relaxed text-[var(--status-danger)]">{{ error }}</p>

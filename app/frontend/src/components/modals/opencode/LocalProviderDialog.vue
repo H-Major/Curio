@@ -79,7 +79,7 @@ async function add(provider: LocalOpenCodeProvider) {
       </div>
       <p class="leading-relaxed text-[var(--text-secondary)]">
         仅将选中项的连接信息、凭据和模型思考档位复制到
-        CurioTree，使用原账户额度。不会同步后续修改，也不会导入对话和插件。
+        CurioTree。不会同步后续修改，也不会导入对话和插件。
       </p>
       <p v-if="!ready" class="text-[var(--status-warning)]">
         请先在「连接」区检测并启用 OpenCode。

@@ -128,10 +128,6 @@ def catalog(profile, raw):
         else:
             source = "custom" if profile.get("base_url") else "provider"
             label = profile["alias"]
-        if rate == "unknown":
-            label += " · 费用待核实"
-        elif rate == "free" and source == "go":
-            label += " · 免费"
         native = f"{provider}/{mid}"
         key = f"oc:{connection}:{source}:{rate}:{native}"
         limit = item.get("limit") or {}

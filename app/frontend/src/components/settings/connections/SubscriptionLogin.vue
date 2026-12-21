@@ -72,7 +72,7 @@ defineExpose({ accept, current });
       "
       class="space-y-2"
     >
-      <p>将使用 {{ current.masked_identity }} 的额度。请核对本人账号。</p>
+      <p>请确认 {{ current.masked_identity }} 是你的账号。</p>
       <Button size="sm" :disabled="busy" @click="act('complete')">确认使用此账号</Button>
     </div>
     <p v-else role="status">

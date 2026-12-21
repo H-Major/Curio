@@ -70,8 +70,9 @@ it('按连接折叠、搜索、筛选与重置不会写入偏好，清空后恢�
     second,
   ]);
   const heading = panel.get('[data-model-group] h4 button');
-  expect(heading.text()).toContain('Google 账号额度');
-  expect(panel.text()).toContain('Gemini API 单独计费');
+  expect(heading.text()).toContain('主连接 · Google');
+  expect(panel.text()).toContain('备用连接 · Gemini API Key');
+  expect(panel.text()).not.toMatch(/计费|账号额度/);
   expect(panel.text()).toContain('已展示 1 / 2');
   await heading.trigger('click');
   expect(heading.attributes('aria-expanded')).toBe('false');

@@ -95,7 +95,7 @@ it('Google 预览、取消、确认，添加密钥后不回显、不存入浏览
     await button(panel, '添加连接').trigger('click');
     await panel.get('input[aria-label="Antigravity 连接名称"]').setValue('工作');
     await button(panel, 'Gemini API Key').trigger('click');
-    expect(panel.text()).toContain('按 Gemini API 单独计费');
+    expect(panel.text()).toContain('保存后不再显示');
     const secret = panel.get<HTMLInputElement>('input[type="password"]');
     await secret.setValue('mock-only-value');
     await panel.get('form').trigger('submit');
@@ -186,7 +186,6 @@ it('模型默认全选，工具需确认才验证，隐藏与默认、标题和�
     expect(settings.defaultsFor('antigravity')).toEqual({ model: first.id, effort: 'high' });
     await button(panel, '验证工具').trigger('click');
     expect(verify).not.toHaveBeenCalled();
-    expect(panel.text()).toContain('单独计费');
     await button(panel, '确认发送一次').trigger('click');
     await flushPromises();
     expect(verify).toHaveBeenCalledOnce();
@@ -227,8 +226,10 @@ it('同名模型可分别作为标题和摘要，保存档位和清空互不影�
       effort: 'high',
     });
     await summary.get('[aria-label="摘要 Harness"]').setValue('antigravity');
-    await summary.get('[aria-label="分支摘要模型"]').setValue(paid.id);
-    await summary.get('[aria-label="分支摘要思考强度"]').setValue('low');
+    await summary.get('[data-testid="model-picker-trigger"]').trigger('click');
+    await summary.get('[data-testid="model-option-' + paid.id + '"]').trigger('click');
+    await summary.get('[data-testid="effort-picker-trigger"]').trigger('click');
+    await summary.get('[data-testid="effort-option-low"]').trigger('click');
     await flushPromises();
     expect(settings.globalSettings.branch_summary).toEqual({
       harness_id: 'antigravity',
@@ -239,7 +240,8 @@ it('同名模型可分别作为标题和摘要，保存档位和清空互不影�
     await flushPromises();
     expect(settings.globalSettings.title_config).toBeFalsy();
     expect(settings.globalSettings.branch_summary?.model).toBe(paid.id);
-    await summary.get('[aria-label="分支摘要模型"]').setValue(fixed.id);
+    await summary.get('[data-testid="model-picker-trigger"]').trigger('click');
+    await summary.get('[data-testid="model-option-' + fixed.id + '"]').trigger('click');
     await flushPromises();
     expect(settings.globalSettings.branch_summary?.model).toBe(fixed.id);
     expect(settings.globalSettings.branch_summary?.effort).toBeFalsy();

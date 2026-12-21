@@ -145,12 +145,12 @@ async function save() {
       </template>
     </template>
     <template v-if="mode === 'auth'">
-      <p v-if="kind === 'account'">在官方页面授权后，回来核对账号。使用该账号的额度。</p>
+      <p v-if="kind === 'account'">在官方页面授权后，回来核对账号。</p>
       <template v-else>
         <p>
           {{
             kind === 'api_key'
-              ? '使用该 Key 的 DeepSeek 官方额度，可能产生费用。'
+              ? '密钥仅用于 DeepSeek 官方服务。'
               : '密钥仅用于此地址。免密钥服务请留空。'
           }}
         </p>

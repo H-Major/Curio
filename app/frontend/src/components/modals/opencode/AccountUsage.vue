@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useQuotaValue, useUsageStore } from '@/stores/usage';
-import { GO_WARNING } from '@/lib/opencode';
 import { formatDateTime } from '@/lib/utils';
 import type { OpenCodeConnection } from '@/types/opencode';
 
@@ -62,8 +61,6 @@ const windows = computed(() => {
         </div>
       </div>
     </div>
-    <p class="text-[var(--status-warning)]">{{ GO_WARNING }}</p>
-    <p>Zen · 按量扣工作区余额。请在 Console 查看余额、预算和自动充值设置。</p>
     <p v-for="(b, i) in connection.budgets" :key="i" class="text-[var(--text-secondary)]">
       {{ b.shared ? '共享' : '个人' }}月预算（{{ b.coverage === 'all' ? '全部服务' : '指定模型' }}）
       {{ b.per_model ? '单模型最高用量' : '已用' }} $ {{ b.spent }} / $ {{ b.limit }}

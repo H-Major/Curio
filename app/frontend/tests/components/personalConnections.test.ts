@@ -390,7 +390,7 @@ it('登录 Codex 在授权前提示本人开启设备代码登录并防范钓鱼
   expect(notice.text()).toContain('远程或无头环境');
   expect(notice.text()).toContain('网络钓鱼攻击');
   expect(notice.text()).toContain('切勿与他人分享设备代码');
-  expect(panel().text()).toContain('授权后按服务商规则计费');
+  expect(panel().text()).not.toContain('计费');
   await select().setValue('api_key');
   expect(panel().find('[role="note"]').exists()).toBe(false);
   expect(select().attributes('aria-describedby')).toBeUndefined();
@@ -479,7 +479,7 @@ it('本机弹窗使原标签页进入后台后仍保留原授权，返回前隐�
   expect(send.mock.calls.filter(([path]) => path.endsWith('/login/start'))).toHaveLength(1);
 });
 
-it('Codex 个人 Key 仅在确认计费后提交一次，替换和切换授权方式清空密钥', async () => {
+it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式清空密钥', async () => {
   const { auth, openPanel, send, owner } = await setup('codex');
   await openPanel();
   const page = await auth.client.personalPage('codex');
@@ -489,7 +489,7 @@ it('Codex 个人 Key 仅在确认计费后提交一次，替换和切换授权�
   await secret().setValue(key);
   await submit();
   expect(dialog().text()).toContain('OpenAI API Key');
-  expect(dialog().text()).toContain('独立计费');
+  expect(dialog().text()).toContain('OpenAI 官方 API');
   expect(capture() + body().html()).not.toContain(key);
   expect(send.mock.calls.some(([, init]) => String(init.body).includes(key))).toBe(false);
   await confirm('添加连接');
@@ -725,7 +725,7 @@ it('收到同一模型的新能力快照后重读本人连接，读取器离线�
   expect(send.mock.calls.some(([path]) => path.endsWith('/models/verify'))).toBe(false);
 });
 
-it('迁移连接必须单独确认远程使用，模型只绑定本人不透明选择且验证需要费用确认', async () => {
+it('迁移连接必须单独确认远程使用，模型只绑定本人不透明选择且验证需要确认', async () => {
   const { api, auth, openPanel, setCaps, settings, send } = await setup('dsh');
   const page = await api.create(1, '本人密钥', { kind: 'api_key', key: crypto.randomUUID() });
   const item = page.connections[0];
@@ -746,7 +746,7 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
   await openPanel();
   expect(panel().text()).not.toContain('不可用连接');
   await click('允许本人远程使用');
-  expect(dialog().text()).toContain('可能产生费用');
+  expect(dialog().text()).toContain('不会授权其他 CurioTree 账号');
   await confirm('允许本人远程使用');
   expect(read).toHaveBeenCalledTimes(2);
   expect(panel().text()).toContain('本人跨设备使用');
@@ -758,7 +758,6 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
     harness_preferences: { dsh: { default: { model: 'opaque', effort: 'high' } } },
   });
   await click('验证模型');
-  expect(panel().text()).toContain('可能消耗额度或产生费用');
   expect(send.mock.calls.some(([path]) => path.endsWith('/models/verify'))).toBe(false);
   await click('确认发送一次');
   const calls = send.mock.calls.filter(([path]) => path.endsWith('/models/verify'));

@@ -72,7 +72,7 @@ function logout(all: boolean) {
   void actions.ask({
     title: all ? '退出全部设备' : '退出 CurioTree',
     target: props.view.user.email,
-    description: all ? warning : '仅退出当前设备。已受理的任务会继续执行，可能产生费用。',
+    description: all ? warning : '仅退出当前设备。已受理的任务会继续执行。',
     recent: all,
     submit: () => (all ? auth.client.logoutAll() : auth.logout()),
   });
@@ -81,7 +81,7 @@ function revoke(device: DeviceSession) {
   void actions.ask({
     title: '撤销设备',
     target: device.device + ' · ' + formatDateTime(device.created_at),
-    description: '这台设备需重新登录。已受理任务将继续执行，可能产生费用。',
+    description: '这台设备需重新登录。已受理任务将继续执行。',
     submit: () => auth.client.revoke(device.id),
   });
 }

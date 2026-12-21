@@ -77,7 +77,7 @@ function choose(item: LocalConnection) {
     danger: !!old,
     description:
       (old ? '将替换「' + old.alias + '」并停止相关任务。' : '') +
-      '仅为你加密保存，默认仅本机可用。将联系服务商检查连接，使用时可能计费。' +
+      '仅为你加密保存，默认仅本机可用。将联系服务商检查连接。' +
       (accessOnly ? '授权到期后，请在原程序更新并重新导入，或在应用内独立登录。' : ''),
     submit: async () => {
       await admin.useLocalConnection(harness, current.revision, item.candidate_id);

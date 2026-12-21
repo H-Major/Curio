@@ -418,18 +418,22 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const summary = mount(BranchSummarySettings);
     expect(summary.text()).toContain('新分支优先使用问答原文');
     const title = mount(AuxiliaryModelSettings);
-    const model = summary.get<HTMLSelectElement>('[aria-label="分支摘要模型"]');
-    const effort = summary.get<HTMLSelectElement>('[aria-label="分支摘要思考强度"]');
-    expect(model.element.value).toBe(legacy.model);
-    expect(effort.element.value).toBe('minimal');
+    const model = summary.get('[aria-label="分支摘要模型"]');
+    const effort = summary.get<HTMLButtonElement>('[aria-label="分支摘要思考强度"]');
+    async function pick(kind: 'model' | 'effort', id: string) {
+      await summary.get('[data-testid="' + kind + '-picker-trigger"]').trigger('click');
+      await summary.get('[data-testid="' + kind + '-option-' + id + '"]').trigger('click');
+    }
+    expect(model.text()).toContain('5.4');
+    expect(effort.text()).toContain('Minimal');
     const patch = vi.spyOn(mockServer.api, 'patchSettings');
     await title.get('[data-testid="model-picker-trigger"]').trigger('click');
     await title.get('[data-testid="model-option-gpt-6-luna"]').trigger('click');
-    await model.setValue('gpt-6-luna');
+    await pick('model', 'gpt-6-luna');
     await flushPromises();
     expect(patch).not.toHaveBeenCalled();
     expect(settings.globalSettings.branch_summary).toEqual(legacy);
-    await effort.setValue('high');
+    await pick('effort', 'high');
     await flushPromises();
     const saved = { harness_id: 'codex', model: 'gpt-6-luna', effort: 'high' };
     expect(patch).toHaveBeenCalledWith({ branch_summary: saved });
@@ -439,11 +443,11 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(settings.globalSettings.title_config?.effort).toBe('medium');
     expect(settings.globalSettings.branch_summary).toEqual(saved);
     patch.mockRejectedValueOnce(new Error('保存失败'));
-    await effort.setValue('low');
+    await pick('effort', 'low');
     await flushPromises();
-    expect(effort.element.value).toBe('high');
+    expect(effort.text()).toContain('High');
     expect(settings.globalSettings.branch_summary).toEqual(saved);
-    await model.setValue('codex-mini-fast');
+    await pick('model', 'codex-mini-fast');
     await flushPromises();
     expect(effort.element.disabled).toBe(true);
     expect(settings.globalSettings.branch_summary).toEqual({

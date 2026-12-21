@@ -149,7 +149,7 @@ onBeforeUnmount(reset);
           <p>
             {{
               c.method === 'gemini_key'
-                ? 'Gemini API Key · 单独计费'
+                ? 'Gemini API Key'
                 : c.method === 'host'
                   ? 'Google · 复用本机登录'
                   : 'Google · 独立登录'
@@ -248,7 +248,7 @@ onBeforeUnmount(reset);
         </div>
         <template v-if="mode === 'key'">
           <p class="text-[var(--status-warning)]">
-            按 Gemini API 单独计费。Key 仅保存在运行 CurioTree 的电脑上，保存后不再显示。
+            Key 仅保存在运行 CurioTree 的电脑上，保存后不再显示。
           </p>
           <input
             ref="secret"

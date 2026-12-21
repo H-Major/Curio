@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { modelDetails, sourceKey } from '@/lib/opencode';
+import { sourceKey } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 
 const props = withDefaults(
@@ -15,7 +15,7 @@ const props = withDefaults(
     disabled?: boolean;
     compact?: boolean;
     lightText?: boolean;
-    auxiliary?: boolean;
+    auxiliary?: 'title' | 'summary';
     stacked?: boolean;
     embedded?: boolean;
     menuSide?: 'top' | 'bottom';
@@ -27,7 +27,7 @@ const props = withDefaults(
     disabled: false,
     compact: false,
     lightText: false,
-    auxiliary: false,
+    auxiliary: undefined,
     stacked: false,
     embedded: false,
     menuSide: 'bottom',
@@ -48,10 +48,10 @@ const triggerStyle = computed(() =>
     : 'border-[var(--border-default)] text-[var(--text-primary)]',
 );
 
-const auxiliaryTrigger = 'w-full rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
+const auxiliaryTrigger = 'h-9 w-full min-w-0 rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
 
 const models = computed(() => {
-  const all = settingsStore.modelsFor(props.harnessId, props.auxiliary ? 'title' : 'ask');
+  const all = settingsStore.modelsFor(props.harnessId, props.auxiliary ?? 'ask');
   return props.source === undefined ? all : all.filter((m) => sourceKey(m) === props.source);
 });
 const hidden = computed(() => !!props.model && !models.value.some((m) => m.id === props.model));
@@ -65,7 +65,7 @@ const modelMenuDisabled = computed(
 const effortDisabled = computed(() => {
   if (props.disabled || hidden.value) return true;
   if (!activeModelCap.value) return !!props.auxiliary;
-  return !activeModelCap.value.supports_effort;
+  return !activeModelCap.value.supports_effort || (!!props.auxiliary && !activeModelCap.value.available);
 });
 
 const effortMismatch = computed(() => {
@@ -133,15 +133,15 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :side="menuSide"
       :align="modelAlign"
       :disabled="modelMenuDisabled"
-      :wrapper-class="stacked ? 'block w-full' : 'inline-block'"
-      :class="stacked ? 'w-full min-w-[200px]' : 'w-56'"
+      :wrapper-class="stacked || auxiliary ? 'block w-full min-w-0' : 'inline-block'"
+      :class="stacked ? 'w-full min-w-[200px]' : auxiliary ? 'min-w-0 w-full' : 'w-56'"
     >
       <template #trigger="{ open }">
         <button
           type="button"
           data-testid="model-picker-trigger"
           :disabled="modelMenuDisabled"
-          :aria-label="auxiliary ? '选择辅助模型' : '选择模型'"
+          :aria-label="auxiliary === 'summary' ? '分支摘要模型' : auxiliary ? '选择辅助模型' : '选择模型'"
           :aria-expanded="open"
           aria-haspopup="menu"
           class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
@@ -236,12 +236,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             "
             @click="selectModel(m.id, close)"
           >
-            <span class="min-w-0" :class="m.native_id ? 'max-w-72 break-all whitespace-normal' : 'truncate'">
-              {{ m.label }}{{ !m.available ? '（不可用）' : '' }}
-              <span v-if="m.native_id" class="mt-0.5 block text-[11px] text-[var(--text-secondary)]">
-                {{ modelDetails(m) }}
-              </span>
-            </span>
+            <span class="min-w-0 truncate" :title="m.label">{{ m.label }}</span>
             <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
           </button>
         </div>
@@ -256,21 +251,21 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :text="activeModelCap && !activeModelCap.supports_effort ? effortDisabledReason : ''"
       :disabled="!(activeModelCap && !activeModelCap.supports_effort)"
       position="top"
-      :class="stacked ? 'block w-full' : 'inline-block'"
+      :class="stacked || auxiliary ? 'block w-full min-w-0' : 'inline-block'"
     >
       <DropdownMenu
         :side="menuSide"
-        align="left"
+        :align="auxiliary ? 'right' : 'left'"
         :disabled="effortDisabled"
         :wrapper-class="stacked || (auxiliary && embedded) ? 'block w-full' : 'inline-block'"
-        :class="stacked ? 'w-full min-w-[180px]' : 'w-44'"
+        :class="stacked ? 'w-full min-w-[180px]' : auxiliary ? 'min-w-0 w-full' : 'w-44'"
       >
         <template #trigger="{ open }">
           <button
             type="button"
             data-testid="effort-picker-trigger"
             :disabled="effortDisabled"
-            :aria-label="auxiliary ? '选择辅助思考强度' : '选择思考强度'"
+            :aria-label="auxiliary === 'summary' ? '分支摘要思考强度' : auxiliary ? '选择辅助思考强度' : '选择思考强度'"
             :aria-expanded="open"
             aria-haspopup="menu"
             class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-55"

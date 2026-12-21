@@ -78,11 +78,10 @@ function label(m: ModelCapability) {
   const suffix = '（' + m.connection_label + ' · ';
   return m.label.split(suffix)[0];
 }
-function details(m: ModelCapability, billing: string) {
+function details(m: ModelCapability) {
   const together = (props.harnessId || props.verifyText) && m.read_search_available;
   return [
     m.native_id && m.native_id !== label(m) && m.native_id,
-    billing,
     m.supports_effort ? m.efforts.length + ' 档思考强度' : '固定强度',
     together && '附件和联网搜索可同时使用',
     !together && m.files?.readable_extensions?.length && '附件',
@@ -262,7 +261,7 @@ async function check(m: ModelCapability) {
         </p>
       </div>
       <ModelGroups
-        v-slot="{ model: m, billing }"
+        v-slot="{ model: m }"
         :harness="harnessLabel(service)"
         :models="models"
         :hidden="hidden"
@@ -291,7 +290,7 @@ async function check(m: ModelCapability) {
               <span v-if="!m.available" class="text-xs text-[var(--status-warning)]">暂不可用</span>
             </span>
             <span class="block text-xs text-[var(--text-secondary)]">{{
-              details(m, billing)
+              details(m)
             }}</span>
           </label>
           <div class="model-actions flex flex-wrap gap-1 empty:hidden">
@@ -377,12 +376,6 @@ async function check(m: ModelCapability) {
               verifyText && !read && !search
                 ? '发送一次“请只回复 OK”的文字测试。'
                 : '使用此连接和模型发送一次公开的 Python 发布日期问题，不读取你的项目。'
-            }}{{
-              verifyText || (harnessId && !['google', 'gemini_key'].includes(m.source ?? ''))
-                ? '本次可能消耗额度或产生费用。'
-                : m.source === 'gemini_key'
-                  ? '本次按 Gemini API 单独计费。'
-                  : '本次会消耗 Google 账号额度。'
             }}
           </p>
           <div class="flex flex-wrap gap-3">
@@ -399,7 +392,7 @@ async function check(m: ModelCapability) {
               联网搜索</label
             >
           </div>
-          <p v-if="verifyText && m.source === 'custom'">自定义服务不使用官方搜索额度。</p>
+          <p v-if="verifyText && m.source === 'custom'">自定义服务不支持官方联网搜索。</p>
           <p>成功后只启用本次验证通过的工具。要在同一轮使用两项，请同时勾选。</p>
           <p v-if="status" role="status" class="font-medium text-[var(--text-primary)]">
             {{ status }}

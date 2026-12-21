@@ -80,7 +80,7 @@ function revoke(item: Endpoint) {
   void actions.ask({
     title: '撤销批准',
     target: label(item.harness_id) + ' · ' + item.base_url,
-    description: '将中止所有人使用此端点的任务。已发送的请求仍可能产生费用。',
+    description: '将中止所有人使用此端点的任务。',
     submit: () => admin.revokeEndpoint(current.revision, item.id),
   });
 }

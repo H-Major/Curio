@@ -35,8 +35,7 @@ export function openCodeUses(s: PersonalSettings) {
   ] as const;
 }
 
-export const GO_WARNING = '超限后可能扣工作区余额，由 Console 的 Use balance 设置决定。';
-export const FREE_WARNING = '额度有限，部分免费模型可能留存数据或用于改进。避免提交敏感资料。';
+export const FREE_WARNING = '部分模型可能留存数据或用于改进。避免提交敏感资料。';
 
 export const sourceNames: Record<NonNullable<ModelCapability['source']>, string> = {
   account: 'DeepSeek 账号',
@@ -58,23 +57,6 @@ export function sourceLabel(model: ModelCapability) {
   if (!model.source) return '';
   if (model.source === 'google' || model.source === 'gemini_key') return model.connection_label || '';
   return sourceNames[model.source] + '（' + model.connection_label + '）';
-}
-
-export function billingLabel(model: ModelCapability) {
-  if (model.source === 'account') return 'DeepSeek 账号额度';
-  if (model.source === 'api_key') return 'DeepSeek API 单独计费';
-  if (model.source === 'google') return 'Google 账号额度';
-  if (model.source === 'gemini_key') return 'Gemini API 单独计费';
-  if (model.billing === 'unknown') return '费用待核实';
-  if (model.billing === 'free') return '免费';
-  if (model.source === 'go') return 'Go 订阅 · 超限可能扣余额';
-  if (model.source === 'zen') return 'Zen · 工作区余额';
-  return '按提供商规则计费';
-}
-
-export function modelDetails(model: ModelCapability) {
-  if (!model.native_id) return '';
-  return [model.connection_label, billingLabel(model), model.native_id].join(' · ');
 }
 
 // 旧记录保留精确标识。失去连接后仍显示原始服务和模型，避免展示内部连接版本号。

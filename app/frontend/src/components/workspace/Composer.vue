@@ -28,7 +28,6 @@ import {
   createEmptyQuestionDraftSlot,
   hasMissingAttachmentInMaterials,
 } from '@/lib/attachmentHelpers';
-import { GO_WARNING } from '@/lib/opencode';
 import {
   type ConnectionPage,
   localClient,
@@ -388,7 +387,7 @@ const access = computed(() =>
 );
 const needsTarget = computed(() => !legacy && firstQuestion.value &&
   (!saved.value.harnessId || !selected.value.model || mismatch.value || unavailable.value));
-const filesEnabled = computed(() => !needsTarget.value && access.value.enabled);
+const filesEnabled = computed(() => !needsTarget.value && access.value.uploadExtensions.length > 0);
 const repairReason = computed(() => {
   const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
   if (!entry) return '此工具未注册。';
@@ -414,7 +413,13 @@ const filesLocked = computed(() =>
       ? frozen.value
       : branchStore.questionFilesLocked(props.branchId),
 );
-const acceptAttr = computed(() => buildAcceptAttribute(access.value.extensions));
+const acceptAttr = computed(() => buildAcceptAttribute(access.value.uploadExtensions));
+const attachHint = computed(() => {
+  if (filesLocked.value) return '当前草稿暂时无法添加文件';
+  if (needsTarget.value) return '请先选择工具、模型和思考强度';
+  if (!filesEnabled.value) return '当前工具未开放文件上传，请在设置中检查连接和附件读取能力';
+  return '添加文件（支持多选、拖放或粘贴截图）';
+});
 
 const hasAttachmentsOrFocus = computed(
   () => draftSlot.value.uploads.length > 0 || draftSlot.value.focusAttachmentIds.length > 0,
@@ -1099,18 +1104,6 @@ defineExpose({
           <p v-else-if="access.hint" class="px-2 pb-1 text-[13px] text-[var(--text-muted)]">
             {{ access.hint }}
           </p>
-          <p
-            v-if="currentCap?.source === 'go'"
-            class="px-1 pb-1 text-[13px] leading-relaxed text-[var(--status-warning)]"
-          >
-            {{ GO_WARNING }}
-          </p>
-          <p
-            v-if="currentCap?.source === 'gemini_key'"
-            class="px-1 pb-1 text-xs text-[var(--status-warning)]"
-          >
-            当前连接按 Gemini API 单独计费。
-          </p>
           <CompressionProgress
             v-if="child?.status === 'preparing' && child.compression"
             :state="child.compression"
@@ -1256,15 +1249,13 @@ defineExpose({
                   />
                 </Button>
                 <template v-if="isExpanded">
-                  <!-- 回形针多选添加附件（仅后端启用 files 能力时显示） -->
                   <button
-                    v-if="filesEnabled || needsTarget"
                     type="button"
                     data-testid="composer-attach-button"
-                    :disabled="filesLocked"
+                    :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                     class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/60 hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
-                    title="添加资料（支持多选、拖放或粘贴截图）"
-                    aria-label="添加资料附件"
+                    :title="attachHint"
+                    aria-label="添加文件"
                     @click="handleOpenFilePicker"
                   >
                     <Paperclip :size="15" :stroke-width="1.75" />
@@ -1303,12 +1294,16 @@ defineExpose({
                 <button
                   v-if="!legacy && !isExpanded && firstQuestion && !isSubmitting"
                   type="button"
-                  class="max-w-28 truncate text-sm text-[var(--text-muted)] hover:underline"
-                  data-testid="composer-harness" @click="chooseTarget(true)"
-                >{{ settingsStore.isInitialized ? harnessLabel(saved.harnessId) : '加载工具中…' }}</button>
+                  class="h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer truncate rounded-full border border-transparent px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)]"
+                  data-testid="composer-harness"
+                  aria-haspopup="menu"
+                  @click="chooseTarget(true)"
+                >
+                  {{ settingsStore.isInitialized ? harnessLabel(saved.harnessId) : '加载工具中…' }}
+                </button>
                 <span
                   v-else-if="!isExpanded && !hasQuestion && !isSubmitting"
-                  class="min-w-0 max-w-20 truncate text-sm text-[var(--text-muted)]"
+                  class="min-w-0 max-w-[min(9rem,40cqi)] truncate pr-3 text-sm text-[var(--text-muted)]"
                   data-testid="composer-harness"
                 >
                   {{ harnessLabel(saved.harnessId) }}

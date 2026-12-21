@@ -4,7 +4,7 @@ import { ChevronDown, Plus, Cable } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useAuthStore } from '@/stores/auth';
 import { formatDateTime } from '@/lib/utils';
-import { GO_WARNING, FREE_WARNING } from '@/lib/opencode';
+import { FREE_WARNING } from '@/lib/opencode';
 import type { PersonalConnection, PersonalPage } from '@/types/api';
 import type { Endpoint } from '@/types/auth';
 import type { PersonalClient } from '@/stores/auth';
@@ -56,10 +56,8 @@ function destination(c: PersonalConnection) {
     return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务已不可用';
   if (c.pending_approval) return '原端点未获批准，请重新选择服务并提供密钥。';
   if (c.kind === 'free') return FREE_WARNING;
-  if (c.kind === 'console') return '按 Go 订阅或 Zen 余额计费。' + GO_WARNING;
   if (c.kind === 'provider') return props.page.providers[c.provider] ?? '原提供商不可用';
-  if (c.method === 'api_key') return '使用对应 API 的额度。';
-  return '使用该账号的额度。';
+  return '';
 }
 
 function needsRepair(c: PersonalConnection) {
@@ -114,7 +112,7 @@ function disconnect(c: PersonalConnection) {
     title: '断开连接',
     target: c.alias,
     description:
-      '清除本应用中的该连接与凭据，停止相关任务。外部账号和 CurioTree 登录均保留。已发出的请求仍可能计费。历史节点不会改用其他连接。',
+      '清除本应用中的该连接与凭据，停止相关任务。外部账号和 CurioTree 登录均保留。历史节点不会改用其他连接。',
     submit: () => props.client.disconnect(c),
   });
 }
@@ -124,7 +122,7 @@ function allow(c: PersonalConnection) {
     target: c.alias,
     danger: false,
     description:
-      '本人在其他设备登录后也能使用这条连接及其额度，可能产生费用。不会授权其他 CurioTree 账号。',
+      '本人在其他设备登录后也能使用这条连接。不会授权其他 CurioTree 账号。',
     submit: () => props.client.allowRemote(c),
   });
 }
@@ -135,7 +133,7 @@ function toggle(c: PersonalConnection) {
     danger: c.enabled,
     recent: !providerForm,
     description: c.enabled
-      ? '将停止此连接的相关任务，保留凭据与历史。已发出的请求仍可能计费。'
+      ? '将停止此连接的相关任务，保留凭据与历史。'
       : '仅供本人使用。' + destination(c),
     submit: () => props.client.update(c, { enabled: !c.enabled }),
   });
@@ -144,7 +142,7 @@ function check() {
   void props.actions.ask({
     title: '检查个人连接',
     target: '仅检查本人的连接与模型目录',
-    description: '将联系服务商检查连接。目录可见不代表账号或额度可用，不会发送项目内容。',
+    description: '将联系服务商检查连接。目录可见不代表模型可用，不会发送项目内容。',
     danger: false,
     recent: false,
     submit: () => props.client.check(),
@@ -306,7 +304,7 @@ function check() {
           >断开连接</Button
         >
       </div>
-      <p class="meta">{{ destination(c) }}</p>
+      <p v-if="destination(c)" class="meta">{{ destination(c) }}</p>
       <p v-if="c.balance" class="meta">
         余额 {{ c.balance.amount }} {{ c.balance.currency }} ·
         {{ formatDateTime(c.balance.checked_at) }}

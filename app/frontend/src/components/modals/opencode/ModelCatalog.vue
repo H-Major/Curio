@@ -3,7 +3,6 @@ import { computed, nextTick, onDeactivated, ref, watch } from 'vue';
 import { ArrowUp, Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import {
-  billingLabel,
   historicalModel,
   openCodeUses,
   providerId,
@@ -79,7 +78,7 @@ const groups = computed(() => {
           m.connection_id === c.id &&
           (!shownOnly.value || shown.value.has(m.id)) &&
           (!source.value || source.value === m.source) &&
-          [m.label, m.native_id, name, billingLabel(m)].join(' ').toLowerCase().includes(text),
+          [m.label, m.native_id, name].join(' ').toLowerCase().includes(text),
       );
       return {
         connection: c,
@@ -372,7 +371,7 @@ async function onCheck(m: ModelCapability, event: Event) {
           >
             <span class="block font-medium">{{ m.label }}{{ m.available ? '' : ' · 不可用' }}</span>
             <span class="block text-[11px] text-[var(--text-secondary)]"
-              >{{ m.native_id }} · {{ billingLabel(m) }}</span
+              >{{ m.native_id }}</span
             >
             <span
               v-if="group.connection.last_success?.[m.id]"
