@@ -32,7 +32,13 @@ def snapshot(path, version):
 def run(conn, path, owner, target):
     context.configure(connection=conn, transactional_ddl=True)
     current = context.get_context().get_current_revision()
-    if current == "0013":
+    if current in ("0013", "0014"):
+        if (
+            current == "0013"
+            and target != current
+            and not context.config.attributes.get("staged")
+        ):
+            raise RuntimeError("Upgrade requires a private staged copy")
         if (
             not owner
             or conn.exec_driver_sql("SELECT owner_id FROM catalog_state").scalar_one()

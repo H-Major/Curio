@@ -345,7 +345,14 @@ class TaskAuthority:
             )
         ]
         if summary := data.get("summary"):
-            targets.append(freeze(summary["harness_id"], summary["model"], "summary"))
+            try:
+                targets.append(
+                    freeze(summary["harness_id"], summary["model"], "summary")
+                )
+            except Fault as exc:
+                if exc.code in {"HARNESS_UNAVAILABLE", "MODEL_UNAVAILABLE"}:
+                    raise Fault("SUMMARY_UNAVAILABLE", 503) from None
+                raise
         ticket = Ticket(self, jobs, grant, req["id"], tuple(targets))
         try:
             if title := data.get("title"):

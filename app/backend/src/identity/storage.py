@@ -24,7 +24,9 @@ from private_files import is_link
 _RECOVERY = "身份实例不完整或损坏，请停服并核对一致的离线副本。"
 _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有权和访问权限。"
 _FIRST = b"CurioTree:s0001:"
-_CURRENT = b"CurioTree:s0002:"
+_PROGRAMS = b"CurioTree:s0002:"
+_CURRENT = b"CurioTree:s0003:"
+_SEALS = {"s0001": _FIRST, "s0002": _PROGRAMS, "s0003": _CURRENT}
 _LEN = len(_CURRENT) + 32
 _COMMITTED = b"!"
 RECOVERY_HOLD = ".curio-recovery-pending"
@@ -133,7 +135,7 @@ def _check_schema(db: sqlite3.Connection, secret: bytes) -> tuple[bytes, bool]:
     if (
         db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
         or db.execute("PRAGMA foreign_key_check").fetchone()
-        or version not in ("s0001", "s0002")
+        or version not in _SEALS
         or not db.execute("SELECT 1 FROM system_policy WHERE id=1").fetchone()
     ):
         raise StorageError(_RECOVERY)
@@ -149,9 +151,7 @@ def _check_schema(db: sqlite3.Connection, secret: bytes) -> tuple[bytes, bool]:
         "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type,name"
     ):
         digest.update(row[0].encode() + b"\x00")
-    return (_FIRST if version == "s0001" else _CURRENT) + digest.digest(), bool(
-        instance[1]
-    )
+    return _SEALS[version] + digest.digest(), bool(instance[1])
 
 
 def _config(path: Path):
@@ -163,6 +163,26 @@ def _config(path: Path):
     )
     cfg.attributes["system_path"] = path
     return cfg
+
+
+def sync_harnesses(db: sqlite3.Connection, registered: tuple[str, ...]):
+    """Seed only missing programs. A removed program loses its activation."""
+    added = db.executemany(
+        "INSERT INTO harness_policy(harness_id) VALUES(?) ON CONFLICT DO NOTHING",
+        [(h,) for h in registered],
+    ).rowcount
+    # The test-only provider is never activated by the production catalog.
+    inactive = [
+        (h,)
+        for (h,) in db.execute("SELECT harness_id FROM harness_policy WHERE enabled")
+        if h not in registered and h != "fake"
+    ]
+    db.executemany(
+        "UPDATE harness_policy SET enabled=0,revision=revision+1 WHERE harness_id=?",
+        inactive,
+    )
+    if added or inactive:
+        db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
 
 
 class SystemStore:
@@ -187,6 +207,16 @@ class SystemStore:
     def snapshot(self, *, pending=False):
         """Offline inspection must not initialize, repair or migrate a source."""
         with closing(self._open(sealed=True, pending=pending)) as store:
+            if not self._claimed:
+                raise StorageError(_RECOVERY)
+            yield store
+
+    @contextmanager
+    def maintenance(self):
+        """Audit offline operations without upgrading or reseeding the instance."""
+        with closing(self._open(sealed=True, pending=False)) as store:
+            if os.path.lexists(self.root / SOURCE_HOLD):
+                raise StorageError(_RECOVERY)
             yield store
 
     def _open(self, *, sealed: bool, pending: bool):
@@ -233,6 +263,10 @@ class SystemStore:
             if os.path.lexists(self.staging):
                 marker = self._publish_initial(marker)
             self._connect(marker)
+            from harness_plugins.registry import BUILTINS
+
+            with self.transaction() as db:
+                sync_harnesses(db, BUILTINS.ids)
             return self
         except BaseException as exc:
             self.close()
@@ -381,78 +415,98 @@ class SystemStore:
         else:
             setup(self.db)
         expected, self.legacy = _check_schema(self.db, self.secret)
-        if sealed and not expected.startswith(_CURRENT):
-            raise StorageError(_RECOVERY)
-        if marker.startswith(_FIRST):
-            return self._upgrade(marker, expected, sealed=sealed)
-        if not hmac.compare_digest(expected, marker[: len(expected)]):
-            raise StorageError(_RECOVERY)
-        self._check_claim(marker[len(expected) :], sealed=sealed)
+        self._verify_marker(marker, expected, sealed=sealed)
 
-    def _upgrade(self, marker: bytes, expected: bytes, *, sealed=False):
-        """Link an existing s0001 site to s0002 without replacing the locked inode.
+    def _verify_marker(self, marker: bytes, expected: bytes, *, sealed: bool):
+        """Validate the installed schema and every preceding seal as a single chain.
 
-        Append the new schema seal *before* committing the SQLite transaction.
-        A restart can repeat that exact migration, but a completed seal rejects
-        rollback. A claim that predates the upgrade stays part of the old seal.
+        A newly created DB starts with a direct seal. Each migration binds its
+        schema to all prior bytes, with one optional admin claim in the chain.
+        A seal without its commit byte may be resumed only on normal startup.
         """
         assert self._lock is not None
-        cut = _LEN
-        if len(marker) > cut and not marker[cut:].startswith(_CURRENT):
-            cut += 32
-        prior, tail = marker[:cut], marker[cut:]
-        if len(prior) != cut:
+        chain = list(_SEALS.items())
+        start = next(
+            (i for i, (_, p) in enumerate(chain) if marker.startswith(p)), None
+        )
+        if start is None:
             raise StorageError(_RECOVERY)
-        old_claim = prior[_LEN:]
-        if old_claim:
-            self._check_claim(old_claim)
-
-        def linked(schema: bytes):
-            return _CURRENT + sha256(prior + schema).digest()
-
-        if expected.startswith(_FIRST):
-            from alembic import command
-
-            if not hmac.compare_digest(expected, prior[:_LEN]) or len(tail) > _LEN:
+        offset = 0
+        claimed = b""
+        for i in range(start, len(chain)):
+            _, prefix = chain[i]
+            record = marker[offset : offset + _LEN]
+            if len(record) != _LEN or not record.startswith(prefix):
                 raise StorageError(_RECOVERY)
-
-            def seal(db):
-                current, _ = _check_schema(db, self.secret)
-                if not current.startswith(_CURRENT):
+            installed = expected.startswith(prefix)
+            if installed:
+                seal = (
+                    expected
+                    if not offset
+                    else prefix + sha256(marker[:offset] + expected).digest()
+                )
+                if not hmac.compare_digest(record, seal):
                     raise StorageError(_RECOVERY)
-                change = linked(current)
+            offset += _LEN
+            if i > start:
+                if offset == len(marker) and installed and not sealed:
+                    if claimed:
+                        self._check_claim(claimed)
+                    _append_marker(self._lock, _COMMITTED)
+                    marker += _COMMITTED
+                if marker[offset : offset + 1] != _COMMITTED:
+                    raise StorageError(_RECOVERY)
+                offset += 1
+            tail = marker[offset:]
+            if tail and not tail.startswith(tuple(_SEALS.values())):
+                if claimed or len(tail) < 32:
+                    raise StorageError(_RECOVERY)
+                claimed = tail[:32]
+                self._check_claim(claimed)
+                offset += 32
+                tail = marker[offset:]
+            if not installed:
+                continue
+            if sealed or prefix == _CURRENT:
                 if tail:
-                    if not hmac.compare_digest(change, tail):
-                        raise StorageError(_RECOVERY)
-                else:
-                    assert self._lock is not None
-                    _append_marker(self._lock, change)
-
-            cfg = _config(self.path)
-            cfg.attributes["seal"] = seal
-            with MIGRATION_LOCK:
-                command.upgrade(cfg, "s0002")
-            os.lseek(self._lock, cut, os.SEEK_SET)
-            tail = os.read(self._lock, 256)
-            expected, self.legacy = _check_schema(self.db, self.secret)
-        if not hmac.compare_digest(linked(expected), tail[:_LEN]):
-            raise StorageError(_RECOVERY)
-        if len(tail) == _LEN:
-            if sealed:
+                    raise StorageError(_RECOVERY)
+                self._check_claim(claimed, sealed=sealed)
+                return
+            version, following = chain[i + 1]
+            if tail and (len(tail) != _LEN or not tail.startswith(following)):
                 raise StorageError(_RECOVERY)
-            _append_marker(self._lock, _COMMITTED)
-            tail += _COMMITTED
-        if tail[_LEN : _LEN + 1] != _COMMITTED:
-            raise StorageError(_RECOVERY)
-        claim = tail[_LEN + 1 :]
-        if old_claim and claim:
-            raise StorageError(_RECOVERY)
-        self._check_claim(old_claim or claim, sealed=sealed)
+            self._advance(version, marker[:offset], tail)
+            os.lseek(self._lock, 0, os.SEEK_SET)
+            updated = os.read(self._lock, 256)
+            current, self.legacy = _check_schema(self.db, self.secret)
+            if not current.startswith(following):
+                raise StorageError(_RECOVERY)
+            return self._verify_marker(updated, current, sealed=False)
+        raise StorageError(_RECOVERY)
+
+    def _advance(self, version: str, prior: bytes, pending: bytes):
+        from alembic import command
+
+        def seal(db):
+            schema, _ = _check_schema(db, self.secret)
+            prefix = _SEALS[version]
+            if not schema.startswith(prefix):
+                raise StorageError(_RECOVERY)
+            change = prefix + sha256(prior + schema).digest()
+            if pending:
+                if not hmac.compare_digest(change, pending):
+                    raise StorageError(_RECOVERY)
+            else:
+                assert self._lock is not None
+                _append_marker(self._lock, change)
+
+        cfg = _config(self.path)
+        cfg.attributes["seal"] = seal
+        with MIGRATION_LOCK:
+            command.upgrade(cfg, version)
 
     def _check_claim(self, claimed: bytes = b"", *, sealed=False):
         assert self._lock is not None
-        if sealed and not claimed:
-            raise StorageError(_RECOVERY)
         result = self.db.execute("SELECT id FROM users WHERE role='admin'").fetchone()
         if not result:
             if (
@@ -462,6 +516,8 @@ class SystemStore:
             ):
                 raise StorageError(_RECOVERY)
             return
+        if sealed and not claimed:
+            raise StorageError(_RECOVERY)
         identity = sha256(result[0].encode()).digest()
         if claimed:
             if not hmac.compare_digest(claimed, identity):

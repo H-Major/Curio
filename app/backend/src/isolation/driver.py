@@ -4,30 +4,17 @@ from contextlib import asynccontextmanager, nullcontext
 
 from account_programs import approved
 from db import Fault, require
+from harness_plugins.registry import BUILTINS
 from identity.common import policy
 
 from . import ipc, process
 
 
 def adapter(h):
-    # Keep the executable adapters off all service startup paths.
-    if h == "dsh":
-        from . import dsh
-
-        return dsh
-    if h == "antigravity":
-        from . import antigravity
-
-        return antigravity
-    if h == "opencode":
-        from . import opencode
-
-        return opencode
-    if h == "codex":
-        from . import codex
-
-        return codex
-    raise Fault("HARNESS_UNAVAILABLE", 503)
+    spec = BUILTINS.get(h)
+    if not spec:
+        raise Fault("HARNESS_UNAVAILABLE", 503)
+    return spec.driver()
 
 
 class Driver:
@@ -110,7 +97,7 @@ class Driver:
     async def report(self, ctx, secret, publish):
         """Read the current subscription's limits. Never initiate login or a turn."""
         require(
-            ctx.harness_id in {"codex", "opencode"}
+            ctx.harness_id in BUILTINS.matching(lambda spec: spec.features.subscription)
             and ctx.connection
             and ctx.profile == ctx.connection
             and ctx.profile.purpose == "oauth"
@@ -133,7 +120,12 @@ class Driver:
             return await module.login(ctx, present, get_code)
 
     async def verify(self, ctx, secret, model, read, search):
-        require(ctx.harness_id in {"dsh", "antigravity"}, "NOT_FOUND", 404)
+        require(
+            ctx.harness_id
+            in BUILTINS.matching(lambda spec: spec.features.verify_tools),
+            "NOT_FOUND",
+            404,
+        )
         async with self.slot(ctx) as module:
             verify = getattr(module, "verify", None)
             if not verify:

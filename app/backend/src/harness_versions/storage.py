@@ -11,6 +11,7 @@ from db import Fault, file_io, require
 from opencode.installer import EXE
 from private_files import is_link
 
+from . import layout
 from . import metadata as md
 from .catalog import Catalog
 from .files import Artifact, entry_digest, remove_complete
@@ -18,19 +19,20 @@ from .models import File, History
 
 
 def entry(root: Path, component: md.Component, directory: str):
-    if component == "opencode" and directory == "legacy":
+    if directory == "legacy" and layout.profile(component) == "github_cli":
         return root / "bin" / EXE
     return executable(root / "releases" / directory, component)
 
 
 def executable(folder: Path, component: md.Component):
-    if component == "dsh":
+    profile = layout.profile(component)
+    if profile == "wheel":
         from .wheel import runtime
 
         return folder / runtime(md.system())
-    if component == "antigravity":
+    if profile == "google_cli":
         return folder / ("agy.exe" if os.name == "nt" else "agy")
-    if component == "opencode":
+    if profile == "github_cli":
         return folder / EXE
     package = folder / "package"
     if component == "adapter":
@@ -70,11 +72,14 @@ def identify(
     root: Path, catalog: Catalog, component: md.Component, directory: str
 ) -> File | None:
     """An old location or a version string alone never proves ownership."""
-    path = entry(root, component, directory)
-    harness: md.Harness = (
-        component if component in ("opencode", "antigravity", "dsh") else "codex"
-    )
     try:
+        owners = [
+            s for s in layout.owners(component) if s.release.catalog_id == catalog.id
+        ]
+        if len(owners) != 1:
+            return None
+        harness = owners[0].id
+        path = entry(root, component, directory)
         checksum = checked_digest(root, path)
         proof = root / "releases" / directory / "receipt.json"
         if directory != "legacy" and proof.exists():
@@ -82,11 +87,8 @@ def identify(
                 return None
             # This proves an existing file was approved, never authorization to
             # download it. Current revocations and app support are checked separately.
-            releases = md.verify(
-                proof.read_bytes(),
-                catalog.root,
-                antigravity=component == "antigravity",
-                dsh=component == "dsh",
+            releases = layout.verify(
+                proof.read_bytes(), catalog.root, catalog.id, catalog.format
             ).signed.releases
         else:
             releases = catalog.known(harness)
@@ -154,10 +156,10 @@ def cleanup(root: Path, old: History, new: History, catalog: Catalog):
                     remove_complete(
                         root, Artifact(component, file.package, catalog.platform)
                     )
-                if component == "opencode":
+                if layout.profile(component) == "github_cli":
                     with suppress(OSError, Fault, ValueError):
-                        for release in md.verify(
-                            proof.read_bytes(), catalog.root
+                        for release in layout.verify(
+                            proof.read_bytes(), catalog.root, catalog.id, catalog.format
                         ).signed.releases:
                             if (
                                 release.platform == catalog.platform

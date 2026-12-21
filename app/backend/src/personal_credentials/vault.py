@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from harness_plugins.registry import BUILTINS
+
 from .keys import Keyring
 from .models import HARNESSES, Connection, Harness, Manifest, Model, Profile
 from .safe import (
@@ -100,7 +102,9 @@ class Vault:
     def _decode(self, harness_id, raw):
         manifest = Manifest.model_validate(decode(raw))
         check(manifest.owner_id == self.owner_id and manifest.harness_id == harness_id)
-        if harness_id == "codex":
+        if (
+            spec := BUILTINS.get(harness_id)
+        ) is not None and spec.features.connections == "single":
             check(manifest.activation_revision <= manifest.revision)
             check(all(c.revision <= manifest.revision for c in manifest.connections))
         return manifest
@@ -267,15 +271,20 @@ class Vault:
         # from the old occupant, including after disconnect and recreation.
         # A fresh manifest has only activation changes before its first login.
         revision = 1
-        if harness_id == "codex" and (
-            manifest.connections or manifest.revision != manifest.activation_revision
+        if (
+            harness_id != "fake"
+            and BUILTINS.require(harness_id).features.connections == "single"
+            and (
+                manifest.connections
+                or manifest.revision != manifest.activation_revision
+            )
         ):
             revision = manifest.revision + 1
         return Connection(
             **profile.model_dump(),
             revision=revision,
             connection_id=uuid4().hex
-            if harness_id in ("antigravity", "dsh")
+            if harness_id != "fake" and BUILTINS.require(harness_id).features.compact_id
             else str(uuid4()),
             credential_ref=uuid4().hex if secret is not None else None,
         )
@@ -286,7 +295,12 @@ class Vault:
     ) -> Connection:
         manifest = self.list(harness_id)
         check(manifest.revision == expected_revision, "REVISION_CONFLICT")
-        check(harness_id != "codex" or not manifest.connections, "REVISION_CONFLICT")
+        check(
+            harness_id == "fake"
+            or BUILTINS.require(harness_id).features.connections == "multiple"
+            or not manifest.connections,
+            "REVISION_CONFLICT",
+        )
         item = self._new(manifest, profile, secret)
         if secret is not None:
             self._seal(harness_id, item, secret)

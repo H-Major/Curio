@@ -4,6 +4,8 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
+import { mockHarness, mockHarnessIds } from '@/api/mock/accountHarness';
+import { useSettingsStore } from '@/stores/settings';
 import { MockIdentityServer } from '@/api/mock/identity';
 import { useAuthStore } from '@/stores/auth';
 import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
@@ -41,7 +43,7 @@ const sandbox = {
 };
 async function fixture(
   entry: 'local' | 'public',
-  panel: 'opencode' | 'antigravity' | 'sandbox' | 'fake' | 'codex',
+  panel: string,
   readiness = 'ready',
   onReady?: (value: boolean) => void,
   intercept?: (path: string, method: string) => Response | undefined,
@@ -85,6 +87,7 @@ async function fixture(
   const auth = useAuthStore();
   await auth.check();
   await auth.client.login({ email, password, remember: true });
+  useSettingsStore().accountCapabilities = {harnesses:[mockHarness(panel)]};
   mount(ReauthBoundary, {
     attachTo: document.body,
     global: { plugins: [getActivePinia()!] },
@@ -226,4 +229,19 @@ it('程序选择结果不明时只读跟进维护状态，恢复后对照主机�
   expect(
     calls.slice(calls.findIndex((c) => c.method === 'PATCH') + 1).every((c) => c.method === 'GET'),
   ).toBe(true);
+});
+
+it.each([...mockHarnessIds,'test-extra'])('HP-09 %s 无审核包说明原因，仍可本机检测和复用',async id=>{
+  const calls = await fixture('local',id,'not_selected',undefined,(url)=>{
+    if(!url.includes('/versions'))return;
+    return Response.json({...listing,readiness:'not_selected',current:{},recommended:{},install:target,uninstall:null,
+      components:[{id:'custom-part',label:'组件甲',version:null,source:'missing'}],install_reason:'no_approved_package'});
+  });
+  expect(doc().text()).toContain('暂无已审核安装包');
+  expect(doc().text()).toContain('组件甲');
+  expect(doc().text()).toContain('未安装');
+  expect(doc().text()).toContain('检测本机程序');
+  expect(doc().text()).toContain('复用本机程序');
+  expect(doc().text()).not.toContain('安装托管程序');
+  expect(calls.every(c=>c.headers.get('X-Harness-Contract')==='2')).toBe(true);
 });

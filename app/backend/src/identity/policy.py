@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Request
 
 from db import Fault, require, uid
+from harness_plugins.registry import BUILTINS
 from public_domains import PublicDomains, UpdatePublicDomains
 
 from . import contracts as dto
@@ -33,7 +34,7 @@ def snapshot(auth: Identity):
         "harnesses": [
             {"harness_id": h, "enabled": bool(enabled)}
             for h, enabled in programs
-            if h != "fake" or auth.cfg.provider == "fake"
+            if h in BUILTINS.ids or (h == "fake" and auth.cfg.provider == "fake")
         ],
     }
 
@@ -50,7 +51,14 @@ def endpoints(auth: Identity):
     rows = auth.db.execute(
         "SELECT endpoint_id AS id,harness_id,base_url FROM allowed_endpoints WHERE enabled=1 ORDER BY harness_id,base_url"
     )
-    return {"revision": policy(auth.db)["revision"], "items": [dict(r) for r in rows]}
+    return {
+        "revision": policy(auth.db)["revision"],
+        "items": [
+            dict(r)
+            for r in rows
+            if (spec := BUILTINS.get(r["harness_id"])) and spec.features.custom_endpoint
+        ],
+    }
 
 
 def check_version(auth: Identity, match: str | None):
@@ -215,6 +223,13 @@ def register(router: APIRouter, auth: Identity) -> None:
     async def harness(
         req: Request, harness_id: str, body: dto.Activation, match: Match = None
     ):
+        require(
+            harness_id in BUILTINS.ids
+            or harness_id == "fake"
+            and auth.cfg.provider == "fake",
+            "NOT_FOUND",
+            404,
+        )
         ready = None
         if body.enabled and harness_id != "fake" and auth.prepare_enable:
             check_version(auth, match)

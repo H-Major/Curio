@@ -1,16 +1,19 @@
 /** Site permission and entry are checked by IdentityClient again before every request. */
 import { onScopeDispose } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import type {
-  Program,
-  Part,
-  DownloadSource,
-  VersionAction,
-  VersionSnapshot,
-} from '@/types/versions';
+import { useSettingsStore } from '@/stores/settings';
+import { formFor, isAdapter } from '@/lib/personal';
+import type { Part, DownloadSource, VersionAction, VersionSnapshot } from '@/types/versions';
 import type { SandboxState } from '@/types/sandbox';
 
 export interface ProgramStatus extends VersionSnapshot {
+  components: {
+    id: string;
+    label: string;
+    version: string | null;
+    source: 'host' | 'managed' | 'missing';
+  }[];
+  install_reason: null | 'no_approved_package' | 'runtime_required' | 'busy' | 'unavailable';
   install: VersionAction | null;
   uninstall: VersionAction | null;
   busy: boolean;
@@ -34,15 +37,22 @@ export type SecurityStatus = SandboxState & {
   revision: number;
 };
 
-export const supported = (h: string): h is Program =>
-  ['codex', 'opencode', 'antigravity', 'dsh'].includes(h);
+export function supported(h: string) {
+  const settings = useSettingsStore();
+  if (!settings.accountCapabilities) return isAdapter(h);
+  return h !== 'fake' && /^[a-zA-Z0-9_-]+$/.test(h) && settings.registered.has(h);
+}
 
 export function programClient(h: string) {
   if (!supported(h)) throw new Error('Unknown program');
   const { client } = useAuthStore();
   const path = '/connection/' + h;
   const host = '/admin/harnesses/' + h + '/program';
+  const dual = formFor(h).dualProgram;
   return {
+    dual,
+    pinBody: (field: 'path' | 'adapter_path', path: string) =>
+      dual ? { [field === 'path' ? 'codex_path' : 'acp_adapter_path']: path } : { path },
     versions: () => client.managementRequest<ProgramStatus>('harness.manage', path + '/versions'),
     check: (trigger: 'open' | 'manual') =>
       client.managementRequest<ProgramStatus>('harness.manage', path + '/versions/check', {
@@ -65,14 +75,10 @@ export function programClient(h: string) {
         body: {},
       }),
     choose: (candidate_id: string) =>
-      client.managementRequest<HostProgram>(
-        'host.manage',
-        path + (h === 'codex' ? '/select' : '/program'),
-        {
-          method: h === 'codex' ? 'POST' : 'PATCH',
-          body: { candidate_id },
-        },
-      ),
+      client.managementRequest<HostProgram>('host.manage', path + '/program', {
+        method: 'PATCH',
+        body: { candidate_id },
+      }),
     select: (body: object) =>
       client.managementRequest<HostProgram>('host.manage', path + '/program', {
         method: 'PATCH',

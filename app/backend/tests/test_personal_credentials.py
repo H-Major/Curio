@@ -17,6 +17,7 @@ from uuid import uuid4
 import pytest
 from legacy_workspace import SECRET_MARKER, legacy_id, make_legacy, profile_id
 
+from harness_plugins.registry import Registry
 from identity.storage import SystemStore
 from personal_credentials import (
     Harness,
@@ -25,7 +26,10 @@ from personal_credentials import (
     VaultError,
     initialize_connections,
     keys,
+    legacy,
     migrate_connections,
+    models,
+    setup,
     verify_connections,
 )
 from personal_credentials import vault as storage
@@ -123,6 +127,61 @@ def test_empty_user_and_explicit_activation_do_not_access_master_key(site, monke
         vault.list(cast(Harness, "../../users"))
     with pytest.raises(VaultError):
         vault.list(cast(Harness, "opencode/."))
+
+
+@pytest.mark.parametrize("old_inventory", [False, True])
+def test_add_registered_only_creates_never_provisioned_manifests(
+    site, monkeypatch, old_inventory
+):
+    vault = user(site)
+    item, secret = account(vault)
+    if old_inventory:
+        # Pre-upgrade users have only the service's original install inventory.
+        (vault.home / ".connection-manifests.json").unlink()
+        write_private(
+            vault.home / ".provision.json",
+            {
+                "owner": vault.owner_id,
+                "installed": {
+                    f"connections/{h}/connections.json": "digest"
+                    for h in setup.HARNESSES
+                },
+            },
+        )
+    monkeypatch.setattr(setup, "HARNESSES", (*setup.HARNESSES, "sample"))
+    setup.add_registered(vault.home, vault.owner_id, site)
+    stored = setup.StoredVault(site, vault.owner_id)
+    extra = stored.list("sample")
+    assert not extra.enabled and not extra.connections
+    assert reveal(vault, item) == secret
+    before = tree(vault.home)
+    setup.add_registered(vault.home, vault.owner_id, site)
+    assert tree(vault.home) == before
+    # Missing files never get blank replacement manifests on restart.
+    for h in ("sample", "opencode"):
+        path = stored._manifest(h)
+        path.unlink()
+        setup.add_registered(vault.home, vault.owner_id, site)
+        assert not path.exists()
+        with pytest.raises(VaultError):
+            verify_connections(vault.home, vault.owner_id, site)
+
+
+def test_legacy_only_new_plugin_keeps_retired_credentials_offline(site, monkeypatch):
+    source = site.parent / "source"
+    make_legacy(source, reuse=False, all_backups=False)
+    vault = user(site, legacy=True)
+    monkeypatch.setattr(legacy, "HARNESSES", ("sample",))
+    monkeypatch.setattr(storage, "HARNESSES", ("sample",))
+    for module in (storage, models):
+        monkeypatch.setattr(module, "BUILTINS", Registry(()))
+    report = migrate_connections(source, vault.home, vault.owner_id, site)
+    assert report["encrypted"] == 4
+    assert verify_connections(vault.home, vault.owner_id, site) == report
+    assert not vault.list("sample").enabled
+    assert not vault.list("sample").connections
+    with pytest.raises(VaultError):
+        vault.list("opencode")
 
 
 def test_first_use_private_key_outside_workspace_and_repo(site, monkeypatch):
@@ -671,6 +730,25 @@ def test_rotate_after_interruption_retire_and_restore_old_snapshot(site, monkeyp
     assert maintain(old, "recover", backup) == 3
     for v, before, data in live:
         assert reveal(Vault(old, v.owner_id), before) == data
+
+
+def test_key_rotation_covers_removed_plugins_with_empty_registry(site, monkeypatch):
+    backup = site.parent / "independent" / "rotation.json"
+    left, _ = registered_users(site)
+    item, secret = account(left)
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "HARNESSES", ())
+        patch.setattr(setup, "HARNESSES", ())
+        for module in (storage, models):
+            patch.setattr(module, "BUILTINS", Registry(()))
+        with pytest.raises(VaultError):
+            left.list("opencode")
+        assert maintain(site, "rotate", backup) == 1
+        assert maintain(site, "retire", backup) == 1
+        assert maintain(site, "verify") == 1
+    (restored,) = left.list("opencode").connections
+    assert restored.credential_ref != item.credential_ref
+    assert reveal(left, restored) == secret
 
 
 def test_replacement_uses_new_identity_and_rechecks_credential_alias(site):

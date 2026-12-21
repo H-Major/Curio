@@ -8,6 +8,7 @@ from contextlib import suppress
 from contextvars import Context
 
 from db import Fault, current_principal, require, uid
+from harness_plugins.registry import BUILTINS
 from identity.security import RateLimit
 from personal_connections.policy import bind
 from personal_credentials import VaultError
@@ -18,18 +19,22 @@ from .realtime import MAX_BRANCHES
 from .tasks import STORAGE_FAILURE
 
 PERIOD = 60
-SOURCES = ("codex", "opencode")
+SOURCES = BUILTINS.matching(lambda s: s.features.subscription)
 UNAVAILABLE = (Fault, VaultError, RateLimit, *STORAGE_FAILURE)
 
 
 def _visible(d, ids):
+    if not ids or not SOURCES:
+        return []
+    sources = ",".join("?" for _ in SOURCES)
     marks = ",".join("?" for _ in ids)
     return d.rows(
         f"""SELECT b.id,b.harness_id,b.next_model FROM branches b
            JOIN trees t ON t.id=b.tree_id JOIN projects p ON p.id=t.project_id
-           WHERE b.id IN ({marks}) AND b.harness_id IN ('codex','opencode')
+           WHERE b.id IN ({marks}) AND b.harness_id IN ({sources})
              AND p.state='active' AND t.state='active' AND b.next_model IS NOT NULL""",
         *ids,
+        *SOURCES,
     )
 
 

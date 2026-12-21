@@ -1,6 +1,7 @@
 name: Harness version checks
 
 on:
+  pull_request:
   schedule:
     - cron: '17 3 * * 2,5'
   workflow_dispatch:
@@ -9,21 +10,54 @@ permissions:
   contents: read
 
 concurrency:
-  group: harness-versions-${{ github.ref }}
+  group: harness-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - id: targets
+        name: Enumerate registered plugins and platforms
+        run: |
+          tasks="$(uv run --frozen --project app/backend python -m scripts.harness matrix)"
+          echo "matrix=$tasks" >> "$GITHUB_OUTPUT"
+      - name: Check generated frontend index
+        run: uv run --frozen --project app/backend python app/frontend/generate_harness_index.py --check
+      - name: Offline contracts without upstream credentials
+        working-directory: app/backend
+        run: |
+          uv run --frozen pytest -q tests/harness_contract tests/test_setup_preflight.py tests/test_harness_maintenance.py --junitxml=contracts.xml
+          uv run --frozen python tests/harness_contract/check_report.py contracts.xml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Frontend contracts and account integration
+        working-directory: app/frontend
+        run: |
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          pnpm test tests/harnessContract tests/components/accountPrograms.test.ts tests/components/personalConnections.test.ts \
+            --no-file-parallelism --testTimeout=30000 --hookTimeout=30000 \
+            --reporter=default --reporter=json --outputFile.json=contracts.json
+          node -e 'const r = require("./contracts.json"); if (!r.numPassedTests || r.numPassedTests !== r.numTotalTests) process.exit(1)'
+
   test:
+    needs: contracts
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, platform: linux-x64 }
-          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
-          - { runner: macos-15, platform: darwin-arm64 }
-          - { runner: macos-15-intel, platform: darwin-x64 }
-          - { runner: windows-2025, platform: windows-x64 }
-          - { runner: windows-11-arm, platform: windows-arm64 }
+      matrix: ${{ fromJSON(needs.contracts.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     steps:
@@ -37,35 +71,32 @@ jobs:
         with:
           python-version: '3.12'
           enable-cache: false
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Linux' && matrix.native
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.native
         with:
           path: .audit-cache/
-          key: harness-${{ matrix.platform }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: harness-${{ matrix.platform }}-${{ github.sha }}-
-      - name: Check stable releases and test changes without signing credentials
+          key: harness-${{ matrix.harness }}-${{ matrix.platform }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: harness-${{ matrix.harness }}-${{ matrix.platform }}-${{ github.sha }}-
+      - name: Check releases without signing credentials
         run: >-
           uv run --frozen --project app/backend python -m scripts.harness audit
-          --platform ${{ matrix.platform }} --output reports/${{ matrix.platform }}.json
-          --cache .audit-cache/${{ matrix.platform }}.json --test
-      - name: Check the separate Antigravity catalog
-        if: always()
-        run: >-
-          uv run --frozen --project app/backend python -m scripts.harness audit --antigravity
-          --platform ${{ matrix.platform }} --output reports/antigravity/${{ matrix.platform }}.json
-          --cache .audit-cache/antigravity/${{ matrix.platform }}.json --test
+          --harness ${{ matrix.harness }} --platform ${{ matrix.platform }}
+          --output reports/${{ matrix.harness }}/${{ matrix.platform }}.json
+          --cache .audit-cache/${{ matrix.harness }}/${{ matrix.platform }}.json
+          ${{ matrix.native && '--test' || '' }}
       - name: Report even on a failed test
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: harness-${{ matrix.platform }}
+          name: harness-${{ matrix.harness }}-${{ matrix.platform }}
           path: reports/
           if-no-files-found: warn
           retention-days: 14
 
   report:
-    if: always()
+    if: always() && github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -82,24 +113,13 @@ jobs:
           path: reports
           pattern: harness-*
           merge-multiple: true
-      - name: Check musl addresses only, without claiming native coverage
-        if: always()
-        run: |
-          for platform in linux-x64-musl linux-arm64-musl; do
-            uv run --frozen --project app/backend python -m scripts.harness audit \
-              --platform "$platform" --output "reports/$platform.json" || echo "See the platform report"
-            uv run --frozen --project app/backend python -m scripts.harness audit --antigravity \
-              --platform "$platform" --output "reports/antigravity/$platform.json" || echo "See the Antigravity report"
-          done
-      - name: Summarize verified, failed and untested platforms
+      - name: Summarize verified, failed and untested targets
         if: always()
         run: |
           status=0
-          uv run --frozen --project app/backend python -m scripts.harness summary reports \
+          uv run --frozen --project app/backend python -m scripts.harness summary --all reports \
             --output summary.md || status=$?
-          uv run --frozen --project app/backend python -m scripts.harness summary --antigravity reports/antigravity \
-            --output antigravity.md || status=$?
-          cat summary.md antigravity.md >> "$GITHUB_STEP_SUMMARY"
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -108,5 +128,4 @@ jobs:
           path: |
             reports/**/*.json
             summary.md
-            antigravity.md
           retention-days: 14

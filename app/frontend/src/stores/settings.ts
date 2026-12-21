@@ -1,6 +1,6 @@
 import type { DshCommand, DshVerify } from '@/types/dsh';
 import type { Program, VersionCommand } from '@/types/versions';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import type { AntigravityCommand, AntigravityTest } from '@/types/antigravity';
 import type { CodexCommand } from '@/types/codex';
@@ -33,6 +33,8 @@ import { clamp } from '@/lib/utils';
 import type {
   AccountCapabilities,
   AccountHarness,
+  AccountSettings,
+  PersonalPatch,
   PersonalSettings,
   BackupRecord,
   CapabilitiesResponse,
@@ -215,13 +217,36 @@ export const useSettingsStore = defineStore('settings', () => {
   const device = useDevicePreferences();
   const localPrefs = ref<LocalUiPreferences>(readLocalPrefs(device.preference(uiKey)));
   const accountCapabilities = ref<AccountCapabilities | null>(null);
+  const accountSettings = ref<AccountSettings | null>(null);
+  const registered = computed(() => new Map(
+    accountCapabilities.value?.harnesses.map(item => [item.harness_id, item]),
+  ));
+  const catalog = computed(() =>
+    [...registered.value.values()].map(visibleCapabilities),
+  );
+  const byId = computed(() => new Map(catalog.value.map(item => [item.harness_id, item])));
   function setCapabilities(data: CapabilitiesResponse | AccountCapabilities) {
-    if ('global_enabled' in data) {
-      accountCapabilities.value = data;
-      capabilities.value = { ...visibleCapabilities(data), harnesses: data.harnesses.map(visibleCapabilities) };
-    } else {
+    if (device.legacy && 'harness_id' in data) {
       capabilities.value = data;
+      return;
     }
+    if (!Array.isArray(data.harnesses) ||
+        new Set(data.harnesses.map(h => h.harness_id)).size !== data.harnesses.length ||
+        data.harnesses.some(h => !('features' in h) || !h.features))
+      throw new Error('工具目录无效，请刷新后重试。');
+    accountCapabilities.value = {harnesses: [...(data as AccountCapabilities).harnesses]};
+  }
+  function adopt(next: AccountSettings) {
+    if (next.preferences_version !== 2 || !Number.isSafeInteger(next.settings_revision))
+      throw new Error('设置格式已变化，请保留未发送内容后刷新。');
+    if (accountSettings.value && next.settings_revision < accountSettings.value.settings_revision)
+      return;
+    accountSettings.value = next;
+    // Only shared controls need a common view across the legacy simulator and accounts.
+    const { title_config, branch_summary, first_use_confirmed, response_verbosity,
+      search_enabled, last_root_harness_id } = next;
+    globalSettings.value = { ...defaultSettings(), title_config, branch_summary,
+      first_use_confirmed, response_verbosity, search_enabled, last_root_harness_id };
   }
   function valid(epoch: number) {
     if (epoch !== lifetime || !device.live()) throw new DOMException('设置已失效', 'AbortError');
@@ -250,10 +275,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const capabilities = ref<CapabilitiesResponse | null>(null);
   const usage = useUsageStore();
   watch(
-    capabilities,
+    () => device.legacy ? capabilities.value?.harnesses : catalog.value,
     (next) => {
-      if (!next?.harnesses) return;
-      const allowed = next.harnesses.flatMap(h => h.models.flatMap(m =>
+      if (!next) return;
+      const allowed = next.flatMap(h => h.models.flatMap(m =>
         m.available && m.connection_id ? [h.harness_id + ':' + m.connection_id] : []));
       usage.limitConnectionUsage(new Set(allowed));
     },
@@ -387,10 +412,11 @@ export const useSettingsStore = defineStore('settings', () => {
     persistLocalPrefs();
   }
 
-  // 首选服务保留旧版设置字段。其他服务按 Harness 读取独立的默认与展示范围。
-  const activeHarnessId = computed(() => capabilities.value?.harness_id ?? 'codex');
+  // Only the isolated single-user simulator has a top-level provider.
+  const activeHarnessId = computed(() => device.legacy ? capabilities.value?.harness_id ?? 'codex' : '');
   const configuredHarnessIds = computed(
-    () => capabilities.value?.harnesses?.map((h) => h.harness_id) ?? (device.legacy ? [activeHarnessId.value] : []),
+    () => device.legacy ? capabilities.value?.harnesses?.map((h) => h.harness_id) ??
+      [activeHarnessId.value] : [...registered.value.keys()],
   );
   const availableHarnessIds = computed(() =>
     configuredHarnessIds.value.filter((id) => {
@@ -415,16 +441,28 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   const newSessionHarnessId = computed(() => {
     const last = globalSettings.value.last_root_harness_id;
-    if (!device.legacy && last && configuredHarnessIds.value.includes(last)) return last;
+    if (!device.legacy) {
+      if (!isInitialized.value) return null;
+      if (last) return last;
+      const choices = askableHarnessIds.value;
+      return choices.length === 1 ? choices[0] : null;
+    }
     return last && askableHarnessIds.value.includes(last)
       ? last
       : (askableHarnessIds.value[0] ?? activeHarnessId.value);
   });
   function harness(id?: string | null) {
+    if (!device.legacy) return id ? byId.value.get(id) ?? null : null;
     if (!id || id === activeHarnessId.value) return capabilities.value;
     return capabilities.value?.harnesses?.find((h) => h.harness_id === id) ?? null;
   }
-  function defaultsFor(id: string) {
+  function defaultsFor(id: string | null) {
+    if (!id) return { model: null, effort: null };
+    if (!device.legacy) {
+      const pref = accountSettings.value?.harness_preferences[id]?.default;
+      const caps = harness(id);
+      return pref ?? { model: caps?.default_model ?? null, effort: caps?.default_effort ?? null };
+    }
     const pref =
       id === activeHarnessId.value
         ? globalSettings.value
@@ -434,7 +472,28 @@ export const useSettingsStore = defineStore('settings', () => {
       ? { model: pref.model, effort: pref.effort ?? (id === 'opencode' ? 'default' : null) }
       : { model: caps?.default_model ?? null, effort: caps?.default_effort ?? null };
   }
-  function modelsFor(id?: string | null) {
+  function validateQuestionChoice({harnessId, model, effort}: {
+    harnessId: string; model: string | null; effort: string | null;
+  }) {
+    if (device.legacy) return;
+    if (!harnessId) throw new Error('请先选择工具。');
+    if (needsFirstUseConfirmation.value) throw new Error('请先确认模型和思考强度。');
+    const option = modelsFor(harnessId).find(item => item.id === model);
+    if (!option || (option.supports_effort ? !option.efforts.some(e => e.value === effort) : effort !== null))
+      throw new Error('模型或思考强度不可用，请重新选择。');
+  }
+  function modelsFor(id?: string | null, purpose: 'ask' | 'manage' | 'title' | 'summary' = 'ask'): ModelCapability[] {
+    if (!device.legacy) {
+      if (!id) return [];
+      const all = harness(id)?.models ?? [];
+      if (purpose === 'manage') return all;
+      const hidden = new Set(accountSettings.value?.harness_preferences[id]?.hidden_models);
+      return all.filter((model) => model.available &&
+        (purpose === 'summary' ? model.supports_summary === true :
+          !hidden.has(model.id) && (purpose !== 'title' || model.supports_title === true)));
+    }
+    if (purpose === 'summary' && !['opencode', 'antigravity', 'dsh'].includes(id ?? ''))
+      return harness(id)?.models ?? [];
     if (!id || id === activeHarnessId.value) return availableModels.value;
     const prefs = globalSettings.value.harness_preferences?.[id];
     if (id === 'opencode') {
@@ -476,7 +535,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const selectedModelFilesCapability = computed(() => selectedModelCapability.value?.files ?? null);
 
   const needsFirstUseConfirmation = computed<boolean>(
-    () => !globalSettings.value.first_use_confirmed,
+    () => !(accountSettings.value ?? globalSettings.value).first_use_confirmed,
   );
 
   const hasEffortMismatch = computed<boolean>(() => {
@@ -525,6 +584,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function prefillDefault() {
+    if (!device.legacy) return;
     const caps = capabilities.value;
     const current = globalSettings.value;
     if (!current.first_use_confirmed && !current.model && caps?.default_model && !harnessDefaultHidden.value) {
@@ -541,39 +601,102 @@ export const useSettingsStore = defineStore('settings', () => {
     const version = ++initVersion;
     const epoch = lifetime;
     valid(epoch);
-    let settingsRes: WorkspaceSettings;
-    let capsRes: AccountCapabilities | CapabilitiesResponse;
+    const revision = ++refreshRevision;
     if (device.legacy) {
-      [settingsRes, capsRes] = await Promise.all([api.getSettings(), api.getCapabilities()]);
+      const [settings, caps] = await Promise.all([api.getSettings(), api.getCapabilities()]);
+      if (version !== initVersion) return;
+      valid(epoch);
+      savedModel.value = settings.model;
+      globalSettings.value = settings;
+      if (revision === refreshRevision) setCapabilities(caps);
+      prefillDefault();
     } else {
       if (!api.getPersonalSettings || !api.getAccountCapabilities) throw new Error('账号服务不可用');
-      [settingsRes, capsRes] = await Promise.all([api.getPersonalSettings(), api.getAccountCapabilities()]);
+      const [settings, caps] = await Promise.all([api.getPersonalSettings(), api.getAccountCapabilities()]);
+      if (version !== initVersion) return;
+      valid(epoch);
+      if (revision === refreshRevision || !accountCapabilities.value) setCapabilities(caps);
+      adopt(settings);
     }
-    if (version !== initVersion) return;
-    valid(epoch);
-    savedModel.value = settingsRes.model;
-    globalSettings.value = settingsRes;
-    setCapabilities(capsRes);
-    prefillDefault();
     isInitialized.value = true;
   }
 
+  async function refreshSettings() {
+    const epoch = lifetime;
+    const api = getApiClient();
+    if (device.legacy || !api.getPersonalSettings) return;
+    valid(epoch);
+    const data = await api.getPersonalSettings();
+    valid(epoch);
+    adopt(data);
+  }
+
+  // This is a user-reviewed retry, never an automatic replacement of a newer list.
+  const preferenceConflict = shallowRef<{patch: PersonalPatch; origin: AccountSettings}>();
+  async function retryPreferences() {
+    const edit = preferenceConflict.value;
+    if (!edit || !accountSettings.value || isSavingSettings.value) return;
+    const byHarness = {...edit.patch.harness_preferences};
+    for (const [id, item] of Object.entries(byHarness)) {
+      if (!item.hidden_models) continue;
+      const before = new Set(edit.origin.harness_preferences[id]?.hidden_models);
+      const proposed = new Set(item.hidden_models);
+      const current = new Set(accountSettings.value.harness_preferences[id]?.hidden_models);
+      for (const model of before) if (!proposed.has(model)) current.delete(model);
+      for (const model of proposed) if (!before.has(model)) current.add(model);
+      byHarness[id] = {...item, hidden_models: [...current]};
+    }
+    await savePreferences(edit.patch.harness_preferences
+      ? {...edit.patch, harness_preferences: byHarness} : edit.patch);
+    if (preferenceConflict.value === edit) preferenceConflict.value = undefined;
+  }
+  async function savePreferences(patch: PersonalPatch) {
+    const epoch = lifetime;
+    valid(epoch);
+    const api = getApiClient();
+    if (!accountSettings.value || !api.patchPersonalSettings) throw new Error('请等待设置加载完成。');
+    const origin = accountSettings.value;
+    if (++saves === 1) savingSince.value = performance.now();
+    try {
+      const result = await api.patchPersonalSettings(patch, origin.settings_revision);
+      valid(epoch);
+      adopt(result);
+    } catch (err) {
+      valid(epoch);
+      if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
+        await refreshSettings();
+        valid(epoch);
+        // A first-use confirmation without settings is retried in its composer.
+        if (Object.keys(patch).some(field => field !== 'confirm_selection'))
+          preferenceConflict.value = {patch, origin};
+        throw new Error('设置已在其它页面更改，已读取最新值。请核对后重新保存。');
+      }
+      throw err;
+    } finally {
+      if (epoch === lifetime && --saves === 0) savingSince.value = undefined;
+    }
+  }
+
+  async function confirmChoice(id: string, model: string, effort: string | null) {
+    if (!needsFirstUseConfirmation.value) return;
+    if (device.legacy) await patchGlobalSettings({ first_use_confirmed: true });
+    else await savePreferences({ confirm_selection: { harness_id: id, model, effort } });
+  }
+
   async function patchGlobalSettings(patch: PatchGlobalSettingsRequest): Promise<WorkspaceSettings> {
+    if (!device.legacy) {
+      if (Object.keys(patch).some(key => ![
+        'search_enabled', 'response_verbosity', 'branch_summary', 'title_config',
+      ].includes(key))) throw new Error('仅可修改本人偏好');
+      await savePreferences(patch as PersonalPatch);
+      return globalSettings.value;
+    }
     const epoch = lifetime;
     valid(epoch);
     if (++saves === 1) savingSince.value = performance.now();
     try {
       const api = getApiClient();
-      let updated: WorkspaceSettings;
-      if (device.legacy) updated = await api.patchSettings(patch);
-      else {
-        if (!api.patchPersonalSettings || Object.keys(patch).some(key => ![
-          'model','effort','first_use_confirmed','search_enabled','response_verbosity',
-          'branch_summary','title_config','auxiliary_model','auxiliary_effort','hidden_models',
-          'harness_preferences',
-        ].includes(key))) throw new Error('仅可修改本人偏好');
-        updated = await api.patchPersonalSettings(patch);
-      }
+      const updated = await api.patchSettings(patch);
       valid(epoch);
       // 修改展示范围等其他设置时，保留尚待选择有效档位的本地模型。
       const pending = hasEffortMismatch.value && !('model' in patch || 'effort' in patch)
@@ -699,6 +822,15 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function resetGlobalSettingsToDefault(): Promise<WorkspaceSettings> {
+    if (!device.legacy) {
+      const resettable = catalog.value.filter(h => h.default_model &&
+        modelsFor(h.harness_id).some(m => m.id === h.default_model));
+      await savePreferences({
+        harness_preferences: Object.fromEntries(resettable.map(h => [h.harness_id, { default: null }])),
+        title_config: null, search_enabled: true, response_verbosity: 'balanced',
+      });
+      return globalSettings.value;
+    }
     const defaultModel = capabilities.value?.default_model ?? null;
     const defaultEffort = capabilities.value?.default_effort ?? null;
     return patchGlobalSettings({
@@ -815,7 +947,7 @@ export const useSettingsStore = defineStore('settings', () => {
         return;
       }
       const caps = await recheckConnection();
-      if (caps.auth_status === 'authenticated' && caps.connection_status === 'connected') {
+      if ('auth_status' in caps && caps.auth_status === 'authenticated' && caps.connection_status === 'connected') {
         pushToast('Codex 已登录', { variant: 'success' });
       } else {
         loginMessage.value = '暂未确认登录，请重新检测。';
@@ -832,7 +964,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   let refreshRevision = 0;
-  async function refreshCapabilities(): Promise<CapabilitiesResponse> {
+  async function refreshCapabilities() {
     const revision = ++refreshRevision;
     const api = getApiClient();
     const epoch = lifetime;
@@ -844,10 +976,10 @@ export const useSettingsStore = defineStore('settings', () => {
       setCapabilities(res);
       prefillDefault();
     }
-    return capabilities.value!;
+    return res;
   }
 
-  async function recheckConnection(id?: string): Promise<CapabilitiesResponse> {
+  async function recheckConnection(id?: string) {
     isCheckingConnection.value = true;
     try {
       if (!device.legacy) return await refreshCapabilities();
@@ -940,6 +1072,8 @@ export const useSettingsStore = defineStore('settings', () => {
         root.style.removeProperty(key);
     }
     accountCapabilities.value = null;
+    accountSettings.value = null;
+    preferenceConflict.value = undefined;
     capabilities.value = null;
     globalSettings.value = defaultSettings();
     savedModel.value = null;
@@ -951,6 +1085,13 @@ export const useSettingsStore = defineStore('settings', () => {
     localPrefs,
     reloadPreferences,
     accountCapabilities,
+    accountSettings,
+    registered,
+    refreshSettings,
+    savePreferences,
+    preferenceConflict,
+    retryPreferences,
+    confirmChoice,
     resolvedTheme,
     activeAccentLabel,
     activeMarkdownThemeLabel,
@@ -983,6 +1124,7 @@ export const useSettingsStore = defineStore('settings', () => {
     harness,
     defaultsFor,
     modelsFor,
+    validateQuestionChoice,
     allModels,
     availableModels,
     savedDefaultModel,

@@ -6,7 +6,7 @@ import { effortPattern, effortPresets, openCodeUses } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 import type { ModelCapability } from '@/types/api';
 
-const props = defineProps<{ model: ModelCapability; disabled: boolean }>();
+const props = defineProps<{ model: ModelCapability; disabled: boolean; harnessId?: string }>();
 const emit = defineEmits<{ close: []; save: [efforts: string[] | null] }>();
 const settings = useSettingsStore();
 const initial = props.model.efforts.map((e) => e.value);
@@ -21,9 +21,18 @@ const sourceName = {
   fallback: '预设六档',
 };
 const source = computed(() => sourceName[props.model.effort_source ?? 'native']);
-const inUse = computed(() =>
-  openCodeUses(settings.globalSettings).filter((u) => u.id === props.model.id && u.effort),
-);
+const inUse = computed(() => {
+  const h = props.harnessId;
+  if (!h) return openCodeUses(settings.globalSettings).filter(u => u.id === props.model.id && u.effort);
+  const s = settings.accountSettings;
+  const uses = [
+    { label: '默认问答', value: s?.harness_preferences[h]?.default },
+    { label: '标题辅助', value: s?.title_config?.harness_id === h ? s.title_config : null },
+    { label: '分支摘要', value: s?.branch_summary?.harness_id === h ? s.branch_summary : null },
+  ];
+  return uses.flatMap(({label, value}) => value?.model === props.model.id && value.effort
+    ? [{label, effort: value.effort}] : []);
+});
 const conflict = computed(() =>
   inUse.value.filter((u) => !selected.value.includes(u.effort!)).map((u) => u.label),
 );

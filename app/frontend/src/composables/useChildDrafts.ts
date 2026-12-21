@@ -174,7 +174,7 @@ export function useChildDrafts(deps: {
       question: d.question,
       harnessId: d.harness_id ?? s.harnessId,
       model: d.model ?? s.model,
-      effort: d.model ? (d.effort ?? (d.harness_id === 'opencode' ? 'default' : null)) : s.effort,
+      effort: d.model ? (d.effort ?? (!useSettingsStore().accountCapabilities && d.harness_id === 'opencode' ? 'default' : null)) : s.effort,
       focusAttachmentIds: [...d.focus_attachment_ids],
       uploads: d.uploads.map((u) =>
         mapServerUploadToClient(
@@ -641,6 +641,7 @@ export function useChildDrafts(deps: {
     let body = submissions.get(s);
     try {
       if (!body) {
+        useSettingsStore().validateQuestionChoice(s);
         await flushChildDraftSync(s);
         if (!live(s) || s.syncError || !s.draftId || s.hasUnsyncedText) {
           s.status = 'failed';

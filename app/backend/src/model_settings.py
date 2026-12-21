@@ -9,6 +9,8 @@ def opencode_visible(prefs, model):
 
 
 def summary_for(prefs):
+    if prefs.get("preferences_version") == 2:
+        return prefs["branch_summary"]
     # Older settings could select a hidden OpenCode model for summaries.
     # Preserve that preference, but don't send new history until it is visible.
     config = prefs["branch_summary"]

@@ -1,0 +1,195 @@
+"""Account settings. No credential, connection catalog or host path is persisted here."""
+
+import json
+from copy import deepcopy
+
+from contracts import PersonalSettingsV2
+from db import require
+
+from .registry import BUILTINS
+
+EMPTY = {"default": None, "hidden_models": []}
+
+
+def combination(old):
+    if not old.get("model"):
+        return None
+    return {"model": old["model"], "effort": old.get("effort")}
+
+
+def choice(old):
+    if not old:
+        return None
+    return {
+        "harness_id": old["harness_id"],
+        "model": old["model"],
+        "effort": old.get("effort"),
+    }
+
+
+def migrate_settings(
+    old: dict,
+    directories: dict[str, list[str]] | None = None,
+    *,
+    legacy_id: str = "codex",
+) -> dict:
+    """Convert only from the owner's frozen directory, never a newly fetched catalog."""
+    if "preferences_version" in old:
+        return PersonalSettingsV2.model_validate(old).model_dump()
+    items = {}
+    previous = old.get("harness_preferences", {}).copy()
+    if legacy_id in previous or old.keys() & {"model", "effort", "hidden_models"}:
+        previous[legacy_id] = old
+    for h, data in previous.items():
+        hidden = dict.fromkeys(data.get("hidden_models", []))
+        if h == "opencode":
+            for cid, visible in data.get("visible_models", {}).items():
+                known = (directories or {}).get(cid, ())
+                selected = set(visible)
+                hidden.update(dict.fromkeys(i for i in known if i not in selected))
+        items[h] = {"default": combination(data), "hidden_models": list(hidden)}
+    title = old.get("title_config")
+    if title and title["harness_id"] == "opencode":
+        source, cid = title.get("source"), title.get("connection_id")
+        if (source or cid) and not (
+            source and cid and title["model"].startswith(f"oc:{cid}:{source}:")
+        ):
+            raise ValueError("Inconsistent legacy title source")
+    if not title and old.get("auxiliary_model"):
+        title = {
+            "harness_id": legacy_id,
+            "model": old["auxiliary_model"],
+            "effort": old.get("auxiliary_effort"),
+        }
+    return PersonalSettingsV2.model_validate(
+        {
+            "preferences_version": 2,
+            "settings_revision": 1,
+            "first_use_confirmed": old.get("first_use_confirmed", False),
+            "search_enabled": old.get("search_enabled", True),
+            "response_verbosity": old.get("response_verbosity", "balanced"),
+            "last_root_harness_id": old.get("last_root_harness_id"),
+            "harness_preferences": items,
+            "title_config": choice(title),
+            "branch_summary": choice(old.get("branch_summary")),
+        }
+    ).model_dump()
+
+
+def stored_settings(d, patch=None):
+    raw = d.value("select value_json from settings where key='global'")
+    current = (
+        PersonalSettingsV2.model_validate_json(raw).model_dump()
+        if raw
+        else migrate_settings({})
+    )
+    if patch and any(current.get(k) != v for k, v in patch.items()):
+        updated = current | patch
+        updated["settings_revision"] = current["settings_revision"] + 1
+        current = PersonalSettingsV2.model_validate(updated).model_dump()
+        d.execute(
+            "insert or replace into settings values('global',?)", json.dumps(current)
+        )
+    return current
+
+
+def public(data, ids):
+    items = data["harness_preferences"]
+    return dict(data, harness_preferences={h: items.get(h, EMPTY) for h in ids})
+
+
+def available_models(provider):
+    return {m["id"]: m for m in provider.caps["models"] if m.get("available")}
+
+
+def check_choice(jobs, h, item, *, legacy=False, purpose="answer"):
+    require(h in jobs.providers, "VALIDATION_ERROR", 422)
+    provider = jobs.resolve(h)
+    provider.validate(item["model"], item["effort"])
+    spec = BUILTINS.get(h)
+    if spec:
+        if purpose == "summary":
+            require(spec.features.supports_summary, "SUMMARY_UNAVAILABLE", 422)
+        if purpose == "title":
+            require(spec.features.supports_title, "MODEL_UNAVAILABLE", 422)
+    if not legacy and item["effort"] is None:
+        model = available_models(provider).get(item["model"])
+        require(model and not model.get("efforts"), "UNSUPPORTED_EFFORT", 422)
+
+
+def merge(jobs, current, patch, *, legacy=False):
+    """Validate the merged state before a single transactional write."""
+    values = deepcopy(current)
+    items = values["harness_preferences"]
+    for key in (
+        "search_enabled",
+        "response_verbosity",
+        "title_config",
+        "branch_summary",
+    ):
+        if key in patch:
+            values[key] = patch[key]
+    for h, changes in patch.get("harness_preferences", {}).items():
+        require(h in jobs.providers, "VALIDATION_ERROR", 422)
+        item = items.setdefault(h, deepcopy(EMPTY))
+        if "hidden_models" in changes:
+            hidden = list(dict.fromkeys(changes["hidden_models"]))
+            new = set(hidden) - set(item["hidden_models"])
+            if new:
+                models = available_models(jobs.resolve(h))
+                require(
+                    all(models.get(m, {}).get("available") for m in new),
+                    "MODEL_UNAVAILABLE",
+                    422,
+                )
+            item["hidden_models"] = hidden
+        if "default" in changes:
+            default = changes["default"]
+            if default:
+                if default != item["default"]:
+                    check_choice(jobs, h, default, legacy=legacy)
+                if (
+                    "hidden_models" not in changes
+                    and default["model"] in item["hidden_models"]
+                ):
+                    item["hidden_models"].remove(default["model"])
+            item["default"] = default
+        require(
+            not item["default"]
+            or item["default"]["model"] not in item["hidden_models"],
+            "MODEL_VISIBILITY_CONFLICT",
+            422,
+        )
+    for key, purpose in (("title_config", "title"), ("branch_summary", "summary")):
+        ref = values[key]
+        if not ref:
+            continue
+        h = ref["harness_id"]
+        if key in patch and ref != current[key]:
+            check_choice(jobs, h, ref, legacy=legacy, purpose=purpose)
+        if purpose == "title" and (
+            key in patch or h in patch.get("harness_preferences", {})
+        ):
+            require(
+                ref["model"] not in items.get(h, EMPTY)["hidden_models"],
+                "MODEL_VISIBILITY_CONFLICT",
+                422,
+            )
+    if "confirm_selection" in patch:
+        ref = patch["confirm_selection"]
+        require(ref, "VALIDATION_ERROR", 422)
+        h = ref["harness_id"]
+        check_choice(jobs, h, ref)
+        require(
+            ref["model"] not in items.get(h, EMPTY)["hidden_models"],
+            "MODEL_UNAVAILABLE",
+            422,
+        )
+        values["first_use_confirmed"] = True
+    if legacy and "first_use_confirmed" in patch:
+        require(
+            patch["first_use_confirmed"] or not current["first_use_confirmed"],
+            "CLIENT_REFRESH_REQUIRED",
+        )
+        values["first_use_confirmed"] = patch["first_use_confirmed"]
+    return values

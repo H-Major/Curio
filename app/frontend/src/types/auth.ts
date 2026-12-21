@@ -123,7 +123,7 @@ export interface Network {
 }
 
 export interface EndpointRequest {
-  harness_id: 'opencode' | 'dsh';
+  harness_id: string;
   base_url: string;
 }
 

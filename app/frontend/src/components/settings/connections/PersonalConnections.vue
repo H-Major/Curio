@@ -25,13 +25,17 @@ const auth = useAuthStore();
 const subscription = ref<InstanceType<typeof SubscriptionLogin>>();
 const root = ref<HTMLElement>();
 const harness = props.client.harness;
-const codex = harness === 'codex';
-const openCode = harness === 'opencode';
+const { flow } = props.client.form;
+const single = props.client.features?.connections === 'single';
+const providerForm = flow === 'provider';
 const active = computed(() => !!subscription.value?.current);
 const unavailable = computed(
   () => !!props.actions.pending || props.actions.busy || active.value || auth.masked,
 );
-const mayAdd = computed(() => props.permitted && choices(harness, props.page).length > 0);
+const mayAdd = computed(
+  () =>
+    props.permitted && choices(harness, props.page, undefined, props.client.features).length > 0,
+);
 type Editor = { mode: 'auth' | 'rename' | 'models'; item?: PersonalConnection };
 const editor = shallowRef<Editor>();
 const labels: Record<string, string> = {
@@ -41,7 +45,7 @@ const labels: Record<string, string> = {
   anonymous: '免密钥',
 };
 function destination(c: PersonalConnection) {
-  if (harness === 'dsh' && c.method === 'oauth' && c.needs_reauth)
+  if (flow === 'confirm' && c.method === 'oauth' && c.needs_reauth)
     return '请本人在运行 CurioTree 的本机重新登录 DeepSeek 订阅。原授权不能直接使用。';
   if (c.endpoint_id)
     return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务已不可用';
@@ -119,7 +123,7 @@ function toggle(c: PersonalConnection) {
     title: c.enabled ? '停用连接' : '启用连接',
     target: c.alias,
     danger: c.enabled,
-    recent: !openCode,
+    recent: !providerForm,
     description: c.enabled
       ? '将停止此连接的相关任务，保留凭据与历史。已发出的请求仍可能计费。'
       : '仅供本人使用。' + destination(c),
@@ -167,7 +171,7 @@ function check() {
     </p>
     <p
       v-if="
-        permitted && harness === 'dsh' && auth.view?.entry === 'public' && !page.login_supported
+        permitted && flow === 'confirm' && auth.view?.entry === 'public' && !page.login_supported
       "
       class="meta"
     >
@@ -215,12 +219,12 @@ function check() {
           余额 {{ c.balance.amount }} {{ c.balance.currency }} ·
           {{ formatDateTime(c.balance.checked_at) }}
         </p>
-        <p v-else-if="harness === 'dsh' && c.kind !== 'custom'" class="meta">暂无可核实的余额。</p>
+        <p v-else-if="flow === 'confirm' && c.kind !== 'custom'" class="meta">暂无可核实的余额。</p>
       </div>
       <fieldset class="controls min-w-0" :disabled="unavailable || !!editor">
         <template v-if="permitted">
           <Button
-            v-if="!codex && (c.enabled || canExecute(c, auth.view?.entry))"
+            v-if="!single && (c.enabled || canExecute(c, auth.view?.entry))"
             size="sm"
             variant="outline"
             @click="toggle(c)"
@@ -235,7 +239,7 @@ function check() {
             >允许本人远程使用</Button
           >
           <Button
-            v-if="!codex && !openCode"
+            v-if="!single && !providerForm"
             size="sm"
             variant="ghost"
             @click="edit({ mode: 'rename', item: c })"
@@ -243,7 +247,11 @@ function check() {
           >
           <Button
             v-if="
-              harness === 'dsh' && c.kind === 'custom' && !c.needs_reauth && !c.pending_approval
+              props.client.features?.custom_endpoint &&
+              !providerForm &&
+              c.kind === 'custom' &&
+              !c.needs_reauth &&
+              !c.pending_approval
             "
             size="sm"
             variant="ghost"
@@ -251,7 +259,7 @@ function check() {
             >编辑模型</Button
           >
           <Button
-            v-if="choices(harness, page, c).length"
+            v-if="choices(harness, page, c, client.features).length"
             size="sm"
             variant="ghost"
             @click="edit({ mode: 'auth', item: c })"

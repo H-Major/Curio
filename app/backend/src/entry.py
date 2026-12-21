@@ -304,6 +304,13 @@ class Boundary:
         async def deliver(message: Message):
             nonlocal started
             harden(message, site)
+            if message["type"] == "http.response.start" and scope.get(
+                "path", ""
+            ).startswith("/api/v1/"):
+                headers = MutableHeaders(scope=message)
+                headers.add_vary_header("X-Harness-Contract")
+                if scope.get("curio.v2"):
+                    headers["X-Harness-Contract"] = "2"
             started = True
             await send(message)
 
@@ -344,6 +351,9 @@ class Boundary:
                 if asset is None or (path == "/setup" and site.entry != "local"):
                     raise Fault("NOT_FOUND", 404)
                 return await asset(scope, receive, reply)
+            versions = Headers(scope=scope).getlist("x-harness-contract")
+            require(not versions or versions == ["2"], "VALIDATION_ERROR", 422)
+            scope["curio.v2"] = bool(versions)
             route = resolve(SYSTEM, method, path)
             if route:
                 scope["curio.route"] = route

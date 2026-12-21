@@ -3,6 +3,7 @@
 from dataclasses import asdict
 
 from db import Fault, current_principal, require
+from harness_plugins.registry import BUILTINS
 from identity.common import revision
 from maintenance import preferences
 from personal_credentials import Model
@@ -69,7 +70,7 @@ class Actions:
     async def connect(self, body, match):
         profile, secret = profiles.connect(self.service.auth, self.h, body)
         grant = self.grant(match, body.replace_id, profile, execute=True, reauth=True)
-        if self.h == "opencode" and grant.cid:
+        if BUILTINS.require(self.h).routes == "provider" and grant.cid:
             grant.profile = profiles.restore_custom(profile, grant.existing)
         await self.service.connect(grant, secret)
         return self.page()
@@ -86,7 +87,7 @@ class Actions:
         return self.page()
 
     async def logout(self, match):
-        manifest = self.vault.list("codex")
+        manifest = self.vault.list(self.h)
         require(manifest.connections, "NOT_FOUND", 404)
         return await self.disconnect(manifest.connections[0].connection_id, match)
 
@@ -110,7 +111,10 @@ class Actions:
         alias = getattr(body, "alias", None)
         models = getattr(body, "models", None)
         grant = self.grant(
-            match, cid, execute=enabled is True, reauth=self.h != "opencode"
+            match,
+            cid,
+            execute=enabled is True,
+            reauth=BUILTINS.require(self.h).routes != "provider",
         )
         old = grant.existing
         if models:
@@ -203,7 +207,7 @@ class Actions:
             else:
                 overrides[native] = levels
             for use in (
-                prefs["harness_preferences"].get("opencode"),
+                prefs["harness_preferences"].get(self.h, {}).get("default"),
                 prefs.get("title_config"),
                 prefs.get("branch_summary"),
             ):
@@ -224,7 +228,14 @@ class Actions:
         return self.page()
 
     async def verify(self, body, match):
-        valid(body.confirmed and (self.h == "dsh" or body.read or body.search))
+        valid(
+            body.confirmed
+            and (
+                BUILTINS.require(self.h).routes == "oauth_key"
+                or body.read
+                or body.search
+            )
+        )
         model = self.model(body.model)
         cid, native = model["connection_id"], model["native_id"]
         grant = self.grant(match, cid, execute=True)
@@ -256,8 +267,15 @@ class Actions:
                 503,
             )
             require(
-                result.text and (self.h == "dsh" or result.read or result.search),
-                "ANTIGRAVITY_TOOLS" if self.h == "antigravity" else "DSH_UNAVAILABLE",
+                result.text
+                and (
+                    BUILTINS.require(self.h).routes == "oauth_key"
+                    or result.read
+                    or result.search
+                ),
+                "ANTIGRAVITY_TOOLS"
+                if BUILTINS.require(self.h).routes == "key"
+                else "DSH_UNAVAILABLE",
                 503,
             )
             require(

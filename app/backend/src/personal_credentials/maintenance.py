@@ -7,17 +7,17 @@ from uuid import uuid4
 from identity.storage import SystemStore
 
 from .keys import Keyring, external, read_ring, save_ring
-from .models import HARNESSES
 from .safe import check, directory, protected, regular
-from .vault import Vault, changed
+from .setup import StoredVault
+from .vault import changed
 
 ACTIONS = ("init", "verify", "backup", "rotate", "retire", "recover")
 
 
-def _walk(vaults: list[Vault], ring: Keyring, *, rotate=False):
+def _walk(vaults: list[StoredVault], ring: Keyring, *, rotate=False):
     counts = 0
     for vault in vaults:
-        for h in HARNESSES:
+        for h in vault.installed():
             manifest = vault.list(h)
             for item in manifest.connections:
                 if not item.credential_ref:
@@ -32,7 +32,7 @@ def _walk(vaults: list[Vault], ring: Keyring, *, rotate=False):
     return counts
 
 
-def _work(root: Path, vaults: list[Vault], action: str, backup: Path | None):
+def _work(root: Path, vaults: list[StoredVault], action: str, backup: Path | None):
     if backup is not None:
         external(backup, root)
     ring = Keyring(
@@ -83,8 +83,7 @@ def maintain(root: Path, action: str, backup: Path | None = None):
     directory(root, private=False)
     for name in (".identity.lock", ".identity.secret", "system.sqlite3"):
         check(regular(root / name).st_size > 0)
-    store = SystemStore(root).open()
-    try:
+    with SystemStore(root).maintenance() as store:
         users = store.db.execute("SELECT id,state FROM users").fetchall()
         if action in ("rotate", "retire"):
             check(all(row["state"] not in ("provisioning", "purging") for row in users))
@@ -95,7 +94,7 @@ def maintain(root: Path, action: str, backup: Path | None = None):
                     == {u["id"] for u in users}
                 )
         vaults = [
-            Vault(root, row["id"])
+            StoredVault(root, row["id"])
             for row in users
             if row["state"] not in ("provisioning", "purging")
         ]
@@ -117,5 +116,3 @@ def maintain(root: Path, action: str, backup: Path | None = None):
             return count
         finally:
             audit("ok" if ok else "failed")
-    finally:
-        store.close()

@@ -206,13 +206,13 @@ async def test_dsh_review_requires_its_own_approval(samples, tmp_path, monkeypat
     args = (proposal, [(str(path), H)], [], [], False)
     with pytest.raises(ValueError):
         approve.draft(*args)
-    approve.draft(*args, dsh=True)
+    approve.draft(*args, ids=(H,))
     digest = hashlib.sha256(proposal.read_bytes()).hexdigest()
     monkeypatch.setattr(registry, "confirm", AsyncMock())
     with pytest.raises(ValueError):
         await approve.approve(proposal, "0" * 64, folder)
     await approve.approve(proposal, digest, folder)
-    assert reports.baseline(dsh=True).signed.releases == [candidate]
+    assert reports.baseline(H).signed.releases == [candidate]
     assert md.EMBEDDED.read_bytes() == original
     assert not md.ANTIGRAVITY.exists()
     with pytest.raises(ValueError):

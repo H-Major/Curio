@@ -1,7 +1,7 @@
 """Personal backup publication, one-time legacy conversion and paired recovery.
 
 Only the offline first-administrator migration accepts unowned input. Runtime
-restoration always starts from a verified 0013 library, including converted IDs.
+restoration always starts from a verified account library, including converted IDs.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import json
+import logging
 import os
 import sqlite3
 from contextlib import closing, contextmanager, suppress
@@ -172,6 +173,9 @@ def _convert(original: Path, dest: Path, owner: str) -> dict:
     }
     result = prepare_library(db, owner, restore=True)
     _check(result["source_version"] == info["schema_version"])
+    receipt["unresolved_connections"] = result["preferences_conversion"][
+        "unresolved_connections"
+    ]
     _flush(db)
     path = dest / "manifest.json"
     write_private(
@@ -353,7 +357,7 @@ class OwnedBackups:
             if bundle.name == ".legacy.json":
                 continue
             cls._inspect(bundle, owner, records, verify=True)
-            verify_owner(bundle / "learning.sqlite3", owner)
+            verify_owner(bundle / "learning.sqlite3", owner, allow_legacy=True)
             found.add(bundle.name)
         _check(records.keys() <= found)
 
@@ -384,9 +388,19 @@ class OwnedBackups:
         # substituted unowned database between inspection and the copy.
         paths.copy_file(bundle / "learning.sqlite3", new_db)
         _check(paths.checksum(new_db) == manifest["db"]["sha256"])
-        verify_owner(new_db, self.owner)
+        verify_owner(new_db, self.owner, allow_legacy=True)
         _objects(bundle / "objects", objects, manifest["blobs"])
-        prepared = prepare_library(new_db, self.owner, restore=True)
+        prepared = prepare_library(
+            new_db,
+            self.owner,
+            restore=True,
+            legacy_id="fake" if self.b.cfg.provider == "fake" else "codex",
+        )
+        if report := prepared["preferences_conversion"]:
+            logging.getLogger(__name__).warning(
+                "旧备份偏好转换，无法还原旧目录的连接数 %d",
+                report["unresolved_connections"],
+            )
         with connection(new_db, write=True) as d:
             recover(d)
         _check(verify_owner(new_db, self.owner) == prepared["library_id"])
@@ -466,7 +480,10 @@ class OwnedBackups:
                 saved = self.stage / "previous.sqlite3"
                 objects = self.b.store.objects_dir
                 old_objects = self.stage / "previous-objects"
-                _check(verify_owner(saved, self.owner) == record["library_id"])
+                _check(
+                    verify_owner(saved, self.owner, allow_legacy=True)
+                    == record["library_id"]
+                )
                 _check(paths.checksum(saved) == record["db"])
                 _check(
                     _object_digest(old_objects if old_objects.exists() else objects)
@@ -475,7 +492,7 @@ class OwnedBackups:
                 self._no_side_files()
                 path = self.b.path
                 if os.path.lexists(path):
-                    verify_owner(path, self.owner)
+                    verify_owner(path, self.owner, allow_legacy=True)
                 if not path.exists() or paths.checksum(path) != record["db"]:
                     restoring = self.stage / "recovering.sqlite3"
                     restoring.unlink(missing_ok=True)
@@ -485,7 +502,10 @@ class OwnedBackups:
                     _rmtree_writable(objects)
                     old_objects.rename(objects)
                 self._flush_swap()
-                _check(verify_owner(path, self.owner) == record["library_id"])
+                _check(
+                    verify_owner(path, self.owner, allow_legacy=True)
+                    == record["library_id"]
+                )
                 _check(paths.checksum(path) == record["db"])
                 _check(_object_digest(objects) == record["objects"])
                 journal.unlink()

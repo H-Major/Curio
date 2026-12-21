@@ -12,11 +12,11 @@ from pathlib import Path
 
 import httpx
 
-from harness_versions import files, storage
 from harness_versions import metadata as md
+from harness_versions import storage
 
-from . import BACKEND, registry
-from .reports import HARNESSES, Report, Result, baseline, check, current, reason
+from . import BACKEND, registry, targets
+from .reports import Report, Result, baseline, check, current, reason, revision
 
 SIMULATED = (
     "test_api.py::test_model_validation_and_freeze",
@@ -37,6 +37,7 @@ NATIVE_OC = (
 
 def execute(folder: Path, new: md.Release, result: Result):
     """Run in a disposable runner. No tokens from the host environment are inherited."""
+    profile = targets.BUILTINS.require(new.harness).release.profile
     work = folder / "work"
     work.mkdir(mode=0o700)
     env = {
@@ -76,26 +77,30 @@ def execute(folder: Path, new: md.Release, result: Result):
     )
     tests = ["harness_exercise.py::test_candidate_roundtrip", *SIMULATED]
     isolated = sys.platform == "linux"
+    first = not (folder / "current.json").exists()
+    independent = (
+        targets.BUILTINS.require(new.harness).release.catalog_id != targets.SHARED
+    )
     for key, pkg in new.components().items():
         binary = storage.executable(folder / (pkg.key + ".files"), key)
         var = {
-            "cli": "CODEX",
-            "adapter": "CODEX_ACP",
-            "opencode": "OPENCODE",
-            "antigravity": "AGY",
-            "dsh": "DSH",
-        }[key]
+            "npm_pair": "CODEX_ACP" if key == "adapter" else "CODEX",
+            "github_cli": "OPENCODE",
+            "google_cli": "AGY",
+            "wheel": "DSH",
+        }[profile]
         env["CURIOTREE_TEST_" + var] = str(binary)
-    if new.harness == "dsh":
+    if profile == "wheel":
         env["CURIOTREE_DSH_TEST_PROGRAM"] = env["CURIOTREE_TEST_DSH"]
         env["CURIOTREE_DSH_TEST_VERSION"] = new.program.version
         tests = [
+            "harness_exercise.py::test_wheel_roundtrip",
             "test_dsh_native.py",
             "test_dsh_versions.py",
             "test_dsh.py",
             *SIMULATED,
         ]
-    elif new.harness == "antigravity":
+    elif profile == "google_cli":
         tests[0] = "harness_exercise.py::test_antigravity_roundtrip"
         tests.extend(
             [
@@ -104,10 +109,16 @@ def execute(folder: Path, new: md.Release, result: Result):
                 "test_antigravity.py",
             ]
         )
-    elif new.harness == "opencode":
+    elif profile == "github_cli":
         tests.extend(NATIVE_OC)
-    elif isolated:
+    elif profile == "npm_pair" and (isolated or first or independent):
+        # First issues have no previous package for the legacy two-version test.
+        # They must still run a genuine CLI/ACP exchange before reporting native evidence.
         tests.append("harness_exercise.py::test_candidate_codex_stream")
+    if profile in {"npm_pair", "github_cli"} and (first or independent):
+        tests[0] = "harness_exercise.py::test_managed_roundtrip"
+    else:
+        tests.append("harness_exercise.py::test_managed_roundtrip")
     junit = work / "suite.xml"
     args = [
         sys.executable,
@@ -178,135 +189,66 @@ def execute(folder: Path, new: md.Release, result: Result):
         return
     result.evidence["native"] = (
         "真实 CLI 与 ACP、原生只读配置、回环流式回答"
-        if isolated and new.harness == "codex"
+        if (isolated or first or independent) and profile == "npm_pair"
         else "真实 CLI 与 ACP 启动和协议握手，流式回答仅模拟"
-        if new.harness == "codex"
+        if profile == "npm_pair"
         else "真实 CLI、管理认证、ACP、系统沙箱、回环问答与工具限制"
     )
     result.evidence["integration"] = (
         f"共 {len(cases)} 项通过。模型列表、流式、取消、标题、摘要和权限使用模拟服务"
     )
     result.evidence["restore"] = "真实包安装、升级、重启读取与恢复旧组合"
-    if new.harness == "dsh":
+    if profile == "wheel":
         result.evidence["native"] = (
             "真实运行时核对版本和 ACP，回环模拟两类接口并读取测试附件"
         )
-        result.evidence["restore"] = (
-            "真实程序重启恢复会话，安装、更新、恢复和停用使用独立测试清单"
-        )
-    if new.harness == "antigravity":
+    if profile == "google_cli":
         result.evidence["native"] = (
             "真实 agy ACP、受限工具、模拟 Gemini 回环服务、示例附件和搜索"
         )
-        if not (folder / "current.json").exists():
-            result.evidence["restore"] = (
-                "首次安装、重启验证、解除程序绑定和重新选择，模拟版本切换和回退"
-            )
+    if first:
+        result.evidence["restore"] = (
+            "首次实包安装、重启与解除绑定后恢复，无旧组合可回退。版本切换另用测试清单验证"
+        )
     result.state = "passed"
 
 
 async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
-    if result.harness == "dsh":
-        package = await registry.dsh_package(client, platform)
-        result.versions = {"dsh": package.version}
-        old = current(base, platform, "dsh")
-        if old and package.version == old.program.version:
+    spec = targets.BUILTINS.require(result.harness)
+    old = current(base, platform, result.harness)
+    if not registry.supports(spec, platform):
+        result.state = "unsupported"
+        result.error = "此平台无受支持的程序包"
+        return
+    versions, package = await registry.discover(client, spec, platform)
+    result.versions = versions
+    checkpoint("已获取候选版本")
+    for key, version in versions.items():
+        check((key, version) not in base.signed.denied(), "audit: revoked version")
+    if old:
+        for key, pkg in old.components().items():
             check(
-                package.key == old.program.key and package.size == old.program.size,
-                "audit: wheel changed",
+                md.program_version(versions[key]) >= md.program_version(pkg.version),
+                "audit: upstream is older",
             )
+        if versions == {k: p.version for k, p in old.components().items()}:
+            if package:
+                check(
+                    package.key == old.program.key
+                    and package.build == old.program.build
+                    and package.size == old.program.size,
+                    "audit: same version changed in place",
+                )
             result.state = "unchanged"
             return
-        if not run_tests:
-            return
-        check(
-            ("dsh", package.version) not in base.signed.denied(),
-            "audit: version revoked",
-        )
-        with tempfile.TemporaryDirectory(prefix="curiotree-dsh-audit-") as tmp:
-            folder = Path(tmp)
-            item = files.Artifact("dsh", package, platform)
-            path = await registry.retrieve(client, folder, item)
-            await registry.retrieve(client, folder, item, mirror=True)
-            package = await asyncio.to_thread(registry.inspect_dsh, path, folder, item)
-            result.evidence["archives"] = (
-                "官方和国内镜像的 SHA-256、长度一致，已核对入口及辅助程序"
-            )
-            result.release = md.Release(
-                platform=platform,
-                harness="dsh",
-                app_from=old.app_from if old else md.application(),
-                app_until=old.app_until if old else "1.0.0",
-                data_format=1,
-                capability="dsh-acp-v1",
-                program=package,
-                adapter=None,
-            )
-            checkpoint("开始验证 dsh 运行时及模拟问答")
-            await asyncio.to_thread(execute, folder, result.release, result)
-            if result.state == "passed":
-                result.verified(platform, base)
-        return
-    google = (
-        await registry.google(client, platform)
-        if result.harness == "antigravity"
-        else None
-    )
-    versions = (
-        {"antigravity": google.version}
-        if google
-        else await registry.latest(client, result.harness)
-    )
-    result.versions = versions
-    checkpoint("已获取正式版信息")
-    old = current(base, platform, result.harness)
-    if google:
-        check(
-            ("antigravity", google.version) not in base.signed.denied(),
-            "audit: revoked version",
-        )
-        if old and google.version == old.program.version:
-            check(
-                google.key == old.program.key
-                and google.build == old.program.build
-                and google.size == old.program.size,
-                "audit: same version changed in place",
-            )
-    if not old and not google:
-        result.error = "没有本平台可验证的旧组合，需补充人工测试"
-        return
-    for key, pkg in old.components().items() if old else ():
-        check(
-            md.semver(versions[key]) >= md.semver(pkg.version),
-            "audit: upstream is older",
-        )
-        check(
-            (key, versions[key]) not in base.signed.denied(), "audit: revoked version"
-        )
-    if old and versions == {k: p.version for k, p in old.components().items()}:
-        result.state = "unchanged"
-        return
     if not run_tests:
         result.error = "仅检测，未执行程序"
         return
     with tempfile.TemporaryDirectory(prefix="curiotree-candidate-") as directory:
         folder = Path(directory).resolve()
-        if google:
-            package = await registry.tested_package(
-                client, folder, "antigravity", platform, google, result.warnings
-            )
-            new = md.Release(
-                platform=platform,
-                harness="antigravity",
-                app_from=old.app_from if old else md.application(),
-                app_until=old.app_until if old else "1.0.0",
-                program=package,
-                adapter=None,
-                data_format=1,
-                capability="antigravity-acp-v1",
-            )
-        else:
-            new = await registry.inspect(client, old, versions, folder, result.warnings)
+        new = await registry.candidate(
+            client, spec, platform, old, versions, package, folder, result.warnings
+        )
         result.release = new
         result.evidence["archives"] = (
             "官方摘要、长度、归档和程序入口已验证。只采用内容一致的镜像"
@@ -343,17 +285,19 @@ async def audit(
     expected: str | None = None,
     cache: Path | None = None,
     *,
-    antigravity=False,
-    dsh=False,
+    ids: tuple[str, ...] | None = None,
 ):
     check(
         cache is None or output.resolve() != cache.resolve(),
         "测试缓存和本次报告不能共用同一文件",
     )
-    base = baseline(antigravity, dsh)
+    ids = ids if ids is not None else targets.members(targets.SHARED)
+    catalog_id = targets.group(ids)
+    base = baseline(catalog_id)
     platform = md.system() if run_tests else expected or md.system()
     check(not expected or platform == expected, "运行器与声明平台不一致")
     report = Report(
+        commit=revision(),
         platform=platform,
         app=md.application(),
         baseline=md.digest(base.model_dump()),
@@ -367,10 +311,13 @@ async def audit(
         except (OSError, ValueError):
             pass
     async with httpx.AsyncClient(timeout=30) as client:
-        if (not antigravity and not dsh) or base.signed.format in (2, 3):
-            report.sources = await registry.sources(client, base, platform)
         report.save(output)
-        for h in ("dsh",) if dsh else ("antigravity",) if antigravity else HARNESSES:
+        if not targets.catalog(catalog_id).bootstrap:
+            try:
+                report.sources = await registry.sources(client, base, platform, ids)
+            except Exception as exc:  # noqa: BLE001 - keep discovering when probes fail
+                report.sources = {"probe": reason(exc)}
+        for h in ids:
             result = Result(harness=h)
             report.results.append(result)
 

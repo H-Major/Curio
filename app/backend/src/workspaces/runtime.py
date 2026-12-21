@@ -14,10 +14,10 @@ import owned_library
 from attachments import ToolEnv
 from commands import recover
 from db import finish_io, require
+from harness_plugins.registry import BUILTINS
 from maintenance import Backups
 from personal_credentials import ensure_fake
-from personal_credentials.models import HARNESSES
-from providers import FakeAgentProvider
+from providers import AgentProvider, FakeAgentProvider
 from reader_broker import ReaderBroker
 from scheduler import Scheduler
 
@@ -41,13 +41,13 @@ class Runtime:
         broker = ReaderBroker(
             handle.store, tools, timeout=cfg.reader_timeout, capacity=gateway.capacity
         )
-        adapters = [Provider(self, h, broker, tools) for h in HARNESSES]
-        primary = (
-            FakeAgentProvider(tools) if cfg.provider == "fake" else adapters.pop(0)
-        )
+        adapters: list[AgentProvider] = [
+            spec.make_adapter(self, broker, tools) for spec in BUILTINS.all()
+        ]
+        if cfg.provider == "fake":
+            adapters.insert(0, FakeAgentProvider(tools))
         self.jobs = Scheduler(
             handle.db,
-            primary,
             adapters=adapters,
             store=handle.store,
             broker=broker,

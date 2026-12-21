@@ -27,16 +27,20 @@ const settingsStore = useSettingsStore();
 const selected = computed(() =>
   settingsStore.harness(props.harnessId)?.models.find((m) => m.id === props.modelId),
 );
-const go = computed(() => selected.value?.source === 'go');
+const fields = computed(() => selected.value?.supported_usage_fields ??
+  settingsStore.harness(props.harnessId)?.supported_usage_fields);
+const reportsQuota = computed(() => fields.value?.five_hour || fields.value?.week || fields.value?.monthly);
 const pool = computed(() => {
-  if ((props.harnessId === 'opencode' && props.modelId) || (props.harnessId === 'antigravity' || props.harnessId === 'dsh')) {
+  if (settingsStore.accountCapabilities || selected.value?.pool_id ||
+      (props.modelId && selected.value?.connection_id)) {
     return usageStore.quotaFor(props.branchId ?? '', selected.value?.pool_id ?? props.harnessId + ':pending');
   }
   return props.branchId ? usageStore.quotaFor(props.branchId) : usageStore.quota;
 });
 const value = useQuotaValue(() => pool.value);
 watch(
-  () => props.mode === 'expanded' && (go.value || (props.harnessId === 'antigravity' || props.harnessId === 'dsh')) && props.branchId,
+  () => props.mode === 'expanded' && props.harnessId && reportsQuota.value &&
+    selected.value?.pool_id && props.branchId,
   (branchId) => {
     if (branchId) void usageStore.fetchBranchUsage(branchId);
   },
@@ -74,7 +78,8 @@ const metrics = computed<UsageMetric[]>(() => {
     pool.value.supported_usage_fields ??
     selected.value?.supported_usage_fields ??
     settingsStore.harness(props.harnessId)?.supported_usage_fields;
-  const includeMonth = props.harnessId === 'opencode' && fields?.monthly === true;
+  const includeMonth = fields?.monthly === true &&
+    (selected.value?.supported_usage_fields?.monthly ?? settingsStore.harness(props.harnessId)?.supported_usage_fields.monthly ?? false);
   if (includeMonth) {
     list.push({ key: 'monthly', label: '月剩余', percent: value('monthly') });
   }

@@ -1,8 +1,13 @@
-import type { ConnectionModel, PersonalConnection } from '@/types/api';
+import type { HarnessFeatures, ConnectionModel, PersonalConnection } from '@/types/api';
 
-export type Adapter = 'codex' | 'opencode' | 'antigravity' | 'dsh';
+// Generated from reviewed code. Never accept a login origin from the network.
+import forms from './harnessIndex.json';
+export type Adapter = keyof typeof forms;
 export function isAdapter(id: string): id is Adapter {
-  return ['codex', 'opencode', 'antigravity', 'dsh'].includes(id);
+  return Object.hasOwn(forms, id);
+}
+export function formFor(id: string) {
+  return isAdapter(id) ? forms[id] : ({ flow: 'generic', dualProgram: false } as const);
 }
 
 export type NewConnection =
@@ -17,17 +22,27 @@ export type NewConnection =
       key?: string;
     };
 
-const officialLogin: Record<Adapter, string> = {
-  codex: 'https://auth.openai.com/codex/device',
-  opencode: 'https://opencode.ai/authorize',
-  antigravity: 'https://accounts.google.com/o/oauth2/auth',
-  dsh: 'https://platform.deepseek.com/dsh/authorize',
-};
+export function supportsMethod(features: HarnessFeatures, kind: NewConnection['kind']) {
+  const m = features.methods;
+  switch (kind) {
+    case 'login':
+      return m.includes('login') || m.includes('console');
+    case 'gemini_key':
+      return m.includes('api_key');
+    case 'custom':
+      return features.custom_endpoint && m.includes(kind);
+    case 'provider':
+      return m.includes('provider_key');
+    default:
+      return m.includes(kind);
+  }
+}
 
-export function officialURL(harness: Adapter, raw: string | null): string | null {
+export function officialURL(harness: string, raw: string | null): string | null {
   if (!raw || raw.length > 8192 || !/^[!-~]+$/.test(raw) || /[#\\]/.test(raw)) return null;
-  const base = officialLogin[harness];
-  if (harness === 'codex') return raw === base ? raw : null;
+  if (!isAdapter(harness)) return null;
+  const base = forms[harness].login;
+  if (forms[harness].flow === 'device') return raw === base ? raw : null;
   if (raw !== base && !raw.startsWith(base + '?')) return null;
   const query = new URL(raw).searchParams;
   const keys = new Set<string>();
@@ -44,7 +59,7 @@ export function officialURL(harness: Adapter, raw: string | null): string | null
     keys.add(name);
   }
   if (
-    harness === 'antigravity' &&
+    forms[harness].flow === 'callback' &&
     (query.get('code_challenge_method') !== 'S256' ||
       !/^[a-zA-Z0-9_-]{43}$/.test(query.get('code_challenge') ?? '') ||
       !query.get('state') ||
@@ -54,10 +69,11 @@ export function officialURL(harness: Adapter, raw: string | null): string | null
   return raw;
 }
 
-export function matchesCallback(start: string | null, raw: string) {
+export function matchesCallback(id: string, start: string | null, raw: string) {
   if (
     !start ||
-    !officialURL('antigravity', start) ||
+    formFor(id).flow !== 'callback' ||
+    !officialURL(id, start) ||
     !raw.startsWith('https://antigravity.google/oauth-callback?') ||
     raw.length > 8192 ||
     !/^[!-~]+$/.test(raw) ||

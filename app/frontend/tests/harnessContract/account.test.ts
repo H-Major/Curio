@@ -1,0 +1,298 @@
+import { h } from 'vue';
+import { createPinia, getActivePinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { mockAccount, mockHarness, mockHarnessIds } from '@/api/mock/accountHarness';
+import { mockPage } from '@/api/mock/personal';
+import { setTransportForTest } from '@/api/transport';
+import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
+import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
+import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
+import { PersonalClient } from '@/api/personal';
+import Composer from '@/components/workspace/Composer.vue';
+import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
+import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
+import { choices } from '@/components/settings/connections/choices';
+import { useSettingsStore, useBranchStore, useTreeStore, useProjectStore } from '@/stores';
+import { useAuthStore } from '@/stores/auth';
+import { harnessLabel } from '@/lib/harnessLabel';
+import { clearToasts } from '@/lib/toast';
+
+let server: MockCurioServer;
+const fifth = 'test-extra';
+const ids = [...mockHarnessIds, fifth];
+function plugin(id: string) {
+  const h = mockHarness(id);
+  h.models = Array.from({ length: 10 }, (_, n) => ({
+    id: 'choice-' + n,
+    label: '同名模型',
+    connection_id: 'conn-' + n,
+    connection_label: '连接 ' + n,
+    available: true,
+    files: null,
+    supports_title: true,
+    supports_summary: true,
+    supports_effort: false,
+    efforts: [],
+  }));
+  return h;
+}
+async function setup(list: string[], last: string | null = null) {
+  const rows = list.map(plugin);
+  const api = mockAccount(rows);
+  api.settings.last_root_harness_id = last;
+  const patch = vi.spyOn(api, 'patchPersonalSettings');
+  Object.assign(server.api, api);
+  const settings = useSettingsStore();
+  await settings.init();
+  return { rows, api, settings, patch };
+}
+enableAutoUnmount(afterEach);
+beforeEach(() => {
+  localStorage.clear();
+  setActivePinia(createPinia());
+  const auth = useAuthStore();
+  auth.view = {
+    state: 'authenticated',
+    entry: 'local',
+    csrf_token: crypto.randomUUID(),
+    user_access_enabled: true,
+    user: { id: crypto.randomUUID(), role: 'user', email: 'user@example.invalid' },
+    permissions: ['workspace'],
+    session: {
+      id: crypto.randomUUID(),
+      remember: true,
+      access_expires_at: '',
+      idle_expires_at: '',
+      absolute_expires_at: '',
+      reauth_until: '',
+    },
+  };
+  auth.masked = false;
+  server = new MockCurioServer({ persist: false });
+  setTransportForTest(server);
+});
+afterEach(() => {
+  useProjectStore().dispose();
+  useSettingsStore().resetBackendCache();
+  server.clearAllTimers();
+  vi.restoreAllMocks();
+  clearToasts();
+  setTransportForTest(null);
+});
+
+describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
+  it('按声明装配统一设置页，普通用户无管理区，只有自定义服务读取批准端点', async () => {
+    const { rows } = await setup([id]);
+    const { features } = rows[0];
+    const { client } = useAuthStore();
+    const page = { ...mockPage(id, true), key_supported: true, login_supported: true };
+    const request = vi.fn();
+    vi.spyOn(client, 'connections').mockImplementation(
+      (name, features) => new PersonalClient(name, request, features),
+    );
+    vi.spyOn(client, 'personalPage').mockResolvedValue(page);
+    const endpoints = vi.spyOn(client, 'endpointChoices').mockResolvedValue({ items: [] });
+    const panel = mount(ReauthBoundary, {
+      global: { plugins: [getActivePinia()!] },
+      slots: { default: () => h(AccountHarnessPanel, { harnessId: id }) },
+    });
+    await flushPromises();
+    expect(panel.findAll('[data-section]').map((s) => s.attributes('data-section'))).toEqual(
+      features.group_by === 'provider'
+        ? ['connection', 'providers', 'models']
+        : ['connection', 'models'],
+    );
+    expect(panel.text()).toContain('添加连接');
+    expect(panel.text()).not.toMatch(/全局管理|全局启用|检测本机程序/);
+    expect(endpoints).toHaveBeenCalledTimes(features.custom_endpoint ? 1 : 0);
+    expect(request).not.toHaveBeenCalled();
+  });
+  it('独立注册，无默认时只预选工具，停用后不借用别的组合', async () => {
+    const { settings, rows } = await setup([id]);
+    expect(settings.activeHarnessId).toBe('');
+    expect(settings.capabilities).toBeNull();
+    expect(settings.newSessionHarnessId).toBe(id);
+    expect(settings.defaultsFor(id)).toEqual({ model: null, effort: null });
+    expect(settings.modelsFor('missing')).toEqual([]);
+    rows[0].display_name = '测试工具';
+    rows[0].personal_enabled = false;
+    await settings.refreshCapabilities();
+    expect(harnessLabel(id)).toBe('测试工具');
+    expect(settings.newSessionHarnessId).toBeNull();
+    expect(settings.modelsFor(id, 'summary')).toHaveLength(0);
+  });
+  it('勾选只影响问答与标题，数量 10 → 9 → 10，隐藏的摘要仍可选', async () => {
+    const { settings, rows, api } = await setup([id]);
+    const ref = { harness_id: id, model: 'choice-2', effort: null };
+    expect(settings.modelsFor(id)).toHaveLength(10);
+    await settings.savePreferences({ branch_summary: ref });
+    const menu = mount(ModelCatalog, {
+      props: {
+        harnessId: id,
+        models: settings.modelsFor(id, 'manage'),
+        reader: false,
+        busy: false,
+        paused: false,
+      },
+    });
+    expect(menu.text()).toContain('分支摘要');
+    await menu.findAll('input[type=checkbox]')[2].setValue(false);
+    await flushPromises();
+    expect(settings.modelsFor(id)).toHaveLength(9);
+    expect(settings.modelsFor(id, 'title')).toHaveLength(9);
+    expect(settings.modelsFor(id, 'summary')).toHaveLength(10);
+    expect(api.settings.branch_summary).toEqual(ref);
+    const summary = mount(BranchSummarySettings);
+    expect(summary.get('option[value=choice-2]').text()).not.toContain('隐藏');
+    rows[0].models.push({
+      ...rows[0].models[0],
+      id: 'choice-new',
+      supports_title: false,
+      supports_summary: false,
+    });
+    await settings.refreshCapabilities();
+    expect(settings.modelsFor(id, 'manage')).toHaveLength(11);
+    expect(settings.modelsFor(id)).toHaveLength(10);
+    expect(settings.modelsFor(id, 'title')).toHaveLength(9);
+    expect(settings.modelsFor(id, 'summary')).toHaveLength(10);
+    expect(settings.needsFirstUseConfirmation).toBe(true);
+    await settings.savePreferences({
+      harness_preferences: { [id]: { default: { model: 'choice-2', effort: null } } },
+    });
+    expect(settings.modelsFor(id)).toHaveLength(11);
+    await expect(
+      settings.savePreferences({ harness_preferences: { [id]: { hidden_models: ['choice-2'] } } }),
+    ).rejects.toMatchObject({ code: 'MODEL_VISIBILITY_CONFLICT' });
+    expect(settings.modelsFor(id)).toHaveLength(11);
+  });
+  it('个人首次确认只提交一次，不写默认，冲突重读且不自动覆盖', async () => {
+    const { settings, api, patch } = await setup([id]);
+    await settings.confirmChoice(id, 'choice-1', null);
+    await settings.confirmChoice(id, 'choice-2', null);
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch).toHaveBeenCalledWith(
+      { confirm_selection: { harness_id: id, model: 'choice-1', effort: null } },
+      1,
+    );
+    expect(settings.defaultsFor(id).model).toBeNull();
+    api.settings.settings_revision++;
+    api.settings.search_enabled = false;
+    await expect(settings.savePreferences({ response_verbosity: 'detailed' })).rejects.toThrow(
+      '重新保存',
+    );
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(settings.globalSettings.search_enabled).toBe(false);
+    expect(settings.globalSettings.response_verbosity).toBe('balanced');
+    expect(settings.accountSettings?.settings_revision).toBe(api.settings.settings_revision);
+  });
+  it('首次确认可调档提交 default，固定档仅接受 null，隐藏与离线均阻止新问题', async () => {
+    const { rows, settings, patch } = await setup([id]);
+    const choice = { harnessId: id, model: 'choice-1', effort: 'default' };
+    expect(() => settings.validateQuestionChoice(choice)).toThrow('确认');
+    rows[0].models[1].supports_effort = true;
+    rows[0].models[1].efforts = [{ value: 'default', label: '默认' }];
+    await settings.refreshCapabilities();
+    await settings.confirmChoice(id, choice.model, choice.effort);
+    expect(patch).toHaveBeenCalledWith(
+      { confirm_selection: { harness_id: id, model: choice.model, effort: 'default' } },
+      1,
+    );
+    expect(() => settings.validateQuestionChoice(choice)).not.toThrow();
+    expect(() => settings.validateQuestionChoice({ ...choice, model: 'choice-0' })).toThrow(
+      '不可用',
+    );
+    await settings.savePreferences({
+      harness_preferences: { [id]: { hidden_models: [choice.model] } },
+    });
+    expect(() => settings.validateQuestionChoice(choice)).toThrow('不可用');
+    rows[0].global_enabled = false;
+    await settings.refreshCapabilities();
+    expect(() =>
+      settings.validateQuestionChoice({ ...choice, model: 'choice-0', effort: null }),
+    ).toThrow('不可用');
+  });
+  it('只展示授权且声明的表单，未知动作不出现', () => {
+    const { features } = plugin(id);
+    const page = {
+      ...mockPage(id, true),
+      key_supported: true,
+      login_supported: true,
+      providers: { one: '供应商' },
+    };
+    expect(choices(id, page, undefined, features)).not.toHaveLength(0);
+    expect(choices(id, page, undefined, { ...features, methods: ['unknown'] })).toEqual([]);
+    expect(
+      choices(id, { ...page, key_supported: false, login_supported: false }, undefined, features),
+    ).toEqual([]);
+  });
+});
+
+it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新建或上传', async () => {
+  const { settings, rows } = await setup(ids);
+  expect(settings.newSessionHarnessId).toBeNull();
+  const open = vi.spyOn(useBranchStore(), 'beginSession');
+  const reserve = vi.spyOn(server.api, 'reserveDraftUpload');
+  const view = mount(Composer, {
+    attachTo: document.body,
+    props: { branchId: '', homeProjectId: 'home' },
+  });
+  expect(view.get('[data-testid=composer-harness]').text()).toBe('请选择工具');
+  await view.get('textarea').setValue('未发出的问题');
+  await view.get('[data-testid=composer-send-button]').trigger('click');
+  await flushPromises();
+  expect(view.get('[data-testid=harness-picker-trigger]').attributes('aria-expanded')).toBe('true');
+  await view.get('[data-testid=composer-attach-button]').trigger('click');
+  expect(view.get('textarea').element.value).toBe('未发出的问题');
+  expect(open).not.toHaveBeenCalled();
+  expect(reserve).not.toHaveBeenCalled();
+  rows.reverse();
+  await settings.refreshCapabilities();
+  expect(settings.newSessionHarnessId).toBeNull();
+  expect(settings.configuredHarnessIds).toEqual([...ids].reverse());
+  rows.length = 0;
+  await settings.refreshCapabilities();
+  expect(view.text()).toContain('还没有可用的工具');
+});
+it('HP-05 上次工具已被移除时保留旧 ID，唯一可用项不会覆盖它', async () => {
+  const { settings } = await setup([fifth], 'gone');
+  expect(settings.newSessionHarnessId).toBe('gone');
+  const view = mount(Composer, { props: { branchId: '', homeProjectId: 'home' } });
+  expect(view.text()).toContain('gone 暂不可用');
+  expect(view.text()).toContain('改选工具');
+});
+it('HP-05 待选根明确提交 null，复用不覆盖选择或稿件', async () => {
+  await setup(ids);
+  const tree = useTreeStore();
+  await tree.fetchTrees();
+  const pid = useProjectStore().currentId;
+  const first = await tree.openSession(pid, null);
+  expect(first.root_branch.harness_id).toBeNull();
+  const branch = useBranchStore();
+  await branch.loadBranch(first.root_branch.id);
+  expect(branch.combo(first.root_branch.id).model).toBeNull();
+  const second = await tree.openSession(pid, ids[0]);
+  expect(second.reused).toBe(true);
+  expect(second.root_branch.id).toBe(first.root_branch.id);
+  expect(second.root_branch.harness_id).toBeNull();
+});
+
+it('HP-02 并发修改展示范围后核对再保存，其他设备隐藏的模型仍然隐藏', async () => {
+  const { settings, api, patch } = await setup([fifth]);
+  api.settings.settings_revision++;
+  api.settings.harness_preferences[fifth].hidden_models = ['choice-0'];
+  await expect(
+    settings.savePreferences({ harness_preferences: { [fifth]: { hidden_models: ['choice-1'] } } }),
+  ).rejects.toThrow('重新保存');
+  expect(settings.preferenceConflict).toBeDefined();
+  const review = mount(PreferenceConflict, { attachTo: document.body });
+  await flushPromises();
+  expect(document.body.textContent).toContain('隐藏 test-extra · 连接 1 · 同名模型');
+  expect(patch).toHaveBeenCalledTimes(1);
+  await settings.retryPreferences();
+  expect(patch).toHaveBeenCalledTimes(2);
+  expect(api.settings.harness_preferences[fifth].hidden_models).toEqual(['choice-0', 'choice-1']);
+  expect(settings.preferenceConflict).toBeUndefined();
+  review.unmount();
+});

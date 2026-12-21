@@ -112,8 +112,8 @@ async def test_queue_upload_backpressure_cancel_and_disable_together(
         with monkeypatch.context() as patch, ExitStack() as cleanup:
             # Even a failed assertion must release providers before app shutdown.
             cleanup.callback(hold.set)
-            patch.setattr(jobs.provider, "generate", block(a.id))
-            patch.setattr(b.jobs.provider, "generate", block(b.id))
+            patch.setattr(jobs.providers["fake"], "generate", block(a.id))
+            patch.setattr(b.jobs.providers["fake"], "generate", block(b.id))
             async with saturated_uploads(a) as uploads, socket(a) as slow:
                 slow.blocked.clear()
                 slow.pause.clear()

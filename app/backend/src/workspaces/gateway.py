@@ -16,6 +16,7 @@ from db import (
     Fault,
     access_check,
     current_principal,
+    harness_v2,
     remote_request,
     require,
     resource_check,
@@ -119,7 +120,7 @@ class Transfer:
         params = HTTPConnection(scope).query_params
         allowed = _QUERY.get(self.template, set()) if method == "GET" else set()
         if method == "DELETE" and self.template in {
-            f"/connection/{h}/login" for h in ("opencode", "antigravity", "dsh")
+            f"/connection/{h}/login" for h in HARNESSES
         }:
             allowed = {"login_id"}
         require(
@@ -152,6 +153,7 @@ class Transfer:
             else:
                 await send(message)
 
+        contract = harness_v2.set(bool(scope.get("curio.v2")))
         actor = current_principal.set(self.who)
         access = access_check.set(validate)
         resource = resource_check.set(guard)
@@ -190,6 +192,7 @@ class Transfer:
             resource_check.reset(resource)
             access_check.reset(access)
             current_principal.reset(actor)
+            harness_v2.reset(contract)
 
 
 class Gateway:

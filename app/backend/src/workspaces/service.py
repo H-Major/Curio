@@ -9,11 +9,12 @@ from pathlib import Path
 
 import owned_library
 from db import Fault, require, uid
+from harness_plugins.registry import BUILTINS
 from identity.common import audit
 from identity.core import Identity
 
 from . import paths
-from .provision import SOURCE, Install
+from .provision import REPORT, SOURCE, Install, checked_json
 from .registry import Registry, recover_registered
 
 
@@ -26,7 +27,7 @@ def retire_files(root: Path, owner: str):
     existing = live if os.path.lexists(live) else retired
     paths.directory(existing)
     paths.check_tree(existing)
-    owned_library.verify_owner(existing / SOURCE, owner)
+    owned_library.verify_owner(existing / SOURCE, owner, allow_legacy=True)
     if existing == live:
         live.rename(retired)
         paths.sync(live.parent)
@@ -123,8 +124,22 @@ class Workspaces:
             await asyncio.to_thread(install.publish, reference)
             await self._advance(row, "installed")
         elif stage == "installed":
-            await asyncio.to_thread(install.finish, reference)
+            home = await asyncio.to_thread(install.finish, reference)
+            report = await asyncio.to_thread(checked_json, home / REPORT, reference)
+            needs_upgrade = report["database"][
+                "schema_version"
+            ] == owned_library.PREVIOUS or any(
+                f"connections/{h}/connections.json" not in report["installed"]
+                for h in BUILTINS.ids
+            )
+            if needs_upgrade:
+                # Keep an old in-flight installation inaccessible until its
+                # immutable installation receipt has been consumed and upgraded.
+                self.registry.blocked.add(owner)
             await self._advance(row, "ready")
+            if needs_upgrade:
+                await recover_registered(self.auth, owner)
+                self.registry.blocked.discard(owner)
         else:
             raise Fault("WORKSPACE_UNAVAILABLE", 503)
 

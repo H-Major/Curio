@@ -146,7 +146,7 @@ def enroll(app, client, code, password):
 def compare_legacy(home, baseline):
     data = json.loads((home / REPORT).read_bytes())
     assert data["database"]["source_version"] == "0012"
-    assert data["database"]["schema_version"] == "0013"
+    assert data["database"]["schema_version"] == "0014"
     assert data["backups"]["count"] == 12
     assert data["attachments"] == {"count": 1, "missing": [legacy_id("missing")]}
     assert (

@@ -7,11 +7,12 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from contracts import Contract
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions.models import Action, History, Snapshot, Source
 from sandbox import models as security
 
-HARNESSES: tuple[md.Harness, ...] = ("codex", "opencode", "antigravity", "dsh")
+HARNESSES = BUILTINS.ids
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +71,18 @@ class HostState(Contract):
     runtime_available: bool | None
 
 
+class ComponentState(Contract):
+    id: str
+    label: str
+    source: Literal["host", "managed", "missing"]
+    version: str | None
+
+
 class Versions(Snapshot):
+    components: list[ComponentState]
+    install_reason: (
+        Literal["no_approved_package", "runtime_required", "busy", "unavailable"] | None
+    )
     install: Action | None
     uninstall: Action | None
     busy: bool

@@ -9,7 +9,8 @@ import contracts as c
 import lifecycle
 import records
 from commands import defaults
-from db import now, require, uid
+from db import harness_v2, now, require, uid
+from harness_plugins.compat import legacy_id
 from maintenance import preferences
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -218,8 +219,9 @@ def project_title(d, pid, title):
 
 def create_tree(d, jobs, body):
     h = body.get("harness_id")
-    if h is None:
-        h = jobs.provider.harness_id
+    modern = harness_v2.get()
+    if h is None and not modern:
+        h = legacy_id(jobs) if d.owner_id else jobs.provider.harness_id
         if d.owner_id is None and not body.get("reuse_blank"):
             # Pre-account catalogs used Codex by default in mixed installations.
             h = (
@@ -240,16 +242,52 @@ def create_tree(d, jobs, body):
             body["title"],
         )
         if existing:
+            if not modern:
+                require(
+                    d.value(
+                        "select harness_id from branches where tree_id=? and parent_id is null",
+                        existing,
+                    ),
+                    "CLIENT_REFRESH_REQUIRED",
+                )
             return existing
+        if modern:
+            prefs = preferences(d)
+            if h is None:
+                return records.create(d, pid, body["title"], None)
+            require(
+                h in jobs.providers or h == prefs["last_root_harness_id"],
+                "HARNESS_UNAVAILABLE",
+                422,
+            )
+            combo = (
+                defaults(jobs.providers[h], prefs)
+                if h in jobs.providers
+                else (None, None)
+            )
+            return records.create(d, pid, body["title"], h, *combo)
         # Only an inert branch is created here. No probe, provider session or
         # grant. Admission still calls jobs.resolve before the first question.
         require(h in jobs.providers, "HARNESS_UNAVAILABLE", 422)
-        combo = defaults(jobs.providers[h], preferences(d), jobs.provider)
+        combo = defaults(
+            jobs.providers[h], preferences(d), None if d.owner_id else jobs.provider
+        )
         return records.create(d, pid, body["title"], h, *combo)
+    require(h, "HARNESS_REQUIRED", 422)
     target = jobs.resolve(h)
-    prefs = preferences(d, {"last_root_harness_id": h})
-    combo = defaults(target, prefs, jobs.provider)
-    if h in ("opencode", "antigravity", "dsh"):
+    prefs = preferences(d, None if modern else {"last_root_harness_id": h})
+    combo = defaults(target, prefs, None if d.owner_id else jobs.provider)
+    if d.owner_id:
+        require(
+            target.caps["connection_status"] == "connected"
+            and target.caps["auth_status"] == "authenticated",
+            "HARNESS_UNAVAILABLE",
+            422,
+        )
+        if combo[0]:
+            jobs.check_visible(target, prefs, combo[0])
+            target.validate(*combo)
+    elif h in ("opencode", "antigravity", "dsh"):
         jobs.check_visible(target, prefs, combo[0])
         target.validate(*combo)
     else:
@@ -278,6 +316,7 @@ def response(d, jobs, kind, target, oid, replayed):
     return dict(
         **records.snapshot(d),
         replayed=replayed,
+        reused=replayed and kind == "create_tree",
         target_id=target,
         project=p,
         tree=t,
@@ -300,6 +339,13 @@ def execute(
         elif kind == "move_tree":
             for key_name in ("source_project_id", "target_project_id"):
                 d.one("select id from projects where id=?", payload[key_name])
+    if kind == "create_tree" and harness_v2.get():
+        require(
+            body is not None and "harness_id" in body.model_fields_set,
+            "VALIDATION_ERROR",
+            422,
+        )
+        payload["contract_version"] = 2
     if kind == "create_tree" and not payload["reuse_blank"]:
         del payload["reuse_blank"]  # Preserve pre-0009 idempotency digests.
     digest = lifecycle.digest(
@@ -356,6 +402,8 @@ def execute(
         case _:
             raise ValueError(kind)
     result = response(d, jobs, kind, target, oid, False)
+    if kind == "create_tree":
+        result["reused"] = result["catalog_revision"] == snap["catalog_revision"]
     d.insert(
         "catalog_commands",
         key=key,

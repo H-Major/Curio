@@ -19,6 +19,7 @@ from harness_versions import metadata as md
 from harness_versions.models import Installation
 from opencode import installer
 
+from . import targets
 from .reports import PLATFORMS, check, reason
 
 NPM = "https://registry.npmjs.org/"
@@ -173,7 +174,10 @@ def inspect_dsh(path: Path, folder: Path, item: files.Artifact):
 
         def digest(member):
             with z.open(prefix + member) as stream:
-                return hashlib.file_digest(stream, "sha256").hexdigest()
+                checksum = hashlib.sha256()
+                while block := stream.read(1024**2):
+                    checksum.update(block)
+                return checksum.hexdigest()
 
         helpers = {
             f.filename.removeprefix(prefix): digest(f.filename.removeprefix(prefix))
@@ -189,13 +193,14 @@ def inspect_dsh(path: Path, folder: Path, item: files.Artifact):
         staging.unpack(
             stream,
             folder / (package.key + ".files"),
-            files.Artifact("dsh", package, item.platform),
+            files.Artifact(item.target, package, item.platform),
         )
     return package
 
 
 async def latest(client: httpx.AsyncClient, harness: md.Harness):
-    if harness == "codex":
+    spec = targets.BUILTINS.require(harness)
+    if spec.release.profile == "npm_pair":
         cli, adapter = await asyncio.gather(
             *(
                 metadata(client, NPM + package + "/latest")
@@ -206,10 +211,13 @@ async def latest(client: httpx.AsyncClient, harness: md.Harness):
             "cli": VERIFY_VERSION.validate_python(cli["version"]),
             "adapter": VERIFY_VERSION.validate_python(adapter["version"]),
         }
+    check(spec.release.profile == "github_cli", "audit: unsupported release profile")
     data = await metadata(client, GH + "latest")
     check(not data["prerelease"] and not data["draft"], "audit: unstable release")
     return {
-        "opencode": VERIFY_VERSION.validate_python(data["tag_name"].removeprefix("v"))
+        spec.program.entry: VERIFY_VERSION.validate_python(
+            data["tag_name"].removeprefix("v")
+        )
     }
 
 
@@ -278,14 +286,23 @@ async def github(client: httpx.AsyncClient, platform: str, version: str):
     )
 
 
-async def sources(client: httpx.AsyncClient, base: md.Envelope, platform: str):
+async def sources(
+    client: httpx.AsyncClient, base: md.Envelope, platform: str, ids=None
+):
     items = {}
     for release in base.signed.releases:
-        if release.platform != platform:
+        if release.platform != platform or (
+            ids is not None and release.harness not in ids
+        ):
             continue
         pairs = list(release.components().items())
         if release.alternate:
-            pairs.append(("opencode", release.alternate))
+            pairs.append(
+                (
+                    targets.BUILTINS.require(release.harness).program.entry,
+                    release.alternate,
+                )
+            )
         for key, p in pairs:
             item = files.Artifact(key, p, platform)
             for route in ("official", "domestic") if p.mirror else ("official",):
@@ -385,9 +402,9 @@ async def retrieve_previous(client, folder: Path, old: md.Release, warnings: lis
 
 def extract(path: Path, folder: Path, item: files.Artifact):
     with path.open("rb") as stream:
-        if item.target == "antigravity":
+        if item.package.origin == "google":
             staging.extract_google(stream, folder, item)
-        elif item.target == "opencode":
+        elif item.target not in {"cli", "adapter"}:
             installer.extract(stream, folder, item)
         else:
             artifacts.extract(stream, folder)
@@ -419,28 +436,47 @@ async def tested_package(
 
 async def inspect(
     client: httpx.AsyncClient,
-    old: md.Release,
+    old: md.Release | None,
     versions,
     folder: Path,
     warnings: list[str],
+    *,
+    spec=None,
 ):
-    platform = old.platform
+    platform = old.platform if old else md.system()
 
     async def inspect_npm(key: md.Component):
         package = await npm(client, key, platform, versions[key])
         return await tested_package(client, folder, key, platform, package, warnings)
 
-    info = old.model_dump()
-    if old.harness == "codex":
+    if old:
+        spec = targets.BUILTINS.require(old.harness)
+        info = old.model_dump()
+    else:
+        assert spec is not None
+        info = {
+            "harness": spec.id,
+            "platform": platform,
+            "app_from": md.application(),
+            "app_until": "1.0.0",
+            "data_format": 1,
+            "adapter": None,
+            "capability": "codex-acp-v1"
+            if spec.program.paired
+            else "opencode-tools-v1",
+        }
+    if spec.release.profile == "npm_pair":
         info["program"] = await inspect_npm("cli")
         info["adapter"] = await inspect_npm("adapter")
     else:
-        asset = await github(client, platform, versions["opencode"])
+        check(spec.release.profile == "github_cli", "audit: expected GitHub profile")
+        component = spec.program.entry
+        asset = await github(client, platform, versions[component])
         github_package = await tested_package(
-            client, folder, "opencode", platform, asset, warnings
+            client, folder, component, platform, asset, warnings
         )
         try:
-            primary = await inspect_npm("opencode")
+            primary = await inspect_npm(component)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code != 404:
                 raise
@@ -459,7 +495,12 @@ async def confirm(releases: list[md.Release]):
             for release in releases:
                 pairs = list(release.components().items())
                 if release.alternate:
-                    pairs.append(("opencode", release.alternate))
+                    pairs.append(
+                        (
+                            targets.BUILTINS.require(release.harness).program.entry,
+                            release.alternate,
+                        )
+                    )
                 for key, package in pairs:
                     item = files.Artifact(key, package, release.platform)
                     actual = await (
@@ -489,3 +530,49 @@ async def confirm(releases: list[md.Release]):
                     await retrieve(client, root, item)
                     if package.mirror:
                         await retrieve(client, root, item, mirror=True)
+
+
+def supports(spec, platform):
+    return spec.release.profile != "wheel" or platform in md.WHEEL_TAGS
+
+
+async def discover(client, spec, platform):
+    """The package sources are trusted code. No upstream URLs become commands."""
+    match spec.release.profile:
+        case "google_cli":
+            package = await google(client, platform)
+        case "wheel":
+            package = await dsh_package(client, platform)
+        case "npm_pair" | "github_cli":
+            return await latest(client, spec.id), None
+        case _:
+            raise ValueError("audit: unknown release profile")
+    return {spec.program.entry: package.version}, package
+
+
+async def candidate(client, spec, platform, old, versions, package, folder, warnings):
+    """Construct a release using a source's fixed verification and extraction rules."""
+    if not package:
+        return await inspect(client, old, versions, folder, warnings, spec=spec)
+    if spec.release.profile == "wheel":
+        item = files.Artifact(spec.program.entry, package, platform)
+        path = await retrieve(client, folder, item)
+        await retrieve(client, folder, item, mirror=True)
+        package = await asyncio.to_thread(inspect_dsh, path, folder, item)
+        capability = "dsh-acp-v1"
+    else:
+        check(spec.release.profile == "google_cli", "audit: unexpected release profile")
+        package = await tested_package(
+            client, folder, spec.program.entry, platform, package, warnings
+        )
+        capability = "antigravity-acp-v1"
+    return md.Release(
+        platform=platform,
+        harness=spec.id,
+        app_from=old.app_from if old else md.application(),
+        app_until=old.app_until if old else "1.0.0",
+        program=package,
+        adapter=None,
+        data_format=1,
+        capability=capability,
+    )

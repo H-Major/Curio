@@ -4,6 +4,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
+import { mockHarness } from '@/api/mock/accountHarness';
 import { MockIdentityServer } from '@/api/mock/identity';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
@@ -274,8 +275,10 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   expect(dialog().text()).toContain('同时关闭公网访问');
   await confirm('删除域名');
   expect((await admin.admin.network()).public_access_enabled).toBe(false);
+  useSettingsStore().accountCapabilities = { harnesses: [mockHarness('opencode')] };
   await click('安全');
   await vi.waitFor(() => expect(page().find('#endpoint-url').exists()).toBe(true));
+  await page().get('[aria-label="端点所属 Harness"]').setValue('opencode');
   await submitEndpoint('https://api.example.invalid/?secret=test');
   expect(page().text()).toContain('查询参数');
   await submitEndpoint('https://api.example.invalid/v1');

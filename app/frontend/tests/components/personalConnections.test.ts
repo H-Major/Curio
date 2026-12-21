@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
 import type { Adapter } from '@/lib/personal';
-import type { AccountHarness, ModelCapability } from '@/types/api';
+import type { ModelCapability } from '@/types/api';
+import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { useUsageStore } from '@/stores/usage';
@@ -20,7 +21,8 @@ const dialog = () => body().get('[role="dialog"]');
 const click = async (label: string, root = panel()) => {
   const el = root.findAll('button').find((b) => b.text() === label);
   expect(el, label).toBeDefined();
-  await el!.trigger('click');
+  await vi.waitFor(() => expect(el!.element.disabled).toBe(false));
+  el!.element.click();
   await flushPromises();
 };
 const submit = async () => {
@@ -90,7 +92,9 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
   const page = await auth.client.personalPage(harnessId);
   if (!page.enabled) await auth.client.setPersonalEnabled(harnessId, page.revision, true);
   const settings = useSettingsStore();
-  const info: AccountHarness = {
+  const fixture = mockHarness(harnessId);
+  const info = {
+    ...fixture,
     harness_id: harnessId,
     global_enabled: true,
     personal_enabled: true,
@@ -98,9 +102,9 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
     reason: 'LOGIN_REQUIRED',
     files: null,
     models: [],
-    connection_status: 'disconnected',
+    connection_status: 'disconnected' as const,
     connection_message: null,
-    auth_status: 'unauthenticated',
+    auth_status: 'unauthenticated' as const,
     auth_account: null,
     default_model: null,
     default_effort: null,
@@ -110,11 +114,12 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
   function setCaps(models: ModelCapability[] = [], global = true) {
     const caps = {
       ...info,
-      models: models.map((m) => ({ ...m, files: m.files ?? null })),
+      models: models.map((m) => ({ ...m, supports_title: true, supports_summary: true, files: m.files ?? null })),
       global_enabled: global,
       available: global && models.length > 0,
     };
-    settings.accountCapabilities = { ...caps, harnesses: [caps] };
+    settings.accountCapabilities = { harnesses: [caps] };
+    settings.accountSettings ??= {...mockAccount([caps]).settings, first_use_confirmed: true};
     settings.capabilities = { ...info, files: undefined, models };
   }
   setCaps();
@@ -436,7 +441,7 @@ it.each(['local', 'public'] as const)(
     await click('检查个人连接');
     expect(writes()).toHaveLength(0);
     await confirm('检查个人连接');
-    expect(writes().map(([path]) => path)).toEqual(['/api/v1/connection/check']);
+    expect(writes().map(([path]) => path)).toEqual(['/api/v1/connection/codex/check']);
   },
 );
 
@@ -596,13 +601,13 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
   expect(read).toHaveBeenCalledTimes(2);
   expect(panel().text()).toContain('本人跨设备使用');
   const patch = vi
-    .spyOn(settings, 'patchGlobalSettings')
-    .mockResolvedValue(settings.globalSettings);
+    .spyOn(settings, 'savePreferences')
+    .mockResolvedValue();
   await click('设为默认');
   await panel().get('[aria-label="默认思考强度"]').setValue('high');
   await click('确认默认组合');
   expect(patch).toHaveBeenCalledWith({
-    harness_preferences: { dsh: { model: 'opaque', effort: 'high', hidden_models: [] } },
+    harness_preferences: { dsh: { default: { model: 'opaque', effort: 'high' } } },
   });
   await click('验证模型');
   expect(panel().text()).toContain('可能消耗额度或产生费用');

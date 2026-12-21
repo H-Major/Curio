@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import SecretStr
 
 from db import Fault, require
+from harness_plugins.registry import BUILTINS
 from opencode.models import PROVIDERS, SAFE_ID
 from personal_credentials import Model, Profile
 from personal_credentials.safe import encode
@@ -20,6 +21,11 @@ def valid(ok):
 
 
 def endpoint(auth, harness, identifier):
+    require(
+        harness in BUILTINS.matching(lambda s: s.features.custom_endpoint),
+        "NOT_FOUND",
+        404,
+    )
     row = auth.db.execute(
         """SELECT base_url,revision FROM allowed_endpoints
         WHERE endpoint_id=? AND harness_id=? AND enabled=1""",
@@ -44,10 +50,11 @@ def require_key(key: SecretStr | None):
 
 
 def connect(auth, h, body):
+    spec = BUILTINS.require(h)
     value = require_key(body.key)
     purpose = "api_key" if value else "anonymous"
     if isinstance(body, dto.OpenCode):
-        provider = "opencode"
+        provider = spec.login_provider
         extra = {}
         if body.kind == "custom":
             valid(
@@ -60,7 +67,7 @@ def connect(auth, h, body):
                 raise Fault("VALIDATION_ERROR", 422)
             address, _ = endpoint(auth, h, body.endpoint_id)
             provider = "ct-custom"
-            label = "OpenCode"
+            label = spec.display_name
             extra = {
                 "base_url": address,
                 "protocol": "openai_chat",
@@ -75,7 +82,7 @@ def connect(auth, h, body):
                 label = PROVIDERS[provider]
             else:
                 valid(not body.provider and (body.kind == "free") == (value is None))
-                label = "OpenCode Free" if not value else "OpenCode Console"
+                label = spec.display_name + (" Free" if not value else " Console")
         profile = Profile(
             alias=body.alias or label,
             kind=body.kind,
@@ -85,23 +92,18 @@ def connect(auth, h, body):
         )
         secret = {"type": "api", "key": value} if value else None
     elif isinstance(body, dto.OfficialKey):
-        if h == "codex":
-            valid(value and re.fullmatch(r"[!-~]{1,8192}", value))
-            profile = Profile(
-                alias=body.alias, kind="codex", provider="openai", purpose="api_key"
-            )
-            secret = {"OPENAI_API_KEY": value}
-        else:
-            valid(h == "antigravity" and value and re.fullmatch(r"[!-~]{1,512}", value))
-            profile = Profile(
-                alias=body.alias,
-                kind="gemini_key",
-                provider="google",
-                purpose="api_key",
-            )
-            secret = value
+        key = spec.key_profile
+        if not key or not value or spec.routes not in {"device", "key"}:
+            raise Fault("VALIDATION_ERROR", 422)
+        limit = 8192 if spec.routes == "device" else 512
+        valid(len(value) <= limit and re.fullmatch(r"[!-~]+", value))
+        profile = Profile(
+            alias=body.alias, kind=key.kind, provider=key.provider, purpose="api_key"
+        )
+        secret = key.encode(value)
     else:
         valid(isinstance(body, dto.Dsh))
+        secret = value
         if body.kind == "custom":
             valid(body.endpoint_id and body.protocol)
             address, _ = endpoint(auth, h, body.endpoint_id)
@@ -119,13 +121,16 @@ def connect(auth, h, body):
             valid(
                 value and not body.endpoint_id and not body.models and not body.protocol
             )
+            key = spec.key_profile
+            if not key or not value:
+                raise Fault("VALIDATION_ERROR", 422)
             profile = Profile(
                 alias=body.alias,
-                kind="api_key",
-                provider="deepseek-official",
+                kind=key.kind,
+                provider=key.provider,
                 purpose="api_key",
             )
-        secret = value
+            secret = key.encode(value)
     if value:
         needle = encode(value)
         valid(
@@ -136,14 +141,13 @@ def connect(auth, h, body):
 
 
 def login_profile(h, body):
-    if h == "codex":
-        return Profile(alias="Codex", kind="codex", provider="openai", purpose="oauth")
-    kind, provider = {
-        "antigravity": ("google", "google"),
-        "dsh": ("account", "deepseek-account"),
-        "opencode": ("console", "opencode"),
-    }[h]
-    return Profile(alias=body.alias, kind=kind, provider=provider, purpose="oauth")
+    spec = BUILTINS.require(h)
+    alias = spec.display_name if spec.routes == "device" else body.alias
+    if spec.routes == "provider" and "alias" not in body.model_fields_set:
+        alias = spec.display_name + " Console"
+    return Profile(
+        alias=alias, kind=spec.login_kind, provider=spec.login_provider, purpose="oauth"
+    )
 
 
 def custom_name(model: Model):
@@ -182,10 +186,10 @@ def restore_custom(profile: Profile, old) -> Profile:
 
 
 def check_duplicate(manifest, profile, replacing):
-    if manifest.harness_id == "codex":
+    if BUILTINS.require(manifest.harness_id).features.connections == "single":
         require(replacing or not manifest.connections, "REVISION_CONFLICT")
         return
-    if manifest.harness_id != "opencode":
+    if BUILTINS.require(manifest.harness_id).routes != "provider":
         return
     for item in manifest.connections:
         if item.connection_id == replacing:
@@ -197,12 +201,7 @@ def check_duplicate(manifest, profile, replacing):
         )
 
 
-URLS = {
-    "codex": ("auth.openai.com", "/codex/device"),
-    "opencode": ("opencode.ai", "/authorize"),
-    "antigravity": ("accounts.google.com", "/o/oauth2/auth"),
-    "dsh": ("platform.deepseek.com", "/dsh/authorize"),
-}
+URLS = {spec.id: (spec.login_host, spec.login_path) for spec in BUILTINS.all()}
 
 
 def validate_link(h, url, device_code):
@@ -241,21 +240,20 @@ def validate_link(h, url, device_code):
         "LOGIN_REQUIRED",
         503,
     )
-    if h == "codex":
+    if BUILTINS.require(h).routes == "device":
         require(not link.query and device_code, "LOGIN_REQUIRED", 503)
-    if h == "antigravity":
+    if BUILTINS.require(h).routes == "key":
         require(
             query.get("code_challenge_method") == ["S256"]
             and re.fullmatch(r"[A-Za-z0-9_-]{43}", query.get("code_challenge", [""])[0])
             and query.get("state", [""])[0]
-            and query.get("redirect_uri")
-            == ["https://antigravity.google/oauth-callback"],
+            and query.get("redirect_uri") == [BUILTINS.require(h).login_redirect],
             "LOGIN_REQUIRED",
             503,
         )
     if device_code is not None:
         require(
-            h in ("codex", "opencode")
+            BUILTINS.require(h).routes in ("device", "provider")
             and re.fullmatch(r"[A-Za-z0-9-]{4,32}", device_code),
             "LOGIN_REQUIRED",
             503,

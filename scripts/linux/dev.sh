@@ -8,6 +8,6 @@ case " $* " in
 esac
 export PATH="$tools/uv:$tools/node/bin:$tools/pnpm/node_modules/.bin:$PATH:$tools/nss"
 export UV_PROJECT_ENVIRONMENT="$root/app/backend/.venv"
-export CURIOTREE_PROVIDER="${CURIOTREE_PROVIDER:-codex}"
+export CURIOTREE_PROVIDER="${CURIOTREE_PROVIDER:-registered}"
 cd -- "$root/app/backend"
 exec uv run --frozen python src/main.py --build "$@"

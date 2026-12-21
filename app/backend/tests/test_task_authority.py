@@ -43,7 +43,7 @@ class Actor:
         self.db = handle.db
         self.jobs = handle.app.state.jobs
         self.authority = self.jobs.authority
-        self.provider = self.jobs.provider
+        self.provider = self.jobs.providers["fake"]
         self.provider.delay = 0.005
         self.events = []
         deliver = self.jobs.deliver
@@ -312,7 +312,7 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
         assert row["status"] == "cancelled" and row["partial_text"] == "saved"
         assert not row["answer_version_id"]
         assert (await user.row(second))["status"] == "cancelled"
-        assert not user.jobs.sessions.live and not user.provider.sessions
+        assert not user.jobs.pools["fake"].live and not user.provider.sessions
         user.jobs.delta(live, "late")
         assert len(user.events) == count
         assert not user.provider.calls
@@ -633,7 +633,7 @@ async def test_late_quota_callback_cannot_repopulate_usage(pair, monkeypatch):
     first = await user.ask()
     await until(entered.is_set)
     ticket = user.jobs.tickets[first["run_id"]]
-    old = user.jobs.sessions.quota.copy()
+    old = user.jobs.pools["fake"].quota.copy()
     await admin.client.gate(False)
     release.set()
     await user.authority.drain()
@@ -644,7 +644,7 @@ async def test_late_quota_callback_cannot_repopulate_usage(pair, monkeypatch):
         user.provider.on_quota("fake", 95, 99)
     finally:
         current_ticket.reset(ctx)
-    assert user.jobs.sessions.quota == old
+    assert user.jobs.pools["fake"].quota == old
 
 
 async def test_budget_tracks_utf8_peak_until_failure_without_publishing_excess(

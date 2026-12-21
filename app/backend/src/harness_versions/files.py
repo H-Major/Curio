@@ -11,6 +11,7 @@ from codex_programs.paths import local_path
 from db import Fault, require
 from private_files import is_link
 
+from . import layout
 from .metadata import Component, Package
 
 
@@ -50,11 +51,12 @@ class Artifact:
 
     def url(self, source: str):
         version = self.package.version
-        if self.target == "dsh" or self.package.origin == "pypi":
+        profile = layout.profile(self.target)
+        if profile == "wheel" or self.package.origin == "pypi":
             wheel = self.package.wheel
             if (
                 not wheel
-                or self.target != "dsh"
+                or profile != "wheel"
                 or (source != "official" and not self.package.mirror)
             ):
                 raise Fault("INSTALL_INTEGRITY", 503)
@@ -64,9 +66,9 @@ class Artifact:
                 else "https://mirrors.aliyun.com/pypi"
             )
             return f"{root}/packages/{wheel.location}/{wheel.filename}"
-        if self.package.origin == "google" or self.target == "antigravity":
+        if self.package.origin == "google" or profile == "google_cli":
             require(
-                self.target == "antigravity"
+                profile == "google_cli"
                 and source == "official"
                 and self.package.origin == "google"
                 and self.package.build,
@@ -77,7 +79,7 @@ class Artifact:
             return google_path(self.platform, version, self.package.build)
         if self.package.origin == "github":
             require(
-                self.target == "opencode" and source == "official",
+                profile == "github_cli" and source == "official",
                 "INSTALL_INTEGRITY",
                 503,
             )
@@ -133,7 +135,7 @@ def existing(root: Path, item: Artifact) -> Path:
     path = cache_file(root, item)
     if (
         item.package.origin == "github"
-        and item.target == "opencode"
+        and layout.profile(item.target) == "github_cli"
         and not path.exists()
     ):
         previous = (

@@ -114,6 +114,9 @@ def error(code):
         "SUMMARY_CANCELLED": "压缩已取消",
         "SUMMARY_NO_PROGRESS": "摘要未能进一步缩短，请调整模型后重试",
         "PREFERENCE_CONFLICT": "此节点的模型已更新，请刷新后重选",
+        "HARNESS_REQUIRED": "请先选择工具和模型",
+        "CLIENT_REFRESH_REQUIRED": "此页面已过期，设置未保存。请先保留未发送的内容，再刷新页面。",
+        "MODEL_CONFIRMATION_REQUIRED": "请先确认模型和思考强度",
         "HARNESS_MISMATCH": "无法更换已绑定的 Harness",
         "SUMMARY_FAILED": "摘要生成失败，已保留输入，请重试",
         "HARNESS_UNAVAILABLE": "所选 Harness 不可用，请刷新后重新选择",
@@ -390,7 +393,7 @@ def nodes_for(d, condition, pending, *params):
     return nodes
 
 
-def create(d, project_id, title, harness_id="codex", model=None, effort=None):
+def create(d, project_id, title, harness_id: str | None, model=None, effort=None):
     require(d.get("projects", project_id)["state"] == "active", "INVALID_PROJECT_STATE")
     d.execute("update trees set position=-position-1 where project_id=?", project_id)
     d.execute("update trees set position=-position where project_id=?", project_id)

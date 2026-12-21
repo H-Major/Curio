@@ -1,12 +1,12 @@
 # Harness 平级插件架构设计
 
-V1.0 · 2026-12-21 · **实施设计已定稿，代码待开发**　[AC-33](../../产品设计/Harness平级插件架构PRD.md) · [八项决定](../../docs-for-agents/开发日志/2026-12-21-05-Harness平级插件架构.md#答卷决策记录) · [契约测试](../../技术验证/Harness插件契约测试方案.md)
+V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../../docs-for-agents/开发日志/2026-12-21-05-Harness平级插件架构.md#p0p6-实施)**　[AC-33](../../产品设计/Harness平级插件架构PRD.md) · [八项决定](../../docs-for-agents/开发日志/2026-12-21-05-Harness平级插件架构.md#答卷决策记录) · [契约测试](../../技术验证/Harness插件契约测试方案.md)
 
-接手先从[实施顺序](#5-实施顺序)的 P0 开始。§1 为当前账号版证据，§2～5 为目标。权限与隔离遵循[多用户执行隔离](Harness接入与会话管理.md#多用户执行隔离)。本专题规定装配关系，传输、持久化和交互分别以[接口](../接口设计.md#平级-harness-契约)、[数据库](../数据库设计.md#平级-harness-偏好)和 [UI](../UI设计规范.md#平级-harness-设置) 为准。
+§1 记录改造前基线 `76d8045`。接手从 §2 的[静态目录](../../../app/backend/src/harness_plugins/registry.py)、[公共契约](../../技术验证/Harness插件契约测试方案.md#5-执行入口)及 §5 的验收要求开始。权限与隔离遵循[多用户执行隔离](Harness接入与会话管理.md#多用户执行隔离)。本专题规定装配关系，传输、持久化和交互分别以[接口](../接口设计.md#平级-harness-契约)、[数据库](../数据库设计.md#平级-harness-偏好)和 [UI](../UI设计规范.md#平级-harness-设置) 为准。
 
 ## 1. 现状与改造入口
 
-| 入口 | 现状及直接影响 |
+| 入口 | 改造前现象及直接影响 |
 | --- | --- |
 | [ID 列表](../../../app/backend/src/personal_credentials/models.py)、[工作区启动](../../../app/backend/src/workspaces/runtime.py)、[调度](../../../app/backend/src/scheduler.py)、[能力响应](../../../app/backend/src/workspaces/personal.py) | 已按 ID 建池，但生产路径 `pop(0)` 取主项，能力响应复制 `result[0]`。换序会改变顶层身份，空表也无法取首项 |
 | [建树](../../../app/backend/src/catalog.py)、[受理](../../../app/backend/src/commands.py)、[模型校验](../../../app/backend/src/model_settings.py)、[前端偏好](../../../app/frontend/src/stores/settings.ts) | 默认组合分顶层和映射两条路径。首次确认排除三个 ID。旧 Q16 写主项，账号版优先保留已注册的上次选择，否则可能取首个可问项 |
@@ -25,7 +25,7 @@ V1.0 · 2026-12-21 · **实施设计已定稿，代码待开发**　[AC-33](../.
 | `HarnessSpec` | `id, contract_version, display_name, icon_key, features, components, routes, make_adapter, program, release` | 内部契约初版为 1，独立于 HTTP 版本。ID 匹配 `^[a-z][a-z0-9_-]{0,31}$`，不与固定路由、内置测试 ID 或历史 ID 冲突。组件 ID 在插件内唯一，依赖图无环 |
 | `Registry(specs)` | `all()` 返回稳定展示序列，`get(id)` 精确查询，`require(id)` 未注册则拒绝 | 保存不可变映射，测试可注入另一目录。空表合法。校验与构造一次完成，不存在表示默认项的参数或方法 |
 | `features, routes` | [能力字段](../接口设计.md#能力与程序)、固定请求 DTO、动作、表单键及可用入口 | 宿主按动作映射强制角色、本机、复核、条件头和库代次。禁止声明降权、任意路径或可执行表单。逐方法核对 API、权限表和导出 Schema 无差集 |
-| `make_adapter(context)` | 组合 [AgentProvider](../../../app/backend/src/providers.py) 与 [隔离驱动](../../../app/backend/src/isolation/driver.py)。实现选择 ID、绑定校验、目录、问答、取消、资源释放、事件与错误映射 | context 仅含当前工作区及受控服务。按能力实现 login、rotate、report、verify 等钩子。未声明的钩子在分派前拒绝，无连接时不能创建问答进程。关闭和取消需可重复 |
+| `make_adapter(runtime, broker, tools)` | 组合 [AgentProvider](../../../app/backend/src/providers.py) 与 [隔离驱动](../../../app/backend/src/isolation/driver.py)。实现选择 ID、绑定校验、目录、问答、取消、资源释放、事件与错误映射 | context 仅含当前工作区及受控服务。按能力实现 login、rotate、report、verify 等钩子。未声明的钩子在分派前拒绝，无连接时不能创建问答进程。关闭和取消需可重复 |
 | `program` | 枚举候选、解析已选组件、构造依赖组合、核对指纹、断网探测与资格校验 | 返回标准候选或失败原因，禁止自行切换当前版本、删除外部文件或写全局策略 |
 | `release` | `catalog_id`、格式、组件来源、平台、版本解析、发现、归档识别和候选测试入口 | 产出规范候选及证据，信任检查、审批、签发及发布留在公共流程。测试样本按 ID 放入测试目录，不随应用导入 |
 
@@ -53,7 +53,7 @@ V1.0 · 2026-12-21 · **实施设计已定稿，代码待开发**　[AC-33](../.
 
 ### 插件交付物与调用入口
 
-按下面的依赖方向拆分，避免加载注册表时进入 HTTP 服务、执行隔离或维护命令。新目录是目标路径。已有实现可直接被声明引用，无须先搬动整套模块。
+按下面的依赖方向拆分，避免加载注册表时进入 HTTP 服务、执行隔离或维护命令。声明见 [harness_plugins](../../../app/backend/src/harness_plugins/)。已有实现可直接被声明引用，无须先搬动整套模块。
 
 | 位置 | 实施约定 |
 | --- | --- |
@@ -64,10 +64,10 @@ V1.0 · 2026-12-21 · **实施设计已定稿，代码待开发**　[AC-33](../.
 
 | 适配器入口 | 参数、输出与失败边界 |
 | --- | --- |
-| 工作区 | `make_adapter(context)` 提供现有 `AgentProvider`，沿用 `check / validate / open_for / generate / release / close` 的签名及异步约定。选择 ID 和 native 模型的双向映射必须限定到当前用户和连接。取消走现有任务取消与清理路径，释放失败不影响其他插件 |
+| 工作区 | `make_adapter(runtime, broker, tools)` 提供现有 `AgentProvider`，沿用 `check / validate / open_for / generate / release / close` 的签名及异步约定。选择 ID 和 native 模型的双向映射必须限定到当前用户和连接。取消走现有任务取消与清理路径，释放失败不影响其他插件 |
 | 隔离 | `Driver` 的 `adapter(h)` 用目录解析。必需的支持检查、连接探测和生成沿用 [Driver](../../../app/backend/src/isolation/driver.py) 的参数及上下文。按声明分派 `login / rotate / verify / report`，每次均在宿主授权和占用范围内。用量订阅和主动余额查询分别声明，不推断对方可用 |
-| 程序 | `program.discover` 返回限时 [Candidate](../../../app/backend/src/account_programs/models.py) 列表，`program.resolve` 按已复验选择和依赖构造 `Program`。宿主保管路径与当前选择，`program.probe` 仅在隔离中验证候选。按平台比对整组身份，不接受适配器单独宣称可执行 |
-| 维护 | `release.discover` 按目标和平台返回候选或明确的无变更、无支持、失败原因。沿用 [Release](../../../app/backend/src/harness_versions/metadata.py) 的版本、组件、归档、兼容范围及来源语义。归档校验和受控测试产生[报告](../../../scripts/harness/reports.py)，公共审核程序只接收可复核数据 |
+| 程序 | `spec.program` 声明入口、组件、依赖和启动类型。[inventory](../../../app/backend/src/account_programs/inventory.py) 的 `discover` 和 `resolve` 按受审布局处理候选与依赖，[资格检查](../../../app/backend/src/account_programs/qualification.py) 比对整组身份，宿主保管路径并在隔离中复核 |
+| 维护 | [registry.discover](../../../scripts/harness/registry.py) 读取 `spec.release.profile`， 按目标和平台返回候选或明确的无变更、无支持、失败原因。沿用 [Release](../../../app/backend/src/harness_versions/metadata.py) 的版本、组件、归档、兼容范围及来源语义。归档校验和受控测试产生[报告](../../../scripts/harness/reports.py)，公共审核程序只接收可复核数据 |
 
 ### 代码边界
 
@@ -102,7 +102,7 @@ V1.0 · 2026-12-21 · **实施设计已定稿，代码待开发**　[AC-33](../.
 
 **版本维护**　公共命令按 ID 和平台选取目标。保留既有签名格式的读取、信任根、修订下限、缓存和停用记录，格式差异由清单读写模块消化。共享清单修改一项必须保留未审核的其他项原值。每次检查按实际清单去重，沿用 HV-05 的自动检查间隔。 尚未签发独立清单的目标仍进入发现、检查和报告。沿用 [baseline](../../../scripts/harness/reports.py) 以已核验的格式 1 为首次审核基线，不复制其中的推荐或停用条目。首份独立清单签发后只接受本清单的基线，缺失或验签失败均不可回落。
 
-**命令与 CI 改造目标**　以下为待实现的接口，现行可执行命令仍见[维护说明](../../../scripts/harness/README.md)。
+**命令与 CI**　可执行命令、基线和发布步骤见[维护说明](../../../scripts/harness/README.md)。首次独立签发要保留首次发布记录，同步将对应声明的 `published` 置真。
 
 - [CLI](../../../scripts/harness/__main__.py) 的 `list/audit/summary/draft` 统一接受 `--harness <id>`，`list/audit/summary` 支持 `--all`。旧 `--antigravity`、`--dsh` 及默认格式 1 参数在入口转换，不再派生品牌专用工作流。保留 `approve` 对草稿摘要、基线和授权的复核。共享清单按 `catalog_id` 串行签发，另一份草稿碰到基线推进须重建。
 - 在 [harness-versions.yml](../../../.github/workflows/harness-versions.yml) 让枚举步骤从同一目录输出任务集合，平台映射复用 [reports.PLATFORMS](../../../scripts/harness/reports.py)，报告和缓存按 ID 与平台分开，产物路径为 `reports/{id}/{platform}.json`。PR 跑离线契约，定时和手动工作流复查上游，元数据检查不能代替受控原生测试。禁止来自未审核代码的产物进入签发。
@@ -127,6 +127,8 @@ V1.0 · 2026-12-21 · **实施设计已定稿，代码待开发**　[AC-33](../.
 | P5 依赖 P1，联调依赖 P2～4 | §4 程序生命周期、四者离线预检、CI 任务、报告和审核命令。按平台分离程序与执行资格 | HP-08～11，覆盖无 dsh 推荐包，临时签发实验证明不能绕过审批 |
 | P6 依赖 P0～5 | 加入、换序和移除第五个隔离测试插件，跑全量回归，核实生产目录只有四者。同步前后端和维护 README、版本记录及实际验证证据 | HP-12 与全套公共契约通过，按[分开放行规则](../../技术验证/Harness插件契约测试方案.md#4-证据与放行)报告。R+1 清理旧设置兼容并复测 HB-08、13 |
 
-**启动与脚本**　P1 将 `CURIOTREE_PROVIDER` / `--provider` 的生产模式统一为 `registered`，原 `codex` 仅作为生产模式别名，`fake` 必须显式指定且不能成为生产回退。同步 `db.py`、`main.py`、`.env.example` 和 Linux、macOS、Windows 启动脚本及测试夹具。P5 用按注册目录离线枚举的预检替换三端 `setup` 对 [prepare_codex.py](../../../app/backend/src/prepare_codex.py) 的单项调用。逐项报告随应用交付的推荐组合、缺清单、未获资格或过期，不访问个人数据、不下载、不自动安装。单项缺失允许应用启动。普通与加速脚本均验。
+**启动与脚本**　将 `CURIOTREE_PROVIDER` / `--provider` 的生产模式统一为 `registered`，原 `codex` 仅作为生产模式别名，`fake` 必须显式指定且不能成为生产回退。同步 `db.py`、`main.py`、`.env.example` 和 Linux、macOS、Windows 启动脚本及测试夹具。P5 用按注册目录离线枚举的预检替换三端 `setup` 对 [prepare_codex.py](../../../app/backend/src/prepare_codex.py) 的单项调用。逐项报告随应用交付的推荐组合、缺清单、未获资格或过期，不访问个人数据、不下载、不自动安装。单项缺失允许应用启动。普通与加速脚本均验。
 
 **第五个插件的最小变更**　添加规格与适配器，声明组件、能力、来源、平台和受限表单，引用已有或提供专属的实现、图标及样本。在 `BUILTINS` 登记一次并重建派生文件。通过 HP 套件后随应用发布，实际程序按 §4 另行审核。新增协议需要的专用逻辑放在插件内。只有新增公共能力类型时，才扩展契约、宿主保护和对应正反测试。
+
+从仓库根运行 `python3 app/frontend/generate_harness_index.py` 重建表单索引，再在 `app/backend` 运行 `uv run --frozen python src/schema.py` 和[契约回归](../../技术验证/Harness插件契约测试方案.md#5-执行入口)。登录协议按 `routes` 绑定固定请求体，`key_profile` 封装 Key，`driver()` 延迟加载受审驱动。既有发布类型为 `npm_pair`、`github_cli`、`google_cli`、`wheel`。新增来源、包结构或登录协议须带上对应受审实现和负例，目录登记不授予任意下载或执行权限。

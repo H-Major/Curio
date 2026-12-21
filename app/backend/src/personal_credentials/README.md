@@ -22,7 +22,7 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 uv run --frozen --project .. python -m personal_credentials backup --instance "$INSTANCE" --backup "$COPY"
 ```
 
-`init` 可在已初始化身份系统后预建主密钥。已有主密钥时只校验。备份命令核对已安装用户的所有密文，拒绝覆盖已有副本。
+`init` 可在已初始化身份系统后预建主密钥。已有主密钥时只校验。备份命令核对已安装用户的所有密文，拒绝覆盖已有副本。停服维护沿用原系统库版本，不升级数据库或变更插件登记。整机备份已登记停服后禁止执行密钥维护。
 
 ```sh
 uv run --frozen --project .. python -m personal_credentials rotate --instance "$INSTANCE" --backup "$BOTH"
@@ -43,6 +43,7 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 
 ## 给工作区和适配器调用方
 
+- 账号目录中的 `.connection-manifests.json` 记录已建立清单的插件 ID，旧账号首次升级从原安装清单 `.provision.json` 核对。冷启动仅为新增插件建立停用的空清单，已登记但缺失的清单禁止自动重建。移出注册表后，原清单和凭据仍参加整机备份校验及主密钥轮换，运行期禁止调用。
 - [初始化与校验](setup.py)只接受服务端任务选择的暂存目录和账号 UUID。新建用户传入注册时启用的 Harness 集合。升级使用[冻结副本导入](legacy.py)，包括已合并 WAL 的旧学习库和 OpenCode 库。旧宿主凭据仅保留停用引用。未批准端点保留配置并停用，需要新授权。旧 OpenCode 本机限制需要本人确认。主机程序建议单列在 `credential-system/legacy-programs.json`，不授予执行权限。
 - [Vault](vault.py) 为同步接口。已认证主体或受限任务取得工作区租约后创建 `Vault(instance, owner_id)`。只解析服务端 UUID，不接受请求路径。系统身份、程序策略、端点许可及用户代次仍由调用方在统一授权保护内核对。不得把磁盘清单或 `reveal` 结果用作 HTTP 响应、日志、缓存或普通备份。
 - `list` 读取[个人清单](models.py)。`set_enabled` 与 `create` 使用页 revision，`edit`、`replace`、`refresh`、`disconnect` 使用连接 revision。新建或替换自动产生新 ID。先中止旧连接的任务、客户端及缓存，再断开。更新只接受明确的可编辑字段，改变端点、身份或重新授权使用新连接。

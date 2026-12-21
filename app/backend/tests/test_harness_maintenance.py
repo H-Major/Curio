@@ -32,6 +32,7 @@ def event(release):
 
 def evidence(*results):
     return reports.Report(
+        commit=reports.revision(),
         platform=md.system(),
         baseline=md.digest(reports.baseline().model_dump()),
         app=md.application(),
@@ -47,7 +48,13 @@ def keys(sample, tmp_path):
     path = folder / "root.ed25519"
     path.write_bytes(sample.root.private_bytes_raw())
     path.chmod(0o600)
+    # The temporary trust root has its own complete set of already published catalogs.
+    seed = not md.ANTIGRAVITY.exists()
+    if seed:
+        md.ANTIGRAVITY.write_bytes(sample.signed([], antigravity=True))
     approve.rotate(folder)
+    if seed:
+        md.ANTIGRAVITY.unlink()
     path.unlink()
     return folder
 

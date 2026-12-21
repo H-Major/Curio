@@ -5,6 +5,7 @@ from collections import OrderedDict
 from datetime import datetime
 
 from codex import WINDOW_FIELDS, quota_meters, readings
+from harness_plugins.registry import BUILTINS
 from opencode.models import GoUsage, fields
 
 
@@ -13,9 +14,11 @@ def pool(h, binding):
 
 
 def supported(h, binding):
-    if h == "codex" and binding.item.purpose == "oauth":
+    spec = BUILTINS.get(h)
+    meter = spec.features.meter if spec else "none"
+    if meter == "windows" and binding.item.purpose == "oauth":
         return {"context": True, "five_hour": True, "week": True, "monthly": False}
-    return fields(h == "opencode" and binding.native.source == "go")
+    return fields(meter == "go" and binding.native.source == "go")
 
 
 def empty(name, available=None):
@@ -142,9 +145,11 @@ class Meters:
             return False
         key = pool(self.h, binding)
         meter = self.get(binding) or Windows()
-        if self.h == "opencode":
+        if BUILTINS.require(self.h).features.meter == "go":
             meter.update(data)
-        elif not meter.codex(data, complete):
+        elif BUILTINS.require(self.h).features.meter != "windows" or not meter.codex(
+            data, complete
+        ):
             return False
         meter.checked_at = time.monotonic()
         self._tried(key, meter.checked_at)

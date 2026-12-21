@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from codex_programs import discovery, paths, probe
 from db import Fault, require
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions.files import private_dir
 from private_files import is_link
@@ -302,21 +303,38 @@ def digest(path: Path, npm=False, *, snapshot=False):
     return checksum(path)[1]
 
 
+def _entry(key):
+    # Runtime and bridge keys have no independent program. Component keys
+    # belong to a plugin rather than a position in the registration order.
+    entries = [s for s in BUILTINS.all() if s.program.entry == key]
+    require(len(entries) <= 1, INVALID, 422)
+    return entries[0] if entries else None
+
+
+def _adapters(catalog):
+    for spec in BUILTINS.all():
+        if spec.program.paired:
+            yield from catalog.known(spec.id)
+
+
 def resolve(entry: Path, key: str, instance: Path, catalog):
     requested = check_path(entry, instance, key)
     path = requested
     version = ""
     npm = False
-    if key in ("cli", "adapter"):
-        path = discovery.resolve(requested, key)
-    elif key == "opencode":
+    spec = _entry(key)
+    if key == "adapter" or (spec and spec.program.paired):
+        path = discovery.resolve(requested, "adapter" if key == "adapter" else "cli")
+    elif spec and spec.release.profile == "github_cli":
         from opencode.runtime import standalone
 
         path = standalone(requested)
         if not path:
             raise ValueError
-    elif key == "dsh" and (
-        requested.is_dir() or requested.name in ("bin.js", "dsh.cmd")
+    elif (
+        spec
+        and spec.program.script
+        and (requested.is_dir() or requested.name in ("bin.js", "dsh.cmd"))
     ):
         if requested.name == "dsh.cmd":
             path = requested.parent / "node_modules/@deepseek-ai/dsh"
@@ -334,7 +352,7 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
         version = next(
             (
                 r.adapter.version
-                for r in catalog.known("codex")
+                for r in _adapters(catalog)
                 if r.adapter and r.adapter.entry == checksum_value
             ),
             "",
@@ -348,7 +366,8 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
 
 def discover(h, instance, catalog, identity):
     def entries():
-        if h == "codex":
+        spec = BUILTINS.require(h)
+        if spec.program.paired:
             for path in discovery.cli_locations():
                 yield "cli", path
             for d in paths.search_dirs():
@@ -356,13 +375,14 @@ def discover(h, instance, catalog, identity):
             yield "adapter", discovery.LEGACY / discovery.NPM_ADAPTER
             yield "adapter", discovery.EXPERIMENT / discovery.NPM_ADAPTER
         else:
-            name = {"dsh": "dsh", "antigravity": "agy", "opencode": "opencode"}[h]
+            key = spec.program.entry
+            name = spec.program.binary_name or key
             for d in (*paths.search_dirs(), Path.home() / ".local/bin"):
-                yield h, d / (name + EXE)
-                if h == "dsh" and os.name == "nt":
-                    yield h, d / "dsh.cmd"
-            if h == "opencode":
-                yield h, Path.home() / ".opencode/bin" / (name + EXE)
+                yield key, d / (name + EXE)
+                if spec.program.script and os.name == "nt":
+                    yield key, d / (name + ".cmd")
+            if spec.release.profile == "github_cli":
+                yield key, Path.home() / ("." + name) / "bin" / (name + EXE)
 
     found = {}
     for key, entry in entries():
@@ -383,7 +403,7 @@ def discover(h, instance, catalog, identity):
 def destination(root, key, pin):
     folder = root / "imports" / pin.directory
     if pin.npm:
-        return folder / "dsh"
+        return folder / key
     if key == "adapter" and Path(pin.path).suffix == ".js":
         return folder / "index.js"
     return folder / (key + EXE)
@@ -523,7 +543,7 @@ def validate_pin(root, instance, key, pin, catalog):
         str(path) == pin.path
         and not is_link(target.parent)
         and not is_link(root / "imports")
-        and (not pin.npm or key == "dsh")
+        and (not pin.npm or ((spec := _entry(key)) and spec.program.script))
         and digest(path, pin.npm) == pin.digest
         and digest(target, pin.npm, snapshot=True) == pin.digest,
         "PROGRAM_CHANGED",
@@ -536,7 +556,7 @@ def validate_pin(root, instance, key, pin, catalog):
                 r.adapter
                 and r.adapter.version == pin.version
                 and r.adapter.entry == pin.digest
-                for r in catalog.known("codex")
+                for r in _adapters(catalog)
             ),
             INVALID,
             503,

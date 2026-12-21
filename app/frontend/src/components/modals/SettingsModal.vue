@@ -38,6 +38,7 @@ import type { SettingsTarget } from '@/composables/useSettingsNavigation';
 import { authFailure } from '@/lib/authForms';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 import LegacyPreferences from '@/components/settings/LegacyPreferences.vue';
+import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
 import MyAccount from '@/components/settings/MyAccount.vue';
 import SettingsLayout from '@/components/settings/SettingsLayout.vue';
 import SettingRow from '@/components/settings/SettingRow.vue';
@@ -148,13 +149,12 @@ const harnessTabs = computed(() => legacy.value ? [
       label: id,
       harnessId: id,
     })),
-] : settingsStore.configuredHarnessIds.map((id) =>
-  builtInTabs.find((tab) => tab.id === id) ?? {
-    id: `provider-${id}` as const,
-    label: id,
-    harnessId: id,
-  },
-));
+] : (settingsStore.accountCapabilities?.harnesses ?? []).map(h => ({
+  id: `provider-${h.harness_id}` as const,
+  harnessId: h.harness_id,
+  label: h.display_name,
+  icon: h.icon_key,
+})));
 type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number]['id'];
 
 const settingsStore = useSettingsStore();
@@ -225,7 +225,10 @@ function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
   harnessExpanded.value = true;
   activeTab.value = id;
   jump.value = undefined;
-  sectionTarget.value = id === 'codex' || settingsStore.harness(selectedHarness.value)?.models.length
+  const descriptor = selectedHarness.value && settingsStore.registered.get(selectedHarness.value);
+  sectionTarget.value = (legacy.value && id === 'codex') ||
+    (descriptor && descriptor.features.connections === 'single') ||
+    settingsStore.harness(selectedHarness.value)?.models.length
     ? 'models'
     : 'connection';
 }
@@ -492,8 +495,9 @@ async function handleConfirmRestore() {
               :class="tabClass(currentNav === tab.id)"
               @click="chooseCategory(tab.id, select)"
             >
+              <HarnessIcon v-if="'icon' in tab" :harness="String(tab.icon)" :size="17" />
               <Plug
-                v-if="'harnessId' in tab"
+                v-else-if="'harnessId' in tab"
                 :size="17"
                 :stroke-width="1.75"
                 class="shrink-0"
@@ -516,6 +520,7 @@ async function handleConfirmRestore() {
             保存中…
           </span>
         </div>
+        <PreferenceConflict v-if="viewer && settingsStore.preferenceConflict" />
         <MyAccount v-if="viewer && activeTab === 'account'" :view="viewer" />
         <UserManagement v-if="activeTab === 'users' && visible('users')" :focus-policy="jump==='users'" @security="goPolicy('security')" />
         <PolicyPanel v-if="viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" :focus-policy="jump==='security'" @users="goPolicy('users')" />
@@ -959,7 +964,11 @@ async function handleConfirmRestore() {
         </section>
 
         <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
-        <AccountHarnessPanel v-if="viewer && selectedHarness" :key="selectedHarness" :harness-id="selectedHarness" />
+        <AccountHarnessPanel
+          v-if="viewer && selectedHarness"
+          :key="selectedHarness + JSON.stringify(settingsStore.registered.get(selectedHarness)?.features)"
+          :harness-id="selectedHarness"
+        />
         <KeepAlive v-if="legacy">
           <CodexConnectionSettings
             v-if="activeTab === 'codex'"

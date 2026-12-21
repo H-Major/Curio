@@ -35,7 +35,7 @@ def test_initial_policy_and_lock_across_restart(store):
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert (
-        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0002"
+        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0003"
     )
     assert "projects" not in {
         row[0] for row in db.execute("SELECT name FROM sqlite_schema")
@@ -443,7 +443,7 @@ def test_malformed_or_shared_directory_is_never_opened(tmp_path):
     assert not (orphan / "system.sqlite3").exists()
 
 
-def install_s0001(root, *, claimed=True):
+def install_prior_site(root, *, claimed=True, version="s0001"):
     from hashlib import sha256
 
     path = root / "system.sqlite3"
@@ -458,7 +458,7 @@ def install_s0001(root, *, claimed=True):
         sandbox_preferences=("auto", "official"),
     )
     with storage.MIGRATION_LOCK:
-        command.upgrade(cfg, "s0001")
+        command.upgrade(cfg, version)
     with closing(sqlite3.connect(path)) as db:
         if claimed:
             add_user(db)
@@ -467,19 +467,20 @@ def install_s0001(root, *, claimed=True):
             db.execute("UPDATE system_policy SET ever_multi_user=1,revision=3")
         db.commit()
         seal, _ = storage._check_schema(db, key.read_bytes())
-    assert seal.startswith(b"CurioTree:s0001:")
+    assert seal.startswith(f"CurioTree:{version}:".encode())
     lock = root / ".identity.lock"
     lock.touch(mode=0o600)
     lock.write_bytes(seal + (sha256(b"admin").digest() if claimed else b""))
     return path
 
 
+@pytest.mark.parametrize("version", ["s0001", "s0002"])
 @pytest.mark.parametrize("claimed", [True, False])
 @pytest.mark.parametrize("boundary", ["normal", "before_seal", "sealed", "committed"])
 def test_upgrade_site_programs_keeps_identity_across_interruptions(
-    tmp_path, claimed, boundary, monkeypatch
+    tmp_path, claimed, boundary, monkeypatch, version
 ):
-    old = install_s0001(tmp_path, claimed=claimed)
+    old = install_prior_site(tmp_path, claimed=claimed, version=version)
     before = old.read_bytes()
     if boundary != "normal":
         append = storage._append_marker
@@ -501,7 +502,7 @@ def test_upgrade_site_programs_keeps_identity_across_interruptions(
         db = store.db
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "s0002"
+            == "s0003"
         )
         assert not db.execute(
             "SELECT 1 FROM harness_policy WHERE program_state IS NOT NULL"
@@ -544,7 +545,7 @@ def test_upgrade_site_programs_keeps_identity_across_interruptions(
 
 @pytest.mark.parametrize("damage", ["schema", "claim", "seal"])
 def test_corrupt_site_never_advances_to_program_management(tmp_path, damage):
-    path = install_s0001(tmp_path)
+    path = install_prior_site(tmp_path)
     lock = tmp_path / ".identity.lock"
     if damage == "schema":
         with closing(sqlite3.connect(path)) as db:
@@ -559,4 +560,82 @@ def test_corrupt_site_never_advances_to_program_management(tmp_path, damage):
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
             == "s0001"
+        )
+
+
+@pytest.mark.parametrize("chained", [False, True])
+def test_hp03_offline_program_site_verification_does_not_upgrade(
+    tmp_path, monkeypatch, chained
+):
+    if chained:
+        path = install_prior_site(tmp_path)
+        advance = SystemStore._advance
+
+        def pause(self, version, *args):
+            if version == "s0003":
+                raise OSError("stop after s0002")
+            return advance(self, version, *args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(SystemStore, "_advance", pause)
+            with pytest.raises(StorageError):
+                SystemStore(tmp_path).open()
+    else:
+        path = install_prior_site(tmp_path, version="s0002")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "INSERT INTO allowed_endpoints VALUES('k','dsh','https://example.invalid',1,3)"
+        )
+        db.execute(
+            "UPDATE harness_policy SET enabled=1,revision=5,program_state='{}' WHERE harness_id='dsh'"
+        )
+        db.execute("DELETE FROM harness_policy WHERE harness_id='antigravity'")
+    lock = tmp_path / ".identity.lock"
+    before = lock.read_bytes()
+    with SystemStore(tmp_path).snapshot() as site:
+        assert (
+            site.db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+            == "s0002"
+        )
+        assert site.db.execute("SELECT COUNT(*) FROM harness_policy").fetchone()[0] == 3
+    assert lock.read_bytes() == before
+    with closing(SystemStore(tmp_path).open()) as site:
+        assert site.db.execute("SELECT COUNT(*) FROM harness_policy").fetchone()[0] == 4
+        assert tuple(site.db.execute("SELECT * FROM allowed_endpoints").fetchone()) == (
+            "k",
+            "dsh",
+            "https://example.invalid",
+            1,
+            3,
+        )
+        assert tuple(
+            site.db.execute(
+                "SELECT * FROM harness_policy WHERE harness_id='dsh'"
+            ).fetchone()
+        ) == ("dsh", 1, 5, "{}")
+        with site.transaction() as db:
+            db.execute("INSERT INTO harness_policy(harness_id) VALUES('example')")
+            db.execute(
+                "INSERT INTO allowed_endpoints VALUES('new','example','https://example.invalid',1,1)"
+            )
+        with pytest.raises(sqlite3.IntegrityError), site.transaction() as db:
+            db.execute(
+                "INSERT INTO allowed_endpoints VALUES('other','example','https://example.invalid',1,1)"
+            )
+    assert lock.read_bytes().startswith(before)
+    assert lock.read_bytes().endswith(storage._COMMITTED)
+
+
+def test_hp03_unclaimed_maintenance_neither_claims_nor_makes_a_snapshot(tmp_path):
+    path = install_prior_site(tmp_path, claimed=False, version="s0002")
+    marker = tmp_path / ".identity.lock"
+    before = marker.read_bytes()
+    with SystemStore(tmp_path).maintenance() as store, store.transaction() as db:
+        assert not db.execute("SELECT 1 FROM users").fetchone()
+    with pytest.raises(StorageError), SystemStore(tmp_path).snapshot():
+        pass
+    assert marker.read_bytes() == before
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "s0002",
         )

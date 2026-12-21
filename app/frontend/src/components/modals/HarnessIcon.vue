@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const viewBoxes = {
+import { Plug } from 'lucide-vue-next';
+const viewBoxes: Record<string, string> = {
   codex: '0 0 24 24',
   opencode: '0 0 24 24',
   antigravity: '11 12 90 90',
@@ -8,7 +9,7 @@ const viewBoxes = {
 
 withDefaults(
   defineProps<{
-    harness: keyof typeof viewBoxes;
+    harness: string;
     size?: number;
   }>(),
   {
@@ -18,7 +19,15 @@ withDefaults(
 </script>
 
 <template>
+  <Plug
+    v-if="!Object.hasOwn(viewBoxes, harness)"
+    :size="size"
+    :stroke-width="1.75"
+    aria-hidden="true"
+    class="shrink-0"
+  />
   <svg
+    v-else
     :width="size"
     :height="size"
     :viewBox="viewBoxes[harness]"

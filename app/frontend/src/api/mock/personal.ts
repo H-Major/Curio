@@ -1,3 +1,5 @@
+import { formFor, isAdapter } from '@/lib/personal';
+import forms from '@/lib/harnessIndex.json';
 import type { Endpoint } from '@/types/auth';
 import type {
   PersonalPage,
@@ -26,15 +28,17 @@ const absent = () => fault('NOT_FOUND', 404);
 const invalid = () => fault('VALIDATION_ERROR', 422);
 const conflict = () => fault('REVISION_CONFLICT', 409);
 const blocked = () => fault('PERMISSION_DENIED');
-const loginUrls: Record<string, string> = {
-  opencode: 'https://opencode.ai/authorize',
-  codex: 'https://auth.openai.com/codex/device',
-  dsh: 'https://platform.deepseek.com/dsh/authorize',
-  antigravity:
-    'https://accounts.google.com/o/oauth2/auth?state=synthetic&code_challenge_method=S256&code_challenge=' +
+function loginUrl(id: string) {
+  if (!isAdapter(id)) return null;
+  const { flow, login } = forms[id];
+  if (flow !== 'callback') return login;
+  return (
+    login +
+    '?state=synthetic&code_challenge_method=S256&code_challenge=' +
     'x'.repeat(43) +
-    '&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback',
-};
+    '&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback'
+  );
+}
 
 interface Request {
   path: string;
@@ -53,7 +57,7 @@ interface Request {
 // In-memory tests only. Synthetic subscriptions complete on an explicit
 // status check. Neither the request nor any supplied key or code is retained.
 export class MockConnections {
-  private previousCodex = new WeakSet<PersonalPage>();
+  private previousDevice = new WeakSet<PersonalPage>();
   private logins = new Map<
     string,
     {
@@ -90,6 +94,7 @@ export class MockConnections {
     const h = page.harness_id,
       base = '/' + h;
     const route = path.startsWith(base) ? path.slice(base.length) : path;
+    const { flow } = formFor(h);
     const available = () => enabled && page.enabled;
     const result = (login: LoginTransaction | null = null) =>
       Response.json({
@@ -97,10 +102,10 @@ export class MockConnections {
         login,
         global_enabled: enabled,
         reason: !enabled ? 'GLOBAL_DISABLED' : !page.enabled ? 'PERSONAL_DISABLED' : null,
-        providers: available() && h === 'opencode' ? { openai: 'OpenAI' } : {},
-        login_supported: available() && (h !== 'dsh' || local),
+        providers: available() && flow === 'provider' ? { openai: 'OpenAI' } : {},
+        login_supported: available() && (flow !== 'confirm' || local),
         key_supported: available(),
-        reader_ready: available() && (h === 'antigravity' || h === 'dsh'),
+        reader_ready: available() && (flow === 'callback' || flow === 'confirm'),
       });
     const match = (target: { revision: number }) =>
       headers.get('if-match') === '"' + target.revision + '"';
@@ -127,11 +132,12 @@ export class MockConnections {
         return result();
       }
       const poll = (!route && method === 'GET') || (route === '/login/status' && method === 'POST');
-      if (poll && h === 'dsh') return result({ ...login, state: 'ready', masked_identity: 'm***' });
-      if (poll && h === 'antigravity') return result(login);
+      if (poll && flow === 'confirm')
+        return result({ ...login, state: 'ready', masked_identity: 'm***' });
+      if (poll && flow === 'callback') return result(login);
       if (
         !poll &&
-        (method !== 'POST' || route !== '/login/complete' || (h === 'antigravity' && !payload.code))
+        (method !== 'POST' || route !== '/login/complete' || (flow === 'callback' && !payload.code))
       )
         return invalid();
       this.logins.delete(login.login_id);
@@ -171,12 +177,12 @@ export class MockConnections {
         read_search: payload.search && payload.read,
       });
     }
-    if (!recent && !(h === 'opencode' && method === 'PATCH')) return fault('REAUTH_REQUIRED');
+    if (!recent && !(flow === 'provider' && method === 'PATCH')) return fault('REAUTH_REQUIRED');
     if (remove || (group === 'connections' && id)) {
       if (!target) return absent();
       if (!match(target)) return conflict();
       if (remove) {
-        if (h === 'codex') this.previousCodex.add(page);
+        if (flow === 'device') this.previousDevice.add(page);
         page.connections = page.connections.filter((c) => c !== target);
       } else if (operation === 'allow-remote' && method === 'POST') target.remote_allowed = true;
       else if (operation === 'efforts' && method === 'PATCH') {
@@ -184,12 +190,12 @@ export class MockConnections {
       } else if (
         method === 'PATCH' &&
         typeof payload.enabled === 'boolean' &&
-        (h !== 'opencode' || operation === 'activation')
+        (flow !== 'provider' || operation === 'activation')
       )
         target.enabled = payload.enabled;
-      else if (method === 'PATCH' && typeof payload.alias === 'string' && h !== 'opencode')
+      else if (method === 'PATCH' && typeof payload.alias === 'string' && flow !== 'provider')
         target.alias = payload.alias;
-      else if (method === 'PATCH' && Array.isArray(payload.models) && h === 'dsh')
+      else if (method === 'PATCH' && Array.isArray(payload.models) && flow === 'confirm')
         target.models = payload.models;
       else return invalid();
       target.revision++;
@@ -199,11 +205,11 @@ export class MockConnections {
     const login = route === '/login' || route === '/login/start';
     if (method !== 'POST' || (!login && !['/connect', '/connections'].includes(route)))
       return absent();
-    if (login && h === 'dsh' && !local) return blocked();
+    if (login && flow === 'confirm' && !local) return blocked();
     const replace = page.connections.find((c) => c.id === payload.replace_id);
     if (payload.replace_id && !replace) return absent();
     if (!match(replace ?? page)) return conflict();
-    if (h === 'codex') {
+    if (flow === 'device') {
       if (!replace && page.connections.length) return conflict();
       if (!login && (route !== '/connections' || !payload.key)) return invalid();
     }
@@ -212,7 +218,7 @@ export class MockConnections {
       !endpoints.some((e) => e.id === payload.endpoint_id && e.harness_id === h)
     )
       return blocked();
-    const custom = h === 'opencode' && payload.kind === 'custom';
+    const custom = flow === 'provider' && payload.kind === 'custom';
     const retain =
       custom &&
       replace?.kind === 'custom' &&
@@ -220,10 +226,11 @@ export class MockConnections {
       replace.models[0]?.id === payload.model_id;
     const item: PersonalConnection = {
       id: crypto.randomUUID(),
-      revision: h === 'codex' && (replace || this.previousCodex.has(page)) ? page.revision + 1 : 1,
+      revision:
+        flow === 'device' && (replace || this.previousDevice.has(page)) ? page.revision + 1 : 1,
       alias: String(payload.alias ?? h),
-      provider: h === 'codex' ? 'openai' : String(payload.provider ?? h),
-      kind: h === 'codex' ? 'codex' : String(payload.kind ?? (login ? 'account' : 'gemini_key')),
+      provider: flow === 'device' ? 'openai' : String(payload.provider ?? h),
+      kind: flow === 'device' ? h : String(payload.kind ?? (login ? 'account' : 'gemini_key')),
       method: login ? 'oauth' : payload.key ? 'api_key' : 'anonymous',
       enabled: true,
       remote_allowed: replace?.remote_allowed ?? true,
@@ -248,8 +255,8 @@ export class MockConnections {
         login_id: crypto.randomUUID(),
         state: 'pending',
         expires_at: new Date(time + 300000).toISOString(),
-        url: loginUrls[h],
-        device_code: h === 'codex' ? 'DEMO' : null,
+        url: loginUrl(h),
+        device_code: flow === 'device' ? 'DEMO' : null,
         masked_identity: null,
       };
       this.logins.set(tx.login_id, {

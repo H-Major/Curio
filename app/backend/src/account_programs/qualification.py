@@ -5,6 +5,8 @@ the canonical ordered path/content projection in inventory.digest. A signed
 catalogue authorizes installation, but does not by itself qualify execution.
 """
 
+from harness_plugins.registry import BUILTINS
+
 from .models import Program
 
 # Explicit architecture: isolation.process.machine() reports only x86_64.
@@ -76,10 +78,14 @@ def known_version(harness: str, digest: str) -> str | None:
 def approved(program: Program | None, machine: str | None) -> bool:
     if not program or not machine or machine not in QUALIFIED:
         return False
+    spec = BUILTINS.get(program.harness_id)
+    if not spec:
+        return False
     return (
         bool(program.node) == bool(program.runtime_digest)
         and bool(program.acp) == bool(program.adapter_digest)
-        and bool(program.script) == (program.harness_id == "dsh")
+        and bool(program.script) == (spec.program.script and bool(program.node))
+        and bool(program.acp) == spec.program.paired
         and (
             program.version,
             program.artifact_digest,

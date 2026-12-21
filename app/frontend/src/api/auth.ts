@@ -16,7 +16,7 @@ import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from './errors';
 import { ManagementClient, pathId } from './admin';
 import { PersonalClient } from './personal';
-import type { Adapter } from '@/lib/personal';
+import type { HarnessFeatures } from '@/types/api';
 
 function text(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
@@ -86,22 +86,17 @@ export function apiReferrerPolicy(method: string): ReferrerPolicy {
 }
 
 function requestTimeout(path: string, method: string) {
-  if (/^\/connection\/(antigravity|dsh)\/models\/verify$/.test(path)) return 190_000;
+  if (/^\/connection\/[a-zA-Z0-9_-]+\/models\/verify$/.test(path)) return 190_000;
   // The server budgets file verification and local bootstrap separately.
   if (
     (method === 'POST' &&
-      (/^\/connection\/(?:(opencode|antigravity|dsh)\/)?check$/.test(path) ||
-        /^\/connection\/(opencode\/connect|(codex|antigravity|dsh)\/connections)$/.test(path))) ||
-    (method === 'PATCH' &&
-      /^\/connection\/(opencode\/connections\/[^/]+\/activation|(antigravity|dsh)\/connections\/[^/]+)$/.test(
-        path,
-      ))
+      /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections)$/.test(path)) ||
+    (method === 'PATCH' && /^\/connection\/[a-zA-Z0-9_-]+\/connections\/[^/]+(?:\/activation)?$/.test(path))
   )
     return 95_000;
   if (
-    /^\/connection\/(codex|opencode|antigravity|dsh)\/(program|uninstall)$/.test(path) ||
-    path === '/connection/codex/select' ||
-    /^\/admin\/harnesses\/(codex|opencode|antigravity|dsh)\/program\/check$/.test(path)
+    /^\/connection\/[a-zA-Z0-9_-]+\/(program|select|uninstall)$/.test(path) ||
+    /^\/admin\/harnesses\/[a-zA-Z0-9_-]+\/program\/check$/.test(path)
   )
     return 120_000;
   return 15_000;
@@ -302,6 +297,8 @@ export class IdentityClient {
       if (activity || (path !== '/auth/refresh' && this.browser?.activity()))
         headers.set('X-Curio-Activity', '1');
     }
+    if (path.startsWith('/connection/') || path.startsWith('/admin/'))
+      headers.set('X-Harness-Contract', '2');
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     if (revision !== undefined) {
       if (!Number.isSafeInteger(revision) || revision < 1) throw new RangeError('修订版本无效');
@@ -525,14 +522,14 @@ export class IdentityClient {
     return this.request<{ items: Endpoint[] }>('/connection/endpoints');
   }
 
-  connections(harness: Adapter) {
+  connections(harness: string, features?: HarnessFeatures) {
     this.authenticated();
     const epoch = this.lifetime;
     return new PersonalClient(harness, async (path, options) => {
       if (epoch !== this.lifetime) stale();
       this.authenticated();
       return this.request(path, options);
-    });
+    }, features);
   }
 
   async personalPage(harness: string) {

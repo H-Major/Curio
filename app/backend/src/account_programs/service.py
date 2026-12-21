@@ -8,6 +8,7 @@ from uuid import uuid4
 from codex_programs.models import Paths
 from codex_programs.paths import PLATFORM
 from db import Fault, execution_context, file_io, finish_io, require
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions import staging, storage
 from harness_versions.catalog import Catalog
@@ -18,7 +19,7 @@ from identity.common import Revocation, audit, policy
 from . import dependency, inventory, maintenance
 from . import selection as selected
 from .maintenance import local
-from .models import HARNESSES, HostState, Program, Selection, Versions
+from .models import HARNESSES, ComponentState, HostState, Program, Selection, Versions
 from .qualification import qualified_here
 from .security import Security
 
@@ -41,23 +42,23 @@ class Programs:
         self.security = Security(self)
         self.closed = False
         self.discovering: set[str] = set()
-        self.node_available = False
+        self.node_available: dict[str, bool] = {}
 
     def _prepare(self):
         private_dir(self.base)
-        shared = Catalog(self.base)
-        self.catalog.update(
-            codex=shared,
-            opencode=shared,
-            antigravity=Catalog(self.base, antigravity=True),
-            dsh=Catalog(self.base, dsh=True),
-        )
+        catalogs: dict[str, Catalog] = {}
+        for spec in BUILTINS.all():
+            key = spec.release.catalog_id
+            if key not in catalogs:
+                catalogs[key] = Catalog(self.base, release=spec.release)
+            self.catalog[spec.id] = catalogs[key]
         for h, catalog in self.catalog.items():
             catalog.notify = self._revocations
             private_dir(self.base / h)
             self.suggestions[h] = inventory.suggestions(self.instance, h)
+            if BUILTINS.require(h).program.paired:
+                self.node_available[h] = dependency.available(self.base / h)
         self.security.prepare(self.base / "security")
-        self.node_available = dependency.available(self.base / "codex")
 
     async def start(self):
         self.instance = self.auth.store.root.absolute()
@@ -98,8 +99,8 @@ class Programs:
 
     def _reject(self, h, code):
         self.errors[h] = code
-        if h == "codex" and code == dependency.REQUIRED:
-            self.node_available = False
+        if BUILTINS.require(h).program.paired and code == dependency.REQUIRED:
+            self.node_available[h] = False
         if self.current.pop(h, None):
             self._notify(h)
 
@@ -182,7 +183,7 @@ class Programs:
             candidates=self.candidates[h],
             suggestions=self.suggestions[h],
             error=self.errors.get(h),
-            runtime_available=self.node_available if h == "codex" else None,
+            runtime_available=self.node_available.get(h),
         )
 
     async def inspect(self, scope, h):
@@ -197,9 +198,9 @@ class Programs:
             found = await file_io(
                 inventory.discover, h, self.instance, self.catalog[h], plan.identity()
             )
-            if h == "codex":
+            if BUILTINS.require(h).program.paired:
                 maintenance.check(self.auth, scope, host=True)
-                self.node_available = await file_io(
+                self.node_available[h] = await file_io(
                     dependency.prepare, self.base / h, self.instance
                 )
         finally:
@@ -248,7 +249,7 @@ class Programs:
                 assert candidate is not None
                 changed = {candidate.component: candidate.path}
             else:
-                changed = {h: body.path}
+                changed = {selected.primary(h): body.path}
             try:
                 for key, entry in changed.items():
                     require(key not in state.history.current.files, "VERSION_BUSY")
@@ -265,7 +266,7 @@ class Programs:
                         self.catalog[h],
                     )
                     pin = new.pins[key]
-                    if key in {"adapter", "dsh"}:
+                    if key == "adapter" or BUILTINS.require(h).program.script:
                         # Explicitly reselecting the script also recaptures
                         # its runtime. A stale Node pin cannot repair itself.
                         new.node = None
@@ -343,8 +344,11 @@ class Programs:
                 await file_io(
                     selected.runtime, new, root, self.instance, catalog, local(scope)
                 )
-                if h == "codex" and new.node == dependency.APPROVED:
-                    self.node_available = True
+                if (
+                    BUILTINS.require(h).program.paired
+                    and new.node == dependency.APPROVED
+                ):
+                    self.node_available[h] = True
                 p = await selected.resolve(
                     root, self.instance, catalog, h, new, probe=probe, install=True
                 )
@@ -364,11 +368,11 @@ class Programs:
                 self._write(db, scope, h, new, now, event)
         except BaseException as exc:
             if (
-                h == "codex"
+                BUILTINS.require(h).program.paired
                 and isinstance(exc, Fault)
                 and exc.code == dependency.REQUIRED
             ):
-                self.node_available = False
+                self.node_available[h] = False
             await file_io(selected.clean, root, new, old)
             raise
         self.selection[h] = new
@@ -401,17 +405,52 @@ class Programs:
             return "unqualified"
         return "ready" if self.auth.can_enable(h) else "unavailable"
 
-    def versions(self, scope, h):
+    def components(self, scope, h, snapshot):
+        spec = BUILTINS.require(h)
+        state = self.selection[h]
+        visible = local(scope)
+        result = []
+        for c in spec.components:
+            if c.bundled:
+                item = snapshot.current.get(c.id)
+                version = item.version if item else None
+                source = (
+                    "missing" if not item else "managed" if item.managed else "host"
+                )
+            else:
+                # An independent bundled runtime needs no separate host selection.
+                if not spec.program.paired and not state.node:
+                    continue
+                pin = state.node or (
+                    dependency.APPROVED if self.node_available.get(h) else None
+                )
+                version = pin.version if pin else None
+                source = (
+                    "missing"
+                    if not pin
+                    else "managed"
+                    if pin == dependency.APPROVED
+                    else "host"
+                )
+            label = {"node": "Node.js", "adapter": "ACP"}.get(c.id, spec.display_name)
+            result.append(
+                ComponentState(
+                    id=c.id,
+                    label=label,
+                    source=source,
+                    version=version or None if visible or source != "host" else None,
+                )
+            )
+        return result
+
+    def versions(self, scope, h, *, completing=False):
         plans = self.plans(h)
         snapshot = plans.snapshot(self.progress[h])
         if not qualified_here(self.current.get(h)):
             for action in (snapshot.update, snapshot.rollback):
                 if action:
                     action.reversible = False
-        main = selected.primary(h)
-        choices = plans.candidates(
-            "adapter" if h == "codex" and main in plans.active else main
-        )
+        choices = plans.candidates(plans.install_target())
         managed: dict[md.Component, str] = {
             k: v.version for k, v in snapshot.current.items() if v.managed
         }
@@ -432,13 +471,14 @@ class Programs:
             )
         install = plans.describe(choices[0]) if choices else None
         runtime_required = (
-            h == "codex"
+            BUILTINS.require(h).program.paired
             and not local(scope)
-            and not self.node_available
+            and not self.node_available[h]
             and not self.selection[h].pins
         )
         if runtime_required:
             install = None
+        components = self.components(scope, h, snapshot)
         if not local(scope):
             snapshot.download_source = "auto"
             snapshot.mirror = False
@@ -447,15 +487,31 @@ class Programs:
             if self.selection[h].pins:
                 snapshot.update = snapshot.rollback = install = uninstall = None
                 snapshot.update_error = "VERSION_EXTERNAL"
-        return Versions(
-            **snapshot.model_dump(),
-            busy=h in self.blocked
+        busy = (
+            (h in self.blocked and not completing)
             or h in self.discovering
             or self.busy(h)
-            or self.security.running,
+            or self.security.running
+        )
+        reason = None
+        if busy:
+            reason = "busy"
+        elif snapshot.unavailable == "VERSION_UNSUPPORTED":
+            reason = "no_approved_package"
+        elif snapshot.unavailable or (not local(scope) and self.selection[h].pins):
+            reason = "unavailable"
+        elif runtime_required:
+            reason = "runtime_required"
+        elif not install and not selected.bundled(h) <= plans.active.keys():
+            reason = "unavailable"
+        return Versions(
+            **snapshot.model_dump(),
+            components=components,
+            install_reason=reason,
+            busy=busy,
             runtime_required=runtime_required,
             readiness=self.readiness(h),
-            install=install,
+            install=None if busy else install,
             uninstall=uninstall,
         )
 
@@ -468,8 +524,12 @@ class Programs:
     async def run(self, scope, h, operation, argument):
         require(not self.closed, "VERSION_BUSY")
         require(local(scope) or not self.selection[h].pins, "PERMISSION_DENIED", 403)
-        if h == "codex" and not local(scope) and operation != "uninstall":
-            require(self.node_available, dependency.REQUIRED, 503)
+        if (
+            BUILTINS.require(h).program.paired
+            and not local(scope)
+            and operation != "uninstall"
+        ):
+            require(self.node_available[h], dependency.REQUIRED, 503)
         if h in self.blocked:
             task = self.tasks.get(h)
             require(
@@ -498,8 +558,8 @@ class Programs:
                     plans.catalog.revision if not plans.catalog.unavailable else None,
                 )
                 self.progress[h] = Installation(target=selected.primary(h))
-                return self.versions(scope, h).model_copy(
-                    update={"busy": False, "readiness": "not_selected"}
+                return self.versions(scope, h, completing=True).model_copy(
+                    update={"readiness": "not_selected"}
                 )
             else:
                 update, _, rollback, _ = plans.switches()

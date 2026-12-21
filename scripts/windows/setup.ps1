@@ -151,10 +151,10 @@ try {
     Invoke-CurioTool $pnpm (@('--dir', $frontend, 'install', '--frozen-lockfile') + $pnpmFlags)
     Invoke-CurioTool "$tools\node\node.exe" @("$frontend\node_modules\vite\bin\vite.js", '--version')
 
-    Write-Host '[4/4] Checking the bundled Codex and ACP catalog offline. No program discovery or installation.'
+    Write-Host '[4/4] Checking all bundled Harness catalogs offline. No program discovery or installation.'
     Push-Location -LiteralPath $backend
     try {
-        Invoke-CurioTool "$tools\uv\uv.exe" @('run', '--no-sync', 'python', 'src\prepare_codex.py')
+        Invoke-CurioTool "$tools\uv\uv.exe" @('run', '--no-sync', 'python', 'src\prepare_harnesses.py')
     } catch {
         Write-Warning 'Catalog check failed. You can still start CurioTree. Check your clock and release, then review the catalog in administrator settings.'
     } finally {

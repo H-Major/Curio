@@ -1,6 +1,12 @@
 import { FREE_WARNING, GO_WARNING } from '@/lib/opencode';
-import type { Adapter, NewConnection } from '@/lib/personal';
-import type { PersonalConnection, PersonalPage } from '@/types/api';
+import {
+  formFor,
+  supportsMethod,
+  isAdapter,
+  type Adapter,
+  type NewConnection,
+} from '@/lib/personal';
+import type { HarnessFeatures, PersonalConnection, PersonalPage } from '@/types/api';
 import type { SessionContext } from '@/types/auth';
 
 export function canExecute(c: PersonalConnection, entry: SessionContext['entry'] | undefined) {
@@ -17,45 +23,53 @@ export interface Choice {
   title: string;
   detail: string;
 }
-const subscription: Record<Adapter, string> = {
+const subscription: Partial<Record<Adapter, string>> = {
   codex: '登录 Codex',
   antigravity: '登录 Google 账号',
   dsh: '登录 DeepSeek 账号',
   opencode: '登录 OpenCode',
 };
+// Only the approved billing copy differs between these API-key forms.
+const billing: Partial<Record<Adapter, Pick<Choice, 'title' | 'detail'>>> = {
+  codex: {
+    title: 'OpenAI API Key',
+    detail: '仅提交给 OpenAI 官方 API，按该 Key 独立计费，不使用 ChatGPT 订阅额度。',
+  },
+  antigravity: {
+    title: 'Gemini API Key',
+    detail: '提交到 Google Gemini API，独立计费，不使用 Google 订阅额度。',
+  },
+  dsh: {
+    title: 'DeepSeek API Key',
+    detail: '提交到 DeepSeek 官方服务，按该 Key 使用的 API 额度计费。',
+  },
+};
+const genericKey = { title: 'API Key', detail: '提交给所选服务。按该密钥的额度独立计费。' };
 const accountCost = 'Go 与 Zen 使用所选工作区额度。' + GO_WARNING;
-export function choices(harness: Adapter, page: PersonalPage, replace?: PersonalConnection) {
+export function choices(
+  harness: string,
+  page: PersonalPage,
+  replace?: PersonalConnection,
+  features?: HarnessFeatures,
+) {
+  const { flow } = formFor(harness);
   const result: Choice[] = [];
   const rest = page.connections.filter((c) => c.id !== replace?.id);
-  if (harness === 'codex' && rest.length) return result;
-  const consoleAvailable = harness !== 'opencode' || !rest.some((c) => c.kind === 'console');
-  if (page.login_supported && consoleAvailable)
+  if (features?.connections === 'single' && rest.length) return result;
+  const consoleAvailable = flow !== 'provider' || !rest.some((c) => c.kind === 'console');
+  if (page.login_supported && consoleAvailable && isAdapter(harness))
     result.push({
-      title: subscription[harness],
+      title: subscription[harness] ?? '登录个人账号',
       kind: 'login',
-      detail:
-        harness === 'opencode' ? accountCost : '仅使用你的账号和额度，授权后按服务商规则计费。',
+      detail: flow === 'provider' ? accountCost : '仅使用你的账号和额度，授权后按服务商规则计费。',
     });
   if (page.key_supported) {
-    if (harness === 'codex')
+    if (flow !== 'provider')
       result.push({
-        title: 'OpenAI API Key',
-        kind: 'api_key',
-        detail: '仅提交给 OpenAI 官方 API，按该 Key 独立计费，不使用 ChatGPT 订阅额度。',
+        kind: flow === 'callback' ? 'gemini_key' : 'api_key',
+        ...(isAdapter(harness) ? (billing[harness] ?? genericKey) : genericKey),
       });
-    if (harness === 'antigravity')
-      result.push({
-        title: 'Gemini API Key',
-        kind: 'gemini_key',
-        detail: '提交到 Google Gemini API，独立计费，不使用 Google 订阅额度。',
-      });
-    if (harness === 'dsh')
-      result.push({
-        title: 'DeepSeek API Key',
-        kind: 'api_key',
-        detail: '提交到 DeepSeek 官方服务，按该 Key 使用的 API 额度计费。',
-      });
-    if (harness === 'opencode') {
+    if (flow === 'provider') {
       if (!rest.some((c) => c.kind === 'free'))
         result.push({ title: 'OpenCode Free', kind: 'free', detail: FREE_WARNING });
       if (consoleAvailable)
@@ -71,12 +85,12 @@ export function choices(harness: Adapter, page: PersonalPage, replace?: Personal
           detail: '提交给所选提供商。使用该服务的额度。',
         });
     }
-    if (harness === 'opencode' || harness === 'dsh')
+    if (flow === 'provider' || flow === 'confirm' || flow === 'generic')
       result.push({
         title: '自定义服务',
         kind: 'custom',
         detail: '仅发送给你选择的已批准服务，按服务商规则计费。',
       });
   }
-  return result;
+  return features ? result.filter((item) => supportsMethod(features, item.kind)) : [];
 }

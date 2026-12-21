@@ -84,12 +84,12 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
     const authCode = action === 'complete' ? code.value?.value.trim() : undefined;
     if (
       action === 'complete' &&
-      (client.harness === 'antigravity'
+      (client.form.flow === 'callback'
         ? !authCode
         : !target.masked_identity || target.state !== 'ready')
     )
       return;
-    if (authCode && !matchesCallback(target.url, authCode)) {
+    if (authCode && !matchesCallback(client.harness, target.url, authCode)) {
       if (code.value) code.value.value = '';
       message.value = '链接与本次授权不匹配，请粘贴刚才收到的完整回调链接。';
       return;

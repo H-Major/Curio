@@ -623,7 +623,7 @@ export class MockCurioServer {
       title: branch.title,
       revision: tree?.summary.revision ?? 1,
       session_generation: branch.session_generation,
-      harness_id: branch.harness_id ?? this.state.capabilities.harness_id,
+      harness_id: branch.harness_id === undefined ? this.state.capabilities.harness_id : branch.harness_id,
       next_model: branch.next_model,
       next_effort: branch.next_effort,
       preference_revision: branch.preference_revision ?? 1,
@@ -663,12 +663,13 @@ export class MockCurioServer {
   private validateModelAndEffort(
     model: string | null,
     effort: string | null,
-    harnessId = this.state.capabilities.harness_id,
+    harnessId: string | null = this.state.capabilities.harness_id,
   ): {
     resolvedModel: string;
     resolvedEffort: string | null;
     searchEnabled: boolean;
   } {
+    if (harnessId === null) failure('HARNESS_REQUIRED');
     this.checkHarness(harnessId);
     const caps = harnessId === 'dsh' ? this.dshCaps : harnessId === 'antigravity' ? this.agyCaps : harnessId === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
     if (caps.connection_status !== 'connected') {
@@ -1410,7 +1411,8 @@ export class MockCurioServer {
       for (const bid of this.state.trees[id].branch_ids) this.cancelActiveRunInBranch(bid);
   }
   private newTree(req: CreateTreeRequest) {
-    this.checkHarness(req.harness_id);
+    if (req.harness_id === null && !req.reuse_blank) failure("HARNESS_REQUIRED");
+    this.checkHarness(req.harness_id ?? undefined);
     const title = req.title.trim();
     if (!title) failure('VALIDATION_ERROR');
     const now = nowIso();
@@ -1424,9 +1426,9 @@ export class MockCurioServer {
       this.state.settings.last_root_harness_id = harness;
     }
     const rootBranch: MockBranchRecord = {
-      harness_id: harness,
-      next_model: defaults?.model ?? this.state.capabilities.default_model,
-      next_effort: defaults?.model ? defaults.effort : this.state.capabilities.default_effort,
+      harness_id: req.harness_id === null ? null : harness,
+      next_model: req.harness_id === null ? null : defaults?.model ?? this.state.capabilities.default_model,
+      next_effort: req.harness_id === null ? null : defaults?.model ? defaults.effort : this.state.capabilities.default_effort,
       id: rootBranchId,
       tree_id: treeId,
       parent_branch_id: null,
@@ -1737,6 +1739,7 @@ export class MockCurioServer {
         const value = {
           ...snapshot(s),
           replayed: false,
+          reused,
           tree,
           root_branch: tree?.root ?? null,
           project: p ? count(s, p) : null,

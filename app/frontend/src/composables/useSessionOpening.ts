@@ -31,6 +31,7 @@ export interface OpeningSession {
   started: number;
   state: 'opening' | 'opened' | 'checking' | 'merge' | 'appending' | 'failed' | 'invalid';
   tree?: string;
+  reused?: boolean;
   branch?: string;
   text: string;
   selection?: [number, number];
@@ -88,7 +89,7 @@ export function useSessionOpening(
   }
   async function beginSession(
     project: string,
-    harness: string,
+    harness: string | null,
     retry = false,
     action?: HomeAction,
   ) {
@@ -126,7 +127,11 @@ export function useSessionOpening(
     }
     item.state = 'opening';
     try {
-      const { tree, root_branch: root } = await useTreeStore().openSession(project, harness);
+      const {
+        tree,
+        root_branch: root,
+        reused,
+      } = await useTreeStore().openSession(project, harness);
       if (!retained(item)) return;
       if (
         tree.project_id !== project ||
@@ -140,6 +145,7 @@ export function useSessionOpening(
         return;
       }
       item.tree = tree.id;
+      item.reused = reused;
       item.branch = root.id;
       item.state = 'opened';
     } catch (err) {
@@ -223,7 +229,20 @@ export function useSessionOpening(
         !!slot.focusAttachmentIds.length ||
         slot.hasUnsyncedText ||
         slot.hasUnsyncedFocus;
-      const action = item.action;
+      let action = item.action;
+      // Never apply a home choice to an existing empty root. Preserve both
+      // drafts (merge UI below) and require a fresh send on a different target.
+      if (
+        action &&
+        item.reused &&
+        (branch.harness_id !== action.choice.harnessId ||
+          (branch.next_model ?? null) !== action.choice.model ||
+          (branch.next_effort ?? null) !== action.choice.effort)
+      ) {
+        item.action = action = undefined;
+        pushToast('已保留原会话的工具和模型，请核对后再发送或添加资料。', { variant: 'warning' });
+        if (!item.text) return finish(item);
+      }
       if (action && !occupied()) {
         await home.prepare(id, action.choice);
         if (!current()) return;

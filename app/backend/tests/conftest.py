@@ -7,6 +7,11 @@ from codex_programs.manager import Programs, Selection
 from codex_programs.paths import fingerprint
 
 
+@pytest.fixture(autouse=True)
+def explicit_fake_mode(monkeypatch):
+    monkeypatch.setenv("CURIOTREE_PROVIDER", "fake")
+
+
 @pytest.fixture
 def verified_programs(tmp_path, monkeypatch):
     def component(name):

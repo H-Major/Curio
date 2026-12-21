@@ -19,8 +19,9 @@ from db import Database, Fault, Settings, require
 from identity.common import Principal
 from identity.core import Identity
 from maintenance import Backups
+from personal_credentials.setup import add_registered
 
-from . import paths
+from . import paths, upgrade
 
 
 def settings(auth: Identity, owner: str):
@@ -40,6 +41,7 @@ def check_root(cfg: Settings):
         raise Fault("WORKSPACE_UNAVAILABLE", 503)
     paths.check_tree(cfg.data)
     paths.validate(not os.path.lexists(cfg.data / ".restore-journal.json"))
+    paths.validate(not os.path.lexists(cfg.data / upgrade.STAGE))
     return owned_library.verify_owner(cfg.path, cfg.owner_id)
 
 
@@ -56,7 +58,9 @@ async def recover_registered(auth: Identity, owner: str):
     await asyncio.to_thread(paths.check_tree, cfg.data)
     store = BlobStore(cfg)
     await asyncio.to_thread(Backups(cfg, store).recover_interrupted_restore)
+    await asyncio.to_thread(upgrade.upgrade_registered, cfg)
     await asyncio.to_thread(check_root, cfg)
+    await asyncio.to_thread(add_registered, cfg.data, owner, auth.store.root)
     db = Database(cfg)
     try:
         await db.read(lifecycle.validate)

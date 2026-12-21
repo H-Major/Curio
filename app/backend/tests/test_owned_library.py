@@ -62,7 +62,7 @@ def test_immutable_owner_even_with_replace_and_recursive_triggers_off(tmp_path):
     path = tmp_path / "learning.sqlite3"
     result = prepare_library(path, owner)
     assert result["source_version"] is None
-    assert result["schema_version"] == "0013"
+    assert result["schema_version"] == "0014"
     assert result["owner_id"] == owner
     assert prepare_library(path, owner)["library_id"] == result["library_id"]
     assert list(tmp_path.iterdir()) == [path]
@@ -178,7 +178,8 @@ def test_legacy_conversion_preserves_identity_relations_and_user_content(tmp_pat
             and prefs["search_enabled"] is False
         )
         assert (
-            legacy_id("opencode") in prefs["harness_preferences"]["opencode"]["model"]
+            legacy_id("opencode")
+            in prefs["harness_preferences"]["opencode"]["default"]["model"]
         )
     for raw in (
         b"codex_auth",

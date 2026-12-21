@@ -11,7 +11,7 @@ const emit = defineEmits<{ changed: [] }>();
 const { current, busy, message, code, act, accept } = useSubscription(props.client, () => {
   emit('changed');
 });
-const google = computed(() => props.client.harness === 'antigravity');
+const google = computed(() => props.client.form.flow === 'callback');
 defineExpose({ accept, current });
 </script>
 <template>
@@ -57,7 +57,9 @@ defineExpose({ accept, current });
       <Button size="sm" type="submit" :disabled="busy">提交回调链接</Button>
     </form>
     <div
-      v-else-if="client.harness === 'dsh' && current.state === 'ready' && current.masked_identity"
+      v-else-if="
+        client.form.flow === 'confirm' && current.state === 'ready' && current.masked_identity
+      "
       class="space-y-2"
     >
       <p>将使用 {{ current.masked_identity }} 的额度。请核对本人账号。</p>

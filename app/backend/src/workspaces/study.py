@@ -13,7 +13,8 @@ import drafts
 import preview
 import records
 from attachments import STREAM_CHUNK_BYTES, sniff_and_validate
-from db import Fault, file_io, finish_io, require
+from db import Fault, file_io, finish_io, harness_v2, require
+from harness_plugins.preferences import check_choice
 from maintenance import preferences
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -68,6 +69,7 @@ def register(router, jobs):
     async def preference(id: str, body: c.NodePreference):
         def update(d):
             node = d.get("branches", id)
+            require(node["harness_id"] or harness_v2.get(), "CLIENT_REFRESH_REQUIRED")
             harness = (
                 body.harness_id if body.harness_id is not None else node["harness_id"]
             )
@@ -78,13 +80,19 @@ def register(router, jobs):
                     "HARNESS_MISMATCH",
                     422,
                 )
+            require(harness, "HARNESS_REQUIRED", 422)
             target = jobs.resolve(harness)
             require(
                 body.preference_revision == node["preference_revision"],
                 "PREFERENCE_CONFLICT",
             )
             jobs.check_visible(target, preferences(d), body.model)
-            target.validate(body.model, body.effort)
+            if harness_v2.get():
+                check_choice(
+                    jobs, harness, {"model": body.model, "effort": body.effort}
+                )
+            else:
+                target.validate(body.model, body.effort)
             revision = body.preference_revision + 1
             d.update(
                 "branches",
@@ -212,10 +220,9 @@ def register(router, jobs):
     async def _allowed_extensions(draft_id) -> list[str]:
         def owner(d):
             draft = d.get("drafts", draft_id)
-            return (
-                draft["harness_id"]
-                or d.get("branches", draft["branch_id"])["harness_id"]
-            )
+            h = d.get("branches", draft["branch_id"])["harness_id"]
+            require(h, "HARNESS_REQUIRED", 422)
+            return draft["harness_id"] or h
 
         files_cap = jobs.resolve(await db.read(owner)).caps.get("files") or {}
         if not files_cap.get("enabled"):

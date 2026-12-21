@@ -24,7 +24,7 @@ import { useWorkspace } from '@/composables/useWorkspace';
 import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
 import { pushToast, clearToasts, useToasts } from '@/lib/toast';
 import type { Authenticated } from '@/types/auth';
-import type { AccountHarness, PersonalSettings } from '@/types/api';
+import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
 
 const id = () => crypto.randomUUID();
 function account(role: 'admin' | 'user' = 'admin'): Authenticated {
@@ -259,63 +259,21 @@ it('accepts matching library/project/tree/branch chains only, and partitions pan
   expect(switched).toHaveBeenCalledOnce();
 });
 
-function harness(harness_id: string, enabled = true): AccountHarness {
-  return {
-    harness_id,
-    global_enabled: enabled,
-    personal_enabled: true,
-    available: enabled,
-    reason: null,
-    models: [
-      {
-        id: harness_id,
-        connection_id: 'connection',
-        label: harness_id,
-        supports_effort: false,
-        efforts: [],
-        available: true,
-        files: null,
-      },
-    ],
-    files: null,
-    auth_account: null,
-    auth_status: 'authenticated',
-    connection_status: 'connected',
-    connection_message: null,
-    checked_at: '',
-    default_model: null,
-    default_effort: null,
-    supported_usage_fields: { context: false, five_hour: false, week: false },
-  };
-}
 function ownedApi() {
   const auth = useAuthStore();
   auth.view = account('user');
   auth.masked = false;
-  const pref: PersonalSettings = {
-    first_use_confirmed: true,
-    search_enabled: true,
-    response_verbosity: 'balanced',
-    hidden_models: [],
-    last_root_harness_id: 'codex',
-    model: null,
-    effort: null,
-    auxiliary_model: null,
-    auxiliary_effort: null,
-    harness_preferences: {
-      opencode: {
-        model: 'opencode',
-        effort: null,
-        hidden_models: [],
-        visible_models: { connection: ['opencode'] },
-      },
-    },
-  };
-  const primary = harness('codex', false);
-  const capabilities = {
-    ...primary,
-    harnesses: [primary, ...['opencode', 'dsh', 'antigravity'].map((name) => harness(name))],
-  };
+  const capabilities = { harnesses: ['codex', 'opencode', 'dsh', 'antigravity'].map(id => {
+    const h = mockHarness(id);
+    h.available = h.global_enabled = id !== 'codex';
+    h.models = [{ id, label: id, connection_id: 'connection', supports_effort: false, efforts: [],
+      supports_title: true, supports_summary: true, available: true, files: null }];
+    return h;
+  }) };
+  const { settings: pref } = mockAccount(capabilities.harnesses);
+  pref.first_use_confirmed = true;
+  pref.last_root_harness_id = 'codex';
+  pref.harness_preferences.opencode.default = {model:'opencode', effort: null};
   const api = Object.assign(mock.api, {
     getAccountCapabilities: vi.fn(async () => capabilities),
     getPersonalSettings: vi.fn(async () => pref),
@@ -449,7 +407,6 @@ it('does not upload bytes or recover a draft when a reservation completes after 
   const primary = capabilities.harnesses[0];
   const fixture = await mock.api.getCapabilities();
   Object.assign(primary, { global_enabled: true, available: true, files: fixture.files });
-  Object.assign(capabilities, primary);
   const store = useBranchStore();
   await useSettingsStore().init();
   const bid = (await useTreeStore().createTree('synthetic')).root_branch.id;

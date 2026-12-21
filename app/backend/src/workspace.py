@@ -129,7 +129,7 @@ def register(router, jobs, runtime):
                 "generation": 0,
                 "context": {"seq": 0, "remaining_percent": None},
                 "quota": {
-                    "pool_id": h,
+                    "pool_id": h or "unbound:pending",
                     "seq": 0,
                     "five_hour_percent": None,
                     "week_percent": None,

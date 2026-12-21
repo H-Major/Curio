@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import replace
 
 from db import Fault, require
+from harness_plugins.registry import BUILTINS
 from identity.common import Revocation, audit
 from personal_credentials import VaultError
 
@@ -120,7 +121,10 @@ async def execution(service, vault, ctx, request_id):
             if service.occupied(key):
                 raise Fault("REVISION_CONFLICT")
             current, secret = bind(service, vault, ctx)
-            if ctx.harness_id == "dsh" and current.profile.kind == "account":
+            if (
+                BUILTINS.require(ctx.harness_id).routes == "oauth_key"
+                and current.profile.kind == "account"
+            ):
                 # dsh v1 has no refresh operation or token endpoint. The
                 # adapter validates the opaque grant inside the verified
                 # invocation, before it can create a client or send anything.

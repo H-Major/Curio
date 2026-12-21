@@ -1,4 +1,4 @@
-"""Account setup stays offline at the Codex step, even on an upgraded host."""
+"""Account setup stays offline during program preflight, even on an upgraded host."""
 
 import ast
 import os
@@ -11,9 +11,10 @@ from version_samples import Samples
 import prepare_codex
 from account_programs.qualification import SIGNED_X64
 from db import ROOT, Fault
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 
-SCRIPT = ROOT / "src/prepare_codex.py"
+SCRIPT = ROOT / "src/prepare_harnesses.py"
 
 
 def test_three_platforms_and_mirrors_keep_the_real_preflight():
@@ -28,14 +29,16 @@ def test_three_platforms_and_mirrors_keep_the_real_preflight():
         folder = ROOT.parents[1] / "scripts" / platform
         setup = (folder / f"setup.{suffix}").read_text()
         mirror = (folder / f"setup-cn.{suffix}").read_text()
+        launch = (folder / f"dev.{suffix}").read_text()
+        assert "CURIOTREE_PROVIDER" in launch and "registered" in launch
         assert f"setup.{suffix}" in mirror
-        assert setup.count("prepare_codex.py") == 1
+        assert setup.count("prepare_harnesses.py") == 1
         assert "localhost" in setup and "app/backend/README.md" in setup
         assert "CURIOTREE_DATA" not in setup + mirror
         if platform == "windows":
-            assert "'run', '--no-sync', 'python', 'src\\prepare_codex.py'" in setup
+            assert "'run', '--no-sync', 'python', 'src\\prepare_harnesses.py'" in setup
         else:
-            assert "uv run --no-sync python src/prepare_codex.py" in setup
+            assert "uv run --no-sync python src/prepare_harnesses.py" in setup
 
 
 def test_preflight_checks_release_trust_and_qualification(monkeypatch, tmp_path):
@@ -180,8 +183,6 @@ def test_real_setup_command_does_not_consume_host_or_instance(tmp_path, explicit
     )
     assert marker.read_text().splitlines() == ["started"]
     assert result.returncode == 0, result.stderr
-    assert (
-        b"Metadata only" in result.stdout
-        and b"Signed Linux x64 catalog" in result.stdout
-    )
+    assert b"Metadata only" in result.stdout and b"(qualified)" in result.stdout
+    assert all(h.encode() + b":" in result.stdout for h in BUILTINS.ids)
     assert b"sentinel" not in result.stdout + result.stderr

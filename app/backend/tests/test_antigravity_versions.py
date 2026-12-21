@@ -115,7 +115,19 @@ async def test_separate_review_requires_matching_evidence_and_preserves_old_list
     samples, tmp_path, monkeypatch
 ):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    from dataclasses import replace
+
+    from scripts.harness import targets
+
+    # Replay first issuance, before the catalog was bundled.
     folder = keys(samples, tmp_path)
+    lookup = targets.catalog
+
+    def before_publication(key):
+        selected = lookup(key)
+        return replace(selected, published=False) if key == H else selected
+
+    monkeypatch.setattr(targets, "catalog", before_publication)
     v1 = md.EMBEDDED.read_bytes()
     r = release(samples, "1.6.0")
     path = tmp_path / "report.json"
@@ -124,14 +136,14 @@ async def test_separate_review_requires_matching_evidence_and_preserves_old_list
     args = (proposal, [(str(path), H)], [], [], False)
     with pytest.raises(ValueError):
         approve.draft(*args)
-    approve.draft(*args, antigravity=True)
+    approve.draft(*args, ids=(H,))
     digest = hashlib.sha256(proposal.read_bytes()).hexdigest()
     monkeypatch.setattr(registry, "confirm", AsyncMock())
     with pytest.raises(ValueError):
         await approve.approve(proposal, "0" * 64, folder)
     assert not md.ANTIGRAVITY.exists()
     await approve.approve(proposal, digest, folder)
-    assert reports.baseline(True).signed.releases == [r]
+    assert reports.baseline(H).signed.releases == [r]
     assert md.EMBEDDED.read_bytes() == v1
     assert reports.baseline().signed.format == 1
     with pytest.raises(Fault):

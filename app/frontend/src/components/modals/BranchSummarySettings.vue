@@ -9,7 +9,7 @@ import BackgroundModelControls from './BackgroundModelControls.vue';
 const settings = useSettingsStore();
 const current = computed(() => settings.globalSettings.branch_summary);
 function summaryModels(id: string) {
-  return id === 'opencode' || id === 'antigravity' || id === 'dsh' ? settings.modelsFor(id) : (settings.harness(id)?.models ?? []);
+  return settings.modelsFor(id, 'summary');
 }
 const currentModel = computed(
   () =>
@@ -34,12 +34,14 @@ function restore() {
   harness.value = current.value?.harness_id ?? settings.activeHarnessId;
   model.value = current.value?.model ?? '';
   // Mirror the legacy scheduler when an older preference has no saved effort.
-  effort.value = selected.value?.supports_effort
-    ? (current.value?.effort ??
-      choices.value.find((o) => o.value === 'default')?.value ??
-      choices.value[0]?.value ??
-      '')
-    : '';
+  effort.value = settings.accountCapabilities
+    ? (current.value?.effort ?? '')
+    : selected.value?.supports_effort
+      ? (current.value?.effort ??
+        choices.value.find((o) => o.value === 'default')?.value ??
+        choices.value[0]?.value ??
+        '')
+      : '';
 }
 watch(
   [() => current.value?.harness_id, () => current.value?.model, () => current.value?.effort],
@@ -67,7 +69,7 @@ async function save() {
     });
     restore();
   } catch (e) {
-    restore();
+    if (!settings.accountCapabilities) restore();
     pushToast(e instanceof Error ? e.message : '摘要配置失败', { variant: 'danger' });
   }
 }
@@ -119,10 +121,17 @@ async function save() {
       请选择思考强度以保存
     </p>
     <p
-      v-if="(current?.harness_id === 'opencode' || current?.harness_id === 'antigravity' || current?.harness_id === 'dsh') && !currentModel"
+      v-if="
+        !settings.accountCapabilities &&
+        (current?.harness_id === 'opencode' ||
+          current?.harness_id === 'antigravity' ||
+          current?.harness_id === 'dsh') &&
+        !currentModel
+      "
       class="text-[var(--status-warning)]"
     >
-      原摘要模型已隐藏或提供商不可用。请在 {{ harnessLabel(current.harness_id) }} 设置中恢复，或改选摘要模型。
+      原摘要模型已隐藏或提供商不可用。请在
+      {{ harnessLabel(current.harness_id) }} 设置中恢复，或改选摘要模型。
     </p>
     <p v-else-if="lostEffort" class="text-[var(--status-warning)]">
       原摘要模型已不支持调整思考强度。请清空后重新选择，或改选模型。

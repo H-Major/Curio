@@ -199,7 +199,7 @@ const branchError = computed(() =>
 const choosingHarness = ref<string>();
 const original = computed(() => {
   if (!home.value) return props.child ?? branchStore.combo(props.branchId);
-  const harnessId = settingsStore.newSessionHarnessId;
+  const harnessId = settingsStore.newSessionHarnessId ?? '';
   return home.value.choice ?? { harnessId, ...settingsStore.defaultsFor(harnessId) };
 });
 const saved = computed(() =>
@@ -230,7 +230,7 @@ const showSetup = computed(
 );
 const repairTarget = computed(() => {
   const id = saved.value.harnessId;
-  return !firstQuestion.value &&
+  return id && (!legacy || !firstQuestion.value) &&
     settingsStore.isInitialized &&
     !activeRun.value &&
     (!legacy || id === 'codex' || id === 'opencode' || id === 'antigravity' || id === 'dsh') &&
@@ -282,11 +282,11 @@ const currentCap = computed(() =>
 );
 const needsConfirmation = computed(
   () =>
-    saved.value.harnessId === settingsStore.activeHarnessId &&
+    (!legacy || saved.value.harnessId === settingsStore.activeHarnessId) &&
     settingsStore.needsFirstUseConfirmation,
 );
 const recovery = computed(() =>
-  saved.value.harnessId !== settingsStore.activeHarnessId
+  legacy && saved.value.harnessId !== settingsStore.activeHarnessId
     ? settingsStore.defaultsFor(saved.value.harnessId)
     : { model: caps.value?.default_model ?? null, effort: caps.value?.default_effort ?? null },
 );
@@ -298,8 +298,9 @@ const recoveryModel = computed(() =>
 const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
 const mismatch = computed(
   () =>
-    !!currentCap.value?.supports_effort &&
-    !currentCap.value.efforts.some((e) => e.value === selected.value.effort),
+    currentCap.value?.supports_effort
+      ? !currentCap.value.efforts.some((e) => e.value === selected.value.effort)
+      : !legacy && !!currentCap.value && selected.value.effort !== null,
 );
 async function selectHarness(id: string) {
   if (id === saved.value.harnessId || saving.value || isSubmitting.value) return;
@@ -310,7 +311,7 @@ async function selectHarness(id: string) {
   }
   const { model, effort } = settingsStore.defaultsFor(id);
   if (
-    (id === 'antigravity' || id === 'dsh') &&
+    (!legacy || id === 'antigravity' || id === 'dsh') &&
     (!model ||
       !settingsStore
         .modelsFor(id)
@@ -318,10 +319,11 @@ async function selectHarness(id: string) {
           (m) =>
             m.id === model &&
             m.available &&
-            (!m.supports_effort || m.efforts.some((e) => e.value === effort)),
+            (m.supports_effort ? m.efforts.some((e) => e.value === effort) : legacy || effort === null),
         ))
   ) {
-    if (props.child) branchStore.updateChild({ harnessId: id, model: null, effort: null });
+    if (home.value) updateHome({choice: {harnessId: id, model: null, effort: null}});
+    else if (props.child) branchStore.updateChild({ harnessId: id, model: null, effort: null });
     else choosingHarness.value = id;
     pendingModel.value = null;
     return;
@@ -349,7 +351,9 @@ async function selectHarness(id: string) {
 }
 async function selectCombo(model: string | null, effort: string | null) {
   if (!model) return false;
-  const cap = settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === model);
+  if (saving.value) return false;
+  const id = saved.value.harnessId;
+  const cap = settingsStore.modelsFor(id).find((m) => m.id === model);
   if (!cap?.available) return false;
   if (cap.supports_effort && !cap.efforts.some((e) => e.value === effort)) {
     pendingModel.value = model;
@@ -365,7 +369,7 @@ async function selectCombo(model: string | null, effort: string | null) {
     choosingHarness.value = undefined;
     pendingModel.value = null;
     if (needsConfirmation.value)
-      await settingsStore.patchGlobalSettings({ first_use_confirmed: true });
+      await settingsStore.confirmChoice(id, model, selection.effort);
     return true;
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '保存模型失败', { variant: 'danger' });
@@ -383,7 +387,27 @@ const access = computed(() =>
     settingsStore.globalSettings.search_enabled,
   ),
 );
-const filesEnabled = computed(() => access.value.enabled);
+const needsTarget = computed(() => !legacy && firstQuestion.value &&
+  (!saved.value.harnessId || !selected.value.model || mismatch.value || unavailable.value));
+const filesEnabled = computed(() => !needsTarget.value && access.value.enabled);
+const repairReason = computed(() => {
+  const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
+  if (!entry) return '此工具未注册。';
+  if (!entry.global_enabled) return '管理员已全局停用。';
+  if (!entry.personal_enabled) return '已为本人停用。';
+  if (entry.available) return '请在设置中勾选可用于问答的模型。';
+  return entry.connection_message || (entry.reason === 'LOGIN_REQUIRED'
+    ? '请检查个人连接或重新登录。' : '请联系管理员检查程序。');
+});
+async function chooseTarget(forceHarness = false) {
+  isExpanded.value = true;
+  await nextTick();
+  const key = forceHarness || !saved.value.harnessId || repairTarget.value ? 'harness' : 'model';
+  const trigger = composerBoxRef.value?.querySelector<HTMLButtonElement>(
+    '[data-testid="' + key + '-picker-trigger"]');
+  trigger?.focus();
+  if (trigger?.getAttribute('aria-expanded') !== 'true') trigger?.click();
+}
 const filesLocked = computed(() =>
   home.value
     ? offline.value
@@ -566,6 +590,7 @@ function openFromHome(files?: readonly File[]) {
 }
 
 function handleIncomingFiles(files: readonly File[]) {
+  if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) {
     pushToast('暂时无法添加资料，请检查模型或等待提交完成。', { variant: 'warning' });
     return;
@@ -583,6 +608,7 @@ function handleIncomingFiles(files: readonly File[]) {
 }
 
 function handleOpenFilePicker() {
+  if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) return;
   emit('activate-pane');
   fileInputRef.value?.click();
@@ -662,6 +688,7 @@ function handlePreviewDraftAttachment(payload: {
 async function handleSend() {
   if (composing.value || offline.value || activeRun.value || command.value || needsDraftRetry.value)
     return;
+  if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
     if (sendGate.value.reasonCode === 'EMPTY_QUESTION' && hasAttachmentsOrFocus.value) {
       pushToast('请输入问题后再发送', { variant: 'warning', durationMs: 2400 });
@@ -817,16 +844,21 @@ defineExpose({
       >
         <template v-if="!legacy">
           <span v-if="repairTarget"
-            >当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。{{
-              configurable.includes(repairTarget) ? '' : '请联系管理员。'
-            }}</span
+            >当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。{{ repairReason }}</span
           >
           <span v-else>{{
             configurable.length
-              ? '配置自己的问答服务即可发送，草稿会保留。'
-              : '当前没有已开放的问答服务，请联系管理员。草稿会保留。'
+              ? '还没有可用的工具。配置自己的问答服务即可发送，草稿会保留。'
+              : '还没有可用的工具。请联系管理员，草稿会保留。'
           }}</span>
           <div class="flex flex-wrap gap-2">
+            <Button
+              v-if="firstQuestion && repairTarget && settingsStore.askableHarnessIds.length"
+              size="sm"
+              variant="subtle"
+              @click="chooseTarget(true)"
+              >改选工具</Button
+            >
             <Button
               v-for="key in configurable.filter((id) => !repairTarget || repairTarget === id)"
               :key="key"
@@ -834,7 +866,7 @@ defineExpose({
               size="sm"
               @click="openConnection?.({ harness: key })"
             >
-              配置 {{ harnessLabel(key) }}
+              {{ repairTarget ? '修复连接' : '配置 ' + harnessLabel(key) }}
             </Button>
           </div>
         </template>
@@ -1196,7 +1228,7 @@ defineExpose({
               class="first-use col-span-full flex flex-wrap items-center gap-2 px-1 text-xs text-[var(--text-secondary)]"
             >
               <span v-if="!isExpanded">
-                首次使用请确认 {{ currentCap?.label ?? selected.model }} ·
+                首次使用请确认 {{ legacy ? '' : harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
                 {{ selected.effort ?? '默认档位' }}，或点「＋」改选
               </span>
               <Button
@@ -1233,7 +1265,7 @@ defineExpose({
                 <template v-if="isExpanded">
                   <!-- 回形针多选添加附件（仅后端启用 files 能力时显示） -->
                   <button
-                    v-if="filesEnabled"
+                    v-if="filesEnabled || needsTarget"
                     type="button"
                     data-testid="composer-attach-button"
                     :disabled="filesLocked"
@@ -1275,15 +1307,21 @@ defineExpose({
                 data-testid="composer-right-actions"
                 class="composer-right flex min-w-0 items-center justify-end gap-2"
               >
+                <button
+                  v-if="!legacy && !isExpanded && firstQuestion && !isSubmitting"
+                  type="button"
+                  class="max-w-28 truncate text-sm text-[var(--text-muted)] hover:underline"
+                  data-testid="composer-harness" @click="chooseTarget(true)"
+                >{{ settingsStore.isInitialized ? harnessLabel(saved.harnessId) : '加载工具中…' }}</button>
                 <span
-                  v-if="!isExpanded && !hasQuestion && !isSubmitting"
+                  v-else-if="!isExpanded && !hasQuestion && !isSubmitting"
                   class="min-w-0 max-w-20 truncate text-sm text-[var(--text-muted)]"
                   data-testid="composer-harness"
                 >
                   {{ harnessLabel(saved.harnessId) }}
                 </span>
                 <UsageBar
-                  v-if="isExpanded || (!hasQuestion && !isSubmitting)"
+                  v-if="saved.harnessId && (isExpanded || (!hasQuestion && !isSubmitting))"
                   data-testid="composer-quota"
                   :branch-id="quotaBranch"
                   :harness-id="saved.harnessId"
@@ -1320,7 +1358,7 @@ defineExpose({
                   size="icon"
                   class="rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   data-testid="composer-send-button"
-                  :disabled="!sendGate.allowed || needsDraftRetry || offline || composing"
+                  :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || offline || composing || saving"
                   :aria-busy="isSubmitting"
                   :aria-label="
                     command?.stage === 'uncertain'

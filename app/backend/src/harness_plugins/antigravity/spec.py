@@ -1,0 +1,37 @@
+import hashlib
+
+from ..contracts import Component, Features, HarnessSpec, KeyProfile, Program, Release
+
+
+def driver():
+    from isolation import antigravity
+
+    return antigravity
+
+
+def selection(owner, cid, native):
+    return f"agy:{cid}:" + hashlib.sha256(native.id.encode()).hexdigest()[:32]
+
+
+SPEC = HarnessSpec(
+    "antigravity",
+    "Antigravity",
+    Features(
+        "multiple",
+        "connection",
+        ("login", "api_key"),
+        verify_tools=True,
+        compact_id=True,
+    ),
+    Program("antigravity", (Component("antigravity"),), binary_name="agy"),
+    Release("antigravity", 2, "google_cli"),
+    driver,
+    selection,
+    "key",
+    "accounts.google.com",
+    "/o/oauth2/auth",
+    "google",
+    "google",
+    key_profile=KeyProfile("gemini_key", "google"),
+    login_redirect="https://antigravity.google/oauth-callback",
+)

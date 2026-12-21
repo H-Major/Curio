@@ -5,6 +5,7 @@ import json
 import shutil
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,12 @@ def native(tmp, name):
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
+    with program_site(tmp_path, monkeypatch) as fixture:
+        yield fixture
+
+
+@contextmanager
+def program_site(tmp_path, monkeypatch):
     samples = Samples(monkeypatch, tmp_path)
     codes = []
     app = application(tmp_path, display_setup=codes.append)
@@ -46,8 +53,16 @@ def site(tmp_path, monkeypatch):
         service = app.state.gateway.programs
         service.probe = compatible
 
-        def send(method, path, body=None, *, status=200, version=None):
-            res = call(c, view, method, path, body, version=version)
+        def send(method, path, body=None, *, status=200, version=None, v2=False):
+            res = call(
+                c,
+                view,
+                method,
+                path,
+                body,
+                version=version,
+                **({"X-Harness-Contract": "2"} if v2 else {}),
+            )
             assert res.status_code == status, (method, path, res.text)
             return res.json()
 

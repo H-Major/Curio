@@ -8,7 +8,7 @@ import { manageAntigravity, useSettingsStore } from '@/stores/settings';
 import type { AntigravityCommand, AntigravityState } from '@/types/antigravity';
 import ProgramCard from './ProgramCard.vue';
 import Connections from './Connections.vue';
-import ModelCatalog from './ModelCatalog.vue';
+import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
 
 const emit = defineEmits<{ navigate: [section: 'connection' | 'models'] }>();
 const settings = useSettingsStore();

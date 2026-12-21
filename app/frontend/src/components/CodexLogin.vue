@@ -36,7 +36,7 @@ async function signOut() {
 async function recheck() {
   try {
     const caps = await settings.recheckConnection();
-    if (caps.auth_status === 'authenticated') pushToast('Codex 已登录', { variant: 'success' });
+    if ('auth_status' in caps && caps.auth_status === 'authenticated') pushToast('Codex 已登录', { variant: 'success' });
   } catch {
     pushToast('检测失败，请稍后重试', { variant: 'danger' });
   }

@@ -60,7 +60,7 @@ def status(root: Path):
         "INVALID_BACKUP",
         "STORAGE_LIMIT",
     }
-    with closing(SystemStore(root).open()) as store:
+    with SystemStore(root).maintenance() as store:
         rows = store.db.execute(
             """SELECT kind,stage,coalesce(error_code,''),count(*),max(attempts) FROM maintenance_jobs
             GROUP BY kind,stage,error_code ORDER BY kind,stage"""
@@ -81,7 +81,7 @@ def reset_admin(root: Path):
         "TERMINAL_REQUIRED",
     )
     existing(root)
-    with closing(SystemStore(root).open()) as store:
+    with SystemStore(root).maintenance() as store:
         account = store.db.execute(
             "SELECT id,email_key,revision FROM users WHERE role='admin' AND state='active'"
         ).fetchone()

@@ -1134,7 +1134,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (branchesById.value[branchId]) {
       const added = syncActiveSubscriptions();
       // A live subscription acknowledgement will refresh usage independently.
-      if (!pending && (!added.includes(branchId) || useRunStore().wsState !== 'connected')) {
+      if ((device.legacy || detail.harness_id) && !pending && (!added.includes(branchId) || useRunStore().wsState !== 'connected')) {
         void useUsageStore().fetchBranchUsage(branchId);
       }
     }
@@ -1176,11 +1176,12 @@ export const useBranchStore = defineStore('branch', () => {
   function combo(id: string) {
     const branch = branchesById.value[id],
       settings = useSettingsStore();
-    const harnessId = branch?.harness_id ?? settings.activeHarnessId;
+    // The empty UI value represents a pending (null) root, never a registered ID.
+    const harnessId = branch?.harness_id ?? (device.legacy ? settings.activeHarnessId : '');
     const selection = branch?.next_model
       ? {
           model: branch.next_model,
-          effort: branch.next_effort ?? (harnessId === 'opencode' ? 'default' : null),
+          effort: branch.next_effort ?? (device.legacy && harnessId === 'opencode' ? 'default' : null),
         }
       : settings.defaultsFor(harnessId);
     return { harnessId, ...selection };
@@ -1214,6 +1215,8 @@ export const useBranchStore = defineStore('branch', () => {
           );
         };
         if (matches()) return;
+        if (!device.legacy && (branchesById.value[id]?.preference_revision ?? 1) !== 1)
+          throw new Error('原会话的模型选择已变化，请核对后再发送。');
         if (choice.model) await saveCombo(id, choice.model, choice.effort, choice.harnessId);
         if (!matches()) throw new Error('模型选择有变化，请重新核对。');
       },
@@ -1260,7 +1263,13 @@ export const useBranchStore = defineStore('branch', () => {
     clearModelRecoveryBanner();
   }
   function acceptQuestion(id: string, body: SubmitQuestionRequest) {
-    if (body.harness_id) useSettingsStore().globalSettings.last_root_harness_id = body.harness_id;
+    if (body.harness_id && !body.tip_version_id) {
+      const settings = useSettingsStore();
+      if (device.legacy) settings.globalSettings.last_root_harness_id = body.harness_id;
+      else void settings.refreshSettings().catch(() => {
+        if (device.live()) pushToast('首问已受理，暂时无法刷新上次选择。', { variant: 'warning' });
+      });
+    }
     const slot = questionDraftsByBranch.value[id];
     if (!slot || slot.draftId !== (body.draft_id ?? null)) return;
     for (const up of slot.uploads) releaseUpload(up.uploadId);
@@ -1314,13 +1323,14 @@ export const useBranchStore = defineStore('branch', () => {
     )
       return;
     const choice = combo(id);
+    useSettingsStore().validateQuestionChoice(choice);
     const body: SubmitQuestionRequest = {
       question,
       tip_version_id: branch.current_tip_version_id,
       model: choice.model,
       effort: choice.effort,
       response_verbosity: getQuestionVerbosity(id),
-      ...(canChooseHarness(id) ? { harness_id: choice.harnessId } : {}),
+      ...(!device.legacy || canChooseHarness(id) ? { harness_id: choice.harnessId } : {}),
     };
     const edit = slot.edit;
     const focus = [...slot.focusAttachmentIds];
@@ -1365,6 +1375,8 @@ export const useBranchStore = defineStore('branch', () => {
         });
       }
       if (
+        (!device.legacy && (body.harness_id !== combo(id).harnessId ||
+          body.model !== combo(id).model || body.effort !== combo(id).effort)) ||
         body.tip_version_id !== branchesById.value[id]?.current_tip_version_id ||
         loadErrors.value[id] ||
         historicalViewByBranch.value[id]?.is_historical ||

@@ -10,7 +10,9 @@ from context import (
     rebuild,
     with_response_verbosity,
 )
-from db import ACTIVE, Fault, now, remote_request, require, uid
+from db import ACTIVE, Fault, harness_v2, now, remote_request, require, uid
+from harness_plugins.preferences import check_choice
+from harness_plugins.registry import BUILTINS
 from maintenance import preferences
 from model_settings import summary_for
 from records import (
@@ -176,7 +178,15 @@ def _extract_draft_tuple(data):
     )
 
 
-def defaults(provider, prefs, primary):
+def defaults(provider, prefs, primary=None):
+    if prefs.get("preferences_version") == 2:
+        item = prefs["harness_preferences"].get(provider.harness_id, {})
+        if default := item.get("default"):
+            return default["model"], default["effort"]
+        caps = provider.caps
+        if caps["default_model"] in item.get("hidden_models", ()):
+            return None, None
+        return caps["default_model"], caps["default_effort"]
     configured = (
         prefs
         if provider is primary
@@ -207,15 +217,26 @@ def admit(d, scheduler, op, i, data, key):
     node = d.get("branches", b)
     owner = node["harness_id"]
     selected = data.get("harness_id")
+    require(owner or harness_v2.get(), "CLIENT_REFRESH_REQUIRED")
+    require(owner, "HARNESS_REQUIRED", 422)
+    if (
+        harness_v2.get()
+        and op == "questions"
+        and node["parent_id"] is None
+        and not node["active_tip_id"]
+    ):
+        require(selected, "HARNESS_REQUIRED", 422)
     require(
         op == "children" or selected is None or selected == owner,
         "HARNESS_MISMATCH",
         422,
     )
     provider = scheduler.resolve(owner if selected is None else selected)
-    if provider.harness_id not in ("opencode", "antigravity", "dsh"):
+    if d.owner_id:
+        require(prefs["first_use_confirmed"], "MODEL_CONFIRMATION_REQUIRED")
+    elif provider.harness_id not in ("opencode", "antigravity", "dsh"):
         require(prefs["first_use_confirmed"], "MODEL_UNAVAILABLE", 503)
-    default = defaults(provider, prefs, scheduler.provider)
+    default = defaults(provider, prefs, None if d.owner_id else scheduler.provider)
     if provider.harness_id == owner and node["next_model"]:
         default = node["next_model"], node["next_effort"]
     target = None
@@ -248,14 +269,19 @@ def admit(d, scheduler, op, i, data, key):
         verbosity = data.get("response_verbosity") or default_verbosity
     if op != "retry":
         scheduler.check_visible(provider, prefs, combo[0])
-    provider.validate(*combo[:2])
+    if harness_v2.get() and op != "retry" and "model" in data:
+        check_choice(
+            scheduler, provider.harness_id, {"model": combo[0], "effort": combo[1]}
+        )
+    else:
+        provider.validate(*combo[:2])
     budget = scheduler.budget(combo[0], provider)
     p = PathView(d, b)
     req = uid()
     first_root = op == "questions" and node["parent_id"] is None and not p.versions
     name_root = first_root and node["title"] == "新建会话"
     title = prefs["title_config"]
-    if title is None and prefs["auxiliary_model"]:
+    if not d.owner_id and title is None and prefs["auxiliary_model"]:
         title = {
             "harness_id": scheduler.provider.harness_id,
             "model": prefs["auxiliary_model"],
@@ -270,7 +296,9 @@ def admit(d, scheduler, op, i, data, key):
         "title": title,
         "summary": None,
     }
-    if provider.harness_id in ("antigravity", "dsh"):
+    if (d.owner_id and hasattr(provider, "resolve")) or (
+        not d.owner_id and provider.harness_id in ("antigravity", "dsh")
+    ):
         # The opaque model ID also binds retries to this non-reusable identity.
         execution["connection_id"] = provider.resolve(combo[0])[0].id
     d.insert(
@@ -402,13 +430,7 @@ def admit(d, scheduler, op, i, data, key):
             )
     require(q)
     _, materials = drafts.compute_materials(d, b, version_id=q)
-    check_materials(provider, combo[0], materials)
-    if materials and combo[2] and provider.harness_id == "dsh":
-        require(
-            provider.resolve(combo[0])[1].get("read_search_available"),
-            "DSH_READ_SEARCH_UNVERIFIED",
-            422,
-        )
+    check_materials(provider, combo[0], materials, search=bool(combo[2]))
     run = enqueue(d, req, b, q, target, combo, verbosity)
     mark_tree_used(d, b)
     if name_root:
@@ -504,19 +526,20 @@ def check_child_prompt(d, r, provider, budget):
         reader_ready=files.get("reader_ready", False),
         ocr_ready=files.get("ocr_ready", False),
     )
-    check_materials(provider, r["model"], materials, images)
+    check_materials(provider, r["model"], materials, images, search=r["search_enabled"])
     if not isinstance(text, str):
         raise Fault("INPUT_TOO_LONG", 422)
     return budget - len(text.encode()) - 2048 * len(images)
 
 
-def check_materials(provider, model, materials, images=None):
+def check_materials(provider, model, materials, images=None, *, search=False):
     """Check model formats at admission, then the actual image plan at dispatch."""
     if not materials:
         return
     files = provider.caps.get("files") or {}
     caps = provider.model_files(model)
     require(files.get("enabled"), "FILE_READER_UNAVAILABLE", 422)
+    needs_reader = False
     for key, m in materials.items():
         native = (
             m["extension"] in caps["native_image_extensions"]
@@ -524,12 +547,24 @@ def check_materials(provider, model, materials, images=None):
             else key in images
         )
         if m["blob_state"] == "available" and not native:
+            needs_reader = True
             require(
                 files.get("reader_ready")
                 and m["extension"] in caps["readable_extensions"],
                 "FILE_READER_UNAVAILABLE",
                 422,
             )
+    spec = BUILTINS.get(provider.harness_id)
+    if (
+        needs_reader
+        and search
+        and spec
+        and (hasattr(provider, "spec") or spec.features.verify_tools)
+    ):
+        flags = provider.resolve(model)[1]
+        require(
+            flags.get("read_search_available"), spec.features.read_search_error, 422
+        )
 
 
 def plan(

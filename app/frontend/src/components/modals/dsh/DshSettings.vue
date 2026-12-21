@@ -8,7 +8,7 @@ import { manageDsh, useSettingsStore } from '@/stores/settings';
 import type { DshCommand, DshState } from '@/types/dsh';
 import ProgramCard from './ProgramCard.vue';
 import Connections from './Connections.vue';
-import ModelCatalog from '../antigravity/ModelCatalog.vue';
+import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
 
 const emit = defineEmits<{ navigate: [section: 'connection' | 'models'] }>();
 const settings = useSettingsStore();
@@ -133,7 +133,7 @@ onBeforeUnmount(leave);
     </HarnessSection>
     <HarnessSection v-if="state" name="models" :waiting="action === 'status'">
       <ModelCatalog
-        is-dsh
+        verify-text
         :models="paused ? (state.paused_models ?? []) : available"
         :paused="paused"
         :reader="!!state?.reader_ready"

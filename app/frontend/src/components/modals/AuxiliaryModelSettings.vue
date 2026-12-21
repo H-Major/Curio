@@ -20,8 +20,12 @@ const harness = ref('');
 const source = ref('');
 const model = ref<string | null>(null);
 const effort = ref<string | null>(null);
-const isOpenCode = computed(() => harness.value === 'opencode');
-const models = computed(() => settings.modelsFor(harness.value));
+const grouped = computed(() =>
+  settings.accountCapabilities
+    ? settings.registered.get(harness.value)?.features.group_by === 'provider'
+    : harness.value === 'opencode',
+);
+const models = computed(() => settings.modelsFor(harness.value, 'title'));
 const sources = computed(() =>
   Array.from(new Map(models.value.map((m) => [sourceKey(m), sourceLabel(m)]))),
 );
@@ -30,14 +34,14 @@ const valid = computed(() => {
   const cap = selected.value;
   return (
     cap?.available &&
-    (!isOpenCode.value || (source.value && sourceKey(cap) === source.value)) &&
+    (!grouped.value || (source.value && sourceKey(cap) === source.value)) &&
     (!cap.supports_effort || cap.efforts.some((e) => e.value === effort.value))
   );
 });
 const active = computed(
   () =>
     saved.value &&
-    settings.modelsFor(saved.value.harness_id).find((m) => m.id === saved.value?.model),
+    settings.modelsFor(saved.value.harness_id, 'title').find((m) => m.id === saved.value?.model),
 );
 
 function resetModel() {
@@ -66,11 +70,17 @@ function selectEffort(value: string | null) {
 function restore() {
   harness.value = saved.value?.harness_id ?? settings.activeHarnessId;
   source.value =
-    isOpenCode.value && saved.value
-      ? [saved.value.connection_id, saved.value.source].join(':')
+    grouped.value && saved.value
+      ? settings.accountCapabilities
+        ? active.value
+          ? sourceKey(active.value)
+          : ''
+        : [saved.value.connection_id, saved.value.source].join(':')
       : '';
   model.value = saved.value?.model ?? null;
-  effort.value = saved.value?.effort ?? (isOpenCode.value && model.value ? 'default' : null);
+  effort.value =
+    saved.value?.effort ??
+    (!settings.accountCapabilities && grouped.value && model.value ? 'default' : null);
 }
 // Updating other settings also replaces the settings object. Keep an incomplete choice local.
 watch(
@@ -90,13 +100,18 @@ async function save(clear = false) {
           harness_id: harness.value,
           model: cap.id,
           effort: effort.value,
-          ...(isOpenCode.value && cap.source !== 'google' && cap.source !== 'gemini_key' ? { source: cap.source, connection_id: cap.connection_id } : {}),
+          ...(!settings.accountCapabilities &&
+          grouped.value &&
+          cap.source !== 'google' &&
+          cap.source !== 'gemini_key'
+            ? { source: cap.source, connection_id: cap.connection_id }
+            : {}),
         };
   try {
     await settings.patchGlobalSettings({ title_config: config });
     restore();
   } catch (err) {
-    restore();
+    if (!settings.accountCapabilities) restore();
     pushToast(err instanceof Error ? err.message : '标题辅助保存失败', { variant: 'danger' });
   }
 }
@@ -106,7 +121,8 @@ async function save(clear = false) {
   <section class="space-y-2 text-xs">
     <h3 class="text-sm font-semibold text-[var(--text-primary)]">标题辅助</h3>
     <p class="leading-relaxed text-[var(--text-secondary)]">
-      后台会将「新建会话」和未命名子分支的首问发给所选模型，生成约 10 字的标题，可能额外计费。未设置时，新会话用首问开头命名。
+      后台会将「新建会话」和未命名子分支的首问发给所选模型，生成约 10
+      字的标题，可能额外计费。未设置时，新会话用首问开头命名。
     </p>
     <p v-if="saved && !active?.available" class="text-[var(--status-warning)]">
       {{ historicalModel(saved.model) }} 不可用，已暂停自动命名。请重新连接或改选。
@@ -125,7 +141,7 @@ async function save(clear = false) {
       "
       @clear="save(true)"
     >
-      <template v-if="isOpenCode" #source>
+      <template v-if="grouped" #source>
         <select
           v-model="source"
           aria-label="标题来源"
@@ -141,16 +157,16 @@ async function save(clear = false) {
         auxiliary
         embedded
         :harness-id="harness"
-        :source="isOpenCode ? source : undefined"
+        :source="grouped ? source : undefined"
         :model="model"
         :effort="effort"
-        :disabled="settings.isSavingSettings || (isOpenCode && !source)"
+        :disabled="settings.isSavingSettings || (grouped && !source)"
         @update:model="selectModel"
         @update:effort="selectEffort"
       />
     </BackgroundModelControls>
-    <p v-if="isOpenCode && !sources.length" class="text-[var(--text-secondary)]">
-      请先在 OpenCode 设置中连接服务并勾选要展示的模型。
+    <p v-if="grouped && !sources.length" class="text-[var(--text-secondary)]">
+      请先在 {{ harnessLabel(harness) }} 设置中连接服务并勾选要展示的模型。
     </p>
     <p v-if="selected?.source === 'go'" class="text-[var(--status-warning)]">{{ GO_WARNING }}</p>
   </section>

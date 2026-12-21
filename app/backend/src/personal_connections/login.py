@@ -6,6 +6,7 @@ import asyncio
 from contextvars import Context
 
 from db import Fault, require
+from harness_plugins.registry import BUILTINS
 from identity.common import audit, stamp
 from identity.security import RateLimit, token
 
@@ -72,7 +73,11 @@ class Flow:
         self.url, self.device_code = url, device_code
 
     async def get_code(self):
-        require(self.grant.h == "antigravity" and self.published, "LOGIN_REQUIRED", 503)
+        require(
+            BUILTINS.require(self.grant.h).routes == "key" and self.published,
+            "LOGIN_REQUIRED",
+            503,
+        )
         return await self.code
 
     def finish(self, state: dto.LoginState):
@@ -121,11 +126,11 @@ class Flow:
             require(self.published, "LOGIN_REQUIRED", 503)
             result = checked_result(result, grant.operation().profile, login=True)
             self.url = self.device_code = None
-            if grant.h == "dsh":
+            if BUILTINS.require(grant.h).routes == "oauth_key":
                 self.state = "ready"
                 self.masked = result.masked_identity
                 await self.code
-            elif grant.h == "antigravity":
+            elif BUILTINS.require(grant.h).routes == "key":
                 require(self.confirmed, "LOGIN_REQUIRED", 503)
             await self.service.install(grant, result, result.secret)
             self.finish("complete")
@@ -147,10 +152,14 @@ class Flow:
             and not self.code.done(),
             "STATE_CONFLICT",
         )
-        if self.grant.h == "dsh":
+        if BUILTINS.require(self.grant.h).routes == "oauth_key":
             require(state.state == "ready" and code is None, "STATE_CONFLICT")
         else:
-            require(self.grant.h == "antigravity" and code, "VALIDATION_ERROR", 422)
+            require(
+                BUILTINS.require(self.grant.h).routes == "key" and code,
+                "VALIDATION_ERROR",
+                422,
+            )
         self.confirmed = True
         self.url = self.device_code = None
         self.code.set_result(code)
@@ -171,7 +180,11 @@ async def begin(grant):
     auth = service.auth
     async with auth.store.gate:
         grant.check()
-        require(grant.h != "dsh" or not grant.remote, "PERMISSION_DENIED", 403)
+        require(
+            BUILTINS.require(grant.h).routes != "oauth_key" or not grant.remote,
+            "PERMISSION_DENIED",
+            403,
+        )
         require(
             service.driver.supports_login(grant.h, grant.program),
             "HARNESS_UNAVAILABLE",

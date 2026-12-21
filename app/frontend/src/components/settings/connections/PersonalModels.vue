@@ -5,11 +5,9 @@ import { useAuthStore } from '@/stores/auth';
 import { authFailure, authMessage } from '@/lib/authForms';
 import type { PersonalClient } from '@/stores/auth';
 import type { PersonalPage } from '@/types/api';
-import type { OpenCodeCommand } from '@/types/opencode';
 import type { DshVerify } from '@/types/dsh';
 import type { AccountActions } from '../accountActions';
-import OpenCodeCatalog from '@/components/modals/opencode/ModelCatalog.vue';
-import ToolCatalog from '@/components/modals/antigravity/ModelCatalog.vue';
+import ModelCatalog from './ModelCatalog.vue';
 import { canExecute } from './choices';
 
 const props = defineProps<{
@@ -21,7 +19,6 @@ const settings = useSettingsStore();
 const auth = useAuthStore();
 const emit = defineEmits<{ connect: [] }>();
 const harness = props.client.harness;
-const caps = computed(() => settings.harness(harness));
 const writing = ref(false);
 const message = ref('');
 const busy = computed(
@@ -30,8 +27,14 @@ const busy = computed(
 const allowed = computed(() =>
   props.page.connections.filter((c) => c.enabled && canExecute(c, auth.view?.entry)),
 );
-const models = computed(
-  () => caps.value?.models.filter((m) => allowed.value.some((c) => c.id === m.connection_id)) ?? [],
+const models = computed(() =>
+  settings
+    .modelsFor(harness, 'manage')
+    .filter(
+      (m) =>
+        (!m.connection_id && !props.client.features?.methods.length) ||
+        allowed.value.some((c) => c.id === m.connection_id),
+    ),
 );
 function connection(id: string) {
   const model = models.value.find((m) => m.id === id && m.available);
@@ -48,14 +51,12 @@ async function verifyModel({ model, read, search }: DshVerify) {
     throw e;
   }
 }
-async function submit(command: OpenCodeCommand) {
-  if (command.action !== 'efforts') return false;
+async function editEfforts(model: string, efforts: string[] | null) {
   try {
-    const item = connection(command.model);
-    if (item.id !== command.id) return false;
+    const item = connection(model);
     writing.value = true;
     message.value = '';
-    await props.client.efforts(item, command.model, command.efforts);
+    await props.client.efforts(item, model, efforts);
     await props.actions.reload();
     return true;
   } catch (err) {
@@ -70,22 +71,15 @@ async function submit(command: OpenCodeCommand) {
 
 <template>
   <p v-if="message" role="alert">{{ message }}</p>
-  <OpenCodeCatalog
-    v-if="harness === 'opencode'"
-    :connections="allowed"
-    :providers="page.providers"
-    :disabled="busy"
-    :submit="submit"
-    @providers="emit('connect')"
-  />
-  <ToolCatalog
-    v-else
-    :is-dsh="harness === 'dsh'"
+  <ModelCatalog
+    :harness-id="harness"
+    :verify-text="client.form.flow === 'confirm'"
+    :edit-efforts="client.features?.edit_efforts ? editEfforts : undefined"
     :models="models"
     :paused="false"
     :reader="page.reader_ready === true"
     :busy="busy"
-    :verify-model="verifyModel"
+    :verify-model="client.features?.verify_tools ? verifyModel : undefined"
     @refresh="actions.reload()"
     @connect="emit('connect')"
   />

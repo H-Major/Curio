@@ -128,6 +128,9 @@ export type ApiErrorCode =
   | 'CODEX_UNREACHABLE'
   | 'SEARCH_UNAVAILABLE'
   | 'PREFERENCE_CONFLICT'
+  | 'HARNESS_REQUIRED'
+  | 'MODEL_CONFIRMATION_REQUIRED'
+  | 'CLIENT_REFRESH_REQUIRED'
   | 'HARNESS_MISMATCH'
   | 'SUMMARY_NOT_CONFIGURED'
   | 'SUMMARY_UNAVAILABLE'
@@ -219,6 +222,7 @@ export interface Impact extends CatalogSnapshot {
   impact_digest: string;
 }
 export interface CatalogResult extends CatalogSnapshot {
+  reused?: boolean;
   target_id: string;
   replayed: boolean;
   project: Project | null;
@@ -295,11 +299,12 @@ export interface TreeDetail extends CatalogSnapshot {
 export interface CreateTreeRequest {
   project_id:string;
   reuse_blank?: boolean;
-  harness_id?: string;
+  harness_id?: string | null;
   title: string;
 }
 
 export interface CreateTreeResponse {
+  reused?: boolean;
   tree: TreeSummary;
   root_branch: BranchNodeSummary;
 }
@@ -669,7 +674,30 @@ export type PersonalSettings = Omit<
   GlobalSettings,
   'codex_path' | 'acp_adapter_path' | 'lan_access_enabled'
 >;
-export type PersonalPatch = Partial<Omit<PersonalSettings, 'last_root_harness_id'>>;
+// AC-33 account DTOs. The simulator keeps the pre-account settings above.
+export interface ModelChoice { model: string; effort: string | null }
+export interface AccountPreference { default: ModelChoice | null; hidden_models: string[] }
+export interface AccountSettings extends Pick<GlobalSettings, 'first_use_confirmed' | 'search_enabled' | 'response_verbosity'> {
+  preferences_version: 2;
+  settings_revision: number;
+  last_root_harness_id: string | null;
+  harness_preferences: Record<string, AccountPreference>;
+  title_config: (ModelChoice & { harness_id: string }) | null;
+  branch_summary: (ModelChoice & { harness_id: string }) | null;
+}
+export type PersonalPatch = Partial<Pick<AccountSettings,
+  'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary'>> & {
+    harness_preferences?: Record<string, Partial<AccountPreference>>;
+    confirm_selection?: ModelChoice & { harness_id: string };
+  };
+export interface HarnessFeatures {
+  connections: 'single' | 'multiple';
+  group_by: 'flat' | 'connection' | 'provider';
+  methods: string[];
+  custom_endpoint: boolean;
+  edit_efforts: boolean;
+  verify_tools: boolean;
+}
 
 export interface EffortOption {
   value: string;
@@ -789,6 +817,8 @@ export type AttachmentContextQuery =
   | { version_id?: undefined; fork_version_id?: undefined; draft_id?: undefined };
 
 export interface ModelCapability {
+  supports_summary?: boolean;
+  supports_title?: boolean;
   effort_source?: 'imported' | 'native' | 'fallback' | 'manual' | null;
   original_efforts?: string[] | null;
   search_available?: boolean | null;
@@ -848,8 +878,15 @@ export interface AccountHarness extends Omit<
   models: Array<Omit<ModelCapability, 'lan_enabled' | 'files'> & { files: ModelFilesCapability | null }>;
 }
 
-export interface AccountCapabilities extends AccountHarness {
-  harnesses: AccountHarness[];
+export interface AccountHarnessV2 extends AccountHarness {
+  display_name: string;
+  icon_key: string;
+  features: HarnessFeatures;
+  models: Array<AccountHarness['models'][number] & { supports_summary: boolean; supports_title: boolean }>;
+}
+
+export interface AccountCapabilities {
+  harnesses: AccountHarnessV2[];
 }
 
 export interface LoginTransaction {

@@ -61,7 +61,8 @@ export const useUsageStore = defineStore('usage', () => {
     const [harness, connection] = pool.split(':', 2);
     // Keep the old simulator's unscoped pools. Account quota must correspond
     // to a currently available personal connection, including Codex.
-    if (!connection || !isAdapter(harness)) return true;
+    if (device.legacy && (!connection || !isAdapter(harness))) return true;
+    if (!connection) return false;
     if (device.legacy && harness === 'codex') return true;
     return allowedConnections?.has(harness + ':' + connection) ?? device.legacy;
   }

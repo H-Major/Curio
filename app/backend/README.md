@@ -12,7 +12,7 @@
 
 Linux 和 macOS 脚本优先使用已有工具，缺少 uv、符合要求的 Node.js 和 npm、或前端指定版本的 pnpm 时，在仓库的 `.local/` 或 `.local/macos/` 目录补齐。Windows 使用 `.local/windows/` 下的工具。下载的 uv 和 Node.js 压缩包会校验 SHA-256。脚本按锁文件准备 Python 3.12 虚拟环境和前端依赖，检查 SQLite。
 
-普通及 `-cn` 配置末步都运行 [prepare_codex.py](src/prepare_codex.py)，离线检查内置签名、有效期、应用兼容范围、撤销记录和 Linux x86_64 推荐组合的 CLI、ACP 与 Node 资格。此步不访问实例、不探测本机程序、不安装 CLI 或 ACP。校验失败仍可启动，请先核对时钟和安装来源。复查可在后端目录执行 `uv run --frozen python src/prepare_codex.py`。此结果不能证明本机已具备运行条件。
+普通及 `-cn` 配置末步都运行 [prepare_harnesses.py](src/prepare_harnesses.py)，按注册目录逐个离线检查内置签名、有效期、应用兼容范围、撤销记录和组合资格。无已签清单时单独报告。此步不访问实例、不探测本机程序、不自动安装。校验失败仍可启动，请先核对时钟和安装来源。复查可在后端目录执行 `uv run --frozen python src/prepare_harnesses.py`。此结果不能证明本机已具备运行条件。
 
 管理员认领后在「设置 → Harness 设置 → Codex」明确安装或复用程序。构建前端可用的 Node 版本范围较宽，真实问答还需满足[托管依赖](src/account_programs/README.md#codex-托管依赖)与[平台资格](src/account_programs/qualification.py)。当前 Linux x86_64 和 WSL2 的 Codex 组合要求受审 Node 22.22.2。若已安装的其它 Node 使配置脚本跳过下载，先检查启动脚本的工具目录和 PATH，确保服务进程优先找到已审核的版本。重启后由本机管理员确认「检测本机程序」。已选用不合格组合时，移除该组合后重新选用并检查就绪状态。
 
@@ -39,7 +39,7 @@ uv --version
 
 ## 一行命令启动前后端
 
-首次在服务电脑的交互终端运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，按终端显示的一次性初始化码认领管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认选 Codex，离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
+首次在服务电脑的交互终端运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，按终端显示的一次性初始化码认领管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
 **默认本机启动无需设置环境变量。** 当前用户的 `~/.curiotree-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIOTREE_DATA`，启动和停止保持一致。设置隧道端口或迁移旧版时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
 
@@ -121,6 +121,12 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 新密码和重复密码均按 NFC 规范化，保留空格，长度为 15～128 个 Unicode 码点。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIOTREE_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
 
+## 新增 Harness
+
+1. 参考 [spec.py](src/harness_plugins/opencode/spec.py) 实现受审驱动和模型选择 ID，声明登录、能力、程序及版本来源。只在 [BUILTINS](src/harness_plugins/registry.py) 登记一次。新协议或上游格式需相应适配实现，真实执行另验平台与组合。
+2. 在 `app/backend` 运行 `uv run --frozen python ../frontend/generate_harness_index.py` 及 `uv run --frozen python src/schema.py`。核对授权和类型。新版页面带 `X-Harness-Contract: 2`，保存偏好还需 `If-Match`。兼容范围见[接口](../../docs/系统设计/接口设计.md#平级-harness-契约)。
+3. 运行[公共契约和前端回归](../../docs/技术验证/Harness插件契约测试方案.md#5-执行入口)，核对[版本任务与审核](../../scripts/harness/README.md)。仅注册不授予执行资格。第五插件的独立进程演练见 [run_directory.py](tests/harness_contract/run_directory.py) 和 [run_maintenance.py](tests/harness_contract/run_maintenance.py)。
+
 ## 接入 Codex
 
 > 以下至「入口和约定」之前的单用户接入、桌面复用与直接执行步骤仅供旧版兼容测试。账号版只接入审核过的程序副本、签名安装和本人独立授权。勿将旧设置用于公网部署。
@@ -138,7 +144,7 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 ## 接入 OpenCode
 
-作为附加 Harness 注册，保持 `CURIOTREE_PROVIDER` 的 `codex` / `fake` 语义。按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端优先使用已有的 OpenCode 2.x CLI。没有可用 CLI 时，本机用户可确认使用[桌面端内置程序](src/opencode/desktop.py)，或按需安装清单内适配当前系统的版本。WSL 只检查当前发行版。桌面端程序通过独立的管理认证和 ACP 握手后才可使用。
+按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端优先使用已有的 OpenCode 2.x CLI。没有可用 CLI 时，本机用户可确认使用[桌面端内置程序](src/opencode/desktop.py)，或按需安装清单内适配当前系统的版本。WSL 只检查当前发行版。桌面端程序通过独立的管理认证和 ACP 握手后才可使用。
 
 [适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
 
@@ -190,8 +196,16 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
-- 账号版使用[系统库 s0002](system_migrations/versions/program_selection.py) 和 [个人库 0013](migrations/versions/workspace_owner.py)，每人独立的库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。当前个人备份为带归属的 bundle_v2，旧单库和无归属附件包只在首管升级时校验转换，禁止手工放入用户目录认领。
+- 账号版使用[系统库 s0003](system_migrations/versions/harness_plugins.py) 和 [个人库 0014](migrations/versions/harness_preferences.py)。每人独立管理库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。带归属的个人备份沿用 bundle_v2，写 0014，读 0013 和 0014。旧单库和无归属附件包只在首管升级时校验转换，禁止手工放入用户目录认领。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
+
+### 账号版 Harness 偏好升级
+
+1. 停服并核对[整机备份](#账号版整机恢复)，保留旧程序及匹配的离线副本。普通启动会按原标记链升级系统库。首次登记的插件默认关闭，已移除的插件保留程序记录并撤销启用。重新加入后由管理员重新启用。
+2. 每个工作区先处理未完成的恢复，再[升级旧库](src/workspaces/upgrade.py)。准备空间按个人库和 WAL 总大小的四倍加主机预留量检查。核对归属、结构、附件、业务内容及[偏好转换](../../docs/系统设计/数据库设计.md#偏好转换与回退)后在原卷切换。就地升级保留库代次与幂等回执，恢复本人备份会换代并清除目录回执。中断可重启接续。若校验失败，保留 `.harness-upgrade/`、原库和所有侧文件，核对停服副本。不要手删标记或用旧程序直开新库。
+3. OpenCode 仅按本人停服时已有目录还原旧勾选。缺少目录时，新发现的模型默认展示。查看本人目录 `.harness-upgrade.json` 的 `unresolved_connections`，首管迁入时见 `.provision.json` 的 `database.preferences_conversion`。恢复旧个人备份时，服务日志只提示无法还原的连接数。请在「模型」中核对展示范围。
+
+在临时目录回归两条升级链、待选根和故障恢复，运行 `uv run --frozen pytest -q tests/harness_contract/test_migration.py tests/test_identity_storage.py tests/test_owned_library.py tests/test_owned_backups.py`。
 
 ### 从单用户版迁入
 
@@ -206,7 +220,7 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 
 ### 账号版整机恢复
 
-[整机操作手册](src/site_recovery/README.md)适用于已认领的 s0002 和个人库 0013。保全停服副本，分别保管加密归档、解密文件、凭据主密钥和独立登记簿。登记会锁住原实例。先核验，再决定原机复服或新目录恢复。两者互斥，重新运行过的实例须重新停服备份。无最新有效登记不得凭旧副本重新上线。
+[整机操作手册](src/site_recovery/README.md)适用于已认领的 s0003 与个人库 0014，也兼容原 s0002 与 0013 的完整组合。保全停服副本，分别保管加密归档、解密文件、凭据主密钥和独立登记簿。登记会锁住原实例。先核验，再决定原机复服或新目录恢复。两者互斥，重新运行过的实例须重新停服备份。无最新有效登记不得凭旧副本重新上线。
 
 在 `app/backend` 用临时数据复测。原版 0.2.10 数据库层另按[回退演练](tests/CUTOVER.md)验证。原生终端、真实链路、物理设备及提供方授权仍须按[放行条件](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#取消-basic-auth-前的检查)逐项验证。
 
@@ -246,7 +260,7 @@ uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-wi
 
 划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块和 Mermaid 图表支持区内划词，定位文本按[接口约定](../../docs/系统设计/接口设计.md#子分支请求示例)追加各自源码。图片仍不可选，禁止跨区域划词。首次启动自动执行 0006 刷新旧回答定位缓存。
 
-[0007](migrations/versions/harness.py) 将原无归属节点补为 Codex，保存每个节点独立的模型与强度。服务默认加载一个主适配器和可选的 OpenCode，`build(provider=primary, adapters=(other,))` 可注册其他独立适配器。每个执行方默认使用 `CURIOTREE_CONCURRENCY` 个名额。可导出 `CURIOTREE_HARNESS_CONCURRENCY='{"codex":2}'` 单独覆盖。隔离测试见 [test_harness.py](tests/test_harness.py)。
+[0007](migrations/versions/harness.py) 将原无归属节点补为 Codex，保存每个节点独立的模型与强度。账号版从[注册目录](src/harness_plugins/registry.py)逐项装配，按节点绑定的 ID 调用，没有已选目标的空白根可编辑草稿。每个执行方默认使用 `CURIOTREE_CONCURRENCY` 个名额。可导出 `CURIOTREE_HARNESS_CONCURRENCY='{"codex":2}'` 单独覆盖。隔离测试见 [test_harness.py](tests/test_harness.py)。
 
 启动时 Alembic 0002 自动备份旧库并重建规范化文本，保留消息原文、版本 ID 和已有锚点。恢复 0001 备份时先升级临时副本，再替换当前库。无需重新生成旧回答。
 

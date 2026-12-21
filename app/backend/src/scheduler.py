@@ -20,6 +20,7 @@ from db import (
     task_check,
     uid,
 )
+from harness_plugins.registry import BUILTINS
 from maintenance import preferences
 from model_settings import opencode_visible, summary_effort
 from reader_broker import AuthorizedBlob, ReaderBroker
@@ -38,25 +39,29 @@ class Scheduler:
     """
 
     def __init__(
-        self, db, provider, *, adapters=(), store=None, broker=None, tool_env=None
+        self, db, provider=None, *, adapters=(), store=None, broker=None, tool_env=None
     ):
         self.db = db
         self.on_revoke: Callable | None = None
-        self.provider = provider
+        # Only the retired single-user service supplies a positional provider.
+        if provider is not None:
+            self.provider = provider
+            adapters = (provider, *adapters)
         self.cfg = db.cfg
         self.tool_env = tool_env or ToolEnv.detect(self.cfg)
         self.store = store or BlobStore(self.cfg)
         self.broker = broker or ReaderBroker(
             self.store, self.tool_env, timeout=self.cfg.reader_timeout
         )
-        self.providers = {p.harness_id: p for p in (provider, *adapters)}
-        if len(self.providers) != 1 + len(adapters):
+        self.providers = {p.harness_id: p for p in adapters}
+        if len(self.providers) != len(adapters):
             raise ValueError("Duplicate harness id")
         self.pools = {
             h: Sessions(p, self.emit, allowed=self.callback_allowed)
             for h, p in self.providers.items()
         }
-        self.sessions = self.pools[provider.harness_id]
+        if provider is not None:
+            self.sessions = self.pools[provider.harness_id]
         self.limits = {
             h: asyncio.Semaphore(
                 self.cfg.harness_concurrency.get(h, self.cfg.concurrency)
@@ -338,12 +343,12 @@ class Scheduler:
         return self.providers[h]
 
     def check_visible(self, p, prefs, model):
-        if p.harness_id == "opencode":
+        if not self.owner_id and p.harness_id == "opencode":
             require(opencode_visible(prefs, model), "MODEL_UNAVAILABLE", 503)
             return
         defaults = (
             prefs
-            if p is self.provider
+            if not self.owner_id and p is self.provider
             else prefs["harness_preferences"].get(p.harness_id, {})
         )
         require(
@@ -359,7 +364,7 @@ class Scheduler:
             "generation": 0,
             "context": {"seq": 0, "remaining_percent": None},
             "quota": {
-                "pool_id": h,
+                "pool_id": h or "unbound:pending",
                 "seq": 0,
                 "five_hour_percent": None,
                 "week_percent": None,
@@ -394,7 +399,10 @@ class Scheduler:
             return result
 
     def budget(self, m, provider=None):
-        size = (provider or self.provider).model_window(m) or 258400
+        if provider is None:
+            require(not self.owner_id, "HARNESS_REQUIRED", 422)
+            provider = self.provider
+        size = provider.model_window(m) or 258400
         return min(self.cfg.budget, size * 4 // 5)
 
     def busy(self, h):
@@ -403,7 +411,7 @@ class Scheduler:
             or any(h in self.prepare_owners.get(i, ()) for i in self.preparing)
             or any(
                 self.title_configs.get(b, {}).get(
-                    "harness_id", self.provider.harness_id
+                    "harness_id", None if self.owner_id else self.provider.harness_id
                 )
                 == h
                 for b in self.title_tasks
@@ -512,7 +520,7 @@ class Scheduler:
 
     async def prepare(self, req, b, data, combo, background: BranchHistory):
         sid = None
-        provider = self.provider
+        provider = self.providers.get(data["harness_id"])
         try:
             provider = self.resolve(data["harness_id"])
 
@@ -532,7 +540,10 @@ class Scheduler:
                 model = config["model"]
                 async with self.slot(service.harness_id):
                     effort = summary_effort(service, config)
-                    if service.harness_id not in ("opencode", "dsh"):
+                    if not self.owner_id and service.harness_id not in (
+                        "opencode",
+                        "dsh",
+                    ):
                         require(
                             service.caps["connection_status"] == "connected"
                             and service.caps["auth_status"] == "authenticated",
@@ -593,7 +604,7 @@ class Scheduler:
                     code,
                 )
             else:
-                code = provider.unavailable_code
+                code = provider.unavailable_code if provider else "HARNESS_UNAVAILABLE"
                 logger.error(
                     "Child branch prepare failed unexpectedly request_id=%s branch_id=%s",
                     req,
@@ -612,7 +623,7 @@ class Scheduler:
             self.prepare_models.pop(req, None)
             self.preparing.pop(req, None)
             self.progress.pop(req, None)
-            if sid:
+            if sid and provider:
                 await provider.release(sid)
 
     def queue(self, r, ticket=None):
@@ -816,7 +827,17 @@ class Scheduler:
         # the isolated document parser is unavailable. Never grant it an MCP
         # session in that case, including one left over from a prior turn.
         needs_reader = bool(internal_materials) and reader_ready
-        cmd.check_materials(provider, r["model"], internal_materials, native_image_ids)
+        # Account grants for native images can authorize vision without any
+        # reader permission. Keep the legacy session policy for older clients.
+        if self.owner_id and internal_materials.keys() <= native_image_ids:
+            needs_reader = False
+        cmd.check_materials(
+            provider,
+            r["model"],
+            internal_materials,
+            native_image_ids,
+            search=effective_search,
+        )
         session_token = sessions.session_tokens.get(b) if sid else None
 
         if (
@@ -978,7 +999,8 @@ class Scheduler:
                 activity=activity,
                 **(
                     {"replace": lambda text: self.replace_text(r, text)}
-                    if provider.harness_id == "dsh"
+                    if (spec := BUILTINS.get(provider.harness_id))
+                    and spec.features.replace_text
                     else {}
                 ),
             )
@@ -999,8 +1021,8 @@ class Scheduler:
     async def execute(self, r):
         i, b = r["id"], r["branch_id"]
         status = "completed"
-        sessions = self.sessions
-        provider = self.provider
+        sessions = self.pools.get(r["harness_id"])
+        provider = self.providers.get(r["harness_id"])
         try:
             provider = self.resolve(r["harness_id"])
             sessions = self.pools[r["harness_id"]]
@@ -1029,7 +1051,9 @@ class Scheduler:
                     exc.code,
                 )
             else:
-                r["error_code"] = provider.unavailable_code
+                r["error_code"] = (
+                    provider.unavailable_code if provider else "HARNESS_UNAVAILABLE"
+                )
                 logger.error(
                     "Run failed unexpectedly run_id=%s branch_id=%s",
                     i,
@@ -1051,9 +1075,11 @@ class Scheduler:
             elif r.get("output_exhausted"):
                 status = "failed"
                 r["error_code"] = "STORAGE_LIMIT"
-            final = dict(r, status=status)
-            final["remaining_percent"] = sessions.context.get(b, {}).get(
-                "remaining_percent"
+            final: dict = dict(r, status=status)
+            final["remaining_percent"] = (
+                sessions.context.get(b, {}).get("remaining_percent")
+                if sessions
+                else None
             )
             self.tick(final)
             await self.db.transact(cmd.finish, final)
@@ -1062,7 +1088,7 @@ class Scheduler:
             self.jobs.pop(i, None)
             self.runs.pop(i, None)
             self.status(final)
-            if status != "completed":
+            if status != "completed" and sessions is not None:
                 sid = sessions.live.pop(b, None)
                 sessions.scopes.pop(b, None)
                 sessions.auth_sigs.pop(b, None)
@@ -1074,21 +1100,23 @@ class Scheduler:
                     sessions.push(b)
             else:
                 sid = None
-        if sid:
+        if sid and provider:
             await provider.release(sid)
 
     async def cancel(self, i, seq):
         self.check_actor()
-        provider = self.provider
+        provider = None
         self.broker.revoke_run(i)
         async with self.db.lock:
             r = self.runs.get(i)
             if not r:
                 r, changed = await self.db.transact(cmd.late_cancel, i, seq)
                 if changed:
-                    sessions = self.pools.get(r["harness_id"], self.sessions)
-                    provider = sessions.provider
+                    sessions = self.pools.get(r["harness_id"])
                     self.status(r)
+                    if sessions is None:
+                        return self.snapshot(r)
+                    provider = sessions.provider
                     sid = sessions.live.pop(r["branch_id"], None)
                     sessions.scopes.pop(r["branch_id"], None)
                     sessions.auth_sigs.pop(r["branch_id"], None)
@@ -1132,7 +1160,7 @@ class Scheduler:
                 self.status(r)
                 sid = None
             result = self.snapshot(r)
-        if sid:
+        if sid and provider:
             await provider.release(sid)
         return result
 
@@ -1237,4 +1265,5 @@ class Scheduler:
             h: Sessions(p, self.emit, allowed=self.callback_allowed)
             for h, p in self.providers.items()
         }
-        self.sessions = self.pools[self.provider.harness_id]
+        if not self.owner_id and hasattr(self, "provider"):
+            self.sessions = self.pools[self.provider.harness_id]

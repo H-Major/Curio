@@ -454,14 +454,14 @@ async def test_idempotent_global_enable_does_not_change_execution_authority(
         _, branch = await a.tree()
         generating = asyncio.Event()
         release = asyncio.Event()
-        original = a.jobs.provider.generate
+        original = a.jobs.providers["fake"].generate
 
         async def block(*args, **kwargs):
             generating.set()
             await release.wait()
             return await original(*args, **kwargs)
 
-        monkeypatch.setattr(a.jobs.provider, "generate", block)
+        monkeypatch.setattr(a.jobs.providers["fake"], "generate", block)
         run = await a.submit(branch, "same policy")
         try:
             async with asyncio.timeout(4):

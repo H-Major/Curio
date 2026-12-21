@@ -15,7 +15,7 @@ from db import Fault, file_io, require
 from opencode import installer as opencode
 from private_files import write_private
 
-from . import download, files, storage
+from . import download, files, layout, storage
 from . import metadata as md
 from .catalog import Catalog
 from .models import File, Installation, Source
@@ -38,12 +38,12 @@ def failure_code(exc: Exception):
 def extract_google(stream, folder: Path, item: files.Artifact):
     """Google ships one executable. Never let the archive choose its path."""
     require(
-        item.package.origin == "google" and item.target == "antigravity",
+        item.package.origin == "google" and layout.profile(item.target) == "google_cli",
         "INSTALL_INTEGRITY",
         503,
     )
     folder.mkdir(mode=0o700, parents=True)
-    target = storage.executable(folder, "antigravity")
+    target = storage.executable(folder, item.target)
     stream.seek(0)
     if item.platform.startswith("windows-"):
         with target.open("xb") as dest:
@@ -74,13 +74,14 @@ def extract_google(stream, folder: Path, item: files.Artifact):
 
 def unpack(stream, folder, item: files.Artifact):
     try:
-        if item.target == "dsh":
+        profile = layout.profile(item.target)
+        if profile == "wheel":
             from .wheel import extract
 
             extract(stream, folder, item)
-        elif item.target == "antigravity":
+        elif profile == "google_cli":
             extract_google(stream, folder, item)
-        elif item.target == "opencode":
+        elif profile == "github_cli":
             opencode.extract(stream, folder, item)
         else:
             codex.extract(stream, folder)
@@ -102,7 +103,7 @@ def unpack(stream, folder, item: files.Artifact):
 def packages(root: Path, release: md.Release, component: md.Component, source: Source):
     primary = release.components()[component]
     options = [files.Artifact(component, primary, release.platform)]
-    if component == "opencode" and release.alternate:
+    if release.alternate and layout.profile(component) == "github_cli":
         options.append(files.Artifact(component, release.alternate, release.platform))
     # Complete and resumable archives first. Otherwise honor the preferred line.
     options.sort(

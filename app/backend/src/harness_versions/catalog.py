@@ -12,8 +12,11 @@ import httpx
 
 from contracts import Contract
 from db import Fault, execution_context, require
+from harness_plugins.contracts import Release as Source
+from harness_plugins.registry import BUILTINS
 from private_files import is_link, write_private
 
+from . import layout
 from . import metadata as md
 
 
@@ -63,17 +66,19 @@ def wheel_supported(platform: str):
 
 
 class Catalog:
-    def __init__(self, data: Path, *, antigravity=False, dsh=False):
+    def __init__(
+        self, data: Path, *, release: Source | None = None, antigravity=False, dsh=False
+    ):
+        # Legacy callers still select a wire format. The account service only
+        # passes reviewed declarations, never a filename or URL from a client.
+        if release is not None:
+            antigravity, dsh = release.format == 2, release.format == 3
+            self.id = release.catalog_id
+        else:
+            self.id = "dsh" if dsh else "antigravity" if antigravity else "catalog"
         self.nonce = secrets.token_hex(32)
-        self.antigravity = antigravity
-        self.dsh = dsh
-        filename = (
-            "dsh-state.json"
-            if dsh
-            else "antigravity-state.json"
-            if antigravity
-            else "catalog-state.json"
-        )
+        self.format = 3 if dsh else 2 if antigravity else 1
+        filename = self.id + "-state.json"
         self.path = data.absolute() / "harness-versions" / filename
         self.task: asyncio.Task | None = None
         self.notify: Callable[[], None] = lambda: None
@@ -88,25 +93,17 @@ class Catalog:
         try:
             self.app = md.application()
             self.root = bytes.fromhex(md.PUBLIC.read_text(encoding="ascii").strip())
-            embedded = (
-                md.EMBEDDED.with_name("dsh.json")
-                if dsh
-                else md.ANTIGRAVITY
-                if antigravity
-                else md.EMBEDDED
-            )
-            if (antigravity or dsh) and not embedded.exists():
+            embedded = layout.catalog_path(self.id)
+            if self.id != "catalog" and not embedded.exists():
                 self.error = "VERSION_UNSUPPORTED"
                 return
-            base = md.verify(
-                embedded.read_bytes(), self.root, antigravity=antigravity, dsh=dsh
-            )
+            base = layout.verify(embedded.read_bytes(), self.root, self.id, self.format)
             self.embedded = base.signed
             self.denied = base.signed.denied()
             # Keep identifying the pre-receipt installations even after the last
             # original release disappears from the recommendation list.
             original = md.EMBEDDED.with_name("legacy.json")
-            if not antigravity and not dsh and original.is_file():
+            if self.id == "catalog" and original.is_file():
                 self.original = md.verify(original.read_bytes(), self.root).signed
             self.record = Record(envelope=base)
             self._safe()
@@ -114,11 +111,11 @@ class Catalog:
                 if self.path.stat().st_size > 2 * md.MAX_SIZE:
                     raise ValueError
                 record = Record.model_validate_json(self.path.read_bytes())
-                saved = md.verify(
+                saved = layout.verify(
                     md.canonical(record.envelope.model_dump()),
                     self.root,
-                    antigravity=antigravity,
-                    dsh=dsh,
+                    self.id,
+                    self.format,
                 )
                 self.denied.update(saved.signed.denied())
                 # A newer app may carry a new baseline. Never erase a known revocation.
@@ -166,7 +163,10 @@ class Catalog:
         require(self.revision == revision, "VERSION_CHANGED")
 
     def match(self, harness: md.Harness) -> list[md.Release]:
-        if harness == "dsh" and not wheel_supported(self.platform):
+        spec = BUILTINS.get(harness)
+        if not spec or spec.release.catalog_id != self.id:
+            return []
+        if spec.release.profile == "wheel" and not wheel_supported(self.platform):
             return []
         if self.unavailable or not self.record:
             return []
@@ -217,15 +217,13 @@ class Catalog:
         updated = self.record.model_copy()
         try:
             raw = (
-                await fetch(md.CATALOG_URL.removesuffix("catalog.json") + "dsh.json")
-                if self.dsh
-                else await fetch(md.ANTIGRAVITY_URL)
-                if self.antigravity
-                else await fetch()
+                await fetch()
+                if self.id == "catalog"
+                else await fetch(
+                    md.CATALOG_URL.removesuffix("catalog.json") + self.id + ".json"
+                )
             )
-            incoming = md.verify(
-                raw, self.root, antigravity=self.antigravity, dsh=self.dsh
-            )
+            incoming = layout.verify(raw, self.root, self.id, self.format)
             now = int(time.time())
             require(incoming.current(now), "VERSION_EXPIRED", 503)
             incoming.successor(updated.envelope)

@@ -165,7 +165,7 @@ def test_frozen_legacy_wal_all_backups_credentials_and_preferences(tmp_path):
             )
             assert (
                 legacy_id("opencode")
-                in prefs["harness_preferences"]["opencode"]["model"]
+                in prefs["harness_preferences"]["opencode"]["default"]["model"]
             )
         assert not app.state.identity.db.execute(
             "SELECT 1 FROM maintenance_jobs"
@@ -701,6 +701,41 @@ def test_status_never_initializes_or_prints_account_material(tmp_path, capsys):
     message = capsys.readouterr().out
     assert "snapshot" in message and "STORAGE_LIMIT" in message
     assert not any(value in message for value in (str(root), codes[0], ADMIN))
+
+
+def test_restart_completes_install_from_smaller_registry(tmp_path, monkeypatch):
+    from personal_credentials import setup
+
+    root = tmp_path / "state"
+    codes = []
+    password = token()
+    app = application(tmp_path, display_setup=codes.append)
+    work = app.state.workspaces
+    advance = work._advance
+
+    async def interrupt(row, *args):
+        if row["stage"] == "installed":
+            raise OSError(errno.ENOSPC, "interrupted before activation")
+        await advance(row, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(work, "_advance", interrupt)
+        patch.setattr(setup, "HARNESSES", ("codex",))
+        with browser(app) as client:
+            assert ok(start(client, codes[0], password), 202) == {
+                "state": "provisioning"
+            }
+            owner = app.state.identity.db.execute("SELECT id FROM users").fetchone()[0]
+            home = paths.home(root, owner)
+            assert not (home / "connections/dsh").exists()
+            receipt = (home / REPORT).read_bytes()
+    revived = application(tmp_path)
+    with browser(revived) as client:
+        assert login(client, ADMIN, password)["user"]["id"] == owner
+        assert not revived.state.workspaces.registry.blocked
+        manifest = Vault(root, owner).list("dsh")
+        assert not manifest.enabled and not manifest.connections
+        assert (home / REPORT).read_bytes() == receipt
 
 
 def test_pending_enrollment_retries_only_frozen_policy_and_id(tmp_path, monkeypatch):

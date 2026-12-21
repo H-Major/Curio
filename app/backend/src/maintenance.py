@@ -20,7 +20,7 @@ from project_export import connection
 
 LEGACY_VERSIONS = ("0001", "0002", "0003")
 CURRENT_SCHEMA_VERSION = "0012"
-OWNED_SCHEMA_VERSION = "0013"
+OWNED_SCHEMA_VERSION = "0014"
 LEGACY_ATTACHMENT_VERSIONS = (
     "0004",
     "0005",
@@ -32,7 +32,7 @@ LEGACY_ATTACHMENT_VERSIONS = (
     "0011",
     "0012",
 )
-ATTACHMENT_VERSIONS = (*LEGACY_ATTACHMENT_VERSIONS, OWNED_SCHEMA_VERSION)
+ATTACHMENT_VERSIONS = (*LEGACY_ATTACHMENT_VERSIONS, "0013", OWNED_SCHEMA_VERSION)
 SUPPORTED_VERSIONS = (*LEGACY_VERSIONS, *ATTACHMENT_VERSIONS)
 
 
@@ -58,6 +58,11 @@ def remove_program_paths(d, programs=None):
 
 
 def preferences(d, patch=None):
+    if getattr(d, "owner_id", None) is not None:
+        from harness_plugins.preferences import stored_settings
+
+        return stored_settings(d, patch)
+
     current = {
         "model": None,
         "hidden_models": [],
@@ -78,8 +83,6 @@ def preferences(d, patch=None):
             d.value("select value_json from settings where key='global'") or "{}"
         )
     )
-    if getattr(d, "owner_id", None) is not None:
-        current.pop("lan_access_enabled", None)
     if patch:
         current.update(patch)
         d.execute(
@@ -180,8 +183,11 @@ def inspect_sqlite(
     if owner_id is not None:
         from owned_library import verify_owner
 
-        verify_owner(path, owner_id)
-        allowed = (OWNED_SCHEMA_VERSION,)
+        verify_owner(path, owner_id, allow_legacy=True)
+        allowed = (
+            "0013",
+            OWNED_SCHEMA_VERSION,
+        )
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as con:
         con.execute("pragma trusted_schema=off")
 

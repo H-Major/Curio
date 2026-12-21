@@ -39,13 +39,18 @@ def database(path: Path):
         yield db
 
 
-def verify_home(root: Path, owner: str):
+def verify_home(root: Path, owner: str, version: str):
     folder = paths.home(root, owner)
     check(not os.path.lexists(folder / ".restore-journal.json"))
     check(not os.path.lexists(folder / ".restore-stage"))
+    check(not os.path.lexists(folder / ".harness-upgrade"))
     path = folder / "learning.sqlite3"
-    library = owned_library.verify_owner(path, owner)
+    library = owned_library.verify_owner(path, owner, allow_legacy=version == "0013")
     with database(path) as db:
+        check(
+            db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+            == version
+        )
         for query in (
             f"SELECT 1 FROM runs WHERE status IN {ACTIVE} LIMIT 1",
             "SELECT 1 FROM requests WHERE state='preparing' LIMIT 1",
@@ -97,9 +102,9 @@ def verify_reservations(root: Path):
 
 def validate(store: SystemStore):
     root, db = store.root, store.db
-    check(
-        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0002"
-    )
+    schema = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+    check(schema in ("s0002", "s0003"))
+    version = "0013" if schema == "s0002" else owned_library.VERSION
     check(db.execute("SELECT 1 FROM maintenance_jobs LIMIT 1").fetchone() is None)
     for name in (".curio-purge", ".curio-preparation"):
         if os.path.lexists(root / name):
@@ -131,7 +136,7 @@ def validate(store: SystemStore):
     libraries = set()
     for owner, state, _ in users:
         check(state in ("active", "disabled", "pending_delete"))
-        libraries.add(verify_home(root, owner))
+        libraries.add(verify_home(root, owner, version))
     check(len(libraries) == len(users))
     checkpoint(db)
     return hashlib.sha256(store.secret).hexdigest()

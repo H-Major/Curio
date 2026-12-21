@@ -237,7 +237,7 @@ def background(run: Path, tls: LocalTLS, build: bool):
 def main():
     parser = argparse.ArgumentParser(description="CurioTree HTTPS")
     parser.add_argument("--build", action="store_true")
-    parser.add_argument("--provider", choices=("codex", "fake"))
+    parser.add_argument("--provider", choices=("registered", "codex", "fake"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--stop", action="store_true")

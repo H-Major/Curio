@@ -343,7 +343,8 @@ export const useRunStore = defineStore('run', () => {
     syncingBranches.value.add(branchId);
     delete syncFailures.value[branchId];
     const current = () => bufferedEventsByBranch.get(branchId) === queue;
-    void useUsageStore().fetchBranchUsage(branchId);
+    if (useBranchStore().branchesById[branchId]?.harness_id !== null)
+      void useUsageStore().fetchBranchUsage(branchId);
     try {
       if (reconnectDirectory && !(await reconnectDirectory))
         throw new Error('读取目录失败，请重试');

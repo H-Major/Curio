@@ -18,7 +18,7 @@ from legacy_workspace import SECRET_MARKER, make_legacy
 from test_account_workspaces import portal, remove_member, upgrade
 from test_cutover_upgrade import create_project, enroll, save_file
 from test_identity_api import ADMIN, EMAIL, Account, Clock, ok
-from test_identity_storage import install_s0001
+from test_identity_storage import install_prior_site
 from test_offline_drill import Operator, confidential
 
 from db import ROOT, Settings, uid
@@ -358,7 +358,7 @@ def test_offline_snapshot_never_upgrades_an_older_system(tmp_path, claimed):
     ledger = tmp_path / "ledger"
     for directory in (root, ledger):
         directory.mkdir(mode=0o700)
-    database = install_s0001(root, claimed=claimed)
+    database = install_prior_site(root, claimed=claimed)
     files = [database, root / ".identity.lock", root / ".identity.secret"]
     before = [paths.checksum(path) for path in files]
     with pytest.raises(VaultError):
@@ -836,3 +836,82 @@ def test_active_credential_requires_its_reservation(tmp_path, monkeypatch):
         op.backup()
     assert not op.bundle.exists()
     assert not (op.state / SOURCE_HOLD).exists()
+
+
+def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
+    """Keep an older archive byte-stable through capture, verification and restore."""
+    from hashlib import sha256
+
+    from alembic import command
+    from alembic.config import Config
+    from test_identity_storage import add_user
+
+    from db import MIGRATION_LOCK
+    from personal_credentials import initialize_connections
+    from workspaces.provision import REPORT, inventory
+
+    op = Drill(tmp_path, monkeypatch)
+    op.state.mkdir(mode=0o700)
+    owner = uid()
+    database = install_prior_site(op.state, claimed=False, version="s0002")
+    with closing(sqlite3.connect(database)) as db, db:
+        add_user(db, owner)
+        db.execute("DELETE FROM harness_policy WHERE harness_id='antigravity'")
+    marker = op.state / ".identity.lock"
+    with marker.open("ab") as stream:
+        stream.write(sha256(owner.encode()).digest())
+    original = marker.read_bytes()
+    home = paths.users(op.state, create=True) / owner
+    home.mkdir(mode=0o700)
+    path = home / "learning.sqlite3"
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.attributes.update(path=path, owner_id=owner, staged=True)
+    with MIGRATION_LOCK:
+        command.upgrade(cfg, "0013")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO settings VALUES('global',?)", ('{"model":"before"}',))
+    initialize_connections(home, owner, op.state)
+    (home / ".connection-manifests.json").unlink()
+    safe.write(home / REPORT, {"owner": owner, "installed": inventory(home)})
+    prior = verify_owner(path, owner, allow_legacy=True)
+    # Following the documented key-backup procedure must not upgrade just the
+    # system DB or seed a missing program before we archive the matching pair.
+    assert maintain(op.state, "init") == 0
+    assert maintain(op.state, "backup", op.media / "legacy-keys.json") == 0
+    assert op.backup() == 1
+    with pytest.raises(VaultError):
+        maintain(op.state, "verify")
+    op.recover(verify=True)
+    op.recover()
+    assert marker.read_bytes() == original
+    with SystemStore(op.recovered).snapshot() as store:
+        assert (
+            store.db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+            == "s0002"
+        )
+        assert (
+            store.db.execute("SELECT COUNT(*) FROM harness_policy").fetchone()[0] == 3
+        )
+    restored = paths.home(op.recovered, owner) / "learning.sqlite3"
+    recovered = verify_owner(restored, owner, allow_legacy=True)
+    assert recovered != prior
+    app = application(
+        tmp_path, settings=Settings(data=op.recovered, provider="registered")
+    )
+    with browser(app):
+        assert not app.state.workspaces.registry.blocked
+        assert (restored.parent / ".connection-manifests.json").is_file()
+        assert verify_owner(restored, owner) == recovered
+        assert (
+            app.state.identity.db.execute(
+                "SELECT version_num FROM alembic_version"
+            ).fetchone()[0]
+            == "s0003"
+        )
+        with closing(sqlite3.connect(restored)) as db:
+            assert (
+                db.execute(
+                    "SELECT json_extract(value_json,'$.harness_preferences.codex.default.model') FROM settings WHERE key='global'"
+                ).fetchone()[0]
+                == "before"
+            )

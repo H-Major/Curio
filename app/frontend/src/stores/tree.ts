@@ -328,7 +328,7 @@ export const useTreeStore = defineStore('tree', () => {
   }
   const unresolved = new Map<string, { body: CreateTreeRequest; conditions: CatalogConditions }>();
   const openings = new Map<string, Promise<CreateTreeResponse>>();
-  function openSession(pid: string, harnessId: string) {
+  function openSession(pid: string, harnessId: string | null) {
     const key = directory.libraryId + '/' + pid;
     const existing = openings.get(key);
     if (existing) return existing;
@@ -372,7 +372,7 @@ export const useTreeStore = defineStore('tree', () => {
     if (!device.live()) throw new DOMException('工作区已失效', 'AbortError');
     if (!res.tree || !res.root_branch) throw new Error('对话树已不可用');
     cacheRoots([res.tree]);
-    return { tree: res.tree, root_branch: res.root_branch };
+    return { tree: res.tree, root_branch: res.root_branch, reused: res.replayed || res.reused };
   }
   async function renameTree(id: string, title: string, revision: number) {
     await directory.command({ kind: 'rename_tree', id, body: { title, revision } });

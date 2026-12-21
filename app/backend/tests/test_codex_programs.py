@@ -64,7 +64,7 @@ def test_configuration_has_no_cli_install_or_callback_management():
         folder = ROOT.parents[1] / "scripts" / platform
         setup = (folder / f"setup.{suffix}").read_text()
         dev = (folder / f"dev.{suffix}").read_text()
-        assert "prepare_codex.py" in setup
+        assert "prepare_harnesses.py" in setup
         assert "@agentclientprotocol/codex-acp" not in setup
         for marker in (
             "@openai/codex",

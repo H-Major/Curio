@@ -99,7 +99,7 @@ class Runtime:
     async def branch(self):
         def insert(d):
             project = d.value("select id from projects")
-            tree = create(d, project, uid())
+            tree = create(d, project, uid(), "fake")
             return d.value("select id from branches where tree_id=?", tree)
 
         return await self.db.call(insert)

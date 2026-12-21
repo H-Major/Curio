@@ -15,7 +15,7 @@ import type {
   LegacyTitles,
   ProjectExport,
   AccountCapabilities,
-  PersonalSettings,
+  AccountSettings,
   PersonalPatch,
 } from '@/types/api';
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
@@ -93,8 +93,8 @@ export interface PublicDomainUpdate {
 }
 
 export interface CurioApiClient {
-  getPersonalSettings?(): Promise<PersonalSettings>;
-  patchPersonalSettings?(req: PersonalPatch): Promise<PersonalSettings>;
+  getPersonalSettings?(): Promise<AccountSettings>;
+  patchPersonalSettings?(req: PersonalPatch, revision: number): Promise<AccountSettings>;
   getAccountCapabilities?(): Promise<AccountCapabilities>;
   versions(harness: Program, command: VersionCommand): Promise<VersionSnapshot>;
   dsh(command:DshCommand):Promise<DshState>;
@@ -250,7 +250,7 @@ export class RealHttpClient implements CurioApiClient {
     this.http = axios.create({
       baseURL,
       timeout: 30_000,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Harness-Contract': '2' },
       withXSRFToken: false,
       fetchOptions: {
         cache: 'no-store',
@@ -629,12 +629,14 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.get('/settings'));
   }
 
-  getPersonalSettings(): Promise<PersonalSettings> {
+  getPersonalSettings(): Promise<AccountSettings> {
     return this.request(() => this.http.get('/settings'));
   }
 
-  patchPersonalSettings(req: PersonalPatch): Promise<PersonalSettings> {
-    return this.request(() => this.http.patch('/settings', req));
+  patchPersonalSettings(req: PersonalPatch, revision: number): Promise<AccountSettings> {
+    return this.request(() => this.http.patch('/settings', req, {
+      headers: { 'If-Match': '"' + revision + '"' },
+    }));
   }
 
   getAccountCapabilities(): Promise<AccountCapabilities> {

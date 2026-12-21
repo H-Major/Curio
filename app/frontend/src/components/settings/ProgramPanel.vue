@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/auth';
 import { programClient, supported, running, useProgressPoll } from '@/composables/usePrograms';
 import type { HostProgram, ProgramStatus } from '@/composables/usePrograms';
 import type { DownloadSource, Part, VersionAction } from '@/types/versions';
-import { names, parts, size, versionMessages } from '@/lib/versions';
+import { parts, size, versionMessages } from '@/lib/versions';
 import { authFailure } from '@/lib/authForms';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
@@ -33,11 +33,25 @@ const api = allowed.value ? programClient(id) : undefined;
 const versions = ref<ProgramStatus>();
 const host = ref<HostProgram>();
 const paths = ref({ path: '', adapter_path: '' });
+const installMessages = {
+  no_approved_package: '此平台暂无已审核安装包。',
+  runtime_required: '请先在本机准备已审核的运行时。',
+  busy: '程序正在使用，请等待任务结束。',
+  unavailable: '此程序暂时无法安装，请检查版本或平台资格。',
+};
+function componentName(key: string) {
+  return versions.value?.components?.find((c) => c.id === key)?.label ?? parts[key as Part] ?? key;
+}
+function names(items: Record<string, string>) {
+  return Object.entries(items)
+    .map(([key, version]) => componentName(key) + ' ' + version)
+    .join('、');
+}
 const fields = computed(() => {
-  const keys: { field: 'path' | 'adapter_path'; key: Part }[] = [];
-  if (supported(id)) keys.push({ field: 'path', key: id === 'codex' ? 'cli' : id });
-  if (id === 'codex') keys.push({ field: 'adapter_path', key: 'adapter' });
-  return keys.filter(({ key }) => !versions.value?.current[key]?.managed);
+  const keys: { field: 'path' | 'adapter_path'; key: string }[] = [];
+  if (api) keys.push({ field: 'path', key: api.dual ? 'cli' : id });
+  if (api?.dual) keys.push({ field: 'adapter_path', key: 'adapter' });
+  return keys.filter(({ key }) => !versions.value?.current[key as Part]?.managed);
 });
 const sources: Record<DownloadSource, string> = {
   auto: '自动选择',
@@ -146,18 +160,13 @@ function ask(
 }
 function maintain(action: keyof typeof captions, state: VersionAction) {
   const before = Object.entries(versions.value!.current)
-    .map(([key, item]) => parts[key as Part] + ' ' + item.version)
+    .map(([key, item]) => componentName(key) + ' ' + item.version)
     .join('、');
   const target =
     action === 'versions/update' || action === 'versions/rollback'
       ? before + ' → ' + names(state.versions)
       : names(state.versions);
-  const body =
-    action !== 'install'
-      ? { action_id: state.action_id }
-      : id === 'codex'
-        ? { target: versions.value?.current.cli ? 'adapter' : 'cli' }
-        : {};
+  const body = action !== 'install' ? { action_id: state.action_id } : {};
   const effect =
     action === 'uninstall'
       ? '将移除本机托管程序及可回退版本，所有用户将无法继续使用。保留个人连接、数据及自行安装的文件。'
@@ -180,8 +189,7 @@ const confirmReuse =
   '将复用本机程序供所有用户使用。请确认来源可信。仅复制程序及必要依赖，不复用登录状态。';
 function pin(field: 'path' | 'adapter_path', clear = false) {
   const path = clear ? '' : paths.value[field].trim();
-  const body =
-    id === 'codex' ? { [field === 'path' ? 'codex_path' : 'acp_adapter_path']: path } : { path };
+  const body = api!.pinBody(field, path);
   ask(
     clear ? '停止复用' : '复用本机程序',
     clear ? host.value![field] : path,
@@ -207,6 +215,9 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
               : '提交结果未确认，请核对最新程序信息。'
           }}
         </p>
+        <p v-if="versions.install_reason" role="status" class="meta">
+          {{ installMessages[versions.install_reason] }}
+        </p>
         <p v-if="versions.runtime_required" class="meta">
           远程安装需要先在本机点击「检测本机程序」，准备经审核的 Node 运行时。
         </p>
@@ -216,13 +227,24 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         <p v-if="!Object.keys(versions.current).length" class="meta">
           {{ local ? '尚未选择程序' : '暂无托管程序' }}
         </p>
-        <p v-for="(item, key) in versions.current" :key="key">
-          {{ parts[key] }} {{ item?.version }} · {{ item?.managed ? '托管' : '本机复用' }}
+        <template v-if="versions.components?.length">
+          <p v-for="component in versions.components" :key="component.id" class="break-words">
+            {{ component.label }} {{ component.version }} ·
+            {{ { managed: '托管', host: '本机复用', missing: '未安装' }[component.source] }}
+            <strong
+              v-if="versions.current[component.id as Part]?.revoked"
+              class="text-[var(--status-danger)]"
+              >该版本已停用</strong
+            >
+          </p>
+        </template>
+        <p v-for="(item, key) in versions.components?.length ? {} : versions.current" :key="key">
+          {{ componentName(key) }} {{ item?.version }} · {{ item?.managed ? '托管' : '本机复用' }}
           <strong v-if="item?.revoked" class="text-[var(--status-danger)]">该版本已停用</strong>
         </p>
         <p v-if="names(versions.recommended)" class="meta">
           推荐 {{ names(versions.recommended) }} · 需下载 {{ size(versions.download_size) }}
-          <span v-if="versions.install">
+          <span v-if="versions.install && !versions.install_reason">
             ·
             {{
               versions.fallback_count
@@ -267,7 +289,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             >检查更新</Button
           >
           <Button
-            v-if="versions.install"
+            v-if="versions.install && !versions.install_reason"
             size="sm"
             :disabled="disabled"
             @click="maintain('install', versions.install)"
@@ -331,7 +353,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         </div>
         <details v-if="fields.length" class="rounded-lg border p-3 space-y-3">
           <summary class="cursor-pointer font-medium">复用本机程序 · {{ host.platform }}</summary>
-          <p v-if="id === 'codex'" class="meta">
+          <p v-if="host.runtime_available != null || api.dual" class="meta">
             {{
               host.runtime_available
                 ? '已准备远程托管安装所需的 Node 运行时。'
@@ -351,7 +373,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
               ask(
                 '检测本机程序',
                 '仅本机管理员可见',
-                id === 'codex'
+                host.runtime_available != null || api.dual
                   ? '检查候选路径，并为托管安装保存已审核的 Node 程序副本。不自动选择或登录。'
                   : '检查候选路径，不自动选择或登录。',
                 () => api!.discover(),
@@ -367,7 +389,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             class="record"
           >
             <span class="break-all"
-              >{{ parts[item.component] }} {{ item.version }} · {{ item.path }}</span
+              >{{ componentName(item.component) }} {{ item.version }} · {{ item.path }}</span
             >
             <Button
               size="sm"
@@ -391,7 +413,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             class="space-y-2"
             @submit.prevent="pin(field)"
           >
-            <label :for="'host-' + id + field">{{ parts[key] }} 路径</label>
+            <label :for="'host-' + id + field">{{ componentName(key) }} 路径</label>
             <Input
               :id="'host-' + id + field"
               v-model="paths[field]"
@@ -415,7 +437,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             </div>
           </form>
           <Button
-            v-if="id === 'codex' && host.path && host.adapter_path"
+            v-if="api.dual && host.path && host.adapter_path"
             size="sm"
             variant="destructiveOutline"
             :disabled="disabled"

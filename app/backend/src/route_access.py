@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from starlette.routing import compile_path
 
+from harness_plugins.registry import BUILTINS
+
 
 class Audience(StrEnum):
     SHELL = "public"
@@ -106,8 +108,6 @@ declare(
     "GET /backups",
     "GET /settings",
     "GET /capabilities",
-    "POST /connection/check",
-    "POST /connection/login/{action}",
 )
 declare(
     WORKSPACE,
@@ -166,69 +166,109 @@ declare(
     "POST /security/sandbox/check",
     "POST /security/sandbox/install",
     "POST /security/sandbox/install/cancel",
-    "POST /connection/codex/select",
 )
-declare(
-    WORKSPACE,
-    Permission(Audience.OWNER, recent=True),
-    "POST /connection/logout",
-    "POST /connection/opencode/connect",
-    "POST /connection/opencode/login",
-    "DELETE /connection/opencode/connections/{id}",
-)
-declare(
-    WORKSPACE,
-    Permission(Audience.OWNER),
-    "DELETE /connection/opencode/login",
-    "PATCH /connection/opencode/connections/{id}/efforts",
-    "PATCH /connection/opencode/connections/{id}/activation",
-)
-for harness in ("codex", "opencode", "antigravity", "dsh"):
-    prefix = "/connection/" + harness
-    declare(WORKSPACE, Permission(Audience.OWNER), f"GET {prefix}")
-    declare(WORKSPACE, Permission(Audience.ADMIN), f"GET {prefix}/versions")
-    declare(
-        WORKSPACE,
-        Permission(Audience.ADMIN, recent=True),
-        *(
-            f"POST {prefix}/{action}"
-            for action in (
-                "versions/check",
-                "versions/update",
-                "versions/rollback",
-                "install",
-                "install/cancel",
+
+
+def plugin_permissions(registry, *, legacy=False):
+    routes: Registry = {}
+    for spec in registry.all():
+        harness = spec.id
+        prefix = "/connection/" + harness
+        if spec.program.paired:
+            declare(
+                routes, Permission(Audience.HOST, recent=True), f"POST {prefix}/select"
             )
-        ),
-    )
-    declare(
-        WORKSPACE,
-        Permission(Audience.HOST, recent=True),
-        f"PATCH {prefix}/program",
-        f"PATCH {prefix}/download-source",
-    )
-    if harness != "codex":
-        declare(WORKSPACE, Permission(Audience.OWNER), f"POST {prefix}/check")
-    if harness in ("antigravity", "dsh"):
+        if spec.routes == "device" and not legacy:
+            declare(
+                routes, Permission(Audience.OWNER), f"POST {prefix}/login/{{action}}"
+            )
+            declare(
+                routes,
+                Permission(Audience.OWNER, recent=True),
+                f"POST {prefix}/logout",
+                f"POST {prefix}/connections",
+            )
+        if spec.legacy_device_routes:
+            declare(
+                routes,
+                Permission(Audience.OWNER),
+                "POST /connection/check",
+                "POST /connection/login/{action}",
+            )
+            declare(
+                routes,
+                Permission(Audience.OWNER, recent=True),
+                "POST /connection/logout",
+            )
+        if spec.routes == "provider":
+            declare(
+                routes,
+                Permission(Audience.OWNER, recent=True),
+                f"POST {prefix}/connect",
+                f"POST {prefix}/login",
+                f"DELETE {prefix}/connections/{{id}}",
+            )
+            declare(
+                routes,
+                Permission(Audience.OWNER),
+                f"DELETE {prefix}/login",
+                f"PATCH {prefix}/connections/{{id}}/activation",
+            )
+        if spec.features.edit_efforts:
+            declare(
+                routes,
+                Permission(Audience.OWNER),
+                f"PATCH {prefix}/connections/{{id}}/efforts",
+            )
+        declare(routes, Permission(Audience.OWNER), f"GET {prefix}")
+        declare(routes, Permission(Audience.ADMIN), f"GET {prefix}/versions")
         declare(
-            WORKSPACE,
-            Permission(Audience.OWNER, recent=True),
-            f"POST {prefix}/connections",
-            f"PATCH|DELETE {prefix}/connections/{{id}}",
-            f"POST {prefix}/login/start",
+            routes,
+            Permission(Audience.ADMIN, recent=True),
+            *(
+                f"POST {prefix}/{action}"
+                for action in (
+                    "versions/check",
+                    "versions/update",
+                    "versions/rollback",
+                    "install",
+                    "install/cancel",
+                )
+            ),
         )
         declare(
-            WORKSPACE,
-            Permission(Audience.OWNER),
-            f"POST {prefix}/login/complete",
-            f"DELETE {prefix}/login",
-            f"POST {prefix}/models/verify",
+            routes,
+            Permission(Audience.HOST, recent=True),
+            f"PATCH {prefix}/program",
+            f"PATCH {prefix}/download-source",
         )
+        if not legacy or spec.routes != "device":
+            declare(routes, Permission(Audience.OWNER), f"POST {prefix}/check")
+        if spec.features.verify_tools:
+            declare(routes, Permission(Audience.OWNER), f"POST {prefix}/models/verify")
+        if spec.routes in ("key", "oauth_key"):
+            declare(
+                routes,
+                Permission(Audience.OWNER, recent=True),
+                f"POST {prefix}/connections",
+                f"PATCH|DELETE {prefix}/connections/{{id}}",
+                f"POST {prefix}/login/start",
+            )
+            declare(
+                routes,
+                Permission(Audience.OWNER),
+                f"POST {prefix}/login/complete",
+                f"DELETE {prefix}/login",
+            )
+
+    return routes
+
 
 # The compatibility fixture checks the complete single-user inventory. Program
 # management in the account service never needs to open the administrator's DB.
-INTERNAL = WORKSPACE.copy()
-for _key, _permission in INTERNAL.items():
+INTERNAL = WORKSPACE | plugin_permissions(BUILTINS, legacy=True)
+WORKSPACE.update(plugin_permissions(BUILTINS))
+for _key, _permission in WORKSPACE.copy().items():
     if _permission.audience in (Audience.HOST, Audience.ADMIN):
         SYSTEM[_key] = WORKSPACE.pop(_key)
 declare(SYSTEM, Permission(Audience.HOST), "GET /admin/harnesses/{harness_id}/program")
@@ -240,15 +280,11 @@ declare(
 declare(
     SYSTEM,
     Permission(Audience.ADMIN, recent=True),
-    *(
-        f"POST /connection/{h}/uninstall"
-        for h in ("codex", "opencode", "antigravity", "dsh")
-    ),
+    *(f"POST /connection/{h}/uninstall" for h in BUILTINS.ids),
 )
 declare(
     WORKSPACE,
     Permission(Audience.OWNER, recent=True),
-    "POST /connection/codex/connections",
     "POST /connection/{harness_id}/connections/{id}/allow-remote",
 )
 declare(

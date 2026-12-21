@@ -1,3 +1,4 @@
+import { mockHarnessIds } from './accountHarness';
 import type { IdentityFetch } from '../auth';
 import { mockPage, MockConnections } from './personal';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
@@ -68,7 +69,7 @@ export class MockIdentityServer {
     user_access_enabled: false,
     sandbox_mode: 'auto',
     ever_multi_user: false,
-    harnesses: ['codex', 'opencode', 'antigravity', 'dsh'].map((harness_id) => ({
+    harnesses: mockHarnessIds.map((harness_id) => ({
       harness_id,
       enabled: false,
     })),
@@ -314,8 +315,7 @@ export class MockIdentityServer {
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });
       if (route.startsWith('/connection/')) {
-        const part = route.split('/')[2];
-        const harness = ['login', 'logout', 'check'].includes(part) ? 'codex' : part;
+        const harness = route.split('/')[2];
         const page = this.personal.get(owner.id)?.find((item) => item.harness_id === harness);
         if (!page) return absent();
         const before = page.enabled;

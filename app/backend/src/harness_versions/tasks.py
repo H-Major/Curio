@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Request
 
 from db import Fault, execution_context, require
+from harness_plugins.registry import BUILTINS
 
 from . import metadata as md
 from . import staging, storage
@@ -229,13 +230,17 @@ class Tasks(ABC):
 
 
 def register(router: APIRouter, page: Tasks, harness: md.Harness, can_manage):
+    spec = BUILTINS.get(harness)
+    if spec is None:
+        return
+
     def authorize(request: Request):
         require(can_manage(request), "PERMISSION_DENIED", 403)
 
     routes = APIRouter(
         prefix=f"/connection/{harness}/versions", dependencies=[Depends(authorize)]
     )
-    target: md.Component = "cli" if harness == "codex" else harness
+    target = spec.program.entry
 
     @routes.get("", response_model=Snapshot)
     async def status():

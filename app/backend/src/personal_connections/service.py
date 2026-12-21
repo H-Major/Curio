@@ -12,6 +12,7 @@ from weakref import WeakValueDictionary
 from pydantic import ValidationError
 
 from db import Fault, require
+from harness_plugins.registry import BUILTINS
 from identity.common import Revocation, audit, stamp
 from identity.security import RateLimit
 from opencode.models import PROVIDERS
@@ -161,7 +162,11 @@ class Connections:
 
     def remember(self, grant, item, result: Result):
         balance = None
-        if grant.h == "dsh" and item.kind == "account" and result.balance:
+        if (
+            BUILTINS.require(grant.h).features.balance
+            and item.kind == "account"
+            and result.balance
+        ):
             try:
                 balance = dto.Balance(
                     amount=str(result.balance.get("amount")),
@@ -200,7 +205,10 @@ class Connections:
         available = reason is None
         login_supported = bool(
             available
-            and (h != "dsh" or who.site.entry == "local")
+            and (
+                not BUILTINS.require(h).features.local_login
+                or who.site.entry == "local"
+            )
             and self.driver.supports_login(h, program)
         )
         key_supported = available
@@ -258,7 +266,8 @@ class Connections:
                     models=[
                         dto.NativeView(
                             id=custom_name(m)
-                            if h == "opencode" and c.kind == "custom"
+                            if BUILTINS.require(h).routes == "provider"
+                            and c.kind == "custom"
                             else m.id,
                             label=m.label,
                             context_window=m.context_window,
@@ -278,8 +287,12 @@ class Connections:
             login_supported=login_supported,
             key_supported=key_supported,
             # Sample verification precedes model-specific file grants.
-            reader_ready=available and h in {"antigravity", "dsh"} and reader_ready,
-            providers=PROVIDERS if h == "opencode" and key_supported else {},
+            reader_ready=available
+            and BUILTINS.require(h).features.verify_tools
+            and reader_ready,
+            providers=PROVIDERS
+            if BUILTINS.require(h).routes == "provider" and key_supported
+            else {},
             login=flow,
         )
 
@@ -340,7 +353,10 @@ class Connections:
             models = old.models if result.models is None else result.models
             # Catalog refresh alone is not a new tools test. Retain evidence
             # only for the original identity, model and executable fingerprint.
-            if grant.h in ("antigravity", "dsh") and result.models is not None:
+            if (
+                BUILTINS.require(grant.h).features.verify_tools
+                and result.models is not None
+            ):
                 saved = {
                     m.id: m
                     for m in old.models

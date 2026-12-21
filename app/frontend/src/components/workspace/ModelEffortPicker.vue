@@ -51,7 +51,7 @@ const triggerStyle = computed(() =>
 const auxiliaryTrigger = 'w-full rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
 
 const models = computed(() => {
-  const all = settingsStore.modelsFor(props.harnessId);
+  const all = settingsStore.modelsFor(props.harnessId, props.auxiliary ? 'title' : 'ask');
   return props.source === undefined ? all : all.filter((m) => sourceKey(m) === props.source);
 });
 const hidden = computed(() => !!props.model && !models.value.some((m) => m.id === props.model));
@@ -89,6 +89,7 @@ const displayModelLabel = computed(() => {
   if (props.auxiliary) {
     return props.model ? `${props.model}（不可用）` : '未设置';
   }
+  if (settingsStore.accountCapabilities && !props.model) return '请选择模型';
   return props.model || '使用 Harness 默认值';
 });
 
@@ -101,7 +102,7 @@ const displayEffortLabel = computed(() => {
     const matched = activeModelCap.value.efforts.find((opt) => opt.value === props.effort);
     return matched ? matched.label : '请选择思考强度';
   }
-  if (props.auxiliary) return '请先选择模型';
+  if (props.auxiliary || settingsStore.accountCapabilities) return '请先选择模型';
   return props.effort || '使用 Harness 默认值';
 });
 
@@ -200,7 +201,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
           </button>
 
           <button
-            v-else-if="!model"
+            v-else-if="!model && !settingsStore.accountCapabilities"
             type="button"
             role="menuitem"
             data-testid="model-option-default"

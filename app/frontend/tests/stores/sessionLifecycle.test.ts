@@ -256,15 +256,17 @@ describe('private transport', () => {
     await api.syncBranch('b', { mode: 'tail' });
     expect(wire).toHaveBeenCalledTimes(2);
     advance(15 * minute);
-    await expect(api.patchPersonalSettings({ search_enabled: false })).rejects.toMatchObject({
+    await expect(api.patchPersonalSettings({ search_enabled: false }, 7)).rejects.toMatchObject({
       code: 'ACCESS_EXPIRED',
     });
     expect(wire).toHaveBeenCalledTimes(3);
+    expect(wire.mock.calls[2][0].headers.get('If-Match')).toBe('"7"');
     advance(15 * minute);
     await expect(api.getTree('tree')).rejects.toMatchObject({ code: 'ACCESS_EXPIRED' });
     expect(wire).toHaveBeenCalledTimes(5);
     expect(send.mock.calls.filter(([path]) => path.endsWith('/refresh'))).toHaveLength(3);
     for (const [request] of wire.mock.calls) {
+      expect(request.headers.get('X-Harness-Contract')).toBe('2');
       expect(request.headers.get('X-Session-Id')).toBe(actor.session.id);
       expect(request.headers.get('X-Library-Id')).toBe('private');
       expect(request.headers.has('X-Curio-Activity')).toBe(false);

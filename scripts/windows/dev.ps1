@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param(
-    [ValidateSet('codex', 'fake')]
+    [ValidateSet('registered', 'codex', 'fake')]
     [string]$Provider,
     [switch]$Silent,
     [switch]$Stop
@@ -18,7 +18,7 @@ try {
     $env:Path = "$tools\node;$tools\uv;$tools\pnpm\node_modules\.bin;$env:Path"
     $env:UV_PROJECT_ENVIRONMENT = "$backend\.venv"
     if ($Provider) { $env:CURIOTREE_PROVIDER = $Provider.ToLowerInvariant() }
-    elseif (!$env:CURIOTREE_PROVIDER) { $env:CURIOTREE_PROVIDER = 'codex' }
+    elseif (!$env:CURIOTREE_PROVIDER) { $env:CURIOTREE_PROVIDER = 'registered' }
     $options = @('--build')
     if ($Silent) { $options += '--silent' }
     if ($Stop) { $options += '--stop' }

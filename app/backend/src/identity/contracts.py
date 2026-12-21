@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from contracts import Contract
+from harness_plugins.registry import BUILTINS
 
 Role = Literal["admin", "user"]
 Entry = Literal["local", "public"]
@@ -197,7 +198,12 @@ class Network(NetworkSwitch):
 
 
 class EndpointInput(Contract):
-    harness_id: Literal["opencode", "dsh"]
+    harness_id: str = Field(
+        pattern="^("
+        + "|".join(BUILTINS.matching(lambda spec: spec.features.custom_endpoint))
+        + ")$",
+        min_length=1,
+    )
     base_url: str = Field(min_length=1, max_length=512)
 
 

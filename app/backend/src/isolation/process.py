@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from db import Fault, finish_io, require
+from harness_plugins.registry import BUILTINS
 from sandbox.linux import executable
 
 from . import ipc
@@ -182,12 +183,15 @@ class Image:
 
 def image(program: Program, *, adapter=False):
     h = program.harness_id
-    require(h in {"codex", "opencode", "antigravity", "dsh"}, FAILURE, 503)
-    name = "agy" if h == "antigravity" else h
+    spec = BUILTINS.get(h)
+    if not spec:
+        raise Fault(FAILURE, 503)
+    layout = spec.program
+    name = layout.binary_name or h
     command = ["/bin/" + name]
     mounts = {command[0]: program.executable}
     if adapter:
-        require(h == "codex" and program.acp is not None, FAILURE, 503)
+        require(layout.paired and program.acp is not None, FAILURE, 503)
         assert program.acp is not None
         if program.acp.suffix in (".js", ".cjs", ".mjs"):
             require(program.node is not None, FAILURE, 503)
@@ -199,7 +203,7 @@ def image(program: Program, *, adapter=False):
         else:
             mounts["/bin/codex-acp"] = program.acp
             command = ["/bin/codex-acp"]
-    elif h == "dsh" and program.script:
+    elif layout.script and program.script:
         require(
             program.node == program.executable and len(program.dependencies) == 1,
             FAILURE,
@@ -214,7 +218,7 @@ def image(program: Program, *, adapter=False):
         )
         mounts = {"/bin/node": program.executable, "/opt/dsh": directory}
         command = ["/bin/node", "/opt/dsh/lib/bin.js"]
-    elif h == "dsh":
+    elif layout.script:
         for path in program.dependencies:
             require(
                 path.parent == program.executable.parent and path.is_file(),

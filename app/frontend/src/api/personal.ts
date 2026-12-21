@@ -1,7 +1,12 @@
-import type { ConnectionModel, PersonalConnection, PersonalPage } from '@/types/api';
+import type {
+  HarnessFeatures,
+  ConnectionModel,
+  PersonalConnection,
+  PersonalPage,
+} from '@/types/api';
 import { pathId } from './admin';
 
-import { isAdapter, type Adapter, type NewConnection } from '@/lib/personal';
+import { isAdapter, formFor, supportsMethod, type NewConnection } from '@/lib/personal';
 type Target = Pick<PersonalConnection, 'id' | 'revision'>;
 export type Verification = { text: boolean; read: boolean; search: boolean; read_search: boolean };
 type Options = { method: 'POST' | 'PATCH' | 'DELETE'; revision?: number; body?: object };
@@ -11,16 +16,19 @@ type Request = <T = PersonalPage>(path: string, options?: Options) => Promise<T>
 // selected fields are serialized. Never forward a previous key or an address.
 export class PersonalClient {
   private readonly base: string;
+  readonly form;
   constructor(
-    readonly harness: Adapter,
+    readonly harness: string,
     private readonly request: Request,
+    readonly features?: HarnessFeatures,
   ) {
-    if (!isAdapter(harness)) throw new TypeError('未知服务');
-    this.base = '/connection/' + harness;
+    if (!isAdapter(harness) && !features) throw new TypeError('未知服务');
+    this.base = '/connection/' + pathId(harness);
+    this.form = formFor(harness);
   }
 
   check() {
-    return this.request(this.harness === 'codex' ? '/connection/check' : this.base + '/check', {
+    return this.request(this.base + '/check', {
       method: 'POST',
       body: {},
     });
@@ -31,8 +39,8 @@ export class PersonalClient {
   }
 
   disconnect(target: Target) {
-    return this.harness === 'codex'
-      ? this.request('/connection/logout', { method: 'POST', body: {}, revision: target.revision })
+    return this.form.flow === 'device'
+      ? this.request(this.base + '/logout', { method: 'POST', body: {}, revision: target.revision })
       : this.request(this.path(target), { method: 'DELETE', revision: target.revision });
   }
 
@@ -50,9 +58,9 @@ export class PersonalClient {
   ) {
     const path = this.path(target);
     if (
-      this.harness === 'codex' ||
-      (this.harness === 'opencode' && !('enabled' in change)) ||
-      ('models' in change && this.harness !== 'dsh')
+      this.form.flow === 'device' ||
+      (this.form.flow === 'provider' && !('enabled' in change)) ||
+      ('models' in change && this.form.flow !== 'confirm')
     )
       throw new TypeError('不支持此项修改');
     const body =
@@ -61,7 +69,7 @@ export class PersonalClient {
         : 'alias' in change
           ? { alias: change.alias }
           : { models: models(change.models) };
-    return this.request(path + (this.harness === 'opencode' ? '/activation' : ''), {
+    return this.request(path + (this.form.flow === 'provider' ? '/activation' : ''), {
       method: 'PATCH',
       body,
       revision: target.revision,
@@ -69,7 +77,8 @@ export class PersonalClient {
   }
 
   efforts(target: Target, model: string, efforts: string[] | null) {
-    if (this.harness !== 'opencode') throw new TypeError('不可修改档位');
+    if (!(this.features?.edit_efforts ?? this.form.flow === 'provider'))
+      throw new TypeError('不可修改档位');
     return this.request(this.path(target) + '/efforts', {
       method: 'PATCH',
       body: { model, efforts },
@@ -78,7 +87,8 @@ export class PersonalClient {
   }
 
   verify(target: Target, model: string, read: boolean, search: boolean) {
-    if (!['antigravity', 'dsh'].includes(this.harness)) throw new TypeError('暂不支持模型验证');
+    if (!(this.features?.verify_tools ?? ['callback', 'confirm'].includes(this.form.flow)))
+      throw new TypeError('暂不支持模型验证');
     return this.request<Verification>(this.base + '/models/verify', {
       method: 'POST',
       body: { model, read, search, confirmed: true },
@@ -91,13 +101,16 @@ export class PersonalClient {
     const replace_id = replace ? pathId(replace.id) : undefined;
     const submit = (url: string, body: object) =>
       this.request(url, { method: 'POST', revision, body });
+    if (this.features && !supportsMethod(this.features, input.kind))
+      throw new TypeError('连接方式不可用');
     if (input.kind === 'login') {
-      if (this.harness === 'codex') return submit('/connection/login/start', { replace_id });
-      if (this.harness === 'opencode')
+      if (!isAdapter(this.harness)) throw new TypeError('登录方式不可用');
+      if (this.form.flow === 'device') return submit(this.base + '/login/start', { replace_id });
+      if (this.form.flow === 'provider')
         return submit(this.base + '/login', { kind: 'console', alias, replace_id });
       return submit(this.base + '/login/start', { alias, replace_id });
     }
-    if (this.harness === 'opencode') {
+    if (this.form.flow === 'provider') {
       const path = this.base + '/connect';
       const data = { alias, replace_id, kind: input.kind };
       if (input.kind === 'free') return submit(path, data);
@@ -114,11 +127,11 @@ export class PersonalClient {
     }
     const path = this.base + '/connections';
     if (
-      (this.harness === 'antigravity' && input.kind === 'gemini_key') ||
-      (this.harness === 'codex' && input.kind === 'api_key')
+      (this.form.flow === 'callback' && input.kind === 'gemini_key') ||
+      (this.form.flow === 'device' && input.kind === 'api_key')
     )
       return submit(path, { alias, replace_id, key: input.key });
-    if (this.harness === 'dsh') {
+    if (this.form.flow === 'confirm' || this.form.flow === 'generic') {
       if (input.kind === 'api_key')
         return submit(path, { alias, replace_id, kind: input.kind, key: input.key });
       if (input.kind === 'custom')
@@ -137,26 +150,26 @@ export class PersonalClient {
 
   poll(login_id: string) {
     const id = pathId(login_id);
-    return this.harness === 'codex'
-      ? this.request('/connection/login/status', { method: 'POST', body: { login_id: id } })
+    return this.form.flow === 'device'
+      ? this.request(this.base + '/login/status', { method: 'POST', body: { login_id: id } })
       : this.request(this.base + '?login_id=' + id);
   }
 
   complete(login_id: string, code?: string) {
-    if (!['antigravity', 'dsh'].includes(this.harness)) throw new TypeError('无需填写授权码');
+    if (!['callback', 'confirm'].includes(this.form.flow)) throw new TypeError('无需填写授权码');
     return this.request(this.base + '/login/complete', {
       method: 'POST',
       body: {
         login_id: pathId(login_id),
-        code: this.harness === 'antigravity' ? code : undefined,
+        code: this.form.flow === 'callback' ? code : undefined,
       },
     });
   }
 
   cancel(login_id: string) {
     const id = pathId(login_id);
-    return this.harness === 'codex'
-      ? this.request('/connection/login/cancel', { method: 'POST', body: { login_id: id } })
+    return this.form.flow === 'device'
+      ? this.request(this.base + '/login/cancel', { method: 'POST', body: { login_id: id } })
       : this.request(this.base + '/login?login_id=' + id, { method: 'DELETE' });
   }
 }

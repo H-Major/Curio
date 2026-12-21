@@ -1,0 +1,107 @@
+"""Pure plugin descriptions. Importing the registry must not load a driver."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class Features:
+    connections: Literal["single", "multiple"]
+    group_by: Literal["flat", "provider", "connection"]
+    methods: tuple[str, ...]
+    custom_endpoint: bool = False
+    edit_efforts: bool = False
+    verify_tools: bool = False
+    subscription: bool = False
+    balance: bool = False
+    meter: Literal["none", "windows", "go"] = "none"
+    compact_id: bool = False
+    catalog_requires_fingerprint: bool = False
+    local_login: bool = False
+    replace_text: bool = False
+    read_search_error: str = "SEARCH_UNAVAILABLE"
+    supports_title: bool = True
+    supports_summary: bool = True
+
+    def public(self):
+        return {
+            "connections": self.connections,
+            "group_by": self.group_by,
+            "methods": list(self.methods),
+            "custom_endpoint": self.custom_endpoint,
+            "edit_efforts": self.edit_efforts,
+            "verify_tools": self.verify_tools,
+        }
+
+
+@dataclass(frozen=True)
+class Release:
+    catalog_id: str
+    format: int
+    profile: str
+    published: bool = True
+
+
+@dataclass(frozen=True)
+class Component:
+    id: str
+    dependencies: tuple[str, ...] = ()
+    bundled: bool = True
+
+
+@dataclass(frozen=True)
+class Program:
+    entry: str
+    components: tuple[Component, ...]
+    script: bool = False
+    binary_name: str | None = None
+
+    @property
+    def paired(self):
+        return any(c.id == "adapter" for c in self.components)
+
+
+@dataclass(frozen=True)
+class KeyProfile:
+    kind: str
+    provider: str
+    encode: Callable[[str], object] = str
+
+
+@dataclass(frozen=True)
+class HarnessSpec:
+    id: str
+    display_name: str
+    features: Features
+    program: Program
+    release: Release
+    driver: Callable
+    selection: Callable
+    routes: Literal["device", "provider", "key", "oauth_key"]
+    login_host: str
+    login_path: str
+    login_kind: str
+    login_provider: str
+    key_profile: KeyProfile | None = None
+    login_redirect: str | None = None
+    contract_version: int = 1
+
+    @property
+    def legacy_device_routes(self):
+        return self.id == "codex" and self.routes == "device"
+
+    @property
+    def icon_key(self):
+        return self.id
+
+    @property
+    def components(self):
+        return self.program.components
+
+    def make_adapter(self, runtime, broker, tools):
+        from workspaces.provider import Provider
+
+        return Provider(runtime, self.id, broker, tools)

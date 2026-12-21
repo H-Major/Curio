@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE = "('queued','running','cancelling')"
+harness_v2 = ContextVar("harness_v2", default=False)
 MIGRATION_LOCK = threading.Lock()  # Alembic uses process-global context proxies.
 
 
@@ -37,7 +38,7 @@ class Settings(BaseSettings):
     ocr_total: PositiveInt = 2
     disk_reserve_bytes: PositiveInt = 2 * 1024**3
     user_storage_bytes: PositiveInt = 10 * 1024**3
-    provider: Literal["fake", "codex"] = "fake"
+    provider: Literal["fake", "codex", "registered"] = "registered"
     concurrency: PositiveInt = 3
     harness_concurrency: dict[str, PositiveInt] = {}
     flush_interval: PositiveFloat = 0.2
@@ -110,7 +111,15 @@ def canonical_id(value: object) -> bool:
         return False
 
 
-def migrate(path: Path, owner_id: str | None = None, *, staged: bool = False):
+def migrate(
+    path: Path,
+    owner_id: str | None = None,
+    *,
+    staged: bool = False,
+    directories: dict[str, list[str]] | None = None,
+    legacy_id: str = "codex",
+    expected_conversion: dict | None = None,
+):
     """Only the unowned compatibility path stops at the legacy revision."""
     from alembic import command
     from alembic.config import Config
@@ -120,7 +129,14 @@ def migrate(path: Path, owner_id: str | None = None, *, staged: bool = False):
         raise RuntimeError("Invalid workspace owner")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.attributes.update(path=path, owner_id=owner_id, staged=staged)
+    cfg.attributes.update(
+        path=path,
+        owner_id=owner_id,
+        staged=staged,
+        directories=directories,
+        legacy_id=legacy_id,
+        expected_conversion=expected_conversion,
+    )
     with MIGRATION_LOCK:
         command.upgrade(cfg, "head" if owner_id else "0012")
 
@@ -276,9 +292,9 @@ class Database:
             if self.owner_id is None:
                 require(versions == [("0012",)], "INVALID_BACKUP", 422)
             else:
-                from owned_library import check_catalog
+                from owned_library import VERSION, check_catalog
 
-                require(versions == [("0013",)], "INVALID_BACKUP", 422)
+                require(versions == [(VERSION,)], "INVALID_BACKUP", 422)
                 check_catalog(cur, self.owner_id)
         finally:
             cur.close()

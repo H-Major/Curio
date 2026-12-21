@@ -7,11 +7,12 @@ import time
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import Field
 
 from contracts import Contract
 from harness_versions import metadata as md
 
-from . import ROOT, registry
+from . import ROOT, registry, targets
 from .reports import Report, baseline, check
 
 DAY = 86400
@@ -23,6 +24,7 @@ class Tested(Contract):
 
 
 class Proposal(Contract):
+    targets: list[str] = Field(min_length=1, max_length=256)
     base: md.Digest
     approved_tests: list[Tested]
     withdraw: list[md.Digest]
@@ -43,19 +45,22 @@ def prepare(
     issued: int,
     now: int,
     *,
-    antigravity=False,
-    dsh=False,
+    ids: tuple[str, ...] | None = None,
 ):
     check(0 <= now - issued <= DAY, "审核文件超过 24 小时或时间异常，请重新生成")
     old = base.signed
-    check(not (dsh and antigravity), "请分开审核独立清单")
-    version = 3 if dsh else 2 if antigravity else 1
-    for component in [*(t.harness for t in tested), *(r.component for r in revoke)]:
-        check(
-            (component == "antigravity") == antigravity and (component == "dsh") == dsh,
-            "版本和清单不匹配",
-        )
-    if version != 1 and old.format == 1:
+    ids = ids if ids is not None else targets.members(targets.SHARED)
+    key = targets.group(ids)
+    version = targets.catalog(key).format
+    allowed_components = {
+        c.id for h in ids for c in targets.BUILTINS.require(h).components if c.bundled
+    }
+    check(
+        all(t.harness in ids for t in tested)
+        and all(r.component in allowed_components for r in revoke),
+        "审核操作与清单或插件不匹配",
+    )
+    if targets.catalog(key).bootstrap and old.format == 1:
         check(tested and not withdraw, "首次签发需要已测试的程序版本")
         old = old.model_copy(
             update={"format": version, "releases": [], "revoked": [], "revision": 0}
@@ -64,7 +69,8 @@ def prepare(
     removed = set(withdraw)
     check(
         len(removed) == len(withdraw)
-        and removed <= {md.digest(r.model_dump()) for r in old.releases},
+        and removed
+        <= {md.digest(r.model_dump()) for r in old.releases if r.harness in ids},
         "待移除组合与当前清单不匹配",
     )
     denied = old.denied().keys() | {(r.component, r.version) for r in revoke}
@@ -102,6 +108,7 @@ def prepare(
         revoked=[*old.revoked, *revoke],
     )
     return Proposal(
+        targets=list(ids),
         base=md.digest(base.model_dump()),
         approved_tests=tested,
         withdraw=withdraw,
@@ -117,8 +124,7 @@ def draft(
     revoke: list[list[str]],
     renew: bool,
     *,
-    antigravity=False,
-    dsh=False,
+    ids: tuple[str, ...] | None = None,
 ):
     check(reports or revoke or withdraw or renew, "请明确选择要审核的变更或续期")
     now = int(time.time())
@@ -130,15 +136,15 @@ def draft(
         md.Revocation.model_validate({"component": k, "version": v, "reason": r})
         for k, v, r in revoke
     ]
+    ids = ids if ids is not None else targets.members(targets.SHARED)
     review = prepare(
-        baseline(antigravity, dsh),
+        baseline(targets.group(ids)),
         tested,
         withdraw,
         denials,
         now,
         now,
-        antigravity=antigravity,
-        dsh=dsh,
+        ids=ids,
     )
     raw = (review.model_dump_json(indent=2) + "\n").encode()
     check(len(raw) <= md.MAX_SIZE, "审核文件过大，请分批")
@@ -193,13 +199,13 @@ def replace(path: Path, raw: bytes):
 
 
 def rotate(folder: Path):
-    base = baseline()
+    check(not os.environ.get("GITHUB_ACTIONS"), "测试任务不得轮换密钥")
     root = private(folder, "root")
     check(
         root.public_key().public_bytes_raw().hex() == md.PUBLIC.read_text().strip(),
         "根密钥与应用不匹配",
     )
-    generation = max(base.signer.generation, baseline(True).signer.generation) + 1
+    generation = max(baseline(key).signer.generation for key in targets.catalogs()) + 1
     key = Ed25519PrivateKey.generate()
     signer = md.Signer(
         generation=generation,
@@ -231,8 +237,7 @@ def review(raw: bytes, expected: str, base: md.Envelope):
         proposal.revoke,
         proposal.signed.issued,
         int(time.time()),
-        antigravity=proposal.signed.format == 2,
-        dsh=proposal.signed.format == 3,
+        ids=tuple(proposal.targets),
     )
     check(proposal == validated, "清单、测试或当前基线已变化，必须重新审核")
     return proposal
@@ -242,16 +247,32 @@ async def approve(path: Path, expected: str, folder: Path):
     check(not os.environ.get("GITHUB_ACTIONS"), "测试任务不得签名")
     raw = path.read_bytes()
     check(hashlib.sha256(raw).hexdigest() == expected, "审核文件摘要不一致")
-    version = Proposal.model_validate(md.strict_json(raw)).signed.format
-    agy, dsh = version == 2, version == 3
-    base = baseline(agy, dsh)
+    selected = targets.catalog(
+        targets.group(tuple(Proposal.model_validate(md.strict_json(raw)).targets))
+    )
+    base = baseline(selected.id)
     proposed = review(raw, expected, base)
     tested = [
         t.report.get(t.harness, base, int(time.time())) for t in proposed.approved_tests
     ]
     await registry.confirm(tested)
     # Re-read after possible long downloads. No binary execution or archive extraction.
-    review(path.read_bytes(), expected, baseline(agy, dsh))
+    lock = selected.path.with_suffix(".lock")
+    try:
+        with lock.open("xb"):
+            pass
+    except FileExistsError:
+        raise ValueError("此清单正在签发，请稍后重新审核") from None
+    try:
+        proposed = review(path.read_bytes(), expected, baseline(selected.id))
+        publish(selected, folder, base, proposed)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def publish(
+    selected: targets.Catalog, folder: Path, base: md.Envelope, proposed: Proposal
+):
     secure(folder)
     auth = Authorization.model_validate(
         md.strict_json((folder / "authorization.json").read_bytes())
@@ -264,10 +285,9 @@ async def approve(path: Path, expected: str, folder: Path):
         signature=key.sign(md.LIST_DOMAIN + md.canonical(signed.model_dump())).hex(),
     )
     raw = (result.model_dump_json(indent=2) + "\n").encode()
-    checked = md.verify(
-        raw, bytes.fromhex(md.PUBLIC.read_text().strip()), antigravity=agy, dsh=dsh
-    )
-    if (agy or dsh) and base.signed.format == 1:
+    checked = selected.verify(raw)
+    initial = selected.bootstrap and base.signed.format == 1
+    if initial:
         check(
             checked.signed.revision == 1
             and checked.signer.generation >= base.signer.generation
@@ -280,10 +300,10 @@ async def approve(path: Path, expected: str, folder: Path):
     else:
         checked.successor(base)
     check(
-        result.current(int(time.time())) and baseline(agy, dsh) == base,
+        result.current(int(time.time())) and baseline(selected.id) == base,
         "请刷新审核文件",
     )
-    if not agy and not dsh and base.signed.revision == 1:
+    if selected.id == targets.SHARED and base.signed.revision == 1:
         original = md.EMBEDDED.with_name("legacy.json")
         if original.exists():
             check(
@@ -295,12 +315,7 @@ async def approve(path: Path, expected: str, folder: Path):
             )
         else:
             replace(original, md.EMBEDDED.read_bytes())
-    replace(
-        md.EMBEDDED.with_name("dsh.json")
-        if dsh
-        else md.ANTIGRAVITY
-        if agy
-        else md.EMBEDDED,
-        raw,
-    )
+    if initial:
+        replace(selected.first, raw)
+    replace(selected.path, raw)
     print("本地签名清单已生成。修订号", signed.revision)

@@ -117,7 +117,7 @@ class ActiveRunBrief(Contract):
 
 
 class BranchNodeSummary(Contract):
-    harness_id: str
+    harness_id: str | None
     id: str
     tree_id: str
     parent_branch_id: str | None
@@ -202,6 +202,7 @@ class Impact(CatalogSnapshot):
 
 
 class CatalogResult(CatalogSnapshot):
+    reused: bool = False
     replayed: bool
     target_id: str
     project: Project | None
@@ -449,7 +450,7 @@ class BranchSourceInfo(Contract):
 
 
 class BranchFields(Contract):
-    harness_id: str
+    harness_id: str | None
     next_model: str | None
     next_effort: str | None
     preference_revision: int
@@ -726,6 +727,41 @@ class PersonalSettings(Contract):
     response_verbosity: ResponseVerbosity = "balanced"
 
 
+class ModelChoice(Combo):
+    harness_id: str
+
+
+class HarnessPreferences(Contract):
+    default: Combo | None
+    hidden_models: list[str]
+
+
+class HarnessUpdate(Contract):
+    default: Combo | None = None
+    hidden_models: list[str] = Field(default_factory=list)
+
+
+class PersonalSettingsV2(Contract):
+    preferences_version: Literal[2]
+    settings_revision: int = Field(ge=1)
+    first_use_confirmed: bool
+    last_root_harness_id: str | None
+    search_enabled: bool
+    response_verbosity: ResponseVerbosity
+    harness_preferences: dict[str, HarnessPreferences]
+    title_config: ModelChoice | None
+    branch_summary: ModelChoice | None
+
+
+class PersonalPatchV2(Contract):
+    search_enabled: bool = True
+    response_verbosity: ResponseVerbosity = "balanced"
+    harness_preferences: dict[str, HarnessUpdate] = Field(default_factory=dict)
+    title_config: ModelChoice | None = None
+    branch_summary: ModelChoice | None = None
+    confirm_selection: ModelChoice | None = None
+
+
 class GlobalSettings(PersonalSettings):
     codex_path: str
     acp_adapter_path: str
@@ -811,6 +847,35 @@ class AccountHarness(HarnessFields):
 
 class AccountCapabilities(AccountHarness):
     harnesses: list[AccountHarness]
+
+
+class HarnessFeatures(Contract):
+    connections: Literal["single", "multiple"]
+    group_by: Literal["flat", "provider", "connection"]
+    methods: list[str]
+    custom_endpoint: bool
+    edit_efforts: bool
+    verify_tools: bool
+
+
+class ModelV2(PersonalModel):
+    supports_summary: bool
+    supports_title: bool
+
+
+class AccountHarnessV2(HarnessFields):
+    models: list[ModelV2]
+    global_enabled: bool
+    personal_enabled: bool
+    available: bool
+    reason: str | None
+    display_name: str
+    icon_key: str
+    features: HarnessFeatures
+
+
+class CapabilitiesV2(Contract):
+    harnesses: list[AccountHarnessV2]
 
 
 class PersonalConnection(Contract):

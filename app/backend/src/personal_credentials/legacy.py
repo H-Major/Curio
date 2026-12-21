@@ -26,8 +26,7 @@ from .safe import (
     regular,
     write,
 )
-from .setup import verify_connections
-from .vault import Vault
+from .setup import StoredVault, _remember, verify_connections
 
 
 def _json(path: Path, default=None) -> Any:
@@ -345,7 +344,7 @@ def _opencode(source, programs):
 
 @protected
 def migrate(source: Path, home: Path, owner_id: str, instance: Path) -> dict:
-    vault = Vault._stage(instance, owner_id, home)
+    vault = StoredVault._stage(instance, owner_id, home)
     source = directory(source.absolute(), private=False)
     check(
         not vault.home.is_relative_to(source) and not source.is_relative_to(vault.home)
@@ -358,8 +357,11 @@ def migrate(source: Path, home: Path, owner_id: str, instance: Path) -> dict:
         "dsh": list(_scoped(source, "dsh", programs)),
         "opencode": oc,
     }
-    for h in HARNESSES:
-        values = groups[h]
+    # Unknown-to-legacy plugins get no credentials. Retained historical IDs
+    # remain covered by offline verification even if no adapter is registered.
+    installed = sorted(set(HARNESSES) | {h for h, items in groups.items() if items})
+    for h in installed:
+        values = groups.get(h, [])
         manifest = Manifest(
             owner_id=owner_id,
             harness_id=h,
@@ -398,4 +400,5 @@ def migrate(source: Path, home: Path, owner_id: str, instance: Path) -> dict:
         check(decode(read(target)) == review)
     else:
         write(target, review, new=True)
+    _remember(vault, installed)
     return verify_connections(home, owner_id, instance)

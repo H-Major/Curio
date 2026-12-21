@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from db import file_io, require
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions import storage
 from harness_versions.plans import Observed, Plans
@@ -20,7 +21,15 @@ BAD = "INSTALL_INTEGRITY"
 
 
 def primary(h):
-    return "cli" if h == "codex" else h
+    return BUILTINS.require(h).program.entry
+
+
+def bundled(h):
+    return {
+        component.id
+        for component in BUILTINS.require(h).components
+        if component.bundled
+    }
 
 
 def plans(h, catalog, root, state: Selection):
@@ -50,7 +59,7 @@ def plans(h, catalog, root, state: Selection):
 def need_node(state: Selection) -> bool:
     pins = state.pins
     return bool(
-        ("dsh" in pins and pins["dsh"].npm)
+        any(pin.npm for pin in pins.values())
         or "adapter" in state.history.current.files
         or ("adapter" in pins and pins["adapter"].path.endswith(".js"))
     )
@@ -74,7 +83,7 @@ def detach(h, old: Selection, new: Selection, event: str) -> bool:
         )
     else:
         return False
-    required = {"cli", "adapter"} if h == "codex" else {h}
+    required = bundled(h)
     if not removing or not (after.keys() | new.pins.keys()) < required:
         return False
     require(new.node == old.node and not new.history.previous, BAD, 503)
@@ -88,7 +97,7 @@ def runtime(state: Selection, root, instance, catalog, local):
     if not need_node(state):
         state.node = None
     elif not state.node:
-        pin = state.pins.get("dsh")
+        pin = next((p for p in state.pins.values() if p.npm), None)
         if not local:
             require(not pin, dependency.REQUIRED, 503)
             dependency.verify(root)
@@ -185,7 +194,7 @@ def checked_paths(root, instance, catalog, h, state: Selection):
     # maintenance cannot retire its snapshot before verification has stopped.
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="runtime-check") as pool:
         if state.node == dependency.APPROVED:
-            require(h == "codex", BAD, 503)
+            require(BUILTINS.require(h).program.paired, BAD, 503)
             node = pool.submit(dependency.verify, root)
         else:
             node = pool.submit(
@@ -200,8 +209,7 @@ def assemble(root: Path, instance: Path, catalog, h, state: Selection):
     plan = plans(h, catalog, root, state)
     combo = state.history.current
     require(
-        plan.installed() == combo
-        and plan.active.keys() <= ({"cli", "adapter"} if h == "codex" else {h}),
+        plan.installed() == combo and plan.active.keys() <= bundled(h),
         BAD,
         503,
     )
@@ -212,7 +220,7 @@ def assemble(root: Path, instance: Path, catalog, h, state: Selection):
     deps = ()
     script = None
     executable = paths[main]
-    if h == "dsh":
+    if BUILTINS.require(h).program.script:
         if node:
             script = executable / "lib/bin.js"
             deps = (executable,)
@@ -279,13 +287,19 @@ async def resolve(
         await storage.verify_files(root, catalog, state.history.current.files)
         p = await file_io(assemble, root, instance, catalog, h, state)
     authorize(h, catalog, state)
-    if p and h == "codex" and not p.acp and not state.fingerprint and not install:
+    if (
+        p
+        and BUILTINS.require(h).program.paired
+        and not p.acp
+        and not state.fingerprint
+        and not install
+    ):
         # On restart a detached CLI has no active fingerprint. Its remaining
         # bytes have still been checked above. Activation requires a new pair.
         return None
     if install:
         state.fingerprint = p.fingerprint if p else None
     require(state.fingerprint == (p.fingerprint if p else None), "PROGRAM_CHANGED")
-    if p and h == "codex" and not p.acp:
+    if p and BUILTINS.require(h).program.paired and not p.acp:
         return None
     return p

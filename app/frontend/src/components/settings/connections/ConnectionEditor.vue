@@ -24,16 +24,20 @@ const auth = useAuthStore();
 const harness = props.client.harness;
 const item = props.item;
 const page = props.page;
-const methods = choices(harness, page, item);
+const methods = choices(harness, page, item, props.client.features);
+const { flow } = props.client.form;
+const single = props.client.features?.connections === 'single';
+const providerForm = flow === 'provider';
+const customModels = flow === 'confirm' || flow === 'generic';
 const previousKind =
   item?.method === 'oauth' || item?.method === 'host'
     ? 'login'
-    : harness === 'codex' && item?.method === 'api_key'
+    : single && item?.method === 'api_key'
       ? 'api_key'
       : item?.kind;
 const selected = ref(methods.find((m) => m.kind === previousKind)?.kind ?? methods[0]?.kind);
 const choice = computed(() => methods.find((m) => m.kind === selected.value));
-const alias = ref(harness === 'codex' ? '' : (item?.alias ?? ''));
+const alias = ref(single ? '' : (item?.alias ?? ''));
 const endpoint = ref(item?.endpoint_id ?? '');
 const provider = ref(item?.kind === 'provider' ? item.provider : '');
 const key = ref<HTMLInputElement>();
@@ -57,7 +61,7 @@ const rows = ref(
     : [empty()],
 );
 const migratedModels = computed(() => {
-  if (harness !== 'opencode' || item?.kind !== 'custom' || selected.value !== 'custom') return '';
+  if (!providerForm || item?.kind !== 'custom' || selected.value !== 'custom') return '';
   if (item.models.length && rows.value[0].id.trim() !== item.models[0].id)
     return '首个模型已更改，仅添加填写的模型，原有档位不沿用。';
   return '服务地址与首个模型 ID 均与原连接相同时，保留原模型列表及对应档位。否则仅添加填写的模型。';
@@ -104,7 +108,7 @@ onScopeDispose(() => {
 function save() {
   if (props.actions.busy || auth.masked) return;
   const aliasValue = alias.value.trim();
-  if (harness !== 'codex' && selected.value !== 'free' && props.mode !== 'models' && !aliasValue) {
+  if (!single && selected.value !== 'free' && props.mode !== 'models' && !aliasValue) {
     error.value = '请填写连接名称。';
     return;
   }
@@ -178,7 +182,7 @@ function save() {
             key: secret || undefined,
             endpoint_id: endpoint.value,
             protocol: protocol.value,
-            models: harness === 'opencode' ? models.slice(0, 1) : models,
+            models: providerForm ? models.slice(0, 1) : models,
           };
         } else {
           if (!secret) throw new Error();
@@ -227,7 +231,7 @@ function save() {
         </p>
       </template>
       <label
-        v-if="mode === 'rename' || (mode === 'auth' && harness !== 'codex' && selected !== 'free')"
+        v-if="mode === 'rename' || (mode === 'auth' && !single && selected !== 'free')"
         >连接名称
         <Input v-model="alias" required maxlength="64" placeholder="用于区分你的账号或服务" />
       </label>
@@ -239,7 +243,7 @@ function save() {
         </select>
       </label>
       <template v-if="mode === 'auth' && selected === 'custom'">
-        <label v-if="harness === 'dsh'"
+        <label v-if="customModels"
           >接口类型
           <select v-model="protocol">
             <option value="openai_chat">OpenAI Chat Completions</option>
@@ -268,14 +272,14 @@ function save() {
       </template>
       <template v-if="mode === 'models' || (mode === 'auth' && selected === 'custom')">
         <div
-          v-for="(m, index) in harness === 'opencode' ? rows.slice(0, 1) : rows"
+          v-for="(m, index) in providerForm ? rows.slice(0, 1) : rows"
           :key="index"
           class="flex flex-wrap items-end gap-2"
         >
           <label class="min-w-28 flex-1"
             >模型 ID<Input v-model="m.id" required maxlength="256"
           /></label>
-          <template v-if="harness === 'dsh'">
+          <template v-if="customModels">
             <label class="min-w-24 flex-1"
               >显示名<Input v-model="m.label" maxlength="64" placeholder="选填"
             /></label>
@@ -293,7 +297,7 @@ function save() {
           </template>
         </div>
         <Button
-          v-if="harness === 'dsh'"
+          v-if="customModels"
           variant="outline"
           size="sm"
           :disabled="rows.length >= 256"

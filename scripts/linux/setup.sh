@@ -166,8 +166,8 @@ echo '  -> 执行 pnpm install...'
 pnpm --dir app/frontend install --frozen-lockfile "${pnpm_extra_flags[@]}"
 echo "  -> Vite 就绪: $(app/frontend/node_modules/.bin/vite --version)"
 
-echo '[4/4] 离线校验内置 Codex 和 ACP 签名资料，不检测或安装问答程序'
-if ! (cd app/backend && uv run --no-sync python src/prepare_codex.py); then
+echo '[4/4] 离线校验各 Harness 的内置签名资料，不检测或安装问答程序'
+if ! (cd app/backend && uv run --no-sync python src/prepare_harnesses.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
 echo '环境配置完成。首次在交互终端运行 ./scripts/linux/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'

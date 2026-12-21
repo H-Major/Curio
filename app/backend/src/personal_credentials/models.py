@@ -5,11 +5,12 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from harness_plugins.registry import BUILTINS
 from opencode.efforts import imported_options
 from opencode.models import SAFE_ID
 
-Harness = Literal["codex", "opencode", "antigravity", "dsh", "fake"]
-HARNESSES: tuple[Harness, ...] = ("codex", "opencode", "antigravity", "dsh")
+HARNESSES = BUILTINS.ids
+Harness = Annotated[str, Field(pattern="^(" + "|".join((*HARNESSES, "fake")) + ")$")]
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 Identifier = Annotated[str, Field(pattern=f"^({UUID_PATTERN}|[0-9a-f]{{32}})$")]
 Name = Annotated[
@@ -133,7 +134,9 @@ class Connection(Profile):
 
 class Manifest(Record):
     owner_id: Identifier
-    harness_id: Harness
+    # Offline maintenance must still validate retained, retired credentials.
+    # Runtime paths require a registered Harness before opening the file.
+    harness_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
     format_version: Literal[1] = 1
     revision: Positive = 1
     activation_revision: Positive = 1
@@ -144,7 +147,9 @@ class Manifest(Record):
     def _unique(self) -> Self:
         ids = {p.connection_id for p in self.connections}
         if len(ids) != len(self.connections) or (
-            self.harness_id == "codex" and len(ids) > 1
+            (spec := BUILTINS.get(self.harness_id)) is not None
+            and spec.features.connections == "single"
+            and len(ids) > 1
         ):
             raise ValueError("duplicate credential")
         return self

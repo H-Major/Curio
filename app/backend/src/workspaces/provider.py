@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from dataclasses import dataclass
 from typing import cast
-from uuid import UUID, uuid5
 
 import db
 from db import Fault, require, uid
-from dsh_cli.profiles import digest
+from harness_plugins.registry import BUILTINS
 from isolation.turn import Turn
 from personal_connections.driver import Operation
 from personal_connections.policy import target
@@ -26,19 +24,7 @@ USAGE = {"context": True, "five_hour": False, "week": False, "monthly": False}
 
 
 def selection(h, owner, item, native):
-    cid = item.connection_id
-    name = native.id
-    if h == "antigravity":
-        return f"agy:{cid}:" + hashlib.sha256(name.encode()).hexdigest()[:32]
-    if h == "dsh":
-        return "dsh-" + digest([cid, name])[:40]
-    if h == "opencode":
-        return f"oc:{cid}:{native.source}:{native.billing}:{name}"
-    # Only a migrated independent account owns legacy unqualified Codex IDs.
-    # Replacement logins always get a new ID, including on the same device.
-    if cid == str(uuid5(UUID(owner), "codex-legacy-login")):
-        return name
-    return f"codex:{cid}:{name}"
+    return BUILTINS.require(h).selection(owner, item.connection_id, native)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +67,7 @@ class Provider(AgentProvider):
         self.runtime = runtime
         self.gateway = runtime.gateway
         self.owner = runtime.handle.owner
+        self.spec = BUILTINS.require(h)
         self.harness_id = h
         self.broker = broker
         self.tools = tools
@@ -140,10 +127,12 @@ class Provider(AgentProvider):
             except Fault:
                 continue
             for native in item.models:
-                if h == "opencode" and (not native.source or not native.billing):
+                if self.spec.features.group_by == "provider" and (
+                    not native.source or not native.billing
+                ):
                     continue
                 if (
-                    h in ("codex", "opencode")
+                    self.spec.features.catalog_requires_fingerprint
                     and native.program_fingerprint != program.fingerprint
                 ):
                     continue
@@ -161,6 +150,10 @@ class Provider(AgentProvider):
         return match
 
     def freeze(self, role, key, version, remote, search, *, state):
+        if role == "summary":
+            require(self.spec.features.supports_summary, "SUMMARY_UNAVAILABLE", 503)
+        if role == "title":
+            require(self.spec.features.supports_title, "MODEL_UNAVAILABLE", 503)
         binding = self.bind(key, remote, state=state)
         c, m = binding.item, binding.native
         tools = role == "answer" and binding.verified
@@ -211,7 +204,7 @@ class Provider(AgentProvider):
             and m.search_available
             and m.read_search_available,
         }
-        if self.harness_id == "opencode":
+        if self.spec.features.edit_efforts:
             data.update(
                 original_efforts=m.efforts,
                 effort_source=(
@@ -276,12 +269,18 @@ class Provider(AgentProvider):
         if not items:
             return capabilities({}, None, None, "unauthenticated", "disconnected")
         models = [self.project(k, v) for k, v in items]
-        unique = len({b.id for _, b in items}) == 1
+        unique = len(items) == 1
         first = items[0][1].native
         default = first.default_effort
         values = [v["value"] for v in models[0]["efforts"]]
         if default not in values:
-            default = "default" if "default" in values else next(iter(values), None)
+            default = (
+                "default"
+                if "default" in values
+                else values[0]
+                if len(values) == 1
+                else None
+            )
         files = self.tools.files_capability()
         if not any(m["files"]["readable_extensions"] for m in models):
             files = default_files_capability(False)
@@ -318,7 +317,7 @@ class Provider(AgentProvider):
         _, data = self.resolve(m)
         levels = [a["value"] for a in data["efforts"]]
         require(
-            e in (levels or [None]) or self.harness_id == "opencode" and e is None,
+            e in (levels or [None]) or self.spec.features.edit_efforts and e is None,
             "UNSUPPORTED_EFFORT",
             422,
         )

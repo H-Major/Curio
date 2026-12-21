@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useSettingsStore } from '@/stores/settings';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Switch from '@/components/ui/Switch.vue';
@@ -15,7 +16,9 @@ const admin = useAuthStore().client.admin;
 const policy = ref<Policy>();
 const endpoints = ref<Endpoints>();
 const diagnostics = ref(false);
-const harness = ref<EndpointRequest['harness_id']>('opencode');
+const settings = useSettingsStore();
+const targets = computed(() => [...settings.registered.values()].filter(h => h.features.custom_endpoint));
+const harness = ref<EndpointRequest['harness_id']>('');
 const url = ref('');
 const invalid = ref('');
 const actions = useAccountActions(async () => {
@@ -52,6 +55,10 @@ function approve() {
     return;
   }
   const harness_id = harness.value;
+  if (!targets.value.some(h => h.harness_id === harness_id)) {
+    invalid.value = '请选择适用的工具。';
+    return;
+  }
   void actions.ask({
     title: '批准端点',
     target: label(harness_id) + ' · ' + base_url,
@@ -64,7 +71,7 @@ function approve() {
   });
 }
 function label(id: Endpoint['harness_id']) {
-  return id === 'dsh' ? 'DeepSeek Harness' : 'OpenCode';
+  return settings.registered.get(id)?.display_name || id;
 }
 function revoke(item: Endpoint) {
   const current = endpoints.value;
@@ -127,7 +134,7 @@ function revoke(item: Endpoint) {
           逐一批准可选的公网 HTTPS 地址。修改地址需单独批准新地址，密钥由用户在个人连接中填写。
         </p>
       </div>
-      <form class="space-y-2" @submit.prevent="approve">
+      <form v-if="targets.length" class="space-y-2" @submit.prevent="approve">
         <label for="endpoint-url">服务地址</label>
         <div class="flex flex-wrap gap-2">
           <select
@@ -136,8 +143,8 @@ function revoke(item: Endpoint) {
             :disabled="actions.busy"
             class="max-w-full rounded-md border bg-[var(--bg-surface)] px-2"
           >
-            <option value="opencode">OpenCode</option>
-            <option value="dsh">DeepSeek Harness</option>
+            <option disabled value="">选择工具</option>
+            <option v-for="h in targets" :key="h.harness_id" :value="h.harness_id">{{ h.display_name }}</option>
           </select>
           <Input
             id="endpoint-url"

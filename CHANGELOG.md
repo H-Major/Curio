@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+## [0.3.1] - 2026-12-21
+
+> **升级提示**　账号库与个人库有[新迁移](docs/系统设计/数据库设计.md#平级-harness-偏好)。旧页面兼容一个版本，提示刷新时请重载。若旧备份缺少 OpenCode 原目录，无法推断的旧勾选按新模型显示，可在设置中调整。
+
+### 变更
+
+- Codex、OpenCode、Antigravity 和 DeepSeek Harness 共用设置、偏好和程序维护流程。无上次选择且多个服务可用时由本人选择。每个账号首次发送前确认一次，隐藏的模型仍可用于分支摘要。
+
 ## [0.3.0] - 2026-12-21
 
 ### 变更
@@ -242,7 +250,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.0-multi-user-auth...main
+[未发布]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.1-harness-plugins...main
+[0.3.1]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.0-multi-user-auth...dev-v0.3.1-harness-plugins
 [0.3.0]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.10-remote-feedback...dev-v0.3.0-multi-user-auth
 [0.2.10]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.9-deepseek-and-sidebar...dev-v0.2.10-remote-feedback
 [0.2.9]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.8-antigravity-and-composer...dev-v0.2.9-deepseek-and-sidebar

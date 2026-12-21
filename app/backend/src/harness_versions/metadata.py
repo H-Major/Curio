@@ -15,9 +15,32 @@ from pydantic import Field, model_validator
 from codex_programs.paths import ARCH
 from contracts import Contract
 from db import ROOT, Fault, require
+from harness_plugins.registry import BUILTINS
 
-Harness = Literal["codex", "opencode", "antigravity", "dsh"]
-Component = Literal["cli", "adapter", "opencode", "antigravity", "dsh"]
+# Frozen wire identities: removing a plugin must not invalidate an existing
+# signed shared catalog. Only active registrations participate in dispatch.
+_PROFILES = {spec.id: spec.release.profile for spec in BUILTINS.all()}
+_PROFILES.update(
+    codex="npm_pair", opencode="github_cli", antigravity="google_cli", dsh="wheel"
+)
+_FORMATS = {
+    name: spec.release.format
+    for spec in BUILTINS.all()
+    for name in (spec.id, *(c.id for c in spec.components if c.bundled))
+}
+_FORMATS.update(codex=1, cli=1, adapter=1, opencode=1, antigravity=2, dsh=3)
+_COMPONENTS = dict.fromkeys(
+    (
+        "cli",
+        "adapter",
+        "opencode",
+        "antigravity",
+        "dsh",
+        *(c.id for spec in BUILTINS.all() for c in spec.components if c.bundled),
+    )
+)
+Harness = Annotated[str, Field(pattern="^(" + "|".join(_PROFILES) + ")$")]
+Component = Annotated[str, Field(pattern="^(" + "|".join(_COMPONENTS) + ")$")]
 Version = Annotated[
     str,
     Field(pattern=r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$"),
@@ -189,7 +212,7 @@ class Release(Contract):
     def valid(self) -> Self:
         if semver(self.app_from) >= semver(self.app_until):
             raise ValueError("empty app range")
-        if self.harness == "codex":
+        if _PROFILES[self.harness] == "npm_pair":
             if (
                 self.adapter is None
                 or self.adapter.origin != "npm"
@@ -198,7 +221,7 @@ class Release(Contract):
                 or self.capability != "codex-acp-v1"
             ):
                 raise ValueError("incomplete pair")
-        elif self.harness == "dsh":
+        elif _PROFILES[self.harness] == "wheel":
             w = self.program.wheel
             if (
                 self.adapter
@@ -217,7 +240,7 @@ class Release(Contract):
                 or not w.helpers
             ):
                 raise ValueError("unsupported dsh")
-        elif self.harness == "antigravity":
+        elif _PROFILES[self.harness] == "google_cli":
             if (
                 self.adapter
                 or self.alternate
@@ -249,11 +272,7 @@ class Release(Contract):
     def components(self) -> dict[Component, Package]:
         if self.adapter:
             return {"cli": self.program, "adapter": self.adapter}
-        if self.harness == "dsh":
-            return {"dsh": self.program}
-        if self.harness == "antigravity":
-            return {"antigravity": self.program}
-        return {"opencode": self.program}
+        return {self.harness: self.program}
 
 
 class Revocation(Contract):
@@ -278,9 +297,7 @@ class Manifest(Contract):
             *(r.harness for r in self.releases),
             *(r.component for r in self.revoked),
         ]:
-            if (item == "antigravity") != (self.format == 2) or (item == "dsh") != (
-                self.format == 3
-            ):
+            if _FORMATS[item] != self.format:
                 raise ValueError("mixed catalogs")
         if self.format != 3 and any("-" in r.version for r in self.revoked):
             raise ValueError("invalid revocation")

@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness_plugins.registry import BUILTINS
+
 from . import metadata as md
 from . import staging, storage
 from .catalog import Catalog
@@ -84,6 +86,12 @@ class Plans:
             },
         )
 
+    def install_target(self):
+        layout = BUILTINS.require(self.harness).program
+        return (
+            "adapter" if layout.paired and layout.entry in self.active else layout.entry
+        )
+
     def candidates(self, target: md.Component) -> list[Choice]:
         if target in self.active:
             return []
@@ -118,7 +126,8 @@ class Plans:
         owned = self.installed().files
         if not owned:
             return None, "VERSION_EXTERNAL"
-        if self.harness == "codex" and "cli" in owned and "adapter" not in self.active:
+        layout = BUILTINS.require(self.harness).program
+        if layout.paired and layout.entry in owned and "adapter" not in self.active:
             return None, "VERSION_INCOMPLETE"
         matches = self.catalog.match(self.harness)
         if not matches:
@@ -269,18 +278,8 @@ class Plans:
         record = self.catalog.record
         previous = self.history.previous
         matches = self.catalog.match(self.harness)
-        target: md.Component = (
-            "dsh"
-            if self.harness == "dsh"
-            else "antigravity"
-            if self.harness == "antigravity"
-            else "opencode"
-            if self.harness == "opencode"
-            else "adapter"
-            if "cli" in current
-            else "cli"
-        )
-        choices = self.candidates(target)
+        layout = BUILTINS.require(self.harness).program
+        choices = self.candidates(self.install_target())
         update, update_error, rollback, rollback_error = self.switches()
         first = choices[0] if choices else update
         release = (
@@ -311,7 +310,7 @@ class Plans:
                     all(
                         components[k].mirror
                         or (
-                            k == "opencode"
+                            k == layout.entry
                             and release.alternate
                             and release.alternate.mirror
                         )

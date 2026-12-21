@@ -32,7 +32,7 @@ async def test_backup(tmp_path):
     db = Database(cfg)
     backups = Backups(cfg)
     pid=await db.read(lambda d:d.value("select id from projects"))
-    await db.call(create,pid,"T")
+    await db.call(create,pid,"T","codex")
     data=await db.read(summaries,pid)
     item = backups.create()
     await db.call(remove, "trees", data[0]["id"], 1)

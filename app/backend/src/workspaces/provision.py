@@ -12,6 +12,7 @@ import maintenance
 import owned_library
 import personal_credentials as credentials
 from db import require
+from harness_plugins.opencode.migration import single_user
 from private_files import write_private
 
 from . import paths
@@ -269,7 +270,14 @@ class Install:
         if self.kind == "upgrade":
             paths.copy_file(source / SOURCE, dest / SOURCE)
             report["attachments"] = transfer_attachments(source, dest)
-        report["database"] = owned_library.prepare_library(dest / SOURCE, self.owner)
+        report["database"] = owned_library.prepare_library(
+            dest / SOURCE,
+            self.owner,
+            directories=single_user(source, self.owner)
+            if self.kind == "upgrade"
+            else None,
+            legacy_id="fake" if "fake" in report["enabled"] else "codex",
+        )
         if self.kind == "upgrade":
             report["backups"] = maintenance.import_legacy_backups(
                 source, dest, self.owner
@@ -300,7 +308,12 @@ class Install:
         paths.validate(report["installed"] == inventory(directory))
         if self.kind == "upgrade":
             paths.validate(report["source"] == inventory(self.root, legacy=True))
-        stamp = owned_library.verify_owner(directory / SOURCE, self.owner)
+        # A job may have completed staging on the previous account release.
+        stamp = owned_library.verify_owner(
+            directory / SOURCE,
+            self.owner,
+            allow_legacy=report["database"]["schema_version"] == owned_library.PREVIOUS,
+        )
         paths.validate(stamp == report["database"]["library_id"])
         credentials.verify_connections(directory, self.owner, self.root)
         return stamp

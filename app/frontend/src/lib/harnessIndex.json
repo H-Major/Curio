@@ -1,0 +1,77 @@
+{
+  "codex": {
+    "display_name": "Codex",
+    "icon_key": "codex",
+    "features": {
+      "connections": "single",
+      "group_by": "flat",
+      "methods": [
+        "login",
+        "api_key"
+      ],
+      "custom_endpoint": false,
+      "edit_efforts": false,
+      "verify_tools": false
+    },
+    "flow": "device",
+    "dualProgram": true,
+    "login": "https://auth.openai.com/codex/device"
+  },
+  "opencode": {
+    "display_name": "OpenCode",
+    "icon_key": "opencode",
+    "features": {
+      "connections": "multiple",
+      "group_by": "provider",
+      "methods": [
+        "free",
+        "console",
+        "provider_key",
+        "custom"
+      ],
+      "custom_endpoint": true,
+      "edit_efforts": true,
+      "verify_tools": false
+    },
+    "flow": "provider",
+    "dualProgram": false,
+    "login": "https://opencode.ai/authorize"
+  },
+  "antigravity": {
+    "display_name": "Antigravity",
+    "icon_key": "antigravity",
+    "features": {
+      "connections": "multiple",
+      "group_by": "connection",
+      "methods": [
+        "login",
+        "api_key"
+      ],
+      "custom_endpoint": false,
+      "edit_efforts": false,
+      "verify_tools": true
+    },
+    "flow": "callback",
+    "dualProgram": false,
+    "login": "https://accounts.google.com/o/oauth2/auth"
+  },
+  "dsh": {
+    "display_name": "DeepSeek Harness",
+    "icon_key": "dsh",
+    "features": {
+      "connections": "multiple",
+      "group_by": "connection",
+      "methods": [
+        "login",
+        "api_key",
+        "custom"
+      ],
+      "custom_endpoint": true,
+      "edit_efforts": false,
+      "verify_tools": true
+    },
+    "flow": "confirm",
+    "dualProgram": false,
+    "login": "https://platform.deepseek.com/dsh/authorize"
+  }
+}

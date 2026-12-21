@@ -56,7 +56,7 @@ async def test_triggers_recovery_expiry_and_lease_gc(tmp_path):
 
     try:
         pid=await db.read(lambda d:d.value("select id from projects"))
-        tid=await db.call(records.create,pid,"DB测试树")
+        tid=await db.call(records.create,pid,"DB测试树","fake")
         branch_id=(await db.read(records.tree,tid))["root_branch_id"]
 
         # Create question + assistant version

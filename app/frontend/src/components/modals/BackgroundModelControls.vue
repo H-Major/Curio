@@ -24,6 +24,14 @@ const settings = useSettingsStore();
         :disabled="settings.isSavingSettings"
         @change="emit('selectHarness', ($event.target as HTMLSelectElement).value)"
       >
+        <option v-if="!harness" value="" disabled>选择工具</option>
+        <option
+          v-if="harness && !settings.configuredHarnessIds.includes(harness)"
+          :value="harness"
+          disabled
+        >
+          {{ harness }}
+        </option>
         <option v-for="id in settings.configuredHarnessIds" :key="id" :value="id">
           {{ harnessLabel(id) }}
         </option>

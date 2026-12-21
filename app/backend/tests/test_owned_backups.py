@@ -63,7 +63,7 @@ async def test_upgrade_every_revision_once_and_restore_only_one_workspace(tmp_pa
     assert str(source) not in json.dumps(report)
     assert len(m.list()) == len(REVISIONS)
     assert all(
-        row["format"] == "bundle_v2" and row["schema_version"] == "0013"
+        row["format"] == "bundle_v2" and row["schema_version"] == "0014"
         for row in m.list()
     )
     assert not b.list()
@@ -521,7 +521,7 @@ async def test_other_workspace_writes_while_restore_runs_and_revocation_wins(
         assert await asyncio.to_thread(staged.wait, 10)
         assert first.lock.locked() and not second.lock.locked()
         pid = await second.read(lambda d: d.value("select id from projects"))
-        await second.call(create, pid, "另一账号写入")
+        await second.call(create, pid, "另一账号写入", "fake")
         other = await asyncio.to_thread(b.create)
         assert other["tree_count"] == 1
         revoked.set()

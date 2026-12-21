@@ -1,6 +1,6 @@
 # Harness 插件公共契约测试方案
 
-V1.0 · 2026-12-21 · **AC-33 验收方案已定稿，测试待编写和执行**　[产品需求](../产品设计/Harness平级插件架构PRD.md) · [实施顺序](../系统设计/专题设计/Harness平级插件架构.md#5-实施顺序) · [八项决定](../docs-for-agents/开发日志/2026-12-21-05-Harness平级插件架构.md#答卷决策记录)
+V1.0 · 2026-12-21 · **AC-33 自动化已接入，实测范围见[实施日志](../docs-for-agents/开发日志/2026-12-21-05-Harness平级插件架构.md#p0p6-实施)**　[产品需求](../产品设计/Harness平级插件架构PRD.md) · [实施顺序](../系统设计/专题设计/Harness平级插件架构.md#5-实施顺序) · [八项决定](../docs-for-agents/开发日志/2026-12-21-05-Harness平级插件架构.md#答卷决策记录)
 
 ## 1. 收集与判定
 
@@ -60,17 +60,22 @@ V1.0 · 2026-12-21 · **AC-33 验收方案已定稿，测试待编写和执行**
 
 ## 5. 执行入口
 
-以下路径为 P0 起新增的测试组织约定。由公共收集器注入注册目录，适配器只供数据和受控实现，不能自行决定跳过哪些断言。
+后端通过 [check_report.py](../../app/backend/tests/harness_contract/check_report.py) 检查 JUnit 的逐 ID 结果，HP-04 页面行为由前端测试单独核对。由公共收集器注入注册目录，适配器只供数据和受控实现，不能自行决定跳过哪些断言。
 
 | 目标路径 | 责任 |
 | --- | --- |
 | `app/backend/tests/harness_contract/` | `conftest.py` 枚举并生成带 HP 编号及 ID 的用例。按注册、设置与升级、执行、许可及程序、发布分文件。独立用例覆盖空表、变序及 HP-12。逐 ID 对账收集结果、权限路由和报告 |
 | `app/frontend/tests/harnessContract/` | 从同一套脱敏响应样本和生成类型验证 ID 集合、菜单、设置、权限和交互。除组件测试外用真实浏览器覆盖两种视口及旧标签页升级 |
-| `app/backend/tests/harness_contract/fixtures/<id>/` | 提供模型、事件、失败响应、合成包构造器与维护输入。第五插件由测试专用目录注入，独立校验正式清单无测试 ID |
+| [测试目录注入](../../app/backend/tests/harness_contract/conftest.py) | 合成模型、事件、失败响应和临时包由 `test_runtime`、`test_programs`、`test_release` 等按声明生成。`run_directory.py` 独立进程替换注册目录并重建路由，`run_maintenance.py` 验证第五插件维护链。测试 ID 不进生产名单 |
 
-已有回归入口如下。在隔离测试环境从仓库根运行，执行结果只证明所覆盖的旧行为。新测试写入后再运行两个测试目录和前后端全量回归。改动 API 后按后端现有流程重新导出 Schema 并核对前端类型。
+从仓库根运行以下契约与关联回归。改动 API 后需重新导出 Schema 并核对前端类型。`--check` 失败时去掉该参数重新生成索引并审阅差异。
 
 ```bash
+python3 app/frontend/generate_harness_index.py --check
+(cd app/backend && uv run --frozen python src/schema.py && \
+  uv run --frozen pytest -q tests/harness_contract --junitxml=.pytest_cache/contracts.xml && \
+  uv run --frozen python tests/harness_contract/check_report.py .pytest_cache/contracts.xml)
+uv run --frozen --project app/backend python -m scripts.harness matrix
 (cd app/backend && uv run --frozen pytest -q \
   tests/test_harness.py tests/test_harness_versions.py tests/test_harness_maintenance.py \
   tests/test_account_programs.py tests/test_personal_connections.py tests/test_personal_credentials.py \
