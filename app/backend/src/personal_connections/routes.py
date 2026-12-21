@@ -8,7 +8,7 @@ from identity.admin import Match
 from identity.contracts import Activation
 
 from . import contracts as dto
-from . import local
+from . import local, native
 from .actions import Actions
 from .profiles import valid
 
@@ -179,3 +179,23 @@ def register(router, runtime, registry=BUILTINS):
         req: Request, harness_id: str, body: dto.LocalConfirm, match: Match = None
     ):
         return await local.confirm(Actions(runtime, req, harness_id), body, match)
+
+    @router.get("/connection/native", response_model=native.Mode)
+    async def native_mode(req: Request):
+        return runtime.gateway.connections.native.admin(req.scope["curio.principal"])
+
+    @router.patch("/connection/native", response_model=native.Mode)
+    async def change_native(req: Request, body: Activation, match: Match = None):
+        return await runtime.gateway.connections.native.change(
+            req.scope, body.enabled, match
+        )
+
+    @router.post(
+        "/connection/{harness_id}/native/refresh", response_model=native.Listing
+    )
+    async def refresh_native(
+        req: Request, harness_id: str, body: native.Refresh, match: Match = None
+    ):
+        return await runtime.gateway.connections.native.refresh(
+            Actions(runtime, req, harness_id), body, req.scope, match
+        )

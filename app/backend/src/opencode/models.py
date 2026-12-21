@@ -25,7 +25,7 @@ SAFE_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._@:/+\-]{0,255}")
 WINDOWS = {"rolling": "five_hour", "weekly": "week", "monthly": "monthly"}
 
 
-def endpoint(value: str):
+def endpoint(value: str, *, native=False):
     try:
         parts = urlsplit(value)
         valid = (
@@ -39,7 +39,7 @@ def endpoint(value: str):
                 parts.scheme == "https"
                 or (
                     parts.scheme == "http"
-                    and parts.hostname in ("127.0.0.1", "localhost", "::1")
+                    and (native or parts.hostname in ("127.0.0.1", "localhost", "::1"))
                 )
             )
             and re.fullmatch(r"[A-Za-z0-9.\[\]:_-]+", parts.netloc)

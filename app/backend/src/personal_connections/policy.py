@@ -11,7 +11,7 @@ from db import Fault, require
 from harness_plugins.registry import BUILTINS
 from identity.common import Principal, Revocation, audit
 from personal_credentials import Connection, Harness, Manifest, Profile, Vault
-from personal_credentials.models import HARNESSES
+from personal_credentials.models import HARNESSES, NativeConnection
 
 from .driver import Operation
 from .profiles import endpoint
@@ -36,6 +36,14 @@ def settings(auth, h):
 
 
 def target(auth, h, profile):
+    if isinstance(profile, NativeConnection):
+        if profile.base_url:
+            require(
+                urlsplit(profile.base_url).hostname not in auth.domains,
+                "PERMISSION_DENIED",
+                403,
+            )
+        return None
     require(not profile.pending_approval, "PERMISSION_DENIED", 403)
     if profile.intranet_pin:
         require(

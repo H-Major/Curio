@@ -193,6 +193,7 @@ it('真实适配器页按权限挂载全局管理，初次读取不触发授权�
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/antigravity',
     '/api/v1/admin/policy',
+    '/api/v1/connection/native',
   ]);
   expect(panel().text()).not.toContain('主机登录');
 });
@@ -983,4 +984,19 @@ it.each([
   const { openPanel } = await setup('codex', admin, entry);
   await openPanel();
   expect(panel().text()).not.toContain('使用本机连接');
+});
+
+it('公网管理员可开启和停止本机原生复用，独立于个人连接导入', async () => {
+  const { openPanel, send, auth } = await setup('opencode', true, 'public');
+  await openPanel();
+  const toggle = panel().get('[aria-label="本机原生复用"]');
+  await toggle.trigger('click');
+  await flushPromises();
+  await confirm('开启本机原生复用');
+  expect((await auth.client.admin.nativeMode()).enabled).toBe(true);
+  expect(send.mock.calls.some(([url]) => url.endsWith('/opencode/native/refresh'))).toBe(true);
+  await toggle.trigger('click');
+  await flushPromises();
+  await confirm('停止本机原生复用');
+  expect((await auth.client.admin.nativeMode()).enabled).toBe(false);
 });

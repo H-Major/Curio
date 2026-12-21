@@ -399,3 +399,135 @@ async def test_local_dsh_grant_checks_account_and_denies_public_admin(
         assert store.list("dsh").connections[0].identity
         checked = await remote.request("POST", "/connection/dsh/check")
         assert first(checked)["id"] == item["id"]
+
+
+async def test_native_remote_discovery_rotation_and_revocation(
+    tmp_path, home, monkeypatch
+):
+    write_private(
+        tmp_path / "state" / "public-domains.json", {"domains": ["legacy.invalid"]}
+    )
+    h = "opencode"
+    (home / h).mkdir()
+    config = home / h / "opencode.json"
+    key = token()
+
+    def configure(key, url="http://127.0.0.1:8001/v1"):
+        config.write_text(
+            json.dumps(
+                {
+                    "model": "gateway/demo",
+                    "provider": {
+                        "gateway": {
+                            "npm": "@ai-sdk/openai-compatible",
+                            "options": {"baseURL": url, "apiKey": key},
+                            "models": {"demo": {}, "second": {}},
+                        }
+                    },
+                }
+            )
+        )
+
+    configure(key)
+    path = "/connection/native"
+    refresh = "/connection/opencode/native/refresh"
+    async with signed_in_devices(tmp_path) as (admin, remote, user):
+        driver = enable_driver(admin.app)
+        gateway = admin.app.state.gateway
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        store = vault(admin)
+        store.set_enabled(h, True, expected_revision=store.list(h).revision)
+
+        async def inspect(ctx, secret):
+            ctx.authorize()
+            return Result(
+                models=[
+                    Model(
+                        id="ct-custom/" + m.id,
+                        source="custom",
+                        billing="provider",
+                        program_fingerprint=driver.programs[h].fingerprint,
+                        verified=True,
+                    )
+                    for m in ctx.profile.models
+                ]
+            )
+
+        driver.inspect = inspect
+        await user.request("POST", refresh, status=403)
+        await remote.request("POST", refresh, status=403)
+        await remote.request("PATCH", path, {"enabled": True}, headers=condition(1))
+        listing = await remote.request("POST", refresh)
+        assert key not in str(listing) and listing["items"][0]["state"] == "ready", (
+            listing
+        )
+        cid = listing["items"][0]["id"]
+        assert not store.list(h).connections and not await opencode_options(user)
+        caps = next(
+            c
+            for c in (await admin.get("/capabilities"))["harnesses"]
+            if c["harness_id"] == h
+        )
+        assert cid in caps["default_model"] and caps["default_model"].endswith("/demo")
+        rotated = token()
+        configure(rotated)
+        seen = []
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            seen.append(secret["key"])
+            turn.delta("answer")
+
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        await ask_remote(remote, h, caps["default_model"])
+        assert seen == [rotated]
+        configure(rotated, "http://10.8.0.5:8001/v1")
+        changed = await admin.request("POST", refresh)
+        assert (
+            changed["items"][0]["id"] != cid and changed["items"][1]["state"] == "stale"
+        )
+        await remote.request("PATCH", path, {"enabled": False}, headers=condition(2))
+        assert not await opencode_options(admin)
+
+
+async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeypatch):
+    from isolation import process
+
+    folder = home / ".codex"
+    folder.mkdir()
+    helper = folder / "helper"
+    helper.write_bytes(b"fixture")
+    calls = []
+    secret = token()
+
+    def configure(arg):
+        (folder / "config.toml").write_text(
+            'model_provider="gateway"\n[model_providers.gateway]\n'
+            'base_url="https://example.org/v1"\n[model_providers.gateway.auth]\n'
+            f'command="{helper.as_posix()}"\nargs=["{arg}"]\n'
+        )
+
+    async def output(self, plan, **kwargs):
+        calls.append(plan.command)
+        return secret.encode()
+
+    monkeypatch.setattr(process, "trusted_file", lambda path: True)
+    monkeypatch.setattr(process, "installed", lambda: True)
+    monkeypatch.setattr(process.Process, "output", output)
+    configure("one")
+    path = "/connection/codex/native/refresh"
+    async with site(tmp_path, "codex") as (_, admin, _):
+        await admin.request(
+            "PATCH", "/connection/native", {"enabled": True}, headers=condition(1)
+        )
+        page = await admin.request("POST", path)
+        assert page["approval"] and not calls
+        body = {"approve": page["approval"]}
+        ready = await admin.request("POST", path, body, headers=condition(2))
+        assert ready["items"][0]["state"] == "ready" and secret not in str(ready)
+        configure("two")
+        changed = await admin.request("POST", path)
+        assert changed["approval"] and changed["approval"] != page["approval"]
+        await admin.request("POST", path, body, headers=condition(3), status=409)
+        assert calls == [["/bin/helper", "one"]]

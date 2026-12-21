@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useAuthStore } from '@/stores/auth';
 import Button from '@/components/ui/Button.vue';
 import { formatDateTime } from '@/lib/utils';
 import type { PersonalClient } from '@/stores/auth';
 import { useSubscription } from './useSubscription';
 import DeviceNotice from './DeviceNotice.vue';
 
+const auth = useAuthStore();
 const props = defineProps<{ client: PersonalClient }>();
 const emit = defineEmits<{ changed: [] }>();
 const { current, busy, message, code, act, accept, browser } = useSubscription(props.client, () => {
@@ -22,7 +24,7 @@ defineExpose({ accept, current });
       <p>网页登录暂时不可用，已自动改用设备码登录。</p>
       <DeviceNotice :harness="client.harness" />
     </template>
-    <p v-if="current.url">
+    <p v-if="current.url && !auth.masked">
       <template v-if="web">如果没自动弹出，请</template>
       <a
         :href="current.url"

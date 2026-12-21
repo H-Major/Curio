@@ -263,6 +263,69 @@ class Programs:
             self.candidates[h] = []
             return self.host(scope, h)
 
+    async def follow_native(self, scope, h, mode):
+        """Auto-adopt only an exact, newer release found at the confirmed path."""
+        old = self.selection[h]
+        key = selected.primary(h)
+        pin = old.pins.get(key)
+        if not (
+            pin
+            and old.native_fingerprint
+            and old.fingerprint == old.native_fingerprint
+            and pin.version
+        ):
+            return
+        try:
+            path, value, _, _ = await file_io(
+                inventory.resolve, Path(pin.path), key, self.instance, self.catalog[h]
+            )
+        except inventory.IGNORED:
+            return True
+        if value == pin.digest or self.selection[h] is not old:
+            return False
+        if str(path) != pin.path:
+            return True
+        newer = next(
+            (
+                r
+                for r in self.catalog[h].match(h)
+                if r.program.entry == value
+                and md.program_version(r.program.version)
+                > md.program_version(pin.version)
+            ),
+            None,
+        )
+        if (
+            not newer
+            or self.busy(h)
+            or self.native.admin(scope["curio.principal"]) != mode
+        ):
+            return True
+        maintenance.check(self.auth, scope)
+        with self.reserve(h):
+            new = old.model_copy(deep=True)
+            await file_io(
+                selected.capture,
+                new,
+                self.base / h,
+                self.instance,
+                path,
+                key,
+                self.catalog[h],
+            )
+            if new.pins[key].digest != value:
+                await file_io(selected.clean, self.base / h, new, old)
+                raise Fault("PROGRAM_CHANGED")
+            new.pins[key].version = newer.program.version
+            await self.publish(
+                scope,
+                h,
+                new,
+                "program.select",
+                revision=self.catalog[h].revision,
+                native_mode=mode,
+            )
+
     async def select(self, scope, h, body):
         require(can_manage(scope), "PERMISSION_DENIED", 403)
         with self.reserve(h):
@@ -346,7 +409,15 @@ class Programs:
             return self.host(scope, h)
 
     async def publish(
-        self, scope, h, new, event, revision=None, progress=None, stack=None
+        self,
+        scope,
+        h,
+        new,
+        event,
+        revision=None,
+        progress=None,
+        stack=None,
+        native_mode=None,
     ):
         old = self.selection[h]
         root = self.base / h
@@ -395,6 +466,15 @@ class Programs:
                 p = await selected.resolve(
                     root, self.instance, catalog, h, new, probe=probe, install=True
                 )
+                new.native_fingerprint = None
+                if (
+                    event == "program.select"
+                    and p
+                    and p.source == "host"
+                    and getattr(self, "native", None)
+                    and self.native.active(scope["curio.principal"].user_id)
+                ):
+                    new.native_fingerprint = p.fingerprint
                 if require_qualified:
                     require(self.acceptance.allows(p), "PROGRAM_UNQUALIFIED", 503)
             if progress:
@@ -404,6 +484,11 @@ class Programs:
                     not self.closed and h in self.blocked and not self.busy(h),
                     "VERSION_BUSY",
                 )
+                if native_mode is not None:
+                    require(
+                        self.native.admin(scope["curio.principal"]) == native_mode,
+                        "REVISION_CONFLICT",
+                    )
                 if revision is not None:
                     catalog.ensure(revision)
                 if not detaching:

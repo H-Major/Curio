@@ -15,6 +15,7 @@ import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 import { ArrowUp, RefreshCw } from 'lucide-vue-next';
+import NativeModePanel from './NativeModePanel.vue';
 import ProgramPanel from './ProgramPanel.vue';
 
 const props = defineProps<{ harnessId: string }>();
@@ -140,9 +141,11 @@ function personalChange(value: boolean) {
 
 <template>
   <AccountActions :actions="actions" compact>
+    <NativeModePanel v-if="canManage" :harness-id="id" :permitted="!!permitted" />
     <ProgramPanel
       v-if="canManage && global"
       ref="program"
+      :native="settings.accountCapabilities?.native_enabled"
       :key="id"
       :harness-id="id"
       class="rounded-xl border border-[var(--border-default)] px-4 py-3"

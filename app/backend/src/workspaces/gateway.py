@@ -202,6 +202,8 @@ class Gateway:
         self.connections = Connections(
             auth, self.programs, self.driver, self.tasks.connection_busy
         )
+        self.tasks.native = self.connections.native
+        self.programs.native = self.connections.native
         self.realtime = Realtime(auth)
         self.transfers: set[Transfer] = set()
         registry.assemble = self.assemble

@@ -282,7 +282,7 @@ async function check(m: ModelCapability) {
           </label>
           <div class="model-actions flex flex-wrap gap-1 empty:hidden">
             <Button
-              v-if="editEfforts"
+              v-if="editEfforts && !m.native"
               size="xs"
               :variant="editing === m.id ? 'subtle' : 'ghost'"
               :disabled="busy || !m.available"
@@ -292,7 +292,7 @@ async function check(m: ModelCapability) {
               ><SlidersHorizontal :size="13" />思考强度</Button
             >
             <Button
-              v-if="canVerify"
+              v-if="canVerify && !m.native"
               size="xs"
               :variant="verify === m.id ? 'subtle' : 'ghost'"
               :aria-expanded="verify === m.id"

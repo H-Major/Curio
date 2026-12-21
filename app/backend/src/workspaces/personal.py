@@ -173,8 +173,14 @@ def register(router, runtime):
         return await jobs.db.call(update)
 
     @router.get("/capabilities", response_model=c.CapabilitiesV2)
-    async def read_capabilities():
-        return capabilities(runtime)
+    async def read_capabilities(req: Request):
+        data = capabilities(runtime)
+        who = req.scope["curio.principal"]
+        if who.role == "admin":
+            data["native_enabled"] = runtime.gateway.connections.native.active(
+                who.user_id
+            )
+        return data
 
     @router.get("/connection/fake", response_model=c.PersonalPage)
     async def fake_page():

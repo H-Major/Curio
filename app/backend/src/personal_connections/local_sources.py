@@ -37,8 +37,8 @@ def valid_key(value, limit=8192):
 
 
 def codex():
-    from isolation.codex import authorization
     from codex_programs.paths import host_auth_file
+    from isolation.codex import authorization
 
     path = host_auth_file()
     data = decode(read(path, private=False, limit=256 * 1024)) if path.is_file() else {}
@@ -87,17 +87,19 @@ def antigravity():
         )
 
 
-def dsh():
+def dsh(*, native=False):
     from dsh_cli.imports import collect
 
-    items = collect()
+    items = collect(native=True) if native else collect()
     for item in items:
         route, secret = item.route, item.credential
-        if item.reason or not secret:
+        if item.reason or not secret and not (native and route.kind == "custom"):
+            if native:
+                yield None
             continue
         if route.kind == "account":
             alias = "DeepSeek 订阅"
-        elif not valid_key(secret, 4096):
+        elif secret and not valid_key(secret, 4096):
             continue
         elif route.kind == "custom":
             alias = (item.profile + " · " + item.name)[:128]
@@ -108,9 +110,15 @@ def dsh():
                 alias=alias,
                 kind=route.kind,
                 provider=route.provider,
-                purpose="oauth" if route.kind == "account" else "api_key",
+                purpose="oauth"
+                if route.kind == "account"
+                else "api_key"
+                if secret
+                else "anonymous",
                 protocol=route.protocol,
-                base_url=endpoint(route.base_url) if route.base_url else None,
+                base_url=endpoint(route.base_url, native=native)
+                if route.base_url
+                else None,
                 models=[Model.model_validate(m.model_dump()) for m in route.models],
             ),
             secret,

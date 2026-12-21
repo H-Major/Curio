@@ -21,7 +21,7 @@ import { authFailure } from '@/lib/authForms';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
-const { harnessId: id } = defineProps<{ harnessId: string }>();
+const { harnessId: id, native } = defineProps<{ harnessId: string; native?: boolean }>();
 const emit = defineEmits<{ changed: []; ready: [value: boolean] }>();
 const auth = useAuthStore();
 const allowed = computed(
@@ -111,6 +111,14 @@ const disabled = computed(() => actions.busy || maintaining.value || !!versions.
 const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
 const managing = ref(false);
 const existing = ref(false);
+watch(() => native && actions.ready && !actions.busy && !maintaining.value && versions.value?.readiness === 'not_selected', (ready) => {
+  if (!ready || searched.value || !api) return;
+  searched.value = true;
+  existing.value = true;
+  void actions.reload(async () => {
+    host.value = await api.discover();
+  });
+});
 // A prepared runtime by itself doesn't mean a Harness is installed.
 const components = computed(() => {
   const state = versions.value;
@@ -250,10 +258,11 @@ function discover() {
     },
   );
 }
-const confirmExisting =
-  '请确认这个程序来源可信。Curio 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测服务电脑程序」即可。';
+const confirmExisting = computed(() => native
+  ? '请确认程序来源可信。通过隔离检查后，即使版本未收录，也可供所有用户使用。只共享程序，各人使用自己的连接。'
+  : '请确认这个程序来源可信。Curio 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测服务电脑程序」即可。');
 function choose(item: HostProgram['candidates'][number]) {
-  ask(existingProgramLabel, item.path, confirmExisting, () => api!.choose(item.candidate_id), true);
+  ask(existingProgramLabel, item.path, confirmExisting.value, () => api!.choose(item.candidate_id), true);
 }
 function detachBoth() {
   ask(
@@ -270,7 +279,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
   ask(
     clear ? '解除关联' : existingProgramLabel,
     clear ? host.value![field] : path,
-    clear ? '解除关联后，所有用户都将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting,
+    clear ? '解除关联后，所有用户都将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting.value,
     () => api!.select(body),
     true,
   );
@@ -310,7 +319,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
     </template>
     <div v-if="versions" class="space-y-3 text-sm empty:hidden">
       <p v-if="notices[versions.readiness] && !installing" class="meta" role="status">
-        {{ notices[versions.readiness] }}
+        {{ native && versions.readiness === 'unqualified' ? '请在「使用已有程序」中重新确认可信程序。已撤销的版本不能启用。' : notices[versions.readiness] }}
       </p>
       <AcceptancePanel
         v-if="versions.qualification"

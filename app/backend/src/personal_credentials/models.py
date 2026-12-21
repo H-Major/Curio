@@ -66,7 +66,7 @@ class Profile(Record):
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda pin: pin is None
     )
     base_url: Annotated[str, Field(max_length=2048)] | None = None
-    protocol: Literal["openai_chat", "anthropic_messages"] | None = None
+    protocol: Literal["openai_chat", "anthropic_messages", "responses"] | None = None
     models: list[Model] = Field(default_factory=list, max_length=512)
     imported_efforts: dict[CatalogId, dict] = Field(
         default_factory=dict, max_length=512
@@ -103,7 +103,11 @@ class Profile(Record):
                 or parsed.password is not None
                 or any(c in self.base_url for c in ("#", "?", "\\", "\r", "\n", "\t"))
                 or parsed.scheme not in ("https", "http")
-                or (self.endpoint_id and parsed.scheme != "https")
+                or (
+                    self.endpoint_id
+                    and parsed.scheme != "https"
+                    and not isinstance(self, NativeConnection)
+                )
                 or not self.protocol
             ):
                 raise ValueError("invalid service")
@@ -176,3 +180,15 @@ class Manifest(Record):
         ):
             raise ValueError("duplicate credential")
         return self
+
+
+class NativeConnection(Connection):
+    """Ephemeral only. A normal manifest rejects these extra fields."""
+
+    origin: str
+    source_revision: str
+    default_model: str | None = None
+
+    @property
+    def needs_reauth(self):
+        return self.purpose == "oauth" and not self.identity

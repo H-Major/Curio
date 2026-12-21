@@ -133,6 +133,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :side="menuSide"
       :align="modelAlign"
       :disabled="modelMenuDisabled"
+      @opening="settingsStore.syncNative(harnessId)"
       :wrapper-class="stacked || auxiliary ? 'block w-full min-w-0' : 'inline-block'"
       :class="stacked ? 'w-full min-w-[200px]' : auxiliary ? 'min-w-0 w-full' : 'w-56'"
     >
@@ -242,7 +243,10 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             "
             @click="selectModel(m.id, close)"
           >
-            <span class="min-w-0 truncate" :title="m.label">{{ m.label }}</span>
+            <span class="min-w-0 truncate" :title="m.label">
+              {{ m.label }}
+              <small v-if="m.native" class="block truncate text-[var(--text-muted)]">{{ m.connection_label }}</small>
+            </span>
             <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
           </button>
         </div>

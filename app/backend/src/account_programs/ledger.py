@@ -64,6 +64,14 @@ class Ledger:
 
     def decision(self, p, *, holds=True):
         key, sources, reason = self.resolver.resolve(p, machine(), self.now)
+        if key and reason == "unqualified" and p.source == "host":
+            selection = self.programs.selection.get(p.harness_id)
+            if (
+                selection
+                and selection.native_fingerprint == p.fingerprint
+                and p.fingerprint
+            ):
+                sources, reason = ["native"], "qualified"
         if (
             holds
             and key

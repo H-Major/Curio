@@ -17,10 +17,12 @@ from identity.common import Revocation, audit, stamp
 from identity.security import RateLimit
 from opencode.models import PROVIDERS
 from personal_credentials import Profile, VaultError
+from personal_credentials.models import NativeConnection
 
 from . import contracts as dto
 from . import login, rotation
 from .driver import Result
+from .native import Native
 from .policy import Grant, pending_approval, settings
 from .profiles import check_duplicate, checked_result, custom_name
 from .timing import inspection
@@ -38,6 +40,7 @@ class Connections:
         self.summaries = OrderedDict()
         self.closed = False
         self.publishing = None
+        self.native = Native(self)
 
     def failure(self, owner, request_id, h, event, result):
         # Async failure after an accepted HTTP request has no response in
@@ -113,6 +116,8 @@ class Connections:
         return task
 
     async def execution(self, vault, ctx, request_id):
+        if isinstance(ctx.connection, NativeConnection):
+            return await self.native.execution(vault, ctx)
         return await rotation.execution(self, vault, ctx, request_id)
 
     def occupied(self, key, *, observing=False, admission=False):

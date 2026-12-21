@@ -47,8 +47,33 @@ function query({ cursor, limit }: ListOptions = {}) {
   return params.size ? '?' + params.toString() : '';
 }
 
+export type NativeMode = { enabled: boolean; revision: number };
+export type NativeListing = {
+  program_changed: boolean;
+  items: { id: string; alias: string; models: number; state: string }[];
+  unsupported: number;
+  components: string[];
+  approval: string | null;
+};
+
 export class ManagementClient {
   constructor(private readonly request: ManagementCall) {}
+
+  nativeMode() {
+    return this.request<NativeMode>('harness.manage', '/connection/native');
+  }
+
+  setNativeMode(enabled: boolean, revision: number) {
+    return this.request<NativeMode>('harness.manage', '/connection/native', {
+      method: 'PATCH', revision, body: { enabled },
+    });
+  }
+
+  nativeRefresh(id: string, force = false, approve?: string, revision?: number) {
+    return this.request<NativeListing>('harness.manage', '/connection/' + pathId(id) + '/native/refresh', {
+      method: 'POST', revision, body: { force, approve },
+    });
+  }
 
   users(options?: ListOptions) {
     return this.request<Page<UserRecord>>('users.manage', '/admin/users' + query(options));

@@ -4,6 +4,7 @@ import { rememberCanvas } from '@/lib/canvas';
 import { ApiError } from '@/api/errors';
 import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { reloadLibrary } from '@/lib/workspaceAccess';
+import { useAuthStore } from './auth';
 import { useUsageStore } from './usage';
 import { getApiClient } from '@/api/transport';
 import {
@@ -172,7 +173,7 @@ export const useSettingsStore = defineStore('settings', () => {
       data.harnesses.some((h) => !('features' in h) || !h.features)
     )
       throw new Error('Harness 列表无效，请刷新后重试。');
-    accountCapabilities.value = { harnesses: [...data.harnesses] };
+    accountCapabilities.value = { native_enabled: data.native_enabled, harnesses: [...data.harnesses] };
   }
   function adopt(next: AccountSettings) {
     if (next.preferences_version !== 2 || !Number.isSafeInteger(next.settings_revision))
@@ -364,6 +365,8 @@ export const useSettingsStore = defineStore('settings', () => {
   }
   function newSessionCombo(id: string) {
     const last = globalSettings.value;
+    const caps = harness(id);
+    if (caps?.models.some((m) => m.native && m.id === caps.default_model)) return defaultsFor(id);
     if (id && id === last.last_root_harness_id && last.last_root_combo) return last.last_root_combo;
     return defaultsFor(id);
   }
@@ -429,6 +432,32 @@ export const useSettingsStore = defineStore('settings', () => {
     if (revision === refreshRevision || !accountCapabilities.value) setCapabilities(caps);
     adopt(settings);
     isInitialized.value = true;
+    if (caps.native_enabled) void syncNative();
+  }
+
+  const scanning = new Set<string>();
+  async function syncNative(id?: string, exclude?: string) {
+    if (!accountCapabilities.value?.native_enabled) return;
+    const auth = useAuthStore();
+    if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
+    const epoch = lifetime;
+    const client = auth.client.admin;
+    const ids = [...registered.value.values()].filter((h) =>
+      h.global_enabled && h.personal_enabled && h.harness_id !== 'fake' && h.harness_id !== exclude &&
+      (!id || h.harness_id === id) && !scanning.has(h.harness_id),
+    ).map((h) => h.harness_id);
+    if (!ids.length) return;
+    // An unavailable provider cannot block loading the rest of the workspace.
+    await Promise.allSettled(ids.map(async (h) => {
+      scanning.add(h);
+      try {
+        await client.nativeRefresh(h);
+        valid(epoch);
+        await refreshCapabilities();
+      } finally {
+        scanning.delete(h);
+      }
+    }));
   }
 
   async function refreshSettings() {
@@ -644,6 +673,7 @@ export const useSettingsStore = defineStore('settings', () => {
     newSessionHarnessId,
     newSessionCombo,
     refreshCapabilities,
+    syncNative,
     harness,
     defaultsFor,
     modelsFor,

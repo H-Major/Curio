@@ -765,6 +765,7 @@ class FilesCapability(Contract):
 
 
 class PersonalModel(Contract):
+    native: bool = Field(default=False, exclude_if=lambda value: not value)
     id: str
     label: str
     search_available: bool | None = None
@@ -827,6 +828,7 @@ class AccountHarnessV2(HarnessFields):
 
 
 class CapabilitiesV2(Contract):
+    native_enabled: bool = Field(default=False, exclude_if=lambda value: not value)
     harnesses: list[AccountHarnessV2]
 
 

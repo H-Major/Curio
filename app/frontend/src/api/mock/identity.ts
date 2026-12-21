@@ -53,6 +53,7 @@ async function fixtureTag(value: string) {
 }
 
 export class MockIdentityServer {
+  private native = { enabled: false, revision: 1 };
   readonly setupCode = id();
   private readonly setupExpires: number;
   private users: UserRecord[] = [];
@@ -348,6 +349,16 @@ export class MockIdentityServer {
             resume_required: false,
           },
         });
+      }
+      if (route === '/connection/native' || route.endsWith('/native/refresh')) {
+        if (owner.role !== 'admin') return denied();
+        if (route === '/connection/native') {
+          if (method === 'GET') return ok(this.native);
+          if (method !== 'PATCH' || headers.get('If-Match') !== JSON.stringify(String(this.native.revision))) return conflict();
+          this.native = { enabled: payload.enabled, revision: this.native.revision + 1 };
+          return ok(this.native);
+        }
+        return this.native.enabled ? ok({ items: [], program_changed: false, unsupported: 0, components: [], approval: null }) : denied();
       }
       if (route.startsWith('/connection/')) {
         const harness = route.split('/')[2];

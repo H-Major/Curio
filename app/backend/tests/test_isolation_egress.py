@@ -419,3 +419,34 @@ async def test_bounded_rejects_redirect_compression_and_oversize():
     ):
         with pytest.raises(Fault):
             await net.bounded(response, 64)
+
+
+async def test_native_http_only_for_exact_host_profile(monkeypatch):
+    from personal_credentials.models import NativeConnection
+
+    ctx = context()
+    address = "http://127.0.0.1:8111/v1"
+    upstream = net.Service(address, lambda req: net.Local(403, b""))
+    with pytest.raises(Fault):
+        net.destination(ctx, upstream)
+    ctx.profile = NativeConnection(
+        **{**ctx.profile.model_dump(), "base_url": address},
+        origin="source",
+        source_revision="rev",
+        connection_id="c" * 32,
+    )
+    with pytest.raises(Fault):
+        net.destination(ctx, service())
+
+    async def connect(ip, port):
+        assert (ip, port) == ("127.0.0.1", 8111)
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        reader.feed_eof()
+        return reader, Writer()
+
+    monkeypatch.setattr(asyncio, "open_connection", connect)
+    async with net.exchange(
+        ctx, upstream, "POST", net.Forward("/chat/completions", body=b"{}")
+    ) as response:
+        assert response.status_code == 200

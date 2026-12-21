@@ -93,6 +93,7 @@ const messages: Record<string, string> = {
   disable: '在本实例停用',
   submit: '提交项目审核',
   builtin: '内置',
+  native: '管理员确认的本机程序',
   instance: '本实例',
   project: '项目',
   qualified: '已具备执行资格',

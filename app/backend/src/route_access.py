@@ -259,6 +259,13 @@ declare(
     WORKSPACE,
     Permission(Audience.OWNER, recent=True),
 )
+declare(
+    WORKSPACE,
+    Permission(Audience.ADMIN),
+    "GET /connection/native",
+    "PATCH /connection/native",
+    "POST /connection/{harness_id}/native/refresh",
+)
 # Local discovery uses both host authority and the caller's leased workspace.
 declare(
     WORKSPACE,

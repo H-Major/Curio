@@ -800,6 +800,7 @@ export type AttachmentContextQuery =
   | { version_id?: undefined; fork_version_id?: undefined; draft_id?: undefined };
 
 export interface ModelCapability {
+  native?: boolean;
   supports_summary?: boolean;
   supports_title?: boolean;
   effort_source?: 'imported' | 'native' | 'fallback' | 'manual' | null;
@@ -864,6 +865,7 @@ export interface AccountHarnessV2 extends AccountHarness {
 }
 
 export interface AccountCapabilities {
+  native_enabled?: boolean;
   harnesses: AccountHarnessV2[];
 }
 

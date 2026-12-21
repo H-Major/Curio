@@ -32,6 +32,7 @@ const models = computed(() =>
     .modelsFor(harness, 'manage')
     .filter(
       (m) =>
+        m.native ||
         (!m.connection_id && !props.client.features?.methods.length) ||
         allowed.value.some((c) => c.id === m.connection_id),
     ),

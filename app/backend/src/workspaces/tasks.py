@@ -109,6 +109,7 @@ class ExecutionVault(Vault):
     def __init__(self, instance, owner_id):
         super().__init__(instance, owner_id)
         self.views = {}
+        self.native = None
 
     @protected
     def list(self, harness_id):
@@ -117,12 +118,12 @@ class ExecutionVault(Vault):
         raw = read(self._manifest(harness_id))
         prior = self.views.get(harness_id)
         if prior and prior[0] == raw:
-            return prior[1]
+            return self.native.project(prior[1]) if self.native else prior[1]
         self.views.pop(harness_id, None)
         manifest = self._decode(harness_id, raw)
         if len(raw) <= 512 * 1024:
             self.views[harness_id] = raw, manifest
-        return manifest
+        return self.native.project(manifest) if self.native else manifest
 
 
 class TaskAuthority:
@@ -167,6 +168,7 @@ class TaskAuthority:
         owner = self.workspaces[jobs].owner
         if jobs not in self.readers:
             self.readers[jobs] = ExecutionVault(self.auth.store.root, owner)
+            self.readers[jobs].native = getattr(self, "native", None)
         require(self.readers[jobs].owner_id == owner, "PERMISSION_DENIED", 403)
         return self.readers[jobs]
 

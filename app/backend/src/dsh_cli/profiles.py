@@ -48,7 +48,7 @@ def digest(value):
     ).hexdigest()
 
 
-def address(raw: str, protocol: Protocol) -> str:
+def address(raw: str, protocol: Protocol, *, native=False) -> str:
     value = raw.strip().rstrip("/")
     url = urlsplit(value)
     host = url.hostname or ""
@@ -68,7 +68,7 @@ def address(raw: str, protocol: Protocol) -> str:
         or (protocol == "anthropic_messages" and url.path.endswith("/v1"))
     ):
         raise ValueError("invalid base URL")
-    if url.scheme == "http" and host != "localhost":
+    if not native and url.scheme == "http" and host != "localhost":
         ip = ipaddress.ip_address(host)
         if (
             not (ip.is_loopback or ip.is_private)
@@ -102,7 +102,7 @@ class Route(Contract):
     models: list[Model] = Field(default_factory=list, max_length=256)
 
     @model_validator(mode="after")
-    def route(self):
+    def route(self, info):
         if self.kind == "custom":
             if (
                 not self.protocol
@@ -111,7 +111,11 @@ class Route(Contract):
                 or len({m.id for m in self.models}) != len(self.models)
             ):
                 raise ValueError("incomplete model service")
-            self.base_url = address(self.base_url, self.protocol)
+            self.base_url = address(
+                self.base_url,
+                self.protocol,
+                native=bool(info.context and info.context.get("native")),
+            )
         elif self.protocol or self.base_url or self.models:
             raise ValueError("official route cannot be overridden")
         return self

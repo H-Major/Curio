@@ -402,7 +402,8 @@ it('HP-04a 远程的已有程序不需要主机版本号即可收起，仍可手
   expect(doc().text()).toContain('由用户自行管理');
   expect(doc().text()).not.toMatch(/暂时无法安装|检查更新|使用已有程序|下载线路/);
   await click('管理');
-  expect(doc().text()).not.toMatch(/使用已有程序|下载线路|解除关联/);
+  expect(doc().text()).toContain('下载线路');
+  expect(doc().text()).toContain('检测服务电脑程序');
   await click('检查更新');
   await click('检查更新', true);
   expect(calls.filter((c) => c.path.endsWith('/versions/check')).map((c) => c.body)).toEqual([

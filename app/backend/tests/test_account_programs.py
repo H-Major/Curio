@@ -1301,3 +1301,28 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     key = job["items"][0]["execution_id"]
     approve(1, action="disable", reason="security", items=[{"execution_id": key}])
     assert not programs.acceptance.allows(programs.current["opencode"])
+
+
+def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypatch):
+    from isolation import process
+    from personal_connections import native as host_mode
+
+    monkeypatch.setattr(process, "installed", lambda: True)
+    send, service, _, _ = site
+    exe = native(tmp_path, "bin/opencode" + inventory.EXE)
+    send("PATCH", OC + "/program", {"path": str(exe)})
+    assert send("GET", OC + "/versions")["readiness"] == "unqualified"
+    send("PATCH", "/connection/native", {"enabled": True}, version=1)
+    send("PATCH", OC + "/program", {"path": str(exe)})
+    assert send("GET", OC + "/versions")["readiness"] == "ready"
+    send(
+        "PATCH",
+        "/admin/harnesses/opencode",
+        {"enabled": True},
+        version=send("GET", "/admin/policy")["revision"],
+    )
+    assert service.acceptance.decision(service.get("opencode"))[1] == ["native"]
+    monkeypatch.setattr(host_mode, "scan", lambda *_: ({}, 0))
+    exe.unlink()
+    page = send("POST", OC + "/native/refresh", {}, v2=True)
+    assert page["program_changed"] and service.get("opencode") is None

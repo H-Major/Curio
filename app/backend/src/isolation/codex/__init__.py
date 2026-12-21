@@ -19,6 +19,7 @@ import codex
 from db import Fault, require
 from personal_connections import Result
 from personal_credentials import Model
+from personal_credentials.models import NativeConnection
 from personal_credentials.safe import encode
 
 from ..process import WORK, Process, machine
@@ -50,7 +51,12 @@ def supports(program, profile=None):
             or profile.kind == "codex"
             and profile.provider == "openai"
             and profile.purpose in ("api_key", "oauth")
-            and not profile.base_url
+            and (
+                not profile.base_url
+                or isinstance(profile, NativeConnection)
+                and profile.protocol == "responses"
+                and profile.purpose == "api_key"
+            )
         )
     )
 

@@ -12,6 +12,7 @@ from harness_plugins.registry import BUILTINS
 from identity.security import RateLimit
 from personal_connections.policy import bind
 from personal_credentials import VaultError
+from personal_credentials.models import NativeConnection
 
 from .authorization import request_check
 from .meters import pool
@@ -152,9 +153,11 @@ class UsageWatch:
             return None
         frozen = tasks.target(self.jobs, h, model, "quota")
         service = self.gateway.connections
+        native = isinstance(binding.item, NativeConnection)
+        vault = tasks.execution_vault(self.jobs) if native else tasks.vault(self.jobs)
         grant = bind(
             service,
-            tasks.vault(self.jobs),
+            vault,
             who,
             uid(),
             h,
@@ -174,9 +177,12 @@ class UsageWatch:
                     return pool(h, binding)
 
             readings = []
-            await self.gateway.driver.report(
-                grant.operation(), grant.reveal(), readings.append
-            )
+            ctx = grant.operation()
+            if native:
+                ctx, secret = await service.native.execution(vault, ctx)
+            else:
+                secret = grant.reveal()
+            await self.gateway.driver.report(ctx, secret, readings.append)
             return publish(readings[0]) if len(readings) == 1 else None
 
         return await service.run(grant, work)

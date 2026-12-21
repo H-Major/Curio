@@ -1,6 +1,6 @@
-"""Read user-level OpenCode providers only on an explicit local request.
+"""Read user-level OpenCode providers for import or authorized native reuse.
 
-No host OpenCode process, shell, plugin, template expansion or project config.
+No host OpenCode process, shell, plugin or project config.
 Only the selected account is passed to an isolated native connection.
 """
 
@@ -57,6 +57,7 @@ class Source:
     models: list[str] = field(default_factory=list)
     efforts: dict[str, dict] = field(default_factory=dict)
     value: dict = field(default_factory=dict)
+    slot: str = "config"
 
     def matches(self, saved: dict) -> bool:
         if self.info.kind == "custom":
@@ -85,7 +86,7 @@ def _read(path: Path, *, comments=False) -> dict:
     return obj
 
 
-def _config() -> dict:
+def _config(defaults=None) -> dict:
     root = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
     directory = Path(os.getenv("OPENCODE_CONFIG_DIR") or root)
     paths = [directory / x for x in ("config.json", "opencode.json", "opencode.jsonc")]
@@ -96,6 +97,8 @@ def _config() -> dict:
         if not path.is_absolute():
             raise ValueError
         config = _read(path, comments=True)
+        if defaults is not None and isinstance(config.get("model"), str):
+            defaults.append(config["model"])
         for section in ("provider", "providers"):
             for pid, entry in config.get(section, {}).items():
                 if _PROVIDER.fullmatch(pid):
@@ -111,7 +114,7 @@ def _token(*parts) -> str:
     ).hexdigest()
 
 
-def _accounts(data: Path, config: dict, selected: str):
+def _accounts(data: Path, config: dict, selected: str, *, native=False):
     db = data / (os.getenv("OPENCODE_DB") or "opencode.db")
     if db.exists():
         if not db.is_file() or db.is_symlink():
@@ -125,7 +128,7 @@ def _accounts(data: Path, config: dict, selected: str):
             if conn.execute(
                 "select 1 from sqlite_master where name='credential' and type='table'"
             ).fetchone():
-                # Listing never selects SQLite secrets, labels or account metadata.
+                # The import preview reads no secrets. Native reuse resolves each account.
                 rows = conn.execute("""
                     select id, integration_id, active, time_updated,
                            case when json_valid(value) then json_extract(value,'$.type') end
@@ -137,12 +140,17 @@ def _accounts(data: Path, config: dict, selected: str):
                         continue
                     token = _token("db", str(db), rid, pid, changed, config.get(pid))
                     value = {}
-                    if token == selected:
+                    if native or token == selected:
                         raw = conn.execute(
                             "select value from credential where id=?", (rid,)
                         ).fetchone()[0]
-                        value = json.loads(raw)
-                    yield token, pid, method, bool(active), value
+                        try:
+                            value = json.loads(raw)
+                        except (TypeError, ValueError):
+                            if not native:
+                                raise
+                            value = {}
+                    yield token, pid, method, bool(active), value, str(rid)
                 # V2 may have deleted an account that still exists in legacy auth.json.
                 return
     for pid, value in _read(data / "auth.json").items():
@@ -153,6 +161,7 @@ def _accounts(data: Path, config: dict, selected: str):
                 value.get("type"),
                 True,
                 value,
+                "auth",
             )
 
 
@@ -167,7 +176,9 @@ def _uses_provider_connection(spec: dict) -> bool:
     return True
 
 
-def _source(pid: str, token: str, config, method, active, value) -> Source:
+def _source(
+    pid: str, token: str, config, method, active, value, *, native=False, slot="config"
+) -> Source:
     console = pid in ("opencode", "opencode-go")
     name = {"opencode": "OpenCode", "opencode-go": "OpenCode Go"}.get(
         pid, PROVIDERS.get(pid, pid)
@@ -180,7 +191,7 @@ def _source(pid: str, token: str, config, method, active, value) -> Source:
         kind="console" if console else "provider",
         method="unsupported",
     )
-    src = Source(info, value=value)
+    src = Source(info, value=value, slot=slot)
     if not isinstance(config, dict):
         return src
     settings = config.get("settings", config.get("options", {}))
@@ -209,7 +220,7 @@ def _source(pid: str, token: str, config, method, active, value) -> Source:
         ):
             return src
         try:
-            src.url = endpoint(base)
+            src.url = endpoint(base, native=native)
         except Fault:
             return src
         info.kind = "custom"
@@ -233,12 +244,22 @@ def _source(pid: str, token: str, config, method, active, value) -> Source:
     return src
 
 
-def _sources(selected: str):
+def native_env(name: str):
+    if not name.upper().startswith("CURIO_") and re.fullmatch(
+        r"[A-Za-z_][A-Za-z0-9_]{0,110}_(?:KEY|TOKEN)", name
+    ):
+        return os.getenv(name)
+    return None
+
+
+def _sources(selected: str, *, native=False, defaults=None):
     data = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "opencode"
-    config = _config()
+    config = _config(defaults)
     sources = []
     stored = set()
-    for token, pid, method, active, value in _accounts(data, config, selected):
+    for token, pid, method, active, value, slot in _accounts(
+        data, config, selected, native=native
+    ):
         # Never route a stored account key to an address whose configuration
         # explicitly selects a different credential (including a template).
         entry = config.get(pid)
@@ -247,7 +268,18 @@ def _sources(selected: str):
             if isinstance(settings, dict) and settings.get("apiKey"):
                 continue
         stored.add(pid)
-        sources.append(_source(pid, token, config.get(pid, {}), method, active, value))
+        sources.append(
+            _source(
+                pid,
+                token,
+                config.get(pid, {}),
+                method,
+                active,
+                value,
+                native=native,
+                slot=slot,
+            )
+        )
     for pid, entry in config.items():
         if pid in stored or not isinstance(entry, dict):
             continue
@@ -255,6 +287,12 @@ def _sources(selected: str):
         if not isinstance(options, dict):
             continue
         key = options.get("apiKey")
+        if (
+            native
+            and isinstance(key, str)
+            and (match := re.fullmatch(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}", key))
+        ):
+            key = native_env(match[1]) or key
         if not key and not (options.get("baseURL") or entry.get("api")):
             continue
         method = "anonymous"
@@ -266,15 +304,21 @@ def _sources(selected: str):
             )
         sources.append(
             _source(
-                pid, _token("config", pid, entry), entry, method, False, {"key": key}
+                pid,
+                _token("config", pid, entry),
+                entry,
+                method,
+                False,
+                {"key": key},
+                native=native,
             )
         )
     return sources
 
 
-def discover(selected="") -> list[Source]:
+def discover(selected="", *, native=False, defaults=None) -> list[Source]:
     try:
-        sources = _sources(selected)
+        sources = _sources(selected, native=native, defaults=defaults)
     except (
         OSError,
         ValueError,

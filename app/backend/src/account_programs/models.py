@@ -53,6 +53,9 @@ class Pin(Contract):
 
 
 class Selection(Contract):
+    native_fingerprint: md.Digest | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     history: History = Field(default_factory=History)
     source: Source = "auto"
     pins: dict[md.Component, Pin] = Field(default_factory=dict)

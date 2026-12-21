@@ -8,6 +8,7 @@ from db import require
 from dsh_cli.profiles import OFFICIAL, POLICY, Model, Route
 from dsh_cli.runtime import BRIDGE, READ, SEARCH, patch
 from personal_credentials import Model as Native
+from personal_credentials.models import NativeConnection
 
 from ..egress import Forward, Local, Network, Service, allow
 from ..process import HOME, WORK, Process, image
@@ -23,7 +24,10 @@ def route(profile):
     require(
         profile.endpoint_id
         and profile.base_url
-        and profile.base_url.startswith("https://"),
+        and (
+            isinstance(profile, NativeConnection)
+            or profile.base_url.startswith("https://")
+        ),
         POLICY,
         403,
     )

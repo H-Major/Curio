@@ -8,8 +8,10 @@ Only the parent can perform DNS, establish TLS, or inject an upstream API key.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import os
 import re
+import socket
 import ssl
 import zlib
 from collections.abc import Awaitable, Callable
@@ -29,11 +31,16 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from db import Fault, require
 from identity import policy
+from personal_credentials.models import NativeConnection
 
 from . import proxy, proxy_dns
 from .process import HOME
 
 BLOCK = "PERMISSION_DENIED"
+NATIVE_LAN = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
 LIMIT = 16 * 1024**2
 HEAD = 32 * 1024
 CA_FILE = HOME + "/.ca.pem"
@@ -115,6 +122,21 @@ def path_and_query(value):
 def destination(ctx, service: Service):
     address = urlsplit(service.upstream)
     base = address.path
+    if (
+        isinstance(ctx.profile, NativeConnection)
+        and ctx.profile.endpoint_id
+        and not service.search
+    ):
+        allow(
+            service.upstream == ctx.profile.base_url
+            and address.scheme in ("http", "https")
+            and address.hostname
+            and address.hostname not in ctx.denied_hosts()
+            and address.hostname != "metadata.google.internal"
+            and PATH.fullmatch(base)
+            and not any(part in (".", "..") for part in base.split("/"))
+        )
+        return address
     allow(
         address.hostname
         and valid_host(address.hostname)
@@ -183,14 +205,14 @@ class Content(httpx.AsyncByteStream):
 
 @asynccontextmanager
 async def exchange(ctx, service: Service, method: str, msg: Forward):
-    """A single TLS connection to a validated numeric IP. Never follow redirects."""
+    """One connection to a validated IP. TLS unless explicitly native HTTP. No redirects."""
     if timing := getattr(ctx, "timing", None):
         timing.contact()
     ctx.authorize()
     address = destination(ctx, service)
     name = address.hostname
     assert name
-    port = address.port or 443
+    port = address.port or (443 if address.scheme == "https" else 80)
     headers = upstream_headers(msg.headers, address.netloc)
     path_and_query(msg.path)
     allow(method in {"GET", "POST"} and len(msg.body) <= LIMIT)
@@ -199,7 +221,12 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         headers["content-length"] = str(len(msg.body))
     else:
         allow(not msg.body)
-    relay = proxy.select(name, port)
+    native = (
+        isinstance(ctx.profile, NativeConnection)
+        and ctx.profile.endpoint_id
+        and not service.search
+    )
+    relay = None if native else proxy.select(name, port)
     resolver = service.resolver
     if resolver:
         allow(
@@ -217,7 +244,22 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         and proxy_dns.RESOLVER not in ctx.denied_hosts()
     )
     ip = None
-    if ctx.profile.intranet_pin and not service.search:
+    if native:
+        allow(not resolver)
+        results = await asyncio.get_running_loop().getaddrinfo(
+            name, port, type=socket.SOCK_STREAM
+        )
+        allow(results)
+        for row in results:
+            numeric = ipaddress.ip_address(row[4][0])
+            numeric = getattr(numeric, "ipv4_mapped", None) or numeric
+            allow(
+                numeric.is_loopback
+                or policy.public_address(str(numeric))
+                or any(numeric in net for net in NATIVE_LAN)
+            )
+        ip = results[0][4][0]
+    elif ctx.profile.intranet_pin and not service.search:
         allow(ctx.profile.endpoint_id)
         require(relay is None, "INTRANET_PROXY", 422)
         pinned = await policy.intranet_target(name, port)
@@ -245,7 +287,10 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_verify_locations(cafile=certifi.where())
     tls.set_alpn_protocols(["http/1.1"])
-    if relay and resolver:
+    if native and address.scheme == "http":
+        async with asyncio.timeout(12):
+            reader, writer = await asyncio.open_connection(ip, port)
+    elif relay and resolver:
 
         def dial(ip):
             recheck()

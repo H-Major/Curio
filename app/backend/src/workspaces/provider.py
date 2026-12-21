@@ -13,6 +13,7 @@ from isolation.turn import Turn
 from personal_connections.driver import Operation
 from personal_connections.policy import target
 from personal_credentials import Connection, Harness, Model, VaultError
+from personal_credentials.models import NativeConnection
 from providers import AgentProvider, capabilities
 
 from . import meters
@@ -191,6 +192,7 @@ class Provider(AgentProvider):
             "effort_disabled_reason": None if choices else "模型不支持调整",
             "connection_id": c.connection_id,
             "connection_label": c.alias,
+            "native": isinstance(c, NativeConnection),
             "source": m.source or c.kind,
             "billing": m.billing,
             "pool_id": meters.pool(self.harness_id, binding),
@@ -266,8 +268,21 @@ class Provider(AgentProvider):
             items = []
         if not items:
             return capabilities({}, None, None, "unauthenticated", "disconnected")
+        defaults = [
+            (k, b)
+            for k, b in items
+            if isinstance(b.item, NativeConnection)
+            and b.item.default_model
+            == (
+                b.native.id.split("/", 1)[-1]
+                if self.harness_id == "opencode"
+                else b.native.id
+            )
+        ]
+        if len(defaults) == 1:
+            items = defaults + [row for row in items if row != defaults[0]]
         models = [self.project(k, v) for k, v in items]
-        unique = len(items) == 1
+        unique = len(items) == 1 or len(defaults) == 1
         first = items[0][1].native
         default = first.default_effort
         values = [v["value"] for v in models[0]["efforts"]]

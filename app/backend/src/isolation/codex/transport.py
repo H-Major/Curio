@@ -39,6 +39,9 @@ async def directory(ctx, auth) -> dict[str, Capability]:
         OAUTH_MODELS + ctx.program.version if oauth else "/v1/models", headers(auth)
     )
     service = METADATA if oauth else upstream(API, lambda _: egress.Local(403, b"{}"))
+    if getattr(ctx.profile, "base_url", None):
+        service = Service(ctx.profile.base_url, lambda _: egress.Local(403, b"{}"))
+        request = Forward("/models", headers(auth))
     async with egress.exchange(ctx, service, "GET", request) as response:
         if oauth and response.status_code == 401:
             raise SubscriptionUnauthorized("LOGIN_REQUIRED", 503)
@@ -337,7 +340,7 @@ class Channel:
             return egress.Local(403, b"{}")
         self.hashes.add(key)
         return Forward(
-            req.path,
+            "/responses" if getattr(self.ctx.profile, "base_url", None) else req.path,
             headers(self.auth)
             | {"accept": "text/event-stream", "content-type": "application/json"},
             encode(body),
@@ -423,8 +426,13 @@ class Channel:
     def network(self):
         origin = CHAT if self.oauth else API
         routes = {origin: upstream(origin, self.dispatch)}
+        if getattr(self.ctx.profile, "base_url", None):
+            routes[origin] = Service(self.ctx.profile.base_url, self.dispatch)
         if not self.oauth:
             # API-key mode must never contact ChatGPT for OAuth or catalog
             # discovery. Keep the CLI from retrying an inaccessible host.
-            routes[CHAT] = Service(CHAT, lambda _: egress.Local(404, b"{}"))
+            routes[CHAT] = Service(
+                getattr(self.ctx.profile, "base_url", None) or CHAT,
+                lambda _: egress.Local(404, b"{}"),
+            )
         return Network(self.ctx, routes)

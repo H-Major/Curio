@@ -116,7 +116,7 @@ def providers(patches):
     return {**dictionary, **inserts}
 
 
-def custom(label, name, c, refs, records):
+def custom(label, name, c, refs, records, *, native=False):
     protocol_table: dict[str, Protocol] = {
         "openai-completions": "openai_chat",
         "anthropic-messages": "anthropic_messages",
@@ -152,15 +152,21 @@ def custom(label, name, c, refs, records):
         )
         for m in c["models"]
     ]
-    route = Route(
-        kind="custom", protocol=protocol, base_url=c["baseURL"], models=models
+    route = Route.model_validate(
+        {
+            "kind": "custom",
+            "protocol": protocol,
+            "base_url": c["baseURL"],
+            "models": models,
+        },
+        context={"native": native},
     )
     if key and (key in route.model_dump_json() or key in label or key in name):
         raise ValueError("embedded credential")
     return Item(label, name, route, key, masked=mask(key))
 
 
-def collect() -> list[Item]:
+def collect(*, native=False) -> list[Item]:
     home = local_path(Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh"))
     doc = read(home / ".credentials.yaml") or {}
     if not isinstance(doc, dict) or (doc and doc.get("version") != 1):
@@ -197,7 +203,7 @@ def collect() -> list[Item]:
                 if not isinstance(name, str) or not re.fullmatch(r"[\w.-]{1,80}", name):
                     continue
                 try:
-                    item = custom(label, name, c, refs, records)
+                    item = custom(label, name, c, refs, records, native=native)
                     signature = digest([item.route.model_dump(), item.credential])
                     if signature in seen:
                         continue

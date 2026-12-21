@@ -13,6 +13,7 @@ from db import Settings, require, uid
 from dsh_cli.profiles import POLICY
 from dsh_cli.verification import evidence, question
 from personal_connections.driver import Result, Verification
+from personal_credentials.models import NativeConnection
 from reader_broker import AuthorizedBlob, ReaderBroker
 from sandbox.linux import executable
 
@@ -27,7 +28,7 @@ def supports(program, profile=None) -> bool:
         and program.harness_id == "dsh"
         and (
             (
-                program.version == "0.3.0-rc.3"
+                (program.version == "0.3.0-rc.3" or program.accepted())
                 and program.script
                 and program.node
                 and program.wheel_package is None
@@ -71,7 +72,10 @@ async def inspect(ctx, secret) -> Result:
     result = (
         # A newly confirmed host grant has no account ID until WHO succeeds.
         await account.identity(
-            ctx, secret, login=ctx.profile.identity is None and not ctx.remote
+            ctx,
+            secret,
+            login=ctx.profile.identity is None
+            and (not ctx.remote or isinstance(ctx.profile, NativeConnection)),
         )
         if ctx.profile.kind == "account"
         else Result()
