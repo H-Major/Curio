@@ -22,7 +22,6 @@ from db import (
     resource_check,
 )
 from entry import json_body
-from identity.core import REAUTH
 from isolation import Driver, probe_program
 from personal_connections import Connections
 from personal_credentials.models import HARNESSES
@@ -74,20 +73,13 @@ class Transfer:
         self.sending = False
 
     def check(self):
-        self.auth.check_live(self.who)
+        self.auth.check_live(self.who, recent=self.recent and not self.sending)
         handle = self.runtime.handle
         require(handle.owner == self.who.user_id, "PERMISSION_DENIED", 403)
         if self.template != _RESTORE or not self.sending:
             require(
                 not handle.restoring and self.library == handle.library_id,
                 "LIBRARY_CHANGED",
-            )
-        if self.recent and not self.sending:
-            row = self.auth.by_id(self.who.session_id)
-            require(
-                row and self.auth.clock() < row["reauth_at"] + REAUTH,
-                "REAUTH_REQUIRED",
-                403,
             )
 
     def interrupt(self):

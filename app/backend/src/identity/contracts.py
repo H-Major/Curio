@@ -40,7 +40,12 @@ class Recovery(Enroll):
 
 
 class ChangePassword(PasswordPair):
-    current_password: Secret
+    current_password: str | None = Field(
+        default=None,
+        max_length=2048,
+        repr=False,
+        description="Required for ordinary users only.",
+    )
 
 
 class Verify(Contract):

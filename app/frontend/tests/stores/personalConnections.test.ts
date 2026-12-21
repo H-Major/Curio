@@ -151,9 +151,7 @@ it('同账号另一设备可用本人连接，但不能完成登录事务。过�
   const third = await api.create(made.revision, '二号', { kind: 'login' });
   expire();
   await expect(api.poll(third.login!.login_id)).rejects.toMatchObject({ status: 409 });
-  await expect(api.disconnect(made.connections[0])).rejects.toMatchObject({
-    code: 'REAUTH_REQUIRED',
-  });
+  expect((await api.disconnect(made.connections[0])).connections).toEqual([]);
 });
 
 it('个人连接客户端与登录代次绑定，取消时仅发事务标识', async () => {

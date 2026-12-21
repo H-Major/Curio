@@ -231,28 +231,24 @@ it('码值只在当次弹层展示，重发和撤销使用绑定用户，删除�
   expect(page().text()).toContain('已禁用');
   expect(page().text()).not.toContain('撤销删除');
 });
-it('复核过期后重新验密，需单独确认。审批前若状态冲突，重读后不代替用户重发', async () => {
-  const { admin, advance, send } = await fixture();
+it('管理员超过五分钟只需确认，取消不提交，状态冲突后不代替用户重发', async () => {
+  const { admin, auth, advance, send } = await fixture();
+  if (auth.view?.state === 'authenticated')
+    auth.view.session.reauth_until = new Date(0).toISOString();
   await show('users');
   await vi.waitFor(() => expect(page().text()).toContain('仅管理员可登录'));
   advance();
   await toggle('开放普通用户注册、登录');
-  await confirm('开放普通用户访问');
-  expect(page().text()).toContain('密码验证已过期');
-  await toggle('开放普通用户注册、登录');
-  expect(dialog().text()).toContain('验证当前密码');
+  expect(dialog().attributes('aria-label')).toBe('开放普通用户访问');
   await click('取消', dialog());
   await toggle('开放普通用户注册、登录');
-  await dialog().get('input').setValue(pwd);
-  await dialog().get('form').trigger('submit');
-  await vi.waitFor(() => expect(dialog().attributes('aria-label')).toBe('开放普通用户访问'));
-  expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
-  await admin.reauth(pwd);
+  expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(0);
   await admin.admin.updatePolicy(1, { sandbox_mode: 'off' });
   await confirm('开放普通用户访问');
   expect(page().text()).toContain('记录已更新');
   expect(page().text()).toContain('请先启用沙箱');
-  expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(2);
+  expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
+  expect(send.mock.calls.some(([path]) => path.endsWith('/auth/reauth'))).toBe(false);
 });
 it('发码后丢失响应，刷新列表供作废，不再发码', async () => {
   const { admin, send, jar, auth } = await fixture();
@@ -304,8 +300,9 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   await confirm('撤销批准');
   expect((await admin.admin.endpoints()).items).toHaveLength(0);
 });
-it('本人设备、跨端撤销、密码校验与注销警告', async () => {
-  const { auth, admin } = await fixture();
+it('管理员跨端撤销和改密均无需原密码，保留注销警告', async () => {
+  const { auth, admin, send, advance } = await fixture();
+  advance();
   await show('account');
   await click('撤销设备');
   await confirm('撤销设备');
@@ -318,14 +315,39 @@ it('本人设备、跨端撤销、密码校验与注销警告', async () => {
   await click('取消', dialog());
   await click('修改密码');
   await page().get('form').trigger('submit');
-  expect(document.activeElement?.id).toBe('account-password-0');
+  expect(page().find('#account-password-0').exists()).toBe(false);
+  expect(document.activeElement?.id).toBe('account-password-1');
   const changed = crypto.randomUUID();
-  for (const [i, value] of [pwd, changed, changed].entries())
+  for (const i of [1, 2])
     await page()
       .get('#account-password-' + i)
-      .setValue(value);
+      .setValue(changed);
   await page().get('form').trigger('submit');
   await confirm('确认修改密码');
+  await vi.waitFor(() => expect(auth.view).toBeNull());
+  const update = send.mock.calls.find(([path]) => path.endsWith('/auth/password'))!;
+  expect(JSON.parse(String(update[1].body))).toEqual({
+    password: changed,
+    password_confirm: changed,
+  });
+});
+it('普通用户改密必须输入原密码，服务端复核过期后退出全部设备仍需先验密', async () => {
+  const { advance, auth } = await fixture('local', true);
+  await show('account');
+  await click('修改密码');
+  await page().get('form').trigger('submit');
+  expect(document.activeElement?.id).toBe('account-password-0');
+  await click('取消');
+  advance();
+  await click('退出全部设备');
+  await confirm('退出全部设备');
+  expect(page().text()).toContain('密码验证已过期');
+  await click('退出全部设备');
+  expect(dialog().attributes('aria-label')).toBe('验证当前密码');
+  await dialog().get('input').setValue(pwd);
+  await dialog().get('form').trigger('submit');
+  await vi.waitFor(() => expect(dialog().attributes('aria-label')).toBe('退出全部设备'));
+  await confirm('退出全部设备');
   await vi.waitFor(() => expect(auth.view).toBeNull());
 });
 function backup() {
@@ -362,8 +384,8 @@ it.each([
     await click('取消', dialog());
   },
 );
-it('恢复本人备份需复核，取消后不发送覆盖请求', async () => {
-  const { auth } = await fixture();
+it('普通用户恢复本人备份需复核，取消后不发送覆盖请求', async () => {
+  const { auth } = await fixture('local', true);
   const settings = useSettingsStore();
   settings.backups = [backup()];
   const restore = vi.spyOn(settings, 'restoreBackup').mockResolvedValue(undefined);

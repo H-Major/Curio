@@ -266,7 +266,9 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
         }:
             assert "x-session-id" in required
             assert operation["security"] == [{"access": []}]
-    invitation = paths[API + "/admin/invitations"]["post"]
-    assert invitation["x-curiotree-reauth"]
+        if rule.audience in {Audience.ADMIN, Audience.HOST}:
+            assert not operation["x-curiotree-reauth"]
+    assert paths[API + "/auth/logout-all"]["post"]["x-curiotree-reauth"]
+    assert paths[API + "/backups/{id}/restore"]["post"]["x-curiotree-reauth"]
     assert paths[API + "/auth/refresh"]["post"]["security"] == [{"refresh": []}]
     assert paths[API + "/auth/register"]["post"]["security"] == [{"anonymous": []}]

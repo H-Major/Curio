@@ -162,6 +162,7 @@ async def public_access(ui, page):
     remote.on("request", lambda req: paths.append(urlsplit(req.url).path))
     await remote.goto("https://" + PUBLIC + "/")
     await authenticate(remote, ui.email, ui.password)
+    ui.clock.offset += 301
     await settings(remote, "安全")
     await expect(remote.get_by_role("switch", name="沙箱")).to_be_disabled()
     await expect(remote.get_by_text("本机沙箱组件与下载线路")).to_have_count(0)
@@ -169,6 +170,8 @@ async def public_access(ui, page):
     assert "公网访问" not in await remote.locator("#settings-sidebar").text_content()
     await select(remote, "用户管理")
     await remote.get_by_role("switch", name="开放普通用户注册、登录").wait_for()
+    await issue(remote, "邀请码")
+    assert "/api/v1/auth/reauth" not in paths
     assert await remote.locator("[data-testid=settings-page] main").evaluate(
         "el => el.scrollWidth <= el.clientWidth"
     )
@@ -215,8 +218,9 @@ async def password_and_logout(ui, page):
     await select(page, "我的账号")
     await button(page, "修改密码").click()
     new = token()
-    for index, secret in enumerate([ui.password, new, new]):
-        await page.locator(f"#account-password-{index}").fill(secret)
+    await expect(page.locator("#account-password-0")).to_have_count(0)
+    for index in (1, 2):
+        await page.locator(f"#account-password-{index}").fill(new)
     await button(page, "保存新密码").click()
     await confirm(page, "确认修改密码")
     await page.wait_for_url(ui.base + "/login")
@@ -232,6 +236,9 @@ async def main():
         page = await ui.page()
         unexpected = []
         page.on("pageerror", lambda error: unexpected.append(error.name))
+        # Both browsers see an expired five-minute window at login. Advance
+        # the server too once the second administrator session is established.
+        ui.clock.offset = -301
         await setup(ui, page)
         await authenticate(page, ui.email, ui.password)
         await interlock(page)

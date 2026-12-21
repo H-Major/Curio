@@ -21,6 +21,7 @@ const busy = ref(false);
 provideReauth(async (action, target, force) => {
   const view = auth.view;
   if (pending.value || auth.masked || view?.state !== 'authenticated') return false;
+  if (view.user.role === 'admin') return true;
   if (!force && Date.parse(view.session.reauth_until) > Date.now() + 1000) return true;
   return new Promise((resolve) => {
     pending.value = { action, target, session: view.session.id, resolve };

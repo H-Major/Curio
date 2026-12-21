@@ -253,17 +253,23 @@ class Identity:
             and authenticated(row, who.site) == who
         )
 
-    def check_live(self, who: Principal):
+    def _check_recent(self, row: sqlite3.Row):
+        """Only ordinary accounts need a recent password on a valid session."""
+        if row["role"] != "admin":
+            require(self.clock() < row["reauth_at"] + REAUTH, "REAUTH_REQUIRED", 403)
+
+    def check_live(self, who: Principal, *, recent: bool = False):
         """Distinguish expiry mid-operation from a revoked or replaced device."""
         row = self.by_id(who.session_id)
-        require(
-            row is not None
-            and authenticated(row, who.site) == who
-            and self.valid(row, who.site, need_access=False),
-            "SESSION_INVALID",
-            401,
-        )
+        if (
+            row is None
+            or authenticated(row, who.site) != who
+            or not self.valid(row, who.site, need_access=False)
+        ):
+            raise Fault("SESSION_INVALID", 401)
         require(self.valid(row, who.site), "ACCESS_EXPIRED", 401)
+        if recent:
+            self._check_recent(row)
 
     def lookup(self, scope: Scope, *, refresh: bool = False) -> sqlite3.Row | None:
         site = scope["curio.site"]
@@ -438,7 +444,7 @@ class Identity:
         if permission.audience == Audience.HOST:
             require(who.site.entry == "local", "PERMISSION_DENIED", 403)
         if permission.recent:
-            require(self.clock() < row["reauth_at"] + REAUTH, "REAUTH_REQUIRED", 403)
+            self._check_recent(row)
         return who
 
     def admit(self, scope: Scope):

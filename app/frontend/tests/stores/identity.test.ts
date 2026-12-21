@@ -359,13 +359,13 @@ describe('account, administration and device boundaries', () => {
     expect((await user.sessions()).items[0]).toMatchObject({ id: login.session.id, current: true });
     await other.login(userLogin);
     const changed = pair();
+    await expect(user.changePassword(changed)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     await user.changePassword({ current_password: pwd.password, ...changed });
     expect(user.view).toBeNull();
     expect((await other.check()).state).toBe('anonymous');
     const next = await other.login({ ...userLogin, password: changed.password });
     await other.revoke(next.session.id);
     expect(other.view).toBeNull();
-    await client.reauth(pwd.password);
     await client.logoutAll();
     expect(client.view).toBeNull();
   });

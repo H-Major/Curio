@@ -313,6 +313,7 @@ export class MockIdentityServer {
         return ok(view());
       }
       if (view().state !== 'authenticated') return denied('ACCESS_EXPIRED', 401);
+      const recent = owner.role === 'admin' || Date.parse(details.reauth_until) > time;
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });
       if (route.startsWith('/connection/')) {
@@ -330,7 +331,7 @@ export class MockIdentityServer {
           session: sessionId,
           time,
           local: entry === 'local',
-          recent: Date.parse(details.reauth_until) > time,
+          recent,
           enabled:
             this.policy.harnesses.find((item) => item.harness_id === harness)?.enabled === true,
         });
@@ -344,7 +345,10 @@ export class MockIdentityServer {
         return ok(view());
       }
       if (route === '/auth/password' && method === 'POST') {
-        if (this.passwords.get(owner.id) !== prior) return denied('LOGIN_FAILED', 401);
+        if (owner.role !== 'admin') {
+          if (payload.current_password == null) return denied('VALIDATION_ERROR', 422);
+          if (this.passwords.get(owner.id) !== prior) return denied('LOGIN_FAILED', 401);
+        }
         if (
           !pwd ||
           payload.password !== payload.password_confirm ||
@@ -364,7 +368,7 @@ export class MockIdentityServer {
             .filter((s) => s.owner === owner)
             .map((s) => ({ ...s.device, current: s === session })),
         });
-      if (write && time >= Date.parse(details.reauth_until)) return denied('REAUTH_REQUIRED');
+      if (write && !recent) return denied('REAUTH_REQUIRED');
       if (method === 'DELETE' && route.startsWith('/auth/sessions/')) {
         const target = route.split('/')[3];
         if (this.sessions.get(target)?.owner !== owner) return absent();

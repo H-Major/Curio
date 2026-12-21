@@ -37,7 +37,7 @@ def test_hp01_registration_and_actions(harness_spec):
         "versions/rollback",
     ]:
         policy = actions["POST", path + "/" + action]
-        assert policy.recent and policy.audience == Audience.ADMIN
+        assert not policy.recent and policy.audience == Audience.ADMIN
     assert (("POST", path + "/models/verify") in actions) == spec.features.verify_tools
     assert ("PATCH", path + "/program") in actions
     assert spec.driver() and callable(spec.driver().generate)

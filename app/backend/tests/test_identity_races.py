@@ -334,6 +334,22 @@ async def test_login_started_before_gate_reopens_cannot_enter_new_epoch(
         assert (await other.login(MEMBER, password)).status_code == 200
 
 
+async def test_logout_blocks_pending_admin_password_change(site, monkeypatch):
+    app, owner = site
+    replacement = token()
+    checked, resume = pause_password_job(app, monkeypatch, "hash")
+    change = asyncio.create_task(owner.send("/auth/password", pair(replacement)))
+    try:
+        await asyncio.wait_for(checked.wait(), timeout=10)
+        assert (await owner.send("/auth/logout")).status_code == 204
+    finally:
+        resume.set()
+        rejected = await change
+    assert rejected.status_code == 401 and rejected.json()["code"] == "SESSION_INVALID"
+    assert await owner.check() == "anonymous"
+    assert (await owner.login(ADMIN, replacement)).status_code == 401
+
+
 async def test_concurrent_recovery_invalidates_late_reauth(site, monkeypatch):
     app, owner = site
     async with devices(app, 3) as (phone, first, second):

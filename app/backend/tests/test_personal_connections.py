@@ -1390,7 +1390,6 @@ async def upgraded_devices(tmp_path):
             local,
             await Actor(app, remote).open(),
             await Actor(app, other).open(),
-            password,
         )
 
 
@@ -1406,7 +1405,7 @@ async def test_codex_browser_preference_cannot_override_entry_or_switch_sessions
     write_private(
         tmp_path / "state" / "public-domains.json", {"domains": ["legacy.invalid"]}
     )
-    async with upgraded_devices(tmp_path) as (local, remote, _, _):
+    async with upgraded_devices(tmp_path) as (local, remote, _):
         driver = enable_driver(local.app)
         store = vault(local)
         current = store.list("codex")
@@ -1414,6 +1413,10 @@ async def test_codex_browser_preference_cannot_override_entry_or_switch_sessions
             store.set_enabled("codex", True, expected_revision=current.revision)
         path = "/connection/codex/login/"
         assert local.id == remote.id
+        with local.app.state.identity.store.transaction() as db:
+            db.execute(
+                "UPDATE web_sessions SET reauth_at=0 WHERE user_id=?", (local.id,)
+            )
         for actor, sibling in ((remote, local), (local, remote)):
             revision = (await actor.get(root("codex")))["revision"]
             result = await actor.request(
@@ -1445,7 +1448,7 @@ async def test_migrated_opencode_release_is_per_connection_across_entries(
 ):
     cid, grant = legacy_console(tmp_path / "state")
     h = "opencode"
-    async with upgraded_devices(tmp_path) as (local, remote, other, password):
+    async with upgraded_devices(tmp_path) as (local, remote, other):
         driver = enable_driver(local.app)
         gateway = local.app.state.gateway
         inspected, generated = [], []
@@ -1583,11 +1586,6 @@ async def test_migrated_opencode_release_is_per_connection_across_entries(
                 "UPDATE web_sessions SET reauth_at=0 WHERE id=?",
                 (remote.view["session"]["id"],),
             )
-        stale = await remote.request("POST", release, headers=version, status=403)
-        assert stale["code"] == "REAUTH_REQUIRED" and not await opencode_options(remote)
-        remote.view = await remote.request(
-            "POST", "/auth/reauth", {"password": password}
-        )
         await remote.request("POST", release, headers=version)
         assert await opencode_options(remote) == {cid: model}
         assert await opencode_options(local) == options

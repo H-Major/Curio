@@ -169,7 +169,7 @@ def test_activation_verifies_content_outside_policy_lock(activatable, monkeypatc
 
 @pytest.mark.parametrize(
     "change,status",
-    [("actor", 403), ("selection", 503), ("busy", 503), ("platform", 503)],
+    [("actor", 401), ("selection", 503), ("busy", 503), ("platform", 503)],
 )
 def test_activation_rechecks_at_commit(activatable, monkeypatch, change, status):
     from dataclasses import replace
@@ -186,7 +186,7 @@ def test_activation_rechecks_at_commit(activatable, monkeypatch, change, status)
         assert ready()
         if change == "actor":
             now = auth.clock()
-            monkeypatch.setattr(auth, "clock", lambda: now + 301)
+            monkeypatch.setattr(auth, "clock", lambda: now + 901)
         elif change == "selection":
             service.current[h] = replace(service.get(h))
         elif change == "busy":
@@ -195,8 +195,10 @@ def test_activation_rechecks_at_commit(activatable, monkeypatch, change, status)
             monkeypatch.setattr(process, "installed", lambda: False)
         return ready
 
+    clock = auth.clock
     monkeypatch.setattr(auth, "prepare_enable", changed)
     activate(True, status)
+    monkeypatch.setattr(auth, "clock", clock)
     assert send("GET", "/admin/policy") == original
 
 
@@ -541,8 +543,8 @@ def test_failed_probe_cannot_publish(tmp_path, site, monkeypatch):
     assert not list((service.base / "opencode/releases").iterdir())
 
 
-@pytest.mark.parametrize("elapsed", [300, 301])
-def test_outstanding_install_reserves_all_users_coalesces_and_checks_session(
+@pytest.mark.parametrize("elapsed", [300, 899])
+def test_outstanding_install_reserves_all_users_and_outlives_password_window(
     site, monkeypatch, elapsed
 ):
     import threading
@@ -577,10 +579,8 @@ def test_outstanding_install_reserves_all_users_coalesces_and_checks_session(
     finally:
         release.set()
     view = finish(send)
-    assert view["installation"]["stage"] == "failed"
-    assert view["installation"]["error"] == "REAUTH_REQUIRED"
-    assert not service.get("opencode")
-    assert not list((service.base / "opencode/releases").iterdir())
+    assert view["installation"]["stage"] == "completed"
+    assert service.get("opencode")
 
 
 def test_remote_managed_install_cannot_change_host(site):
@@ -1097,7 +1097,7 @@ def test_expired_selection_does_not_start_a_probe_or_keep_files(
 
     def expire(*args):
         pin = captured(*args)
-        monkeypatch.setattr(service.auth, "clock", lambda: now + 301)
+        monkeypatch.setattr(service.auth, "clock", lambda: now + 901)
         return pin
 
     async def denied(_):
@@ -1105,7 +1105,7 @@ def test_expired_selection_does_not_start_a_probe_or_keep_files(
 
     monkeypatch.setattr(inventory, "capture", expire)
     service.probe = denied
-    send("PATCH", OC + "/program", {"path": str(exe)}, status=403)
+    send("PATCH", OC + "/program", {"path": str(exe)}, status=401)
     assert not service.get("opencode") and exe.is_file()
     assert not list((service.base / "opencode/imports").iterdir())
 

@@ -246,21 +246,13 @@ async def exercise(ui):
     await home(admin)
     await settings(admin, "用户管理")
     await access.click()
-    # The server has advanced 901 s. The UI still believes its five-minute
-    # window is open. The first confirmation must fail with no state change.
+    # After the 901 s jump and access renewal, one confirmation is enough.
     async with admin.expect_response(
         lambda res: res.url.endswith("/admin/policy") and res.request.method == "PATCH"
     ) as response:
         await confirm(admin, "关闭普通用户访问")
-    rejected = await response.value
-    assert (
-        rejected.status == 403 and (await rejected.json())["code"] == "REAUTH_REQUIRED"
-    )
-    await expect(access).to_be_checked()
-    await access.click()
-    await admin.locator("#reauth-password").fill(ui.password)
-    await button(admin, "验证密码").click()
-    await confirm(admin, "关闭普通用户访问")
+    assert (await response.value).status == 200
+    assert "/api/v1/auth/reauth" not in requests
     await expect(access).not_to_be_checked()
     await asyncio.gather(signed_out(tab), signed_out(a), signed_out(b))
     await a.get_by_text("普通用户访问已关闭").wait_for()

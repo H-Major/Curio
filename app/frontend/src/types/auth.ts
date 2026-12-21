@@ -41,7 +41,7 @@ export interface LoginRequest {
 export type SetupRequest = NewPassword & { email: string; setup_code: string };
 export type RegisterRequest = NewPassword & { email: string; invite_code: string };
 export type RecoverRequest = NewPassword & { email: string; recovery_code: string };
-export type PasswordRequest = NewPassword & { current_password: string };
+export type PasswordRequest = NewPassword & { current_password?: string };
 export interface AccountResult {
   state: 'active' | 'provisioning';
 }

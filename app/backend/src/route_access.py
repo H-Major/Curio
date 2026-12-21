@@ -160,7 +160,7 @@ declare(WORKSPACE, Permission(Audience.ADMIN), "GET /security/sandbox")
 declare(WORKSPACE, Permission(Audience.HOST), "GET /settings/public-domains")
 declare(
     WORKSPACE,
-    Permission(Audience.HOST, recent=True),
+    Permission(Audience.HOST),
     "PUT /settings/public-domains",
     "PATCH /security/sandbox",
     "POST /security/sandbox/check",
@@ -175,9 +175,7 @@ def plugin_permissions(registry, *, legacy=False):
         harness = spec.id
         prefix = "/connection/" + harness
         if spec.program.paired:
-            declare(
-                routes, Permission(Audience.HOST, recent=True), f"POST {prefix}/select"
-            )
+            declare(routes, Permission(Audience.HOST), f"POST {prefix}/select")
         if spec.routes == "device" and not legacy:
             declare(
                 routes, Permission(Audience.OWNER), f"POST {prefix}/login/{{action}}"
@@ -224,7 +222,7 @@ def plugin_permissions(registry, *, legacy=False):
         declare(routes, Permission(Audience.ADMIN), f"GET {prefix}/versions")
         declare(
             routes,
-            Permission(Audience.ADMIN, recent=True),
+            Permission(Audience.ADMIN),
             *(
                 f"POST {prefix}/{action}"
                 for action in (
@@ -238,7 +236,7 @@ def plugin_permissions(registry, *, legacy=False):
         )
         declare(
             routes,
-            Permission(Audience.HOST, recent=True),
+            Permission(Audience.HOST),
             f"PATCH {prefix}/program",
             f"PATCH {prefix}/download-source",
         )
@@ -274,12 +272,12 @@ for _key, _permission in WORKSPACE.copy().items():
 declare(SYSTEM, Permission(Audience.HOST), "GET /admin/harnesses/{harness_id}/program")
 declare(
     SYSTEM,
-    Permission(Audience.HOST, recent=True),
+    Permission(Audience.HOST),
     "POST /admin/harnesses/{harness_id}/program/check",
 )
 declare(
     SYSTEM,
-    Permission(Audience.ADMIN, recent=True),
+    Permission(Audience.ADMIN),
     *(f"POST /connection/{h}/uninstall" for h in BUILTINS.ids),
 )
 declare(
@@ -326,7 +324,7 @@ declare(
 )
 declare(
     SYSTEM,
-    Permission(Audience.ADMIN, recent=True),
+    Permission(Audience.ADMIN),
     "POST /admin/users/{id}/enable",
     "POST /admin/users/{id}/disable",
     "POST /admin/users/{id}/undo-delete",
@@ -341,7 +339,7 @@ declare(
 declare(SYSTEM, Permission(Audience.HOST), "GET /admin/network", "GET /admin/endpoints")
 declare(
     SYSTEM,
-    Permission(Audience.HOST, recent=True),
+    Permission(Audience.HOST),
     "PATCH /admin/network",
     "POST /admin/endpoints",
     "DELETE /admin/endpoints/{id}",

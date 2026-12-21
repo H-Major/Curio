@@ -212,6 +212,8 @@ def test_pending_provisioning_does_not_release_another_claim(tmp_path):
 
 @pytest.mark.parametrize("remember", [False, True])
 def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
+    admin.policy(user_access_enabled=True)
+    reader = admin.enroll()
     c = browser(admin.app)
     anon = bootstrap(c)
     raw = c.cookies[ANON]
@@ -220,7 +222,7 @@ def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
         anon,
         "POST",
         "/auth/login",
-        {"email": ADMIN, "password": admin.password, "remember": remember},
+        {"email": EMAIL, "password": reader.password, "remember": remember},
     )
     view = ok(response)
     assert set(c.cookies) == {ACCESS, REFRESH}
@@ -260,7 +262,7 @@ def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
     denied(call(c, view, "POST", "/auth/logout-all"), 403, "REAUTH_REQUIRED")
     ok(call(c, view, "GET", "/auth/sessions"))
     assert bootstrap(c) == view
-    view = ok(call(c, view, "POST", "/auth/reauth", {"password": admin.password}))
+    view = ok(call(c, view, "POST", "/auth/reauth", {"password": reader.password}))
     assert stamp(view["session"]["reauth_until"]) == now + 600
     admin.clock.value = now + 900
     partial = bootstrap(c)
@@ -332,6 +334,7 @@ def test_refresh_race_then_replay_revokes_one_device_even_at_write_limit(admin):
 def test_logout_session_binding_and_password_change(admin):
     other = browser(admin.app)
     view = login(other, ADMIN, admin.password)
+    admin.clock.value += 301
     assert len(admin.get("/auth/sessions")["items"]) == 2
     denied(call(other, admin.view, "POST", "/auth/logout"), 401, "SESSION_INVALID")
     assert bootstrap(other) == view
@@ -341,19 +344,14 @@ def test_logout_session_binding_and_password_change(admin):
     denied(admin.api("DELETE", "/auth/sessions/" + sid), 404, "NOT_FOUND")
     again = login(other, ADMIN, admin.password)
     replacement = secrets.token_urlsafe()
-    body = {
-        "current_password": token(),
-        "password": replacement,
-        "password_confirm": replacement,
-    }
-    denied(admin.api("POST", "/auth/password", body), 401, "LOGIN_FAILED")
-    assert bootstrap(other) == again
-    ok(
-        admin.api(
-            "POST", "/auth/password", {**body, "current_password": admin.password}
-        ),
-        204,
+    body = {"password": replacement, "password_confirm": replacement}
+    denied(
+        admin.api("POST", "/auth/password", {**body, "password_confirm": token()}),
+        422,
+        "VALIDATION_ERROR",
     )
+    assert bootstrap(other) == again
+    ok(admin.api("POST", "/auth/password", body), 204)
     for c in (admin.client, other):
         assert bootstrap(c)["state"] == "anonymous"
     v = login(other, ADMIN, replacement)
@@ -366,8 +364,32 @@ def test_logout_session_binding_and_password_change(admin):
     assert "set-cookie" not in response.headers
     a = login(other, ADMIN, replacement)
     b = login(admin.client, ADMIN, replacement)
+    admin.clock.value += 300
     ok(call(other, a, "POST", "/auth/logout-all"), 204)
     denied(call(admin.client, b, "GET", "/auth/sessions"), 401, "SESSION_INVALID")
+
+
+def test_member_password_change_always_requires_current_password(admin):
+    admin.policy(user_access_enabled=True)
+    reader = admin.enroll()
+    new = token()
+    body = {"password": new, "password_confirm": new}
+    for extra in ({}, {"current_password": None}, {"role": "admin"}):
+        denied(
+            reader.api("POST", "/auth/password", body | extra), 422, "VALIDATION_ERROR"
+        )
+    denied(
+        reader.api("POST", "/auth/password", body | {"current_password": token()}),
+        401,
+        "LOGIN_FAILED",
+    )
+    ok(
+        reader.api(
+            "POST", "/auth/password", body | {"current_password": reader.password}
+        ),
+        204,
+    )
+    assert login(reader.client, EMAIL, new)["user"] == reader.view["user"]
 
 
 def test_gate_user_state_and_role_matrix(admin):
@@ -496,7 +518,6 @@ def test_disable_freeze_undo_and_cannot_skip_deadline(admin):
     again = ok(admin.api("DELETE", base, version=restored["revision"]), 202)
     admin.clock.value += 7 * DAY
     admin.view = ok(admin.api("POST", "/auth/refresh"))
-    admin.view = ok(admin.api("POST", "/auth/reauth", {"password": admin.password}))
     denied(
         admin.api("POST", base + "/undo-delete", version=again["revision"]),
         409,
@@ -536,7 +557,6 @@ def test_recovery_codes_only_authorize_one_active_account(admin, caplog):
     admin.clock.value += 900
     denied(redeem(expired), 422, "RECOVERY_FAILED")
     admin.view = ok(admin.api("POST", "/auth/refresh"))
-    admin.view = ok(admin.api("POST", "/auth/reauth", {"password": admin.password}))
     code = admin.issue()
     admin.clock.value += 899
     ok(redeem(code), 204)
@@ -664,6 +684,30 @@ def test_network_exact_site_membership_and_local_admin(admin):
     assert bootstrap(remote)["state"] == "anonymous"
     remote.cookies.clear()
     account = login(remote, ADMIN, admin.password)
+    admin.clock.value += 301
+    revision = admin.get("/admin/policy")["revision"]
+    ok(
+        call(
+            remote,
+            account,
+            "PATCH",
+            "/admin/policy",
+            {"sandbox_mode": "off"},
+            version=revision,
+        )
+    )
+    denied(
+        call(
+            remote,
+            account,
+            "PATCH",
+            path,
+            {"public_access_enabled": False},
+            version=revision,
+        ),
+        403,
+        "PERMISSION_DENIED",
+    )
     assert "host.manage" not in account["permissions"]
     assert account["entry"] == "public"
     assert "setup_required" not in account

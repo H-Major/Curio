@@ -8,7 +8,6 @@ from typing import Any
 
 from db import Fault, require
 from identity.common import Principal, Revocation, audit
-from identity.core import REAUTH
 from personal_credentials import Connection, Harness, Manifest, Profile, Vault
 from personal_credentials.models import HARNESSES
 
@@ -32,11 +31,6 @@ def settings(auth, h):
     if not row:
         raise Fault("NOT_FOUND", 404)
     return row[0], bool(row[1])
-
-
-def recent(auth, who):
-    row = auth.by_id(who.session_id)
-    require(row and auth.clock() < row["reauth_at"] + REAUTH, "REAUTH_REQUIRED", 403)
 
 
 def target(auth, h, profile):
@@ -130,7 +124,7 @@ class Grant:
         auth = self.service.auth
         if self.timing:
             self.timing.check()
-        auth.check_live(self.who)
+        auth.check_live(self.who, recent=self.needs_recent)
         require(
             not self.revoked
             and not self.service.closed
@@ -140,8 +134,6 @@ class Grant:
             403,
         )
         require(self.expires is None or auth.clock() < self.expires, "LOGIN_EXPIRED")
-        if self.needs_recent:
-            recent(auth, self.who)
         manifest = self.vault.list(self.h)
         current = lookup(manifest, self.cid) if self.cid else None
         require(

@@ -586,7 +586,7 @@ export class IdentityClient {
   }
   changePassword(input: PasswordRequest) {
     return this.end('password', {
-      current_password: input.current_password.normalize('NFC'),
+      current_password: input.current_password?.normalize('NFC'),
       ...passwordBody(input),
     });
   }

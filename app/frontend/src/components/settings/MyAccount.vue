@@ -39,7 +39,7 @@ function clear() {
 onScopeDispose(clear);
 async function change() {
   errors.value = [
-    current.value ? '' : '请输入当前密码。',
+    props.view.user.role === 'admin' || current.value ? '' : '请输入当前密码。',
     passwordError(password.value, props.view.user.email),
     confirmationError(password.value, confirm.value),
   ];
@@ -58,7 +58,7 @@ async function change() {
     async submit() {
       try {
         await auth.client.changePassword({
-          current_password: current.value,
+          ...(props.view.user.role === 'admin' ? {} : { current_password: current.value }),
           password: password.value,
           password_confirm: confirm.value,
         });
@@ -124,6 +124,7 @@ function revoke(device: DeviceSession) {
         aria-label="登录邮箱"
       />
       <PasswordField
+        v-if="view.user.role !== 'admin'"
         id="account-password-0"
         v-model="current"
         label="当前密码"

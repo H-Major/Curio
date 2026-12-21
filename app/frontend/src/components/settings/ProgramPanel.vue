@@ -89,12 +89,7 @@ const actions = useAccountActions(async () => {
   host.value = machine;
   if (wasRunning && !maintaining.value) emit('changed');
   if (maintaining.value) opening = false;
-  if (
-    opening &&
-    !current.busy &&
-    auth.view?.state === 'authenticated' &&
-    Date.parse(auth.view.session.reauth_until) > Date.now()
-  ) {
+  if (opening && !current.busy && allowed.value) {
     opening = false;
     // A failed automatic check must leave the signed local snapshot accessible.
     void api

@@ -8,7 +8,6 @@ from db import Fault, file_io, require
 from harness_versions import staging
 from harness_versions.models import Attempt
 from identity.common import audit
-from identity.core import REAUTH
 
 from . import selection
 
@@ -35,11 +34,6 @@ def check(auth, scope, host=False):
     require(auth.live(who) and auth.same_entry(scope), "SESSION_INVALID", 401)
     require(
         who.role == "admin" and (not host or local(scope)), "PERMISSION_DENIED", 403
-    )
-    require(
-        auth.clock() < auth.by_id(who.session_id)["reauth_at"] + REAUTH,
-        "REAUTH_REQUIRED",
-        403,
     )
 
 

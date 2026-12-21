@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 
 from db import Fault, current_principal, reading, require, task_check
 from identity.common import audit
-from identity.core import REAUTH
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -120,13 +119,9 @@ class Publication:
 
     def _check(self):
         who = self.scope["curio.principal"]
-        self.auth.check_live(who)
+        self.auth.check_live(who, recent=self.scope["curio.route"][1].recent)
         require(self.workspace.owner == who.user_id, "PERMISSION_DENIED", 403)
         require(self.workspace.library_id == self.library, "LIBRARY_CHANGED")
-        if self.scope["curio.route"][1].recent:
-            row = self.auth.by_id(who.session_id)
-            if not row or self.auth.clock() >= row["reauth_at"] + REAUTH:
-                raise Fault("REAUTH_REQUIRED", 403)
 
     async def _begin(self):
         await self.auth.store.gate.acquire()

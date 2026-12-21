@@ -239,24 +239,29 @@ async def rotate(auth: Identity, req: Request, response: Response):
     return auth.set_session(scope, response, sid, access, refresh)
 
 
-async def verify_current(
+async def apply_password(
     auth: Identity,
     scope: Scope,
     response: Response,
-    raw: str,
-    replacement: dto.ChangePassword | None = None,
+    body: dto.Verify | dto.ChangePassword,
 ):
     who: Principal = scope["curio.principal"]
     before = user(auth.db, who.user_id)
+    replacement = isinstance(body, dto.ChangePassword)
     with auth.limits.attempt(before["email_key"]):
-        valid, upgrade = await auth.passwords.verify(before["password_hash"], raw)
-        require(valid, "LOGIN_FAILED", 401)
+        upgrade = None
+        if not replacement or who.role != "admin":
+            raw = body.current_password if replacement else body.password
+            if raw is None:
+                raise Fault("VALIDATION_ERROR", 422)
+            valid, upgrade = await auth.passwords.verify(before["password_hash"], raw)
+            require(valid, "LOGIN_FAILED", 401)
         if replacement:
             upgrade = await auth.passwords.hash(
                 new_password(
                     before["email_key"],
-                    replacement.password,
-                    replacement.password_confirm,
+                    body.password,
+                    body.password_confirm,
                 )
             )
         async with auth.write(scope) as (db, now):
@@ -360,11 +365,11 @@ def register(router: APIRouter, auth: Identity) -> None:
         "/reauth", response_model=dto.Authenticated, response_model_exclude_none=True
     )
     async def reauth(req: Request, response: Response, body: dto.Verify):
-        return await verify_current(auth, req.scope, response, body.password)
+        return await apply_password(auth, req.scope, response, body)
 
     @router.post("/password", status_code=204)
     async def password(req: Request, response: Response, body: dto.ChangePassword):
-        await verify_current(auth, req.scope, response, body.current_password, body)
+        await apply_password(auth, req.scope, response, body)
 
     @router.post("/recover", status_code=204)
     async def recover(req: Request, body: dto.Recovery):
