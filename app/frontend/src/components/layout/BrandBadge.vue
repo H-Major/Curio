@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { APP_VERSION } from '@/lib/appVersion';
 
-defineProps<{ prominent?: boolean }>();
+defineProps<{ prominent?: boolean; icon?: string }>();
 </script>
 
 <template>
   <div class="flex min-w-0 items-center gap-2" :class="{ 'max-[380px]:gap-1': prominent }">
     <img
-      src="/favicon.svg"
+      :src="icon ?? '/favicon.svg'"
       alt=""
       aria-hidden="true"
       width="26"
