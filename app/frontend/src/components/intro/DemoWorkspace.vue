@@ -26,7 +26,7 @@ const props = defineProps<{ mobile: boolean }>();
 const pinned = ref(true);
 const drawer = ref(false);
 const expanded = ref(true);
-const dual = ref(false);
+const dual = ref(true);
 const panel = ref<'models' | 'panorama' | 'project'>();
 const closePanel = ref<HTMLButtonElement>();
 watch(panel, () => closePanel.value?.focus({ preventScroll: true }), { flush: 'post' });
@@ -42,7 +42,7 @@ const model = ref(harnesses[0].models[0]);
 const harness = computed(() => harnesses.find((item) => item.models.includes(model.value))!);
 const root = ref(thread('search', search, model.value));
 const children = ref([thread('debounce', debounce, model.value, '防抖')]);
-const current = ref(root.value);
+const current = ref(children.value[0]);
 const composing = ref(false);
 const filled = ref(false);
 const toolsOpen = ref(false);
@@ -172,7 +172,8 @@ function showModels() {
         <DemoThread
           v-if="child && dual && !mobile"
           :thread="root"
-          readonly
+          :readonly="composing"
+          @branch="branch"
           class="min-w-0 border-r border-[var(--border-default)]"
         />
         <div class="flex min-w-0 flex-1 flex-col">
