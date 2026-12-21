@@ -4,7 +4,7 @@ import { ArrowUpCircle, RefreshCw, Undo2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { localClient, supportsRemoteManagement } from '@/composables/useConnectionSettings';
 import { manageVersions } from '@/stores/settings';
-import { names, parts, size, versionMessages } from '@/lib/versions';
+import { names, parts, programActions, programSources, size, versionMessages } from '@/lib/versions';
 import type { Program, VersionAction, VersionSnapshot } from '@/types/versions';
 import type { CodexState } from '@/types/codex';
 import type { DshState } from '@/types/dsh';
@@ -235,7 +235,7 @@ onBeforeUnmount(leave);
       <template v-for="(part, key) in info.current" :key="key">
         <p v-if="part?.revoked" role="alert" class="text-[var(--status-danger)]">
           {{ parts[key] }} {{ part.version }} 已停用。{{ part.revoked }}
-          {{ info.rollback ? '可换回上一个版本。' : '请更新或指定其他可用程序。' }}
+          {{ info.rollback ? '可回退到上一个版本。' : '请更新或指定其他可用程序。' }}
         </p>
       </template>
       <p
@@ -245,10 +245,10 @@ onBeforeUnmount(leave);
         内置程序随 {{ harness === 'dsh' ? 'DeepSeek Harness' : 'OpenCode' }} 桌面端更新。
       </p>
       <p v-else-if="external" class="text-[var(--text-secondary)]">
-        {{ external }} 由你自行安装，请通过原渠道更新。
+        {{ external }} {{ programSources.host }}，请通过原渠道更新。
       </p>
       <p v-if="managed && !external && !revoked" class="text-[var(--text-secondary)]">
-        由 CurioTree 安装
+        {{ programSources.managed }}
         <template v-if="!info.unavailable && info.update_error">
           · {{ versionMessages[info.update_error] }}</template
         >
@@ -281,7 +281,7 @@ onBeforeUnmount(leave);
       <Teleport :to="controls || 'body'" :disabled="!controls">
         <div v-if="!installing" class="space-y-2">
           <p v-if="controls && !info.update" class="text-[var(--text-secondary)]">
-            ACP 连接组件由 CurioTree 安装{{
+            ACP 连接组件{{ programSources.managed }}{{
               info.recommended.adapter ? '，推荐版 ' + info.recommended.adapter : ''
             }}。
           </p>
@@ -298,7 +298,7 @@ onBeforeUnmount(leave);
                       ? '需下载约 ' + size(info.update.download_size)
                       : '使用本机文件'
                   }}
-                  · {{ info.update.reversible ? '更新后可换回当前版本' : '更新后无法换回当前版本' }}
+                  · {{ info.update.reversible ? '更新后可回退到当前版本' : '更新后无法回退到当前版本' }}
                 </p>
               </div>
               <Button
@@ -307,7 +307,7 @@ onBeforeUnmount(leave);
                 :disabled="locked"
                 @click="change('update', info.update)"
               >
-                <ArrowUpCircle :size="14" />更新到推荐版
+                <ArrowUpCircle :size="14" />{{ programActions['versions/update'] }}
               </Button>
             </div>
             <div v-if="confirm" class="space-y-2">
@@ -337,7 +337,7 @@ onBeforeUnmount(leave);
               :disabled="locked || !!confirm"
               @click="change('rollback', info.rollback)"
             >
-              <Undo2 :size="13" />换回上一个版本
+              <Undo2 :size="13" />{{ programActions['versions/rollback'] }}
             </Button>
           </div>
           <p

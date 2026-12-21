@@ -47,7 +47,7 @@ Researching an unfamiliar field, breaking down a technical design, debugging com
 ### Prerequisites
 
 - Live requests currently require an [approved program combination](app/backend/src/isolation/README.md#运行条件) on x86_64 Linux or WSL2 and an unprivileged service account. You can explore the workspace without a CLI.
-- Internet access to download dependencies. Both setup variants prepare the runtime tools and check the bundled Codex and ACP catalog offline. After signing in, the administrator can install or reuse a CLI and its adapter. Setup requires no `sudo`.
+- Internet access to download dependencies. Both setup variants prepare the runtime tools and check the bundled Codex and ACP catalog offline. After signing in, the administrator can choose “一键安装” (one-click install) or “使用已有程序” (use an existing program). Setup requires no `sudo`.
 - Linux / WSL2 requires Bash 4.3+, `curl`, `tar`, `gzip`, `sha256sum` and `setsid`.
 
 ### 1. Clone and set up the environment
@@ -87,7 +87,9 @@ For personal use, leave regular user access disabled. To invite others, first en
 
 Without a service you can still read history and work on a draft. In Settings → Harness settings, choose a service.
 
-1. The administrator installs a managed program or confirms a local executable from the service computer. [Program qualification and sandbox requirements](app/backend/src/account_programs/README.md) govern global activation. Turning the sandbox off suspends live requests.
+1. In “全局管理”, the administrator chooses how to set up the program. [Program qualification and sandbox requirements](app/backend/src/account_programs/README.md) govern global activation. Turning the sandbox off suspends live requests.
+   - **一键安装 (one-click install, recommended)** installs an approved package on the service computer. Administrators can start the installation remotely. The program is labeled “由 CurioTree 管理” (managed by CurioTree).
+   - **使用已有程序 (use an existing program)** is available only on the service computer. Select “检测本机程序” to find a program or enter its absolute path. The program is labeled “由用户自行管理” (managed by the user). Update it through its original source and confirm it again.
 2. Each person, including the administrator, enables the program for their own account and adds a connection in “我的连接”. Choose a default model, then check your selection in the composer. CurioTree does not inherit host logins or other users’ credentials. Signing out of CurioTree leaves your personal provider connections intact.
 3. Check the tool permissions for each turn. Model listings do not guarantee access or credit. Tool verification and requests already sent may incur charges.
 
@@ -109,7 +111,7 @@ An administrator must select the approved local program and Node runtime. Comple
 
 #### Updating your CLI
 
-An administrator can check for signed updates, install or roll back managed programs when idle. Rollback requires an eligible, compatible previous version. Uninstalling affects only managed files. Detaching a local program leaves the original in place. Global deactivation stops related tasks for all users while keeping personal connections and history.
+When the program is idle, administrators can select “更新版本” to install the recommended version, “回退版本” to restore an eligible previous version, or “卸载程序” to remove files installed by CurioTree. For an existing program, “解除关联” disconnects it and leaves the original files in place. Global deactivation stops related tasks for all users while keeping personal connections and history.
 
 ## FAQ
 

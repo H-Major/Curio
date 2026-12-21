@@ -163,7 +163,7 @@ const caption = computed(() =>
     <p v-else-if="job.stage === 'completed'" role="status" class="text-[var(--status-success)]">
       {{
         job.operation === 'rollback'
-          ? '已换回'
+          ? '回退完成'
           : job.operation === 'update'
             ? '更新完成'
             : '安装完成，复检通过'

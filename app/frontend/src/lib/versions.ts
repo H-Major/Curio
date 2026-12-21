@@ -1,5 +1,18 @@
 import type { Part, Versions } from '@/types/versions';
 
+export const programActions = {
+  install: '一键安装',
+  'versions/update': '更新版本',
+  'versions/rollback': '回退版本',
+  uninstall: '卸载程序',
+};
+export const existingProgramLabel = '使用已有程序';
+export const programSources = {
+  managed: '由 CurioTree 管理',
+  host: '由用户自行管理',
+  missing: '未安装',
+};
+
 export const parts: Record<Part, string> = {
   cli: 'Codex CLI',
   adapter: 'ACP 连接组件',
@@ -22,15 +35,15 @@ export function size(value: number) {
 
 export const versionMessages: Record<string, string> = {
   VERSION_STALE: '收到的版本信息早于本机记录或有冲突，已保留本机记录。',
-  VERSION_EXTERNAL: '此程序由你自行安装，请从原渠道更新。',
+  VERSION_EXTERNAL: '请在服务电脑上通过原渠道更新已有程序，再重新检测。',
   VERSION_BUSY: '已有其他安装任务，请等待完成或取消后重试。',
   INSTALL_VERSION_MISMATCH: '程序报告的版本与安装包不符，已停止安装。请重新检查更新。',
   INSTALL_REFRESH: '新版本已生效，暂时无法刷新连接状态。请点击「重新检测」。',
   INSTALL_FAILED: '操作未完成，请重试或指定已安装的程序。',
   VERSION_REVOKED: '该版本已停用，不能再使用。',
   VERSION_INCOMPLETE: '程序或配套组件已变化，请重新检测。',
-  VERSION_NO_PREVIOUS: '本机没有可换回的上一个版本。',
-  VERSION_DATA: '旧版无法读取当前数据，不能换回。',
+  VERSION_NO_PREVIOUS: '服务电脑上没有可回退的版本。',
+  VERSION_DATA: '旧版无法读取当前数据，不能回退。',
   VERSION_NEWER: '当前版本比推荐版新，将保留当前版本。',
   VERSION_CHANGED: '程序或推荐版已变化，请重新核对。',
   VERSION_STORAGE: '无法读取本机版本记录，请检查应用目录和权限。',

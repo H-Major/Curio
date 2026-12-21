@@ -62,7 +62,7 @@ it('直达设置时选中 Harness，连接与模型同页可用，打开设置�
     expect(icon.findAll('path')).toHaveLength(1);
     expect(icon.find('path[fill], image, linearGradient').exists()).toBe(false);
     expect(body.get('[data-section="connection"] h4').text()).toBe('Deepseek Harness');
-    expect(body.text()).toContain('使用本机程序');
+    expect(body.text()).toContain('使用已有程序');
     expect(body.text()).not.toContain('一键安装 dsh CLI');
     expect(preview).not.toHaveBeenCalled();
     expect(verify).not.toHaveBeenCalled();
@@ -76,7 +76,7 @@ it('点击才预览导入，确认后按连接启用、停用和断开', async (
   const p = mount(DshSettings);
   try {
     await flushPromises();
-    await button(p, '使用本机程序').trigger('click');
+    await button(p, '使用已有程序').trigger('click');
     await flushPromises();
     expect(p.text()).not.toContain('免密码');
     expect(preview).not.toHaveBeenCalled();

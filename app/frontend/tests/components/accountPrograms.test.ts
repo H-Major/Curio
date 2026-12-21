@@ -87,7 +87,7 @@ async function fixture(
   const auth = useAuthStore();
   await auth.check();
   await auth.client.login({ email, password, remember: true });
-  useSettingsStore().accountCapabilities = {harnesses:[mockHarness(panel)]};
+  useSettingsStore().accountCapabilities = { harnesses: [mockHarness(panel)] };
   mount(ReauthBoundary, {
     attachTo: document.body,
     global: { plugins: [getActivePinia()!] },
@@ -119,29 +119,82 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-it('远端管理员只读托管清单，复核后确认卸载仅提交对应操作 ID', async () => {
+it('远端管理员只读由 CurioTree 管理的版本，复核后确认卸载仅提交对应操作 ID', async () => {
   const calls = await fixture('public', 'opencode');
   expect(doc().text()).toContain('2.0.1');
-  expect(doc().text()).not.toMatch(/复用本机|下载线路/);
+  expect(doc().text()).toContain('由 CurioTree 管理');
+  expect(doc().text()).not.toMatch(/使用已有程序|下载线路/);
   expect(calls.map((c) => c.path)).toEqual([
     '/api/v1/connection/opencode/versions',
     '/api/v1/connection/opencode/versions/check',
   ]);
-  await click('卸载托管程序');
+  await click('卸载程序');
+  expect(doc().get('[role="dialog"]').text()).toContain('保留个人连接、数据和自行安装的程序');
   expect(calls.some((c) => c.path.endsWith('/uninstall'))).toBe(false);
   expect(document.activeElement?.textContent?.trim()).toBe('取消');
-  await click('卸载托管程序', true);
+  await click('卸载程序', true);
   const op = calls.find((c) => c.path.endsWith('/uninstall'));
   expect(op?.body).toEqual({ action_id });
   expect(op?.headers.has('X-CSRF-Token')).toBe(true);
 });
-it('本机管理员显式复用，提交值在确认时冻结', async () => {
+it.each([
+  ['一键安装', 'install', 'install'],
+  ['更新版本', 'update', 'versions/update'],
+  ['回退版本', 'rollback', 'versions/rollback'],
+])('远端管理员确认「%s」后才向服务电脑提交操作', async (label, field, operation) => {
+  const calls = await fixture('public', 'opencode', 'ready', undefined, (url) => {
+    if (!url.includes('/versions')) return;
+    return Response.json({
+      ...listing,
+      current: field === 'install' ? {} : listing.current,
+      components: [
+        {
+          id: 'opencode',
+          label: 'OpenCode',
+          version: field === 'install' ? null : '2.0.1',
+          source: field === 'install' ? 'missing' : 'managed',
+        },
+      ],
+      [field]: { ...target, versions: { opencode: field === 'rollback' ? '2.0.0' : '2.0.2' } },
+    });
+  });
+  expect(doc().text()).not.toContain('使用已有程序');
+  if (field !== 'install') expect(doc().text()).toContain('由 CurioTree 管理');
+  const sent = () => calls.filter((c) => c.path.endsWith('/' + operation));
+  await click(label);
+  const dialog = doc().get('[role="dialog"]');
+  expect(dialog.text()).toContain(field === 'install' ? '在服务电脑上安装' : '影响所有用户');
+  expect(sent()).toHaveLength(0);
+  await click(label, true);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].body).toEqual(field === 'install' ? {} : { action_id });
+});
+it('已有程序显示管理方式，解除关联只清空原路径', async () => {
+  const calls = await fixture('local', 'opencode', 'ready', undefined, (url) => {
+    if (url.includes('/admin/')) return Response.json({ ...host, path: '/opt/example/opencode' });
+    if (url.includes('/versions'))
+      return Response.json({
+        ...listing,
+        current: { opencode: { version: '2.0.1', managed: false } },
+        components: [{ id: 'opencode', label: 'OpenCode', version: '2.0.1', source: 'host' }],
+        uninstall: null,
+      });
+  });
+  expect(doc().text()).toContain('由用户自行管理');
+  expect(doc().text()).not.toContain('卸载程序');
+  await click('解除关联');
+  expect(doc().get('[role="dialog"]').text()).toContain('原文件会保留');
+  await click('解除关联', true);
+  expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ path: '' });
+  expect(calls.some((c) => c.path.endsWith('/uninstall'))).toBe(false);
+});
+it('本机管理员确认使用已有程序，提交值在确认时冻结', async () => {
   const calls = await fixture('local', 'antigravity');
   const path = '/opt/example/bin/agy';
   await doc().get('input').setValue(path);
-  await click('复用本机程序');
+  await click('使用已有程序');
   await doc().get('input').setValue('/opt/other');
-  await click('复用本机程序', true);
+  await click('使用已有程序', true);
   expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ path });
   expect(calls.some((c) => c.path.endsWith('/program/check'))).toBe(false);
 });
@@ -157,10 +210,10 @@ it('系统组件线路只提交线路与系统修订，无提权口令字段', a
 it('测试执行方没有管理入口，禁止额外请求', async () => {
   expect(await fixture('local', 'fake')).toEqual([]);
 });
-it('两个旧路径同时失效时能一起解除复用', async () => {
+it('两个旧路径同时失效时能一起解除关联', async () => {
   const calls = await fixture('local', 'codex', 'not_selected');
-  await click('同时停止复用两项程序');
-  await click('同时停止复用两项程序', true);
+  await click('同时解除两项关联');
+  await click('同时解除两项关联', true);
   expect(calls.find((item) => item.method === 'PATCH')?.body).toEqual({
     codex_path: '',
     acp_adapter_path: '',
@@ -205,8 +258,8 @@ it('程序选择结果不明时只读跟进维护状态，恢复后对照主机�
   });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   await doc().get('input').setValue(path);
-  await click('复用本机程序');
-  await click('复用本机程序', true);
+  await click('使用已有程序');
+  await click('使用已有程序', true);
   expect(doc().text()).toContain('提交结果不明');
   expect(useAuthStore().masked).toBe(true);
   await useAuthStore().check();
@@ -231,17 +284,28 @@ it('程序选择结果不明时只读跟进维护状态，恢复后对照主机�
   ).toBe(true);
 });
 
-it.each([...mockHarnessIds,'test-extra'])('HP-09 %s 无审核包说明原因，仍可本机检测和复用',async id=>{
-  const calls = await fixture('local',id,'not_selected',undefined,(url)=>{
-    if(!url.includes('/versions'))return;
-    return Response.json({...listing,readiness:'not_selected',current:{},recommended:{},install:target,uninstall:null,
-      components:[{id:'custom-part',label:'组件甲',version:null,source:'missing'}],install_reason:'no_approved_package'});
-  });
-  expect(doc().text()).toContain('暂无已审核安装包');
-  expect(doc().text()).toContain('组件甲');
-  expect(doc().text()).toContain('未安装');
-  expect(doc().text()).toContain('检测本机程序');
-  expect(doc().text()).toContain('复用本机程序');
-  expect(doc().text()).not.toContain('安装托管程序');
-  expect(calls.every(c=>c.headers.get('X-Harness-Contract')==='2')).toBe(true);
-});
+it.each([...mockHarnessIds, 'test-extra'])(
+  'HP-09 %s 无审核包说明原因，仍可检测并使用已有程序',
+  async (id) => {
+    const calls = await fixture('local', id, 'not_selected', undefined, (url) => {
+      if (!url.includes('/versions')) return;
+      return Response.json({
+        ...listing,
+        readiness: 'not_selected',
+        current: {},
+        recommended: {},
+        install: target,
+        uninstall: null,
+        components: [{ id: 'custom-part', label: '组件甲', version: null, source: 'missing' }],
+        install_reason: 'no_approved_package',
+      });
+    });
+    expect(doc().text()).toContain('暂无已审核安装包');
+    expect(doc().text()).toContain('组件甲');
+    expect(doc().text()).toContain('未安装');
+    expect(doc().text()).toContain('检测本机程序');
+    expect(doc().text()).toContain('使用已有程序');
+    expect(doc().text()).not.toContain('一键安装');
+    expect(calls.every((c) => c.headers.get('X-Harness-Contract') === '2')).toBe(true);
+  },
+);

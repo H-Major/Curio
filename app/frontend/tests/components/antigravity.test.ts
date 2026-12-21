@@ -63,7 +63,7 @@ it('直达设置时选中 Harness，连接与模型同页可用，打开设置�
     expect(icon.attributes('fill')).toBe('currentColor');
     expect(icon.findAll('path')).toHaveLength(1);
     expect(icon.find('path[fill], image, linearGradient').exists()).toBe(false);
-    expect(body.text()).toContain('使用本机程序');
+    expect(body.text()).toContain('使用已有程序');
     expect(body.text()).not.toContain('一键安装 Antigravity CLI');
     expect(preview).not.toHaveBeenCalled();
     expect(verify).not.toHaveBeenCalled();
@@ -76,7 +76,7 @@ it('Google 预览、取消、确认，添加密钥后不回显、不存入浏览
   const panel = mount(AntigravitySettings);
   try {
     await flushPromises();
-    await button(panel, '使用本机程序').trigger('click');
+    await button(panel, '使用已有程序').trigger('click');
     await flushPromises();
     expect(panel.text()).not.toContain('免密码');
     for (const confirm of [false, true]) {

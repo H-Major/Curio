@@ -147,10 +147,10 @@ describe('HV 连接页的程序版本与下载', () => {
     expect(panel.text()).not.toContain('自动更新');
     expect(panel.findAll('select')).toHaveLength(0);
     expect(calls()).toHaveLength(1);
-    await button('更新到推荐版').trigger('click');
+    await button('更新版本').trigger('click');
     await flushPromises();
     expect(calls().at(-1)).toEqual({ action: 'update', data: { action_id: update } });
-    await button('换回上一个版本').trigger('click');
+    await button('回退版本').trigger('click');
     await flushPromises();
     expect(calls().at(-1)).toEqual({ action: 'rollback', data: { action_id: rollback } });
   });
@@ -158,14 +158,14 @@ describe('HV 连接页的程序版本与下载', () => {
   it('无法恢复时二次确认，版本变化时作废确认', async () => {
     info.update!.reversible = false;
     await show();
-    await button('更新到推荐版').trigger('click');
+    await button('更新版本').trigger('click');
     expect(panel.text()).toContain('数据可能无法');
     expect(calls()).toHaveLength(1);
     info.update!.action_id = 'b'.repeat(64);
     await panel.setProps({ state: structuredClone(state) });
     await flushPromises();
     expect(panel.text()).not.toContain('确认更新');
-    await button('更新到推荐版').trigger('click');
+    await button('更新版本').trigger('click');
     await button('确认更新').trigger('click');
     expect(calls().at(-1)).toEqual({ action: 'update', data: { action_id: 'b'.repeat(64) } });
   });
@@ -193,9 +193,9 @@ describe('HV 连接页的程序版本与下载', () => {
     panel = mount(CodexConnectionSettings);
     await flushPromises();
     expect(panel.text()).toContain('原渠道更新');
-    expect(panel.get('details').text()).toContain('更新到推荐版');
+    expect(panel.get('details').text()).toContain('更新版本');
     expect(panel.get('details').text()).toContain('2.15.0');
-    expect(panel.get('[data-testid=program-versions]').text()).not.toContain('更新到推荐版');
+    expect(panel.get('[data-testid=program-versions]').text()).not.toContain('更新版本');
   });
 
   it('局域网不读取或展示版本操作', async () => {

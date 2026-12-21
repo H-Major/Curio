@@ -4,7 +4,12 @@ import { Download } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
-import { versionMessages } from '@/lib/versions';
+import {
+  programActions,
+  programSources,
+  existingProgramLabel,
+  versionMessages,
+} from '@/lib/versions';
 import type { ApiErrorCode } from '@/types/api';
 import type { AntigravityCommand, AntigravityState } from '@/types/antigravity';
 import HarnessIcon from '../HarnessIcon.vue';
@@ -29,7 +34,7 @@ const missing = computed(
     !props.state.candidates.length &&
     !versions.value.current.antigravity?.revoked,
 );
-const origins = { path: '本机 CLI', manual: '指定程序', app: 'CurioTree 专用' };
+const origins = { path: '本机 CLI', manual: '指定程序', app: programSources.managed };
 const issue = computed(() => {
   const code = props.state.error;
   if (!code || code === 'ANTIGRAVITY_MISSING') return '';
@@ -97,7 +102,7 @@ const issue = computed(() => {
         :disabled="disabled"
         @click="emit('run', { action: 'program', data: { candidate_id: candidate.candidate_id } })"
       >
-        {{ candidate.source === 'app' ? '使用已安装版本' : '使用本机程序' }}
+        {{ candidate.source === 'app' ? '使用已安装版本' : existingProgramLabel }}
       </Button>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -108,7 +113,7 @@ const issue = computed(() => {
         @click="emit('run', { action: 'install' })"
       >
         <Download :size="14" />{{
-          partialDownload ? '继续安装 Antigravity CLI' : '一键安装 Antigravity CLI'
+          partialDownload ? '继续安装 Antigravity CLI' : programActions.install + ' Antigravity CLI'
         }}
       </Button>
       <Button size="sm" variant="outline" :disabled="disabled" @click="manual = !manual"

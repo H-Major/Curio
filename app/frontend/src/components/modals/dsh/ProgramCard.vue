@@ -4,7 +4,12 @@ import { Download } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
-import { versionMessages } from '@/lib/versions';
+import {
+  programActions,
+  programSources,
+  existingProgramLabel,
+  versionMessages,
+} from '@/lib/versions';
 import type { ApiErrorCode } from '@/types/api';
 import type { DshCommand, DshState } from '@/types/dsh';
 import HarnessIcon from '../HarnessIcon.vue';
@@ -29,7 +34,7 @@ const missing = computed(
     !props.state.candidates.some((c) => c.source !== 'desktop') &&
     !versions.value.current.dsh?.revoked,
 );
-const origins = { cli: '本机 CLI', desktop: '桌面端', managed: 'CurioTree 专用' };
+const origins = { cli: '本机 CLI', desktop: '桌面端', managed: programSources.managed };
 const issue = computed(() => {
   const code = props.state.error;
   if (!code || code === 'DSH_MISSING') return '';
@@ -106,7 +111,7 @@ const issue = computed(() => {
               ? '使用桌面端'
               : state.error === 'PROGRAM_CHANGED'
                 ? '确认使用新版本'
-                : '使用本机程序'
+                : existingProgramLabel
         }}
       </Button>
     </div>
@@ -117,7 +122,9 @@ const issue = computed(() => {
         :disabled="disabled || !versions.recommended.dsh || !!versions.unavailable"
         @click="emit('run', { action: 'install' })"
       >
-        <Download :size="14" />{{ partialDownload ? '继续安装 dsh CLI' : '一键安装 dsh CLI' }}
+        <Download :size="14" />{{
+          partialDownload ? '继续安装 dsh CLI' : programActions.install + ' dsh CLI'
+        }}
       </Button>
       <Button size="sm" variant="outline" :disabled="disabled" @click="manual = !manual"
         >指定程序</Button

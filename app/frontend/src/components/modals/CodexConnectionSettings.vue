@@ -13,6 +13,7 @@ import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import { useCodexConnection } from '@/composables/useCodexConnection';
 import { formatDateTime } from '@/lib/utils';
+import { programSources } from '@/lib/versions';
 import CodexInstall from './CodexInstall.vue';
 import HarnessIcon from './HarnessIcon.vue';
 import ProgramVersions from './ProgramVersions.vue';
@@ -52,7 +53,7 @@ const askable = computed(() => settings.askableHarnessIds.includes('codex'));
 const origin = {
   path: '本机 CLI',
   desktop: '桌面端内置程序',
-  app: 'CurioTree 专用',
+  app: programSources.managed,
   legacy: '项目已有程序',
   manual: '手动指定',
   experiment: 'ACP 验证目录',

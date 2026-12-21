@@ -14,7 +14,7 @@ Linux 和 macOS 脚本优先使用已有工具，缺少 uv、符合要求的 Nod
 
 普通及 `-cn` 配置末步都运行 [prepare_harnesses.py](src/prepare_harnesses.py)，按注册目录逐个离线检查内置签名、有效期、应用兼容范围、撤销记录和组合资格。无已签清单时单独报告。此步不访问实例、不探测本机程序、不自动安装。校验失败仍可启动，请先核对时钟和安装来源。复查可在后端目录执行 `uv run --frozen python src/prepare_harnesses.py`。此结果不能证明本机已具备运行条件。
 
-管理员认领后在「设置 → Harness 设置 → Codex」明确安装或复用程序。构建前端可用的 Node 版本范围较宽，真实问答还需满足[托管依赖](src/account_programs/README.md#codex-托管依赖)与[平台资格](src/account_programs/qualification.py)。当前 Linux x86_64 和 WSL2 的 Codex 组合要求受审 Node 22.22.2。若已安装的其它 Node 使配置脚本跳过下载，先检查启动脚本的工具目录和 PATH，确保服务进程优先找到已审核的版本。重启后由本机管理员确认「检测本机程序」。已选用不合格组合时，移除该组合后重新选用并检查就绪状态。
+管理员认领后在「设置 → Harness 设置 → Codex → 全局管理」选择「一键安装」或「使用已有程序」。构建前端可用的 Node 版本范围较宽，真实问答还需满足[一键安装依赖](src/account_programs/README.md#codex-一键安装依赖)与[平台资格](src/account_programs/qualification.py)。当前 Linux x86_64 和 WSL2 的 Codex 组合要求受审 Node 22.22.2。若已安装的其它 Node 使配置脚本跳过下载，先检查启动脚本的工具目录和 PATH，确保服务进程优先找到已审核的版本。重启后由本机管理员确认「检测本机程序」。已选用不合格组合时，移除该组合后重新选用并检查就绪状态。
 
 ### 维护终端准备
 
@@ -213,7 +213,7 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 2. 为迁入准备旧版的一致副本，POSIX 根目录权限为 0700，按[主密钥维护](src/personal_credentials/README.md)准备仓库和数据根之外的专用密钥路径。迁入需要冻结副本、暂存库、待转换备份和主机预留空间。先查看可用容量与所有权。若旧版有未完成恢复，先停服按原路径完成成套核对，禁止手工编辑恢复日志。
 3. 在受保护的本机入口首次启动时，仅对待迁入的副本设置 `CURIOTREE_UPGRADE_LEGACY=true`。用首次初始化码认领。工作区在 `.curio-preparation/<账号 ID>` 分阶段核验，完成后安装到 `users/<账号 ID>/`。操作完成即撤掉升级变量，保留锁与身份秘密。默认关闭公网和普通访问。旧宿主机账号仅保留停用引用。程序、端点和跨设备访问分别确认。
 4. 页面收到 202 时已受理。服务定时或重启后以同一 ID 继续。异常时先停服，由实例所有者在后端目录运行 `uv run --frozen python src/manage_identity.py status` 查看脱敏阶段和错误。空间不足时扩容，凭据问题按离线维护恢复原密钥，校验不一致时保存现场并核对原副本。不要删任务、释放邀请码、手工改用户状态或移动半套目录。
-5. 登录首管复核项目、顺序、正文、锚点、草稿、原件、缺失项、历史备份和连接。初始核验摘要保存在本人目录的 `.provision.json`。迁入保留原来源，须限制访问并在验证后由运维移至受保护的离线位置，特别是旧明文授权。不得直接移除同名的托管程序、版本、系统策略、锁或新身份数据。新写入后禁止降级覆盖。
+5. 登录首管复核项目、顺序、正文、锚点、草稿、原件、缺失项、历史备份和连接。初始核验摘要保存在本人目录的 `.provision.json`。迁入保留原来源，须限制访问并在验证后由运维移至受保护的离线位置，特别是旧明文授权。不得直接移除由 CurioTree 管理的同名程序、版本、系统策略、锁或新身份数据。新写入后禁止降级覆盖。
 6. 本地回归运行 `uv run --frozen pytest -q tests/test_account_workspaces.py tests/test_owned_library.py tests/test_owned_backups.py tests/test_personal_credentials.py`。覆盖 0001～0012、副本校验、断点接续、密钥轮换与到期清理。真实设备及生产验收另见[验证方案](../../docs/技术验证/多用户管理与身份认证系统验证方案.md)。
 
 迁入或切换程序版本后，如果已有连接但看不到模型，先核对全局启用和「仅对我生效」，再在「我的连接」点击「检查个人连接」取得当前程序的模型目录。旧连接若仅限本机，可在本机检查，或由本人先确认允许远程使用。检查会联系服务商。仅在确需重新授权或重新绑定端点时替换连接，替换后会分配新 ID。例外与限制见[旧连接迁入说明](src/personal_credentials/README.md#给工作区和适配器调用方)。

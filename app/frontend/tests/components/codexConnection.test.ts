@@ -12,7 +12,7 @@ import * as navigation from '@/composables/useConnectionSettings';
 import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
 import type { CodexState } from '@/types/codex';
 
-describe('Codex 本机复用和按需安装', () => {
+describe('Codex 使用已有程序和一键安装', () => {
   let server: MockCurioServer;
   let store: ReturnType<typeof useSettingsStore>;
   let state: CodexState;
@@ -168,7 +168,7 @@ describe('Codex 本机复用和按需安装', () => {
     expect(view.text()).toContain('当前 WSL');
     expect(view.text()).toContain('Linux 版');
     expect(view.find('[data-testid="codex-login-btn"]').exists()).toBe(false);
-    await action('下载安装 Codex CLI').trigger('click');
+    await action('一键安装 Codex CLI').trigger('click');
     expect(calls).toHaveBeenLastCalledWith({ action: 'install', data: { target: 'cli' } });
   });
 
@@ -185,7 +185,7 @@ describe('Codex 本机复用和按需安装', () => {
       '/以前的目录/codex',
     );
     expect(view.text()).toContain('桌面端内置程序');
-    expect(view.text()).not.toContain('下载安装 Codex CLI');
+    expect(view.text()).not.toContain('一键安装 Codex CLI');
     expect(calls).toHaveBeenCalledTimes(1);
     await action('改用此程序').trigger('click');
     expect(calls).toHaveBeenLastCalledWith({ action: 'select', data: { candidate_id: 'one' } });
@@ -197,7 +197,7 @@ describe('Codex 本机复用和按需安装', () => {
   it('CX-05 仅缺连接组件可以独立补装，未认证也不重装 CLI', async () => {
     state.adapter = { ...state.adapter, status: 'missing', version: null, path: null };
     const calls = await show();
-    expect(view.text()).not.toContain('下载安装 Codex CLI');
+    expect(view.text()).not.toContain('一键安装 Codex CLI');
     expect(view.find('[data-testid="codex-login-btn"]').exists()).toBe(false);
     state.adapter.status = 'ready';
     server.state.capabilities.auth_status = 'unauthenticated';
@@ -205,7 +205,7 @@ describe('Codex 本机复用和按需安装', () => {
     await action('准备连接组件').trigger('click');
     expect(calls).toHaveBeenLastCalledWith({ action: 'install', data: { target: 'adapter' } });
     await flushPromises();
-    expect(view.text()).not.toContain('下载安装 Codex CLI');
+    expect(view.text()).not.toContain('一键安装 Codex CLI');
     expect(view.get('[data-testid="codex-login-btn"]').text()).toBe('登录');
   });
 
@@ -287,11 +287,11 @@ describe('Codex 本机复用和按需安装', () => {
     await input.element.form!.dispatchEvent(new Event('submit', { cancelable: true }));
     await nextTick();
     expect(view.text()).toContain('正在检测程序和连接组件');
-    expect(view.text()).not.toContain('下载安装 Codex CLI');
+    expect(view.text()).not.toContain('一键安装 Codex CLI');
     reject(new Error('检测未通过'));
     await flushPromises();
     expect(view.get('[role=alert]').text()).toBe('检测未通过');
-    expect(view.text()).toContain('下载安装 Codex CLI');
+    expect(view.text()).toContain('一键安装 Codex CLI');
     expect(input.element.value).toBe('/临时路径/codex');
     expect(store.globalSettings.codex_path).toBe('');
   });

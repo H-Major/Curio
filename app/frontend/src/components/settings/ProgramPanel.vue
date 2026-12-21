@@ -7,7 +7,14 @@ import { useAuthStore } from '@/stores/auth';
 import { programClient, supported, running, useProgressPoll } from '@/composables/usePrograms';
 import type { HostProgram, ProgramStatus } from '@/composables/usePrograms';
 import type { DownloadSource, Part, VersionAction } from '@/types/versions';
-import { parts, size, versionMessages } from '@/lib/versions';
+import {
+  parts,
+  programActions,
+  programSources,
+  size,
+  existingProgramLabel,
+  versionMessages,
+} from '@/lib/versions';
 import { authFailure } from '@/lib/authForms';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
@@ -35,7 +42,7 @@ const host = ref<HostProgram>();
 const paths = ref({ path: '', adapter_path: '' });
 const installMessages = {
   no_approved_package: '此平台暂无已审核安装包。',
-  runtime_required: '请先在本机准备已审核的运行时。',
+  runtime_required: '远程安装前，请在服务电脑上点击「检测本机程序」，准备经审核的 Node 运行时。',
   busy: '程序正在使用，请等待任务结束。',
   unavailable: '此程序暂时无法安装，请检查版本或平台资格。',
 };
@@ -106,12 +113,13 @@ const actions = useAccountActions(async () => {
   poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
 });
 const disabled = computed(() => actions.busy || maintaining.value || !!versions.value?.busy);
+const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
 const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在维护，页面会自动读取进度。请勿重复提交。',
-  not_selected: '请先选择或安装完整程序，再启用。若程序已变化，请在本机重新确认。',
+  not_selected: '请先选择或安装完整程序，再启用。若程序已变化，请在服务电脑上重新确认。',
   sandbox_off: '请先到「设置 → 安全」启用沙箱，再启用程序。',
   unqualified: '此平台上的程序版本或依赖尚未通过隔离验收，仅可离线检测和管理。',
-  unavailable: '当前平台缺少可用的隔离环境，请在本机检查安全组件。',
+  unavailable: '当前平台缺少可用的隔离环境，请在服务电脑上检查安全组件。',
   ready: '程序已通过本平台的隔离验收，可以全局启用。',
 };
 watch(
@@ -126,12 +134,8 @@ watch(
 );
 onScopeDispose(() => emit('ready', false));
 const sourceList = Object.keys(sources) as DownloadSource[];
-const captions = {
-  install: '安装托管程序',
-  'versions/update': '更新到推荐版',
-  'versions/rollback': '换回上一个版本',
-  uninstall: '卸载托管程序',
-};
+const detach = '解除关联';
+const detachBoth = '同时解除两项关联';
 function ask(
   title: string,
   target: string,
@@ -158,7 +162,7 @@ function ask(
     },
   });
 }
-function maintain(action: keyof typeof captions, state: VersionAction) {
+function maintain(action: keyof typeof programActions, state: VersionAction) {
   const before = Object.entries(versions.value!.current)
     .map(([key, item]) => componentName(key) + ' ' + item.version)
     .join('、');
@@ -167,33 +171,37 @@ function maintain(action: keyof typeof captions, state: VersionAction) {
       ? before + ' → ' + names(state.versions)
       : names(state.versions);
   const body = action !== 'install' ? { action_id: state.action_id } : {};
-  const effect =
-    action === 'uninstall'
-      ? '将移除本机托管程序及可回退版本，所有用户将无法继续使用。保留个人连接、数据及自行安装的文件。'
-      : '作用于所有用户。需下载 ' +
-        size(state.download_size) +
-        '。' +
-        (state.reversible
-          ? '可换回上一版。'
-          : action === 'install' && versions.value?.fallback_count
-            ? '首次安装仅在版本下架或不兼容时尝试已审核的备选版本。'
-            : action === 'install'
-              ? '暂无备用版本。'
-              : '本次不能换回旧版。');
-  ask(captions[action], target, effect, () => api!.apply(action, body), action !== 'install');
+  const download = state.download_size ? `需下载 ${size(state.download_size)}。` : '无需下载。';
+  let effect: string;
+  if (action === 'uninstall') {
+    effect =
+      '将从服务电脑删除 CurioTree 安装的程序及可回退版本，所有用户都将无法继续使用。保留个人连接、数据和自行安装的程序。';
+  } else if (action === 'install') {
+    const fallback = versions.value?.fallback_count
+      ? '首次安装仅在版本下架或不兼容时尝试已审核的备选版本。'
+      : '暂无备用版本。';
+    effect =
+      'CurioTree 将在服务电脑上安装程序，供所有用户使用。' +
+      download +
+      (state.reversible ? '可回退到上一版。' : fallback);
+  } else {
+    const rollback = state.reversible ? '可回退到上一版。' : '本次操作后无法回退。';
+    effect = '此次操作影响所有用户。' + download + rollback;
+  }
+  ask(programActions[action], target, effect, () => api!.apply(action, body), action !== 'install');
 }
 function source(value: DownloadSource) {
   ask('更改下载线路', sources[value], '仅更改此程序后续下载的优先线路。', () => api!.source(value));
 }
-const confirmReuse =
-  '将复用本机程序供所有用户使用。请确认来源可信。仅复制程序及必要依赖，不复用登录状态。';
+const confirmExisting =
+  '请确认程序来源可信。CurioTree 将复制程序及必要依赖供所有用户使用，不会复制登录状态。请通过原渠道更新后重新检测。';
 function pin(field: 'path' | 'adapter_path', clear = false) {
   const path = clear ? '' : paths.value[field].trim();
   const body = api!.pinBody(field, path);
   ask(
-    clear ? '停止复用' : '复用本机程序',
+    clear ? detach : existingProgramLabel,
     clear ? host.value![field] : path,
-    clear ? '所有用户将停止复用此组件，原文件不会被删除。' : confirmReuse,
+    clear ? '所有用户都将停止使用此组件，服务电脑上的原文件会保留。' : confirmExisting,
     () => api!.select(body),
     true,
   );
@@ -218,19 +226,22 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         <p v-if="versions.install_reason" role="status" class="meta">
           {{ installMessages[versions.install_reason] }}
         </p>
-        <p v-if="versions.runtime_required" class="meta">
-          远程安装需要先在本机点击「检测本机程序」，准备经审核的 Node 运行时。
+        <p v-else-if="versions.runtime_required" role="status" class="meta">
+          {{ installMessages.runtime_required }}
         </p>
         <p v-if="versions.installation.error === 'PROGRAM_UNQUALIFIED'" role="alert">
           新组合尚未通过隔离验收，已保留原版本。
         </p>
-        <p v-if="!Object.keys(versions.current).length" class="meta">
-          {{ local ? '尚未选择程序' : '暂无托管程序' }}
+        <p
+          v-if="!versions.components?.length && !Object.keys(versions.current).length"
+          class="meta"
+        >
+          {{ local ? '尚未选择程序' : '暂无由 CurioTree 管理的程序' }}
         </p>
         <template v-if="versions.components?.length">
           <p v-for="component in versions.components" :key="component.id" class="break-words">
             {{ component.label }} {{ component.version }} ·
-            {{ { managed: '托管', host: '本机复用', missing: '未安装' }[component.source] }}
+            {{ programSources[component.source] }}
             <strong
               v-if="versions.current[component.id as Part]?.revoked"
               class="text-[var(--status-danger)]"
@@ -239,12 +250,13 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           </p>
         </template>
         <p v-for="(item, key) in versions.components?.length ? {} : versions.current" :key="key">
-          {{ componentName(key) }} {{ item?.version }} · {{ item?.managed ? '托管' : '本机复用' }}
+          {{ componentName(key) }} {{ item?.version }} ·
+          {{ item?.managed ? programSources.managed : programSources.host }}
           <strong v-if="item?.revoked" class="text-[var(--status-danger)]">该版本已停用</strong>
         </p>
         <p v-if="names(versions.recommended)" class="meta">
           推荐 {{ names(versions.recommended) }} · 需下载 {{ size(versions.download_size) }}
-          <span v-if="versions.install && !versions.install_reason">
+          <span v-if="install">
             ·
             {{
               versions.fallback_count
@@ -276,6 +288,10 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         >
           {{ versionMessages[code] || '暂时不可用，请稍后重试。' }}
         </p>
+        <p v-if="install" class="meta">
+          推荐使用「{{ programActions.install }}」。CurioTree
+          会在服务电脑上安装程序，之后可以在这里更新、回退或卸载。
+        </p>
         <div class="controls">
           <Button
             size="sm"
@@ -289,18 +305,18 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             >检查更新</Button
           >
           <Button
-            v-if="versions.install && !versions.install_reason"
+            v-if="install"
             size="sm"
             :disabled="disabled"
-            @click="maintain('install', versions.install)"
-            >安装托管程序</Button
+            @click="maintain('install', install)"
+            >{{ programActions.install }}</Button
           >
           <Button
             v-if="versions.update"
             size="sm"
             :disabled="disabled"
             @click="maintain('versions/update', versions.update)"
-            >更新到推荐版</Button
+            >{{ programActions['versions/update'] }}</Button
           >
           <Button
             v-if="versions.rollback"
@@ -308,7 +324,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             variant="outline"
             :disabled="disabled"
             @click="maintain('versions/rollback', versions.rollback)"
-            >换回上一个版本</Button
+            >{{ programActions['versions/rollback'] }}</Button
           >
           <Button
             v-if="versions.uninstall"
@@ -316,7 +332,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             variant="destructiveOutline"
             :disabled="disabled"
             @click="maintain('uninstall', versions.uninstall)"
-            >卸载托管程序</Button
+            >{{ programActions.uninstall }}</Button
           >
         </div>
         <ProgramProgress
@@ -352,12 +368,17 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           </div>
         </div>
         <details v-if="fields.length" class="rounded-lg border p-3 space-y-3">
-          <summary class="cursor-pointer font-medium">复用本机程序 · {{ host.platform }}</summary>
+          <summary class="cursor-pointer font-medium">
+            {{ existingProgramLabel }} · {{ host.platform }}
+          </summary>
+          <p class="meta">
+            选择服务电脑上已安装的程序。请通过原渠道自行更新，更新后重新检测并确认。
+          </p>
           <p v-if="host.runtime_available != null || api.dual" class="meta">
             {{
               host.runtime_available
-                ? '已准备远程托管安装所需的 Node 运行时。'
-                : '检测时会尝试准备远程托管安装所需的 Node 运行时，仅接受经审核的版本。'
+                ? '已准备好远程安装所需的 Node 运行时。'
+                : '检测时会尝试准备远程安装所需的 Node 运行时，仅接受经审核的版本。'
             }}
           </p>
           <p class="meta">只选择可信程序的绝对路径。原文件变化时请重新确认。</p>
@@ -374,7 +395,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
                 '检测本机程序',
                 '仅本机管理员可见',
                 host.runtime_available != null || api.dual
-                  ? '检查候选路径，并为托管安装保存已审核的 Node 程序副本。不自动选择或登录。'
+                  ? '检查候选路径，并为远程安装保存已审核的 Node 程序副本。不自动选择或登录。'
                   : '检查候选路径，不自动选择或登录。',
                 () => api!.discover(),
               )
@@ -397,9 +418,9 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
               :disabled="disabled"
               @click="
                 ask(
-                  '复用本机程序',
+                  existingProgramLabel,
                   item.path,
-                  confirmReuse,
+                  confirmExisting,
                   () => api!.choose(item.candidate_id),
                   true,
                 )
@@ -423,16 +444,16 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
               :disabled="disabled"
             />
             <div class="controls">
-              <Button type="submit" size="sm" :disabled="disabled || !paths[field].trim()"
-                >复用本机程序</Button
-              >
+              <Button type="submit" size="sm" :disabled="disabled || !paths[field].trim()">{{
+                existingProgramLabel
+              }}</Button>
               <Button
                 v-if="host[field]"
                 size="sm"
                 variant="destructiveOutline"
                 :disabled="disabled"
                 @click="pin(field, true)"
-                >停止复用</Button
+                >{{ detach }}</Button
               >
             </div>
           </form>
@@ -443,14 +464,14 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             :disabled="disabled"
             @click="
               ask(
-                '同时停止复用两项程序',
+                detachBoth,
                 'Codex CLI 和 ACP 连接组件',
                 '解除两项关联，所有用户都将停止使用。保留主机上的原文件。',
                 () => api!.select({ codex_path: '', acp_adapter_path: '' }),
                 true,
               )
             "
-            >同时停止复用两项程序</Button
+            >{{ detachBoth }}</Button
           >
         </details>
       </template>

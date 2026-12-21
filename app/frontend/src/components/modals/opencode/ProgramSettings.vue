@@ -9,6 +9,7 @@ import DownloadLine from '../DownloadLine.vue';
 import Input from '@/components/ui/Input.vue';
 import Switch from '@/components/ui/Switch.vue';
 import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
+import { programActions, programSources } from '@/lib/versions';
 import type { OpenCodeCommand, OpenCodeState } from '@/types/opencode';
 
 const props = defineProps<{
@@ -22,7 +23,7 @@ const emit = defineEmits<{ run: [cmd: OpenCodeCommand]; providers: [] }>();
 const origins = {
   path: '本机 CLI',
   desktop: '桌面端内置程序',
-  app: 'CurioTree 专用',
+  app: programSources.managed,
   manual: '手动指定',
 };
 const desktop = computed(() => (props.state.local ? props.state.desktop_candidate : null));
@@ -154,7 +155,7 @@ const status = computed(() => {
                 ? '重试安装'
                 : state.downloaded && state.downloaded < state.download_size
                   ? '继续安装'
-                  : '一键安装'
+                  : programActions.install
             }}
             OpenCode CLI
             {{ state.install_version }}

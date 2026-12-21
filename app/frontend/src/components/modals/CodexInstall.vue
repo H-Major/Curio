@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { Download, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { size, versionMessages as messages } from '@/lib/versions';
+import { programActions, size, versionMessages as messages } from '@/lib/versions';
 import type { CodexCommand, CodexState, DownloadSource } from '@/types/codex';
 import DownloadLine from './DownloadLine.vue';
 import ProgramProgress from './ProgramProgress.vue';
@@ -56,7 +56,7 @@ function setLine(value: DownloadSource) {
                 ? '继续下载'
                 : '重试安装'
               : needsCli
-                ? '下载安装 Codex CLI'
+                ? programActions.install + ' Codex CLI'
                 : '准备连接组件'
           }}
         </Button>
