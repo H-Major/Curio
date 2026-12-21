@@ -7,6 +7,12 @@ def driver():
     return opencode
 
 
+def local_sources():
+    from personal_connections.local_sources import opencode
+
+    return opencode()
+
+
 def selection(owner, cid, native):
     return f"oc:{cid}:{native.source}:{native.billing}:{native.id}"
 
@@ -33,4 +39,5 @@ SPEC = HarnessSpec(
     "/authorize",
     "console",
     "opencode",
+    local_sources=local_sources,
 )

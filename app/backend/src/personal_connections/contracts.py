@@ -167,5 +167,23 @@ class Page(Contract):
     providers: dict[str, str]
     login_supported: bool
     key_supported: bool
+    local_supported: bool
     reader_ready: bool
     login: Login | None
+
+
+class LocalChoice(Empty):
+    candidate_id: str = Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")
+
+
+class LocalItem(LocalChoice):
+    name: str
+    method: Literal["api_key", "oauth"]
+    base_url: str | None
+    models: int
+    replace_id: Identifier | None
+
+
+class LocalList(Empty):
+    revision: int
+    items: list[LocalItem]

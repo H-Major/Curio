@@ -286,6 +286,9 @@ class Connections:
             reason=reason,
             login_supported=login_supported,
             key_supported=key_supported,
+            local_supported=available
+            and "host.manage" in who.permissions
+            and BUILTINS.require(h).local_sources is not None,
             # Sample verification precedes model-specific file grants.
             reader_ready=available
             and BUILTINS.require(h).features.verify_tools
@@ -302,7 +305,8 @@ class Connections:
             {
                 **grant.profile.model_dump(),
                 "identity": result.identity,
-                "remote_allowed": grant.item.remote_allowed if grant.item else True,
+                "remote_allowed": grant.profile.remote_allowed
+                and (not grant.item or grant.item.remote_allowed),
                 "models": result.models
                 if result.models is not None
                 else grant.profile.models,
@@ -338,7 +342,10 @@ class Connections:
             check_duplicate(grant.check(), grant.profile, grant.cid)
             result = await self.driver.inspect(grant.operation(), secret)
             grant.check()
-            result = checked_result(result, grant.profile)
+            first_login = (
+                grant.profile.purpose == "oauth" and not grant.profile.identity
+            )
+            result = checked_result(result, grant.profile, login=first_login)
             return await self.install(grant, result, secret)
 
         return await self.run(grant, work)

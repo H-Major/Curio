@@ -16,6 +16,20 @@ import type {
 } from '@/types/auth';
 import type { PublicDomainUpdate } from './http';
 
+export interface LocalConnection {
+  candidate_id: string;
+  name: string;
+  method: 'api_key' | 'oauth';
+  base_url: string | null;
+  models: number;
+  replace_id: string | null;
+}
+
+export interface LocalConnections {
+  revision: number;
+  items: LocalConnection[];
+}
+
 export interface ManagementCall {
   <T>(
     permission: Permission,
@@ -161,6 +175,25 @@ export class ManagementClient {
       '/settings/public-domains',
       update && { method: 'PUT', body: { previous: update.previous, domains: update.domains } },
     );
+  }
+
+  localConnections(harness: string) {
+    return this.request<LocalConnections>(
+      'host.manage',
+      '/connection/' + pathId(harness) + '/local/preview',
+      {
+        method: 'POST',
+        body: {},
+      },
+    );
+  }
+
+  useLocalConnection(harness: string, revision: number, candidate_id: string) {
+    return this.request('host.manage', '/connection/' + pathId(harness) + '/local/confirm', {
+      method: 'POST',
+      revision,
+      body: { candidate_id },
+    });
   }
 
   endpoints() {

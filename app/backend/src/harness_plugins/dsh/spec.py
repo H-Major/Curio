@@ -7,6 +7,12 @@ def driver():
     return dsh
 
 
+def local_sources():
+    from personal_connections.local_sources import dsh
+
+    return dsh()
+
+
 def selection(owner, cid, native):
     from dsh_cli.profiles import digest
 
@@ -42,4 +48,5 @@ SPEC = HarnessSpec(
     "account",
     "deepseek-account",
     key_profile=KeyProfile("api_key", "deepseek-official"),
+    local_sources=local_sources,
 )

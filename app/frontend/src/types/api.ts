@@ -96,6 +96,8 @@ export type ApiErrorCode =
   | 'ANTIGRAVITY_STORAGE'
   | 'ANTIGRAVITY_TOOLS'
   | 'OPENCODE_MISSING'
+  | 'LOCAL_CONNECTION_CHANGED'
+  | 'LOCAL_CONNECTION_UNAVAILABLE'
   | 'OPENCODE_LOCAL_READ'
   | 'OPENCODE_LOCAL_CHANGED'
   | 'OPENCODE_UNAVAILABLE'
@@ -934,6 +936,7 @@ export interface PersonalPage {
   global_enabled: boolean;
   login_supported: boolean;
   key_supported: boolean;
+  local_supported?: boolean;
   reader_ready: boolean;
   providers: Record<string, string>;
   reason: string | null;

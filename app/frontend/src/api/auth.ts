@@ -91,7 +91,7 @@ function requestTimeout(path: string, method: string) {
   // The server budgets file verification and local bootstrap separately.
   if (
     (method === 'POST' &&
-      /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections)$/.test(path)) ||
+      /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections|local\/confirm)$/.test(path)) ||
     (method === 'PATCH' && /^\/connection\/[a-zA-Z0-9_-]+\/connections\/[^/]+(?:\/activation)?$/.test(path))
   )
     return 95_000;

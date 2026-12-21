@@ -51,6 +51,7 @@ interface Request {
   enabled: boolean;
   recent: boolean;
   local: boolean;
+  host: boolean;
   endpoints: Endpoint[];
 }
 
@@ -88,6 +89,7 @@ export class MockConnections {
       enabled,
       recent,
       local,
+      host,
       endpoints,
     }: Request,
   ) {
@@ -105,6 +107,7 @@ export class MockConnections {
         providers: available() && flow === 'provider' ? { openai: 'OpenAI' } : {},
         login_supported: available() && (flow !== 'confirm' || local),
         key_supported: available(),
+        local_supported: available() && host,
         reader_ready: available() && (flow === 'callback' || flow === 'confirm'),
       });
     const match = (target: { revision: number }) =>
@@ -117,6 +120,8 @@ export class MockConnections {
       (route !== '/login/start' || flow !== 'device' || typeof payload.prefer_browser !== 'boolean')
     )
       return invalid();
+    if (method === 'POST' && route === '/local/preview')
+      return available() && host ? Response.json({ revision: page.revision, items: [] }) : blocked();
     const loginId = params.get('login_id') ?? payload.login_id;
     if (loginId) {
       const record = this.logins.get(String(loginId));

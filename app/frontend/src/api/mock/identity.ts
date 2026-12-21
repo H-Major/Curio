@@ -331,6 +331,7 @@ export class MockIdentityServer {
           session: sessionId,
           time,
           local: entry === 'local',
+          host: entry === 'local' && owner.role === 'admin',
           recent,
           enabled:
             this.policy.harnesses.find((item) => item.harness_id === harness)?.enabled === true,

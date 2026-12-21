@@ -36,7 +36,7 @@ def identity(user, org):
     return hashlib.sha256(encode([identifier(user), identifier(org)])).hexdigest()
 
 
-def verified(ctx, secret):
+def _console(secret):
     """Read only native Console fields, including credentials from a v1 workspace."""
     require(isinstance(secret, dict) and secret.get("type") == "oauth", ERROR, 503)
     meta = secret.get("metadata") or {}
@@ -56,19 +56,32 @@ def verified(ctx, secret):
         user
         and org
         and meta.get("accountID", user) == user
-        and meta.get("orgID", org) == org
-        and identity(user, org) == ctx.profile.identity,
+        and meta.get("orgID", org) == org,
         ERROR,
         503,
     )
-    return {
+    return identity(user, org), {
         "type": "oauth",
         "access": checked(secret.get("access")),
-        "refresh": checked(secret.get("refresh")),
         "expires": secret["expires"],
         "accountId": user,
         "orgID": org,
     }
+
+
+def local_access(secret):
+    subject, access = _console(secret)
+    require(access["expires"] > time.time() * 1000, ERROR, 503)
+    return subject, {**access, "local_access": True}
+
+
+def verified(ctx, secret):
+    subject, access = _console(secret)
+    require(subject == ctx.profile.identity, ERROR, 503)
+    if secret.get("local_access") is True:
+        require(access["expires"] > time.time() * 1000, ERROR, 503)
+        return {**access, "local_access": True}
+    return {**access, "refresh": checked(secret.get("refresh"))}
 
 
 async def allowance(ctx, secret):
@@ -323,7 +336,7 @@ async def rotate(ctx, secret):
     ctx.authorize()
     expected = ctx.profile.identity
     secret = verified(ctx, secret)
-    if secret["expires"] > time.time() * 1000 + 60000:
+    if secret.get("local_access") or secret["expires"] > time.time() * 1000 + 60000:
         return None
     request = Forward(
         POLL,

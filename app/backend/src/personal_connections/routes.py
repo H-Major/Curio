@@ -1,4 +1,4 @@
-"""Only explicit account operations. Never register host import or URL overrides."""
+"""Account operations, including separately protected local admin imports."""
 
 from fastapi import Request
 
@@ -8,6 +8,7 @@ from identity.admin import Match
 from identity.contracts import Activation
 
 from . import contracts as dto
+from . import local
 from .actions import Actions
 from .profiles import valid
 
@@ -165,6 +166,18 @@ def register(router, runtime, registry=BUILTINS):
 
     for spec in registry.all():
         adapter(spec)
+
+    @router.post("/connection/{harness_id}/local/preview", response_model=dto.LocalList)
+    async def preview(req: Request, harness_id: str, body: dto.Empty):
+        return await local.preview(Actions(runtime, req, harness_id))
+
+    @router.post("/connection/{harness_id}/local/confirm", response_model=dto.Page)
+    async def confirm(
+        req: Request, harness_id: str, body: dto.LocalChoice, match: Match = None
+    ):
+        return await local.confirm(
+            Actions(runtime, req, harness_id), body.candidate_id, match
+        )
 
     @router.post(
         "/connection/{harness_id}/connections/{id}/allow-remote",

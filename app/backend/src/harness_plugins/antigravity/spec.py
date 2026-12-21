@@ -9,6 +9,12 @@ def driver():
     return antigravity
 
 
+def local_sources():
+    from personal_connections.local_sources import antigravity
+
+    return antigravity()
+
+
 def selection(owner, cid, native):
     return f"agy:{cid}:" + hashlib.sha256(native.id.encode()).hexdigest()[:32]
 
@@ -34,4 +40,5 @@ SPEC = HarnessSpec(
     "google",
     key_profile=KeyProfile("gemini_key", "google"),
     login_redirect="https://antigravity.google/oauth-callback",
+    local_sources=local_sources,
 )

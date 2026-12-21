@@ -97,6 +97,7 @@ class HarnessSpec:
     login_redirect: str | None = None
     contract_version: int = 1
     browser_login: BrowserLogin | None = None
+    local_sources: Callable | None = None
 
     @property
     def legacy_device_routes(self):

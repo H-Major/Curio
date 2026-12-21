@@ -876,3 +876,45 @@ it('未填写名称时按授权方式给出不重名的建议，确认后才保�
     'Gemini API Key 2',
   );
 });
+
+it('本机连接只在管理员点击后读取，审批地址和导入密钥分别确认', async () => {
+  const { auth, send, openPanel } = await setup('opencode', true);
+  const page = await auth.client.personalPage('opencode');
+  await openPanel();
+  const calls = () => send.mock.calls.filter(([url]) => url.includes('/local/'));
+  expect(calls()).toHaveLength(0);
+  const candidate_id = '123.' + 'a'.repeat(64);
+  const base_url = 'https://api.example.org/v1';
+  send.mockResolvedValueOnce(
+    Response.json({
+      revision: page.revision,
+      items: [
+        { candidate_id, name: 'gateway', base_url, models: 2, method: 'api_key', replace_id: null },
+      ],
+    }),
+  );
+  await click('使用本机连接');
+  expect(panel().text()).toContain('2 个模型');
+  await click('批准服务地址');
+  expect(dialog().text()).toContain(base_url);
+  await confirm('批准服务地址');
+  expect(calls()).toHaveLength(1);
+  await click('导入连接');
+  expect(dialog().text()).toContain('默认仅本机可用');
+  send.mockResolvedValueOnce(Response.json(page));
+  await confirm('导入连接');
+  const [url, options] = calls()[1];
+  expect(url).toBe('/api/v1/connection/opencode/local/confirm');
+  expect(new Headers(options.headers).get('if-match')).toBe('"' + page.revision + '"');
+  expect(JSON.parse(String(options.body))).toEqual({ candidate_id });
+  expect(capture()).not.toContain(candidate_id);
+});
+
+it.each([
+  [true, 'public'],
+  [false, 'local'],
+] as const)('本机连接入口权限限制 admin=%s entry=%s', async (admin, entry) => {
+  const { openPanel } = await setup('codex', admin, entry);
+  await openPanel();
+  expect(panel().text()).not.toContain('使用本机连接');
+});

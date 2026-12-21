@@ -285,7 +285,9 @@ async def inspect(ctx, secret):
     require(supports(ctx.program, ctx.profile), ERROR, 503)
     auth.verify(ctx, secret)
     refreshed = (
-        await auth.refresh(ctx, secret) if ctx.profile.purpose == "oauth" else None
+        await auth.refresh(ctx, secret)
+        if ctx.profile.purpose == "oauth" and not secret.get("local_access")
+        else None
     )
     models = await catalog(ctx, refreshed or secret)
     return Result(ctx.profile.identity, refreshed, models)
@@ -354,6 +356,8 @@ async def rotate(ctx, secret):
         503,
     )
     auth.verify(ctx, secret)
+    if secret.get("local_access"):
+        return None
     stamp = secret.get("last_refresh")
     if isinstance(stamp, str):
         try:

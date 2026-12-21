@@ -80,8 +80,10 @@ def identity(auth):
         403,
     )
     tokens = auth["tokens"]
-    for k in ("id_token", "access_token", "refresh_token"):
+    for k in ("id_token", "access_token"):
         required(tokens, k)
+    if auth.get("local_access") is not True:
+        required(tokens, "refresh_token")
     account = required(tokens, "account_id")
     return hashlib.sha256(account.encode()).hexdigest()
 

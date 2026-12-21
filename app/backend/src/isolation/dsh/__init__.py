@@ -66,7 +66,10 @@ async def login(ctx, present, get_code) -> Result:
 async def inspect(ctx, secret) -> Result:
     check(ctx)
     result = (
-        await account.identity(ctx, secret)
+        # A newly confirmed host grant has no account ID until WHO succeeds.
+        await account.identity(
+            ctx, secret, login=ctx.profile.identity is None and not ctx.remote
+        )
         if ctx.profile.kind == "account"
         else Result()
     )

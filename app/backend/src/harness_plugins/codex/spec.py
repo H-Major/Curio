@@ -35,6 +35,12 @@ def driver():
     return codex
 
 
+def local_sources():
+    from personal_connections.local_sources import codex
+
+    return codex()
+
+
 def selection(owner, cid, native):
     # Only a migrated independent account owns unqualified Codex IDs.
     if cid == str(uuid5(UUID(owner), "codex-legacy-login")):
@@ -71,4 +77,5 @@ SPEC = HarnessSpec(
     "openai",
     key_profile=KeyProfile("codex", "openai", lambda key: {"OPENAI_API_KEY": key}),
     browser_login=BROWSER,
+    local_sources=local_sources,
 )

@@ -29,7 +29,7 @@ from .safe import (
 Authorize = Callable[[Connection], bool]
 
 
-def _check_metadata(item: Profile, secret):
+def check_metadata(item: Profile, secret):
     """Catch credential material accidentally used as an alias, URL or model ID."""
     public = encode(item.model_dump())
 
@@ -181,7 +181,7 @@ class Vault:
     ):
         check(isinstance(secret, (dict, str)) and secret)
         check(len(encode(secret)) <= 2 * 1024**2)
-        _check_metadata(item, secret)
+        check_metadata(item, secret)
         ring = ring or Keyring(self.instance, self.home, initialize=True)
         binding = self._binding(h, item)
         blob = ring.seal(secret, binding)
@@ -311,7 +311,7 @@ class Vault:
     def check_replacement(self, harness_id: Harness, old: Connection, profile: Profile):
         """Guard user input before inspection and the final catalog before publication."""
         if old.credential_ref:
-            _check_metadata(profile, self._read(harness_id, old)[1])
+            check_metadata(profile, self._read(harness_id, old)[1])
 
     @protected
     def replace(
@@ -357,7 +357,7 @@ class Vault:
         if item.credential_ref and any(
             value is not None for value in (alias, models, effort_overrides)
         ):
-            _check_metadata(updated, self._read(harness_id, item)[1])
+            check_metadata(updated, self._read(harness_id, item)[1])
         self._replace(manifest, item, updated)
         return updated
 
@@ -465,7 +465,7 @@ class Vault:
             credential_ref=uuid4().hex if secret is not None else item.credential_ref,
         )
         if item.credential_ref:
-            _check_metadata(update, self._read(harness_id, item)[1])
+            check_metadata(update, self._read(harness_id, item)[1])
         if secret is not None:
             check(item.purpose == "oauth", "PERMISSION_DENIED")
             self._seal(harness_id, update, secret)

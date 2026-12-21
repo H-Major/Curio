@@ -239,6 +239,13 @@ def _sources(selected: str):
     sources = []
     stored = set()
     for token, pid, method, active, value in _accounts(data, config, selected):
+        # Never route a stored account key to an address whose configuration
+        # explicitly selects a different credential (including a template).
+        entry = config.get(pid)
+        if isinstance(entry, dict):
+            settings = entry.get("settings", entry.get("options", {}))
+            if isinstance(settings, dict) and settings.get("apiKey"):
+                continue
         stored.add(pid)
         sources.append(_source(pid, token, config.get(pid, {}), method, active, value))
     for pid, entry in config.items():

@@ -91,6 +91,8 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   ANTIGRAVITY_STORAGE: '无法读写 Antigravity 本机设置，请检查应用数据目录和权限。',
   ANTIGRAVITY_TOOLS: '本次未能核实工具调用和出处，可检查模型权限或改为单独验证。',
   OPENCODE_MISSING: '未找到 OpenCode，请安装或指定程序路径',
+  LOCAL_CONNECTION_CHANGED: '本机连接已变化或预览已过期，请重新读取。',
+  LOCAL_CONNECTION_UNAVAILABLE: '无法读取本机连接，请检查本机登录和配置。',
   OPENCODE_LOCAL_READ: '无法读取本机 OpenCode 提供商，请检查配置格式与访问权限',
   OPENCODE_LOCAL_CHANGED: '本机提供商已变更或不支持直接导入，请刷新列表后重试',
   OPENCODE_UNAVAILABLE: 'OpenCode 暂不可用，请在设置中检查程序连接和提供商是否已启用',

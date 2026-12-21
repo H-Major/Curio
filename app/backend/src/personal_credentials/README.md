@@ -54,6 +54,14 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 - 旧 OpenCode 的 `key`、`api` 对象均原样加密。自定义连接保留原模型列表并等待管理员批准目标及本人重新绑定。Console 仅接受同时可确定账号和组织的官方设备授权。读取顶层 `accountId/orgID` 或 `metadata.accountID/metadata.orgID`，两处同时存在时必须相同。身份摘要为 `sha256(encode([账号,组织]))`，编码见 [safe.py](safe.py)。身份不确定时密文仍保留，禁止调用、重启用和远端放行，提示本人重新登录。不从可用组织列表挑选替代项。
 - [运行期续签](../personal_connections/rotation.py)占用当前任务名额，最长等待外部操作 25 秒。主动复检和续签不能同时兑换同一授权。拒绝迟到的凭据及身份变化，密文或审计写入失败时保留本地原件。提供方可能已撤销旧令牌，此时需要本人重新登录。
 
+## 管理员使用本机连接
+
+本机管理员从设置中打开已启用的 Harness，点击「使用本机连接」。仅在点击时读取运行 CurioTree 的系统账号的[受支持来源](../personal_connections/local_sources.py)。应用不回写原文件。导入后以个人加密副本调用，默认仅本机，另可逐条允许本人远程使用。更换密钥或访问授权失效时重新选择。普通用户和公网会话没有此入口。
+
+- Codex 读取 `CODEX_HOME` 下的 `auth.json`（默认 `~/.codex`）或服务进程的 `OPENAI_API_KEY`。Antigravity 支持 `GEMINI_API_KEY`。DeepSeek Harness 读取 `DSH_HOME`（默认 `~/.dsh`）的官方授权、Key、配置档和自定义模型，也支持 `DEEPSEEK_API_KEY`。
+- OpenCode 使用[用户级读取器](../opencode/local_providers.py)，支持凭据库、旧版授权文件、JSON 和 JSONC 的静态配置。兼容 OpenAI 的自定义服务需明确地址、可用模型和 Key。未批准时先单独批准目标地址。不会解析任意环境或文件引用、执行配置脚本或载入项目配置。
+- 以下自动续签规则适用于在应用内独立登录的订阅。Codex、OpenCode 本机导入只使用当前访问授权，不复制刷新令牌。
+
 ## 个人连接与原生登录
 
 [个人接口](../../../../docs/系统设计/接口设计.md#93-现有路由收口)统一使用本人工作区。先读取个人页及 revision，通过当前会话复核后开始授权，保留返回的 login_id 直至结束。设备切换、程序变更或授权过期后重新开始。登录与复检只提交到本人的清单。后台执行依据[任务授权](../workspaces/tasks.py)重新申请私有凭据，不使用登录事务缓存。

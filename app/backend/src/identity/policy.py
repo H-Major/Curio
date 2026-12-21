@@ -133,7 +133,7 @@ async def resolve_public(host: str, port: int) -> list[str]:
         raise Fault("VALIDATION_ERROR", 422) from None
 
 
-async def approved_url(raw: str) -> str:
+def endpoint_url(raw: str) -> str:
     try:
         if not re.fullmatch(
             r"https://[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?(?:/[a-zA-Z0-9._~-]+)*/?", raw
@@ -147,7 +147,6 @@ async def approved_url(raw: str) -> str:
         ):
             raise ValueError
         port = value.port or 443
-        await resolve_public(host, port)
         return (
             "https://"
             + host
@@ -156,6 +155,13 @@ async def approved_url(raw: str) -> str:
         )
     except ValueError:
         raise Fault("VALIDATION_ERROR", 422) from None
+
+
+async def approved_url(raw: str) -> str:
+    base = endpoint_url(raw)
+    value = urlsplit(base)
+    await resolve_public(value.hostname or "", value.port or 443)
+    return base
 
 
 @asynccontextmanager

@@ -11,6 +11,7 @@ import type { PersonalClient } from '@/stores/auth';
 import type { AccountActions } from '../accountActions';
 import { canExecute, choices } from './choices';
 import ConnectionEditor from './ConnectionEditor.vue';
+import LocalConnectionPicker from './LocalConnectionPicker.vue';
 import ProviderIcon from '@/components/modals/opencode/ProviderIcon.vue';
 import SubscriptionLogin from './SubscriptionLogin.vue';
 import type { LoginWindow } from './loginWindow';
@@ -166,6 +167,19 @@ function check() {
               : '使用自己的账号或密钥。'
         }}
       </h4>
+      <LocalConnectionPicker
+        v-if="
+          permitted &&
+          page.local_supported &&
+          auth.view?.state === 'authenticated' &&
+          auth.view.entry === 'local' &&
+          auth.view.permissions.includes('host.manage')
+        "
+        :page="page"
+        :actions="actions"
+        :disabled="unavailable"
+        :endpoints="endpoints"
+      />
       <Button
         v-if="mayCheck"
         size="sm"
