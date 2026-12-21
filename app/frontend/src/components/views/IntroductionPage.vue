@@ -1,17 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpRight,
-  Github,
-  GitBranch,
-  MessageSquare,
-  Plus,
-} from 'lucide-vue-next';
+import { ArrowDown, ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
+import AccessPreview from '@/components/intro/AccessPreview.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -122,35 +115,7 @@ const questions = [
           在电脑上并排查看原文和分支，换到手机上接着追问。开通公网 HTTPS
           访问后，用浏览器登录同一账号，就能继续之前的对话。
         </p>
-        <div class="screens mt-9">
-          <a href="#preview" @click="preview?.selectDevice(false)">
-            <div class="desktop">
-              <div class="window-bar" aria-hidden="true"></div>
-              <div class="panes">
-                <div class="thread">
-                  <strong><MessageSquare :size="20" />原对话</strong>
-                  <p class="question">搜索请求太频繁，怎么办？</p>
-                  <p>等用户停止输入 300 毫秒后，再发起搜索。</p>
-                </div>
-                <div class="thread">
-                  <strong><GitBranch :size="20" />分支</strong>
-                  <p class="question">旧请求更晚返回呢？</p>
-                  <p>只显示最新请求的结果，取消之前的请求。</p>
-                </div>
-              </div>
-            </div>
-            <span>体验电脑端 <ArrowUpRight :size="16" /></span>
-          </a>
-          <a href="#preview" @click="preview?.selectDevice(true)">
-            <div class="phone thread">
-              <strong><GitBranch :size="20" />分支</strong>
-              <p>只显示最新请求的结果，取消之前的请求。</p>
-              <p class="question">怎么取消？</p>
-              <p>用 AbortController 中止上一次请求。</p>
-            </div>
-            <span>体验手机端 <ArrowUpRight :size="16" /></span>
-          </a>
-        </div>
+        <AccessPreview @select="preview?.selectDevice($event)" />
       </section>
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
@@ -263,135 +228,6 @@ h1 {
   margin: clamp(5rem, 9vw, 8rem) auto 0;
   line-height: 1.8;
   scroll-margin-top: 6rem;
-}
-.screens {
-  display: grid;
-  grid-template-columns: 1fr 218px;
-  align-items: end;
-  gap: 4%;
-  width: min(960px, 88vw);
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.screens a {
-  display: grid;
-  justify-items: center;
-  gap: 1rem;
-  color: #d4d4d8;
-}
-.desktop,
-.phone {
-  color: white;
-  background: var(--bg-canvas);
-  box-shadow: 0 10px 32px #0007;
-  width: 100%;
-}
-.desktop {
-  border: 1px solid #ffffff30;
-  border-radius: 20px;
-  overflow: hidden;
-}
-.window-bar {
-  height: 44px;
-  display: flex;
-  align-items: center;
-  padding-left: 24px;
-  background: var(--bg-sidebar);
-}
-.window-bar::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #666;
-  box-shadow:
-    17px 0 #666,
-    34px 0 #666;
-}
-.panes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  min-height: 360px;
-}
-.thread {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding: clamp(1rem, 2vw, 2rem);
-  font-size: clamp(18px, 1.7vw, 22px);
-  line-height: 1.55;
-}
-.panes .thread + .thread {
-  border-left: 1px solid var(--border-default);
-}
-.thread strong {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 500;
-  color: #b4d9ff;
-}
-.question {
-  align-self: end;
-  padding: 10px 16px;
-  border-radius: 20px;
-  background: #383838;
-}
-.phone {
-  width: 218px;
-  min-height: 456px;
-  border: 5px solid #050505;
-  outline: 2px solid #777;
-  border-radius: 36px;
-  padding: 12px 16px;
-  font-size: 18px;
-  gap: 1rem;
-}
-.phone::before,
-.phone::after {
-  content: '';
-  margin-inline: auto;
-  width: 68px;
-  height: 19px;
-  border-radius: 99px;
-  background: black;
-}
-.phone::after {
-  margin-top: auto;
-  height: 3px;
-  background: white;
-}
-.screens span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 1rem;
-}
-.screens a:hover span {
-  color: white;
-  text-decoration: underline;
-}
-@media (max-width: 850px) {
-  .screens {
-    grid-template-columns: 1fr;
-    gap: 2rem;
-  }
-  .panes {
-    min-height: 0;
-  }
-}
-@media (max-width: 540px) {
-  .panes {
-    grid-template-columns: 1fr;
-  }
-  .panes .thread + .thread {
-    border-left: 0;
-    border-top: 1px solid var(--border-default);
-  }
-  .thread {
-    gap: 1rem;
-  }
 }
 .action {
   display: inline-flex;
