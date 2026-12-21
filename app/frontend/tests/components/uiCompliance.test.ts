@@ -928,7 +928,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     }
   });
 
-  it('keeps only settings in sidebar and persists model changes in the node composer', async () => {
+  it('keeps settings in the account menu and persists model changes in the node composer', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest({ api: mock.api, ws: mock.ws });
     try {
@@ -994,9 +994,15 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(settingsStore.defaultsFor('codex').model).toBe(before);
       expect((await mock.api.getBranch(root.root_branch_id)).next_model).toBe('gpt-5.4');
       composer.unmount();
-      const settingsSection = wrapper.get('[data-testid="sidebar-settings-section"]');
-      expect(settingsSection.text()).toContain('设置');
-      expect(settingsSection.get('button').classes()).toContain('text-sm');
+      const account = bottomPanel.get('[aria-haspopup="menu"]');
+      expect(account.text()).toContain('demo@example.invalid');
+      expect(account.text()).toContain('D');
+      expect(account.classes()).toContain('text-sm');
+      await account.trigger('click');
+      expect(wrapper.emitted('open-settings')).toBeUndefined();
+      expect(bottomPanel.findAll('[role="menuitem"]').map((item) => item.text())).toEqual(['设置']);
+      await bottomPanel.get('[role="menuitem"]').trigger('keydown', { key: 'Escape' });
+      expect(account.attributes('aria-expanded')).toBe('false');
       expect(wrapper.get('[aria-label="对话列表"]').classes()).toContain('text-sm');
       wrapper.unmount();
     } finally {

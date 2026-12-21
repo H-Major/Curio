@@ -18,7 +18,8 @@ vi.mock('@/composables/useReauth', () => ({ useReauth: () => async () => true })
 
 const page = '[data-testid="settings-page"]';
 const resizer = '[data-testid="sidebar-resizer"]';
-const entry = '[data-testid="sidebar-settings-section"] button';
+const account = '[data-testid="sidebar-settings-section"]';
+const entry = account + ' [aria-haspopup="menu"]';
 const scroll = HTMLElement.prototype.scrollIntoView;
 const body = () => new DOMWrapper(document.body);
 const button = (label: string) =>
@@ -52,6 +53,7 @@ async function openFromApp() {
   const article = app.get('article').element;
   app.get<HTMLButtonElement>(entry).element.focus();
   await app.get(entry).trigger('click');
+  await app.get(account + ' [role="menuitem"]').trigger('click');
   await flushPromises();
   return { app, router, article };
 }

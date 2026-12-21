@@ -13,7 +13,6 @@ import {
   Menu,
   PanelLeft,
   Plus,
-  Settings,
   Square,
   SquarePen,
   Wifi,
@@ -49,7 +48,14 @@ const devices = [
           <div><SquarePen :size="16" />新会话</div>
           <div class="mt-3"><ChevronDown :size="15" />优化搜索</div>
           <div class="active"><GitBranch :size="14" />请求竞态</div>
-          <div class="mt-auto"><Settings :size="16" />设置</div>
+          <div class="mt-auto">
+            <span
+              class="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-black"
+            >
+              D
+            </span>
+            <span class="truncate">demo@example.com</span>
+          </div>
         </div>
         <div class="flex min-w-0 flex-1 flex-col">
           <div class="path">

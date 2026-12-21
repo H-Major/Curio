@@ -10,11 +10,11 @@ import {
   PanelLeft,
   Paperclip,
   Plus,
-  Settings,
   SquarePen,
   X,
 } from 'lucide-vue-next';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
+import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
@@ -149,7 +149,9 @@ function showModels() {
         </button>
         <div v-if="composing && child" class="row active"><GitBranch :size="15" />新建分支</div>
       </div>
-      <button class="row mt-auto" @click="showModels"><Settings :size="18" />设置</button>
+      <div class="mt-auto flex">
+        <SidebarAccountMenu email="demo@example.com" @open-settings="showModels" />
+      </div>
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col" :inert="drawer || !!panel">

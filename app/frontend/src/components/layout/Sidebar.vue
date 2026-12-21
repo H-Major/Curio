@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { Settings } from 'lucide-vue-next';
+import { useAuthStore } from '@/stores/auth';
 import type { BranchNodeSummary } from '@/types/api';
 import BranchTree from './BranchTree.vue';
+import SidebarAccountMenu from './SidebarAccountMenu.vue';
 import TreeSelector from './TreeSelector.vue';
+
+const auth = useAuthStore();
 
 defineProps<{
   activeBranchId: string | null;
@@ -31,16 +34,11 @@ const emit = defineEmits<{
 
     <div data-testid="sidebar-bottom-panel" class="shrink-0 p-2">
       <div data-testid="sidebar-settings-section" class="flex items-center pt-0.5">
-        <button
-          type="button"
-          class="flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-between rounded-[var(--radius-md)] px-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-          @click="emit('open-settings')"
-        >
-          <span class="flex shrink-0 items-center gap-2 whitespace-nowrap">
-            <Settings :size="20" :stroke-width="1.75" />
-            设置
-          </span>
-        </button>
+        <SidebarAccountMenu
+          v-if="auth.view?.state === 'authenticated'"
+          :email="auth.view.user.email"
+          @open-settings="emit('open-settings')"
+        />
         <slot />
       </div>
     </div>
