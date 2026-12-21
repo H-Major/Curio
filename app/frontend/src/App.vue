@@ -58,13 +58,12 @@ watch(
   { immediate: true },
 );
 
-// Keep the original HTML and its slow-load timer across Vue startup and routing.
+// Keep the same canvas across startup, routing and session revalidation.
 const startup = document.getElementById('startup');
 watchEffect(() => {
   if (!startup) return;
-  startup.hidden = problem.value || (!covered.value && !!(access.value || workspace.value));
-  // A foreground recheck must not offer to discard an open form or draft.
-  startup.toggleAttribute('data-rechecking', !!(access.value || wasPrivate.value));
+  startup.hidden =
+    !leaving.value && (problem.value || (!covered.value && !!(access.value || workspace.value)));
 });
 
 function retire() {
@@ -159,13 +158,12 @@ onBeforeUnmount(() => {
       @submitting="submitting = $event"
     />
   </div>
-  <main v-if="problem" class="identity-shell">
+  <main v-if="problem && !leaving" class="identity-shell">
     <BrandBadge />
-    <p v-if="leaving" role="status">正在重新加载…</p>
-    <p v-else-if="auth.logoutPending" role="alert">暂时无法确认是否已退出，请检查网络后重试。</p>
+    <p v-if="auth.logoutPending" role="alert">暂时无法确认是否已退出，请检查网络后重试。</p>
     <p v-else-if="auth.failed" role="alert">暂时无法检查登录状态，请稍后重试。</p>
     <p v-else-if="loadFailed" role="alert">页面加载失败，请刷新重试。</p>
-    <Button v-if="!leaving" class="min-h-11" @click="retry">
+    <Button class="min-h-11" @click="retry">
       {{ auth.logoutPending ? '重试退出' : '重试' }}
     </Button>
   </main>

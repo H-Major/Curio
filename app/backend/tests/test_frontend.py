@@ -73,7 +73,7 @@ async def upstream(tmp_path, unused_tcp_port):
         record(request)
         if path == "__dev/access/index.html":
             return Response(
-                b'<script src="/__dev/access/assets/login.js"></script>',
+                b'<script src="/__dev/access/assets/index-1234abcd.js"></script>',
                 media_type="text/html",
             )
         if path == "__dev/index.html":
@@ -87,12 +87,6 @@ async def upstream(tmp_path, unused_tcp_port):
             return Response("secret", status_code=404)
         if path.endswith("slow.ts"):
             await asyncio.sleep(0.25)
-        if path.endswith("example.ts"):
-            filename = (ROOT.parent / "frontend/src/example.ts").as_posix()
-            return Response(
-                f'const id="{filename}"\n//# sourceMappingURL=data:application/json;base64,XXXX',
-                media_type="text/javascript",
-            )
         if path.endswith("fallback.ts"):
             return Response("secret", media_type="text/html")
         if path.endswith("redirect.ts"):
@@ -126,6 +120,10 @@ async def upstream(tmp_path, unused_tcp_port):
             await ws.close()
             return
         await ws.accept(subprotocol=ws.headers["sec-websocket-protocol"])
+        if not ws.url.query and ws.headers["sec-websocket-protocol"] == "vite-hmr":
+            await ws.send_json(
+                {"type": "custom", "event": "curiotree:bundle", "data": "a" * 64}
+            )
         if ws.headers["sec-websocket-protocol"] == "vite-ping":
             await ws.close()
             return
@@ -181,9 +179,9 @@ def test_home_screen_assets(tmp_path):
     for path in [*paths, "/manifest.webmanifest"]:
         target = "/__dev" + path
         assert resource(target, b"") == target
-        assert resource(path, b"", public="login") == target
-        assert resource("/__dev/access" + path, b"", public="login") == target
-    assert resource("/__dev/access/other.png", b"", public="login") is None
+        assert resource(path, b"", public=True) == target
+        assert resource("/__dev/access" + path, b"", public=True) == target
+    assert resource("/__dev/access/other.png", b"", public=True) is None
 
 
 def test_production_rejects_dev_requests_and_mixed_sources(tmp_path):
@@ -397,20 +395,9 @@ async def test_hmr_and_business_socket_have_separate_protocols(upstream, tmp_pat
     assert provider._sockets == 0
 
 
-def test_public_vue_updates_hide_server_paths_and_compiler_diagnostics():
-    import json
-
-    path = (ROOT.parent / "frontend/src/App.vue").as_posix()
-    event = {"type": "custom", "event": "file-changed", "data": {"file": path}}
-    assert json.loads(public_frame(json.dumps(event)))["data"]["file"] == "/src/App.vue"
-    error = public_frame(
-        json.dumps({"type": "error", "err": {"stack": path, "message": "private"}})
-    )
-    assert (
-        path not in error
-        and "private" not in error
-        and json.loads(error)["type"] == "error"
-    )
+def test_public_build_channel_ignores_source_updates_and_diagnostics():
+    assert public_frame('{"type":"update","updates":[]}') is None
+    assert public_frame('{"type":"error","err":{"message":"private"}}') is None
 
 
 @pytest.mark.parametrize("revoke", ["logout", "network", "domain", "expiry"])
@@ -435,8 +422,7 @@ async def test_public_development_authentication_and_hmr(upstream, tmp_path, rev
             public = browser(app, "public")
             # Both listeners share exactly one lifespan and event loop.
             public.portal = local.portal
-            channel = CHANNEL.replace(WS, PUBLIC.replace("https:", "wss:"))
-            ping = channel.partition("?")[0]
+            channel = HMR.replace(WS, PUBLIC.replace("https:", "wss:"))
 
             def connect(url=channel, origin=PUBLIC, protocol="vite-hmr"):
                 return public.websocket_connect(
@@ -482,22 +468,30 @@ async def test_public_development_authentication_and_hmr(upstream, tmp_path, rev
             assert public.get(API + "/projects").status_code == 401
             public.cookies.update(dict(local.cookies))
             shell = public.get(f"/projects/{uid()}?private")
-            assert "/__dev/access/assets/login.js" in shell.text
+            assert "/__dev/access/assets/index-1234abcd.js" in shell.text
             assert (
                 "@vite" not in shell.text
                 and "strict-transport-security" in shell.headers
             )
             assert received[-1] == "/__dev/access/index.html?"
-            assert public.get("/__dev/access/assets/login.js").status_code == 200
+            chunk = public.get("/__dev/access/assets/index-1234abcd.js")
+            assert "immutable" in chunk.headers["cache-control"]
+            assert shell.headers["cache-control"] == "no-cache"
+            assert (
+                public.get(
+                    "/", headers={"If-None-Match": shell.headers["etag"]}
+                ).status_code
+                == 304
+            )
             before = len(received)
             for path in (
                 "/__dev/@vite/client",
                 "/__dev/src/main.ts",
                 "/__dev/access/index.html",
-                "/__dev/access/assets/login.js?raw",
+                "/__dev/access/assets/index-1234abcd.js?raw",
             ):
                 assert public.get(path).status_code == 404
-            for url, protocol in ((channel, "vite-hmr"), (ping, "vite-ping")):
+            for url, protocol in ((channel, "vite-hmr"), (channel, "vite-ping")):
                 with (
                     pytest.raises(WebSocketDisconnect),
                     connect(url, protocol=protocol),
@@ -512,20 +506,13 @@ async def test_public_development_authentication_and_hmr(upstream, tmp_path, rev
             )
             assert call(public, remote, "GET", "/admin/network").status_code == 403
             assert call(public, remote, "GET", "/projects").status_code == 200
-            assert "/__dev/@vite/client" in public.get("/").text
-            assert public.get("/__dev/src/main.ts").status_code == 200
-            assert (
-                public.get("/__dev/src/example.ts").text
-                == 'const id="/src/example.ts"\n'
-            )
+            assert public.get("/").content == shell.content
+            assert public.get("/__dev/src/main.ts").status_code == 404
             assert public.get("/__dev/%73rc/main.ts").status_code == 403
             with pytest.raises(WebSocketDisconnect), connect(origin=SITE):
                 pytest.fail("Cross-site HMR")
-            with connect(ping, protocol="vite-ping") as probe:
-                assert probe.receive()["code"] == 1000
             with connect() as ws:
-                ws.send_json({"type": "ping"})
-                assert ws.receive_json() == {"type": "ping"}
+                assert ws.receive_text() == "a" * 64
                 if revoke == "logout":
                     call(public, remote, "POST", "/auth/logout").raise_for_status()
                 elif revoke == "network":

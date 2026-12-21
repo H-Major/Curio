@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import {
   useBranchStore,
@@ -37,9 +37,6 @@ export function useWorkspace(closePanorama: () => void) {
   const syncError = ref('');
   const revoked = ref(false);
   const recovering = ref(false);
-  const syncing = computed(
-    () => recovering.value || (runs.wsState === 'connected' && runs.syncingBranches.size > 0),
-  );
   let running = 0;
   let recoveryId = 0;
   let replay = false;
@@ -549,7 +546,6 @@ export function useWorkspace(closePanorama: () => void) {
     retry,
     navigation,
     syncError,
-    syncing,
     retryRecovery,
     revoked,
   };

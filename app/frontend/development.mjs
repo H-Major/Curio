@@ -16,19 +16,67 @@ const host = '127.0.0.1';
 const base = '/__dev/';
 const accessBase = base + 'access/';
 
-// The Vue compiler has module-level descriptor caches. Keep the login build
-// separate so that it cannot replace the live server's HMR descriptors.
+// Only the public listener uses the compiled snapshot. Keep Vite live locally.
 async function accessFiles({ define, resolve }) {
   const worker = new Worker(new URL('./developmentAccess.mjs', import.meta.url), {
     workerData: { define, resolve, accessBase },
     env: { ...process.env, NODE_ENV: 'production' },
   });
   try {
-    const [files] = await once(worker, 'message');
-    return files;
+    const [bundle] = await once(worker, 'message');
+    return bundle;
   } finally {
     await worker.terminate();
   }
+}
+
+async function publicBuilds(server, config) {
+  let current;
+  let previous;
+  let revision = 0;
+  let timer;
+  let building = false;
+
+  // A save during compilation invalidates that result. Publish atomically and
+  // retain one generation for clients already fetching lazy chunks.
+  async function rebuild() {
+    if (building) return;
+    building = true;
+    const started = revision;
+    try {
+      const next = await accessFiles(config);
+      if (started !== revision && current) return;
+      if (next.version !== current?.version) {
+        previous = current;
+        current = next;
+        server.ws.send('curiotree:bundle', current.version);
+      }
+    } catch (error) {
+      if (!current) throw error;
+      // Local Vite reports source errors. Leave the last usable snapshot live.
+    } finally {
+      building = false;
+      if (started !== revision) schedule();
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(rebuild, 350);
+  }
+  server.watcher.on('all', (event) => {
+    if (['add', 'change', 'unlink'].includes(event)) {
+      revision++;
+      schedule();
+    }
+  });
+  await rebuild();
+  server.ws.on('connection', (socket) => {
+    socket.send(
+      JSON.stringify({ type: 'custom', event: 'curiotree:bundle', data: current.version }),
+    );
+  });
+  return (url) => current.files.get(url) ?? previous?.files.get(url);
 }
 
 const assets = [
@@ -88,11 +136,12 @@ function authenticate(req, secret, upgrade = false) {
     const protocol = headers['sec-websocket-protocol'];
     return (
       protocol?.length === 1 &&
-      ((protocol[0] === 'vite-hmr' && /^\/__dev\/hmr\?token=[\w-]+$/.test(req.url)) ||
+      ((access && protocol[0] === 'vite-hmr' && req.url === '/__dev/hmr') ||
+        (protocol[0] === 'vite-hmr' && /^\/__dev\/hmr\?token=[\w-]+$/.test(req.url)) ||
         (protocol[0] === 'vite-ping' && req.url === '/__dev/hmr'))
     );
   }
-  return !headers.origin && (access?.has(req.url) || allowed(req.url.split('?', 1)[0]));
+  return !headers.origin && (access?.(req.url) || allowed(req.url.split('?', 1)[0]));
 }
 
 function handshake() {
@@ -162,12 +211,12 @@ try {
   );
   if (!config.server.middlewareMode || config.base !== base) throw new Error();
   vite = await createVite({ ...config, configFile: false, envFile: false, logLevel: 'silent' });
-  if (tunnel) access = await accessFiles(config);
+  if (tunnel) access = await publicBuilds(vite, config);
   site = createServer({ cert, key }, (req, res) => {
     if (!authenticate(req, secret)) return res.writeHead(403).end();
     delete req.headers['x-curio-upstream'];
     if (req.url.startsWith(accessBase)) {
-      const file = access?.get(req.url);
+      const file = access?.(req.url);
       if (!file) return res.writeHead(404).end();
       return res.writeHead(200, { 'Content-Type': file.type }).end(file.data);
     }
@@ -176,6 +225,10 @@ try {
   site.on('upgrade', (req, socket, head) => {
     if (!authenticate(req, secret, true)) return socket.destroy();
     delete req.headers['x-curio-upstream'];
+    // The backend admits only authenticated public devices on the queryless
+    // build channel. Keep Vite's private token off the public page and URL.
+    if (access && req.url === '/__dev/hmr' && req.headers['sec-websocket-protocol'] === 'vite-hmr')
+      req.url += '?token=' + vite.config.webSocketToken;
     upgrades.emit('upgrade', req, socket, head);
   });
   site.listen(0, host);

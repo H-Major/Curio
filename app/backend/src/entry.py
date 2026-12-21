@@ -169,11 +169,16 @@ def identify(
     return site
 
 
-def socket_protocol(scope: Scope, development: bool) -> str | None:
+def socket_protocol(
+    scope: Scope, development: bool, *, public: bool = False
+) -> str | None:
     """The Vite exception never applies to business sockets."""
     protocol = Headers(scope=scope).get("sec-websocket-protocol")
     query = scope.get("query_string", b"")
     if development and scope["path"] == HMR_PATH:
+        if public:
+            require(protocol == "vite-hmr" and not query, "PERMISSION_DENIED", 403)
+            return protocol
         if protocol == "vite-hmr" and re.fullmatch(rb"token=[A-Za-z0-9_-]{12}", query):
             return protocol
         if protocol == "vite-ping" and not query:
@@ -183,11 +188,47 @@ def socket_protocol(scope: Scope, development: bool) -> str | None:
     return None
 
 
-def harden(message: Message, site: Site | None):
+_FINGERPRINT = re.compile(
+    r"/(?:__dev/access/)?assets/[\w.$+-]+-[\w$-]{8,}\.[a-z0-9]+", re.ASCII
+)
+
+
+def cache_asset(request: HTTPConnection, asset: Response) -> Response:
+    """Only call for verified builds, never API data or live Vite modules."""
+    if asset.status_code != 200 or "set-cookie" in asset.headers:
+        return asset
+    path = request.scope["path"]
+    asset.headers["Cache-Control"] = (
+        "public, max-age=31536000, immutable"
+        if _FINGERPRINT.fullmatch(path)
+        else "no-cache"
+    )
+    # The uncompressed representation identifies both encodings.
+    tag = '"' + hashlib.sha256(asset.body).hexdigest() + '"'
+    asset.headers["ETag"] = "W/" + tag
+    if asset.media_type in AssetEncoding.media_types:
+        asset.headers.add_vary_header("Accept-Encoding")
+    for value in request.headers.getlist("if-none-match"):
+        if any(
+            part.strip().removeprefix("W/") in ("*", tag) for part in value.split(",")
+        ):
+            return Response(
+                status_code=304,
+                headers={
+                    name: asset.headers[name]
+                    for name in ("Cache-Control", "ETag", "Vary")
+                    if name in asset.headers
+                },
+            )
+    return asset
+
+
+def harden(message: Message, site: Site | None, *, built: bool = False):
     if message["type"] != "http.response.start":
         return
     headers = MutableHeaders(scope=message)
-    headers["Cache-Control"] = "no-store"
+    if not built or message["status"] not in (200, 304):
+        headers["Cache-Control"] = "no-store"
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Referrer-Policy"] = "no-referrer"
     headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -338,10 +379,11 @@ class Boundary:
         state = scope["app"].state
 
         guarded = False
+        built = False
 
         async def deliver(message: Message):
             nonlocal started
-            harden(message, site)
+            harden(message, site, built=built)
             if message["type"] == "http.response.start" and scope.get(
                 "path", ""
             ).startswith("/api/v1/"):
@@ -388,7 +430,9 @@ class Boundary:
             require(state.ready, "SERVICE_UNAVAILABLE", 503)
             remote_dev = frontend.development and site.entry == "public"
             if scope["type"] == "websocket":
-                protocol = socket_protocol(scope, frontend.development)
+                protocol = socket_protocol(
+                    scope, frontend.development, public=remote_dev
+                )
                 if protocol:
                     alive = None
                     if remote_dev:
@@ -412,17 +456,17 @@ class Boundary:
                     or (path == "/setup" and site.entry != "local")
                 ):
                     raise Fault("NOT_FOUND", 404)
-                public = None
                 if remote_dev:
-                    device = state.identity.frontend_session(scope)
-                    public = "application" if device else "login"
-                    if device:
-                        scope["curio.delivery"] = device
+                    state.identity.bind_entry(scope)
                 asset = await frontend.get(
-                    path, scope.get("query_string", b""), public=public
+                    path, scope.get("query_string", b""), public=remote_dev
                 )
                 if asset is None:
                     raise Fault("NOT_FOUND", 404)
+                request = HTTPConnection(scope)
+                built = not frontend.development or remote_dev
+                if built:
+                    asset = cache_asset(request, asset)
                 # Only verified bundles and filtered frontend modules. Exclude
                 # HTML and Vite's client, which carries the HMR token.
                 if path.startswith(
@@ -433,9 +477,7 @@ class Boundary:
                         "/__dev/node_modules/.vite-dev/deps/",
                     )
                 ):
-                    asset = await self.asset_encoding.encode(
-                        HTTPConnection(scope), asset
-                    )
+                    asset = await self.asset_encoding.encode(request, asset)
                 if remote_dev:
                     require(state.identity.same_entry(scope), "PERMISSION_DENIED", 403)
                 return await asset(scope, receive, reply)

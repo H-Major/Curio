@@ -41,7 +41,7 @@ Mock 模式内置丰富演示与验证场景：
 
 从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。本机访问 `https://curiotree-dev.localhost:8100/`，手机通过[8001 专用隧道](../backend/README.md#开发模式公网联调)访问登记的 HTTPS 域名。开发与生产[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，登录会话按站点校验，原账号和工作区共用，写入和删除会保留。
 
-[模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。FastAPI 转发 Vite 模块和 HMR，业务请求与生产共用相对路径及同源 WebSocket。Vue 和样式通常原位更新，整页更新时[等待登录、输入和同步](src/lib/developmentReload.ts)。结果未确认的写入请先核对再手动刷新。本机和已登录的公网页面会连接各自同源的 `/__dev/hmr`，公网登录前仅提供[独立编译的认证页面](developmentAccess.mjs)。配置、依赖、环境或公网登录页改动需完整重启。
+[模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。本机 Vue 和样式由 Vite 原位热更新。公网从[内存构建](developmentAccess.mjs)按需加载分块，复用带指纹的文件。登录后通过同源 `/__dev/hmr` 接收构建版本，新版本就绪时[等待登录、输入和同步](src/lib/developmentReload.ts)再刷新。结果未确认的写入请先核对。配置、依赖或环境改动需完整重启。
 
 `pnpm dev` 固定为 Mock，可与真实联调并行。设置 `VITE_USE_MOCK=false` 不会改变独立 Vite 的模式。
 

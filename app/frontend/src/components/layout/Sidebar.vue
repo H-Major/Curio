@@ -21,10 +21,9 @@ const emit = defineEmits<{
 const runStore = useRunStore();
 
 const wsStatusLabel = computed(() => {
-  if (runStore.wsState === 'connected' && runStore.syncingBranches.size) return '正在同步';
-  if (runStore.wsState === 'connected') return '已连接';
-  if (runStore.wsState === 'reconnecting' || runStore.wsState === 'connecting') return '正在重连…';
-  return '离线';
+  if (runStore.wsState === 'connected') return '在线';
+  if (runStore.wsState === 'disconnected') return '离线';
+  return '';
 });
 </script>
 
@@ -40,10 +39,10 @@ const wsStatusLabel = computed(() => {
     />
 
     <div data-testid="sidebar-bottom-panel" class="shrink-0 p-2">
-      <div data-testid="sidebar-settings-section" class="pt-0.5">
+      <div data-testid="sidebar-settings-section" class="flex items-center pt-0.5">
         <button
           type="button"
-          class="flex h-11 w-full cursor-pointer items-center justify-between rounded-[var(--radius-md)] px-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          class="flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-between rounded-[var(--radius-md)] px-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           @click="emit('open-settings')"
         >
           <span class="flex shrink-0 items-center gap-2 whitespace-nowrap">
@@ -51,21 +50,17 @@ const wsStatusLabel = computed(() => {
             设置
           </span>
           <span
+            v-if="wsStatusLabel"
             class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-[var(--text-muted)]"
-            :title="wsStatusLabel"
           >
             <span
               class="inline-block h-2 w-2 rounded-full"
-              :class="{
-                'bg-[var(--status-success)]': runStore.wsState === 'connected',
-                'bg-[var(--status-warning)] curio-status-pulse':
-                  runStore.wsState === 'connecting' || runStore.wsState === 'reconnecting',
-                'bg-[var(--status-danger)]': runStore.wsState === 'disconnected',
-              }"
+              :class="runStore.wsState === 'connected' ? 'bg-[var(--status-success)]' : 'bg-[var(--status-danger)]'"
             />
-            <span>{{ wsStatusLabel === '已连接' ? '在线' : wsStatusLabel }}</span>
+            <span>{{ wsStatusLabel }}</span>
           </span>
         </button>
+        <slot />
       </div>
     </div>
   </div>

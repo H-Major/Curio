@@ -1,4 +1,4 @@
-import { createApp } from 'vue';
+import { createApp, watch } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
 import './style.css';
@@ -12,9 +12,21 @@ if (__RUN_MODE__ === 'mock') {
   const session = createPinia();
   const auth = useAuthStore(session);
   guardIdentity(router, auth);
-  if (__RUN_MODE__ === 'development' && import.meta.hot) {
+  if (__RUN_MODE__ === 'development') {
     const hot = import.meta.hot;
-    void import('./lib/developmentReload').then(({ protectReload }) => protectReload(hot, auth));
+    if (hot) {
+      void import('./lib/developmentReload').then(({ protectReload }) => protectReload(hot, auth));
+    } else {
+      // Do not pull the workspace stores into the login page.
+      watch(
+        () => auth.view?.state === 'authenticated',
+        () =>
+          void import('./lib/developmentReload').then(({ watchPublicBuilds }) =>
+            watchPublicBuilds(auth),
+          ),
+        { once: true },
+      );
+    }
   }
   createApp(App).use(session).use(router).mount('#root');
 }

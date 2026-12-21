@@ -7,7 +7,7 @@ import re
 import ssl
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Protocol
 
 import httpx
 from starlette.responses import Response
@@ -16,10 +16,8 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
 from websockets.typing import Origin, Subprotocol
 
-from db import ROOT, Fault, require
+from db import Fault, require
 from entry import _ASSET, _PAGE, _PUBLIC_ASSETS, HMR_PATH, Distribution
-
-type PublicView = Literal["login", "application"] | None
 
 
 class FrontendProvider(Protocol):
@@ -29,7 +27,7 @@ class FrontendProvider(Protocol):
     def ready(self) -> bool: ...
     async def start(self) -> None: ...
     async def get(
-        self, path: str, query: bytes, *, public: PublicView = None
+        self, path: str, query: bytes, *, public: bool = False
     ) -> Response | None: ...
     async def hmr(
         self,
@@ -58,7 +56,7 @@ class ProductionFrontend:
         self.dist = await asyncio.to_thread(Distribution.load, self.root)
 
     async def get(
-        self, path: str, query: bytes, *, public: PublicView = None
+        self, path: str, query: bytes, *, public: bool = False
     ) -> Response | None:
         return self.dist.response(path) if self.dist else None
 
@@ -79,16 +77,15 @@ class ProductionFrontend:
 
 _INDEX = "/__dev/index.html"
 _ACCESS = "/__dev/access/"
-_LOGIN = _ACCESS + "index.html"
+_BUNDLE = _ACCESS + "index.html"
 _CLIENT = "/__dev/@vite/client"
-_FRONTEND_ROOT = (ROOT.parent / "frontend").as_posix() + "/"
-_INLINE_MAP = re.compile(rb"(?m)^//[#@] sourceMappingURL=data:[^\r\n]+$")
 _MAX_RESPONSE = 16 * 1024 * 1024
 _FETCH_TIMEOUT = 15
 _JS = {"text/javascript", "application/javascript"}
 _ASSET_TYPES = _JS | {
     "image/svg+xml",
     "image/png",
+    "image/jpeg",
     "image/webp",
     "application/wasm",
     "text/css",
@@ -116,9 +113,9 @@ _PARAMETER = re.compile(
 )
 
 
-def resource(path: str, query: bytes, *, public: PublicView = None) -> str | None:
+def resource(path: str, query: bytes, *, public: bool = False) -> str | None:
     if _PAGE.fullmatch(path):
-        return _LOGIN if public == "login" else _INDEX  # Never forward the page URL.
+        return _BUNDLE if public else _INDEX  # Never forward the page URL.
     if len(path) > 1024 or len(query) > 256 or ".." in path:
         return None
     if public and path.startswith(_ACCESS):
@@ -128,7 +125,7 @@ def resource(path: str, query: bytes, *, public: PublicView = None) -> str | Non
         return path if not query and _ASSET.fullmatch(name) else None
     if not query and path.startswith("/") and path[1:] in _PUBLIC_ASSETS:
         return "/__dev" + path
-    if public == "login":
+    if public:
         return None
     if path == "/favicon.svg":
         path = "/__dev/favicon.svg"
@@ -147,13 +144,18 @@ def resource(path: str, query: bytes, *, public: PublicView = None) -> str | Non
     return path
 
 
-def public_frame(frame: str) -> str:
-    """Vue compares the changed filename with its module id. Relativize both."""
+def public_frame(frame: str) -> str | None:
+    """The public client only receives the current bundle digest."""
     payload = json.loads(frame)
-    if payload.get("type") == "error":
-        # Compiler diagnostics can include server paths and code frames.
-        return '{"type":"error","err":{"message":"前端编译失败，请在服务电脑上检查源码。","stack":""}}'
-    return frame.replace(_FRONTEND_ROOT, "/")
+    if (
+        isinstance(payload, dict)
+        and payload.get("type") == "custom"
+        and payload.get("event") == "curiotree:bundle"
+        and isinstance(payload.get("data"), str)
+        and re.fullmatch("[0-9a-f]{64}", payload["data"])
+    ):
+        return payload["data"]
+    return None
 
 
 class _UpstreamSocket(connect):
@@ -236,20 +238,13 @@ class DevelopmentFrontend:
         self._modules.clear()
 
     async def get(
-        self, path: str, query: bytes, *, public: PublicView = None
+        self, path: str, query: bytes, *, public: bool = False
     ) -> Response | None:
         target = resource(path, query, public=public)
         if target is None:
             return None
         require(self.ready, "SERVICE_UNAVAILABLE", 503)
-        response = await self._fetch(target)
-        if public and response and response.media_type in (*_JS, "text/css"):
-            body = _INLINE_MAP.sub(b"", bytes(response.body))
-            return Response(
-                body.replace(_FRONTEND_ROOT.encode(), b"/"),
-                media_type=response.media_type,
-            )
-        return response
+        return await self._fetch(target)
 
     async def _fetch(self, target: str) -> Response | None:
         if self._transport is None or self._invalid.is_set():
@@ -275,7 +270,7 @@ class DevelopmentFrontend:
         headers = response.headers
         kind = headers.get("content-type", "").partition(";")[0].strip().lower()
         allowed = _ASSET_TYPES
-        if target in (_INDEX, _LOGIN):
+        if target in (_INDEX, _BUNDLE):
             allowed = {"text/html"}
         elif mime := _PUBLIC_ASSETS.get(target.removeprefix("/__dev/")):
             allowed = {mime}
@@ -379,7 +374,7 @@ class DevelopmentFrontend:
                     return 4401
                 frame = message.get("text")
                 if not isinstance(frame, str) or not (
-                    safe := _message(frame, self._modules)
+                    safe := _message(frame, set() if alive else self._modules)
                 ):
                     return 1008
                 async with asyncio.timeout(5):
@@ -393,6 +388,8 @@ class DevelopmentFrontend:
                     if not alive():
                         return 4401
                     frame = public_frame(frame)
+                    if frame is None:
+                        continue
                 async with asyncio.timeout(5):
                     await send({"type": "websocket.send", "text": frame})
             return 1012

@@ -69,6 +69,7 @@ def copy_sources(tmp):
     for pattern in [
         "*.ts",
         "*.mjs",
+        "publicAssets.json",
         "package.json",
         "pnpm-lock.yaml",
         "index.html",
@@ -241,18 +242,15 @@ async def open_remote(ui, page):
     await confirm(page, "开放公网访问")
     await expect(access).to_be_checked()
     await back(page)
-    # The public login bundle may never arrive. The HTML must be usable on
-    # its own and must not offer an immediate reload on a normal first paint.
+    # A slow first script must leave the canvas free of fake controls.
     await remote.route(
         "**/__dev/access/assets/*.js", lambda route: route.abort(), times=1
     )
     await remote.goto(REMOTE + "/")
     startup = remote.locator("#startup")
     await expect(startup).to_be_visible()
-    retry = startup.get_by_role("link", include_hidden=True)
-    await expect(retry).to_be_hidden()
-    await expect(retry).to_be_visible(timeout=12000)
-    await retry.click()
+    await expect(startup.locator("a,button")).to_have_count(0)
+    await remote.reload()
     await remote.locator("#password").wait_for()
     await expect(startup).to_be_hidden()
     assert not sockets
@@ -262,14 +260,16 @@ async def open_remote(ui, page):
     assert (
         await remote.evaluate("fetch('/__dev/@vite/client').then(r=>r.status)") == 404
     )
+    await remote.evaluate("window.kept = true")
     await authenticate(remote, ui.email, ui.password)
     await home(remote)
+    assert await remote.evaluate("window.kept")
+    assert not any(p.startswith("/__dev/src/") for p in requests)
     assert await remote.evaluate(
         "fetch('/api/v1/auth/session').then(r=>r.json()).then(s=>s.entry==='public' && !s.permissions.includes('host.manage'))"
     )
-    assert ("wss", PUBLIC, "/__dev/hmr", True) in sockets
+    await until(lambda: ("wss", PUBLIC, "/__dev/hmr", False) in sockets)
     assert ("wss", PUBLIC, "/api/v1/ws", False) in sockets
-    await remote.evaluate("window.kept = true")
     print(
         "public login, restricted access and both same-origin WSS channels OK",
         flush=True,
@@ -316,9 +316,7 @@ async def exercise(ui):
         await expect(page.locator("html")).to_have_css(
             "outline-offset", "13px", timeout=15000
         )
-        # The mobile workspace only mounts its brand in the open drawer.
-        await remote.locator("[data-sidebar-trigger]").first.click()
-        await expect(remote.get_by_test_id("brand-icon")).to_be_visible()
+        # A public rebuild replaces the document after editing is finished.
         brand = ui.frontend / "src/components/layout/BrandBadge.vue"
         brand.write_text(
             brand.read_text().replace(
@@ -328,13 +326,15 @@ async def exercise(ui):
         )
         await page.locator('[data-checked="yes"]').first.wait_for(state="attached")
         assert await page.evaluate("window.kept") and sockets.count("/api/v1/ws") == 1
+        await remote.bring_to_front()
+        await remote.wait_for_function("!window.kept")
+        await home(remote)
         await expect(remote.locator("html")).to_have_css("outline-offset", "13px")
-        await expect(remote.locator('[data-checked="yes"]')).to_be_visible(
-            timeout=15000
-        )
+        await remote.locator("[data-sidebar-trigger]").first.click()
+        await expect(remote.locator('[data-checked="yes"]')).to_be_visible(timeout=15000)
         await button(remote, "关闭侧栏").click()
-        assert await remote.evaluate("window.kept") and len(public_sockets) == 2
-        print("local and public CSS and Vue HMR OK", flush=True)
+        await page.bring_to_front()
+        print("local HMR and public bundle update OK", flush=True)
         path = urlsplit(await private_question(page, text)).path
         source = ui.backend / "src/api.py"
         original = source.read_text()
@@ -356,7 +356,7 @@ async def exercise(ui):
         await until(lambda: sockets.count("/__dev/hmr") >= 2)
         await page.get_by_text(text, exact=True).first.wait_for()
         await until(
-            lambda: public_sockets.count(("wss", PUBLIC, "/__dev/hmr", True)) >= 2
+            lambda: public_sockets.count(("wss", PUBLIC, "/__dev/hmr", False)) >= 2
         )
         await until(
             lambda: public_sockets.count(("wss", PUBLIC, "/api/v1/ws", False)) >= 2
@@ -369,8 +369,9 @@ async def exercise(ui):
         css.write_text(
             css.read_text() + "\n:root { outline-offset: 14px !important; }\n"
         )
+        await remote.bring_to_front()
         await expect(remote.locator("html")).to_have_css(
-            "outline-offset", "14px", timeout=15000
+            "outline-offset", "14px", timeout=30000
         )
         await remote.goto("about:blank")
         print("backend restart and recovery OK", flush=True)

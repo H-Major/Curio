@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { LoaderCircle } from 'lucide-vue-next';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 
 const props = defineProps<{
@@ -18,32 +17,13 @@ const phase = useWaitPhase(() => (props.error ? undefined : props.started));
     class="absolute inset-0 z-20 flex flex-col items-center gap-5 overflow-hidden px-5 pt-4 text-xs text-[var(--text-secondary)]"
     :class="phase !== 'immediate' ? 'bg-[var(--bg-canvas)]' : 'pointer-events-none'"
   >
-    <div
-      class="flex max-w-full items-center gap-2 rounded-full bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-popover)]"
-      :class="{ 'text-[var(--status-danger)]': error }"
-    >
-      <LoaderCircle
-        v-if="!error"
-        :size="15"
-        aria-hidden="true"
-        class="shrink-0 motion-safe:animate-spin"
-      />
-      <span class="truncate" role="status">{{
-        error || '正在打开' + (title || '对话') + '…'
-      }}</span>
-      <button v-if="error || phase === 'long'" class="shrink-0 underline" @click="$emit('retry')">
-        重新加载
-      </button>
-      <button
-        v-if="canCancel && (error || phase === 'long')"
-        class="shrink-0 underline"
-        @click="$emit('cancel')"
-      >
-        返回
-      </button>
+    <div v-if="error" class="flex max-w-full shrink-0 items-center gap-3">
+      <span role="alert" class="break-words text-[var(--status-danger)]">{{ error }}</span>
+      <button class="shrink-0 underline" @click="$emit('retry')">重试</button>
+      <button v-if="canCancel" class="shrink-0 underline" @click="$emit('cancel')">返回</button>
     </div>
     <div
-      v-if="!error && phase !== 'immediate'"
+      v-if="canCancel && !error && phase !== 'immediate'"
       aria-hidden="true"
       class="outline-lines w-full max-w-3xl space-y-3 pt-3 motion-safe:animate-pulse"
     >

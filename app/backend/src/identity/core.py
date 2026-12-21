@@ -447,7 +447,7 @@ class Identity:
             self._check_recent(row)
         return who
 
-    def _bind_entry(self, scope: Scope):
+    def bind_entry(self, scope: Scope):
         site: Site = scope["curio.site"]
         headers = Headers(scope=scope)
         if site.entry == "public":
@@ -462,13 +462,13 @@ class Identity:
             require(count <= 1, "SESSION_INVALID", 401)
 
     def frontend_session(self, scope: Scope) -> Principal | None:
-        """Module and HMR requests have no custom headers and never count as activity."""
-        self._bind_entry(scope)
+        """Build notifications never count as user activity."""
+        self.bind_entry(scope)
         row = self.lookup(scope)
         return authenticated(row, scope["curio.site"]) if row else None
 
     def admit(self, scope: Scope):
-        self._bind_entry(scope)
+        self.bind_entry(scope)
         template, permission = scope["curio.route"]
         site: Site = scope["curio.site"]
         if template == "/api/v1/auth/session":

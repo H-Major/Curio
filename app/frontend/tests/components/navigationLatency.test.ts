@@ -51,7 +51,7 @@ it('LAT-02 shows only the intended target and ignores an out of order failure', 
   expect(list).toHaveBeenCalledTimes(1);
   expect(app.find('#branch-row-b-raft-root [aria-label="正在打开"]').exists()).toBe(true);
   expect(app.get('section[data-branch-id="b-root"]').attributes('inert')).toBeDefined();
-  expect(app.get('[data-testid="opening-feedback"]').text()).toContain('Raft');
+  expect(app.get('[data-testid="opening-feedback"]').text()).toBe('');
   await router.push('/trees/tree-recursion/branches/b-tco');
   wait.reject(new Error('过期错误'));
   await flushPromises();
@@ -84,7 +84,7 @@ it('LAT-02 a later branch read owns both loading and error state', async () => {
   expect(store.loadingByBranch['b-root']).toBeUndefined();
 });
 
-it('LAT-02 retrying a slow visible branch starts a new read immediately', async () => {
+it('LAT-02 offers retry only after a failed branch read', async () => {
   const { app, mock, router } = await workspace.open();
   vi.useFakeTimers();
   const delayed = deferred<BranchDetail>();
@@ -92,16 +92,13 @@ it('LAT-02 retrying a slow visible branch starts a new read immediately', async 
   await router.push('/trees/tree-recursion/branches/b-tco');
   await flushPromises();
   await vi.advanceTimersByTimeAsync(8000);
-  const retry = app.get('[data-testid="opening-feedback"] button');
-  expect(retry.text()).toBe('重新加载');
+  expect(app.find('[data-testid="opening-feedback"] button').exists()).toBe(false);
   expect(get).toHaveBeenCalledTimes(1);
-  await retry.trigger('click');
+  delayed.reject(new Error('读取失败'));
   await flushPromises();
-  expect(get.mock.calls.length).toBeGreaterThan(1);
+  await app.get('[data-testid="opening-feedback"] button').trigger('click');
+  await flushPromises();
   expect(app.find('[data-testid="opening-feedback"]').exists()).toBe(false);
-  delayed.reject(new Error('旧请求超时'));
-  await flushPromises();
-  expect(app.text()).not.toContain('旧请求超时');
   expect(useBranchStore().branchesById['b-tco']).toBeDefined();
 });
 
@@ -189,22 +186,21 @@ it('LAT-06 clears unbound text and prevents delayed creation from returning afte
   expect(useProjectStore().libraryId).toBe('');
 });
 
-it('LAT-10 retries a stalled foreground sync without waiting for the original read', async () => {
+it('LAT-10 offers recovery only after a failed foreground sync', async () => {
   const { app, mock } = await workspace.open();
   const stall = deferred<BranchDetail>();
   const get = vi.spyOn(mock.api, 'getBranch').mockReturnValueOnce(stall.promise);
   vi.useFakeTimers();
   document.dispatchEvent(new Event('visibilitychange'));
   await vi.advanceTimersByTimeAsync(8100);
-  const retry = app.findAll('button').find((b) => b.text() === '重试');
-  expect(retry).toBeDefined();
+  const retry = '[aria-label="同步失败，重新同步"]';
+  expect(app.find(retry).exists()).toBe(false);
   expect(get).toHaveBeenCalledTimes(1);
-  await retry!.trigger('click');
-  await flushPromises();
-  expect(get).toHaveBeenCalledTimes(2);
-  expect(app.text()).not.toContain('正在同步');
   stall.reject(new Error('旧读取失效'));
   await flushPromises();
+  await app.get(retry).trigger('click');
+  await flushPromises();
+  expect(get).toHaveBeenCalledTimes(2);
   expect(useRunStore().syncFailures).toEqual({});
   expect(app.text()).not.toContain('旧读取失效');
 });

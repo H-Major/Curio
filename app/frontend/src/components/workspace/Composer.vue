@@ -128,9 +128,6 @@ const awaitingDraft = computed(() => !!reading.value && reading.value.status !==
 const savePhase = useWaitPhase(() =>
   !draftSlot.value.syncError && !isSubmitting.value ? question.value?.dirtySince : undefined,
 );
-const readPhase = useWaitPhase(() =>
-  reading.value?.status === 'loading' ? reading.value.started : undefined,
-);
 const frozen = computed(
   () =>
     !!props.child &&
@@ -970,13 +967,13 @@ defineExpose({
         {{ child.stageMessage }}
       </Alert>
       <div
-        v-if="reading?.status === 'failed' || readPhase === 'slow' || readPhase === 'long'"
+        v-if="reading?.status === 'failed'"
         role="status"
         class="pointer-events-auto flex items-center gap-2 text-xs text-[var(--text-secondary)]"
       >
-        {{ reading?.status === 'failed' ? '加载草稿失败，' + reading.error : '正在加载草稿…' }}
+        <span>加载草稿失败，{{ reading.error }}</span>
         <Button
-          v-if="reading?.status === 'failed' || readPhase === 'long'"
+          aria-label="重试加载草稿"
           variant="outline"
           size="xs"
           @click="branchStore.loadBranchDrafts(branchId, true)"

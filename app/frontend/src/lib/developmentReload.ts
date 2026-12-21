@@ -1,3 +1,4 @@
+import { watch } from 'vue';
 import { hasPendingWork } from '@/composables/useLauncherUpdates';
 import { useProjectStore, useRunStore, useSettingsStore } from '@/stores';
 import type { useAuthStore } from '@/stores/auth';
@@ -34,8 +35,7 @@ async function revalidate(auth: Auth) {
   return true;
 }
 
-/** Vite 6.4 awaits these callbacks before calling location.reload(). */
-export function protectReload(hot: Hot, auth: Auth) {
+function reloadGuard(auth: Auth) {
   let composing = false;
   let waiting: Promise<void> | undefined;
   const edited = new WeakSet<HTMLInputElement | HTMLTextAreaElement>();
@@ -106,19 +106,71 @@ export function protectReload(hot: Hot, auth: Auth) {
           verified = false;
         }
       }
-      notice.textContent = writes().uncertain
-        ? '有操作结果尚未确认。请核对后手动刷新开发页面。'
-        : verified
-          ? '开发页面已更新，等待输入、同步和当前操作结束后刷新。'
-          : '开发页面暂缓刷新，正在等待服务和登录状态恢复。';
-      if (!notice.isConnected) document.body.append(notice);
+      if (writes().uncertain && !notice.isConnected) {
+        notice.textContent = '有操作结果尚未确认。请核对后手动刷新开发页面。';
+        document.body.append(notice);
+      }
       await new Promise((resolve) => setTimeout(resolve, verified ? 500 : 1000));
     }
     notice.remove();
   }
 
   const guard = () => (waiting ??= wait().finally(() => (waiting = undefined)));
+  return { guard, dispose: () => events.abort() };
+}
+
+/** Vite 6.4 awaits these callbacks before calling location.reload(). */
+export function protectReload(hot: Hot, auth: Auth) {
+  const { guard, dispose } = reloadGuard(auth);
   hot.on('vite:beforeFullReload', guard);
   hot.on('vite:ws:disconnect', guard);
-  hot.dispose(() => events.abort());
+  hot.dispose(dispose);
+}
+
+// Public development pages load built chunks. Only a completed build, never
+// a source edit or a temporary disconnect, is a reason to replace the page.
+export function watchPublicBuilds(auth: Auth) {
+  const version = document.querySelector<HTMLMetaElement>('meta[name="curiotree-bundle"]')?.content;
+  if (!version) return;
+  watch(
+    () => auth.view?.state === 'authenticated' && auth.view.entry === 'public',
+    (active, _, cleanup) => {
+      if (!active) return;
+      const { guard, dispose } = reloadGuard(auth);
+      let socket: WebSocket | undefined;
+      let retry: number | undefined;
+      let delay = 1000;
+      let stopped = false;
+      let updating = false;
+      function connect() {
+        if (stopped || updating) return;
+        const ws = new WebSocket('wss://' + location.host + '/__dev/hmr', 'vite-hmr');
+        socket = ws;
+        ws.onclose = () => {
+          if (stopped || updating) return;
+          retry = window.setTimeout(connect, delay);
+          delay = Math.min(delay * 2, 30000);
+        };
+        ws.onmessage = async ({ data }) => {
+          if (stopped || updating || typeof data !== 'string' || !/^[a-f0-9]{64}$/.test(data))
+            return;
+          delay = 1000;
+          if (version === data || history.state?.curioReload === data) return;
+          updating = true;
+          await guard();
+          if (stopped) return;
+          history.replaceState({ ...history.state, curioReload: data }, '');
+          location.reload();
+        };
+      }
+      cleanup(() => {
+        stopped = true;
+        clearTimeout(retry);
+        socket?.close();
+        dispose();
+      });
+      connect();
+    },
+    { immediate: true },
+  );
 }

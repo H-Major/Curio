@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, provide, ref, watch } from 'vue';
+import { computed, nextTick, provide, ref, shallowRef, watch, type Ref } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useRouter } from 'vue-router';
 import SessionWriting from '@/components/workspace/SessionWriting.vue';
@@ -10,9 +10,7 @@ import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import RenameDialog from '@/components/modals/RenameDialog.vue';
-import SettingsModal from '@/components/modals/SettingsModal.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
-import PanoramaOverlay from '@/components/panorama/PanoramaOverlay.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import { pushToast } from '@/lib/toast';
 import {
@@ -52,7 +50,6 @@ const {
   settingsPage,
   navigation,
   syncError,
-  syncing,
   retryRecovery,
   revoked,
 } = useWorkspace(() => {
@@ -60,6 +57,44 @@ const {
 });
 const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
+// Mount on first open, then preserve tab and viewport state between visits.
+function lazyPanel<T>(
+  open: Readonly<Ref<boolean>>,
+  load: () => Promise<{ default: T }>,
+  close: () => void,
+) {
+  const component = shallowRef<T>();
+  watch(
+    open,
+    async (visible, _, cleanup) => {
+      if (!visible || component.value) return;
+      let cancelled = false;
+      cleanup(() => (cancelled = true));
+      try {
+        const loaded = await load();
+        if (!cancelled) component.value = loaded.default;
+      } catch {
+        if (cancelled) return;
+        close();
+        pushToast('加载失败，请重新打开或刷新页面。', { variant: 'danger' });
+      }
+    },
+    { immediate: true },
+  );
+  return component;
+}
+const SettingsModal = lazyPanel(
+  settingsOpen,
+  () => import('@/components/modals/SettingsModal.vue'),
+  () => settingsPage.close(),
+);
+const PanoramaOverlay = lazyPanel(
+  panoramaOpen,
+  () => import('@/components/panorama/PanoramaOverlay.vue'),
+  () => {
+    panoramaOpen.value = false;
+  },
+);
 provide(settingsVisibleKey, settingsOpen);
 provide(openConnectionKey, settingsPage.open);
 const activeTreeId = computed(() => trees.currentTreeId);
@@ -501,7 +536,9 @@ function selectNode(id: string) {
           @rename-branch="renameBranch"
           @delete-branch="deleteBranch"
           @open-settings="settingsPage.open()"
-        />
+        >
+          <ConnectionFeedback v-if="confirmed" :error="syncError" @retry="retryRecovery" />
+        </Sidebar>
       </template>
       <template #main>
         <CodexLogin
@@ -537,13 +574,8 @@ function selectNode(id: string) {
         </div>
       </template>
     </AppShell>
-    <ConnectionFeedback
-      v-if="confirmed"
-      :syncing="syncing"
-      :error="syncError"
-      @retry="retryRecovery"
-    />
     <PanoramaOverlay
+      v-if="PanoramaOverlay"
       v-model:open="panoramaOpen"
       :tree-id="activeTreeId"
       :active-branch-id="activeBranchId"
@@ -552,6 +584,7 @@ function selectNode(id: string) {
       @delete-branch="deleteBranch"
     />
     <SettingsModal
+      v-if="SettingsModal"
       :open="settingsOpen"
       :start-archived="settingsTarget === 'archive'"
       :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"

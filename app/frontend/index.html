@@ -14,35 +14,18 @@
       :root.dark { background: var(--bg-canvas, #212121); }
       #startup:not([hidden]) {
         position: fixed; inset: 0; display: grid; place-items: center;
-        grid-template-rows: auto 1fr auto;
         background: var(--bg-canvas, #212121); color: var(--text-secondary, #cdcdcd);
         font: 15px/1.5 system-ui, sans-serif; text-align: center;
       }
       @media (min-width: 960px) {
         #startup { border-left: 260px solid var(--bg-sidebar, #171717); }
       }
-      #startup::before, #startup::after {
-        content: ''; background: var(--bg-subtle, #2c2c2c); border-radius: 1rem;
-        width: min(42%, 19rem); height: 1.5rem; margin: 1rem;
-      }
-      #startup::after { width: min(82%, 48rem); height: 3.5rem; }
-      #startup p { margin: 0; visibility: hidden; animation: startup-reveal 0s 1.2s forwards; }
-      #startup a {
-        display: inline-block; padding: 12px 18px; color: inherit; text-decoration: underline;
-        visibility: hidden; animation: startup-reveal 0s 8s forwards;
-      }
-      #startup[data-rechecking] a { display: none; }
-      @keyframes startup-reveal { to { visibility: visible; } }
     </style>
   </head>
   <body>
     <div id="app">
-      <main id="startup">
-        <div>
-          <p role="status">正在打开 CurioTree…</p>
-          <a href="">重新加载</a>
-          <noscript>请启用 JavaScript 后刷新页面。</noscript>
-        </div>
+      <main id="startup" aria-busy="true">
+        <noscript>请启用 JavaScript 后刷新页面。</noscript>
       </main>
       <div id="root"></div>
     </div>

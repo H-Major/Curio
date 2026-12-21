@@ -153,7 +153,7 @@ defineExpose({
       role="status"
     >
       <span class="truncate">刷新对话失败，{{ readError }}</span>
-      <button type="button" class="shrink-0 underline" @click="retryLoad">重新加载</button>
+      <button type="button" class="shrink-0 underline" @click="retryLoad">重试</button>
     </div>
 
     <!-- 对话流与悬浮于对话内容之上的输入区 -->
