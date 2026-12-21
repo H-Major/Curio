@@ -6,7 +6,7 @@ import type { DraftRecord } from '@/types/api';
 import { workspaceFixture, deferred } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
-const plus = '[aria-label="新建对话"]';
+const newSession = '[aria-label="新会话"]';
 const temp = '[data-testid="pending-session"]';
 const composer = '[data-testid="composer-section"] textarea';
 
@@ -20,7 +20,7 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   });
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   const create = vi.spyOn(mock.api, 'createBranchDraft');
-  await app.get(plus).trigger('click');
+  await app.get(newSession).trigger('click');
   expect(app.get(temp + ' [data-testid="first-question-layout"] h1').text()).toBe('想聊点什么？');
   expect(app.get(temp).find('[class*="animate-spin"]').exists()).toBe(false);
   expect(app.get(temp).text()).not.toContain('暂未保存');
@@ -29,11 +29,11 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   await field.setValue('临时文字');
   await field.trigger('keydown', { key: 'Enter' });
   await field.trigger('compositionstart');
-  await app.get(plus).trigger('click');
+  await app.get(newSession).trigger('click');
   expect(app.get(temp + ' textarea').element).toBe(field.element);
   expect(app.get(temp).text()).toContain('暂未保存');
   expect(app.find(temp + ' [data-testid="composer-send-button"]').exists()).toBe(false);
-  expect(app.findAll('[data-testid="session-row"]')).toHaveLength(1);
+  expect(app.findAll(newSession)).toHaveLength(1);
   expect(command).toHaveBeenCalledTimes(1);
   expect(create).not.toHaveBeenCalled();
   expect(router.currentRoute.value).toBe(route);
@@ -72,7 +72,7 @@ it('LAT-03 compares an existing draft, keeps both after conflict and appends exa
     { question: '原文' },
     initial.draft_revision,
   );
-  await app.get(plus).trigger('click');
+  await app.get(newSession).trigger('click');
   await app.get(temp + ' textarea').setValue('新内容');
   await flushPromises();
   expect(app.get(temp).text()).toContain('原文');
@@ -102,7 +102,7 @@ it('LAT-03 refuses to bind on read errors, and recognises a competing creation',
   const command = vi.spyOn(mock.api, 'catalog');
   const read = vi.spyOn(mock.api, 'listBranchDrafts').mockRejectedValue(new Error('连接失败'));
   const createDraft = vi.spyOn(mock.api, 'createBranchDraft');
-  await app.get(plus).trigger('click');
+  await app.get(newSession).trigger('click');
   await app.get(temp + ' textarea').setValue('本页');
   await flushPromises();
   expect(app.get(temp).text()).toContain('重试');
@@ -138,7 +138,7 @@ it('LAT-03 keeps abandoned text in memory and never navigates on a late receipt'
     return original(...args);
   });
   const create = vi.spyOn(mock.api, 'createBranchDraft');
-  await app.get(plus).trigger('click');
+  await app.get(newSession).trigger('click');
   await app.get(temp + ' textarea').setValue('本页临时内容');
   await app.get('#branch-row-b-raft-root').trigger('click');
   await flushPromises();
@@ -147,7 +147,7 @@ it('LAT-03 keeps abandoned text in memory and never navigates on a late receipt'
   expect(router.currentRoute.value.params.branchId).toBe('b-raft-root');
   expect(create).not.toHaveBeenCalled();
   expect(app.find(temp).exists()).toBe(false);
-  await app.get(plus).trigger('click');
+  await app.get(newSession).trigger('click');
   await flushPromises();
   expect(command).toHaveBeenCalledTimes(1);
   expect(app.get<HTMLTextAreaElement>(composer).element.value).toBe('本页临时内容');

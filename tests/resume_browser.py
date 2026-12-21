@@ -110,7 +110,7 @@ async def delayed_composer(ui, page, private):
         ) as created:
             resume.set()
         assert (await created.value).ok
-        await button(page, "新建对话树").click()
+        await button(page, "新会话").click()
         await page.wait_for_url(lambda url: url != private and "/branches/" in url)
         await expect(pending).to_have_count(0)
         await expect(page.get_by_label("输入问题", exact=True).first).to_have_value(

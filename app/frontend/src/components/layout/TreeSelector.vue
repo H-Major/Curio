@@ -12,14 +12,12 @@ import {
   ArrowUp,
   ArrowDown,
 } from 'lucide-vue-next';
-import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import { useProjectStore } from '@/stores';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { useProjectSort } from '@/composables/useProjectSort';
 
-const emit = defineEmits<{ 'create-tree': [] }>();
 const store = useProjectStore();
 const navigation = useNavigation();
 const actions = useCatalogActions();
@@ -27,8 +25,8 @@ const { step, saving } = useProjectSort();
 const expanded = ref('');
 </script>
 <template>
-  <div class="px-2 pt-1 pb-2">
-    <div data-testid="tree-switcher-row" class="flex min-w-0 items-center gap-1.5">
+  <div class="shrink-0 px-2 pt-1 pb-0.5">
+    <div data-testid="tree-switcher-row" class="flex min-w-0">
       <DropdownMenu wrapper-class="min-w-0 flex-1" class="w-full" align="left">
         <template #trigger>
           <button
@@ -147,17 +145,6 @@ const expanded = ref('');
           </div>
         </template>
       </DropdownMenu>
-      <Button
-        variant="subtle"
-        size="icon"
-        class="size-9 shrink-0 rounded-full hover:bg-[var(--accent-primary)]/20"
-        aria-label="新建对话"
-        title="新建对话"
-        :disabled="!store.current"
-        @click="emit('create-tree')"
-      >
-        <Plus :size="20" />
-      </Button>
     </div>
   </div>
 </template>

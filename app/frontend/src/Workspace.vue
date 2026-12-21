@@ -213,6 +213,12 @@ function createTree(retryCheck = false) {
   const pid = projects.currentId;
   if (!pid || busy.value || !settings.isInitialized) return;
   mobileDrawerOpen.value = false;
+  // Reopening the pinned row must not strand a local first question on the home page.
+  if (!branches.sessions[pid] && branches.homeDrafts[pid]?.text) {
+    if (activeBranchId.value) void go({ name: 'home' });
+    else if (blocked.value) navigation.cancel();
+    return;
+  }
   if (retryCheck && failure.value) retry();
   void branches.beginSession(pid, settings.newSessionHarnessId, retryCheck);
   void nextTick(() => writing.value?.focus());
@@ -508,7 +514,6 @@ provide('workspaceActions', {
   closeMobileSidebar: () => {
     mobileDrawerOpen.value = false;
   },
-  openCreateTree: createTree,
   navigateToBranch,
 });
 function selectNode(id: string) {

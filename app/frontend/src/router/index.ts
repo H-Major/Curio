@@ -3,9 +3,10 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccessPage from '@/components/auth/AccessPage.vue';
 import { accessRoutes } from './identity';
 
+const home = () => import('@/components/views/HomeWorkspaceView.vue');
 const views = {
-  home: () => import('@/components/views/HomeWorkspaceView.vue'),
-  project: () => import('@/components/views/EmptyWorkspaceView.vue'),
+  home,
+  project: home,
   branch: () => import('@/components/views/BranchWorkspaceView.vue'),
 };
 

@@ -453,7 +453,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     wrapper2.unmount();
   });
 
-  it('TreeSelector keeps the new tree button beside a shrinkable project selector', async () => {
+  it('Sidebar keeps the new session below the project selector and outside scrolling history', async () => {
     const directory = useProjectStore();
     directory.projects = [
       {
@@ -468,18 +468,17 @@ describe('sidebar minimum width and floating tooltip', () => {
       },
     ];
     directory.currentId = 'p1';
-    const wrapper = mount(TreeSelector);
+    const wrapper = mount(Sidebar, { props: { activeBranchId: null } });
     const switcherRow = wrapper.get('[data-testid="tree-switcher-row"]');
     const switcher = switcherRow.get('button[aria-label="切换项目"]');
-    const createBtn = switcherRow.get('button[aria-label="新建对话"]');
+    const createBtn = wrapper.get('button[aria-label="新会话"]');
     expect(switcherRow.classes()).toContain('flex');
     expect(switcher.classes()).toContain('text-sm');
     expect(switcher.get('span').classes()).toContain('truncate');
     expect(switcher.attributes('title')).toBe(directory.projects[0].title);
-    expect(createBtn.classes()).toContain('shrink-0');
-    expect(createBtn.classes()).toContain('size-9');
-    expect(createBtn.classes()).toContain('bg-[var(--accent-primary-soft)]');
-    expect(createBtn.classes()).toContain('text-[var(--accent-primary)]');
+    expect(switcherRow.findAll('button')).toHaveLength(1);
+    expect(createBtn.find('svg').exists()).toBe(true);
+    expect(wrapper.get('.branch-tree').element.contains(createBtn.element)).toBe(false);
     expect(switcher.classes()).toContain('h-9');
 
     expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
@@ -488,7 +487,6 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(switcherWrapper?.contains(switcher.element)).toBe(true);
     expect(switcherWrapper?.className).toContain('min-w-0');
     expect(switcherWrapper?.className).toContain('flex-1');
-    expect(switcherWrapper?.nextElementSibling).toBe(createBtn.element);
     await createBtn.trigger('click');
     expect(wrapper.emitted('create-tree')).toHaveLength(1);
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);

@@ -19,10 +19,11 @@ const emit = defineEmits<{
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <TreeSelector @create-tree="emit('create-tree')" />
+    <TreeSelector />
 
     <BranchTree
       :active-branch-id="activeBranchId"
+      @create-tree="emit('create-tree')"
       @select="emit('select-branch', $event)"
       @rename="emit('rename-branch', $event)"
       @delete="emit('delete-branch', $event)"

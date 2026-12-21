@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
-import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-vue-next';
+import { computed, inject } from 'vue';
+import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
-import NodeMenu from './NodeMenu.vue';
-import { vNodeMenu } from '@/composables/nodeMenu';
+import BranchRow from './BranchRow.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useBranchStore, useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
@@ -12,7 +11,6 @@ const props = defineProps<{
   node: BranchNodeSummary;
   depth: number;
   activeBranchId: string | null;
-  openingSession?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -26,11 +24,9 @@ const navigation = useNavigation();
 const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore();
 const actions = inject<{
-  openCreateTree: () => void;
   openChild: (tree: string, parent: string, id: string) => void;
 } | null>('workspaceActions', null);
 const drafts = computed(() => branches.childRows(props.node.id, props.node.tree_id));
-const contextMenuPos = ref<{ x: number; y: number } | null>(null);
 
 const children = computed(() => treeStore.childrenMap[props.node.id] ?? []);
 const hasChildren = computed(
@@ -40,7 +36,9 @@ const hasChildren = computed(
     (!props.depth && treeStore.summaries[props.node.tree_id]?.branch_count > 1),
 );
 const expanded = computed(() => treeStore.isExpanded(props.node.id));
-const isActive = computed(() => !branches.childSession && props.activeBranchId === props.node.id);
+const isActive = computed(
+  () => !branches.activeSession && !branches.childSession && props.activeBranchId === props.node.id,
+);
 const isRoot = computed(() => props.node.parent_branch_id === null);
 
 const statusIndicator = computed<'approval' | 'running' | 'danger' | null>(() => {
@@ -73,10 +71,6 @@ function toggleExpand() {
 }
 
 function selectNode() {
-  if (props.openingSession && branches.activeSession && !branches.activeSession.branch) {
-    actions?.openCreateTree();
-    return;
-  }
   if (branches.activeSession) {
     emit('select', props.node.id);
     return;
@@ -91,30 +85,18 @@ function selectNode() {
   }
   if (!isActive.value) emit('select', props.node.id);
 }
-
-function openContextMenu(event: MouseEvent) {
-  contextMenuPos.value = { x: event.clientX, y: event.clientY };
-}
-
-function closeContextMenu() {
-  contextMenuPos.value = null;
-}
 </script>
 
 <template>
   <div class="select-none">
-    <div
+    <BranchRow
       :id="'branch-row-' + node.id"
-      v-node-menu
-      class="group flex h-9 min-w-min cursor-pointer items-center gap-1 rounded-[var(--radius-md)] pr-2 transition-colors duration-150"
-      :class="
-        isActive
-          ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-          : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-      "
+      :node="node"
+      :active="isActive"
       :style="{ paddingLeft: 4 + depth * 16 + 'px' }"
       @click="selectNode"
-      @contextmenu.prevent="openContextMenu"
+      @rename="emit('rename', $event)"
+      @delete="emit('delete', $event)"
     >
       <!-- 展开/折叠按钮 -->
       <button
@@ -149,22 +131,14 @@ function closeContextMenu() {
         class="flex min-w-[72px] flex-1 items-center [contain:inline-size] gap-1.5 text-left"
         :aria-current="isActive ? 'page' : undefined"
       >
-        <Tooltip
-          :text="node.title"
-          position="right"
-          content-class="text-sm"
-          class="min-w-0 flex-1"
-        >
+        <Tooltip :text="node.title" position="right" content-class="text-sm" class="min-w-0 flex-1">
           <span class="block truncate whitespace-nowrap">
             {{ node.title }}
           </span>
         </Tooltip>
 
         <span
-          v-if="
-            (openingSession && branches.activeSession?.state !== 'merge') ||
-            (target?.branchId === node.id && !target.draft)
-          "
+          v-if="target?.branchId === node.id && !target.draft"
           aria-label="正在打开"
           class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
         />
@@ -181,29 +155,7 @@ function closeContextMenu() {
           :aria-label="statusLabel"
         />
       </button>
-
-      <button
-        type="button"
-        class="shrink-0 rounded px-1 py-1 text-[var(--text-muted)] opacity-0 hover:bg-[var(--bg-surface)] group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
-        :aria-label="node.title + ' 的更多操作'"
-        @click.stop="openContextMenu"
-      >
-        <MoreHorizontal :size="17" />
-      </button>
-    </div>
-    <Teleport to="body">
-      <NodeMenu
-        v-if="contextMenuPos"
-        :key="contextMenuPos.x + '-' + contextMenuPos.y"
-        data-sidebar-region
-        v-bind="contextMenuPos"
-        class="text-sm [&_svg]:size-4"
-        :node="node"
-        @close="closeContextMenu"
-        @rename="emit('rename', $event)"
-        @delete="emit('delete', $event)"
-      />
-    </Teleport>
+    </BranchRow>
     <!-- 递归渲染子分支（不设缩进上限） -->
     <div v-if="hasChildren && expanded" class="mt-0.5 space-y-0.5">
       <button
@@ -212,12 +164,12 @@ function closeContextMenu() {
         :key="draft.key"
         type="button"
         data-testid="child-draft-row"
-        :aria-current="draft.active ? 'page' : undefined"
+        :aria-current="draft.active && !branches.activeSession ? 'page' : undefined"
         :title="draft.hint"
         :style="{ paddingLeft: 12 + (depth + 1) * 16 + 'px' }"
         class="flex w-full min-w-max items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
         :class="
-          draft.active
+          draft.active && !branches.activeSession
             ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
             : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         "

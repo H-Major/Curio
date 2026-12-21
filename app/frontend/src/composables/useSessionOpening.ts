@@ -98,7 +98,7 @@ export function useSessionOpening(
     const prior = sessions.value[project];
     if (prior && !retry) {
       if (action) {
-        pushToast('请先处理侧栏里还没准备好的「新建对话」。', { variant: 'warning' });
+        pushToast('请先在侧栏「新会话」中处理上次的输入。', { variant: 'warning' });
         return;
       }
       visible.value = project;
