@@ -117,8 +117,8 @@ function scopeChange(value: boolean) {
     target: label,
     danger: !value,
     description: value
-      ? '允许用户配置本人的连接。已有用户的个人开关保持不变。'
-      : '将中止所有用户在此服务的任务，历史记录和个人凭据保留。已发出的请求仍可能计费。',
+      ? '同时打开你的「为我启用」，其他用户的个人开关保持不变。'
+      : '将中止所有用户在此服务的任务，保留每个人的开关、历史记录和凭据。已发出的请求仍可能计费。',
     submit: () => auth.client.admin.setHarness(id, current.revision, value),
   });
 }

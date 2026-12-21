@@ -53,7 +53,9 @@ def program_site(tmp_path, monkeypatch):
         service = app.state.gateway.programs
         service.probe = compatible
 
-        def send(method, path, body=None, *, status=200, version=None, v2=False):
+        def send(
+            method, path, body=None, *, status=200, version=None, v2=False, library=None
+        ):
             res = call(
                 c,
                 view,
@@ -61,6 +63,7 @@ def program_site(tmp_path, monkeypatch):
                 path,
                 body,
                 version=version,
+                **({"X-Library-Id": library} if library else {}),
                 **({"X-Harness-Contract": "2"} if v2 else {}),
             )
             assert res.status_code == status, (method, path, res.text)
@@ -134,6 +137,60 @@ def activatable(site, monkeypatch):
         )
 
     return send, service, activate
+
+
+def test_activation_enables_admin_once_and_preserves_personal_choice(activatable):
+    send, _, activate = activatable
+    before = send("GET", OC)
+    assert not before["enabled"]
+    activate(True)
+    enabled = send("GET", OC)
+    assert enabled["enabled"] and enabled["revision"] == before["revision"] + 1
+    activate(False)
+    assert send("GET", OC)["enabled"]
+    policy = activate(True)
+    assert send("GET", OC)["revision"] == enabled["revision"]
+    library = send("GET", "/projects")["library_id"]
+    personal = send(
+        "PATCH",
+        OC + "/activation",
+        {"enabled": False},
+        version=enabled["revision"],
+        library=library,
+    )
+    assert activate(True) == policy
+    assert send("GET", OC) == personal and not personal["enabled"]
+    activate(False)
+    assert not send("GET", OC)["enabled"]
+    activate(True)
+    assert send("GET", OC)["enabled"]
+
+
+def test_activation_rolls_back_on_failed_audit_or_personal_write(
+    activatable, monkeypatch
+):
+    from personal_credentials import Vault, VaultError
+
+    send, service, activate = activatable
+    before = send("GET", OC)
+    policy = send("GET", "/admin/policy")
+
+    def fail(*args, **kwargs):
+        raise VaultError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Vault, "set_enabled", fail)
+        activate(True, 503)
+    assert send("GET", "/admin/policy") == policy
+    assert send("GET", OC) == before
+    service.auth.db.execute("""CREATE TEMP TRIGGER refuse_activation BEFORE INSERT ON audit_events
+        WHEN NEW.event='harness.enable' BEGIN SELECT RAISE(ABORT,'test-only'); END""")
+    activate(True, 503)
+    assert send("GET", "/admin/policy") == policy
+    assert send("GET", OC) == before
+    assert not any(
+        e["event"] == "personal.enable" for e in send("GET", "/admin/audit")["items"]
+    )
 
 
 def test_activation_verifies_content_outside_policy_lock(activatable, monkeypatch):

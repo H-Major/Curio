@@ -10,6 +10,42 @@ from db import uid
 from route_access import SYSTEM, WORKSPACE, Audience
 
 
+async def test_global_reenable_changes_only_the_acting_admin(tmp_path):
+    async with accounts(tmp_path) as (admin, a, b):
+        page = "/connection/fake"
+        for actor in (admin, a):
+            await actor.request(
+                "PATCH",
+                page + "/activation",
+                {"enabled": False},
+                headers={"if-match": '"1"'},
+            )
+        before = [await actor.get(page) for actor in (admin, a, b)]
+        path = "/admin/harnesses/fake"
+        revision = (await admin.get("/admin/policy"))["revision"]
+        off = await admin.request(
+            "PATCH", path, {"enabled": False}, headers={"if-match": f'"{revision}"'}
+        )
+        assert [await actor.get(page) for actor in (admin, a, b)] == before
+        await admin.request(
+            "PATCH",
+            path,
+            {"enabled": True},
+            headers={"if-match": f'"{revision}"'},
+            status=409,
+        )
+        assert await admin.get(page) == before[0]
+        await admin.request(
+            "PATCH",
+            path,
+            {"enabled": True},
+            headers={"if-match": f'"{off["revision"]}"'},
+        )
+        assert (await admin.get("/capabilities"))["available"]
+        assert [await actor.get(page) for actor in (a, b)] == before[1:]
+        assert not before[1]["enabled"] and before[2]["enabled"]
+
+
 async def test_owner_admin_are_peers_for_private_content(tmp_path):
     async with accounts(tmp_path) as (admin, a, b):
         one, two = await asyncio.gather(

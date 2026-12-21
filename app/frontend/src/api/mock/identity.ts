@@ -525,6 +525,15 @@ export class MockIdentityServer {
       const row = policy.harnesses.find((h) => h.harness_id === target);
       if (!row) return absent();
       if (row.enabled === body.enabled) return ok(policy);
+      if (body.enabled === true) {
+        const personal = this.personal.get(owner.id)?.find((h) => h.harness_id === target);
+        if (!personal) return denied('SERVICE_UNAVAILABLE', 503);
+        if (!personal.enabled) {
+          personal.enabled = true;
+          personal.revision++;
+          this.record('personal.enable', owner.id);
+        }
+      }
       row.enabled = body.enabled === true;
       if (!row.enabled) this.connections.invalidate(row.harness_id);
       policy.revision++;

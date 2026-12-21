@@ -128,15 +128,31 @@ describe('identity request contract', () => {
     await expect(user.setPersonalEnabled('opencode', 1, false)).rejects.toMatchObject({
       status: 409,
     });
-    expect(await client.personalPage('opencode')).toEqual({
-      ...initial,
+    expect(await client.personalPage('opencode')).toMatchObject({
+      enabled: true,
+      revision: 2,
       global_enabled: true,
-      reason: 'PERSONAL_DISABLED',
+      reason: null,
     });
-    await admin.setHarness('opencode', enabled.revision, false);
+    const off = await admin.setHarness('opencode', enabled.revision, false);
+    for (const actor of [client, user]) {
+      expect(await actor.personalPage('opencode')).toMatchObject({
+        enabled: true,
+        revision: 2,
+        global_enabled: false,
+      });
+    }
     await expect(user.setPersonalEnabled('opencode', 2, true)).rejects.toMatchObject({
       status: 403,
     });
+    await client.setPersonalEnabled('opencode', 2, false);
+    await user.setPersonalEnabled('opencode', 2, false);
+    const on = await admin.setHarness('opencode', off.revision, true);
+    expect(await client.personalPage('opencode')).toMatchObject({ enabled: true, revision: 4 });
+    expect(await user.personalPage('opencode')).toMatchObject({ enabled: false, revision: 3 });
+    await client.setPersonalEnabled('opencode', 4, false);
+    await admin.setHarness('opencode', on.revision, true);
+    expect(await client.personalPage('opencode')).toMatchObject({ enabled: false, revision: 5 });
     await expect(user.personalPage('../settings')).rejects.toThrow('标识无效');
   });
 

@@ -5,13 +5,14 @@ import errno
 import ipaddress
 import re
 import socket
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 
 from db import Fault, require, uid
 from harness_plugins.registry import BUILTINS
+from personal_credentials import Vault, VaultError
 from public_domains import PublicDomains, UpdatePublicDomains
 
 from . import contracts as dto
@@ -19,6 +20,26 @@ from .admin import Match
 from .common import Revocation, audit, policy, revision
 from .core import Identity, domain_digest
 from .security import token
+
+
+def enable_for_admin(
+    auth: Identity, req: Request, db, now, harness_id: str, rollback: ExitStack
+):
+    """Join the actor's manifest change to the global policy write."""
+    try:
+        vault = Vault(auth.store.root, req.scope["curio.principal"].user_id)
+        previous = vault.list(harness_id)
+        if previous.enabled:
+            return
+        changed = vault.set_enabled(
+            harness_id, True, expected_revision=previous.revision
+        )
+    except VaultError as exc:
+        if exc.code == "REVISION_CONFLICT":
+            raise Fault("REVISION_CONFLICT", 409) from None
+        raise Fault("SERVICE_UNAVAILABLE", 503) from None
+    rollback.callback(vault.rollback_activation, changed, previous)
+    audit(db, req.scope, now, "personal.enable", target=harness_id)
 
 
 def snapshot(auth: Identity):
@@ -238,37 +259,41 @@ def register(router: APIRouter, auth: Identity) -> None:
                 (harness_id,),
             ).fetchone():
                 ready = await auth.prepare_enable(harness_id)
-        async with auth.write(req.scope) as (db, now):
-            row = check_version(auth, match)
-            current = db.execute(
-                "SELECT enabled FROM harness_policy WHERE harness_id=?", (harness_id,)
-            ).fetchone()
-            if current is None or (
-                harness_id == "fake" and auth.cfg.provider != "fake"
-            ):
-                raise Fault("NOT_FOUND", 404)
-            if bool(current["enabled"]) == body.enabled:
-                return snapshot(auth)
-            if body.enabled:
-                require(
-                    auth.can_enable("fake")
-                    if harness_id == "fake"
-                    else ready is not None and ready(),
-                    "SERVICE_UNAVAILABLE",
-                    503,
+        with ExitStack() as rollback:
+            async with auth.write(req.scope) as (db, now):
+                row = check_version(auth, match)
+                current = db.execute(
+                    "SELECT enabled FROM harness_policy WHERE harness_id=?",
+                    (harness_id,),
+                ).fetchone()
+                if current is None or (
+                    harness_id == "fake" and auth.cfg.provider != "fake"
+                ):
+                    raise Fault("NOT_FOUND", 404)
+                if bool(current["enabled"]) == body.enabled:
+                    return snapshot(auth)
+                if body.enabled:
+                    require(
+                        auth.can_enable("fake")
+                        if harness_id == "fake"
+                        else ready is not None and ready(),
+                        "SERVICE_UNAVAILABLE",
+                        503,
+                    )
+                    enable_for_admin(auth, req, db, now, harness_id, rollback)
+                db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
+                db.execute(
+                    "UPDATE harness_policy SET enabled=?,revision=? WHERE harness_id=?",
+                    (body.enabled, row["revision"] + 1, harness_id),
                 )
-            db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")
-            db.execute(
-                "UPDATE harness_policy SET enabled=?,revision=? WHERE harness_id=?",
-                (body.enabled, row["revision"] + 1, harness_id),
-            )
-            audit(
-                db,
-                req.scope,
-                now,
-                "harness.enable" if body.enabled else "harness.disable",
-                target=harness_id,
-            )
+                audit(
+                    db,
+                    req.scope,
+                    now,
+                    "harness.enable" if body.enabled else "harness.disable",
+                    target=harness_id,
+                )
+            rollback.pop_all()
         auth.on_revoke(
             Revocation("harness", harness_id=harness_id, cancel_work=not body.enabled)
         )

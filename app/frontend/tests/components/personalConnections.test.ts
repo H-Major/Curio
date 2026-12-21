@@ -232,6 +232,34 @@ it.each([
   expect(send.mock.calls.every(([, init]) => (init.method ?? 'GET') === 'GET')).toBe(true);
 });
 
+it('管理员确认一次全局启用即为本人开启，全局停用保留个人开关', async () => {
+  const { auth, owner, policy, send, openPanel, setCaps } = await setup('opencode', true);
+  const initial = await auth.client.personalPage('opencode');
+  await auth.client.setPersonalEnabled('opencode', initial.revision, false);
+  await owner.admin.setHarness('opencode', policy.revision, false);
+  setCaps([], false);
+  const view = await openPanel();
+  view.findComponent({ name: 'ProgramPanel' }).vm.$emit('ready', true);
+  await flushPromises();
+  send.mockClear();
+  const global = panel().get('[aria-label^="全局启用"]');
+  const personal = panel().get('[aria-label^="为本人启用"]');
+  expect(personal.attributes('aria-checked')).toBe('false');
+  await global.trigger('click');
+  await flushPromises();
+  expect(dialog().text()).toContain('为我启用');
+  await confirm('全局启用');
+  expect(personal.attributes('aria-checked')).toBe('true');
+  expect(send.mock.calls.filter(([, init]) => init.method === 'PATCH').map(([url]) => url)).toEqual(
+    ['/api/v1/admin/harnesses/opencode'],
+  );
+  await global.trigger('click');
+  await flushPromises();
+  await confirm('全局停用');
+  expect(global.attributes('aria-checked')).toBe('false');
+  expect(personal.attributes('aria-checked')).toBe('true');
+});
+
 it('程序或沙箱未就绪时，即使已获得管理权限也不能全局启用', async () => {
   const { owner, policy, openPanel, setCaps } = await setup('antigravity', true);
   await owner.admin.setHarness('antigravity', policy.revision, false);

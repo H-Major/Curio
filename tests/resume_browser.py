@@ -64,27 +64,14 @@ async def lost_invitation(page):
 
 
 async def harness(page):
-    await select(page, "fake")
+    # Fake is read-only. The real switches are exercised in isolated_browser.
+    await select(page, "Fake")
     all_users = page.get_by_role("switch", name="全局启用 Fake")
     personal = page.get_by_role("switch", name="为本人启用 Fake")
-    await expect(all_users).to_be_checked()
-    await expect(personal).to_be_checked()
-    await personal.click()
-    await confirm(page, "为本人停用")
-    await expect(personal).not_to_be_checked()
-    await expect(all_users).to_be_checked()
-    await all_users.click()
-    await confirm(page, "全局停用")
+    await expect(all_users).to_have_count(0)
     await expect(personal).to_be_disabled()
-    await expect(all_users).not_to_be_checked()
-    await all_users.click()
-    await confirm(page, "全局启用")
-    await expect(personal).to_be_enabled()
-    await expect(personal).not_to_be_checked()
-    await personal.click()
-    await confirm(page, "为本人启用")
     await expect(personal).to_be_checked()
-    print("MU-04 personal and global switches preserve individual choices", flush=True)
+    print("MU-04 Fake activation is read-only", flush=True)
 
 
 async def delayed_composer(ui, page, private):

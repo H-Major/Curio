@@ -53,7 +53,8 @@ async function setup(h: Adapter) {
   await client.check();
   const view = await client.login(login);
   const policy = await client.admin.setHarness(h, 1, true);
-  const page = await client.setPersonalEnabled(h, 1, true);
+  const page = await client.personalPage(h);
+  expect(page.enabled).toBe(true);
   const api = client.connections(h);
   send.mockClear();
   return { api, page, policy, view, server, client, send, expire: () => (time += 301000) };
