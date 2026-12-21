@@ -7,6 +7,10 @@ const narrow = window.matchMedia('(max-width: 700px)');
 const compact = ref(narrow.matches);
 const phone = ref(compact.value);
 const revision = ref(0);
+function selectDevice(mobile: boolean) {
+  phone.value = mobile;
+}
+defineExpose({ selectDevice });
 function resize() {
   compact.value = narrow.matches;
 }
@@ -18,8 +22,12 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
   <section id="preview" class="preview" aria-label="Curio 工作区交互预览">
     <div class="toolbar">
       <div class="devices" role="group" aria-label="预览设备">
-        <button :aria-pressed="!phone" @click="phone = false"><Monitor :size="16" />网页端</button>
-        <button :aria-pressed="phone" @click="phone = true"><Smartphone :size="16" />移动端</button>
+        <button :aria-pressed="!phone" @click="selectDevice(false)">
+          <Monitor :size="16" />网页端
+        </button>
+        <button :aria-pressed="phone" @click="selectDevice(true)">
+          <Smartphone :size="16" />移动端
+        </button>
       </div>
       <button
         class="absolute right-0 justify-center min-w-9 text-sm"

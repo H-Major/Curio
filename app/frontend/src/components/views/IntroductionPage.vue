@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { ArrowDown, ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
+import computer from '@/components/intro/computer.png';
+import phone from '@/components/intro/phone.png';
 import apple from '@/components/intro/apple.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
@@ -9,6 +12,7 @@ import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import { workspacePath } from '@/router';
 
+const preview = ref<InstanceType<typeof WorkspacePreview>>();
 const repository = 'https://github.com/H-Major/Curio';
 const platforms = [
   { name: 'Linux / WSL2', icon: linux },
@@ -47,13 +51,14 @@ const questions = [
       >
         <a href="#overview" aria-label="Curio 首页"><BrandBadge /></a>
         <nav
-          class="absolute left-1/2 hidden -translate-x-1/2 gap-9 text-sm text-zinc-300 min-[1000px]:flex"
+          class="absolute left-1/2 hidden -translate-x-1/2 gap-7 text-sm text-zinc-300 min-[1100px]:flex"
           aria-label="页内导航"
         >
           <a href="#overview">产品介绍</a>
           <a href="#preview">交互预览</a>
+          <a href="#access">多端访问</a>
           <a href="#harnesses">Harness</a>
-          <a href="#deploy">部署与访问</a>
+          <a href="#deploy">多平台部署</a>
           <a href="#faq">常见问题</a>
         </nav>
         <div class="flex items-center gap-1 sm:gap-5">
@@ -99,7 +104,39 @@ const questions = [
         </div>
       </section>
 
-      <WorkspacePreview />
+      <WorkspacePreview ref="preview" />
+
+      <section id="access" class="reading" aria-labelledby="access-title">
+        <h2 id="access-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
+          多端访问
+        </h2>
+        <p class="mt-6 text-zinc-300">
+          在电脑上并排查看原文和分支，换到手机上接着追问。开通公网 HTTPS
+          访问后，用浏览器登录同一账号，就能继续之前的对话。
+        </p>
+        <div class="screens mt-9">
+          <a href="#preview" @click="preview?.selectDevice(false)">
+            <img
+              :src="computer"
+              width="1024"
+              height="561"
+              loading="lazy"
+              alt="电脑端并排显示原对话和处理请求竞态的分支"
+            />
+            <span>体验电脑端 <ArrowUpRight :size="16" /></span>
+          </a>
+          <a href="#preview" @click="preview?.selectDevice(true)">
+            <img
+              :src="phone"
+              width="314"
+              height="658"
+              loading="lazy"
+              alt="手机端在同一分支继续追问"
+            />
+            <span>体验手机端 <ArrowUpRight :size="16" /></span>
+          </a>
+        </div>
+      </section>
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
@@ -122,11 +159,10 @@ const questions = [
 
       <section id="deploy" class="reading" aria-labelledby="deploy-title">
         <h2 id="deploy-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
-          多平台部署、多端访问
+          多平台部署
         </h2>
         <p class="mt-6 text-zinc-300">
-          在一台电脑上部署 Curio，开通公网 HTTPS
-          访问后，就能在电脑、平板和手机的浏览器里继续同一段对话，无需重复安装。
+          选择一台常用的电脑部署 Curio。Harness 只需在这台电脑上安装一次，其他设备无需重复安装。
         </p>
         <ul
           class="mt-7 flex justify-between border-y border-white/15 py-6 sm:justify-start sm:gap-12"
@@ -212,6 +248,50 @@ h1 {
   margin: clamp(5rem, 9vw, 8rem) auto 0;
   line-height: 1.8;
   scroll-margin-top: 6rem;
+}
+.screens {
+  display: grid;
+  grid-template-columns: 1fr 20%;
+  align-items: end;
+  gap: 4%;
+  width: min(960px, 88vw);
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.screens a {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  color: #d4d4d8;
+}
+.screens img {
+  width: 100%;
+  border-radius: 1.8% / 3.3%;
+  box-shadow: 0 10px 32px #0007;
+}
+.screens a:last-child img {
+  border-radius: 15% / 7.2%;
+  outline: 1px solid #666;
+}
+.screens span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+.screens a:hover span {
+  color: white;
+  text-decoration: underline;
+}
+@media (max-width: 640px) {
+  .screens {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+  .screens a:last-child img {
+    width: min(60%, 220px);
+  }
 }
 .action {
   display: inline-flex;
