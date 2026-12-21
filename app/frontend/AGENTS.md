@@ -19,5 +19,5 @@ app/frontend/
 
 ## 品牌图标与版本号
 
-- 网页图标（favicon）与左上角品牌图标共用 `public/favicon.svg`（绿底 `#2F7D57` + 白色标志 `#FFFFFF`），固定配色，不得绑定主题 CSS 变量或随主题色改变。
+- 网页图标（favicon）与左上角品牌图标共用 `public/favicon.svg`（绿底 `#2F7D57` + 白色标志 `#FFFFFF`），固定配色，不得绑定主题 CSS 变量或随主题色改变。仅介绍页页眉以灰度展示该图标，保留原始 SVG 配色。
 - 左上角 `Curio` 旁以浅色小字号（`--text-muted`）展示当前版本号，值由构建配置从 `package.json` 的 `version` 字段自动注入。新建版本分支时按 `docs/Agent协作/git分支命名规范.md` 同步更新 `package.json` 的 `version`，禁止在组件中硬编码版本号。
