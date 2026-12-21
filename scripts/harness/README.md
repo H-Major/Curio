@@ -93,16 +93,18 @@ uv run --frozen --project app/backend python -m scripts.harness rotate --keys "$
 
 ## 5. 单独审核 DeepSeek Harness
 
-dsh 使用独立格式 3。当前还没有随应用分发的 `dsh.json`。连接页仍可选择本机 CLI 或受支持的桌面入口。只有首次审核通过并随应用发布该清单后，匹配平台才可一键安装。旧清单不为 dsh 提供安装授权。
+dsh 使用独立格式 3。包来自 [DeepSeek 的平台运行时](https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk-runtime/README.md)，按 [PyPI 发行记录](https://pypi.org/project/deepseek-harness-runtime-bin/)核对文件，不运行 pip 或包内 Python 代码。账号版同时需要应用内有效签名和当前环境的[执行资格](../../app/backend/src/account_programs/qualification.py)。缺任一条件都不开放一键安装。当前范围见[实包记录](../../docs/技术验证/DeepSeekHarness接入验证.md#3-包与发布条件)。
 
-在仓库根目录运行发现命令。它只核对 PyPI 平台包元数据和已有来源。只有专用、无签名密钥和个人账号的对应系统测试机才能执行第二条命令。
+在待测提交的干净副本中运行第一条命令发现版本。第二条仅在无签名密钥、无个人账号的独立测试环境运行。使用非 root 用户，准备 Bubblewrap、用户级 systemd、cgroup v2、libseccomp 和 Python 3.12。WSL2 使用发行版内文件系统。Linux x64 与 WSL2 共用归档标签，分别验收，不能跨环境复用报告。
 
 ```bash
 uv run --frozen --project app/backend python -m scripts.harness audit --harness dsh --platform linux-x64 --output .local/harness/dsh/discovery.json
-uv run --frozen --project app/backend python -m scripts.harness audit --harness dsh --test --output .local/harness/dsh/tested.json
+uv run --frozen --project app/backend python -m scripts.harness audit --harness dsh --platform linux-x64 --test --output .local/harness/dsh/tested.json
 ```
 
-[审核程序](registry.py)从发行名和平台标记构造官方地址，核对官方和国内镜像的完整文件。只提取主程序和已知助手。核对实际 CLI 版本、ACP、隔离、两种接口回环问答、工具、重启和实包恢复。有跳过项或实际版本不匹配时保留原推荐。正式使用前还需人工核对[真实工具与平台验收](../../docs/技术验证/DeepSeekHarness接入验证.md)，单独记录实包安装和回退结果。
+1. [审核程序](registry.py)核对唯一未撤回的对应平台 wheel、固定 URL、精确长度和 SHA-256，分别完整验证官方源与国内镜像。解包只取主程序与允许的助手。新组合先在测试分支复核 `release.program` 的版本、整包、入口和全部助手摘要，在目标环境的资格表中加入候选，提交后重新测试。禁止根据报告自动写入资格，未通过不得合入。新协议先修改驱动并补测。
+2. [隔离运行器](wheel_runner.py)先在只读、仅回环网络环境中实测 CLI 版本、ACP、附件和搜索、安装和恢复。再由可信测试进程调用正式账号入口。每个候选进程仍由独立 systemd 作用域和 Bubblewrap 限制，不能访问测试机用户总线。临时签名只存在于测试实例。两条线路均从已核验的真实文件按 HTTP 分段回放。首次无前版时记录重新选择，不能声称真实双版本已验。
+3. 检查报告四类证据和 `isolation` 的环境、组合摘要及[七项账号用例](../../app/backend/tests/check_wheel_accounts.py)。缺用例、重复、跳过、实际版本不符、平台不符、缺少资格均不可送审。工作流没有对应运行器时保留失败或待验结果。模拟上游通过后仍须按[工具与平台验收](../../docs/技术验证/DeepSeekHarness接入验证.md)另验真实账号，切勿在测试机登录。
 
 审核端先确认报告与平台测试记录，再生成待核对文件。
 
@@ -111,4 +113,20 @@ uv run --frozen --project app/backend python -m scripts.harness list --harness d
 uv run --frozen --project app/backend python -m scripts.harness draft --harness dsh --accept .local/harness/dsh/tested.json dsh --output .local/harness/dsh/review.json
 ```
 
-仅对维护者逐次批准的文件沿用上文 `approve` 步骤。签发前只重新获取元数据和核验整包摘要。不得在签名机启动候选程序。续期、移除和停用也使用 `draft --harness dsh`。首份清单绑定原有格式 1 基线，后续使用格式 3 自身的签名与修订号。
+仅对维护者逐次批准的明确组合和草稿摘要执行签发。在签名机检出同一提交，按第 3 节准备独立的 `KEY_DIR` 和人工保存的 `REVIEWED_SHA256`。首份绑定原格式 1 基线，随后使用格式 3 自身的签名与修订号。签名前重新取得元数据并复核两份完整归档，全程不运行候选程序。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness approve \
+  .local/harness/dsh/review.json --sha256 "$REVIEWED_SHA256" --keys "$KEY_DIR"
+```
+
+首次成功后，将 [dsh 插件](../../app/backend/src/harness_plugins/dsh/spec.py)的 `Release` 标记改为 `published=True`，与 `dsh.json`、`dsh.first.json` 同次交付。两个文件首版必须一致，后续保留首版原件。以下命令只需公钥。检查本地签名、有效期、首版、发布声明和草稿匹配，复核资格及程序清单。
+
+```bash
+uv run --frozen --project app/backend python -m scripts.harness verify-release \
+  .local/harness/dsh/review.json --sha256 "$REVIEWED_SHA256"
+uv run --frozen --project app/backend python app/backend/src/prepare_harnesses.py
+uv run --frozen --project app/backend python -m scripts.harness list --harness dsh
+```
+
+在另一空测试环境使用[正式包复验命令](../../docs/技术验证/Harness版本管理验证.md#多用户版增量验证)验证安装、重启与卸载。单独批准公开发布后，为 `verify-release` 加 `--online` 核对固定公开地址，按第 3 节验证客户端。未内置首版的旧客户端需先更新应用。续期、撤下和停用用 `draft --harness dsh`，不删除首版或回退修订。

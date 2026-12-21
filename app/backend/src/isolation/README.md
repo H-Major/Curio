@@ -68,7 +68,7 @@ uv run --frozen pytest -q -rsf tests/test_isolated_dsh.py tests/check_account_ds
 uv run --frozen env PYTHONPATH=src:tests python tests/check_isolated_dsh.py "$TEST_DSH"
 ```
 
-[直接调用夹具](../../tests/reviewed_program.py)核验 CLI、Node 和 ACP 的实际内容及平台组合，缺少程序的严格验收应失败。Codex、OpenCode、Antigravity 的主机与托管版本各运行一次适用组。dsh 只接受经复核的实际 npm 树，另由正式程序入口校验依赖。保留每组的具体版本、用例数量和退出状态。直接协议测试和账号链路互相补充。
+[直接调用夹具](../../tests/reviewed_program.py)核验 CLI、Node 和 ACP 的实际内容及平台组合，缺少程序的严格验收应失败。Codex、OpenCode、Antigravity 的主机与托管版本各运行一次适用组。dsh 主机路径要求经复核的 npm 树和 Node。官方 wheel 走[独立验收](../../../../scripts/harness/README.md#5-单独审核-deepseek-harness)，经签名安装后只映射已核对的入口和助手，无需主机 Node。保留每组的具体版本、用例数量和退出状态。直接协议测试和账号链路互相补充。
 
 - 用[双账号测试](../../tests/check_isolated_accounts.py)复核 Codex 订阅、独立 Key 和 Gemini Key。生成请求须绑定本人，撤权后不得替换为其他账号。Google 订阅继续执行拒绝用例。
 - 用[OpenCode 各登录方式](../../tests/check_opencode_methods.py)和[提供商路由](../../tests/check_isolated_opencode.py)复核两人的凭据与回复、匿名出站、模型档位及私有目录。旧服务地址必须重新批准。

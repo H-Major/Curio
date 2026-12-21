@@ -154,7 +154,9 @@ def test_hp10_atomic_maintenance(harness_spec, site, tmp_path, monkeypatch):
         "synthetic",
         tuple(
             {
-                h: (
+                h: qualification.WheelPin.from_package(r.program)
+                if r.program.wheel
+                else (
                     r.program.version,
                     r.program.entry,
                     before.runtime_digest,

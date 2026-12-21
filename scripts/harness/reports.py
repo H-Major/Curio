@@ -80,8 +80,15 @@ def baseline(catalog_id: str = targets.SHARED):
         )
         selected = targets.catalog(targets.SHARED)
     base = selected.verify(selected.path.read_bytes())
+    if selected.format == 3:
+        check(
+            selected.first.is_file() and not selected.first.is_symlink(),
+            "请恢复首次签发的签名清单",
+        )
     if selected.first.exists():
-        base.successor(selected.verify(selected.first.read_bytes()))
+        first = selected.verify(selected.first.read_bytes())
+        check(first.signed.revision == 1, "首次清单修订无效")
+        base.successor(first)
     return base
 
 
@@ -111,6 +118,37 @@ def reason(exc: Exception):
     return type(exc).__name__
 
 
+WHEEL_CASES = frozenset(
+    {
+        "test_account_wheel_lifecycle[official]",
+        "test_account_wheel_lifecycle[domestic]",
+        "test_account_wheel_tools_and_integrity",
+        "test_dsh_two_accounts_and_immediate_withdrawal",
+        "test_two_independent_subscriptions_and_loopback_callbacks",
+        "test_custom_shared_destination_keyed_and_anonymous[openai_chat]",
+        "test_custom_shared_destination_keyed_and_anonymous[anthropic_messages]",
+    }
+)
+
+
+class WheelEvidence(Contract):
+    machine: Literal["wsl2", "linux"]
+    release: md.Digest
+    cases: list[str]
+
+    def verify(self, release: md.Release):
+        from account_programs.qualification import qualified_wheel
+
+        check(
+            self.release == md.digest(release.model_dump())
+            and sorted(self.cases) == sorted(WHEEL_CASES)
+            and release.platform == "linux-x64"
+            and release.program.mirror
+            and qualified_wheel(release.harness, release.program, self.machine),
+            "实包与账号版隔离证据或运行资格不匹配",
+        )
+
+
 class Result(Contract):
     harness: md.Harness
     state: State = "pending"
@@ -119,6 +157,7 @@ class Result(Contract):
     )
     release: md.Release | None = None
     evidence: dict[Evidence, str] = Field(default_factory=dict)
+    isolation: WheelEvidence | None = None
     error: str | None = None
     warnings: list[str] = Field(default_factory=list)
 
@@ -133,6 +172,12 @@ class Result(Contract):
         release = self.release
         check(release is not None, "缺少已测试的文件")
         assert release is not None
+        if release.program.wheel:
+            if not self.isolation:
+                raise ValueError("缺少账号版实包隔离证据")
+            self.isolation.verify(release)
+        else:
+            check(not self.isolation, "隔离证据与清单类别不匹配")
         check(
             release.harness == self.harness
             and release.platform == platform
@@ -312,6 +357,8 @@ def summarize(folder: Path, output: Path, *, ids: tuple[str, ...] | None = None)
                     )
                     if item.state == "passed":
                         entry.get(h, base, now)
+                        if item.isolation:
+                            status += f"（账号隔离 {item.isolation.machine}）"
                     if item.state == "unsupported":
                         check(
                             spec.release.profile == "wheel"

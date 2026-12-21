@@ -5,7 +5,10 @@ the canonical ordered path/content projection in inventory.digest. A signed
 catalogue authorizes installation, but does not by itself qualify execution.
 """
 
+from dataclasses import dataclass
+
 from harness_plugins.registry import BUILTINS
+from harness_versions import metadata as md
 
 from .models import Program
 
@@ -60,10 +63,79 @@ SIGNED_X64 = {
         None,
     ),
 }
+
+
+@dataclass(frozen=True)
+class WheelPin:
+    version: str
+    entry: str
+    archive: str
+    helpers: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def from_package(cls, package: md.Package):
+        assert package.wheel
+        return cls(
+            package.version,
+            package.entry,
+            package.key,
+            tuple(sorted(package.wheel.helpers.items())),
+        )
+
+
+# Each environment requires its own account sandbox exercise. The PyPI
+# platform tag alone cannot establish this, even on the same CPU.
+WSL_WHEELS = {
+    "dsh": WheelPin(
+        "0.3.0-rc.2",
+        "1bbf9f4e00f6abe8a5de820f6c8490bc334fff5ab5f923dd77e9670dd7a08afc",
+        "3f51e90feff92d57b19ddc9a4efbd353c03fef077c4541cc7a6f51ae2c9d44a6",
+        (
+            (
+                "deepseek-harness-sdk-runtime-linux-x64-rg",
+                "193906679498de4d939345b937fa24e0e69a03c244bd70c859f5e41232713f21",
+            ),
+        ),
+    )
+}
 QUALIFIED = {
-    "wsl2": (LINUX_X64, SIGNED_X64),
+    "wsl2": (LINUX_X64, SIGNED_X64, WSL_WHEELS),
     "linux": (LINUX_X64, SIGNED_X64),
 }
+
+
+def qualified_wheel(harness: str, package: md.Package, machine: str | None) -> bool:
+    return bool(
+        machine
+        and package.wheel
+        and any(
+            table.get(harness) == WheelPin.from_package(package)
+            for table in QUALIFIED.get(machine, ())
+        )
+    )
+
+
+def managed_wheel(program: Program) -> bool:
+    package = program.wheel_package
+    return bool(
+        package
+        and package.wheel
+        and program.source == "managed"
+        and not any(
+            (
+                program.node,
+                program.script,
+                program.runtime_digest,
+                program.acp,
+                program.acp_version,
+                program.adapter_digest,
+            )
+        )
+        and program.version == package.version
+        and program.artifact_digest == package.entry
+        and program.dependencies
+        == tuple(program.executable.parent / name for name in package.wheel.helpers)
+    )
 
 
 def known_version(harness: str, digest: str) -> str | None:
@@ -81,6 +153,12 @@ def approved(program: Program | None, machine: str | None) -> bool:
     spec = BUILTINS.get(program.harness_id)
     if not spec:
         return False
+    if program.wheel_package is not None:
+        return (
+            spec.release.profile == "wheel"
+            and managed_wheel(program)
+            and qualified_wheel(program.harness_id, program.wheel_package, machine)
+        )
     return (
         bool(program.node) == bool(program.runtime_digest)
         and bool(program.acp) == bool(program.adapter_digest)

@@ -30,6 +30,8 @@ class Program:
     artifact_digest: str | None = None
     runtime_digest: str | None = None
     adapter_digest: str | None = None
+    # Derived from the verified managed receipt, never from a host selection.
+    wheel_package: md.Package | None = None
 
 
 class Pin(Contract):

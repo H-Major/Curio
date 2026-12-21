@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from account_programs.qualification import qualified_here
 from attachments import BlobStore, ToolEnv
 from db import Settings, require, uid
 from dsh_cli.profiles import POLICY
@@ -24,9 +25,15 @@ def supports(program, profile=None) -> bool:
     return bool(
         program
         and program.harness_id == "dsh"
-        and program.version == "0.3.0-rc.3"
-        and program.script
-        and program.node
+        and (
+            (
+                program.version == "0.3.0-rc.3"
+                and program.script
+                and program.node
+                and program.wheel_package is None
+            )
+            or (program.wheel_package is not None and qualified_here(program))
+        )
         and (
             profile is None
             or (profile.kind, profile.provider, profile.purpose)

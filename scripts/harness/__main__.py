@@ -14,11 +14,17 @@ from . import reports, targets
 async def check_releases(options, ids):
     from .audit import audit
 
+    def incomplete(report):
+        return any(
+            item.state == "failed" or (options.test and item.state == "pending")
+            for item in report.results
+        )
+
     if not options.all:
         report = await audit(
             options.output, options.test, options.platform, options.cache, ids=ids
         )
-        return int(any(item.state == "failed" for item in report.results))
+        return int(incomplete(report))
     platform = options.platform or md.system()
     failed = False
     for h in ids:
@@ -31,7 +37,7 @@ async def check_releases(options, ids):
                 options.cache / path if options.cache else None,
                 ids=(h,),
             )
-            failed |= any(item.state == "failed" for item in report.results)
+            failed |= incomplete(report)
         except Exception as exc:  # noqa: BLE001 - isolate one failed target
             print(h, reports.reason(exc), file=sys.stderr)
             failed = True
@@ -75,6 +81,14 @@ def main(args=None):
     approve.add_argument("proposal", type=Path)
     approve.add_argument("--sha256", required=True)
     approve.add_argument("--keys", required=True, type=Path)
+    verify = commands.add_parser(
+        "verify-release", help="以公钥核对签发结果、首版副本和已审草稿"
+    )
+    verify.add_argument("proposal", type=Path)
+    verify.add_argument("--sha256", required=True)
+    verify.add_argument(
+        "--online", action="store_true", help="另核对公开清单，不下载程序"
+    )
     rotate = commands.add_parser("rotate", help="离线轮换签名密钥，不修改清单")
     rotate.add_argument("--keys", required=True, type=Path)
     for cmd in (probe, summary, listing, draft):
@@ -146,6 +160,10 @@ def main(args=None):
         )
     elif options.action == "rotate":
         approval.rotate(options.keys)
+    elif options.action == "verify-release":
+        asyncio.run(
+            approval.verify_release(options.proposal, options.sha256, options.online)
+        )
     else:
         asyncio.run(approval.approve(options.proposal, options.sha256, options.keys))
     return 0

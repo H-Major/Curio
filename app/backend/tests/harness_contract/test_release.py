@@ -10,7 +10,14 @@ from scripts.harness import __main__ as cli
 from scripts.harness import approve, audit, registry, reports, targets
 from test_antigravity_versions import release as google
 from test_dsh_versions import release as wheel
-from test_harness_maintenance import checksum, event, evidence, keys
+from test_harness_maintenance import (
+    before_wheel_publication,
+    checksum,
+    event,
+    evidence,
+    keys,
+    wheel_evidence,
+)
 from version_samples import Samples
 
 from db import Fault
@@ -88,6 +95,7 @@ def candidate(samples, spec):
 async def test_hp11_discovery_and_approval(
     harness_spec, fixtures, tmp_path, monkeypatch
 ):
+    before_wheel_publication(monkeypatch)
     spec = harness_spec
     h = spec.id
     release = candidate(fixtures, spec)
@@ -106,6 +114,7 @@ async def test_hp11_discovery_and_approval(
         return
     # A native runner that started but skipped a prerequisite is never evidence.
     with monkeypatch.context() as native:
+        native.setattr(audit.wheel_runner, "revision", lambda: "1" * 40)
         native.setenv("CURIOTREE_TEST_SECRET", "must-not-leak")
         native.setattr(audit.shutil, "which", lambda _: "bwrap")
 
@@ -131,6 +140,8 @@ async def test_hp11_discovery_and_approval(
         assert new == release
         result.state = "passed"
         result.evidence = event(new).evidence
+        if new.program.wheel:
+            result.isolation = wheel_evidence(monkeypatch, new)
 
     monkeypatch.setattr(audit, "execute", execute)
     report = tmp_path / "reports" / h / (md.system() + ".json")

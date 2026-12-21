@@ -4,20 +4,30 @@ import asyncio
 import hashlib
 import io
 import zipfile
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from scripts.harness import approve, registry, reports
-from test_harness_maintenance import event, evidence, keys
+from scripts.harness import approve, registry, reports, targets
+from test_harness_maintenance import (
+    before_wheel_publication,
+    event,
+    evidence,
+    keys,
+    wheel_evidence,
+)
 from version_samples import Samples
 
+from account_programs import Program, approved, qualification
+from account_programs.service import AccountCatalog
 from db import Fault
 from dsh_cli import programs, versions
 from dsh_cli.login import Login
 from dsh_cli.provider import DshProvider
 from harness_versions import catalog, files, staging, wheel
 from harness_versions import metadata as md
+from isolation import dsh, process
 
 H = "dsh"
 TAGS = md.WHEEL_TAGS
@@ -96,6 +106,48 @@ def test_signed_dsh_catalog_is_independent(samples):
     assert item.url("official").startswith("https://files.pythonhosted.org/packages/")
     assert item.url("domestic").startswith("https://mirrors.aliyun.com/")
     assert item.url("official").split("/")[-1] == item.url("domestic").split("/")[-1]
+
+
+def test_wheel_admission_requires_exact_managed_files(samples, tmp_path, monkeypatch):
+    monkeypatch.setattr(md, "system", lambda: "linux-x64")
+    monkeypatch.setattr(catalog, "wheel_supported", lambda _: True)
+    candidate = release(samples, "0.3.0-rc.2")
+    package = candidate.program
+    assert package.wheel
+    md.EMBEDDED.with_name("dsh.json").write_bytes(samples.signed([candidate], dsh=True))
+    index = AccountCatalog(tmp_path, dsh=True)
+    program = Program(
+        H,
+        tmp_path / wheel.runtime(candidate.platform),
+        source="managed",
+        version=package.version,
+        artifact_digest=package.entry,
+        wheel_package=package,
+        dependencies=tuple(tmp_path / name for name in package.wheel.helpers),
+    )
+    monkeypatch.setattr(process, "machine", lambda: "wsl2")
+    assert not index.match(H) and not approved(program, "wsl2")
+    wheel_evidence(monkeypatch, candidate)
+    assert index.match(H) == [candidate]
+    assert approved(program, "wsl2") and dsh.supports_login(program)
+    helper = next(iter(package.wheel.helpers))
+    changed = package.wheel.model_copy(update={"helpers": {helper: "a" * 64}})
+    for invalid in (
+        replace(program, source="host"),
+        replace(program, wheel_package=None),
+        replace(program, artifact_digest="0" * 64),
+        replace(program, dependencies=()),
+        replace(program, version="0.3.0-rc.3"),
+        replace(program, node=tmp_path / "node"),
+        replace(
+            program, wheel_package=package.model_copy(update={"checksum": "0" * 64})
+        ),
+        replace(program, wheel_package=package.model_copy(update={"wheel": changed})),
+    ):
+        assert not approved(invalid, "wsl2") and not dsh.supports(invalid)
+    monkeypatch.setattr(process, "machine", lambda: "linux")
+    assert not index.match(H) and not dsh.supports(program)
+    assert not qualification.qualified_here(program)
 
 
 async def test_dsh_install_update_restore_and_revoke(tmp_path, samples, monkeypatch):
@@ -197,15 +249,34 @@ async def test_dsh_install_update_restore_and_revoke(tmp_path, samples, monkeypa
 
 async def test_dsh_review_requires_its_own_approval(samples, tmp_path, monkeypatch):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    before_wheel_publication(monkeypatch)
+    monkeypatch.setattr(md, "system", lambda: "linux-x64")
     folder = keys(samples, tmp_path)
     original = md.EMBEDDED.read_bytes()
     candidate = release(samples, "0.3.0-rc.2")
     path = tmp_path / "sample.json"
-    evidence(event(candidate)).save(path)
+    result = event(candidate)
+    evidence(result).save(path)
     proposal = tmp_path / "proposal.json"
     args = (proposal, [(str(path), H)], [], [], False)
     with pytest.raises(ValueError):
         approve.draft(*args)
+    with pytest.raises(ValueError, match="缺少账号版"):
+        approve.draft(*args, ids=(H,))
+    result.isolation = wheel_evidence(monkeypatch, candidate)
+    for change in (
+        {"cases": result.isolation.cases[:-1]},
+        {"cases": [*result.isolation.cases, result.isolation.cases[0]]},
+        {"release": "0" * 64},
+        {"machine": "linux"},
+    ):
+        bad = result.model_copy(
+            update={"isolation": result.isolation.model_copy(update=change)}
+        )
+        evidence(bad).save(path)
+        with pytest.raises(ValueError, match="隔离证据"):
+            approve.draft(*args, ids=(H,))
+    evidence(result).save(path)
     approve.draft(*args, ids=(H,))
     digest = hashlib.sha256(proposal.read_bytes()).hexdigest()
     monkeypatch.setattr(registry, "confirm", AsyncMock())
@@ -213,6 +284,30 @@ async def test_dsh_review_requires_its_own_approval(samples, tmp_path, monkeypat
         await approve.approve(proposal, "0" * 64, folder)
     await approve.approve(proposal, digest, folder)
     assert reports.baseline(H).signed.releases == [candidate]
+    first = md.EMBEDDED.with_name("dsh.first.json")
+    assert first.read_bytes() == md.EMBEDDED.with_name("dsh.json").read_bytes()
+    original_first = first.read_bytes()
+    first.unlink()
+    with pytest.raises(ValueError, match="首次签发"):
+        reports.baseline(H)
+    first.write_bytes(original_first)
+    selected = targets.catalog(H)
+    with pytest.raises(ValueError, match="插件声明"):
+        await approve.verify_release(proposal, digest)
+    with monkeypatch.context() as m:
+        m.setattr(targets, "catalog", lambda _: replace(selected, published=True))
+        await approve.verify_release(proposal, digest)
+        remote = AsyncMock(return_value=original_first)
+        m.setattr(catalog, "fetch", remote)
+        await approve.verify_release(proposal, digest, True)
+        remote.assert_awaited_once_with(
+            md.CATALOG_URL.removesuffix("catalog.json") + "dsh.json"
+        )
+        remote.return_value = samples.signed([candidate], revision=2, dsh=True)
+        with pytest.raises(ValueError, match="公开清单"):
+            await approve.verify_release(proposal, digest, True)
+        with pytest.raises(ValueError, match="摘要"):
+            await approve.verify_release(proposal, "0" * 64)
     assert md.EMBEDDED.read_bytes() == original
     assert not md.ANTIGRAVITY.exists()
     with pytest.raises(ValueError):

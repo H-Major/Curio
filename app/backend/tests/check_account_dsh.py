@@ -27,7 +27,7 @@ def revision(row):
     return {"if-match": f'"{row["revision"]}"'}
 
 
-async def enable(admin):
+async def select_program(admin):
     started = time.monotonic()
     await admin.request(
         "PATCH", PAGE + "/program", {"path": os.environ["CURIOTREE_TEST_DSH"]}
@@ -40,6 +40,11 @@ async def enable(admin):
         and program.script
         and program.script.is_relative_to(admin.app.state.gateway.auth.store.root)
     )
+    return program
+
+
+async def enable(admin):
+    await select_program(admin)
     await admin.request(
         "PATCH",
         "/admin/harnesses/dsh",

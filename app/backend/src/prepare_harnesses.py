@@ -3,7 +3,7 @@
 import sys
 import time
 
-from account_programs.qualification import NODE_22_22_2, QUALIFIED
+from account_programs.qualification import NODE_22_22_2, QUALIFIED, qualified_wheel
 from db import Fault
 from harness_plugins.registry import BUILTINS
 from harness_versions import layout
@@ -46,6 +46,10 @@ def qualified(release: md.Release, node_digest=NODE_22_22_2):
     if release.platform != "linux-x64":
         return False
     cli, acp = release.program, release.adapter
+    if cli.wheel:
+        from isolation.process import machine
+
+        return qualified_wheel(release.harness, cli, machine())
     candidate = (
         cli.version,
         cli.entry,

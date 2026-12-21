@@ -270,6 +270,33 @@ async def approve(path: Path, expected: str, folder: Path):
         lock.unlink(missing_ok=True)
 
 
+async def verify_release(path: Path, expected: str, online: bool = False):
+    """Post-signing verification with public material only. Never install or publish."""
+    from harness_versions.catalog import fetch
+
+    raw = path.read_bytes()
+    check(hashlib.sha256(raw).hexdigest() == expected, "审核文件摘要不一致")
+    proposal = Proposal.model_validate(md.strict_json(raw))
+    selected = targets.catalog(targets.group(tuple(proposal.targets)))
+    check(selected.published, "请在插件声明中标记清单已发布并随应用交付")
+    verified = baseline(selected.id)
+    check(
+        verified.signed == proposal.signed and verified.current(int(time.time())),
+        "当前签名清单与已审内容不一致或已过期",
+    )
+    if selected.format == 3 and verified.signed.revision == 1:
+        check(
+            selected.first.read_bytes() == selected.path.read_bytes(), "首版副本不一致"
+        )
+    if online:
+        url = md.CATALOG_URL.removesuffix("catalog.json") + selected.id + ".json"
+        check(
+            selected.verify(await fetch(url)) == verified,
+            "公开清单与本地签发结果不一致",
+        )
+    print(selected.id, "验签通过，修订号", verified.signed.revision)
+
+
 def publish(
     selected: targets.Catalog, folder: Path, base: md.Envelope, proposed: Proposal
 ):

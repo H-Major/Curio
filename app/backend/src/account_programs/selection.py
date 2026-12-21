@@ -259,6 +259,9 @@ def assemble(root: Path, instance: Path, catalog, h, state: Selection):
         artifact_digest=entry_digest(main),
         runtime_digest=state.node.digest if state.node else None,
         adapter_digest=entry_digest("adapter"),
+        wheel_package=combo.files[main].package
+        if main in combo.files and combo.files[main].package.wheel
+        else None,
     )
 
 

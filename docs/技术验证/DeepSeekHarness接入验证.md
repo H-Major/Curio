@@ -35,6 +35,16 @@ CURIOTREE_DSH_TEST_PROGRAM="$DSH_BIN" uv run --frozen bwrap --unshare-net --die-
 
 ## 3. 包与发布条件
 
+### 2026-12-21 · WSL2 x86_64 实包
+
+[官方运行时说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk-runtime/README.md) · [PyPI](https://pypi.org/project/deepseek-harness-runtime-bin/0.3.0rc2/) · [任务记录](../docs-for-agents/开发日志/2026-12-21-15-dsh官方包审核.md)
+
+两条线路各下载 101,623,730 字节，SHA-256 与下表逐项一致。实测 CLI 为 `0.3.0-rc.2`。使用临时信任根，正式根拒绝测试清单。原有安装与协议组、[账号版七项](../../app/backend/tests/check_wheel_accounts.py)通过。真实二进制在隔离环境中运行，模型、登录、额度和搜索由合成上游响应。覆盖两条线路的分段安装和重启卸载、两人并发与撤权、双订阅、同端点带 Key 与免 Key、附件和搜索、断流防重及助手被换后的拒绝。
+
+仅 WSL2 登记该组合，原生 Linux 不能仅凭相同归档标签使用。该版本无真实旧包可回退，双版本切换使用测试样本。正式签发、公开地址、真实账号、浏览器、其他平台均需独立记录。账户版无合格清单时继续提供本机复用。
+
+### 2026-12-18 · 静态复核
+
 使用[前期已核对的官方文件](DeepSeekHarness接入可行性分析.md#3-一键下载的候选方案) `0.3.0rc2`，体积 101,623,730 字节。本轮再次复核整包 SHA-256，经维护端和客户端共用的解包逻辑提取受支持程序，核对原生格式、模块与辅助程序。未运行该归档中的程序，也未推断其运行版本。
 
 | 文件 | SHA-256 |

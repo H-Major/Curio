@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from account_client import application, browser, call, initialize, login
 
 from account_programs import approved, inventory
+from harness_plugins.registry import BUILTINS
 from isolation.probe import probe_program
 from isolation.process import machine
 
@@ -28,8 +29,8 @@ def check(client, view, h, method, operation, body=None):
     return result.json()
 
 
-def install(client, view, h, secret):
-    check(client, view, h, "PATCH", "/download-source", {"download_source": "official"})
+def install(client, view, h, secret, route="official"):
+    check(client, view, h, "PATCH", "/download-source", {"download_source": route})
     initial = check(client, view, h, "GET", "/versions")
     assert initial["install"], initial["unavailable"]
     result = check(
@@ -62,6 +63,12 @@ def verify(programs, h):
     assert p and p.source == "managed" and p.executable.is_relative_to(programs.base)
     assert p == asyncio.run(programs.verify(h))
     assert inventory.digest(p.executable) == p.artifact_digest
+    if p.wheel_package:
+        wheel = p.wheel_package.wheel
+        assert wheel and not p.node and not p.script
+        assert {
+            dep.name: inventory.digest(dep) for dep in p.dependencies
+        } == wheel.helpers
     if h == "codex":
         assert p.node and p.acp
         assert inventory.digest(p.node) == p.runtime_digest
@@ -69,7 +76,7 @@ def verify(programs, h):
     return p
 
 
-def scenario(root, h, *, require_approved=False):
+def scenario(root, h, *, require_approved=False, route="official"):
     codes = []
     secret = secrets.token_urlsafe(32)
     app = application(root, display_setup=codes.append)
@@ -77,7 +84,7 @@ def scenario(root, h, *, require_approved=False):
         programs = app.state.gateway.programs
         programs.probe = probe_program
         view = initialize(client, codes.pop(), secret)
-        status = install(client, view, h, secret)
+        status = install(client, view, h, secret, route)
         before = verify(programs, h)
         print(h, before.version, status["readiness"], flush=True)
         if require_approved:
@@ -95,14 +102,13 @@ def scenario(root, h, *, require_approved=False):
         check(client, view, h, "POST", "/uninstall", command)
         assert programs.get(h) is None and not after.executable.exists()
         assert not after.acp or not after.acp.exists()
+        assert not any(dep.exists() for dep in after.dependencies)
         print(h, "restart and removal passed", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--harness", choices=["codex", "antigravity", "opencode"], required=True
-    )
+    parser.add_argument("--harness", choices=BUILTINS.ids, required=True)
     parser.add_argument("--official-download", action="store_true", required=True)
     parser.add_argument("--require-approved", action="store_true")
     with TemporaryDirectory() as folder:

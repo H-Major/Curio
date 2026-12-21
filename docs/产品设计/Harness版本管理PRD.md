@@ -18,7 +18,7 @@ Harness 版本管理 V1.0 · 2026-12-17 · **程序已实施，[分平台验收�
 
 **独立清单**　[Antigravity CLI](Antigravity接入与设置PRD.md#32-下载复检和更新)沿用本页的按需安装、备用版、更新与恢复规则。仅管理 CurioTree 安装的副本。Google 官方包使用独立签名的 `antigravity.json`（格式 2），绑定平台、版本、构建号、长度、归档 SHA-512 和入口 SHA-256。同一信任根下分开核验、缓存、维护修订号和停用记录，保留旧客户端的 `catalog.json`（格式 1）。[审核与签发](../../scripts/harness/README.md)逐平台进行。见 [AGY-03～04](Antigravity接入与设置PRD.md#7-验收场景)。
 
-**DeepSeek Harness（AC-21e）**　按 [DSH-04](DeepSeekHarness接入与设置PRD.md#4-一键安装和更新)只管理 CurioTree 自行安装的 CLI。独立 CLI 和桌面端从原渠道更新。候选为[官方自带运行时的 wheel](../技术验证/DeepSeekHarness接入可行性分析.md#3-一键下载的候选方案)。只核对过归档，尚无可安装的已签推荐版。各平台分别通过受控启动、工具、隔离、安装与恢复验收，按 §6 逐次审核后才启用。无包时仍可在服务电脑上选择「使用已有程序」。
+**DeepSeek Harness（AC-21e）**　按 [DSH-04](DeepSeekHarness接入与设置PRD.md#4-一键安装和更新)只管理 CurioTree 自行安装的 CLI。独立 CLI 和桌面端从原渠道更新。候选为[官方自带运行时的 wheel](../技术验证/DeepSeekHarness接入可行性分析.md#3-一键下载的候选方案)。逐环境准入与签发状态见[实包记录](../技术验证/DeepSeekHarness接入验证.md#3-包与发布条件)。各平台分别通过受控启动、工具、隔离、安装与恢复验收，按 §6 逐次审核后才启用。无包时仍可在服务电脑上选择「使用已有程序」。
 
 ## 1. 改造前的风险与当前实现
 

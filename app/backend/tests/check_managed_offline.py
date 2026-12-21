@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import os
 import stat
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -16,6 +17,7 @@ from unittest.mock import patch
 import httpx
 from check_managed_programs import scenario
 
+from harness_plugins.registry import BUILTINS
 from harness_versions.catalog import Catalog
 from harness_versions.download import SEGMENT
 from harness_versions.files import Artifact
@@ -32,15 +34,13 @@ def read(path, size, first, last):
         return payload
 
 
-def run(root, harness, archives):
-    catalog = Catalog(root, antigravity=harness == "antigravity")
-    assert not catalog.unavailable, catalog.unavailable
-    release = catalog.match(harness)[0]
+@contextmanager
+def archive_transport(release, archives, *, suffix=".part", route="official"):
     items = [
         Artifact(component, package, release.platform)
         for component, package in release.components().items()
     ]
-    urls = {httpx.URL(item.url("official")): item for item in items}
+    urls = {httpx.URL(item.url(route)): item for item in items}
     assert len(urls) == len(items)
     remaining = {
         item.key: {
@@ -67,21 +67,26 @@ def run(root, harness, archives):
             first, last = 0, item.size - 1
         remaining[item.key].remove((first, last))
         payload = await asyncio.to_thread(
-            read, archives / f"{item.key}.part", item.size, first, last
+            read, archives / (item.key + suffix), item.size, first, last
         )
         return httpx.Response(206 if headers else 200, headers=headers, content=payload)
 
     with patch.object(httpx.AsyncHTTPTransport, "handle_async_request", serve):
-        scenario(root, harness, require_approved=True)
+        yield
     assert all(not pending for pending in remaining.values())
-    print(harness, "all official archive ranges verified", sum(i.size for i in items))
+    print(release.harness, route, "archive ranges verified", sum(i.size for i in items))
+
+
+def run(root, harness, archives):
+    catalog = Catalog(root, release=BUILTINS.require(harness).release)
+    assert not catalog.unavailable, catalog.unavailable
+    with archive_transport(catalog.match(harness)[0], archives):
+        scenario(root, harness, require_approved=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--harness", choices=["codex", "antigravity", "opencode"], required=True
-    )
+    parser.add_argument("--harness", choices=BUILTINS.ids, required=True)
     parser.add_argument("--archive-dir", type=Path, required=True)
     options = parser.parse_args()
     with TemporaryDirectory() as folder:

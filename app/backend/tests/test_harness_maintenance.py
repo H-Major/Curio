@@ -3,11 +3,12 @@
 import hashlib
 import json
 import time
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from scripts.harness import approve, audit, registry, reports
+from scripts.harness import approve, audit, registry, reports, targets
 from version_samples import Samples
 
 from harness_versions import catalog, files
@@ -41,6 +42,33 @@ def evidence(*results):
     )
 
 
+def wheel_evidence(monkeypatch, release):
+    """Ephemeral test pin. Never reuse a production tuple for a synthetic wheel."""
+    from account_programs import qualification
+
+    monkeypatch.setitem(
+        qualification.QUALIFIED,
+        "wsl2",
+        ({release.harness: qualification.WheelPin.from_package(release.program)},),
+    )
+    return reports.WheelEvidence(
+        machine="wsl2",
+        release=md.digest(release.model_dump()),
+        cases=sorted(reports.WHEEL_CASES),
+    )
+
+
+def before_wheel_publication(monkeypatch):
+    # Rehearse the first issue even after this checkout ships a real catalog.
+    lookup = targets.catalog
+
+    def catalog(key):
+        selected = lookup(key)
+        return replace(selected, published=False) if selected.format == 3 else selected
+
+    monkeypatch.setattr(targets, "catalog", catalog)
+
+
 def keys(sample, tmp_path):
     # Ephemeral trust only. Exercise a leaf rotation before approving an update.
     folder = tmp_path / "keys"
@@ -52,7 +80,9 @@ def keys(sample, tmp_path):
     seed = not md.ANTIGRAVITY.exists()
     if seed:
         md.ANTIGRAVITY.write_bytes(sample.signed([], antigravity=True))
-    approve.rotate(folder)
+    with pytest.MonkeyPatch.context() as isolated:
+        before_wheel_publication(isolated)
+        approve.rotate(folder)
     if seed:
         md.ANTIGRAVITY.unlink()
     path.unlink()

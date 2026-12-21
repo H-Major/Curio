@@ -20,8 +20,21 @@ from . import dependency, inventory, maintenance
 from . import selection as selected
 from .maintenance import local
 from .models import HARNESSES, ComponentState, HostState, Program, Selection, Versions
-from .qualification import qualified_here
+from .qualification import qualified_here, qualified_wheel
 from .security import Security
+
+
+class AccountCatalog(Catalog):
+    """Hide wheel installations and upgrades without an execution qualification."""
+
+    def match(self, harness):
+        from isolation.process import machine
+
+        return [
+            r
+            for r in super().match(harness)
+            if not r.program.wheel or qualified_wheel(harness, r.program, machine())
+        ]
 
 
 class Programs:
@@ -50,7 +63,7 @@ class Programs:
         for spec in BUILTINS.all():
             key = spec.release.catalog_id
             if key not in catalogs:
-                catalogs[key] = Catalog(self.base, release=spec.release)
+                catalogs[key] = AccountCatalog(self.base, release=spec.release)
             self.catalog[spec.id] = catalogs[key]
         for h, catalog in self.catalog.items():
             catalog.notify = self._revocations

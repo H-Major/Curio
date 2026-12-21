@@ -15,7 +15,7 @@ import httpx
 from harness_versions import metadata as md
 from harness_versions import storage
 
-from . import BACKEND, registry, targets
+from . import BACKEND, registry, targets, wheel_runner
 from .reports import Report, Result, baseline, check, current, reason, revision
 
 SIMULATED = (
@@ -119,18 +119,14 @@ def execute(folder: Path, new: md.Release, result: Result):
         tests[0] = "harness_exercise.py::test_managed_roundtrip"
     else:
         tests.append("harness_exercise.py::test_managed_roundtrip")
-    junit = work / "suite.xml"
-    args = [
-        sys.executable,
-        "-m",
-        "pytest",
-        "-q",
-        "-p",
-        "no:cacheprovider",
-        f"--junitxml={junit}",
-        *("tests/" + test for test in tests),
-    ]
-    if isolated:
+    options = []
+    if profile == "wheel":
+        if not isolated or not shutil.which("bwrap"):
+            result.error = "缺少账号版候选隔离环境，未执行程序"
+            return
+        env["PATH"] = "/usr/bin:/bin"
+        options = wheel_runner.sandbox(folder, work)
+    elif isolated:
         if not shutil.which("bwrap"):
             result.error = "缺少 Bubblewrap，未执行候选程序"
             return
@@ -162,7 +158,53 @@ def execute(folder: Path, new: md.Release, result: Result):
             path = Path.home() / sub
             if path.is_dir():
                 options.extend(["--tmpfs", str(path)])
-        args = [*options, "--", *args]
+    cases = run_suite(tests, work / "suite.xml", env, options)
+    if cases is None:
+        result.error = "真实程序、系统沙箱或模拟测试有跳过项，保留原推荐"
+        return
+    count = len(cases)
+    if profile == "wheel":
+        result.isolation = wheel_runner.accounts(folder, new, run_suite)
+        count += len(result.isolation.cases)
+    result.evidence["native"] = (
+        "真实 CLI 与 ACP、原生只读配置、回环流式回答"
+        if (isolated or first or independent) and profile == "npm_pair"
+        else "真实 CLI 与 ACP 启动和协议握手，流式回答仅模拟"
+        if profile == "npm_pair"
+        else "真实 CLI、管理认证、ACP、系统沙箱、回环问答与工具限制"
+    )
+    result.evidence["integration"] = (
+        f"共 {count} 项通过。模型列表、流式、取消、标题、摘要和权限使用模拟服务"
+    )
+    result.evidence["restore"] = "真实包安装、升级、重启读取与恢复旧组合"
+    if profile == "wheel":
+        result.evidence["native"] = (
+            "真实运行时、ACP、账号版隔离。合成上游验证两种协议、双用户、撤权和同轮读搜"
+        )
+    if profile == "google_cli":
+        result.evidence["native"] = (
+            "真实 agy ACP、受限工具、模拟 Gemini 回环服务、示例附件和搜索"
+        )
+    if first:
+        result.evidence["restore"] = (
+            "首次实包安装、重启与解除绑定后恢复，无旧组合可回退。版本切换另用测试清单验证"
+        )
+    result.state = "passed"
+
+
+def run_suite(tests, junit, env, options):
+    args = [
+        *options,
+        *(["--"] if options else []),
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        f"--junitxml={junit}",
+        *("tests/" + test for test in tests),
+    ]
     proc = subprocess.run(
         args,
         check=False,
@@ -185,32 +227,8 @@ def execute(folder: Path, new: md.Release, result: Result):
         )
     check(proc.returncode == 0, "audit: tests failed")
     if any(c.find("skipped") is not None for c in cases):
-        result.error = "真实程序、系统沙箱或模拟测试有跳过项，保留原推荐"
-        return
-    result.evidence["native"] = (
-        "真实 CLI 与 ACP、原生只读配置、回环流式回答"
-        if (isolated or first or independent) and profile == "npm_pair"
-        else "真实 CLI 与 ACP 启动和协议握手，流式回答仅模拟"
-        if profile == "npm_pair"
-        else "真实 CLI、管理认证、ACP、系统沙箱、回环问答与工具限制"
-    )
-    result.evidence["integration"] = (
-        f"共 {len(cases)} 项通过。模型列表、流式、取消、标题、摘要和权限使用模拟服务"
-    )
-    result.evidence["restore"] = "真实包安装、升级、重启读取与恢复旧组合"
-    if profile == "wheel":
-        result.evidence["native"] = (
-            "真实运行时核对版本和 ACP，回环模拟两类接口并读取测试附件"
-        )
-    if profile == "google_cli":
-        result.evidence["native"] = (
-            "真实 agy ACP、受限工具、模拟 Gemini 回环服务、示例附件和搜索"
-        )
-    if first:
-        result.evidence["restore"] = (
-            "首次实包安装、重启与解除绑定后恢复，无旧组合可回退。版本切换另用测试清单验证"
-        )
-    result.state = "passed"
+        return None
+    return [c.get("name", "") for c in cases]
 
 
 async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
@@ -261,10 +279,14 @@ async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
                 previous = None
             if new == previous:
                 saved = next(x for x in reuse.results if x.harness == result.harness)
-                result.state = "passed"
-                result.evidence = saved.evidence
-                result.warnings.append("相同基线、平台、版本和摘要，复用有效测试")
-                return reuse.created
+                from isolation.process import machine
+
+                if not saved.isolation or saved.isolation.machine == machine():
+                    result.state = "passed"
+                    result.evidence = saved.evidence
+                    result.isolation = saved.isolation
+                    result.warnings.append("相同基线、平台、版本和摘要，复用有效测试")
+                    return reuse.created
         if old:
             await registry.retrieve_previous(client, folder, old, result.warnings)
         for name, release in (("current", old), ("candidate", new)):
