@@ -53,7 +53,9 @@ interface UsageMetric {
   percent: number | null;
 }
 
-const metrics = computed<UsageMetric[]>(() => {
+type Reading = UsageMetric & { percent: number };
+
+const metrics = computed<Reading[]>(() => {
   const list: UsageMetric[] = [];
   if (props.mode === 'all' && props.showContext) {
     list.push({
@@ -83,26 +85,21 @@ const metrics = computed<UsageMetric[]>(() => {
   if (includeMonth) {
     list.push({ key: 'monthly', label: '月剩余', percent: value('monthly') });
   }
-  const supported = list.filter(({ key }) => fields?.[key] !== false);
-  if (selected.value?.source === 'gemini_key') supported.push({ key: 'five_hour', label: '额度', percent: null });
+  const supported = list.filter(
+    (item): item is Reading => fields?.[item.key] !== false && Number.isFinite(item.percent),
+  );
   if (props.mode === 'all' || !supported.length) return supported;
 
   // 先比较原始读数，再按显示精度取整。相等时保留排在前面的 5h。
-  let lowest: UsageMetric | undefined;
-  for (const item of supported) {
-    if (item.percent === null) continue;
-    if (item.percent < (lowest?.percent ?? Infinity)) lowest = item;
-  }
-  if (!lowest) return [{ ...supported[0], label: '额度', percent: null }];
+  const lowest = supported.reduce((a, b) => (a.percent <= b.percent ? a : b));
   if (!includeMonth) return [lowest];
   const name = { context: '上下文', five_hour: '5 小时', week: '周', monthly: '月' }[lowest.key];
   return [{ ...lowest, label: name + '额度最低' }];
 });
 
-type UsageLevel = 'unavailable' | 'danger' | 'warning' | 'caution' | 'normal';
+type UsageLevel = 'danger' | 'warning' | 'caution' | 'normal';
 
-function getLevel(percent: number | null): UsageLevel {
-  if (percent === null || percent === undefined || Number.isNaN(percent)) return 'unavailable';
+function getLevel(percent: number): UsageLevel {
   // 上下文、5h 与 Week 剩余额度统一四档：低于 10% 红，低于 25% 橙，低于 50% 黄，否则绿
   if (percent < 10) return 'danger';
   if (percent < 25) return 'warning';
@@ -130,7 +127,6 @@ function barColorClass(level: UsageLevel): string {
 }
 
 function textColorClass(level: UsageLevel): string {
-  if (level === 'unavailable') return 'text-[var(--text-muted)]';
   if (level === 'danger') return 'text-[var(--status-danger)] font-medium';
   if (level === 'warning') return 'text-[var(--status-orange)] font-medium';
   if (level === 'caution') return 'text-[var(--status-caution)] font-medium';
@@ -166,45 +162,33 @@ function textColorClass(level: UsageLevel): string {
         </span>
 
         <span class="inline-flex shrink-0 items-center gap-2">
-          <template v-if="item.percent === null">
+          <span
+            v-if="mode !== 'collapsed'"
+            class="tabular-nums"
+            :class="textColorClass(getLevel(item.percent))"
+            data-testid="usage-value"
+          >
+            {{ Math.round(item.percent) }}%
+          </span>
+          <span
+            class="inline-block overflow-hidden rounded-full"
+            :class="trackClass(item.percent)"
+            role="progressbar"
+            :aria-label="item.label"
+            :aria-valuenow="Math.round(item.percent)"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
             <span
-              v-if="mode === 'collapsed'"
-              class="h-1.5 w-14 rounded-full border border-dashed border-[var(--text-muted)]"
-              role="img"
-              aria-label="额度暂不可用"
+              v-if="item.percent > 0"
+              class="block h-full rounded-full transition-all duration-150"
+              :class="[
+                barColorClass(getLevel(item.percent)),
+                mode === 'collapsed' && 'opacity-65',
+              ]"
+              :style="{ width: `${Math.min(100, Math.max(0, item.percent))}%` }"
             />
-            <span v-else class="text-[var(--text-muted)]" data-testid="usage-value">暂不可用</span>
-          </template>
-
-          <template v-else>
-            <span
-              v-if="mode !== 'collapsed'"
-              class="tabular-nums"
-              :class="textColorClass(getLevel(item.percent))"
-              data-testid="usage-value"
-            >
-              {{ Math.round(item.percent) }}%
-            </span>
-            <span
-              class="inline-block overflow-hidden rounded-full"
-              :class="trackClass(item.percent)"
-              role="progressbar"
-              :aria-label="item.label"
-              :aria-valuenow="Math.round(item.percent)"
-              aria-valuemin="0"
-              aria-valuemax="100"
-            >
-              <span
-                v-if="item.percent > 0"
-                class="block h-full rounded-full transition-all duration-150"
-                :class="[
-                  barColorClass(getLevel(item.percent)),
-                  mode === 'collapsed' && 'opacity-65',
-                ]"
-                :style="{ width: `${Math.min(100, Math.max(0, item.percent))}%` }"
-              />
-            </span>
-          </template>
+          </span>
         </span>
       </div>
     </template>

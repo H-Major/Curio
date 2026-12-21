@@ -41,7 +41,6 @@ import { formatErrorDisplay } from '@/lib/errorMessages';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 import HarnessPicker from './HarnessPicker.vue';
 import CompressionProgress from './CompressionProgress.vue';
-import UsageBar from './UsageBar.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import { needsModelRecovery } from '@/stores/branch';
@@ -435,12 +434,6 @@ const needsDraftRetry = computed(() => {
     (!!slot?.syncError && (slot.hasUnsyncedText || slot.hasUnsyncedFocus))
   );
 });
-const quotaBranch = computed(() =>
-  home.value ||
-  (props.child && props.child.harnessId !== branchStore.combo(props.branchId).harnessId)
-    ? null
-    : props.branchId,
-);
 
 // 始终用两侧按钮之间的宽度判断能否同行。切到通栏后不能用变宽的文字区反推。
 let observer: ResizeObserver | undefined;
@@ -1320,15 +1313,6 @@ defineExpose({
                 >
                   {{ harnessLabel(saved.harnessId) }}
                 </span>
-                <UsageBar
-                  v-if="saved.harnessId && (isExpanded || (!hasQuestion && !isSubmitting))"
-                  data-testid="composer-quota"
-                  :branch-id="quotaBranch"
-                  :harness-id="saved.harnessId"
-                  :model-id="selected.model"
-                  :mode="isExpanded ? 'expanded' : 'collapsed'"
-                  class="shrink-0"
-                />
                 <ContextRemainingBadge
                   v-if="isExpanded && !home"
                   :branch-id="child ? null : branchId"
@@ -1531,7 +1515,6 @@ defineExpose({
 @container (width < 18rem) {
   .expanded .composer-right {
     gap: 0.25rem;
-    --quota-track-width: 1.5rem;
   }
 }
 

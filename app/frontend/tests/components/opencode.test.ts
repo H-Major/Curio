@@ -684,7 +684,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     expect(bar.text()).toContain('5 小时额度最低');
     expect(bar.text()).toContain('0%');
     await update({ five_hour_percent: null, week_percent: null, monthly_percent: null });
-    expect(bar.text()).toContain('暂不可用');
+    expect(bar.find('[aria-label="剩余额度"]').exists()).toBe(false);
     await bar.setProps({ modelId: zen.id });
     await update({ monthly_percent: 0 });
     expect(bar.find('[role="progressbar"]').exists()).toBe(false);
@@ -712,7 +712,7 @@ describe('OpenCode 连接、问答展示和独立的后台用途', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(bar.text()).toContain('5 小时额度最低');
     await vi.advanceTimersByTimeAsync(1000);
-    expect(bar.text()).toContain('暂不可用');
+    expect(bar.find('[aria-label="剩余额度"]').exists()).toBe(false);
     bar.unmount();
   });
 

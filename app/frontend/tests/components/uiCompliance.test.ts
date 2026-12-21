@@ -80,7 +80,7 @@ describe('UI design spec self-check compliance', () => {
     expect(wrapper.find('[data-testid="usage-item-five_hour"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="usage-item-week"]').text()).toContain('75%');
     await update(3, true, null);
-    expect(wrapper.get('[data-testid="usage-item-five_hour"]').text()).toContain('暂不可用');
+    expect(wrapper.find('[data-testid="usage-item-five_hour"]').exists()).toBe(false);
     await update(4, true, 0);
     expect(wrapper.get('[data-testid="usage-item-five_hour"]').text()).toContain('0%');
     await update(5, false, 10);
@@ -129,15 +129,13 @@ describe('UI design spec self-check compliance', () => {
     expect(await update(23, null)).toEqual(['5h剩余', '23']);
     expect(await update(1, 45, false)).toEqual(['Week剩余', '45']);
     expect(wrapper.get('[role="progressbar"] span').classes()).toContain('bg-[var(--status-caution)]');
-    expect(await update(null, null)).toBe(mode === 'collapsed' ? '' : '额度暂不可用');
-    if (mode === 'collapsed') {
-      expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe('额度暂不可用');
-    }
+    expect(await update(null, null)).toBe('');
+    expect(wrapper.find('[aria-label="剩余额度"]').exists()).toBe(false);
     expect(await update(0, 0, false, false)).toBe('');
     wrapper.unmount();
   });
 
-  it('UsageBar renders normal, <20% warning, <10% danger, 0%, and null 暂不可用 states accurately', async () => {
+  it('UsageBar colors valid readings and hides unavailable windows', async () => {
     const usageStore = useUsageStore();
     usageStore.applyUsageSnapshot({
       branch_id: 'b-warn',
@@ -159,12 +157,8 @@ describe('UI design spec self-check compliance', () => {
     expect(fiveHour.attributes('data-level')).toBe('danger');
     expect(fiveHour.get('[data-testid="usage-value"]').text()).toBe('8%');
 
-    const week = wrapper.get('[data-testid="usage-item-week"]');
-    expect(week.attributes('data-level')).toBe('unavailable');
-    expect(week.get('[data-testid="usage-value"]').text()).toBe('暂不可用');
-    expect(week.find('[role="progressbar"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="usage-item-week"]').exists()).toBe(false);
 
-    // 真实零值显示 0% 且保留危险空条，而非暂不可用
     usageStore.applyUsageSnapshot({
       branch_id: 'b-zero',
       generation: 1,
@@ -279,9 +273,8 @@ describe('UI design spec self-check compliance', () => {
     );
 
     await wrapper.setProps({ branchId: 'b-ctx-none' });
-    expect(wrapper.attributes('data-level')).toBe('unavailable');
-    expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('暂不可用');
-    expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
+    expect(wrapper.text()).toBe('');
 
     // 上次会话实测剩余量：仍统一显示「上下文」，圆环改为浅色（如浅绿色）
     usageStore.applyUsageSnapshot({
@@ -1399,7 +1392,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     host.remove();
   });
 
-  it('uses one editable text area and hides quota when the draft has content', async ({ onTestFinished }) => {
+  it('keeps one text area and hides missing context when tools open', async ({ onTestFinished }) => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest(mock);
     const branches = useBranchStore();
@@ -1438,7 +1431,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(toggle.classes()).toContain('text-[var(--accent-primary)]');
     expect(toggle.classes()).toContain('aria-expanded:bg-[var(--accent-primary-soft)]');
     await toggle.trigger('click');
-    expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="composer-right-actions"]').text()).toBe('');
     expect(wrapper.get('textarea').element).toBe(input.element);
     await input.trigger('keydown', { key: 'Escape' });
     expect(toggle.attributes('aria-expanded')).toBe('false');
@@ -1777,33 +1771,24 @@ describe('sidebar minimum width and floating tooltip', () => {
       const before = settingsStore.globalSettings.model;
       const composer = mount(Composer, { props: { branchId: root.root_branch_id } });
       const capsule = composer.get('[data-testid="composer-box"]');
-      const collapsed = capsule.get('[data-testid="usage-item-five_hour"]');
-      expect(collapsed.text()).toBe('');
       const label = capsule.get('[data-testid="composer-harness"]');
       expect(label.text()).toBe('Codex');
       expect(label.classes()).toContain('text-[var(--text-muted)]');
-      expect(label.element.nextElementSibling?.contains(collapsed.element)).toBe(true);
-      const bar = collapsed.get('[role="progressbar"]');
-      expect(bar.attributes('aria-valuenow')).toBe('64');
-      expect(bar.get('span').classes()).toContain('bg-[var(--status-success)]');
-      expect(bar.get('span').classes()).toContain('opacity-65');
-      expect(bar.get('span').attributes('style')).toContain('width: 64%');
-      expect(capsule.find('[data-testid="usage-item-week"]').exists()).toBe(false);
+      const actions = capsule.get('[data-testid="composer-right-actions"]');
+      expect(actions.text()).toBe('Codex');
+      expect(actions.find('[role="progressbar"]').exists()).toBe(false);
       await capsule.get('[data-testid="composer-toggle"]').trigger('click');
       const box = composer.get('[data-testid="composer-box"]');
       await flushPromises();
       expect(box.findAll('[data-testid="composer-harness"]')).toHaveLength(1);
       expect(box.get('[data-testid="composer-harness"]').text()).toBe('Codex');
       expect(box.find('[data-testid="harness-picker-trigger"]').exists()).toBe(false);
-      const quotaBar = box.get('[data-testid="usage-item-five_hour"] [role="progressbar"]');
-      expect(quotaBar.attributes('aria-valuenow')).toBe('64');
-      expect(quotaBar.get('span').classes()).toContain('bg-[var(--status-success)]');
-      expect(quotaBar.get('span').classes()).not.toContain('opacity-65');
+      expect(box.find('[data-testid="composer-quota"]').exists()).toBe(false);
       const context = box.get('[data-testid="context-remaining-badge"]');
       expect(context.text()).toContain('上下文');
       expect(context.text()).not.toContain('上下文剩余');
       expect(context.get('[role="progressbar"]').attributes('aria-label')).toBe('上下文');
-      expect(box.find('[data-testid="usage-item-week"]').exists()).toBe(false);
+      expect(actions.findAll('[role="progressbar"]')).toHaveLength(1);
       const toolbar = box.get('[data-testid="composer-harness"]').element.parentElement!;
       const controls = Array.from(toolbar.querySelectorAll('[data-testid$="-picker-trigger"]'));
       expect(controls.map((el) => el.getAttribute('data-testid'))).toEqual([
@@ -1864,7 +1849,6 @@ describe('sidebar minimum width and floating tooltip', () => {
         el.getAttribute('data-testid'),
       );
       expect(rightActionTestIds).toEqual([
-        'composer-quota',
         'context-remaining-badge',
         'composer-send-button',
       ]);

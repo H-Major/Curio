@@ -21,11 +21,11 @@ const historical = computed(
   () => reading.value?.remaining_percent == null && percent.value !== null,
 );
 
-type ContextLevel = 'unavailable' | 'danger' | 'warning' | 'caution' | 'normal';
+type ContextLevel = 'danger' | 'warning' | 'caution' | 'normal';
 
-const level = computed<ContextLevel>(() => {
+const level = computed<ContextLevel | null>(() => {
   const val = percent.value;
-  if (val === null || val === undefined || Number.isNaN(val)) return 'unavailable';
+  if (val === null || !Number.isFinite(val)) return null;
   // 与 5h / Week 剩余额度保持一致的四档阈值：<10% 红，<25% 橙，<50% 黄，>=50% 绿
   if (val < 10) return 'danger';
   if (val < 25) return 'warning';
@@ -50,9 +50,6 @@ const ringStrokeVar = computed<string>(() => {
 });
 
 const pillClass = computed<string>(() => {
-  if (level.value === 'unavailable') {
-    return 'border-dashed border-[var(--border-default)] bg-transparent text-[var(--text-muted)]';
-  }
   if (historical.value) {
     return 'border-[var(--border-default)]/80 bg-[var(--bg-subtle)]/45 text-[var(--text-muted)]';
   }
@@ -71,6 +68,7 @@ const pillClass = computed<string>(() => {
 
 <template>
   <div
+    v-if="level"
     class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] leading-none"
     :class="pillClass"
     data-testid="context-remaining-badge"
@@ -78,34 +76,10 @@ const pillClass = computed<string>(() => {
     :data-level="level"
     :data-historical="String(historical)"
     :title="
-      percent === null
-        ? '上下文暂不可用'
-        : historical
-          ? '上次会话的实测剩余量，等待当前会话上报'
-          : `上下文 ${roundedPercent}%`
+      historical ? '上次会话的实测剩余量，等待当前会话上报' : `上下文 ${roundedPercent}%`
     "
   >
-    <!-- 环形微缩进度圈（与底部 5h/Week 水平胶囊进度条视觉区分） -->
     <svg
-      v-if="percent === null"
-      width="15"
-      height="15"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      class="shrink-0"
-    >
-      <circle
-        cx="8"
-        cy="8"
-        :r="RING_RADIUS"
-        stroke="var(--text-muted)"
-        stroke-width="1.6"
-        stroke-dasharray="3 2.5"
-      />
-    </svg>
-    <svg
-      v-else
       width="15"
       height="15"
       viewBox="0 0 16 16"
@@ -146,7 +120,7 @@ const pillClass = computed<string>(() => {
 
     <span>上下文</span>
     <span class="tabular-nums" data-testid="context-remaining-value">
-      {{ percent === null ? '暂不可用' : `${roundedPercent}%` }}
+      {{ roundedPercent }}%
     </span>
   </div>
 </template>
