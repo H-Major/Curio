@@ -9,7 +9,6 @@ import { guardIdentity } from '@/router/identity';
 
 // Keep the public overview independent of session checks and demo account setup.
 if (location.pathname === '/') {
-  document.documentElement.classList.remove('dark');
   createApp(IntroductionPage).mount('#root');
   document.getElementById('startup')?.remove();
 } else if (__RUN_MODE__ === 'mock') {

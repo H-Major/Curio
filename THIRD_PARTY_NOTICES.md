@@ -32,6 +32,8 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | Antigravity | [Google 官方图标](https://antigravity.google/favicon.svg) | [Google 品牌指南](https://about.google/brand-resource-center/guidance/) |
 | DeepSeek Harness | [DeepSeek 官方图标](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/web/public/favicon.svg) | [仓库 MIT](license/assets/deepseek-harness.txt) |
 
+[部署指南](app/frontend/src/components/intro/DeploymentGuide.vue)使用 [Simple Icons 11.15.0](https://github.com/simple-icons/simple-icons/tree/11.15.0/icons) 的 Linux、Windows 11 与 Apple 图标，见 [CC0-1.0](license/assets/simple-icons.txt) 和 [图标使用说明](https://github.com/simple-icons/simple-icons/blob/11.15.0/DISCLAIMER.md)。
+
 图标的单色改绘和再分发权限仍需按品牌方规则核实。仓库未收录独立的品牌授权书。
 
 ## 收录方法

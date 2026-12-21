@@ -1,144 +1,162 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { ArrowDown, ArrowUp, ArrowUpRight, GitBranch, Plus } from 'lucide-vue-next';
+import { ArrowDown, ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
+import DeploymentGuide from '@/components/intro/DeploymentGuide.vue';
+import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
+import { harnesses } from '@/components/intro/harnesses';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import { workspacePath } from '@/router';
-import tree from '@/assets/curio-tree.webp';
 
-const branches = [
-  {
-    topic: '光影',
-    question: '怎么把树影拍得有意思？',
-    answer:
-      '傍晚去找一面浅色的墙，让树留在画面外。等风吹动叶子，拍下墙上忽明忽暗的影子。再退几步，把投下树影的那棵树也拍进来。',
-  },
-  {
-    topic: '尺度',
-    question: '怎么让人感受到树有多大？',
-    answer:
-      '退到能拍下整棵树的位置，等一个人走到树下。让人的轮廓落在明亮的背景上，和树干稍微错开，大小对比就很清楚了。',
-  },
-  {
-    topic: '时间',
-    question: '只有一天，也能拍出时间的变化吗？',
-    answer:
-      '选一根向外伸展的树枝，固定机位，分别在清晨、正午和日落时拍一张。把三张照片并排放在一起，看看树影怎样挪过地面。',
-  },
-];
-const selected = ref(branches[0]);
-
+const repository = 'https://github.com/H-Major/Curio';
 const questions = [
   {
-    title: '什么时候适合新建分支？',
+    title: '怎么从回答里开分支？',
     answer:
-      '想顺着回答中的某句话追问时，选中它就可以新建分支。也可以从整条回答出发。每个分支都有自己的对话记录，在一个分支里的追问不会混进其他分支。',
+      '选中回答里感兴趣的一段，点击「新建分支」，也可以右键整条回答开分支。每条思路都能独立追问。点击对话路径可以回到原文，在电脑上还能并排对照上下级对话。',
   },
   {
-    title: '分支多了，怎么找回原来的思路？',
+    title: 'Curio 怎样调用 Harness？',
     answer:
-      '在侧栏的对话树里切换分支，或打开全景图查看它们之间的关系。想对照原文时，打开双栏视图，就能一边读上级对话，一边继续提问。',
+      '你在浏览器里提问，Curio 在服务电脑上启动所选的 Harness，把回答实时显示在当前对话里。管理员可以在「设置 → Harness 设置」中安装程序，也可以选择这台电脑上已有的程序。',
   },
   {
-    title: '可以使用哪些 AI 服务？',
+    title: '在手机上还要重新配置吗？',
     answer:
-      'Curio 支持 Codex、OpenCode、Antigravity 和 DeepSeek Harness。登录后，在设置里用自己的账号或 API Key 连接管理员已启用的服务。新建分支时也可以换用其他模型。',
+      '不用。管理员开通公网 HTTPS 访问后，在手机浏览器里打开同一站点，登录同一个 Curio 账号，就能继续对话，使用已有的连接。运行 Harness 的服务电脑需要保持在线。',
   },
   {
-    title: '如何获得账号？',
+    title: '如何获得 Curio 账号？',
     answer:
-      '自己部署时，首次在服务电脑上点击「登录 / 注册」，用启动时显示的初始化码创建管理员账号即可。加入他人的站点时，请向管理员索取邀请码，在登录页选择注册。每个人都有独立的工作区。',
+      '自己部署时，首次在服务电脑上点击「登录 / 注册」，用启动时显示的初始化码创建管理员账号。加入已有站点时，请向管理员索取邀请码，在登录页选择注册。',
   },
 ];
 </script>
 
 <template>
   <div id="overview" class="overview">
-    <header class="sticky top-0 z-10 bg-white/95 backdrop-blur-md">
-      <div class="mx-auto flex h-17 max-w-400 items-center justify-between px-5 sm:px-9">
+    <header class="sticky top-0 z-20 bg-[#09090b]/90 backdrop-blur-md">
+      <div
+        class="mx-auto flex h-17 max-w-400 items-center justify-between px-3 min-[380px]:px-5 sm:px-9"
+      >
         <a href="#overview" aria-label="Curio 首页"><BrandBadge /></a>
         <nav
-          class="absolute left-1/2 hidden -translate-x-1/2 gap-9 text-sm md:flex"
+          class="absolute left-1/2 hidden -translate-x-1/2 gap-9 text-sm text-zinc-300 min-[1000px]:flex"
           aria-label="页内导航"
         >
           <a href="#overview">产品介绍</a>
-          <a href="#examples">对话示例</a>
+          <a href="#preview">交互预览</a>
+          <a href="#harnesses">Harness</a>
+          <a href="#deploy">部署与访问</a>
           <a href="#faq">常见问题</a>
         </nav>
-        <a :href="workspacePath" class="action bg-neutral-100 hover:bg-neutral-200">
-          登录 / 注册 <ArrowUpRight :size="16" aria-hidden="true" />
-        </a>
+        <div class="flex items-center gap-1 sm:gap-5">
+          <a
+            :href="repository"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub 项目（新窗口打开）"
+            class="inline-flex min-h-11 min-w-10 items-center justify-center gap-2 text-sm text-zinc-300 hover:text-white"
+          >
+            <Github :size="19" aria-hidden="true" /><span class="hidden lg:inline">GitHub</span>
+          </a>
+          <a
+            :href="workspacePath"
+            class="action shrink-0 whitespace-nowrap border border-white/15 bg-white/6 hover:bg-white/12"
+          >
+            登录 / 注册 <ArrowUpRight :size="16" aria-hidden="true" />
+          </a>
+        </div>
       </div>
     </header>
 
     <main>
-      <section class="hero mx-auto text-center" aria-labelledby="intro-title">
-        <h1 id="intro-title" class="font-semibold tracking-tight">让对话像树一样生长</h1>
-        <p class="mt-5 text-base leading-relaxed text-neutral-600 sm:text-lg">
-          Curio 是一款树状 AI 工作台。<wbr />从任意回答开出分支，探索不同思路，随时回到主线。
+      <section class="hero px-4 text-center" aria-labelledby="intro-title">
+        <h1 id="intro-title" class="font-semibold tracking-tight">
+          直接调用 <span class="inline-block">4 款主流 <span class="highlight">Harness</span></span>
+        </h1>
+        <p
+          class="mx-auto mt-5 max-w-[24em] text-base leading-relaxed text-balance text-zinc-400 sm:max-w-none sm:text-lg"
+        >
+          多平台部署、多端访问。<br class="sm:hidden" />随时从回答开分支，保留原对话。
         </p>
-        <div class="mt-7 flex items-center justify-center gap-5 sm:gap-7">
+        <div class="mt-7 flex items-center justify-center gap-6">
           <a :href="workspacePath" class="action primary">
             开始使用 Curio <ArrowUpRight :size="17" aria-hidden="true" />
           </a>
-          <a href="#examples" class="inline-flex items-center gap-1 py-3 text-sm font-medium">
-            查看示例 <ArrowDown :size="16" aria-hidden="true" />
+          <a
+            href="#preview"
+            class="inline-flex items-center gap-1 py-3 text-sm font-medium text-zinc-300 hover:text-white"
+          >
+            体验预览 <ArrowDown :size="16" aria-hidden="true" />
           </a>
         </div>
-        <img
-          :src="tree"
-          alt="山丘上的大树枝繁叶茂，一条条小径通向远方"
-          width="2041"
-          height="770"
-          fetchpriority="high"
-          class="mt-12 w-full rounded-2xl object-cover sm:mt-15"
-        />
       </section>
 
-      <section id="examples" class="reading" aria-labelledby="example-title">
-        <h2 id="example-title">一个问题，三种追问</h2>
-        <p class="mt-4 leading-relaxed text-neutral-600">
-          比如，你想给一棵树拍照。选一个感兴趣的方向，看看对话如何从同一条回答分开。
+      <WorkspacePreview />
+
+      <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
+        <h2 id="harnesses-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
+          <span class="inline-block">一个工作区，</span
+          ><span class="inline-block">四款 Harness</span>
+        </h2>
+        <p class="mt-6 text-zinc-300">
+          用自己的账号或 API Key 连接。新建会话或开分支时，选好 Harness 和模型，Curio
+          就会在服务电脑上直接调用。
         </p>
-        <div class="mt-9">
-          <p class="bubble">想拍一组以树为主题的照片，有什么思路？</p>
-          <p class="mt-5">
-            试着从光影、尺度和时间入手。你可以拍树投下的影子、树下经过的人，或是同一棵树在不同时刻的样子。
-          </p>
-          <div class="my-6 flex gap-2" role="group" aria-label="选择示例分支">
-            <button
-              v-for="branch in branches"
-              :key="branch.topic"
-              type="button"
-              class="branch"
-              :aria-pressed="selected.topic === branch.topic"
-              @click="selected = branch"
-            >
-              <GitBranch :size="16" aria-hidden="true" />{{ branch.topic }}
-            </button>
-          </div>
-          <div
-            class="border-l-2 border-emerald-700/30 pl-5 sm:pl-8"
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            <p class="bubble">{{ selected.question }}</p>
-            <p class="mt-5">{{ selected.answer }}</p>
-          </div>
-        </div>
+        <ul class="mt-8 grid gap-x-8 sm:grid-cols-2">
+          <li v-for="item in harnesses" :key="item.icon_key" class="border-t border-white/15 py-6">
+            <h3 class="mb-3 flex items-center gap-3 text-xl font-semibold">
+              <HarnessIcon :harness="item.icon_key" :size="32" />
+              {{ item.display_name }}
+            </h3>
+            <p class="text-sm text-zinc-300">{{ item.connection }}</p>
+            <p class="mt-1 text-sm text-zinc-400">{{ item.models.join(' · ') }}</p>
+          </li>
+        </ul>
+        <p class="text-sm text-zinc-400">以上模型仅供演示，可用模型和费用以你的连接为准。</p>
+      </section>
+
+      <section id="deploy" class="reading" aria-labelledby="deploy-title">
+        <h2 id="deploy-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
+          多平台部署、多端访问
+        </h2>
+        <p class="mt-6 text-zinc-300">
+          在一台电脑上部署 Curio，配置公网 HTTPS
+          入口，就能在其他电脑和手机的浏览器里继续对话。下载项目后，选择服务电脑的系统，在项目根目录依次运行以下命令。
+        </p>
+        <DeploymentGuide />
+        <p class="mt-4 text-sm text-zinc-400">
+          实际调用 Harness 需要 x86_64 Linux 或 WSL2。Windows 原生和 macOS 可使用模拟模式。
+        </p>
+        <a
+          :href="repository"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="mt-6 inline-flex items-center gap-2 font-medium hover:underline"
+        >
+          <Github :size="19" aria-hidden="true" />前往 GitHub 查看部署指南
+          <ArrowUpRight :size="17" aria-hidden="true" />
+        </a>
       </section>
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
-        <h2 id="faq-title" class="mb-7">常见问题</h2>
+        <h2 id="faq-title" class="mb-7 text-3xl font-semibold tracking-tight sm:text-4xl">
+          常见问题
+        </h2>
         <details
           v-for="item in questions"
           :key="item.title"
-          class="group border-b first-of-type:border-t"
+          class="group border-b border-white/12 first-of-type:border-t"
         >
           <summary class="flex cursor-pointer items-center justify-between gap-6 py-5 font-medium">
             {{ item.title }}
-            <Plus class="shrink-0 group-open:rotate-45" :size="20" aria-hidden="true" />
+            <Plus
+              class="shrink-0 text-zinc-400 group-open:rotate-45"
+              :size="20"
+              aria-hidden="true"
+            />
           </summary>
-          <p class="pb-6 text-neutral-600">{{ item.answer }}</p>
+          <p class="pb-6 text-zinc-400">{{ item.answer }}</p>
         </details>
       </section>
     </main>
@@ -147,7 +165,10 @@ const questions = [
       <a :href="workspacePath" class="action primary">
         开始使用 Curio <ArrowUpRight :size="17" aria-hidden="true" />
       </a>
-      <a href="#overview" class="inline-flex items-center gap-1 py-3">
+      <a
+        href="#overview"
+        class="inline-flex items-center gap-1 py-3 text-zinc-300 hover:text-white"
+      >
         回到顶部 <ArrowUp :size="16" aria-hidden="true" />
       </a>
     </footer>
@@ -156,38 +177,33 @@ const questions = [
 
 <style scoped>
 .overview {
+  background: #09090b;
   padding-bottom: env(safe-area-inset-bottom);
 }
 .hero {
-  width: min(1120px, 92%);
-  padding-top: clamp(3.5rem, 9vh, 7.5rem);
+  padding-block: clamp(3rem, 7vh, 6rem) clamp(3rem, 7vh, 5rem);
 }
 h1 {
-  font-size: clamp(1.875rem, 6vw, 4.25rem);
-  line-height: 1.18;
+  font-size: clamp(2.2rem, 5vw, 4.25rem);
+  line-height: 1.16;
 }
-.hero img {
-  min-height: 260px;
+.highlight {
+  background: linear-gradient(110deg, #b8f1ff, #92b5ff 50%, #c2a1ff);
+  background-clip: text;
+  color: transparent;
 }
 .reading {
-  width: min(680px, 88%);
+  width: min(700px, 88%);
   margin: clamp(5rem, 9vw, 8rem) auto 0;
   line-height: 1.8;
   scroll-margin-top: 6rem;
 }
-h2 {
-  font-size: clamp(1.6rem, 4vw, 2.25rem);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.3;
-}
-.action,
-.branch {
+.action {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
   padding: 0 1rem;
-  min-height: 2.5rem;
+  min-height: 2.625rem;
   border-radius: 999px;
   font-size: 0.875rem;
   font-weight: 500;
@@ -196,50 +212,34 @@ h2 {
 .primary {
   min-height: 2.875rem;
   padding: 0 1.25rem;
-  background: #111;
-  color: white;
+  background: white;
+  color: #111;
 }
 .primary:hover {
-  background: #333;
+  background: #e4e4e7;
 }
-nav a:hover,
-a:not(.action):hover {
-  color: var(--text-secondary);
-}
-.bubble {
-  width: fit-content;
-  max-width: 85%;
-  margin-left: auto;
-  padding: 0.625rem 1rem;
-  border-radius: 1.25rem;
-  background: var(--bg-user-bubble);
-}
-.branch {
-  border: 1px solid var(--border-default);
-  cursor: pointer;
-}
-.branch:hover {
-  background: var(--bg-sidebar);
-}
-.branch[aria-pressed='true'] {
-  color: #19563a;
-  border-color: transparent;
-  background: var(--status-success-soft);
+nav a:hover {
+  color: white;
 }
 summary::-webkit-details-marker {
   display: none;
 }
-@media (max-width: 639px) {
-  h1 {
-    font-size: 9vw;
+@media (max-width: 379px) {
+  header .action {
+    padding-inline: 0.625rem;
   }
-  .hero p {
-    max-width: 24em;
-    margin-inline: auto;
+}
+@media (max-width: 600px) {
+  #harnesses-title {
+    font-size: min(6.5vw, 1.875rem);
+  }
+  .reading h2 {
+    font-size: min(7.5vw, 1.875rem);
     text-wrap: balance;
   }
-  .branch {
-    padding: 0 0.75rem;
+  h1 {
+    font-size: clamp(2rem, 9.8vw, 3.1rem);
+    text-wrap: balance;
   }
 }
 </style>
