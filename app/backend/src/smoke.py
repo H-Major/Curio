@@ -62,12 +62,23 @@ def prompt(client: httpx.Client, site: str, context: ssl.SSLContext):
         {"X-CSRF-Token": view["csrf_token"], "X-Session-Id": view["session"]["id"]}
     )
     try:
+        client.headers["X-Harness-Contract"] = "2"
+        settings = client.get("settings").raise_for_status().json()
+        if not settings["first_use_confirmed"]:
+            raise RuntimeError("请先用测试账号在工作台确认模型选择。")
+        harness = settings["last_root_harness_id"] or input("测试 Harness ID ").strip()
+        if not harness:
+            raise RuntimeError("请选择测试账号已配置的 Harness。")
         catalog = client.get("projects").raise_for_status().json()
         client.headers["X-Library-Id"] = catalog["library_id"]
         branch = (
             client.post(
                 "trees",
-                json={"title": "Smoke", "project_id": catalog["projects"][0]["id"]},
+                json={
+                    "harness_id": harness,
+                    "title": "Smoke",
+                    "project_id": catalog["projects"][0]["id"],
+                },
                 headers={
                     "Idempotency-Key": uid(),
                     "X-Catalog-Revision": str(catalog["catalog_revision"]),
@@ -105,6 +116,7 @@ def prompt(client: httpx.Client, site: str, context: ssl.SSLContext):
                     f"branches/{branch}/questions",
                     headers={"Idempotency-Key": uid()},
                     json={
+                        "harness_id": harness,
                         "question": "请只回答数字，1+1 等于几？",
                         "tip_version_id": None,
                     },

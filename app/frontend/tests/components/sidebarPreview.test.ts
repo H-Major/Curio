@@ -1,5 +1,7 @@
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
+import { setActivePinia } from 'pinia';
+import { workspacePinia } from '../workspaceAccount';
 import { h, nextTick, ref, Teleport } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AppShell from '@/components/layout/AppShell.vue';
@@ -15,10 +17,11 @@ const phase = (state: string) => document.querySelector(`[data-phase="${state}"]
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 beforeEach(() => {
+  setActivePinia(workspacePinia());
   vi.useFakeTimers();
   vi.stubGlobal('innerWidth', 1280);
-  localStorage.setItem(preference, 'true');
-  localStorage.setItem('curiotree.sidebar.width', '348');
+  useDevicePreferences().write(preference, 'true');
+  useDevicePreferences().write('curiotree.sidebar.width', '348');
 });
 
 afterEach(() => {
@@ -40,7 +43,7 @@ function render() {
   const menu = ref(false);
   const view = mount(AppShell, {
     attachTo: document.body,
-    global: { plugins: [createPinia()] },
+    global: { plugins: [workspacePinia()] },
     slots: {
       main: ({ isMobile, isSidebarCollapsed, openSidebar }) => [
         h(WorkspaceHeader, {
@@ -112,8 +115,8 @@ it('鼠标悬停临时展开，触摸、按住鼠标和仅聚焦均不触发', a
   expect(view.find(pin).exists()).toBe(false);
   expect(button.attributes('tabindex')).toBeUndefined();
   expect(button.attributes('aria-expanded')).toBe('false');
-  expect(localStorage.getItem(preference)).toBe('true');
-  expect(localStorage.getItem('curiotree.sidebar.width')).toBe('348');
+  expect(useDevicePreferences().read(preference)).toBe('true');
+  expect(useDevicePreferences().read('curiotree.sidebar.width')).toBe('348');
 });
 
 it('返回面板取消收起，滑回途中可折返，点击栏内图钉后仅保留收起按钮', async () => {
@@ -133,11 +136,11 @@ it('返回面板取消收起，滑回途中可折返，点击栏内图钉后仅�
   await wait(500);
   expect(phase('fixed')).toBe(side);
   expect(view.find(pin).exists()).toBe(false);
-  expect(localStorage.getItem(preference)).toBe('false');
+  expect(useDevicePreferences().read(preference)).toBe('false');
   expect(view.find('[data-testid="sidebar-resizer"]').exists()).toBe(true);
   await view.get(panel).get(collapse).trigger('click');
   expect(view.find(panel).exists()).toBe(false);
-  expect(localStorage.getItem(preference)).toBe('true');
+  expect(useDevicePreferences().read(preference)).toBe('true');
 });
 
 it('滑入途中只有点击原入口位置才固定，点击品牌行其他位置无效', async () => {

@@ -5,15 +5,13 @@ import zipfile
 
 import catalog_client as catalog
 import pytest
-from fastapi.testclient import TestClient
-from workspace_client import build
+from test_api import Browser
 
 from attachments import MAX_FILE_BYTES
-from db import Settings, uid
-from providers import FakeAgentProvider
+from db import uid
 
 ORIGIN = "http://127.0.0.1:8000"
-COMBO = {"model": "gpt-6-luna", "effort": "low"}
+COMBO = {"harness_id":"fake","model": "gpt-6-luna", "effort": "low"}
 
 
 def make_docx_bytes(text: str = "Hello DOCX") -> bytes:
@@ -51,26 +49,11 @@ def make_pdf_bytes(encrypted: bool = False) -> bytes:
     )
 
 
-class ClientHelper:
-    def __init__(self, tmp_path):
-        self.agent = FakeAgentProvider()
-        self.agent.delay = 0.001
-        self.cfg = Settings(
-            data=tmp_path, provider="fake", approval_timeout=0.15, flush_interval=0.03
-        )
-        self.app = build(self.cfg, self.agent)
-        self.http = TestClient(
-            self.app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}
-        )
-
+class ClientHelper(Browser):
     def __enter__(self):
-        self.http.__enter__()
-        self.http.get("settings").raise_for_status()
-        self.http.patch("settings", json=dict(**COMBO, first_use_confirmed=True,branch_summary={"harness_id":"fake","model":COMBO["model"]})).raise_for_status()
+        super().__enter__()
+        self.confirm()
         return self
-
-    def __exit__(self, *args):
-        self.http.__exit__(*args)
 
     def create_root(self, title="测试树") -> tuple[str, str]:
         res = catalog.create(self.http,title)
@@ -112,15 +95,9 @@ class ClientHelper:
         raise AssertionError("req timeout")
 
 
-def test_attachment_routes_require_session_cookie_and_valid_upload(tmp_path):
-    app = build(Settings(data=tmp_path, provider="fake"), FakeAgentProvider())
-    with TestClient(app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}) as anon:
-        # Drafts and attachments are NOT bootstrap routes -> 403 without cookie
-        assert anon.get("branches/nonexistent/drafts").status_code == 403
-        assert anon.get("branches/nonexistent/attachments").status_code == 403
-
+def test_attachment_routes_and_valid_upload(tmp_path):
     with ClientHelper(tmp_path) as ui:
-        caps = ui.http.get("capabilities").json()
+        caps = ui.http.get("capabilities").json()["harnesses"][0]
         assert caps["files"]["enabled"] is True
         assert caps["files"]["max_new_files"] == 10
         assert caps["files"]["max_file_bytes"] == MAX_FILE_BYTES
@@ -149,16 +126,17 @@ def test_attachment_routes_require_session_cookie_and_valid_upload(tmp_path):
         assert ui.http.put(f"drafts/{did}/uploads/{u1}", json={"name": "a.txt", "size_bytes": 5}).status_code == 200
         assert ui.http.put(f"drafts/{did}/uploads/{u1}", json={"name": "b.txt", "size_bytes": 5}).json()["code"] == "KEY_CONFLICT"
 
-        # Content size mismatch -> 422 and upload becomes failed (slot freed)
-        assert ui.http.put(f"drafts/{did}/uploads/{u1}/content", content=b"123").json()["code"] == "SIZE_MISMATCH"
+        # The gateway rejects a mismatched length before consuming the reservation.
+        assert ui.http.put(f"drafts/{did}/uploads/{u1}/content", headers={"Content-Type":"application/octet-stream"}, content=b"123").json()["code"] == "SIZE_MISMATCH"
+        ui.http.delete(f"drafts/{did}/uploads/{u1}").raise_for_status()
         # Corrupt PNG & encrypted PDF rejected
         u_png = uid()
         ui.http.put(f"drafts/{did}/uploads/{u_png}", json={"name": "bad.png", "size_bytes": 10})
-        assert ui.http.put(f"drafts/{did}/uploads/{u_png}/content", content=b"not-a-png!").json()["code"] == "INVALID_FILE"
+        assert ui.http.put(f"drafts/{did}/uploads/{u_png}/content", headers={"Content-Type":"application/octet-stream"}, content=b"not-a-png!").json()["code"] == "INVALID_FILE"
         u_pdf = uid()
         enc_pdf = make_pdf_bytes(encrypted=True)
         ui.http.put(f"drafts/{did}/uploads/{u_pdf}", json={"name": "sec.pdf", "size_bytes": len(enc_pdf)})
-        assert ui.http.put(f"drafts/{did}/uploads/{u_pdf}/content", content=enc_pdf).json()["code"] == "ENCRYPTED_FILE"
+        assert ui.http.put(f"drafts/{did}/uploads/{u_pdf}/content", headers={"Content-Type":"application/octet-stream"}, content=enc_pdf).json()["code"] == "ENCRYPTED_FILE"
 
         # Upload 10 valid files -> 11th rejected with TOO_MANY_FILES
         uploaded_ids = []
@@ -168,11 +146,11 @@ def test_attachment_routes_require_session_cookie_and_valid_upload(tmp_path):
             uploaded_ids.append(up["upload_id"])
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "f10.txt", "size_bytes": 5}).json()["code"] == "TOO_MANY_FILES"
 
-        # Delete 1 upload (204 + X-Draft-Revision) -> idempotent repeat -> slot freed
+        # Delete 1 upload (204 + X-Draft-Revision) -> repeated lookup is absent, slot freed
         del_r = ui.http.delete(f"drafts/{did}/uploads/{uploaded_ids[0]}")
         assert del_r.status_code == 204
         assert "X-Draft-Revision" in del_r.headers
-        assert ui.http.delete(f"drafts/{did}/uploads/{uploaded_ids[0]}").status_code == 204
+        assert ui.http.delete(f"drafts/{did}/uploads/{uploaded_ids[0]}").status_code == 404
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "f10.txt", "size_bytes": 5}).status_code == 201
 
 

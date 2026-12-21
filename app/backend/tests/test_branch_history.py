@@ -10,7 +10,7 @@ from test_api import COMBO, Browser
 import commands
 import context
 from context import BranchHistory, compress, first, pair, with_response_verbosity
-from db import Fault, Settings
+from db import Fault
 from maintenance import CURRENT_SCHEMA_VERSION
 
 
@@ -35,7 +35,7 @@ def test_exact_budget_bypasses_summary_even_when_unavailable(tmp_path, monkeypat
         source = ("来源", answer, "递归")
         raw = [pair(q, answer)]
         cfg = ui.app.state.jobs.cfg
-        ui.http.patch("settings", json={"branch_summary": None}).raise_for_status()
+        ui.patch_settings({"branch_summary": None}).raise_for_status()
         with monkeypatch.context() as m:
             m.setattr(commands, "summary_for", lambda _: pytest.fail("unused config"))
             cfg.budget = cost((q, answer, "递归"))
@@ -167,8 +167,7 @@ def test_mixed_background_retry_restore_and_deeper_fork(tmp_path):
             return "early-summary"
 
         ui.agent.summarize = summarize
-        ui.http.patch(
-            "settings", json={"branch_summary": {"harness_id": "fake", "model": "fixed"}}
+        ui.patch_settings({"branch_summary": {"harness_id": "fake", "model": "fixed","effort":None}}
         ).raise_for_status()
         ui.agent.windows[COMBO["model"]] = 1000
         ui.agent.failure = "CODEX_UNREACHABLE"
@@ -205,7 +204,7 @@ def test_mixed_background_retry_restore_and_deeper_fork(tmp_path):
         assert "excluded" not in prompt and "early-summary" not in prompt
 
 
-def test_0010_legacy_session_keeps_summary_only_new_forks_recover_originals(tmp_path):
+def test_saved_summary_without_coverage_only_new_forks_recover_originals(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()
         root = ui.root()
@@ -213,11 +212,8 @@ def test_0010_legacy_session_keeps_summary_only_new_forks_recover_originals(tmp_
         source = ui.ask(root, "old-source")
         b1 = ui.fork(source, "B1")
         b = b1["branch_id"]
-    # A 0010 database has a saved summary but no indication of raw coverage.
-    with closing(sqlite3.connect(Settings(data=tmp_path).path)) as conn, conn:
-        conn.execute("alter table branches drop column summary_turns")
-        conn.execute("update branches set summary='legacy-summary' where id=?", (b,))
-        conn.execute("update alembic_version set version_num='0010'")
+    with closing(sqlite3.connect(ui.cfg.path)) as conn, conn:
+        conn.execute("update branches set summary='legacy-summary',summary_turns=NULL where id=?", (b,))
     with Browser(tmp_path) as ui:
         assert exported(ui, b)["summary_turns"] is None
         ui.ask(b, "later")
@@ -239,7 +235,7 @@ def test_no_fallback_when_pinned_ancestor_is_invalid(tmp_path):
         b1 = ui.fork(ui.ask(a, "source"), "B1")
     # A pinned turn no longer qualifies as completed. Never send that text,
     # silently drop the turn or fall back to a stored summary.
-    with closing(sqlite3.connect(Settings(data=tmp_path).path)) as conn, conn:
+    with closing(sqlite3.connect(ui.cfg.path)) as conn, conn:
         conn.execute(
             "UPDATE runs SET cancelled_by_user=1 WHERE id=?", (first_answer["run_id"],)
         )

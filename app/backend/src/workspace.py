@@ -18,7 +18,7 @@ from db import Fault, current_principal, uid
 from entry import failure
 from http_compression import JsonEncoding, WorkspaceRoute
 from personal_credentials import VaultError
-from route_access import WORKSPACE, Audience, validate
+from route_access import WORKSPACE, validate
 from workspaces import personal, study
 
 
@@ -101,11 +101,7 @@ def build(runtime=None):
     router.route_class = WorkspaceRoute
     router.responses = c.error_responses(410, 507)
     register(router, jobs, runtime)
-    validate(
-        app,
-        {k: v for k, v in WORKSPACE.items() if v.audience != Audience.DENY},
-        exact=True,
-    )
+    validate(app, WORKSPACE, exact=True)
     return app
 
 

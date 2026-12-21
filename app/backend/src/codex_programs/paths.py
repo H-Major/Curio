@@ -81,6 +81,15 @@ def allowed(path: Path) -> bool:
         return False
 
 
+def host_codex_home() -> Path:
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+    return home if allowed(home) else Path.home() / ".codex"
+
+
+def host_auth_file() -> Path:
+    return host_codex_home() / "auth.json"
+
+
 def data_root(data: Path) -> Path:
     suffix = f"{PLATFORM}-{ARCH}"
     if WSL:

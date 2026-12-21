@@ -1,4 +1,5 @@
-import { createPinia, setActivePinia } from 'pinia';
+import { workspacePinia } from './workspaceAccount';
+import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { hasPendingWork, subscribeToBuilds } from '@/composables/useLauncherUpdates';
 import { useBranchStore, useRunStore } from '@/stores';
@@ -112,7 +113,7 @@ it('discards a pending reload on disconnect or hide and reconciles after reconne
 });
 
 it('protects hidden drafts, local uploads, pending requests and both visible runs', () => {
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   const branches = useBranchStore();
   const runs = useRunStore();
   expect(hasPendingWork()).toBe(false);

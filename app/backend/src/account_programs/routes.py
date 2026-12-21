@@ -3,7 +3,6 @@
 from fastapi import APIRouter, Request
 
 from codex_programs.models import Cancel, Install, Line, Paths, Select
-from db import require
 from harness_plugins.registry import BUILTINS
 from harness_versions.models import Check, Switch
 from identity.admin import Match
@@ -27,11 +26,6 @@ def connection(api: APIRouter, programs, h):
 
         @api.patch(path + "/program", response_model=HostState)
         async def paths(request: Request, body: PathSelection | Paths):
-            require(
-                request.scope.get("curio.v2") or isinstance(body, Paths),
-                "VALIDATION_ERROR",
-                422,
-            )
             return await programs.select(request.scope, h, body)
 
         @api.post(path + "/select", response_model=HostState)
@@ -40,11 +34,6 @@ def connection(api: APIRouter, programs, h):
 
         @api.post(path + "/install", response_model=Versions)
         async def install(request: Request, body: Empty | Install):
-            require(
-                request.scope.get("curio.v2") or isinstance(body, Install),
-                "VALIDATION_ERROR",
-                422,
-            )
             target = (
                 body.target
                 if isinstance(body, Install)

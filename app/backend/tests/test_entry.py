@@ -7,11 +7,10 @@ import pytest
 from account_client import API, LOCAL, PUBLIC, application, browser
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from legacy_service import build as workspace
 from starlette.websockets import WebSocketDisconnect
 
 from db import Settings, uid
-from route_access import INTERNAL, SYSTEM, WORKSPACE, Audience, validate
+from route_access import SYSTEM, WORKSPACE, Audience, validate
 
 READY = API + "/health/ready"
 
@@ -19,8 +18,6 @@ READY = API + "/health/ready"
 def test_every_route_is_declared_and_denies_anonymous_access(tmp_path):
     app = application(tmp_path)
     validate(app, SYSTEM, exact=True)
-    private = workspace(Settings(data=tmp_path / "isolated"))
-    validate(private, INTERNAL, exact=True)
     assert not SYSTEM.keys() & WORKSPACE.keys()
     with browser(app) as c:
         c.cookies.set("curio", "obsolete")
@@ -43,9 +40,7 @@ def test_every_route_is_declared_and_denies_anonymous_access(tmp_path):
                     pytest.fail("anonymous socket accepted")
                 continue
             response = c.request(method, url, headers={"origin": LOCAL})
-            assert response.status_code == (
-                404 if permission.audience == Audience.DENY else 401
-            ), (method, url, response.text)
+            assert response.status_code == 401, (method, url, response.text)
             assert "set-cookie" not in response.headers
             assert response.headers["cache-control"] == "no-store"
     assert not (tmp_path / "state/learning.sqlite3").exists()
@@ -234,9 +229,6 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
     for (verb, path), rule in (SYSTEM | WORKSPACE).items():
         if verb == "WS":
             continue
-        if rule.audience == Audience.DENY:
-            assert verb.lower() not in paths.get(path, {})
-            continue
         operation = paths[path][verb.lower()]
         assert operation["x-curiotree-audience"] == rule.audience.value
         assert operation["x-curiotree-reauth"] == rule.recent
@@ -254,6 +246,10 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
             for p in operation["parameters"]
             if p["in"] == "header" and p["required"]
         }
+        if path in (API+"/settings", API+"/capabilities"):
+            assert "x-harness-contract" in required
+            if verb=="PATCH":
+                assert "if-match" in required
         if rule.library:
             assert "x-library-id" in required
         if verb != "GET":

@@ -1,5 +1,6 @@
+import { workspacePinia } from '../workspaceAccount';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { flushPromises } from '@vue/test-utils';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
@@ -18,7 +19,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 beforeEach(async () => {
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   mock = new MockCurioServer({ persist: false });
   seedTurns(mock, 100, 90);
   setTransportForTest(mock);

@@ -14,7 +14,6 @@ import owned_library
 import records
 from commands import recover
 from db import MIGRATION_LOCK, ROOT, Database, Fault, Settings, now, uid
-from harness_plugins.opencode.migration import single_user
 from identity.storage import SystemStore, sync_harnesses
 from maintenance import Backups
 from personal_credentials import Connection, Manifest, Model
@@ -102,28 +101,6 @@ def test_hp03_old_and_current_preference_projection(tmp_path, harness_spec):
         }
     assert owned_library.prepare_library(path, owner)["preferences_conversion"] is None
     assert preferences(path) == result
-
-
-def test_hp03_single_user_custom_directory(tmp_path):
-    cid = uid()
-    write_private(
-        tmp_path / "opencode-home" / "connections.json",
-        {
-            "connections": [
-                {
-                    "kind": "custom",
-                    "id": cid,
-                    "provider": "ct-custom",
-                    "model_id": "A",
-                    "model_ids": ["A", "B"],
-                },
-                {"kind": "console", "id": uid(), "provider": "opencode"},
-            ]
-        },
-    )
-    assert single_user(tmp_path, uid()) == {
-        cid: [f"oc:{cid}:custom:provider:ct-custom/{m}" for m in "AB"]
-    }
 
 
 def config(tmp_path):

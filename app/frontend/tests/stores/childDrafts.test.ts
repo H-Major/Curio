@@ -1,5 +1,6 @@
+import { workspacePinia } from '../workspaceAccount';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
@@ -17,11 +18,11 @@ function source(turn = 0) {
 }
 beforeEach(async () => {
   localStorage.clear();
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   mock = new MockCurioServer({ persist: false, prepareDelayMs: 90, uploadStepDelayMs: 8 });
   setTransportForTest({ api: mock.api, ws: mock.ws });
   await useSettingsStore().init();
-  await useSettingsStore().confirmFirstUse();
+  await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
   await useTreeStore().loadTree(tree);
   store = useBranchStore();
   await store.loadBranch(parent);

@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param(
-    [ValidateSet('registered', 'codex', 'fake')]
+    [ValidateSet('registered', 'fake')]
     [string]$Provider,
     [switch]$Silent,
     [switch]$Stop,

@@ -3,7 +3,6 @@
 import asyncio
 from contextlib import suppress
 
-from fastapi import APIRouter, Depends, Request
 
 from db import Fault, require
 from harness_versions import tasks
@@ -11,13 +10,9 @@ from harness_versions.models import History
 
 from .manager import Programs
 from .models import (
-    Cancel,
-    Install,
     Installation,
-    Line,
     Paths,
     Select,
-    State,
     Target,
 )
 
@@ -115,51 +110,3 @@ class Connection(tasks.Tasks):
                         if previous == self.programs.selection:
                             await self.programs.check()
                             await self.reconcile()
-
-
-def register(router, programs, jobs, login, is_local, reconcile):
-    page = Connection(programs, jobs, login, reconcile)
-
-    def authorize(request: Request):
-        require(
-            is_local(request) and jobs.provider.harness_id == "codex",
-            "PERMISSION_DENIED",
-            403,
-        )
-
-    routes = APIRouter(prefix="/connection/codex", dependencies=[Depends(authorize)])
-
-    @routes.get("", response_model=State)
-    async def status():
-        return programs.state()
-
-    @routes.patch("/program", response_model=State)
-    async def update(body: Paths):
-        return await page.change(body)
-
-    @routes.post("/select", response_model=State)
-    async def select(body: Select):
-        return await page.change(body)
-
-    @routes.patch("/download-source", response_model=State)
-    async def source(body: Line):
-        async with jobs.gate:
-            programs.source(body.download_source)
-            return programs.state()
-
-    @routes.post("/install", response_model=State)
-    async def install(body: Install):
-        return await page.install(body.target)
-
-    @routes.post("/install/cancel", response_model=State)
-    async def cancel(body: Cancel):
-        return await page.cancel(body.task_id)
-
-    tasks.register(
-        router,
-        page,
-        "codex",
-        lambda request: is_local(request) and jobs.provider.harness_id == "codex",
-    )
-    router.include_router(routes)
-    return page

@@ -1,4 +1,6 @@
-import { createPinia, setActivePinia } from 'pinia';
+import { useDevicePreferences } from '@/lib/devicePreferences';
+import { workspacePinia } from '../workspaceAccount';
+import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { RealWsClient } from '@/api/ws';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -9,7 +11,7 @@ import { adjacent, reorder } from '@/engine/catalog';
 let mock: MockCurioServer;
 beforeEach(() => {
   localStorage.clear();
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   mock = new MockCurioServer({ persist: false });
   setTransportForTest(mock);
 });
@@ -66,17 +68,14 @@ it('keeps only the latest root open when a previous expansion finishes late', as
   expect(getBranch).not.toHaveBeenCalled();
 });
 
-it('restores at most the current root from legacy state and preserves nested choices', async () => {
+it('restores only the current root and preserves nested choices', async () => {
   const [a, b] = await useTreeStore().fetchTrees();
   const library = useProjectStore().libraryId;
-  for (const tree of [a, b]) {
-    localStorage.setItem(
-      `curiotree.expanded.${library}.${tree.id}`,
-      JSON.stringify({ [tree.root_branch_id]: true, ...(tree === a && { 'b-tco': false }) }),
-    );
-  }
+  const device = useDevicePreferences();
+  device.write(`curiotree.expandedRoot.${library}.${a.project_id}`, a.root_branch_id);
+  device.write(`curiotree.expanded.${library}.${a.id}`, JSON.stringify({ 'b-tco': false }));
   async function reload() {
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     const tree = useTreeStore();
     await tree.fetchTrees();
     await tree.loadTree(a.id);
@@ -126,7 +125,7 @@ it('initializes persisted manual lists once using drafts and keeps later activit
   mock.state.drafts[draft.draft_id].question = '稍后继续';
   mock.state.drafts[draft.draft_id].updated_at = '2099-01-01T00:00:00Z';
   delete mock.state.catalog!.recentOrder;
-  localStorage.setItem('curiotree.mock.db.v1', JSON.stringify(mock.state));
+  localStorage.setItem('curiotree.mock.account.v2', JSON.stringify(mock.state));
   const upgraded = new MockCurioServer();
   expect(upgraded.state.catalog!.order[a.project_id]).toEqual([b.id, a.id]);
   const newer = await upgraded.api.createBranchDraft('b-tco', { kind: 'question', anchor: null });
@@ -218,7 +217,7 @@ it('replays a lost creation response against current visibility and blocks archi
   const projects = useProjectStore();
   await useTreeStore().fetchTrees();
   const { target_id: id } = await projects.command({ kind: 'create_project', title: '新项目' });
-  const action = { kind: 'create_tree' as const, body: { project_id: id, title: '测试树' } };
+  const action = { kind: 'create_tree' as const, body: { project_id: id, title: '测试树', harness_id: 'codex' } };
   const conditions = { key: 'retry', library: projects.libraryId, revision: projects.revision };
   const created = await mock.api.catalog(action, conditions);
   await projects.command({ kind: 'confirm', impact: await projects.impact('archive_project', id) });

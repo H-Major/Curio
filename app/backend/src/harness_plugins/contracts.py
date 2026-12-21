@@ -101,10 +101,6 @@ class HarnessSpec:
     local_intranet: bool = False
 
     @property
-    def legacy_device_routes(self):
-        return self.id == "codex" and self.routes == "device"
-
-    @property
     def icon_key(self):
         return self.id
 

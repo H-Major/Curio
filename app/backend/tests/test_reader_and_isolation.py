@@ -9,21 +9,19 @@ from unittest.mock import AsyncMock
 import catalog_client as catalog
 import pytest
 from docx import Document
-from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.util import Inches
-from workspace_client import build
+from test_api import Browser
 
 from attachments import BlobStore, ToolEnv
 from db import Fault, Settings, uid
-from providers import FakeAgentProvider
 from reader_broker import AuthorizedBlob, ReaderBroker
 from reader_mcp import call_broker
 
 ORIGIN = "http://127.0.0.1:8000"
-COMBO = {"model": "gpt-6-luna", "effort": "low"}
+COMBO = {"harness_id":"fake","model": "gpt-6-luna", "effort": "low"}
 
 
 def _put_blob(store: BlobStore, ext: str, data: bytes) -> AuthorizedBlob:
@@ -257,21 +255,15 @@ async def test_reader_broker_acl_and_multiformat_parsing(tmp_path):
 
 
 def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_path):
-    agent = FakeAgentProvider()
-    agent.delay = 0.001
-    cfg = Settings(data=tmp_path, provider="fake", flush_interval=0.03)
-    app = build(cfg, agent)
-
     def _png():
         buf = io.BytesIO()
         Image.new("RGB", (8, 8), color=(10, 20, 30)).save(buf, format="PNG")
         return buf.getvalue()
 
-    with TestClient(app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}) as http:
-        http.get("settings").raise_for_status()
-        http.patch(
-            "settings", json=dict(**COMBO, first_use_confirmed=True, search_enabled=True)
-        ).raise_for_status()
+    with Browser(tmp_path) as ui:
+        http, agent = ui.http, ui.agent
+        ui.confirm()
+        ui.patch_settings({"search_enabled":True}).raise_for_status()
         b = catalog.create(http,"会话隔离")["root_branch"]["id"]
 
         def wait_run(rid):

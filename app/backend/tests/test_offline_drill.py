@@ -190,7 +190,7 @@ def operator(tmp_path, monkeypatch):
 
 
 async def frozen_task(actor):
-    await actor.request("PATCH", "/settings", {**COMBO, "first_use_confirmed": True})
+    await actor.patch_settings({"confirm_selection":{"harness_id":"fake", **COMBO}})
     _, branch = await actor.tree()
     key = uid()
     run = await actor.submit(branch, "test", key=key)

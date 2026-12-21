@@ -64,12 +64,9 @@ async def choose(actor, page, key):
         "model": model["id"],
         "effort": next((e["value"] for e in model["efforts"]), None),
     }
-    await actor.request(
-        "PATCH",
-        "/settings",
-        {
+    await actor.patch_settings({
             "search_enabled": False,
-            "harness_preferences": {"opencode": choice},
+            "harness_preferences": {"opencode":{"default":choice}},
         },
     )
     return item, choice
@@ -91,7 +88,7 @@ async def ask(actor, choice, marker, *, key=None):
     run = await actor.request(
         "POST",
         f"/branches/{bid}/questions",
-        {"question": "PROMPT-" + marker, "tip_version_id": None, **choice},
+        {"question": "PROMPT-" + marker, "tip_version_id": None, "harness_id":"opencode", **choice},
         status=202,
         headers={"idempotency-key": key or uid()},
     )
@@ -210,8 +207,7 @@ async def test_device_exit_keeps_accepted_turn_global_stop_terminates_it(
             await Actor(admin.app, d1).open(),
             await Actor(admin.app, d2).open(),
         )
-        await phone.request(
-            "PATCH", "/settings", {**COMBO, "first_use_confirmed": True}
+        await phone.patch_settings({"confirm_selection":{"harness_id":"fake",**COMBO}}
         )
         _, choice = await connect(phone, service, "PRIVATE")
         rid = await ask(phone, choice, "KEEP")

@@ -10,11 +10,10 @@ from context import (
     rebuild,
     with_response_verbosity,
 )
-from db import ACTIVE, Fault, harness_v2, now, remote_request, require, uid
+from db import ACTIVE, Fault, now, remote_request, require, uid
 from harness_plugins.preferences import check_choice
 from harness_plugins.registry import BUILTINS
 from maintenance import preferences
-from model_settings import summary_for
 from records import (
     PathView,
     active,
@@ -178,23 +177,14 @@ def _extract_draft_tuple(data):
     )
 
 
-def defaults(provider, prefs, primary=None):
-    if prefs.get("preferences_version") == 2:
-        item = prefs["harness_preferences"].get(provider.harness_id, {})
-        if default := item.get("default"):
-            return default["model"], default["effort"]
-        caps = provider.caps
-        if caps["default_model"] in item.get("hidden_models", ()):
-            return None, None
-        return caps["default_model"], caps["default_effort"]
-    configured = (
-        prefs
-        if provider is primary
-        else prefs["harness_preferences"].get(provider.harness_id, {})
-    )
-    if configured.get("model"):
-        return configured["model"], configured["effort"]
-    return provider.caps["default_model"], provider.caps["default_effort"]
+def defaults(provider, prefs):
+    item = prefs["harness_preferences"].get(provider.harness_id, {})
+    if default := item.get("default"):
+        return default["model"], default["effort"]
+    caps = provider.caps
+    if caps["default_model"] in item.get("hidden_models", ()):
+        return None, None
+    return caps["default_model"], caps["default_effort"]
 
 
 def admit(d, scheduler, op, i, data, key):
@@ -217,14 +207,8 @@ def admit(d, scheduler, op, i, data, key):
     node = d.get("branches", b)
     owner = node["harness_id"]
     selected = data.get("harness_id")
-    require(owner or harness_v2.get(), "CLIENT_REFRESH_REQUIRED")
     require(owner, "HARNESS_REQUIRED", 422)
-    if (
-        harness_v2.get()
-        and op == "questions"
-        and node["parent_id"] is None
-        and not node["active_tip_id"]
-    ):
+    if op == "questions" and node["parent_id"] is None and not node["active_tip_id"]:
         require(selected, "HARNESS_REQUIRED", 422)
     require(
         op == "children" or selected is None or selected == owner,
@@ -232,11 +216,8 @@ def admit(d, scheduler, op, i, data, key):
         422,
     )
     provider = scheduler.resolve(owner if selected is None else selected)
-    if d.owner_id:
-        require(prefs["first_use_confirmed"], "MODEL_CONFIRMATION_REQUIRED")
-    elif provider.harness_id not in ("opencode", "antigravity", "dsh"):
-        require(prefs["first_use_confirmed"], "MODEL_UNAVAILABLE", 503)
-    default = defaults(provider, prefs, None if d.owner_id else scheduler.provider)
+    require(prefs["first_use_confirmed"], "MODEL_CONFIRMATION_REQUIRED")
+    default = defaults(provider, prefs)
     if provider.harness_id == owner and node["next_model"]:
         default = node["next_model"], node["next_effort"]
     target = None
@@ -269,7 +250,7 @@ def admit(d, scheduler, op, i, data, key):
         verbosity = data.get("response_verbosity") or default_verbosity
     if op != "retry":
         scheduler.check_visible(provider, prefs, combo[0])
-    if harness_v2.get() and op != "retry" and "model" in data:
+    if op != "retry" and "model" in data:
         check_choice(
             scheduler, provider.harness_id, {"model": combo[0], "effort": combo[1]}
         )
@@ -281,12 +262,6 @@ def admit(d, scheduler, op, i, data, key):
     first_root = op == "questions" and node["parent_id"] is None and not p.versions
     name_root = first_root and node["title"] in ("新建对话", "新建会话")
     title = prefs["title_config"]
-    if not d.owner_id and title is None and prefs["auxiliary_model"]:
-        title = {
-            "harness_id": scheduler.provider.harness_id,
-            "model": prefs["auxiliary_model"],
-            "effort": prefs["auxiliary_effort"],
-        }
     if not name_root and (op != "children" or data.get("title", "").strip()):
         title = None
     execution = {
@@ -296,9 +271,7 @@ def admit(d, scheduler, op, i, data, key):
         "title": title,
         "summary": None,
     }
-    if (d.owner_id and hasattr(provider, "resolve")) or (
-        not d.owner_id and provider.harness_id in ("antigravity", "dsh")
-    ):
+    if hasattr(provider, "resolve"):
         # The opaque model ID also binds retries to this non-reusable identity.
         execution["connection_id"] = provider.resolve(combo[0])[0].id
     d.insert(
@@ -370,7 +343,7 @@ def admit(d, scheduler, op, i, data, key):
             d.events.clear()  # trial tree changes were rolled back
         background = BranchHistory(history, room)
         if background.covered:
-            execution["summary"] = summary_for(prefs)
+            execution["summary"] = prefs["branch_summary"]
             d.update("requests", req, execution_json=json.dumps(execution))
         child_data["branch_summary"] = execution["summary"]
         # Count admission, not a later background completion or the budget trial.
@@ -413,8 +386,7 @@ def admit(d, scheduler, op, i, data, key):
         rebuild([], p.quote, data["question"], budget)
         if first_root:
             remembered = {"last_root_harness_id": owner}
-            if d.owner_id:
-                remembered["last_root_combo"] = {"model": combo[0], "effort": combo[1]}
+            remembered["last_root_combo"] = {"model": combo[0], "effort": combo[1]}
             preferences(d, remembered)
             if name_root:
                 # Persist a fallback even if the optional title task never finishes.

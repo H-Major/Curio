@@ -6,23 +6,25 @@ import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { sourceNames } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
-import { verifyDsh, useSettingsStore, verifyAntigravity } from '@/stores/settings';
-import type { HarnessPreferences, ModelCapability } from '@/types/api';
+import { useSettingsStore } from '@/stores/settings';
+import type { ModelCapability } from '@/types/api';
+type HarnessPreferences = { model: string | null; effort: string | null; hidden_models: string[] };
 import ModelGroups from './ModelGroups.vue';
 
 const props = defineProps<{
-  harnessId?: string;
+  harnessId: string;
   editEfforts?: (id: string, efforts: string[] | null) => Promise<boolean>;
   verifyText?: boolean;
-  verifyModel?: typeof verifyDsh;
+  verifyModel?: (
+    request: import('@/types/dsh').DshVerify,
+  ) => Promise<import('@/api/personal').Verification>;
   models: ModelCapability[];
   paused: boolean;
   reader: boolean;
   busy: boolean;
 }>();
-// Only the two original simulator panels omit harnessId.
-const service = computed(() => props.harnessId ?? (props.verifyText ? 'dsh' : 'antigravity'));
-const canVerify = computed(() => !props.harnessId || !!props.verifyModel);
+const service = computed(() => props.harnessId);
+const canVerify = computed(() => !!props.verifyModel);
 const editing = ref('');
 async function saveEfforts(id: string, options: string[] | null) {
   if (await props.editEfforts?.(id, options)) editing.value = '';
@@ -31,8 +33,6 @@ const emit = defineEmits<{ connect: []; refresh: [] }>();
 const settings = useSettingsStore();
 const prefs = computed<HarnessPreferences>(() => {
   const empty = { model: null, effort: null, hidden_models: [] };
-  if (!props.harnessId)
-    return settings.globalSettings.harness_preferences?.[service.value] ?? empty;
   const pref = settings.accountSettings?.harness_preferences[service.value];
   return { ...empty, ...pref?.default, hidden_models: pref?.hidden_models ?? [] };
 });
@@ -73,13 +73,10 @@ watch([() => props.reader, searchEnabled, checking], ([reader, enabled, sending]
 });
 
 function label(m: ModelCapability) {
-  if (props.harnessId) return m.label;
-  if (props.verifyText) return m.label.replace(' · ' + m.connection_label, '');
-  const suffix = '（' + m.connection_label + ' · ';
-  return m.label.split(suffix)[0];
+  return m.label;
 }
 function details(m: ModelCapability) {
-  const together = (props.harnessId || props.verifyText) && m.read_search_available;
+  const together = m.read_search_available;
   return [
     m.native_id && m.native_id !== label(m) && m.native_id,
     m.supports_effort ? '支持调节思考强度（' + m.efforts.length + ' 档）' : '固定思考强度',
@@ -97,7 +94,7 @@ function use(m: ModelCapability, blocking = false) {
   if (s.title_config?.harness_id === service.value && s.title_config.model === m.id)
     list.push('自动起标题');
   if (
-    (!blocking || !props.harnessId) &&
+    !blocking &&
     s.branch_summary?.harness_id === service.value &&
     s.branch_summary.model === m.id
   )
@@ -107,16 +104,14 @@ function use(m: ModelCapability, blocking = false) {
 async function patch(value: HarnessPreferences, visibility = false) {
   if (busy.value) return;
   try {
-    if (props.harnessId) {
-      const choice = value.model ? { model: value.model, effort: value.effort } : null;
-      const change = visibility ? { hidden_models: value.hidden_models } : { default: choice };
-      await settings.savePreferences({
-        harness_preferences: { [props.harnessId]: change },
-        ...(!visibility && choice && settings.needsFirstUseConfirmation
-          ? { confirm_selection: { harness_id: props.harnessId, ...choice } }
-          : {}),
-      });
-    } else await settings.patchGlobalSettings({ harness_preferences: { [service.value]: value } });
+    const choice = value.model ? { model: value.model, effort: value.effort } : null;
+    const change = visibility ? { hidden_models: value.hidden_models } : { default: choice };
+    await settings.savePreferences({
+      harness_preferences: { [props.harnessId]: change },
+      ...(!visibility && choice && settings.needsFirstUseConfirmation
+        ? { confirm_selection: { harness_id: props.harnessId, ...choice } }
+        : {}),
+    });
     edit.value = '';
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });
@@ -126,7 +121,9 @@ function toggle(m: ModelCapability) {
   const next = new Set(hidden.value);
   if (next.has(m.id)) next.delete(m.id);
   else if (use(m, true)) {
-    pushToast('这个模型正用于「' + use(m, true) + '」，请先换掉或清空后再隐藏。', { variant: 'warning' });
+    pushToast('这个模型正用于「' + use(m, true) + '」，请先换掉或清空后再隐藏。', {
+      variant: 'warning',
+    });
     return;
   } else next.add(m.id);
   void patch({ ...prefs.value, hidden_models: [...next] }, true);
@@ -163,7 +160,7 @@ function confirmCheck(m: ModelCapability) {
 }
 async function check(m: ModelCapability) {
   if (
-    !canVerify.value ||
+    !props.verifyModel ||
     props.paused ||
     busy.value ||
     !m.available ||
@@ -173,7 +170,7 @@ async function check(m: ModelCapability) {
   checking.value = true;
   status.value = '正在发送一条测试消息检查能力，请稍候…';
   try {
-    const send = props.verifyModel ?? (props.verifyText ? verifyDsh : verifyAntigravity);
+    const send = props.verifyModel;
     const result = await send({
       model: m.id,
       read: read.value,
@@ -181,7 +178,7 @@ async function check(m: ModelCapability) {
       confirmed: true,
     });
     const partial = (read.value && !result.read) || (search.value && !result.search);
-    const combined = 'read_search' in result ? result.read_search : result.read && result.search;
+    const combined = result.read_search;
     status.value =
       result.read && result.search && combined
         ? '测试通过：支持同时读附件和联网搜索。'
@@ -192,9 +189,9 @@ async function check(m: ModelCapability) {
             : 'text' in result && !result.text
               ? '文字问答测试未通过。'
               : '测试通过：文字问答正常。';
-    if (read.value && search.value && !combined) status.value += '暂不支持在同一轮里同时读附件和联网搜索。';
+    if (read.value && search.value && !combined)
+      status.value += '暂不支持在同一轮里同时读附件和联网搜索。';
     if (partial) status.value += '未通过的能力将保持关闭。';
-    if (!props.harnessId) await settings.refreshCapabilities();
     emit('refresh');
   } catch (e) {
     status.value = e instanceof Error ? e.message : '测试未通过，请稍后重试。';
@@ -243,21 +240,13 @@ async function check(m: ModelCapability) {
       <div class="space-y-1 text-xs leading-relaxed text-[var(--text-secondary)]">
         <p>
           已显示 {{ shown }} / {{ models.length }} ·
-          {{
-            harnessId
-              ? '勾选的模型会出现在提问和「自动起标题」的选项里，隐藏不影响「长对话自动总结」。'
-              : '勾选的模型会出现在提问、自动起标题和长对话总结的选项里。'
-          }}
+          勾选的模型会出现在提问和「自动起标题」的选项里，隐藏不影响「长对话自动总结」。
         </p>
         <p v-if="paused">远程调用已暂停，但你仍可以调整模型的显示和默认设置。</p>
         <p v-else-if="canVerify">
           如需使用读附件或联网搜索，请先点对应模型的「测试能力」。
-          <span v-if="!reader">{{
-            verifyModel ? '文档读取功能暂不可用，请联系管理员。' : '文档读取功能暂不可用，请检查「安全」设置。'
-          }}</span>
-          <span v-if="!searchEnabled">{{
-            verifyModel ? '你已关闭联网搜索。' : '联网搜索已关闭。'
-          }}</span>
+          <span v-if="!reader">文档读取功能暂不可用，请联系管理员。</span>
+          <span v-if="!searchEnabled">你已关闭联网搜索。</span>
         </p>
       </div>
       <ModelGroups
@@ -289,9 +278,7 @@ async function check(m: ModelCapability) {
               >
               <span v-if="!m.available" class="text-xs text-[var(--status-warning)]">暂不可用</span>
             </span>
-            <span class="block text-xs text-[var(--text-secondary)]">{{
-              details(m)
-            }}</span>
+            <span class="block text-xs text-[var(--text-secondary)]">{{ details(m) }}</span>
           </label>
           <div class="model-actions flex flex-wrap gap-1 empty:hidden">
             <Button

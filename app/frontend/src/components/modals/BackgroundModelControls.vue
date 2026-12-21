@@ -12,17 +12,7 @@ const props = defineProps<{ purpose: 'title' | 'summary' }>();
 const settings = useSettingsStore();
 const title = computed(() => props.purpose === 'title');
 const heading = computed(() => (title.value ? '自动起标题' : '长对话自动总结'));
-const saved = computed<TitleConfig | null>(() => {
-  const s = settings.globalSettings;
-  if (!title.value) {
-    const summary = s.branch_summary;
-    return summary ? { ...summary, effort: summary.effort ?? null } : null;
-  }
-  if (s.title_config) return s.title_config;
-  return s.auxiliary_model
-    ? { harness_id: settings.activeHarnessId, model: s.auxiliary_model, effort: s.auxiliary_effort }
-    : null;
-});
+const saved = computed<TitleConfig | null>(() => title.value ? settings.globalSettings.title_config : settings.globalSettings.branch_summary);
 const active = computed(() => {
   const config = saved.value;
   return (
@@ -35,9 +25,7 @@ const source = ref('');
 const model = ref<string | null>(null);
 const effort = ref<string | null>(null);
 const grouped = computed(() =>
-  settings.accountCapabilities
-    ? settings.registered.get(harness.value)?.features.group_by === 'provider'
-    : harness.value === 'opencode',
+  settings.registered.get(harness.value)?.features.group_by === 'provider',
 );
 const models = computed(() => settings.modelsFor(harness.value, props.purpose));
 const sources = computed(() => new Map(models.value.map((m) => [sourceKey(m), sourceLabel(m)])));
@@ -45,17 +33,10 @@ const selected = computed(() => models.value.find((m) => m.id === model.value));
 
 function restore() {
   const config = saved.value;
-  harness.value = config?.harness_id ?? settings.activeHarnessId;
+  harness.value = config?.harness_id ?? settings.configuredHarnessIds[0] ?? '';
   model.value = config?.model ?? null;
   source.value = grouped.value && active.value ? sourceKey(active.value) : '';
   effort.value = config?.effort ?? null;
-  // Older simulator summaries used the native default or the first available effort.
-  if (!settings.accountCapabilities && !effort.value && selected.value?.supports_effort) {
-    const options = selected.value.efforts;
-    if (!title.value) {
-      effort.value = options.find((o) => o.value === 'default')?.value ?? options[0]?.value ?? null;
-    } else if (grouped.value) effort.value = 'default';
-  }
 }
 
 // A save for the other purpose must leave a partially edited choice intact.
@@ -97,10 +78,6 @@ async function save(clear = false) {
       model: cap.id,
       effort: cap.supports_effort ? effort.value : null,
     };
-    if (title.value && !settings.accountCapabilities && grouped.value) {
-      config.source = cap.source;
-      config.connection_id = cap.connection_id;
-    }
   }
   try {
     await settings.patchGlobalSettings(
@@ -108,7 +85,7 @@ async function save(clear = false) {
     );
     restore();
   } catch (err) {
-    if (!settings.accountCapabilities) restore();
+    restore();
     pushToast(err instanceof Error ? err.message : heading.value + '保存失败', {
       variant: 'danger',
     });

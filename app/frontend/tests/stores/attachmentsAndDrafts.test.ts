@@ -1,6 +1,7 @@
+import { workspacePinia } from '../workspaceAccount';
 import { openChild } from '../openChild';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { ApiError } from '@/api/errors';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
@@ -29,7 +30,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
 
   beforeEach(async () => {
     localStorage.clear();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     mock = new MockCurioServer({
       persist: false,
       chunkIntervalMs: 4,
@@ -40,7 +41,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     const branchStore = useBranchStore();
     useRunStore().setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
     await useSettingsStore().init();
-    await useSettingsStore().confirmFirstUse('gpt-6-luna', 'low');
+    await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
   });
 
   afterEach(() => {
@@ -51,7 +52,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
 
   it('does not bump the draft revision twice when submitting and blurring together', async () => {
     const store = useBranchStore();
-    const branch = (await useTreeStore().createTree('发送资料')).root_branch.id;
+    const branch = (await useTreeStore().createTree('发送资料', 'codex')).root_branch.id;
     await store.loadBranch(branch);
     store.enqueueQuestionFiles(branch, [makeMockFile('read.txt', 6)]);
     await waitUntil(() => store.getQuestionDraft(branch).uploads[0]?.state === 'ready');
@@ -65,7 +66,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
   it('accepts 10 files x 100 MiB without total limit and rejects 11th / >100 MiB (FE-FP-06)', async () => {
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
-    const created = await treeStore.createTree('10x100MiB 测试树');
+    const created = await treeStore.createTree('10x100MiB 测试树', 'codex');
     const bid = created.root_branch.id;
     await branchStore.loadBranch(bid);
 
@@ -123,7 +124,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
 
     // 模拟浏览器刷新：新建 Pinia 实例，重新加载分支与草稿
     useRunStore().disposeWs();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     await useSettingsStore().init();
     const freshBranchStore = useBranchStore();
     await freshBranchStore.loadBranch(rootId);
@@ -145,7 +146,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     const runStore = useRunStore();
     runStore.initWs();
 
-    const created = await treeStore.createTree('隔离验证树');
+    const created = await treeStore.createTree('隔离验证树', 'codex');
     const aId = created.root_branch.id;
     const searchAt = (id: string, turn = 0) => {
       const version = mock.state.branches[id].turns[turn].active_answer_version_id;
@@ -291,7 +292,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     const runStore = useRunStore();
     runStore.initWs();
 
-    const created = await treeStore.createTree('并发恢复树');
+    const created = await treeStore.createTree('并发恢复树', 'codex');
     const bid = created.root_branch.id;
     await branchStore.loadBranch(bid);
 
@@ -443,7 +444,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(await mock.api.listBranchDrafts(rootId)).toHaveLength(1);
 
     const saved = (await mock.api.listBranchDrafts(rootId))[0];
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     const restored = useBranchStore();
     mock.state.drafts[saved.draft_id].preparing_request_id = 'req-resume-test';
     restored.activateChild(await restored.resolveChild(rootId, saved.draft_id));
@@ -457,7 +458,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(await mock.api.listBranchDrafts(rootId)).toHaveLength(0);
   });
 
-  it('handles missing blobs, disabled file capability, export v2 metadata, and legacy/new backup restore (FE-FP-12/13)', async () => {
+  it('handles missing blobs, disabled file capability, export metadata, and account backup restore (FE-FP-12/13)', async () => {
     let settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
     let branchStore = useBranchStore();
@@ -498,13 +499,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(v2Backup.attachment_count).toBeGreaterThanOrEqual(2);
     expect(v2Backup.missing_count).toBe(1);
 
-    // 恢复旧版 sqlite_v1 备份：附件集为空、缓存清空
-    await settingsStore.restoreBackup('backup-legacy-sqlite-v1');
-    branchStore.resetAll();
-    const legacyMats = await mock.api.getBranchAttachments(rootId);
-    expect(legacyMats.items).toHaveLength(0);
-
-    // 恢复新版 bundle_v2 备份：草稿与附件均恢复
+    // 恢复本人 bundle_v2 备份：草稿与附件均恢复
     await settingsStore.restoreBackup(v2Backup.id);
     branchStore.resetAll();
     // App reloads on restore. A previous library's token and access scope are invalid.
@@ -513,7 +508,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     });
     useRunStore().disposeWs();
     useProjectStore().dispose();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     await useProjectStore().refresh();
     settingsStore = useSettingsStore();
     await settingsStore.init();
@@ -526,7 +521,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     // 后端未提供 files 能力时，关闭上传入口仍允许纯文本提问
     mock.setFilesCapability(undefined);
     await settingsStore.recheckConnection();
-    expect(settingsStore.isFileUploadEnabled).toBe(false);
+    expect(settingsStore.filesCapability?.enabled ?? false).toBe(false);
     branchStore.setDraft(rootId, '无文件能力时的纯文本提问');
     await branchStore.submitQuestion(rootId);
     expect(mock.state.branches[rootId].turns.at(-1)?.question_text).toBe('无文件能力时的纯文本提问');

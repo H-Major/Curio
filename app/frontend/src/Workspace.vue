@@ -5,7 +5,6 @@ import { useRouter } from 'vue-router';
 import SessionWriting from '@/components/workspace/SessionWriting.vue';
 import ConnectionFeedback from '@/components/layout/ConnectionFeedback.vue';
 import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
-import CodexLogin from '@/components/CodexLogin.vue';
 import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
@@ -24,14 +23,12 @@ import {
 import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api';
 import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
 import { provideSidebarLayout } from '@/composables/useSidebarLayout';
-import { reloadLibrary } from '@/lib/workspaceAccess';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
 
 const router = useRouter();
 const auth = useAuthStore();
-const standalone = (__RUN_MODE__ === 'mock' || import.meta.env.MODE === 'test') && !auth.view;
 const settings = useSettingsStore(),
   trees = useTreeStore(),
   branches = useBranchStore();
@@ -435,11 +432,10 @@ async function download() {
     const project = await projects.exportProject(exporting.value.id);
     if (
       revoked.value ||
-      (!standalone &&
         (auth.masked ||
           auth.view?.state !== 'authenticated' ||
           session !== auth.view.session.id ||
-          library !== projects.libraryId))
+          library !== projects.libraryId)
     )
       return;
     const url = URL.createObjectURL(
@@ -540,17 +536,6 @@ function selectNode(id: string) {
         </Sidebar>
       </template>
       <template #main>
-        <CodexLogin
-          v-if="
-            standalone &&
-            !settingsOpen &&
-            !branches.childSession &&
-            activeBranchId &&
-            branches.branchesById[activeBranchId] &&
-            !branches.canChooseHarness(activeBranchId) &&
-            branches.combo(activeBranchId).harnessId === 'codex'
-          "
-        />
         <div class="relative min-h-0 flex-1">
           <SessionWriting
             v-if="branches.activeSession"
@@ -588,7 +573,6 @@ function selectNode(id: string) {
       :start-archived="settingsTarget === 'archive'"
       :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
       @update:open="settingsPage.close()"
-      @restored-backup="reloadLibrary"
     />
     <RenameDialog
       v-if="rename"

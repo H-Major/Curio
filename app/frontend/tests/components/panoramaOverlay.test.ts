@@ -1,6 +1,7 @@
+import { workspacePinia } from '../workspaceAccount';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import PanoramaOverlay from '@/components/panorama/PanoramaOverlay.vue';
@@ -139,7 +140,7 @@ describe('PanoramaOverlay component interactions', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     mock = new MockCurioServer({ persist: false });
     setTransportForTest({ api: mock.api, ws: mock.ws });
   });

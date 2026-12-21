@@ -49,7 +49,6 @@ async def enroll(
         require(code, *failed)
     password_hash = await auth.passwords.hash(password)
     target = uid()
-    kind = "upgrade" if setup and auth.store.legacy else "provision"
     async with auth.write(scope) as (db, now):
         site = policy(db)
         if setup:
@@ -88,8 +87,8 @@ async def enroll(
             )
         ]
         db.execute(
-            "INSERT INTO maintenance_jobs(user_id,kind,stage,manifest_ref) VALUES(?,?,'snapshot',?)",
-            (target, kind, json.dumps(enabled)),
+            "INSERT INTO maintenance_jobs(user_id,kind,stage,manifest_ref) VALUES(?,'provision','snapshot',?)",
+            (target, json.dumps(enabled)),
         )
         audit(db, scope, now, "setup" if setup else "register", target=target)
     if setup:

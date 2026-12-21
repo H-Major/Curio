@@ -30,8 +30,6 @@ def settings(auth: Identity, owner: str):
         update={
             "data": root,
             "owner_id": owner,
-            "upgrade_legacy": False,
-            "lan_addresses": [],
         }
     )
 

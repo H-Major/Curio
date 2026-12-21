@@ -515,7 +515,7 @@ export const useRunStore = defineStore('run', () => {
       unsubState = null;
     }
     getWsClient().disconnect();
-    if (!device.legacy) wsState.value = getWsClient().getState();
+    wsState.value = getWsClient().getState();
   }
 
   function syncSubscriptions(branchIds: string[]) {

@@ -76,7 +76,7 @@ export class MockIdentityServer {
     })),
   };
 
-  constructor(private readonly now: () => number = Date.now) {
+  constructor(private readonly now: () => number = Date.now, private readonly adminId = id()) {
     this.setupExpires = now() + 10 * minute;
   }
 
@@ -276,7 +276,7 @@ export class MockIdentityServer {
           this.codes.delete(invite.id);
         }
         const newUser: UserRecord = {
-          id: id(),
+          id: setup ? this.adminId : id(),
           email: payload.email,
           role: setup ? 'admin' : 'user',
           state: 'active',

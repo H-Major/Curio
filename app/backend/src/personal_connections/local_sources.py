@@ -38,7 +38,7 @@ def valid_key(value, limit=8192):
 
 def codex():
     from isolation.codex import authorization
-    from login import host_auth_file
+    from codex_programs.paths import host_auth_file
 
     path = host_auth_file()
     data = decode(read(path, private=False, limit=256 * 1024)) if path.is_file() else {}

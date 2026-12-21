@@ -1,7 +1,8 @@
+import { workspacePinia } from '../workspaceAccount';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { useUsageStore } from '@/stores';
 import ContextRemainingBadge from '@/components/workspace/ContextRemainingBadge.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
@@ -9,7 +10,7 @@ import UsageBar from '@/components/workspace/UsageBar.vue';
 describe('用量和上下文余量', () => {
   beforeEach(() => {
     localStorage.clear();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
   });
 
   it('UsageBar follows window support across quota updates and preserves real zero', async () => {

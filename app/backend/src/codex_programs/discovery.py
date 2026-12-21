@@ -203,14 +203,13 @@ class Program:
     def pin(self):
         return Pin(path=str(self.entry), identity=self.identity)
 
-    def component(self, pin: Pin | None, pending: str):
+    def component(self, pin: Pin | None):
         return Component(
             status="ready",
             path=str(self.path),
             source=self.source,
             version=self.version,
             manual_path=pin.path if pin else "",
-            pending_path=pending,
         )
 
 
@@ -319,8 +318,8 @@ async def locations(root: Path, prefs: Preferences, target: Target):
         yield EXPERIMENT / NPM_ADAPTER, "experiment"
 
 
-def failure(exc: Exception, pin: Pin | None = None, pending="") -> Component:
-    c = Component(manual_path=pin.path if pin else "", pending_path=pending)
+def failure(exc: Exception, pin: Pin | None = None) -> Component:
+    c = Component(manual_path=pin.path if pin else "")
     if isinstance(exc, TimeoutError):
         c.status, c.error = "timeout", "PROGRAM_TIMEOUT"
     elif isinstance(exc, Fault) and exc.code in {
@@ -350,8 +349,7 @@ async def discover(
     root: Path, prefs: Preferences, target: Target, catalog: Catalog | None = None
 ) -> Result:
     pin = prefs.cli if target == "cli" else prefs.adapter
-    pending = prefs.pending_cli if target == "cli" else prefs.pending_adapter
-    invalid = Component(pending_path=pending)
+    invalid = Component()
     seen: set[str] = set()
     stored = prefs.history.current.files.get(target)
     if (
@@ -374,9 +372,9 @@ async def discover(
                 catalog=catalog,
                 managed=stored,
             )
-            return Result(program, program.component(None, pending), [])
+            return Result(program, program.component(None), [])
         except PROBE_ERRORS as exc:
-            return Result(None, failure(exc, pending=pending), [])
+            return Result(None, failure(exc), [])
     if pin:
         try:
             program = await inspect(
@@ -387,9 +385,9 @@ async def discover(
                 seen=seen,
                 catalog=catalog,
             )
-            return Result(program, program.component(pin, pending), [])
+            return Result(program, program.component(pin), [])
         except PROBE_ERRORS as exc:
-            invalid = failure(exc, pin, pending)
+            invalid = failure(exc, pin)
         if target == "adapter":
             return Result(None, invalid, [])
     alternatives = []
@@ -423,13 +421,13 @@ async def discover(
                     continue
                 except PROBE_ERRORS as exc:
                     if not pin and invalid.status == "missing":
-                        invalid = failure(exc, pending=pending)
+                        invalid = failure(exc)
                     continue
                 if not pin:
-                    return Result(program, program.component(None, pending), [])
+                    return Result(program, program.component(None), [])
                 if not catalog or (target, program.version) not in catalog.denied:
                     alternatives.append(program)
     except PROBE_ERRORS as exc:
         if not pin:
-            invalid = failure(exc, pending=pending)
+            invalid = failure(exc)
     return Result(None, invalid, alternatives)

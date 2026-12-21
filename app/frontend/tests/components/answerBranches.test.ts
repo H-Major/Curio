@@ -1,7 +1,8 @@
+import { workspacePinia } from '../workspaceAccount';
 import App from '@/Workspace.vue';
 import * as transitions from '@/lib/layerTransition';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -19,12 +20,12 @@ let mock: MockCurioServer;
 enableAutoUnmount(afterEach);
 beforeEach(async () => {
   localStorage.clear();
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   mock = new MockCurioServer({ persist: false });
   setTransportForTest({ api: mock.api, ws: mock.ws });
   HTMLElement.prototype.scrollIntoView = scroll;
   await useSettingsStore().init();
-  await useSettingsStore().confirmFirstUse();
+  await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
 });
 
 afterEach(() => {

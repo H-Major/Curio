@@ -38,7 +38,6 @@ CONNECTION_UI = (
     "stores/personalConnections components/personalConnections components/harnessModels"
 )
 HARNESS_UI = "harnessContract/account components/accountPrograms " + CONNECTION_UI
-LEGACY_UI = "components/legacySettings components/codexConnection components/opencode components/dsh components/antigravity components/remoteHarnessManagement components/programVersions components/security components/publicDomains components/settingsPage"
 GROUPS = {
     "activation": ACTIVATION,
     "auth": Suite(
@@ -61,22 +60,16 @@ GROUPS = {
     ),
     "recovery": Suite(
         "backup_v2 owned_library owned_backups account_workspaces workspace_transfers "
-        "legacy_workspace legacy_titles_guard cutover_upgrade offline_drill site_recovery",
+        "offline_drill site_recovery",
     ),
     "storage": Suite(
         "db attachments_db records catalog identity_storage owned_library owned_backups "
-        "account_workspaces legacy_workspace backup_v2 harness_contract/migration "
-        "workspace_transfers cutover_upgrade site_recovery",
+        "account_workspaces backup_v2 harness_contract/migration "
+        "workspace_transfers site_recovery",
     ),
     "harness": Suite(
         "harness_contract/ setup_preflight harness_maintenance account_programs",
         HARNESS_UI,
-    ),
-    "legacy": Suite(
-        "login credentials adapter codex_tools codex_programs codex_install "
-        "opencode opencode_desktop opencode_install opencode_transcript "
-        "antigravity antigravity_versions dsh dsh_versions public_domains",
-        LEGACY_UI,
     ),
     "launcher": Suite(
         "frontend run_modes listeners local_https setup_preflight entry",
@@ -143,20 +136,20 @@ BACK_RULES = {
     ),
     "http_compression.py": Suite("http_compression"),
     "public_domains.py": Suite(
-        "public_domains entry listeners", "components/publicDomains viteProxy"
+        "public_domains entry listeners", "components/accountSettings viteProxy"
     ),
-    "codex.py codex_programs/* credentials.py login.py prepare_codex.py": Suite(
-        "adapter codex_tools codex_install codex_programs credentials login",
-        "components/codexConnection components/legacySettings",
+    "codex.py codex_programs/* credentials.py prepare_codex.py": Suite(
+        "adapter codex_tools codex_install codex_programs credentials",
+        CONNECTION_UI,
     ),
     "opencode/*": Suite(
         "opencode opencode_desktop opencode_install opencode_transcript",
-        "components/opencode",
+        CONNECTION_UI,
     ),
     "antigravity_cli/*": Suite(
-        "antigravity antigravity_versions public_domains", "components/antigravity"
+        "antigravity antigravity_versions public_domains", CONNECTION_UI
     ),
-    "dsh_cli/*": Suite("dsh dsh_versions public_domains", "components/dsh"),
+    "dsh_cli/*": Suite("dsh dsh_versions public_domains", CONNECTION_UI),
     "model_settings.py": Suite(
         "harness api harness_contract/runtime",
         "components/harnessModels harnessContract/account",
@@ -170,22 +163,18 @@ FRONT_RULES = {
     "components/settings/connections/* api/personal.ts api/admin.ts api/mock/personal.ts lib/personal.ts composables/useConnectionSettings.ts types/auth.ts lib/authForms.ts components/settings/accountActions.ts": CONNECTION_UI,
     "components/settings/HarnessSection.vue components/settings/PreferenceConflict.vue lib/harness* api/mock/accountHarness.ts components/workspace/HarnessPicker.vue components/workspace/ModelEffortPicker.vue": HARNESS_UI,
     "components/settings/*Account* components/settings/*Actions* components/settings/*Panel.vue components/settings/UserManagement.vue components/settings/PublicAccess.vue components/settings/CodeReveal.vue components/settings/SettingRow.vue": "components/accountSettings",
-    "components/modals/SettingsModal.vue components/settings/SettingsLayout.vue composables/useSettingsNavigation.ts": "components/settingsPage components/legacySettings components/accountSettings components/personalConnections components/appearance",
-    "components/modals/antigravity/* components/modals/dsh/* api/mock/dsh.ts api/mock/antigravity.ts tests/legacyHarness.ts": "components/antigravity components/dsh components/remoteHarnessManagement components/settingsPage",
-    "components/modals/opencode/* api/mock/opencode.ts lib/opencode.ts": "components/opencode components/settingsPage",
-    "components/modals/Codex* components/CodexLogin.vue composables/useCodexConnection.ts api/mock/codex.ts": "components/codexConnection components/legacySettings components/settingsPage",
-    "components/modals/*Model* components/modals/Harness*": LEGACY_UI
-    + " components/harnessModels",
-    "components/modals/Program* components/modals/DownloadLine.vue lib/versions.ts api/mock/versions.ts types/versions.ts": "components/programVersions components/accountPrograms",
-    "components/modals/SecuritySettings.vue api/mock/sandbox.ts types/sandbox.ts": "components/security components/accountSettings",
-    "components/modals/PublicDomainSettings.vue lib/publicDomains.ts": "components/publicDomains components/accountSettings viteProxy",
-    "components/modals/BranchSummarySettings.vue": "components/harnessModels components/antigravity components/dsh components/opencode",
+    "components/modals/SettingsModal.vue components/settings/SettingsLayout.vue composables/useSettingsNavigation.ts": "components/settingsPage components/accountSettings components/personalConnections components/appearance",
+    "components/modals/opencode/* lib/opencode.ts": CONNECTION_UI,
+    "components/modals/*Model* components/modals/Harness* components/modals/BranchSummarySettings.vue": "components/harnessModels harnessContract/account",
+    "components/modals/Program* lib/versions.ts api/mock/versions.ts types/versions.ts": "components/accountPrograms",
+    "api/mock/sandbox.ts types/sandbox.ts": "components/accountSettings",
+    "lib/publicDomains.ts": "components/accountSettings viteProxy",
     "components/workspace/FirstQuestionLayout.vue components/views/* composables/useSessionOpening.ts": "components/homeWorkspace components/dualLayerView components/sessionLatency stores/sessionLifecycle",
     "components/workspace/BranchPane.vue components/workspace/SourceQuote.vue components/workspace/AnchorBranchesPopover.vue composables/useBranchCommands.ts": "components/answerBranches components/dualLayerView components/uiCompliance",
     "components/workspace/OpeningFeedback.vue components/workspace/CommandFeedback.vue composables/useWaitPhase.ts composables/workspaceNavigation.ts": "components/navigationLatency components/sessionLatency components/sendLatency",
     "components/workspace/ApprovalCard.vue components/workspace/VerbosityPicker.vue components/workspace/CompressionProgress.vue": "components/uiCompliance components/streamLatency",
     "components/workspace/HistoricalBanner.vue composables/useReadingGutter.ts api/mock/branchHistory.ts": "components/branchPaging components/messageScroll stores/branchSync",
-    "lib/devicePreferences.ts components/settings/LegacyPreferences.vue": "stores/devicePreferences components/accountSettings components/appearance",
+    "lib/devicePreferences.ts": "stores/devicePreferences components/accountSettings components/appearance",
     "style.css": "components/appearance components/uiCompliance architectureGuard",
     "lib/*Theme.ts lib/appVersion.ts components/layout/BrandBadge.vue": "components/appearance",
     "components/layout/* components/workspace/*Breadcrumb* components/workspace/WorkspaceHeader.vue composables/useSidebar*": "components/uiCompliance components/sidebarPreview components/settingsPage components/dualLayerView",

@@ -3,23 +3,15 @@
 import asyncio
 import json
 import os
-import sqlite3
 import sys
-from contextlib import closing
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from workspace_client import build
 
-import codex
-import login
 from codex_programs import discovery, paths, probe
 from codex_programs.manager import Programs
 from codex_programs.models import Paths
-from db import ROOT, Fault, Settings, migrate
-from maintenance import prepare_snapshot
-from providers import capabilities
+from db import ROOT, Fault
 
 ORIGIN = "http://127.0.0.1:8000"
 BASE = "connection/codex"
@@ -169,8 +161,7 @@ async def test_wsl_rejects_interop_symlinks_scripts_and_pe_before_probe(
     await s.check()
     assert s.needs_cli and not s.selection.valid()
     assert list(paths.search_dirs()) == [tmp_path]
-    assert login.host_codex_home() == tmp_path / ".codex"
-    assert not login.has_valid_host_credentials()
+    assert paths.host_codex_home() == tmp_path / ".codex"
     for candidate in (
         link,
         nested,
@@ -183,8 +174,6 @@ async def test_wsl_rejects_interop_symlinks_scripts_and_pe_before_probe(
             with pytest.raises(Fault) as rejected:
                 await s.set_paths(Paths.model_validate({key: str(candidate)}))
             assert rejected.value.status == 422
-    s.import_legacy({"codex_path": str(link), "acp_adapter_path": "/mnt/c/codex.cmd"})
-    assert not s.prefs.pending_cli and not s.prefs.pending_adapter
     assert not calls
 
 
@@ -205,195 +194,6 @@ async def test_npm_shim_resolves_native_entry_without_running_wrapper(
     link.unlink()
     link.symlink_to(make_file(tmp_path / "other"))
     assert not found.valid("cli")
-
-
-def test_no_service_local_only_migration_and_non_destructive_auth(
-    machine, tmp_path, monkeypatch
-):
-    cfg = Settings(data=tmp_path / "db", provider="codex")
-    migrate(cfg.path)
-    pending = make_file(tmp_path / "a private old path")
-    value = {
-        "codex_path": str(pending),
-        "acp_adapter_path": "",
-        "hidden_models": ["example"],
-    }
-    with closing(sqlite3.connect(cfg.path)) as conn:
-        conn.execute(
-            "insert or replace into settings values('global',?)", (json.dumps(value),)
-        )
-        conn.execute(
-            "insert or replace into settings values('codex_auth',?)",
-            ('{"mode":"reuse"}',),
-        )
-        conn.commit()
-
-    app = build(cfg)
-    with TestClient(app, base_url=ORIGIN + "/api/v1/") as http:
-        assert http.get(BASE).status_code == 403
-        settings = http.get("settings").raise_for_status().json()
-        assert settings["codex_path"] == settings["acp_adapter_path"] == ""
-        assert settings["hidden_models"] == ["example"]
-        snapshot = http.get(BASE).raise_for_status().json()
-        assert snapshot["program"]["pending_path"] == str(pending)
-        assert snapshot["program"]["status"] == "missing" and snapshot["installable"]
-        assert http.get("capabilities").json()["auth_mode"] == "reuse"
-        assert http.get("capabilities").json()["auth_status"] == "unknown"
-        assert http.post(BASE + "/install", json={"target": "cli"}).status_code == 403
-        http.headers["origin"] = ORIGIN
-        for old_key in ("codex_path", "acp_adapter_path"):
-            for path in ("", str(pending)):
-                assert http.patch("settings", json={old_key: path}).status_code == 403
-        assert http.post("connection/login/start").status_code == 503
-        assert http.post("connection/check").json()["auth_mode"] == "reuse"
-        assert (
-            http.post(
-                BASE + "/install", json={"target": "cli", "url": "http://example.test"}
-            ).status_code
-            == 422
-        )
-        assert (
-            http.patch(
-                BASE + "/download-source", json={"download_source": "official"}
-            ).json()["download_source"]
-            == "official"
-        )
-        assert (
-            http.post(BASE + "/select", json={"candidate_id": "stale"}).status_code
-            == 409
-        )
-        app.state.jobs.title_tasks["busy"] = True
-        assert (
-            http.patch(BASE + "/program", json={"codex_path": str(pending)}).status_code
-            == 409
-        )
-        app.state.jobs.title_tasks.clear()
-
-        def forbidden(*args):
-            raise AssertionError("remote request touched local credentials")
-
-        monkeypatch.setattr("legacy_service.has_valid_host_credentials", forbidden)
-        http.headers["x-curio-remote"] = "1"
-        assert http.get(BASE).status_code == 403
-        for path in (
-            "connection/check",
-            BASE + "/select",
-            BASE + "/install",
-            BASE + "/install/cancel",
-        ):
-            assert http.post(path, json={}).status_code == 403
-        assert (
-            http.patch(BASE + "/program", json={"codex_path": str(pending)}).status_code
-            == 403
-        )
-        remote = http.get("capabilities").raise_for_status().json()
-        assert not remote["host_login_available"] and remote["auth_mode"] == "app"
-        assert str(pending) not in json.dumps(remote)
-        assert str(pending) not in http.get("settings").text
-
-    assert Programs(cfg.data).prefs.download_source == "official"
-    with closing(sqlite3.connect(cfg.path)) as conn:
-        saved = conn.execute(
-            "select value_json from settings where key='global'"
-        ).fetchone()[0]
-        assert "codex_path" not in saved and "acp_adapter_path" not in saved
-
-
-@pytest.mark.parametrize("restore", [True, False])
-def test_backup_never_transfers_a_machine_path(tmp_path, restore):
-    cfg = Settings(data=tmp_path)
-    migrate(cfg.path)
-    with closing(sqlite3.connect(cfg.path)) as db:
-        db.execute(
-            "insert or replace into settings values('global',?)",
-            (
-                json.dumps(
-                    {
-                        "model": "old",
-                        "codex_path": "/private/remote-program",
-                        "acp_adapter_path": "/private/adapter",
-                    }
-                ),
-            ),
-        )
-        db.commit()
-    with closing(sqlite3.connect(cfg.path)) as db:
-        db.execute(
-            "insert or replace into settings values('codex_auth',?)",
-            ('{"mode":"reuse"}',),
-        )
-        db.commit()
-    prepare_snapshot(cfg.path, restore=restore)
-    with closing(sqlite3.connect(cfg.path)) as db:
-        consent = db.execute(
-            "select value_json from settings where key='codex_auth'"
-        ).fetchone()
-        if restore:
-            assert json.loads(consent[0])["mode"] == "app"
-        else:
-            assert consent is None
-        value = db.execute(
-            "select value_json from settings where key='global'"
-        ).fetchone()[0]
-    assert json.loads(value) == {"model": "old"}
-    assert b"/private/" not in cfg.path.read_bytes()
-
-
-def test_apply_unifies_login_refresh_and_acp_and_revokes_old_sessions(
-    machine, tmp_path, monkeypatch
-):
-    cli = make_file(machine / paths.CLI)
-    adapter = make_file(machine / ("codex-acp.exe" if os.name == "nt" else "codex-acp"))
-    manual = make_file(tmp_path / "new program" / paths.CLI)
-    cfg = Settings(data=tmp_path, provider="codex")
-    provider = codex.CodexAcpProvider()
-
-    async def check(prefs):
-        provider.caps = capabilities({"demo": ["low"]}, "demo", "low")
-        return provider.caps
-
-    monkeypatch.setattr(provider, "check", check)
-    app = build(cfg, provider)
-    with TestClient(
-        app, base_url=ORIGIN + "/api/v1/", headers={"origin": ORIGIN}
-    ) as http:
-        http.get("settings")
-        assert provider.selection.command() == [str(cli.resolve())]
-        app.state.jobs.sessions.live["old"] = "session"
-        res = (
-            http.patch(BASE + "/program", json={"codex_path": str(manual)})
-            .raise_for_status()
-            .json()
-        )
-        assert res["mode"] == "manual" and not res["installable"]
-        assert not app.state.jobs.sessions.live
-        selection = provider.selection
-        assert selection.command() == [str(manual.resolve())]
-        assert selection.adapter_command() == [str(adapter.resolve())]
-        assert (
-            login.login_command(selection)[0]
-            == login.device_login_command(selection)[0]
-            == str(manual.resolve())
-        )
-        assert (
-            "codex_path" not in app.state.codex_connection.programs.settings.read_text()
-        )
-        manual.unlink()
-        with pytest.raises(Fault):
-            selection.command()
-        http.post("connection/check").raise_for_status()
-        state = http.get(BASE).json()
-        assert len(state["candidates"]) == 1 and not state["installable"]
-        assert http.post("connection/login/start").status_code == 503
-        res = http.post(
-            BASE + "/select",
-            json={"candidate_id": state["candidates"][0]["candidate_id"]},
-        )
-        assert res.raise_for_status().json()["program"]["manual_path"] == str(cli)
-        assert (
-            http.patch(BASE + "/program", json={"codex_path": ""}).json()["mode"]
-            == "auto"
-        )
 
 
 async def test_probe_waits_for_initialize_reply_before_ack_and_eof(tmp_path):
@@ -538,25 +338,3 @@ async def test_confirmation_rechecks_pin_and_keeps_selection_consistent(
         await page.change(Select(candidate_id=candidate.candidate_id))
     assert jobs.provider.selection == service.selection
     assert service.selection.cli and service.selection.cli.entry == manual
-
-
-def test_conflicting_personal_login_does_not_stop_workspace(
-    machine, tmp_path, monkeypatch
-):
-    make_file(machine / paths.CLI)
-    cfg = Settings(data=tmp_path / "db", provider="codex")
-    monkeypatch.setenv("CODEX_HOME", str(cfg.codex_home))
-    app = build(cfg)
-    with TestClient(
-        app, base_url=ORIGIN + "/api/v1/", headers={"origin": ORIGIN}
-    ) as http:
-        http.get("projects").raise_for_status()
-        state = http.get(BASE).raise_for_status().json()
-        assert state["program"]["error"] == "PROGRAM_SETTINGS"
-        assert not state["installable"]
-        assert http.post("connection/login/start").status_code == 503
-        assert http.post(BASE + "/install", json={"target": "cli"}).status_code == 503
-        assert (
-            http.post("connection/check").json()["connection_status"] == "disconnected"
-        )
-        assert not cfg.codex_home.exists()

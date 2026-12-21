@@ -1,3 +1,4 @@
+import {mockAccount, mockHarness} from './accountHarness';
 import {
   NORMALIZATION_VERSION,
   codePointLength,
@@ -13,7 +14,7 @@ import type {
   BranchNodeSummary,
   CapabilitiesResponse,
   DraftRecord,
-  GlobalSettings,
+  AccountSettings,
   HistoricalTurn,
   MessageVersionDetail,
   RunSnapshot,
@@ -81,7 +82,6 @@ export interface MockTreeRecord {
 }
 
 export interface MockDbState {
-  opencode?: import('@/types/opencode').OpenCodeState;
   openCodeEfforts?: Record<string, string[]>;
   catalog?: import('./catalog').MockCatalog;
   trees: Record<string, MockTreeRecord>;
@@ -97,7 +97,7 @@ export interface MockDbState {
     five_hour_percent: number | null;
     week_percent: number | null;
   };
-  settings: GlobalSettings;
+  settings: AccountSettings;
   capabilities: CapabilitiesResponse;
   blobs: Record<string, MockBlobRecord>;
   attachments: Record<string, MockAttachmentRecord>;
@@ -298,28 +298,10 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
       extensions: [...ALL_TARGET_FILE_EXTENSIONS],
       source_extensions: ['py', 'ts'],
     },
-    lan_urls: [],
-    host_login_available: false,
-    auth_mode: 'app',
     checked_at: '2026-12-14T00:00:00.000Z',
   };
 }
 
-export function createDefaultGlobalSettings(): GlobalSettings {
-  return {
-    hidden_models: [],
-    model: 'gpt-6-luna',
-    effort: 'low',
-    auxiliary_model: null,
-    auxiliary_effort: null,
-    first_use_confirmed: false,
-    search_enabled: true,
-    codex_path: '',
-    acp_adapter_path: '',
-    response_verbosity: 'balanced',
-    lan_access_enabled: true,
-  };
-}
 
 export function createSeedState(): MockDbState {
   const t0 = '2026-12-13T09:00:00.000Z';
@@ -1051,12 +1033,12 @@ export function createSeedState(): MockDbState {
     runs: {},
     usage_by_branch,
     quota: {
-      pool_id: 'pool-codex-default',
+      pool_id: 'codex:demo',
       seq: 15,
       five_hour_percent: 42,
       week_percent: 80,
     },
-    settings: createDefaultGlobalSettings(),
+    settings: mockAccount([mockHarness('codex')]).settings,
     capabilities: createDefaultCapabilities(),
     blobs,
     attachments,
@@ -1064,11 +1046,6 @@ export function createSeedState(): MockDbState {
     question_files_by_qv,
   };
 
-  const legacySnapshot = structuredClone(baseState);
-  legacySnapshot.blobs = {};
-  legacySnapshot.attachments = {};
-  legacySnapshot.drafts = {};
-  legacySnapshot.question_files_by_qv = {};
 
   return {
     ...baseState,
@@ -1077,7 +1054,7 @@ export function createSeedState(): MockDbState {
         record: {
           id: 'backup-initial-seed',
           created_at: '2026-12-13T10:00:00.000Z',
-          schema_version: '0004',
+          schema_version: '0014',
           compatible: true,
           tree_count: 2,
           branch_count: 12,
@@ -1088,22 +1065,6 @@ export function createSeedState(): MockDbState {
           note: '初始示例应用数据整套备份',
         },
         snapshot: structuredClone(baseState),
-      },
-      {
-        record: {
-          id: 'backup-legacy-sqlite-v1',
-          created_at: '2026-12-12T08:00:00.000Z',
-          schema_version: '0003',
-          compatible: true,
-          tree_count: 2,
-          branch_count: 12,
-          size_bytes: 18_432,
-          format: 'sqlite_v1',
-          attachment_count: 0,
-          missing_count: 0,
-          note: '旧版无附件 SQLite 单文件备份',
-        },
-        snapshot: legacySnapshot,
       },
     ],
   };
@@ -1152,8 +1113,7 @@ export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageS
   };
   const branch = state.branches[branchId];
   const [, connection, source] = branch?.next_model?.split(':') ?? [];
-  const account = state.opencode?.connections.find((c) => c.id === connection);
-  const quota = source === 'go' && account?.quota ? account.quota : {
+  const quota = {
     pool_id: ['opencode', connection, source].join(':'),
     seq: 0, five_hour_percent: null, week_percent: null,
     supported_usage_fields: { context: true, five_hour: false, week: false, monthly: false },

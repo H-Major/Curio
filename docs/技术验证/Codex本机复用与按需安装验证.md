@@ -35,4 +35,4 @@ npmmirror 的七个归档与官方一致。五个完整下载后核对 SHA-512�
 
 - [程序选择、迁移和权限](../../app/backend/tests/test_codex_programs.py)及[安装与传输](../../app/backend/tests/test_codex_install.py)可在 `app/backend` 用 `uv run --frozen pytest -q tests/test_codex_programs.py tests/test_codex_install.py` 复验。
 - [真实程序回环测试](../../app/backend/tests/test_codex_native.py)的环境变量和启动命令见[后端说明](../../app/backend/README.md#验证)。分别传入独立 CLI 和桌面应用内置程序。测试会跳过未提供路径或还存在外部网卡的环境。
-- [连接页与输入框](../../app/frontend/tests/components/codexConnection.test.ts)在 `app/frontend` 执行 `pnpm test tests/components/codexConnection.test.ts`。全量检查与上次运行结果见[实施日志](../docs-for-agents/开发日志/2026-12-17-16-Codex本机复用与按需安装实施.md)。
+- [连接页与输入框](../../app/frontend/tests/components/personalConnections.test.ts)在 `app/frontend` 执行 `pnpm test tests/components/personalConnections.test.ts`。全量检查与上次运行结果见[实施日志](../docs-for-agents/开发日志/2026-12-17-16-Codex本机复用与按需安装实施.md)。

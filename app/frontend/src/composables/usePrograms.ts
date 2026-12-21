@@ -27,7 +27,6 @@ export interface HostProgram {
   adapter_path: string;
   download_source: DownloadSource;
   candidates: { candidate_id: string; component: Part; path: string; version: string | null }[];
-  suggestions: string[];
   error: string | null;
   runtime_available: boolean | null;
 }

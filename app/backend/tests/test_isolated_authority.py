@@ -196,7 +196,7 @@ def test_codex_meters_expire_and_never_follow_replaced_identity(monkeypatch):
         connection_id=cid,
         kind="codex",
         purpose="oauth",
-        provider="codex",
+        provider="registered",
         revision=5,
         alias="sample",
         identity="a" * 64,
@@ -358,16 +358,12 @@ async def go_connection(monkeypatch, tmp_path):
         provider = a.jobs.providers[h]
         with pytest.raises(Fault):
             provider.bind(mid, True)
-        await a.request(
-            "PATCH",
-            "/settings",
+        await a.patch_settings(
             {
                 "search_enabled": False,
                 "harness_preferences": {
                     h: {
-                        "model": mid,
-                        "effort": None,
-                        "visible_models": {item.connection_id: [mid]},
+                        "default":{"model":mid,"effort":None},
                     }
                 },
             },

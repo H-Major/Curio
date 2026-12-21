@@ -111,8 +111,6 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
   });
   it('独立注册，无默认时只预选工具，停用后不借用别的组合', async () => {
     const { settings, rows } = await setup([id]);
-    expect(settings.activeHarnessId).toBe('');
-    expect(settings.capabilities).toBeNull();
     expect(settings.newSessionHarnessId).toBe(id);
     expect(settings.defaultsFor(id)).toEqual({ model: null, effort: null });
     expect(settings.modelsFor('missing')).toEqual([]);

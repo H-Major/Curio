@@ -1,5 +1,6 @@
+import { workspacePinia } from '../workspaceAccount';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
@@ -22,11 +23,11 @@ async function typeQuestion(input: HTMLTextAreaElement, value: string) {
 enableAutoUnmount(afterEach);
 beforeEach(async () => {
   localStorage.clear();
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   mock = new MockCurioServer({ persist: false, chunkIntervalMs: 100 });
   setTransportForTest(mock);
   await useSettingsStore().init();
-  await useSettingsStore().confirmFirstUse();
+  await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
   const store = useBranchStore();
   const runs = useRunStore();
   await useTreeStore().loadTree('tree-recursion');

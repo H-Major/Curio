@@ -1,8 +1,9 @@
+import { workspacePinia } from '../workspaceAccount';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import AppShell from '@/components/layout/AppShell.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import { contrastRatio, deriveCustomAccentTokens, normalizeHexColor } from '@/lib/accentTheme';
@@ -17,7 +18,7 @@ beforeEach(() => {
   document.documentElement.classList.remove('dark');
   document.documentElement.removeAttribute('data-accent');
   document.documentElement.removeAttribute('style');
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
 });
 
 describe('brand icon and version indicator', () => {
@@ -76,7 +77,7 @@ describe('外观偏好', () => {
     expect(document.documentElement.style.getPropertyValue('--reading-max-width')).toBe('1040px');
 
     // 模拟刷新重启（新建 Pinia 实例重新读取 localStorage）
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     const store2 = useSettingsStore();
     expect(store2.localPrefs.theme).toBe('light');
     expect(store2.localPrefs.fontSize).toBe(18);
@@ -96,14 +97,14 @@ describe('外观偏好', () => {
     expect(store1.localPrefs.accentColor).toBe('ocean');
 
     store1.setAccentColor('neutral');
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     const neutral = useSettingsStore();
     expect(neutral.localPrefs.accentColor).toBe('neutral');
     neutral.setAccentColor('terracotta');
     expect(document.documentElement.getAttribute('data-accent')).toBe('terracotta');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
 
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     const store2 = useSettingsStore();
     expect(store2.localPrefs.accentColor).toBe('terracotta');
 
@@ -230,7 +231,7 @@ describe('外观偏好', () => {
 
     await wrapper.get('[data-testid="markdown-theme-kanagawa"]').trigger('click');
     wrapper.unmount();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     const restored = useSettingsStore();
     expect(restored.localPrefs.markdownTheme).toBe('kanagawa');
     restored.resetLocalPreferences();

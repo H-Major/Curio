@@ -41,7 +41,7 @@ async def test_global_reenable_changes_only_the_acting_admin(tmp_path):
             {"enabled": True},
             headers={"if-match": f'"{off["revision"]}"'},
         )
-        assert (await admin.get("/capabilities"))["available"]
+        assert (await admin.get("/capabilities"))["harnesses"][0]["available"]
         assert [await actor.get(page) for actor in (a, b)] == before[1:]
         assert not before[1]["enabled"] and before[2]["enabled"]
 
@@ -155,17 +155,10 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
 async def test_roles_and_library_required_before_payload(tmp_path):
     async with accounts(tmp_path, members=1) as (admin, member):
         for (method, template), rule in (SYSTEM | WORKSPACE).items():
-            if rule.audience not in (Audience.ADMIN, Audience.HOST, Audience.DENY):
+            if rule.audience not in (Audience.ADMIN, Audience.HOST):
                 continue
             url = re.sub(r"\{[^{}]+\}", uid(), template.removeprefix(API))
-            if rule.audience == Audience.DENY:
-                assert (await admin.send(method, url)).status_code == 404
-                assert (await member.send(method, url)).status_code == 404
-            else:
-                assert (await member.send(method, url)).status_code == 403, (
-                    method,
-                    url,
-                )
+            assert (await member.send(method, url)).status_code == 403, (method, url)
         assert (
             await member.send("GET", "/projects?user_id=" + admin.id)
         ).status_code == 422
@@ -180,7 +173,7 @@ async def test_roles_and_library_required_before_payload(tmp_path):
             await member.send(
                 "PATCH",
                 "/settings",
-                {"first_use_confirmed": False},
+                {"search_enabled": False},
                 headers={"x-csrf-token": admin.view["csrf_token"]},
             )
         ).status_code == 403
@@ -197,7 +190,7 @@ async def test_roles_and_library_required_before_payload(tmp_path):
         member.library = None
         assert (
             await member.request(
-                "PATCH", "/settings", {"first_use_confirmed": False}, status=409
+                "PATCH", "/settings", {"search_enabled": False}, status=409
             )
         )["code"] == "LIBRARY_CHANGED"
         assert (await member.get("/settings"))["first_use_confirmed"]
@@ -227,7 +220,7 @@ async def test_personal_patch_and_global_controls(tmp_path):
                 data = await actor.request(
                     "PATCH",
                     "/settings",
-                    {"first_use_confirmed": False, disallowed: "hidden"},
+                    {"search_enabled": False, disallowed: "hidden"},
                     status=422,
                 )
                 assert "hidden" not in str(data)
@@ -241,13 +234,13 @@ async def test_personal_patch_and_global_controls(tmp_path):
                 "auth_mode",
             ):
                 assert name not in str(caps)
-            assert caps["available"] and caps["models"]
+            assert caps["harnesses"][0]["available"] and caps["harnesses"][0]["models"]
             assert all(
                 not item["available"] and not item["models"]
                 for item in caps["harnesses"]
                 if item["harness_id"] != "fake"
             )
-        await member.request("PATCH", "/settings", {"response_verbosity": "concise"})
+        await member.patch_settings({"response_verbosity": "concise"})
         assert (await admin.get("/settings"))["response_verbosity"] == "balanced"
         page = "/connection/fake"
         state = await member.get(page)
@@ -264,9 +257,9 @@ async def test_personal_patch_and_global_controls(tmp_path):
             headers=version,
             status=409,
         )
-        caps = await member.get("/capabilities")
+        caps = (await member.get("/capabilities"))["harnesses"][0]
         assert not caps["available"] and caps["reason"] == "PERSONAL_DISABLED"
-        assert (await admin.get("/capabilities"))["available"]
+        assert (await admin.get("/capabilities"))["harnesses"][0]["available"]
         policy = await admin.get("/admin/policy")
         await admin.request(
             "PATCH",
@@ -274,7 +267,7 @@ async def test_personal_patch_and_global_controls(tmp_path):
             {"enabled": False},
             headers={"if-match": f'"{policy["revision"]}"'},
         )
-        assert not (await admin.get("/capabilities"))["available"]
+        assert not (await admin.get("/capabilities"))["harnesses"][0]["available"]
         await member.request(
             "PATCH",
             page + "/activation",

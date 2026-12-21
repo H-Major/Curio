@@ -132,10 +132,9 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
     };
     settings.accountCapabilities = { harnesses: [caps] };
     settings.accountSettings ??= { ...mockAccount([caps]).settings, first_use_confirmed: true };
-    settings.capabilities = { ...info, files: undefined, models };
   }
   setCaps();
-  vi.spyOn(settings, 'refreshCapabilities').mockImplementation(async () => settings.capabilities!);
+  vi.spyOn(settings, 'refreshCapabilities').mockImplementation(async () => settings.accountCapabilities!);
   send.mockClear();
   async function openPanel() {
     const wrapper = mount(ReauthBoundary, {
@@ -203,14 +202,13 @@ it.each([
   ['antigravity', 'Antigravity', true, 'models'],
   ['dsh', 'DeepSeek Harness', false, 'connection'],
 ] as const)('管理员进入 %s 时按快捷入口定位个人设置', async (harness, name, models, target) => {
-  const { settings, setCaps, send, auth, api } = await setup(harness, true);
+  const { setCaps, send, auth, api } = await setup(harness, true);
   if (harness === 'codex') {
     const { revision } = await auth.client.personalPage(harness);
     await api.create(revision, '已有连接', { kind: 'api_key', key: crypto.randomUUID() });
     send.mockClear();
   }
   if (models) setCaps([sample('own')]);
-  settings.capabilities!.harnesses = [{ ...settings.capabilities! }];
   const connectionTarget = { harness };
   mount(ReauthBoundary, {
     attachTo: document.body,

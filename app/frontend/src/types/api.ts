@@ -311,7 +311,7 @@ export interface TreeDetail extends CatalogSnapshot {
 export interface CreateTreeRequest {
   project_id:string;
   reuse_blank?: boolean;
-  harness_id?: string | null;
+  harness_id: string | null;
   title: string;
 }
 
@@ -654,43 +654,12 @@ export interface TitleConfig {
   connection_id?: string | null;
 }
 
-export interface HarnessPreferences {
-  model: string | null;
-  effort: string | null;
-  hidden_models: string[];
-  visible_models?: Record<string, string[]>;
-}
-
-export interface GlobalSettings {
-  title_config?: TitleConfig | null;
-  last_root_harness_id?: string | null;
-  last_root_combo?: ModelChoice | null;
-  branch_summary?: { harness_id: string; model: string; effort?: string | null } | null;
-  harness_preferences?: Record<string, HarnessPreferences>;
-  hidden_models: string[];
-  auxiliary_model: string | null;
-  auxiliary_effort: string | null;
-  model: string | null;
-  effort: string | null;
-  first_use_confirmed: boolean;
-  search_enabled: boolean;
-  codex_path: string;
-  acp_adapter_path: string;
-  response_verbosity: ResponseVerbosity;
-  lan_access_enabled: boolean;
-}
-
-export type PatchGlobalSettingsRequest = Partial<Omit<GlobalSettings, 'codex_path' | 'acp_adapter_path'>>;
-
-/** Account HTTP DTOs exclude all legacy host selectors and sharing flags. */
-export type PersonalSettings = Omit<
-  GlobalSettings,
-  'codex_path' | 'acp_adapter_path' | 'lan_access_enabled'
->;
-// AC-33 account DTOs. The simulator keeps the pre-account settings above.
 export interface ModelChoice { model: string; effort: string | null }
 export interface AccountPreference { default: ModelChoice | null; hidden_models: string[] }
-export interface AccountSettings extends Pick<GlobalSettings, 'first_use_confirmed' | 'search_enabled' | 'response_verbosity'> {
+export interface AccountSettings {
+  first_use_confirmed: boolean;
+  search_enabled: boolean;
+  response_verbosity: ResponseVerbosity;
   preferences_version: 2;
   settings_revision: number;
   last_root_harness_id: string | null;
@@ -845,7 +814,6 @@ export interface ModelCapability {
   source?: OpenCodeSource | 'google' | 'gemini_key' | 'account' | 'api_key' | null;
   pool_id?: string | null;
   context_window?: number | null;
-  lan_enabled?: boolean;
   id: string;
   label: string;
   supports_effort: boolean;
@@ -856,7 +824,6 @@ export interface ModelCapability {
 }
 
 export interface CapabilitiesResponse {
-  harnesses?: CapabilitiesResponse[];
   search_available?: boolean;
   harness_id: string;
   connection_status: 'connected' | 'disconnected' | 'error';
@@ -874,22 +841,19 @@ export interface CapabilitiesResponse {
     monthly?: boolean;
   };
   files?: FilesCapability;
-  lan_urls?: string[];
-  host_login_available?: boolean;
-  auth_mode?: 'app' | 'reuse';
   checked_at: string;
 }
 
 export interface AccountHarness extends Omit<
   CapabilitiesResponse,
-  'harnesses' | 'lan_urls' | 'host_login_available' | 'auth_mode' | 'models' | 'files'
+  'models' | 'files'
 > {
   global_enabled: boolean;
   personal_enabled: boolean;
   available: boolean;
   reason: string | null;
   files: FilesCapability | null;
-  models: Array<Omit<ModelCapability, 'lan_enabled' | 'files'> & { files: ModelFilesCapability | null }>;
+  models: Array<Omit<ModelCapability, 'files'> & { files: ModelFilesCapability | null }>;
 }
 
 export interface AccountHarnessV2 extends AccountHarness {
@@ -1022,7 +986,7 @@ export interface ExportedTree {
   }>;
 }
 
-export type BackupFormat = 'sqlite_v1' | 'bundle_v2';
+export type BackupFormat = 'bundle_v2';
 
 export interface BackupRecord {
   id: string;

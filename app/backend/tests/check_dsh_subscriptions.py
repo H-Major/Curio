@@ -149,10 +149,7 @@ async def choose(actor, item, caps):
         "model": model["id"],
         "effort": next((e["value"] for e in model["efforts"]), None),
     }
-    await actor.request(
-        "PATCH",
-        "/settings",
-        {"search_enabled": False, "harness_preferences": {"dsh": combo}},
+    await actor.patch_settings({"search_enabled": False, "harness_preferences": {"dsh":{"default":combo}}},
     )
     return combo
 

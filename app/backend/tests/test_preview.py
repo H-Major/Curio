@@ -1,6 +1,6 @@
 import pytest
 from sqlalchemy import event
-from test_api import COMBO, WS, Browser, subscribe
+from test_api import COMBO, Browser, subscribe
 
 from db import uid
 from preview import excerpt
@@ -110,7 +110,7 @@ def test_live_regen_and_history(ui):
     original = preview(ui, b)
     ui.agent.approval = True
     ui.agent.response = "新  答案"
-    with ui.http.websocket_connect(WS) as ws:
+    with ui.socket() as ws:
         subscribe(ws, b)
         run = ui.regen(first)["run_id"]
         while (msg := ws.receive_json())["type"] != "approval.requested":
@@ -159,7 +159,7 @@ def test_partial_and_retry(ui, failure, status):
     assert turn["visible_status"] == status and turn["answer"]["text"] == snap["text"]
     ui.agent.failure = None
     ui.agent.approval = True
-    with ui.http.websocket_connect(WS) as ws:
+    with ui.socket() as ws:
         subscribe(ws, b)
         retry = ui.post("runs/" + run + "/retry")["run_id"]
         while ws.receive_json()["type"] != "approval.requested":

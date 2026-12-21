@@ -21,7 +21,7 @@ from http_compression import AssetEncoding
 from listeners import DEVELOPMENT_HOST
 from private_files import is_link
 from records import error
-from route_access import SYSTEM, WORKSPACE, Audience, resolve
+from route_access import SYSTEM, WORKSPACE, resolve
 
 _UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _PAGE = re.compile(
@@ -389,7 +389,7 @@ class Boundary:
             ).startswith("/api/v1/"):
                 headers = MutableHeaders(scope=message)
                 headers.add_vary_header("X-Harness-Contract")
-                if scope.get("curio.v2"):
+                if Headers(scope=scope).get("x-harness-contract") == "2":
                     headers["X-Harness-Contract"] = "2"
             started = True
             await send(message)
@@ -483,7 +483,6 @@ class Boundary:
                 return await asset(scope, receive, reply)
             versions = Headers(scope=scope).getlist("x-harness-contract")
             require(not versions or versions == ["2"], "VALIDATION_ERROR", 422)
-            scope["curio.v2"] = bool(versions)
             route = resolve(SYSTEM, method, path)
             if route:
                 scope["curio.route"] = route
@@ -494,7 +493,7 @@ class Boundary:
                     state.identity.require_device(scope, route[1])
                 return await self.app(scope, receive, reply)
             route = resolve(WORKSPACE, method, path)
-            require(route and route[1].audience != Audience.DENY, "NOT_FOUND", 404)
+            require(route, "NOT_FOUND", 404)
             scope["curio.route"] = route
             state.identity.admit(scope)
             return await state.gateway(scope, receive, reply)

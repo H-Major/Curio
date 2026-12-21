@@ -5,25 +5,30 @@ import pytest
 
 from codex import Client, quota
 from commands import recover
-from db import Database, Fault, Settings, migrate
+from db import Fault
 from maintenance import preferences
-from providers import FakeAgentProvider
 from records import create
-from scheduler import Scheduler
+import test_task_authority
+
+account_pair = test_task_authority.pair
 
 
-async def test_jobs(tmp_path):
-    cfg = Settings(data=tmp_path, concurrency=1)
-    migrate(cfg.path)
-    db = Database(cfg)
-    fake = FakeAgentProvider()
-    jobs = Scheduler(db, fake)
-    await db.call(preferences, {"first_use_confirmed": True})
-    def root(d,title):
-        tid=create(d,d.value("select id from projects"),title,"fake")
-        return d.value("select id from branches where tree_id=?",tid)
-    a,b=[await db.call(root,t) for t in "AB"]
+@pytest.fixture
+def actor(account_pair):
+    return account_pair[0]
+
+
+async def test_jobs(actor):
+    db, jobs, fake = actor.db, actor.jobs, actor.provider
+    fake.delay = 0.04
+
+    def root(d, title):
+        tid = create(d, d.value("select id from projects"), title, "fake")
+        return d.value("select id from branches where tree_id=?", tid)
+
+    a, b = [await db.call(root, t) for t in "AB"]
     data = {
+        "harness_id": "fake",
         "question": "Q",
         "tip_version_id": None,
         "model": "gpt-6-luna",
@@ -31,7 +36,8 @@ async def test_jobs(tmp_path):
     }
 
     async def submit(i, key):
-        return await jobs.submit("questions", i, data, key)
+        with actor.request():
+            return await actor.submit("questions", i, data, key)
 
     r = await submit(a, "1")
     assert r == await submit(a, "1")
@@ -40,19 +46,21 @@ async def test_jobs(tmp_path):
     with pytest.raises(Fault, match="KEY_CONFLICT"):
         await submit(b, "1")
     second = await submit(b, "2")
-    assert (await jobs.cancel(second["run_id"], 0))["status"] == "cancelled"
+    with actor.request():
+        assert (await jobs.cancel(second["run_id"], 0))["status"] == "cancelled"
     await jobs.jobs[r["run_id"]]
     assert len(fake.calls) == 1
-    late = await jobs.cancel(r["run_id"], 0)
+    with actor.request():
+        late = await jobs.cancel(r["run_id"], 0)
     assert late["visible_status"] == "cancelled" and late["status"] == "completed"
-    again = await jobs.submit("retry", r["run_id"], {}, "3")
+    with actor.request():
+        again = await actor.submit("retry", r["run_id"], {}, "3")
     assert again["answer_version_id"] != r["answer_version_id"]
     await jobs.stop()
     await db.call(recover)
     assert (await db.call(lambda d: d.get("runs", again["run_id"])))[
         "status"
     ] == "interrupted"
-    await db.engine.dispose()
 
 
 async def test_capability_boundary():
@@ -104,36 +112,32 @@ def test_isolated_configuration(tmp_path, monkeypatch):
         assert (global_home / "config.toml").read_text() == "unrelated"
 
 
-async def test_queue_freeze_and_running_cancel(tmp_path):
-    cfg = Settings(data=tmp_path, concurrency=1)
-    migrate(cfg.path)
-    db = Database(cfg)
-    provider = FakeAgentProvider()
-    jobs = Scheduler(db, provider)
-    await db.call(
-        preferences,
-        {"model": "gpt-6-luna", "effort": "low", "first_use_confirmed": True},
-    )
+async def test_queue_freeze_and_running_cancel(actor):
+    db, jobs, provider = actor.db, actor.jobs, actor.provider
     provider.delay = 0.04
-    def root(d,title):
-        tid=create(d,d.value("select id from projects"),title,"fake")
-        return d.value("select id from branches where tree_id=?",tid)
-    a,b=[await db.call(root,t) for t in "AB"]
+
+    def root(d, title):
+        tid = create(d, d.value("select id from projects"), title, "fake")
+        return d.value("select id from branches where tree_id=?", tid)
+
+    a, b = [await db.call(root, t) for t in "AB"]
 
     async def submit(i):
-        return (
-            await jobs.submit(
-                "questions",
-                i,
-                {
-                    "question": "Q",
-                    "tip_version_id": None,
-                    "model": "gpt-6-luna",
-                    "effort": "low",
-                },
-                i,
-            )
-        )["run_id"]
+        with actor.request():
+            return (
+                await actor.submit(
+                    "questions",
+                    i,
+                    {
+                        "harness_id": "fake",
+                        "question": "Q",
+                        "tip_version_id": None,
+                        "model": "gpt-6-luna",
+                        "effort": "low",
+                    },
+                    i,
+                )
+            )["run_id"]
 
     one, two = await submit(a), await submit(b)
     # Wait for the actual first chunk, including on a busy release-test runner.
@@ -142,9 +146,19 @@ async def test_queue_freeze_and_running_cancel(tmp_path):
             await asyncio.sleep(0.005)
     assert jobs.runs[two]["status"] == "queued" and jobs.runs[one]["partial_text"]
     await db.call(
-        preferences, {"model": "fixed", "effort": None, "search_enabled": False}
+        preferences,
+        {
+            "harness_preferences": {
+                "fake": {
+                    "default": {"model": "fixed", "effort": None},
+                    "hidden_models": [],
+                }
+            },
+            "search_enabled": False,
+        },
     )
-    await jobs.cancel(one, 1)
+    with actor.request():
+        await jobs.cancel(one, 1)
     await jobs.jobs[two]
     assert (
         provider.calls[-1][1:3] == ("gpt-6-luna", "low")
@@ -152,7 +166,6 @@ async def test_queue_freeze_and_running_cancel(tmp_path):
     )
     assert (await db.call(lambda d: d.get("runs", one)))["status"] == "cancelled"
     await jobs.stop()
-    await db.engine.dispose()
 
 
 async def test_quota_refresh_coalesces_and_preserves_valid_meters(verified_programs):

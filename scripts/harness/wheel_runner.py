@@ -1,4 +1,4 @@
-"""Run the legacy wheel suite offline, then test the real account sandbox."""
+"""Run the wheel protocol suite offline, then test the real account sandbox."""
 
 import sys
 from pathlib import Path

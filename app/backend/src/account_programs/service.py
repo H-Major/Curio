@@ -50,7 +50,6 @@ class Programs:
         self.progress = {h: Installation(target=selected.primary(h)) for h in HARNESSES}
         self.catalog: dict[str, Catalog] = {}
         self.candidates = {h: [] for h in HARNESSES}
-        self.suggestions = {}
         self.errors: dict[str, str] = {}
         self.security = Security(self)
         self.closed = False
@@ -68,7 +67,6 @@ class Programs:
         for h, catalog in self.catalog.items():
             catalog.notify = self._revocations
             private_dir(self.base / h)
-            self.suggestions[h] = inventory.suggestions(self.instance, h)
             if BUILTINS.require(h).program.paired:
                 self.node_available[h] = dependency.available(self.base / h)
         self.security.prepare(self.base / "security")
@@ -194,7 +192,6 @@ class Programs:
             adapter_path=path("adapter"),
             download_source=state.source,
             candidates=self.candidates[h],
-            suggestions=self.suggestions[h],
             error=self.errors.get(h),
             runtime_available=self.node_available.get(h),
         )

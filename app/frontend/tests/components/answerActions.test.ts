@@ -1,5 +1,6 @@
+import { workspacePinia } from '../workspaceAccount';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MessageBubble from '@/components/workspace/MessageBubble.vue';
 import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
@@ -43,7 +44,7 @@ function render(versions = [version]) {
 }
 
 enableAutoUnmount(afterEach);
-beforeEach(() => setActivePinia(createPinia()));
+beforeEach(() => setActivePinia(workspacePinia()));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

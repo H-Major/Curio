@@ -20,18 +20,7 @@
 
 ## 2. 自动化与复验
 
-- [后端管理与权限](../../app/backend/tests/test_dsh.py)和[版本管理](../../app/backend/tests/test_dsh_versions.py)共 29 项通过。后端全量回归 456 项通过，当次跳过 42 项。条件测试单独运行，后续补测两条重定向。
-- [真实 CLI 隔离联调](../../app/backend/tests/test_dsh_native.py)10 项全部通过。复验时需要显式指定入口。代码在临时目录内构造测试配置，回环网关仅绑定本机，官方路径由测试进程提供模拟响应。下列命令在 Linux 安装了 Bubblewrap 和 dsh、已准备项目依赖时运行。`DSH_BIN` 指向受支持的真实入口。
-- [前端专项测试](../../app/frontend/tests/components/dsh.test.ts)覆盖导入、连接管理、身份核对和流式正文校正，调用[共用场景](../../app/frontend/tests/legacyHarness.ts)验证原草稿发送与模型可见性。设置直达和路径保留见[设置页测试](../../app/frontend/tests/components/settingsPage.test.ts)。当次全量 214 项通过。类型检查、ESLint、Vite 生产构建通过，构建提示部分资源超过 500 kB。
-- Chromium 配合 Mock 在独立临时端口完成选择、导入、添加免 Key 自定义服务及进入模型验证确认页，检查了中文连接页与模型页。浏览器联调未调用实际模型。
-
-```bash
-cd app/backend
-uv run --frozen pytest -q tests/test_dsh.py tests/test_dsh_versions.py
-CURIOTREE_DSH_TEST_PROGRAM="$DSH_BIN" uv run --frozen bwrap --unshare-net --die-with-parent \
-  --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp -- \
-  .venv/bin/python -m pytest -p no:cacheprovider -q tests/test_dsh_native.py -rs
-```
+当前通过[个人连接](../../app/backend/tests/test_personal_connections.py)、[协议与工具事件](../../app/backend/tests/test_dsh.py)、[版本管理](../../app/backend/tests/test_dsh_versions.py)及[账号连接页](../../app/frontend/tests/components/personalConnections.test.ts)分项复核。实包验证使用[双账号隔离](../../app/backend/tests/check_account_dsh.py)和[候选程序验证](../../scripts/harness/README.md)，运行条件见[下节](#3-包与发布条件)。
 
 ## 3. 包与发布条件
 

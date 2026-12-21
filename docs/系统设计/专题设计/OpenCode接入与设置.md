@@ -122,7 +122,7 @@ Harness 设置 ▾      │ OpenCode
 | --- | --- |
 | [程序](../../../app/backend/src/opencode/runtime.py) | 先复核明确选择的路径。自动模式沿用已验证的应用安装记录，再查应用旧目录、`~/.opencode/bin` 和 PATH。识别官方 npm 包里的原生文件，不执行宿主脚本。按当前策略执行 `--version`，要求 2.x。未找到或版本不兼容时才提供桌面端候选。版本、管理和问答使用同一份选择，沙箱和局域网限制对所有来源生效 |
 | [安装](../../../app/backend/src/opencode/installer.py) | 用户主动触发[安装与切换](../../../app/backend/src/opencode/versions.py)。按平台选择 npm 包或同一入口的 GitHub Releases 归档。校验大小、包摘要及程序入口 SHA-256，按内容续传。独立保存并复检后切换，不覆盖系统安装 |
-| [管理](../../../app/backend/src/opencode/routes.py) | 本机浏览器只调用[固定操作](../接口设计.md#opencode-扩展)。后端按需启动受密码保护的回环管理服务，访问 [integration、model 和 usage](https://opencode.ai/docs/build/api)。不提供通用代理，浏览器只能看到筛选后的提供商信息，不可读取原生凭据或模型的 `settings` |
+| [管理](../../../app/backend/src/personal_connections/routes.py) | 本机浏览器只调用[固定操作](../接口设计.md#opencode-扩展)。后端按需启动受密码保护的回环管理服务，访问 [integration、model 和 usage](https://opencode.ai/docs/build/api)。不提供通用代理，浏览器只能看到筛选后的提供商信息，不可读取原生凭据或模型的 `settings` |
 | [连接](../../../app/backend/src/opencode/connection.py) | 每个免费、Console、官方供应商或自定义端点各有独立身份与数据目录。Console 支持设备授权或工作区 Key，按原生目录识别 Go 和 Zen。工作区 Key 分别交给原生支持 Key 的 `opencode`、`opencode-go`。只有 Console 连接查询工作区额度。设备授权在官方页面完成，以返回的工作区为准。本机导入通过原生 Key 或 OAuth 接口创建新凭据 |
 | 供应商 | 预设 OpenAI、Anthropic、Google Gemini、DeepSeek、通义千问、智谱、月之暗面及对应国际入口。可按名称或 ID 搜索，每个供应商 ID 限一个账号。自定义服务按 Base URL 区分，需指定模型 ID。只接受 HTTPS 或本机回环 HTTP，无查询、凭据、片段或用户脚本。换地址需重新确认主机和填写 Key |
 | 原生数据 | [OpenCode v2](https://opencode.ai/docs/cli/providers/) 自行保存凭据，应用在添加时短暂处理凭据，连接清单仅保存非敏感配置与身份摘要。`opencode-home/` 不进应用数据库、备份、导出或 Git。隔离进程只挂载相应数据、只读配置和必要系统依赖，使用临时日志、空工作目录和白名单环境，保留访问服务所需的网络。断开删除本应用的该连接目录，不撤销上游 Key |
@@ -155,7 +155,7 @@ Harness 设置 ▾      │ OpenCode
 - [档位编辑器](../../../app/frontend/src/components/modals/opencode/EffortEditor.vue)通过[连接接口](../接口设计.md#opencode-扩展)保存。服务端校验模型身份、任务占用和三种设置引用。保存后释放该连接的空闲会话，下次按新配置启动。单独生成管理目录和会话配置，避免把手动添加的档位误认作原生档位。移除档位后，引用该值的节点需要改选。
 - [ACP 模型选择](../../../app/backend/src/opencode/client.py)逐轮设置并回读档位。旧的空值和 `default` 均切回基础模型，避免继承上一轮强度。保留同名导入项的参数映射，例如 `fast` 可以对应 `low`。兼容端点的新增档位使用同名 `reasoning_effort`，原生目录已有档位保留 OpenCode 自己的参数。
 
-- [独立面板](../../../app/frontend/src/components/modals/opencode/OpenCodeSettings.vue) 在同一页管理连接、提供商与模型三个分区。手动输入的密钥仅经本机专用表单提交。导入时浏览器只提交候选标识。展示集合、默认问答组合、标题与摘要配置由[后端统一校验](../../../app/backend/src/model_settings.py)，详见[持久化规则](../数据库设计.md#节点归属)。设置页可以只检测，不发送用户问题。可选目录不代表 Key 有效、已订阅或余额充足。
+- [独立面板](../../../app/frontend/src/components/settings/AccountHarnessPanel.vue) 在同一页管理连接、提供商与模型三个分区。手动输入的密钥仅经本机专用表单提交。导入时浏览器只提交候选标识。展示集合、默认问答组合、标题与摘要配置由[后端统一校验](../../../app/backend/src/model_settings.py)，详见[持久化规则](../数据库设计.md#节点归属)。设置页可以只检测，不发送用户问题。可选目录不代表 Key 有效、已订阅或余额充足。
 - [目录映射](../../../app/backend/src/opencode/models.py) 只接受启用的文本问答模型。选择值为 `oc:<连接 ID>:<来源>:<价格分类>:<完整原生 ID>`。免费入口只收录明确零价的官方模型，费用未知时保留内部标识。使用账户凭据的免费选择在每次发送前复查目录，匿名免费选择距上次检测达 60 秒时复查，查不到原选择即停止，不自动改为付费。原生目录和匿名检测有缓存时间，不能保证上游价格实时不变。
 - [命令](../../../app/backend/src/commands.py) 冻结问答、必要的摘要、可选标题及真实请求来源。[调度](../../../app/backend/src/scheduler.py) 按目标 Harness 取得并发名额。后台任务、重建、重生成和重试均沿用目标连接校验。局域网调用还需全局开关和逐连接授权。未获摘要权限时保留草稿，标题无权调用则跳过，主问答继续。
 - [额度读数](../../../app/backend/src/opencode/models.py) 按连接和来源分池。原生连接提供工作区身份时，可从 [原生 limits](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/usage-limits.ts) 读取 Go 的滚动、周、月窗口及预算。仅有 Key 且缺少工作区元数据或原生未返回读数时显示未知。逐窗取已用百分比的补数，最长缓存 180 秒，到重置点先失效。只呈现有依据的预算与用量，账单与超限扣余额开关留在 Console 管理。

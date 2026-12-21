@@ -54,7 +54,7 @@ const treeStore = useTreeStore();
 const directory = useProjectStore();
 const device = useDevicePreferences();
 function visibleNodes() {
-  return device.legacy ? undefined : new Set(branches.value.map(b => b.id));
+  return new Set(branches.value.map(b => b.id));
 }
 const storageKey = (id: string) => directory.libraryId ? directory.libraryId + '.' + id : id;
 const branchStore = useBranchStore();
@@ -627,7 +627,7 @@ function initializeForTree(treeId: string) {
   contextMenu.value = null;
   clearAndCollapseSearch();
 
-  const saved = loadPanoramaTreeState(storageKey(treeId), treeId, device, visibleNodes());
+  const saved = loadPanoramaTreeState(storageKey(treeId), device, visibleNodes());
   collapsedIds.value = new Set(saved.collapsedIds);
   manualOffsets.value = saved.manualOffsets;
 
@@ -676,7 +676,7 @@ watch(
 
 // 删除节点时同步清理悬停/选中/已删节点的手动偏移
 watch(branches, (list, previous) => {
-  if (!device.legacy && !previous.length && list.length && props.open && props.treeId)
+  if (!previous.length && list.length && props.open && props.treeId)
     initializeForTree(props.treeId);
   const validIds = new Set(list.map((b) => b.id));
   if (selectedBranchId.value && !validIds.has(selectedBranchId.value)) {

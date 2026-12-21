@@ -66,7 +66,7 @@ def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
             view,
             "PATCH",
             "/settings",
-            {"model": "gpt-6-luna", "effort": "low", "first_use_confirmed": True},
+            {"confirm_selection":{"harness_id":"fake","model": "gpt-6-luna", "effort": "low"}},version=1, **{"x-harness-contract":"2"},
             **headers,
         )
         assert changed.status_code == 200, changed.text
@@ -112,6 +112,7 @@ def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
                 f"/branches/{branch}/questions",
                 {
                     "question": "test",
+                    "harness_id": "fake",
                     "tip_version_id": None,
                     "model": "gpt-6-luna",
                     "effort": "low",

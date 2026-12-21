@@ -17,7 +17,7 @@ def create(http, title):
     return (
         http.post(
             "trees",
-            json={"project_id": pid, "title": title},
+            json={"project_id": pid, "title": title, "harness_id": "fake"},
             headers={"Idempotency-Key": uid()},
         )
         .raise_for_status()

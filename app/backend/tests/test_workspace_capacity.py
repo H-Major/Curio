@@ -13,7 +13,7 @@ import httpx
 import pytest
 from account_client import API, LOCAL, application, browser, call, initialize
 from leased_client import accounts
-from legacy_workspace import BLOB, legacy_id, make_legacy
+from account_data import BLOB, sample_id, seed
 from test_identity_api import ok
 
 import catalog
@@ -42,14 +42,14 @@ async def server(tmp_path):
     workspaces = []
     limits = Capacity(auth)
 
-    async def enroll(*, legacy=False):
+    async def enroll(*, populated=False):
         user = uid()
         home = paths.directory(tmp_path / "users" / user, create=True)
-        if legacy:
-            old = make_legacy(tmp_path / uid(), pending_delete=False, all_backups=False)
-            shutil.copyfile(old, home / "learning.sqlite3")
-            shutil.copytree(old.parent / "attachments", home / "attachments")
-        prepare_library(home / "learning.sqlite3", user)
+        path = home / "learning.sqlite3"
+        prepare_library(path, user)
+        if populated:
+            seed(path)
+            prepare_library(path,user)
         workspace = await registry._open(user)
         workspaces.append(workspace)
         return workspace
@@ -111,7 +111,7 @@ async def test_slot_limits_and_release(server, kind, per_user, total):
 
 async def test_guard_parent_chains_and_hidden_attachment_membership(server):
     _, enroll = server
-    a, b = await enroll(legacy=True), await enroll()
+    a, b = await enroll(populated=True), await enroll()
     for group, label in (
         ("projects", "archive"),
         ("trees", "tree"),
@@ -122,7 +122,7 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
         ("versions", "assistant-v1"),
         ("drafts", "draft"),
     ):
-        path = f"/api/v1/{group}/{legacy_id(label)}"
+        path = f"/api/v1/{group}/{sample_id(label)}"
         await a.db.read(catalog.workspace_guard(path, "GET", a.library_id, owned=True))
         with denied():
             await b.db.read(
@@ -137,7 +137,7 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
     with denied(409, "LIBRARY_CHANGED"):
         await a.db.read(
             catalog.workspace_guard(
-                f"/api/v1/branches/{legacy_id('root')}/sync",
+                f"/api/v1/branches/{sample_id('root')}/sync",
                 "GET",
                 b.library_id,
                 owned=True,
@@ -146,7 +146,7 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
     with denied():
         await a.db.read(
             catalog.workspace_guard(
-                f"/api/v1/drafts/{legacy_id('locked')}/uploads/{legacy_id('upload')}",
+                f"/api/v1/drafts/{sample_id('locked')}/uploads/{sample_id('upload')}",
                 "DELETE",
                 a.library_id,
                 owned=True,
@@ -162,7 +162,7 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
             )
         )
 
-    root, draft, attachment = map(legacy_id, ("root", "draft", "available-file"))
+    root, draft, attachment = map(sample_id, ("root", "draft", "available-file"))
     meta = await a.db.read(
         lambda d: drafts.authorize_content(d, root, attachment, draft_id=draft)
     )
@@ -180,7 +180,7 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
         await a.db.read(
             lambda d: drafts.authorize_content(
                 d,
-                legacy_id("second-root"),
+                sample_id("second-root"),
                 attachment,
                 draft_id=draft,
             )
@@ -219,7 +219,7 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
             lambda d: drafts.check_targets(
                 d,
                 "regenerate",
-                legacy_id("user"),
+                sample_id("user"),
                 {"answer_version_id": uid()},
                 replay=False,
             )
@@ -228,8 +228,8 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
         lambda d: drafts.check_targets(
             d,
             "regenerate",
-            legacy_id("user"),
-            {"answer_version_id": legacy_id("assistant-v1")},
+            sample_id("user"),
+            {"answer_version_id": sample_id("assistant-v1")},
             replay=False,
         )
     )
@@ -237,15 +237,15 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
 
 async def test_batch_ownership_checked_before_receipts_or_writes(server):
     _, enroll = server
-    a, b = await enroll(legacy=True), await enroll()
+    a, b = await enroll(populated=True), await enroll()
     local, other = await project(a), await project(b)
     before = await a.db.read(catalog.listing)
     key = uid()
-    for source, dest in ((local, other), (other, local), (legacy_id("archive"), local)):
+    for source, dest in ((local, other), (other, local), (sample_id("archive"), local)):
         move = contracts.MoveTree(source_project_id=source, target_project_id=dest)
         with denied():
             await a.db.call(
-                catalog.execute, None, key, "move_tree", legacy_id("tree"), move
+                catalog.execute, None, key, "move_tree", sample_id("tree"), move
             )
     order = contracts.ProjectOrder(project_ids=[local, other])
     with denied():
@@ -257,7 +257,7 @@ async def test_batch_ownership_checked_before_receipts_or_writes(server):
             key,
             "create_tree",
             None,
-            contracts.CreateTreeRequest(project_id=other, title="blocked"),
+            contracts.CreateTreeRequest(project_id=other, title="blocked", harness_id="fake"),
         )
     after = await a.db.read(catalog.listing)
     for field in ("projects", "catalog_revision", "operations"):
@@ -337,7 +337,7 @@ async def test_overquota_delete_undo(tmp_path, monkeypatch, kind):
 
 async def test_overquota_reads_export_delete_and_stop_available(server, monkeypatch):
     limits, enroll = server
-    a, b = await enroll(legacy=True), await enroll()
+    a, b = await enroll(populated=True), await enroll()
     p = await project(a)
     limits.cfg.user_storage_bytes = 1
     for read in (
@@ -466,12 +466,12 @@ async def test_upload_rechecks_owner_and_size_and_cleans_aborted_streams(
     server, monkeypatch
 ):
     limits, enroll = server
-    a, b = await enroll(legacy=True), await enroll()
-    draft = legacy_id("draft")
+    a, b = await enroll(populated=True), await enroll()
+    draft = sample_id("draft")
     up, route = await reserve(a, draft, 6)
     for workspace, attempt in (
         (b, route),
-        (a, route.replace(draft, legacy_id("locked"))),
+        (a, route.replace(draft, sample_id("locked"))),
         (a, route.replace(up, uid())),
     ):
         with denied():
@@ -589,7 +589,7 @@ def test_ten_distinct_100_mib_uploads_in_one_draft(tmp_path, monkeypatch):
                 view,
                 "POST",
                 "/trees",
-                {"project_id": pid, "title": "容量测试"},
+                {"project_id": pid, "title": "容量测试", "harness_id":"fake"},
                 **headers,
                 **{
                     "Idempotency-Key": uid(),
@@ -734,7 +734,7 @@ def test_blank_branch_and_draft_before_any_harness_is_enabled(tmp_path, monkeypa
     app = application(
         tmp_path,
         display_setup=codes.append,
-        settings=Settings(data=tmp_path / "state", provider="codex"),
+        settings=Settings(data=tmp_path / "state", provider="registered"),
     )
     with browser(app) as client:
         view = initialize(client, codes[0], token())
@@ -747,7 +747,7 @@ def test_blank_branch_and_draft_before_any_harness_is_enabled(tmp_path, monkeypa
                 view,
                 "POST",
                 "/trees",
-                {"project_id": pid, "title": "新建会话", "reuse_blank": True},
+                {"project_id": pid, "title": "新建会话", "reuse_blank": True, "harness_id":None},
                 **headers,
                 **{
                     "Idempotency-Key": uid(),
@@ -757,7 +757,7 @@ def test_blank_branch_and_draft_before_any_harness_is_enabled(tmp_path, monkeypa
             201,
         )
         branch = tree["root_branch"]["id"]
-        assert tree["root_branch"]["harness_id"] == "codex"
+        assert tree["root_branch"]["harness_id"] is None
         record = ok(
             call(
                 client,
@@ -778,7 +778,7 @@ def test_blank_branch_and_draft_before_any_harness_is_enabled(tmp_path, monkeypa
             **headers,
             **{"Idempotency-Key": uid()},
         )
-        assert ok(result, 503)["code"] == "HARNESS_UNAVAILABLE"
+        assert ok(result, 422)["code"] == "HARNESS_REQUIRED"
         assert ok(call(client, view, "GET", "/drafts/" + record["draft_id"])) == record
 
 

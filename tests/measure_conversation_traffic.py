@@ -19,8 +19,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import browser_instance
-from browser_instance import authenticate, instance, setup
-from test_api import Browser
+from browser_instance import authenticate, instance
+from test_api import Browser, TEST_PASSWORD
 
 import branch_sync
 import catalog
@@ -152,7 +152,8 @@ class Meter:
 @asynccontextmanager
 async def measured(seed_path, dist, sync, gzip):
     async with instance() as ui:
-        shutil.copytree(seed_path, ui.tmp / "instance")
+        shutil.copytree(seed_path / "state", ui.tmp / "instance")
+        ui.password = TEST_PASSWORD
         meter = Meter()
         loop = asyncio.get_running_loop()
         create = loop.create_server
@@ -196,7 +197,6 @@ async def measured(seed_path, dist, sync, gzip):
             return result, changes
 
         with (
-            patch.dict("os.environ", CURIOTREE_UPGRADE_LEGACY="1"),
             patch.object(
                 browser_instance, "build", partial(browser_instance.build, dist=dist)
             ),
@@ -208,9 +208,6 @@ async def measured(seed_path, dist, sync, gzip):
         ):
             async with ui.mount():
                 meter.origin = ui.base
-                page = await ui.page()
-                await setup(ui, page)
-                await page.context.close()
                 yield ui, meter
 
 

@@ -83,12 +83,11 @@ def test_empty_shell_and_stop(tmp_path, monkeypatch, managed):
 @pytest.mark.parametrize(
     "key,value",
     [
-        ("CURIOTREE_UPGRADE_LEGACY", "true"),
         ("CURIOTREE_TUNNEL_PORT", "9000"),
         ("CURIOTREE_DATA", "relative"),
     ],
 )
-def test_no_implicit_migration_tunnel_or_relative_directory(
+def test_no_implicit_tunnel_or_relative_directory(
     monkeypatch, managed, key, value
 ):
     monkeypatch.setenv(key, value)

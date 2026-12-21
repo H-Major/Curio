@@ -1,56 +1,19 @@
 """Database migration 0004, triggers, orphan cleanup, recovery, and lease-safe GC tests."""
 
-import sqlite3
-from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from alembic import command
-from alembic.config import Config
 
 import commands as cmd
 import drafts
 import records
 from attachments import BlobStore
-from db import ROOT, Database, Settings, migrate, now, uid
-
-
-def _alembic_cfg(path):
-    cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.attributes["path"] = path
-    return cfg
-
-
-def test_migration_0004_constraints_and_downgrade_guard(tmp_path):
-    db_path = tmp_path / "learning.sqlite3"
-    command.upgrade(_alembic_cfg(db_path),"0007")
-
-    with closing(sqlite3.connect(db_path)) as con:
-        con.execute("pragma foreign_keys=on")
-        assert con.execute("select version_num from alembic_version").fetchone()[0] == "0007"
-        assert con.execute("pragma integrity_check").fetchone()[0] == "ok"
-        assert con.execute("pragma foreign_key_check").fetchone() is None
-
-    # Empty DB allows clean downgrade to 0003 and re-upgrade to head (0007)
-    command.downgrade(_alembic_cfg(db_path), "0003")
-    with closing(sqlite3.connect(db_path)) as con:
-        assert con.execute("select version_num from alembic_version").fetchone()[0] == "0003"
-    command.upgrade(_alembic_cfg(db_path), "0007")
-
-    # Insert an attachment_blob and verify destructive downgrade is refused
-    with closing(sqlite3.connect(db_path)) as con, con:
-        con.execute("pragma foreign_keys=on")
-        con.execute(
-            "insert into attachment_blobs(id,sha256,size_bytes,state,created_at) values(?,?,?,?,?)",
-            (uid(), "a" * 64, 12, "available", now()),
-        )
-    with pytest.raises(RuntimeError, match="Refusing destructive downgrade"):
-        command.downgrade(_alembic_cfg(db_path), "0003")
+from db import Database, now, uid
 
 
 async def test_triggers_recovery_expiry_and_lease_gc(tmp_path):
-    cfg = Settings(data=tmp_path)
-    migrate(cfg.path)
+    from account_client import account_library
+    cfg = account_library(tmp_path)
     db = Database(cfg)
     store = BlobStore(cfg)
 

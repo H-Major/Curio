@@ -1,8 +1,9 @@
+import { workspacePinia } from '../workspaceAccount';
 import App from '@/Workspace.vue';
 import * as transitions from '@/lib/layerTransition';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { ref } from 'vue';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -28,7 +29,7 @@ describe('single and dual-layer workspace view', () => {
     localStorage.clear();
     Element.prototype.scrollIntoView = () => undefined;
     Element.prototype.scrollTo = () => undefined;
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     mock = new MockCurioServer({ persist: false });
     setTransportForTest({ api: mock.api, ws: mock.ws });
   });
@@ -115,7 +116,7 @@ describe('single and dual-layer workspace view', () => {
     store1.setWorkspaceViewMode('dual');
     expect(store1.localPrefs.workspaceViewMode).toBe('dual');
 
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     const store2 = useSettingsStore();
     expect(store2.localPrefs.workspaceViewMode).toBe('dual');
 
@@ -132,7 +133,7 @@ describe('single and dual-layer workspace view', () => {
     runStore.initWs();
 
     await settingsStore.init();
-    await settingsStore.confirmFirstUse();
+    await settingsStore.confirmChoice('codex','gpt-6-luna','low');
     const trees = await treeStore.fetchTrees();
     const treeDetail = await treeStore.loadTree(trees[0].id);
     const rootBranch = treeDetail.branches.find((b) => b.parent_branch_id === null)!;

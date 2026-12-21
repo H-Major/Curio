@@ -128,7 +128,7 @@ def _append_marker(fd: int, data: bytes):
     os.fsync(fd)
 
 
-def _check_schema(db: sqlite3.Connection, secret: bytes) -> tuple[bytes, bool]:
+def _check_schema(db: sqlite3.Connection, secret: bytes) -> bytes:
     version = db.execute(
         "SELECT group_concat(version_num) FROM alembic_version"
     ).fetchone()[0]
@@ -140,7 +140,7 @@ def _check_schema(db: sqlite3.Connection, secret: bytes) -> tuple[bytes, bool]:
     ):
         raise StorageError(_RECOVERY)
     instance = db.execute(
-        "SELECT secret_digest,legacy FROM instance WHERE id=1"
+        "SELECT secret_digest FROM instance WHERE id=1"
     ).fetchone()
     if not instance or not hmac.compare_digest(instance[0], sha256(secret).digest()):
         raise StorageError(_RECOVERY)
@@ -151,7 +151,7 @@ def _check_schema(db: sqlite3.Connection, secret: bytes) -> tuple[bytes, bool]:
         "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type,name"
     ):
         digest.update(row[0].encode() + b"\x00")
-    return _SEALS[version] + digest.digest(), bool(instance[1])
+    return _SEALS[version] + digest.digest()
 
 
 def _config(path: Path):
@@ -189,16 +189,14 @@ class SystemStore:
     db: sqlite3.Connection
     secret: bytes
 
-    def __init__(self, root: Path, *, upgrade_legacy: bool = False):
+    def __init__(self, root: Path):
         self.root = root.absolute()
         self.path = self.root / "system.sqlite3"
         self.secret_path = self.root / ".identity.secret"
         self.staging = self.root / ".curio-identity-init"
-        self.upgrade_legacy = upgrade_legacy
         self.gate = asyncio.Lock()
         self._lock: int | None = None
         self._claimed = False
-        self.legacy = False
 
     def open(self):
         return self._open(sealed=False, pending=False)
@@ -293,10 +291,9 @@ class SystemStore:
         ):
             if os.path.lexists(self.root / name):
                 raise StorageError(_RECOVERY)
-        legacy = _file(self.root / "learning.sqlite3", private=False)
-        if legacy and not self.upgrade_legacy:
-            raise StorageError("检测到单用户库。请停写并验证离线副本后明确启用升级。")
-        if not legacy and any(
+        if os.path.lexists(self.root / "learning.sqlite3"):
+            raise StorageError("此目录是单用户库。请保留原数据，另选空目录初始化账号。")
+        if any(
             os.path.lexists(self.root / p)
             for p in (
                 "learning.sqlite3-wal",
@@ -312,14 +309,6 @@ class SystemStore:
         if os.path.lexists(self.staging):
             return
         preferences = Preferences()
-        sandbox = self.root / "sandbox.json"
-        if _file(sandbox, private=False):
-            try:
-                if sandbox.stat().st_size > 16 * 1024:
-                    raise ValueError
-                preferences = Preferences.model_validate_json(sandbox.read_bytes())
-            except ValueError:
-                raise StorageError("请在服务电脑核对沙箱配置后再升级。") from None
         with tempfile.TemporaryDirectory(
             dir=self.root, prefix=".curio-identity-"
         ) as tmp:
@@ -331,7 +320,7 @@ class SystemStore:
             cfg = _config(staged)
             cfg.attributes.update(
                 secret_digest=sha256(secret).digest(),
-                legacy=legacy,
+                legacy=False,
                 sandbox_preferences=(preferences.mode, preferences.download_source),
             )
             with MIGRATION_LOCK:
@@ -372,7 +361,7 @@ class SystemStore:
             sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
         ) as db:
             db.execute("PRAGMA trusted_schema=OFF")
-            expected, _ = _check_schema(db, key.read_bytes())
+            expected = _check_schema(db, key.read_bytes())
             if db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
                 raise StorageError(_RECOVERY)
         if marker:
@@ -414,7 +403,7 @@ class SystemStore:
                 raise StorageError(_RECOVERY)
         else:
             setup(self.db)
-        expected, self.legacy = _check_schema(self.db, self.secret)
+        expected = _check_schema(self.db, self.secret)
         self._verify_marker(marker, expected, sealed=sealed)
 
     def _verify_marker(self, marker: bytes, expected: bytes, *, sealed: bool):
@@ -478,7 +467,7 @@ class SystemStore:
             self._advance(version, marker[:offset], tail)
             os.lseek(self._lock, 0, os.SEEK_SET)
             updated = os.read(self._lock, 256)
-            current, self.legacy = _check_schema(self.db, self.secret)
+            current = _check_schema(self.db, self.secret)
             if not current.startswith(following):
                 raise StorageError(_RECOVERY)
             return self._verify_marker(updated, current, sealed=False)
@@ -488,7 +477,7 @@ class SystemStore:
         from alembic import command
 
         def seal(db):
-            schema, _ = _check_schema(db, self.secret)
+            schema = _check_schema(db, self.secret)
             prefix = _SEALS[version]
             if not schema.startswith(prefix):
                 raise StorageError(_RECOVERY)

@@ -1,16 +1,13 @@
 """MU-07–09: real authentication, policy, HTTP routing and encryption; synthetic driver only."""
 
 import asyncio
-import json
-import time
 from contextlib import asynccontextmanager
 
 import httpx
 import pytest
 from leased_client import Actor, accounts
-from legacy_workspace import legacy_id, make_legacy
 from personal_driver import enable_driver, fingerprint
-from test_account_workspaces import upgrade
+from account_client import application
 from test_identity_races import ADMIN, Device, devices, pair
 from test_identity_races import member as register_member
 
@@ -147,7 +144,7 @@ async def test_create_and_replace_only_own_secret(tmp_path, h):
 
 def login(h):
     if h == "codex":
-        return "/connection/login/start", {}
+        return "/connection/codex/login/start", {}
     if h == "opencode":
         return root(h) + "/login", {"kind": "console"}
     return root(h) + "/login/start", {"alias": "same"}
@@ -185,9 +182,9 @@ async def test_per_session_login_disclosure_completion_and_replay(tmp_path, h):
         path, body = login(h)
         await member.request("POST", path, body, headers=condition(2), status=409)
         if h == "codex":
-            await member.request("POST", "/connection/login/status", status=422)
+            await member.request("POST", "/connection/codex/login/status", status=422)
             status = await member.request(
-                "POST", "/connection/login/status", {"login_id": key}
+                "POST", "/connection/codex/login/status", {"login_id": key}
             )
             assert status["login"]["device_code"]
         if h in ("antigravity", "dsh"):
@@ -213,7 +210,7 @@ async def test_per_session_login_disclosure_completion_and_replay(tmp_path, h):
         assert result["revision"] == 3
         if h == "codex":
             removed = await member.request(
-                "POST", "/connection/logout", headers=condition(1)
+                "POST", "/connection/codex/logout", headers=condition(1)
             )
             assert not removed["connections"]
         assert key not in str(
@@ -236,7 +233,7 @@ async def test_cancel_rejects_late_callbacks_concurrent_login_and_bad_queries(
         service = user.app.state.gateway.connections
         assert service.in_use(user.id) and service.busy(h)
         if h == "codex":
-            method, path, body = "POST", "/connection/login/cancel", {"login_id": key}
+            method, path, body = "POST", "/connection/codex/login/cancel", {"login_id": key}
         else:
             method, path, body = "DELETE", root(h) + "/login?login_id=" + key, None
             await user.request(method, root(h) + "/login", status=422)
@@ -302,7 +299,7 @@ async def test_password_age_revocation_and_entry_login_visibility(tmp_path):
                 (user.view["session"]["id"],),
             )
         denied = await user.request(
-            "POST", "/connection/login/start", headers=condition(2), status=403
+            "POST", "/connection/codex/login/start", headers=condition(2), status=403
         )
         assert denied["code"] == "REAUTH_REQUIRED"
         await idle(service, h)
@@ -545,14 +542,14 @@ async def test_refresh_is_serial_bound_to_identity_and_model_or_program(tmp_path
         vault0 = vault(user)
         original = vault0.list(h).connections[0]
         driver.refresh = driver.mismatch = True
-        await user.request("POST", "/connection/check", status=403)
+        await user.request("POST", "/connection/codex/check", status=403)
         assert original == vault0.list(h).connections[0]
         driver.mismatch = False
         driver.proceed.clear()
         driver.inspecting.clear()
-        waiting = asyncio.create_task(user.request("POST", "/connection/check"))
+        waiting = asyncio.create_task(user.request("POST", "/connection/codex/check"))
         await asyncio.wait_for(driver.inspecting.wait(), 1)
-        await user.request("POST", "/connection/check", status=429)
+        await user.request("POST", "/connection/codex/check", status=429)
         driver.proceed.set()
         assert first(await waiting)["revision"] == 2
         current = vault0.list(h).connections[0]
@@ -624,7 +621,7 @@ async def test_login_transaction_visible_only_to_originating_session(tmp_path):
         await b.get(query, status=404)
         for operation in ("status", "cancel"):
             await b.request(
-                "POST", "/connection/login/" + operation, {"login_id": key}, status=404
+                "POST", "/connection/codex/login/" + operation, {"login_id": key}, status=404
             )
         driver.resume.set()
         done = await settled(a, h, key, "complete")
@@ -677,7 +674,7 @@ async def test_first_sample_verification_does_not_require_file_grants(
             page = await user.get("/capabilities")
             return next(c for c in page["harnesses"] if c["harness_id"] == h)
 
-        await user.request("PATCH", "/settings", {"search_enabled": False})
+        await user.patch_settings({"search_enabled": False})
         page = await user.request(
             "POST", add(h), key_body(h, token()), headers=condition(2)
         )
@@ -738,10 +735,10 @@ async def test_verify_only_confirmed_own_active_model_and_forget_program(
             status=422,
         )
         await user.request("POST", operation, body, headers=condition(2), status=409)
-        await user.request("PATCH", "/settings", {"search_enabled": False})
+        await user.patch_settings({"search_enabled": False})
         await user.request("POST", operation, body, headers=condition(1), status=409)
         assert not driver.verifications
-        await user.request("PATCH", "/settings", {"search_enabled": True})
+        await user.patch_settings({"search_enabled": True})
         result = await user.request("POST", operation, body, headers=condition(1))
         assert result == {
             "text": True,
@@ -943,7 +940,7 @@ async def test_automatic_rotation_serializes_same_grant_and_invalidates_old_snap
         first = asyncio.create_task(service.execution(store, ctx, uid()))
         await asyncio.wait_for(rotating.wait(), 1)
         second = asyncio.create_task(service.execution(store, ctx, uid()))
-        await actor.request("POST", "/connection/check", status=429)
+        await actor.request("POST", "/connection/codex/check", status=429)
         resume.set()
         tasks = await asyncio.gather(first, second)
         after = store.list(h).connections[0]
@@ -1035,7 +1032,7 @@ async def test_instance_login_budget_rejects_the_33rd_then_releases_on_cancel(tm
         assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) >= 1
         await members[0].request(
             "POST",
-            "/connection/login/cancel",
+            "/connection/codex/login/cancel",
             {"login_id": pending[HARNESSES.index("codex")]},
         )
         replacement = await start(admin, "codex")
@@ -1129,11 +1126,11 @@ async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
         swapped = await user.request("POST", path, replacement, headers=headers)
         newer = first(swapped)
         assert newer["id"] != old["id"] and newer["revision"] > old["revision"]
-        await user.request("POST", "/connection/logout", headers=headers, status=409)
+        await user.request("POST", "/connection/codex/logout", headers=headers, status=409)
         assert await user.get(root(h)) == swapped
         assert not store._path(profile).exists()
         released = await user.request(
-            "POST", "/connection/logout", headers=condition(newer["revision"])
+            "POST", "/connection/codex/logout", headers=condition(newer["revision"])
         )
         assert not released["connections"]
         revived = first(
@@ -1144,14 +1141,14 @@ async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
         assert revived["revision"] > newer["revision"]
         await user.request(
             "POST",
-            "/connection/logout",
+            "/connection/codex/logout",
             headers=condition(newer["revision"]),
             status=409,
         )
         driver.resume.set()
         flow = await user.request(
             "POST",
-            "/connection/login/start",
+            "/connection/codex/login/start",
             {"replace_id": revived["id"]},
             headers=condition(revived["revision"]),
         )
@@ -1159,7 +1156,7 @@ async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
         assert signed["method"] == "oauth" and signed["revision"] > revived["revision"]
         await user.request(
             "POST",
-            "/connection/logout",
+            "/connection/codex/logout",
             headers=condition(revived["revision"]),
             status=409,
         )
@@ -1311,46 +1308,12 @@ async def test_reapprove_legacy_opencode_custom_preserves_only_same_target_choic
         assert observed == [["one", "two"]] * 3 + [["three"]] * 2
 
 
-def legacy_console(state):
-    """Keep the legacy local provider and add a second, metered local account."""
-    make_legacy(state, all_backups=False)
-    write_private(
-        state / "sandbox.json", {"mode": "auto", "download_source": "official"}
-    )
-    folder = state / "opencode-home"
-    path = folder / "connections.json"
-    manifest = json.loads(path.read_bytes())
-    cid = uid()
-    manifest["connections"].append(
-        {
-            "id": cid,
-            "alias": "console",
-            "kind": "console",
-            "provider": "opencode",
-            "method": "oauth",
-            "enabled": True,
-            "lan_enabled": False,
-        }
-    )
-    write_private(path, manifest)
-    data = folder / "profiles" / cid / "data"
-    data.mkdir(parents=True, mode=0o700)
-    grant = {
-        "type": "oauth",
-        "access": token(),
-        "refresh": token(),
-        "expires": int(time.time() * 1000) + 3600000,
-        "accountId": uid(),
-        "orgID": uid(),
-    }
-    write_private(data / "auth.json", {"opencode": grant})
-    return cid, grant
 
 
 @asynccontextmanager
-async def upgraded_devices(tmp_path):
+async def signed_in_devices(tmp_path):
     codes = []
-    app = upgrade(tmp_path, codes)
+    app = application(tmp_path, display_setup=codes.append)
     public = "https://legacy.invalid"
 
     async def remote_origin(request):
@@ -1369,10 +1332,7 @@ async def upgraded_devices(tmp_path):
         setup = await owner.send(
             "/auth/setup", dict(email=ADMIN, setup_code=codes.pop(), **pair(password))
         )
-        if setup.status_code == 202:
-            await asyncio.gather(*list(app.state.workspaces.tasks.values()))
-        else:
-            assert setup.status_code == 201
+        assert setup.status_code == 201
         assert (await owner.login(ADMIN, password)).status_code == 200
         await owner.gate(True)
         await register_member(owner, other)
@@ -1394,10 +1354,6 @@ async def upgraded_devices(tmp_path):
         )
 
 
-async def opencode_options(actor):
-    page = await actor.get("/capabilities")
-    caps = next(c for c in page["harnesses"] if c["harness_id"] == "opencode")
-    return {model["connection_id"]: model["id"] for model in caps["models"]}
 
 
 async def test_codex_browser_preference_cannot_override_entry_or_switch_sessions(
@@ -1406,7 +1362,7 @@ async def test_codex_browser_preference_cannot_override_entry_or_switch_sessions
     write_private(
         tmp_path / "state" / "public-domains.json", {"domains": ["legacy.invalid"]}
     )
-    async with upgraded_devices(tmp_path) as (local, remote, _):
+    async with signed_in_devices(tmp_path) as (local, remote, _):
         driver = enable_driver(local.app)
         store = vault(local)
         current = store.list("codex")
@@ -1444,161 +1400,6 @@ async def test_codex_browser_preference_cannot_override_entry_or_switch_sessions
             driver.stopped.clear()
 
 
-async def test_migrated_opencode_release_is_per_connection_across_entries(
-    tmp_path, monkeypatch
-):
-    cid, grant = legacy_console(tmp_path / "state")
-    h = "opencode"
-    async with upgraded_devices(tmp_path) as (local, remote, other):
-        driver = enable_driver(local.app)
-        gateway = local.app.state.gateway
-        inspected, generated = [], []
-        reported = asyncio.Event()
-
-        async def inspect(ctx, secret):
-            ctx.authorize()
-            console = ctx.profile.kind == "console"
-            assert (secret == grant) is console
-            inspected.append(ctx.remote)
-            return Result(
-                identity=ctx.profile.identity,
-                models=[
-                    Model(
-                        id="opencode-go/demo" if console else "deepseek/chat",
-                        source="go" if console else "provider",
-                        billing="paid" if console else "provider",
-                        context_window=32_000,
-                        verified=True,
-                        program_fingerprint=driver.programs[h].fingerprint,
-                    )
-                ],
-            )
-
-        async def rotate(ctx, secret):
-            ctx.authorize()
-            assert ctx.owner == local.id and secret == grant
-
-        async def report(ctx, secret, publish):
-            ctx.authorize()
-            assert ctx.owner == local.id and secret == grant
-            publish({"go": {"rolling": {"percent": 25}}})
-            reported.set()
-
-        async def generate(ctx, secret, turn):
-            ctx.authorize()
-            assert ctx.owner == local.id and secret == grant
-            generated.append(ctx.remote)
-            turn.quota({"go": {"rolling": {"percent": 30}}})
-            turn.delta("released")
-
-        monkeypatch.setattr(driver, "inspect", inspect)
-        monkeypatch.setattr(driver, "rotate", rotate, raising=False)
-        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
-        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
-        monkeypatch.setattr(gateway.driver, "report", report)
-        monkeypatch.setattr(gateway.driver, "generate", generate)
-
-        checked = await local.request("POST", root(h) + "/check")
-        old = legacy_id("opencode")
-        items = {c["id"]: c for c in checked["connections"]}
-        assert set(items) == {cid, old} and all(
-            not c["remote_allowed"] for c in items.values()
-        )
-        page = await local.request(
-            "POST",
-            add(h),
-            {
-                "kind": "provider",
-                "provider": "deepseek",
-                "key": token(),
-                "replace_id": old,
-            },
-            headers=condition(items[old]["revision"]),
-        )
-        sibling = next(c for c in page["connections"] if c["id"] != cid)
-        assert sibling["id"] != old and not sibling["remote_allowed"]
-        options = await opencode_options(local)
-        assert set(options) == {cid, sibling["id"]}
-        model = options[cid]
-        await local.request(
-            "PATCH",
-            "/settings",
-            {
-                "search_enabled": False,
-                "first_use_confirmed": True,
-                "harness_preferences": {
-                    h: {
-                        "model": model,
-                        "effort": None,
-                        "visible_models": {cid: [model]},
-                    }
-                },
-            },
-        )
-        tree = await local.request(
-            "POST",
-            "/trees",
-            {"title": "meter", "harness_id": h, "project_id": local.project},
-            status=201,
-            headers={
-                "idempotency-key": uid(),
-                "x-catalog-revision": str(
-                    (await local.get("/projects"))["catalog_revision"]
-                ),
-            },
-        )
-        branch = tree["root_branch"]["id"]
-        usage = f"/branches/{branch}/usage"
-        await local.get(usage)
-        await asyncio.wait_for(reported.wait(), 4)
-        await idle(gateway.connections, h)
-        assert (await local.get(usage))["quota"]["five_hour_percent"] == 75
-        hidden = (await remote.get(usage))["quota"]
-        assert (
-            hidden["pool_id"] == "opencode:pending"
-            and hidden["five_hour_percent"] is None
-        )
-        assert not await opencode_options(remote)
-        await remote.request("POST", root(h) + "/check")
-        await remote.request(
-            "PATCH",
-            root(h) + "/connections/" + sibling["id"] + "/activation",
-            {"enabled": True},
-            headers=condition(sibling["revision"]),
-            status=403,
-        )
-        assert inspected == [False, False, False]
-        question = {
-            "question": "hi",
-            "tip_version_id": None,
-            "model": model,
-            "effort": None,
-        }
-        path = f"/branches/{branch}/questions"
-        denied = await remote.request(
-            "POST", path, question, headers={"idempotency-key": uid()}, status=503
-        )
-        assert denied["code"] == "MODEL_UNAVAILABLE" and not generated
-        release = root(h) + "/connections/" + cid + "/allow-remote"
-        version = condition(items[cid]["revision"])
-        await other.request("POST", release, headers=version, status=404)
-        with gateway.auth.store.transaction() as db:
-            db.execute(
-                "UPDATE web_sessions SET reauth_at=0 WHERE id=?",
-                (remote.view["session"]["id"],),
-            )
-        await remote.request("POST", release, headers=version)
-        assert await opencode_options(remote) == {cid: model}
-        assert await opencode_options(local) == options
-        assert not await opencode_options(other)
-        await other.get(usage, status=404)
-        run = await remote.request(
-            "POST", path, question, headers={"idempotency-key": uid()}, status=202
-        )
-        await remote.wait_jobs()
-        assert (await remote.get("/runs/" + run["run_id"]))["text"] == "released"
-        assert generated == [True]
-        assert (await remote.get(usage))["quota"]["five_hour_percent"] == 70
 
 
 async def test_restore_requires_completion_or_cancellation_of_device_login(tmp_path):
@@ -1610,7 +1411,7 @@ async def test_restore_requires_completion_or_cancellation_of_device_login(tmp_p
         response = await member.request("POST", restore, {"confirm": True}, status=409)
         assert response["code"] == "CONNECTION_BUSY"
         previous = member.library
-        await member.request("POST", "/connection/login/cancel", {"login_id": key})
+        await member.request("POST", "/connection/codex/login/cancel", {"login_id": key})
         await idle(member.app.state.gateway.connections, "codex")
         await member.request("POST", restore, {"confirm": True})
         await member.open()

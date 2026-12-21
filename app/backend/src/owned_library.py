@@ -12,7 +12,7 @@ from pydantic import TypeAdapter
 from sqlalchemy.exc import SQLAlchemyError
 
 import lifecycle
-from contracts import Patch, PersonalSettingsV2, SummaryConfig, TitleConfig
+from contracts import Preferences0013, PersonalSettingsV2, SummaryConfig, TitleConfig
 from db import Fault, Query, canonical_id, migrate, require, uid
 from identity.storage import require_owned
 from private_files import is_link
@@ -23,24 +23,11 @@ PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
-    "0001": "4b11a2e928ae425829d8bbc1ce5bb10fbcd40a027eda8963f6cd5bb6d5844d76",
-    "0002": "4b11a2e928ae425829d8bbc1ce5bb10fbcd40a027eda8963f6cd5bb6d5844d76",
-    "0003": "e8b507fff913cbcf33d4133440324ab463191b140ac5f3392dfbe32becc4478e",
-    "0004": "5b8897cb405ac1232ce183a4108f7a7d78f63254fdfe83b892bca1ee979b2b55",
-    "0005": "af5988a9c5917f9e78526e08028680278b518ec9d45082a2293d81ca733e926b",
-    "0006": "af5988a9c5917f9e78526e08028680278b518ec9d45082a2293d81ca733e926b",
-    "0007": "405058a758690e8406c5b07839db6d790f11be49173ce6ca03dfd21787b06433",
-    "0008": "2c8c396ac82c25a06ac42cf85aa8cd2a952144af889490c48681af1b0807632c",
-    "0009": "e5a85421785f2c662e8d7fb968557af106543f93021b33e452510a688eba40cc",
-    "0010": "fb0fd74eeb4aa54e519c464d9fb98f2dfcbc6d36f666a320de250a119231a64b",
-    "0011": "93d75ba596931014375d9e63a697a21e01493d30697854fa133e9512c7e4a705",
-    "0012": "93d75ba596931014375d9e63a697a21e01493d30697854fa133e9512c7e4a705",
     "0013": "f91f27947ca6fa8c6f9b139df63f7c6dab1eecc33453a14e92cc1afee69cbc11",
     "0014": "7aa6ae7feced313524baf7df6dbc7f9afac3b9a9042e0936d8d1915c6b77bfa4",
 }
 
 _INVALID = ("INVALID_BACKUP", 422)
-_LEGACY = {f"{i:04}" for i in range(1, 13)}
 _TABLES = frozenset(
     [
         "projects",
@@ -144,7 +131,7 @@ def check_catalog(cursor, owner_id: str, version: str = VERSION) -> str:
 
 def _version(db: sqlite3.Connection) -> str:
     rows = db.execute("SELECT version_num FROM alembic_version").fetchall()
-    require(len(rows) == 1 and rows[0][0] in _LEGACY | {PREVIOUS, VERSION}, *_INVALID)
+    require(len(rows) == 1 and rows[0][0] in {PREVIOUS, VERSION}, *_INVALID)
     return rows[0][0]
 
 
@@ -197,8 +184,7 @@ def convert_preferences(
         TypeAdapter(str | None).validate_python(
             value["last_root_harness_id"], strict=True
         )
-    # Patch validates nested defaults and tool-specific model references too.
-    Patch.model_validate(
+    Preferences0013.model_validate(
         {k: v for k, v in value.items() if k != "last_root_harness_id"}
     )
     converted = migrate_settings(value, directories, legacy_id=legacy_id)
@@ -243,45 +229,6 @@ def _execution(raw: str) -> str:
         if key in saved and saved[key] is not None:
             result[key] = contract.model_validate(saved[key]).model_dump()
     return json.dumps(result, sort_keys=True)
-
-
-def _historical_digest(d: Query, revision: str, layout: dict | None = None):
-    """Compare the original columns across earlier, intentionally additive upgrades."""
-    excluded = {
-        "message_versions": {"normalized_text"} if revision < "0006" else set(),
-        "sessions": {"state"} if revision < "0004" else set(),
-        "trees": {"position"},  # 0012 computes recent order once.
-        "catalog_state": {"catalog_revision"},
-    }
-    if layout is None:
-        layout = {}
-        for table in sorted(_TABLES):
-            columns = [
-                r[1]
-                for r in d.execute(f"PRAGMA table_info({table})")
-                if r[1] not in excluded.get(table, ())
-            ]
-            if columns:
-                layout[table] = columns
-    digest = sha256()
-    for table, columns in layout.items():
-        digest.update(table.encode())
-        # 0008 harmonizes root names and records the old title separately.
-        legacy_title = (
-            table == "branches"
-            and revision < "0008"
-            and d.value("SELECT 1 FROM sqlite_schema WHERE name='tree_legacy_titles'")
-        )
-        sql = f"SELECT * FROM {table} ORDER BY rowid"
-        if legacy_title:
-            sql = """SELECT b.*,t.root_title FROM branches b
-                     JOIN tree_legacy_titles t ON t.tree_id=b.tree_id ORDER BY b.rowid"""
-        for row in d.execute(sql).mappings():
-            values = {name: row[name] for name in columns}
-            if legacy_title and row["parent_id"] is None:
-                values["title"] = row["root_title"]
-            digest.update(json.dumps(values, sort_keys=True).encode() + b"\n")
-    return layout, digest.digest()
 
 
 def _digest(
@@ -400,10 +347,7 @@ def _prepare(
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
             source = _version(db)
-            if source in (PREVIOUS, VERSION):
-                check_catalog(db.cursor(), owner_id, source)
-            else:
-                _check_schema(db.cursor(), source)
+            check_catalog(db.cursor(), owner_id, source)
             require(
                 db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
                 and not db.execute("PRAGMA foreign_key_check").fetchone(),
@@ -417,23 +361,16 @@ def _prepare(
     require(not backup or source == VERSION, *_INVALID)
     if os.name != "nt":
         path.chmod(0o600)
-    original = None
-    if source is not None and source not in ("0012", PREVIOUS, VERSION):
-        with connection(path) as d:
-            d.execute("PRAGMA trusted_schema=OFF")
-            original = _historical_digest(d, source)
-    if source not in ("0012", PREVIOUS, VERSION):
-        migrate(path, staged=True)
+    if source is None:
+        migrate(path, owner_id, staged=True)
     snapshot = restore or backup
     live = source == PREVIOUS and not snapshot
     canonical = conversion = None
     with connection(path) as d:
         d.execute("PRAGMA trusted_schema=OFF")
         _validate(d)
-        if original is not None and source is not None:
-            require(_historical_digest(d, source, original[0]) == original, *_INVALID)
         require(not snapshot or not lifecycle.pending(d), "PENDING_DELETIONS")
-        if source != VERSION:
+        if source == PREVIOUS:
             require(
                 not d.value("SELECT 1 FROM branches WHERE harness_id IS NULL LIMIT 1"),
                 *_INVALID,
@@ -445,7 +382,7 @@ def _prepare(
         before = _digest(
             d, snapshot=snapshot, restore=restore, canonical=canonical, live=live
         )
-    if source != VERSION:
+    if source == PREVIOUS:
         migrate(
             path,
             owner_id,
@@ -458,7 +395,7 @@ def _prepare(
     with connection(path, write=True) as d:
         d.execute("PRAGMA trusted_schema=OFF")
         d.execute("PRAGMA secure_delete=ON")
-        if source in (PREVIOUS, VERSION) and restore:
+        if restore:
             d.execute("UPDATE catalog_state SET library_id=?", uid())
         if not live:
             _clean(d, restore=restore, snapshot=snapshot)
@@ -499,7 +436,7 @@ def prepare_library(
     directories: dict[str, list[str]] | None = None,
     legacy_id: str = "codex",
 ) -> dict:
-    """Upgrade a staged legacy copy or verified restore. Discard it on error."""
+    """Initialize a library or upgrade a verified account copy. Discard it on error."""
     try:
         return _prepare(
             path,

@@ -1,3 +1,5 @@
+import { hasInjectionContext, inject, type InjectionKey } from 'vue';
+import type { IdentityFetch } from '@/api/auth';
 import { defineStore } from 'pinia';
 import { readRecovery } from '@/lib/readRecovery';
 import { markRaw, ref, shallowRef } from 'vue';
@@ -5,6 +7,7 @@ import { IdentityClient, type Change } from '@/api/auth';
 import { accessDenied, libraryChanged, revokeWorkspace } from '@/lib/workspaceAccess';
 import type { SessionView } from '@/types/auth';
 
+export const identityFetch: InjectionKey<IdentityFetch> = Symbol('identity-fetch');
 const channelName = 'curiotree.identity';
 const activityEvents = ['pointerdown', 'click', 'keydown', 'input', 'submit', 'wheel'] as const;
 
@@ -76,13 +79,17 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   const client = markRaw(
-    new IdentityClient(undefined, changed, {
-      ready,
-      canRenew: () => !hidden && !document.hidden && !closed && !exiting && !logoutPending.value,
-      activity: () => ready() && Boolean(foreground?.eventPhase),
-      unknown,
-      renew: () => verify(true),
-    }),
+    new IdentityClient(
+      hasInjectionContext() ? inject(identityFetch, undefined) : undefined,
+      changed,
+      {
+        ready,
+        canRenew: () => !hidden && !document.hidden && !closed && !exiting && !logoutPending.value,
+        activity: () => ready() && Boolean(foreground?.eventPhase),
+        unknown,
+        renew: () => verify(true),
+      },
+    ),
   );
 
   // All callers share the same verification. A foreground transition or

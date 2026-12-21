@@ -66,7 +66,7 @@ async def activate(actor, h):
 async def ask(
     actor, h, model, expected, forbidden, *, question="synthetic question", search=False
 ):
-    await actor.request("PATCH", "/settings", {"search_enabled": search})
+    await actor.patch_settings({"search_enabled": search})
     current = await actor.get("/projects")
     tree = await actor.request(
         "POST",
@@ -82,7 +82,7 @@ async def ask(
         "model": model["id"],
         "effort": model["efforts"][0]["value"] if model["efforts"] else None,
         "question": question,
-        "tip_version_id": None,
+        "tip_version_id": None, "harness_id":h,
     }
     branch = tree["root_branch"]["id"]
     accepted = await actor.request(
@@ -103,7 +103,7 @@ async def ask(
 
 async def subscribe(actor, revision, sibling, site):
     result = await actor.request(
-        "POST", "/connection/login/start", headers=match(revision)
+        "POST", "/connection/codex/login/start", headers=match(revision)
     )
     identifier = result["login"]["login_id"]
     await sibling.get("/connection/codex?login_id=" + identifier, status=404)
@@ -114,7 +114,7 @@ async def subscribe(actor, revision, sibling, site):
     assert result["login"]["state"] == "complete"
     before = result["connections"][0]
     site.expire_directory_once = True
-    result = await actor.request("POST", "/connection/check")
+    result = await actor.request("POST", "/connection/codex/check")
     assert not site.expire_directory_once and site.issued == 2
     after = result["connections"][0]
     assert after["id"] == before["id"] and after["revision"] > before["revision"]
@@ -475,7 +475,7 @@ async def scenario(admin, actor, sibling, sites, page, h):
     if h == "codex":
         assert site.issued == 3 and saved["revision"] == expected_revision
         await actor.request(
-            "POST", "/connection/logout", headers=match(saved["revision"])
+            "POST", "/connection/codex/logout", headers=match(saved["revision"])
         )
     else:
         await actor.request(
@@ -503,8 +503,7 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
         second = await Actor(admin.app, desktop).open()
         assert first.id == second.id != sibling.id
         assert first.view["session"]["id"] != second.view["session"]["id"]
-        await first.request(
-            "PATCH", "/settings", {**COMBO, "first_use_confirmed": True}
+        await first.patch_settings({"confirm_selection":{"harness_id":"fake",**COMBO}}
         )
         page = await enable(admin, "codex", first)
         site = Site()
@@ -607,7 +606,7 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
         (saved,) = updated["connections"]
         assert saved["method"] == "api_key" and saved["provider"] == "openai"
         assert saved["id"] != oauth["id"] and saved["revision"] > oauth["revision"]
-        await member.request("POST", "/connection/logout", headers=prior, status=409)
+        await member.request("POST", "/connection/codex/logout", headers=prior, status=409)
         caps = await member.get("/capabilities")
         own = next(row for row in caps["harnesses"] if row["harness_id"] == "codex")
         (model,) = own["models"]
@@ -631,7 +630,7 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
                     for v in (site.api_key, site.oauth, site.rotating)
                 )
         empty = await member.request(
-            "POST", "/connection/logout", headers=match(saved["revision"])
+            "POST", "/connection/codex/logout", headers=match(saved["revision"])
         )
         assert not empty["connections"]
 
@@ -712,6 +711,6 @@ async def test_codex_two_keys_never_exchange_calls_or_replies(
             exercise(a, b, first), exercise(b, a, second)
         )
         assert left["id"] != right["id"] and both.is_set()
-        await a.request("POST", "/connection/logout", headers=match(left["revision"]))
+        await a.request("POST", "/connection/codex/logout", headers=match(left["revision"]))
         assert (await b.get("/connection/codex"))["connections"] == [right]
         assert not (await admin.get("/connection/codex"))["connections"]

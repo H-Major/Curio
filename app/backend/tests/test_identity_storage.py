@@ -8,7 +8,6 @@ from contextlib import closing
 
 import pytest
 from alembic import command
-from legacy_workspace import make_legacy
 
 from db import ROOT
 from identity import storage
@@ -31,7 +30,6 @@ def add_user(db, uid="admin", *, role="admin"):
 
 def test_initial_policy_and_lock_across_restart(store):
     db = store.db
-    assert not store.legacy
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert (
@@ -243,56 +241,30 @@ def test_expiration_and_audit_rotation(store):
             )
 
 
-def test_non_private_upgrade_root_is_rejected_before_claim_or_lock(tmp_path):
+def test_single_user_directory_is_never_claimed(tmp_path):
     root = tmp_path / "upgrade"
-    source = make_legacy(root, all_backups=False)
+    root.mkdir(mode=0o700)
+    source = root / "learning.sqlite3"
+    source.write_bytes(b"single user library")
     original = source.read_bytes()
     if os.name == "posix":
         for mode in (0o755, 0o750, 0o711):
             root.chmod(mode)
             with pytest.raises(StorageError, match="0700"):
-                SystemStore(root, upgrade_legacy=True).open()
+                SystemStore(root).open()
             assert not (root / ".identity.lock").exists()
             assert not (root / "system.sqlite3").exists()
             assert root.stat().st_mode & 0o777 == mode
         root.chmod(0o700)
-    with closing(SystemStore(root, upgrade_legacy=True).open()) as store:
-        assert store.legacy
-    assert source.read_bytes() == original
-
-
-def test_legacy_import_requires_opt_in_and_uses_sandbox_only_at_bootstrap(tmp_path):
-    root = tmp_path / "old"
-    path = make_legacy(root, all_backups=False)
-    original = path.read_bytes()
-    with pytest.raises(StorageError, match="升级"):
+    with pytest.raises(StorageError, match="单用户"):
         SystemStore(root).open()
+    assert source.read_bytes() == original
     assert not (root / "system.sqlite3").exists()
-    with closing(SystemStore(root, upgrade_legacy=True).open()) as store:
-        assert store.legacy
-        policy = store.db.execute("SELECT * FROM system_policy").fetchone()
-        assert (
-            policy["sandbox_mode"] == "off" and policy["download_source"] == "official"
-        )
-        assert not policy["user_access_enabled"] and not policy["public_access_enabled"]
-    (root / "sandbox.json").write_text("{}", encoding="utf-8")
-    with closing(SystemStore(root).open()) as store:
-        assert store.legacy
-        assert (
-            store.db.execute("SELECT sandbox_mode FROM system_policy").fetchone()[0]
-            == "off"
-        )
-    assert path.read_bytes() == original
 
 
 def test_startup_failure_before_publish_releases_directory(tmp_path, monkeypatch):
     root = tmp_path / "new"
     root.mkdir(mode=0o700)
-    sandbox = root / "sandbox.json"
-    sandbox.write_bytes(b"broken")
-    with pytest.raises(StorageError, match="沙箱"):
-        SystemStore(root).open()
-    sandbox.unlink()
 
     def disk_full(*args):
         raise OSError(28, "full")
@@ -314,7 +286,7 @@ def test_cannot_reclaim_after_loss_of_one_component(tmp_path, file):
         add_user(db)
     (tmp_path / file).unlink()
     with pytest.raises(StorageError):
-        SystemStore(tmp_path, upgrade_legacy=True).open()
+        SystemStore(tmp_path).open()
 
 
 def test_empty_system_db_copy_cannot_replace_a_claimed_instance(tmp_path):
@@ -466,7 +438,7 @@ def install_prior_site(root, *, claimed=True, version="s0001"):
             db.execute("UPDATE users SET state='disabled' WHERE id='one'")
             db.execute("UPDATE system_policy SET ever_multi_user=1,revision=3")
         db.commit()
-        seal, _ = storage._check_schema(db, key.read_bytes())
+        seal = storage._check_schema(db, key.read_bytes())
     assert seal.startswith(f"CurioTree:{version}:".encode())
     lock = root / ".identity.lock"
     lock.touch(mode=0o600)

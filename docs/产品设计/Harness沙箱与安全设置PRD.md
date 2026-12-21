@@ -19,7 +19,7 @@ V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/20
 
 ## 2. 现状和改动边界
 
-[OpenCode 检测](../../app/backend/src/opencode/provider.py)、[程序安装入口](../../app/backend/src/opencode/routes.py)和[进程启动](../../app/backend/src/opencode/runtime.py)已解除 Linux 专属限制。版本检查、管理服务和 ACP 共用[本机策略](../../app/backend/src/sandbox/policy.py)。平台和安装线路的实测范围以[验证记录](../技术验证/Harness沙箱与安全设置验证.md)为准。
+[OpenCode 检测](../../app/backend/src/opencode/provider.py)、[程序安装入口](../../app/backend/src/personal_connections/routes.py)和[进程启动](../../app/backend/src/opencode/runtime.py)已解除 Linux 专属限制。版本检查、管理服务和 ACP 共用[本机策略](../../app/backend/src/sandbox/policy.py)。平台和安装线路的实测范围以[验证记录](../技术验证/Harness沙箱与安全设置验证.md)为准。
 
 ### 两层保护分开判断
 

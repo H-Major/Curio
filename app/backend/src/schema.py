@@ -20,11 +20,6 @@ def describe(schema: dict):
         if verb == "WS":
             continue
         methods = schema["paths"].get(path, {})
-        if rule.audience == Audience.DENY:
-            methods.pop(verb.lower(), None)
-            if not methods:
-                schema["paths"].pop(path, None)
-            continue
         operation = methods[verb.lower()]
         operation["x-curiotree-audience"] = rule.audience.value
         operation["x-curiotree-reauth"] = rule.recent
@@ -44,10 +39,13 @@ def describe(schema: dict):
             headers.update({"Origin": True, "X-CSRF-Token": True})
         if rule.library:
             headers["X-Library-Id"] = True
+        if path in ("/api/v1/settings", "/api/v1/capabilities"):
+            headers["X-Harness-Contract"] = True
         parameters = operation.setdefault("parameters", [])
         existing = {p["name"].lower(): p for p in parameters if p["in"] == "header"}
         if "if-match" in existing and (
             (verb, path) in SYSTEM
+            or path == "/api/v1/settings"
             or path.startswith(("/api/v1/connection/", "/api/v1/security/"))
         ):
             existing["if-match"].update(
@@ -63,7 +61,9 @@ def describe(schema: dict):
                         "in": "header",
                         "name": name,
                         "required": required,
-                        "schema": {"type": "string"},
+                        "schema": {"type": "string", "const": "2"}
+                        if name == "X-Harness-Contract"
+                        else {"type": "string"},
                     }
                 )
     return schema

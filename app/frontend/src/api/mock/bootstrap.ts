@@ -1,11 +1,31 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import Workspace from '@/Workspace.vue';
+import App from '@/App.vue';
 import router from '@/router';
+import { guardIdentity } from '@/router/identity';
+import { identityFetch, useAuthStore } from '@/stores/auth';
 import { setTransportForTest } from '../transport';
 import { MockCurioServer } from './mockServer';
+import { MockIdentityServer } from './identity';
 
-export function startMock() {
+export async function startMock() {
+  // Keep the demo user's device preferences across page reloads.
+  const server = new MockIdentityServer(Date.now, '09ea22e0-3aa8-44be-b160-b39700e7780a');
+  const pinia = createPinia();
+  const app = createApp(App).provide(identityFetch, server.browser()).use(pinia);
+  const auth = useAuthStore(pinia);
+  const email = 'demo@example.invalid';
+  const password = crypto.randomUUID();
+  await auth.check();
+  await auth.client.setup({
+    email,
+    password,
+    password_confirm: password,
+    setup_code: server.setupCode,
+  });
+  await auth.check();
+  await auth.client.login({ email, password, remember: false });
   setTransportForTest(new MockCurioServer({ persist: true }));
-  createApp(Workspace).use(createPinia()).use(router).mount('#app');
+  guardIdentity(router, auth);
+  app.use(router).mount('#root');
 }

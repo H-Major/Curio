@@ -1,11 +1,9 @@
 """Account projections. Host programs and credential storage have no public DTO here."""
 
 from fastapi import Request
-from pydantic import ValidationError
 
 import contracts as c
-from db import harness_v2, now, remote_request, require
-from harness_plugins import compat
+from db import now, remote_request, require
 from harness_plugins import preferences as settings_v2
 from harness_plugins.contracts import Features
 from harness_plugins.registry import BUILTINS
@@ -124,103 +122,58 @@ def capabilities(runtime):
                 reason=reason,
             )
         )
-    if harness_v2.get():
-        for entry in result:
-            h = entry["harness_id"]
-            spec = BUILTINS.get(h)
-            features = spec.features if spec else Features("single", "flat", ())
-            entry.update(
-                display_name=spec.display_name if spec else "Fake",
-                icon_key=spec.icon_key if spec else "fake",
-                features=features.public(),
+    for entry in result:
+        h = entry["harness_id"]
+        spec = BUILTINS.get(h)
+        features = spec.features if spec else Features("single", "flat", ())
+        entry.update(
+            display_name=spec.display_name if spec else "Fake",
+            icon_key=spec.icon_key if spec else "fake",
+            features=features.public(),
+        )
+        methods = entry["features"]["methods"]
+        if "login" in methods:
+            service = runtime.gateway.connections
+            program = service.programs.get(h)
+            if (
+                not program
+                or (features.local_login and remote_request.get())
+                or not service.driver.supports_login(h, program)
+            ):
+                methods.remove("login")
+        for model in entry["models"]:
+            model.update(
+                supports_summary=features.supports_summary,
+                supports_title=features.supports_title,
             )
-            methods = entry["features"]["methods"]
-            if "login" in methods:
-                service = runtime.gateway.connections
-                program = service.programs.get(h)
-                if (
-                    not program
-                    or (features.local_login and remote_request.get())
-                    or not service.driver.supports_login(h, program)
-                ):
-                    methods.remove("login")
-            for model in entry["models"]:
-                model.update(
-                    supports_summary=features.supports_summary,
-                    supports_title=features.supports_title,
-                )
-        return {"harnesses": result}
-    primary = compat.legacy_id(jobs)
-    old = next((entry for entry in result if entry["harness_id"] == primary), None)
-    if old is None:
-        old = {
-            "harness_id": primary,
-            "models": [],
-            "available": False,
-            "reason": "HARNESS_UNAVAILABLE",
-            "global_enabled": False,
-            "personal_enabled": False,
-            "search_available": False,
-            "supports_logout": False,
-            "connection_status": "disconnected",
-            "connection_message": None,
-            "auth_status": "unknown",
-            "auth_account": None,
-            "default_model": None,
-            "default_effort": None,
-            "supported_usage_fields": {
-                "context": False,
-                "week": False,
-                "five_hour": False,
-            },
-            "files": None,
-            "checked_at": now(),
-        }
-    return {**old, "harnesses": result}
+    return {"harnesses": result}
 
 
 def register(router, runtime):
 
     def view(data):
-        if harness_v2.get():
-            return settings_v2.public(data, runtime.jobs.providers)
-        return compat.old_settings(runtime.jobs, data)
+        return settings_v2.public(data, runtime.jobs.providers)
 
-    @router.get("/settings", response_model=c.PersonalSettingsV2 | c.PersonalSettings)
+    @router.get("/settings", response_model=c.PersonalSettingsV2)
     async def settings():
         return await runtime.jobs.db.read(lambda d: view(preferences(d)))
 
-    @router.patch("/settings", response_model=c.PersonalSettingsV2 | c.PersonalSettings)
-    async def patch(
-        body: c.PersonalPatchV2 | c.PersonalPatch, req: Request, match: Match = None
-    ):
+    @router.patch("/settings", response_model=c.PersonalSettingsV2)
+    async def patch(body: c.PersonalPatchV2, req: Request, match: Match = None):
         jobs = runtime.jobs
-        expected = None
-        modern = harness_v2.get()
+        require(len(req.headers.getlist("if-match")) <= 1, "VALIDATION_ERROR", 422)
+        expected = revision(match)
         data = body.model_dump(exclude_unset=True)
-        try:
-            (c.PersonalPatchV2 if modern else c.PersonalPatch).model_validate(data)
-        except ValidationError:
-            require(False, "VALIDATION_ERROR", 422)
-        if modern:
-            require(len(req.headers.getlist("if-match")) <= 1, "VALIDATION_ERROR", 422)
-            expected = revision(match)
 
         def update(d):
             current = preferences(d)
-            if modern:
-                require(current["settings_revision"] == expected, "REVISION_CONFLICT")
-                edits = data
-            else:
-                edits = compat.convert(jobs, current, data)
-            updated = settings_v2.merge(jobs, current, edits, legacy=not modern)
+            require(current["settings_revision"] == expected, "REVISION_CONFLICT")
+            updated = settings_v2.merge(jobs, current, data)
             return view(preferences(d, updated))
 
         return await jobs.db.call(update)
 
-    @router.get(
-        "/capabilities", response_model=c.CapabilitiesV2 | c.AccountCapabilities
-    )
+    @router.get("/capabilities", response_model=c.CapabilitiesV2)
     async def read_capabilities():
         return capabilities(runtime)
 

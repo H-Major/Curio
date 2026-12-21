@@ -19,7 +19,7 @@ from workspaces.authorization import request_check
 from workspaces.tasks import FairPool
 
 MODEL = "gpt-6-luna"
-QUESTION = {"tip_version_id": None, "question": "Q", "model": MODEL, "effort": "low"}
+QUESTION = {"harness_id":"fake","tip_version_id": None, "question": "Q", "model": MODEL, "effort": "low"}
 
 
 async def until(test):

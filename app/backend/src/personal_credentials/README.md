@@ -13,7 +13,7 @@
 
 先在仓库根目录按[维护终端准备](../../README.md#维护终端准备)确认 `uv` 可用。下方 `cd` 只需从仓库根目录执行一次。
 
-先停止服务和工具，确认工作区迁入、换库和清理均已完成，保留外部认证。命令使用已有系统库的排他锁并记录审计。以下终端示例中 `INSTANCE` 为数据根的绝对路径，`COPY`、`BOTH` 为独立受限目录中两个尚不存在的备份文件绝对路径。替换为部署环境实际变量，Windows PowerShell 使用 `$env:INSTANCE` 等变量表达式。
+先停止服务和工具，确认工作区初始化、换库和清理均已完成，保留外部认证。命令使用已有系统库的排他锁并记录审计。以下终端示例中 `INSTANCE` 为数据根的绝对路径，`COPY`、`BOTH` 为独立受限目录中两个尚不存在的备份文件绝对路径。替换为部署环境实际变量，Windows PowerShell 使用 `$env:INSTANCE` 等变量表达式。
 
 ```sh
 cd app/backend/src
@@ -44,11 +44,10 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 ## 给工作区和适配器调用方
 
 - 账号目录中的 `.connection-manifests.json` 记录已建立清单的插件 ID，旧账号首次升级从原安装清单 `.provision.json` 核对。冷启动仅为新增插件建立停用的空清单，已登记但缺失的清单禁止自动重建。移出注册表后，原清单和凭据仍参加整机备份校验及主密钥轮换，运行期禁止调用。
-- [初始化与校验](setup.py)只接受服务端任务选择的暂存目录和账号 UUID。新建用户传入注册时启用的 Harness 集合。升级使用[冻结副本导入](legacy.py)，包括已合并 WAL 的旧学习库和 OpenCode 库。旧宿主凭据仅保留停用引用。未批准端点保留配置并停用，需要新授权。旧 OpenCode 本机限制需要本人确认。主机程序建议单列在 `credential-system/legacy-programs.json`，不授予执行权限。
+- [初始化与校验](setup.py)只接受服务端任务选择的暂存目录和账号 UUID。新建用户传入注册时启用的 Harness 集合。
 - [Vault](vault.py) 为同步接口。已认证主体或受限任务取得工作区租约后创建 `Vault(instance, owner_id)`。只解析服务端 UUID，不接受请求路径。系统身份、程序策略、端点许可及用户代次仍由调用方在统一授权保护内核对。不得把磁盘清单或 `reveal` 结果用作 HTTP 响应、日志、缓存或普通备份。
 - `list` 读取[个人清单](models.py)。`set_enabled` 与 `create` 使用页 revision，`edit`、`replace`、`refresh`、`disconnect` 使用连接 revision。新建或替换自动产生新 ID。先中止旧连接的任务、客户端及缓存，再断开。更新只接受明确的可编辑字段，改变端点、身份或重新授权使用新连接。
 - `reveal` 与 `refresh` 还需冻结的 identity_version、服务端入口判定 remote、同步 authorize 回调。回调须核对同一用户、任务、全局程序政策及精确服务目标，仅返回真值 `True` 才可继续。OAuth 刷新须先由适配器验证外部身份并传入匹配的身份摘要和 endpoint_id，按用户与连接串行执行。缺少可靠身份信息时需重新登录。准备外部登录、访问网络或等待进程时不持有系统写事务。
-- 旧自有 Codex 保存原授权对象，Google 独立授权保存约定的两个文件名及 base64 字节，Gemini 和 dsh Key 保存字符串，dsh 账户保存官方授权对象，OpenCode 仅迁入对应提供商当前活动的凭据对象。所有内容只在授权后交给对应适配器，在受限临时域中提取操作所需最小字段。禁止导入旧主机环境、扩展、原生历史及任意额外文件。
 - 旧 dsh 独立订阅只保存与原环境绑定的身份摘要，官方票据不含可用来核对新版身份的用户 ID。升级时仍完整加密保存票据、连接 ID 和个人配置，暂停该连接。个人设置会提示本人在运行服务的本机重新登录。登录成功产生新连接，旧任务不得改用新连接。旧独立 API Key 不受此限制，仍按全局程序、个人权限和目标策略核对。
 - 替换时对新旧两份凭据分别检查，避免旧密钥随别名、模型名或档位写入清单、发送给适配器。出站前检查本人输入，正式发布前再核对程序返回的目录。旧密文无法读取时停止替换，HTTP 仅返回通用不可用提示。先在主机上核实主密钥与备份。仅在本人确认旧连接无法恢复后，用近期认证和最新修订号显式断开该连接，再由本人重新添加。缺失的密文文件可在断开时按已清除处理，禁止自动丢弃连接或重建遗失的主密钥。
 - 旧 OpenCode 的 `key`、`api` 对象均原样加密。自定义连接保留原模型列表并等待管理员批准目标及本人重新绑定。Console 仅接受同时可确定账号和组织的官方设备授权。读取顶层 `accountId/orgID` 或 `metadata.accountID/metadata.orgID`，两处同时存在时必须相同。身份摘要为 `sha256(encode([账号,组织]))`，编码见 [safe.py](safe.py)。身份不确定时密文仍保留，禁止调用、重启用和远端放行，提示本人重新登录。不从可用组织列表挑选替代项。
@@ -69,6 +68,6 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 
 - [Codex](../isolation/codex/) 独立登录支持浏览器与设备码，由 app-server 续签。执行与目录中的 ACP 快照不含 refresh token。问答前若上次刷新已满一天、时间缺失、无法解析或位于将来，先续签。目录复检沿用此判断，唯有刷新时间因系统校时领先当前时间不超过 10 秒时，先用当前凭据在线核验，避免刚登录就重复兑换。此差异仅影响复检顺序，不延长凭据、会话或检查期限。
 - 复检先用当前凭据时，只有目录明确返回 401，才在本次复检内提前续签一次并以新凭据读取目录。403、网络异常、账号路由拒绝和目录格式错误均不触发续签。目录与账号核验都须成功。API Key 与仅有访问凭据的本机连接不得续签。不得重放令牌兑换、问答或工具请求。
-- 本人可提交 OpenAI API Key 或迁入旧自有 Key，仅在固定官方出口使用。替换和删除后重建均不得复用旧连接修订号，避免迟到的断开误删新凭据。工作区要求重定位到未验证域名时不跟随。订阅额度由当前连接的 ACP 数据与同次授权的官方用量响应核对。独立查询不创建对话、不触发登录，禁止依据模型名、其他用户或上次程序的读数补全。
+- 本人可提交 OpenAI API Key ，仅在固定官方出口使用。替换和删除后重建均不得复用旧连接修订号，避免迟到的断开误删新凭据。工作区要求重定位到未验证域名时不跟随。订阅额度由当前连接的 ACP 数据与同次授权的官方用量响应核对。独立查询不创建对话、不触发登录，禁止依据模型名、其他用户或上次程序的读数补全。
 - [Antigravity](../isolation/antigravity/) 的 Gemini Key 只在固定官方出口由服务端注入。个人工具检查必须在当前连接与程序指纹下单独通过。agy 1.5.30 和 1.6.0 的订阅登录可完成隔离的回填与身份检查，但订阅 ACP 未确认受限命令集。因此隐藏此登录方式，阻止 Google 凭据刷新和使用，保留迁入的密文，绝不自动改投 Gemini Key。重新准入前须分别实测登录、刷新、受限代理、工具与网络边界。
 - 实际组合见[程序资格](../account_programs/README.md#隔离资格与升级)。限已验证组合。可在隔离环境中以已校验的本机二进制绝对路径设置 `CURIOTREE_TEST_CODEX`、`CURIOTREE_TEST_CODEX_ACP`、`CURIOTREE_TEST_NODE`、`CURIOTREE_ISOLATED_AGY`，在后端目录使用临时 HOME 运行 `uv run --frozen pytest tests/check_isolated_codex.py tests/test_isolated_antigravity.py tests/check_isolated_accounts.py`。这些用例运行真实程序，模拟上游，禁止使用真实授权。另见[凭据测试](../../tests/test_personal_credentials.py)、[个人接口测试](../../tests/test_personal_connections.py)和 [Codex 协议测试](../../tests/test_isolated_codex.py)。

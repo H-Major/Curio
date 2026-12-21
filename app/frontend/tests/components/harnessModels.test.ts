@@ -1,4 +1,5 @@
-import { createPinia, setActivePinia } from 'pinia';
+import { workspacePinia } from '../workspaceAccount';
+import { setActivePinia } from 'pinia';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mockAccount, mockHarness } from '@/api/mock/accountHarness';
@@ -7,7 +8,7 @@ import { useSettingsStore } from '@/stores/settings';
 import type { ModelCapability } from '@/types/api';
 
 enableAutoUnmount(afterEach);
-beforeEach(() => setActivePinia(createPinia()));
+beforeEach(() => setActivePinia(workspacePinia()));
 afterEach(() => vi.restoreAllMocks());
 
 function catalog(harnessId: string, models: ModelCapability[]) {

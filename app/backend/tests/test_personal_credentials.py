@@ -4,18 +4,15 @@ import json
 import os
 import secrets
 import shutil
-import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
 import pytest
-from legacy_workspace import SECRET_MARKER, legacy_id, make_legacy, profile_id
 
 from harness_plugins.registry import Registry
 from identity.storage import SystemStore
@@ -26,8 +23,6 @@ from personal_credentials import (
     VaultError,
     initialize_connections,
     keys,
-    legacy,
-    migrate_connections,
     models,
     setup,
     verify_connections,
@@ -49,17 +44,16 @@ def site(tmp_path, monkeypatch):
     return instance
 
 
-def user(instance, *, legacy=False):
+def user(instance):
     identifier = str(uuid4())
     folder = instance / "users" / identifier
     folder.mkdir(mode=0o700, parents=True)
-    if not legacy:
-        assert (
-            initialize_connections(folder, identifier, instance, enabled={"opencode"})[
-                "connections"
-            ]
-            == 0
-        )
+    assert (
+        initialize_connections(folder, identifier, instance, enabled={"opencode"})[
+            "connections"
+        ]
+        == 0
+    )
     return Vault(instance, identifier)
 
 
@@ -165,23 +159,6 @@ def test_add_registered_only_creates_never_provisioned_manifests(
         assert not path.exists()
         with pytest.raises(VaultError):
             verify_connections(vault.home, vault.owner_id, site)
-
-
-def test_legacy_only_new_plugin_keeps_retired_credentials_offline(site, monkeypatch):
-    source = site.parent / "source"
-    make_legacy(source, reuse=False, all_backups=False)
-    vault = user(site, legacy=True)
-    monkeypatch.setattr(legacy, "HARNESSES", ("sample",))
-    monkeypatch.setattr(storage, "HARNESSES", ("sample",))
-    for module in (storage, models):
-        monkeypatch.setattr(module, "BUILTINS", Registry(()))
-    report = migrate_connections(source, vault.home, vault.owner_id, site)
-    assert report["encrypted"] == 4
-    assert verify_connections(vault.home, vault.owner_id, site) == report
-    assert not vault.list("sample").enabled
-    assert not vault.list("sample").connections
-    with pytest.raises(VaultError):
-        vault.list("opencode")
 
 
 def test_first_use_private_key_outside_workspace_and_repo(site, monkeypatch):
@@ -408,224 +385,6 @@ def test_unsafe_ciphertext_has_no_fallback(site, damage):
         verify_connections(vault.home, vault.owner_id, site)
 
 
-@pytest.mark.parametrize("reuse", [False, True])
-def test_migrate_frozen_layout_keeps_ids_and_no_plaintext(site, reuse):
-    source = site.parent / "source"
-    make_legacy(source, reuse=reuse, all_backups=False)
-    vault = user(site, legacy=True)
-    before = tree(source)
-    expected = {
-        "connections": 6,
-        "encrypted": 3 if reuse else 4,
-        "host_paused": 3 if reuse else 2,
-        "endpoint_pending": 1,
-        "remote_pending": 1,
-    }
-    assert migrate_connections(source, vault.home, vault.owner_id, site) == expected
-    imported = tree(site)
-    assert all(SECRET_MARKER.encode() not in value for value in imported.values())
-    assert all(b"/legacy/cli" not in value for value in tree(vault.home).values())
-    staged = site / "credential-system/legacy-programs.json"
-    assert json.loads(staged.read_bytes())["review_required"]
-    assert b"/legacy/cli" in staged.read_bytes()
-    assert verify_connections(vault.home, vault.owner_id, site) == expected
-    assert migrate_connections(source, vault.home, vault.owner_id, site) == expected
-    assert tree(source) == before and tree(site) == imported
-    (codex,) = vault.list("codex").connections
-    assert codex.needs_reauth == reuse
-    if not reuse:
-        assert (
-            vault._read("codex", codex)[1]["OPENAI_API_KEY"] == SECRET_MARKER + "codex"
-        )
-    (oc,) = vault.list("opencode").connections
-    assert oc.connection_id == legacy_id("opencode")
-    with pytest.raises(VaultError, match="PERMISSION_DENIED"):
-        reveal(vault, oc, remote=True)
-    permitted = vault.edit(
-        "opencode", oc.connection_id, expected_revision=1, remote_allowed=True
-    )
-    actual = reveal(vault, permitted, remote=True)
-    assert isinstance(actual, dict) and actual["key"] == SECRET_MARKER + "oc"
-    host, gemini = vault.list("antigravity").connections
-    assert gemini.connection_id == profile_id("agy-key")
-    assert vault._read("antigravity", gemini)[1] == SECRET_MARKER + "gemini"
-    reference, provider = vault.list("dsh").connections
-    for h, disabled in (("antigravity", host), ("dsh", reference)):
-        assert disabled.purpose == "host" and not disabled.credential_ref
-        with pytest.raises(VaultError):
-            vault.edit(
-                cast(Harness, h),
-                disabled.connection_id,
-                expected_revision=1,
-                enabled=True,
-            )
-    assert provider.base_url == "https://model.invalid/v1" and provider.pending_approval
-    assert vault._read("dsh", provider)[1] == SECRET_MARKER + "dsh"
-    assert provider.models[0].id == "example"
-    with pytest.raises(VaultError):
-        vault.edit("dsh", provider.connection_id, expected_revision=1, enabled=True)
-
-
-def test_app_private_logins_and_reasoning_settings_survive(site):
-    from antigravity_cli.profiles import Profile as GoogleProfile
-    from antigravity_cli.profiles import Settings as Google
-    from dsh_cli.profiles import Profile as DshProfile
-    from dsh_cli.profiles import Settings as DeepSeek
-
-    source = site.parent / "source"
-    make_legacy(source, all_backups=False)
-    vault = user(site, legacy=True)
-    google = next((source / "antigravity-home").iterdir())
-    config = Google.read(google)
-    login_id = uuid4().hex
-    config.connections.append(
-        GoogleProfile(
-            alias="Personal",
-            method="private",
-            login_id=login_id,
-            identity=sha256(b"one").hexdigest(),
-        )
-    )
-    config.save(google)
-    directory = google / "logins" / login_id / ".gemini" / "antigravity-cli"
-    directory.mkdir(parents=True)
-    name = "antigravity-oauth-token-unified"
-    content = secrets.token_bytes()
-    (directory / name).write_bytes(content)
-    ds = next((source / "dsh-home").iterdir())
-    settings = DeepSeek.read(ds)
-    grant = {
-        "kind": "grant",
-        "payload": {
-            "issuer": "https://platform.deepseek.com",
-            "version": 1,
-            "token": secrets.token_urlsafe(),
-        },
-    }
-    identifier = uuid4().hex
-    write_private(ds / "secrets" / (identifier + ".json"), grant)
-    settings.connections.append(
-        DshProfile(
-            alias="Account",
-            kind="account",
-            secret=identifier,
-            identity=settings.stamp("private"),
-            stamp=settings.stamp(grant),
-        )
-    )
-    settings.save(ds)
-    manifest = source / "opencode-home" / "connections.json"
-    old = json.loads(manifest.read_bytes())
-    prior = old["connections"][0]
-    prior["imported_efforts"] = {
-        "model": {"variants": {"special": {"body": {"reasoning_effort": "medium"}}}}
-    }
-    prior["effort_overrides"] = {"model": ["default", "special"]}
-    write_private(manifest, old)
-    auth = source / "codex-login" / "auth.json"
-    oauth = {
-        "tokens": {"refresh_token": secrets.token_urlsafe(), "account_id": str(uuid4())}
-    }
-    write_private(auth, oauth)
-    assert (
-        migrate_connections(source, vault.home, vault.owner_id, site)["encrypted"] == 6
-    )
-    google_login = vault.list("antigravity").connections[-1]
-    assert keys.unb64(vault._read("antigravity", google_login)[1][name]) == content
-    dsh_login = vault.list("dsh").connections[-1]
-    assert vault._read("dsh", dsh_login)[1] == grant
-    assert dsh_login.connection_id == settings.connections[-1].id
-    assert (
-        dsh_login.needs_reauth
-        and not dsh_login.enabled
-        and not dsh_login.remote_allowed
-    )
-    assert dsh_login.identity is None and dsh_login.alias == "Account"
-    # Even an explicit personal reactivation cannot restore this grant.
-    state = vault.list("dsh")
-    vault.set_enabled("dsh", True, expected_revision=state.revision)
-    with pytest.raises(VaultError):
-        vault.edit(
-            "dsh",
-            dsh_login.connection_id,
-            expected_revision=dsh_login.revision,
-            enabled=True,
-        )
-    with pytest.raises(VaultError):
-        vault.inspect_disabled(
-            "dsh",
-            dsh_login.connection_id,
-            expected_revision=dsh_login.revision,
-            remote=False,
-            authorize=lambda _: True,
-        )
-    for remote in (False, True):
-        with pytest.raises(VaultError):
-            vault.reveal(
-                "dsh",
-                dsh_login.connection_id,
-                expected_revision=dsh_login.revision,
-                identity_version=dsh_login.identity_version,
-                remote=remote,
-                authorize=lambda _: True,
-            )
-        with pytest.raises(VaultError):
-            execution_material(vault, dsh_login, remote)
-    assert vault._read("dsh", dsh_login)[1] == grant
-    (oc,) = vault.list("opencode").connections
-    assert oc.imported_efforts == prior["imported_efforts"]
-    assert oc.effort_overrides == prior["effort_overrides"]
-    (codex,) = vault.list("codex").connections
-    assert codex.identity == sha256(oauth["tokens"]["account_id"].encode()).hexdigest()
-    assert vault._read("codex", codex)[1] == oauth
-
-
-def test_revoked_opencode_auth_does_not_read_legacy_json(site):
-    source = site.parent / "source"
-    make_legacy(source, all_backups=False)
-    target = source / "opencode-home" / "profiles" / legacy_id("opencode") / "data"
-    with closing(sqlite3.connect(target / "opencode.db")) as db, db:
-        db.execute("UPDATE credential SET active=0")
-    write_private(
-        target / "auth.json",
-        {"deepseek": {"type": "key", "key": secrets.token_urlsafe()}},
-    )
-    vault = user(site, legacy=True)
-    assert (
-        migrate_connections(source, vault.home, vault.owner_id, site)["encrypted"] == 3
-    )
-    (oc,) = vault.list("opencode").connections
-    assert oc.needs_reauth and not oc.enabled and not oc.credential_ref
-    with pytest.raises(VaultError):
-        reveal(vault, oc)
-
-
-@pytest.mark.parametrize("reason", ["host", "traversal", "secret", "wal"])
-def test_legacy_untrusted_snapshot_stops_before_publication(site, reason):
-    source = site.parent / "source"
-    make_legacy(source, all_backups=False)
-    vault = user(site, legacy=True)
-    if reason == "host":
-        target = source / "codex-login" / "auth.json"
-        outside = target.rename(site.parent / "dont-open")
-        target.symlink_to(outside)
-    if reason == "traversal":
-        file = source / "opencode-home" / "connections.json"
-        old = json.loads(file.read_bytes())
-        old["connections"][0]["id"] = "../bad"
-        write_private(file, old)
-    if reason == "secret":
-        secret = next((source / "dsh-home").glob("*/secrets/*.json"))
-        write_private(secret, secrets.token_urlsafe())
-    if reason == "wal":
-        (source / "learning.sqlite3-wal").write_bytes(b"not consolidated")
-    original = tree(source)
-    with pytest.raises(VaultError) as error:
-        migrate_connections(source, vault.home, vault.owner_id, site)
-    assert SECRET_MARKER not in str(error.value)
-    assert tree(source) == original and not tree(vault.home)
-
-
 def registered_users(site):
     store = SystemStore(site).open()
     try:
@@ -837,102 +596,6 @@ def test_offline_cli_refuses_live_site_and_does_not_print_data(site):
         assert sensitive not in result.stdout + result.stderr
 
 
-def migrated_native(site, profile, secret):
-    source = site.parent / "source"
-    make_legacy(source, all_backups=False)
-    root = source / "opencode-home"
-    config = root / "connections.json"
-    value = json.loads(config.read_bytes())
-    value["connections"][0].update(profile)
-    write_private(config, value)
-    filename = root / "profiles" / legacy_id("opencode") / "data" / "opencode.db"
-    with closing(sqlite3.connect(filename)) as db, db:
-        db.execute(
-            "UPDATE credential SET integration_id=?, value=?",
-            (profile["provider"], json.dumps(secret)),
-        )
-    vault = user(site, legacy=True)
-    for _ in range(2):
-        assert (
-            migrate_connections(source, vault.home, vault.owner_id, site)["encrypted"]
-            == 4
-        )
-    (item,) = vault.list("opencode").connections
-    assert vault._read("opencode", item)[1] == secret
-    return vault, item
-
-
-@pytest.mark.parametrize(
-    "case", ["metadata", "flat", "missing", "inconsistent", "redirect", "account_only"]
-)
-def test_legacy_console_binds_both_user_and_organization(site, case):
-    from personal_credentials.safe import encode
-
-    account, org = uuid4().hex, uuid4().hex
-    secret = {
-        "type": "oauth",
-        "methodID": "device",
-        "expires": 1,
-        "access": secrets.token_urlsafe(),
-        "refresh": secrets.token_urlsafe(),
-        "metadata": {"accountID": account, "orgID": org, "orgName": "private"},
-    }
-    if case == "flat":
-        secret.update(accountId=account, orgID=org, metadata={})
-    if case == "missing":
-        secret["metadata"].pop("accountID")
-    if case == "account_only":
-        secret["metadata"].pop("orgID")
-        secret["accountId"] = account
-    if case == "inconsistent":
-        secret["orgID"] = uuid4().hex
-    if case == "redirect":
-        secret["metadata"]["server"] = "https://other.invalid"
-    vault, item = migrated_native(
-        site, {"provider": "opencode", "kind": "console", "method": "oauth"}, secret
-    )
-    assert not item.remote_allowed
-    assert account not in item.model_dump_json() and org not in item.model_dump_json()
-    if case in ("metadata", "flat"):
-        assert item.enabled and not item.needs_reauth
-        assert item.identity == sha256(encode([account, org])).hexdigest()
-        assert reveal(vault, item) == secret
-        with pytest.raises(VaultError):
-            reveal(vault, item, remote=True)
-    else:
-        assert not item.enabled and item.needs_reauth and not item.identity
-        with pytest.raises(VaultError):
-            reveal(vault, item)
-        with pytest.raises(VaultError):
-            vault.edit(
-                "opencode", item.connection_id, expected_revision=1, enabled=True
-            )
-
-
-@pytest.mark.parametrize("kind", ["key", "api"])
-def test_legacy_custom_key_retains_all_models_pending_endpoint_approval(site, kind):
-    url = "https://service.invalid/v1"
-    profile = {
-        "kind": "custom",
-        "provider": "ct-custom",
-        "base_url": url,
-        "model_id": "one",
-        "model_ids": ["one", "two"],
-    }
-    vault, item = migrated_native(
-        site, profile, {"type": kind, "key": secrets.token_urlsafe()}
-    )
-    assert item.purpose == "api_key" and not item.enabled and not item.remote_allowed
-    assert (
-        item.pending_approval
-        and item.protocol == "openai_chat"
-        and item.base_url == url
-    )
-    assert [model.id for model in item.models] == ["one", "two"]
-    with pytest.raises(VaultError):
-        reveal(vault, item)
-
-
 def test_edit_provider_metadata_cannot_publish_existing_login_material(site):
     from personal_credentials import Model
 
@@ -1000,54 +663,3 @@ def execution_material(vault, item, remote):
 
     ctx = Operation(vault.owner_id, "dsh", None, item, item, remote, lambda: None)
     return bind(SimpleNamespace(closed=False, auth=None), vault, ctx)
-
-
-def test_old_dsh_official_key_retains_its_own_grant(site):
-    from dsh_cli.profiles import Profile as DshProfile
-    from dsh_cli.profiles import Settings as DeepSeek
-
-    source = site.parent / "source"
-    make_legacy(source, all_backups=False)
-    folder = next((source / "dsh-home").iterdir())
-    config = DeepSeek.read(folder)
-    value = secrets.token_urlsafe()
-    ref = uuid4().hex
-    write_private(folder / "secrets" / (ref + ".json"), value)
-    profile = DshProfile(
-        alias="Private", kind="api_key", secret=ref, stamp=config.stamp(value)
-    )
-    config.connections.append(profile)
-    config.save(folder)
-    store = user(site, legacy=True)
-    migrate_connections(source, store.home, store.owner_id, site)
-    active = store.list("dsh").connections[-1]
-    assert (
-        active.connection_id == profile.id
-        and active.enabled
-        and not active.needs_reauth
-    )
-    for remote in (False, True):
-        assert execution_material(store, active, remote)[1] == value
-
-
-@pytest.mark.parametrize("length", [246, 247, 256])
-def test_migrate_full_length_opencode_effort_keys(site, length):
-    raw = "m" * length
-    native = "ct-custom/" + raw
-    profile = {
-        "kind": "custom",
-        "provider": "ct-custom",
-        "base_url": "https://model.example.invalid/v1",
-        "model_id": raw,
-        "imported_efforts": {
-            native: {"variants": {"low": {"body": {"reasoning_effort": "low"}}}}
-        },
-        "effort_overrides": {native: ["default", "high"]},
-    }
-    _, item = migrated_native(
-        site, profile, {"type": "api", "key": secrets.token_urlsafe()}
-    )
-    assert item.pending_approval and not item.enabled
-    assert [m.id for m in item.models] == [raw]
-    assert item.imported_efforts == profile["imported_efforts"]
-    assert item.effort_overrides == profile["effort_overrides"]

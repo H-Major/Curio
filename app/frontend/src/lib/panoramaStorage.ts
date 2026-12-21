@@ -3,7 +3,7 @@ import {
   type PanoramaViewport,
   clampPanoramaScale,
 } from '@/engine/panoramaLayout';
-import { type DevicePreferences, useDevicePreferences, validId } from './devicePreferences';
+import { type DevicePreferences, useDevicePreferences } from './devicePreferences';
 
 const STORAGE_PREFIX = 'curiotree.panorama.v1.';
 
@@ -23,7 +23,7 @@ function parse(raw: string, ids?: ReadonlySet<string>): PersistedPanoramaTreeSta
       ? { x: vp.x, y: vp.y, scale: clampPanoramaScale(vp.scale) }
       : null;
   const known = (id: unknown): id is string =>
-    typeof id === 'string' && (ids ? validId(id) && ids.has(id) : id !== '__proto__');
+    typeof id === 'string' && id !== '__proto__' && (!ids || ids.has(id));
   const collapsedIds = Array.isArray(parsed.collapsedIds) ? parsed.collapsedIds.filter(known) : [];
   const manualOffsets: Record<string, ManualNodeOffset> = {};
   for (const [id, off] of Object.entries(parsed.manualOffsets ?? {}))
@@ -34,35 +34,15 @@ function parse(raw: string, ids?: ReadonlySet<string>): PersistedPanoramaTreeSta
 
 export function loadPanoramaTreeState(
   treeId: string,
-  legacy?: string,
   device: DevicePreferences = useDevicePreferences(),
   ids?: ReadonlySet<string>,
 ): PersistedPanoramaTreeState {
   const empty = { viewport: null, collapsedIds: [], manualOffsets: {} };
-  if (!treeId || (!device.legacy && !ids?.size)) return empty;
+  if (!treeId || !ids?.size) return empty;
   const key = STORAGE_PREFIX + treeId;
   try {
     const stored = device.read(key);
     if (stored !== null) return parse(stored, ids);
-    if (!legacy || legacy === treeId) return empty;
-    const prior = STORAGE_PREFIX + legacy;
-    if (device.legacy) {
-      const raw = device.read(prior);
-      if (!raw) return empty;
-      const value = parse(raw);
-      if (device.write(key, JSON.stringify(value))) device.write(prior, null);
-      return value;
-    }
-    if (!validId(legacy)) return empty;
-    for (const old of [...device.candidates(STORAGE_PREFIX, '.' + legacy), prior]) {
-      const raw = device.previous(old);
-      if (!raw) continue;
-      const value = parse(raw, ids);
-      if (!value.viewport && !value.collapsedIds.length && !Object.keys(value.manualOffsets).length)
-        continue;
-      device.migrate(key, old, raw, JSON.stringify(value));
-      return value;
-    }
   } catch {
     /* Ignore damaged positions. */
   }
@@ -75,7 +55,7 @@ export function savePanoramaTreeState(
   device: DevicePreferences = useDevicePreferences(),
   ids?: ReadonlySet<string>,
 ): void {
-  if (!treeId || (!device.legacy && !ids?.size)) return;
+  if (!treeId || !ids?.size) return;
   device.write(STORAGE_PREFIX + treeId, JSON.stringify(parse(JSON.stringify(state), ids)));
 }
 

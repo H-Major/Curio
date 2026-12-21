@@ -13,7 +13,7 @@ pnpm install
 
 ### 1. Mock 模式启动（无需后端，模拟 HTTP 与 WS）
 
-开发服务只监听回环。使用独立浏览器配置，避免把真实资料或密钥输入 Mock。
+开发服务只监听回环，使用模拟管理员和账号版工作台。使用独立浏览器配置，避免把真实资料或密钥输入 Mock。
 
 ```bash
 pnpm dev
@@ -45,17 +45,9 @@ Mock 模式内置丰富演示与验证场景：
 
 `pnpm dev` 固定为 Mock，可与真实联调并行。设置 `VITE_USE_MOCK=false` 不会改变独立 Vite 的模式。
 
-### 迁移浏览器设备偏好
+### 浏览器设备偏好
 
-同一浏览器、同一来源升级时，仅初始管理员登录后自动迁入旧外观、输入和布局。最近位置、树展开与全景图按当前库中可见的目标逐项核对。已有偏好保持不变，只有新键写入并读回成功才移除旧键。禁用浏览器存储时本页仍可用，刷新后不会保留修改。
-
-浏览器按协议、主机和端口隔离存储。若旧版仍在本机 HTTP 运行，可在停机升级前手动导出外观、输入和布局。
-
-1. 在使用旧版的浏览器中确认当前页确为自己的旧版本机站点，主机仅允许 `localhost`、`127.0.0.1` 或 `[::1]`。检查仓库内的[导出脚本](../../scripts/legacy-ui-export.js)，通过浏览器开发者工具的代码片段功能运行它。若安全策略禁止运行，跳过此可选步骤。无需放宽策略、恢复旧站或关闭身份保护。
-2. 在本机保存 `curiotree-ui.json`。脚本不联网、不修改旧存储，不导出最近项目、树或草稿标识、正文、附件、连接或凭据。不同浏览器和来源需分别处理。
-3. 用初始管理员登录新版 HTTPS，在「设置 → 外观 → 导入旧版设备偏好」选择该文件。文件仅在本页校验和读取，保留已有偏好。重新打开工作区使布局生效，确认结果后移除导出文件。
-
-使用 `pnpm test tests/stores/devicePreferences.test.ts` 回归[设备偏好分区](src/lib/devicePreferences.ts)、导入导出、工作区撤权清理和迟到响应。
+按登录账号保存，工作区位置再按库代次区分。停止读取和导入旧共享键。
 
 ### 认证与管理客户端
 
@@ -107,19 +99,13 @@ done
 - 在 `app/frontend` 运行 `pnpm test tests/harnessContract tests/components/accountPrograms.test.ts`。契约测试遍历生成索引，并注入一个测试插件，覆盖设置、使用入口、偏好冲突、权限和安装状态。[账号模拟数据](src/api/mock/accountHarness.ts)只用于隔离测试。
 - 运行 `pnpm test tests/stores/personalConnections.test.ts tests/components/{accountPrograms,personalConnections,harnessModels}.test.ts tests/harnessContract`。上文 [connections_browser](../../tests/connections_browser.py) 通过合成授权驱动验证账号、跨设备和页面交互。真实程序、服务商与平台资格须另按 [MU-07](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#场景与断言) 验收。
 
-下述单用户连接组件只用于独立 Mock 与兼容回归，不能作为账号版授权入口。
-
-- 旧 Codex [连接](src/components/modals/CodexConnectionSettings.vue)使用[本机接口](src/types/codex.ts)。旧[模型设置](src/components/modals/CodexModelSettings.vue)也只用于单用户兼容回归。
-- [旧 OpenCode 面板](src/components/modals/opencode/OpenCodeSettings.vue)的局域网共享与本机导入已停用。所有用户仅用本人连接，旧连接跨设备按[接入设计](../../docs/系统设计/专题设计/OpenCode接入与设置.md)重新确认。
-- [旧 Antigravity](src/components/modals/antigravity/AntigravitySettings.vue)和 [DeepSeek Harness](src/components/modals/dsh/DshSettings.vue)的远程程序与连接共管已退役。[单用户版本组件](src/components/modals/ProgramVersions.vue)不提供账号版操作授权。
-
 ## 安全设置
 
 [用户管理](src/components/settings/UserManagement.vue)与[安全](src/components/settings/PolicyPanel.vue)提供普通访问和沙箱互锁提示与跳转，只供管理员使用。[公网访问](src/components/settings/PublicAccess.vue)仅限本机管理员。[我的账号](src/components/settings/MyAccount.vue)列出本人会话。设置入口按[服务端权限](src/components/modals/SettingsModal.vue)筛选，保存前校验对象修订，冲突后重读。所有资源的权限和归属仍由后端判定。
 
 ## 校验与构建命令
 
-日常从仓库根目录[按改动选测](../../CONTRIBUTING.md#验证与检查)。在前端目录可直接运行 `pnpm test tests/components/appearance.test.ts`。按行为选择[外观与品牌](tests/components/appearance.test.ts)、[使用量](tests/components/usage.test.ts)、[工作区](tests/components/uiCompliance.test.ts)、[旧版设置](tests/components/legacySettings.test.ts)或[账号连接](tests/components/personalConnections.test.ts)。[单用户 Mock 共用场景](tests/legacyHarness.ts)由 Antigravity 和 dsh 组件测试分别调用，账号版继续使用[插件契约](tests/harnessContract/account.test.ts)。
+日常从仓库根目录[按改动选测](../../CONTRIBUTING.md#验证与检查)。设置按需选用[账号连接](tests/components/personalConnections.test.ts)或[插件契约](tests/harnessContract/account.test.ts)。
 
 ```bash
 pnpm typecheck   # Vue + TypeScript 类型检查

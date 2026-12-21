@@ -32,8 +32,8 @@ V1.0 · 2026-12-17 · 已实施，详见[各平台验证进度](../技术验证/
 | 现有入口 | 当前行为 | 需求影响 |
 | --- | --- | --- |
 | 三端 `setup` | 安装 `@agentclientprotocol/codex-acp@2.14.1` 并检查本地 CLI。[上游依赖清单](https://github.com/agentclientprotocol/codex-acp/blob/v2.14.1/package.json)把 `@openai/codex` 列为直接依赖 | 只删 `codex --version` 仍会下载 CLI。需把 ACP 连接组件与 CLI 分开获取，连同间接下载一起验收 |
-| [问答](../../app/backend/src/codex.py)、[登录](../../app/backend/src/login.py)、[凭据刷新](../../app/backend/src/credentials.py) | 问答优先手填路径，其次后端自带 CLI，再查 PATH 和用户目录。登录与刷新另行寻找受信任程序，优先后端 npm 脚本 | 移除安装步骤后可能出现检测成功、实际登录却调用另一版本的情况。各入口必须使用同一份经过验证的选择 |
-| [连接页](../../app/frontend/src/components/modals/CodexConnectionSettings.vue)和[登录提示](../../app/frontend/src/components/CodexLogin.vue) | 页内有两个路径框，重新检测前会先保存。主界面依据认证状态显示登录提示 | 输入错误不能覆盖可用设置。要分别报告程序、ACP、账号与模型状态，避免缺程序时提示登录，或未登录时建议重装 |
+| [问答](../../app/backend/src/codex.py)、当时的单用户登录、[凭据刷新](../../app/backend/src/credentials.py) | 问答优先手填路径，其次后端自带 CLI，再查 PATH 和用户目录。登录与刷新另行寻找受信任程序，优先后端 npm 脚本 | 移除安装步骤后可能出现检测成功、实际登录却调用另一版本的情况。各入口必须使用同一份经过验证的选择 |
+| [连接页](../../app/frontend/src/components/settings/AccountHarnessPanel.vue)和[登录提示](../../app/frontend/src/components/settings/connections/PersonalConnections.vue) | 页内有两个路径框，重新检测前会先保存。主界面依据认证状态显示登录提示 | 输入错误不能覆盖可用设置。要分别报告程序、ACP、账号与模型状态，避免缺程序时提示登录，或未登录时建议重装 |
 | [设置与能力接口](../../app/backend/src/api.py)和[备份](../../app/backend/src/maintenance.py) | 程序路径在通用设置中，旧设置来自数据库。启动时会主动检查凭据和适配器 | 改为本机受控管理。旧路径及恢复数据不能直接授权执行，程序缺失也不能清除用户选择的登录方式 |
 | [OpenCode 安装](../../app/backend/src/opencode/installer.py)和[安全设置](Harness沙箱与安全设置PRD.md#4-一键安装与复检) | 已有按需下载、进度查询、校验与安装任务管理的先例。安全页的线路只控制沙箱组件 | 沿用交互习惯和经过验证的下载能力。Codex 单独管理程序、下载任务、缓存和线路 |
 
@@ -152,4 +152,4 @@ Codex
 | CX-07 下载（Q06） | 默认官方正常时镜像零请求，限速或断流时比较快慢镜像。另验国内优先、仅官方源、镜像缺包、拒绝分段、损坏包和断点过期。切源不重复计量。录屏检查连续下载时平滑、断流时停住。补中国大陆实网对照 |
 | CX-08 隔离与界面 | 局域网和伪造来源不能通过新旧接口改路径或安装，恢复备份不执行旧路径。检查无敏感日志、不影响 OpenCode 和安全设置。桌面及窄屏覆盖键盘、深浅主题、减少动态效果与多窗口状态同步 |
 
-**实施入口**　[界面](../系统设计/UI设计规范.md#47-设置页与确认弹窗) · [接口](../系统设计/接口设计.md#codex-程序管理) · [会话](../系统设计/专题设计/Harness接入与会话管理.md#codex-acp-适配边界) · [本机设置与兼容](../系统设计/数据库设计.md#codex-本机程序设置)。实现对应[程序选择测试](../../app/backend/tests/test_codex_programs.py)、[安装与下载测试](../../app/backend/tests/test_codex_install.py)、[连接页测试](../../app/frontend/tests/components/codexConnection.test.ts)、[适配器优先级测试](../../app/backend/tests/test_adapter.py)、[中文](../../README.md#快速开始)和[英文](../../README.en.md)启动说明及[后端登录示例](../../app/backend/README.md)。
+**实施入口**　[界面](../系统设计/UI设计规范.md#47-设置页与确认弹窗) · [接口](../系统设计/接口设计.md#codex-程序管理) · [会话](../系统设计/专题设计/Harness接入与会话管理.md#codex-acp-适配边界) · [本机设置与兼容](../系统设计/数据库设计.md#codex-本机程序设置)。实现对应[程序选择测试](../../app/backend/tests/test_codex_programs.py)、[安装与下载测试](../../app/backend/tests/test_codex_install.py)、[连接页测试](../../app/frontend/tests/components/personalConnections.test.ts)、[适配器优先级测试](../../app/backend/tests/test_adapter.py)、[中文](../../README.md#快速开始)和[英文](../../README.en.md)启动说明及[后端登录示例](../../app/backend/README.md)。

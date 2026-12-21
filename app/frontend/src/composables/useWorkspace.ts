@@ -46,7 +46,7 @@ export function useWorkspace(closePanorama: () => void) {
   let checked: { path: string; invalidation: number } | undefined;
   let startup = 0;
   const entryPath = router.currentRoute.value.fullPath;
-  const canRead = () => device.live() && (device.legacy || !auth.masked);
+  const canRead = () => !auth.masked && device.live();
   const recovery = readRecovery(() => {
     if (disposed || revoked.value || !canRead()) return;
     if (!ready) void start();
@@ -109,7 +109,7 @@ export function useWorkspace(closePanorama: () => void) {
     running = seq;
     const route = router.currentRoute.value;
     const home = route.name === 'home';
-    const external = !device.legacy && !confirmed.value && entryPath === route.fullPath && !home;
+    const external = !confirmed.value && entryPath === route.fullPath && !home;
     const unavailable = async () => {
       pushToast('页面不存在或已不可用，已回到首页', { variant: 'warning' });
       await navigation.replace({ name: 'home' });
@@ -437,7 +437,7 @@ export function useWorkspace(closePanorama: () => void) {
   // An ordinary renewal or an authorization failure must not start a reconnect loop.
   let suspended = false;
   function suspend() {
-    if (device.legacy || revoked.value || suspended) return;
+    if (revoked.value || suspended) return;
     if (!ready || runs.wsState !== 'disconnected') {
       suspended = true;
       runs.disposeWs();
@@ -563,7 +563,7 @@ export function useWorkspace(closePanorama: () => void) {
       if (!current()) return;
       recovery.reset();
       ready = true;
-      suspended = !device.legacy && (auth.masked || document.hidden);
+      suspended = auth.masked || document.hidden;
       if (!suspended) runs.initWs();
       await sync(true, true);
     } catch (e) {
@@ -592,8 +592,7 @@ export function useWorkspace(closePanorama: () => void) {
     window.removeEventListener('pageshow', resume);
     window.removeEventListener(accessDenied, clearWorkspace);
     window.removeEventListener(libraryChanged, clearWorkspace);
-    if (!device.legacy) clearWorkspace();
-    else runs.disposeWs();
+    clearWorkspace();
     projects.dispose();
   });
   return {

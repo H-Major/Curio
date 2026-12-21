@@ -1,24 +1,15 @@
 """HS-01..07. Synthetic host policy, delivery and LAN tests. No external network."""
 
 import asyncio
-import json
-import time
 from unittest.mock import AsyncMock
 
 import pytest
-import test_opencode
-from test_api import WS, Browser, subscribe
-from test_opencode import REMOTE, ROOT, add, caps, default, send, set_lan, tree
 
 from db import Fault, remote_request
-from opencode.connection import Connection
 from opencode.runtime import ISOLATION, Runtime
 from sandbox import policy
 from sandbox.models import Component
 from sandbox.policy import LaunchFailure, Sandbox
-
-BASE = "security/sandbox"
-native = test_opencode.native
 
 
 @pytest.fixture
@@ -31,70 +22,6 @@ def host(monkeypatch):
     monkeypatch.setattr(policy, "host_platform", lambda: "linux")
     monkeypatch.setattr(policy, "inspect_host", inspect)
     return status
-
-
-def save(ui, **changes):
-    return ui.http.patch(BASE, json=changes).raise_for_status().json()
-
-
-def test_local_only_strict_atomic_preferences(tmp_path, host, monkeypatch):
-    with Browser(tmp_path) as ui:
-        state = ui.get(BASE)
-        assert state["mode"] == "auto" and state["download_source"] == "domestic_first"
-        assert [x["harness_id"] for x in state["harnesses"]] == [
-            "opencode",
-            "antigravity",
-            "dsh",
-            "codex",
-        ]
-        assert not (tmp_path / "sandbox.json").exists()
-        assert str(tmp_path) not in json.dumps(state)
-        assert not (tmp_path / "opencode-home").exists()
-        for verb, path in [
-            ("GET", ""),
-            ("PATCH", ""),
-            ("POST", "/check"),
-            ("POST", "/install"),
-            ("POST", "/install/cancel"),
-        ]:
-            response = ui.http.request(verb, BASE + path, json={}, headers=REMOTE)
-            assert response.status_code == 403
-            assert response.json()["code"] == "PERMISSION_DENIED"
-        for body in [
-            {"mode": "required"},
-            {"download_source": None},
-            {"mode": "off", "path": "/tmp"},
-            {"mode": "off", "download_source": "other"},
-        ]:
-            assert ui.http.patch(BASE, json=body).status_code == 422
-        for action in ("/check", "/install", "/install/cancel"):
-            assert (
-                ui.http.post(
-                    BASE + action, json={"url": "https://invalid.test"}
-                ).status_code
-                == 422
-            )
-        assert ui.http.patch("settings", json={"mode": "off"}).status_code == 422
-        assert ui.get(BASE)["mode"] == "auto"
-        assert save(ui, mode="off", download_source="official")["mode"] == "off"
-        del ui.http.headers["origin"]
-        assert ui.get(BASE)["mode"] == "off"
-        assert ui.http.patch(BASE, json={"mode": "auto"}).status_code == 403
-        assert ui.http.post(BASE + "/install", json={}).status_code == 403
-    path = tmp_path / "sandbox.json"
-    assert json.loads(path.read_bytes()) == {
-        "mode": "off",
-        "download_source": "official",
-    }
-    with Browser(tmp_path) as ui:
-        assert ui.get(BASE)["harnesses"][0]["next_run"] == "direct"
-        assert ui.post(BASE + "/check", {}, 200)["mode"] == "off"
-        monkeypatch.setattr(
-            policy, "write_private", lambda *_: (_ for _ in ()).throw(OSError("hidden"))
-        )
-        response = ui.http.patch(BASE, json={"mode": "auto"})
-        assert response.status_code == 503 and "hidden" not in response.text
-        assert ui.get(BASE)["mode"] == "off"
 
 
 async def test_shared_preference_per_program_compatibility(tmp_path, host):
@@ -180,148 +107,6 @@ async def test_no_downgrade_after_ambiguous_failure(
     assert start.await_count == calls and runtime.target.plan.mode == "sandbox"
 
 
-@pytest.mark.parametrize("reason", ["off", "missing", "restricted"])
-def test_pause_lan_preserve_grants_and_filter_usage(
-    tmp_path, host, native, reason, monkeypatch
-):
-    with Browser(tmp_path) as ui:
-        go = add(ui)[3]
-        other = add(ui, "free")[0]
-        default(ui, go).raise_for_status()
-        set_lan(ui, go)
-        branch = tree(ui)
-
-        def available():
-            remote = ui.http.get("capabilities", headers=REMOTE).json()
-            return {
-                m["id"]
-                for c in remote["harnesses"]
-                if c["harness_id"] == "opencode"
-                for m in c["models"]
-                if m["available"]
-            }
-
-        assert go["id"] in available() and other["id"] not in available()
-        if reason == "off":
-            save(ui, mode="off")
-        else:
-            host["status"] = reason
-            ui.post(BASE + "/check", {}, 200)
-        assert ui.get(BASE)["harnesses"][0]["lan_paused"]
-        assert caps(ui)["models"][0]["available"]
-        assert not available()
-        assert ui.get(ROOT)["connections"][0]["lan_enabled"]
-        shared = ui.http.get(ROOT, headers=REMOTE).json()["connections"][0]
-        assert (
-            shared["quota"] is None
-            and not shared["budgets"]
-            and shared["go"] == "unknown"
-        )
-        refresh = AsyncMock()
-        monkeypatch.setattr(Connection, "refresh_usage", refresh)
-        ui.http.headers.update(REMOTE)
-        assert send(ui, branch, "拒绝远端", 403)["code"] == "PERMISSION_DENIED"
-        assert ui.get(f"branches/{branch}/usage")["quota"]["monthly_percent"] is None
-        del ui.http.headers["X-Curio-Remote"]
-        with (
-            ui.http.websocket_connect(WS) as local,
-            ui.http.websocket_connect(WS, headers=REMOTE) as ws,
-        ):
-            subscribe(ws, branch)
-            ui.http.get(f"branches/{branch}/usage", headers=REMOTE).raise_for_status()
-            time.sleep(0.05)
-            assert not refresh.await_count
-            assert not native.calls
-            set_lan(ui, go, False)
-            assert local.receive_json() == {"type": "capabilities.changed"}
-        host["status"] = "ready"
-        if reason == "off":
-            save(ui, mode="auto")
-        else:
-            ui.post(BASE + "/check", {}, 200)
-        assert not available()
-        set_lan(ui, go)
-        assert go["id"] in available() and other["id"] not in available()
-        assert not native.calls
-
-
-def test_remote_rechecked_when_dequeued_and_local_rebuilt(tmp_path, host, native):
-    with Browser(tmp_path) as ui:
-        model = add(ui)[3]
-        default(ui, model).raise_for_status()
-        set_lan(ui, model)
-        b = tree(ui)
-        ui.wait("runs/" + send(ui, b, "first")["run_id"])
-        jobs = ui.app.state.jobs
-        jobs.limits["opencode"] = asyncio.Semaphore(0)
-        ui.http.headers.update(REMOTE)
-        queue = send(ui, b, "queued")
-        del ui.http.headers["X-Curio-Remote"]
-        save(ui, mode="off")
-        assert ui.http.portal is not None
-        ui.http.portal.call(jobs.limits["opencode"].release)
-        assert (
-            ui.wait("runs/" + queue["run_id"])["error"]["code"] == "PERMISSION_DENIED"
-        )
-        ui.http.headers.update(REMOTE)
-        assert (
-            ui.post("runs/" + queue["run_id"] + "/retry", {}, 403)["code"]
-            == "PERMISSION_DENIED"
-        )
-        del ui.http.headers["X-Curio-Remote"]
-        assert len(native.calls) == 1
-        assert (
-            ui.wait("runs/" + send(ui, tree(ui), "local")["run_id"])["status"]
-            == "completed"
-        )
-        assert len(native.calls) == 2 and native.calls[0][0] != native.calls[1][0]
-        assert native.tools == [{"websearch"}, {"websearch"}]
-
-
-def test_install_singleton_cancellation_recheck_and_redaction(
-    tmp_path, host, monkeypatch
-):
-    host.update(status="missing", installable=True)
-    calls = []
-
-    async def install(service, source, progress):
-        calls.append(source)
-        if len(calls) == 1:
-            progress.stage, progress.cancellable = "downloading", True
-            await asyncio.sleep(30)
-        if len(calls) == 2:
-            raise RuntimeError("private detail")
-        host.update(status="ready", installable=False)
-
-    monkeypatch.setattr("sandbox.packages.install", install)
-    with Browser(tmp_path) as ui:
-
-        def wait_for(stage):
-            for _ in range(120):
-                state = ui.get(BASE)
-                if state["installation"]["stage"] == stage:
-                    return state
-                time.sleep(0.01)
-            raise AssertionError(stage)
-
-        save(ui, mode="off")
-        ui.post(BASE + "/install", {}, 200)
-        wait_for("downloading")
-        ui.post(BASE + "/install", {}, 200)
-        assert calls == ["domestic_first"]
-        ui.post(BASE + "/install/cancel", {}, 200)
-        wait_for("cancelled")
-        save(ui, download_source="official")
-        ui.post(BASE + "/install", {}, 200)
-        failed = wait_for("failed")
-        assert "private detail" not in json.dumps(failed)
-        assert failed["installation"]["error"] == "INSTALL_FAILED"
-        ui.post(BASE + "/install", {}, 200)
-        assert wait_for("completed")["mode"] == "off"
-        ui.post(BASE + "/install", {}, 200)
-        assert calls == ["domestic_first", "official", "official"]
-
-
 async def test_auto_not_published_while_rechecking(tmp_path, host, monkeypatch):
     import threading
 
@@ -352,40 +137,6 @@ async def test_auto_not_published_while_rechecking(tmp_path, host, monkeypatch):
         resume.set()
         await task
     assert target.lan_allowed
-
-
-def test_component_removal_and_restore_without_changing_grants(
-    tmp_path, host, native, monkeypatch
-):
-    version = [1]
-    monkeypatch.setattr(Sandbox, "fingerprint", lambda _: version[0])
-    with Browser(tmp_path) as ui:
-        go = add(ui)[3]
-        default(ui, go).raise_for_status()
-        set_lan(ui, go)
-        branch = tree(ui)
-        first = send(ui, branch, "历史问题")
-        assert ui.wait("runs/" + first["run_id"])["status"] == "completed"
-        for status, expected in [("missing", "direct"), ("ready", "sandbox")]:
-            host["status"] = status
-            version[0] += 1
-            # Fail closed on the LAN even before the background check completes.
-            assert not ui.app.state.sandbox.targets["opencode"].lan_allowed
-            for _ in range(80):
-                snapshot = ui.get(BASE)
-                if snapshot["harnesses"][0]["next_run"] == expected:
-                    break
-                time.sleep(0.05)
-            else:
-                pytest.fail("No automatic component refresh")
-            assert ui.get(ROOT)["connections"][0]["lan_enabled"]
-            assert snapshot["mode"] == "auto"
-            assert len(native.calls) == 1
-        ui.http.headers.update(REMOTE)
-        again = send(ui, branch, "继续")
-        assert ui.wait("runs/" + again["run_id"])["status"] == "completed"
-        assert native.calls[1][0] != native.calls[0][0]
-        assert "历史问题" in native.calls[1][2]
 
 
 @pytest.mark.parametrize("mode", ["auto", "off"])
@@ -435,28 +186,6 @@ def test_configuration_parent_must_be_private(tmp_path):
         Runtime(tmp_path / "program", profiles / "account").write_config({})
     assert failure.value.code == ISOLATION
     assert not list(foreign.iterdir())
-
-
-def test_program_save_failure_restores_selected_target(tmp_path, host, monkeypatch):
-    from opencode import provider
-
-    old = tmp_path / "previous"
-    new = tmp_path / "next"
-    old.touch()
-    new.touch()
-    monkeypatch.setattr(provider, "locate", lambda root, path: type(old)(path))
-    monkeypatch.setattr(Runtime, "version", AsyncMock(return_value="2.5.1"))
-    with Browser(tmp_path) as ui:
-        url = ROOT + "/program"
-        ui.http.patch(url, json={"path": str(old), "enabled": True}).raise_for_status()
-        oc = ui.app.state.jobs.resolve("opencode")
-        assert oc.target.binary == old
-        monkeypatch.setattr(
-            provider, "write_private", lambda *_: (_ for _ in ()).throw(OSError())
-        )
-        assert ui.http.patch(url, json={"path": str(new)}).status_code == 503
-        assert oc.target.binary == oc.binary == old
-        assert not oc.target.changed and ui.get(ROOT)["path"] == str(old)
 
 
 def test_native_images_without_reader_drop_existing_reader_session(tmp_path):
@@ -516,22 +245,3 @@ def test_native_images_without_reader_drop_existing_reader_session(tmp_path):
         assert ui.agent.sessions[pool.live[branch]]  # Native input still permits search.
     codex.update_reader(True)
     assert "txt" in codex.caps["files"]["extensions"]
-
-
-def test_invalid_host_preferences_need_explicit_local_repair(tmp_path, host):
-    path = tmp_path / "sandbox.json"
-    path.write_text('{"mode":"off"')
-    with Browser(tmp_path) as ui:
-        first = ui.get(BASE)["harnesses"][0]
-        assert first["lan_paused"] and first["next_run"] == "blocked"
-        assert first["reason"] == "PREFERENCES_INVALID"
-        assert (
-            ui.http.patch(BASE, json={"download_source": "official"}).status_code == 503
-        )
-        assert path.read_text() == '{"mode":"off"'
-        assert (
-            ui.http.patch(BASE, json={"mode": "auto"}, headers=REMOTE).status_code
-            == 403
-        )
-        assert save(ui, mode="off")["harnesses"][0]["next_run"] == "direct"
-        assert save(ui, mode="auto")["harnesses"][0]["next_run"] == "sandbox"

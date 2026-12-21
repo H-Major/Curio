@@ -350,7 +350,7 @@ def arguments():
         help="默认 production 使用构建产物。development 启用热更新。两者共用数据库和可选的专用隧道。",
     )
     parser.add_argument("--build", action="store_true", help="启动生产模式前构建页面。")
-    parser.add_argument("--provider", choices=("registered", "codex", "fake"))
+    parser.add_argument("--provider", choices=("registered", "fake"))
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--child", help=argparse.SUPPRESS)
     operation.add_argument(

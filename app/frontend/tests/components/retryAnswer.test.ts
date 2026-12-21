@@ -1,5 +1,6 @@
+import { workspacePinia } from '../workspaceAccount';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { versionsOf } from '@/engine/branchSync';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -13,11 +14,11 @@ let mock: MockCurioServer;
 enableAutoUnmount(afterEach);
 beforeEach(async () => {
   localStorage.clear();
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   mock = new MockCurioServer({ persist: false, chunkIntervalMs: 20 });
   setTransportForTest({ api: mock.api, ws: mock.ws });
   await useSettingsStore().init();
-  await useSettingsStore().confirmFirstUse();
+  await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
 });
 
 afterEach(() => {
@@ -71,7 +72,7 @@ it.each([true, false])(
     const runs = useRunStore();
     runs.setBranchRefreshHook((id, request) => store.refreshBranchIfLoaded(id, request));
     runs.initWs();
-    const id = (await useTreeStore().createTree('重发')).root_branch.id;
+    const id = (await useTreeStore().createTree('重发', 'codex')).root_branch.id;
     await store.loadBranch(id);
     store.setDraft(id, '原来的问题');
     store.setQuestionVerbosity(id, 'detailed');

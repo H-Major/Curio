@@ -20,7 +20,6 @@ class Audience(StrEnum):
     OWNER = "workspace"
     ADMIN = "admin"
     HOST = "local-admin"
-    DENY = "retired"
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,18 +143,6 @@ declare(
     Permission(Audience.OWNER, recent=True, library=True),
     "POST /backups/{id}/restore",
 )
-declare(
-    WORKSPACE,
-    Permission(Audience.DENY),
-    "POST /connection/reuse",
-    "POST /connection/opencode/local-providers",
-    "POST /connection/opencode/import",
-    "PATCH /connection/opencode/connections/{id}",
-    "POST /connection/antigravity/login/preview",
-    "POST /connection/antigravity/login/reuse",
-    "POST /connection/dsh/imports/preview",
-    "POST /connection/dsh/imports/confirm",
-)
 declare(WORKSPACE, Permission(Audience.ADMIN), "GET /security/sandbox")
 declare(WORKSPACE, Permission(Audience.HOST), "GET /settings/public-domains")
 declare(
@@ -169,14 +156,14 @@ declare(
 )
 
 
-def plugin_permissions(registry, *, legacy=False):
+def plugin_permissions(registry):
     routes: Registry = {}
     for spec in registry.all():
         harness = spec.id
         prefix = "/connection/" + harness
         if spec.program.paired:
             declare(routes, Permission(Audience.HOST), f"POST {prefix}/select")
-        if spec.routes == "device" and not legacy:
+        if spec.routes == "device":
             declare(
                 routes, Permission(Audience.OWNER), f"POST {prefix}/login/{{action}}"
             )
@@ -185,18 +172,6 @@ def plugin_permissions(registry, *, legacy=False):
                 Permission(Audience.OWNER, recent=True),
                 f"POST {prefix}/logout",
                 f"POST {prefix}/connections",
-            )
-        if spec.legacy_device_routes:
-            declare(
-                routes,
-                Permission(Audience.OWNER),
-                "POST /connection/check",
-                "POST /connection/login/{action}",
-            )
-            declare(
-                routes,
-                Permission(Audience.OWNER, recent=True),
-                "POST /connection/logout",
             )
         if spec.routes == "provider":
             declare(
@@ -240,8 +215,7 @@ def plugin_permissions(registry, *, legacy=False):
             f"PATCH {prefix}/program",
             f"PATCH {prefix}/download-source",
         )
-        if not legacy or spec.routes != "device":
-            declare(routes, Permission(Audience.OWNER), f"POST {prefix}/check")
+        declare(routes, Permission(Audience.OWNER), f"POST {prefix}/check")
         if spec.features.verify_tools:
             declare(routes, Permission(Audience.OWNER), f"POST {prefix}/models/verify")
         if spec.routes in ("key", "oauth_key"):
@@ -262,9 +236,6 @@ def plugin_permissions(registry, *, legacy=False):
     return routes
 
 
-# The compatibility fixture checks the complete single-user inventory. Program
-# management in the account service never needs to open the administrator's DB.
-INTERNAL = WORKSPACE | plugin_permissions(BUILTINS, legacy=True)
 WORKSPACE.update(plugin_permissions(BUILTINS))
 for _key, _permission in WORKSPACE.copy().items():
     if _permission.audience in (Audience.HOST, Audience.ADMIN):

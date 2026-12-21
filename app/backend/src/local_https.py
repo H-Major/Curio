@@ -70,12 +70,11 @@ def launch_settings(mode: str = "production") -> Settings:
     else:
         settings = Settings()
     if "CURIOTREE_DATA" not in os.environ:
-        if settings.upgrade_legacy or os.getenv("CURIOTREE_TUNNEL_PORT"):
+        if os.getenv("CURIOTREE_TUNNEL_PORT"):
             raise LaunchError(
-                "升级或配置隧道时须显式指定 CURIOTREE_DATA，不能使用默认实例。"
+                "配置隧道时须显式指定 CURIOTREE_DATA，不能使用默认实例。"
             )
         # Only launcher entry points opt into this new account-only location.
-        # Offline commands and legacy installations must keep their own defaults.
         settings.data = _home() / "instance"
         os.environ["CURIOTREE_DATA"] = str(settings.data)
     return settings

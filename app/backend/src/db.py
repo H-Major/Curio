@@ -4,7 +4,6 @@ import threading
 from collections.abc import Callable
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from ipaddress import IPv4Address
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
@@ -18,7 +17,6 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE = "('queued','running','cancelling')"
-harness_v2 = ContextVar("harness_v2", default=False)
 MIGRATION_LOCK = threading.Lock()  # Alembic uses process-global context proxies.
 
 
@@ -26,7 +24,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CURIOTREE_")
     data: Path = user_data_path("CurioTree")
     owner_id: str | None = Field(default=None, exclude=True)
-    upgrade_legacy: bool = False
     workspace_capacity: PositiveInt = 16
     queue_user_waiting: PositiveInt = 8
     queue_total_waiting: PositiveInt = 64
@@ -38,7 +35,7 @@ class Settings(BaseSettings):
     ocr_total: PositiveInt = 2
     disk_reserve_bytes: PositiveInt = 2 * 1024**3
     user_storage_bytes: PositiveInt = 10 * 1024**3
-    provider: Literal["fake", "codex", "registered"] = "registered"
+    provider: Literal["fake", "registered"] = "registered"
     concurrency: PositiveInt = 3
     harness_concurrency: dict[str, PositiveInt] = {}
     flush_interval: PositiveFloat = 0.2
@@ -46,7 +43,6 @@ class Settings(BaseSettings):
     budget: PositiveInt = 200000
     port: int = 8000
     frontend_port: int = 5173
-    lan_addresses: list[IPv4Address] = Field(default_factory=list)
     tools_dir: Path | None = None
     tessdata_dir: Path | None = None
     upload_timeout: PositiveFloat = 300.0
@@ -113,19 +109,18 @@ def canonical_id(value: object) -> bool:
 
 def migrate(
     path: Path,
-    owner_id: str | None = None,
+    owner_id: str,
     *,
     staged: bool = False,
     directories: dict[str, list[str]] | None = None,
     legacy_id: str = "codex",
     expected_conversion: dict | None = None,
 ):
-    """Only the unowned compatibility path stops at the legacy revision."""
     from alembic import command
     from alembic.config import Config
 
     guard()
-    if owner_id is not None and not canonical_id(owner_id):
+    if not canonical_id(owner_id):
         raise RuntimeError("Invalid workspace owner")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     cfg = Config(str(ROOT / "alembic.ini"))
@@ -138,7 +133,7 @@ def migrate(
         expected_conversion=expected_conversion,
     )
     with MIGRATION_LOCK:
-        command.upgrade(cfg, "head" if owner_id else "0012")
+        command.upgrade(cfg, "head")
 
 
 # Per HTTP request. Background jobs get a fresh context and check their own run IDs.
@@ -257,29 +252,26 @@ class Database:
         self.owner_id = cfg.owner_id
         self.lock = asyncio.Lock()
         self.publish: Callable | None = None
-        location = URL.create("sqlite+aiosqlite", database=str(cfg.path))
-        if self.owner_id is not None:
-            require(
-                canonical_id(self.owner_id) and cfg.data.name == self.owner_id,
-                "INVALID_BACKUP",
-                422,
-            )
-            location = URL.create(
-                "sqlite+aiosqlite",
-                database=cfg.path.absolute().as_uri(),
-                query={"uri": "true", "mode": "rw"},
-            )
+        require(
+            canonical_id(self.owner_id) and cfg.data.name == self.owner_id,
+            "INVALID_BACKUP",
+            422,
+        )
+        location = URL.create(
+            "sqlite+aiosqlite",
+            database=cfg.path.absolute().as_uri(),
+            query={"uri": "true", "mode": "rw"},
+        )
         self.engine = create_async_engine(
             location,
             pool_size=3,
             hide_parameters=True,
         )
-        if self.owner_id is not None:
-            from owned_library import check_files
+        from owned_library import check_files
 
-            event.listen(
-                self.engine.sync_engine, "do_connect", lambda *_: check_files(cfg.path)
-            )
+        event.listen(
+            self.engine.sync_engine, "do_connect", lambda *_: check_files(cfg.path)
+        )
         event.listen(self.engine.sync_engine, "connect", self._check_database)
         event.listen(self.engine.sync_engine, "connect", setup)
 
@@ -289,13 +281,10 @@ class Database:
             cur.execute("pragma trusted_schema=off")
             cur.execute("select version_num from alembic_version")
             versions = cur.fetchall()
-            if self.owner_id is None:
-                require(versions == [("0012",)], "INVALID_BACKUP", 422)
-            else:
-                from owned_library import VERSION, check_catalog
+            from owned_library import VERSION, check_catalog
 
-                require(versions == [(VERSION,)], "INVALID_BACKUP", 422)
-                check_catalog(cur, self.owner_id)
+            require(versions == [(VERSION,)], "INVALID_BACKUP", 422)
+            check_catalog(cur, self.owner_id)
         finally:
             cur.close()
 
@@ -310,19 +299,18 @@ class Database:
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 if check := task_check.get():
                     check()
-                if self.owner_id is not None:
-                    require(
-                        db.value("select owner_id from catalog_state where id=1")
-                        == self.owner_id,
-                        "INVALID_BACKUP",
-                        422,
-                    )
+                require(
+                    db.value("select owner_id from catalog_state where id=1")
+                    == self.owner_id,
+                    "INVALID_BACKUP",
+                    422,
+                )
                 if guard_request := access_check.get():
                     guard_request(db)
                 if guard_resource := resource_check.get():
                     guard_resource(db)
                 result = fn(db, *args)
-                if write and guard_request and self.owner_id is not None:
+                if write and guard_request:
                     # Time can expire inside a transaction even though no other
                     # policy writer can enter it. The target may now be deleted.
                     guard_request(db)

@@ -8,9 +8,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from codex_programs.manager import Selection
-from codex_programs.paths import allowed, isolated_env
+from codex_programs.paths import allowed, host_auth_file, isolated_env
 from codex_programs.probe import stop_process
-from login import host_auth_file
 
 
 def auth_revision(auth_file: Path):

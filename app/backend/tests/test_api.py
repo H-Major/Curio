@@ -2,59 +2,115 @@ import time
 
 import catalog_client as catalog
 import pytest
-from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
-from workspace_client import build
+from account_client import API, LOCAL, application, browser, initialize, login
+from contextlib import contextmanager
 
 from db import Settings, uid
-from providers import FakeAgentProvider
 
-ORIGIN = "http://127.0.0.1:8000"
-WS = "ws://127.0.0.1:8000/api/v1/ws"
+ORIGIN = LOCAL
+WS = "wss://localhost:8000/api/v1/ws"
 COMBO = {"model": "gpt-6-luna", "effort": "low"}
 
 
+TEST_PASSWORD = "test-only-password-1"
+
+
 class Browser:
-    def __init__(self, path, adapters=()):
-        self.agent = FakeAgentProvider()
-        self.agent.delay = 0.002
-        self.app = build(
-            Settings(
-                data=path, provider="fake", approval_timeout=0.15, flush_interval=0.03
+    def __init__(self, path, **options):
+        self.codes = []
+        self.site = application(
+            path,
+            display_setup=self.codes.append,
+            settings=Settings(
+                data=path / "state",
+                provider="fake",
+                approval_timeout=0.15,
+                flush_interval=0.03,
+                **options,
             ),
-            self.agent, adapters=adapters,
         )
-        self.http = TestClient(
-            self.app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}
-        )
+        self.http = browser(self.site)
 
     def __enter__(self):
         self.http.__enter__()
-        self.get("settings")
-        self.pid=catalog.workspace(self.http)
-        self.revisions={}
-        return self
+        try:
+            pwd = TEST_PASSWORD
+            view = (
+                initialize(self.http, self.codes.pop(), pwd)
+                if self.codes
+                else login(self.http, "admin@example.org", pwd)
+            )
+            self.http.base_url = LOCAL + API + "/"
+            self.http.headers.update(
+                {
+                    "origin": LOCAL,
+                    "x-harness-contract": "2",
+                    "x-session-id": view["session"]["id"],
+                    "x-csrf-token": view["csrf_token"],
+                }
+            )
+            self.pid = catalog.workspace(self.http)
+            self.handle = self.site.state.workspaces.registry.slots[
+                view["user"]["id"]
+            ].future.result()
+            self.cfg = self.handle.cfg
+            self.agent.delay = 0.002
+            self.revisions = {}
+            return self
+        except BaseException:
+            self.http.__exit__(None, None, None)
+            raise
+
+    @property
+    def app(self):
+        return self.handle.app
+
+    @property
+    def agent(self):
+        return self.app.state.jobs.providers["fake"]
+
+    @contextmanager
+    def socket(self):
+        with self.http.websocket_connect(WS) as ws:
+            h = self.http.headers
+            ws.send_json(
+                {
+                    "type": "auth",
+                    "session_id": h["x-session-id"],
+                    "csrf_token": h["x-csrf-token"],
+                    "library_id": h["x-library-id"],
+                }
+            )
+            assert ws.receive_json()["type"] == "auth.ok"
+            yield ws
 
     def __exit__(self, *args):
         self.http.__exit__(*args)
 
     def get(self, url):
-        if url=="trees":
+        if url == "trees":
             return self.get(f"trees?project_id={self.pid}")["trees"]
         return self.http.get(url).raise_for_status().json()
 
     def post(self, url, payload=None, status=202, key=None):
-        headers={"Idempotency-Key": key or uid()}
-        if url=="trees" and status!=403:
-            rev=self.revisions.setdefault(headers["Idempotency-Key"],str(self.get("projects")["catalog_revision"]))
-            headers["X-Catalog-Revision"]=rev
-            payload=dict(project_id=self.pid,**(payload or {}))
-        res = self.http.post(
-            url, json=payload or {}, headers=headers
-        )
+        headers = {"Idempotency-Key": key or uid()}
+        if url == "trees" and status != 403:
+            rev = self.revisions.setdefault(
+                headers["Idempotency-Key"],
+                str(self.get("projects")["catalog_revision"]),
+            )
+            headers["X-Catalog-Revision"] = rev
+            payload = {"project_id": self.pid, "harness_id": "fake", **(payload or {})}
+        if url.endswith("/questions"):
+            payload = {"harness_id": "fake", **(payload or {})}
+        res = self.http.post(url, json=payload or {}, headers=headers)
         assert res.status_code == status, res.text
         if url.endswith("/restore") and res.is_success:
-            self.pid=catalog.workspace(self.http)
+            self.http.headers.pop("x-library-id", None)
+            self.pid = catalog.workspace(self.http)
+            self.handle = self.site.state.workspaces.registry.slots[
+                self.cfg.owner_id
+            ].future.result()
         return res.json()
 
     def wait(self, url):
@@ -125,9 +181,16 @@ class Browser:
             status,
         )
 
+    def patch_settings(self, data):
+        revision = self.get("settings")["settings_revision"]
+        return self.http.patch(
+            "settings", json=data, headers={"if-match": f'"{revision}"'}
+        )
+
     def confirm(self):
-        self.http.patch(
-            "settings", json=dict(**COMBO, first_use_confirmed=True,branch_summary={"harness_id":"fake","model":COMBO["model"]})
+        selected = {"harness_id": "fake", **COMBO}
+        self.patch_settings(
+            {"confirm_selection": selected, "branch_summary": selected}
         ).raise_for_status()
 
 
@@ -139,14 +202,14 @@ def ui(tmp_path):
 
 
 def test_creation_checks_active_harness(ui):
-    harness = ui.get("capabilities")["harness_id"]
+    harness = ui.get("capabilities")["harnesses"][0]["harness_id"]
     assert harness == "fake"
-    rejected = ui.post("trees", {"title": "T", "harness_id": "codex"}, 422)
+    rejected = ui.post("trees", {"title": "T", "harness_id": "codex"}, 503)
     assert rejected["code"] == "HARNESS_UNAVAILABLE"
     assert ui.get("trees") == []
     root = ui.post("trees", {"title": "T", "harness_id": harness}, 201)["root_branch"]
     answer = ui.ask(root["id"], "A")
-    rejected = ui.child(answer, "B", 422, harness_id="codex")
+    rejected = ui.child(answer, "B", 503, harness_id="codex")
     assert rejected["code"] == "HARNESS_UNAVAILABLE"
     assert ui.get("trees")[0]["branch_count"] == 1
     assert ui.child(answer, "B", harness_id=harness)["status"] == "ready"
@@ -290,13 +353,13 @@ def subscribe(ws, b):
 def test_websocket_snapshot_and_quota(ui):
     a, b = ui.root(), ui.root()
     ui.agent.delay = 0.05
-    with ui.http.websocket_connect(WS) as ws:
+    with ui.socket() as ws:
         subscribe(ws, a)
         i = ui.submit(a, "Q")["run_id"]
         while (event := ws.receive_json())["type"] != "run.delta":
             pass
         assert ui.get("runs/" + i)["text"].startswith(event["delta"])
-    with ui.http.websocket_connect(WS) as ws:
+    with ui.socket() as ws:
         subscribe(ws, a)
         snap = ui.get("runs/" + i)
         seq, text = snap["seq"], snap["text"]
@@ -322,7 +385,7 @@ def test_websocket_snapshot_and_quota(ui):
 def test_approval(ui, decision):
     a = ui.root()
     ui.agent.approval = True
-    with ui.http.websocket_connect(WS) as ws:
+    with ui.socket() as ws:
         subscribe(ws, a)
         i = ui.submit(a, "Q")["run_id"]
         while (event := ws.receive_json())["type"] != "approval.requested":
@@ -335,49 +398,6 @@ def test_approval(ui, decision):
     result = ui.wait("runs/" + i)
     assert (result["status"] == "completed") == (decision == "allow_once")
     ui.post(path, {"decision": "allow_once"}, 403)
-
-
-def test_guard_settings_restart(tmp_path):
-    with Browser(tmp_path) as ui:
-        a = ui.root()
-        assert ui.submit(a, "Q", 503)["code"] == "MODEL_UNAVAILABLE"
-        ui.confirm()
-        assert (
-            ui.http.patch("settings", json={"effort": "persistent"}).status_code == 422
-        )
-        assert (
-            ui.http.patch("settings", json={"search_enabled": False}).status_code == 200
-        )
-        assert ui.post("connection/check", status=200)["auth_status"] == "authenticated"
-        assert ui.http.get("settings", headers={"host": "bad"}).status_code == 403
-        assert (
-            ui.http.get("settings", headers={"origin": "https://bad"}).status_code
-            == 403
-        )
-        with (
-            pytest.raises(WebSocketDisconnect),
-            ui.http.websocket_connect(WS, headers={"origin": "https://bad"}),
-        ):
-            pass
-        ui.agent.delay = 0.12
-        i = ui.submit(a, "Q")["run_id"]
-        time.sleep(0.2)
-        ui.http.cookies.clear()
-        ui.post("trees", {"title": "no"}, 403)
-    with Browser(tmp_path) as ui:
-        assert not ui.get("settings")["search_enabled"]
-        r = ui.get("runs/" + i)
-        assert r["status"] == "interrupted" and r["text"]
-        assert not ui.agent.calls
-        assert ui.child(r, "X", 422)["code"] == "INVALID_ANCHOR"
-        retry = ui.post(f"runs/{i}/retry")
-        assert ui.wait("runs/" + retry["run_id"])["status"] == "completed"
-        (turn,) = ui.branch(a)["turns"]
-        assert turn["question_message_id"] == r["message_id"]
-        old, new = turn["answer_versions"]
-        assert old["status"] == "interrupted" and old["raw_text"] == r["text"]
-        assert new["id"] == turn["active_answer_version_id"] == retry["answer_version_id"]
-        assert ui.post(f"runs/{i}/retry", status=409)["code"] == "HISTORICAL_VERSION_READ_ONLY"
 
 
 @pytest.mark.parametrize("kind", ["selection", "answer"])
@@ -446,7 +466,7 @@ def test_rebuild_usage_and_session_loss(ui):
 def test_revision_and_recalculation(ui):
     a = ui.root()
     t = ui.branch(a)["tree_id"]
-    with ui.http.websocket_connect(WS) as ws:
+    with ui.socket() as ws:
         assert (
             ui.http.patch("trees/" + t, json={"title": "new", "revision": 1},headers={"Idempotency-Key":uid()}).json()["tree"][
                 "revision"
@@ -481,7 +501,7 @@ def test_invalid_backup_and_online_writes(ui, tmp_path):
     assert ui.wait("runs/" + i)["status"] == "completed"
     ui.post(route, {"confirm": True}, 200)
     assert ui.get("runs/" + i)["status"] == "interrupted"
-    (tmp_path / "backups" / saved["id"] / "learning.sqlite3").write_bytes(b"broken")
+    (ui.cfg.data / "backups" / saved["id"] / "learning.sqlite3").write_bytes(b"broken")
     ui.post(route, {"confirm": True}, 422)
     assert ui.branch(a)["turns"][0]["question_text"] == "Q"
 
@@ -492,7 +512,7 @@ def test_model_validation_and_freeze(ui):
     ids = [ui.submit(branch, "q")["run_id"] for branch in (a, b)]
     assert all(ui.get("runs/" + i)["status"] == "running" for i in ids)
     assert (
-        ui.http.patch("settings", json={"model": "fixed", "effort": None}).status_code
+        ui.patch_settings({"harness_preferences":{"fake":{"default":{"model": "fixed", "effort": None}}}}).status_code
         == 200
     )
     for i in ids:
@@ -551,7 +571,7 @@ def test_stream_matches_displayed_bubble(ui, mode):
         ui.wait("runs/" + original["run_id"])
         ui.agent.failure = None
     ui.agent.delay = 0.08
-    with ui.http.websocket_connect(WS) as ws:
+    with ui.socket() as ws:
         subscribe(ws, b)
         if mode == "question":
             accepted = ui.submit(b, "Q")
@@ -580,11 +600,10 @@ def test_stream_matches_displayed_bubble(ui, mode):
         assert final["text"] == ui.agent.response
 
 
-def test_table_anchor_after_upgrade_and_restore(tmp_path):
+def test_table_anchor_after_restart_and_restore(tmp_path):
     import sqlite3
     from contextlib import closing
 
-    from maintenance import Backups
 
     raw = "| 名称 | 示例 |\n|---|---|\n| A | B |\n\n学习递归概念"
     with Browser(tmp_path) as ui:
@@ -593,39 +612,7 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
         b = ui.root()
         v = ui.ask(b, "表格")["answer_version_id"]
 
-    # Simulate 0001 storing Markdown table separators in the derived text.
-    cfg = Settings(data=tmp_path)
-    with closing(sqlite3.connect(cfg.path)) as conn, conn:
-        ddl = conn.execute(
-            "select sql from sqlite_master where name='immutable_message_versions'"
-        ).fetchone()[0]
-        conn.execute("drop trigger immutable_message_versions")
-        conn.execute(
-            "update message_versions set normalized_text=? where id=?", (raw, v)
-        )
-        conn.execute(ddl)
-        for trigger in ("tree_owner_update","tree_owner_insert"):
-            conn.execute(f"drop trigger {trigger}")
-        for index in ("tree_position","tree_list"):
-            conn.execute(f"drop index {index}")
-        for column in ("state","position","project_id"):
-            conn.execute(f"alter table trees drop column {column}")
-        for table in ("tree_legacy_titles","projects","catalog_commands","catalog_operations","catalog_state"):
-            conn.execute(f"drop table {table}")
-        for tbl in (
-            "question_focus",
-            "question_attachments",
-            "draft_focus",
-            "attachments",
-            "draft_uploads",
-            "drafts",
-            "attachment_blobs",
-        ):
-            conn.execute(f"drop table if exists {tbl}")
-        conn.execute("alter table sessions drop column last_remaining_percent")
-        conn.execute("alter table branches drop column summary_turns")
-        conn.execute("update alembic_version set version_num='0001'")
-    backup = Backups(cfg).create()
+        backup = ui.post("backups", status=200)
 
     with Browser(tmp_path) as ui:
         for restore in [False, True]:
@@ -664,70 +651,14 @@ def test_table_anchor_after_upgrade_and_restore(tmp_path):
             source = ui.branch(result["branch_id"])["source"]["anchor"]
             assert all(source[k] == value for k, value in anchor.items())
     with (
-        closing(sqlite3.connect(cfg.path)) as conn,
+        closing(sqlite3.connect(ui.cfg.path)) as conn,
         pytest.raises(sqlite3.IntegrityError),
     ):
         conn.execute("update message_versions set body='changed' where id=?", (v,))
 
 
-def test_hidden_models_persist_and_protect_both_defaults(tmp_path):
-    with Browser(tmp_path) as ui:
-        assert ui.get("settings")["hidden_models"] == []
-        blocked = ui.http.patch("settings", json={"hidden_models": [COMBO["model"]]})
-        assert blocked.status_code == 422
-        assert blocked.json()["code"] == "MODEL_VISIBILITY_CONFLICT"
-        ui.confirm()
-        ui.http.patch("settings", json={"auxiliary_model": "fixed"}).raise_for_status()
-        before = ui.get("settings")
-        for model in ("fixed", COMBO["model"]):
-            blocked = ui.http.patch(
-                "settings", json={"hidden_models": [model], "search_enabled": False}
-            )
-            assert blocked.status_code == 422
-            assert ui.get("settings") == before
-        ui.http.patch("settings", json={"auxiliary_model": None}).raise_for_status()
-        hidden = {"hidden_models": ["fixed", "fixed"]}
-        saved = ui.http.patch("settings", json=hidden).raise_for_status().json()
-        assert saved["hidden_models"] == ["fixed"]
-        for patch in ({"model": "fixed", "effort": None}, {"auxiliary_model": "fixed"}):
-            assert ui.http.patch("settings", json=patch).status_code == 422
-
-    with Browser(tmp_path) as ui:
-        assert ui.get("settings") == saved
-        assert "fixed" in [m["id"] for m in ui.get("capabilities")["models"]]
-        ui.http.patch("settings", json={"hidden_models": []}).raise_for_status()
-        ui.http.patch("settings", json={"model": "fixed", "effort": None}).raise_for_status()
-        ui.http.patch("settings", json={"hidden_models": [COMBO["model"]]}).raise_for_status()
-
-
-def test_auxiliary_model_preference(tmp_path):
-    with Browser(tmp_path) as ui:
-        initial = ui.get("settings")
-        assert initial["auxiliary_model"] is None
-        combo = {"auxiliary_model": COMBO["model"], "auxiliary_effort": "low"}
-        saved = initial | combo
-        assert ui.http.patch("settings", json=combo).json() == saved
-        bad = ui.http.patch(
-            "settings", json={"auxiliary_model": "missing", "search_enabled": False}
-        )
-        assert bad.status_code == 503 and bad.json()["code"] == "MODEL_UNAVAILABLE"
-        bad = ui.http.patch("settings", json={"auxiliary_effort": "invalid"})
-        assert bad.status_code == 422 and bad.json()["code"] == "UNSUPPORTED_EFFORT"
-    with Browser(tmp_path) as ui:
-        assert ui.get("settings") == saved
-        fixed = {"auxiliary_model": "fixed", "auxiliary_effort": None}
-        assert ui.http.patch("settings", json=fixed).json() == initial | fixed
-        clear = {"auxiliary_model": None, "auxiliary_effort": None}
-        assert ui.http.patch("settings", json=clear).json() == initial
-        assert (
-            ui.http.patch("settings", json={"auxiliary_effort": "low"}).status_code
-            == 422
-        )
-
-
 def test_background_titles(ui):
-    ui.http.patch(
-        "settings", json={"auxiliary_model": "fixed", "auxiliary_effort": None}
+    ui.patch_settings({"title_config":{"harness_id":"fake","model":"fixed","effort":None}}
     ).raise_for_status()
     root = ui.root()
     first = ui.ask(root, "树的遍历方式")
@@ -757,8 +688,7 @@ def test_manual_title_wins_while_answer_finishes(ui, monkeypatch):
     monkeypatch.setattr(ui.agent, "private_prompt", slow)
     root = ui.root()
     first = ui.ask(root, "根问题")
-    ui.http.patch(
-        "settings", json={"auxiliary_model": "fixed", "auxiliary_effort": None}
+    ui.patch_settings({"title_config":{"harness_id":"fake","model":"fixed","effort":None}}
     ).raise_for_status()
     result = ui.child(first, "子问题", title="")
     child = result["branch_id"]
@@ -792,14 +722,14 @@ def test_context_reading_after_restart(tmp_path):
 def test_response_verbosity_setting_and_prompt_injection(ui):
     initial = ui.get("settings")
     assert initial["response_verbosity"] == "balanced"
-    assert ui.http.patch("settings", json={"response_verbosity": "invalid"}).status_code == 422
+    assert ui.patch_settings({"response_verbosity": "invalid"}).status_code == 422
 
     b = ui.root()
     ui.ask(b, "问题均衡")
     assert "均衡" in ui.agent.calls[-1][-1]
     assert "问题均衡" in ui.agent.calls[-1][-1]
 
-    patched = ui.http.patch("settings", json={"response_verbosity": "concise"})
+    patched = ui.patch_settings({"response_verbosity": "concise"})
     assert patched.status_code == 200
     assert patched.json()["response_verbosity"] == "concise"
 
@@ -809,7 +739,7 @@ def test_response_verbosity_setting_and_prompt_injection(ui):
     # Reuses same session while updating per-turn verbosity directive
     assert ui.agent.calls[-1][0] == ui.agent.calls[-2][0]
 
-    ui.http.patch("settings", json={"response_verbosity": "detailed"}).raise_for_status()
+    ui.patch_settings({"response_verbosity": "detailed"}).raise_for_status()
     ui.ask(b, "问题详尽")
     assert "详尽" in ui.agent.calls[-1][-1]
     # Persisted user question text remains clean without injected directive
@@ -880,11 +810,8 @@ def test_per_request_response_verbosity_overrides(ui):
     assert ui.get("settings")["response_verbosity"] == "balanced"
 
 
-def test_rich_selection_upgrade_and_child_drafts(tmp_path):
-    import sqlite3
-    from contextlib import closing
+def test_rich_selection_restart_and_child_drafts(tmp_path):
 
-    cfg = Settings(data=tmp_path)
     raw = "前🌱$x^2$后\n\n```ts\nlet a = 1;\nfoo()\n```\n\n```mermaid\ngraph TD\nA-->B\n```\n\n末"
     expected = "前🌱后\n末\nx^2\nlet a = 1;\nfoo()\ngraph TD\nA-->B"
     with Browser(tmp_path) as ui:
@@ -923,27 +850,6 @@ def test_rich_selection_upgrade_and_child_drafts(tmp_path):
 
         old = create_child(ui, anchor(4, "末"))
 
-    with closing(sqlite3.connect(cfg.path)) as conn, conn:
-        ddl = conn.execute(
-            "select sql from sqlite_master where name='immutable_message_versions'"
-        ).fetchone()[0]
-        conn.execute("drop trigger immutable_message_versions")
-        conn.execute(
-            "update message_versions set normalized_text=? where id=?",
-            ("前🌱后\n末", v),
-        )
-        conn.execute(ddl)
-        for trigger in ("tree_owner_update","tree_owner_insert"):
-            conn.execute(f"drop trigger {trigger}")
-        for index in ("tree_position","tree_list"):
-            conn.execute(f"drop index {index}")
-        for column in ("state","position","project_id"):
-            conn.execute(f"alter table trees drop column {column}")
-        for table in ("tree_legacy_titles","projects","catalog_commands","catalog_operations","catalog_state"):
-            conn.execute(f"drop table {table}")
-        conn.execute("alter table branches drop column summary_turns")
-        conn.execute("update alembic_version set version_num='0005'")
-
     with Browser(tmp_path) as ui:
         assert ui.branch(old)["source"]["anchor"]["start_offset"] == 4
         assert ui.get("versions/" + v)["version"]["normalized_text"] == expected
@@ -960,153 +866,3 @@ def test_rich_selection_upgrade_and_child_drafts(tmp_path):
             assert draft.raise_for_status().json()["anchor"]["exact_text"] == quote
             child = create_child(ui, a)
             assert ui.branch(child)["source"]["anchor"]["exact_text"] == quote
-
-
-def test_lan_access_toggle_and_persisted_gating(tmp_path):
-    from ipaddress import IPv4Address
-
-    from fastapi.testclient import TestClient
-    from workspace_client import build
-
-    local_origin = "http://127.0.0.1:5173"
-    lan_origin = "http://192.168.1.10:5173"
-    ws_url = "ws://127.0.0.1:5173/api/v1/ws"
-
-    def make_app():
-        return build(Settings(data=tmp_path, lan_addresses=[IPv4Address("192.168.1.10")]))
-
-    with TestClient(make_app(), base_url=local_origin, headers={"origin": local_origin}) as local_client:
-        caps = local_client.get("/api/v1/capabilities").raise_for_status().json()
-        assert caps["lan_urls"] == [lan_origin]
-        assert local_client.get("/api/v1/settings").raise_for_status().json()["lan_access_enabled"] is True
-
-        # Fresh LAN client (separate cookie jar, no with-block so lifespan stays alive)
-        lan_client = TestClient(local_client.app, base_url=local_origin)
-        lan_headers = {"origin": lan_origin, "x-curio-remote": "1"}
-        lan_get_headers = {"x-curio-remote": "1"}
-        assert lan_client.get("/api/v1/settings", headers=lan_get_headers).status_code == 200
-        # Remote clients cannot toggle lan_access_enabled
-        assert (
-            lan_client.patch(
-                "/api/v1/settings",
-                json={"lan_access_enabled": False},
-                headers=lan_headers,
-            ).status_code
-            == 403
-        )
-        assert (
-            lan_client.patch(
-                "/api/v1/settings",
-                json={"lan_access_enabled": False},
-                headers={"origin": local_origin, "x-curio-remote": "1"},
-            ).status_code
-            == 403
-        )
-        # Non-host settings remain editable from LAN while enabled
-        assert (
-            lan_client.patch(
-                "/api/v1/settings",
-                json={"response_verbosity": "concise"},
-                headers=lan_headers,
-            ).status_code
-            == 200
-        )
-
-        # Open a remote WebSocket, then disable LAN access locally and verify immediate disconnect
-        with lan_client.websocket_connect(
-            ws_url,
-            headers={"origin": lan_origin, "x-curio-remote": "1"},
-        ) as remote_ws:
-            remote_ws.send_json({"type": "subscribe", "branch_ids": []})
-            assert remote_ws.receive_json()["type"] == "subscribed"
-
-            disabled = local_client.patch(
-                "/api/v1/settings", json={"lan_access_enabled": False}
-            )
-            assert disabled.status_code == 200
-            assert disabled.json()["lan_access_enabled"] is False
-
-            with pytest.raises(WebSocketDisconnect):
-                remote_ws.receive_json()
-
-        # Remote GET (even without Origin) and Origin-bearing requests are rejected
-        assert lan_client.get("/api/v1/settings", headers=lan_get_headers).status_code == 403
-        assert lan_client.get("/api/v1/trees", headers=lan_get_headers).status_code == 403
-        assert (
-            lan_client.patch(
-                "/api/v1/settings",
-                json={"response_verbosity": "balanced"},
-                headers=lan_headers,
-            ).status_code
-            == 403
-        )
-        with pytest.raises(WebSocketDisconnect), lan_client.websocket_connect(
-            ws_url, headers={"origin": lan_origin, "x-curio-remote": "1"}
-        ):
-            pass
-        # Fresh unauthenticated LAN client cannot bootstrap either
-        fresh_lan = TestClient(local_client.app, base_url=local_origin)
-        assert fresh_lan.get("/api/v1/settings", headers=lan_get_headers).status_code == 403
-        # Local client remains unaffected
-        assert local_client.get("/api/v1/settings").status_code == 200
-
-    # Restart app and verify persisted lan_access_enabled=False blocks LAN immediately
-    with TestClient(make_app(), base_url=local_origin, headers={"origin": local_origin}) as restarted:
-        assert restarted.get("/api/v1/settings").raise_for_status().json()["lan_access_enabled"] is False
-        assert restarted.get("/api/v1/settings", headers={"x-curio-remote": "1"}).status_code == 403
-        with pytest.raises(WebSocketDisconnect), restarted.websocket_connect(
-            ws_url, headers={"origin": lan_origin, "x-curio-remote": "1"}
-        ):
-            pass
-
-        # Re-enable locally and verify LAN works again immediately
-        enabled = restarted.patch("/api/v1/settings", json={"lan_access_enabled": True})
-        assert enabled.status_code == 200
-        assert enabled.json()["lan_access_enabled"] is True
-        assert restarted.get("/api/v1/settings", headers={"x-curio-remote": "1"}).status_code == 200
-        with restarted.websocket_connect(
-            ws_url, headers={"origin": lan_origin, "x-curio-remote": "1"}
-        ) as remote_ws:
-            remote_ws.send_json({"type": "subscribe", "branch_ids": []})
-            assert remote_ws.receive_json()["type"] == "subscribed"
-
-
-def test_custom_backend_and_frontend_ports(tmp_path):
-    from ipaddress import IPv4Address
-
-    from fastapi.testclient import TestClient
-    from workspace_client import build
-
-    frontend_origin = "http://127.0.0.1:5299"
-    lan_origin = "http://192.168.1.10:5299"
-    app = build(
-        Settings(
-            data=tmp_path,
-            port=8123,
-            frontend_port=5299,
-            lan_addresses=[IPv4Address("192.168.1.10")],
-        )
-    )
-    with TestClient(app, base_url=frontend_origin, headers={"origin": frontend_origin}) as client:
-        caps = client.get("/api/v1/capabilities").raise_for_status().json()
-        assert caps["lan_urls"] == [lan_origin]
-        assert client.get("/api/v1/settings").status_code == 200
-        assert (
-            client.get(
-                "/api/v1/settings",
-                headers={"origin": "http://127.0.0.1:5173"},
-            ).status_code
-            == 403
-        )
-        assert (
-            client.get(
-                "/api/v1/settings",
-                headers={"origin": lan_origin, "x-curio-remote": "1"},
-            ).status_code
-            == 200
-        )
-        with client.websocket_connect(
-            "ws://127.0.0.1:5299/api/v1/ws", headers={"origin": frontend_origin}
-        ) as ws:
-            ws.send_json({"type": "subscribe", "branch_ids": []})
-            assert ws.receive_json()["type"] == "subscribed"

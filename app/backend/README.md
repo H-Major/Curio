@@ -1,6 +1,6 @@
 # CurioTree 后端
 
-> [账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)已接入。启动器已切至双入口，后文有关旧应用的连接及权限说明不构成账号版授权。保持外部认证。
+> [账号版](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)是唯一正式入口。本机和公网都使用同一套账号，个人使用只需[初始化管理员](#初始化账号实例)。保持外部认证。
 
 ## 一键配置环境
 
@@ -41,7 +41,7 @@ uv --version
 
 首次在服务电脑的交互终端运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，按终端显示的一次性初始化码认领管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
-**默认本机启动无需设置环境变量。** 当前用户的 `~/.curiotree-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIOTREE_DATA`，启动和停止保持一致。设置隧道端口或迁移旧版时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
+**默认本机启动无需设置环境变量。** 当前用户的 `~/.curiotree-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIOTREE_DATA`，启动和停止保持一致。设置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
 
 ### 自动管理本机证书
 
@@ -121,7 +121,7 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 [账号版认证协议](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。普通注册登录和公网入口初始均关闭。先在本机检查域名与专用入口，单独开启公网。设为自动沙箱才允许开放普通用户。关闭普通访问立即撤销普通会话、未用邀请码和恢复码，原用户数据保留。管理员能用自己签发的恢复码重设普通用户密码，须线下确认身份并安全传递。管理员登录后无需再输入站点密码。修改本人密码只提交两次新密码，成功后撤销所有设备会话。无法登录时由本机所有者离线恢复。普通用户仍按[登录与设备](../../docs/系统设计/接口设计.md#91-登录与设备)在敏感操作前复核，改密须提供原密码。
 
-建户通常返回 201，长时间迁入或可接续故障返回 202，勿重新注册。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
+建户通常返回 201，工作区尚在准备或遇到可接续故障返回 202，勿重新注册。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
 
 ## 每人工作区与实时授权
 
@@ -129,7 +129,7 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 [工作区网关](src/workspaces/gateway.py)以认证主体选择独立工作区。业务请求带会话 ID，写请求另带同源 Origin 和 CSRF。先读项目列表取得本人的库标识。工作区写入、分支同步和 WS 首帧均核对库标识，任何操作都不能通过指定用户或库选择另一人的工作区。详见[完整契约](../../docs/系统设计/接口设计.md#93-现有路由收口)。恢复只冻结本人工作区，要求没有在途任务、上传、登录或连接检查。普通用户还须通过密码复核。被动额度采样由服务排空，结束后按当前代次重启。换库后丢弃原页面快照，重新获取项目目录。
 
-在独立实例以 `CURIOTREE_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。真实调用按[程序隔离与联调](src/isolation/README.md)核对平台资格、程序、沙箱、[主密钥](src/personal_credentials/README.md)及个人连接。旧版主机发现与登录仅用于[隔离兼容测试](tests/legacy_service.py)，下文旧 CLI 验证步骤无账号授权效力。账号版不接受旧宿主凭据导入或局域网共享开关。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
+在独立实例以 `CURIOTREE_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。真实调用按[程序隔离与联调](src/isolation/README.md)核对平台资格、程序、沙箱、[主密钥](src/personal_credentials/README.md)及个人连接。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
 
 ```bash
 uv run --frozen pytest -q tests/test_workspace_gateway.py tests/test_workspace_transfers.py tests/test_workspace_capacity.py tests/test_task_authority.py tests/test_realtime.py tests/test_realtime_entry.py
@@ -163,60 +163,16 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 ## 新增 Harness
 
 1. 参考 [spec.py](src/harness_plugins/opencode/spec.py) 实现受审驱动和模型选择 ID，声明登录、能力、程序及版本来源。只在 [BUILTINS](src/harness_plugins/registry.py) 登记一次。新协议或上游格式需相应适配实现，真实执行另验平台与组合。
-2. 在 `app/backend` 运行 `uv run --frozen python ../frontend/generate_harness_index.py` 及 `uv run --frozen python src/schema.py`。核对授权和类型。新版页面带 `X-Harness-Contract: 2`，保存偏好还需 `If-Match`。兼容范围见[接口](../../docs/系统设计/接口设计.md#平级-harness-契约)。
+2. 在 `app/backend` 运行 `uv run --frozen python ../frontend/generate_harness_index.py` 及 `uv run --frozen python src/schema.py`。核对授权和类型。新版页面带 `X-Harness-Contract: 2`，保存偏好还需 `If-Match`。契约见[接口](../../docs/系统设计/接口设计.md#平级-harness-契约)。
 3. 运行[公共契约和前端回归](../../docs/技术验证/Harness插件契约测试方案.md#5-执行入口)，核对[版本任务与审核](../../scripts/harness/README.md)。仅注册不授予执行资格。第五插件的独立进程演练见 [run_directory.py](tests/harness_contract/run_directory.py) 和 [run_maintenance.py](tests/harness_contract/run_maintenance.py)。
-
-## 接入 Codex
-
-> 以下至「入口和约定」之前的单用户接入、桌面复用与直接执行步骤仅供旧版兼容测试。账号版只接入审核过的程序副本、签名安装和本人独立授权。勿将旧设置用于公网部署。
-
-[配置与使用](../../README.md#使用-codex)均在运行服务的电脑上完成。配置及启动不处理 OAuth 端口。仅点击登录时尝试网页授权，回调端口被占用时回退设备码。局域网设备只读取脱敏的能力状态。
-
-- [检测](src/codex_programs/discovery.py)优先使用已确认的手动路径。自动查找顺序为本机 CLI、应用专用 CLI、桌面端内置程序、旧项目副本。WSL 仅接受当前发行版内的 Linux 程序。路径失效后需要确认候选或恢复自动检测。
-- 旧 ACP 组件按手动绝对路径、系统 PATH、CurioTree 本地安装（专用目录及旧后端依赖）、`experiments/acp-verify` 验证目录的顺序查找。直接通过 npm 安装适配器会连带下载 CLI。账号版不使用旧配置脚本安装组件。
-- 在 `CURIOTREE_DATA/codex-programs/` 下按系统、架构及 WSL 发行版隔离 [偏好](src/codex_programs/manager.py)、缓存和安装文件。按[签名清单](src/harness_versions/catalog.json)选择当前平台的 CLI 与 ACP。校验归档和[实际入口](src/codex_programs/probe.py)，两者通过配对检查后再整组切换。
-- 登录、凭据刷新、问答和后台任务共用同一套已验证程序。独立登录目录为 `codex-login/`。仅在主动登录且本机凭据可用时询问是否复用。退出只影响应用。切换程序后旧会话和授权失效，保留历史与节点归属。详见[本机接口](../../docs/系统设计/接口设计.md#codex-程序管理)。
 
 ## 程序安装与更新
 
-[版本管理](src/harness_versions/)在 `CURIOTREE_DATA/harness-versions/` 保存签名清单和检查时间。Codex、OpenCode 共用一份清单，Antigravity 单独使用[格式 2 清单](src/harness_versions/antigravity.json)。每份清单各自保留 24 小时自动检查间隔，用户可手动重查。安装、更新和恢复使用后台任务，更新只处理能核实归属的文件。清单不随项目迁移。升级代码时用 `uv sync --frozen` 安装新增的验签依赖。见[维护与签发](../../scripts/harness/README.md)和[平台测试](../../docs/技术验证/Harness版本管理验证.md)。
-
-## 接入 OpenCode
-
-按[快速开始](../../README.md#使用-opencode)从设置页启用。服务端优先使用已有的 OpenCode 2.x CLI。没有可用 CLI 时，本机用户可确认使用[桌面端内置程序](src/opencode/desktop.py)，或按需安装清单内适配当前系统的版本。WSL 只检查当前发行版。桌面端程序通过独立的管理认证和 ACP 握手后才可使用。
-
-[适配器](src/opencode/provider.py)按连接隔离 ACP 会话、目录和额度。单独停用提供商会释放会话，保留凭据、模型勾选和局域网授权。[管理端点](../../docs/系统设计/接口设计.md#opencode-扩展)仅接受本机写操作。程序与连接保存在 `CURIOTREE_DATA` 下的 `opencode-home/`，备份和导出都不含此目录。如需复用个人 OpenCode 账户，请在提供商页选择「从本机导入」。[本机读取](src/opencode/local_providers.py)仅在明确的本机请求下运行，使用服务进程用户的 OpenCode 数据与全局配置，不运行个人 CLI、项目配置或认证命令。请勿把整个 CLI 目录复制进去。
-
-OpenCode 2.5.1 起根据[搜索与附件权限](../../docs/系统设计/专题设计/OpenCode接入与设置.md#44-搜索与附件)按需启动独立的 ACP 进程。四种配置分别为无工具、仅 Exa 搜索、仅读授权附件和两者同时可用。自定义兼容服务需支持 Chat Completions 工具调用，纯文本服务可关闭全局搜索后使用。附件复用 [ReaderBroker](src/reader_broker.py)，依赖可用的 bwrap。图片文字识别需要 Tesseract 和语种包，扫描 PDF 还需要 Poppler。
-
-默认测试不需要安装 OpenCode。下列命令需在 `app/backend` 执行，且 `opencode` 在 PATH 中。测试在临时目录用真实程序和本地模拟供应商验证流式、取消、并发、重启、搜索开关、附件继承、读后搜索和授权隔离。检测到 OCR 依赖时会生成图片和扫描 PDF 样本。外层命名空间阻断外网，只有回环网卡时才执行搜索断网、占位 Key 的供应商目录与档位测试。
-
-```bash
-CURIOTREE_TEST_OPENCODE="$(command -v opencode)" uv run --frozen bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent -- .venv/bin/python -m pytest -q tests/test_opencode_native.py
-```
-
-将 `CURIOTREE_TEST_OPENCODE` 设为[桌面端内置程序](../../docs/系统设计/专题设计/OpenCode接入与设置.md#桌面端内置程序)的绝对路径（例如 `/opt/OpenCode/resources/opencode-cli`），还可验证[桌面端选择、模拟问答和重启续问](tests/test_opencode_native.py)。Windows 或 macOS 在当前终端设置同名环境变量后，可从 `app/backend` 单独运行下面的测试。测试用临时库和本地模拟模型，自动排除已有独立 CLI，无需卸载。未设置环境变量时只运行[发现与异常测试](tests/test_opencode_desktop.py)。
-
-```sh
-uv run --frozen python -m pytest -q tests/test_opencode_desktop.py tests/test_opencode_native.py::test_native_desktop_choice
-```
-
-## 接入 Antigravity
-
-Antigravity 和 DeepSeek Harness 允许所有工作台设备管理连接、程序、版本和模型。接口复用会话及来源校验，写入要求有效 Origin。远端 CLI 调用仍要求系统沙箱。权限详见[接口设计](../../docs/系统设计/接口设计.md#antigravity-与-deepseek-harness-管理权限)，回归运行 `uv run pytest -q tests/test_antigravity.py tests/test_dsh.py tests/test_public_domains.py`。
-
-[后端适配器](src/antigravity_cli/)通过 `agy acp` 启动独立会话。WSL 只使用当前发行版的 Linux CLI。普通启动不会安装程序，选择已有程序或一键安装后再授权。每条连接在本机按身份隔离，程序与账号偏好保存在数据目录的 `antigravity-home/`，禁止将该目录加入导出、备份或 Git。详见[接口](../../docs/系统设计/接口设计.md#antigravity-扩展)。
-
-```bash
-uv run --frozen pytest -q tests/test_antigravity.py tests/test_antigravity_versions.py
-CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_antigravity_native.py
-```
-
-第二行仅在已有可信 CLI 时运行。它使用临时 HOME 和回环模拟服务，不读个人凭据。真实账号的同轮附件与搜索验证需在设置页明确发起，可能消耗额度。详见[验证记录](../../docs/技术验证/Antigravity接入验证.md)。
+管理员在[程序管理](src/account_programs/README.md)中准备和启用程序。各用户在「我的连接」中完成个人授权。见[使用说明](../../README.md)和[个人凭据](src/personal_credentials/README.md)。
 
 ## Harness 沙箱与安全设置
 
-[策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/sandbox/routes.py)持久化 `CURIOTREE_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
+[策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/account_programs/routes.py)持久化 `CURIOTREE_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
 
 - Linux / WSL2 探测 `/usr/bin/bwrap`、`/bin/bwrap`。安装使用系统包管理器及其授权窗口，符合条件的 Debian / Ubuntu 软件源支持国内镜像、断点续传和回退官方源。
 - Windows 源码环境使用经过系统签名验证的 PowerShell 和校验过摘要的随库适配代码。C# 改动须同步 [SOURCES](src/sandbox/windows_host.py) 和原生隔离测试。正式组件由 [Windows 构建脚本](../../scripts/windows/build-sandbox.ps1)使用发布证书签名。
@@ -235,36 +191,29 @@ CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_anti
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
-- 账号版使用[系统库 s0003](system_migrations/versions/harness_plugins.py) 和 [个人库 0014](migrations/versions/harness_preferences.py)。每人独立管理库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。带归属的个人备份沿用 bundle_v2，写 0014，读 0013 和 0014。旧单库和无归属附件包只在首管升级时校验转换，禁止手工放入用户目录认领。
+- 账号版使用[系统库 s0003](system_migrations/versions/harness_plugins.py) 和 [个人库 0014](migrations/versions/harness_preferences.py)。每人独立管理库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。带归属的个人备份沿用 bundle_v2，写 0014，读 0013 和 0014。拒绝单用户库和无归属附件包，不支持放入用户目录认领。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
 
 ### 账号版 Harness 偏好升级
 
 1. 停服并核对[整机备份](#账号版整机恢复)，保留旧程序及匹配的离线副本。普通启动会按原标记链升级系统库。首次登记的插件默认关闭，已移除的插件保留程序记录并撤销启用。重新加入后由管理员重新启用。
 2. 每个工作区先处理未完成的恢复，再[升级旧库](src/workspaces/upgrade.py)。准备空间按个人库和 WAL 总大小的四倍加主机预留量检查。核对归属、结构、附件、业务内容及[偏好转换](../../docs/系统设计/数据库设计.md#偏好转换与回退)后在原卷切换。就地升级保留库代次与幂等回执，恢复本人备份会换代并清除目录回执。中断可重启接续。若校验失败，保留 `.harness-upgrade/`、原库和所有侧文件，核对停服副本。不要手删标记或用旧程序直开新库。
-3. OpenCode 仅按本人停服时已有目录还原旧勾选。缺少目录时，新发现的模型默认展示。查看本人目录 `.harness-upgrade.json` 的 `unresolved_connections`，首管迁入时见 `.provision.json` 的 `database.preferences_conversion`。恢复旧个人备份时，服务日志只提示无法还原的连接数。请在「模型」中核对展示范围。
+3. OpenCode 仅按本人停服时已有目录还原旧勾选。缺少目录时，新发现的模型默认展示。查看本人目录 `.harness-upgrade.json` 的 `unresolved_connections`。恢复旧个人备份时，服务日志只提示无法还原的连接数。请在「模型」中核对展示范围。
 
 在临时目录回归两条升级链、待选根和故障恢复，运行 `uv run --frozen pytest -q tests/harness_contract/test_migration.py tests/test_identity_storage.py tests/test_owned_library.py tests/test_owned_backups.py`。
 
-### 从单用户版迁入
+### 初始化账号实例
 
-1. 保持外部认证。按[冻结与回退](../../docs/系统设计/数据库设计.md#单用户升级校验与回退)停写并离线备份旧版全部数据、附件、配置、原有备份、未完换库日志和应用独立授权。在独立受限的目录里验证恢复，防止其他系统账号访问。演练只使用合成副本。不可将测试命令连接到在用数据。
-2. 为迁入准备旧版的一致副本，POSIX 根目录权限为 0700，按[主密钥维护](src/personal_credentials/README.md)准备仓库和数据根之外的专用密钥路径。迁入需要冻结副本、暂存库、待转换备份和主机预留空间。先查看可用容量与所有权。若旧版有未完成恢复，先停服按原路径完成成套核对，禁止手工编辑恢复日志。
-3. 在受保护的本机入口首次启动时，仅对待迁入的副本设置 `CURIOTREE_UPGRADE_LEGACY=true`。用首次初始化码认领。工作区在 `.curio-preparation/<账号 ID>` 分阶段核验，完成后安装到 `users/<账号 ID>/`。操作完成即撤掉升级变量，保留锁与身份秘密。默认关闭公网和普通访问。旧宿主机账号仅保留停用引用。程序、端点和跨设备访问分别确认。
-4. 页面收到 202 时已受理。服务定时或重启后以同一 ID 继续。异常时先停服，由实例所有者在后端目录运行 `uv run --frozen python src/manage_identity.py status` 查看脱敏阶段和错误。空间不足时扩容，凭据问题按离线维护恢复原密钥，校验不一致时保存现场并核对原副本。不要删任务、释放邀请码、手工改用户状态或移动半套目录。
-5. 登录首管复核项目、顺序、正文、锚点、草稿、原件、缺失项、历史备份和连接。初始核验摘要保存在本人目录的 `.provision.json`。迁入保留原来源，须限制访问并在验证后由运维移至受保护的离线位置，特别是旧明文授权。不得直接移除由 CurioTree 管理的同名程序、版本、系统策略、锁或新身份数据。新写入后禁止降级覆盖。
-6. 本地回归运行 `uv run --frozen pytest -q tests/test_account_workspaces.py tests/test_owned_library.py tests/test_owned_backups.py tests/test_personal_credentials.py`。覆盖 0001～0012、副本校验、断点接续、密钥轮换与到期清理。真实设备及生产验收另见[验证方案](../../docs/技术验证/多用户管理与身份认证系统验证方案.md)。
-
-迁入或切换程序版本后，如果已有连接但看不到模型，先核对「全局启用」和「为我启用」，再在「我的连接」点击「检查个人连接」取得当前程序的模型目录。旧连接若仅限本机，可在本机检查，或由本人先确认允许远程使用。检查会联系服务商。仅在确需重新授权或重新绑定端点时替换连接，替换后会分配新 ID。例外与限制见[旧连接迁入说明](src/personal_credentials/README.md#给工作区和适配器调用方)。
+个人使用也只需在本机创建唯一管理员。已有账号实例直接登录。启动器不接收单用户库，原目录和无归属备份请单独保存，另选空目录初始化。不要把旧库复制到账号目录。认领和注册使用同一工作区创建流程。
 
 ### 账号版整机恢复
 
 [整机操作手册](src/site_recovery/README.md)适用于已认领的 s0003 与个人库 0014，也兼容原 s0002 与 0013 的完整组合。保全停服副本，分别保管加密归档、解密文件、凭据主密钥和独立登记簿。登记会锁住原实例。先核验，再决定原机复服或新目录恢复。两者互斥，重新运行过的实例须重新停服备份。无最新有效登记不得凭旧副本重新上线。
 
-在 `app/backend` 用临时数据复测。原版 0.2.10 数据库层另按[回退演练](tests/CUTOVER.md)验证。原生终端、真实链路、物理设备及提供方授权仍须按[放行条件](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#取消-basic-auth-前的检查)逐项验证。
+在 `app/backend` 用临时数据复测。原生终端、真实链路、物理设备及提供方授权仍须按[放行条件](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#取消-basic-auth-前的检查)逐项验证。
 
 ```bash
-uv run --frozen --group recovery pytest -q tests/test_setup_preflight.py tests/test_cutover_upgrade.py tests/test_offline_drill.py tests/test_site_recovery.py
+uv run --frozen --group recovery pytest -q tests/test_setup_preflight.py tests/test_offline_drill.py tests/test_site_recovery.py
 ```
 
 ## 验证
@@ -309,4 +258,4 @@ uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-wi
 
 在「设置 → 模型与搜索」选择辅助模型和思考强度。「新建会话」首问受理后用首问开头暂命名，已配置的标题辅助模型在后台生成标题并同步树名与根标题。手动命名优先。非根节点首问会在后台生成标题，创建时填写自定义标题可跳过。可通过侧栏或全景图中的节点菜单改名。
 
-账号版请通过节点菜单改名。[旧版批量命名工具](src/backfill_titles.py)仅用于明确授权的 0012 单用户库。必须先停服、备份，再显式设置 `CURIOTREE_DATA` 为该库所在目录的绝对路径。该工具会将首问和选文发往旧版配置的 Codex，消耗额度并覆盖非根节点的手动标题。禁止用于账号实例、保留的迁入来源及个人目录。
+通过节点菜单改名。

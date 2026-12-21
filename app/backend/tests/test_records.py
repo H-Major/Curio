@@ -1,7 +1,9 @@
+from contextlib import nullcontext
+
 import pytest
 
 from context import first, fit, normalize, rebuild, selection
-from db import Database, Fault, Settings, migrate
+from db import Database, Fault
 from maintenance import Backups
 from records import create, remove, summaries
 
@@ -27,10 +29,10 @@ def test_selection():
 
 
 async def test_backup(tmp_path):
-    cfg = Settings(data=tmp_path)
-    migrate(cfg.path)
+    from account_client import account_library
+    cfg = account_library(tmp_path)
     db = Database(cfg)
-    backups = Backups(cfg)
+    backups = Backups(cfg, authorize=nullcontext)
     pid=await db.read(lambda d:d.value("select id from projects"))
     await db.call(create,pid,"T","codex")
     data=await db.read(summaries,pid)
@@ -41,7 +43,7 @@ async def test_backup(tmp_path):
     def fail(d):
         raise ValueError
 
-    with pytest.raises(ValueError):
+    with pytest.raises(Fault, match="INVALID_BACKUP"):
         await backups.restore(db, item["id"], fail)
     assert not await db.call(summaries,pid)
     await backups.restore(db, item["id"], lambda d:summaries(d,pid))

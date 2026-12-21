@@ -1,4 +1,4 @@
-"""HP-02/03/05: real account API, transaction boundaries and legacy projection."""
+"""HP-02/03/05: real account API, transaction boundaries and contract version."""
 
 import pytest
 from account_client import application
@@ -73,21 +73,12 @@ async def test_versioned_preferences_and_old_tab(actor):
     )
     assert conflict["code"] == "MODEL_VISIBILITY_CONFLICT"
     assert await actor.get("/settings", headers=V2) == saved
-    old = await actor.get("/settings")
-    assert old["model"] == COMBO["model"] and old["hidden_models"] == ["fixed"]
-    await actor.request("PATCH", "/settings", {"effort": "high"})
-    await actor.request(
-        "PATCH", "/settings", {"first_use_confirmed": False}, status=409
-    )
-    await actor.request(
-        "PATCH",
-        "/settings",
-        {"branch_summary": None, "hidden_models": ["fixed"]},
-        status=409,
-    )
-    last = await actor.get("/settings", headers=V2)
-    assert last["harness_preferences"]["fake"]["default"]["effort"] == "high"
-    assert last["branch_summary"] == summary and last["settings_revision"] == rev + 3
+    for method, path in (("GET", "/settings"), ("GET", "/capabilities"), ("PATCH", "/settings")):
+        headers = dict(actor.headers)
+        headers.pop("x-harness-contract", None)
+        response = await actor.client.request(method, "/api/v1"+path, headers=headers, json={})
+        assert response.status_code == 409 and response.json()["code"] == "CLIENT_REFRESH_REQUIRED"
+    assert await actor.get("/settings") == saved
 
 
 async def test_unselected_root_and_first_admission(actor):
@@ -111,10 +102,6 @@ async def test_unselected_root_and_first_admission(actor):
     assert (await actor.request("POST", "/trees", body, headers=headers, status=201))[
         "replayed"
     ]
-    old = {k: v for k, v in headers.items() if k not in V2}
-    assert (await actor.request("POST", "/trees", body, headers=old, status=409))[
-        "code"
-    ] == "KEY_CONFLICT"
     headers.update(
         {
             "idempotency-key": uid(),
@@ -146,11 +133,6 @@ async def test_unselected_root_and_first_admission(actor):
             "preference_revision"
         ],
     )
-    assert (
-        await actor.request(
-            "PATCH", f"/branches/{bid}/preferences", selection, status=409
-        )
-    )["code"] == "CLIENT_REFRESH_REQUIRED"
     await actor.request("PATCH", f"/branches/{bid}/preferences", selection, headers=V2)
     await actor.request(
         "PATCH", f"/branches/{bid}/preferences", selection, headers=V2, status=409

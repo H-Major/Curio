@@ -572,34 +572,3 @@ def node(entry: Path | None = None):
         if adjacent and (adjacent / ("node" + EXE)).is_file():
             return adjacent / ("node" + EXE)
     return probe.node_runtime()
-
-
-def suggestions(instance, h):
-    file = instance / "credential-system/legacy-programs.json"
-    with suppress(OSError, ValueError, TypeError, KeyError):
-        if not is_link(file.parent):
-            source = read_metadata(file)["programs"][h]
-            result = []
-
-            def visit(value):
-                if isinstance(value, dict):
-                    for key, item in value.items():
-                        if (
-                            key
-                            in (
-                                "path",
-                                "codex_path",
-                                "acp_adapter_path",
-                                "pending_cli",
-                                "pending_adapter",
-                            )
-                            and isinstance(item, str)
-                            and Path(item).is_absolute()
-                        ):
-                            result.append(item)
-                        elif isinstance(item, dict):
-                            visit(item)
-
-            visit(source)
-            return list(dict.fromkeys(result))[:16]
-    return []

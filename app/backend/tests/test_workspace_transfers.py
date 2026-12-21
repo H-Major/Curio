@@ -157,7 +157,7 @@ async def test_restore_replaces_only_target_and_other_user_answers(
         _, branch = await a.tree()
         _, other = await b.tree()
         backup = await a.request("POST", "/backups")
-        await a.request("PATCH", "/settings", {"search_enabled": False})
+        await a.patch_settings({"search_enabled": False})
         after = await a.tree("removed-by-restore")
         before = await a.get(f"/branches/{branch}/sync")
         assert before["kind"] == "reset"
@@ -368,12 +368,12 @@ async def test_private_lock_wait_never_blocks_other_accounts_or_revocation(
             queued = [
                 asyncio.create_task(a.send("GET", "/projects")),
                 asyncio.create_task(
-                    a.send("PATCH", "/settings", {"search_enabled": False})
+                    a.send("PATCH", "/settings", {"search_enabled": False},headers={"if-match":'"2"'})
                 ),
             ]
             async with asyncio.timeout(5):
                 await asyncio.gather(*(start.wait() for start in starts))
-                await b.request("PATCH", "/settings", {"search_enabled": False})
+                await b.patch_settings({"search_enabled": False})
                 assert not (await b.get("/settings"))["search_enabled"]
                 await admin.device.gate(False)
                 assert all(not task.done() for task in queued)
@@ -441,7 +441,7 @@ async def test_access_expiring_inside_sql_rolls_back_before_commit(
 
         monkeypatch.setattr(personal, "preferences", expire)
         denied = await a.request(
-            "PATCH", "/settings", {"search_enabled": False}, status=401
+            "PATCH", "/settings", {"search_enabled": False}, headers={"if-match": '"2"'}, status=401
         )
         assert denied["code"] == "ACCESS_EXPIRED"
         assert (await a.workspace.db.read(preferences))["search_enabled"]

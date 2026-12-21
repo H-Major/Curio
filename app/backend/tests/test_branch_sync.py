@@ -339,26 +339,6 @@ def test_unloaded_anchor_protection_matches_database(ui):
     assert ui.regen(first, 409)["code"] == "HAS_DESCENDANT_ANCHOR"
 
 
-def test_capability_can_be_disabled_without_breaking_existing_tabs(tmp_path):
-    from fastapi.testclient import TestClient
-    from test_api import ORIGIN
-    from workspace_client import build
-
-    from db import Settings
-
-    app = build(
-        Settings(data=tmp_path / "disabled", provider="fake"),
-        compression=False,
-        branch_sync=False,
-    )
-    with TestClient(
-        app, base_url=ORIGIN + "/api/v1", headers={"origin": ORIGIN}
-    ) as client:
-        assert CAPABILITY not in client.get("projects").headers
-        root = catalog_client.create(client, "Legacy")["tree"]["root_branch_id"]
-        assert client.get(f"branches/{root}").is_success
-        assert client.get(f"branches/{root}/sync").json()["kind"] == "reset"
-        assert not app.state.json_encoding.enabled
 
 
 def test_archive_can_finish_during_encoding_and_blocks_the_old_response(

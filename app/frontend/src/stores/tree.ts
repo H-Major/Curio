@@ -4,7 +4,7 @@ import { defineStore } from 'pinia';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
 import { getApiClient } from '@/api/transport';
-import { useDevicePreferences, validId } from '@/lib/devicePreferences';
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import type {
   CatalogConditions,
   ActiveRunBrief,
@@ -38,18 +38,7 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   function restoredRoot(projectId: string) {
-    const key = rootStorage(projectId);
-    const own = device.read(key);
-    if (own !== null || !device.admin) return own;
-    for (const old of device.candidates('curiotree.expandedRoot.', '.' + projectId)) {
-      const value = device.previous(old);
-      if (value === null || (value !== '' && !Object.values(summaries.value).some(
-        t => t.project_id === projectId && t.root_branch_id === value,
-      ))) continue;
-      device.migrate(key, old, value, value);
-      return value;
-    }
-    return null;
+    return device.read(rootStorage(projectId));
   }
 
   function setExpandedRoot(root: BranchNodeSummary, open = true) {
@@ -74,13 +63,9 @@ export const useTreeStore = defineStore('tree', () => {
       setExpandedRoot(tree.root);
       return;
     }
-    // 首次进入时仅恢复当前根。旧版可能保存了多个展开的根节点。
     try {
       const saved = restoredRoot(tree.project_id);
-      const open =
-        saved === null
-          ? savedBranches(tree.id)[tree.root_branch_id] === true
-          : saved === tree.root_branch_id;
+      const open = saved === tree.root_branch_id;
       expandedRootId.value = open ? tree.root_branch_id : null;
     } catch {
       expandedRootId.value = null;
@@ -193,23 +178,14 @@ export const useTreeStore = defineStore('tree', () => {
   function savedBranches(treeId: string): Record<string, unknown> {
     const key = storage(treeId);
     const current = device.read(key);
-    if (device.legacy) return JSON.parse(current ?? '{}') ?? {};
     const tree = treeDetailsById.value[treeId];
     if (!tree || tree.library_id !== directory.libraryId) return {};
     const allowed = new Set(tree.branches.map(b => b.id));
     const sanitize = (raw: string) => Object.fromEntries(
       Object.entries(JSON.parse(raw) ?? {}).filter(([id, open]) =>
-        validId(id) && allowed.has(id) && typeof open === 'boolean'),
+        allowed.has(id) && typeof open === 'boolean'),
     );
     if (current !== null) return sanitize(current);
-    for (const old of device.candidates('curiotree.expanded.', '.' + treeId)) {
-      const value = device.previous(old);
-      if (value === null) continue;
-      const safe = sanitize(value);
-      if (!Object.keys(safe).length) continue;
-      device.migrate(key, old, value, JSON.stringify(safe));
-      return safe;
-    }
     return {};
   }
   function persist(id: string) {
@@ -234,7 +210,7 @@ export const useTreeStore = defineStore('tree', () => {
     for (const t of rows) {
       if (!summaries.value[t.id] || summaries.value[t.id].revision <= t.revision)
         summaries.value[t.id] = t;
-      if (restored.has(t.id) || (!device.legacy && !treeDetailsById.value[t.id])) continue;
+      if (restored.has(t.id) || (!treeDetailsById.value[t.id])) continue;
       restored.add(t.id);
       try {
         for (const [id, value] of Object.entries(savedBranches(t.id)))
@@ -316,7 +292,7 @@ export const useTreeStore = defineStore('tree', () => {
   }
   async function createTree(
     title: string,
-    harnessId?: string,
+    harnessId: string,
     pid = directory.currentId,
     version?: number,
   ): Promise<CreateTreeResponse> {

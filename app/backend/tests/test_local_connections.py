@@ -9,9 +9,8 @@ from personal_driver import enable_driver
 from test_personal_connections import (
     condition,
     first,
-    opencode_options,
     site,
-    upgraded_devices,
+    signed_in_devices,
     vault,
 )
 
@@ -22,6 +21,13 @@ from isolation.opencode import device
 from personal_connections import Result
 from personal_credentials import Model
 from private_files import write_private
+
+
+async def opencode_options(actor):
+    page = await actor.get("/capabilities")
+    caps = next(c for c in page["harnesses"] if c["harness_id"] == "opencode")
+    return {model["connection_id"]: model["id"] for model in caps["models"]}
+
 
 
 @pytest.fixture(autouse=True)
@@ -172,7 +178,7 @@ async def test_intranet_import_belongs_only_to_local_admin(
         json.dumps({"provider": {"gateway": config}})
     )
     addresses[:] = ["2001:4860:4860::8888", "10.8.0.5"]
-    async with upgraded_devices(tmp_path) as (admin, remote, user):
+    async with signed_in_devices(tmp_path) as (admin, remote, user):
         driver = enable_driver(admin.app)
         gateway = admin.app.state.gateway
         monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
@@ -365,7 +371,7 @@ async def test_local_dsh_grant_checks_account_and_denies_public_admin(
     monkeypatch.setattr(dsh.account, "fetch", fetch)
     monkeypatch.setattr(dsh, "catalog", catalog)
     monkeypatch.setattr(dsh, "supports", lambda *_: True)
-    async with upgraded_devices(tmp_path) as (admin, remote, _):
+    async with signed_in_devices(tmp_path) as (admin, remote, _):
         driver = enable_driver(admin.app)
         driver.inspect = dsh.inspect
         store = vault(admin)

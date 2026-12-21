@@ -3,12 +3,13 @@ import { computed } from 'vue';
 import { Info, Star, X } from 'lucide-vue-next';
 import { truncateFilenameMiddle } from '@/engine/attachmentRules';
 import type { ClientUploadItem } from '@/lib/attachmentHelpers';
-import { useSettingsStore } from '@/stores';
 import type { Attachment, MaterialRecord } from '@/types/api';
 import AttachmentChip from './AttachmentChip.vue';
 
 const props = withDefaults(
   defineProps<{
+    files?: import("@/types/api").FilesCapability;
+    modelFiles?: import("@/types/api").ModelFilesCapability;
     uploads: readonly ClientUploadItem[];
     focusAttachmentIds: readonly string[];
     inheritedMaterials?: readonly MaterialRecord[];
@@ -36,7 +37,6 @@ const emit = defineEmits<{
   'toggle-focus': [attachmentId: string];
 }>();
 
-const settingsStore = useSettingsStore();
 
 // 在重点列表中筛选出「非本轮新增、来自路径继承」的点名重点文件，以紧凑标签展示
 const draftReadyIds = computed(
@@ -58,8 +58,8 @@ const inheritedFocusItems = computed(() => {
 
 const modelCapabilityHint = computed<string | null>(() => {
   if (props.uploads.length === 0 && props.focusAttachmentIds.length === 0) return null;
-  const filesCap = settingsStore.filesCapability;
-  const modelFiles = settingsStore.selectedModelFilesCapability;
+  const filesCap = props.files;
+  const modelFiles = props.modelFiles;
   if (!filesCap || !modelFiles) return null;
   const hasImage = props.uploads.some((u) =>
     ['png', 'jpg', 'jpeg', 'webp'].includes((u.attachment?.extension ?? '').toLowerCase()),

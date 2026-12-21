@@ -69,7 +69,7 @@ WSL2 x86_64 已额外从固定官方源取得并验证内置签名的 Codex CLI 
 
 - 后端在 `app/backend` 运行 `uv run --frozen pytest -q`、`uv run --frozen pyright`。默认测试 355 项通过，23 项真实程序测试按环境跳过。重点见[版本管理](../../app/backend/tests/test_harness_versions.py)、[维护流程](../../app/backend/tests/test_harness_maintenance.py)、[Codex 安装](../../app/backend/tests/test_codex_install.py)和[OpenCode 安装](../../app/backend/tests/test_opencode_install.py)。
 - 真实程序按[后端说明](../../app/backend/README.md#验证)在隔离环境运行。默认跳过的 23 项已单独在回环网络通过。使用[候选版本演练](../../app/backend/tests/harness_exercise.py)和本地模拟服务，Codex 59 项、OpenCode 62 项通过。这些测试与默认用例有重合，不能把数量累加。
-- 前端在 `app/frontend` 运行 `pnpm exec vue-tsc --noEmit -p tsconfig.app.json`、`pnpm lint`、`pnpm test --maxWorkers=3` 和 `pnpm build`。[版本区组件测试](../../app/frontend/tests/components/programVersions.test.ts) 10 项通过，全套 157 项通过。部分复跑曾出现计时相关超时，未修改代码的 `d0510cc` 也能复现。同期测得系统时钟跳变约 6 秒，未放宽断言或改超时阈值。
+- 前端在 `app/frontend` 运行 `pnpm exec vue-tsc --noEmit -p tsconfig.app.json`、`pnpm lint`、`pnpm test --maxWorkers=3` 和 `pnpm build`。[版本区组件测试](../../app/frontend/tests/components/accountPrograms.test.ts) 10 项通过，全套 157 项通过。部分复跑曾出现计时相关超时，未修改代码的 `d0510cc` 也能复现。同期测得系统时钟跳变约 6 秒，未放宽断言或改超时阈值。
 - 工作流用 actionlint 检查。额外在 WSL2 隔离副本中实际查询上游和下载 ACP，复用此前下载的大包并重新核对摘要和入口，运行真实程序并生成未签名的审核草稿。完全从空目录下载所有大包的尝试在发现测试用内存盘不符合 WSL 路径限制后中止。最终使用当前发行版文件系统内的独立目录。候选套件中等待排队、取消的测试改成等待实际首段到达后，重新验证两组均通过。最终报告与未签名草稿一致，随附清单修订号仍为 1。按[审核说明](../../scripts/harness/README.md)区分只查元数据、原生执行、审核草稿和正式签名。不对正式清单运行测试审批。
 
 ## 发布前还要验证

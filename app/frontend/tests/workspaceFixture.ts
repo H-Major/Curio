@@ -1,4 +1,5 @@
-import { createPinia, setActivePinia } from 'pinia';
+import { workspacePinia } from './workspaceAccount';
+import { setActivePinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, vi } from 'vitest';
@@ -26,11 +27,11 @@ export function workspaceFixture(branchSync = true) {
   const scroll = HTMLElement.prototype.scrollIntoView;
   beforeEach(async () => {
     localStorage.clear();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     mock = new MockCurioServer({ persist: false, branchSync });
     setTransportForTest(mock);
     await useSettingsStore().init();
-    await useSettingsStore().confirmFirstUse();
+    await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
     HTMLElement.prototype.scrollIntoView = vi.fn();
   });
   afterEach(() => {

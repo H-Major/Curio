@@ -1,8 +1,4 @@
-"""Personal backup publication, one-time legacy conversion and paired recovery.
-
-Only the offline first-administrator migration accepts unowned input. Runtime
-restoration always starts from a verified account library, including converted IDs.
-"""
+"""Owner-bound personal backup publication and paired recovery."""
 
 from __future__ import annotations
 
@@ -13,18 +9,16 @@ import logging
 import os
 import sqlite3
 from contextlib import closing, contextmanager, suppress
-from datetime import UTC, datetime
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from db import Fault, canonical_id, finish_io, now, require, uid
+from db import Fault, canonical_id, finish_io, now, require
 from lifecycle import pending
 from maintenance import (
-    LEGACY_ATTACHMENT_VERSIONS,
-    OWNED_SCHEMA_VERSION,
     _inspect_bundle,
     _rmtree_writable,
     _safe_no_symlinks,
@@ -113,14 +107,6 @@ def _json(path: Path) -> dict:
     return result
 
 
-def _metadata(path: Path):
-    return {
-        "file": path.name,
-        "size_bytes": path.stat().st_size,
-        "sha256": paths.checksum(path),
-    }
-
-
 def _verify_ids(manifest: dict):
     _check(all(canonical_id(entry["id"]) for entry in manifest["blobs"]))
     _check(all(canonical_id(blob) for blob in manifest["missing_blob_ids"]))
@@ -137,109 +123,6 @@ def _objects(src: Path, dest: Path, blobs: list):
         _check(paths.checksum(target) == entry["sha256"])
         target.chmod(0o400)
     _sync_objects(dest)
-
-
-def _convert(original: Path, dest: Path, owner: str) -> dict:
-    dest.mkdir(mode=0o700)
-    objects = dest / "objects"
-    db = dest / "learning.sqlite3"
-    if original.is_file():
-        _check(original.suffix == ".sqlite3")
-        paths.copy_file(original, db)
-        info = inspect_sqlite(db, True, allow_v4=False)
-        info["created_at"] = datetime.fromtimestamp(
-            original.stat().st_mtime, UTC
-        ).isoformat()
-        evidence = original
-        blobs = missing = []
-    else:
-        info = _inspect_bundle(original, True)
-        _check(info["schema_version"] in LEGACY_ATTACHMENT_VERSIONS)
-        evidence = original / "manifest.json"
-        old = _json(evidence)
-        _verify_ids(old)
-        source_db = original / db.name
-        blobs = [
-            {k: entry[k] for k in ("id", "sha256", "size_bytes")}
-            for entry in old["blobs"]
-        ]
-        missing = old["missing_blob_ids"]
-        paths.copy_file(source_db, db)
-        _check(paths.checksum(db) == old["db"]["sha256"])
-    _objects(original / "objects", objects, blobs)
-    receipt = {
-        "schema_version": info["schema_version"],
-        "sha256": paths.checksum(evidence),
-    }
-    result = prepare_library(db, owner, restore=True)
-    _check(result["source_version"] == info["schema_version"])
-    receipt["unresolved_connections"] = result["preferences_conversion"][
-        "unresolved_connections"
-    ]
-    _flush(db)
-    path = dest / "manifest.json"
-    write_private(
-        path,
-        {
-            "format": "bundle_v2",
-            "owner_id": owner,
-            "schema_version": OWNED_SCHEMA_VERSION,
-            "created_at": info["created_at"],
-            "db": _metadata(db),
-            "blobs": blobs,
-            "missing_blob_ids": missing,
-            "legacy": receipt,
-        },
-    )
-    converted = _inspect_bundle(dest, verify=True, owner_id=owner)
-    _check(
-        all(
-            converted[k] == info[k]
-            for k in ("tree_count", "branch_count", "attachment_count", "missing_count")
-        )
-    )
-    _flush(dest)
-    return dict(receipt, bundle_sha256=paths.checksum(path))
-
-
-def import_legacy(source: Path, home: Path, owner_id: str) -> dict:
-    """Called only on a frozen single-user snapshot and an uninstalled workspace."""
-    with _validate():
-        _check(canonical_id(owner_id) and home.name == owner_id)
-        _root(source)
-        _root(home)
-        if os.path.lexists(home / "learning.sqlite3"):
-            verify_owner(home / "learning.sqlite3", owner_id)
-        _check(not home.is_relative_to(source) and not source.is_relative_to(home))
-        original = source / "backups"
-        _directory(original, optional=True)
-        if not original.exists():
-            return {"count": 0, "sources": {}}
-        target = home / "backups"
-        _directory(target, optional=True)
-        _check(not target.exists() or not any(target.iterdir()))
-        stage = home / (".import-" + uid())
-        stage.mkdir(mode=0o700)
-        try:
-            records = {}
-            for item in sorted(original.iterdir()):
-                _check(_safe_node(item))
-                if item.name.startswith(".stage-") and canonical_id(item.name[7:]):
-                    continue  # Never published by the legacy service.
-                ident = item.stem if item.is_file() else item.name
-                _check(canonical_id(ident) and ident not in records)
-                records[ident] = _convert(item, stage / ident, owner_id)
-            write_private(
-                stage / ".legacy.json", {"owner_id": owner_id, "sources": records}
-            )
-            _flush(stage)
-            if target.exists():
-                target.rmdir()
-            stage.rename(target)
-            _flush(home)
-            return {"count": len(records), "sources": records}
-        finally:
-            _rmtree_writable(stage)
 
 
 def _object_digest(folder: Path) -> str:
@@ -315,17 +198,7 @@ class OwnedBackups:
         return dict(info, id=final.name)
 
     @staticmethod
-    def _registry(folder: Path, owner: str) -> dict:
-        path = folder / ".legacy.json"
-        if not os.path.lexists(path):
-            return {}
-        registry = _json(path)
-        require(registry["owner_id"] == owner, "NOT_FOUND", 404)
-        _check(isinstance(registry["sources"], dict))
-        return registry["sources"]
-
-    @staticmethod
-    def _inspect(bundle: Path, owner: str, records: dict, *, verify=False):
+    def _inspect(bundle: Path, owner: str, *, verify=False):
         _check(canonical_id(bundle.name))
         _directory(bundle)
         manifest_path = bundle / "manifest.json"
@@ -333,14 +206,6 @@ class OwnedBackups:
         require(manifest.get("owner_id") == owner, "NOT_FOUND", 404)
         info = _inspect_bundle(bundle, verify=verify, owner_id=owner)
         _verify_ids(manifest)
-        if "legacy" in manifest or bundle.name in records:
-            _check(
-                records.get(bundle.name)
-                == {
-                    **manifest["legacy"],
-                    "bundle_sha256": paths.checksum(manifest_path),
-                }
-            )
         return info, manifest
 
     @classmethod
@@ -351,37 +216,26 @@ class OwnedBackups:
         _directory(folder, optional=True)
         if not folder.exists():
             return
-        records = cls._registry(folder, owner)
-        found = set()
         for bundle in folder.iterdir():
-            if bundle.name == ".legacy.json":
+            if bundle.name.startswith(".") and bundle.is_file():
                 continue
-            cls._inspect(bundle, owner, records, verify=True)
+            cls._inspect(bundle, owner, verify=True)
             verify_owner(bundle / "learning.sqlite3", owner, allow_legacy=True)
-            found.add(bundle.name)
-        _check(records.keys() <= found)
 
     def list(self):
         self.check_live()
         result = []
-        with _validate():
-            try:
-                records = self._registry(self.b.folder, self.owner)
-            except Fault:
-                return []
         for item in self.b.folder.iterdir():
             if canonical_id(item.name):
                 with suppress(Fault), _validate():
-                    info, _ = self._inspect(item, self.owner, records)
+                    info, _ = self._inspect(item, self.owner)
                     result.append(info)
         return sorted(result, key=lambda row: row["created_at"], reverse=True)
 
     def _stage(self, backup_id, recover):
         bundle = self.b.folder / backup_id
         require(bundle.exists() and not is_link(bundle), "NOT_FOUND", 404)
-        info, manifest = self._inspect(
-            bundle, self.owner, self._registry(self.b.folder, self.owner), verify=True
-        )
+        info, manifest = self._inspect(bundle, self.owner, verify=True)
         new_db = self.stage / "new.sqlite3"
         objects = self.stage / "objects"
         # Recheck the actual staged bytes. Never assign ownership to a

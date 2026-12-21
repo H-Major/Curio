@@ -65,13 +65,6 @@ def register(router, runtime, registry=BUILTINS):
             async def codex_logout(req: Request, body: dto.Empty, match: Match = None):
                 return await actions(req).logout(match)
 
-            if spec.legacy_device_routes:
-                router.post("/connection/check", response_model=dto.Page)(check)
-                router.post("/connection/login/{action}", response_model=dto.Page)(
-                    codex_login
-                )
-                router.post("/connection/logout", response_model=dto.Page)(codex_logout)
-
             @router.post(path + "/connections", response_model=dto.Page)
             async def codex_key(
                 req: Request, body: dto.OfficialKey, match: Match = None
@@ -171,7 +164,9 @@ def register(router, runtime, registry=BUILTINS):
     async def preview(req: Request, harness_id: str, body: dto.Empty):
         return await local.preview(Actions(runtime, req, harness_id))
 
-    @router.post("/connection/{harness_id}/local/target", response_model=dto.LocalTarget)
+    @router.post(
+        "/connection/{harness_id}/local/target", response_model=dto.LocalTarget
+    )
     async def target(
         req: Request, harness_id: str, body: dto.LocalChoice, match: Match = None
     ):

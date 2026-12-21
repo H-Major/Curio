@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { defineComponent, nextTick } from 'vue';
@@ -9,7 +6,6 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { useAuthStore } from '@/stores/auth';
-import { listLocalOpenCodeProviders } from '@/stores/settings';
 import { useProjectStore, useTreeStore, useBranchStore, useSettingsStore } from '@/stores';
 import {
   bindDevice,
@@ -79,8 +75,6 @@ it('keeps portable keys private and rejects writes from switched or retired page
   }
   localStorage.setItem(uiKey, old());
   expect(a.preference(uiKey)).toBeNull();
-  expect(a.previous(uiKey)).toBeNull();
-  expect(a.importFile.bind(a, '{}')).toThrow();
   const owner = current;
   for (const k of [uiKey, sidebarCollapsedKey, sidebarWidthKey, splitKey])
     expect(a.write(k, 'owner only')).toBe(true);
@@ -98,88 +92,6 @@ it('keeps portable keys private and rejects writes from switched or retired page
   reentered.retire();
   expect(reentered.write(uiKey, null)).toBe(false);
   expect(localStorage.getItem(uiKey)).toBe(old());
-});
-
-it('migrates only validated admin preferences and deletes old keys only after durable writes', () => {
-  const admin = account();
-  const device = bindDevice(() => admin);
-  localStorage.setItem(
-    uiKey,
-    JSON.stringify({ theme: 'light', fontSize: 999, question: 'ignored' }),
-  );
-  expect(device.preference(uiKey)).toBe('{"theme":"light"}');
-  expect(localStorage.getItem(uiKey)).toBeNull();
-  localStorage.setItem(uiKey, '{"theme":"dark"}');
-  expect(device.preference(uiKey)).toBe('{"theme":"light"}');
-  expect(localStorage.getItem(uiKey)).not.toBeNull();
-  localStorage.setItem(sidebarWidthKey, '999');
-  expect(device.preference(sidebarWidthKey)).toBeNull();
-  localStorage.setItem(splitKey, '51');
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new Error('private mode');
-  });
-  expect(device.preference(splitKey)).toBe('51');
-  expect(localStorage.getItem(splitKey)).toBe('51');
-  expect(device.read(splitKey)).toBeNull();
-});
-
-it('exports strictly local, allowlisted values and imports validated preferences without overwriting', () => {
-  const script = readFileSync(
-    resolve(__dirname, '../../../../scripts/legacy-ui-export.js'),
-    'utf8',
-  );
-  const page = {};
-  const click = vi.fn();
-  let json = '';
-  const environment = {
-    window: Object.assign(page, { top: page }),
-    localStorage,
-    document: { createElement: () => ({ click }) },
-    URL: { createObjectURL: () => '' },
-    Blob: class {
-      constructor(data: string[]) {
-        json = data[0];
-      }
-    },
-    setTimeout: vi.fn(),
-  };
-  localStorage.setItem(
-    uiKey,
-    JSON.stringify({
-      theme: 'light',
-      accentColor: 'neutral',
-      chatWidth: 800,
-      credentials: 'ignored',
-      customAccentColor: 'invalid',
-    }),
-  );
-  localStorage.setItem(sidebarWidthKey, '301');
-  localStorage.setItem(splitKey, '65');
-  localStorage.setItem('curiotree.catalog.' + id(), 'sensitive');
-  const run = (hostname: string, protocol: string) =>
-    runInNewContext(script, { ...environment, location: { hostname, protocol } });
-  expect(() => run('example.invalid', 'http:')).toThrow();
-  expect(() => run('localhost', 'https:')).toThrow();
-  run('127.0.0.1', 'http:');
-  expect(click).toHaveBeenCalledOnce();
-  expect(JSON.parse(json).values).toEqual({
-    [uiKey]: '{"theme":"light","accentColor":"neutral","chatWidth":800}',
-    [sidebarWidthKey]: '301',
-    [splitKey]: '65',
-  });
-  expect(localStorage.getItem(uiKey)).toContain('ignored');
-  localStorage.clear();
-  const admin = account();
-  const device = bindDevice(() => admin);
-  device.write(splitKey, '40');
-  const forged = JSON.parse(json);
-  forged.values.account = 'sensitive';
-  expect(() => device.importFile(JSON.stringify(forged))).toThrow();
-  expect(device.read(uiKey)).toBeNull();
-  expect(device.importFile(json)).toBe(2);
-  expect(device.importFile(json)).toBe(0);
-  expect(device.read(splitKey)).toBe('40');
-  expect(device.read(sidebarWidthKey)).toBe('301');
 });
 
 it('accepts matching library/project/tree/branch chains only, and partitions panorama and expansion on restore', async () => {
@@ -232,28 +144,18 @@ it('accepts matching library/project/tree/branch chains only, and partitions pan
   const projects = useProjectStore(),
     trees = useTreeStore();
   await projects.refresh();
-  expect(projects.last()).toBe(pid);
-  expect(projects.recent(pid)).toEqual({ treeId, branchId: branch });
-  expect(projects.recent(stranger)).toBeUndefined();
-  expect(localStorage.getItem(oldCatalog)).toBeNull();
+  expect(projects.recent(pid)).toBeUndefined();
+  expect(localStorage.getItem(oldCatalog)).toContain('hidden');
   await trees.loadTree(treeId);
   trees.activate(treeId);
-  expect(trees.isExpanded(branch)).toBe(true);
   const device = useDevicePreferences();
-  expect(JSON.parse(device.read('curiotree.expanded.' + library + '.' + treeId)!)).toEqual({
-    [branch]: true,
-  });
+  expect(device.read('curiotree.expanded.' + library + '.' + treeId)).toBeNull();
   const ids = new Set([branch]);
   const key = library + '.' + treeId;
-  const state = loadPanoramaTreeState(key, treeId, device, ids);
-  expect(state).toEqual({
-    viewport: null,
-    collapsedIds: [branch],
-    manualOffsets: { [branch]: { dx: 1, dy: 3 } },
-  });
-  savePanoramaTreeState(key, state, device, ids);
-  expect(loadPanoramaTreeState(id() + '.' + treeId, treeId, device, ids).collapsedIds).toEqual([]);
-  expect(JSON.stringify(localStorage)).not.toMatch(/hidden/);
+  expect(loadPanoramaTreeState(key, device, ids).collapsedIds).toEqual([]);
+  savePanoramaTreeState(key, {viewport:null,collapsedIds:[branch,stranger],manualOffsets:{[branch]:{dx:1,dy:3}}}, device, ids);
+  expect(loadPanoramaTreeState(key, device, ids).collapsedIds).toEqual([branch]);
+  expect(loadPanoramaTreeState(id() + '.' + treeId, device, ids).collapsedIds).toEqual([]);
   const switched = vi.fn();
   window.addEventListener(libraryChanged, switched, { once: true });
   expect(() => projects.check({ ...directory, library_id: id() })).toThrow();
@@ -285,9 +187,6 @@ function ownedApi() {
 
 it('uses account DTOs, never probes a host or silently replaces the user’s chosen connection', async () => {
   const { api, capabilities } = ownedApi();
-  const forbidden = ['getSettings', 'getCapabilities', 'checkConnection', 'patchSettings'] as const;
-  expect(() => listLocalOpenCodeProviders()).toThrow('旧版设置暂不可用');
-  const spies = forbidden.map((name) => vi.spyOn(api, name));
   const settings = useSettingsStore();
   await settings.init();
   expect(settings.configuredHarnessIds).toEqual(['codex', 'opencode', 'dsh', 'antigravity']);
@@ -296,11 +195,9 @@ it('uses account DTOs, never probes a host or silently replaces the user’s cho
   expect(settings.modelsFor('codex')).toHaveLength(0);
   await settings.patchGlobalSettings({ search_enabled: false });
   expect(api.patchPersonalSettings).toHaveBeenCalledOnce();
-  await expect(settings.patchGlobalSettings({ lan_access_enabled: true })).rejects.toThrow();
   capabilities.harnesses.forEach((h) => (h.personal_enabled = false));
-  await settings.recheckConnection('codex');
+  await settings.recheckConnection();
   expect(settings.askableHarnessIds).toEqual([]);
-  for (const spy of spies) expect(spy).not.toHaveBeenCalled();
 });
 
 async function mountWorkspace(path: string) {
@@ -406,11 +303,11 @@ it('waits for foreground authentication, preserves a renewed draft then drops ca
 it('does not upload bytes or recover a draft when a reservation completes after account teardown', async () => {
   const { capabilities } = ownedApi();
   const primary = capabilities.harnesses[0];
-  const fixture = await mock.api.getCapabilities();
+  const fixture=mock.state.capabilities;
   Object.assign(primary, { global_enabled: true, available: true, files: fixture.files });
   const store = useBranchStore();
   await useSettingsStore().init();
-  const bid = (await useTreeStore().createTree('synthetic')).root_branch.id;
+  const bid = (await useTreeStore().createTree('synthetic', 'codex')).root_branch.id;
   await store.loadBranch(bid);
   const reserve = mock.api.reserveDraftUpload.bind(mock.api);
   let release: (() => void) | undefined;

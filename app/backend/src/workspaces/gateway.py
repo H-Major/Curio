@@ -16,7 +16,6 @@ from db import (
     Fault,
     access_check,
     current_principal,
-    harness_v2,
     remote_request,
     require,
     resource_check,
@@ -109,6 +108,8 @@ class Transfer:
         library = headers.get("x-library-id")
         if scope["curio.route"][1].library or library is not None:
             require(library == self.library, "LIBRARY_CHANGED")
+        if self.template in {"/settings", "/capabilities"}:
+            require(headers.get("x-harness-contract") == "2", "CLIENT_REFRESH_REQUIRED")
         params = HTTPConnection(scope).query_params
         allowed = _QUERY.get(self.template, set()) if method == "GET" else set()
         if method == "DELETE" and self.template in {
@@ -145,7 +146,6 @@ class Transfer:
             else:
                 await send(message)
 
-        contract = harness_v2.set(bool(scope.get("curio.v2")))
         actor = current_principal.set(self.who)
         access = access_check.set(validate)
         resource = resource_check.set(guard)
@@ -184,7 +184,6 @@ class Transfer:
             resource_check.reset(resource)
             access_check.reset(access)
             current_principal.reset(actor)
-            harness_v2.reset(contract)
 
 
 class Gateway:

@@ -50,7 +50,7 @@ class Workspaces:
         self.wake = asyncio.Event()
         self.stopping = False
         self.worker: asyncio.Task | None = None
-        # Snapshot copies can be expensive. Limit simultaneous installation.
+        # Bound concurrent workspace creation and disk writes.
         self.builders = asyncio.Semaphore(2)
         self.erasers = asyncio.Semaphore(1)
         auth.provision = self.provision
@@ -60,19 +60,19 @@ class Workspaces:
         return self.auth.db.execute(
             """SELECT j.*,u.role,u.state FROM maintenance_jobs j
             JOIN users u ON j.user_id=u.id
-            WHERE j.user_id=? AND j.kind IN ('provision','upgrade','purge')""",
+            WHERE j.user_id=? AND j.kind IN ('provision','purge')""",
             (owner,),
         ).fetchone()
 
-    async def _advance(self, old: sqlite3.Row, stage: str, ref=None, version=None):
+    async def _advance(self, old: sqlite3.Row, stage: str, ref=None):
         owner, kind = old["user_id"], old["kind"]
         async with self.auth.store.gate:
             with self.auth.store.transaction() as db:
                 updated = db.execute(
                     """UPDATE maintenance_jobs SET stage=?,manifest_ref=coalesce(?,manifest_ref),
-                    source_version=coalesce(?,source_version),next_retry_at=NULL,error_code=NULL,attempts=0
+                    next_retry_at=NULL,error_code=NULL,attempts=0
                     WHERE user_id=? AND kind=? AND stage=?""",
-                    (stage, ref, version, owner, kind, old["stage"]),
+                    (stage, ref, owner, kind, old["stage"]),
                 )
                 paths.validate(updated.rowcount == 1)
                 instant = self.auth.clock()
@@ -106,17 +106,12 @@ class Workspaces:
                 )
 
     async def _install(self, row: sqlite3.Row):
-        owner, kind, stage, reference = (
-            row[k] for k in ("user_id", "kind", "stage", "manifest_ref")
-        )
-        paths.validate(row["state"] == "provisioning")
-        paths.validate(
-            (kind == "upgrade") == (row["role"] == "admin" and self.auth.store.legacy)
-        )
-        install = Install(self.root, owner, kind, self.auth.cfg.disk_reserve_bytes)
+        owner, stage, reference = row["user_id"], row["stage"], row["manifest_ref"]
+        paths.validate(row["state"] == "provisioning" and row["kind"] == "provision")
+        install = Install(self.root, owner, self.auth.cfg.disk_reserve_bytes)
         if stage == "snapshot":
-            ref, version = await asyncio.to_thread(install.snapshot, reference)
-            await self._advance(row, "stage", ref, version)
+            ref = await asyncio.to_thread(install.snapshot, reference)
+            await self._advance(row, "stage", ref)
         elif stage == "stage":
             ref = await asyncio.to_thread(install.stage, reference)
             await self._advance(row, "verified", ref)
@@ -217,7 +212,7 @@ class Workspaces:
 
     async def provision(self, owner: str) -> bool:
         # Enrollment already committed. Keep the job alive across disconnects
-        # and return 202 while a large upgrade is still running.
+        # and return 202 while provisioning is still running.
         if self.stopping or not self.record(owner):
             return False
         try:
@@ -255,7 +250,7 @@ class Workspaces:
             return
         await self._claim_due()
         jobs = self.auth.db.execute(
-            """SELECT user_id FROM maintenance_jobs WHERE kind IN ('provision','upgrade','purge')
+            """SELECT user_id FROM maintenance_jobs WHERE kind IN ('provision','purge')
             AND (? OR next_retry_at IS NULL OR next_retry_at<=?) ORDER BY user_id""",
             (startup, self.auth.clock()),
         ).fetchall()
@@ -265,6 +260,12 @@ class Workspaces:
             await asyncio.shield(self._task(job[0]))
 
     async def start(self):
+        if self.auth.db.execute(
+            "SELECT 1 FROM maintenance_jobs WHERE kind='upgrade'"
+        ).fetchone():
+            raise RuntimeError(
+                "实例有未完成的单用户迁入，请使用完整账号实例或另选空目录。"
+            )
         self.stopping = False
         self.registry.stopping = False
         self.registry.blocked.clear()

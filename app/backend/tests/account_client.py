@@ -7,12 +7,20 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from api import build
-from db import ROOT, Settings
+from db import ROOT, Settings, uid
+from owned_library import prepare_library
 from listeners import Entry
 
 LOCAL = "https://localhost:8000"
 PUBLIC = "https://chat.example.org"
 API = "/api/v1"
+
+
+def account_library(tmp: Path, **kwargs):
+    owner = uid()
+    cfg = Settings(data=tmp / owner, owner_id=owner, **kwargs)
+    prepare_library(cfg.path, owner)
+    return cfg
 
 
 def bundle(tmp: Path):

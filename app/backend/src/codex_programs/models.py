@@ -22,9 +22,6 @@ class Preferences(Contract):
     adapter: Pin | None = None
     download_source: Source = "auto"
     history: History = Field(default_factory=History)
-    # Old database paths are suggestions only. Never use for discovery.
-    pending_cli: str = ""
-    pending_adapter: str = ""
     cli_release: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     adapter_release: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
@@ -38,7 +35,6 @@ class Component(Contract):
     version: str | None = None
     error: str | None = None
     manual_path: str = ""
-    pending_path: str = ""
 
 
 class Candidate(Contract):

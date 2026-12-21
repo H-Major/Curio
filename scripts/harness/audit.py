@@ -21,18 +21,13 @@ from .reports import Report, Result, baseline, check, current, reason, revision
 SIMULATED = (
     "test_api.py::test_model_validation_and_freeze",
     "test_api.py::test_stream_matches_displayed_bubble",
-    "test_api.py::test_auxiliary_model_preference",
     "test_api.py::test_background_titles",
     "test_api.py::test_limits_and_summary_failure",
     "test_jobs.py::test_queue_freeze_and_running_cancel",
     "test_sandbox.py::test_no_downgrade_after_ambiguous_failure",
     "test_harness_versions.py",
 )
-NATIVE_OC = (
-    "test_opencode_native.py::test_native_chat_and_failures",
-    "test_opencode_native.py::test_native_restricted_tools",
-    "test_opencode_native.py::test_native_policy_handover",
-)
+NATIVE_OC = ("test_opencode_native.py::test_native_offline_catalog",)
 
 
 def execute(folder: Path, new: md.Release, result: Result):
@@ -95,7 +90,6 @@ def execute(folder: Path, new: md.Release, result: Result):
         env["CURIOTREE_DSH_TEST_VERSION"] = new.program.version
         tests = [
             "harness_exercise.py::test_wheel_roundtrip",
-            "test_dsh_native.py",
             "test_dsh_versions.py",
             "test_dsh.py",
             *SIMULATED,
@@ -171,7 +165,7 @@ def execute(folder: Path, new: md.Release, result: Result):
         if (isolated or first or independent) and profile == "npm_pair"
         else "真实 CLI 与 ACP 启动和协议握手，流式回答仅模拟"
         if profile == "npm_pair"
-        else "真实 CLI、管理认证、ACP、系统沙箱、回环问答与工具限制"
+        else "真实 OpenCode CLI、离线模型目录和 ACP 模型选择"
     )
     result.evidence["integration"] = (
         f"共 {count} 项通过。模型列表、流式、取消、标题、摘要和权限使用模拟服务"

@@ -112,23 +112,6 @@ class Programs:
             raise Fault("PROGRAM_SETTINGS", 503) from None
         self.prefs = prefs
 
-    def import_legacy(self, legacy: dict):
-        # This is deliberately not a pin. Even an absolute old path must be confirmed.
-        updated = self.prefs.model_copy()
-        for target, key in (("cli", "codex_path"), ("adapter", "acp_adapter_path")):
-            value = legacy.get(key)
-            if (
-                isinstance(value, str)
-                and value
-                and len(value) <= 4096
-                and allowed(Path(value))
-                and not getattr(updated, target)
-                and not getattr(updated, "pending_" + target)
-            ):
-                setattr(updated, "pending_" + target, value)
-        if updated != self.prefs:
-            self.save(updated)
-
     def apply(self, cli: Result, adapter: Result):
         previous = self.selection
         self.program, self.adapter = cli.status, adapter.status
@@ -177,7 +160,6 @@ class Programs:
                     422,
                 )
             setattr(prefs, target, pin)
-            setattr(prefs, f"pending_{target}", "")
         cli, adapter = await self.detect(prefs)
         if (changes.get("cli") and not cli.selected) or (
             changes.get("adapter") and not adapter.selected
@@ -202,9 +184,7 @@ class Programs:
         ):
             await self.check()
             raise Fault("PROGRAM_CHANGED")
-        prefs = self.prefs.model_copy(
-            update={"cli": candidate.pin(), "pending_cli": ""}
-        )
+        prefs = self.prefs.model_copy(update={"cli": candidate.pin()})
         cli, adapter = await self.detect(prefs)
         if not cli.selected or cli.selected.identity != candidate.identity:
             await self.check()
@@ -286,7 +266,6 @@ class Programs:
             require(target in ("cli", "adapter"), "INSTALL_INTEGRITY", 503)
             setattr(prefs, target + "_release", file.directory)
             setattr(prefs, target, None)
-            setattr(prefs, "pending_" + target, "")
         return prefs
 
     async def validate(self, history: History):

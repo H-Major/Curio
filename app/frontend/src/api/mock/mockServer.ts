@@ -1,10 +1,5 @@
 import { historicalLocation, MockBranchSync } from './branchSync';
-import { MockDsh } from './dsh';
-import { MockAntigravity } from './antigravity';
-import { versionsMock } from './versions';
-import { codexMock } from './codex';
-import { sandboxMock } from './sandbox';
-import { mockCapabilities, mockLocalProviders, mockOpenCode, openCodeCaps, validateMockPreferences } from './opencode';
+import {mockAccount, mockHarness} from './accountHarness';
 import {
   count,
   directory,
@@ -58,17 +53,14 @@ import type {
   BranchDetail,
   BranchTurn,
   CancelRunRequest,
-  CapabilitiesResponse,
   CreateChildBranchAccepted,
   CreateChildBranchRequest,
   CreateDraftRequest,
   CreateTreeRequest,
   DraftRecord,
   FilesCapability,
-  GlobalSettings,
   MessageVersionDetail,
   PatchDraftRequest,
-  PatchGlobalSettingsRequest,
   RegenerateAccepted,
   RegenerateMessageRequest,
   ResponseVerbosity,
@@ -104,11 +96,10 @@ import {
   type MockDbState,
   buildBranchNodeSummary,
   buildUsageSnapshot,
-  createDefaultCapabilities,
   createSeedState,
 } from './seedData';
 
-const MOCK_STORAGE_KEY = 'curiotree.mock.db.v1';
+const MOCK_STORAGE_KEY = 'curiotree.mock.account.v2';
 
 interface IdempotencyEntry {
   fingerprint: string;
@@ -157,10 +148,6 @@ export class MockCurioServer {
   public state: MockDbState;
   public branchSync: boolean;
   public readonly syncIndex = new MockBranchSync();
-  private readonly agy = new MockAntigravity();
-  private dsh = new MockDsh();
-  private get dshCaps() { return this.dsh.caps(this.state.capabilities); }
-  private get agyCaps() { return this.agy.caps(this.state.capabilities); }
   public runVerbosityById: Record<string, ResponseVerbosity> = {};
   private readonly persistEnabled: boolean;
   private readonly chunkIntervalMs: number;
@@ -211,24 +198,7 @@ export class MockCurioServer {
         const raw = localStorage.getItem(MOCK_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as MockDbState;
-          if (parsed && parsed.trees && parsed.branches && parsed.versions) {
-            parsed.settings.hidden_models ??= [];
-            parsed.settings.auxiliary_model ??= null;
-            parsed.settings.auxiliary_effort ??= null;
-            parsed.blobs ??= {};
-            parsed.attachments ??= {};
-            parsed.drafts ??= {};
-            parsed.question_files_by_qv ??= {};
-            parsed.capabilities.harness_id ??= 'codex';
-            if (!parsed.capabilities.files) {
-              const defaults = createDefaultCapabilities();
-              parsed.capabilities.files = defaults.files;
-              for (const m of parsed.capabilities.models) {
-                if (!m.files) {
-                  m.files = defaults.models.find((dm) => dm.id === m.id)?.files;
-                }
-              }
-            }
+          if (parsed?.settings?.preferences_version === 2 && parsed.branches && parsed.versions) {
             return parsed;
           }
         }
@@ -648,9 +618,6 @@ export class MockCurioServer {
   }
 
   private checkHarness(harnessId?: string): void {
-    if (harnessId === 'antigravity' && this.agyCaps.connection_status === 'connected') return;
-    if (harnessId === 'dsh' && this.dshCaps.connection_status === 'connected') return;
-    if (harnessId === 'opencode' && this.state.opencode?.enabled) return;
     if (harnessId != null && harnessId !== this.state.capabilities.harness_id) {
       throw new ApiError(422, {
         code: 'HARNESS_UNAVAILABLE',
@@ -671,7 +638,7 @@ export class MockCurioServer {
   } {
     if (harnessId === null) failure('HARNESS_REQUIRED');
     this.checkHarness(harnessId);
-    const caps = harnessId === 'dsh' ? this.dshCaps : harnessId === 'antigravity' ? this.agyCaps : harnessId === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
+    const caps = this.state.capabilities;
     if (caps.connection_status !== 'connected') {
       throw new ApiError(503, {
         code: 'CODEX_UNREACHABLE',
@@ -690,10 +657,7 @@ export class MockCurioServer {
       });
     }
 
-    if (harnessId === 'antigravity' && this.state.settings.harness_preferences?.antigravity?.hidden_models?.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
-    if (harnessId === 'dsh' && this.state.settings.harness_preferences?.dsh?.hidden_models?.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
-    if (harnessId === 'opencode' && !this.state.settings.harness_preferences?.opencode
-      ?.visible_models?.[modelCap.connection_id ?? '']?.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
+    if (harnessId && this.state.settings.harness_preferences[harnessId]?.hidden_models.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
     // Freeze the model's search permission on submission, before any child preparation.
     const searchEnabled = this.state.settings.search_enabled && supportsSearch(caps, modelCap);
     if (!modelCap.supports_effort) {
@@ -730,7 +694,7 @@ export class MockCurioServer {
   }
 
   private simulateTitle(branchId: string, question: string) {
-    if (!this.state.settings.title_config && !this.state.settings.auxiliary_model) return;
+    if (!this.state.settings.title_config) return;
     const branch = this.state.branches[branchId];
     const original = branch.title;
     setTimeout(() => {
@@ -1411,7 +1375,8 @@ export class MockCurioServer {
       for (const bid of this.state.trees[id].branch_ids) this.cancelActiveRunInBranch(bid);
   }
   private newTree(req: CreateTreeRequest) {
-    if (req.harness_id === null && !req.reuse_blank) failure("HARNESS_REQUIRED");
+    if (req.harness_id === undefined) failure('VALIDATION_ERROR');
+    if (req.harness_id === null && !req.reuse_blank) failure('HARNESS_REQUIRED');
     this.checkHarness(req.harness_id ?? undefined);
     const title = req.title.trim();
     if (!title) failure('VALIDATION_ERROR');
@@ -1419,19 +1384,13 @@ export class MockCurioServer {
     const treeId = `tree-${generateUuid().slice(0, 8)}`;
     const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
 
-    const harness = req.harness_id ?? this.state.capabilities.harness_id;
+    const harness = req.harness_id;
     const settings = this.state.settings;
     const last = req.reuse_blank && harness === settings.last_root_harness_id
       ? settings.last_root_combo : null;
-    const defaults = last ?? (harness === 'opencode' || harness === 'antigravity' || harness === 'dsh'
-      ? settings.harness_preferences?.[harness] : settings);
-    if (!req.reuse_blank) {
-      if (harness === 'opencode' || harness === 'antigravity' || harness === 'dsh') this.validateModelAndEffort(defaults?.model ?? null, defaults?.effort ?? null, harness);
-      if (settings.last_root_harness_id !== harness) settings.last_root_combo = null;
-      settings.last_root_harness_id = harness;
-    }
+    const defaults = last ?? (harness ? settings.harness_preferences[harness]?.default : null);
     const rootBranch: MockBranchRecord = {
-      harness_id: req.harness_id === null ? null : harness,
+      harness_id: harness,
       next_model: req.harness_id === null ? null : defaults?.model ?? this.state.capabilities.default_model,
       next_effort: req.harness_id === null ? null : defaults?.model ? defaults.effort : this.state.capabilities.default_effort,
       id: rootBranchId,
@@ -1520,9 +1479,6 @@ export class MockCurioServer {
   }
   private createApiClient(): CurioApiClient {
     const results = new Map<string, { hash: string; value: CatalogResult }>();
-    const codex = codexMock();
-    let publicDomains: string[] = [];
-    const versions = versionsMock(codex, async (cmd) => mockOpenCode(this.state, cmd));
     let library = '';
     const readLibrary = (required = true) => {
       if (required && !library) failure('VALIDATION_ERROR');
@@ -2069,7 +2025,7 @@ export class MockCurioServer {
         const inherited = computeAuthorizedMaterials(this.state, branchId, {
           fork_version_id: sourceVersion.id,
         }).items;
-        const caps = req.harness_id === 'dsh' ? this.dshCaps : req.harness_id === 'antigravity' ? this.agyCaps : req.harness_id === 'opencode' ? openCodeCaps(this.state) : this.state.capabilities;
+        const caps = this.state.capabilities;
         const summaryTurns = mockSummaryTurns(
           this.state, parent, req, caps.models.find((m) => m.id === resolvedModel)!,
           [...attachmentIds, ...inherited.map((m) => m.attachment_id)],
@@ -2343,7 +2299,10 @@ export class MockCurioServer {
           });
         }
         this.ensureBranchIdle(branch);
-        const owner = branch.harness_id ?? this.state.capabilities.harness_id;
+        const owner = branch.harness_id === undefined ? this.state.capabilities.harness_id : branch.harness_id;
+        if (!owner || (!branch.parent_branch_id && !branch.turns.length && !req.harness_id)) {
+          failure('HARNESS_REQUIRED');
+        }
         if (req.harness_id && req.harness_id !== owner) failure('HARNESS_MISMATCH');
 
         const lastTurn = branch.turns[branch.turns.length - 1];
@@ -2423,6 +2382,7 @@ export class MockCurioServer {
         }
         let renamed = false;
         if (!branch.turns.length && !branch.parent_branch_id) {
+          this.state.settings.settings_revision++;
           this.state.settings.last_root_harness_id = owner;
           this.state.settings.last_root_combo = { model: resolvedModel, effort: resolvedEffort };
           if (['新建对话', '新建会话'].includes(branch.title)) {
@@ -2518,7 +2478,7 @@ export class MockCurioServer {
         }
 
         const { resolvedModel, resolvedEffort, searchEnabled } = this.validateModelAndEffort(
-          req.model ?? targetBranch.next_model ?? this.state.settings.model,
+          req.model ?? targetBranch.next_model ?? this.state.capabilities.default_model,
           req.model ? req.effort ?? null : targetBranch.next_effort ?? null,
           targetBranch.harness_id,
         );
@@ -2607,7 +2567,7 @@ export class MockCurioServer {
         }
 
         const { resolvedModel, resolvedEffort, searchEnabled } = this.validateModelAndEffort(
-          oldRun.model ?? this.state.settings.model,
+          oldRun.model ?? this.state.capabilities.default_model,
           oldRun.effort ?? null,
           branch.harness_id,
         );
@@ -2774,125 +2734,20 @@ export class MockCurioServer {
         };
       },
 
-      publicDomains: async (update) => {
-        if (update) {
-          if (JSON.stringify(update.previous) !== JSON.stringify(publicDomains)) {
-            throw new ApiError(409, {
-              code: 'PUBLIC_DOMAINS_CHANGED',
-              message: DEFAULT_ERROR_MESSAGES.PUBLIC_DOMAINS_CHANGED,
-              retryable: false,
-            });
-          }
-          publicDomains = [...update.domains];
-        }
-        return { domains: [...publicDomains] };
+      getAccountCapabilities: async () => {
+        const caps = this.state.capabilities;
+        const harness = {
+          ...mockHarness(caps.harness_id), ...caps, files: caps.files ?? null,
+          models: caps.models.map(m => ({...m, files: m.files ?? null, supports_title: true, supports_summary: true, connection_id: 'demo'})),
+        };
+        return structuredClone({harnesses:[harness]});
       },
-      getSettings: async (): Promise<GlobalSettings> => {
-        return structuredClone(this.state.settings);
-      },
-
-      patchSettings: async (req: PatchGlobalSettingsRequest): Promise<GlobalSettings> => {
-        if ('codex_path' in req || 'acp_adapter_path' in req) failure('PERMISSION_DENIED');
-        const next: GlobalSettings = JSON.parse(JSON.stringify({
-          ...this.state.settings,
-          ...req,
-          ...(req.harness_preferences && {
-            harness_preferences: { ...this.state.settings.harness_preferences, ...req.harness_preferences },
-          }),
-        }));
-        if (req.title_config !== undefined) {
-          const title = req.title_config;
-          const primary = title?.harness_id === this.state.capabilities.harness_id;
-          next.auxiliary_model = primary ? title.model : null;
-          next.auxiliary_effort = primary ? title.effort : null;
-          if (title) this.validateModelAndEffort(title.model, title.effort, title.harness_id);
-        }
-        if (req.harness_preferences || req.title_config || req.branch_summary)
-          validateMockPreferences(this.state, next, req, this.agyCaps, this.dshCaps);
-        if (req.hidden_models || req.model !== undefined || req.auxiliary_model !== undefined) {
-          next.hidden_models = [...new Set(next.hidden_models)];
-          const model = next.model ?? this.state.capabilities.default_model;
-          if (
-            (model && next.hidden_models.includes(model)) ||
-            (next.auxiliary_model && next.hidden_models.includes(next.auxiliary_model))
-          ) {
-            throw new ApiError(422, {
-              code: 'MODEL_VISIBILITY_CONFLICT',
-              message: '请先更换默认或辅助模型，或重新勾选要使用的模型。',
-              retryable: false,
-            });
-          }
-        }
-        if (req.auxiliary_model !== undefined || req.auxiliary_effort !== undefined) {
-          const { auxiliary_model: model, auxiliary_effort: effort } = next;
-          const resolved = model === null ? null : this.validateModelAndEffort(model, effort);
-          if ((resolved?.resolvedEffort ?? null) !== effort) {
-            throw new ApiError(422, {
-              code: 'UNSUPPORTED_EFFORT',
-              message: '请选择匹配的辅助模型与思考强度',
-              retryable: false,
-            });
-          }
-        }
-        // 若更新了 model / effort，仅在两者同时确定且模型可用时检查档位兼容性
-        if (req.model !== undefined || req.effort !== undefined) {
-          const modelCap = this.state.capabilities.models.find((m) => m.id === next.model);
-          if (modelCap && !modelCap.supports_effort) {
-            next.effort = null;
-          }
-        }
-        this.state.settings = next;
-        this.saveState();
-        return structuredClone(next);
-      },
-
-      localOpenCodeProviders: async () => mockLocalProviders(this.state),
-      codex,
-      dsh: async (cmd) => this.dsh.handle(cmd, this.state.settings.lan_access_enabled),
-      dshImports: async () => this.dsh.preview(),
-      verifyDsh: async (data) => this.dsh.verify(data),
-      antigravity: async (cmd) => this.agy.handle(cmd, this.state.settings.lan_access_enabled),
-      previewGoogle: async () => this.agy.preview(),
-      verifyAntigravity: async (data) => this.agy.verify(data),
-      versions: async (program, command) => program === 'dsh'
-        ? this.dsh.handle({action:'status'},this.state.settings.lan_access_enabled).versions
-        : program === 'antigravity'
-        ? this.agy.handle({action: 'status'}, this.state.settings.lan_access_enabled).versions
-        : versions(program, command),
-      sandbox: sandboxMock(),
-      opencode: async (cmd) => {
-        const result = mockOpenCode(this.state, cmd);
+      getPersonalSettings: async () => structuredClone(this.state.settings),
+      patchPersonalSettings: async (patch, revision) => {
+        const account = mockAccount([], this.state.settings);
+        const result = await account.patchPersonalSettings(patch, revision);
         this.saveState();
         return result;
-      },
-      getCapabilities: async () => mockCapabilities(this.state, this.agyCaps, this.dshCaps),
-
-      logoutCodex: async () => {
-        throw new Error('模拟模式无需退出登录');
-      },
-      codexLogin: async () => ({ state: 'failed', url: null, code: null }),
-      reuseHostLogin: async (): Promise<CapabilitiesResponse> => {
-        this.state.capabilities = {
-          ...this.state.capabilities,
-          connection_status: 'connected',
-          connection_message: '已复用本机 Codex CLI 登录凭据',
-          auth_status: 'authenticated',
-          auth_mode: 'reuse',
-          checked_at: nowIso(),
-        };
-        this.saveState();
-        return mockCapabilities(this.state, this.agyCaps, this.dshCaps);
-      },
-      checkConnection: async (): Promise<CapabilitiesResponse> => {
-        this.state.capabilities = {
-          ...this.state.capabilities,
-          connection_status: 'connected',
-          connection_message: '本地 Codex 连接组件检测正常，可以正常对话和联网搜索。',
-          auth_status: 'authenticated',
-          checked_at: nowIso(),
-        };
-        this.saveState();
-        return mockCapabilities(this.state, this.agyCaps, this.dshCaps);
       },
 
       getBranchUsage: async (branchId: string): Promise<UsageSnapshot> => {
@@ -2933,7 +2788,7 @@ export class MockCurioServer {
         const record: BackupRecord = {
           id: `backup-${generateUuid().slice(0, 8)}`,
           created_at: nowIso(),
-          schema_version: '0012',
+          schema_version: '0014',
           compatible: true,
           tree_count: Object.keys(clonedSnapshot.trees).length,
           branch_count: Object.keys(clonedSnapshot.branches).length,
@@ -2972,13 +2827,6 @@ export class MockCurioServer {
         this.clearAllTimers();
         const existingBackups = this.state.backups;
         const restoredSnapshot = structuredClone(found.snapshot);
-        restoredSnapshot.settings.hidden_models ??= [];
-        if (found.record.format === 'sqlite_v1') {
-          restoredSnapshot.blobs = {};
-          restoredSnapshot.attachments = {};
-          restoredSnapshot.drafts = {};
-          restoredSnapshot.question_files_by_qv = {};
-        }
         this.state = {
           ...restoredSnapshot,
           backups: existingBackups,

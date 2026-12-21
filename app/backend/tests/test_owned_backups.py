@@ -1,4 +1,4 @@
-"""MU-04 and MU-06 against local SQLite, immutable objects and a synthetic legacy set."""
+"""MU-04 and MU-06 against local SQLite, immutable objects and a synthetic account data."""
 
 import asyncio
 import errno
@@ -6,20 +6,16 @@ import json
 import shutil
 import threading
 from contextlib import contextmanager, nullcontext
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
-from legacy_workspace import BLOB, REVISIONS, legacy_id, make_legacy, upgrade
+from account_data import BLOB, sample_id, seed
 
 from commands import recover
 from db import Database, Fault, Settings, uid
 from maintenance import (
     Backups,
-    copy_db,
-    import_legacy_backups,
-    recover_legacy_restore,
 )
 from owned_library import prepare_library, verify_owner
 from private_files import write_private
@@ -45,79 +41,16 @@ def snapshot(root):
     }
 
 
-def payload(backups, source, *, pending=False):
-    original = make_legacy(source, pending_delete=pending, all_backups=False)
-    copy_db(original, backups.path)
-    shutil.copytree(source / "attachments", backups.store.root, dirs_exist_ok=True)
+def payload(backups, *, pending=False):
+    seed(backups.path, pending=pending)
     prepare_library(backups.path, backups.owner_id)
-
-
-async def test_upgrade_every_revision_once_and_restore_only_one_workspace(tmp_path):
-    source = tmp_path / "frozen"
-    make_legacy(source)
-    before = snapshot(source)
-    m, b = personal(tmp_path), personal(tmp_path)
-    other = snapshot(b.path.parent)
-    report = import_legacy_backups(source, m.path.parent, m.owner_id)
-    assert report["count"] == len(REVISIONS)
-    assert str(source) not in json.dumps(report)
-    assert len(m.list()) == len(REVISIONS)
-    assert all(
-        row["format"] == "bundle_v2" and row["schema_version"] == "0014"
-        for row in m.list()
-    )
-    assert not b.list()
-    db = Database(m.cfg)
-    original = ident(m)
-    try:
-        # Latest first: restoring 0001..3 must remove *all* restored objects.
-        for version in reversed(REVISIONS):
-            i = legacy_id("backup-" + version)
-            record = report["sources"][i]
-            digest = before[
-                "backups/" + i + (".sqlite3" if version < "0004" else "/manifest.json")
-            ]
-            assert record["sha256"] == digest and record["schema_version"] == version
-            assert (
-                record["bundle_sha256"]
-                == sha256((m.folder / i / "manifest.json").read_bytes()).hexdigest()
-            )
-            info = await m.restore(db, i, recover)
-            assert info["tree_count"] == (3 if version == "0012" else 1)
-            assert info["missing_count"] == (1 if version >= "0004" else 0)
-            assert info["attachment_count"] == (2 if version >= "0004" else 0)
-            if version >= "0004":
-                assert m.store.object_path(legacy_id("available")).read_bytes() == BLOB
-            else:
-                assert not list(m.store.objects_dir.iterdir())
-            assert (
-                await db.read(
-                    lambda d: d.value(
-                        "select exact_text from anchors where id=?",
-                        legacy_id("selection"),
-                    )
-                )
-                == "🌳"
-            )
-            assert not await db.read(
-                lambda d: d.value("select count(*) from catalog_commands")
-            )
-            assert original != ident(m)
-            original = ident(m)
-    finally:
-        await db.engine.dispose()
-    assert snapshot(source) == before
-    assert snapshot(b.path.parent) == other
-    assert not list(m.path.parent.rglob("*.pre-migration"))
-    with pytest.raises(Fault):
-        import_legacy_backups(source, m.path.parent, m.owner_id)
 
 
 async def test_owned_backup_cleans_private_data_without_changing_live_preferences(
     tmp_path,
 ):
     b = personal(tmp_path)
-    payload(b, tmp_path / "legacy")
+    payload(b)
     with connection(b.path, write=True) as d:
         d.insert("settings", key="codex_auth", value_json='{"mode":"reuse"}')
         d.insert("settings", key="local_only", value_json='{"key":"SYNTHETIC_KEY"}')
@@ -132,7 +65,7 @@ async def test_owned_backup_cleans_private_data_without_changing_live_preference
     assert set(snapshot(folder)) == {
         "learning.sqlite3",
         "manifest.json",
-        "objects/" + legacy_id("available"),
+        "objects/" + sample_id("available"),
     }
     assert json.loads((folder / "manifest.json").read_bytes())["owner_id"] == b.owner_id
     assert b"SYNTHETIC" not in (folder / "learning.sqlite3").read_bytes()
@@ -156,20 +89,12 @@ async def test_owned_backup_cleans_private_data_without_changing_live_preference
 
 async def test_foreign_same_named_unregistered_and_mixed_manifests(tmp_path):
     a, b = personal(tmp_path), personal(tmp_path)
-    source = tmp_path / "legacy"
-    make_legacy(source, all_backups=False)
-    import_legacy_backups(source, a.path.parent, a.owner_id)
-    i = legacy_id("backup-0012")
+    i = a.create()["id"]
     db = Database(b.cfg)
     other = ident(b)
     try:
         with pytest.raises(Fault, match="NOT_FOUND"):
             await b.restore(db, i, recover)
-        shutil.copytree(source / "backups" / i, b.folder / i)
-        assert not b.list()
-        with pytest.raises(Fault, match="NOT_FOUND"):
-            await b.restore(db, i, recover)
-        shutil.rmtree(b.folder / i)
         shutil.copytree(a.folder, b.folder, dirs_exist_ok=True)
         assert not b.list()
         with pytest.raises(Fault, match="NOT_FOUND"):
@@ -179,14 +104,6 @@ async def test_foreign_same_named_unregistered_and_mixed_manifests(tmp_path):
         manifest["owner_id"] = b.owner_id
         write_private(path, manifest)
         assert not b.list()
-        with pytest.raises(Fault, match="NOT_FOUND"):
-            await b.restore(db, i, recover)
-        # Even tampering with both owner fields cannot reassign the DB marker.
-        marker = b.folder / ".legacy.json"
-        records = json.loads(marker.read_bytes())
-        records["owner_id"] = b.owner_id
-        records["sources"][i]["bundle_sha256"] = sha256(path.read_bytes()).hexdigest()
-        write_private(marker, records)
         with pytest.raises(Fault, match="INVALID_BACKUP"):
             await b.restore(db, i, recover)
         assert ident(b) == other
@@ -194,27 +111,16 @@ async def test_foreign_same_named_unregistered_and_mixed_manifests(tmp_path):
             await a.restore(db, i, recover)
     finally:
         await db.engine.dispose()
-    marker = a.folder / ".legacy.json"
-    marker.unlink()
-    assert not a.list()
-    db = Database(a.cfg)
-    try:
-        with pytest.raises(Fault, match="INVALID_BACKUP"):
-            await a.restore(db, i, recover)
-    finally:
-        await db.engine.dispose()
-
-
 @pytest.mark.parametrize(
     "bad", ["link", "hardlink", "missing", "extra", "hash", "bad_json", "bad_db"]
 )
 async def test_invalid_owned_bundle_is_never_installed(tmp_path, bad):
     b = personal(tmp_path)
-    payload(b, tmp_path / "legacy")
+    payload(b)
     i = b.create()["id"]
     backup = b.folder / i
     original = ident(b)
-    obj = backup / "objects" / legacy_id("available")
+    obj = backup / "objects" / sample_id("available")
     dest = tmp_path / "protected"
     dest.write_bytes(BLOB)
     if bad == "link":
@@ -240,7 +146,7 @@ async def test_invalid_owned_bundle_is_never_installed(tmp_path, bad):
             await b.restore(db, i, recover)
         assert ident(b) == original
         assert dest.read_bytes() == BLOB
-        assert b.store.object_path(legacy_id("available")).read_bytes() == BLOB
+        assert b.store.object_path(sample_id("available")).read_bytes() == BLOB
         assert not b.journal_path.exists()
     finally:
         await db.engine.dispose()
@@ -249,7 +155,7 @@ async def test_invalid_owned_bundle_is_never_installed(tmp_path, bad):
 async def test_unsettled_deletion_blocked_before_backup_and_swap(tmp_path):
     b = personal(tmp_path)
     i = b.create()["id"]
-    payload(b, tmp_path / "legacy", pending=True)
+    payload(b, pending=True)
     library = ident(b)
     with pytest.raises(Fault, match="PENDING_DELETIONS"):
         b.create()
@@ -267,7 +173,7 @@ async def test_unsettled_deletion_blocked_before_backup_and_swap(tmp_path):
 async def test_revoked_or_audit_failure_not_published(tmp_path, when):
     b = personal(tmp_path)
     i = b.create()["id"]
-    payload(b, tmp_path / "legacy")
+    payload(b)
     library = ident(b)
     main = threading.get_ident()
     calls = []
@@ -301,7 +207,7 @@ async def test_revoked_or_audit_failure_not_published(tmp_path, when):
         {"before": ["recheck"], "after": ["recheck", "audit"], "missing": []}[when] * 2
     )
     assert ident(b) == library
-    assert b.store.object_path(legacy_id("available")).read_bytes() == BLOB
+    assert b.store.object_path(sample_id("available")).read_bytes() == BLOB
     assert not b.journal_path.exists()
 
 
@@ -309,7 +215,7 @@ async def test_revoked_or_audit_failure_not_published(tmp_path, when):
 async def test_crash_restarts_with_a_verified_pair(tmp_path, monkeypatch, phase):
     b = personal(tmp_path)
     i = b.create()["id"]
-    payload(b, tmp_path / "legacy")
+    payload(b)
     original = ident(b)
     db = Database(b.cfg)
     assert b.owned
@@ -353,7 +259,7 @@ async def test_crash_restarts_with_a_verified_pair(tmp_path, monkeypatch, phase)
     if phase == "installed":
         # An invalid rollback component blocks both startup and destruction
         # of the only remaining verified copy of the old library.
-        blob = original_objects / legacy_id("available")
+        blob = original_objects / sample_id("available")
         blob.chmod(0o600)
         blob.write_bytes(b"corrupt")
         with pytest.raises(Fault, match="INVALID_BACKUP"):
@@ -369,68 +275,8 @@ async def test_crash_restarts_with_a_verified_pair(tmp_path, monkeypatch, phase)
     restart.recover_interrupted_restore()
     restart.recover_interrupted_restore()
     assert ident(restart) == original
-    assert restart.store.object_path(legacy_id("available")).read_bytes() == BLOB
+    assert restart.store.object_path(sample_id("available")).read_bytes() == BLOB
     assert not restart.journal_path.exists() and not stage.exists()
-
-
-def test_legacy_journal_rebased_only_in_private_copy(tmp_path):
-    frozen = tmp_path / "copy"
-    original = tmp_path / "original"
-    db = make_legacy(original, all_backups=False)
-    rollback = db.with_suffix(".rollback")
-    copy_db(db, rollback)
-    objects = original / "attachments" / ".rollback-objects-test"
-    shutil.copytree(original / "attachments" / "objects", objects)
-    with connection(db, write=True) as d:
-        d.execute("update catalog_state set library_id='partial'")
-    (original / "attachments" / "objects" / legacy_id("available")).unlink()
-    write_private(
-        original / ".restore-journal.json",
-        {"rollback_db": str(rollback), "rollback_objects": str(objects)},
-    )
-    shutil.copytree(original, frozen)
-    before = snapshot(original)
-    with pytest.raises(Fault, match="INVALID_BACKUP"):
-        recover_legacy_restore(original, original)
-    with pytest.raises(Fault, match="INVALID_BACKUP"):
-        recover_legacy_restore(frozen, tmp_path / "wrong")
-    assert snapshot(original) == before
-    recover_legacy_restore(frozen, original)
-    recover_legacy_restore(frozen, original)
-    assert snapshot(original) == before
-    with connection(frozen / "learning.sqlite3") as d:
-        assert d.value("select library_id from catalog_state") != "partial"
-    assert (
-        frozen / "attachments" / "objects" / legacy_id("available")
-    ).read_bytes() == BLOB
-    assert not (frozen / ".restore-journal.json").exists()
-
-
-def test_failed_legacy_conversion_never_publishes_partial_set(tmp_path, monkeypatch):
-    b = personal(tmp_path)
-    source = tmp_path / "legacy"
-    make_legacy(source, all_backups=False)
-    item = source / "backups" / legacy_id("backup-0012")
-    blob = item / "objects" / legacy_id("available")
-    blob.write_bytes(b"invalid")
-    with pytest.raises(Fault, match="INVALID_BACKUP"):
-        import_legacy_backups(source, b.path.parent, b.owner_id)
-    assert not list(b.folder.iterdir())
-    blob.write_bytes(BLOB)
-    before = snapshot(source)
-
-    def full(*args, **kwargs):
-        raise OSError(errno.ENOSPC, "simulated")
-
-    with monkeypatch.context() as patch:
-        patch.setattr("owned_backups.write_private", full)
-        with pytest.raises(Fault, match="STORAGE_FULL") as error:
-            import_legacy_backups(source, b.path.parent, b.owner_id)
-        assert error.value.status == 507
-    assert snapshot(source) == before
-    assert not list(b.folder.iterdir())
-    assert not list(b.path.parent.glob(".import-*"))
-    assert import_legacy_backups(source, b.path.parent, b.owner_id)["count"] == 1
 
 
 async def test_storage_failure_during_publication_or_swap_preserves_previous_state(
@@ -438,7 +284,7 @@ async def test_storage_failure_during_publication_or_swap_preserves_previous_sta
 ):
     b = personal(tmp_path)
     i = b.create()["id"]
-    payload(b, tmp_path / "legacy")
+    payload(b)
     library = ident(b)
     db = Database(b.cfg)
     rename = Path.rename
@@ -459,7 +305,7 @@ async def test_storage_failure_during_publication_or_swap_preserves_previous_sta
         with pytest.raises(Fault, match="STORAGE_FULL"):
             await b.restore(db, i, recover)
     assert ident(b) == library
-    assert b.store.object_path(legacy_id("available")).read_bytes() == BLOB
+    assert b.store.object_path(sample_id("available")).read_bytes() == BLOB
     assert not b.journal_path.exists()
     assert await db.read(lambda d: d.value("select count(*) from trees")) == 3
     await db.engine.dispose()
@@ -476,8 +322,8 @@ def test_unowned_or_symlinked_live_root_cannot_publish(tmp_path):
     assert not list(target.iterdir())
     b.folder.unlink()
     b.folder.mkdir()
-    source = make_legacy(tmp_path / "legacy", all_backups=False)
-    copy_db(source, b.path)
+    with connection(b.path, write=True) as d:
+        d.execute("update alembic_version set version_num='0012'")
     with pytest.raises(Fault, match="INVALID_BACKUP"):
         b.create()
     with pytest.raises(Fault, match="INVALID_BACKUP"):
@@ -539,35 +385,3 @@ async def test_other_workspace_writes_while_restore_runs_and_revocation_wins(
         await asyncio.gather(task, return_exceptions=True)
         await first.engine.dispose()
         await second.engine.dispose()
-
-
-def test_no_attachment_backup_survives_freezing_and_file_mtime_is_preserved(tmp_path):
-    from workspaces.provision import freeze
-
-    original = tmp_path / "single"
-    original.mkdir(mode=0o700)
-    old = Backups(Settings(data=original))
-    upgrade(old.path, "0001")
-    early = old.folder / (uid() + ".sqlite3")
-    copy_db(old.path, early)
-    upgrade(old.path, "0012")
-    empty = old.create()
-    snapshot = tmp_path / "snapshot"
-    snapshot.mkdir(mode=0o700)
-    freeze(original, snapshot, 0)
-    before = snapshot / "backups" / early.name
-    assert before.stat().st_mtime_ns == early.stat().st_mtime_ns
-    assert (snapshot / "backups" / empty["id"] / "objects").is_dir()
-    b = personal(tmp_path)
-    with pytest.raises(Fault, match="INVALID_BACKUP"):
-        import_legacy_backups(snapshot, b.path.parent, uid())
-    assert not list(b.folder.iterdir())
-    result = import_legacy_backups(snapshot, b.path.parent, b.owner_id)
-    assert result["count"] == 2
-    items = {item["id"]: item for item in b.list()}
-    assert all(item["attachment_count"] == 0 for item in items.values())
-    assert (
-        items[early.stem]["created_at"]
-        == datetime.fromtimestamp(early.stat().st_mtime, UTC).isoformat()
-    )
-    assert items[empty["id"]]["created_at"] == empty["created_at"]

@@ -1135,7 +1135,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (branchesById.value[branchId]) {
       const added = syncActiveSubscriptions();
       // A live subscription acknowledgement will refresh usage independently.
-      if ((device.legacy || detail.harness_id) && !pending && (!added.includes(branchId) || useRunStore().wsState !== 'connected')) {
+      if ((detail.harness_id) && !pending && (!added.includes(branchId) || useRunStore().wsState !== 'connected')) {
         void useUsageStore().fetchBranchUsage(branchId);
       }
     }
@@ -1178,11 +1178,11 @@ export const useBranchStore = defineStore('branch', () => {
     const branch = branchesById.value[id],
       settings = useSettingsStore();
     // The empty UI value represents a pending (null) root, never a registered ID.
-    const harnessId = branch?.harness_id ?? (device.legacy ? settings.activeHarnessId : '');
+    const harnessId = branch?.harness_id ?? '';
     const selection = branch?.next_model
       ? {
           model: branch.next_model,
-          effort: branch.next_effort ?? (device.legacy && harnessId === 'opencode' ? 'default' : null),
+          effort: branch.next_effort ?? null,
         }
       : canChooseHarness(id)
         ? settings.newSessionCombo(harnessId)
@@ -1218,7 +1218,7 @@ export const useBranchStore = defineStore('branch', () => {
           );
         };
         if (matches()) return;
-        if (!device.legacy && (branchesById.value[id]?.preference_revision ?? 1) !== 1)
+        if ((branchesById.value[id]?.preference_revision ?? 1) !== 1)
           throw new Error('这条对话的模型设置刚有变动，请确认后再发送。');
         if (choice.model) await saveCombo(id, choice.model, choice.effort, choice.harnessId);
         if (!matches()) throw new Error('模型设置刚有变动，请重新确认。');
@@ -1268,12 +1268,7 @@ export const useBranchStore = defineStore('branch', () => {
   function acceptQuestion(id: string, body: SubmitQuestionRequest) {
     if (body.harness_id && !body.tip_version_id) {
       const settings = useSettingsStore();
-      if (device.legacy) {
-        settings.globalSettings.last_root_harness_id = body.harness_id;
-        settings.globalSettings.last_root_combo = body.model
-          ? { model: body.model, effort: body.effort }
-          : null;
-      } else void settings.refreshSettings().catch(() => {
+      void settings.refreshSettings().catch(() => {
         if (device.live()) pushToast('问题已发送，但暂时没能更新常用模型记录。', { variant: 'warning' });
       });
     }
@@ -1337,7 +1332,7 @@ export const useBranchStore = defineStore('branch', () => {
       model: choice.model,
       effort: choice.effort,
       response_verbosity: getQuestionVerbosity(id),
-      ...(!device.legacy || canChooseHarness(id) ? { harness_id: choice.harnessId } : {}),
+      harness_id: choice.harnessId,
     };
     const edit = slot.edit;
     const focus = [...slot.focusAttachmentIds];
@@ -1382,7 +1377,7 @@ export const useBranchStore = defineStore('branch', () => {
         });
       }
       if (
-        (!device.legacy && (body.harness_id !== combo(id).harnessId ||
+        ((body.harness_id !== combo(id).harnessId ||
           body.model !== combo(id).model || body.effort !== combo(id).effort)) ||
         body.tip_version_id !== branchesById.value[id]?.current_tip_version_id ||
         loadErrors.value[id] ||

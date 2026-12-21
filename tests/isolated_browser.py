@@ -263,7 +263,7 @@ def configure(ui):
     factory = browser_instance.build
 
     def production(**kwargs):
-        kwargs["settings"].provider = "codex"
+        kwargs["settings"].provider = "registered"
         return factory(**kwargs)
 
     with (

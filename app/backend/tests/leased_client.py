@@ -33,6 +33,7 @@ class Actor:
     def headers(self):
         result = {
             "origin": LOCAL,
+            "x-harness-contract": "2",
             "x-session-id": self.view["session"]["id"],
             "x-csrf-token": self.view["csrf_token"],
         }
@@ -65,6 +66,15 @@ class Actor:
         self.project = current["projects"][0]["id"]
         return self
 
+    async def patch_settings(self, changes):
+        current = await self.get("/settings")
+        return await self.request(
+            "PATCH",
+            "/settings",
+            changes,
+            headers={"if-match": f'"{current["settings_revision"]}"'},
+        )
+
     async def tree(self, title="同名对话", *, key=None):
         current = await self.get("/projects")
         data = await self.request(
@@ -83,7 +93,7 @@ class Actor:
         return await self.request(
             "POST",
             f"/branches/{branch}/questions",
-            {"question": text, "tip_version_id": tip, **COMBO},
+            {"question": text, "tip_version_id": tip, "harness_id": "fake", **COMBO},
             status=status,
             headers={"idempotency-key": key or uid()},
         )
@@ -148,7 +158,10 @@ async def accounts(tmp_path, *, members=2, member_passwords=None, **kwargs):
                 assert (await device.login(email, secret)).status_code == 200
             actor = await Actor(app, device).open()
             await actor.request(
-                "PATCH", "/settings", {**COMBO, "first_use_confirmed": True}
+                "PATCH",
+                "/settings",
+                {"confirm_selection": {"harness_id": "fake", **COMBO}},
+                headers={"if-match": '"1"'},
             )
             actors.append(actor)
         yield actors

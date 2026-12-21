@@ -1,6 +1,7 @@
+import { workspacePinia } from '../workspaceAccount';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
@@ -25,7 +26,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
 
   beforeEach(async () => {
     localStorage.clear();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     mock = new MockCurioServer({
       persist: false,
       chunkIntervalMs: 12,
@@ -34,7 +35,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     });
     setTransportForTest({ api: mock.api, ws: mock.ws });
     await useSettingsStore().init();
-    await useSettingsStore().confirmFirstUse('gpt-6-luna', 'low');
+    await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
   });
 
   afterEach(() => {
@@ -227,7 +228,6 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
   });
 
   it('disables "向 Harness 提问" in historical read-only mode (FE-FP-05) and updates model capability hints on model switch (FE-FP-12)', async () => {
-    const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
 
@@ -240,7 +240,8 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await flushPromises();
 
     // 切换至无视觉能力模型 codex-mini-fast 并添加图片：展示 OCR 能力提示
-    await settingsStore.selectGlobalModel('codex-mini-fast');
+    branchStore.branchesById[rootId].next_model = 'codex-mini-fast';
+    branchStore.branchesById[rootId].next_effort = null;
     branchStore.enqueueQuestionFiles(rootId, [makeMockFile('diagram.png', 'pngbytes', 'image/png')]);
     await waitUntil(() => branchStore.getQuestionDraft(rootId).uploads[0]?.state === 'ready');
     await flushPromises();

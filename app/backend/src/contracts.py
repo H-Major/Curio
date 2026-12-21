@@ -48,7 +48,7 @@ class TitleConfig(Combo):
 class SummaryConfig(Contract):
     harness_id: str
     model: str
-    # Keep the two-field representation for legacy settings and fixed models.
+    # Keep the two-field representation for 0013 account settings and fixed models.
     effort: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -65,7 +65,9 @@ class HarnessOverride(Contract):
     harness_id: str | None = None
 
 
-class PersonalPatch(Contract):
+class Preferences0013(Contract):
+    """Stored account preferences read only by the 0013 migration."""
+
     title_config: TitleConfig | None = None
     branch_summary: SummaryConfig | None = None
     harness_preferences: dict[str, Defaults] = Field(default_factory=dict)
@@ -79,14 +81,6 @@ class PersonalPatch(Contract):
     first_use_confirmed: bool = False
     search_enabled: bool = True
     response_verbosity: ResponseVerbosity = "balanced"
-
-
-class Patch(PersonalPatch):
-    """Legacy storage and compatibility fixture only."""
-
-    codex_path: str = ""
-    acp_adapter_path: str = ""
-    lan_access_enabled: bool = True
 
 
 class ApiErrorPayload(Contract):
@@ -237,7 +231,7 @@ class TreeDetail(CatalogSnapshot):
 
 class CreateTreeRequest(Contract):
     project_id: str
-    harness_id: str | None = None
+    harness_id: str | None
     title: str = Field(pattern=r"\S")
     reuse_blank: bool = False
 
@@ -712,21 +706,6 @@ class ApprovalReplyResponse(Contract):
     resolved_at: str
 
 
-class PersonalSettings(Contract):
-    title_config: TitleConfig | None = None
-    branch_summary: SummaryConfig | None = None
-    harness_preferences: dict[str, Defaults]
-    last_root_harness_id: str | None
-    hidden_models: list[str] = Field(default_factory=list)
-    auxiliary_model: str | None
-    auxiliary_effort: str | None
-    model: str | None
-    effort: str | None
-    first_use_confirmed: bool
-    search_enabled: bool
-    response_verbosity: ResponseVerbosity = "balanced"
-
-
 class ModelChoice(Combo):
     harness_id: str
 
@@ -761,12 +740,6 @@ class PersonalPatchV2(Contract):
     title_config: ModelChoice | None = None
     branch_summary: ModelChoice | None = None
     confirm_selection: ModelChoice | None = None
-
-
-class GlobalSettings(PersonalSettings):
-    codex_path: str
-    acp_adapter_path: str
-    lan_access_enabled: bool = True
 
 
 class EffortOption(Contract):
@@ -813,16 +786,6 @@ class PersonalModel(Contract):
     context_window: int | None = None
 
 
-class ModelCapability(PersonalModel):
-    lan_enabled: bool = False
-
-
-class LoginStatus(Contract):
-    state: Literal["idle", "pending", "complete", "expired", "failed"]
-    url: str | None
-    code: str | None = None
-
-
 class HarnessFields(Contract):
     harness_id: str
     search_available: bool = True
@@ -836,18 +799,6 @@ class HarnessFields(Contract):
     supported_usage_fields: UsageFields
     files: FilesCapability | None = None
     checked_at: str
-
-
-class AccountHarness(HarnessFields):
-    models: list[PersonalModel]
-    global_enabled: bool
-    personal_enabled: bool
-    available: bool
-    reason: str | None
-
-
-class AccountCapabilities(AccountHarness):
-    harnesses: list[AccountHarness]
 
 
 class HarnessFeatures(Contract):
@@ -899,17 +850,6 @@ class PersonalPage(Contract):
     connections: list[PersonalConnection]
 
 
-class HarnessCapabilities(HarnessFields):
-    models: list[ModelCapability]
-    lan_urls: list[str] = Field(default_factory=list)
-    host_login_available: bool = False
-    auth_mode: Literal["app", "reuse"] = "app"
-
-
-class CapabilitiesResponse(HarnessCapabilities):
-    harnesses: list[HarnessCapabilities] = Field(default_factory=list)
-
-
 class ContextUsage(Contract):
     last_remaining_percent: int | None = None
     seq: int
@@ -939,7 +879,7 @@ class BackupRecord(Contract):
     created_at: str
     schema_version: str
     compatible: bool
-    format: Literal["sqlite_v1", "bundle_v2"]
+    format: Literal["bundle_v2"]
     attachment_count: int
     missing_count: int
     tree_count: int

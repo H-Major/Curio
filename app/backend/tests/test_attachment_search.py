@@ -28,7 +28,7 @@ def submit_file(ui, branch):
 
 
 def set_search(ui, enabled):
-    ui.http.patch("settings", json={"search_enabled": enabled}).raise_for_status()
+    ui.patch_settings({"search_enabled": enabled}).raise_for_status()
 
 
 def test_search_switch_preserves_inherited_files_and_invalidates_session(tmp_path):

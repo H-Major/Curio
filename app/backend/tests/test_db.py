@@ -1,15 +1,15 @@
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from db import Database, Settings, guard, migrate
+from db import Database, guard
 
 
 async def test_integrity(tmp_path):
     with pytest.raises(RuntimeError):
         guard((3, 51, 2))
     guard()
-    cfg = Settings(data=tmp_path)
-    migrate(cfg.path)
+    from account_client import account_library
+    cfg = account_library(tmp_path)
     db = Database(cfg)
 
     def seed(d):

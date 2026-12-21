@@ -56,9 +56,6 @@ const candidates = computed(() =>
           : '点击检测时，会顺便准备远程安装需要的 Node 运行环境。'
       }}
     </p>
-    <p v-for="path in host.suggestions" :key="path" class="meta break-all">
-      之前使用过的路径（仅供参考）：{{ path }}
-    </p>
     <div v-for="{ item, label } in candidates" :key="item.candidate_id" class="record">
       <span class="break-all">{{ label }} {{ item.version }} · {{ item.path }}</span>
       <Button size="sm" variant="outline" :disabled="disabled" @click="emit('choose', item)"

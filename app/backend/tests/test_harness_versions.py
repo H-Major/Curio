@@ -11,22 +11,18 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from fastapi.testclient import TestClient
 from version_samples import Samples
-from workspace_client import build
 
 from codex_programs import discovery, probe
 from codex_programs.installer import prepare_adapter
 from codex_programs.manager import Programs
 from codex_programs.models import Paths
 from codex_programs.routes import Connection
-from db import Fault, Settings
+from db import Fault
 from harness_versions import catalog, download, files, staging, storage
 from harness_versions import metadata as md
 from harness_versions.catalog import Catalog
 from harness_versions.models import Installation
-from opencode.installer import EXE
-from sandbox.policy import Target
 
 LOCAL = "http://127.0.0.1:8000"
 OC = "connection/opencode"
@@ -572,126 +568,6 @@ def poll(http, base):
             return state
         time.sleep(0.01)
     pytest.fail("task did not finish")
-
-
-def test_local_api_access_source_check_and_stale_actions(
-    tmp_path, samples, monkeypatch
-):
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty"))
-    check = AsyncMock(return_value=samples.signed())
-    monkeypatch.setattr(catalog, "fetch", check)
-    app = build(Settings(data=tmp_path, provider="codex"))
-    with TestClient(app, base_url=LOCAL + "/api/v1/") as http:
-        http.get("settings").raise_for_status()
-        for base in [OC, CX]:
-            url = base + "/versions"
-            assert http.get(url).status_code == 200 and not check.await_count
-            assert (
-                http.post(url + "/check", json={"trigger": "open"}).status_code == 403
-            )
-            remote = {"x-curio-remote": "1", "origin": LOCAL}
-            assert http.get(url, headers=remote).status_code == 403
-            for action in (
-                "/versions/check",
-                "/versions/update",
-                "/versions/rollback",
-                "/install",
-                "/install/cancel",
-            ):
-                assert (
-                    http.post(base + action, json={}, headers=remote).status_code == 403
-                )
-            assert (
-                http.post(
-                    url + "/update",
-                    json={"action_id": "f" * 64},
-                    headers={"origin": LOCAL},
-                ).status_code
-                == 409
-            )
-            assert (
-                http.post(
-                    url + "/update",
-                    json={"action_id": "f" * 64, "url": "https://example.invalid"},
-                    headers={"origin": LOCAL},
-                ).status_code
-                == 422
-            )
-        remote_state = http.get(OC, headers={"x-curio-remote": "1"}).json()
-        assert (
-            remote_state["installation"] is None
-            and remote_state["install_version"] == ""
-        )
-        http.headers["origin"] = LOCAL
-        http.patch(
-            OC + "/download-source", json={"download_source": "official"}
-        ).raise_for_status()
-        assert http.get(CX).json()["download_source"] == "auto"
-        for base in (OC, CX):
-            assert http.post(base + "/versions/check", json={"trigger": "open"}).json()[
-                "last_success"
-            ]
-        assert check.await_count == 1
-        http.post(CX + "/versions/check", json={"trigger": "manual"}).raise_for_status()
-        assert check.await_count == 2
-    assert not list(tmp_path.rglob("*.part"))
-
-
-def test_opencode_update_and_rollback_keep_disabled_and_legacy_file(
-    tmp_path, samples, monkeypatch
-):
-    root = tmp_path / "opencode-home"
-    legacy = root / "bin" / EXE
-    legacy.parent.mkdir(parents=True)
-    legacy.write_bytes(b"opencode 2.5.1")
-    legacy.chmod(0o700)
-    root.joinpath("connections.json").write_text('{"enabled":false,"connections":[]}')
-    updated = samples.oc("2.6.0")
-    samples.cache(root, updated)
-    response = samples.signed([updated], 2)
-    monkeypatch.setattr(catalog, "fetch", AsyncMock(return_value=response))
-
-    async def verify(sandbox, path, package):
-        assert files.entry_digest(path) == package.entry
-        target = Target(sandbox, "opencode")
-        await target.select(path)
-        return target
-
-    monkeypatch.setattr("opencode.versions.verify_program", verify)
-    with TestClient(
-        build(Settings(data=tmp_path)),
-        base_url=LOCAL + "/api/v1/",
-        headers={"origin": LOCAL},
-    ) as http:
-        http.get("settings").raise_for_status()
-        info = (
-            http.post(OC + "/versions/check", json={"trigger": "open"})
-            .raise_for_status()
-            .json()
-        )
-        assert info["current"]["opencode"]["managed"]
-        http.post(
-            OC + "/versions/update", json={"action_id": info["update"]["action_id"]}
-        ).raise_for_status()
-        result = poll(http, OC)
-        assert result["installation"]["stage"] == "completed", result
-        assert result["current"]["opencode"]["version"] == "2.6.0"
-        assert not http.get(OC).json()["enabled"]
-    with TestClient(
-        build(Settings(data=tmp_path)),
-        base_url=LOCAL + "/api/v1/",
-        headers={"origin": LOCAL},
-    ) as http:
-        http.get("settings").raise_for_status()
-        info = http.get(OC + "/versions").json()
-        assert info["current"]["opencode"]["version"] == "2.6.0"
-        http.post(
-            OC + "/versions/rollback", json={"action_id": info["rollback"]["action_id"]}
-        ).raise_for_status()
-        result = poll(http, OC)
-        assert result["current"]["opencode"]["version"] == "2.5.1"
-        assert not http.get(OC).json()["enabled"]
-        assert legacy.read_bytes() == b"opencode 2.5.1"
 
 
 async def test_revoked_managed_does_not_discover_another_cli(

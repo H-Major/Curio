@@ -29,10 +29,7 @@ import {
   hasMissingAttachmentInMaterials,
 } from '@/lib/attachmentHelpers';
 import {
-  type ConnectionPage,
-  localClient,
   openConnectionKey,
-  supportsRemoteManagement,
 } from '@/composables/useConnectionSettings';
 import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
@@ -208,8 +205,6 @@ const firstQuestion = computed(
 );
 const openConnection = inject(openConnectionKey, null);
 const identity = useAuthStore();
-const legacy = (__RUN_MODE__ === 'mock' || import.meta.env.MODE === 'test') && !identity.view;
-const local = legacy && localClient();
 const configurable = computed(() => {
   const viewer = identity.view;
   if (viewer?.state !== 'authenticated') return [];
@@ -221,15 +216,13 @@ const showSetup = computed(
   () =>
     settingsStore.isInitialized &&
     firstQuestion.value &&
-    !settingsStore.askableHarnessIds.length &&
-    (!legacy || settingsStore.activeHarnessId !== 'fake'),
+    !settingsStore.askableHarnessIds.length,
 );
 const repairTarget = computed(() => {
   const id = saved.value.harnessId;
-  return id && (!legacy || !firstQuestion.value) &&
+  return id &&
     settingsStore.isInitialized &&
     !activeRun.value &&
-    (!legacy || id === 'codex' || id === 'opencode' || id === 'antigravity' || id === 'dsh') &&
     !settingsStore.askableHarnessIds.includes(id)
     ? id
     : null;
@@ -278,14 +271,9 @@ const currentCap = computed(() =>
 );
 const needsConfirmation = computed(
   () =>
-    (!legacy || saved.value.harnessId === settingsStore.activeHarnessId) &&
     settingsStore.needsFirstUseConfirmation,
 );
-const recovery = computed(() =>
-  legacy && saved.value.harnessId !== settingsStore.activeHarnessId
-    ? settingsStore.defaultsFor(saved.value.harnessId)
-    : { model: caps.value?.default_model ?? null, effort: caps.value?.default_effort ?? null },
-);
+const recovery = computed(() => ({model: caps.value?.default_model ?? null, effort: caps.value?.default_effort ?? null}));
 const recoveryModel = computed(() =>
   settingsStore
     .modelsFor(saved.value.harnessId)
@@ -296,7 +284,7 @@ const mismatch = computed(
   () =>
     currentCap.value?.supports_effort
       ? !currentCap.value.efforts.some((e) => e.value === selected.value.effort)
-      : !legacy && !!currentCap.value && selected.value.effort !== null,
+      : !!currentCap.value && selected.value.effort !== null,
 );
 async function selectHarness(id: string) {
   if (id === saved.value.harnessId || saving.value || isSubmitting.value) return;
@@ -307,7 +295,6 @@ async function selectHarness(id: string) {
   }
   const { model, effort } = settingsStore.defaultsFor(id);
   if (
-    (!legacy || id === 'antigravity' || id === 'dsh') &&
     (!model ||
       !settingsStore
         .modelsFor(id)
@@ -315,7 +302,7 @@ async function selectHarness(id: string) {
           (m) =>
             m.id === model &&
             m.available &&
-            (m.supports_effort ? m.efforts.some((e) => e.value === effort) : legacy || effort === null),
+            (m.supports_effort ? m.efforts.some((e) => e.value === effort) : effort === null),
         ))
   ) {
     if (home.value) updateHome({choice: {harnessId: id, model: null, effort: null}});
@@ -383,7 +370,7 @@ const access = computed(() =>
     settingsStore.globalSettings.search_enabled,
   ),
 );
-const needsTarget = computed(() => !legacy && firstQuestion.value &&
+const needsTarget = computed(() => firstQuestion.value &&
   (!saved.value.harnessId || !selected.value.model || mismatch.value || unavailable.value));
 const filesEnabled = computed(() => !needsTarget.value && access.value.uploadExtensions.length > 0);
 const repairReason = computed(() => {
@@ -741,7 +728,7 @@ async function handleApprovalReply(decision: 'allow_once' | 'deny') {
 
 async function handleRetryConnection() {
   try {
-    await settingsStore.recheckConnection(saved.value.harnessId);
+    await settingsStore.recheckConnection();
     const res = caps.value;
     if (res?.connection_status === 'connected' && !unavailable.value) {
       branchStore.clearModelRecoveryBanner();
@@ -838,7 +825,6 @@ defineExpose({
         data-testid="harness-setup"
         class="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-secondary)] shadow-[var(--shadow-popover)]"
       >
-        <template v-if="!legacy">
           <span v-if="repairTarget"
             >当前对话的 {{ harnessLabel(repairTarget) }} 暂不可用。{{ repairReason }}</span
           >
@@ -865,40 +851,6 @@ defineExpose({
               {{ repairTarget ? '修复连接' : '配置 ' + harnessLabel(key) }}
             </Button>
           </div>
-        </template>
-        <span
-          v-else-if="
-            repairTarget && !local && !supportsRemoteManagement(repairTarget as ConnectionPage)
-          "
-          >请在运行 CurioTree 的电脑上配置 {{ harnessLabel(repairTarget) }}。</span
-        >
-        <template v-else-if="repairTarget">
-          <span>当前对话的 {{ harnessLabel(repairTarget) }} 暂不可用。</span>
-          <Button
-            variant="subtle"
-            size="xs"
-            @click="openConnection?.(repairTarget as ConnectionPage)"
-          >
-            配置 {{ harnessLabel(repairTarget) }}
-          </Button>
-        </template>
-        <template v-else>
-          <span>先配置一个 Harness 即可提问，输入的内容会保留。</span>
-          <div class="flex flex-wrap gap-2">
-            <Button v-if="local" variant="subtle" size="xs" @click="openConnection?.('codex')"
-              >配置 Codex</Button
-            >
-            <Button v-if="local" variant="subtle" size="xs" @click="openConnection?.('opencode')"
-              >配置 OpenCode</Button
-            >
-            <Button variant="subtle" size="xs" @click="openConnection?.('antigravity')"
-              >配置 Antigravity</Button
-            >
-            <Button variant="subtle" size="xs" @click="openConnection?.('dsh')"
-              >配置 DeepSeek Harness</Button
-            >
-          </div>
-        </template>
       </div>
 
       <!-- 2. 模型不可用 / 被 Harness 拒绝的三项恢复操作栏 -->
@@ -1120,7 +1072,7 @@ defineExpose({
 
           <!-- 收起工具仍可预览、移除或重试附件 -->
           <div v-if="hasAttachmentsOrFocus" class="mb-2 max-h-[18dvh] overflow-y-auto">
-            <DraftAttachmentsBar
+            <DraftAttachmentsBar :files="caps?.files" :model-files="currentCap?.files"
               :uploads="draftSlot.uploads"
               :focus-attachment-ids="draftSlot.focusAttachmentIds"
               :inherited-materials="inheritedMaterials"
@@ -1212,7 +1164,7 @@ defineExpose({
               class="first-use col-span-full flex flex-wrap items-center gap-2 px-2 pt-1 text-xs text-[var(--text-secondary)]"
             >
               <span v-if="!isExpanded">
-                首次使用请确认：{{ legacy ? '' : harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
+                首次使用请确认：{{ harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
                 {{ selected.effort ?? '默认思考强度' }}，也可以点「＋」改选
               </span>
               <Button
@@ -1290,7 +1242,7 @@ defineExpose({
                 class="composer-right flex min-w-0 items-center justify-end gap-2"
               >
                 <ComposerOptions
-                  v-if="!isExpanded && !isSubmitting && ((!legacy && firstQuestion) || !hasQuestion)"
+                  v-if="!isExpanded && !isSubmitting && ((firstQuestion) || !hasQuestion)"
                   :key="child?.key ?? homeProjectId ?? branchId"
                   v-model:verbosity="verbosity"
                   :harness-id="saved.harnessId"

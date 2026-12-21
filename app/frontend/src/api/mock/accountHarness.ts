@@ -44,8 +44,8 @@ export function mockHarness(id: string): AccountHarnessV2 {
   };
 }
 
-export function mockAccount(harnesses: AccountHarnessV2[]) {
-  const settings: AccountSettings = {
+export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettings) {
+  const settings: AccountSettings = stored ?? {
     preferences_version: 2,
     settings_revision: 1,
     first_use_confirmed: false,

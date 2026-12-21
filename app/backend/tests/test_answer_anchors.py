@@ -1,17 +1,9 @@
 """AC-01a: answer-only branches and selection branches on the same path."""
 
-import hashlib
-import json
-import sqlite3
-from contextlib import closing
 
-import pytest
-from alembic import command
-from alembic.config import Config
 from test_api import COMBO, Browser
 
-from db import ROOT, Settings, migrate, uid
-from maintenance import Backups
+from db import uid
 
 
 def answer(run):
@@ -143,8 +135,7 @@ def test_no_selection_retry_and_auxiliary_title(tmp_path, monkeypatch):
             return "新标题"
 
         monkeypatch.setattr(ui.agent, "private_prompt", save_title)
-        ui.http.patch(
-            "settings", json={"auxiliary_model": "fixed", "auxiliary_effort": None}
+        ui.patch_settings({"title_config":{"harness_id":"fake","model":"fixed","effort":None}}
         ).raise_for_status()
         a1 = ui.ask(ui.root(), "来源问题内容")
         monkeypatch.setattr(ui.agent, "failure", "CONTEXT_FULL")
@@ -318,97 +309,3 @@ def test_strict_anchor_shapes_and_draft_isolation(tmp_path):
             remaining[0]["uploads"][0]["attachment"]["attachment_id"]
             == links[second["draft_id"]]["attachment_ids"][0]
         )
-
-
-def test_0009_migration_preserves_selection_draft_and_legacy_replay(tmp_path):
-    cfg = Settings(data=tmp_path)
-    config = Config(str(ROOT / "alembic.ini"))
-    config.attributes["path"] = cfg.path
-    command.upgrade(config, "0009")
-    old = selection({"answer_version_id": "v"})
-    request = dict(**COMBO, title="C", question="Q", revision=1, anchor=old)
-    digest = hashlib.sha256(
-        json.dumps(["children", "a", request], sort_keys=True).encode()
-    ).hexdigest()
-    backups = Backups(cfg)
-    blob = uid()
-    backups.store.object_path(blob).write_bytes(b"abc")
-    with closing(sqlite3.connect(cfg.path)) as db, db:
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute(
-            "INSERT INTO trees(id,title,created_at,updated_at,project_id,position) SELECT 't','A','','',id,0 FROM projects"
-        )
-        db.execute("""INSERT INTO branches(id,tree_id,parent_id,title,created_at,updated_at,harness_id)
-            VALUES ('a','t',NULL,'A','','','fake'),('c','t','a','C','','','fake')""")
-        db.execute("INSERT INTO messages VALUES('q','a','user',NULL,'')")
-        db.execute("INSERT INTO message_versions VALUES('qv','q',1,'问题','问题',1,'')")
-        db.execute("INSERT INTO messages VALUES('m','a','assistant','qv','')")
-        db.execute(
-            "INSERT INTO message_versions VALUES('v','m',1,'递归 🌱','递归 🌱',1,'')"
-        )
-        db.execute("UPDATE branches SET active_tip_id='v' WHERE id='a'")
-        db.execute("""INSERT INTO runs(id,branch_id,question_version_id,answer_version_id,planned_id,
-                   message_id,status,search_enabled,created_at,updated_at)
-                   VALUES ('run','a','qv','v','v','m','completed',0,'','')""")
-        db.execute(
-            "INSERT INTO anchors VALUES('c','original','v',0,2,'递归','',' 🌱',1,'')"
-        )
-        db.execute(
-            """INSERT INTO requests(id,key,operation,payload_hash,state,parent_id,created_at)
-            VALUES('legacy','old-key','children',?,'ready','a',''),('lock','another','children','','preparing','a','')""",
-            (digest,),
-        )
-        db.execute("""INSERT INTO drafts(id,branch_id,kind,anchor_version_id,start_offset,end_offset,
-            exact_text,prefix,suffix,normalization_version,question,title,draft_revision,updated_at,preparing_request_id,harness_id)
-            VALUES ('d','a','child','v',0,2,'递归','',' 🌱',1,'草稿','标题',5,'','lock','fake')""")
-        db.execute(
-            "INSERT INTO drafts(id,branch_id,kind,updated_at) VALUES ('ordinary','a','question','')"
-        )
-        db.execute(
-            "INSERT INTO draft_uploads VALUES('up','d','a.txt',3,'ready',NULL,'','')"
-        )
-        db.execute(
-            "INSERT INTO attachment_blobs VALUES(?,?,3,'available','')",
-            (blob, hashlib.sha256(b"abc").hexdigest()),
-        )
-        db.execute(
-            "INSERT INTO attachments VALUES('file',?,'a.txt','txt','text/plain','text','','up')",
-            (blob,),
-        )
-        db.execute("INSERT INTO draft_focus VALUES ('d','file')")
-    backup = backups.create()
-    migrate(cfg.path)
-    with closing(sqlite3.connect(cfg.path)) as db:
-        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        assert db.execute("PRAGMA foreign_key_check").fetchone() is None
-        assert db.execute(
-            "SELECT anchor_kind,preparing_request_id,draft_revision FROM drafts WHERE id='d'"
-        ).fetchone() == ("selection", "lock", 5)
-        assert db.execute(
-            "SELECT anchor_kind FROM drafts WHERE id='ordinary'"
-        ).fetchone() == (None,)
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute("UPDATE drafts SET anchor_kind='answer' WHERE id='d'")
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute("UPDATE drafts SET normalization_version=NULL WHERE id='d'")
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute("UPDATE anchors SET anchor_kind='answer'")
-        with pytest.raises(sqlite3.IntegrityError, match="invalid anchor"):
-            db.execute(
-                "INSERT INTO anchors(child_branch_id,id,message_version_id,created_at,anchor_kind) VALUES('c','new','qv','','answer')"
-            )
-    with Browser(tmp_path) as ui:
-        for restore in (False, True):
-            if restore:
-                ui.post(f"backups/{backup['id']}/restore", {"confirm": True}, 200)
-            assert ui.branch("c")["source"]["anchor"]["id"] == "original"
-            assert ui.branch("c")["source"]["anchor"]["exact_text"] == "递归"
-            saved = ui.get("drafts/d")
-            assert saved["anchor"] == dict(old, kind="selection")
-            assert saved["title"] == "标题" and saved["question"] == "草稿"
-            assert saved["uploads"][0]["attachment"]["attachment_id"] == "file"
-            assert saved["focus_attachment_ids"] == ["file"]
-            assert (
-                ui.post("branches/a/children", request, key="old-key")["request_id"]
-                == "legacy"
-            )

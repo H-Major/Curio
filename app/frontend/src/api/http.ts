@@ -1,9 +1,3 @@
-import type { AntigravityCommand, AntigravityState, AntigravityTest, GooglePreview } from '@/types/antigravity';
-import type { DshCommand,DshState,DshImport,DshVerify } from '@/types/dsh';
-import type { Program, VersionCommand, VersionSnapshot } from '@/types/versions';
-import type { LocalOpenCodeProvider, OpenCodeCommand, OpenCodeState } from '@/types/opencode';
-import type { CodexCommand, CodexState } from '@/types/codex';
-import type { SandboxCommand, SandboxState } from '@/types/sandbox';
 import type {
   CatalogCommand,
   CatalogConditions,
@@ -36,15 +30,12 @@ import type {
   BranchDetail,
   BranchPreview,
   CancelRunRequest,
-  CapabilitiesResponse,
   CreateChildBranchAccepted,
   CreateChildBranchRequest,
   ChildDraftSummary,
   CreateDraftRequest,
   DraftRecord,
-  GlobalSettings,
   PatchDraftRequest,
-  PatchGlobalSettingsRequest,
   RegenerateAccepted,
   RegenerateMessageRequest,
   RenameBranchResponse,
@@ -93,22 +84,9 @@ export interface PublicDomainUpdate {
 }
 
 export interface CurioApiClient {
-  getPersonalSettings?(): Promise<AccountSettings>;
-  patchPersonalSettings?(req: PersonalPatch, revision: number): Promise<AccountSettings>;
-  getAccountCapabilities?(): Promise<AccountCapabilities>;
-  versions(harness: Program, command: VersionCommand): Promise<VersionSnapshot>;
-  dsh(command:DshCommand):Promise<DshState>;
-  dshImports():Promise<{items:DshImport[]}>;
-  verifyDsh(data:DshVerify):Promise<{text:boolean;read:boolean;search:boolean;read_search:boolean}>;
-  antigravity(command: AntigravityCommand): Promise<AntigravityState>;
-  previewGoogle(): Promise<{ candidate: GooglePreview | null }>;
-  verifyAntigravity(data: AntigravityTest): Promise<{ read: boolean; search: boolean }>;
-  codex(command: CodexCommand): Promise<CodexState>;
-  sandbox(command: SandboxCommand): Promise<SandboxState>;
-  localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]>;
-  opencode(command: OpenCodeCommand): Promise<OpenCodeState>;
-  codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus>;
-  reuseHostLogin(): Promise<CapabilitiesResponse>;
+  getPersonalSettings(): Promise<AccountSettings>;
+  patchPersonalSettings(req: PersonalPatch, revision: number): Promise<AccountSettings>;
+  getAccountCapabilities(): Promise<AccountCapabilities>;
   setLibrary(id: string): void;
   listProjects(state?: 'active' | 'archived'): Promise<Directory>;
   listTrees(projectId: string): Promise<TreeList>;
@@ -153,12 +131,6 @@ export interface CurioApiClient {
   getRun(runId: string): Promise<RunSnapshot>;
   replyApproval(approvalId: string, req: ApprovalReplyRequest): Promise<ApprovalReplyResponse>;
 
-  publicDomains(update?: PublicDomainUpdate): Promise<{ domains: string[] }>;
-  getSettings(): Promise<GlobalSettings>;
-  patchSettings(req: PatchGlobalSettingsRequest): Promise<GlobalSettings>;
-  getCapabilities(): Promise<CapabilitiesResponse>;
-  logoutCodex(): Promise<CapabilitiesResponse>;
-  checkConnection(): Promise<CapabilitiesResponse>;
   getBranchUsage(branchId: string): Promise<UsageSnapshot>;
 
   listBackups(): Promise<BackupRecord[]>;
@@ -620,15 +592,6 @@ export class RealHttpClient implements CurioApiClient {
     );
   }
 
-  publicDomains(update?: PublicDomainUpdate): Promise<{ domains: string[] }> {
-    const path = '/settings/public-domains';
-    return this.request(() => (update ? this.http.put(path, update) : this.http.get(path)));
-  }
-
-  getSettings(): Promise<GlobalSettings> {
-    return this.request(() => this.http.get('/settings'));
-  }
-
   getPersonalSettings(): Promise<AccountSettings> {
     return this.request(() => this.http.get('/settings'));
   }
@@ -641,149 +604,6 @@ export class RealHttpClient implements CurioApiClient {
 
   getAccountCapabilities(): Promise<AccountCapabilities> {
     return this.request(() => this.http.get('/capabilities'));
-  }
-
-  patchSettings(req: PatchGlobalSettingsRequest): Promise<GlobalSettings> {
-    return this.request(() => this.http.patch('/settings', req));
-  }
-
-  localOpenCodeProviders(): Promise<LocalOpenCodeProvider[]> {
-    return this.request(() => this.http.post('/connection/opencode/local-providers', {}));
-  }
-
-  versions(harness: Program, cmd: VersionCommand): Promise<VersionSnapshot> {
-    const base = '/connection/' + harness + '/versions';
-    if (cmd.action === 'status') return this.request(() => this.http.get(base));
-    return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout: 20_000 }));
-  }
-
-  dsh(cmd:DshCommand):Promise<DshState> {
-    const base='/connection/dsh'
-    const options={timeout:180000}
-    if(cmd.action==='status') return this.request(()=>this.http.get(base,options))
-    if(cmd.action==='cancel') return this.request(()=>this.http.delete(base+'/login',{...options,data:cmd.data}))
-    if(cmd.action==='edit'||cmd.action==='disconnect'){
-      const path=base+'/connections/'+encodeURIComponent(cmd.id)
-      if(cmd.action==='disconnect')return this.request(()=>this.http.delete(path,options))
-      return this.request(()=>this.http.patch(path,cmd.data,options))
-    }
-    const path=base+'/'+cmd.action
-    if(cmd.action==='program'||cmd.action==='download-source')return this.request(()=>this.http.patch(path,cmd.data,options))
-    return this.request(()=>this.http.post(path,'data' in cmd?cmd.data:{},options))
-  }
-  dshImports():Promise<{items:DshImport[]}> {
-    return this.request(()=>this.http.post('/connection/dsh/imports/preview',{},{timeout:60000}))
-  }
-  verifyDsh(data:DshVerify):Promise<{text:boolean;read:boolean;search:boolean;read_search:boolean}> {
-    return this.request(()=>this.http.post('/connection/dsh/models/verify',data,{timeout:190000}))
-  }
-  antigravity(cmd: AntigravityCommand): Promise<AntigravityState> {
-    const base = '/connection/antigravity';
-    const options = { timeout: 180_000 };
-    if (cmd.action === 'status') return this.request(() => this.http.get(base, options));
-    if (cmd.action === 'cancel') return this.request(() => this.http.delete(base + '/login', options));
-    if (cmd.action === 'edit' || cmd.action === 'disconnect') {
-      const url = base + '/connections/' + encodeURIComponent(cmd.id);
-      if (cmd.action === 'disconnect') return this.request(() => this.http.delete(url, options));
-      return this.request(() => this.http.patch(url, cmd.data, options));
-    }
-    const url = base + '/' + cmd.action;
-    if (cmd.action === 'program' || cmd.action === 'download-source') {
-      return this.request(() => this.http.patch(url, cmd.data, options));
-    }
-    return this.request(() => this.http.post(url, 'data' in cmd ? cmd.data : {}, options));
-  }
-
-  previewGoogle(): Promise<{ candidate: GooglePreview | null }> {
-    return this.request(() => this.http.post('/connection/antigravity/login/preview', {}, { timeout: 45_000 }));
-  }
-
-  verifyAntigravity(data: AntigravityTest): Promise<{ read: boolean; search: boolean }> {
-    return this.request(() => this.http.post('/connection/antigravity/models/verify', data, { timeout: 190_000 }));
-  }
-
-  codex(cmd: CodexCommand): Promise<CodexState> {
-    const base = '/connection/codex';
-    if (cmd.action === 'status') return this.request(() => this.http.get(base));
-    const url = base + '/' + cmd.action;
-    const options = { timeout: 120_000 };
-    if (cmd.action === 'program' || cmd.action === 'download-source') {
-      return this.request(() => this.http.patch(url, cmd.data, options));
-    }
-    return this.request(() => this.http.post(url, cmd.data, options));
-  }
-
-  sandbox(cmd: SandboxCommand): Promise<SandboxState> {
-    const base = '/security/sandbox';
-    if (cmd.action === 'status') return this.request(() => this.http.get(base));
-    // Switching back to automatic can run the same OS checks as a manual probe.
-    const options = { timeout: 120_000 };
-    if (cmd.action === 'save') return this.request(() => this.http.patch(base, cmd.data, options));
-    return this.request(() => this.http.post(base + '/' + cmd.action, {}, options));
-  }
-
-  opencode(cmd: OpenCodeCommand): Promise<OpenCodeState> {
-    const base = '/connection/opencode';
-    const timeout = 120_000;
-    switch (cmd.action) {
-      case 'status':
-        return this.request(() => this.http.get(base, { timeout }));
-      case 'check':
-      case 'install':
-        return this.request(() => this.http.post(base + '/' + cmd.action, {}, { timeout }));
-      case 'install/cancel':
-        return this.request(() => this.http.post(base + '/install/cancel', cmd.data, { timeout }));
-      case 'download-source':
-      case 'program':
-        return this.request(() => this.http.patch(base + '/' + cmd.action, cmd.data, { timeout }));
-      case 'import':
-        return this.request(() => this.http.post(base + '/import', { id: cmd.id }, { timeout }));
-      case 'efforts':
-        return this.request(() => this.http.patch(
-          base + '/connections/' + encodeURIComponent(cmd.id) + '/efforts',
-          { model: cmd.model, efforts: cmd.efforts },
-          { timeout },
-        ));
-      case 'login':
-      case 'connect':
-        return this.request(() => this.http.post(base + '/' + cmd.action, cmd.data, { timeout }));
-      case 'cancel':
-        return this.request(() => this.http.delete(base + '/login', { timeout }));
-      case 'activate':
-        return this.request(() => this.http.patch(
-          base + '/connections/' + encodeURIComponent(cmd.id) + '/activation',
-          { enabled: cmd.enabled },
-          { timeout },
-        ));
-      case 'share':
-        return this.request(() =>
-          this.http.patch(base + '/connections/' + encodeURIComponent(cmd.id), { enabled: cmd.enabled }),
-        );
-      case 'disconnect':
-        return this.request(() =>
-          this.http.delete(base + '/connections/' + encodeURIComponent(cmd.id), { timeout }),
-        );
-    }
-  }
-
-  getCapabilities(): Promise<CapabilitiesResponse> {
-    return this.request(() => this.http.get('/capabilities'));
-  }
-
-  codexLogin(action: 'start' | 'status' | 'cancel'): Promise<LoginStatus> {
-    return this.request(() => this.http.post('/connection/login/' + action, {}));
-  }
-
-  reuseHostLogin(): Promise<CapabilitiesResponse> {
-    return this.request(() => this.http.post('/connection/reuse', {}, { timeout: 60_000 }));
-  }
-
-  logoutCodex(): Promise<CapabilitiesResponse> {
-    return this.request(() => this.http.post('/connection/logout', {}));
-  }
-
-  checkConnection(): Promise<CapabilitiesResponse> {
-    return this.request(() => this.http.post('/connection/check', {}, { timeout: 120_000 }));
   }
 
   getBranchUsage(branchId: string): Promise<UsageSnapshot> {

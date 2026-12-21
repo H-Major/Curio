@@ -76,12 +76,9 @@ async def connect(actor, site):
         "model": model["id"],
         "effort": next((e["value"] for e in model["efforts"]), None),
     }
-    await actor.request(
-        "PATCH",
-        "/settings",
-        {
+    await actor.patch_settings({
             "search_enabled": False,
-            "harness_preferences": {"dsh": combo},
+            "harness_preferences": {"dsh":{"default":combo}},
         },
     )
     return item, combo
@@ -103,7 +100,7 @@ async def ask(actor, combo, question):
     answer = await actor.request(
         "POST",
         f"/branches/{branch}/questions",
-        {"question": question, "tip_version_id": None, **combo},
+        {"question": question, "tip_version_id": None, "harness_id":"dsh", **combo},
         status=202,
         headers={"idempotency-key": uid()},
     )

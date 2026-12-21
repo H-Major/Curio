@@ -30,13 +30,13 @@
 
 ## 复查入口
 
-- [后端 HTTP、调度与连接测试](../../app/backend/tests/test_antigravity.py) · [真实 CLI 回环测试](../../app/backend/tests/test_antigravity_native.py) · [安装与版本测试](../../app/backend/tests/test_antigravity_versions.py) · [前端组件测试](../../app/frontend/tests/components/antigravity.test.ts)。
+- [后端 HTTP、调度与连接测试](../../app/backend/tests/test_antigravity.py) · [真实 CLI 回环测试](../../app/backend/tests/test_antigravity_native.py) · [安装与版本测试](../../app/backend/tests/test_antigravity_versions.py) · [前端组件测试](../../app/frontend/tests/components/personalConnections.test.ts)。
 - 从仓库根目录执行以下命令。真实 CLI 测试须已安装可信的 `agy`，只访问本机模拟模型服务。没有对应程序或隔离读取器时记录跳过。禁止将实际账号、项目资料和私钥带入候选版测试环境。
 
 ```bash
 (cd app/backend && uv run --frozen pytest -q tests/test_antigravity.py tests/test_antigravity_versions.py)
 (cd app/backend && CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_antigravity_native.py)
-(cd app/frontend && pnpm test tests/components/antigravity.test.ts tests/components/settingsPage.test.ts)
+(cd app/frontend && pnpm test tests/components/personalConnections.test.ts tests/components/settingsPage.test.ts)
 uv run --frozen --project app/backend python -m scripts.harness list --antigravity
 ```
 

@@ -1,5 +1,6 @@
+import { workspacePinia } from '../workspaceAccount';
 import { nextTick } from 'vue';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -11,6 +12,9 @@ import { useSettingsNavigation } from '@/composables/useSettingsNavigation';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { useRunStore, useSettingsStore } from '@/stores';
+import { useDevicePreferences, sidebarWidthKey } from '@/lib/devicePreferences';
+import { mockHarness } from '@/api/mock/accountHarness';
+vi.mock('@/composables/useReauth', () => ({ useReauth: () => async () => true }));
 
 const page = '[data-testid="settings-page"]';
 const resizer = '[data-testid="sidebar-resizer"]';
@@ -58,11 +62,11 @@ beforeEach(async () => {
   vi.stubGlobal('innerWidth', 1280);
   HTMLElement.prototype.scrollIntoView = vi.fn();
   localStorage.clear();
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   mock = new MockCurioServer({ persist: false });
   setTransportForTest({ api: mock.api, ws: mock.ws });
   await useSettingsStore().init();
-  await useSettingsStore().confirmFirstUse();
+  await useSettingsStore().confirmChoice('codex','gpt-6-luna','low');
 });
 afterEach(() => {
   useRunStore().disposeWs();
@@ -73,7 +77,7 @@ afterEach(() => {
 });
 
 it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并保留原对话', async () => {
-  localStorage.setItem('curiotree.sidebar.width', '310');
+  useDevicePreferences().write(sidebarWidthKey,'310');
   const { app, router, article } = await openFromApp();
   const settings = body().get(page);
   expect(settings.get('aside').attributes('style')).toContain('310px');
@@ -92,9 +96,9 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
   window.dispatchEvent(new MouseEvent('pointermove', { clientX: 320 }));
   window.dispatchEvent(new Event('blur'));
   window.dispatchEvent(new MouseEvent('pointermove', { clientX: 412 }));
-  expect(localStorage.getItem('curiotree.sidebar.width')).toBe('320');
+  expect(useDevicePreferences().read(sidebarWidthKey)).toBe('320');
   await button('输入').trigger('click');
-  await button('局域网访问').trigger('click');
+  await button('模型与搜索').trigger('click');
   router.back();
   await flushPromises();
   expect(body().find(page).exists()).toBe(false);
@@ -107,7 +111,7 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
     body()
       .get(page + ' h2')
       .text(),
-  ).toBe('局域网访问');
+  ).toBe('模型与搜索');
   await button('返回对话').trigger('click');
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe(path);
@@ -115,16 +119,15 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
 });
 
 it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图标', async () => {
-  const harnesses = useSettingsStore().capabilities!.harnesses!;
-  harnesses.push({ ...harnesses[0], harness_id: 'custom' });
-  const dialog = mount(SettingsModal, { props: { open: true } });
+  useSettingsStore().accountCapabilities = {harnesses:['codex','opencode','antigravity','dsh','custom'].map(mockHarness)};
+  const dialog = mount(SettingsModal, { global:{stubs:{AccountHarnessPanel:true}}, props: { open: true } });
   await flushPromises();
   const tabs = body().get('#harness-settings-tabs');
   expect(tabs.findAll('button').map((tab) => tab.text())).toEqual([
     'Codex', 'OpenCode', 'Antigravity', 'DeepSeek Harness', 'custom',
   ]);
   expect(dialog.findAllComponents(HarnessIcon).map((icon) => icon.props('harness'))).toEqual([
-    'codex', 'opencode', 'antigravity', 'dsh',
+    'codex', 'opencode', 'antigravity', 'dsh','custom',
   ]);
   for (const tab of tabs.findAll('button')) {
     const icon = tab.get('svg:first-child');
@@ -135,17 +138,15 @@ it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图
   expect(button('Codex').attributes('aria-current')).toBe('page');
 });
 
-it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点保留路径草稿', async () => {
+it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点保留当前分类', async () => {
   vi.stubGlobal('innerWidth', 959);
-  mount(SettingsModal, {
+  mount(SettingsModal, { global:{stubs:{AccountHarnessPanel:true}},
     attachTo: document.body,
-    props: { open: true, connectionTarget: 'codex' },
+    props: { open:true, connectionTarget: {harness:'codex'} },
   });
   await flushPromises();
   const settings = body().get(page);
   const menu = settings.get('[aria-label="打开设置分类"]');
-  const pathInput = '#codex-program-path';
-  await settings.get(pathInput).setValue('/unsaved');
   expect(menu.attributes('aria-expanded')).toBe('false');
   await menu.trigger('click');
   await button('Harness 设置').trigger('click');
@@ -160,50 +161,14 @@ it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点�
   await button('Codex').trigger('click');
   expect(menu.attributes('aria-expanded')).toBe('false');
   expect(settings.get('main h2').text()).toBe('Codex');
-  expect(settings.findAll('main [data-section]')).toHaveLength(2);
   await menu.trigger('click');
   vi.stubGlobal('innerWidth', 960);
   window.dispatchEvent(new Event('resize'));
   await nextTick();
   expect(settings.find(resizer).exists()).toBe(true);
   expect(settings.find('[data-testid="settings-backdrop"]').exists()).toBe(false);
-  expect(settings.get<HTMLInputElement>(pathInput).element.value).toBe('/unsaved');
+  expect(settings.get('main h2').text()).toBe('Codex');
 });
-
-it.each([
-  ['Antigravity', 'antigravity', 'previewGoogle', 'verifyAntigravity'],
-  ['DeepSeek Harness', 'dsh', 'dshImports', 'verifyDsh'],
-] as const)(
-  'SET-09 直达 %s 不触发授权或验证，切换分类保留程序路径，退出后清除',
-  async (name, id, previewMethod, verifyMethod) => {
-    const preview = vi.spyOn(mock.api, previewMethod);
-    const verify = vi.spyOn(mock.api, verifyMethod);
-    const dialog = mount(SettingsModal, { props: { open: true, connectionTarget: id } });
-    const pathInput = '[aria-label="' + name + ' 程序路径"]';
-    await vi.dynamicImportSettled();
-    await flushPromises();
-    expect(button(name).attributes('aria-current')).toBe('page');
-    const main = body().get('main');
-    expect(main.get('h2').text()).toBe(name);
-    expect(main.findAll('[data-section] > header h3').map((el) => el.text())).toEqual(['连接', '模型']);
-    expect(main.text()).toContain('使用已有程序');
-    expect(main.text()).not.toContain('一键安装');
-    if (id === 'dsh') expect(main.get('[data-section="connection"] h4').text()).toBe('Deepseek Harness');
-    expect(preview).not.toHaveBeenCalled();
-    expect(verify).not.toHaveBeenCalled();
-    await button('指定程序').trigger('click');
-    await body().get(pathInput).setValue('/unsaved');
-    await button('输入').trigger('click');
-    await button(name).trigger('click');
-    await flushPromises();
-    expect(body().get<HTMLInputElement>(pathInput).element.value).toBe('/unsaved');
-    await dialog.setProps({ open: false });
-    await dialog.setProps({ open: true });
-    await flushPromises();
-    await button('指定程序').trigger('click');
-    expect(body().get<HTMLInputElement>(pathInput).element.value).toBe('');
-  },
-);
 
 it('SET-05 输入法和备份恢复确认分别处理 Esc，浏览器后退不执行恢复', async () => {
   const { router } = await openFromApp();
@@ -215,7 +180,8 @@ it('SET-05 输入法和备份恢复确认分别处理 Esc，浏览器后退不�
   const trigger = button('恢复此备份');
   (trigger.element as HTMLElement).focus();
   await trigger.trigger('click');
-  const confirm = '[aria-label="确认恢复备份"]';
+  await flushPromises();
+  const confirm = '[aria-label="恢复我的备份"]';
   escape(true);
   await nextTick();
   expect(body().find(confirm).exists()).toBe(true);

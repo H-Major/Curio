@@ -366,7 +366,6 @@ it.each([
   ['bundle_v2', 2, 0, '完整备份（含附件）', false],
   ['bundle_v2', 2, 1, '完整备份（部分附件丢失）', false],
   ['bundle_v2', 2, 2, '完整备份（部分附件丢失）', true],
-  ['sqlite_v1', 0, 0, '旧版备份（不含附件）', true],
 ] as const)(
   '恢复 %s 共 %i 份附件缺失 %i 份，按实际内容提示覆盖后果',
   async (format, attachment_count, missing_count, label, clears) => {

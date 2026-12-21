@@ -108,7 +108,7 @@ type PrepareEnable = Callable[[str], Awaitable[Callable[[], bool]]]
 class Identity:
     def __init__(self, cfg: Settings, clock: Callable[[], float], tunnel: bool):
         self.cfg = cfg
-        self.store = SystemStore(cfg.data, upgrade_legacy=cfg.upgrade_legacy)
+        self.store = SystemStore(cfg.data)
         self.clock = clock
         self.tunnel = tunnel
         self.domains_path = cfg.data / "public-domains.json"

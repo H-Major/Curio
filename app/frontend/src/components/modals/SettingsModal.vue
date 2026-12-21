@@ -2,7 +2,6 @@
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import {
   harnessSectionKey,
-  localClient,
   type HarnessSectionName,
 } from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
@@ -14,7 +13,6 @@ import {
   ListChecks,
   Check,
   ChevronDown,
-  Copy,
   Cpu,
   Database,
   Globe,
@@ -23,22 +21,18 @@ import {
   Moon,
   Palette,
   Pipette,
-  Plug,
   PlugZap,
   RotateCcw,
   ShieldCheck,
   Sun,
-  Wifi,
 } from 'lucide-vue-next';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
-import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useAuthStore } from '@/stores/auth';
 import { useReauth } from '@/composables/useReauth';
 import type { SettingsTarget } from '@/composables/useSettingsNavigation';
 import { authFailure } from '@/lib/authForms';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
-import LegacyPreferences from '@/components/settings/LegacyPreferences.vue';
 import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
 import MyAccount from '@/components/settings/MyAccount.vue';
 import SettingsLayout from '@/components/settings/SettingsLayout.vue';
@@ -49,10 +43,7 @@ import Slider from '@/components/ui/Slider.vue';
 import Switch from '@/components/ui/Switch.vue';
 import BranchSummarySettings from './BranchSummarySettings.vue';
 import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
-import HarnessDefaults from './HarnessDefaults.vue';
 import HarnessIcon from './HarnessIcon.vue';
-import CodexConnectionSettings from './CodexConnectionSettings.vue';
-import CodexModelSettings from './CodexModelSettings.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
@@ -81,13 +72,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:open': [value: boolean];
-  'restored-backup': [];
 }>();
 
 const auth = useAuthStore();
 const viewer = computed(() => auth.view?.state === 'authenticated' ? auth.view : undefined);
-const device = useDevicePreferences();
-const legacy = computed(() => device.legacy && !auth.view);
 const admin = computed(() => viewer.value?.user.role === 'admin');
 const localAdmin = computed(() => admin.value && viewer.value?.entry === 'local' && viewer.value.permissions.includes('host.manage'));
 const reauth = useReauth();
@@ -106,8 +94,6 @@ const allItems = [
   { id: 'security', label: '安全', icon: ShieldCheck },
   { id: 'audit', label: '安全日志', icon: ListChecks },
   { id: 'public', label: '公网访问', icon: Globe },
-  { id: 'network', label: '局域网访问', icon: Wifi },
-  { id: 'domains', label: '公网域名', icon: Globe },
   { id: 'archive', label: '已归档项目', icon: ArchiveRestore },
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
@@ -118,40 +104,18 @@ function visible(id: NavId) {
   switch (id) {
     case 'account': return !!viewer.value;
     case 'users': return admin.value && can?.includes('users.manage') && can.includes('policy.manage');
-    case 'security': return legacy.value || (admin.value && can?.includes('policy.manage'));
+    case 'security': return (admin.value && can?.includes('policy.manage'));
     case 'audit': return admin.value && can?.includes('audit.read');
     case 'public': return localAdmin.value;
-    case 'network': case 'domains': return legacy.value;
     case 'harness': return harnessTabs.value.length > 0;
     default: return true;
   }
 }
 const navItems = computed(() => allItems.filter(({ id }) => visible(id)));
-const OpenCodeSettings = defineAsyncComponent(() => import('./opencode/OpenCodeSettings.vue'));
-const PublicDomainSettings = defineAsyncComponent(() => import('./PublicDomainSettings.vue'));
-const SecuritySettings = defineAsyncComponent(() => import('./SecuritySettings.vue'));
-const DshSettings = defineAsyncComponent(() => import('./dsh/DshSettings.vue'));
-const AntigravitySettings = defineAsyncComponent(() => import('./antigravity/AntigravitySettings.vue'));
 const harnessExpanded = ref(true);
 const sectionTarget = ref<HarnessSectionName>();
 provide(harnessSectionKey, sectionTarget);
-const codexConnection = ref<InstanceType<typeof CodexConnectionSettings>>();
-const builtInTabs = [
-  { id: 'codex', label: 'Codex' },
-  { id: 'opencode', label: 'OpenCode' },
-  { id: 'antigravity', label: 'Antigravity' },
-  { id: 'dsh', label: 'DeepSeek Harness' },
-] as const;
-const harnessTabs = computed(() => legacy.value ? [
-  ...builtInTabs,
-  ...settingsStore.configuredHarnessIds
-    .filter((id) => id !== settingsStore.activeHarnessId && !builtInTabs.some((tab) => tab.id === id))
-    .map((id) => ({
-      id: `provider-${id}` as const,
-      label: id,
-      harnessId: id,
-    })),
-] : (settingsStore.accountCapabilities?.harnesses ?? []).map(h => ({
+const harnessTabs = computed(() => (settingsStore.accountCapabilities?.harnesses ?? []).map(h => ({
   id: `provider-${h.harness_id}` as const,
   harnessId: h.harness_id,
   label: h.display_name,
@@ -183,7 +147,7 @@ const pageTitle = computed(
 );
 const selectedHarness = computed(() => {
   const tab = activeHarnessTab.value;
-  return tab && ('harnessId' in tab ? tab.harnessId : tab.id);
+  return tab?.harnessId;
 });
 watch(pageTitle, (title) => {
   if (!title && props.open) activeTab.value = 'appearance';
@@ -228,7 +192,7 @@ function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
   activeTab.value = id;
   jump.value = undefined;
   const descriptor = selectedHarness.value && settingsStore.registered.get(selectedHarness.value);
-  sectionTarget.value = (legacy.value && id === 'codex') ||
+  sectionTarget.value =
     (descriptor && descriptor.features.connections === 'single') ||
     settingsStore.harness(selectedHarness.value)?.models.length
     ? 'models'
@@ -246,9 +210,7 @@ const customAccentHexInput = ref(settingsStore.localPrefs.customAccentColor);
 const choosingRestore = ref(false);
 const restoreCandidate = ref<BackupRecord | null>(null);
 
-// 旧单库迁入个人工作区后也会成为 bundle_v2，格式本身不能说明是否含附件。
 function backupLabel(item: BackupRecord) {
-  if (item.format === 'sqlite_v1') return '旧版备份（不含附件）';
   if ((item.missing_count ?? 0) > 0) return '完整备份（部分附件丢失）';
   if (item.attachment_count == null) return '完整备份';
   return item.attachment_count > 0 ? '完整备份（含附件）' : '完整备份（不含附件）';
@@ -257,8 +219,7 @@ function backupLabel(item: BackupRecord) {
 const restoreDetail = computed(() => {
   const item = restoreCandidate.value;
   if (!item) return '';
-  const single = item.format === 'sqlite_v1';
-  const count = single ? 0 : item.attachment_count;
+  const count = item.attachment_count;
   const missing = item.missing_count ?? 0;
   const attachments = count == null ? '附件数量未知' : `${count} 个附件`;
   const warning = count != null && count <= missing ? '恢复后会清空现有附件。' : '';
@@ -269,7 +230,6 @@ const restoreDetail = computed(() => {
     formatBytes(item.size_bytes),
   ].join(' · ');
   return (
-    (single ? '这是旧版备份，不包含附件。' : '') +
     warning +
     `备份时间：${formatDateTime(item.created_at)}（${summary}）。` +
     '恢复后会自动刷新页面并重新加载所有对话和草稿。'
@@ -293,7 +253,7 @@ watch(
       else if (props.connectionTarget) {
         const target = props.connectionTarget;
         const selected = typeof target === 'string' ? target :
-          harnessTabs.value.find(tab => ('harnessId' in tab ? tab.harnessId : tab.id) === target.harness)?.id;
+          harnessTabs.value.find(tab => tab.harnessId === target.harness)?.id;
         activeTab.value = selected && (navItems.value.some(item => item.id === selected) ||
           harnessTabs.value.some(item => item.id === selected)) ? selected : 'appearance';
         if (viewer.value && activeHarnessTab.value) sectionTarget.value = 'connection';
@@ -310,7 +270,7 @@ watch(
 
 // 等待本机会话就绪，进入备份分组时再读列表。
 watch(
-  () => props.open && activeTab.value === 'data' && settingsStore.isInitialized && !!(viewer.value || legacy.value),
+  () => props.open && activeTab.value === 'data' && settingsStore.isInitialized && !!viewer.value,
   (visible) => {
     if (visible) void settingsStore.loadBackups().catch((err) => {
       pushToast(err instanceof Error ? err.message : '读取备份列表失败', { variant: 'danger' });
@@ -347,10 +307,6 @@ function handleCustomHexCommit() {
   customAccentHexInput.value = settingsStore.localPrefs.customAccentColor;
 }
 
-const isLocalClient = computed(() => legacy.value && localClient());
-
-const lanUrls = computed(() => settingsStore.capabilities?.lan_urls ?? []);
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -374,24 +330,6 @@ async function handleSelectVerbosity(verbosity: ResponseVerbosity) {
   }
 }
 
-async function handleToggleLanAccess(enabled: boolean) {
-  try {
-    await settingsStore.setLanAccessEnabled(enabled);
-    pushToast(enabled ? '已开放局域网访问' : '已关闭局域网访问', { variant: 'info' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '更新局域网访问开关失败', { variant: 'danger' });
-  }
-}
-
-async function handleCopyLanUrl(url: string) {
-  try {
-    await navigator.clipboard.writeText(url);
-    pushToast('已复制局域网访问地址', { variant: 'success' });
-  } catch {
-    pushToast('复制失败，请手动复制地址', { variant: 'warning' });
-  }
-}
-
 async function handleResetModelSettings() {
   try {
     await settingsStore.resetGlobalSettingsToDefault();
@@ -409,7 +347,7 @@ function handleResetLocalPrefs() {
 async function handleCreateBackup() {
   try {
     await settingsStore.createBackup();
-    pushToast(viewer.value ? '已创建我的数据备份' : '已创建完整本地备份', { variant: 'success' });
+    pushToast('已创建我的数据备份', { variant: 'success' });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '创建备份失败', { variant: 'danger' });
   }
@@ -420,7 +358,7 @@ async function chooseRestore(item: BackupRecord, force = false) {
   choosingRestore.value = true;
   const session = viewer.value?.session.id;
   try {
-    if (!legacy.value && (!session || !(await reauth('恢复我的备份', formatDateTime(item.created_at), force)))) return;
+    if (!session || !(await reauth('恢复我的备份', formatDateTime(item.created_at), force))) return;
     if (session === viewer.value?.session.id && props.open && activeTab.value === 'data') restoreCandidate.value = item;
   } finally {
     choosingRestore.value = false;
@@ -433,8 +371,6 @@ async function handleConfirmRestore() {
   try {
     await settingsStore.restoreBackup(restoreCandidate.value.id);
     restoreCandidate.value = null;
-    // The authenticated store already invalidates the old library and reloads.
-    if (legacy.value) emit('restored-backup');
   } catch (err) {
     restoreCandidate.value = null;
     if (viewer.value && authFailure(err).reauth) {
@@ -449,7 +385,7 @@ async function handleConfirmRestore() {
 
 <template>
   <SettingsLayout
-    v-if="open && (viewer || legacy)"
+    v-if="open && viewer"
     :page="activeTab"
     :title="pageTitle"
     @back="emit('update:open', false)"
@@ -494,15 +430,7 @@ async function handleConfirmRestore() {
               :class="tabClass(currentNav === tab.id)"
               @click="chooseCategory(tab.id, select)"
             >
-              <HarnessIcon v-if="'icon' in tab" :harness="String(tab.icon)" :size="17" />
-              <Plug
-                v-else-if="'harnessId' in tab"
-                :size="17"
-                :stroke-width="1.75"
-                class="shrink-0"
-                aria-hidden="true"
-              />
-              <HarnessIcon v-else :harness="tab.id" :size="17" />
+              <HarnessIcon :harness="tab.icon" :size="17" />
               {{ tab.label }}
             </button>
           </div>
@@ -799,7 +727,6 @@ async function handleConfirmRestore() {
               恢复默认设置
             </Button>
           </div>
-          <LegacyPreferences v-if="admin" />
         </section>
 
         <!-- 2. 输入设置 -->
@@ -856,32 +783,6 @@ async function handleConfirmRestore() {
           <div v-if="viewer" class="flex flex-wrap gap-3">
             <button v-for="tab in harnessTabs" :key="tab.id" type="button" class="text-left text-xs text-[var(--accent-primary)] hover:underline" @click="openHarness(tab.id)">前往 {{ tab.label }} 设置</button>
           </div>
-          <template v-else-if="legacy">
-          <button
-            type="button"
-            class="text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="openHarness('codex')"
-          >
-            前往 Codex 设置，管理显示模型和默认模型
-          </button>
-          <button
-            type="button"
-            class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="openHarness('opencode')"
-          >
-            前往 OpenCode 设置，管理连接、服务商和模型
-          </button>
-          <button
-            type="button"
-            class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
-            @click="openHarness('antigravity')"
-          >
-            前往 Antigravity 设置，管理连接和模型
-          </button>
-          <button type="button" class="block text-left text-xs text-[var(--accent-primary)] hover:underline" @click="openHarness('dsh')">
-            前往 DeepSeek Harness 设置，管理连接和模型
-          </button>
-          </template>
           <AuxiliaryModelSettings />
           <BranchSummarySettings />
           <Separator />
@@ -968,93 +869,6 @@ async function handleConfirmRestore() {
           :key="selectedHarness + JSON.stringify(settingsStore.registered.get(selectedHarness)?.features)"
           :harness-id="selectedHarness"
         />
-        <KeepAlive v-if="legacy">
-          <CodexConnectionSettings
-            v-if="activeTab === 'codex'"
-            ref="codexConnection"
-            @models="sectionTarget = 'models'"
-          />
-          <OpenCodeSettings v-else-if="activeTab === 'opencode'" @navigate="sectionTarget = $event" />
-          <DshSettings v-else-if="activeTab === 'dsh'" @navigate="sectionTarget = $event" />
-          <AntigravitySettings
-            v-else-if="activeTab === 'antigravity'"
-            @navigate="sectionTarget = $event"
-          />
-          <HarnessDefaults
-            v-else-if="activeHarnessTab && 'harnessId' in activeHarnessTab"
-            :key="activeHarnessTab.id"
-            :harness-id="activeHarnessTab.harnessId"
-          />
-        </KeepAlive>
-        <CodexModelSettings
-          v-if="legacy && activeTab === 'codex'"
-          :waiting="!codexConnection || codexConnection.loading"
-          @connection="sectionTarget = 'connection'"
-        />
-
-        <template v-if="legacy && open && activeTab === 'security'">
-          <SecuritySettings v-if="isLocalClient" />
-          <p v-else class="text-xs text-[var(--text-secondary)]">
-            请在运行 CurioTree 服务的电脑上管理安全设置。
-          </p>
-        </template>
-
-        <!-- 局域网访问 -->
-        <section v-if="legacy && activeTab === 'network'" class="space-y-4">
-          <SettingRow
-            label="开放局域网访问"
-            :description="isLocalClient
-              ? '同时控制局域网和已配置的公网域名。'
-              : '此开关仅可在运行 CurioTree 的电脑上修改。'"
-          >
-            <Switch
-              data-testid="lan-access-switch"
-              :model-value="Boolean(settingsStore.globalSettings.lan_access_enabled)"
-              :disabled="settingsStore.isSavingSettings || !isLocalClient"
-              aria-label="切换局域网访问"
-              @update:model-value="handleToggleLanAccess"
-            />
-          </SettingRow>
-
-          <Separator />
-
-          <div data-testid="lan-urls-box" class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">可用局域网地址</h3>
-              <Badge :variant="settingsStore.globalSettings.lan_access_enabled ? 'success' : 'default'">
-                {{ settingsStore.globalSettings.lan_access_enabled ? '已开放' : '已关闭' }}
-              </Badge>
-            </div>
-
-            <p
-              v-if="lanUrls.length === 0"
-              class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] px-3.5 py-4 text-center text-xs text-[var(--text-muted)]"
-            >
-              未检测到可用的局域网地址。
-            </p>
-            <div v-else class="space-y-2">
-              <div
-                v-for="url in lanUrls"
-                :key="url"
-                class="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2"
-              >
-                <code class="truncate font-mono text-xs text-[var(--text-primary)]">{{ url }}</code>
-                <Button variant="ghost" size="xs" @click="handleCopyLanUrl(url)">
-                  <Copy :size="13" :stroke-width="1.75" />
-                  复制
-                </Button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <template v-else-if="legacy && open && activeTab === 'domains'">
-          <PublicDomainSettings v-if="isLocalClient" />
-          <p v-else class="text-sm text-[var(--text-secondary)]">
-            请在运行 CurioTree 的电脑上打开本机页面来管理公网域名。
-          </p>
-        </template>
-
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
           <p class="text-xs text-[var(--text-secondary)]">
             归档项目会一直保留。恢复后即可在侧栏切换到该项目。
@@ -1095,7 +909,7 @@ async function handleConfirmRestore() {
         <section v-else-if="activeTab === 'data'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ viewer ? '我的数据备份' : '本地备份与恢复' }}</h3>
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">我的数据备份</h3>
               <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
                 <span v-if="viewer">只备份你的个人数据，保存在运行 CurioTree 的电脑上，不影响登录状态、账号密钥和系统设置。</span>
                 备份包含你的全部项目（含已归档）、对话、分支、历史回答、草稿和附件。
@@ -1174,9 +988,9 @@ async function handleConfirmRestore() {
       <!-- 独立二次确认：恢复应用数据 -->
       <ConfirmDialog
         :open="restoreCandidate !== null"
-        :focus-cancel="!!viewer"
-        :title="viewer ? '恢复我的备份' : '确认恢复备份'"
-        :description="viewer ? '将用这份备份覆盖你当前的全部对话和附件，之后的新修改会丢失。登录状态、账号密钥和系统设置不受影响。' : '将用这份备份完整替换当前的全部对话、草稿和附件，之后未备份的修改会丢失。点击取消不会改动任何数据。'"
+        :focus-cancel="true"
+        title="恢复我的备份"
+        description="将用这份备份覆盖你当前的全部对话和附件，之后的新修改会丢失。登录状态、账号密钥和系统设置不受影响。"
         :detail="restoreDetail"
         confirm-label="确认覆盖恢复"
         :danger="true"

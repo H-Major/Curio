@@ -1,11 +1,10 @@
+import { workspacePinia } from '../workspaceAccount';
 import { openChild } from '../openChild';
 import { mount, flushPromises } from '@vue/test-utils';
-import CodexModelSettings from '@/components/modals/CodexModelSettings.vue';
-import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import AuxiliaryModelSettings from '@/components/modals/AuxiliaryModelSettings.vue';
 import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { useBranchStore, useProjectStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
@@ -19,7 +18,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    setActivePinia(createPinia());
+    setActivePinia(workspacePinia());
     mockServer = new MockCurioServer({
       persist: false,
       chunkIntervalMs: 15,
@@ -42,7 +41,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const runStore = useRunStore();
 
     await settingsStore.init();
-    await settingsStore.confirmFirstUse();
+    await settingsStore.confirmChoice('codex','gpt-6-luna','low');
     runStore.initWs();
     runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
 
@@ -89,7 +88,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const runStore = useRunStore();
 
     await settingsStore.init();
-    await settingsStore.confirmFirstUse();
+    await settingsStore.confirmChoice('codex','gpt-6-luna','low');
     runStore.initWs();
     await treeStore.loadTree('tree-recursion');
     treeStore.activate('tree-recursion');
@@ -122,7 +121,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const branches = useBranchStore();
     const runs = useRunStore();
     await settings.init();
-    await settings.confirmFirstUse();
+    await settings.confirmChoice('codex','gpt-6-luna','low');
     runs.initWs();
     await useTreeStore().loadTree('tree-recursion');
     await branches.loadBranch('b-root');
@@ -160,7 +159,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const runStore = useRunStore();
 
     await settingsStore.init();
-    await settingsStore.confirmFirstUse();
+    await settingsStore.confirmChoice('codex','gpt-6-luna','low');
     runStore.initWs();
     runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
 
@@ -201,7 +200,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const runStore = useRunStore();
 
     await settingsStore.init();
-    await settingsStore.confirmFirstUse();
+    await settingsStore.confirmChoice('codex','gpt-6-luna','low');
     runStore.initWs();
 
     await treeStore.loadTree('tree-recursion');
@@ -252,18 +251,19 @@ describe('communication layer, mock server, and 6-domain stores', () => {
 
   it('merges usage strictly by branch generation/seq and shared quota pool seq', () => {
     const usageStore = useUsageStore();
+    usageStore.limitConnectionUsage(new Set(['codex:p1','codex:p2']));
     usageStore.applyUsageSnapshot({
       branch_id: 'b1',
       generation: 2,
       context: { seq: 5, remaining_percent: 60 },
-      quota: { pool_id: 'p1', seq: 10, five_hour_percent: 45, week_percent: 80 },
+      quota: { pool_id: 'codex:p1', seq: 10, five_hour_percent: 45, week_percent: 80 },
     });
     // 迟到的旧 generation 或旧 seq 必须忽略
     usageStore.applyUsageSnapshot({
       branch_id: 'b1',
       generation: 1,
       context: { seq: 99, remaining_percent: 99 },
-      quota: { pool_id: 'p1', seq: 9, five_hour_percent: 99, week_percent: 99 },
+      quota: { pool_id: 'codex:p1', seq: 9, five_hour_percent: 99, week_percent: 99 },
     });
     expect(usageStore.getContextRemaining('b1')).toBe(60);
     expect(usageStore.quota.five_hour_percent).toBe(45);
@@ -274,7 +274,7 @@ describe('communication layer, mock server, and 6-domain stores', () => {
       branch_id: 'b2',
       generation: 1,
       context: { seq: 1, remaining_percent: 0 },
-      quota: { pool_id: 'p1', seq: 11, five_hour_percent: 44, week_percent: null },
+      quota: { pool_id: 'codex:p1', seq: 11, five_hour_percent: 44, week_percent: null },
     });
     expect(usageStore.getContextRemaining('b2')).toBe(0);
     expect(usageStore.getContextRemaining('b1')).toBe(60);
@@ -284,34 +284,18 @@ describe('communication layer, mock server, and 6-domain stores', () => {
       branch_id: 'b3',
       generation: 1,
       context: { seq: 1, remaining_percent: 90 },
-      quota: { pool_id: 'p2', seq: 1, five_hour_percent: 15, week_percent: 21 },
+      quota: { pool_id: 'codex:p2', seq: 1, five_hour_percent: 15, week_percent: 21 },
     });
     expect(usageStore.quotaFor('b1').five_hour_percent).toBe(44);
     expect(usageStore.quotaFor('b2').five_hour_percent).toBe(44);
     expect(usageStore.quotaFor('b3').five_hour_percent).toBe(15);
   });
 
-  it('enforces model/effort compatibility rules and backup restore', async () => {
+  it('restores an account backup', async () => {
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
 
     await settingsStore.init();
-    // gpt-6-luna (low) -> gpt-5.4 (supports minimal/medium/high, NOT low) => effort cleared & mismatch flagged
-    await settingsStore.selectGlobalModel('gpt-5.4');
-    expect(settingsStore.globalSettings.model).toBe('gpt-5.4');
-    expect(settingsStore.globalSettings.effort).toBeNull();
-    expect(settingsStore.hasEffortMismatch).toBe(true);
-
-    // Selecting a valid effort resolves mismatch
-    await settingsStore.selectGlobalEffort('medium');
-    expect(settingsStore.hasEffortMismatch).toBe(false);
-    expect(settingsStore.globalSettings.effort).toBe('medium');
-
-    // Non-adjustable model clears effort without mismatch
-    await settingsStore.selectGlobalModel('codex-mini-fast');
-    expect(settingsStore.globalSettings.effort).toBeNull();
-    expect(settingsStore.hasEffortMismatch).toBe(false);
-
     // Backup & restore recovers deleted tree
     const backup = await settingsStore.createBackup();
     await treeStore.fetchTrees();
@@ -330,91 +314,12 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(treeStore.trees.length).toBe(initialCount);
   });
 
-  it('默认全选，保护已保存和正在选择的组合，隐藏项跨入口、重载及备份恢复生效', async () => {
-    const settings = useSettingsStore();
-    await settings.init();
-    const panel = mount(CodexModelSettings);
-    const checkbox = (id: string) => panel.get<HTMLInputElement>(`[data-testid="model-visible-${id}"]`);
-    const main = 'gpt-6-luna';
-    const alternate = 'gpt-5.4';
-    const fixed = 'codex-mini-fast';
-    expect(panel.findAll('input:checked')).toHaveLength(settings.allModels.length);
-    expect(checkbox(main).element.disabled).toBe(true);
-    await settings.patchGlobalSettings({ auxiliary_model: fixed, auxiliary_effort: null });
-    expect(checkbox(fixed).element.disabled).toBe(true);
-    await expect(settings.setModelVisible(fixed, false)).rejects.toMatchObject({
-      code: 'MODEL_VISIBILITY_CONFLICT',
-    });
-    await panel.get('[data-testid="model-picker-trigger"]').trigger('click');
-    await panel.get(`[data-testid="model-option-${alternate}"]`).trigger('click');
-    expect(settings.hasEffortMismatch).toBe(true);
-    expect(checkbox(main).element.disabled).toBe(true);
-    expect(checkbox(alternate).element.disabled).toBe(true);
-    await checkbox('gpt-legacy-offline').setValue(false);
-    await flushPromises();
-    expect(settings.globalSettings.model).toBe(alternate);
-    expect(settings.hasEffortMismatch).toBe(true);
-    await panel.get('[data-testid="effort-picker-trigger"]').trigger('click');
-    await panel.get('[data-testid="effort-option-medium"]').trigger('click');
-    await flushPromises();
-    expect(checkbox(main).element.disabled).toBe(false);
-    await checkbox(main).setValue(false);
-    await flushPromises();
-    expect(settings.availableModels.map((m) => m.id)).toEqual([alternate, fixed]);
-    await expect(settings.useHarnessDefaultCombo()).rejects.toThrow('勾选');
-    const backup = await settings.createBackup();
-    await settings.resetGlobalSettingsToDefault();
-    expect(settings.globalSettings.model).toBe(alternate);
-    expect(checkbox(fixed).element.disabled).toBe(false);
-    await checkbox(main).setValue(true);
-    await flushPromises();
-    expect(settings.isModelHidden(main)).toBe(false);
-    await settings.restoreBackup(backup.id);
-    expect(settings.globalSettings).toMatchObject({
-      model: alternate,
-      effort: 'medium',
-      auxiliary_model: fixed,
-    });
-    await settings.init();
-    expect(checkbox(main).element.checked).toBe(false);
-    const auxiliary = mount(AuxiliaryModelSettings);
-    const stale = mount(ModelEffortPicker, { props: { model: main, effort: 'low' } });
-    expect(stale.get('[data-testid="model-picker-trigger"]').text()).toBe('请重选模型');
-    expect(stale.get('[data-testid="effort-picker-trigger"]').attributes('disabled')).toBeDefined();
-    for (const wrapper of [panel, auxiliary, stale]) {
-      await wrapper.get('[data-testid="model-picker-trigger"]').trigger('click');
-      expect(wrapper.find(`[data-testid="model-option-${main}"]`).exists()).toBe(false);
-      expect(wrapper.find(`[data-testid="model-option-${alternate}"]`).exists()).toBe(true);
-      wrapper.unmount();
-    }
-  });
-
-  it('保留首次预选，默认显示新发现的模型', async () => {
-    const settings = useSettingsStore();
-    mockServer.state.settings.model = null;
-    mockServer.state.settings.effort = null;
-    await settings.init();
-    await settings.setModelVisible('gpt-5.4', false);
-    expect(settings.globalSettings).toMatchObject({
-      model: 'gpt-6-luna',
-      effort: 'low',
-      first_use_confirmed: false,
-    });
-    mockServer.state.capabilities.models.push({
-      ...mockServer.state.capabilities.models[0],
-      id: 'new-model',
-    });
-    await settings.recheckConnection();
-    expect(settings.availableModels.some((model) => model.id === 'new-model')).toBe(true);
-    expect(settings.isModelHidden('gpt-5.4')).toBe(true);
-  });
-
   it('分别自动保存标题与摘要，保留另一组待选档位，清空和保存失败互不影响', async () => {
     const settings = useSettingsStore();
     await settings.init();
-    await settings.setModelVisible('gpt-5.4', false);
-    const legacy = { harness_id: 'codex', model: 'gpt-5.4' };
-    await settings.patchGlobalSettings({ branch_summary: legacy });
+    await settings.savePreferences({harness_preferences:{codex:{hidden_models:['gpt-5.4']}}});
+    const savedSummary = { harness_id:'codex',model:'gpt-5.4',effort:'minimal' };
+    await settings.patchGlobalSettings({ branch_summary: savedSummary });
     const summary = mount(BranchSummarySettings);
     expect(summary.text()).toContain('新建分支时优先保留完整对话原文');
     const title = mount(AuxiliaryModelSettings);
@@ -426,17 +331,17 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     }
     expect(model.text()).toContain('5.4');
     expect(effort.text()).toContain('Minimal');
-    const patch = vi.spyOn(mockServer.api, 'patchSettings');
+    const patch = vi.spyOn(mockServer.api, 'patchPersonalSettings');
     await title.get('[data-testid="model-picker-trigger"]').trigger('click');
     await title.get('[data-testid="model-option-gpt-6-luna"]').trigger('click');
     await pick('model', 'gpt-6-luna');
     await flushPromises();
     expect(patch).not.toHaveBeenCalled();
-    expect(settings.globalSettings.branch_summary).toEqual(legacy);
+    expect(settings.globalSettings.branch_summary).toEqual(savedSummary);
     await pick('effort', 'high');
     await flushPromises();
     const saved = { harness_id: 'codex', model: 'gpt-6-luna', effort: 'high' };
-    expect(patch).toHaveBeenCalledWith({ branch_summary: saved });
+    expect(patch).toHaveBeenCalledWith({ branch_summary: saved },expect.any(Number));
     await title.get('[data-testid="effort-picker-trigger"]').trigger('click');
     await title.get('[data-testid="effort-option-medium"]').trigger('click');
     await flushPromises();
@@ -469,32 +374,4 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     summary.unmount();
   });
 
-  it('独立保存辅助模型和有效档位，切换固定档及恢复默认时清空强度', async () => {
-    const settings = useSettingsStore();
-    await settings.init();
-    const initial = { ...settings.globalSettings };
-    const wrapper = mount(AuxiliaryModelSettings);
-
-    await wrapper.get('[data-testid="model-picker-trigger"]').trigger('click');
-    await wrapper.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
-    expect(settings.globalSettings.auxiliary_model).toBeNull();
-
-    await wrapper.get('[data-testid="effort-picker-trigger"]').trigger('click');
-    await wrapper.get('[data-testid="effort-option-minimal"]').trigger('click');
-    expect(wrapper.find('[data-testid="save-title-assistant"]').exists()).toBe(false);
-    await flushPromises();
-    expect(settings.globalSettings).toEqual({
-      ...initial, auxiliary_model: 'gpt-5.4', auxiliary_effort: 'minimal',
-      title_config: { harness_id: 'codex', model: 'gpt-5.4', effort: 'minimal' },
-    });
-
-    await wrapper.get('[data-testid="model-picker-trigger"]').trigger('click');
-    await wrapper.get('[data-testid="model-option-codex-mini-fast"]').trigger('click');
-    await flushPromises();
-    expect(settings.globalSettings.auxiliary_model).toBe('codex-mini-fast');
-    expect(settings.globalSettings.auxiliary_effort).toBeNull();
-    await settings.resetGlobalSettingsToDefault();
-    expect(settings.globalSettings.auxiliary_model).toBeNull();
-    wrapper.unmount();
-  });
 });

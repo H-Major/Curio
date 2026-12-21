@@ -67,7 +67,6 @@ class HostState(Contract):
     path: str
     adapter_path: str
     candidates: list[Candidate]
-    suggestions: list[str]
     download_source: Source
     error: str | None
     runtime_available: bool | None

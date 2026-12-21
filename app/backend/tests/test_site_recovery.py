@@ -14,9 +14,7 @@ from pathlib import Path
 
 import pytest
 from account_client import API, application, bootstrap, browser, call, initialize, login
-from legacy_workspace import SECRET_MARKER, make_legacy
-from test_account_workspaces import portal, remove_member, upgrade
-from test_cutover_upgrade import create_project, enroll, save_file
+from test_account_workspaces import portal, remove_member
 from test_identity_api import ADMIN, EMAIL, Account, Clock, ok
 from test_identity_storage import install_prior_site
 from test_offline_drill import Operator, confidential
@@ -34,6 +32,100 @@ from site_recovery.service import capture, finish, restore, resume, witness
 from workspaces import paths
 
 
+def create_project(client, admin, title):
+    catalog = ok(call(client, admin, "GET", "/projects"))
+    ok(
+        call(
+            client,
+            admin,
+            "POST",
+            "/projects",
+            {"title": title},
+            **{
+                "x-library-id": catalog["library_id"],
+                "x-catalog-revision": str(catalog["catalog_revision"]),
+                "idempotency-key": uid(),
+            },
+        ),
+        201,
+    )
+    current = ok(call(client, admin, "GET", "/projects"))
+    assert current["catalog_revision"] > catalog["catalog_revision"]
+    assert title in {row["title"] for row in current["projects"]}
+    return current
+
+
+def save_file(client, view, current):
+    project = next(
+        row["id"] for row in current["projects"] if row["title"] == "切换后新建"
+    )
+    headers = {"x-library-id": current["library_id"]}
+    tree = ok(
+        call(
+            client,
+            view,
+            "POST",
+            "/trees",
+            {"project_id": project, "title": "新工作区", "harness_id": "fake"},
+            **(
+                headers
+                | {
+                    "idempotency-key": uid(),
+                    "x-catalog-revision": str(current["catalog_revision"]),
+                }
+            ),
+        ),
+        201,
+    )
+    branch = tree["root_branch"]["id"]
+    draft = ok(
+        call(
+            client,
+            view,
+            "POST",
+            f"/branches/{branch}/drafts",
+            {"kind": "question"},
+            **headers,
+        ),
+        201,
+    )["draft_id"]
+    upload = f"/drafts/{draft}/uploads/{uid()}"
+    content = "切换后新资料".encode()
+    ok(
+        call(
+            client,
+            view,
+            "PUT",
+            upload,
+            {"name": "新资料.txt", "size_bytes": len(content)},
+            **headers,
+        ),
+        201,
+    )
+    attachment = ok(
+        client.put(
+            API + upload + "/content",
+            content=content,
+            headers=headers
+            | {
+                "content-type": "application/octet-stream",
+                "origin": str(client.base_url).rstrip("/"),
+                "x-session-id": view["session"]["id"],
+                "x-csrf-token": view["csrf_token"],
+            },
+        )
+    )["attachment"]["attachment_id"]
+    backup = ok(call(client, view, "POST", "/backups", **headers))
+    url = f"/branches/{branch}/attachments/{attachment}/content?draft_id={draft}"
+    return url, content, backup["id"]
+
+
+def add_credential(op, admin):
+    from personal_credentials import Vault
+    from test_personal_credentials import account
+    account(Vault(op.state, admin["user"]["id"]))
+
+
 class Drill(Operator):
     def __init__(self, tmp_path, monkeypatch):
         super().__init__(tmp_path, monkeypatch)
@@ -46,7 +138,7 @@ class Drill(Operator):
         self.recovered = self.target / "instance"
         self.codes = []
         self.password = token()
-        self.record(self.password, ADMIN, EMAIL, SECRET_MARKER)
+        self.record(self.password, ADMIN, EMAIL)
 
     def backup(self):
         capture(self.state, self.bundle, self.decrypt)
@@ -81,14 +173,14 @@ def stopped(tmp_path, monkeypatch):
     return op
 
 
-def test_cli_recovers_migrated_vault_legacy_archives_and_new_writes(
+def test_cli_recovers_vault_backup_and_workspace_writes(
     tmp_path, monkeypatch
 ):
     op = Drill(tmp_path, monkeypatch)
-    make_legacy(op.state)
-    app = upgrade(tmp_path, op.codes)
+    app = application(tmp_path, display_setup=op.codes.append)
     with browser(app) as c:
-        admin = enroll(app, c, op.codes.pop(), op.password)
+        admin = initialize(c, op.codes.pop(), op.password)
+        add_credential(op, admin)
         owner = admin["user"]["id"]
         current = create_project(c, admin, "切换后新建")
         download, payload, backup_id = save_file(c, admin, current)
@@ -132,7 +224,7 @@ def test_cli_recovers_migrated_vault_legacy_archives_and_new_writes(
         assert "切换后新建" in {row["title"] for row in catalog["projects"]}
         assert catalog["library_id"] != current["library_id"]
         assert call(c, view, "GET", download).content == payload
-        assert len(ok(call(c, view, "GET", "/backups"))) == 13
+        assert len(ok(call(c, view, "GET", "/backups"))) == 1
     op.check()
 
 
@@ -823,10 +915,9 @@ def test_must_quiesce_incomplete_upload_before_witness(stopped):
 
 def test_active_credential_requires_its_reservation(tmp_path, monkeypatch):
     op = Drill(tmp_path, monkeypatch)
-    make_legacy(op.state)
-    app = upgrade(tmp_path, op.codes)
+    app = application(tmp_path, display_setup=op.codes.append)
     with browser(app) as client:
-        enroll(app, client, op.codes.pop(), op.password)
+        add_credential(op, initialize(client, op.codes.pop(), op.password))
     with (
         closing(sqlite3.connect(op.state / "credential-system/nonce.sqlite3")) as db,
         db,

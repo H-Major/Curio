@@ -13,7 +13,7 @@ import drafts
 import preview
 import records
 from attachments import STREAM_CHUNK_BYTES, sniff_and_validate
-from db import Fault, file_io, finish_io, harness_v2, require
+from db import Fault, file_io, finish_io, require
 from harness_plugins.preferences import check_choice
 from maintenance import preferences
 
@@ -69,7 +69,6 @@ def register(router, jobs):
     async def preference(id: str, body: c.NodePreference):
         def update(d):
             node = d.get("branches", id)
-            require(node["harness_id"] or harness_v2.get(), "CLIENT_REFRESH_REQUIRED")
             harness = (
                 body.harness_id if body.harness_id is not None else node["harness_id"]
             )
@@ -87,12 +86,9 @@ def register(router, jobs):
                 "PREFERENCE_CONFLICT",
             )
             jobs.check_visible(target, preferences(d), body.model)
-            if harness_v2.get():
-                check_choice(
-                    jobs, harness, {"model": body.model, "effort": body.effort}
-                )
-            else:
-                target.validate(body.model, body.effort)
+            check_choice(
+                jobs, harness, {"model": body.model, "effort": body.effort}
+            )
             revision = body.preference_revision + 1
             d.update(
                 "branches",

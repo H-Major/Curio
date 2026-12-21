@@ -2,11 +2,11 @@
 import { computed, ref } from 'vue';
 import { Check, Plus } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { effortPattern, effortPresets, openCodeUses } from '@/lib/opencode';
+import { effortPattern, effortPresets } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 import type { ModelCapability } from '@/types/api';
 
-const props = defineProps<{ model: ModelCapability; disabled: boolean; harnessId?: string }>();
+const props = defineProps<{ model: ModelCapability; disabled: boolean; harnessId: string }>();
 const emit = defineEmits<{ close: []; save: [efforts: string[] | null] }>();
 const settings = useSettingsStore();
 const initial = props.model.efforts.map((e) => e.value);
@@ -23,7 +23,6 @@ const sourceName = {
 const source = computed(() => sourceName[props.model.effort_source ?? 'native']);
 const inUse = computed(() => {
   const h = props.harnessId;
-  if (!h) return openCodeUses(settings.globalSettings).filter(u => u.id === props.model.id && u.effort);
   const s = settings.accountSettings;
   const uses = [
     { label: '默认模型', value: s?.harness_preferences[h]?.default },

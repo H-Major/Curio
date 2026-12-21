@@ -145,7 +145,7 @@ describe('identity lifecycle', () => {
     expect(auth.view).toBeNull();
     expect(auth.masked).toBe(true);
     expect(api.libraryId).toBe('');
-    await expect(api.getSettings()).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(api.getPersonalSettings()).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('checks an unknown logout without replaying it on another device', async () => {
@@ -296,7 +296,7 @@ describe('private transport', () => {
       data: upstream,
       headers: { 'content-type': 'application/json' },
     }));
-    await expect(api.getSettings()).rejects.toMatchObject({
+    await expect(api.getPersonalSettings()).rejects.toMatchObject({
       code: 'SERVICE_UNAVAILABLE',
       message: expect.not.stringContaining(upstream),
     });

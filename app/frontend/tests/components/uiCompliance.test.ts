@@ -1,8 +1,10 @@
+import { useDevicePreferences } from '@/lib/devicePreferences';
+import { workspacePinia } from '../workspaceAccount';
 import { openChild } from '../openChild';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import App from '@/Workspace.vue';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -45,7 +47,7 @@ function makeNode(id: string, title: string, depth: number, parentId: string | n
 
 beforeEach(() => {
   localStorage.clear();
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
 });
 
 describe('工作区导航和审批', () => {
@@ -442,11 +444,11 @@ describe('sidebar minimum width and floating tooltip', () => {
     await flushPromises();
     expect(aside1.attributes('style')).toContain('width: 240px');
     window.dispatchEvent(new MouseEvent('pointerup'));
-    expect(localStorage.getItem('curiotree.sidebar.width')).toBe('240');
+    expect(useDevicePreferences().read('curiotree.sidebar.width')).toBe('240');
     wrapper1.unmount();
 
     // 旧缓存小于 240px 时加载后自动提升到 240px
-    localStorage.setItem('curiotree.sidebar.width', '180');
+    useDevicePreferences().write('curiotree.sidebar.width', '180');
     const wrapper2 = mount(AppShell);
     expect(wrapper2.get('[data-testid="desktop-sidebar"]').attributes('style')).toContain(
       'width: 240px',
@@ -962,7 +964,7 @@ describe('sidebar minimum width and floating tooltip', () => {
         context: { seq: 1, remaining_percent: 18 },
         quota: { pool_id: 'composer', seq: 1, five_hour_percent: 64, week_percent: 82 },
       });
-      const before = settingsStore.globalSettings.model;
+      const before = settingsStore.defaultsFor('codex').model;
       const composer = mount(Composer, { props: { branchId: root.root_branch_id } });
       const capsule = composer.get('[data-testid="composer-box"]');
       const label = capsule.get('[data-testid="composer-harness"]');
@@ -1002,7 +1004,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await box.get('[data-testid="effort-picker-trigger"]').trigger('click');
       await box.get('[data-testid="effort-option-medium"]').trigger('click');
       await flushPromises();
-      expect(settingsStore.globalSettings.model).toBe(before);
+      expect(settingsStore.defaultsFor('codex').model).toBe(before);
       expect((await mock.api.getBranch(root.root_branch_id)).next_model).toBe('gpt-5.4');
       composer.unmount();
       const settingsSection = wrapper.get('[data-testid="sidebar-settings-section"]');
@@ -1024,8 +1026,8 @@ describe('sidebar minimum width and floating tooltip', () => {
       const treeStore = useTreeStore();
       const branchStore = useBranchStore();
       await settingsStore.init();
-      await settingsStore.confirmFirstUse('gpt-6-luna', 'low');
-      await settingsStore.setModelVisible('gpt-5.4', false);
+      await settingsStore.confirmChoice('codex','gpt-6-luna','low');
+      await settingsStore.savePreferences({harness_preferences:{codex:{hidden_models:['gpt-5.4']}}});
       const trees = await treeStore.fetchTrees();
       const rootId = trees[0].root_branch_id;
       await treeStore.loadTree(trees[0].id);
@@ -1131,7 +1133,7 @@ describe('sidebar minimum width and floating tooltip', () => {
         expect(el?.querySelector('[data-testid="confirm-custom-regenerate"]')).toBeTruthy();
         return new DOMWrapper(el!);
       });
-      const regenHarness = settingsStore.harness(settingsStore.activeHarnessId)!;
+      const regenHarness = settingsStore.harness('codex')!;
       expect(regenHarness.harness_id).toBe('codex');
       const searchHint = '当前模型暂不支持联网搜索。可以去 Codex 设置里点「检查连接」刷新，或换个模型。';
       regenHarness.search_available = false;

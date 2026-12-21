@@ -128,7 +128,7 @@ def available_models(provider):
     return {m["id"]: m for m in provider.caps["models"] if m.get("available")}
 
 
-def check_choice(jobs, h, item, *, legacy=False, purpose="answer"):
+def check_choice(jobs, h, item, *, purpose="answer"):
     require(h in jobs.providers, "VALIDATION_ERROR", 422)
     provider = jobs.resolve(h)
     provider.validate(item["model"], item["effort"])
@@ -138,12 +138,12 @@ def check_choice(jobs, h, item, *, legacy=False, purpose="answer"):
             require(spec.features.supports_summary, "SUMMARY_UNAVAILABLE", 422)
         if purpose == "title":
             require(spec.features.supports_title, "MODEL_UNAVAILABLE", 422)
-    if not legacy and item["effort"] is None:
+    if item["effort"] is None:
         model = available_models(provider).get(item["model"])
         require(model and not model.get("efforts"), "UNSUPPORTED_EFFORT", 422)
 
 
-def merge(jobs, current, patch, *, legacy=False):
+def merge(jobs, current, patch):
     """Validate the merged state before a single transactional write."""
     values = deepcopy(current)
     items = values["harness_preferences"]
@@ -173,7 +173,7 @@ def merge(jobs, current, patch, *, legacy=False):
             default = changes["default"]
             if default:
                 if default != item["default"]:
-                    check_choice(jobs, h, default, legacy=legacy)
+                    check_choice(jobs, h, default)
                 if (
                     "hidden_models" not in changes
                     and default["model"] in item["hidden_models"]
@@ -192,7 +192,7 @@ def merge(jobs, current, patch, *, legacy=False):
             continue
         h = ref["harness_id"]
         if key in patch and ref != current[key]:
-            check_choice(jobs, h, ref, legacy=legacy, purpose=purpose)
+            check_choice(jobs, h, ref, purpose=purpose)
         if purpose == "title" and (
             key in patch or h in patch.get("harness_preferences", {})
         ):
@@ -212,10 +212,4 @@ def merge(jobs, current, patch, *, legacy=False):
             422,
         )
         values["first_use_confirmed"] = True
-    if legacy and "first_use_confirmed" in patch:
-        require(
-            patch["first_use_confirmed"] or not current["first_use_confirmed"],
-            "CLIENT_REFRESH_REQUIRED",
-        )
-        values["first_use_confirmed"] = patch["first_use_confirmed"]
     return values

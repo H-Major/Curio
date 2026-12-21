@@ -9,8 +9,7 @@ import contracts as c
 import lifecycle
 import records
 from commands import defaults
-from db import harness_v2, now, require, uid
-from harness_plugins.compat import legacy_id
+from db import now, require, uid
 from maintenance import preferences
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -218,17 +217,7 @@ def project_title(d, pid, title):
 
 
 def create_tree(d, jobs, body):
-    h = body.get("harness_id")
-    modern = harness_v2.get()
-    if h is None and not modern:
-        h = legacy_id(jobs) if d.owner_id else jobs.provider.harness_id
-        if d.owner_id is None and not body.get("reuse_blank"):
-            # Pre-account catalogs used Codex by default in mixed installations.
-            h = (
-                "fake"
-                if set(jobs.providers) - {"opencode", "antigravity", "dsh"} == {"fake"}
-                else "codex"
-            )
+    h = body["harness_id"]
     if body.get("reuse_blank"):
         pid = body["project_id"]
         active(d, pid)
@@ -241,63 +230,36 @@ def create_tree(d, jobs, body):
             pid,
         )
         if existing:
-            if not modern:
-                require(
-                    d.value(
-                        "select harness_id from branches where tree_id=? and parent_id is null",
-                        existing,
-                    ),
-                    "CLIENT_REFRESH_REQUIRED",
-                )
             return existing
-        if modern:
-            prefs = preferences(d)
-            if h is None:
-                return records.create(d, pid, body["title"], None)
-            require(
-                h in jobs.providers or h == prefs["last_root_harness_id"],
-                "HARNESS_UNAVAILABLE",
-                422,
-            )
-            last = prefs.get("last_root_combo")
-            if h == prefs["last_root_harness_id"] and isinstance(last, dict):
-                combo = last["model"], last["effort"]
-            elif h in jobs.providers:
-                combo = defaults(jobs.providers[h], prefs)
-            else:
-                combo = None, None
-            return records.create(d, pid, body["title"], h, *combo)
-        # Only an inert branch is created here. No probe, provider session or
-        # grant. Admission still calls jobs.resolve before the first question.
-        require(h in jobs.providers, "HARNESS_UNAVAILABLE", 422)
-        combo = defaults(
-            jobs.providers[h], preferences(d), None if d.owner_id else jobs.provider
+        prefs = preferences(d)
+        if h is None:
+            return records.create(d, pid, body["title"], None)
+        require(
+            h in jobs.providers or h == prefs["last_root_harness_id"],
+            "HARNESS_UNAVAILABLE",
+            422,
         )
+        last = prefs.get("last_root_combo")
+        if h == prefs["last_root_harness_id"] and isinstance(last, dict):
+            combo = last["model"], last["effort"]
+        elif h in jobs.providers:
+            combo = defaults(jobs.providers[h], prefs)
+        else:
+            combo = None, None
         return records.create(d, pid, body["title"], h, *combo)
     require(h, "HARNESS_REQUIRED", 422)
     target = jobs.resolve(h)
-    prefs = preferences(d, None if modern else {"last_root_harness_id": h})
-    combo = defaults(target, prefs, None if d.owner_id else jobs.provider)
-    if d.owner_id:
-        require(
-            target.caps["connection_status"] == "connected"
-            and target.caps["auth_status"] == "authenticated",
-            "HARNESS_UNAVAILABLE",
-            422,
-        )
-        if combo[0]:
-            jobs.check_visible(target, prefs, combo[0])
-            target.validate(*combo)
-    elif h in ("opencode", "antigravity", "dsh"):
+    prefs = preferences(d)
+    combo = defaults(target, prefs)
+    require(
+        target.caps["connection_status"] == "connected"
+        and target.caps["auth_status"] == "authenticated",
+        "HARNESS_UNAVAILABLE",
+        422,
+    )
+    if combo[0]:
         jobs.check_visible(target, prefs, combo[0])
         target.validate(*combo)
-    else:
-        require(
-            target.caps["connection_status"] == "connected"
-            and target.caps["auth_status"] == "authenticated",
-            "HARNESS_UNAVAILABLE",
-            422,
-        )
     return records.create(
         d,
         body["project_id"],
@@ -331,21 +293,15 @@ def execute(
 ):
     snap = records.snapshot(d)
     payload = body.model_dump() if body else {}
-    if d.owner_id is not None:
-        if kind == "project_order":
-            known = {row["id"] for row in d.rows("select id from projects")}
-            require(known.issuperset(payload["project_ids"]), "NOT_FOUND", 404)
-        elif kind == "create_tree":
-            d.one("select id from projects where id=?", payload["project_id"])
-        elif kind == "move_tree":
-            for key_name in ("source_project_id", "target_project_id"):
-                d.one("select id from projects where id=?", payload[key_name])
-    if kind == "create_tree" and harness_v2.get():
-        require(
-            body is not None and "harness_id" in body.model_fields_set,
-            "VALIDATION_ERROR",
-            422,
-        )
+    if kind == "project_order":
+        known = {row["id"] for row in d.rows("select id from projects")}
+        require(known.issuperset(payload["project_ids"]), "NOT_FOUND", 404)
+    elif kind == "create_tree":
+        d.one("select id from projects where id=?", payload["project_id"])
+    elif kind == "move_tree":
+        for key_name in ("source_project_id", "target_project_id"):
+            d.one("select id from projects where id=?", payload[key_name])
+    if kind == "create_tree":
         payload["contract_version"] = 2
     if kind == "create_tree" and not payload["reuse_blank"]:
         del payload["reuse_blank"]  # Preserve pre-0009 idempotency digests.
@@ -353,11 +309,7 @@ def execute(
         [snap["library_id"], kind, target, payload, revision, match, impact]
     )
     old = d.rows("select * from catalog_commands where key=?", key)
-    if (
-        d.owner_id is not None
-        and kind == "move_tree"
-        and not (old and old[0]["payload_hash"] == digest)
-    ):
+    if kind == "move_tree" and not (old and old[0]["payload_hash"] == digest):
         d.one(
             "select id from trees where id=? and project_id=?",
             target,

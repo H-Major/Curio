@@ -1,5 +1,6 @@
+import { workspacePinia } from '../workspaceAccount';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import BranchPane from '@/components/workspace/BranchPane.vue';
@@ -86,7 +87,7 @@ const previous = HTMLElement.prototype.scrollIntoView;
 enableAutoUnmount(afterEach);
 
 beforeEach(() => {
-  setActivePinia(createPinia());
+  setActivePinia(workspacePinia());
   HTMLElement.prototype.scrollIntoView = jump;
   vi.stubGlobal(
     'ResizeObserver',
