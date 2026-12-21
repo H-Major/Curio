@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="96" height="96" />
   <h1>Curio · 好奇树</h1>
-  <p><strong>支持多人使用的树状 AI 工作台：随时开分支，多条思路并行，脉络一目了然。</strong></p>
+  <p><strong>非线性 AI 工作台：随时开分支，接入多款 Harness，跨平台部署，多端随时访问。</strong></p>
   <p>
     <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <img alt="Version" src="https://img.shields.io/badge/version-0.3.2-green.svg" />

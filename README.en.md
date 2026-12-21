@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="96" height="96" />
   <h1>Curio</h1>
-  <p><strong>A multi-user, tree-structured AI workspace: branch out anytime, explore ideas in parallel, and always see the big picture.</strong></p>
+  <p><strong>A non-linear AI workspace: branch out anytime, connect multiple Harnesses, deploy on any platform, and access it from any device.</strong></p>
   <p>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <img alt="Version" src="https://img.shields.io/badge/version-0.3.2-green.svg" />
