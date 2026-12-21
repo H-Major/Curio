@@ -5,10 +5,8 @@ import {
   AlertTriangle,
   LoaderCircle,
   Files,
-  Paperclip,
   RefreshCw,
   ArrowUp,
-  Plus,
   Square,
 } from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
@@ -45,7 +43,8 @@ import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue
 import type { Attachment } from '@/types/api';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
-import VerbosityPicker from './VerbosityPicker.vue';
+import ComposerTools from './ComposerTools.vue';
+import UsageBar from './UsageBar.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -101,14 +100,14 @@ onBeforeUnmount(() => {
 });
 const isApproving = ref(false);
 const confirmUseDefaultOpen = ref(false);
-const isExpanded = ref(false);
+const toolsOpen = ref(false);
 const lineProbe = ref<HTMLElement | null>(null);
 const wraps = ref(false);
 const composerBoxRef = ref<HTMLElement | null>(null);
 const textareaRef = ref<InstanceType<typeof ComposerWriting> | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 watch(submission, (stage) => {
-  if (stage === 'accepted') isExpanded.value = false;
+  if (stage === 'accepted') toolsOpen.value = false;
 });
 
 // Reading the composer during teardown must not recreate a cleared library's drafts.
@@ -386,7 +385,7 @@ const repairReason = computed(() => {
 });
 const options = ref<InstanceType<typeof ComposerOptions>>();
 async function chooseTarget(forceHarness = false) {
-  isExpanded.value = false;
+  toolsOpen.value = false;
   await nextTick();
   const harness = forceHarness || !saved.value.harnessId || repairTarget.value;
   options.value?.openPicker(harness ? 'harness' : mismatch.value ? 'effort' : 'model');
@@ -411,7 +410,7 @@ const hasAttachmentsOrFocus = computed(
 );
 
 const hasQuestion = computed(() => !!draft.value.trim());
-const stacked = computed(() => isExpanded.value || draft.value.includes('\n') || wraps.value);
+const stacked = computed(() => draft.value.includes('\n') || wraps.value);
 const stopping = computed(
   () => activeRun.value?.visible_status === 'cancelling' || (!!stop.value && !stop.value.retry),
 );
@@ -448,36 +447,16 @@ const showModelRecovery = computed(() => {
 });
 
 watch(
-  [() => props.branchId, () => props.child?.key, firstQuestion],
+  [() => props.branchId, () => props.child?.key, firstQuestion, () => props.homeProjectId],
   ([id], [prevId, previousChild]) => {
     if (!previousChild && prevId && id !== prevId) void branchStore.flushQuestionDraftSync(prevId);
-    isExpanded.value = false;
+    toolsOpen.value = false;
   },
 );
 
 function focusInput() {
   emit('activate-pane');
   void nextTick(() => textareaRef.value?.el?.focus({ preventScroll: true }));
-}
-
-function toggleTools() {
-  isExpanded.value = !isExpanded.value;
-  focusInput();
-}
-
-function handleEscape(event: KeyboardEvent) {
-  if (event.isComposing || event.defaultPrevented || !isExpanded.value) return;
-  if (
-    composerBoxRef.value?.querySelector('[role="menu"]') ||
-    branchStore.activeAttachmentPreview ||
-    branchStore.activeAttachmentViewer ||
-    confirmUseDefaultOpen.value
-  )
-    return;
-  event.stopPropagation();
-  event.preventDefault();
-  isExpanded.value = false;
-  focusInput();
 }
 
 function activateComposer() {
@@ -501,7 +480,7 @@ function finishEditing() {
   if (focused instanceof HTMLElement && composerBoxRef.value?.contains(focused)) {
     focused.blur();
   }
-  isExpanded.value = false;
+  toolsOpen.value = false;
 }
 
 const isModelBlocked = computed(
@@ -551,9 +530,7 @@ const sendHint = computed(() => {
   if (sendGate.value.reasonCode === 'MODEL_BLOCKED') {
     if (showSetup.value || repairTarget.value || showModelRecovery.value || saving.value) return '';
     if (!selected.value.model || mismatch.value) {
-      return isExpanded.value
-        ? '请收起工具，在提问选项中选择模型和思考强度。'
-        : '请在提问选项中选择模型和思考强度。';
+      return '请在提问选项中选择模型和思考强度。';
     }
     return '';
   }
@@ -775,11 +752,9 @@ defineExpose({
   <section
     aria-label="对话输入区"
     data-testid="composer-section"
-    :data-expanded="String(isExpanded)"
     :data-branch-id="branchId || undefined"
     class="pointer-events-none relative shrink-0"
     :class="compact ? 'px-3.5 pb-3' : 'px-4 pb-4 sm:px-6'"
-    @keydown.esc="handleEscape"
   >
     <div
       class="mx-auto max-h-[30dvh] w-full space-y-2 overflow-y-auto pb-2 empty:hidden"
@@ -995,7 +970,6 @@ defineExpose({
       />
     </div>
 
-    <!-- 文字始终可直接编辑，工具单独开合。 -->
     <div class="mx-auto w-full" style="max-width: var(--reading-max-width)">
       <AttachmentDropZone
         :disabled="filesLocked || !filesEnabled"
@@ -1037,7 +1011,6 @@ defineExpose({
             @change="handleFileInputChange"
           />
 
-          <!-- 收起工具仍可预览、移除或重试附件 -->
           <div v-if="hasAttachmentsOrFocus" class="mb-2 max-h-[18dvh] overflow-y-auto">
             <DraftAttachmentsBar :files="caps?.files" :model-files="currentCap?.files"
               :uploads="draftSlot.uploads"
@@ -1069,18 +1042,17 @@ defineExpose({
             />
           </div>
 
-          <div class="composer-layout" :class="{ stacked, expanded: isExpanded }">
+          <div class="composer-layout" :class="{ stacked }">
             <!-- 隐形测量行始终占用中间一列，按钮换行时可写宽度的判断标准不变。 -->
             <span
               ref="lineProbe"
               aria-hidden="true"
               class="composer-text line-probe"
-              :data-value="isExpanded || draft.includes('\n') ? '' : draft"
+              :data-value="draft.includes('\n') ? '' : draft"
             />
             <ComposerWriting
               ref="textareaRef"
               v-model="draft"
-              :expanded="isExpanded"
               :disabled="frozen"
               :readonly="isSubmitting || awaitingDraft"
               :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
@@ -1093,87 +1065,48 @@ defineExpose({
               v-if="needsConfirmation && selected.model && !showSetup && !repairTarget"
               class="first-use col-span-full flex flex-wrap items-center gap-2 px-2 pt-1 text-xs text-[var(--text-secondary)]"
             >
-              <span v-if="isExpanded">请收起工具，确认首次提问选项。</span>
-              <span v-else>
+              <span>
                 首次使用请确认：{{ harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
                 {{ selected.effort ?? '默认思考强度' }}，可在提问选项中改选
               </span>
               <Button
-                v-if="!isExpanded"
                 size="xs"
                 :disabled="frozen || !!activeRun || saving || unavailable || mismatch"
                 @click="selectCombo(selected.model, selected.effort)"
                 >确认使用</Button
               >
             </div>
-            <div
-              :data-testid="isExpanded ? 'composer-expanded-footer' : 'composer-collapsed-footer'"
-              class="composer-footer"
-            >
-              <div class="composer-left flex min-w-0 flex-wrap items-center gap-1.5">
-                <Button
-                  data-testid="composer-toggle"
-                  size="icon"
-                  variant="ghost"
-                  class="size-9 rounded-full text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] aria-expanded:bg-[var(--accent-primary-soft)]"
-                  :aria-expanded="isExpanded"
-                  :aria-label="isExpanded ? '收起选项' : '展开选项'"
-                  :title="isExpanded ? '收起选项' : '展开选项'"
-                  @mousedown.left.prevent
-                  @click="toggleTools"
+            <div class="composer-footer">
+              <div class="composer-left flex items-center gap-1">
+                <ComposerTools
+                  v-model:open="toolsOpen"
+                  :disabled="filesLocked || (!needsTarget && !filesEnabled)"
+                  :attach-hint="attachHint"
+                  @attach="handleOpenFilePicker"
                 >
-                  <Plus
-                    :size="22"
-                    :stroke-width="1.9"
-                    aria-hidden="true"
-                    class="motion-safe:transition-transform"
-                    :class="{ 'rotate-45': isExpanded }"
-                  />
-                </Button>
-                <template v-if="isExpanded">
-                  <button
-                    type="button"
-                    data-testid="composer-attach-button"
-                    :disabled="filesLocked || (!needsTarget && !filesEnabled)"
-                    class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/60 hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
-                    :title="attachHint"
-                    aria-label="添加附件"
-                    @click="handleOpenFilePicker"
-                  >
-                    <Paperclip :size="15" :stroke-width="1.75" />
-                  </button>
-
-                  <!-- 输入框旁「可用附件 N」按钮 -->
-                  <button
-                    v-if="!home && (availableMaterialsCount > 0 || filesEnabled)"
-                    type="button"
-                    data-testid="composer-materials-trigger"
-                    class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                    :class="
-                      availableMaterialsCount > 0
-                        ? 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60 hover:text-[var(--accent-primary)]'
-                        : 'border-transparent bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-secondary)]'
-                    "
-                    :aria-label="`查看当前对话的可用附件，共 ${availableMaterialsCount} 份`"
-                    @click="
-                      emit('activate-pane');
-                      emit('open-materials');
-                    "
-                  >
-                    <Files :size="14" :stroke-width="1.75" />
-                    <span>可用附件 {{ availableMaterialsCount }}</span>
-                  </button>
-
-                  <VerbosityPicker
-                    v-model="verbosity"
-                    :disabled="frozen || !!activeRun || isSubmitting"
-                    compact
-                    composer
-                    align="auto"
-                    menu-side="top"
-                    @mousedown.prevent
-                  />
-                </template>
+                  <template #context>
+                    <ContextRemainingBadge :branch-id="child || home ? null : branchId">—</ContextRemainingBadge>
+                  </template>
+                  <template #quota>
+                    <UsageBar
+                      mode="summary"
+                      :harness-id="saved.harnessId"
+                      :model-id="selected.model"
+                    />
+                  </template>
+                </ComposerTools>
+                <button
+                  v-if="inheritedMaterials.length"
+                  type="button"
+                  data-testid="composer-materials-trigger"
+                  class="inline-flex h-9 cursor-pointer items-center gap-1 rounded-full px-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  :aria-label="`查看当前对话的可用附件，共 ${availableMaterialsCount} 份`"
+                  :title="`可用附件 ${availableMaterialsCount}`"
+                  @click="emit('open-materials')"
+                >
+                  <Files :size="16" :stroke-width="1.75" aria-hidden="true" />
+                  {{ availableMaterialsCount }}
+                </button>
               </div>
               <div
                 data-testid="composer-right-actions"
@@ -1181,7 +1114,7 @@ defineExpose({
               >
                 <ComposerOptions
                   v-if="
-                    !isExpanded && !isSubmitting &&
+                    !isSubmitting &&
                     (firstQuestion || !hasQuestion || showModelRecovery || mismatch || !selected.model)
                   "
                   ref="options"
@@ -1196,10 +1129,6 @@ defineExpose({
                   @update:harness-id="selectHarness"
                   @update:model="selectCombo($event, selected.effort)"
                   @update:effort="selectCombo(selected.model, $event)"
-                />
-                <ContextRemainingBadge
-                  v-if="isExpanded && !home"
-                  :branch-id="child ? null : branchId"
                 />
                 <Button
                   v-if="stopId"
@@ -1221,7 +1150,7 @@ defineExpose({
                   <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
                 </Button>
                 <Button
-                  v-else-if="hasQuestion || hasAttachmentsOrFocus || isExpanded || isSubmitting"
+                  v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting"
                   size="icon"
                   class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   data-testid="composer-send-button"
@@ -1325,38 +1254,13 @@ defineExpose({
   grid-row: 1;
 }
 
-.composer-layout:not(.expanded) .first-use {
+.composer-layout .first-use {
   grid-row: 1;
 }
 
-.composer-layout:not(.expanded):has(.first-use) .writing,
+.composer-layout:has(.first-use) .writing,
 .composer-layout:not(.stacked):has(.first-use) :is(.composer-left, .composer-right) {
   grid-row: 2;
-}
-
-.expanded {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  /* 短屏先压缩文字区，预留顶栏、回底按钮与面板底边。 */
-  max-height: calc(100dvh - 9rem);
-}
-
-.expanded > :not(.writing) {
-  flex-shrink: 0;
-}
-
-.expanded .composer-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.expanded .composer-right {
-  flex-wrap: wrap;
-  margin-left: auto;
 }
 
 .composer-footer {
@@ -1365,50 +1269,26 @@ defineExpose({
   --text-xs--line-height: 1.4;
 }
 
-.expanded .composer-left :deep([role='menu']) {
-  max-height: max(4rem, 100dvh - 16rem);
-  overflow-y: auto;
-}
-
-@container (width < 18rem) {
-  .expanded .composer-right {
-    gap: 0.25rem;
-  }
-}
-
 /* 侧栏加宽且分栏拖到极限时，优先保留完整的文字编辑行。 */
 @container (width < 15rem) {
-  .composer-layout:not(.expanded) {
+  .composer-layout {
     display: flex;
     flex-wrap: wrap;
   }
 
-  .composer-layout:not(.expanded) .writing {
+  .composer-layout .writing {
     order: -1;
     flex-basis: 100%;
     margin: 0.25rem 0.5rem 0;
   }
 
-  .composer-layout:not(.expanded) .first-use {
+  .composer-layout .first-use {
     order: -2;
   }
 
   .composer-right {
     flex-wrap: wrap;
     margin-left: auto;
-  }
-}
-
-@container (width < 31rem) {
-  /* 窄栏的菜单以输入框为定位基准，避免靠右的菜单越过面板。 */
-  .expanded .composer-left :deep(.relative:has([role='menu'])) {
-    position: static;
-  }
-
-  .expanded .composer-left :deep([role='menu']) {
-    inset-inline: 0;
-    max-width: min(100%, 14rem);
-    margin-inline: auto;
   }
 }
 </style>

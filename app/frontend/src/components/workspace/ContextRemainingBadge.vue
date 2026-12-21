@@ -123,4 +123,5 @@ const pillClass = computed<string>(() => {
       {{ roundedPercent }}%
     </span>
   </div>
+  <slot v-else />
 </template>

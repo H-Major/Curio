@@ -8,14 +8,13 @@ import {
   Folder,
   GitBranch,
   PanelLeft,
-  Paperclip,
-  Plus,
   SquarePen,
   X,
 } from 'lucide-vue-next';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import ComposerTools from '@/components/workspace/ComposerTools.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import DemoThread from './DemoThread.vue';
@@ -192,9 +191,7 @@ function showModels() {
             <div class="mx-4 mb-4">
               <div class="composer-surface mx-auto max-w-[var(--reading-max-width)]">
                 <p
-                  v-if="
-                    !toolsOpen && (composing || model !== (current.followUpModel ?? current.model))
-                  "
+                  v-if="composing || model !== (current.followUpModel ?? current.model)"
                   class="px-2 pt-1 pb-2 text-xs text-[var(--text-secondary)]"
                   role="status"
                 >
@@ -202,24 +199,9 @@ function showModels() {
                 </p>
                 <p v-if="filled" class="px-2 pt-1 pb-2">{{ prompt }}</p>
                 <div class="flex items-center gap-2">
+                  <ComposerTools v-model:open="toolsOpen" disabled attach-hint="预览不支持上传附件" />
                   <button
-                    class="icon text-[var(--accent-primary)]"
-                    :aria-label="toolsOpen ? '收起工具' : '展开工具'"
-                    :aria-expanded="toolsOpen"
-                    @click="toolsOpen = !toolsOpen"
-                  >
-                    <Plus :size="21" :class="{ 'rotate-45': toolsOpen }" />
-                  </button>
-                  <button
-                    v-if="toolsOpen"
-                    disabled
-                    aria-label="添加附件"
-                    class="flex flex-1 items-center gap-2 text-xs text-[var(--text-muted)]"
-                  >
-                    <Paperclip :size="16" />预览不支持上传附件
-                  </button>
-                  <button
-                    v-else-if="!composing && current.followUpModel"
+                    v-if="!composing && current.followUpModel"
                     class="flex-1 truncate text-left text-sm text-[var(--text-muted)]"
                     @click="child ? select(root) : branch(search.answer)"
                   >
@@ -235,7 +217,6 @@ function showModels() {
                   </button>
                   <span v-else class="flex-1"></span>
                   <button
-                    v-if="!toolsOpen"
                     class="max-w-[50%] truncate rounded-full bg-[var(--bg-subtle)] px-3.5 py-1.5 text-sm text-[var(--text-muted)] hover:text-white"
                     :title="harness.display_name + ' · ' + model"
                     aria-label="选择 Harness 和模型"

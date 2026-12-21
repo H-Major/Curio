@@ -1,5 +1,5 @@
 import { workspacePinia } from '../workspaceAccount';
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -49,39 +49,42 @@ function open() {
   return mount(Composer, { props: { branchId }, attachTo: document.body });
 }
 
-it('只用＋开合工具，菜单优先响应 Esc，保留选区和多行原文', async () => {
+it('加号浮层只允许添加文件，保留原布局、多行选区和真实余量', async () => {
   const view = open();
   const input = view.get('textarea');
+  const button = view.get(toggle);
+  const body = new DOMWrapper(document.body);
+  const panel = '[data-testid="composer-tools"]';
+  const picker = vi.spyOn(view.get<HTMLInputElement>('[data-testid="composer-file-input"]').element, 'click');
   input.element.focus();
+  await input.setValue('一行');
+  await button.trigger('click');
+  await flushPromises();
+  expect(view.get('.composer-layout').classes()).not.toContain('stacked');
+  const menu = body.get(panel);
+  expect(menu.findAll('button').map((item) => item.text())).toEqual(['添加文件']);
+  expect(menu.text()).toContain('上下文');
+  expect(menu.text()).toContain('额度余量');
+  expect(menu.text()).toContain('42%');
+  await menu.get('button').trigger('click');
+  expect(picker).toHaveBeenCalledOnce();
+  expect(button.attributes('aria-expanded')).toBe('false');
+
   await input.setValue('第一行\n第二行');
   input.element.setSelectionRange(1, 5);
+  await button.trigger('click');
+  await flushPromises();
   expect(view.get('.composer-layout').classes()).toContain('stacked');
-  expect(view.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
-  const attach = '[data-testid="composer-attach-button"]';
-  expect(view.find(attach).exists()).toBe(false);
-  await view.get(toggle).trigger('click');
-  const picker = vi.spyOn(view.get<HTMLInputElement>('[data-testid="composer-file-input"]').element, 'click');
-  await view.get(attach).trigger('click');
-  expect(picker).toHaveBeenCalledOnce();
-  await view.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
-  expect(view.find('[role="menu"]').exists()).toBe(true);
-  await input.trigger('keydown', { key: 'Escape' });
-  expect(view.find('[role="menu"]').exists()).toBe(false);
-  expect(view.get(toggle).attributes('aria-expanded')).toBe('true');
-  await input.trigger('keydown', { key: 'Escape' });
-  expect(view.get(toggle).attributes('aria-expanded')).toBe('false');
-  expect(view.find(attach).exists()).toBe(false);
+  await body.get(panel).trigger('keydown', { key: 'Escape' });
+  expect(button.attributes('aria-expanded')).toBe('false');
   expect(view.get('textarea').element).toBe(input.element);
   expect([input.element.selectionStart, input.element.selectionEnd]).toEqual([1, 5]);
-  await input.setValue('一行');
-  expect(view.get('.composer-layout').classes()).not.toContain('stacked');
 });
 
-it('输入法选词、按键连发和提交中的连击均不误发，失败后保留草稿和工具', async () => {
+it('输入法选词、按键连发和提交中的连击均不误发，失败后保留草稿', async () => {
   const view = open();
   const input = view.get('textarea');
   const submit = vi.spyOn(mock.api, 'submitQuestion');
-  await view.get(toggle).trigger('click');
   await input.setValue('[超限] 原稿');
   await input.trigger('keydown', { key: 'Enter', isComposing: true });
   await input.trigger('keydown', { key: 'Enter', keyCode: 229 });
@@ -92,7 +95,6 @@ it('输入法选词、按键连发和提交中的连击均不误发，失败后�
   await flushPromises();
   expect(submit).toHaveBeenCalledTimes(1);
   expect(input.element.value).toBe('[超限] 原稿');
-  expect(view.get(toggle).attributes('aria-expanded')).toBe('true');
   expect(view.get(send).attributes('disabled')).toBeUndefined();
 });
 

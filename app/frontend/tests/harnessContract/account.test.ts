@@ -247,7 +247,8 @@ it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新�
   expect(capsule.attributes('aria-expanded')).toBe('true');
   await capsule.trigger('click');
   await view.get('[data-testid=composer-toggle]').trigger('click');
-  await view.get('[data-testid=composer-attach-button]').trigger('click');
+  await flushPromises();
+  document.querySelector<HTMLButtonElement>('[data-testid=composer-attach-button]')!.click();
   await flushPromises();
   expect(view.get('[data-testid=composer-harness]').attributes('aria-expanded')).toBe('true');
   expect(view.get('textarea').element.value).toBe('未发出的问题');
@@ -273,7 +274,8 @@ it('HP-05 首页刷新后可直接沿用上次首问组合，隐藏后不改投�
   const open = vi.spyOn(useBranchStore(), 'beginSession').mockResolvedValue();
   const view = mount(Composer, { props: { branchId: '', homeProjectId: 'home' } });
   await view.get('[data-testid=composer-toggle]').trigger('click');
-  expect(view.get<HTMLButtonElement>('[data-testid=composer-attach-button]').element.disabled).toBe(true);
+  await flushPromises();
+  expect(document.querySelector<HTMLButtonElement>('[data-testid=composer-attach-button]')!.disabled).toBe(true);
   await view.get('[data-testid=composer-toggle]').trigger('click');
   await view.get('textarea').setValue('直接发送');
   await view.get('[data-testid=composer-send-button]').trigger('click');

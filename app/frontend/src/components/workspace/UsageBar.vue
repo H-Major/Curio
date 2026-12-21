@@ -8,7 +8,7 @@ const props = withDefaults(
     branchId?: string | null;
     harnessId?: string;
     modelId?: string | null;
-    mode?: 'all' | 'expanded' | 'collapsed';
+    mode?: 'all' | 'expanded' | 'collapsed' | 'summary';
     showContext?: boolean;
     stacked?: boolean;
   }>(),
@@ -56,6 +56,8 @@ interface UsageMetric {
 type Reading = UsageMetric & { percent: number };
 
 const metrics = computed<Reading[]>(() => {
+  // 加号菜单只读取所选模型的额度池，首问也不能回退到上次使用的账号。
+  if (props.mode === 'summary' && (!selected.value?.available || !selected.value.pool_id)) return [];
   const list: UsageMetric[] = [];
   if (props.mode === 'all' && props.showContext) {
     list.push({
@@ -92,11 +94,11 @@ const metrics = computed<Reading[]>(() => {
 
   // 先比较原始读数，再按显示精度取整。相等时保留排在前面的 5h。
   const lowest = supported.reduce((a, b) => (a.percent <= b.percent ? a : b));
-  if (!includeMonth) return [lowest];
+  if (!includeMonth && props.mode !== 'summary') return [lowest];
   const name = { context: '剩余容量', five_hour: '5 小时', week: '本周', monthly: '本月' }[
     lowest.key
   ];
-  return [{ ...lowest, label: name + '剩余最低' }];
+  return [{ ...lowest, label: props.mode === 'summary' ? name : name + '剩余最低' }];
 });
 
 type UsageLevel = 'danger' | 'warning' | 'caution' | 'normal';
@@ -137,8 +139,17 @@ function textColorClass(level: UsageLevel): string {
 </script>
 
 <template>
+  <template v-if="mode === 'summary'">
+    <span v-if="metrics[0]" class="inline-flex items-center gap-2 tabular-nums">
+      {{ metrics[0].label }}
+      <span :class="textColorClass(getLevel(metrics[0].percent))">
+        {{ Math.round(metrics[0].percent) }}%
+      </span>
+    </span>
+    <span v-else>—</span>
+  </template>
   <div
-    v-if="metrics.length"
+    v-else-if="metrics.length"
     :class="
       stacked
         ? 'flex flex-col gap-2 text-[11px] leading-none'

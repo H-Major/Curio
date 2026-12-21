@@ -622,10 +622,12 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(toggle.classes()).toContain('text-[var(--accent-primary)]');
     expect(toggle.classes()).toContain('aria-expanded:bg-[var(--accent-primary-soft)]');
     await toggle.trigger('click');
-    expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
+    await flushPromises();
+    const tools = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+    expect(tools.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="composer-right-actions"]').text()).toBe('');
     expect(wrapper.get('textarea').element).toBe(input.element);
-    await input.trigger('keydown', { key: 'Escape' });
+    await tools.trigger('keydown', { key: 'Escape' });
     expect(toggle.attributes('aria-expanded')).toBe('false');
     expect(input.element.value).toBe('保留草稿');
     await input.setValue('');
@@ -834,7 +836,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(input.element.value).toBe('');
       await input.trigger('keydown', { key: 'Escape' });
       await input.trigger('blur');
-      expect(wrapper.get('[data-testid="composer-section"]').attributes('data-expanded')).toBe(
+      expect(wrapper.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe(
         'false',
       );
       expect(useBranchStore().childSession).toBe(session);
@@ -905,11 +907,6 @@ describe('sidebar minimum width and floating tooltip', () => {
         props: { branchId: rootId },
       });
       await flushPromises();
-      // 未展开时不显示文件及数量图标；展开后才展示可用资料按钮
-      expect(composerWrapper.find('[data-testid="composer-materials-trigger-collapsed"]').exists()).toBe(false);
-      await composerWrapper.get('[data-testid="composer-toggle"]').trigger('click');
-      await flushPromises();
-      expect(composerWrapper.get('[data-testid="composer-materials-trigger"]').isVisible()).toBe(true);
       expect(composerWrapper.find('[data-testid="resume-child-drafts-trigger"]').exists()).toBe(false);
       expect(composerWrapper.text()).not.toContain('恢复子分支草稿');
       composerWrapper.unmount();
@@ -956,8 +953,8 @@ describe('sidebar minimum width and floating tooltip', () => {
       usageStore.applyUsageSnapshot({
         branch_id: root.root_branch_id,
         generation: 1,
-        context: { seq: 1, remaining_percent: 18 },
-        quota: { pool_id: 'composer', seq: 1, five_hour_percent: 64, week_percent: 82 },
+        context: { seq: 9, remaining_percent: 18 },
+        quota: { pool_id: mock.state.quota.pool_id, seq: 16, five_hour_percent: 64, week_percent: 0 },
       });
       const before = settingsStore.defaultsFor('codex').model;
       const composer = mount(Composer, { props: { branchId: root.root_branch_id } });
@@ -971,16 +968,12 @@ describe('sidebar minimum width and floating tooltip', () => {
       await capsule.get('[data-testid="composer-toggle"]').trigger('click');
       const box = composer.get('[data-testid="composer-box"]');
       await flushPromises();
-      expect(box.find('[data-testid="composer-harness"]').exists()).toBe(false);
-      expect(box.find('[data-testid="harness-picker-trigger"]').exists()).toBe(false);
-      expect(box.find('[data-testid="composer-quota"]').exists()).toBe(false);
-      const context = box.get('[data-testid="context-remaining-badge"]');
-      expect(context.text()).toContain('剩余容量');
-      expect(context.text()).not.toContain('上下文剩余');
-      expect(context.get('[role="progressbar"]').attributes('aria-label')).toBe('剩余容量');
-      expect(actions.findAll('[role="progressbar"]')).toHaveLength(1);
-      expect(box.findAll('[data-testid$="-picker-trigger"]').map((el) => el.attributes('data-testid')))
-        .toEqual(['verbosity-picker-trigger']);
+      expect(box.get('[data-testid="composer-harness"]').element).toBe(label.element);
+      const tools = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+      expect(tools.get('[data-testid="context-remaining-value"]').text()).toBe('18%');
+      expect(tools.text()).toContain('本周');
+      expect(tools.text()).toContain('0%');
+      expect(actions.find('[role="progressbar"]').exists()).toBe(false);
       await box.get('[data-testid="composer-toggle"]').trigger('click');
       await box.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
@@ -1026,23 +1019,17 @@ describe('sidebar minimum width and floating tooltip', () => {
       await treeStore.loadTree(trees[0].id);
       await branchStore.loadBranch(rootId);
 
-      // 1. 输入框展开时上下文剩余标识紧邻发送按钮左侧，并可选择回答详略度「简洁」并发送
+      // 1. 从提问选项选择回答篇幅，再输入续问。
       const composer = mount(Composer, {
         props: { branchId: rootId },
+        global: { stubs: { Teleport: true } },
       });
-      await composer.get('[data-testid="composer-toggle"]').trigger('click');
-      await composer.get('textarea').setValue('在输入框中选择简洁模式');
+      await composer.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
-      const rightActions = composer.get('[data-testid="composer-right-actions"]');
-      const rightActionTestIds = Array.from(rightActions.element.children).map((el) =>
-        el.getAttribute('data-testid'),
-      );
-      expect(rightActionTestIds).toEqual([
-        'context-remaining-badge',
-        'composer-send-button',
-      ]);
       await composer.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
       await composer.get('[data-testid="verbosity-option-concise"]').trigger('click');
+      await composer.get('[data-testid="composer-harness"]').trigger('click');
+      await composer.get('textarea').setValue('在输入框中选择简洁模式');
       expect(branchStore.getQuestionVerbosity(rootId)).toBe('concise');
       await composer.get('[data-testid="composer-send-button"]').trigger('click');
       await flushPromises();
@@ -1081,10 +1068,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await codex.trigger('click');
       await options.get('[data-testid="model-picker-trigger"]').trigger('click');
       expect(options.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
-      await harness.trigger('click');
-      await childPaneWrapper.get('[data-testid="composer-toggle"]').trigger('click');
-      expect(childOptionsRow.findAll('[data-testid$="-picker-trigger"]').map((el) => el.attributes('data-testid')))
-        .toEqual(['verbosity-picker-trigger']);
+      await options.get('button').trigger('click');
       expect(branchStore.childSession!.idempotencyKey).toBe(key);
       expect(branchStore.childSession!.model).toBe('gpt-6-luna');
       expect(branchStore.childSession!.effort).toBe('low');

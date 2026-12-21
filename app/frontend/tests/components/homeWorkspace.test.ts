@@ -175,20 +175,9 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   await choose('model-option-gpt-5.4');
   await choose('effort-picker-trigger');
   await choose('effort-option-high');
+  await choose('verbosity-picker-trigger');
+  await choose('verbosity-option-concise');
   await choose('composer-harness');
-  await choose('composer-toggle');
-  // A wall-clock correction must not lose the click between menu measurement
-  // and opening, even when the editor stays mounted across a device resume.
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 60_000);
-  try {
-    await choose('verbosity-picker-trigger');
-    expect(app.get('[data-testid="verbosity-picker-trigger"]').attributes('aria-expanded')).toBe(
-      'true',
-    );
-    await choose('verbosity-option-concise');
-  } finally {
-    clock.mockRestore();
-  }
   expect(hasPendingWork()).toBe(true);
   expect(create).not.toHaveBeenCalled();
   expect(draft).not.toHaveBeenCalled();

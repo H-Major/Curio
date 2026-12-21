@@ -120,13 +120,14 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
   Object.defineProperty(el, 'clientHeight', { value: 400 });
   await flushPromises();
   const expanded = () =>
-    pane.get('[data-testid="composer-section"]').attributes('data-expanded') === 'true';
+    pane.get('[data-testid="composer-toggle"]').attributes('aria-expanded') === 'true';
+  let inputHeight = 56;
   const composerArea = pane.get('[data-testid="composer-section"]').element.parentElement!;
   composerArea.getBoundingClientRect = () => {
-    const inputHeight = expanded() ? 200 : 56;
     return new DOMRect(0, el.clientHeight - inputHeight, 600, inputHeight);
   };
-  const resizeComposer = async () => {
+  const resizeComposer = async (height: number) => {
+    inputHeight = height;
     resize.get(composerArea)!();
     await nextTick();
   };
@@ -237,29 +238,26 @@ it('历史只读视图没有输入框，离底时仍可回底', async () => {
   expect(pane.find(button).exists()).toBe(false);
 });
 
-it('末轮刚好露出时隐藏回底按钮，输入框收放后按实际遮挡更新', async () => {
+it('末轮刚好露出时隐藏回底按钮，输入框高度变化后按实际遮挡更新', async () => {
   const { pane, el, scroll, resizeComposer } = await openPane();
   await scroll(927.5);
   expect(pane.find(button).exists()).toBe(true);
-  await scroll(928); // 末轮下沿与收起的输入框上沿均为 344。
+  await scroll(928); // 末轮下沿与单行输入框上沿均为 344。
   expect(pane.find(button).exists()).toBe(false);
   await scroll(1000);
   expect(pane.find(button).exists()).toBe(false);
-  await pane.get('[data-testid="composer-toggle"]').trigger('click');
-  await resizeComposer();
+  await resizeComposer(200);
   expect(pane.find(button).exists()).toBe(true);
-  await scroll(1072); // 展开后上沿移至 200。
+  await scroll(1072); // 增高后上沿移至 200。
   expect(pane.find(button).exists()).toBe(false);
   await scroll(1000);
   expect(pane.find(button).exists()).toBe(true);
-  await pane.get('[data-message-scroll]').trigger('click');
-  await nextTick();
-  await resizeComposer();
+  await resizeComposer(56);
   expect(pane.find(button).exists()).toBe(false);
   expect(el.scrollTop).toBe(1000);
 });
 
-it('按实际输入区高度留白，贴底时随开合移动，离底时保持原位', async () => {
+it('按实际输入区高度留白，贴底时随高度移动，离底时保持原位', async () => {
   const { pane, el, resizeComposer, scroll } = await openPane();
   const content = el.firstElementChild as HTMLElement;
   const toggle = pane.get('[data-testid="composer-toggle"]');
@@ -268,12 +266,12 @@ it('按实际输入区高度留白，贴底时随开合移动，离底时保持�
   });
   expect(content.style.paddingBottom).toBe('56px');
   await toggle.trigger('click');
-  await resizeComposer();
+  expect(content.style.paddingBottom).toBe('56px');
+  await resizeComposer(200);
   expect(content.style.paddingBottom).toBe('200px');
   expect(el.scrollTop).toBe(1244);
   await scroll(550);
-  await toggle.trigger('click');
-  await resizeComposer();
+  await resizeComposer(56);
   expect(content.style.paddingBottom).toBe('56px');
   expect(el.scrollTop).toBe(550);
 });
@@ -323,34 +321,34 @@ it('consumes a parent jump once and preserves the reading position when sending 
 });
 
 it.each(['', '未发送的草稿'])(
-  'collapses and jumps to the bottom in one click with draft "%s"',
+  'closes the popover and jumps to the bottom in one click with draft "%s"',
   async (draft) => {
     useBranchStore().getQuestionDraft(branch.id).question = draft;
     const { pane, el, scroll } = await openPane();
     await scroll(200);
-    const composer = pane.get('[data-testid="composer-section"]');
+    const toggle = pane.get('[data-testid="composer-toggle"]');
     const input = pane.get<HTMLTextAreaElement>('textarea').element;
-    await pane.get('[data-testid="composer-toggle"]').trigger('click');
-    expect(composer.attributes('data-expanded')).toBe('true');
+    await toggle.trigger('click');
+    expect(toggle.attributes('aria-expanded')).toBe('true');
 
-    // 按下时不能先转移焦点，否则输入区收起会让按钮在松开前移出指针。
+    // 回底按钮按下时不转移焦点。
+    const focused = document.activeElement;
     const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
     pane.get(button).element.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(input);
+    expect(document.activeElement).toBe(focused);
     expect(el.scrollTop).toBe(200);
     await pane.get(button).trigger('click');
     expect(el.scrollTop).toBe(1100);
     expect(pane.find(button).exists()).toBe(false);
     expect(document.activeElement).not.toBe(input);
-    expect(composer.attributes('data-expanded')).toBe('false');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
 
     await scroll(200);
-    expect(composer.attributes('data-expanded')).toBe('false');
-    await pane.get('[data-testid="composer-toggle"]').trigger('click');
-    expect(document.activeElement).toBe(input);
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    await toggle.trigger('click');
     await nextTick();
-    expect(composer.attributes('data-expanded')).toBe('true');
+    expect(toggle.attributes('aria-expanded')).toBe('true');
     expect(input.value).toBe(draft);
   },
 );

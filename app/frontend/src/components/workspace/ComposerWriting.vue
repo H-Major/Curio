@@ -4,7 +4,6 @@ import { computed, ref } from 'vue';
 import Textarea from '@/components/ui/Textarea.vue';
 const draft = defineModel<string>({ required: true });
 defineProps<{
-  expanded?: boolean;
   disabled?: boolean;
   readonly?: boolean;
   loading?: boolean;
@@ -30,7 +29,7 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
       :rows="1"
       :disabled="disabled"
       :readonly="readonly"
-      :placeholder="!focused && !expanded ? (placeholder ?? '输入你的问题…') : ''"
+      :placeholder="!focused ? (placeholder ?? '输入你的问题…') : ''"
       aria-label="输入问题"
       class="composer-text min-w-0 overflow-y-auto rounded-none border-0 bg-transparent p-0 shadow-none focus:border-0"
       @focus="focused = true"

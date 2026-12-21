@@ -166,14 +166,16 @@ it('LAT-07 blocks uploads, pasted files and focus changes until the draft is che
   expect(store.questionFilesLocked(id)).toBe(true);
   await app.get('textarea').trigger('paste', { clipboardData: { files: [file] } });
   await app.get('[data-testid="composer-toggle"]').trigger('click');
-  expect(app.get('[data-testid="composer-attach-button"]').attributes('disabled')).toBeDefined();
+  await flushPromises();
+  const attach = document.querySelector<HTMLButtonElement>('[data-testid="composer-attach-button"]')!;
+  expect(attach.disabled).toBe(true);
   expect(store.enqueueQuestionFiles(id, [file]).acceptedCount).toBe(0);
   expect(store.toggleQuestionFocusAttachment(id, 'file')).toBe(false);
   expect(create).not.toHaveBeenCalled();
   gate.resolve([]);
   await flushPromises();
   expect(store.questionFilesLocked(id)).toBe(false);
-  expect(app.get('[data-testid="composer-attach-button"]').attributes('disabled')).toBeUndefined();
+  expect(attach.disabled).toBe(false);
 });
 
 it('LAT-07 rechecks a late PATCH after another operation advanced the revision', async () => {

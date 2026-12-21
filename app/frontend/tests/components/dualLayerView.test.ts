@@ -184,22 +184,18 @@ describe('single and dual-layer workspace view', () => {
     expect(parentPane.find('[data-testid="source-quote-content"]').exists()).toBe(false);
     expect(currentPane.findAll('[data-testid="source-quote-content"]')).toHaveLength(1);
 
-    // 上下文只在对应面板展开时显示。
+    // 逐个打开加号浮层，只能看到当前面板的上下文，原有提问选项不变。
     expect(wrapper.find('[data-testid="workspace-status-bar"]').exists()).toBe(false);
     for (const pane of [parentPane, currentPane]) {
-      expect(pane.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
-      await pane.get('[data-testid="composer-toggle"]').trigger('click');
-      expect(pane.get('[data-testid="composer-box"]').attributes('inert')).toBeUndefined();
-      expect(pane.find('[data-testid="composer-harness"]').exists()).toBe(false);
-      expect(pane.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
-      expect(pane.findAll('[data-testid="verbosity-picker-trigger"]')).toHaveLength(1);
+      const toggle = pane.get('[data-testid="composer-toggle"]');
+      const harness = pane.get('[data-testid="composer-harness"]').element;
+      await toggle.trigger('click');
+      await flushPromises();
+      expect(pane.get('[data-testid="composer-harness"]').element).toBe(harness);
+      expect(pane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'))
+        .toBe(pane.attributes('data-branch-id'));
+      await toggle.trigger('click');
     }
-    expect(
-      parentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
-    ).toBe(rootBranch.id);
-    expect(
-      currentPane.get('[data-testid="context-remaining-badge"]').attributes('data-branch-id'),
-    ).toBe(childBranch.id);
 
     // 2. 双层自动定位来源，顶栏不再提供手动定位按钮。
     expect(wrapper.find('header [aria-label="定位原文"]').exists()).toBe(false);
