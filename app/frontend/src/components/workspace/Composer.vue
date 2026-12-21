@@ -1247,7 +1247,7 @@ defineExpose({
                   data-testid="composer-toggle"
                   size="icon"
                   variant="ghost"
-                  class="size-9 rounded-full text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  class="size-9 rounded-full text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] aria-expanded:bg-[var(--accent-primary-soft)]"
                   :aria-expanded="isExpanded"
                   :aria-label="isExpanded ? '收起输入工具' : '展开输入工具'"
                   :title="isExpanded ? '收起输入工具' : '展开输入工具'"

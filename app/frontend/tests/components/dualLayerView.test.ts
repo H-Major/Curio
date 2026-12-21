@@ -90,7 +90,7 @@ describe('single and dual-layer workspace view', () => {
     }
     expect(toggleBtn.classes()).toContain('rounded-full');
     expect(wrapper.get('[data-testid="view-mode-dual"]').classes()).toContain(
-      'bg-[var(--bg-segment-selected)]',
+      'bg-[var(--accent-primary)]',
     );
     await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);

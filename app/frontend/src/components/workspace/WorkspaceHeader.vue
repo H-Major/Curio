@@ -110,7 +110,7 @@ function toggleViewMode() {
         class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
         :class="
           effectiveViewMode === 'single'
-            ? 'bg-[var(--bg-segment-selected)] text-[var(--accent-primary)] shadow-sm'
+            ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] shadow-sm'
             : 'text-[var(--text-secondary)]'
         "
       >
@@ -122,7 +122,7 @@ function toggleViewMode() {
         class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
         :class="
           effectiveViewMode === 'dual'
-            ? 'bg-[var(--bg-segment-selected)] text-[var(--accent-primary)] shadow-sm'
+            ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] shadow-sm'
             : 'text-[var(--text-secondary)]'
         "
       >

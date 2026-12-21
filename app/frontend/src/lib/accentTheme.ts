@@ -9,8 +9,8 @@ export interface AccentPresetOption {
 }
 
 export const ACCENT_PRESETS: readonly AccentPresetOption[] = [
-  { id: 'neutral', label: '黑白' },
   { id: 'ocean', label: '静谧蓝' },
+  { id: 'neutral', label: '黑白' },
   { id: 'terracotta', label: '陶土橙' },
   { id: 'forest', label: '森林绿' },
   { id: 'indigo', label: '靛青紫' },
@@ -18,7 +18,7 @@ export const ACCENT_PRESETS: readonly AccentPresetOption[] = [
   { id: 'amber', label: '琥珀金' },
 ] as const;
 
-export const DEFAULT_ACCENT_COLOR: AccentColorPreference = 'neutral';
+export const DEFAULT_ACCENT_COLOR: AccentColorPreference = ACCENT_PRESETS[0].id;
 export const DEFAULT_CUSTOM_ACCENT_HEX = '#2E6B9E';
 
 const ACCENT_PRESET_SET = new Set<string>(ACCENT_PRESETS.map((preset) => preset.id));

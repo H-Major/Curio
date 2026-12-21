@@ -149,9 +149,9 @@ const expanded = ref('');
         </template>
       </DropdownMenu>
       <Button
-        variant="ghost"
+        variant="subtle"
         size="icon"
-        class="size-9 shrink-0 text-[var(--text-primary)]"
+        class="size-9 shrink-0 rounded-full hover:bg-[var(--accent-primary)]/20"
         aria-label="新建对话树"
         title="新建对话树"
         :disabled="!store.current"

@@ -787,13 +787,15 @@ describe('accent theme color customization', () => {
     setActivePinia(createPinia());
   });
 
-  it('persists preset and custom accent colors across reload and resets to neutral', () => {
+  it('persists preset and custom accent colors across reload and resets to ocean blue', () => {
     const store1 = useSettingsStore();
-    expect(store1.localPrefs.accentColor).toBe('neutral');
-
-    store1.setAccentColor('ocean');
     expect(store1.localPrefs.accentColor).toBe('ocean');
-    store1.setAccentColor('terracotta');
+
+    store1.setAccentColor('neutral');
+    setActivePinia(createPinia());
+    const neutral = useSettingsStore();
+    expect(neutral.localPrefs.accentColor).toBe('neutral');
+    neutral.setAccentColor('terracotta');
     expect(document.documentElement.getAttribute('data-accent')).toBe('terracotta');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
 
@@ -813,10 +815,10 @@ describe('accent theme color customization', () => {
     const darkPrimary = document.documentElement.style.getPropertyValue('--accent-primary');
     expect(contrastRatio(darkPrimary, '#303030')).toBeGreaterThanOrEqual(4.5);
 
-    // 恢复默认后回到黑白并清空内联变量覆写
+    // 恢复默认后回到静谧蓝并清空内联变量覆写
     store2.resetLocalPreferences();
-    expect(store2.localPrefs.accentColor).toBe('neutral');
-    expect(document.documentElement.getAttribute('data-accent')).toBe('neutral');
+    expect(store2.localPrefs.accentColor).toBe('ocean');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('ocean');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
   });
 
@@ -842,15 +844,15 @@ describe('accent theme color customization', () => {
     });
 
     const forestBtn = wrapper.get('[data-testid="accent-preset-forest"]');
-    // 设置中的默认选项均排在首位，主题模式为深色，主题色为黑白。
+    // 设置中的默认选项均排在首位，主题模式为深色，主题色为静谧蓝。
     expect(
       wrapper.findAll('[data-testid^="theme-mode-"]').map((el) => el.attributes('data-testid')),
     ).toEqual(['theme-mode-dark', 'theme-mode-light', 'theme-mode-system']);
     expect(
       wrapper.findAll('[data-testid^="accent-preset-"]').map((el) => el.attributes('data-testid')),
     ).toEqual([
-      'accent-preset-neutral',
       'accent-preset-ocean',
+      'accent-preset-neutral',
       'accent-preset-terracotta',
       'accent-preset-forest',
       'accent-preset-indigo',
@@ -1290,6 +1292,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(switcher.attributes('title')).toBe(directory.projects[0].title);
     expect(createBtn.classes()).toContain('shrink-0');
     expect(createBtn.classes()).toContain('size-9');
+    expect(createBtn.classes()).toContain('bg-[var(--accent-primary-soft)]');
+    expect(createBtn.classes()).toContain('text-[var(--accent-primary)]');
     expect(switcher.classes()).toContain('h-9');
 
     expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
@@ -1430,6 +1434,9 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(toggle.attributes('aria-expanded')).toBe('false');
     expect(toggle.classes()).toContain('size-9');
     expect(wrapper.get(send).classes()).toContain('size-9');
+    expect(wrapper.get(send).classes()).toContain('bg-[var(--accent-primary)]');
+    expect(toggle.classes()).toContain('text-[var(--accent-primary)]');
+    expect(toggle.classes()).toContain('aria-expanded:bg-[var(--accent-primary-soft)]');
     await toggle.trigger('click');
     expect(wrapper.find('[data-testid="context-remaining-badge"]').exists()).toBe(true);
     expect(wrapper.get('textarea').element).toBe(input.element);
