@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   AlertTriangle,
   ExternalLink,
-  Loader2,
   MessageSquarePlus,
   X,
 } from 'lucide-vue-next';
@@ -258,12 +258,13 @@ onBeforeUnmount(() => {
             <span>{{ errorMessage || '这个附件的文件已丢失，无法打开或设为重点参考。' }}</span>
           </div>
 
-          <div
-            v-else-if="loading"
-            class="flex items-center justify-center gap-2 py-6 text-xs text-[var(--text-muted)]"
-          >
-            <Loader2 :size="14" class="animate-spin text-[var(--accent-primary)]" />
-            正在加载预览…
+          <div v-else-if="loading" aria-busy="true">
+            <ContentSkeleton
+              v-if="effectiveKind === 'image' || effectiveKind === 'pdf'"
+              shape="image"
+              class="h-36"
+            />
+            <ContentSkeleton v-else class="py-3" />
           </div>
 
           <template v-else-if="effectiveKind === 'image' && imageUrl">

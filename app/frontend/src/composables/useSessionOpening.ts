@@ -29,7 +29,6 @@ interface HomeAction {
 export interface OpeningSession {
   library: string;
   project: string;
-  started: number;
   state: 'opening' | 'opened' | 'checking' | 'merge' | 'appending' | 'failed' | 'invalid';
   tree?: string;
   reused?: boolean;
@@ -114,13 +113,11 @@ export function useSessionOpening(
         action,
         composing: false,
         state: 'opening',
-        started: performance.now(),
       };
       if (action) delete homeDrafts.value[project];
     }
     visible.value = project;
     const item = sessions.value[project];
-    item.started = performance.now();
     item.error = undefined;
     if (item.branch) {
       item.state = 'opened';

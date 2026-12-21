@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { Check, ChevronDown } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import { harnessLabel } from '@/lib/harnessLabel';
@@ -32,7 +33,8 @@ const settings = useSettingsStore();
     </template>
     <template #default="{ close }">
       <p v-if="!settings.availableHarnessIds.length" role="status" class="px-2 py-1 text-xs">
-        {{ settings.isInitialized ? '还没有可用的 Harness' : '加载中…' }}
+        <template v-if="settings.isInitialized">还没有可用的 Harness</template>
+        <ContentSkeleton v-else shape="line" class="w-20" />
       </p>
       <button
         v-for="id in settings.availableHarnessIds"

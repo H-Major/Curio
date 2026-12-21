@@ -8,7 +8,7 @@ import {
   type InjectionKey,
   type Ref,
 } from 'vue';
-import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
+import { useBranchStore } from '@/stores';
 import type { Router, RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 
 export interface Destination {
@@ -16,7 +16,6 @@ export interface Destination {
   branchId: string;
   projectId: string;
   draft: string;
-  title: string;
   started: number;
 }
 
@@ -40,8 +39,6 @@ export function provideNavigation(
   error: Ref<string>,
   retry: () => void,
 ) {
-  const trees = useTreeStore();
-  const projects = useProjectStore();
   const branches = useBranchStore();
   const opening = shallowRef<Destination>();
   let redirect: { path: string; started: number } | undefined;
@@ -50,17 +47,11 @@ export function provideNavigation(
     const branchId = String(to.params.branchId ?? '');
     const projectId = String(to.params.projectId ?? '');
     const draft = String(to.query.draft ?? '');
-    const title = draft
-      ? '新建分支'
-      : branchId
-        ? trees.getBranchById(branchId)?.title
-        : (projects.projects.find((p) => p.id === projectId)?.title ?? '项目');
     opening.value = {
       path: to.fullPath,
       branchId,
       projectId,
       draft,
-      title: title || '会话',
       started,
     };
     error.value = '';

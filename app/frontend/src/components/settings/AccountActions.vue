@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { ref, watch } from 'vue';
 import { RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -25,7 +26,7 @@ watch(
     <div v-if="!compact || !actions.ready" class="flex flex-wrap items-center gap-2">
       <div class="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text-secondary)]">
         <slot name="intro" />
-        <p v-if="actions.busy" role="status">处理中…</p>
+        <ContentSkeleton v-if="actions.busy && !actions.ready" class="my-2" />
       </div>
       <Button
         v-if="!compact || !actions.busy"

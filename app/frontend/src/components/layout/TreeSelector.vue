@@ -14,14 +14,13 @@ import {
 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
-import { useProjectStore, useBranchStore } from '@/stores';
+import { useProjectStore } from '@/stores';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { useProjectSort } from '@/composables/useProjectSort';
 
 const emit = defineEmits<{ 'create-tree': [] }>();
 const store = useProjectStore();
-const branches = useBranchStore();
 const navigation = useNavigation();
 const actions = useCatalogActions();
 const { step, saving } = useProjectSort();
@@ -157,15 +156,7 @@ const expanded = ref('');
         :disabled="!store.current"
         @click="emit('create-tree')"
       >
-        <span
-          v-if="
-            branches.activeSession &&
-            ['opening', 'opened', 'checking', 'appending'].includes(branches.activeSession.state)
-          "
-          class="size-3 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin"
-          aria-label="正在打开"
-        />
-        <Plus v-else :size="20" />
+        <Plus :size="20" />
       </Button>
     </div>
   </div>

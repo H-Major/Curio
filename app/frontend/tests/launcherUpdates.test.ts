@@ -120,7 +120,6 @@ it('protects hidden drafts, local uploads, pending requests and both visible run
   branches.sessions.hidden = {
     project: 'hidden',
     library: 'test',
-    started: 0,
     state: 'failed',
     text: '暂存',
     composing: false,

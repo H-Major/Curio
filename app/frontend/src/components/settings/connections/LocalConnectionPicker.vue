@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { ref, shallowRef, watch } from 'vue';
 import { Monitor, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -137,14 +138,15 @@ async function choose(item: LocalConnection) {
     v-if="opened"
     class="order-last min-w-0 basis-full rounded-lg bg-[var(--bg-subtle)] px-4 py-3"
     aria-label="本机连接"
+    :aria-busy="loading"
   >
     <div class="flex items-center justify-between gap-2">
       <h5 class="text-sm font-medium">这台电脑上的连接</h5>
       <Button size="sm" variant="ghost" :disabled="disabled" @click="preview">
-        <RefreshCw :size="14" :class="loading && 'motion-safe:animate-spin'" />重新读取
+        <RefreshCw :size="14" />重新读取
       </Button>
     </div>
-    <p v-if="loading" role="status" class="meta">正在读取本机配置…</p>
+    <ContentSkeleton v-if="loading" class="my-3" />
     <p v-if="checking" role="status" class="meta">正在检查服务地址…</p>
     <p v-if="problem" role="alert" class="meta">{{ problem }}</p>
     <p v-if="!loading && !problem && !listing?.items.length" class="meta">

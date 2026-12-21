@@ -173,7 +173,7 @@ function personalChange(value: boolean) {
               :disabled="actions.busy"
               @click="refresh"
             >
-              <RefreshCw :size="15" :class="actions.busy && 'motion-safe:animate-spin'" />
+              <RefreshCw :size="15" />
             </Button>
             为我启用
             <Switch

@@ -549,7 +549,6 @@ function selectNode(id: string) {
           <OpeningFeedback
             v-if="!confirmed || (confirmed.name !== 'branch' && blocked)"
             :started="opening?.started ?? 0"
-            :title="opening?.title || '项目'"
             :error="failure"
             :can-cancel="!!confirmed"
             @retry="retry"

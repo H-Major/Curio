@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useMessagePages } from '@/composables/useMessagePages';
 import { turnCount, versionsOf } from '@/engine/branchSync';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
@@ -279,7 +280,7 @@ const pages = useMessagePages(
     follow = null;
   },
 );
-const { turns, before: hasBefore, after: hasAfter, failed: pageFailed } = pages;
+const { turns, before: hasBefore, after: hasAfter, failed: pageFailed, pending: pagePending } = pages;
 const showSource = computed(() => {
   const first = props.branch.first_question_version_id;
   if (!isHistorical.value) return !hasBefore.value;
@@ -376,10 +377,12 @@ onBeforeUnmount(() => {
         <!-- 历史视图可能从中间某轮开始，只有首问在场时才展示最初的引文。 -->
         <div
           v-if="hasBefore"
+          :aria-busy="pagePending === 'before'"
           role="status"
           class="h-6 text-center text-xs text-[var(--text-muted)]"
         >
-          {{ pages.feedback('before') }}
+          <ContentSkeleton v-if="pagePending === 'before'" shape="line" class="mx-auto w-1/3 pt-1" />
+          <template v-else-if="pageFailed.before">未能加载更早的对话</template>
           <button
             v-if="pageFailed.before"
             data-page-retry
@@ -492,10 +495,12 @@ onBeforeUnmount(() => {
           />
           <div
             v-if="hasAfter"
+            :aria-busy="pagePending === 'after'"
             role="status"
             class="h-6 text-center text-xs text-[var(--text-muted)]"
           >
-            {{ pages.feedback('after') }}
+            <ContentSkeleton v-if="pagePending === 'after'" shape="line" class="mx-auto w-1/3 pt-1" />
+            <template v-else>{{ pageFailed.after ? '未能加载后续对话' : '下方还有对话' }}</template>
             <button
               v-if="pageFailed.after"
               data-page-retry

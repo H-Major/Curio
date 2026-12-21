@@ -40,6 +40,7 @@ it('LAT-01 derives all deadlines from a single start, and cancels on replacement
 
 it('LAT-02 shows only the intended target and ignores an out of order failure', async () => {
   const { mock, app, router } = await workspace.open();
+  vi.useFakeTimers();
   const wait = deferred<TreeDetail>();
   const getTree = vi.spyOn(mock.api, 'getTree').mockReturnValueOnce(wait.promise);
   const directory = vi.spyOn(mock.api, 'listProjects');
@@ -51,7 +52,12 @@ it('LAT-02 shows only the intended target and ignores an out of order failure', 
   expect(list).toHaveBeenCalledTimes(1);
   expect(app.find('#branch-row-b-raft-root [aria-label="正在打开"]').exists()).toBe(true);
   expect(app.get('section[data-branch-id="b-root"]').attributes('inert')).toBeDefined();
-  expect(app.get('[data-testid="opening-feedback"]').text()).toBe('');
+  const opening = app.get('[data-testid="opening-feedback"]');
+  expect(opening.text()).toBe('');
+  expect(opening.find('[class*="animate-spin"]').exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(opening.find('[aria-busy="true"] [aria-hidden="true"]').exists()).toBe(true);
+  expect(opening.text()).toBe('');
   await router.push('/trees/tree-recursion/branches/b-tco');
   wait.reject(new Error('过期错误'));
   await flushPromises();
@@ -192,7 +198,9 @@ it('LAT-10 offers recovery only after a failed foreground sync', async () => {
   const get = vi.spyOn(mock.api, 'getBranch').mockReturnValueOnce(stall.promise);
   vi.useFakeTimers();
   document.dispatchEvent(new Event('visibilitychange'));
-  await vi.advanceTimersByTimeAsync(8100);
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(app.text()).not.toContain('正在同步');
+  await vi.advanceTimersByTimeAsync(6900);
   const retry = '[aria-label="同步失败，重新同步"]';
   expect(app.find(retry).exists()).toBe(false);
   expect(get).toHaveBeenCalledTimes(1);

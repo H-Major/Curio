@@ -180,12 +180,9 @@ export function useMessagePages(
   watch([() => branch().id, historical, locating], reset, { flush: 'sync' });
   onBeforeUnmount(reset);
 
-  function feedback(d: Direction) {
-    if (failed.value[d]) return d === 'before' ? '未能加载更早的对话' : '未能加载后续对话';
-    if (loading.value?.direction === d && phase.value !== 'immediate')
-      return d === 'before' ? '正在加载更早的对话' : '正在加载后续对话';
-    return d === 'after' ? '下方还有对话' : '';
-  }
+  const pending = computed(() =>
+    phase.value !== 'immediate' ? loading.value?.direction : undefined,
+  );
 
   return {
     turns,
@@ -194,7 +191,7 @@ export function useMessagePages(
     adjust,
     scroll,
     cancel,
-    feedback,
+    pending,
     failed,
     load,
     events: {

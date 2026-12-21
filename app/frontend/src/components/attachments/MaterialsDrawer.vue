@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, watch } from 'vue';
 import {
   AlertTriangle,
   Crosshair,
   Files,
-  Loader2,
   Star,
   X,
 } from 'lucide-vue-next';
@@ -145,9 +145,8 @@ function handleToggleFocus(item: MaterialRecord) {
         历史版本只读，不能设为重点参考
       </Badge>
 
-      <div v-if="isLoading && items.length === 0" class="flex items-center gap-2 py-8 justify-center text-xs text-[var(--text-muted)]">
-        <Loader2 :size="14" class="animate-spin" />
-        正在加载附件…
+      <div v-if="isLoading && items.length === 0" aria-busy="true" class="mx-3 py-5">
+        <ContentSkeleton />
       </div>
 
       <div
@@ -398,12 +397,8 @@ function handleToggleFocus(item: MaterialRecord) {
         <span>历史版本只读，不能设为重点参考</span>
       </div>
 
-      <div
-        v-if="isLoading && items.length === 0"
-        class="flex items-center justify-center gap-2 py-10 text-xs text-[var(--text-muted)]"
-      >
-        <Loader2 :size="14" class="animate-spin text-[var(--accent-primary)]" />
-        正在加载附件…
+      <div v-if="isLoading && items.length === 0" aria-busy="true" class="mx-3 py-5">
+        <ContentSkeleton />
       </div>
 
       <div

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed } from 'vue';
-import { ArrowUpRight, Loader2, MessageSquare, Quote, X } from 'lucide-vue-next';
+import { ArrowUpRight, MessageSquare, Quote, X } from 'lucide-vue-next';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import { formatExcerpt } from '@/lib/branchPreview';
@@ -94,12 +95,8 @@ const nodeStatus = computed(() => {
 
     <!-- 中部：来源引文 + 最近问答摘要 -->
     <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-xs">
-      <div
-        v-if="loading && !preview"
-        class="flex items-center gap-2 py-6 text-[var(--text-muted)]"
-      >
-        <Loader2 :size="14" class="animate-spin text-[var(--accent-primary)]" />
-        正在加载分支预览…
+      <div v-if="loading && !preview" aria-busy="true" class="py-3">
+        <ContentSkeleton />
       </div>
 
       <template v-else>

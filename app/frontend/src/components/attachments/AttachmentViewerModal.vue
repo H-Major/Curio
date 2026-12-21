@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   AlertTriangle,
   Info,
-  Loader2,
   MessageSquarePlus,
   Star,
   X,
@@ -315,12 +315,13 @@ onBeforeUnmount(() => {
             <span>{{ errorMessage }}</span>
           </div>
 
-          <div
-            v-else-if="loading"
-            class="flex h-full items-center justify-center gap-2 text-xs text-[var(--text-muted)]"
-          >
-            <Loader2 :size="16" class="animate-spin text-[var(--accent-primary)]" />
-            正在加载文件…
+          <div v-else-if="loading" aria-busy="true" class="h-full">
+            <ContentSkeleton
+              v-if="effectiveKind === 'image' || effectiveKind === 'pdf'"
+              shape="image"
+              class="h-full"
+            />
+            <ContentSkeleton v-else class="py-3" />
           </div>
 
           <!-- 1. 图片原件只读展示 -->

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import {
   harnessSectionKey,
@@ -873,8 +874,14 @@ async function handleConfirmRestore() {
           <p class="text-xs text-[var(--text-secondary)]">
             归档项目会一直保留。恢复后即可在侧栏切换到该项目。
           </p>
-          <p v-if="!directory.archiveUnavailable && !directory.archived.length" class="text-sm text-[var(--text-muted)]">
-            {{ directory.archiveLoading ? '正在读取…' : '暂无已归档项目' }}
+          <div v-if="directory.archiveLoading && !directory.archived.length" aria-busy="true">
+            <ContentSkeleton />
+          </div>
+          <p
+            v-else-if="!directory.archiveUnavailable && !directory.archived.length"
+            class="text-sm text-[var(--text-muted)]"
+          >
+            暂无已归档项目
           </p>
           <div
             v-for="p in directory.archived"
@@ -922,10 +929,11 @@ async function handleConfirmRestore() {
           <Separator />
           <div class="space-y-2">
             <div
-              v-if="settingsStore.isLoadingBackups"
-              class="py-6 text-center text-xs text-[var(--text-muted)]"
+              v-if="settingsStore.isLoadingBackups && !settingsStore.backups.length"
+              aria-busy="true"
+              class="py-3"
             >
-              正在加载备份列表…
+              <ContentSkeleton />
             </div>
             <div
               v-else-if="settingsStore.backups.length === 0"

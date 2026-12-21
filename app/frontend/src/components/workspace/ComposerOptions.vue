@@ -35,7 +35,7 @@ const settings = useSettingsStore();
 const models = computed(() => settings.modelsFor(props.harnessId));
 const current = computed(() => models.value.find((m) => m.id === props.model));
 const harness = computed(() =>
-  settings.isInitialized ? harnessLabel(props.harnessId) : '加载中…',
+  settings.isInitialized ? harnessLabel(props.harnessId) : 'Harness',
 );
 const fields = computed(() => ({
   harness: {
@@ -139,7 +139,8 @@ defineExpose({ openPicker });
         type="button"
         data-testid="composer-harness"
         :disabled="disabled"
-        :aria-label="`提问选项，当前 Harness：${harness}`"
+        :aria-busy="!settings.isInitialized"
+        :aria-label="settings.isInitialized ? `提问选项，当前 Harness：${harness}` : '提问选项'"
         class="h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer truncate rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--border-default)]"
       >
         {{ harness }}

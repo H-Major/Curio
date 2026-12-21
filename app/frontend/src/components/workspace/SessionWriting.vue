@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { LoaderCircle } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
-import { useWaitPhase } from '@/composables/useWaitPhase';
 import type { OpeningSession } from '@/composables/useSessionOpening';
 import { useBranchStore, useSettingsStore } from '@/stores';
 import { copyToClipboard } from '@/lib/utils';
@@ -33,17 +31,6 @@ const comparing = computed(() => ['merge', 'appending'].includes(item.value.stat
 const pending = computed(() =>
   ['opening', 'opened', 'checking', 'appending'].includes(item.value.state),
 );
-const phase = useWaitPhase(() => (pending.value ? item.value.started : undefined));
-const status = computed(() => {
-  if (item.value.error) return item.value.error;
-  if (item.value.state === 'appending') return '正在合并到草稿…';
-  if (comparing.value) return '刚才输入';
-  if (phase.value === 'slow' || phase.value === 'long') {
-    return item.value.branch ? '正在加载草稿…' : '正在创建新对话…';
-  }
-  return '新建对话';
-});
-
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || item.value.composing || event.keyCode === 229 || event.key !== 'Enter')
     return;
@@ -104,26 +91,23 @@ defineExpose({ focus });
         :class="{ 'sm:grid-cols-2': comparing }"
         style="max-width: var(--reading-max-width)"
       >
-        <!-- 核对提示放在输入框下方，出现复制按钮时仍与正式输入框对齐。 -->
+        <!-- 有暂存文字才提示丢失风险，避免空输入框在交接时跳动。 -->
         <div
+          v-if="text || !pending || comparing"
           class="flex flex-wrap items-center gap-2"
           :class="
             pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
           "
         >
-          <LoaderCircle
-            v-if="item.state === 'appending'"
-            :size="14"
-            aria-hidden="true"
-            class="motion-safe:animate-spin"
-          />
-          <span role="status" :class="{ 'text-[var(--status-warning)]': item.error }">{{
-            status
+          <span v-if="item.error" role="alert" class="text-[var(--status-warning)]">{{
+            item.error
           }}</span>
-          <span class="text-[var(--text-muted)]">暂未保存，刷新页面可能丢失</span>
+          <span v-else-if="comparing">刚才输入</span>
+          <span v-if="text" class="text-[var(--text-muted)]">暂未保存，刷新页面可能丢失</span>
           <div class="ml-auto flex flex-wrap items-center gap-1">
             <Button
               v-if="comparing"
+              :aria-busy="item.state === 'appending'"
               size="xs"
               :disabled="!text || pending || item.composing"
               @click="store.appendSession()"
@@ -150,9 +134,7 @@ defineExpose({ focus });
           class="composer-surface flex min-w-0 items-center gap-2"
           :class="{ 'px-5': !pending || comparing }"
         >
-          <span v-if="pending && !comparing" class="grid size-9 shrink-0 place-items-center">
-            <LoaderCircle :size="16" aria-hidden="true" class="motion-safe:animate-spin" />
-          </span>
+          <span v-if="pending && !comparing" aria-hidden="true" class="size-9 shrink-0" />
           <ComposerWriting
             ref="input"
             v-model="text"

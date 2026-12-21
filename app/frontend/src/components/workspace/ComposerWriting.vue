@@ -1,8 +1,15 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, ref } from 'vue';
 import Textarea from '@/components/ui/Textarea.vue';
 const draft = defineModel<string>({ required: true });
-defineProps<{ expanded?: boolean; disabled?: boolean; readonly?: boolean; placeholder?: string }>();
+defineProps<{
+  expanded?: boolean;
+  disabled?: boolean;
+  readonly?: boolean;
+  loading?: boolean;
+  placeholder?: string;
+}>();
 const emit = defineEmits<{ keydown: [event: KeyboardEvent] }>();
 const input = ref<InstanceType<typeof Textarea>>();
 const focused = ref(false);
@@ -11,8 +18,14 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
 
 <template>
   <div class="composer-text writing" :data-value="draft">
+    <ContentSkeleton
+      v-if="loading && !draft"
+      shape="line"
+      class="absolute top-1/2 w-24 max-w-full -translate-y-1/2"
+    />
     <Textarea
       ref="input"
+      :aria-busy="loading"
       v-model="draft"
       :rows="1"
       :disabled="disabled"

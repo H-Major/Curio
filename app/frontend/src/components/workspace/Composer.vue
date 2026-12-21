@@ -120,8 +120,8 @@ const draftSlot = computed(
 );
 const reading = computed(() => (props.child ? undefined : branchStore.draftReads[props.branchId]));
 const awaitingDraft = computed(() => !!reading.value && reading.value.status !== 'ready');
-const savePhase = useWaitPhase(() =>
-  !draftSlot.value.syncError && !isSubmitting.value ? question.value?.dirtySince : undefined,
+const readPhase = useWaitPhase(() =>
+  reading.value?.status === 'loading' ? reading.value.started : undefined,
 );
 const frozen = computed(
   () =>
@@ -907,13 +907,6 @@ defineExpose({
         {{ child.stageMessage }}
       </Alert>
       <div
-        v-if="savePhase === 'slow' || savePhase === 'long'"
-        role="status"
-        class="text-right text-xs text-[var(--text-muted)]"
-      >
-        保存中…
-      </div>
-      <div
         v-if="question && question.conflict !== undefined"
         role="status"
         class="pointer-events-auto space-y-2 rounded-[var(--radius-lg)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)]"
@@ -1090,7 +1083,8 @@ defineExpose({
               :expanded="isExpanded"
               :disabled="frozen"
               :readonly="isSubmitting || awaitingDraft"
-              :placeholder="isSubmitting ? '' : undefined"
+              :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
+              :placeholder="isSubmitting || awaitingDraft ? '' : undefined"
               @compositionstart="composing = true"
               @compositionend="composing = false"
               @keydown="handleTextareaKeydown"

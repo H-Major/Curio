@@ -619,7 +619,6 @@ onBeforeUnmount(() => {
           v-if="blocked && opening && navigation"
           :style="keepParent ? { left: leftPanePercent + '%' } : undefined"
           :started="opening.started"
-          :title="opening.title"
           :error="navigation.error.value"
           can-cancel
           @retry="navigation.retry"

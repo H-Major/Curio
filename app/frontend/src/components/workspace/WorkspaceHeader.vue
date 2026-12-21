@@ -136,7 +136,7 @@ function toggleViewMode() {
       size="iconSm"
       data-testid="open-panorama-button"
       :disabled="!canOpenPanorama"
-      :title="canOpenPanorama ? '打开当前对话全景图' : '正在加载当前对话'"
+      title="打开当前对话全景图"
       aria-label="全景图"
       class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
       @click="emit('open-panorama')"

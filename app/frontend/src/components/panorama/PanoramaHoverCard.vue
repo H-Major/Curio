@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed } from 'vue';
-import { Loader2, MessageSquare } from 'lucide-vue-next';
+import { MessageSquare } from 'lucide-vue-next';
 import Badge from '@/components/ui/Badge.vue';
 import { formatExcerpt } from '@/lib/branchPreview';
 import { clamp } from '@/lib/utils';
@@ -77,12 +78,8 @@ const turnStatus = computed(() => statusMeta(firstTurn.value?.visible_status));
     </div>
 
     <div class="mt-2 border-t border-[var(--border-default)]/70 pt-2">
-      <div
-        v-if="loading && !preview"
-        class="flex items-center gap-1.5 py-1 text-[11px] text-[var(--text-muted)]"
-      >
-        <Loader2 :size="12" class="animate-spin text-[var(--accent-primary)]" />
-        正在加载预览…
+      <div v-if="loading && !preview" aria-busy="true" class="py-1">
+        <ContentSkeleton />
       </div>
 
       <div

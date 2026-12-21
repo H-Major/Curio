@@ -322,7 +322,11 @@ const panelProps = {
       >
         <ChevronLeft aria-hidden="true" :size="15" :stroke-width="1.75" />
       </Button>
-      <span>v{{ version?.version_index }} / {{ allVersions.length }}</span>
+      <span
+        :aria-busy="!!request && !request.failed"
+        :class="{ 'motion-safe:animate-pulse': !!request && !request.failed && versionPhase !== 'immediate' }"
+        >v{{ version?.version_index }} / {{ allVersions.length }}</span
+      >
       <Button
         variant="ghost"
         size="icon"
@@ -334,17 +338,14 @@ const panelProps = {
         <ChevronRight aria-hidden="true" :size="15" :stroke-width="1.75" />
       </Button>
       <span
-        v-if="request"
+        v-if="request?.failed"
         class="inline-flex items-center gap-1 text-[var(--text-muted)]"
         role="status"
       >
-        <template v-if="request.failed"
-          >切换版本失败
-          <button type="button" class="underline" @click="emit('switch-version', request.id)">
-            重试
-          </button>
-        </template>
-        <template v-else-if="versionPhase !== 'immediate'">正在加载版本…</template>
+        切换版本失败
+        <button type="button" class="underline" @click="emit('switch-version', request.id)">
+          重试
+        </button>
       </span>
     </div>
   </div>
