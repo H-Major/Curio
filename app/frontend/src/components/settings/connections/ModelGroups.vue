@@ -1,0 +1,169 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { ChevronDown, Search } from 'lucide-vue-next';
+import Button from '@/components/ui/Button.vue';
+import { billingLabel, sourceKey, sourceNames } from '@/lib/opencode';
+import type { HarnessFeatures, ModelCapability } from '@/types/api';
+
+const props = defineProps<{
+  harness: string;
+  models: ModelCapability[];
+  hidden: Set<string>;
+  groupBy: HarnessFeatures['group_by'];
+  checking: boolean;
+}>();
+
+const query = ref('');
+const visibility = ref<'all' | 'shown' | 'hidden'>('all');
+const collapsed = ref(new Set<string>());
+const filtering = computed(() => !!query.value.trim() || visibility.value !== 'all');
+const groups = computed(() => {
+  const matches = new Map<string, ModelCapability[]>();
+  const q = query.value.trim().toLocaleLowerCase();
+  for (const m of props.models) {
+    if (visibility.value !== 'all' && props.hidden.has(m.id) !== (visibility.value === 'hidden'))
+      continue;
+    const source = props.groupBy !== 'flat' && m.source ? sourceNames[m.source] : '';
+    if (
+      q &&
+      ![m.label, m.connection_label, m.native_id, source].join(' ').toLocaleLowerCase().includes(q)
+    )
+      continue;
+    const key =
+      props.groupBy === 'flat'
+        ? ''
+        : props.groupBy === 'provider'
+          ? sourceKey(m)
+          : (m.connection_id ?? '');
+    const group = matches.get(key) ?? [];
+    group.push(m);
+    matches.set(key, group);
+  }
+  return Array.from(matches, ([key, models]) => {
+    const first = models[0];
+    const costs = new Set(models.map(billingLabel));
+    const billing = costs.size === 1 ? billingLabel(first) : '';
+    const source = first.source && sourceNames[first.source];
+    const alias = first.connection_label || props.harness;
+    // 同一提供商下的不同来源，即便费用待核实也不能只显示同一个别名。
+    const name =
+      props.groupBy === 'provider' && source && source !== alias && !billing.includes(source)
+        ? [alias, source].join(' · ')
+        : alias;
+    return {
+      key,
+      name,
+      billing,
+      expanded: filtering.value || !collapsed.value.has(key),
+      models,
+    };
+  });
+});
+
+function toggle(key: string) {
+  if (collapsed.value.has(key)) collapsed.value.delete(key);
+  else collapsed.value.add(key);
+}
+
+// 在长列表中途筛选，也从第一条匹配结果开始看。
+const filters = ref<HTMLElement>();
+const results = ref<HTMLElement>();
+watch(
+  [query, visibility],
+  () => {
+    if (
+      filters.value &&
+      results.value &&
+      results.value.getBoundingClientRect().top < filters.value.getBoundingClientRect().bottom
+    ) {
+      results.value.scrollIntoView?.({ block: 'start' });
+    }
+  },
+  { flush: 'post' },
+);
+</script>
+
+<template>
+  <div ref="filters" class="sticky top-0 z-[1] flex items-center gap-2 bg-[var(--bg-canvas)] py-2">
+    <label
+      class="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--accent-primary)]"
+    >
+      <Search :size="15" class="shrink-0 text-[var(--text-muted)]" />
+      <input
+        v-model="query"
+        type="search"
+        placeholder="搜索模型或连接"
+        :aria-label="'搜索 ' + harness + ' 模型'"
+        class="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
+        :disabled="checking"
+      />
+    </label>
+    <select
+      v-model="visibility"
+      aria-label="按展示状态筛选"
+      class="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-sm"
+      :disabled="checking"
+    >
+      <option value="all">全部模型</option>
+      <option value="shown">已展示</option>
+      <option value="hidden">已隐藏</option>
+    </select>
+  </div>
+  <div ref="results" class="scroll-mt-16 space-y-4">
+    <div v-if="!groups.length" class="py-4 text-center text-sm text-[var(--text-secondary)]">
+      没有匹配的模型
+      <Button
+        size="sm"
+        variant="ghost"
+        @click="
+          query = '';
+          visibility = 'all';
+        "
+        >清除筛选</Button
+      >
+    </div>
+    <section
+      v-for="group in groups"
+      :key="group.key"
+      :aria-label="groupBy === 'flat' ? harness : group.name"
+      data-model-group
+    >
+      <h4 v-if="groupBy !== 'flat'">
+        <button
+          type="button"
+          class="mb-1 flex w-full min-w-0 items-center gap-2 py-1.5 text-left text-sm enabled:hover:text-[var(--accent-primary)]"
+          :aria-expanded="group.expanded"
+          :disabled="checking || filtering"
+          @click="toggle(group.key)"
+        >
+          <ChevronDown
+            v-if="!filtering"
+            :size="15"
+            class="shrink-0 motion-safe:transition-transform"
+            :class="{ '-rotate-90': !group.expanded }"
+          />
+          <span class="min-w-0 [overflow-wrap:anywhere]">
+            <span class="font-medium">{{ group.name }}</span>
+            <span v-if="group.billing" class="ml-2 text-xs text-[var(--text-secondary)]">{{
+              group.billing
+            }}</span>
+          </span>
+          <span class="ml-auto shrink-0 text-xs text-[var(--text-muted)]"
+            >{{ group.models.length }} 个模型</span
+          >
+        </button>
+      </h4>
+      <div
+        v-if="group.expanded"
+        class="divide-y divide-[var(--border-default)] rounded-xl border border-[var(--border-default)]"
+      >
+        <div v-for="model in group.models" :key="model.id" class="space-y-2 px-3 py-2.5">
+          <slot
+            :model="model"
+            :billing="groupBy !== 'flat' && !group.billing ? billingLabel(model) : ''"
+          />
+        </div>
+      </div>
+    </section>
+  </div>
+</template>

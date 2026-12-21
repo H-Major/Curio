@@ -108,9 +108,10 @@ async def exercise(ui, program, secret, *, edge=None):
         await settings(admin, "OpenCode")
         switch = admin.get_by_role("switch", name="全局启用 OpenCode", exact=True)
         await expect(switch).to_be_disabled()
-        await admin.locator("summary").filter(has_text="使用已有程序").click()
-        await admin.locator('[id^="host-opencode"]').first.fill(program)
+        await expect(button(admin, "检查更新")).to_have_count(0)
         await button(admin, "使用已有程序").click()
+        await admin.get_by_label("OpenCode 路径", exact=True).fill(program)
+        await button(admin, "确认路径").click()
         await confirm(admin, "使用已有程序")
         await expect(switch).to_be_enabled(timeout=28000)
         await switch.click()
@@ -158,16 +159,16 @@ async def exercise(ui, program, secret, *, edge=None):
         await settings(desk, "OpenCode")
         await ready(desk)
         await expect(panel(desk)).to_contain_text("独立连接")
-        first = desk.locator("[id^=provider-models-]").first
+        first = desk.locator("[data-model-group] h4 button").first
         if await first.get_attribute("aria-expanded") == "false":
             await first.click()
         await button(desk, "设为默认").first.click()
-        save = button(desk, "保存默认")
+        save = button(desk, "确认默认组合")
         if await save.is_visible():
+            if await save.is_disabled():
+                await desk.get_by_label("默认思考强度").select_option(index=1)
             await save.click()
-        await expect(
-            desk.get_by_text("已设为 OpenCode 默认模型", exact=True)
-        ).to_be_visible()
+        await expect(button(desk, "清空默认")).to_be_visible()
         await back(desk)
         picker = desk.get_by_role("button", name="选择 Harness", exact=False).first
         if await picker.is_visible() and "OpenCode" not in await picker.inner_text():

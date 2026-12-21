@@ -27,9 +27,20 @@ def panel(page):
 
 async def ready(page):
     await expect(panel(page)).to_have_attribute("aria-busy", "false")
-    await expect(panel(page)).to_contain_text("我的连接")
+    await expect(
+        panel(page).get_by_role("heading", name="连接", exact=True)
+    ).to_be_visible()
     await expect(panel(page)).not_to_contain_text("全局管理")
     await expect(panel(page)).not_to_contain_text("复用主机")
+
+
+async def disconnect(page):
+    await expect(button(page, "断开连接")).to_have_count(0)
+    await panel(page).get_by_role("button", name="管理连接 ").click()
+    await button(page, "断开连接").click()
+    await confirm(page, "断开连接")
+    await ready(page)
+    await expect(panel(page).get_by_role("article")).to_have_count(0)
 
 
 async def activate(page, title):
@@ -145,7 +156,7 @@ async def codex_keys(page, desktop, driver):
         await expect(button(page, "添加连接")).to_have_count(0)
         await no_storage(page, *keys)
     # Cancel a browser-based replacement on another device without losing the key.
-    await button(desktop, "刷新").click()
+    await button(desktop, "刷新设置").click()
     await ready(desktop)
     await button(desktop, "替换连接").click()
     await panel(desktop).locator("form select").select_option("login")
@@ -156,9 +167,7 @@ async def codex_keys(page, desktop, driver):
     await ready(desktop)
     await expect(panel(desktop).get_by_role("article")).to_contain_text("API Key")
     await no_storage(desktop, driver.browser_url, *keys)
-    await button(page, "断开连接").click()
-    await confirm(page, "断开连接")
-    await expect(panel(page)).to_contain_text("暂时没有个人连接")
+    await disconnect(page)
     await no_storage(page, *keys)
 
 
@@ -202,10 +211,7 @@ async def login(page, driver, title, harness):
     await ready(page)
     await expect(panel(page).get_by_role("article")).to_have_count(1)
     await no_storage(page, target, "ABCD-1234", code)
-    await button(page, "断开连接").click()
-    await confirm(page, "断开连接")
-    await ready(page)
-    await expect(panel(page)).to_contain_text("暂时没有个人连接")
+    await disconnect(page)
 
 
 async def exercise(ui):
@@ -258,11 +264,10 @@ async def exercise(ui):
     await activate(b, "OpenCode")
     await expect(panel(b)).not_to_contain_text("移动设备连接")
     await key(b, "OpenCode", "console", "第二人连接")
-    await button(desktop, "断开连接").click()
-    await confirm(desktop, "断开连接")
-    await button(a, "刷新").click()
-    await expect(panel(a)).to_contain_text("暂时没有个人连接")
-    await button(b, "刷新").click()
+    await disconnect(desktop)
+    await button(a, "刷新设置").click()
+    await expect(panel(a).get_by_role("article")).to_have_count(0)
+    await button(b, "刷新设置").click()
     await expect(panel(b)).to_contain_text("第二人连接")
     print(
         "Personal keys, mobile layout, same-user devices and account boundaries passed"

@@ -96,16 +96,16 @@ done
 
 账号版遵循[平级 Harness 契约](../../docs/系统设计/接口设计.md#平级-harness-契约)，请求带 `X-Harness-Contract: 2`。[设置 Store](src/stores/settings.ts) 按服务端注册表顺序展示全部工具。新会话优先沿用上次根首问工具，失效时保留原选择。无记录且仅一项可用时预选该项，多项时等用户选择。首页未选定前只保留文字，侧栏「＋」可复用或打开待选空根。只有首问受理才更新上次工具。首次需要本人确认完整组合。
 
-所有注册程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序，主机程序选择仅供本机管理员。所有账号均可在获准范围内启停自己的服务、维护本人连接。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
+所有注册程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序。未安装或缺组件时隐藏「检查更新」，具备条件时「一键安装」和「使用已有程序」并列，后者仅供本机管理员。配置完成后点「管理」查看维护详情。所有账号均可在获准范围内启停自己的服务、维护本人连接。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
 
-- [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。未通过隔离验证的组合保持不可用。旧连接原有的本机限制需逐项确认放开，不能授权其他 CurioTree 账号使用。
+- [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。多连接的名称可留空，确认前按连接方式或提供商显示建议名。需要修复时直接操作，其他维护入口在「管理连接」中。未通过隔离验证的组合保持不可用。旧连接原有的本机限制需逐项确认放开，不能授权其他 CurioTree 账号使用。
 - [编辑器](src/components/settings/connections/ConnectionEditor.vue)只接受获批端点 ID。请先核对地址再提交新密钥。切换目标、遮蔽、取消或离开时会清除输入。授权链接仅限[官方入口](src/lib/personal.ts)，在原窗口确认登录结果，五分钟内有效，服务方可缩短有效期。DeepSeek 订阅登录仅支持本机入口。Codex 的「添加连接」可选择订阅或单独计费的 OpenAI API Key，替换和断开不会自动改投旧会话。OpenCode 自定义替换按[个人连接契约](../../docs/系统设计/接口设计.md#93-现有路由收口)说明继承范围及匿名行为。
 - Codex 本机订阅登录在最终确认时[预留窗口](src/components/settings/connections/loginWindow.ts)，清除 opener 后由[事务面板](src/components/settings/connections/useSubscription.ts)核验并打开官方链接。面板保留相同的手动链接，轮询不重复弹窗。公网入口和手动设备代码模式不预留窗口。独立 Mock 模拟端口占用，禁止自动打开真实授权页。详见[交互规范](../../docs/系统设计/UI设计规范.md#多用户身份与设置)。
-- [模型设置](src/components/settings/connections/PersonalModels.vue)依赖本人当前能力目录。[模型列表](src/components/settings/connections/ModelCatalog.vue)按能力分组，显示模型、调整默认组合、配置档位和验证工具。默认及新增模型全选，隐藏只影响问答和标题。摘要独立按支持范围列出模型。目录可见不代表有余额。验证前需确认可能产生的费用，不使用项目资料。凭据、授权码不进入偏好或设备存储。
+- [模型设置](src/components/settings/connections/PersonalModels.vue)依赖本人当前能力目录。[模型列表](src/components/settings/connections/ModelCatalog.vue)按能力[分组和筛选](src/components/settings/connections/ModelGroups.vue)，支持按名称、原生 ID 和连接搜索，调整展示范围与默认组合、配置档位和验证工具。默认及新增模型全选，隐藏只影响问答和标题。摘要独立按支持范围列出模型。目录可见不代表有余额。验证前需确认可能产生的费用，不使用项目资料。凭据、授权码不进入偏好或设备存储。
 - [偏好](src/types/api.ts)按 `harness_preferences[id]` 存储默认组合和隐藏列表。保存带当前设置修订号，冲突重读并保留本次修改，由本人核对后再提交。[程序面板](src/components/settings/ProgramPanel.vue)按组件显示版本和管理方式。按钮与确认框共用[版本文案](src/lib/versions.ts)。无审核包时隐藏「一键安装」，本机管理员仍可选「使用已有程序」。
 - 新增适配器时，在[后端注册表](../backend/src/harness_plugins/registry.py)声明受审表单和能力。在仓库根运行 `uv run --frozen --project app/backend python app/frontend/generate_harness_index.py` 同步[客户端索引](src/lib/harnessIndex.json)，加 `--check` 验证。登录地址只取受审索引。页面以服务端裁剪后的能力和操作权限为准。
 - 在 `app/frontend` 运行 `pnpm test tests/harnessContract tests/components/accountPrograms.test.ts`。契约测试遍历生成索引，并注入一个测试插件，覆盖设置、使用入口、偏好冲突、权限和安装状态。[账号模拟数据](src/api/mock/accountHarness.ts)只用于隔离测试。
-- 运行 `pnpm test tests/stores/personalConnections.test.ts tests/components/personalConnections.test.ts`。上文 [connections_browser](../../tests/connections_browser.py) 通过合成授权驱动验证账号、跨设备和页面交互。真实程序、服务商与平台资格须另按 [MU-07](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#场景与断言) 验收。
+- 运行 `pnpm test tests/stores/personalConnections.test.ts tests/components/{accountPrograms,personalConnections,harnessModels}.test.ts tests/harnessContract`。上文 [connections_browser](../../tests/connections_browser.py) 通过合成授权驱动验证账号、跨设备和页面交互。真实程序、服务商与平台资格须另按 [MU-07](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#场景与断言) 验收。
 
 下述单用户连接组件只用于独立 Mock 与兼容回归，不能作为账号版授权入口。
 

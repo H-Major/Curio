@@ -4,7 +4,23 @@ import Button from '@/components/ui/Button.vue';
 import type { Installation } from '@/types/versions';
 import { names, parts, size, versionMessages } from '@/lib/versions';
 
-const props = defineProps<{ job: Installation; disabled: boolean; installing: boolean }>();
+const props = withDefaults(
+  defineProps<{
+    job: Installation;
+    disabled: boolean;
+    installing: boolean;
+    canCheckUpdates?: boolean;
+  }>(),
+  { canCheckUpdates: true },
+);
+function failure(code: string | null) {
+  if (!props.canCheckUpdates) {
+    if (code === 'INSTALL_MISSING') return '安装包已下架，请稍后重试。';
+    if (code === 'INSTALL_INCOMPATIBLE') return '当前版本不兼容，请选择其他可用程序。';
+    if (code === 'INSTALL_VERSION_MISMATCH') return '程序版本与安装包不符，已停止安装。';
+  }
+  return versionMessages[code || ''] || '操作未完成，请重试或指定已安装的程序。';
+}
 const emit = defineEmits<{ cancel: [task: string] }>();
 const job = computed(() => props.job);
 const attempt = computed(() => job.value.attempts?.at(-1));
@@ -128,7 +144,7 @@ const caption = computed(() =>
     </template>
     <template v-else-if="job.stage === 'failed'">
       <p role="alert" class="text-[var(--status-danger)]">
-        {{ versionMessages[job.error || ''] || '操作未完成，请重试或指定已安装的程序。' }}
+        {{ failure(job.error) }}
       </p>
       <ul v-if="job.attempts?.length > 1" class="text-[var(--text-secondary)]">
         <li v-for="(item, index) in job.attempts" :key="index">
@@ -138,7 +154,9 @@ const caption = computed(() =>
               ? '安装包已下架'
               : item.error === 'INSTALL_INCOMPATIBLE'
                 ? '版本不兼容'
-                : versionMessages[item.error || ''] || '未完成'
+                : item.error
+                  ? failure(item.error)
+                  : '未完成'
           }}
         </li>
       </ul>

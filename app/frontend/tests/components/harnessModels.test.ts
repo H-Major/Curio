@@ -1,0 +1,147 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { mockAccount, mockHarness } from '@/api/mock/accountHarness';
+import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
+import { useSettingsStore } from '@/stores/settings';
+import type { ModelCapability } from '@/types/api';
+
+enableAutoUnmount(afterEach);
+beforeEach(() => setActivePinia(createPinia()));
+afterEach(() => vi.restoreAllMocks());
+
+function catalog(harnessId: string, models: ModelCapability[]) {
+  const settings = useSettingsStore();
+  const harness = mockHarness(harnessId);
+  settings.accountCapabilities = { harnesses: [harness] };
+  const api = mockAccount([harness]);
+  api.settings.harness_preferences[harnessId].hidden_models.push('two');
+  settings.accountSettings = structuredClone(api.settings);
+  const patch = vi.spyOn(settings, 'savePreferences').mockImplementation(async (change) => {
+    settings.accountSettings = await api.patchPersonalSettings(
+      change,
+      api.settings.settings_revision,
+    );
+  });
+  const panel = mount(ModelCatalog, {
+    props: {
+      harnessId,
+      models,
+      paused: false,
+      busy: false,
+      reader: false,
+      editEfforts: harness.features.edit_efforts ? vi.fn() : undefined,
+    },
+  });
+  const filter = panel.get('[aria-label="按展示状态筛选"]');
+  const search = panel.get('input[type=search]');
+  const checkboxes = () => panel.findAll<HTMLInputElement>('input[type=checkbox]');
+  const click = (text: string) =>
+    panel
+      .findAll('button')
+      .find((b) => b.text() === text)!
+      .trigger('click');
+  return { panel, filter, search, checkboxes, click, patch };
+}
+
+const first: ModelCapability = {
+  id: 'one',
+  label: 'Model A',
+  native_id: 'Model A',
+  connection_id: 'one',
+  connection_label: '主连接',
+  source: 'google',
+  available: true,
+  supports_effort: false,
+  efforts: [],
+};
+const second: ModelCapability = {
+  ...first,
+  id: 'two',
+  native_id: 'native-beta',
+  connection_id: 'two',
+  connection_label: '备用连接',
+  source: 'gemini_key',
+};
+
+it('按连接折叠、搜索、筛选与重置不会写入偏好，清空后恢复之前的展开状态', async () => {
+  const { panel, filter, search, checkboxes, click, patch } = catalog('antigravity', [
+    first,
+    second,
+  ]);
+  const heading = panel.get('[data-model-group] h4 button');
+  expect(heading.text()).toContain('Google 账号额度');
+  expect(panel.text()).toContain('Gemini API 单独计费');
+  expect(panel.text()).toContain('已展示 1 / 2');
+  await heading.trigger('click');
+  expect(heading.attributes('aria-expanded')).toBe('false');
+  expect(checkboxes()).toHaveLength(1);
+  await search.setValue('主连接');
+  expect(heading.attributes('aria-expanded')).toBe('true');
+  expect(checkboxes()[0].element.checked).toBe(true);
+  await search.setValue('NATIVE-beta');
+  expect(checkboxes()[0].element.checked).toBe(false);
+  await filter.setValue('shown');
+  expect(checkboxes()).toHaveLength(0);
+  await click('清除筛选');
+  expect(panel.get('h4 button').attributes('aria-expanded')).toBe('false');
+  expect(checkboxes()).toHaveLength(1);
+  expect(patch).not.toHaveBeenCalled();
+});
+
+it('同一提供商的同名模型按来源区分，隐藏项设为默认后退出隐藏筛选，保留强度确认', async () => {
+  const { panel, filter, checkboxes, click, patch } = catalog('opencode', [
+    { ...first, source: 'zen', billing: 'unknown' },
+    {
+      ...first,
+      source: 'go',
+      billing: 'unknown',
+      id: 'two',
+      supports_effort: true,
+      efforts: [
+        { value: 'default', label: '自动' },
+        { value: 'high', label: '高' },
+      ],
+    },
+  ]);
+  expect(panel.findAll('[data-model-group]')).toHaveLength(2);
+  expect(panel.text()).toContain('主连接 · Go');
+  expect(panel.text()).toContain('主连接 · Zen');
+  await filter.setValue('hidden');
+  await click('档位');
+  expect(panel.find('[aria-label="配置思考档位"]').exists()).toBe(true);
+  await click('设为默认');
+  expect(panel.find('[aria-label="配置思考档位"]').exists()).toBe(false);
+  const effort = panel.get<HTMLSelectElement>('[aria-label="默认思考强度"]');
+  expect(effort.element.value).toBe('default');
+  await effort.setValue('high');
+  expect(patch).not.toHaveBeenCalled();
+  await click('确认默认组合');
+  await flushPromises();
+  expect(patch).toHaveBeenCalledWith({
+    harness_preferences: { opencode: { default: { model: 'two', effort: 'high' } } },
+    confirm_selection: { harness_id: 'opencode', model: 'two', effort: 'high' },
+  });
+  expect(panel.text()).toContain('Model A · 高 · 主连接 · Go');
+  expect(checkboxes()).toHaveLength(0);
+  await click('清除筛选');
+  expect(checkboxes().every((c) => c.element.checked)).toBe(true);
+});
+
+it('单连接目录不显示多余分组或重复 ID，可在已隐藏筛选中恢复展示', async () => {
+  const { panel, filter, checkboxes, patch } = catalog('codex', [{ ...first, id: 'two' }]);
+  expect(panel.find('[data-model-group] h4').exists()).toBe(false);
+  expect(
+    panel
+      .get('[data-model-group]')
+      .text()
+      .match(/Model A/g),
+  ).toHaveLength(1);
+  await filter.setValue('hidden');
+  await checkboxes()[0].setValue(true);
+  await flushPromises();
+  expect(patch).toHaveBeenCalledWith({ harness_preferences: { codex: { hidden_models: [] } } });
+  expect(checkboxes()).toHaveLength(0);
+  await filter.setValue('shown');
+  expect(checkboxes()[0].element.checked).toBe(true);
+});

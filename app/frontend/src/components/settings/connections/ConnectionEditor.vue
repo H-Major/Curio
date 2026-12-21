@@ -85,6 +85,16 @@ const target = computed(() => {
     (protocol.value === 'anthropic_messages' ? '/v1/messages' : '/chat/completions')
   );
 });
+// Suggest a recognizable name without deriving it from a key, identity or endpoint URL.
+const suggestedAlias = computed(() => {
+  if (single || selected.value === 'free' || props.mode !== 'auth') return '';
+  const title = selected.value === 'provider' && target.value ? target.value : choice.value?.title;
+  const base = (title || '个人连接').replace(/^登录 /, '').slice(0, 54);
+  const used = new Set(page.connections.filter((c) => c.id !== item?.id).map((c) => c.alias));
+  let name = base;
+  for (let i = 2; used.has(name); i++) name = base + ' ' + i;
+  return name;
+});
 const error = ref('');
 let generation = 0;
 function clear() {
@@ -118,7 +128,7 @@ onScopeDispose(() => {
 
 function save() {
   if (props.actions.busy || auth.masked) return;
-  const aliasValue = alias.value.trim();
+  const aliasValue = alias.value.trim() || suggestedAlias.value;
   if (!single && selected.value !== 'free' && props.mode !== 'models' && !aliasValue) {
     error.value = '请填写连接名称。';
     return;
@@ -160,7 +170,7 @@ function save() {
     return;
   }
   const title = kind === 'login' ? '开始授权' : item ? '替换连接' : '添加连接';
-  const targetName = [aliasValue, address].filter(Boolean).join(' · ');
+  const targetName = aliasValue && aliasValue !== address ? aliasValue + ' · ' + address : address;
   const expected = generation;
   void props.actions
     .ask({
@@ -263,8 +273,13 @@ function save() {
         </Button>
       </template>
       <label v-if="mode === 'rename' || (mode === 'auth' && !single && selected !== 'free')"
-        >连接名称
-        <Input v-model="alias" required maxlength="64" placeholder="用于区分你的账号或服务" />
+        >连接名称{{ mode === 'auth' ? '（选填）' : '' }}
+        <Input
+          v-model="alias"
+          :required="mode === 'rename'"
+          maxlength="64"
+          :placeholder="suggestedAlias || '用于区分你的账号或服务'"
+        />
       </label>
       <label v-if="mode === 'auth' && selected === 'provider'"
         >选择官方提供商

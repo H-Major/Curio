@@ -15,6 +15,10 @@ import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 
+const programStub = {
+  name: 'ProgramPanel',
+  template: '<section>全局管理<slot name="switch" /></section>',
+};
 const body = () => new DOMWrapper(document.body);
 const panel = () => body().get('.account-panel');
 const dialog = () => body().get('[role="dialog"]');
@@ -115,12 +119,17 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
   function setCaps(models: ModelCapability[] = [], global = true) {
     const caps = {
       ...info,
-      models: models.map((m) => ({ ...m, supports_title: true, supports_summary: true, files: m.files ?? null })),
+      models: models.map((m) => ({
+        ...m,
+        supports_title: true,
+        supports_summary: true,
+        files: m.files ?? null,
+      })),
       global_enabled: global,
       available: global && models.length > 0,
     };
     settings.accountCapabilities = { harnesses: [caps] };
-    settings.accountSettings ??= {...mockAccount([caps]).settings, first_use_confirmed: true};
+    settings.accountSettings ??= { ...mockAccount([caps]).settings, first_use_confirmed: true };
     settings.capabilities = { ...info, files: undefined, models };
   }
   setCaps();
@@ -129,11 +138,11 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
   async function openPanel() {
     const wrapper = mount(ReauthBoundary, {
       attachTo: document.body,
-      global: { plugins: [getActivePinia()!], stubs: { ProgramPanel: true } },
+      global: { plugins: [getActivePinia()!], stubs: { ProgramPanel: programStub } },
       slots: { default: () => h(AccountHarnessPanel, { harnessId }) },
     });
     await flushPromises();
-    expect(panel().text()).toContain('我的连接');
+    expect(panel().get('#harness-connection').text()).toBe('连接');
     return wrapper;
   }
   return {
@@ -151,7 +160,7 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
 it('只有管理员加载全局管理，普通用户只能管理本人连接', async () => {
   const { owner, auth, openPanel, send } = await setup('opencode');
   await openPanel();
-  expect(panel().text()).toContain('请添加本人的连接');
+  expect(panel().text()).toContain('添加连接');
   expect(panel().text()).not.toContain('检查个人连接');
   expect(panel().text()).not.toMatch(/全局管理|复用主机|宿主机|全局启用/);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
@@ -168,9 +177,11 @@ it('只有管理员加载全局管理，普通用户只能管理本人连接', a
   await click('停用连接');
   await confirm('停用连接');
   expect(panel().text()).toContain('已停用');
+  expect(panel().text()).not.toContain('断开连接');
+  await click('管理连接');
   await click('断开连接');
   await confirm('断开连接');
-  expect(panel().text()).toContain('暂时没有个人连接');
+  expect(panel().find('article').exists()).toBe(false);
 });
 
 it('真实适配器页按权限挂载全局管理，初次读取不触发授权和验证', async () => {
@@ -201,7 +212,7 @@ it.each([
   const connectionTarget = { harness };
   mount(ReauthBoundary, {
     attachTo: document.body,
-    global: { plugins: [getActivePinia()!], stubs: { ProgramPanel: true } },
+    global: { plugins: [getActivePinia()!], stubs: { ProgramPanel: programStub } },
     slots: { default: () => h(SettingsModal, { open: true, connectionTarget }) },
   });
   await flushPromises();
@@ -282,6 +293,7 @@ it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且�
   });
   expect(String(writes[0][1].body)).not.toContain('https');
   expect(capture() + body().html()).not.toContain(key);
+  await click('管理连接');
   await click('替换连接');
   expect(select().element.value).toBe('custom');
   expect(secret().element.value).toBe('');
@@ -566,7 +578,7 @@ it('全局停用撤下编辑与执行入口，保留本人断开功能', async (
   expect(panel().text()).toContain('管理员已全局停用');
   await click('断开连接');
   await confirm('断开连接');
-  expect(panel().text()).toContain('暂时没有个人连接');
+  expect(panel().find('article').exists()).toBe(false);
 });
 
 it.each([true, false])(
@@ -601,6 +613,7 @@ it.each(['local', 'public'] as const)('旧连接按 %s 入口决定能否直接�
   vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(paused);
   await openPanel();
   expect(panel().text()).toContain('已停用');
+  await click('管理连接');
   expect(panel().text()).toContain('断开连接');
   expect(panel().text()).not.toContain('检查个人连接');
   if (entry === 'public') {
@@ -633,11 +646,15 @@ it.each([
   setCaps([sample(item.id)]);
   await openPanel();
   const label = harness === 'dsh' ? '验证模型' : '验证工具';
-  const button = panel().findAll('button').find((b) => b.text() === label);
+  const button = panel()
+    .findAll('button')
+    .find((b) => b.text() === label);
   expect(button?.element.disabled).toBe(!ready && harness === 'antigravity');
   if (!ready && harness === 'antigravity') return;
   await click(label);
-  const reader = panel().findAll('label').find((el) => el.text() === '读取示例附件');
+  const reader = panel()
+    .findAll('label')
+    .find((el) => el.text() === '读取示例附件');
   const input = reader!.get<HTMLInputElement>('input').element;
   expect(input.disabled).toBe(!ready);
   expect(input.checked).toBe(ready);
@@ -705,9 +722,7 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
   await confirm('允许本人远程使用');
   expect(read).toHaveBeenCalledTimes(2);
   expect(panel().text()).toContain('本人跨设备使用');
-  const patch = vi
-    .spyOn(settings, 'savePreferences')
-    .mockResolvedValue();
+  const patch = vi.spyOn(settings, 'savePreferences').mockResolvedValue();
   await click('设为默认');
   await panel().get('[aria-label="默认思考强度"]').setValue('high');
   await click('确认默认组合');
@@ -729,37 +744,34 @@ it.each([
   ['PROXY_UNAVAILABLE', '无法通过代理连接授权服务'],
   [null, '授权未完成，请重新登录'],
   ['untrusted-detail', '授权未完成，请重新登录'],
-] as const)(
-  'Codex 发码前明确显示进度，失败时只展示已知原因 %s',
-  async (reason, text) => {
-    const { openPanel, send, auth } = await setup('codex');
-    await openPanel();
-    const page = await auth.client.personalPage('codex');
-    const login = {
-      login_id: crypto.randomUUID(),
-      state: 'pending',
-      expires_at: new Date(Date.now() + 300000).toISOString(),
-      device_code: null,
-      url: null,
-      masked_identity: null,
-      failure_reason: null,
-    };
-    await click('添加连接');
-    await click('改用设备代码登录');
-    await submit();
-    send.mockResolvedValueOnce(Response.json({ ...page, login }));
-    await confirm('开始授权');
-    expect(panel().text()).toContain('正在获取设备码和授权链接');
-    send.mockResolvedValueOnce(
-      Response.json({ ...page, login: { ...login, state: 'failed', failure_reason: reason } }),
-    );
-    await click('刷新授权状态');
-    expect(panel().text()).toContain(text);
-    expect(panel().text()).not.toContain('untrusted-detail');
-    expect(panel().find('a,code').exists()).toBe(false);
-    expect(send.mock.calls.filter(([path]) => path.endsWith('/login/start'))).toHaveLength(1);
-  },
-);
+] as const)('Codex 发码前明确显示进度，失败时只展示已知原因 %s', async (reason, text) => {
+  const { openPanel, send, auth } = await setup('codex');
+  await openPanel();
+  const page = await auth.client.personalPage('codex');
+  const login = {
+    login_id: crypto.randomUUID(),
+    state: 'pending',
+    expires_at: new Date(Date.now() + 300000).toISOString(),
+    device_code: null,
+    url: null,
+    masked_identity: null,
+    failure_reason: null,
+  };
+  await click('添加连接');
+  await click('改用设备代码登录');
+  await submit();
+  send.mockResolvedValueOnce(Response.json({ ...page, login }));
+  await confirm('开始授权');
+  expect(panel().text()).toContain('正在获取设备码和授权链接');
+  send.mockResolvedValueOnce(
+    Response.json({ ...page, login: { ...login, state: 'failed', failure_reason: reason } }),
+  );
+  await click('刷新授权状态');
+  expect(panel().text()).toContain(text);
+  expect(panel().text()).not.toContain('untrusted-detail');
+  expect(panel().find('a,code').exists()).toBe(false);
+  expect(send.mock.calls.filter(([path]) => path.endsWith('/login/start'))).toHaveLength(1);
+});
 
 it('切后台移除设备码，恢复时仍是原事务，离开页面时撤销在途轮询', async () => {
   const { openPanel, send, auth } = await setup('codex');
@@ -816,4 +828,23 @@ it('清除撤权账户的额度，拒绝旧连接迟到快照，保留同名模�
     expect(usage.quotaFor('branch', value('a').pool_id).five_hour_percent).toBeNull();
     expect(usage.quotaFor('branch', value('b').pool_id).five_hour_percent).toBe(24);
   }
+});
+
+it('未填写名称时按授权方式给出不重名的建议，确认后才保存', async () => {
+  const { api, openPanel, auth } = await setup('antigravity');
+  await api.create(1, 'Gemini API Key', { kind: 'gemini_key', key: crypto.randomUUID() });
+  await openPanel();
+  await click('添加连接');
+  await select().setValue('gemini_key');
+  const name = panel().get<HTMLInputElement>('input[type=text]');
+  expect(name.element.required).toBe(false);
+  expect(name.element.placeholder).toBe('Gemini API Key 2');
+  await secret().setValue(crypto.randomUUID());
+  await submit();
+  expect(dialog().text()).toContain('Gemini API Key 2');
+  expect((await auth.client.personalPage('antigravity')).connections).toHaveLength(1);
+  await confirm('添加连接');
+  expect((await auth.client.personalPage('antigravity')).connections.map((c) => c.alias)).toContain(
+    'Gemini API Key 2',
+  );
 });

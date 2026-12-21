@@ -14,7 +14,7 @@ import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
-import SettingRow from './SettingRow.vue';
+import { ArrowUp, RefreshCw } from 'lucide-vue-next';
 import ProgramPanel from './ProgramPanel.vue';
 
 const props = defineProps<{ harnessId: string }>();
@@ -29,7 +29,7 @@ const client = auth.client.connections(id, features);
 const section = inject(harnessSectionKey, null);
 const canNavigate = section !== null;
 function connect() {
-  if (section) section.value = providerGroup ? 'providers' : 'connection';
+  if (section) section.value = providerGroup && permitted.value ? 'providers' : 'connection';
 }
 const endpoints = shallowRef<Endpoint[]>([]);
 const canManage = computed(
@@ -41,6 +41,7 @@ const canManage = computed(
 );
 const policy = shallowRef<Policy>();
 const canEnable = shallowRef(false);
+const program = shallowRef<InstanceType<typeof ProgramPanel>>();
 const page = shallowRef<PersonalPage>();
 async function loadPage(refreshCapabilities = true) {
   const [personal, current, targets] = await Promise.all([
@@ -55,6 +56,10 @@ async function loadPage(refreshCapabilities = true) {
   policy.value = current;
 }
 const actions = useAccountActions(loadPage);
+function refresh() {
+  void program.value?.reload();
+  void actions.reload();
+}
 const global = computed(() => policy.value?.harnesses.find((item) => item.harness_id === id));
 const enabled = computed(() => capability.value?.global_enabled === true);
 const permitted = computed(
@@ -81,13 +86,17 @@ watch(capability, () => {
   if (actions.ready) void actions.reload(() => loadPage(false));
 });
 const status = computed(() => {
-  if (!enabled.value) return '管理员已全局停用。历史记录和个人配置仍保留。';
-  if (!page.value?.enabled) return '已为本人停用。';
-  if (capability.value?.available) return '可用';
+  if (!enabled.value) {
+    if (canManage.value)
+      return canEnable.value ? '请先打开上方的「全局启用」。' : '全局启用后，即可配置个人连接。';
+    return '管理员已全局停用。历史记录和个人配置仍保留。';
+  }
+  if (!page.value?.enabled) return '打开「为我启用」，即可使用自己的连接。';
+  if (capability.value?.available && permitted.value) return '';
   if (needsCheck.value) return '请先检查个人连接，刷新模型目录。';
   if (capability.value?.reason === 'LOGIN_REQUIRED' && permitted.value) {
     const { connections } = page.value;
-    if (!connections.length) return '请添加本人的连接。';
+    if (!connections.length) return '';
     if (connections.every((c) => c.needs_reauth)) return '请重新授权本人的连接。';
     if (
       features.connections === 'multiple' &&
@@ -98,7 +107,7 @@ const status = computed(() => {
   }
   if (capability.value?.reason === 'VAULT_UNAVAILABLE')
     return '无法读取个人凭据，请联系管理员检查密钥。';
-  return '程序或连接暂不可用，请联系管理员。';
+  return canManage.value ? '请在上方检查全局程序的状态。' : '程序或连接暂不可用，请联系管理员。';
 });
 function scopeChange(value: boolean) {
   const current = policy.value;
@@ -130,38 +139,52 @@ function personalChange(value: boolean) {
 </script>
 
 <template>
-  <AccountActions :actions="actions">
-    <template #intro>{{ label }} 的连接只供本人使用。可在本人登录的设备上管理。</template>
-    <section v-if="canManage && global" class="border-b border-[var(--border-default)]">
-      <h3 class="font-semibold">全局管理</h3>
-      <SettingRow
-        :label="'全局启用 ' + label"
-        description="仅通过隔离验收的程序可以启用。停用将中止所有人使用这项服务的任务。"
-      >
-        <Switch
-          :aria-label="'全局启用 ' + label"
-          :model-value="global.enabled"
-          :disabled="actions.busy || (!global.enabled && !canEnable)"
-          @update:model-value="scopeChange"
-        />
-      </SettingRow>
-      <ProgramPanel
-        :key="id"
-        :harness-id="id"
-        @changed="actions.reload()"
-        @ready="canEnable = $event"
-      />
-    </section>
+  <AccountActions :actions="actions" compact>
+    <ProgramPanel
+      v-if="canManage && global"
+      ref="program"
+      :key="id"
+      :harness-id="id"
+      class="rounded-xl border border-[var(--border-default)] px-4 py-3"
+      @changed="actions.reload()"
+      @ready="canEnable = $event"
+    >
+      <template #switch>
+        <div v-if="global" class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+          全局启用
+          <Switch
+            :aria-label="'全局启用 ' + label"
+            :model-value="global.enabled"
+            :disabled="actions.busy || (!global.enabled && !canEnable)"
+            @update:model-value="scopeChange"
+          />
+        </div>
+      </template>
+    </ProgramPanel>
     <template v-if="page">
       <HarnessSection name="connection">
-        <SettingRow :label="'启用 ' + label + '（仅对我生效）'" :description="status">
-          <Switch
-            :aria-label="'为本人启用 ' + label"
-            :model-value="page.enabled"
-            :disabled="id === 'fake' || actions.busy || (!enabled && !page.enabled)"
-            @update:model-value="personalChange"
-          />
-        </SettingRow>
+        <template #actions>
+          <div class="flex items-center gap-2 pr-1 text-xs text-[var(--text-secondary)]">
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="刷新设置"
+              title="刷新设置"
+              :disabled="actions.busy"
+              @click="refresh"
+            >
+              <RefreshCw :size="15" :class="actions.busy && 'motion-safe:animate-spin'" />
+            </Button>
+            为我启用
+            <Switch
+              :aria-label="'为本人启用 ' + label"
+              :model-value="page.enabled"
+              :disabled="id === 'fake' || actions.busy || (!enabled && !page.enabled)"
+              @update:model-value="personalChange"
+            />
+          </div>
+        </template>
+        <p v-if="status" role="status" class="meta">{{ status }}</p>
         <PersonalConnections
           v-if="!providerGroup && id !== 'fake'"
           :actions="actions"
@@ -170,9 +193,13 @@ function personalChange(value: boolean) {
           :endpoints="endpoints"
           :permitted="!!permitted"
           :may-check="mayCheck"
+          :needs-check="needsCheck"
         />
       </HarnessSection>
-      <HarnessSection v-if="providerGroup" name="providers">
+      <HarnessSection
+        v-if="providerGroup && (permitted || page.connections.length)"
+        name="providers"
+      >
         <PersonalConnections
           :actions="actions"
           :page="page"
@@ -180,15 +207,28 @@ function personalChange(value: boolean) {
           :endpoints="endpoints"
           :permitted="!!permitted"
           :may-check="mayCheck"
+          :needs-check="needsCheck"
         />
       </HarnessSection>
       <HarnessSection name="models">
-        <p v-if="!capability?.available || !permitted" class="meta">
-          当前没有可用模型。已有设置与历史记录保留，不会自动换用其他连接。
-          <Button v-if="needsCheck && canNavigate" size="sm" variant="ghost" @click="connect">
-            前往我的连接
+        <div
+          v-if="!capability?.available || !permitted"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]"
+        >
+          <span>{{
+            page.connections.length
+              ? '当前没有可用模型，已有设置仍保留。'
+              : '连接成功后，模型会显示在这里。'
+          }}</span>
+          <Button
+            v-if="canNavigate && id !== 'fake' && enabled"
+            size="sm"
+            variant="ghost"
+            @click="connect"
+          >
+            <ArrowUp :size="14" />{{ providerGroup && permitted ? '前往提供商' : '前往我的连接' }}
           </Button>
-        </p>
+        </div>
         <PersonalModels
           v-else
           :client="client"

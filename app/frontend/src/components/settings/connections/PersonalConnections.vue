@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { Plus, RefreshCw } from 'lucide-vue-next';
+import { ChevronDown, Plus, Cable } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useAuthStore } from '@/stores/auth';
 import { formatDateTime } from '@/lib/utils';
@@ -11,6 +11,7 @@ import type { PersonalClient } from '@/stores/auth';
 import type { AccountActions } from '../accountActions';
 import { canExecute, choices } from './choices';
 import ConnectionEditor from './ConnectionEditor.vue';
+import ProviderIcon from '@/components/modals/opencode/ProviderIcon.vue';
 import SubscriptionLogin from './SubscriptionLogin.vue';
 import type { LoginWindow } from './loginWindow';
 
@@ -21,6 +22,7 @@ const props = defineProps<{
   endpoints: Endpoint[];
   permitted: boolean;
   mayCheck: boolean;
+  needsCheck: boolean;
 }>();
 const auth = useAuthStore();
 const subscription = ref<InstanceType<typeof SubscriptionLogin>>();
@@ -39,6 +41,7 @@ const mayAdd = computed(
 );
 type Editor = { mode: 'auth' | 'rename' | 'models'; item?: PersonalConnection };
 const editor = shallowRef<Editor>();
+const expanded = ref<string>();
 const labels: Record<string, string> = {
   api_key: 'API Key',
   oauth: '订阅授权',
@@ -58,6 +61,9 @@ function destination(c: PersonalConnection) {
   return '使用该账号的额度。';
 }
 
+function needsRepair(c: PersonalConnection) {
+  return c.needs_reauth || c.pending_approval || !!c.error;
+}
 function canRenew(c: PersonalConnection) {
   return c.needs_reauth && (c.method !== 'oauth' || props.page.login_supported);
 }
@@ -80,6 +86,7 @@ watch(
   () => props.permitted,
   (allowed) => {
     if (!allowed) {
+      expanded.value = undefined;
       editor.value = undefined;
       if (!props.actions.busy) props.actions.cancel();
     }
@@ -145,29 +152,39 @@ function check() {
 </script>
 
 <template>
-  <div ref="root" class="min-w-0 space-y-3">
-    <div class="flex flex-wrap items-center gap-2">
-      <h4 class="mr-auto font-semibold">我的连接</h4>
+  <div ref="root" class="min-w-0 space-y-3 empty:hidden">
+    <div
+      v-if="!editor && !active && (page.connections.length || mayAdd)"
+      class="flex flex-wrap items-center gap-2"
+    >
+      <h4 class="mr-auto text-sm text-[var(--text-secondary)]">
+        {{
+          page.connections.length
+            ? '我的连接 · ' + page.connections.length
+            : providerForm
+              ? '选择要使用的提供商。'
+              : '使用自己的账号或密钥。'
+        }}
+      </h4>
       <Button
         v-if="mayCheck"
         size="sm"
-        variant="ghost"
-        :disabled="unavailable || !!editor"
+        :variant="needsCheck ? 'default' : 'ghost'"
+        :disabled="unavailable"
         @click="check"
       >
-        <RefreshCw :size="14" />检查个人连接
+        <Cable :size="14" />检查个人连接
       </Button>
       <Button
         v-if="mayAdd"
-        variant="outline"
+        :variant="page.connections.length ? 'outline' : 'default'"
         size="sm"
-        :disabled="unavailable || !!editor"
+        :disabled="unavailable"
         @click="edit({ mode: 'auth' })"
       >
         <Plus :size="14" />添加连接
       </Button>
     </div>
-    <p v-if="!page.connections.length" class="meta">暂时没有个人连接。</p>
     <p v-if="permitted && !page.login_supported && !page.key_supported" class="meta">
       当前环境没有通过隔离验证的授权方式。
     </p>
@@ -195,44 +212,46 @@ function check() {
       :started="started"
       @close="editor = undefined"
     />
-    <article v-for="c in page.connections" :key="c.id" class="record flex-wrap">
-      <div class="basis-56 [overflow-wrap:anywhere]">
-        <p class="font-medium">{{ c.alias }} · {{ labels[c.method] ?? '个人授权' }}</p>
-        <p v-if="c.masked_identity" class="meta">{{ c.masked_identity }}</p>
-        <p class="meta">
-          <span v-if="!c.enabled">已停用 · </span>
-          {{
-            c.needs_reauth
-              ? '需重新授权'
-              : c.pending_approval
-                ? '等待管理员批准端点'
-                : c.error === 'HARNESS_UNAVAILABLE'
-                  ? '当前版本尚未验证此连接方式，可替换或断开'
-                  : c.error
-                    ? '连接异常，请重新检查'
-                    : c.verified
-                      ? '已验证'
-                      : '尚未验证'
-          }}
-          · {{ c.remote_allowed ? '本人跨设备使用' : '仅限本人在本机使用' }}
-        </p>
-        <p class="meta">{{ destination(c) }}</p>
-        <p v-if="c.balance" class="meta">
-          余额 {{ c.balance.amount }} {{ c.balance.currency }} ·
-          {{ formatDateTime(c.balance.checked_at) }}
-        </p>
-        <p v-else-if="flow === 'confirm' && c.kind !== 'custom'" class="meta">暂无可核实的余额。</p>
-      </div>
-      <fieldset class="controls min-w-0" :disabled="unavailable || !!editor">
-        <template v-if="permitted">
-          <Button
-            v-if="!single && (c.enabled || canExecute(c, auth.view?.entry))"
-            size="sm"
-            variant="outline"
-            @click="toggle(c)"
-          >
-            {{ c.enabled ? '停用连接' : '启用连接' }}
-          </Button>
+    <article
+      v-for="c in page.connections"
+      :key="c.id"
+      class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3"
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex min-w-0 flex-1 basis-52 items-start gap-2">
+          <ProviderIcon v-if="providerForm" :provider="c.kind" :name="c.alias" />
+          <div class="min-w-0 [overflow-wrap:anywhere]">
+            <p class="flex flex-wrap items-baseline gap-x-2 font-medium">
+              {{ c.alias }}
+              <span
+                v-if="!c.alias.includes(labels[c.method]) && c.method !== 'host'"
+                class="text-xs font-normal text-[var(--text-secondary)]"
+                >{{ labels[c.method] ?? '个人授权' }}</span
+              >
+            </p>
+            <p v-if="c.masked_identity" class="meta">{{ c.masked_identity }}</p>
+            <p class="meta">
+              <span v-if="!c.enabled">已停用 · </span>
+              <span :class="needsRepair(c) && 'text-[var(--status-warning)]'">
+                {{
+                  c.needs_reauth
+                    ? '需重新授权'
+                    : c.pending_approval
+                      ? '等待管理员批准端点'
+                      : c.error === 'HARNESS_UNAVAILABLE'
+                        ? '当前版本尚未验证此连接方式，可替换或断开'
+                        : c.error
+                          ? '连接异常，请重新检查'
+                          : c.verified
+                            ? '已验证'
+                            : '尚未验证'
+                }}
+              </span>
+              · {{ c.remote_allowed ? '本人跨设备使用' : '仅限本人在本机使用' }}
+            </p>
+          </div>
+        </div>
+        <fieldset v-if="permitted" class="controls min-w-0" :disabled="unavailable || !!editor">
           <Button
             v-if="!c.remote_allowed && !c.needs_reauth && !c.pending_approval"
             size="sm"
@@ -241,34 +260,79 @@ function check() {
             >允许本人远程使用</Button
           >
           <Button
-            v-if="!single && !providerForm"
+            v-if="!single && (c.enabled || canExecute(c, auth.view?.entry))"
             size="sm"
-            variant="ghost"
-            @click="edit({ mode: 'rename', item: c })"
-            >改名</Button
+            :variant="c.enabled ? 'ghost' : 'outline'"
+            @click="toggle(c)"
+            >{{ c.enabled ? '停用连接' : '启用连接' }}</Button
           >
           <Button
-            v-if="
-              props.client.features?.custom_endpoint &&
-              !providerForm &&
-              c.kind === 'custom' &&
-              !c.needs_reauth &&
-              !c.pending_approval
-            "
+            v-if="(single || needsRepair(c)) && choices(harness, page, c, client.features).length"
             size="sm"
-            variant="ghost"
-            @click="edit({ mode: 'models', item: c })"
-            >编辑模型</Button
-          >
-          <Button
-            v-if="choices(harness, page, c, client.features).length"
-            size="sm"
-            variant="ghost"
+            :variant="needsRepair(c) ? 'outline' : 'ghost'"
             @click="edit({ mode: 'auth', item: c })"
             >{{ canRenew(c) ? '重新授权' : '替换连接' }}</Button
           >
-        </template>
-        <Button size="sm" variant="destructiveOutline" @click="disconnect(c)">断开连接</Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            :aria-expanded="expanded === c.id"
+            :aria-label="'管理连接 ' + c.alias"
+            @click="expanded = expanded === c.id ? undefined : c.id"
+          >
+            管理连接 <ChevronDown :size="14" :class="expanded === c.id && 'rotate-180'" />
+          </Button>
+        </fieldset>
+        <Button
+          v-else
+          size="sm"
+          variant="destructiveOutline"
+          :disabled="unavailable"
+          @click="disconnect(c)"
+          >断开连接</Button
+        >
+      </div>
+      <p class="meta">{{ destination(c) }}</p>
+      <p v-if="c.balance" class="meta">
+        余额 {{ c.balance.amount }} {{ c.balance.currency }} ·
+        {{ formatDateTime(c.balance.checked_at) }}
+      </p>
+      <p v-else-if="flow === 'confirm' && c.kind !== 'custom'" class="meta">暂无可核实的余额。</p>
+      <fieldset
+        v-if="permitted && expanded === c.id"
+        class="controls min-w-0 border-t border-[var(--border-default)] pt-2"
+        :disabled="unavailable || !!editor"
+      >
+        <Button
+          v-if="!single && !providerForm"
+          size="sm"
+          variant="ghost"
+          @click="edit({ mode: 'rename', item: c })"
+          >改名</Button
+        >
+        <Button
+          v-if="
+            client.features?.custom_endpoint &&
+            !providerForm &&
+            c.kind === 'custom' &&
+            !c.needs_reauth &&
+            !c.pending_approval
+          "
+          size="sm"
+          variant="ghost"
+          @click="edit({ mode: 'models', item: c })"
+          >编辑模型</Button
+        >
+        <Button
+          v-if="!single && !needsRepair(c) && choices(harness, page, c, client.features).length"
+          size="sm"
+          variant="ghost"
+          @click="edit({ mode: 'auth', item: c })"
+          >替换连接</Button
+        >
+        <Button class="ml-auto" size="sm" variant="destructiveOutline" @click="disconnect(c)"
+          >断开连接</Button
+        >
       </fieldset>
     </article>
   </div>

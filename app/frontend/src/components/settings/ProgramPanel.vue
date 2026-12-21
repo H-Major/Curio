@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue';
+import { ChevronDown, Download, FolderOpen, Package, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import Input from '@/components/ui/Input.vue';
+import HostProgramPicker from './HostProgramPicker.vue';
 import ProgramProgress from '@/components/modals/ProgramProgress.vue';
 import { useAuthStore } from '@/stores/auth';
 import { programClient, supported, running, useProgressPoll } from '@/composables/usePrograms';
@@ -58,7 +59,9 @@ const fields = computed(() => {
   const keys: { field: 'path' | 'adapter_path'; key: string }[] = [];
   if (api) keys.push({ field: 'path', key: api.dual ? 'cli' : id });
   if (api?.dual) keys.push({ field: 'adapter_path', key: 'adapter' });
-  return keys.filter(({ key }) => !versions.value?.current[key as Part]?.managed);
+  return keys
+    .filter(({ key }) => !versions.value?.current[key as Part]?.managed)
+    .map((entry) => ({ ...entry, label: componentName(entry.key) }));
 });
 const sources: Record<DownloadSource, string> = {
   auto: '自动选择',
@@ -69,6 +72,8 @@ const poll = useProgressPoll();
 let opening = true;
 let epoch = 0;
 const uncertain = ref(false);
+const finishedHere = ref(false);
+const searched = ref(false);
 const installing = computed(() => running(versions.value?.installation.stage));
 const maintaining = computed(() => installing.value || versions.value?.readiness === 'busy');
 const actions = useAccountActions(async () => {
@@ -87,7 +92,10 @@ const actions = useAccountActions(async () => {
   )
     paths.value = { path: machine?.path || '', adapter_path: machine?.adapter_path || '' };
   host.value = machine;
-  if (wasRunning && !maintaining.value) emit('changed');
+  if (wasRunning && !maintaining.value) {
+    finishedHere.value = true;
+    emit('changed');
+  }
   if (maintaining.value) opening = false;
   if (opening && !current.busy && allowed.value) {
     opening = false;
@@ -107,15 +115,56 @@ const actions = useAccountActions(async () => {
   }
   poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
 });
+defineExpose({ reload: () => actions.reload() });
 const disabled = computed(() => actions.busy || maintaining.value || !!versions.value?.busy);
 const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
+const managing = ref(false);
+const existing = ref(false);
+// Remote snapshots omit host versions and omit host entries from current.
+// A prepared runtime by itself doesn't mean a Harness is installed.
+const components = computed(() => {
+  const state = versions.value;
+  if (!state) return [];
+  if (state.components?.length) return state.components;
+  return Object.entries(state.current).map(([key, item]) => ({
+    id: key,
+    label: componentName(key),
+    version: item.version,
+    source: item.managed ? ('managed' as const) : ('host' as const),
+  }));
+});
+const program = computed(() => components.value.filter((item) => item.id !== 'node'));
+const installed = computed(
+  () =>
+    !!program.value.length &&
+    (!api?.dual || ['cli', 'adapter'].every((key) => program.value.some((c) => c.id === key))) &&
+    components.value.every((item) => item.source !== 'missing'),
+);
+const summary = computed(() => {
+  if (!installed.value)
+    return program.value.some((c) => c.source !== 'missing') ? '组件未齐' : '未安装';
+  const main = program.value[0];
+  const source = program.value.some((c) => c.source !== main.source)
+    ? '分组件管理'
+    : programSources[main.source];
+  return [main.version, source].filter(Boolean).join(' · ');
+});
+const revoked = computed(() =>
+  Object.values(versions.value?.current ?? {}).some((v) => v?.revoked),
+);
+const details = computed(() => !installed.value || managing.value);
+const canUseExisting = computed(() => local.value && !!host.value && fields.value.length > 0);
+watch(installed, (complete) => {
+  managing.value = complete && uncertain.value;
+  existing.value = false;
+});
 const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在维护，页面会自动读取进度。请勿重复提交。',
-  not_selected: '请先选择或安装完整程序，再启用。若程序已变化，请在服务电脑上重新确认。',
+  not_selected: '请先选择或安装完整程序，再启用。',
   sandbox_off: '请先到「设置 → 安全」启用沙箱，再启用程序。',
   unqualified: '此平台上的程序版本或依赖尚未通过隔离验收，仅可离线检测和管理。',
   unavailable: '当前平台缺少可用的隔离环境，请在服务电脑上检查安全组件。',
-  ready: '程序已通过本平台的隔离验收，可以全局启用。',
+  ready: '',
 };
 watch(
   () =>
@@ -128,9 +177,19 @@ watch(
   { immediate: true },
 );
 onScopeDispose(() => emit('ready', false));
+const issues = computed(() => {
+  const state = versions.value;
+  if (!state) return [];
+  const codes = [state.unavailable, state.check_error];
+  if (installed.value) codes.push(state.update_error, state.rollback_error);
+  return [...new Set(codes)].filter(
+    (code): code is string =>
+      !!code &&
+      (code !== 'VERSION_NO_PREVIOUS' || !!state.uninstall) &&
+      !(code === 'VERSION_UNSUPPORTED' && state.install_reason === 'no_approved_package'),
+  );
+});
 const sourceList = Object.keys(sources) as DownloadSource[];
-const detach = '解除关联';
-const detachBoth = '同时解除两项关联';
 function ask(
   title: string,
   target: string,
@@ -188,13 +247,38 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
 function source(value: DownloadSource) {
   ask('更改下载线路', sources[value], '仅更改此程序后续下载的优先线路。', () => api!.source(value));
 }
+function discover() {
+  ask(
+    '检测本机程序',
+    '仅本机管理员可见',
+    host.value?.runtime_available != null || api?.dual
+      ? '检查候选路径，并为远程安装保存已审核的 Node 程序副本。不自动选择或登录。'
+      : '检查候选路径，不自动选择或登录。',
+    async () => {
+      await api!.discover();
+      searched.value = true;
+    },
+  );
+}
 const confirmExisting =
   '请确认程序来源可信。CurioTree 将复制程序及必要依赖供所有用户使用，不会复制登录状态。请通过原渠道更新后重新检测。';
+function choose(item: HostProgram['candidates'][number]) {
+  ask(existingProgramLabel, item.path, confirmExisting, () => api!.choose(item.candidate_id), true);
+}
+function detachBoth() {
+  ask(
+    '同时解除两项关联',
+    'Codex CLI 和 ACP 连接组件',
+    '解除两项关联，所有用户都将停止使用。保留主机上的原文件。',
+    () => api!.select({ codex_path: '', acp_adapter_path: '' }),
+    true,
+  );
+}
 function pin(field: 'path' | 'adapter_path', clear = false) {
   const path = clear ? '' : paths.value[field].trim();
   const body = api!.pinBody(field, path);
   ask(
-    clear ? detach : existingProgramLabel,
+    clear ? '解除关联' : existingProgramLabel,
     clear ? host.value![field] : path,
     clear ? '所有用户都将停止使用此组件，服务电脑上的原文件会保留。' : confirmExisting,
     () => api!.select(body),
@@ -203,136 +287,76 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
 }
 </script>
 <template>
-  <AccountActions v-if="allowed && api" :actions="actions">
-    <template #intro>
-      <h3 class="font-semibold text-sm text-[var(--text-primary)]">全局程序</h3>
-      所有用户共享可执行文件。维护前需等待问答和登录结束。
-    </template>
-    <template v-if="versions">
-      <div class="rounded-lg border p-3 space-y-2">
-        <p role="status">{{ notices[versions.readiness] }}</p>
-        <p v-if="uncertain" role="status" class="meta">
-          {{
-            maintaining
-              ? '提交结果待确认，正在重新读取状态。'
-              : '提交结果未确认，请核对最新程序信息。'
-          }}
-        </p>
-        <p v-if="versions.install_reason" role="status" class="meta">
-          {{ installMessages[versions.install_reason] }}
-        </p>
-        <p v-else-if="versions.runtime_required" role="status" class="meta">
-          {{ installMessages.runtime_required }}
-        </p>
-        <p v-if="versions.installation.error === 'PROGRAM_UNQUALIFIED'" role="alert">
-          新组合尚未通过隔离验收，已保留原版本。
-        </p>
+  <AccountActions v-if="allowed && api" :actions="actions" compact>
+    <template #header>
+      <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 class="flex items-center gap-2 whitespace-nowrap font-medium">
+          <Package :size="17" class="shrink-0 text-[var(--text-secondary)]" />全局管理
+        </h3>
         <p
-          v-if="!versions.components?.length && !Object.keys(versions.current).length"
-          class="meta"
+          v-if="versions && actions.ready"
+          class="program-summary text-xs text-[var(--text-secondary)]"
         >
-          {{ local ? '尚未选择程序' : '暂无由 CurioTree 管理的程序' }}
-        </p>
-        <template v-if="versions.components?.length">
-          <p v-for="component in versions.components" :key="component.id" class="break-words">
-            {{ component.label }} {{ component.version }} ·
-            {{ programSources[component.source] }}
-            <strong
-              v-if="versions.current[component.id as Part]?.revoked"
-              class="text-[var(--status-danger)]"
-              >该版本已停用</strong
-            >
-          </p>
-        </template>
-        <p v-for="(item, key) in versions.components?.length ? {} : versions.current" :key="key">
-          {{ componentName(key) }} {{ item?.version }} ·
-          {{ item?.managed ? programSources.managed : programSources.host }}
-          <strong v-if="item?.revoked" class="text-[var(--status-danger)]">该版本已停用</strong>
-        </p>
-        <p v-if="names(versions.recommended)" class="meta">
-          推荐 {{ names(versions.recommended) }} · 需下载 {{ size(versions.download_size) }}
-          <span v-if="install">
-            ·
-            {{
-              versions.fallback_count
-                ? '备用版本 ' + versions.fallback_count + ' 个'
-                : '暂无备用版本'
-            }}
+          {{ summary }}
+          <span v-if="installed && versions.update" class="text-[var(--accent-primary)]">
+            · 有可用更新
           </span>
         </p>
-        <p v-if="names(versions.previous)" class="meta">上一版 {{ names(versions.previous) }}</p>
-        <p v-if="versions.last_success" class="meta">
-          上次检查成功 {{ new Date(versions.last_success * 1000).toLocaleString() }}
-        </p>
-        <p v-if="versions.busy && !maintaining" class="meta" role="status">
-          程序正在使用或维护，请稍后刷新。
-        </p>
-        <p
-          v-for="code in new Set(
-            [
-              versions.unavailable,
-              versions.check_error,
-              versions.update_error,
-              versions.rollback_error,
-            ].filter(
-              (v): v is string => !!v && (v !== 'VERSION_NO_PREVIOUS' || !!versions?.uninstall),
-            ),
-          )"
-          :key="code"
-          class="meta"
-        >
-          {{ versionMessages[code] || '暂时不可用，请稍后重试。' }}
-        </p>
-        <p v-if="install" class="meta">
-          推荐使用「{{ programActions.install }}」。CurioTree
-          会在服务电脑上安装程序，之后可以在这里更新、回退或卸载。
-        </p>
-        <div class="controls">
+        <div class="ml-auto flex items-center gap-2">
           <Button
+            v-if="actions.ready && installed"
             size="sm"
-            variant="outline"
-            :disabled="actions.busy || maintaining"
-            @click="
-              ask('检查更新', '版本清单', '仅检查已审核的版本，不会自动安装。', () =>
-                api!.check('manual'),
-              )
-            "
-            >检查更新</Button
+            variant="ghost"
+            :aria-expanded="managing"
+            :aria-controls="'program-' + id"
+            @click="managing = !managing"
           >
-          <Button
-            v-if="install"
-            size="sm"
-            :disabled="disabled"
-            @click="maintain('install', install)"
-            >{{ programActions.install }}</Button
-          >
-          <Button
-            v-if="versions.update"
-            size="sm"
-            :disabled="disabled"
-            @click="maintain('versions/update', versions.update)"
-            >{{ programActions['versions/update'] }}</Button
-          >
-          <Button
-            v-if="versions.rollback"
-            size="sm"
-            variant="outline"
-            :disabled="disabled"
-            @click="maintain('versions/rollback', versions.rollback)"
-            >{{ programActions['versions/rollback'] }}</Button
-          >
-          <Button
-            v-if="versions.uninstall"
-            size="sm"
-            variant="destructiveOutline"
-            :disabled="disabled"
-            @click="maintain('uninstall', versions.uninstall)"
-            >{{ programActions.uninstall }}</Button
-          >
+            {{ managing ? '收起' : '管理' }}
+            <ChevronDown :size="14" :class="managing && 'rotate-180'" />
+          </Button>
+          <slot name="switch" />
         </div>
+      </header>
+    </template>
+    <div v-if="versions" class="space-y-3 text-sm empty:hidden">
+      <p v-if="notices[versions.readiness] && !installing" class="meta" role="status">
+        {{ notices[versions.readiness] }}
+      </p>
+      <p v-if="uncertain" role="status" class="meta">
+        {{
+          maintaining
+            ? '提交结果待确认，正在重新读取状态。'
+            : '提交结果未确认，请核对最新程序信息。'
+        }}
+      </p>
+      <p v-if="local && host?.error" role="alert" class="text-[var(--status-warning)]">
+        程序已变化或不兼容，请重新检测并确认来源。
+      </p>
+      <p v-if="revoked" role="alert" class="text-[var(--status-danger)]">
+        该版本已停用，请更换程序。
+      </p>
+      <p v-if="versions.busy && !maintaining" role="status" class="meta">
+        程序正在使用或维护，请稍后刷新。
+      </p>
+      <p v-if="versions.check_error" role="status" class="meta">
+        {{ installed ? '暂时无法检查更新。' : '暂时无法读取安装清单。' }}
+      </p>
+      <p v-if="versions.installation.error === 'PROGRAM_UNQUALIFIED'" role="alert">
+        新组合尚未通过隔离验收，已保留原版本。
+      </p>
+      <div
+        v-if="
+          versions.installation.stage !== 'idle' &&
+          (versions.installation.stage !== 'completed' ||
+            versions.installation.error ||
+            managing ||
+            finishedHere)
+        "
+      >
         <ProgramProgress
           :job="versions.installation"
           :installing="installing"
+          :can-check-updates="installed"
           :disabled="actions.busy"
           @cancel="
             (task) =>
@@ -346,130 +370,166 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           "
         />
       </div>
-      <template v-if="local && host">
-        <div>
-          <p class="meta">下载线路 · {{ sources[host.download_source] }}</p>
-          <p v-if="!versions.mirror" class="meta">暂无可用的国内镜像，将使用官方源。</p>
-          <div class="controls mt-1">
-            <Button
-              v-for="key in sourceList"
-              :key="key"
-              size="xs"
-              variant="outline"
-              :disabled="disabled || host.download_source === key"
-              @click="source(key)"
-              >{{ sources[key] }}</Button
+      <div v-if="details" :id="'program-' + id" class="space-y-3">
+        <div
+          v-if="installed || program.some((c) => c.source !== 'missing') || !install"
+          class="space-y-1 text-xs text-[var(--text-secondary)]"
+        >
+          <p v-for="component in components" :key="component.id" class="flex flex-wrap gap-x-2">
+            <span class="font-medium text-[var(--text-primary)]"
+              >{{ component.label }} {{ component.version }}</span
             >
-          </div>
+            {{ programSources[component.source] }}
+            <strong
+              v-if="versions.current[component.id as Part]?.revoked"
+              class="text-[var(--status-danger)]"
+              >该版本已停用</strong
+            >
+          </p>
+          <p v-if="installed && names(versions.recommended)">
+            推荐 {{ names(versions.recommended)
+            }}<span v-if="versions.update?.download_size">
+              · 需下载 {{ size(versions.update.download_size) }}</span
+            >
+          </p>
+          <p v-if="installed && names(versions.previous)">上一版 {{ names(versions.previous) }}</p>
+          <p v-if="installed && versions.last_success">
+            上次检查成功 {{ new Date(versions.last_success * 1000).toLocaleString() }}
+          </p>
         </div>
-        <details v-if="fields.length" class="rounded-lg border p-3 space-y-3">
-          <summary class="cursor-pointer font-medium">
-            {{ existingProgramLabel }} · {{ host.platform }}
-          </summary>
-          <p class="meta">
-            选择服务电脑上已安装的程序。请通过原渠道自行更新，更新后重新检测并确认。
-          </p>
-          <p v-if="host.runtime_available != null || api.dual" class="meta">
-            {{
-              host.runtime_available
-                ? '已准备好远程安装所需的 Node 运行时。'
-                : '检测时会尝试准备远程安装所需的 Node 运行时，仅接受经审核的版本。'
-            }}
-          </p>
-          <p class="meta">只选择可信程序的绝对路径。原文件变化时请重新确认。</p>
-          <p v-if="host.error" role="alert">程序已变化或不兼容，请核对来源。</p>
-          <p v-for="path in host.suggestions" :key="path" class="meta break-all">
-            迁移前的路径，仅供核对 · {{ path }}
-          </p>
+        <p
+          v-if="
+            !installed &&
+            !maintaining &&
+            versions.install_reason &&
+            versions.install_reason !== 'busy'
+          "
+          role="status"
+          class="meta"
+        >
+          {{ installMessages[versions.install_reason] }}
+        </p>
+        <p v-else-if="!installed && versions.runtime_required" role="status" class="meta">
+          {{ installMessages.runtime_required }}
+        </p>
+        <p v-for="code in issues" :key="code" class="meta">
+          {{ versionMessages[code] || '暂时不可用，请稍后重试。' }}
+        </p>
+        <div
+          v-if="!installed && (install || canUseExisting)"
+          class="controls"
+          role="group"
+          aria-label="选择程序"
+        >
+          <Button v-if="install" :disabled="disabled" @click="maintain('install', install)">
+            <Download :size="15" />{{ programActions.install }}
+          </Button>
           <Button
+            v-if="canUseExisting"
+            variant="outline"
+            :disabled="disabled"
+            :aria-controls="'existing-' + id"
+            :aria-expanded="existing"
+            @click="existing = !existing"
+          >
+            <FolderOpen :size="15" />{{ existingProgramLabel }}
+          </Button>
+        </div>
+        <p v-if="!installed && install" class="meta">
+          {{ names(install.versions) }} ·
+          <span class="whitespace-nowrap">{{
+            install.download_size ? '需下载 ' + size(install.download_size) : '无需下载'
+          }}</span>
+          <span v-if="versions.fallback_count"> · {{ versions.fallback_count }} 个备用版本</span>
+        </p>
+        <div v-if="installed || versions.uninstall" class="controls">
+          <Button
+            v-if="installed"
+            size="sm"
+            variant="outline"
+            :disabled="actions.busy || maintaining"
+            @click="
+              ask('检查更新', '版本清单', '仅检查已审核的版本，不会自动安装。', () =>
+                api!.check('manual'),
+              )
+            "
+          >
+            <RefreshCw :size="14" />检查更新
+          </Button>
+          <Button
+            v-if="installed && versions.update"
+            size="sm"
+            :disabled="disabled"
+            @click="maintain('versions/update', versions.update)"
+          >
+            {{ programActions['versions/update'] }}
+          </Button>
+          <Button
+            v-if="installed && versions.rollback"
             size="sm"
             variant="outline"
             :disabled="disabled"
-            @click="
-              ask(
-                '检测本机程序',
-                '仅本机管理员可见',
-                host.runtime_available != null || api.dual
-                  ? '检查候选路径，并为远程安装保存已审核的 Node 程序副本。不自动选择或登录。'
-                  : '检查候选路径，不自动选择或登录。',
-                () => api!.discover(),
-              )
-            "
-            >检测本机程序</Button
+            @click="maintain('versions/rollback', versions.rollback)"
           >
-          <div
-            v-for="item in host.candidates.filter((item) =>
-              fields.some((f) => f.key === item.component),
-            )"
-            :key="item.candidate_id"
-            class="record"
-          >
-            <span class="break-all"
-              >{{ componentName(item.component) }} {{ item.version }} · {{ item.path }}</span
-            >
-            <Button
-              size="sm"
-              variant="outline"
-              :disabled="disabled"
-              @click="
-                ask(
-                  existingProgramLabel,
-                  item.path,
-                  confirmExisting,
-                  () => api!.choose(item.candidate_id),
-                  true,
-                )
-              "
-              >选择</Button
-            >
-          </div>
-          <form
-            v-for="{ field, key } in fields"
-            :key="field"
-            class="space-y-2"
-            @submit.prevent="pin(field)"
-          >
-            <label :for="'host-' + id + field">{{ componentName(key) }} 路径</label>
-            <Input
-              :id="'host-' + id + field"
-              v-model="paths[field]"
-              autocomplete="off"
-              autocapitalize="none"
-              :spellcheck="false"
-              :disabled="disabled"
-            />
-            <div class="controls">
-              <Button type="submit" size="sm" :disabled="disabled || !paths[field].trim()">{{
-                existingProgramLabel
-              }}</Button>
-              <Button
-                v-if="host[field]"
-                size="sm"
-                variant="destructiveOutline"
-                :disabled="disabled"
-                @click="pin(field, true)"
-                >{{ detach }}</Button
-              >
-            </div>
-          </form>
+            {{ programActions['versions/rollback'] }}
+          </Button>
           <Button
-            v-if="api.dual && host.path && host.adapter_path"
+            v-if="versions.uninstall"
             size="sm"
             variant="destructiveOutline"
             :disabled="disabled"
-            @click="
-              ask(
-                detachBoth,
-                'Codex CLI 和 ACP 连接组件',
-                '解除两项关联，所有用户都将停止使用。保留主机上的原文件。',
-                () => api!.select({ codex_path: '', acp_adapter_path: '' }),
-                true,
-              )
-            "
-            >{{ detachBoth }}</Button
+            @click="maintain('uninstall', versions.uninstall)"
           >
-        </details>
-      </template>
-    </template>
+            {{ programActions.uninstall }}
+          </Button>
+        </div>
+        <template v-if="local && host">
+          <HostProgramPicker
+            v-if="canUseExisting && (installed || existing)"
+            :id="'existing-' + id"
+            v-model="paths"
+            :host="host"
+            :fields="fields"
+            :dual="api.dual"
+            :disabled="disabled"
+            :searched="searched"
+            @discover="discover"
+            @choose="choose"
+            @pin="pin"
+            @detach-both="detachBoth"
+          />
+          <details
+            v-if="install || versions.uninstall || installed"
+            class="space-y-2 text-xs text-[var(--text-secondary)]"
+          >
+            <summary class="cursor-pointer py-1">
+              下载线路 · {{ sources[host.download_source] }}
+            </summary>
+            <p v-if="!versions.mirror" class="meta">暂无可用的国内镜像，将使用官方源。</p>
+            <div class="controls">
+              <Button
+                v-for="key in sourceList"
+                :key="key"
+                size="xs"
+                variant="outline"
+                :disabled="disabled || host.download_source === key"
+                @click="source(key)"
+              >
+                {{ sources[key] }}
+              </Button>
+            </div>
+          </details>
+        </template>
+      </div>
+    </div>
   </AccountActions>
 </template>
+
+<style scoped>
+@container (width < 520px) {
+  .program-summary {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+</style>

@@ -4,7 +4,7 @@ import { RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import type { AccountActions } from './accountActions';
-const props = defineProps<{ actions: AccountActions }>();
+const props = defineProps<{ actions: AccountActions; compact?: boolean }>();
 const alert = ref<HTMLElement>();
 watch(
   () => props.actions.message,
@@ -16,16 +16,28 @@ watch(
 </script>
 
 <template>
-  <section :aria-busy="actions.busy" class="account-panel space-y-4 text-sm">
-    <div class="flex flex-wrap items-center gap-2">
+  <section
+    :aria-busy="actions.busy"
+    class="account-panel text-sm"
+    :class="compact && $slots.header ? 'flex flex-col gap-3' : 'space-y-4'"
+  >
+    <slot name="header" />
+    <div v-if="!compact || !actions.ready" class="flex flex-wrap items-center gap-2">
       <div class="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text-secondary)]">
         <slot name="intro" />
         <p v-if="actions.busy" role="status">处理中…</p>
       </div>
-      <Button variant="ghost" size="sm" :disabled="actions.busy" @click="actions.reload()">
+      <Button
+        v-if="!compact || !actions.busy"
+        variant="ghost"
+        size="sm"
+        :disabled="actions.busy"
+        @click="actions.reload()"
+      >
         <RefreshCw :size="15" />刷新
       </Button>
     </div>
+    <p v-else-if="actions.busy" role="status" class="sr-only">处理中…</p>
     <p
       v-if="actions.message"
       ref="alert"
