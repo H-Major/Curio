@@ -60,7 +60,6 @@ async def enroll(ui, member, email, password, invite):
 
 async def home(page):
     await page.get_by_role("textbox", name="输入问题").first.wait_for()
-    await expect(page.locator("html")).not_to_have_attribute("data-curio-covered", "")
 
 
 async def back(page):
@@ -141,8 +140,7 @@ async def two_tabs(ui, page):
     field = tab.get_by_label("输入问题", exact=True).first
     await field.fill("不应丢失的输入")
     await page.context.set_offline(True)
-    await expect(tab.locator("html")).to_have_attribute("data-curio-covered", "")
-    await expect(field).to_be_hidden()
+    await expect(field).to_be_visible()
     await page.context.set_offline(False)
     await expect(field).to_be_visible()
     await expect(field).to_have_value("不应丢失的输入")

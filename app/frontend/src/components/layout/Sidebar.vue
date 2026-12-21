@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { Settings } from 'lucide-vue-next';
-import { useRunStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 import BranchTree from './BranchTree.vue';
 import TreeSelector from './TreeSelector.vue';
@@ -17,14 +15,6 @@ const emit = defineEmits<{
   'delete-branch': [branch: BranchNodeSummary];
   'open-settings': [];
 }>();
-
-const runStore = useRunStore();
-
-const wsStatusLabel = computed(() => {
-  if (runStore.wsState === 'connected') return '在线';
-  if (runStore.wsState === 'disconnected') return '离线';
-  return '';
-});
 </script>
 
 <template>
@@ -48,16 +38,6 @@ const wsStatusLabel = computed(() => {
           <span class="flex shrink-0 items-center gap-2 whitespace-nowrap">
             <Settings :size="20" :stroke-width="1.75" />
             设置
-          </span>
-          <span
-            v-if="wsStatusLabel"
-            class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-[var(--text-muted)]"
-          >
-            <span
-              class="inline-block h-2 w-2 rounded-full"
-              :class="runStore.wsState === 'connected' ? 'bg-[var(--status-success)]' : 'bg-[var(--status-danger)]'"
-            />
-            <span>{{ wsStatusLabel }}</span>
           </span>
         </button>
         <slot />

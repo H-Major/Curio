@@ -521,8 +521,7 @@ function selectNode(id: string) {
 }
 </script>
 <template>
-  <OpeningFeedback v-if="revoked" :started="0" :error="failure" @retry="retry" />
-  <template v-else>
+  <template v-if="!revoked">
     <AppShell
       ref="appShellRef"
       v-model:mobile-drawer-open="mobileDrawerOpen"

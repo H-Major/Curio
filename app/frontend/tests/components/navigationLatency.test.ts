@@ -149,7 +149,7 @@ it('LAT-06 removes drafts, settings and cached conversations before a late direc
   await flushPromises();
   gate.resolve();
   await expect(inflight).rejects.toThrow('访问已失效');
-  expect(app.text()).toContain('当前访问已失效');
+  expect(app.find('[data-testid="opening-feedback"]').exists()).toBe(false);
   expect(app.find('textarea').exists()).toBe(false);
   expect(app.find('[data-testid="sidebar-settings-section"]').exists()).toBe(false);
   expect(store.branchesById).toEqual({});
@@ -176,7 +176,7 @@ it('LAT-06 clears unbound text and prevents delayed creation from returning afte
   expect(store.activeSession?.text).toBe('暂存文字');
   window.dispatchEvent(new Event('curiotree:library-changed'));
   await flushPromises();
-  expect(app.text()).toContain('数据已更新，正在重新加载');
+  expect(app.find('[data-testid="opening-feedback"]').exists()).toBe(false);
   expect(app.find('textarea').exists()).toBe(false);
   gate.resolve();
   await flushPromises();
@@ -224,5 +224,5 @@ it('LAT-10 merges foreground notifications, keeping the original DOM and focus',
   window.dispatchEvent(new Event('curiotree:access-denied'));
   await flushPromises();
   expect(app.find('textarea').exists()).toBe(false);
-  expect(app.text()).toContain('当前访问已失效');
+  expect(app.find('[data-testid="opening-feedback"]').exists()).toBe(false);
 });

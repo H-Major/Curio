@@ -139,7 +139,7 @@ function identity(view: SessionView | null) {
 }
 
 function stale(): never {
-  throw new DOMException('登录状态已变化', 'AbortError');
+  throw new DOMException('', 'AbortError');
 }
 
 function passwordBody({ password, password_confirm }: NewPassword) {
@@ -280,7 +280,7 @@ export class IdentityClient {
   private request<T>(path: string, options: Options = {}): Promise<T> {
     if (this.browser && !options.bootstrap && !['/auth/refresh', '/auth/logout'].includes(path)) {
       if (!this.browser.ready())
-        return Promise.reject(new DOMException('登录状态待确认', 'AbortError'));
+        return Promise.reject(new DOMException('', 'AbortError'));
       if (this.current?.state === 'authenticated' && (!this.changing || !path.startsWith('/auth/')))
         return this.authorized(options.method ?? 'GET', (headers) =>
           this.exchange<T>(path, options, headers),

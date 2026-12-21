@@ -109,16 +109,6 @@ watch(
   },
   { flush: 'sync' },
 );
-watch(
-  () => auth.masked,
-  (masked) => {
-    if (masked) {
-      clear();
-      if (!props.actions.busy) props.actions.cancel();
-    }
-  },
-  { flush: 'sync' },
-);
 let disposed = false;
 onScopeDispose(() => {
   disposed = true;

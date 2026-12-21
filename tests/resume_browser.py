@@ -47,9 +47,7 @@ async def lost_invitation(page):
     try:
         await button(page, "生成邀请码").click()
         await confirm(page, "生成邀请码")
-        await page.get_by_text("暂时无法确认登录状态", exact=False).wait_for()
-        await button(page, "重试").click()
-        await page.get_by_text("提交结果不明", exact=False).wait_for()
+        await page.get_by_text("暂不确定操作是否成功", exact=False).wait_for()
         await expect(button(page, "作废邀请码")).to_have_count(1)
         assert not await page.get_by_role("dialog", name="邀请码", exact=True).count()
         await button(page, "作废邀请码").click()

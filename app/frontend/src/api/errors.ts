@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { DEFAULT_ERROR_MESSAGES, formatErrorDisplay } from '@/lib/errorMessages';
 import type { ApiErrorCode, ApiErrorPayload } from '@/types/api';
 
@@ -53,51 +52,6 @@ export function normalizeErrorCode(rawCode: unknown, status?: number): ApiErrorC
   if (status === 503) return 'CODEX_UNREACHABLE';
   if (status === 507) return 'STORAGE_FULL';
   return 'UNKNOWN_ERROR';
-}
-
-export function normalizeApiError(err: unknown): ApiError {
-  if (err instanceof ApiError) {
-    return err;
-  }
-  if (axios.isAxiosError(err)) {
-    const status = err.response?.status ?? 0;
-    const data = err.response?.data as Partial<ApiErrorPayload> | undefined;
-    if (!err.response) {
-      return new ApiError(0, {
-        code: 'NETWORK_ERROR',
-        message: DEFAULT_ERROR_MESSAGES.NETWORK_ERROR,
-        retryable: true,
-      });
-    }
-    const code = normalizeErrorCode(data?.code, status);
-    const message =
-      typeof data?.message === 'string' && data.message.trim().length > 0
-        ? data.message
-        : DEFAULT_ERROR_MESSAGES[code];
-    const retryable = typeof data?.retryable === 'boolean' ? data.retryable : status >= 500;
-    return new ApiError(
-      status,
-      {
-        code,
-        message,
-        retryable,
-        details: data?.details,
-      },
-      !data?.code || !KNOWN_CODES.has(data.code),
-    );
-  }
-  if (err instanceof Error) {
-    return new ApiError(500, {
-      code: 'UNKNOWN_ERROR',
-      message: err.message || DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR,
-      retryable: false,
-    });
-  }
-  return new ApiError(500, {
-    code: 'UNKNOWN_ERROR',
-    message: DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR,
-    retryable: false,
-  });
 }
 
 /** Never flow upstream text, echoed payloads or stack traces into the workspace. */

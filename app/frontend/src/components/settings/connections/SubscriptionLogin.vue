@@ -2,11 +2,10 @@
 import { computed } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import { formatDateTime } from '@/lib/utils';
-import { useAuthStore, type PersonalClient } from '@/stores/auth';
+import type { PersonalClient } from '@/stores/auth';
 import { useSubscription } from './useSubscription';
 import DeviceNotice from './DeviceNotice.vue';
 
-const auth = useAuthStore();
 const props = defineProps<{ client: PersonalClient }>();
 const emit = defineEmits<{ changed: [] }>();
 const { current, busy, message, code, act, accept, browser } = useSubscription(props.client, () => {
@@ -17,7 +16,7 @@ const web = computed(() => browser.value && !current.value?.device_code);
 defineExpose({ accept, current });
 </script>
 <template>
-  <div v-if="current && !auth.masked" class="space-y-3 rounded-lg bg-[var(--bg-subtle)] p-3">
+  <div v-if="current" class="space-y-3 rounded-lg bg-[var(--bg-subtle)] p-3">
     <h4 class="font-semibold">登录你的账号</h4>
     <template v-if="browser && current.device_code">
       <p>网页登录暂时不可用，已自动改用设备码登录。</p>

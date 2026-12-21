@@ -147,7 +147,6 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
     (hidden) => {
       if (hidden) {
         clearTimeout(timer);
-        if (code.value) code.value.value = '';
       } else if (!busy.value && !message.value) schedule();
     },
     { flush: 'sync' },

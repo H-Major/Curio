@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { readRecovery } from '@/lib/readRecovery';
 import { markRaw, ref, shallowRef } from 'vue';
 import { IdentityClient, type Change } from '@/api/auth';
 import { accessDenied, libraryChanged, revokeWorkspace } from '@/lib/workspaceAccess';
@@ -24,7 +25,14 @@ export const useAuthStore = defineStore('auth', () => {
   let verification: Promise<void> | undefined;
   let generation = 0;
 
+  // A lost logout receipt also needs only a session read. Never replay logout.
+  const recovery = readRecovery(() => {
+    if (hidden || closed || exiting || navigator.onLine === false) return;
+    if (failed.value || logoutPending.value) recheck();
+  });
+
   function invalidate() {
+    recovery.reset();
     closed = true;
     generation++;
     masked.value = true;
@@ -60,6 +68,7 @@ export const useAuthStore = defineStore('auth', () => {
     generation++;
     masked.value = true;
     failed.value = true;
+    recovery.schedule();
   }
 
   function ready() {
@@ -78,7 +87,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   // All callers share the same verification. A foreground transition or
   // external login during an outstanding check requires a new observation
-  // before uncovering any private content.
+  // before sending any more workspace requests.
   function verify(renew = false): Promise<void> {
     if (verification) return verification;
     if (hidden || closed || exiting || logoutPending.value) return Promise.resolve();
@@ -99,10 +108,11 @@ export const useAuthStore = defineStore('auth', () => {
         ) {
           await client.refresh();
         }
-        if (current === generation && !exiting && !hidden) masked.value = false;
+        if (current === generation && !exiting && !hidden) {
+          recovery.reset();
+          masked.value = false;
+        }
       } catch {
-        // A stale preflight can discard the very first refresh before a
-        // private workspace exists. Keep a visible way to retry in that case.
         if (current === generation) unknown();
       }
     })().finally(() => {
@@ -117,6 +127,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function recheck() {
+    if (closed || hidden || exiting) return;
+    logoutPending.value = false;
     const current = ++generation;
     masked.value = true;
     const queued = verification;
@@ -136,16 +148,13 @@ export const useAuthStore = defineStore('auth', () => {
       await client.settled();
       if (!closed) await client.logout();
     } catch {
-      // No response is not a successful revocation. Wait for a deliberate
-      // retry and use only the captured device, never another tab's new one.
-      if (!closed) logoutPending.value = true;
+      if (!closed) {
+        logoutPending.value = true;
+        recovery.schedule();
+      }
     } finally {
       exiting = false;
     }
-  }
-
-  async function retryLogout() {
-    if (logoutPending.value) await logout();
   }
 
   function start() {
@@ -153,6 +162,7 @@ export const useAuthStore = defineStore('auth', () => {
     let reset: ReturnType<typeof setTimeout> | undefined;
     hidden = document.hidden;
     const pageHidden = () => {
+      recovery.reset();
       generation++;
       hidden = true;
       foreground = undefined;
@@ -171,7 +181,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (view.value?.state === 'authenticated') unknown();
     };
     const online = () => {
-      if (failed.value && !hidden) recheck();
+      if (failed.value || logoutPending.value) recheck();
     };
     const activity = (event: Event) => {
       if (!event.isTrusted || !ready()) return;
@@ -226,6 +236,7 @@ export const useAuthStore = defineStore('auth', () => {
     document.addEventListener('visibilitychange', visibility);
     for (const name of activityEvents) document.addEventListener(name, activity, true);
     return () => {
+      recovery.reset();
       clearTimeout(reset);
       channel?.close();
       broadcast = undefined;
@@ -240,7 +251,7 @@ export const useAuthStore = defineStore('auth', () => {
     };
   }
 
-  return { view, failed, check, client, start, masked, logoutPending, retryLogout, logout };
+  return { view, failed, check, client, start, masked, logoutPending, logout };
 });
 
 export type PersonalClient = ReturnType<ReturnType<typeof useAuthStore>['client']['connections']>;

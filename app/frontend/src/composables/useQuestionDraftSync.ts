@@ -1,6 +1,7 @@
 import { ref, type Ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { ApiError } from '@/api/errors';
+import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import {
   createEmptyQuestionDraftSlot,
   mergeServerDraftIntoSlot,
@@ -37,12 +38,17 @@ export function useQuestionDraftSync(
 ) {
   const draftReads = ref<Record<string, DraftState>>({});
   const reads = new Map<string, Promise<DraftRead>>();
+  const delayed = new Set<string>();
+  const recovery = readRecovery(() => {
+    for (const id of [...delayed]) void loadBranchDrafts(id);
+  });
   const creates = new Map<string, Promise<DraftRecord | null>>();
   const writes = new Map<string, Promise<void>>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const current = (slot: QuestionDraftSlot) => slots.value[slot.branchId] === slot;
 
   function reset(id: string) {
+    delayed.delete(id);
     clearTimeout(timers.get(id));
     timers.delete(id);
     reads.delete(id);
@@ -51,6 +57,8 @@ export function useQuestionDraftSync(
     delete draftReads.value[id];
   }
   function resetAll() {
+    delayed.clear();
+    recovery.reset();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
     reads.clear();
@@ -129,6 +137,7 @@ export function useQuestionDraftSync(
   function loadBranchDrafts(id: string, fresh = false): Promise<DraftRead> {
     const pending = reads.get(id);
     if (!fresh && pending) return pending;
+    delayed.delete(id);
     const slot = slotFor(id);
     const revision = slot.draftRevision;
     const started = performance.now();
@@ -145,6 +154,7 @@ export function useQuestionDraftSync(
       .listBranchDrafts(id)
       .then((drafts) => {
         if (!valid()) return empty;
+        if (!delayed.size) recovery.reset();
         const remote = drafts.find((d) => d.kind === 'question') ?? null;
         const children = drafts.filter((d) => d.kind === 'child');
         refreshChildren(id, children);
@@ -164,6 +174,11 @@ export function useQuestionDraftSync(
       })
       .catch((err) => {
         if (!valid()) return empty;
+        if (interruptedRead(err)) {
+          delayed.add(id);
+          recovery.schedule();
+          return empty;
+        }
         draftReads.value[id] = {
           status: 'failed',
           started,

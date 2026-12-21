@@ -1,5 +1,6 @@
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { shareReads } from '@/lib/inflight';
+import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import type { AppendBoundary } from '@/engine/throttledRenderer';
 import { useBranchStore } from './branch';
 import { useProjectStore } from './project';
@@ -313,7 +314,14 @@ export const useRunStore = defineStore('run', () => {
     return work;
   }
 
+  const delayed = new Set<string>();
+  const recovery = readRecovery(() => {
+    for (const id of [...delayed]) void syncBranchAfterSubscribed(id, true);
+  });
+
   function clearBranchSync(id: string) {
+    delayed.delete(id);
+    if (!delayed.size) recovery.reset();
     syncingBranches.value.delete(id);
     bufferedEventsByBranch.delete(id);
     delete syncFailures.value[id];
@@ -322,6 +330,8 @@ export const useRunStore = defineStore('run', () => {
   function endConnection() {
     connection++;
     reconnectDirectory = undefined;
+    delayed.clear();
+    recovery.reset();
     if (useProjectStore().branchSync) {
       const branches = useBranchStore();
       for (const id of subscribedBranchSet) branches.detachRead(id);
@@ -337,6 +347,7 @@ export const useRunStore = defineStore('run', () => {
   // invalidates a pending response after unsubscribe, reconnect or manual retry.
   async function syncBranchAfterSubscribed(branchId: string, replace = false) {
     if (knownDeletedBranchIds.value[branchId] || !subscribedBranchSet.has(branchId)) return;
+    delayed.delete(branchId);
     if (bufferedEventsByBranch.has(branchId)) replace = true;
     const queue: WsTaskEvent[] = [];
     bufferedEventsByBranch.set(branchId, queue);
@@ -376,7 +387,12 @@ export const useRunStore = defineStore('run', () => {
       if (!current()) return;
       // Keep this branch unsynchronised. Retry always starts with a fresh snapshot.
       bufferedEventsByBranch.delete(branchId);
-      syncFailures.value[branchId] = err instanceof Error ? err.message : '同步失败';
+      if (interruptedRead(err)) {
+        delayed.add(branchId);
+        recovery.schedule();
+      } else {
+        syncFailures.value[branchId] = err instanceof Error ? err.message : '同步失败';
+      }
     }
   }
 

@@ -1,3 +1,4 @@
+import { interruptedRead } from '@/lib/readRecovery';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useBranchSync } from '@/composables/useBranchSync';
 import { useVersionView } from '@/composables/useVersionView';
@@ -1074,7 +1075,7 @@ export const useBranchStore = defineStore('branch', () => {
           valid() &&
           projects.libraryId === library &&
           projects.branchSync === incremental &&
-          !(error instanceof DOMException && error.name === 'AbortError')
+          !interruptedRead(error)
         ) {
           if (!incremental) readFailure(branchId, error, false);
           if (valid())

@@ -1,5 +1,6 @@
 import { onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { authFailure, authMessage } from '@/lib/authForms';
+import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
 import { useReauth } from '@/composables/useReauth';
 import { useAuthStore } from '@/stores/auth';
@@ -43,6 +44,9 @@ export function useAccountActions(load: () => Promise<void>) {
   const pending = shallowRef<Intent>();
   const force = ref(false);
   let resume = false;
+  const recovery = readRecovery(() => {
+    if (live() && !busy.value && !pending.value) void read();
+  });
 
   function cancel() {
     pending.value?.cancel?.();
@@ -50,21 +54,29 @@ export function useAccountActions(load: () => Promise<void>) {
   }
   onScopeDispose(() => {
     disposed = true;
+    recovery.reset();
     cancel();
   });
 
   async function read(operation = load) {
     busy.value = true;
     if (auth.masked) {
-      ready.value = false;
       resume = true;
       busy.value = false;
       return;
     }
     try {
       await operation();
+      if (!live()) return;
+      recovery.reset();
       ready.value = true;
     } catch (err) {
+      if (!live()) return;
+      if (auth.masked || interruptedRead(err)) {
+        if (auth.masked) resume = true;
+        else recovery.schedule();
+        return;
+      }
       ready.value = false;
       message.value = [message.value, '读取失败。', failure(err)].join(' ');
     } finally {
@@ -104,7 +116,7 @@ export function useAccountActions(load: () => Promise<void>) {
   }
   async function confirm() {
     const action = pending.value;
-    if (!action || busy.value || !live()) return;
+    if (!action || busy.value || !live() || auth.masked) return;
     busy.value = true;
     try {
       await action.submit();

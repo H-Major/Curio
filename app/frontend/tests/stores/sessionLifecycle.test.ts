@@ -101,7 +101,7 @@ describe('identity lifecycle', () => {
     }
   });
 
-  it('offers a retry if the first refresh loses its device while waiting for a lock', async () => {
+  it('recovers automatically if a refresh loses its device while waiting for a lock', async () => {
     const now = useAuthStore(createPinia());
     stops.push(now.start());
     const anonymous = {
@@ -125,6 +125,7 @@ describe('identity lifecycle', () => {
     await now.check();
     expect(send).toHaveBeenCalledTimes(2);
     expect(now.masked && now.failed).toBe(true);
+    window.dispatchEvent(new Event('online'));
     await now.check();
     expect(now.masked || now.failed).toBe(false);
     expect(now.view).toEqual(anonymous);
@@ -147,7 +148,7 @@ describe('identity lifecycle', () => {
     await expect(api.getSettings()).rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  it('keeps an unknown logout covered, retries only by user request and never logs out another device', async () => {
+  it('checks an unknown logout without replaying it on another device', async () => {
     const { auth, browser, send, login } = await fixture();
     const denied = once(accessDenied);
     send.mockRejectedValueOnce(new TypeError('offline'));
@@ -161,7 +162,9 @@ describe('identity lifecycle', () => {
     await other.logout();
     await other.check();
     const next = await other.login(login);
-    await auth.retryLogout();
+    window.dispatchEvent(new Event('online'));
+    await auth.check();
+    expect(send.mock.calls.filter(([path]) => path.endsWith('/logout'))).toHaveLength(1);
     expect(denied).toHaveBeenCalledTimes(1);
     expect(await other.check()).toMatchObject({ session: { id: next.session.id } });
   });

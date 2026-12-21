@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="color-scheme" content="dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <script type="module" fetchpriority="high" src="/src/main.ts"></script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="CurioTree" />
@@ -11,10 +12,11 @@
     <title>CurioTree · 好奇树</title>
     <style>
       /* Paint before the module graph arrives, without reading account preferences. */
+      :root { background: var(--bg-canvas, #fff); }
       :root.dark { background: var(--bg-canvas, #212121); }
       #startup:not([hidden]) {
         position: fixed; inset: 0; display: grid; place-items: center;
-        background: var(--bg-canvas, #212121); color: var(--text-secondary, #cdcdcd);
+        background: inherit; color: var(--text-secondary, #cdcdcd);
         font: 15px/1.5 system-ui, sans-serif; text-align: center;
       }
       @media (min-width: 960px) {
@@ -29,6 +31,5 @@
       </main>
       <div id="root"></div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

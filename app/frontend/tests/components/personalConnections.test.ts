@@ -308,11 +308,9 @@ it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且�
   expect(dialog().text()).not.toContain(key);
   auth.masked = true;
   await flushPromises();
-  expect(secret().element.value).toBe('');
-  expect(body().find('[role="dialog"]').exists()).toBe(false);
+  expect(secret().element.value).toBe(key);
+  expect(body().find('[role="dialog"]').exists()).toBe(true);
   auth.masked = false;
-  await secret().setValue(key);
-  await submit();
   await confirm('添加连接');
   const writes = send.mock.calls.filter(([, init]) => String(init.body).includes(key));
   expect(writes).toHaveLength(1);
@@ -458,7 +456,7 @@ it('本机明确选择设备代码时不打开网页登录窗口', async () => {
   expect(panel().get('code').text()).toBe('DEMO');
 });
 
-it('本机弹窗使原标签页进入后台后仍保留原授权，返回前隐藏回退的设备码', async () => {
+it('本机弹窗使原标签页进入后台后仍保留原授权，保留已显示的设备码', async () => {
   const { openPanel, auth, send } = await setup('codex');
   await openPanel();
   await click('添加连接');
@@ -474,7 +472,7 @@ it('本机弹窗使原标签页进入后台后仍保留原授权，返回前隐�
   });
   await confirm('开始授权');
   expect(close).toHaveBeenCalledTimes(1);
-  expect(panel().find('code,a').exists()).toBe(false);
+  expect(panel().get('code').text()).toBe('DEMO');
   auth.masked = false;
   await flushPromises();
   expect(panel().get('code').text()).toBe('DEMO');
@@ -874,7 +872,7 @@ it('切后台移除设备码，恢复时仍是原事务，离开页面时撤销�
   auth.masked = true;
   await flushPromises();
   expect(panel().find('a').exists()).toBe(false);
-  expect(panel().find('code').exists()).toBe(false);
+  expect(panel().get('code').text()).toBe('DEMO');
   auth.masked = false;
   await flushPromises();
   expect(panel().get('code').text()).toBe('DEMO');

@@ -1,5 +1,4 @@
 @import 'tailwindcss' source('./');
-@import 'katex/dist/katex.min.css';
 
 /* ==========================================================================
    CurioTree Design Tokens (UI 设计规范 V1.0)
@@ -1053,28 +1052,9 @@ a[data-invalid-citation='true'] {
   text-decoration: underline var(--accent-primary);
 }
 
-.identity-shell {
-  display: grid;
-  min-height: 100dvh;
-  place-items: center;
-  align-content: center;
-  gap: 1rem;
-  padding: 1.5rem;
-  text-align: center;
-  background: var(--bg-canvas);
-  color: var(--text-primary);
-}
-
 #root,
 .identity-content {
   display: contents;
-}
-
-/* Apply synchronously, before the first frame on a history/visibility return.
-   Modal layers and previews teleported outside #app share the same barrier. */
-html[data-curio-covered] body > :not(#app),
-html[data-curio-covered] #app .identity-content {
-  display: none !important;
 }
 
 .access-screen {

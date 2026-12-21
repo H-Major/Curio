@@ -56,11 +56,11 @@ function clean(key: string, raw: string): string | null {
 /** One short-lived binding per mounted account. Refresh keeps the same session ID. */
 export function bindDevice(current: () => SessionView | null, mock = false) {
   const initial = current();
-  const account = initial?.state === 'authenticated' ? { ...initial.user } : null;
-  const session = initial?.state === 'authenticated' ? initial.session.id : null;
+  let account = initial?.state === 'authenticated' ? { ...initial.user } : null;
+  let session = initial?.state === 'authenticated' ? initial.session.id : null;
   const admin = account?.role === 'admin';
   const legacy = mock && !initial;
-  const prefix = account ? 'curiotree.account.' + encodeURIComponent(account.id) + '.' : '';
+  let prefix = account ? 'curiotree.account.' + encodeURIComponent(account.id) + '.' : '';
   let retired = false;
   let oldKeys: string[] | undefined;
 
@@ -68,6 +68,13 @@ export function bindDevice(current: () => SessionView | null, mock = false) {
     if (retired) return false;
     const now = current();
     if (legacy) return now == null;
+    // A store may be created during bootstrap. Bind once, on the first
+    // authenticated read, and never adopt a replacement account or session.
+    if (!account && now?.state === 'authenticated') {
+      account = { ...now.user };
+      session = now.session.id;
+      prefix = 'curiotree.account.' + encodeURIComponent(account.id) + '.';
+    }
     return (
       !!account &&
       now?.state === 'authenticated' &&

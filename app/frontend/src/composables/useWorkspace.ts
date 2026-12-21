@@ -8,6 +8,7 @@ import {
   useSettingsStore,
   useUsageStore,
 } from '@/stores';
+import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import { provideNavigation } from './workspaceNavigation';
 import { adjacent } from '@/engine/catalog';
 import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
@@ -45,6 +46,12 @@ export function useWorkspace(closePanorama: () => void) {
   let checked: { path: string; invalidation: number } | undefined;
   let startup = 0;
   const entryPath = router.currentRoute.value.fullPath;
+  const canRead = () => device.live() && (device.legacy || !auth.masked);
+  const recovery = readRecovery(() => {
+    if (disposed || revoked.value || !canRead()) return;
+    if (!ready) void start();
+    else if (!running) void sync(true);
+  });
   let syncedInvalidation = -1;
   let generation = 0,
     ready = false,
@@ -93,6 +100,10 @@ export function useWorkspace(closePanorama: () => void) {
     trees.evict(id);
   }
   async function sync(navigating = false, directoryReady = false) {
+    if (!canRead()) {
+      foreground = true;
+      return;
+    }
     if (navigating) inconsistentReads = 0;
     const seq = ++generation;
     running = seq;
@@ -215,6 +226,12 @@ export function useWorkspace(closePanorama: () => void) {
             : recent && available.includes(recent)
               ? recent
               : available[0];
+      }
+      // The home composer needs only the selected project. Let the sidebar
+      // populate independently instead of delaying typing by a round trip.
+      if (home && !confirmed.value) {
+        projects.remember(pid);
+        confirmed.value = route;
       }
       const concurrent = pid === known ? await rowsRead : null;
       if (concurrent && 'error' in concurrent) throw concurrent.error;
@@ -346,6 +363,7 @@ export function useWorkspace(closePanorama: () => void) {
         branches.setSecondaryBranch(null);
         branches.syncActiveSubscriptions();
       }
+      recovery.reset();
       syncedInvalidation = invalidation;
       syncError.value = '';
       if (intent) confirmedChild.value = branches.childSession;
@@ -359,7 +377,12 @@ export function useWorkspace(closePanorama: () => void) {
       if (stale()) return;
       const message = e instanceof Error ? e.message : '加载项目失败';
       if (revoked.value) return;
-      if (intent) failure.value = message;
+      if (!canRead() || interruptedRead(e)) {
+        if (canRead()) recovery.schedule();
+        else foreground = true;
+        return;
+      }
+      if (intent && confirmed.value !== route) failure.value = message;
       else syncError.value = message;
     } finally {
       if (running === seq) {
@@ -422,22 +445,53 @@ export function useWorkspace(closePanorama: () => void) {
   }
   function visible() {
     if (document.visibilityState !== 'visible') return suspend();
-    if (!ready || !device.live() || (!device.legacy && auth.masked)) return;
+    if (!ready || !canRead()) return;
     if (suspended) {
       suspended = false;
       runs.initWs();
-    } else if (recovering.value) return;
+    } else if (recovering.value && !foreground) return;
     foreground = recovering.value = true;
     schedule();
   }
-  watch(() => auth.masked, (masked) => {
-    if (!masked && suspended) visible();
-  });
+  let refreshAfterCheck = false;
+  watch(
+    () => auth.failed,
+    (failed) => {
+      if (failed && ready) refreshAfterCheck = true;
+    },
+    { flush: 'sync' },
+  );
+  // During bootstrap a new session check supersedes the entire set of reads.
+  // Keep a mounted workspace intact and only resume the work that was stopped.
+  watch(
+    canRead,
+    (allowed) => {
+      if (disposed || revoked.value) return;
+      if (!allowed) {
+        recovery.reset();
+        if (!ready) {
+          startup++;
+          projects.restartReads();
+        }
+      } else if (!ready) {
+        void start();
+      } else if (suspended || foreground || refreshAfterCheck) {
+        foreground = true;
+        if (refreshAfterCheck) {
+          refreshAfterCheck = false;
+          void settings.refreshSettings().catch(() => {});
+        }
+        visible();
+      }
+    },
+    { flush: 'sync' },
+  );
   function resume(event: PageTransitionEvent) {
     if (event.persisted) visible();
   }
-  function clearWorkspace(event: Event) {
+  function clearWorkspace() {
     if (revoked.value) return;
+    recovery.reset();
     device.retire();
     generation++;
     startup++;
@@ -467,10 +521,7 @@ export function useWorkspace(closePanorama: () => void) {
     }
     confirmed.value = undefined;
     confirmedChild.value = null;
-    failure.value =
-      event.type === libraryChanged
-        ? '数据已更新，正在重新加载'
-        : '当前访问已失效，请确认网址后刷新页面';
+    failure.value = '';
   }
   watch(
     () => runs.wsState,
@@ -493,29 +544,36 @@ export function useWorkspace(closePanorama: () => void) {
   });
 
   function retry() {
-    if (revoked.value) return window.location.reload();
+    if (revoked.value) return;
     projects.restartReads();
     if (!ready) return void start();
     navigation.begin(router.currentRoute.value);
     void sync(true);
   }
   async function start() {
+    if (!canRead() || disposed || revoked.value) return;
     const id = ++startup;
+    const current = () => !disposed && startup === id && !revoked.value && canRead();
     try {
-      settings.applyLocalPrefsToDom();
       navigation.begin(router.currentRoute.value);
       runs.setBranchRefreshHook((branch, request) =>
         branches.refreshBranchIfLoaded(branch, request),
       );
-      await Promise.all([settings.init(), router.isReady(), projects.refresh()]);
-      if (disposed || startup !== id || revoked.value) return;
+      await Promise.all([settings.init(current), router.isReady(), projects.refresh()]);
+      if (!current()) return;
+      recovery.reset();
       ready = true;
       suspended = !device.legacy && (auth.masked || document.hidden);
       if (!suspended) runs.initWs();
       await sync(true, true);
     } catch (e) {
-      if (startup === id && !revoked.value)
-        failure.value = e instanceof Error ? e.message : '页面加载失败，请重试';
+      if (!current()) return;
+      if (interruptedRead(e)) {
+        projects.restartReads();
+        recovery.schedule();
+        return;
+      }
+      failure.value = e instanceof Error ? e.message : '页面加载失败，请重试';
     }
   }
   onMounted(() => {
@@ -534,7 +592,7 @@ export function useWorkspace(closePanorama: () => void) {
     window.removeEventListener('pageshow', resume);
     window.removeEventListener(accessDenied, clearWorkspace);
     window.removeEventListener(libraryChanged, clearWorkspace);
-    if (!device.legacy) clearWorkspace(new Event(accessDenied));
+    if (!device.legacy) clearWorkspace();
     else runs.disposeWs();
     projects.dispose();
   });

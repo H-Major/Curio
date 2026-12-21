@@ -12,6 +12,7 @@
 
 import DOMPurify from 'dompurify';
 import katex from 'katex';
+import './math.css';
 import MarkdownIt from 'markdown-it';
 import type { HighlighterCore } from 'shiki/core';
 import {

@@ -2,6 +2,7 @@ import type { DshCommand, DshVerify } from '@/types/dsh';
 import type { Program, VersionCommand } from '@/types/versions';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
+import { rememberCanvas } from '@/lib/canvas';
 import type { AntigravityCommand, AntigravityTest } from '@/types/antigravity';
 import type { CodexCommand } from '@/types/codex';
 import type { OpenCodeCommand } from '@/types/opencode';
@@ -249,7 +250,7 @@ export const useSettingsStore = defineStore('settings', () => {
       first_use_confirmed, response_verbosity, search_enabled, last_root_harness_id, last_root_combo };
   }
   function valid(epoch: number) {
-    if (epoch !== lifetime || !device.live()) throw new DOMException('设置已失效', 'AbortError');
+    if (epoch !== lifetime || !device.live()) throw new DOMException('', 'AbortError');
   }
   function reloadPreferences() {
     if (!device.live()) return;
@@ -324,6 +325,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const root = document.documentElement;
     const mode = resolvedTheme.value;
     root.classList.toggle('dark', mode === 'dark');
+    rememberCanvas(mode);
     root.setAttribute('data-markdown-theme', localPrefs.value.markdownTheme);
     applyAccentToDom(root, mode, localPrefs.value.accentColor, localPrefs.value.customAccentColor);
     root.style.setProperty('--reading-font-size', `${localPrefs.value.fontSize}px`);
@@ -598,18 +600,17 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  async function init(): Promise<void> {
+  async function init(current: () => boolean = () => true): Promise<void> {
     valid(lifetime);
-    applyLocalPrefsToDom();
+    reloadPreferences();
     bindSystemThemeListener();
     const api = getApiClient();
     const version = ++initVersion;
     const epoch = lifetime;
-    valid(epoch);
     const revision = ++refreshRevision;
     if (device.legacy) {
       const [settings, caps] = await Promise.all([api.getSettings(), api.getCapabilities()]);
-      if (version !== initVersion) return;
+      if (version !== initVersion || !current()) return;
       valid(epoch);
       savedModel.value = settings.model;
       globalSettings.value = settings;
@@ -618,7 +619,7 @@ export const useSettingsStore = defineStore('settings', () => {
     } else {
       if (!api.getPersonalSettings || !api.getAccountCapabilities) throw new Error('账号服务不可用');
       const [settings, caps] = await Promise.all([api.getPersonalSettings(), api.getAccountCapabilities()]);
-      if (version !== initVersion) return;
+      if (version !== initVersion || !current()) return;
       valid(epoch);
       if (revision === refreshRevision || !accountCapabilities.value) setCapabilities(caps);
       adopt(settings);
