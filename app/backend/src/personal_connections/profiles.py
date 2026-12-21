@@ -204,7 +204,7 @@ def check_duplicate(manifest, profile, replacing):
 URLS = {spec.id: (spec.login_host, spec.login_path) for spec in BUILTINS.all()}
 
 
-def validate_link(h, url, device_code):
+def validate_link(h, url, device_code, *, browser=False):
     """Driver owns OAuth state/PKCE binding. Also refuse links outside the fixed authorization surface."""
     require(
         isinstance(url, str)
@@ -215,6 +215,22 @@ def validate_link(h, url, device_code):
         503,
     )
     link = urlsplit(url)
+    spec = BUILTINS.require(h)
+    if browser and device_code is None and (web := spec.browser_login):
+        base = "https://" + spec.login_host + web.path
+        require(url.startswith(base + "?"), "LOGIN_REQUIRED", 503)
+        fields = parse_qs(
+            link.query, keep_blank_values=True, strict_parsing=True, max_num_fields=16
+        )
+        for key in ("state", "code_challenge"):
+            values = fields.pop(key, [])
+            require(
+                len(values) == 1 and re.fullmatch(r"[A-Za-z0-9_-]{43}", values[0]),
+                "LOGIN_REQUIRED",
+                503,
+            )
+        require(fields == {k: [v] for k, v in web.parameters}, "LOGIN_REQUIRED", 503)
+        return
     require(
         link.scheme == "https" and (link.netloc, link.path) == URLS[h],
         "LOGIN_REQUIRED",

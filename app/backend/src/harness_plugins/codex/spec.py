@@ -1,6 +1,32 @@
 from uuid import UUID, uuid5
 
-from ..contracts import Component, Features, HarnessSpec, KeyProfile, Program, Release
+from ..contracts import (
+    BrowserLogin,
+    Component,
+    Features,
+    HarnessSpec,
+    KeyProfile,
+    Program,
+    Release,
+)
+
+# The reviewed CLI's public OAuth client identifier is shared by all installations.
+BROWSER = BrowserLogin(
+    "/oauth/authorize",
+    (
+        ("response_type", "code"),
+        ("client_id", "app_EMoamEEZ73f0CkXaXp7hrann"),
+        ("redirect_uri", "http://127.0.0.1:1455/auth/callback"),
+        ("code_challenge_method", "S256"),
+        (
+            "scope",
+            "openid profile email offline_access api.connectors.read api.connectors.invoke",
+        ),
+        ("id_token_add_organizations", "true"),
+        ("codex_cli_simplified_flow", "true"),
+        ("originator", "curiotree"),
+    ),
+)
 
 
 def driver():
@@ -44,4 +70,5 @@ SPEC = HarnessSpec(
     "codex",
     "openai",
     key_profile=KeyProfile("codex", "openai", lambda key: {"OPENAI_API_KEY": key}),
+    browser_login=BROWSER,
 )

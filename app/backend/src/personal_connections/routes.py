@@ -55,7 +55,7 @@ def register(router, runtime, registry=BUILTINS):
                     return await account.login(body, match)
                 if action not in ("status", "cancel"):
                     raise Fault("NOT_FOUND", 404)
-                valid(body.login_id and "replace_id" not in body.model_fields_set)
+                valid(body.login_id and body.model_fields_set == {"login_id"})
                 if action == "status":
                     return account.page(body.login_id)
                 return await account.cancel(body.login_id)

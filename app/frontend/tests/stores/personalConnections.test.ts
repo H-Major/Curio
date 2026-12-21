@@ -2,7 +2,28 @@
 import { expect, it, vi } from 'vitest';
 import { IdentityClient, rejection } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
-import { officialURL, type Adapter } from '@/lib/personal';
+import { browserLogin, officialURL, type Adapter } from '@/lib/personal';
+
+it('只给本机发起的网页登录放行完整的官方 Codex 请求', () => {
+  const web = browserLogin('codex')!;
+  const fields = { ...web.parameters, state: 'a'.repeat(43), code_challenge: 'b'.repeat(43) };
+  const url = web.login + '?' + new URLSearchParams(fields);
+  expect(officialURL('codex', url)).toBeNull();
+  expect(officialURL('codex', url, true)).toBe(url);
+  for (const key of Object.keys(fields)) {
+    const other = new URL(url);
+    other.searchParams.set(key, 'invalid');
+    expect(officialURL('codex', other.href, true)).toBeNull();
+  }
+  for (const wrong of [
+    url.replace('auth.openai.com', 'auth.openai.com@other.invalid'),
+    url + '&code=private',
+    url + '&state=repeated',
+    url + '#fragment',
+    'https://auth.openai.com/codex/device',
+  ])
+    expect(officialURL('codex', wrong, true)).toBeNull();
+});
 
 const login = { email: 'owner@example.invalid', password: crypto.randomUUID(), remember: true };
 it.each(['LOGIN_BUSY', 'LOGIN_EXPIRED', 'CONNECTION_BUSY', 'CAPACITY_EXCEEDED'])(

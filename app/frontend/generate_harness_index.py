@@ -27,6 +27,11 @@ def render():
             "dualProgram": spec.program.paired,
             "login": "https://" + spec.login_host + spec.login_path,
         }
+        if browser := spec.browser_login:
+            forms[spec.id]["browser"] = {
+                "login": "https://" + spec.login_host + browser.path,
+                "parameters": dict(browser.parameters),
+            }
     return json.dumps(forms, ensure_ascii=False, indent=2) + "\n"
 
 

@@ -1,9 +1,10 @@
-"""Short-lived device authorizations, with one consumer and no persisted tokens."""
+"""Short-lived personal authorizations, with one consumer and no persisted tokens."""
 
 from __future__ import annotations
 
 import asyncio
 from contextvars import Context
+from dataclasses import replace
 
 from db import Fault, require
 from harness_plugins.registry import BUILTINS
@@ -16,8 +17,14 @@ from .profiles import checked_result, validate_link
 
 
 class Flow:
-    def __init__(self, grant: Grant):
+    def __init__(self, grant: Grant, *, prefer_browser=False):
         self.grant = grant
+        self.browser = bool(
+            prefer_browser
+            and grant.who.site.entry == "local"
+            and BUILTINS.require(grant.h).browser_login
+        )
+        self.prepared = asyncio.Event()
         self.service = grant.service
         self.id = token()
         self.expires = self.service.auth.clock() + 300
@@ -68,11 +75,12 @@ class Flow:
             "LOGIN_REQUIRED",
             503,
         )
-        validate_link(self.grant.h, url, device_code)
+        validate_link(self.grant.h, url, device_code, browser=self.browser)
         self.published = True
         self.expires = min(self.expires, self.service.auth.clock() + expires_in)
         self.schedule()
         self.url, self.device_code = url, device_code
+        self.prepared.set()
 
     async def get_code(self):
         require(
@@ -122,7 +130,9 @@ class Flow:
             grant = self.grant
             grant.check()
             result = await self.service.driver.login(
-                grant.operation(), self.present, self.get_code
+                replace(grant.operation(), prefer_browser=self.browser),
+                self.present,
+                self.get_code,
             )
             grant.check()
             require(self.published, "LOGIN_REQUIRED", 503)
@@ -146,6 +156,7 @@ class Flow:
                     self.failure_reason = error.code
                 self.finish("expired" if isinstance(error, TimeoutError) else "failed")
         finally:
+            self.prepared.set()
             # The only remaining fields in terminal states are non-secret status data.
             self.code = asyncio.get_running_loop().create_future()
             self.code.cancel()
@@ -182,7 +193,7 @@ def find(service, who, h, login_id):
     return flow
 
 
-async def begin(grant):
+async def begin(grant, *, prefer_browser=False):
     service = grant.service
     auth = service.auth
     async with auth.store.gate:
@@ -203,7 +214,7 @@ async def begin(grant):
                 entry.drop()
         if sum(entry.pending for entry in service.flows.values()) >= 32:
             raise RateLimit()
-        flow = Flow(grant)
+        flow = Flow(grant, prefer_browser=prefer_browser)
         with auth.store.transaction() as db:
             audit(
                 db, grant.scope, auth.clock(), "connection.login.start", target=grant.h
@@ -213,7 +224,14 @@ async def begin(grant):
         service.flows[flow.id] = flow
         flow.schedule()
         service.spawn(grant, flow.run())
-        return flow
+    # A newly opened tab can put the owner in the background, suspending
+    # polling. Return the first URL with start when ready, outside the DB gate.
+    if flow.browser:
+        try:
+            await asyncio.wait_for(flow.prepared.wait(), timeout=5)
+        except TimeoutError:
+            pass
+    return flow
 
 
 async def cancel(flow):

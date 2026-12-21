@@ -11,6 +11,7 @@ interface Intent {
   danger?: boolean;
   recent?: boolean;
   issuesCode?: boolean;
+  reloadAfterSubmit?: boolean;
   submit: () => Promise<unknown>;
   cancel?: () => void;
 }
@@ -105,7 +106,7 @@ export function useAccountActions(load: () => Promise<void>) {
     try {
       await action.submit();
       pending.value = undefined;
-      if (live()) await read();
+      if (live() && action.reloadAfterSubmit !== false) await read();
     } catch (err) {
       cancel();
       if (!live()) return;

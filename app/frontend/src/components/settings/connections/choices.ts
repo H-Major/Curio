@@ -22,13 +22,26 @@ export interface Choice {
   kind: NewConnection['kind'];
   title: string;
   detail: string;
+  notice?: { instruction: string; description: string; warning: string };
 }
-const subscription: Partial<Record<Adapter, string>> = {
-  codex: '登录 Codex',
-  antigravity: '登录 Google 账号',
-  dsh: '登录 DeepSeek 账号',
-  opencode: '登录 OpenCode',
+const subscription: Partial<Record<Adapter, Pick<Choice, 'title' | 'notice'>>> = {
+  codex: {
+    title: '登录 Codex',
+    notice: {
+      instruction:
+        '请先在自己的 ChatGPT 账号中进入「设置 → 安全」，打开「为 Codex、Excel、PowerPoint 和 Word 启用设备代码登录」。',
+      description:
+        '使用设备代码登录远程或无头环境中的 Codex，或通过浏览器登录 Excel、PowerPoint 和 Word 中的 ChatGPT。',
+      warning: '请谨慎使用设备代码，因为设备代码可能遭到网络钓鱼攻击。切勿与他人分享设备代码。',
+    },
+  },
+  antigravity: { title: '登录 Google 账号' },
+  dsh: { title: '登录 DeepSeek 账号' },
+  opencode: { title: '登录 OpenCode' },
 };
+export function deviceNotice(harness: string) {
+  return isAdapter(harness) ? subscription[harness]?.notice : undefined;
+}
 // Only the approved billing copy differs between these API-key forms.
 const billing: Partial<Record<Adapter, Pick<Choice, 'title' | 'detail'>>> = {
   codex: {
@@ -59,7 +72,7 @@ export function choices(
   const consoleAvailable = flow !== 'provider' || !rest.some((c) => c.kind === 'console');
   if (page.login_supported && consoleAvailable && isAdapter(harness))
     result.push({
-      title: subscription[harness] ?? '登录个人账号',
+      ...(subscription[harness] ?? { title: '登录个人账号' }),
       kind: 'login',
       detail: flow === 'provider' ? accountCost : '仅使用你的账号和额度，授权后按服务商规则计费。',
     });

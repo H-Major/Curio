@@ -1,6 +1,8 @@
 """Offline authorization and egress contracts. No process, account or network needed."""
 
+import asyncio
 import base64
+import errno
 import hashlib
 import time
 from contextlib import asynccontextmanager
@@ -15,10 +17,11 @@ from db import Fault, uid
 from identity.security import token
 from isolation import codex
 from isolation.codex import authorization as auth
-from isolation.codex import quota
+from isolation.codex import browser, quota
 from isolation.codex.transport import OAUTH_PATH, USAGE, Channel
 from isolation.egress import Request
 from personal_connections import Operation
+from personal_connections.profiles import validate_link
 from personal_credentials import Connection
 from personal_credentials.safe import decode, encode
 
@@ -38,6 +41,83 @@ def post(path, data):
     return Request(
         "POST", path, "", {}, data if isinstance(data, bytes) else encode(data)
     )
+
+
+def test_browser_grant_is_local_only_fixed_and_single_use():
+    grant = browser.BrowserGrant()
+    grant.code = token()
+    verifier = token()
+    grant.challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+    params = browser.PARAMS | {"state": token(), "code_challenge": grant.challenge}
+    base = auth.AUTH + "/oauth/authorize?"
+    url = base + urlencode(params)
+    validate_link("codex", url, None, browser=True)
+    with pytest.raises(Fault):
+        validate_link("codex", url, None)
+    for bad in (
+        url + "&state=" + token(),
+        url + "&code=" + token(),
+        url.replace("auth.openai.com", "auth.openai.com@other.invalid"),
+        base + urlencode(params | {"code_challenge_method": "plain"}),
+        base + urlencode(params | {"redirect_uri": auth.CALLBACK}),
+        base + urlencode(params | {"client_id": token()}),
+        base + urlencode(params | {"scope": "openid"}),
+        base + urlencode(params | {"state": ""}),
+    ):
+        with pytest.raises(Fault):
+            validate_link("codex", bad, None, browser=True)
+    fields = {
+        "client_id": params["client_id"],
+        "redirect_uri": params["redirect_uri"],
+        "code_verifier": verifier,
+        "code": grant.code,
+        "grant_type": "authorization_code",
+    }
+    for key in fields:
+        with pytest.raises(Fault):
+            grant.dispatch(
+                post(auth.TOKEN, urlencode(fields | {key: token()}).encode())
+            )
+    good = post(auth.TOKEN, urlencode(fields).encode())
+    assert grant.dispatch(good).transform
+    with pytest.raises(Fault):
+        grant.dispatch(good)
+    with pytest.raises(Fault):
+        grant.dispatch(post("/api/accounts/deviceauth/usercode", {}))
+
+
+async def test_browser_preference_fallback_only_for_busy_port(monkeypatch):
+    ctx = SimpleNamespace(remote=False, prefer_browser=True, authorize=lambda: None)
+    calls = []
+
+    async def device(op, present):
+        calls.append("device")
+
+    async def bind(self, port):
+        calls.append(port)
+        raise OSError(errno.EACCES, "denied")
+
+    monkeypatch.setattr(auth, "device", device)
+    with monkeypatch.context() as protected:
+        protected.setattr(browser.Callback, "bind", bind)
+        with pytest.raises(OSError):
+            await browser.login(ctx, None)
+        ctx.remote = True
+        await browser.login(ctx, None)
+        assert calls == [1455, "device"]
+
+    ctx.remote = False
+    async with await asyncio.start_server(
+        lambda *_: pytest.fail("no connection"), "127.0.0.1", 0
+    ) as busy:
+        port = busy.sockets[0].getsockname()[1]
+        monkeypatch.setattr(browser, "PORT", port)
+        await browser.login(ctx, None)
+        assert calls == [1455, "device", "device"] and busy.is_serving()
 
 
 @pytest.mark.parametrize(

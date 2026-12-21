@@ -11,7 +11,8 @@ export function formFor(id: string) {
 }
 
 export type NewConnection =
-  | { kind: 'login' | 'free' }
+  | { kind: 'login'; prefer_browser?: boolean }
+  | { kind: 'free' }
   | { kind: 'console' | 'api_key' | 'gemini_key'; key: string }
   | { kind: 'provider'; provider: string; key: string }
   | {
@@ -38,11 +39,18 @@ export function supportsMethod(features: HarnessFeatures, kind: NewConnection['k
   }
 }
 
-export function officialURL(harness: string, raw: string | null): string | null {
+export function browserLogin(harness: string) {
+  if (!isAdapter(harness)) return;
+  const form = forms[harness];
+  return 'browser' in form ? form.browser : undefined;
+}
+
+export function officialURL(harness: string, raw: string | null, browser = false): string | null {
   if (!raw || raw.length > 8192 || !/^[!-~]+$/.test(raw) || /[#\\]/.test(raw)) return null;
   if (!isAdapter(harness)) return null;
-  const base = forms[harness].login;
-  if (forms[harness].flow === 'device') return raw === base ? raw : null;
+  const web = browser ? browserLogin(harness) : undefined;
+  const base = web?.login ?? forms[harness].login;
+  if (forms[harness].flow === 'device' && !web) return raw === base ? raw : null;
   if (raw !== base && !raw.startsWith(base + '?')) return null;
   const query = new URL(raw).searchParams;
   const keys = new Set<string>();
@@ -57,6 +65,15 @@ export function officialURL(harness: string, raw: string | null): string | null 
     )
       return null;
     keys.add(name);
+  }
+  if (web) {
+    const fixed = Object.entries(web.parameters);
+    if (
+      keys.size !== fixed.length + 2 ||
+      fixed.some(([k, value]) => query.get(k) !== value) ||
+      !['state', 'code_challenge'].every((key) => /^[a-zA-Z0-9_-]{43}$/.test(query.get(key) ?? ''))
+    )
+      return null;
   }
   if (
     forms[harness].flow === 'callback' &&

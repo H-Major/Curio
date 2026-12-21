@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, useId, watch } from 'vue';
+import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
-import type { NewConnection } from '@/lib/personal';
+import { browserLogin, type NewConnection } from '@/lib/personal';
 import type { PersonalClient } from '@/stores/auth';
 import type { PersonalConnection, PersonalPage } from '@/types/api';
 import type { Endpoint } from '@/types/auth';
 import type { AccountActions } from '../accountActions';
 import { useAuthStore } from '@/stores/auth';
 import { choices } from './choices';
+import DeviceNotice from './DeviceNotice.vue';
+import { reserveLoginWindow, type LoginWindow } from './loginWindow';
 
 const props = defineProps<{
   page: PersonalPage;
@@ -17,7 +20,7 @@ const props = defineProps<{
   endpoints: Endpoint[];
   mode: 'auth' | 'rename' | 'models';
   item?: PersonalConnection;
-  started: (reply: PersonalPage) => void;
+  started: (reply: PersonalPage, popup?: LoginWindow) => void;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const auth = useAuthStore();
@@ -37,6 +40,13 @@ const previousKind =
       : item?.kind;
 const selected = ref(methods.find((m) => m.kind === previousKind)?.kind ?? methods[0]?.kind);
 const choice = computed(() => methods.find((m) => m.kind === selected.value));
+const noticeId = useId();
+const deviceOnly = ref(false);
+const localBrowser = computed(
+  () => selected.value === 'login' && auth.view?.entry === 'local' && !!browserLogin(harness),
+);
+const preferBrowser = computed(() => localBrowser.value && !deviceOnly.value);
+let popup: LoginWindow | undefined;
 const alias = ref(single ? '' : (item?.alias ?? ''));
 const endpoint = ref(item?.endpoint_id ?? '');
 const provider = ref(item?.kind === 'provider' ? item.provider : '');
@@ -82,7 +92,7 @@ function clear() {
   if (key.value) key.value.value = '';
 }
 watch(
-  [selected, endpoint, provider, protocol],
+  [selected, endpoint, provider, protocol, deviceOnly],
   () => {
     clear();
     error.value = '';
@@ -102,6 +112,7 @@ watch(
 let disposed = false;
 onScopeDispose(() => {
   disposed = true;
+  popup?.();
   clear();
 });
 
@@ -156,6 +167,9 @@ function save() {
       title,
       target: targetName,
       danger: !!item,
+      // The subscription panel refreshes after completion. Reading while
+      // the new tab hides this one would dispose its only transaction.
+      reloadAfterSubmit: kind !== 'login',
       description:
         (item
           ? '原连接和相关任务将停止，已发出的请求可能计费。历史记录不会改用新身份，原远程限制保留。'
@@ -175,7 +189,8 @@ function save() {
         const secret = key.value?.value.trim();
         clear();
         let data: NewConnection;
-        if (kind === 'free' || kind === 'login') data = { kind };
+        if (kind === 'login') data = { kind, prefer_browser: preferBrowser.value };
+        else if (kind === 'free') data = { kind };
         else if (kind === 'custom') {
           data = {
             kind,
@@ -191,8 +206,17 @@ function save() {
               ? { kind, provider: provider.value, key: secret }
               : { kind, key: secret };
         }
-        const reply = await props.client.create(page.revision, aliasValue || address, data, item);
-        if (kind === 'login') props.started(reply);
+        const request = props.client.create(page.revision, aliasValue || address, data, item);
+        // Reserve during the trusted confirmation click, before the first await.
+        if (preferBrowser.value) popup = reserveLoginWindow();
+        try {
+          const reply = await request;
+          if (kind === 'login') props.started(reply, popup);
+          popup = undefined;
+        } finally {
+          popup?.();
+          popup = undefined;
+        }
         if (!disposed) emit('close');
       },
     })
@@ -213,7 +237,7 @@ function save() {
       <template v-if="mode === 'auth'">
         <label v-if="methods.length > 1"
           >连接方式
-          <select v-model="selected">
+          <select v-model="selected" :aria-describedby="choice?.notice ? noticeId : undefined">
             <option v-for="m in methods" :key="m.kind" :value="m.kind">{{ m.title }}</option>
           </select>
         </label>
@@ -229,9 +253,16 @@ function save() {
             >查看适用条件</a
           >
         </p>
+        <Alert v-if="preferBrowser" :id="noticeId" variant="info" role="note">
+          确认后将打开 ChatGPT
+          官方网页登录，无需开启设备代码登录。本机回调端口被占用时会自动改用设备代码。
+        </Alert>
+        <DeviceNotice v-else-if="choice?.notice" :id="noticeId" :harness="harness" />
+        <Button v-if="localBrowser" size="sm" variant="outline" @click="deviceOnly = !deviceOnly">
+          {{ deviceOnly ? '改用网页登录' : '改用设备代码登录' }}
+        </Button>
       </template>
-      <label
-        v-if="mode === 'rename' || (mode === 'auth' && !single && selected !== 'free')"
+      <label v-if="mode === 'rename' || (mode === 'auth' && !single && selected !== 'free')"
         >连接名称
         <Input v-model="alias" required maxlength="64" placeholder="用于区分你的账号或服务" />
       </label>

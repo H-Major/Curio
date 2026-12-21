@@ -1400,6 +1400,46 @@ async def opencode_options(actor):
     return {model["connection_id"]: model["id"] for model in caps["models"]}
 
 
+async def test_codex_browser_preference_cannot_override_entry_or_switch_sessions(
+    tmp_path,
+):
+    write_private(
+        tmp_path / "state" / "public-domains.json", {"domains": ["legacy.invalid"]}
+    )
+    async with upgraded_devices(tmp_path) as (local, remote, _, _):
+        driver = enable_driver(local.app)
+        store = vault(local)
+        current = store.list("codex")
+        if not current.enabled:
+            store.set_enabled("codex", True, expected_revision=current.revision)
+        path = "/connection/codex/login/"
+        assert local.id == remote.id
+        for actor, sibling in ((remote, local), (local, remote)):
+            revision = (await actor.get(root("codex")))["revision"]
+            result = await actor.request(
+                "POST",
+                path + "start",
+                {"prefer_browser": True},
+                headers=condition(revision),
+            )
+            body = {"login_id": result["login"]["login_id"]}
+            await asyncio.wait_for(driver.started.wait(), 1)
+            status = (await actor.request("POST", path + "status", body))["login"]
+            if actor == remote:
+                assert status["url"] == driver.urls["codex"] and status["device_code"]
+            else:
+                assert (
+                    status["url"] == driver.browser_url
+                    and status["device_code"] is None
+                )
+            await sibling.request("POST", path + "status", body, status=404)
+            await sibling.request("POST", path + "cancel", body, status=404)
+            await actor.request("POST", path + "cancel", body)
+            await asyncio.wait_for(driver.stopped.wait(), 1)
+            driver.started.clear()
+            driver.stopped.clear()
+
+
 async def test_migrated_opencode_release_is_per_connection_across_entries(
     tmp_path, monkeypatch
 ):

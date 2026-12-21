@@ -72,6 +72,14 @@ class KeyProfile:
 
 
 @dataclass(frozen=True)
+class BrowserLogin:
+    """Reviewed OAuth request. Only state and the S256 challenge vary per login."""
+
+    path: str
+    parameters: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
 class HarnessSpec:
     id: str
     display_name: str
@@ -88,6 +96,7 @@ class HarnessSpec:
     key_profile: KeyProfile | None = None
     login_redirect: str | None = None
     contract_version: int = 1
+    browser_login: BrowserLogin | None = None
 
     @property
     def legacy_device_routes(self):

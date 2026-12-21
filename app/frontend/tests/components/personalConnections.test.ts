@@ -5,7 +5,7 @@ import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
-import type { Adapter } from '@/lib/personal';
+import { browserLogin, type Adapter } from '@/lib/personal';
 import type { ModelCapability } from '@/types/api';
 import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
 import { useAuthStore } from '@/stores/auth';
@@ -55,6 +55,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('innerWidth', 1280);
+  vi.spyOn(window, 'open').mockReturnValue(null);
   setActivePinia(createPinia());
 });
 afterEach(() => {
@@ -337,6 +338,107 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当
   });
 });
 
+it('登录 Codex 在授权前提示本人开启设备代码登录并防范钓鱼，切换方式不发起登录', async () => {
+  const { openPanel, send } = await setup('codex', false, 'public');
+  await openPanel();
+  await click('添加连接');
+  const notice = panel().get('[role="note"]');
+  expect(notice.attributes('id')).toBe(select().attributes('aria-describedby'));
+  expect(notice.text()).toContain('自己的 ChatGPT 账号');
+  expect(notice.text()).toContain('设置 → 安全');
+  expect(notice.text()).toContain('为 Codex、Excel、PowerPoint 和 Word 启用设备代码登录');
+  expect(notice.text()).toContain('远程或无头环境');
+  expect(notice.text()).toContain('网络钓鱼攻击');
+  expect(notice.text()).toContain('切勿与他人分享设备代码');
+  expect(panel().text()).toContain('授权后按服务商规则计费');
+  await select().setValue('api_key');
+  expect(panel().find('[role="note"]').exists()).toBe(false);
+  expect(select().attributes('aria-describedby')).toBeUndefined();
+  await select().setValue('login');
+  expect(panel().get('[role="note"]').text()).toContain('设备代码登录');
+  expect(send.mock.calls.some(([path]) => path.endsWith('/login/start'))).toBe(false);
+  await submit();
+  await confirm('开始授权');
+  expect(window.open).not.toHaveBeenCalled();
+  expect(panel().get('code').text()).toBe('DEMO');
+  const request = send.mock.calls.find(([path]) => path.endsWith('/login/start'))!;
+  expect(JSON.parse(String(request[1].body))).not.toHaveProperty('prefer_browser');
+});
+
+it('本机网页登录被拦截时保留本次官方链接，不重新申请授权或设备码', async () => {
+  const { openPanel, send, auth } = await setup('codex');
+  await openPanel();
+  const page = await auth.client.personalPage('codex');
+  const web = browserLogin('codex')!;
+  const url =
+    web.login +
+    '?' +
+    new URLSearchParams({
+      ...web.parameters,
+      state: 's'.repeat(43),
+      code_challenge: 'a'.repeat(43),
+    });
+  const login = {
+    login_id: crypto.randomUUID(),
+    state: 'pending',
+    device_code: null,
+    url,
+    expires_at: new Date(Date.now() + 300000).toISOString(),
+  };
+  await click('添加连接');
+  expect(panel().text()).toContain('无需开启设备代码登录');
+  await submit();
+  expect(window.open).not.toHaveBeenCalled();
+  send.mockResolvedValueOnce(Response.json({ ...page, login }));
+  await confirm('开始授权');
+  expect(window.open).toHaveBeenCalledTimes(1);
+  expect(panel().get('a').attributes('href')).toBe(url);
+  expect(panel().text()).toContain('手动打开登录页');
+  expect(panel().find('code').exists()).toBe(false);
+  expect(capture()).not.toContain(url);
+  send.mockResolvedValueOnce(Response.json({ ...page, login }));
+  await click('刷新授权状态');
+  expect(window.open).toHaveBeenCalledTimes(1);
+  const starts = send.mock.calls.filter(([path]) => path.endsWith('/login/start'));
+  expect(starts).toHaveLength(1);
+  expect(JSON.parse(String(starts[0][1].body))).toEqual({ prefer_browser: true });
+});
+
+it('本机明确选择设备代码时不打开网页登录窗口', async () => {
+  const { openPanel } = await setup('codex');
+  await openPanel();
+  await click('添加连接');
+  await click('改用设备代码登录');
+  expect(panel().text()).toContain('切勿与他人分享设备代码');
+  await submit();
+  await confirm('开始授权');
+  expect(window.open).not.toHaveBeenCalled();
+  expect(panel().get('code').text()).toBe('DEMO');
+});
+
+it('本机弹窗使原标签页进入后台后仍保留原授权，返回前隐藏回退的设备码', async () => {
+  const { openPanel, auth, send } = await setup('codex');
+  await openPanel();
+  await click('添加连接');
+  await submit();
+  const close = vi.fn();
+  vi.mocked(window.open).mockImplementationOnce(() => {
+    auth.masked = true;
+    return {
+      document: document.implementation.createHTMLDocument(),
+      location: { href: 'about:blank' },
+      close,
+    } as unknown as Window;
+  });
+  await confirm('开始授权');
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(panel().find('code,a').exists()).toBe(false);
+  auth.masked = false;
+  await flushPromises();
+  expect(panel().get('code').text()).toBe('DEMO');
+  expect(send.mock.calls.filter(([path]) => path.endsWith('/login/start'))).toHaveLength(1);
+});
+
 it('Codex 个人 Key 仅在确认计费后提交一次，替换和切换授权方式清空密钥', async () => {
   const { auth, openPanel, send, owner } = await setup('codex');
   await openPanel();
@@ -368,7 +470,9 @@ it('Codex 个人 Key 仅在确认计费后提交一次，替换和切换授权�
   expect(secret().element.value).toBe('');
   await secret().setValue(key);
   await select().setValue('login');
+  expect(panel().text()).toContain('改用设备代码登录');
   await select().setValue('api_key');
+  expect(panel().text()).not.toContain('设备代码登录');
   expect(secret().element.value).toBe('');
 });
 
@@ -378,6 +482,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
     const { auth, openPanel, send } = await setup(harness);
     await openPanel();
     await click('添加连接');
+    expect(panel().text().includes('设备代码登录')).toBe(harness === 'codex');
     if (harness === 'codex') expect(select().element.selectedOptions[0]?.text).toBe('登录 Codex');
     if (harness !== 'codex') await panel().get('input[type=text]').setValue('我的授权');
     await submit();
@@ -640,6 +745,7 @@ it.each([
       failure_reason: null,
     };
     await click('添加连接');
+    await click('改用设备代码登录');
     await submit();
     send.mockResolvedValueOnce(Response.json({ ...page, login }));
     await confirm('开始授权');
@@ -661,6 +767,8 @@ it('切后台移除设备码，恢复时仍是原事务，离开页面时撤销�
   await click('添加连接');
   await submit();
   await confirm('开始授权');
+  expect(panel().text()).toContain('已改用设备代码登录');
+  expect(panel().text()).toContain('切勿与他人分享设备代码');
   expect(panel().get('code').text()).toBe('DEMO');
   auth.masked = true;
   await flushPromises();

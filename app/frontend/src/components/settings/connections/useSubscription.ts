@@ -4,6 +4,7 @@ import type { PersonalClient } from '@/stores/auth';
 import type { LoginTransaction, PersonalPage } from '@/types/api';
 import { useAuthStore } from '@/stores/auth';
 import { authMessage } from '@/lib/authForms';
+import type { LoginWindow } from './loginWindow';
 
 /** Login material lives only in this mounted panel, never in a Store or a route. */
 export function useSubscription(client: PersonalClient, reload: () => void) {
@@ -12,6 +13,8 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
   const busy = ref(false);
   const message = ref('');
   const code = ref<HTMLInputElement>();
+  const browser = ref(false);
+  let popup: LoginWindow | undefined;
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -20,6 +23,9 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
   let polling = false;
 
   function clear() {
+    popup?.();
+    popup = undefined;
+    browser.value = false;
     generation++;
     clearTimeout(timer);
     clearTimeout(expiry);
@@ -40,12 +46,17 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
     timer = setTimeout(() => void act('poll'), 2200);
   }
 
-  function accept(page: PersonalPage, starting = false) {
+  function accept(page: PersonalPage, starting = false, reserved?: LoginWindow) {
     const next = page.login;
     if (disposed) {
+      reserved?.();
       if (starting && next && /^[a-zA-Z0-9_-]+$/.test(next.login_id))
         void client.cancel(next.login_id).catch(() => {});
       return;
+    }
+    if (starting) {
+      popup = reserved;
+      browser.value = !!reserved && auth.view?.entry === 'local';
     }
     if (
       page.harness_id !== client.harness ||
@@ -66,7 +77,8 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
         next.state === 'expired' ? '授权已过期，请重新登录。' : '授权未完成，请重新登录。',
       );
     }
-    if (next.url && !officialURL(client.harness, next.url)) {
+    const web = browser.value && !next.device_code && auth.view?.entry === 'local';
+    if (next.url && !officialURL(client.harness, next.url, web)) {
       clear();
       void client.cancel(next.login_id).catch(() => {});
       message.value = '授权地址无效，已停止本次授权。';
@@ -79,6 +91,11 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
     expiry = setTimeout(() => finish('授权已过期，请重新登录。'), deadline - now);
     current.value = next;
     message.value = '';
+    if (next.url || auth.masked) {
+      // A background tab cannot poll. Do not strand the user in a blank window.
+      popup?.(web && next.url ? next.url : undefined);
+      popup = undefined;
+    }
     schedule();
   }
 
@@ -115,8 +132,11 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
       else accept(reply);
     } catch (err) {
       if (disposed || mark !== generation) return;
-      if (action === 'poll') message.value = authMessage(err, '暂时无法核对授权，请手动刷新状态。');
-      else finish(authMessage(err, '本次操作结果不明，请核对连接列表。'));
+      if (action === 'poll') {
+        popup?.();
+        popup = undefined;
+        message.value = authMessage(err, '暂时无法核对授权，请手动刷新状态。');
+      } else finish(authMessage(err, '本次操作结果不明，请核对连接列表。'));
     } finally {
       if (mark === generation) busy.value = polling = false;
     }
@@ -142,5 +162,5 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
     clear();
     if (canCancel) void client.cancel(id).catch(() => {});
   });
-  return { current, busy, message, code, act, accept };
+  return { current, busy, message, code, act, accept, browser };
 }

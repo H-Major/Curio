@@ -1,4 +1,4 @@
-"""Codex device authorization and CLI-owned credential rotation, never an ACP operation."""
+"""Codex subscription authorization and CLI-owned credential rotation, never an ACP operation."""
 
 from __future__ import annotations
 
@@ -150,6 +150,34 @@ def account_check(req, auth):
     )
 
 
+def check_exchange(body, client, redirect, code, challenge, expected_verifier=None):
+    fields = parse_qs(
+        body.decode("ascii"),
+        strict_parsing=True,
+        keep_blank_values=True,
+        max_num_fields=5,
+    )
+    verifier = fields.get("code_verifier", [""])[0]
+    allow(re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier))
+    digest = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .decode()
+        .rstrip("=")
+    )
+    allow(
+        (expected_verifier is None or hmac.compare_digest(verifier, expected_verifier))
+        and hmac.compare_digest(digest, challenge)
+        and fields
+        == {
+            "code": [code],
+            "code_verifier": [verifier],
+            "grant_type": ["authorization_code"],
+            "redirect_uri": [redirect],
+            "client_id": [client],
+        }
+    )
+
+
 class Grant:
     def __init__(self, present=None, auth=None):
         self.present = present
@@ -230,32 +258,15 @@ class Grant:
         else:
             allow(r.path == TOKEN and self.approved)
             kind = "application/x-www-form-urlencoded"
-            fields = parse_qs(
-                r.body.decode("ascii"),
-                strict_parsing=True,
-                keep_blank_values=True,
-                max_num_fields=5,
-            )
             if self.approved is None:
                 raise Fault(ERROR, 403)
-            verifier = self.approved["code_verifier"]
-            challenge = (
-                base64.urlsafe_b64encode(
-                    hashlib.sha256(verifier.encode("ascii")).digest()
-                )
-                .decode()
-                .rstrip("=")
-            )
-            allow(
-                hmac.compare_digest(challenge, self.approved["code_challenge"])
-                and fields
-                == {
-                    "code": [self.approved["authorization_code"]],
-                    "code_verifier": [verifier],
-                    "grant_type": ["authorization_code"],
-                    "redirect_uri": [CALLBACK],
-                    "client_id": [self.client],
-                }
+            check_exchange(
+                r.body,
+                self.client,
+                CALLBACK,
+                self.approved["authorization_code"],
+                self.approved["code_challenge"],
+                required(self.approved, "code_verifier"),
             )
             self.consumed = True
             self.approved = None
@@ -315,6 +326,38 @@ async def device(ctx, present):
         await process.close()
 
 
+async def account_request(ctx, child, method, params):
+    assert child.stdout and child.stdin
+    for i, (action, payload) in enumerate(
+        [
+            ("initialize", {"clientInfo": {"name": "curiotree", "version": "1"}}),
+            (method, params),
+        ]
+    ):
+        ctx.authorize()
+        child.stdin.write(
+            encode({"id": i, "method": action, "params": payload}) + b"\n"
+        )
+        await child.stdin.drain()
+        for _ in range(64):
+            line = await child.stdout.readline()
+            require(line and len(line) <= 1024**2, ERROR, 503)
+            answer = decode(line)
+            if answer.get("id") == i:
+                require("error" not in answer, ERROR, 403)
+                if i:
+                    return answer["result"]
+                break
+        else:
+            raise Fault(ERROR, 503)
+    raise Fault(ERROR, 503)
+
+
+async def read_auth(process):
+    files = await process.request(op="read")
+    return decode(base64.b64decode(files[FILE], validate=True))
+
+
 async def refresh(ctx, auth):
     verify(ctx, auth)
     plan = plan_for(ctx)
@@ -339,34 +382,11 @@ async def refresh(ctx, auth):
     )
     try:
         child = await process.start(plan, timeout=12)
-        assert child.stdout and child.stdin
-        for i, (method, params) in enumerate(
-            [
-                ("initialize", {"clientInfo": {"name": "curiotree", "version": "1"}}),
-                ("account/read", {"refreshToken": True}),
-            ]
-        ):
-            ctx.authorize()
-            child.stdin.write(
-                encode({"id": i, "method": method, "params": params}) + b"\n"
-            )
-            await child.stdin.drain()
-            for _ in range(64):
-                line = await child.stdout.readline()
-                require(line and len(line) <= 1024**2, ERROR, 503)
-                answer = decode(line)
-                if answer.get("id") == i:
-                    require(
-                        "error" not in answer
-                        and (not i or answer["result"]["account"]["type"] == "chatgpt"),
-                        ERROR,
-                        403,
-                    )
-                    break
-            else:
-                raise Fault(ERROR, 503)
-        files = await process.request(op="read")
-        updated = decode(base64.b64decode(files[FILE], validate=True))
+        result = await account_request(
+            ctx, child, "account/read", {"refreshToken": True}
+        )
+        require(result["account"]["type"] == "chatgpt", ERROR, 403)
+        updated = await read_auth(process)
         ctx.authorize()
         step.check(updated)
         return updated

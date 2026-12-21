@@ -4,29 +4,39 @@ import Button from '@/components/ui/Button.vue';
 import { formatDateTime } from '@/lib/utils';
 import { useAuthStore, type PersonalClient } from '@/stores/auth';
 import { useSubscription } from './useSubscription';
+import DeviceNotice from './DeviceNotice.vue';
 
 const auth = useAuthStore();
 const props = defineProps<{ client: PersonalClient }>();
 const emit = defineEmits<{ changed: [] }>();
-const { current, busy, message, code, act, accept } = useSubscription(props.client, () => {
+const { current, busy, message, code, act, accept, browser } = useSubscription(props.client, () => {
   emit('changed');
 });
 const google = computed(() => props.client.form.flow === 'callback');
+const web = computed(() => browser.value && !current.value?.device_code);
 defineExpose({ accept, current });
 </script>
 <template>
   <div v-if="current && !auth.masked" class="space-y-3 rounded-lg bg-[var(--bg-subtle)] p-3">
     <h4 class="font-semibold">授权本人订阅</h4>
+    <template v-if="browser && current.device_code">
+      <p>本机网页登录暂不可用，已改用设备代码登录。</p>
+      <DeviceNotice :harness="client.harness" />
+    </template>
     <p v-if="current.url">
+      <template v-if="web">如未自动打开，请</template>
       <a
         :href="current.url"
         target="_blank"
         rel="noopener noreferrer"
         referrerpolicy="no-referrer"
         class="text-[var(--accent-primary)] underline"
-        >在官方页面授权 ↗</a
+        >{{ web ? '手动打开登录页 ↗' : '在官方页面授权 ↗' }}</a
       >
-      后回到本页。
+      ，完成后回到本页。
+    </p>
+    <p v-if="web && current.url" class="meta">
+      如果浏览器无法连接本机回调地址，可取消授权，重新添加或替换连接时选择「改用设备代码登录」。
     </p>
     <p v-if="current.device_code">
       请仅在官方页面输入设备码
@@ -67,9 +77,11 @@ defineExpose({ accept, current });
     </div>
     <p v-else role="status">
       {{
-        client.form.flow === 'device' && !current.url
-          ? '正在获取设备码和授权链接…'
-          : '正在等待授权…'
+        web && !current.url
+          ? '正在准备网页登录…'
+          : client.form.flow === 'device' && !current.url
+            ? '正在获取设备码和授权链接…'
+            : '正在等待授权…'
       }}
     </p>
     <div class="controls">

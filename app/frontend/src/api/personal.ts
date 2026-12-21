@@ -105,7 +105,11 @@ export class PersonalClient {
       throw new TypeError('连接方式不可用');
     if (input.kind === 'login') {
       if (!isAdapter(this.harness)) throw new TypeError('登录方式不可用');
-      if (this.form.flow === 'device') return submit(this.base + '/login/start', { replace_id });
+      if (this.form.flow === 'device')
+        return submit(this.base + '/login/start', {
+          replace_id,
+          prefer_browser: input.prefer_browser || undefined,
+        });
       if (this.form.flow === 'provider')
         return submit(this.base + '/login', { kind: 'console', alias, replace_id });
       return submit(this.base + '/login/start', { alias, replace_id });

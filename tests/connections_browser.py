@@ -75,7 +75,37 @@ async def key(page, title, kind, alias):
     await expect(panel(page)).to_contain_text("本人跨设备使用")
 
 
-async def codex_keys(page):
+async def codex_notice(page):
+    form = panel(page).locator("form")
+    note = form.get_by_role("note")
+    await expect(note).to_contain_text("无需开启设备代码登录")
+    await button(form, "改用设备代码登录").click()
+    await expect(note).to_contain_text("设置 → 安全")
+    await expect(note).to_contain_text("切勿与他人分享设备代码")
+    assert await note.evaluate("e => e.scrollWidth <= e.clientWidth")
+    await no_spill(page)
+    await form.locator("select").select_option("api_key")
+    await expect(note).to_have_count(0)
+    await form.locator("select").select_option("login")
+    await expect(note).to_be_visible()
+    await button(form, "改用网页登录").click()
+    await expect(note).to_contain_text("无需开启设备代码登录")
+
+
+async def popup_login(page, target):
+    async with page.expect_popup() as pending:
+        await confirm(page, "开始授权")
+    popup = await pending.value
+    await expect(popup.locator("body")).to_have_text("Synthetic sign-in")
+    assert popup.url == target and await popup.evaluate("window.opener === null")
+    assert not await popup.evaluate("document.referrer")
+    await popup.close()
+    await page.bring_to_front()
+    await expect(panel(page).locator("code")).to_have_count(0)
+    return panel(page).get_by_role("link", name="手动打开登录页", exact=False)
+
+
+async def codex_keys(page, desktop, driver):
     """Create and explicitly replace one account's key without echoing either."""
     created = None
     keys = []
@@ -114,6 +144,18 @@ async def codex_keys(page):
         await expect(panel(page).get_by_role("article")).to_contain_text("API Key")
         await expect(button(page, "添加连接")).to_have_count(0)
         await no_storage(page, *keys)
+    # Cancel a browser-based replacement on another device without losing the key.
+    await button(desktop, "刷新").click()
+    await ready(desktop)
+    await button(desktop, "替换连接").click()
+    await panel(desktop).locator("form select").select_option("login")
+    await button(desktop, "继续授权").click()
+    link = await popup_login(desktop, driver.browser_url)
+    await expect(link).to_have_attribute("href", driver.browser_url)
+    await button(desktop, "取消授权").click()
+    await ready(desktop)
+    await expect(panel(desktop).get_by_role("article")).to_contain_text("API Key")
+    await no_storage(desktop, driver.browser_url, *keys)
     await button(page, "断开连接").click()
     await confirm(page, "断开连接")
     await expect(panel(page)).to_contain_text("暂时没有个人连接")
@@ -125,15 +167,22 @@ async def login(page, driver, title, harness):
     await select(page, title)
     await activate(page, title)
     await button(page, "添加连接").click()
-    if harness != "codex":
+    if harness == "codex":
+        await codex_notice(page)
+    else:
         await panel(page).locator("form input[type=text]").fill("合成授权")
     await button(page, "继续授权").click()
-    await confirm(page, "开始授权")
-    link = panel(page).get_by_role("link", name="在官方页面授权", exact=False)
-    await expect(link).to_have_attribute("href", URLS[harness])
+    target = URLS[harness]
+    if harness == "codex":
+        target = driver.browser_url
+        link = await popup_login(page, target)
+    else:
+        await confirm(page, "开始授权")
+        link = panel(page).get_by_role("link", name="在官方页面授权", exact=False)
+    await expect(link).to_have_attribute("href", target)
     await expect(link).to_have_attribute("referrerpolicy", "no-referrer")
     await expect(link).to_have_attribute("rel", "noopener noreferrer")
-    if harness in ("codex", "opencode"):
+    if harness == "opencode":
         await expect(panel(page).locator("code")).to_have_text("ABCD-1234")
     code = token()
     driver.resume.set()
@@ -152,7 +201,7 @@ async def login(page, driver, title, harness):
     await expect(panel(page)).to_contain_text("授权已完成")
     await ready(page)
     await expect(panel(page).get_by_role("article")).to_have_count(1)
-    await no_storage(page, URLS[harness], "ABCD-1234", code)
+    await no_storage(page, target, "ABCD-1234", code)
     await button(page, "断开连接").click()
     await confirm(page, "断开连接")
     await ready(page)
@@ -169,6 +218,10 @@ async def exercise(ui):
         page.on("pageerror", lambda error: errors.append(error.name))
 
         async def same_instance(route):
+            if route.request.url == driver.browser_url:
+                assert not route.request.headers.get("referer")
+                await route.fulfill(content_type="text/html", body="Synthetic sign-in")
+                return
             if not route.request.url.startswith(ui.base + "/"):
                 errors.append("external-request")
                 await route.abort()
@@ -223,8 +276,23 @@ async def exercise(ui):
         await login(a, driver, title, harness)
         print(f"{title} synthetic subscription passed")
         if harness == "codex":
-            await codex_keys(a)
-            print("Codex mobile key creation, replacement and disconnect passed")
+            await select(desktop, title)
+            await activate(desktop, title)
+            await button(desktop, "添加连接").click()
+            await codex_notice(desktop)
+            await button(desktop, "改用设备代码登录").click()
+            driver.resume.clear()
+            await button(desktop, "继续授权").click()
+            await confirm(desktop, "开始授权")
+            await expect(panel(desktop).locator("code")).to_have_text("ABCD-1234")
+            await button(desktop, "取消授权").click()
+            await ready(desktop)
+            await no_storage(desktop, URLS["codex"], "ABCD-1234")
+            print("Codex local popup, manual link and device login passed")
+            await codex_keys(a, desktop, driver)
+            print(
+                "Codex mobile key changes and cancelled desktop OAuth replacement passed"
+            )
     assert not any(
         path.startswith("/api/v1/admin/") or "/program" in path or "/versions" in path
         for path in member_requests

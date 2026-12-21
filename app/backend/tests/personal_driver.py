@@ -3,7 +3,9 @@
 import asyncio
 import hashlib
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
+from harness_plugins.codex.spec import BROWSER, SPEC
 from identity.security import token
 from personal_connections import Result, Verification
 from personal_credentials import Model
@@ -27,6 +29,13 @@ URLS = {
 class FakeDriver:
     def __init__(self):
         self.urls = URLS.copy()
+        self.browser_url = (
+            "https://"
+            + SPEC.login_host
+            + BROWSER.path
+            + "?"
+            + urlencode(dict(BROWSER.parameters, state=token(), code_challenge=token()))
+        )
         self.resume = asyncio.Event()
         self.proceed = asyncio.Event()
         self.proceed.set()
@@ -56,11 +65,15 @@ class FakeDriver:
             ctx.authorize()
             h = ctx.harness_id
             self.started.set()
-            present(
-                self.urls[h],
-                "ABCD-1234" if h in ("codex", "opencode") else None,
-                self.ttl,
-            )
+            if ctx.prefer_browser:
+                assert h == "codex" and not ctx.remote
+                present(self.browser_url, None, self.ttl)
+            else:
+                present(
+                    self.urls[h],
+                    "ABCD-1234" if h in ("codex", "opencode") else None,
+                    self.ttl,
+                )
             if h == "antigravity":
                 await get_code()
             await self.resume.wait()

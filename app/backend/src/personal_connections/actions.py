@@ -50,7 +50,9 @@ class Actions:
         profile = profiles.login_profile(self.h, body)
         grant = self.grant(match, body.replace_id, profile, execute=True, reauth=True)
         profiles.check_duplicate(grant.check(), profile, grant.cid)
-        flow = await login.begin(grant)
+        flow = await login.begin(
+            grant, prefer_browser=isinstance(body, dto.Codex) and body.prefer_browser
+        )
         return self.page(flow.id)
 
     async def cancel(self, login_id):

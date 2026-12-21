@@ -111,6 +111,12 @@ export class MockConnections {
       headers.get('if-match') === '"' + target.revision + '"';
     if ('base_url' in payload || 'lan_enabled' in payload || 'owner_id' in payload)
       return invalid();
+    // Simulate an occupied port. The offline mock never launches a real OAuth grant.
+    if (
+      'prefer_browser' in payload &&
+      (route !== '/login/start' || flow !== 'device' || typeof payload.prefer_browser !== 'boolean')
+    )
+      return invalid();
     const loginId = params.get('login_id') ?? payload.login_id;
     if (loginId) {
       const record = this.logins.get(String(loginId));

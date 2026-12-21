@@ -25,6 +25,7 @@ class Operation:
     authorize: Callable[[], None]
     denied_hosts: Callable[[], frozenset[str]] = frozenset
     timing: Timing | None = None
+    prefer_browser: bool = False
 
     def bootstrap(self):
         return self.timing.local("bootstrap") if self.timing else nullcontext()

@@ -97,7 +97,11 @@ If the server requires a proxy, start CurioTree from a shell with `HTTPS_PROXY` 
 
 #### Using Codex
 
-The administrator prepares a compatible CLI, ACP adapter and Node runtime. Use device authorization or your own OpenAI API key. Legacy host login references require a new personal authorization.
+The administrator prepares a compatible CLI, ACP adapter and Node runtime. Sign in with your ChatGPT subscription or use your own OpenAI API key. Legacy host login references require a new personal authorization.
+
+- **On the server computer**, open the launcher's `https://localhost:…` address. Under “设置 → Codex → 我的连接”, choose “登录 Codex”, continue and confirm “开始授权”. The official sign-in page opens automatically. If your browser blocks the popup, use “手动打开登录页”. Return to CurioTree to check the result.
+- **On the public domain**, or if local port 1455 is busy, CurioTree uses [device code login](https://developers.openai.com/codex/auth/). Enable it under Settings → Security in your own ChatGPT account. Only enter a code on the official page for a sign-in you initiated. Never share it.
+- If the browser cannot reach the local callback, for example when WSL loopback forwarding is unavailable, cancel and choose “改用设备代码登录” when adding or replacing the connection. Keep port 1455 private.
 
 #### Using OpenCode
 

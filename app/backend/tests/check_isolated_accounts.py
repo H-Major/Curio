@@ -5,6 +5,7 @@ import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -114,6 +115,84 @@ async def subscribe(actor, revision, sibling):
     after = result["connections"][0]
     assert after["id"] == before["id"] and after["revision"] > before["revision"]
     return after
+
+
+async def test_codex_local_browser_private_callback(tmp_path, monkeypatch):
+    """Real isolated App Server and ACP with a synthetic provider. No external sign-in."""
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    async with accounts(tmp_path, members=1) as (admin, actor):
+        page = await enable(admin, "codex", actor)
+        site = Site()
+        site.owner = actor.id
+        monkeypatch.setattr(egress, "exchange", site.exchange)
+        path = "/connection/codex/login/"
+
+        async def start():
+            response = await actor.request(
+                "POST",
+                path + "start",
+                {"prefer_browser": True},
+                headers=match(page["revision"]),
+            )
+            login = response["login"]
+            body = {"login_id": login["login_id"]}
+            async with asyncio.timeout(20):
+                while login["state"] == "pending" and not login["url"]:
+                    await asyncio.sleep(0.1)
+                    login = (await actor.request("POST", path + "status", body))[
+                        "login"
+                    ]
+            assert login["state"] == "pending" and not login["device_code"]
+            link = urlsplit(login["url"])
+            assert link.netloc == "auth.openai.com" and link.path == "/oauth/authorize"
+            fields = parse_qs(link.query)
+            assert fields["redirect_uri"] == ["http://127.0.0.1:1455/auth/callback"]
+            await admin.request("POST", path + "status", body, status=404)
+            await actor.request(
+                "POST", path + "status", body | {"prefer_browser": True}, status=422
+            )
+            return body, fields["state"][0]
+
+        first, stale = await start()
+        await actor.request("POST", path + "cancel", first)
+        assert not site.calls
+        body, state = await start()
+        assert state != stale
+        async with httpx.AsyncClient(
+            trust_env=False, base_url="http://127.0.0.1:1455"
+        ) as browser:
+            params = {"code": uid(), "state": state, "scope": "openid profile"}
+            for change, headers in [
+                ({"state": stale}, {}),
+                ({"state": [state, state]}, {}),
+                ({"code": [uid(), uid()]}, {}),
+                ({}, {"Host": "example.invalid"}),
+                ({}, {"X-Forwarded-For": "127.0.0.1"}),
+                ({}, {"X-Real-IP": "127.0.0.1"}),
+            ]:
+                rejected = await browser.get(
+                    "/auth/callback", params=params | change, headers=headers
+                )
+                assert rejected.status_code == 400 and state not in rejected.text
+            assert not site.calls
+            accepted = await browser.get("/auth/callback", params=params)
+            assert accepted.status_code == 200 and "location" not in accepted.headers
+            assert accepted.headers["cache-control"] == "no-store"
+            assert state not in accepted.text and params["code"] not in accepted.text
+        async with asyncio.timeout(30):
+            while True:
+                result = await actor.request("POST", path + "status", body)
+                if result["login"]["state"] != "pending":
+                    break
+                await asyncio.sleep(0.15)
+        assert result["login"]["state"] == "complete"
+        assert not result["login"]["url"] and len(result["connections"]) == 1
+        assert not (await admin.get("/connection/codex"))["connections"]
+        assert site.issued == 1 and not site.started
+        assert not any("deviceauth" in call[2] for call in site.calls)
 
 
 async def check_private_refusal(tmp_path, monkeypatch, reason, marker):

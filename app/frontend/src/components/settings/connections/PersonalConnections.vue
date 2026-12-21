@@ -12,6 +12,7 @@ import type { AccountActions } from '../accountActions';
 import { canExecute, choices } from './choices';
 import ConnectionEditor from './ConnectionEditor.vue';
 import SubscriptionLogin from './SubscriptionLogin.vue';
+import type { LoginWindow } from './loginWindow';
 
 const props = defineProps<{
   actions: AccountActions;
@@ -69,9 +70,10 @@ function edit(value: Editor) {
     el?.querySelector<HTMLElement>('input,select,button')?.focus({ preventScroll: true });
   });
 }
-function started(reply: PersonalPage) {
-  if (subscription.value) subscription.value.accept(reply, true);
-  else if (reply.login && /^[a-zA-Z0-9_-]+$/.test(reply.login.login_id))
+function started(reply: PersonalPage, popup?: LoginWindow) {
+  if (subscription.value) return subscription.value.accept(reply, true, popup);
+  popup?.();
+  if (reply.login && /^[a-zA-Z0-9_-]+$/.test(reply.login.login_id))
     void props.client.cancel(reply.login.login_id).catch(() => {});
 }
 watch(

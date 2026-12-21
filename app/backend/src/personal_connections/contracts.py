@@ -52,6 +52,7 @@ class GoogleFinish(LoginIdBody):
 
 class Codex(Replace):
     login_id: LoginId | None = None
+    prefer_browser: bool = False
 
 
 class OpenCode(Replace):

@@ -32,14 +32,14 @@
 ### 个人登录与密钥
 
 - 每次登录建立短时随机事务，绑定用户、登录会话、`auth_epoch`、入口、Harness、程序指纹和待替换的本人连接。沿用五分钟上限，提供方更短时从短。仅原会话可查、完成或取消，提交时再次核对并一次消费。退出、超时、取消、程序切换或撤权即作废，销毁临时进程与目录。授权链接只接受官方固定来源和路径，不记录授权 URL、验证码或回调内容。设备码仅交给发起设备，禁止把外部登录态用作 CurioTree 登录。
-- 优先使用官方 CLI 的设备授权或一次性回填流程。授权码流程按 [OAuth 安全实践](https://www.rfc-editor.org/rfc/rfc9700.html)核验请求绑定、一次性 state、PKCE S256 与登记回调。仅在本机登录且能绑定该事务时允许专用回环回调，不经隧道，不开放公网通用回调。CLI 无法满足隔离时该登录方式不展示，保留其他已验证方式。
+- 使用适配器已审核的官方授权流程。授权码流程按 [OAuth 安全实践](https://www.rfc-editor.org/rfc/rfc9700.html)核验请求绑定、一次性 state、PKCE S256 与登记回调。仅在本机登录且能绑定该事务时允许专用回环回调，不经隧道，不开放公网通用回调。CLI 无法满足隔离时该登录方式不展示，保留其他已验证方式。
 - 只有后端可从库外系统秘密设施或运维配置取得主密钥。按[存储契约](../数据库设计.md#多用户身份与工作区)用 [AESGCM](https://cryptography.io/en/latest/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM) 绑定用户、连接、用途和版本，每次写入使用同密钥下唯一的随机 nonce。读失败禁止回退宿主凭据。仅在授权后解密目标连接的最小材料，优先私有管道，CLI 必需文件放独占临时区，禁持久明文、命令行传密和崩溃转储。任务结束回收，异常退出下次启动清理。
 - 按用户与连接串行刷新。核对同一外部身份、目标、当前连接版本及授权后才能原子发布新密文。解封与刷新写回必须精确匹配当前修订号和密文引用。新调用取最新凭据，旧快照不可重用。[同身份自动续签](../../../app/backend/src/personal_connections/rotation.py)只推进修订号、刷新基准和密文引用，执行版本、权限与其余字段均不变时，已交付的并行任务可继续接收回调。任何授权变化仍按撤权规则处理。
 - 切换身份或服务新建连接，禁止旧节点静默转用。断开时先撤销本地调用，再清除该连接秘密和缓存。升级将应用独立凭据加密归初始管理员。旧宿主授权保留非秘密关联并暂停，要求本人重新授权，取消所有宿主凭据探测、导入与跟随刷新。个人备份恢复不能复活旧授权。
 
 | 适配器入口 | 多用户改造与专测 |
 | --- | --- |
-| [Codex ACP](../../../app/backend/src/isolation/codex/__init__.py)、[登录](../../../app/backend/src/isolation/codex/authorization.py) | 取消服务级单一登录与共享 `auth_file`。本人可选择官方设备码订阅或独立计费的 OpenAI API Key，每人仅保留一条连接，按[个人连接契约](../接口设计.md#93-现有路由收口)替换与断开。本人独立 `CODEX_HOME`。保留 CLI 刷新和去刷新令牌的执行快照。原生只读策略之外，CLI、ACP 与其子进程都须纳入外层隔离 |
+| [Codex ACP](../../../app/backend/src/isolation/codex/__init__.py)、[登录](../../../app/backend/src/isolation/codex/authorization.py) | 订阅在[本机优先网页登录](../../../app/backend/src/isolation/README.md#codex-本机网页登录)，远程走设备代码。也可选择独立计费的 OpenAI API Key。每人仅保留一条连接，按[个人连接契约](../接口设计.md#93-现有路由收口)替换与断开。本人独立 `CODEX_HOME`。保留 CLI 刷新和去刷新令牌的执行快照。原生只读策略之外，CLI、ACP 与其子进程都须纳入外层隔离 |
 | [OpenCode](../../../app/backend/src/isolation/opencode/__init__.py) | 每条提供商连接独立 profile。只在该隔离域启动管理服务，使用随机认证和私有通道，拒绝宿主及其他进程访问。禁止从本机导入或复用桌面服务。验证免费模型、设备授权与自定义 Key 都按用户隔离 |
 | [Antigravity](../../../app/backend/src/isolation/antigravity/__init__.py) | 当前 Gemini Key 可用，Google 订阅未通过受限程序验证，后端拒绝授权及执行。后续开放时，Google 登录由发起者回填一次性授权码，独立 CLI 授权文件只在私有临时区读写。依赖共享钥匙串的平台不开放此方式。Gemini Key 与 Google 分连接，工具验证结果不得跨身份复用 |
 | [DeepSeek Harness](../../../app/backend/src/isolation/dsh/__init__.py) | 使用独立 dsh 官方授权流程，确认脱敏身份后提交。仅注入该连接的路由、扩展和必要 Key，拒绝宿主配置、桌面进程、任意扩展和私有管理端口复用。核对余额、正文事件及退出清理 |

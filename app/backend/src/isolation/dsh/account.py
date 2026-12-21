@@ -6,8 +6,7 @@ import hashlib
 import json
 import re
 import secrets
-from contextlib import suppress
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from db import Fault, require
@@ -17,6 +16,7 @@ from personal_connections.driver import Result
 from personal_connections.profiles import validate_link
 
 from .. import egress
+from ..loopback import Callback
 
 PLATFORM = "https://platform.deepseek.com"
 API = "https://api.deepseek.com"
@@ -166,87 +166,9 @@ async def sign_in(ctx, present):
         .decode()
     )
     state = secrets.token_urlsafe(32)
-    result = asyncio.get_running_loop().create_future()
-    started = False
-    requests = set()
-    host = ""
-
-    async def receive(reader, writer):
-        success = False
-        try:
-            async with asyncio.timeout(3):
-                data = await reader.readuntil(b"\r\n\r\n")
-                first, *headers = data[:-4].decode("ascii").split("\r\n")
-                wire = re.fullmatch(r"GET (/oauth/callback\?[!-~]+) HTTP/1\.1", first)
-                if not wire or not started or result.done() or len(headers) > 64:
-                    return
-                values = {}
-                for line in headers:
-                    name, _, value = line.partition(":")
-                    name = name.lower()
-                    if (
-                        name in values
-                        or not re.fullmatch(r"[a-z0-9-]+", name)
-                        or name.startswith(("x-forwarded", "proxy-"))
-                        or name
-                        in {
-                            "forwarded",
-                            "transfer-encoding",
-                            "content-length",
-                            "authorization",
-                            "upgrade",
-                        }
-                    ):
-                        return
-                    values[name] = value.strip()
-                if values.get("host") != host:
-                    return
-                raw = wire[1]
-                if "#" in raw or "\\" in raw:
-                    return
-                params = parse_qs(
-                    urlsplit(raw).query,
-                    strict_parsing=True,
-                    keep_blank_values=True,
-                    max_num_fields=2,
-                )
-                if params.keys() != {"state", "code"} or not secrets.compare_digest(
-                    params["state"][0].encode(), state.encode()
-                ):
-                    return
-                ctx.authorize()
-                result.set_result(checked(params["code"][0]))
-                success = True
-        except (ValueError, Fault, OSError, EOFError, asyncio.LimitOverrunError):
-            return
-        finally:
-            status = b"200 OK" if success else b"400 Bad Request"
-            body = (
-                b"Return to CurioTree to confirm." if success else b"Invalid callback."
-            )
-            with suppress(OSError, RuntimeError):
-                writer.write(
-                    b"HTTP/1.1 "
-                    + status
-                    + b"\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n"
-                    + body
-                )
-            writer.close()
-
-    def incoming(reader, writer):
-        if len(requests) >= 8:
-            writer.close()
-            return
-        task = asyncio.create_task(receive(reader, writer))
-        requests.add(task)
-        task.add_done_callback(requests.discard)
-
-    listener = await asyncio.start_server(
-        incoming, "127.0.0.1", 0, limit=8192, backlog=8
-    )
+    callback = Callback(ctx, CALLBACK)
+    redirect = await callback.bind()
     try:
-        host = "127.0.0.1:" + str(listener.sockets[0].getsockname()[1])
-        redirect = "http://" + host + CALLBACK
         init = await fetch(
             ctx,
             INIT,
@@ -272,10 +194,8 @@ async def sign_in(ctx, present):
         )
         async with asyncio.timeout(min(300, duration)):
             ctx.authorize()
-            started = True
             present(link, None, min(300, duration))
-            code = await result
-            listener.close()
+            code = await callback.wait(state)
             reply = await fetch(
                 ctx,
                 EXCHANGE,
@@ -307,9 +227,4 @@ async def sign_in(ctx, present):
                 },
             }
     finally:
-        started = False
-        listener.close()
-        for task in requests:
-            task.cancel()
-        await asyncio.gather(*requests, return_exceptions=True)
-        await listener.wait_closed()
+        await callback.close()
