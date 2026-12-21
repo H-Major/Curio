@@ -28,6 +28,7 @@
 1. [个人登录事务](../personal_connections/login.py)将浏览器偏好与已认证入口、本人会话、程序和连接修订号绑定。只有本机入口可以使用[网页登录驱动](codex/browser.py)。先独占 IPv4 回环 `127.0.0.1:1455`，仅绑定冲突时自动回退到原 `login --device-auth`，不探测、不终止占用者。远程、旧客户端和手动设备代码请求不绑定端口。
 2. 在独立执行环境内启动已审核的 [Codex App Server](https://developers.openai.com/codex/app-server/)，通过标准输入输出发送 `account/login/start` 的 `chatgpt` 请求。前后端按[同一插件声明](../harness_plugins/codex/spec.py)严格匹配官方 URL、公开客户端标识、作用域、回调等固定参数，只有随机 state 和 S256 挑战可变。Verifier 留在隔离进程内。浏览器使用自身网络访问登录页，后端换取令牌和检查账号仍走受控出口。
 3. [回环监听](loopback.py)只收 Host 和路径精确匹配的 GET，拒绝转发头、重复参数和不匹配的 state。最多同时处理 8 个连接，请求头限 8 KiB、3 秒。单次有效回调后停止监听，回调页禁止缓存、清除地址栏查询并尝试关闭。确认用户取消时终止授权。超时、撤权、错误和显式取消均清理监听与隔离进程。
+   Codex 兼容原有回调。若成功或拒绝响应带有 `iss`，按 [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207#section-2.4) 将解码后的值与预置的 [OpenAI 签发方](https://auth.openai.com/.well-known/openid-configuration) `https://auth.openai.com` 逐字比较。空值、重复、错配及未知参数均返回 400，不消费当前事务。校验后仅向隔离进程传递原 state 和授权码，签发方不能改变出站目的地。DeepSeek 回调不接受此字段。
 4. 通过现有私有管理通道只向该进程的隔离回环重建 `/auth/callback` 请求。出口单次核对授权码、PKCE、客户端和登记回调，拒绝额外的 API Key 交换。内部 `/success` 页面和重定向均不交给浏览器。核对签发结果、CLI 写入的凭据和同一 loginId 的完成通知，通过模型检查和本人授权复核后才发布连接。故障后不自动重新申请授权，不读取宿主机登录文件。
 
 ## 继承主机代理

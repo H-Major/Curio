@@ -131,6 +131,8 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 Codex 提示无法通过代理连接时，检查后端所在环境能否访问该代理、代理能否为公网 IP 建立 CONNECT 隧道，以及证书是否有效。[本机网页登录](src/isolation/README.md#codex-本机网页登录)使用当前浏览器打开官方页面，浏览器需能直接回到服务电脑的 `127.0.0.1:1455`。请勿把该端口加入公网转发或反向代理。无法回调时取消并[改用设备代码登录](../../README.md#使用-codex)。排查时不要分享代理 URL、授权链接、凭据或设备码。
 
+若回调页显示「授权链接无效」，说明请求已到达监听器，但未通过校验。页面会主动清除查询参数。请关闭此页，在「我的连接」取消未完成的授权，重新发起登录并只使用最新打开的窗口。刷新或复制地址栏里的回调地址无法恢复授权。
+
 ## 新增 Harness
 
 1. 参考 [spec.py](src/harness_plugins/opencode/spec.py) 实现受审驱动和模型选择 ID，声明登录、能力、程序及版本来源。只在 [BUILTINS](src/harness_plugins/registry.py) 登记一次。新协议或上游格式需相应适配实现，真实执行另验平台与组合。

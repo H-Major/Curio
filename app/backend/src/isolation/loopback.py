@@ -10,11 +10,14 @@ from db import Fault, require
 
 
 class Callback:
-    def __init__(self, ctx, path, *, allow_scope=False):
+    def __init__(
+        self, ctx, path, *, allow_scope=False, expected_issuer: str | None = None
+    ):
         require(not ctx.remote, "PERMISSION_DENIED", 403)
         self.ctx = ctx
         self.path = path
         self.allow_scope = allow_scope
+        self.expected_issuer = expected_issuer
         self.state = None
         self.result = asyncio.get_running_loop().create_future()
         self.requests = set()
@@ -88,7 +91,10 @@ class Callback:
         if values.get("host") != self.host or "#" in wire[1] or "\\" in wire[1]:
             return False
         params = parse_qs(
-            wire[1], strict_parsing=True, keep_blank_values=True, max_num_fields=4
+            wire[1],
+            strict_parsing=True,
+            keep_blank_values=True,
+            max_num_fields=5 if self.expected_issuer else 4,
         )
         if any(len(v) != 1 for v in params.values()) or not secrets.compare_digest(
             params.get("state", [""])[0].encode(), self.state.encode()
@@ -96,6 +102,13 @@ class Callback:
             return False
         if self.allow_scope:
             params.pop("scope", None)
+        # RFC 9207. Compare the decoded identifier exactly, on both success
+        # and error. Never derive an endpoint from browser-supplied data.
+        issuer = params.pop("iss", None)
+        if issuer is not None and (
+            not self.expected_issuer or issuer != [self.expected_issuer]
+        ):
+            return False
         if "error" in params and params.keys() <= {
             "state",
             "error",
@@ -132,7 +145,7 @@ def response(accepted):
     message = (
         "请返回 CurioTree 查看授权结果。可以关闭此页。"
         if accepted
-        else "授权链接无效，请返回 CurioTree。"
+        else "授权链接无效。请返回 CurioTree，取消未完成的授权后重新登录。请勿刷新或分享此页。"
     )
     script = "history.replaceState(null,'',location.pathname);"
     if accepted:

@@ -117,7 +117,8 @@ async def subscribe(actor, revision, sibling):
     return after
 
 
-async def test_codex_local_browser_private_callback(tmp_path, monkeypatch):
+@pytest.mark.parametrize("with_issuer", [False, True])
+async def test_codex_local_browser_private_callback(tmp_path, monkeypatch, with_issuer):
     """Real isolated App Server and ACP with a synthetic provider. No external sign-in."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
@@ -166,6 +167,11 @@ async def test_codex_local_browser_private_callback(tmp_path, monkeypatch):
         ) as browser:
             params = {"code": uid(), "state": state, "scope": "openid profile"}
             for change, headers in [
+                ({"iss": ""}, {}),
+                ({"iss": "https://auth.openai.com.invalid"}, {}),
+                ({"iss": auth.AUTH + "/"}, {}),
+                ({"iss": [auth.AUTH, auth.AUTH]}, {}),
+                ({"iss": auth.AUTH, "state": stale}, {}),
                 ({"state": stale}, {}),
                 ({"state": [state, state]}, {}),
                 ({"code": [uid(), uid()]}, {}),
@@ -178,6 +184,8 @@ async def test_codex_local_browser_private_callback(tmp_path, monkeypatch):
                 )
                 assert rejected.status_code == 400 and state not in rejected.text
             assert not site.calls
+            if with_issuer:
+                params["iss"] = auth.AUTH
             accepted = await browser.get("/auth/callback", params=params)
             assert accepted.status_code == 200 and "location" not in accepted.headers
             assert accepted.headers["cache-control"] == "no-store"

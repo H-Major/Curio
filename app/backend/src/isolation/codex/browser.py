@@ -137,7 +137,7 @@ async def authorize(ctx, present, callback):
 async def login(ctx, present):
     if ctx.remote or not ctx.prefer_browser:
         return await auth.device(ctx, present)
-    callback = Callback(ctx, REDIRECT.path, allow_scope=True)
+    callback = Callback(ctx, REDIRECT.path, allow_scope=True, expected_issuer=auth.AUTH)
     try:
         redirect = await callback.bind(PORT)
     except OSError as error:
