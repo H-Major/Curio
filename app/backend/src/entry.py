@@ -25,7 +25,7 @@ from route_access import SYSTEM, WORKSPACE, resolve
 
 _UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _PAGE = re.compile(
-    rf"/(?:login|register|setup|recover|projects/{_UUID}|trees/{_UUID}/branches/{_UUID})?"
+    rf"/(?:app|login|register|setup|recover|projects/{_UUID}|trees/{_UUID}/branches/{_UUID})?"
 )
 _ASSET = re.compile(
     r"assets/[a-zA-Z0-9_.$+-]+\.(?:js|mjs|css|woff2?|ttf|svg|png|webp|jpg|wasm)"

@@ -92,6 +92,7 @@ cd Curio
 | macOS        | `./scripts/macos/dev.sh`    | `./scripts/macos/dev.sh --silent`   | `./scripts/macos/stop.sh`    |
 | Windows      | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
 
+- 根地址展示产品介绍。收藏同一站点的 `/app` 可直接打开工作区，登录过期时会提示登录。
 - 数据默认保存在 `~/.curio-local/instance`。
 - 启动器会自动为本机配置并续签 HTTPS 证书，系统可能弹出一次安全提示，详见[本机 HTTPS](app/backend/README.md#一行命令启动前后端)。已手动配置证书的会优先使用。
 - 当前版本仍在验证阶段，请不要指向正式使用的数据目录，已有的外部身份认证也请保留。
@@ -113,7 +114,7 @@ cd Curio
 
 ### 3. 创建管理员，邀请其他人
 
-**创建管理员**：第一次启动时，终端会显示一个 10 分钟内有效的初始化码。在服务电脑上打开本机地址，输入初始化码，创建唯一的管理员账号。初始化码过期或丢失见[认领与会话](app/backend/README.md#认领与会话)。
+**创建管理员**：第一次启动时，终端会显示一个 10 分钟内有效的初始化码。在服务电脑上打开本机地址，点击介绍页右上角「登录 / 注册」，输入初始化码，创建唯一的管理员账号。初始化码过期或丢失见[认领与会话](app/backend/README.md#认领与会话)。
 
 **日常登录**：用邮箱和密码登录。勾选「保持登录」后同一设备会自动续期，在「我的账号」里可以查看和退出各设备的登录。
 

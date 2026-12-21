@@ -16,10 +16,12 @@ export function warmRoute(name: unknown) {
     void views[name]().catch(() => {});
 }
 
+export const workspacePath = '/app';
+
 export const routes: RouteRecordRaw[] = [
   ...accessRoutes.map((name) => ({ path: '/' + name, name, component: AccessPage })),
   {
-    path: '/',
+    path: workspacePath,
     name: 'home',
     component: views.home,
   },

@@ -20,7 +20,8 @@ import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 const auth = useAuthStore();
 const router = useRouter();
 const route = router.currentRoute;
-let first = safeTarget(router.resolve(router.options.history.location || '/'));
+const initialRoute = router.resolve(router.options.history.location || { name: 'home' });
+let first = safeTarget(initialRoute);
 const notice = ref('');
 const leaving = ref(false);
 const Workspace = shallowRef<Component>();
@@ -66,7 +67,7 @@ function signingIn(active: boolean) {
 }
 if (canvas) {
   document.documentElement.classList.toggle('dark', canvas === 'dark');
-  if (!accessRoute(router.resolve(router.options.history.location || '/').name)) {
+  if (!accessRoute(initialRoute.name)) {
     prepareWorkspace();
   }
 }
@@ -90,7 +91,7 @@ function retire() {
   modules.reset();
   // Only an actual change of account or library retires the document.
   rememberCanvas(null);
-  window.location.replace('/');
+  window.location.replace(router.resolve({ name: 'home' }).href);
 }
 window.addEventListener(accessDenied, retire);
 window.addEventListener(libraryChanged, retire);
@@ -113,7 +114,7 @@ async function alignRoute() {
   if (leaving.value || !next || next.state === 'refresh_required' || auth.masked) return;
   try {
     if (!(await initialNavigation) && !route.value.name) {
-      await router.replace(router.options.history.location || '/');
+      await router.replace(router.options.history.location || { name: 'home' });
     }
     if (leaving.value || auth.view !== next || auth.masked) return;
     if (next.state === 'authenticated' && page.value) {

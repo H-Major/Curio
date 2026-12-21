@@ -74,7 +74,7 @@ async def harness(page):
 
 async def delayed_composer(ui, page, private):
     """Keep unsent text, never the send intent, across a late tree creation."""
-    await page.goto(ui.base + "/")
+    await page.goto(ui.base + "/app")
     await home(page)
     submitted = []
     held, resume = asyncio.Event(), asyncio.Event()

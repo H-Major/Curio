@@ -53,7 +53,7 @@ export function workspaceFixture(branchSync = true) {
       const router = createRouter({
         history: createMemoryHistory(),
         routes: [
-          { name: 'home', path: '/', component: HomeWorkspaceView },
+          { name: 'home', path: '/app', component: HomeWorkspaceView },
           { name: 'project', path: '/projects/:projectId', component: HomeWorkspaceView },
           {
             name: 'branch',

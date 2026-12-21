@@ -80,7 +80,7 @@ it('coalesces session reads and recovers deep links without prompting on a trans
 });
 
 it('keeps the canvas while automatically recovering a failed route import', async () => {
-  history.replaceState(null, '', '/');
+  history.replaceState(null, '', '/app');
   const expires = new Date(Date.now() + 600_000).toISOString();
   const signedIn = {
     ...anonymous,
@@ -104,7 +104,7 @@ it('keeps the canvas while automatically recovering a failed route import', asyn
   let reject!: (error: Error) => void;
   const route = new Promise<never>((_, fail) => (reject = fail));
   const load = vi.fn(() => route);
-  const wrapper = start(createPinia(), [{ path: '/', name: 'home', component: load }]);
+  const wrapper = start(createPinia(), [{ path: '/app', name: 'home', component: load }]);
   const startup = document.getElementById('startup')!;
   try {
     await flushPromises();

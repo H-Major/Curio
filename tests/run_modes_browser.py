@@ -202,7 +202,7 @@ async def check_mock(ui):
         await until(listening, 20)
         page.on("request", lambda req: requests.append(urlsplit(req.url)))
         page.on("websocket", lambda ws: requests.append(urlsplit(ws.url)))
-        await page.goto(site)
+        await page.goto(site + "/app")
         await page.get_by_test_id("sidebar-settings-section").first.wait_for(
             state="attached", timeout=30000
         )
@@ -246,7 +246,7 @@ async def open_remote(ui, page):
     await remote.route(
         "**/__dev/access/assets/*.js", lambda route: route.abort(), times=1
     )
-    await remote.goto(REMOTE + "/")
+    await remote.goto(REMOTE + "/app")
     startup = remote.locator("#startup")
     await expect(startup).to_be_visible()
     await expect(startup.locator("a,button")).to_have_count(0)
@@ -385,7 +385,7 @@ async def exercise(ui):
             == 404
         )
         await remote.context.close()
-        await page.goto(ui.prod + "/")
+        await page.goto(ui.prod + "/app")
         await authenticate(page, ui.email, ui.password)
         await page.goto(ui.prod + path)
         await page.get_by_text(text, exact=True).first.wait_for()
@@ -394,7 +394,7 @@ async def exercise(ui):
         assert (
             await page.evaluate("fetch('/__dev/@vite/client').then(r=>r.status)") == 404
         )
-        await page.goto(ui.prod + "/")
+        await page.goto(ui.prod + "/app")
         await home(page)
         # Confirmation was saved against this user's existing account.
         await expect(button(page, "确认当前组合")).to_have_count(0)

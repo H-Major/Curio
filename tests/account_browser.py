@@ -123,7 +123,9 @@ async def recover(ui, admin, a, email):
 async def two_tabs(ui, page):
     tab = await page.context.new_page()
     await tab.goto(ui.base + "/")
+    await tab.locator('header a[href="/app"]').click()
     await home(tab)
+    assert tab.url == ui.base + "/app"
     updates = []
     page.context.on(
         "request",

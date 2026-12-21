@@ -72,6 +72,7 @@ def test_shell_csp_probe_and_no_unlisted_assets(tmp_path):
         assert "set-cookie" not in ready.headers
         for path in (
             "/",
+            "/app",
             "/login",
             "/setup",
             "/register",

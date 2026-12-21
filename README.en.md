@@ -80,6 +80,7 @@ Run the setup script for your OS (safe to re-run). In mainland China, use the `-
 | macOS        | `./scripts/macos/dev.sh`    | `./scripts/macos/dev.sh --silent`   | `./scripts/macos/stop.sh`    |
 | Windows      | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
 
+- The root URL opens the product overview. Bookmark `/app` on the same site to open the workspace directly. You’ll be asked to sign in if your session has expired.
 - Data is stored in `~/.curio-local/instance` by default.
 - The launcher sets up and renews a local HTTPS certificate automatically. Your OS may show a one-time security prompt. Manually configured certificates take precedence. See the [backend guide](app/backend/README.md).
 - This version is still being verified. Do not point it at data you rely on, and keep any external authentication in place.
@@ -100,7 +101,7 @@ The commands above run production mode. While editing code, use development mode
 
 ### 3. Create the administrator and invite others
 
-**Create the administrator**: On first start, the terminal shows an initialization code valid for 10 minutes. Open the local address on the service computer, enter the code and create the single administrator account. See [account setup](app/backend/README.md#认领与会话) if the code expires or is lost.
+**Create the administrator**: On first start, the terminal shows an initialization code valid for 10 minutes. Open the local address on the service computer, click “登录 / 注册” (Sign in / Register) in the upper right, enter the code and create the single administrator account. See [account setup](app/backend/README.md#认领与会话) if the code expires or is lost.
 
 **Sign in**: Use your email and password. Select "保持登录" (stay signed in) to renew automatically on that device, and manage your devices under "我的账号" (my account).
 

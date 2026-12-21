@@ -13,15 +13,15 @@ const centered = '[data-testid="first-question-layout"]';
 const input = '[data-testid="composer-section"] textarea';
 const send = '[data-testid="composer-send-button"]';
 
-it('PJ-03a keeps / on the new session, preserves recent position and restores it only on project entry', async () => {
+it('PJ-03a keeps /app on the new session, preserves recent position and restores it only on project entry', async () => {
   const projects = useProjectStore();
   await projects.refresh();
   const recent = { treeId: 'tree-recursion', branchId: 'b-tco' };
   projects.remember('default', recent);
   const read = vi.spyOn(workspace.mock.api, 'getTree');
   const create = vi.spyOn(workspace.mock.api, 'catalog');
-  const { app, router } = await workspace.open('/');
-  expect(router.currentRoute.value.fullPath).toBe('/');
+  const { app, router } = await workspace.open('/app');
+  expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(app.get(home + ' ' + centered + ' h1').text()).toBe('想聊点什么？');
   expect(app.find('#branch-row-b-root').exists()).toBe(true);
   expect(app.get(newSession).attributes('aria-current')).toBe('page');
@@ -35,7 +35,7 @@ it('PJ-03a keeps / on the new session, preserves recent position and restores it
   expect(router.currentRoute.value.fullPath).toBe('/trees/tree-recursion/branches/b-tco');
   router.back();
   await flushPromises();
-  expect(router.currentRoute.value.fullPath).toBe('/');
+  expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(useTreeStore().currentTreeId).toBeNull();
   expect(useBranchStore().currentBranchId).toBeNull();
   expect(app.find(home).exists()).toBe(true);
@@ -48,7 +48,7 @@ it('PJ-03a remembers even an empty project without opening a draft or switching 
   const { target_id: id } = await projects.command({ kind: 'create_project', title: '空项目' });
   projects.remember(id!);
   projects.currentId = '';
-  const { app, router, mock } = await workspace.open('/');
+  const { app, router, mock } = await workspace.open('/app');
   expect(projects.currentId).toBe(id);
   expect(useTreeStore().trees).toHaveLength(0);
   const read = vi.spyOn(mock.api, 'listTrees');
@@ -57,7 +57,7 @@ it('PJ-03a remembers even an empty project without opening a draft or switching 
   await vi.waitFor(() => expect(read).toHaveBeenCalled());
   await flushPromises();
   expect(projects.currentId).toBe(id);
-  expect(router.currentRoute.value.fullPath).toBe('/');
+  expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('暂存');
 
   await router.push('/projects/' + id);
@@ -77,7 +77,7 @@ it('PJ-03a remembers even an empty project without opening a draft or switching 
   expect(app.findAll('.branch-tree [id^="branch-row-"]')).toHaveLength(1);
 });
 
-it('PJ-03a never substitutes the last child draft for / and keeps its explicit link usable', async () => {
+it('PJ-03a never substitutes the last child draft for /app and keeps its explicit link usable', async () => {
   const branches = useBranchStore();
   await useTreeStore().fetchTrees();
   await branches.loadBranch('b-root');
@@ -90,7 +90,7 @@ it('PJ-03a never substitutes the last child draft for / and keeps its explicit l
   const position = { treeId: 'tree-recursion', branchId: 'b-root', draftId: child.draftId! };
   const projects = useProjectStore();
   projects.remember('default', position);
-  const { app, router } = await workspace.open('/');
+  const { app, router } = await workspace.open('/app');
   expect(branches.childSession).toBeNull();
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('');
   expect(projects.recent('default')).toEqual(position);
@@ -105,7 +105,7 @@ it('PJ-03a never substitutes the last child draft for / and keeps its explicit l
 });
 
 it('IN-02 centers a blank session until sending and restores the original editor on rejection', async () => {
-  const { app } = await workspace.open('/');
+  const { app } = await workspace.open('/app');
   await app.get(newSession).trigger('click');
   await flushPromises();
   expect(app.get(centered + ' h1').text()).toBe('想聊点什么？');
@@ -130,7 +130,7 @@ it('IN-02 centers a blank session until sending and restores the original editor
 });
 
 it('IN-02 changes all four options from the capsule without expanding the composer', async () => {
-  const { app } = await workspace.open('/');
+  const { app } = await workspace.open('/app');
   const capsule = app.get('[data-testid="composer-harness"]');
   await capsule.trigger('click');
   await flushPromises();
@@ -156,7 +156,7 @@ it('IN-02 changes all four options from the capsule without expanding the compos
 });
 
 it('PJ-03a keeps edits local and sends the first question with its options exactly once', async () => {
-  const { app, router, mock } = await workspace.open('/');
+  const { app, router, mock } = await workspace.open('/app');
   const create = vi.spyOn(mock.api, 'catalog');
   const draft = vi.spyOn(mock.api, 'createBranchDraft');
   const pref = vi.spyOn(mock.api, 'savePreference');
@@ -209,7 +209,7 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   });
   router.back();
   await flushPromises();
-  expect(router.currentRoute.value.fullPath).toBe('/');
+  expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('');
   await app.get(input).setValue('沿用刚才的选择');
   await app.get(send).trigger('click');
@@ -225,7 +225,7 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
 });
 
 it('PJ-03a opens a draft for a pasted file without submitting the question', async () => {
-  const { app, router, mock } = await workspace.open('/');
+  const { app, router, mock } = await workspace.open('/app');
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   const file = new File(['mock image'], 'image.png', { type: 'image/png' });
   await app.get(input).setValue('先看图');
@@ -240,7 +240,7 @@ it('PJ-03a opens a draft for a pasted file without submitting the question', asy
 });
 
 it('PJ-03a preserves the original draft when reusing a blank session', async () => {
-  const { app, mock, router } = await workspace.open('/');
+  const { app, mock, router } = await workspace.open('/app');
   const { root_branch: root } = await useTreeStore().openSession(
     useProjectStore().currentId,
     mock.state.capabilities.harness_id,
@@ -261,7 +261,7 @@ it('PJ-03a preserves the original draft when reusing a blank session', async () 
 });
 
 it('PJ-03a drops the send intent if the user leaves before the new session arrives', async () => {
-  const { app, router, mock } = await workspace.open('/');
+  const { app, router, mock } = await workspace.open('/app');
   const gate = deferred<void>();
   const catalog = mock.api.catalog;
   vi.spyOn(mock.api, 'catalog').mockImplementationOnce(async (...args) => {

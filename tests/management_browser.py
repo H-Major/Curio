@@ -132,7 +132,7 @@ async def public_access(ui, page):
     remote = await ui.page(360, 700)
     paths = []
     remote.on("request", lambda req: paths.append(urlsplit(req.url).path))
-    await remote.goto("https://" + PUBLIC + "/")
+    await remote.goto("https://" + PUBLIC + "/app")
     await authenticate(remote, ui.email, ui.password)
     ui.clock.offset += 301
     await settings(remote, "安全")

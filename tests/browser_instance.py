@@ -237,7 +237,7 @@ async def authenticate(page, email, password, remember=True):
 
 
 async def setup(ui, page):
-    await page.goto(ui.base + "/")
+    await page.goto(ui.base + "/app")
     await page.locator("#setup-code").fill(ui.codes[0])
     await page.locator("#email").fill(ui.email)
     await page.locator("#password").fill(ui.password)

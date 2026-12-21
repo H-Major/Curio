@@ -253,7 +253,7 @@ async def exercise(ui):
     await settings(a, "OpenCode")
     await key(a, "OpenCode", "console", "移动设备连接")
     desktop = await restricted(1280)
-    await desktop.goto(ui.base + "/")
+    await desktop.goto(ui.base + "/app")
     await authenticate(desktop, alice, password)
     await settings(desktop, "OpenCode")
     await ready(desktop)

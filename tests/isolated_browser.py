@@ -173,7 +173,7 @@ async def exercise(ui, program, secret, *, edge=None):
             status, headers = await edge.probe("/api/v1/projects")
             assert status == 401 and b"www-authenticate" not in headers
         desk = await browser(1280, base=device_base)
-        await desk.goto(device_base + "/")
+        await desk.goto(device_base + "/app")
         await authenticate(desk, email, password)
         await settings(desk, "OpenCode")
         await ready(desk)

@@ -85,7 +85,7 @@ async def prepare(ui, edge):
     await gated(edge)
     assert (await edge.probe("/", basic=True))[0] == 403
     admin = await page(ui, public=False)
-    await admin.goto(ui.base + "/")
+    await admin.goto(ui.base + "/app")
     await admin.locator("#setup-code").wait_for()
     denied = await request(admin, "/projects", 401)
     assert denied["code"] == "SESSION_INVALID"
@@ -98,7 +98,7 @@ async def prepare(ui, edge):
     await gated(edge)
     before = edge.challenges
     public = await page(ui, http_credentials=edge.credentials)
-    await public.goto(REMOTE + "/")
+    await public.goto(REMOTE + "/app")
     await authenticate(public, ui.email, ui.password)
     assert edge.challenges > before and edge.upgrades
     await public.context.close()
@@ -143,6 +143,7 @@ async def anonymous(ui, edge):
         and policy["x-content-type-options"] == "nosniff"
         and policy["referrer-policy"] == "no-referrer"
     )
+    await guest.locator('header a[href="/app"]').click()
     await signed_out(guest)
     view = await request(guest, "/auth/session")
     assert view["state"] == "anonymous" and "setup_required" not in view
@@ -303,7 +304,7 @@ async def member(ui, admin, name, width):
 
 async def access(ui, admin, edge):
     manager = await page(ui)
-    await manager.goto(REMOTE + "/")
+    await manager.goto(REMOTE + "/app")
     await authenticate(manager, ui.email, ui.password)
     management, _ = await proofs(manager, ui.email)
     await request(manager, "/admin/users", headers=management)
