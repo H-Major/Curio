@@ -49,7 +49,7 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 | [codex](../../../app/backend/src/isolation/codex/) | 单连接，设备授权或 OpenAI Key，订阅窗口 | npm 的 CLI、ACP 配对，Node 另验。按组件区分主机与托管，格式 1 |
 | [opencode](../../../app/backend/src/isolation/opencode/) | 多连接、提供商分组，Free、Console、提供商 Key 或获批自定义端点，手动档位和 Go 用量 | 独立程序优先，受控桌面入口按现有规则复核，GitHub Releases 与已核验的替代来源，格式 1 |
 | [antigravity](../../../app/backend/src/isolation/antigravity/) | 多连接，Gemini Key、工具验证。Google 订阅未获隔离资格，保持拒绝 | Google 官方元数据、构建号与 `agy` 入口，格式 2 |
-| [dsh](../../../app/backend/src/isolation/dsh/) | 多连接，官方授权、Key、获批端点与协议、工具验证和余额 | 本机 npm 树和 Node 与 PyPI 托管 wheel 分开核验，包版本与 CLI 版本分开，格式 3。当前无已签推荐包 |
+| [dsh](../../../app/backend/src/isolation/dsh/) | 多连接，官方授权、Key、获批端点与协议、工具验证和余额 | 本机 npm 树和 Node 与 PyPI 托管 wheel 分开核验，包版本与 CLI 版本分开。[格式 3 首版](../../技术验证/DeepSeekHarness接入验证.md#3-包与发布条件)仅在通过隔离验收的环境提供 |
 
 ### 插件交付物与调用入口
 

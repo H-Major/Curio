@@ -233,14 +233,24 @@ async def test_hp11_shared_draft_conflict(fixtures, tmp_path, monkeypatch):
     assert fixtures.initial[1] in base.signed.releases
 
 
-def test_hp11_all_targets_continue_on_error(tmp_path, fixtures, monkeypatch):
+@pytest.mark.parametrize("published", [False, True])
+def test_hp11_all_targets_continue_on_error(tmp_path, fixtures, monkeypatch, published):
+    runtime = wheel(fixtures, "0.3.0-rc.3")
+    if not published:
+        before_wheel_publication(monkeypatch)
+    elif BUILTINS.get("dsh"):
+        catalog = targets.catalog("dsh")
+        raw = fixtures.signed([runtime], dsh=True)
+        catalog.path.write_bytes(raw)
+        catalog.first.write_bytes(raw)
+
     async def discover(client, spec, platform):
         if spec.release.format == 2:
             raise ValueError("private")
         if spec.release.format == 1:
             release = next(r for r in fixtures.initial if r.harness == spec.id)
             return event(release).versions, None
-        return {spec.id: "0.3.0-rc.3"}, object()
+        return {spec.id: runtime.program.version}, runtime.program
 
     monkeypatch.setattr(registry, "discover", discover)
     monkeypatch.setattr(registry, "sources", AsyncMock(return_value={}))
@@ -252,6 +262,8 @@ def test_hp11_all_targets_continue_on_error(tmp_path, fixtures, monkeypatch):
     for h in BUILTINS.ids:
         result = reports.Report.read(folder / h / (md.system() + ".json")).results
         assert len(result) == 1 and result[0].harness == h
+        if h == "dsh":
+            assert result[0].state == ("unchanged" if published else "pending")
     summary = tmp_path / "summary.md"
     assert cli.main(["summary", "--all", str(folder), "--output", str(summary)]) == 1
     text = summary.read_text()

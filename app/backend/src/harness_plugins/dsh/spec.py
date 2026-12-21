@@ -33,7 +33,7 @@ SPEC = HarnessSpec(
         (Component("node", bundled=False), Component("dsh", ("node",))),
         script=True,
     ),
-    Release("dsh", 3, "wheel", False),
+    Release("dsh", 3, "wheel", published=True),
     driver,
     selection,
     "oauth_key",
