@@ -190,8 +190,8 @@ describe('single and dual-layer workspace view', () => {
       expect(pane.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
       await pane.get('[data-testid="composer-toggle"]').trigger('click');
       expect(pane.get('[data-testid="composer-box"]').attributes('inert')).toBeUndefined();
-      const toolbar = pane.get('[data-testid="composer-harness"]').element.parentElement!;
-      expect(toolbar.querySelector('[data-testid="verbosity-picker-trigger"]')).toBeTruthy();
+      expect(pane.find('[data-testid="composer-harness"]').exists()).toBe(false);
+      expect(pane.find('[data-testid="model-picker-trigger"]').exists()).toBe(false);
       expect(pane.findAll('[data-testid="verbosity-picker-trigger"]')).toHaveLength(1);
     }
     expect(

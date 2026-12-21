@@ -243,8 +243,13 @@ it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新�
   await view.get('textarea').setValue('未发出的问题');
   await view.get('[data-testid=composer-send-button]').trigger('click');
   await flushPromises();
-  expect(view.get('[data-testid=harness-picker-trigger]').attributes('aria-expanded')).toBe('true');
+  const capsule = view.get('[data-testid=composer-harness]');
+  expect(capsule.attributes('aria-expanded')).toBe('true');
+  await capsule.trigger('click');
+  await view.get('[data-testid=composer-toggle]').trigger('click');
   await view.get('[data-testid=composer-attach-button]').trigger('click');
+  await flushPromises();
+  expect(view.get('[data-testid=composer-harness]').attributes('aria-expanded')).toBe('true');
   expect(view.get('textarea').element.value).toBe('未发出的问题');
   expect(open).not.toHaveBeenCalled();
   expect(reserve).not.toHaveBeenCalled();

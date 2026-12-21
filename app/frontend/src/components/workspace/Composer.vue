@@ -34,8 +34,6 @@ import {
 import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
-import ModelEffortPicker from './ModelEffortPicker.vue';
-import HarnessPicker from './HarnessPicker.vue';
 import ComposerOptions from './ComposerOptions.vue';
 import CompressionProgress from './CompressionProgress.vue';
 import { pushToast } from '@/lib/toast';
@@ -386,14 +384,12 @@ const repairReason = computed(() => {
       : '请联系管理员检查程序状态。')
   );
 });
+const options = ref<InstanceType<typeof ComposerOptions>>();
 async function chooseTarget(forceHarness = false) {
-  isExpanded.value = true;
+  isExpanded.value = false;
   await nextTick();
-  const key = forceHarness || !saved.value.harnessId || repairTarget.value ? 'harness' : 'model';
-  const trigger = composerBoxRef.value?.querySelector<HTMLButtonElement>(
-    '[data-testid="' + key + '-picker-trigger"]');
-  trigger?.focus();
-  if (trigger?.getAttribute('aria-expanded') !== 'true') trigger?.click();
+  const harness = forceHarness || !saved.value.harnessId || repairTarget.value;
+  options.value?.openPicker(harness ? 'harness' : mismatch.value ? 'effort' : 'model');
 }
 const filesLocked = computed(() =>
   home.value
@@ -555,18 +551,14 @@ const sendHint = computed(() => {
   if (sendGate.value.reasonCode === 'MODEL_BLOCKED') {
     if (showSetup.value || repairTarget.value || showModelRecovery.value || saving.value) return '';
     if (!selected.value.model || mismatch.value) {
-      return isExpanded.value ? '请选好模型和思考强度。' : '请点「＋」选择模型和思考强度。';
+      return isExpanded.value
+        ? '请收起工具，在提问选项中选择模型和思考强度。'
+        : '请在提问选项中选择模型和思考强度。';
     }
     return '';
   }
   return sendGate.value.message;
 });
-
-const shortcutHint = computed(() =>
-  settingsStore.localPrefs.sendShortcut === 'enter'
-    ? 'Enter 发送 · Shift+Enter 换行'
-    : 'Ctrl/Cmd+Enter 发送 · Enter 换行',
-);
 
 function openFromHome(files?: readonly File[]) {
   if (!props.homeProjectId || branchStore.activeSession) return;
@@ -748,14 +740,6 @@ async function handleRetryConnection() {
   }
 }
 
-function focusModelPicker() {
-  const trigger = composerBoxRef.value?.querySelector<HTMLButtonElement>(
-    '[data-testid="model-picker-trigger"]',
-  );
-  trigger?.focus();
-  trigger?.click();
-}
-
 async function confirmSwitchToHarnessDefault() {
   try {
     if (!(await selectCombo(recovery.value.model, recovery.value.effort))) return;
@@ -883,8 +867,7 @@ defineExpose({
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 pl-6">
-          <span v-if="!isExpanded" class="self-center text-xs">点「＋」重新选择模型</span>
-          <Button v-else variant="outline" size="xs" @click="focusModelPicker">
+          <Button variant="outline" size="xs" @click="chooseTarget()">
             重新选择模型
           </Button>
           <Button
@@ -1113,52 +1096,16 @@ defineExpose({
               @keydown="handleTextareaKeydown"
             />
             <div
-              v-if="isExpanded"
-              class="composer-pickers flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 py-1 text-xs"
-              @mousedown.prevent
-              @click.stop
-            >
-              <HarnessPicker
-                v-if="firstQuestion"
-                :model-value="saved.harnessId"
-                :disabled="frozen || !!activeRun || saving || isSubmitting"
-                @update:model-value="selectHarness"
-              />
-              <span v-else class="text-[var(--text-muted)]" data-testid="composer-harness">
-                {{ harnessLabel(saved.harnessId) }}
-              </span>
-              <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
-              <ModelEffortPicker
-                class="composer-model"
-                :harness-id="saved.harnessId"
-                :model="selected.model"
-                :effort="selected.effort"
-                compact
-                light-text
-                menu-side="top"
-                :disabled="frozen || !!activeRun || saving || isSubmitting"
-                @update:model="selectCombo($event, selected.effort)"
-                @update:effort="selectCombo(selected.model, $event)"
-              />
-              <span class="text-[var(--text-muted)]" aria-hidden="true">·</span>
-              <VerbosityPicker
-                v-model="verbosity"
-                :disabled="frozen || !!activeRun || isSubmitting"
-                compact
-                composer
-                align="auto"
-                menu-side="top"
-              />
-            </div>
-            <div
               v-if="needsConfirmation && selected.model && !showSetup && !repairTarget"
               class="first-use col-span-full flex flex-wrap items-center gap-2 px-2 pt-1 text-xs text-[var(--text-secondary)]"
             >
-              <span v-if="!isExpanded">
+              <span v-if="isExpanded">请收起工具，确认首次提问选项。</span>
+              <span v-else>
                 首次使用请确认：{{ harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
-                {{ selected.effort ?? '默认思考强度' }}，也可以点「＋」改选
+                {{ selected.effort ?? '默认思考强度' }}，可在提问选项中改选
               </span>
               <Button
+                v-if="!isExpanded"
                 size="xs"
                 :disabled="frozen || !!activeRun || saving || unavailable || mismatch"
                 @click="selectCombo(selected.model, selected.effort)"
@@ -1223,9 +1170,15 @@ defineExpose({
                     <span>可用附件 {{ availableMaterialsCount }}</span>
                   </button>
 
-                  <span v-if="!compact" class="shortcut text-[12px] text-[var(--text-muted)]">
-                    {{ shortcutHint }}
-                  </span>
+                  <VerbosityPicker
+                    v-model="verbosity"
+                    :disabled="frozen || !!activeRun || isSubmitting"
+                    compact
+                    composer
+                    align="auto"
+                    menu-side="top"
+                    @mousedown.prevent
+                  />
                 </template>
               </div>
               <div
@@ -1233,7 +1186,11 @@ defineExpose({
                 class="composer-right flex min-w-0 items-center justify-end gap-2"
               >
                 <ComposerOptions
-                  v-if="!isExpanded && !isSubmitting && ((firstQuestion) || !hasQuestion)"
+                  v-if="
+                    !isExpanded && !isSubmitting &&
+                    (firstQuestion || !hasQuestion || showModelRecovery || mismatch || !selected.model)
+                  "
+                  ref="options"
                   :key="child?.key ?? homeProjectId ?? branchId"
                   v-model:verbosity="verbosity"
                   :harness-id="saved.harnessId"
@@ -1408,39 +1365,13 @@ defineExpose({
   margin-left: auto;
 }
 
-@container (width < 42rem) {
-  .shortcut {
-    display: none;
-  }
-}
-
-.composer-pickers,
 .composer-footer {
   /* 只放大输入区内的共用控件，保持设置页和重新生成菜单的字号。 */
   --text-xs: 13px;
   --text-xs--line-height: 1.4;
 }
 
-.composer-pickers :deep(svg) {
-  width: 1.05em;
-  height: 1.05em;
-}
-
-.composer-pickers {
-  position: relative;
-  container-type: inline-size;
-}
-
-/* 让每个选择器独立换行，窄栏中避免分隔点单独占行。 */
-.composer-model {
-  display: contents;
-}
-
-.composer-pickers :deep(button[aria-haspopup='menu']) {
-  max-width: 11em;
-}
-
-.composer-pickers :deep([role='menu']) {
+.expanded .composer-left :deep([role='menu']) {
   max-height: max(4rem, 100dvh - 16rem);
   overflow-y: auto;
 }
@@ -1475,16 +1406,12 @@ defineExpose({
 }
 
 @container (width < 31rem) {
-  .composer-pickers :deep(span[aria-hidden='true']) {
-    display: none;
-  }
-
-  /* 窄栏的菜单以整行选择器为定位基准，避免靠右的菜单越过面板。 */
-  .composer-pickers :deep(.relative:has([role='menu'])) {
+  /* 窄栏的菜单以输入框为定位基准，避免靠右的菜单越过面板。 */
+  .expanded .composer-left :deep(.relative:has([role='menu'])) {
     position: static;
   }
 
-  .composer-pickers :deep([role='menu']) {
+  .expanded .composer-left :deep([role='menu']) {
     inset-inline: 0;
     max-width: min(100%, 14rem);
     margin-inline: auto;

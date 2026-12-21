@@ -63,7 +63,7 @@ it('只用＋开合工具，菜单优先响应 Esc，保留选区和多行原文
   const picker = vi.spyOn(view.get<HTMLInputElement>('[data-testid="composer-file-input"]').element, 'click');
   await view.get(attach).trigger('click');
   expect(picker).toHaveBeenCalledOnce();
-  await view.get('[data-testid="model-picker-trigger"]').trigger('click');
+  await view.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
   expect(view.find('[role="menu"]').exists()).toBe(true);
   await input.trigger('keydown', { key: 'Escape' });
   expect(view.find('[role="menu"]').exists()).toBe(false);

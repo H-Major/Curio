@@ -145,18 +145,20 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   expect(hasPendingWork()).toBe(false);
   async function choose(id: string) {
-    const button = app.get<HTMLButtonElement>('[data-testid="' + id + '"]').element;
+    const button = document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
     expect(button.disabled).toBe(false);
     button.click();
     await nextTick();
   }
   await app.get(input).setValue('从首页发出');
-  await choose('composer-toggle');
-  expect(app.find('[data-testid="harness-picker-trigger"]').exists()).toBe(true);
+  await choose('composer-harness');
+  await flushPromises();
   await choose('model-picker-trigger');
   await choose('model-option-gpt-5.4');
   await choose('effort-picker-trigger');
   await choose('effort-option-high');
+  await choose('composer-harness');
+  await choose('composer-toggle');
   // A wall-clock correction must not lose the click between menu measurement
   // and opening, even when the editor stays mounted across a device resume.
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 60_000);

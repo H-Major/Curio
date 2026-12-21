@@ -336,10 +336,7 @@ describe('工作区导航和审批', () => {
       const wrapper = mount(ChildPane, { props: { session, dual: false } });
       expect(wrapper.text()).toContain(session.stageMessage);
       expect(wrapper.get('textarea').attributes('disabled')).toBeDefined();
-      await wrapper.get('[data-testid="composer-toggle"]').trigger('click');
-      expect(
-        wrapper.get('[data-testid="harness-picker-trigger"]').attributes('disabled'),
-      ).toBeDefined();
+      expect(wrapper.get('[data-testid="composer-harness"]').attributes('disabled')).toBeDefined();
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       expect(useBranchStore().childSession).toBe(session);
       wrapper.unmount();
@@ -976,8 +973,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await capsule.get('[data-testid="composer-toggle"]').trigger('click');
       const box = composer.get('[data-testid="composer-box"]');
       await flushPromises();
-      expect(box.findAll('[data-testid="composer-harness"]')).toHaveLength(1);
-      expect(box.get('[data-testid="composer-harness"]').text()).toBe('Codex');
+      expect(box.find('[data-testid="composer-harness"]').exists()).toBe(false);
       expect(box.find('[data-testid="harness-picker-trigger"]').exists()).toBe(false);
       expect(box.find('[data-testid="composer-quota"]').exists()).toBe(false);
       const context = box.get('[data-testid="context-remaining-badge"]');
@@ -985,24 +981,17 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(context.text()).not.toContain('上下文剩余');
       expect(context.get('[role="progressbar"]').attributes('aria-label')).toBe('剩余容量');
       expect(actions.findAll('[role="progressbar"]')).toHaveLength(1);
-      const toolbar = box.get('[data-testid="composer-harness"]').element.parentElement!;
-      const controls = Array.from(toolbar.querySelectorAll('[data-testid$="-picker-trigger"]'));
-      expect(controls.map((el) => el.getAttribute('data-testid'))).toEqual([
-        'model-picker-trigger',
-        'effort-picker-trigger',
-        'verbosity-picker-trigger',
-      ]);
-      expect(toolbar.textContent?.replace(/\s/g, '').split('·')).toHaveLength(4);
-      for (const control of ['model', 'effort', 'verbosity']) {
-        expect(box.get(`[data-testid="${control}-picker-trigger"]`).classes()).toContain(
-          'text-[var(--composer-picker-text)]',
-        );
-      }
-      await box.get('[data-testid="model-picker-trigger"]').trigger('click');
-      await box.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
+      expect(box.findAll('[data-testid$="-picker-trigger"]').map((el) => el.attributes('data-testid')))
+        .toEqual(['verbosity-picker-trigger']);
+      await box.get('[data-testid="composer-toggle"]').trigger('click');
+      await box.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
-      await box.get('[data-testid="effort-picker-trigger"]').trigger('click');
-      await box.get('[data-testid="effort-option-medium"]').trigger('click');
+      const options = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
+      await options.get('[data-testid="model-picker-trigger"]').trigger('click');
+      await options.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
+      await flushPromises();
+      await options.get('[data-testid="effort-picker-trigger"]').trigger('click');
+      await options.get('[data-testid="effort-option-medium"]').trigger('click');
       await flushPromises();
       expect(settingsStore.defaultsFor('codex').model).toBe(before);
       expect((await mock.api.getBranch(root.root_branch_id)).next_model).toBe('gpt-5.4');
@@ -1075,29 +1064,23 @@ describe('sidebar minimum width and floating tooltip', () => {
         global: { stubs: { Teleport: true } },
       });
       await flushPromises();
-      await childPaneWrapper.get('[data-testid="composer-toggle"]').trigger('click');
       const childOptionsRow = childPaneWrapper.get('[data-testid="composer-box"]');
-      const childOptionTriggers = childOptionsRow
-        .findAll('[data-testid$="-picker-trigger"]')
-        .map((el) => el.attributes('data-testid'));
-      expect(childOptionTriggers).toEqual([
-        'harness-picker-trigger',
-        'model-picker-trigger',
-        'effort-picker-trigger',
-        'verbosity-picker-trigger',
-      ]);
-      await childOptionsRow.get('[data-testid="model-picker-trigger"]').trigger('click');
-      expect(childOptionsRow.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
-      await childOptionsRow.get('[data-testid="model-picker-trigger"]').trigger('click');
-      const harness = childOptionsRow.get('[data-testid="harness-picker-trigger"]');
+      const harness = childOptionsRow.get('[data-testid="composer-harness"]');
       expect(harness.text()).toBe('Codex');
       const key = branchStore.childSession!.idempotencyKey;
       await harness.trigger('click');
-      const options = childOptionsRow.findAll('[role="menuitemradio"]');
-      expect(options.map((opt) => opt.text())).toEqual(['Codex']);
-      expect(options[0].attributes('aria-checked')).toBe('true');
-      await options[0].trigger('click');
-      expect(harness.attributes('aria-expanded')).toBe('false');
+      await flushPromises();
+      const options = childPaneWrapper.get('[data-testid="composer-options"]');
+      await options.get('[data-testid="harness-picker-trigger"]').trigger('click');
+      const codex = options.get('[data-testid="harness-option-codex"]');
+      expect(codex.attributes('aria-pressed')).toBe('true');
+      await codex.trigger('click');
+      await options.get('[data-testid="model-picker-trigger"]').trigger('click');
+      expect(options.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
+      await harness.trigger('click');
+      await childPaneWrapper.get('[data-testid="composer-toggle"]').trigger('click');
+      expect(childOptionsRow.findAll('[data-testid$="-picker-trigger"]').map((el) => el.attributes('data-testid')))
+        .toEqual(['verbosity-picker-trigger']);
       expect(branchStore.childSession!.idempotencyKey).toBe(key);
       expect(branchStore.childSession!.model).toBe('gpt-6-luna');
       expect(branchStore.childSession!.effort).toBe('low');

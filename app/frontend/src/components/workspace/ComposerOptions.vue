@@ -69,6 +69,7 @@ const fields = computed(() => ({
 }));
 
 type Field = keyof typeof fields.value;
+const open = ref(false);
 const page = ref<Field | null>(null);
 const panel = ref<HTMLElement>();
 const choices = computed(() => {
@@ -121,10 +122,18 @@ async function navigate(to: Field | null) {
   button?.focus({ preventScroll: true });
   button?.scrollIntoView({ block: 'nearest' });
 }
+
+function openPicker(field: Field) {
+  if (props.disabled) return;
+  open.value = true;
+  void navigate(fields.value[field].disabled ? null : field);
+}
+
+defineExpose({ openPicker });
 </script>
 
 <template>
-  <PopoverRoot @update:open="page = null">
+  <PopoverRoot v-model:open="open" @update:open="page = null">
     <PopoverTrigger as-child>
       <button
         type="button"
