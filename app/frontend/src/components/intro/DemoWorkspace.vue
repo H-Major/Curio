@@ -19,7 +19,7 @@ import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import DemoThread from './DemoThread.vue';
-import { debounce, race, search, thread, type ExampleThread } from './conversation';
+import { debounce, debounceAnchor, race, search, thread, type ExampleThread } from './conversation';
 import { harnesses } from './harnesses';
 
 const props = defineProps<{ mobile: boolean }>();
@@ -41,7 +41,7 @@ watch(
 const model = ref(harnesses[0].models[0]);
 const harness = computed(() => harnesses.find((item) => item.models.includes(model.value))!);
 const root = ref(thread('search', search, model.value));
-const children = ref([thread('debounce', debounce, model.value, '防抖')]);
+const children = ref([thread('debounce', debounce, model.value, debounceAnchor)]);
 const current = ref(children.value[0]);
 const composing = ref(false);
 const filled = ref(false);
@@ -174,6 +174,7 @@ function showModels() {
           :thread="root"
           :readonly="composing"
           @branch="branch"
+          @open-debounce="selectBranch('debounce')"
           class="min-w-0 border-r border-[var(--border-default)]"
         />
         <div class="flex min-w-0 flex-1 flex-col">
@@ -182,6 +183,7 @@ function showModels() {
             :key="current.node.id"
             :thread="current"
             @branch="branch"
+            @open-debounce="selectBranch('debounce')"
             @parent="select(root)"
           />
           <FirstQuestionLayout :centered="composing" :anchor="current.anchor" :compact="mobile">

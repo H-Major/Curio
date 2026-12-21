@@ -6,10 +6,11 @@ input.oninput = () => {
   timer = setTimeout(search, 300)
 }`;
 
+export const debounceAnchor = '防抖';
 export const search = {
   title: '优化搜索框请求',
   prompt: '搜索框每输入一个字就请求一次，怎么优化？',
-  answer: '给搜索函数加上防抖。每次输入都重新计时，等用户停顿 300 毫秒后再发起请求。',
+  answer: `给搜索函数加上${debounceAnchor}。每次输入都重新计时，等用户停顿 300 毫秒后再发起请求。`,
   code,
   next: {
     prompt: '搜索框清空时呢？',

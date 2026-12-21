@@ -66,7 +66,10 @@ const devices = [
           <div class="flex flex-1">
             <div v-if="!device.phone" class="thread source">
               <p class="question">怎样减少搜索请求？</p>
-              <p>给搜索框加上防抖。停止输入 300 毫秒后，再发起搜索。</p>
+              <p>
+                给搜索框加上<span class="curio-anchor-mark">防抖</span>。停止输入 300
+                毫秒后，再发起搜索。
+              </p>
               <pre
                 class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3 text-sm leading-relaxed"
               ><code>clearTimeout(timer)

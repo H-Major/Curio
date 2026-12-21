@@ -3,10 +3,12 @@ import { nextTick, ref, watch } from 'vue';
 import { Check, Copy, GitBranchPlus, Info } from 'lucide-vue-next';
 import SourceQuote from '@/components/workspace/SourceQuote.vue';
 import { copyToClipboard } from '@/lib/utils';
-import type { ExampleThread } from './conversation';
+import { debounceAnchor, search, type ExampleThread } from './conversation';
+
+const [beforeAnchor, afterAnchor] = search.answer.split(debounceAnchor);
 
 const props = defineProps<{ thread: ExampleThread; readonly?: boolean }>();
-const emit = defineEmits<{ branch: [quote: string]; parent: [] }>();
+const emit = defineEmits<{ branch: [quote: string]; parent: []; openDebounce: [] }>();
 const messages = ref<HTMLElement>();
 const answer = ref<HTMLElement>();
 const feedback = ref('');
@@ -56,7 +58,17 @@ function branch() {
       </button>
       <p class="question">{{ thread.content.prompt }}</p>
       <div ref="answer" @contextmenu="onContextMenu">
-        <p>{{ thread.content.answer }}</p>
+        <p v-if="thread.node.id === 'search'">
+          {{ beforeAnchor
+          }}<button
+            class="curio-anchor-mark"
+            title="打开分支：防抖与节流"
+            @click="emit('openDebounce')"
+          >
+            {{ debounceAnchor }}</button
+          >{{ afterAnchor }}
+        </p>
+        <p v-else>{{ thread.content.answer }}</p>
         <div
           v-if="thread.content.code"
           class="mt-3 overflow-hidden rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-subtle)]"
