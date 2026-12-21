@@ -1,3 +1,4 @@
+import { passwordError, passwordMinimum, registrationMinimum } from '@/lib/authForms';
 import { mockHarnessIds } from './accountHarness';
 import type { IdentityFetch } from '../auth';
 import { mockPage, MockConnections } from './personal';
@@ -237,8 +238,11 @@ export class MockIdentityServer {
         if (
           !pwd ||
           payload.password !== payload.password_confirm ||
-          Array.from(payload.password).length < 15 ||
-          Array.from(payload.password).length > 128
+          passwordError(
+            payload.password,
+            payload.email,
+            route === '/auth/register' ? registrationMinimum : passwordMinimum,
+          )
         )
           return denied('VALIDATION_ERROR', 422);
         if (route === '/auth/recover') {
@@ -353,7 +357,7 @@ export class MockIdentityServer {
         if (
           !pwd ||
           payload.password !== payload.password_confirm ||
-          Array.from(payload.password).length < 15 ||
+          Array.from(payload.password).length < passwordMinimum ||
           Array.from(payload.password).length > 128
         )
           return denied('VALIDATION_ERROR', 422);

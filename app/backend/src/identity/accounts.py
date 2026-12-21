@@ -32,7 +32,9 @@ async def enroll(
 ):
     setup = isinstance(body, dto.Setup)
     email, key = normalize_email(body.email)
-    password = new_password(key, body.password, body.password_confirm)
+    password = new_password(
+        key, body.password, body.password_confirm, registration=not setup
+    )
     failed = ("SETUP_FAILED" if setup else "REGISTRATION_FAILED", 422)
     if isinstance(body, dto.Setup):
         code = digest("setup", body.setup_code)

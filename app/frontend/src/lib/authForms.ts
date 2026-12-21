@@ -1,11 +1,16 @@
 import { ApiError } from '@/api/errors';
 
-export const passwordHint = '15～128 个字符，可含空格，请勿使用过于简单或常见的密码。';
+export const registrationMinimum = 8;
+export const passwordMinimum = 15;
 
-export function passwordError(raw: string, email = '') {
+export function passwordHint(minimum = passwordMinimum) {
+  return minimum + '～128 个字符，可含空格，请勿使用过于简单或常见的密码。';
+}
+
+export function passwordError(raw: string, email = '', minimum = passwordMinimum) {
   const value = raw.normalize('NFC');
   const length = Array.from(value).length;
-  if (length < 15 || length > 128) return '请输入 15～128 个字符的密码。';
+  if (length < minimum || length > 128) return '请输入 ' + minimum + '～128 个字符的密码。';
   if (value.toLowerCase() === email.trim().toLowerCase()) return '密码不能与邮箱相同。';
   return '';
 }

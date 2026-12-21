@@ -11,6 +11,8 @@ import {
   emailError,
   passwordError,
   passwordHint,
+  passwordMinimum,
+  registrationMinimum,
 } from '@/lib/authForms';
 import type { AccessRoute } from '@/router/identity';
 import OneTimeCode from './OneTimeCode.vue';
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   submitting: [active: boolean];
 }>();
 const auth = useAuthStore();
+const minimum = computed(() => (props.page === 'register' ? registrationMinimum : passwordMinimum));
 const login = computed(() => props.page === 'login');
 const setup = computed(() => props.page === 'setup');
 const recover = computed(() => props.page === 'recover');
@@ -59,7 +62,7 @@ function validate() {
     ? password.value
       ? ''
       : '请输入密码。'
-    : passwordError(password.value, email.value);
+    : passwordError(password.value, email.value, minimum.value);
   if (!login.value) compare();
   return !Object.values(faults).some(Boolean);
 }
@@ -212,7 +215,7 @@ async function submit() {
               v-model="password"
               :label="newPasswordLabel"
               :autocomplete="login ? 'current-password' : 'new-password'"
-              :hint="login ? undefined : passwordHint"
+              :hint="login ? undefined : passwordHint(minimum)"
               :error="faults.password"
               @update:model-value="
                 faults.password = '';

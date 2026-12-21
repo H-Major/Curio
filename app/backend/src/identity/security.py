@@ -89,10 +89,12 @@ def _blocked(value: str) -> bool:
     return False
 
 
-def new_password(email_key: str, password: str, confirm: str) -> str:
+def new_password(
+    email_key: str, password: str, confirm: str, *, registration: bool = False
+) -> str:
     value = unicodedata.normalize("NFC", password)
     require(
-        15 <= len(value) <= 128
+        (8 if registration else 15) <= len(value) <= 128
         and value == unicodedata.normalize("NFC", confirm)
         and not re.search(r"[\ud800-\udfff]", value)
         and value.casefold() != email_key

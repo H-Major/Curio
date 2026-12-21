@@ -60,6 +60,10 @@ def test_normalization_limits_and_aliases():
 def test_nfc_password_bounds_and_offline_list(tmp_path, monkeypatch):
     email = "client+test@example.test"
     monkeypatch.delenv("CURIO_PASSWORD_BLOCKLIST", raising=False)
+    short = "🧩ü" * 4
+    assert new_password(email, short, short, registration=True) == short
+    with pytest.raises(Fault):
+        new_password(email, short[:-1], short[:-1], registration=True)
     for count in [15, 128]:
         raw = "🧩" * (count - 3) + " e\u0301 "
         normalized = "🧩" * (count - 3) + " é "

@@ -146,7 +146,7 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 [维护命令](src/manage_identity.py)取得与服务相同的排他锁，显示脱敏目标。核对后输入 `RESET`，再按提示输入两次新密码。不要通过命令行参数、环境变量、重定向或管道传密码。服务占用、目标异常、身份文件不全或终端无法隐藏输入时拒绝操作。管理员密码、授权代次、会话撤销和成功审计同事务提交。重新启动后验证旧设备失效、新密码可登录，核对 `admin.offline_reset` 审计。普通用户通过管理员签发的一次性恢复码找回。
 
-新密码和重复密码均按 NFC 规范化，保留空格，长度为 15～128 个 Unicode 码点。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIO_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
+新密码和重复密码均按 NFC 规范化，保留空格，普通用户注册长度为 8～128 个 Unicode 码点，其他设置密码的场景为 15～128。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIO_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
 
 ## Harness 出站代理
 

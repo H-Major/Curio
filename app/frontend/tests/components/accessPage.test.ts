@@ -210,7 +210,7 @@ it('handles 202 once without retaining the invitation or password', async () => 
       }),
   });
   const code = random(),
-    password = random();
+    password = random().slice(0, 8);
   await fill('email', addr.toUpperCase());
   await fill('password', password);
   await fill('password-confirm', password);
