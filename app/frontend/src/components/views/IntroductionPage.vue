@@ -157,7 +157,7 @@ const questions = [
           </li>
         </ul>
         <p class="mt-4 text-sm text-zinc-400">
-          实际调用 Harness 需要 x86_64 Linux 或 WSL2。Windows 原生和 macOS 可使用模拟模式。
+          目前已在 x86_64 架构的 Linux 和 WSL2 上完成验证。Windows 原生环境和 macOS 正在适配中。
         </p>
         <a
           :href="repository"
