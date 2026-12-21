@@ -53,7 +53,7 @@ class Operator:
             "XDG_CONFIG_HOME": str(home / "config"),
             "APPDATA": str(home / "config"),
             "LOCALAPPDATA": str(home / "data"),
-            "CURIOTREE_DATA": str(self.state),
+            "CURIO_DATA": str(self.state),
             keys.ENV: str(self.key),
             "PYTHONUTF8": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
@@ -62,7 +62,7 @@ class Operator:
             if name in os.environ:
                 self.env[name] = os.environ[name]
         for name in list(os.environ):
-            if name.startswith("CURIOTREE_"):
+            if name.startswith("CURIO_"):
                 monkeypatch.delenv(name)
         for name, value in self.env.items():
             monkeypatch.setenv(name, value)

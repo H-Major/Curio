@@ -9,7 +9,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 ROOT = Path("/tmp")
-MARKER = ".curiotree-ipc-v1"
+MARKER = ".curio-ipc-v1"
 NAMES = re.compile(r"(?:hosts|nsswitch|parent|service(?:[1-9]|1[0-2]))")
 
 

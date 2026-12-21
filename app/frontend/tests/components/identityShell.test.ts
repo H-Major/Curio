@@ -72,7 +72,7 @@ it('coalesces session reads and recovers deep links without prompting on a trans
       redirect: 'error',
     });
   }
-  expect(reads.mock.calls.some(([key]) => key.startsWith('curiotree.account.'))).toBe(false);
+  expect(reads.mock.calls.some(([key]) => key.startsWith('curio.account.'))).toBe(false);
   expect(socket).not.toHaveBeenCalled();
   expect(events).not.toHaveBeenCalled();
   expect(wrapper.text()).not.toContain(anonymous.csrf_token);

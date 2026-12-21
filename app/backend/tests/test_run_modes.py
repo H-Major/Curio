@@ -22,10 +22,10 @@ from private_files import write_private
 def instance(tmp_path, monkeypatch):
     data = tmp_path / "instance"
     for key in list(os.environ):
-        if key.startswith("CURIOTREE_"):
+        if key.startswith("CURIO_"):
             monkeypatch.delenv(key)
-    monkeypatch.setenv("CURIOTREE_DATA", str(data))
-    monkeypatch.setenv("CURIOTREE_NO_OPEN", "1")
+    monkeypatch.setenv("CURIO_DATA", str(data))
+    monkeypatch.setenv("CURIO_NO_OPEN", "1")
     monkeypatch.setattr(main, "manual", lambda mode: True)
     monkeypatch.setattr(main, "ManagedHTTPS", Mock(side_effect=AssertionError))
     monkeypatch.setattr(main, "LocalTLS", Mock())
@@ -64,7 +64,7 @@ def test_launcher_defaults_and_platform_forwarding(monkeypatch):
         monkeypatch.setattr(sys, "argv", ["main.py", *args])
         return main.arguments()
 
-    monkeypatch.setenv("CURIOTREE_MODE", "development")
+    monkeypatch.setenv("CURIO_MODE", "development")
     assert parse().mode == "production" and not parse().build
     assert parse("--launcher").build and parse("--launcher", "--silent").build
     assert parse("--launcher", "--mode", "production").build
@@ -79,7 +79,7 @@ def test_launcher_defaults_and_platform_forwarding(monkeypatch):
         suffix = ".sh" if platform == "linux" else ".command"
         assert 'src/main.py --launcher "$@"' in (folder / "dev.sh").read_text()
         assert '--stop "$@"' in (folder / "stop.sh").read_text()
-        assert "--silent" in (folder / ("open-curiotree" + suffix)).read_text()
+        assert "--silent" in (folder / ("open-curio" + suffix)).read_text()
     windows = scripts / "windows"
     start = (windows / "dev.ps1").read_text()
     assert (
@@ -88,7 +88,7 @@ def test_launcher_defaults_and_platform_forwarding(monkeypatch):
     )
     assert "'--launcher'" in start and "'--stop'" in start
     assert "-Stop -Mode $Mode" in (windows / "stop.ps1").read_text()
-    assert "-Silent" in (windows / "open-curiotree.ps1").read_text()
+    assert "-Silent" in (windows / "open-curio.ps1").read_text()
 
 
 @pytest.mark.parametrize("tunnel_port", [None, 8001])
@@ -96,11 +96,11 @@ def test_development_keeps_both_configured_loopback_ports(
     monkeypatch, instance, capsys, tunnel_port
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--launcher", "--mode", "development"])
-    monkeypatch.setenv("CURIOTREE_PORT", "8190")
-    monkeypatch.setenv("CURIOTREE_DEV_PORT", "8191")
+    monkeypatch.setenv("CURIO_PORT", "8190")
+    monkeypatch.setenv("CURIO_DEV_PORT", "8191")
     if tunnel_port:
-        monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", str(tunnel_port))
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(instance / "secret"))
+        monkeypatch.setenv("CURIO_TUNNEL_PORT", str(tunnel_port))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(instance / "secret"))
     monkeypatch.setenv("VITE_SECRET", "private")
     local = Mock()
     local.getsockname.return_value = ("127.0.0.1", 8191)
@@ -117,7 +117,7 @@ def test_development_keeps_both_configured_loopback_ports(
     def supervise(session, settings, sock, public, env):
         assert sock is local and settings.data == instance
         assert public is (tunnel if tunnel_port else None)
-        assert not any(k.startswith(("CURIOTREE_", "VITE_")) for k in env)
+        assert not any(k.startswith(("CURIO_", "VITE_")) for k in env)
         with main.control_lock(run) as acquired:
             assert not acquired
         state = main.check_state(run, "development")
@@ -133,7 +133,7 @@ def test_development_keeps_both_configured_loopback_ports(
     expected = [call(tunnel_port)] if tunnel_port else []
     assert bind.call_args_list == [*expected, call(8191, strict=True)]
     output = capsys.readouterr().out
-    assert output.count("https://curiotree-dev.localhost:8191/") == 1
+    assert output.count("https://curio-dev.localhost:8191/") == 1
     assert ("127.0.0.1:8001" in output) == bool(tunnel_port)
     assert not main.read_state(run) and not (run / "stop.json").exists()
     with main.control_lock(run) as acquired:
@@ -145,7 +145,7 @@ def test_development_rejects_invalid_or_overlapping_tunnel(
     instance, monkeypatch, value
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--mode", "development"])
-    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", value)
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", value)
     monkeypatch.setattr(main, "bind", Mock(side_effect=AssertionError))
     with pytest.raises(LaunchError):
         main.main()

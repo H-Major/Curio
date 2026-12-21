@@ -449,7 +449,7 @@ async function download() {
     );
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'curiotree-project-' + project.project.id + '.json';
+    link.download = 'curio-project-' + project.project.id + '.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     exporting.value = null;

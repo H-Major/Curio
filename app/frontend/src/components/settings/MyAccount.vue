@@ -70,7 +70,7 @@ async function change() {
 }
 function logout(all: boolean) {
   void actions.ask({
-    title: all ? '退出全部设备' : '退出 CurioTree',
+    title: all ? '退出全部设备' : '退出 Curio',
     target: props.view.user.email,
     description: all ? '所有设备都会退出登录，正在生成的回答也会停止。' : '只退出当前设备。正在生成的回答会继续完成。',
     recent: all,
@@ -90,7 +90,7 @@ function revoke(device: DeviceSession) {
 <template>
   <AccountActions :actions="actions">
     <template #intro
-      >CurioTree 账号与各个 Harness 的连接相互独立，退出 CurioTree 不会断开你配置的 AI 账号或 API Key。</template
+      >Curio 账号与各个 Harness 的连接相互独立，退出 Curio 不会断开你配置的 AI 账号或 API Key。</template
     >
     <div class="record">
       <div>
@@ -109,7 +109,7 @@ function revoke(device: DeviceSession) {
           ><KeyRound :size="15" />修改密码</Button
         >
         <Button variant="outline" :disabled="actions.busy" @click="logout(false)"
-          ><LogOut :size="15" />退出 CurioTree</Button
+          ><LogOut :size="15" />退出 Curio</Button
         >
       </div>
     </div>

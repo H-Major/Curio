@@ -9,7 +9,7 @@ from pathlib import Path
 def enter():
     name = Path("/proc/self/cgroup").read_text().split("0::", 1)[1].strip()
     group = Path("/sys/fs/cgroup") / name.lstrip("/")
-    if group.name != sys.argv[1] or not group.name.startswith("curiotree-"):
+    if group.name != sys.argv[1] or not group.name.startswith("curio-"):
         raise ValueError
     for entry, ceiling in (
         ("pids.max", 192),

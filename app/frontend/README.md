@@ -1,4 +1,4 @@
-# CurioTree 前端
+# Curio 前端
 
 > 按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)接入认证、分权设置、个人工作区及个人连接页面。外部认证必须保留。
 
@@ -31,7 +31,7 @@ Mock 模式内置丰富演示与验证场景：
 
 在独立数据目录和受信任本机 HTTPS 下使用[平台启动脚本](../backend/README.md#一行命令启动前后端)。后端单进程提供页面、HTTP API 和 WebSocket。浏览器只访问同源路径。公网只允许经专用上游，不能映射本机管理入口、Vite 或预览服务。旧 Vite 生产入口与自动更新事件流停用。修改应用后重新构建并重启，失败时无开发入口回退。
 
-手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curiotree-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
+手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
 [页面壳](src/App.vue)只经 [auth Store](src/stores/auth.ts) 请求 `GET /api/v1/auth/session`，不从旧设置、项目或其他业务接口取得身份。网络失败时手动重试。身份未确认前不挂载[工作区](src/Workspace.vue)，不读取偏好、启动 WebSocket、订阅版本通知或加载私人数据。
 
@@ -39,7 +39,7 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 3. 真实后端热更新联调
 
-从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。本机访问 `https://curiotree-dev.localhost:8100/`，手机通过[8001 专用隧道](../backend/README.md#开发模式公网联调)访问登记的 HTTPS 域名。开发与生产[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，登录会话按站点校验，原账号和工作区共用，写入和删除会保留。
+从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。本机访问 `https://curio-dev.localhost:8100/`，手机通过[8001 专用隧道](../backend/README.md#开发模式公网联调)访问登记的 HTTPS 域名。开发与生产[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，登录会话按站点校验，原账号和工作区共用，写入和删除会保留。
 
 [模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。本机 Vue 和样式由 Vite 原位热更新。公网从[内存构建](developmentAccess.mjs)按需加载分块，复用带指纹的文件。登录后通过同源 `/__dev/hmr` 接收构建版本，新版本就绪时[等待登录、输入和同步](src/lib/developmentReload.ts)再刷新。结果未确认的写入请先核对。配置、依赖或环境改动需完整重启。
 

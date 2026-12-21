@@ -1,1 +1,1 @@
-"""CurioTree DeepSeek Harness adapter."""
+"""Curio DeepSeek Harness adapter."""

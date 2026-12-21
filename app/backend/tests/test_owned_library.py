@@ -17,7 +17,7 @@ from project_export import connection
 
 def test_owner_must_come_from_service(tmp_path, monkeypatch):
     owner = uid()
-    monkeypatch.setenv("CURIOTREE_OWNER_ID", owner)
+    monkeypatch.setenv("CURIO_OWNER_ID", owner)
     cfg = Settings(data=tmp_path)
     assert cfg.owner_id is None
     explicit = Settings(data=tmp_path / owner, owner_id=owner)
@@ -38,10 +38,10 @@ def test_owner_must_come_from_service(tmp_path, monkeypatch):
 
 
 def test_settings_use_host_capacity_but_never_environment_owner(tmp_path, monkeypatch):
-    monkeypatch.setenv("CURIOTREE_WORKSPACE_CAPACITY", "2")
-    monkeypatch.setenv("CURIOTREE_DISK_RESERVE_BYTES", "512")
-    monkeypatch.setenv("CURIOTREE_USER_STORAGE_BYTES", "1024")
-    monkeypatch.setenv("CURIOTREE_OWNER_ID", uid())
+    monkeypatch.setenv("CURIO_WORKSPACE_CAPACITY", "2")
+    monkeypatch.setenv("CURIO_DISK_RESERVE_BYTES", "512")
+    monkeypatch.setenv("CURIO_USER_STORAGE_BYTES", "1024")
+    monkeypatch.setenv("CURIO_OWNER_ID", uid())
     settings = Settings(data=tmp_path)
     assert (
         settings.workspace_capacity,

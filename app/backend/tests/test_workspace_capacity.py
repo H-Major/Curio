@@ -572,7 +572,7 @@ async def test_reader_charges_shared_slots_only_after_grant_check(server, monkey
 
 
 def test_ten_distinct_100_mib_uploads_in_one_draft(tmp_path, monkeypatch):
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(tmp_path / "keys" / "vault.key"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys" / "vault.key"))
     codes = []
     app = application(tmp_path, display_setup=codes.append)
     with browser(app) as client:
@@ -729,7 +729,7 @@ def test_ten_distinct_100_mib_uploads_in_one_draft(tmp_path, monkeypatch):
 
 
 def test_blank_branch_and_draft_before_any_harness_is_enabled(tmp_path, monkeypatch):
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(tmp_path / "keys" / "vault.key"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys" / "vault.key"))
     codes = []
     app = application(
         tmp_path,

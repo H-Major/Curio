@@ -24,7 +24,7 @@ from private_files import write_private
 def isolated(tmp_path, monkeypatch):
     root = tmp_path / "private"
     root.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(root / "keys.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(root / "keys.json"))
     monkeypatch.setenv("HOME", str(root))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(root / "config"))
 

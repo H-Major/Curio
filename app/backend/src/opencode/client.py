@@ -191,15 +191,15 @@ class Client:
             servers.append(
                 McpServerStdio.model_validate(
                     {
-                        "name": "curiotree",
+                        "name": "curio",
                         "command": python,
                         "args": ["-IS", script],
                         "env": [
                             {
-                                "name": "CURIOTREE_READER_SOCK",
+                                "name": "CURIO_READER_SOCK",
                                 "value": socket,
                             },
-                            {"name": "CURIOTREE_READER_CHANNEL", "value": self.channel},
+                            {"name": "CURIO_READER_CHANNEL", "value": self.channel},
                         ],
                     }
                 )
@@ -213,7 +213,7 @@ class Client:
             sid = result.session_id
             self.sessions.add(sid)
             mode = options(result).get("mode")
-            if mode and mode.current_value == "curiotree":
+            if mode and mode.current_value == "curio":
                 return sid
             await self.release(sid)
             await asyncio.sleep(0.25)
@@ -241,7 +241,7 @@ class Client:
                 )
             )
         require(
-            "mode" in opts and opts["mode"].current_value == "curiotree", ISOLATION, 503
+            "mode" in opts and opts["mode"].current_value == "curio", ISOLATION, 503
         )
         require(
             "model" in opts and opts["model"].current_value == model,

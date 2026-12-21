@@ -51,7 +51,7 @@ def home(tmp_path, monkeypatch):
     root.mkdir(mode=0o700)
     for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         monkeypatch.setenv(name, str(root))
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(root / "keys.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(root / "keys.json"))
     return root
 
 

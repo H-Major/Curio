@@ -88,7 +88,7 @@ function revoke(item: Endpoint) {
 <template>
   <AccountActions :actions="actions">
     <template #intro
-      >沙箱用于限制 AI 程序的访问范围，保护电脑上的文件和隐私，对所有用户生效。安装组件和检查本机环境请在运行 CurioTree 的电脑上操作。</template
+      >沙箱用于限制 AI 程序的访问范围，保护电脑上的文件和隐私，对所有用户生效。安装组件和检查本机环境请在运行 Curio 的电脑上操作。</template
     >
     <div v-if="policy" id="sandbox-policy" v-focus-policy="focusPolicy" tabindex="-1">
       <SettingRow

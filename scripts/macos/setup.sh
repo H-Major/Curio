@@ -6,7 +6,7 @@ script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$script_dir/../.." && pwd)
 cd -- "$root"
 
-use_cn=${CURIOTREE_CN_MIRROR:-0}
+use_cn=${CURIO_CN_MIRROR:-0}
 for arg in "$@"; do
     case "$arg" in
         --cn) use_cn=1 ;;

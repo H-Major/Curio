@@ -364,7 +364,7 @@ async def account_request(ctx, child, method, params):
     assert child.stdout and child.stdin
     for i, (action, payload) in enumerate(
         [
-            ("initialize", {"clientInfo": {"name": "curiotree", "version": "1"}}),
+            ("initialize", {"clientInfo": {"name": "curio", "version": "1"}}),
             (method, params),
         ]
     ):

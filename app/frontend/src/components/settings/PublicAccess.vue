@@ -29,7 +29,7 @@ function access(enabled: boolean) {
     title: enabled ? '开放公网访问' : '关闭公网访问',
     target: '全部已添加的公网域名',
     description: enabled
-      ? '开启后，手机等设备就能通过下面这些域名访问 CurioTree。请确认内网穿透和 HTTPS 已配置好，并保留外层访问保护。'
+      ? '开启后，手机等设备就能通过下面这些域名访问 Curio。请确认内网穿透和 HTTPS 已配置好，并保留外层访问保护。'
       : '关闭后，通过公网登录的设备都会立即下线，本机电脑上仍可正常使用。',
     submit: () => admin.setNetwork(current.revision, enabled),
   });
@@ -58,7 +58,7 @@ function save() {
       target: editing.value ? editing.value + ' → ' + name : name,
       description: editing.value
         ? '通过旧域名登录的设备会立即下线并断开连接。请确认新域名归你所有。'
-        : '请确认这个域名归你所有。开启公网访问后，就能用它登录 CurioTree。',
+        : '请确认这个域名归你所有。开启公网访问后，就能用它登录 Curio。',
       submit: () => admin.domains({ previous, domains: next }),
     });
     return;
@@ -80,7 +80,7 @@ function remove(name: string) {
 <template>
   <AccountActions :actions="actions">
     <template #intro
-      >在这里登记你的 HTTPS 域名后，就能在手机或其他电脑上远程打开 CurioTree（需提前配好支持 WebSocket 且保留原始域名的穿透隧道）。</template
+      >在这里登记你的 HTTPS 域名后，就能在手机或其他电脑上远程打开 Curio（需提前配好支持 WebSocket 且保留原始域名的穿透隧道）。</template
     >
     <SettingRow
       v-if="network"

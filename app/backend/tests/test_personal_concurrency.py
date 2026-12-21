@@ -26,7 +26,7 @@ def isolated(tmp_path, monkeypatch):
     home.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "config"))
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(home / "keys.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(home / "keys.json"))
 
 
 async def submit(actor, branch, model, *, key=None, status=202):

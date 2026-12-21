@@ -4,7 +4,7 @@ param(
     [switch]$ChinaMirror
 )
 $ErrorActionPreference = 'Stop'
-$useCn = $ChinaMirror -or ($env:CURIOTREE_CN_MIRROR -in @('1', 'true', 'TRUE', 'yes', 'YES'))
+$useCn = $ChinaMirror -or ($env:CURIO_CN_MIRROR -in @('1', 'true', 'TRUE', 'yes', 'YES'))
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $tools = Join-Path $root '.local\windows'
 $backend = Join-Path $root 'app\backend'
@@ -156,7 +156,7 @@ try {
     try {
         Invoke-CurioTool "$tools\uv\uv.exe" @('run', '--no-sync', 'python', 'src\prepare_harnesses.py')
     } catch {
-        Write-Warning 'Catalog check failed. You can still start CurioTree. Check your clock and release, then review the catalog in administrator settings.'
+        Write-Warning 'Catalog check failed. You can still start Curio. Check your clock and release, then review the catalog in administrator settings.'
     } finally {
         Pop-Location
     }

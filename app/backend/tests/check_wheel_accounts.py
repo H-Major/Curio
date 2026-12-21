@@ -39,7 +39,7 @@ __all__ = [
 
 @pytest.fixture(autouse=True)
 def wheel(tmp_path, monkeypatch):
-    directory = Path(os.environ["CURIOTREE_CANDIDATE"])
+    directory = Path(os.environ["CURIO_CANDIDATE"])
     release = md.Release.model_validate_json(
         (directory / "candidate.json").read_bytes()
     )
@@ -83,7 +83,7 @@ def wheel(tmp_path, monkeypatch):
 def test_account_wheel_lifecycle(wheel, route, tmp_path, monkeypatch):
     release, directory = wheel
     monkeypatch.setenv(
-        "CURIOTREE_VAULT_KEY_FILE", str(tmp_path / "vault" / "master.json")
+        "CURIO_VAULT_KEY_FILE", str(tmp_path / "vault" / "master.json")
     )
     (tmp_path / "vault").mkdir(mode=0o700)
     with archive_transport(release, directory, suffix="." + route, route=route):
@@ -98,7 +98,7 @@ def test_account_wheel_lifecycle(wheel, route, tmp_path, monkeypatch):
 async def test_account_wheel_tools_and_integrity(tmp_path, monkeypatch):
     (tmp_path / "vault").mkdir(mode=0o700)
     monkeypatch.setenv(
-        "CURIOTREE_VAULT_KEY_FILE", str(tmp_path / "vault" / "master.json")
+        "CURIO_VAULT_KEY_FILE", str(tmp_path / "vault" / "master.json")
     )
     async with accounts(tmp_path, members=0) as (admin,):
         program = await check_account_dsh.select_program(admin)

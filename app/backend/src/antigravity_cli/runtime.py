@@ -19,7 +19,7 @@ from sandbox.process import launch, stop
 
 from .profiles import AUTH, CHANGED, ISOLATION, Profile, account_id
 
-AGENT = "curiotree"
+AGENT = "curio"
 SEARCH = "search_web"
 READ = "call_mcp_tool"
 CLI_DIR = Path(".gemini/antigravity-cli")
@@ -69,7 +69,7 @@ def instructions(search: bool, reader: bool):
     )
     if reader:
         body += (
-            'Read authorized attachments with call_mcp_tool only. Use ServerName="curiotree", '
+            'Read authorized attachments with call_mcp_tool only. Use ServerName="curio", '
             'ToolName="read_attachment" and Arguments={"attachment_id":"<id>"}. '
             "Optional Arguments fields: page, sheet, line_start, line_end, ocr (true for images and scans). "
             "This is the complete schema. Do not open schema files. Only IDs in the supplied list are authorized. "
@@ -84,7 +84,7 @@ def instructions(search: bool, reader: bool):
     else:
         body += "Web search is disabled."
     return (
-        "---\nname: curiotree\ndescription: CurioTree conversation\n"
+        "---\nname: curio\ndescription: Curio conversation\n"
         f"tools: {json.dumps([SEARCH] if search else [])}\n"
         "excludeDefaultComponents: true\nsubagent: false\nmainAgent: true\n---\n"
         + body
@@ -196,7 +196,7 @@ class Runtime:
         self.expected[settings] = write_private(
             settings, policy(self.api_key is not None, self.socket is not None)
         )
-        agent = home / ".gemini/config/agents/curiotree.md"
+        agent = home / ".gemini/config/agents/curio.md"
         agent.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         agent.write_bytes(instructions(self.search, self.socket is not None))
         self.expected[agent] = agent.read_bytes()

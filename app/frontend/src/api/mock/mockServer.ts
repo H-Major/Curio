@@ -99,7 +99,7 @@ import {
   createSeedState,
 } from './seedData';
 
-const MOCK_STORAGE_KEY = 'curiotree.mock.account.v2';
+const MOCK_STORAGE_KEY = 'curio.mock.account.v2';
 
 interface IdempotencyEntry {
   fingerprint: string;

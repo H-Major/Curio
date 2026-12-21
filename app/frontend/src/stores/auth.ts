@@ -8,7 +8,7 @@ import { accessDenied, libraryChanged, revokeWorkspace } from '@/lib/workspaceAc
 import type { SessionView } from '@/types/auth';
 
 export const identityFetch: InjectionKey<IdentityFetch> = Symbol('identity-fetch');
-const channelName = 'curiotree.identity';
+const channelName = 'curio.identity';
 const activityEvents = ['pointerdown', 'click', 'keydown', 'input', 'submit', 'wheel'] as const;
 
 function aborted(error: unknown) {

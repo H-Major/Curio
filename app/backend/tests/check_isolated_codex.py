@@ -28,7 +28,7 @@ from personal_credentials import Connection, Profile
 
 def program():
     def binary(name):
-        return Path(os.environ["CURIOTREE_TEST_" + name]).resolve(strict=True)
+        return Path(os.environ["CURIO_TEST_" + name]).resolve(strict=True)
 
     exe, acp, node = binary("CODEX"), binary("CODEX_ACP"), binary("NODE")
     return reviewed("codex", exe, acp=acp, node=node)
@@ -38,7 +38,7 @@ def program():
 def test_native_evidence_rejects_unreviewed_dependency(tmp_path, monkeypatch, name):
     substitute = tmp_path / "substitute"
     substitute.write_bytes(b"unapproved fixture")
-    monkeypatch.setenv("CURIOTREE_TEST_" + name, str(substitute))
+    monkeypatch.setenv("CURIO_TEST_" + name, str(substitute))
     with pytest.raises(AssertionError, match="Unqualified test combination"):
         program()
 
@@ -426,7 +426,7 @@ async def test_native_combined_private_attachment_search_and_image(
                 "type": "function_call",
                 "id": "fc_local",
                 "call_id": "read",
-                "namespace": "mcp__curiotree_attachments",
+                "namespace": "mcp__curio_attachments",
                 "name": "read_attachment",
                 "status": "completed",
                 "arguments": json.dumps({"attachment_id": aid}),

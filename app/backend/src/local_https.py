@@ -54,7 +54,7 @@ def _private(path: Path, *, directory: bool = False):
 
 
 def _home() -> Path:
-    base = Path.home() / ".curiotree-local"
+    base = Path.home() / ".curio-local"
     if not base.is_absolute() or base.resolve().is_relative_to(ROOT.parents[1]):
         raise LaunchError("请将本机用户目录放在仓库外。")
     _private(base, directory=True)
@@ -63,26 +63,26 @@ def _home() -> Path:
 
 def launch_settings(mode: str = "production") -> Settings:
     if local_hostname(mode) == DEVELOPMENT_HOST:
-        raw = os.getenv("CURIOTREE_DEV_PORT", "8100")
+        raw = os.getenv("CURIO_DEV_PORT", "8100")
         if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
-            raise LaunchError("CURIOTREE_DEV_PORT 须在 1 至 65535 范围内。")
+            raise LaunchError("CURIO_DEV_PORT 须在 1 至 65535 范围内。")
         settings = Settings(port=int(raw))
     else:
         settings = Settings()
-    if "CURIOTREE_DATA" not in os.environ:
-        if os.getenv("CURIOTREE_TUNNEL_PORT"):
+    if "CURIO_DATA" not in os.environ:
+        if os.getenv("CURIO_TUNNEL_PORT"):
             raise LaunchError(
-                "配置隧道时须显式指定 CURIOTREE_DATA，不能使用默认实例。"
+                "配置隧道时须显式指定 CURIO_DATA，不能使用默认实例。"
             )
         # Only launcher entry points opt into this new account-only location.
         settings.data = _home() / "instance"
-        os.environ["CURIOTREE_DATA"] = str(settings.data)
+        os.environ["CURIO_DATA"] = str(settings.data)
     return settings
 
 
 def _folder(data: Path, hostname: str = "localhost") -> Path:
     data = data.resolve()
-    base = Path.home() / ".curiotree-local/https"
+    base = Path.home() / ".curio-local/https"
     if data.is_relative_to(base.resolve()) or base.resolve().is_relative_to(data):
         raise LaunchError("本机 HTTPS 目录与实例数据目录不能相互包含。")
     # Keep existing production certificates in place. A path cannot contain NUL.
@@ -97,7 +97,7 @@ def probe_context(mode: str = "production") -> ssl.SSLContext:
     if manual(mode):
         return ssl.create_default_context(cafile=os.getenv(tls_prefix(mode) + "CA"))
     data = Path(
-        os.environ.get("CURIOTREE_DATA", Path.home() / ".curiotree-local/instance")
+        os.environ.get("CURIO_DATA", Path.home() / ".curio-local/instance")
     )
     if not (_folder(data, local_hostname(mode)) / "active.json").is_file():
         return ssl.create_default_context()
@@ -118,7 +118,7 @@ def _issuer_name(slot: str, hostname: str) -> x509.Name:
     # Preserve production names and fit both names within the 64 character CN limit.
     tag = "dev" if hostname == DEVELOPMENT_HOST else "localhost"
     return x509.Name(
-        [x509.NameAttribute(NameOID.COMMON_NAME, f"CurioTree {tag} {slot}")]
+        [x509.NameAttribute(NameOID.COMMON_NAME, f"Curio {tag} {slot}")]
     )
 
 

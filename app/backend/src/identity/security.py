@@ -74,11 +74,11 @@ def _blocked(value: str) -> bool:
         if simple in "1234567890" * 14 or simple in "0987654321" * 14:
             return True
     elif re.fullmatch(
-        r"(?:password|qwerty|admin|letmein|welcome|iloveyou|curiotree|[0-9!@#$%])+",
+        r"(?:password|qwerty|admin|letmein|welcome|iloveyou|curio|[0-9!@#$%])+",
         simple,
     ):
         return True
-    if configured := os.getenv("CURIOTREE_PASSWORD_BLOCKLIST"):
+    if configured := os.getenv("CURIO_PASSWORD_BLOCKLIST"):
         path = Path(configured)
         try:
             info = path.stat()
@@ -111,6 +111,7 @@ def digest(purpose: str, raw: str) -> bytes:
     if not _SECRET.fullmatch(raw):
         return b""
     return hashlib.sha256(
+        # Frozen digest domain prefix for persisted session/code hashes.
         b"CurioTree\0" + purpose.encode() + b"\0" + raw.encode()
     ).digest()
 
@@ -175,7 +176,7 @@ class Limiter:
     """Single event loop. No client-supplied key ever enters storage in clear."""
 
     def __init__(self, secret: bytes, clock: Callable[[], float]):
-        self._secret = hmac.digest(secret, b"CurioTree:rate-limits:v1", "sha256")
+        self._secret = hmac.digest(secret, b"Curio:rate-limits:v1", "sha256")
         self._clock = clock
         self._windows: dict[bytes, _Window] = {}
         self._next_sweep = 0.0

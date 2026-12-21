@@ -60,13 +60,13 @@ async def isolated_browser(
     )
     await asyncio.to_thread(
         subprocess.run,
-        [*certutil, "-A", "-t", "C,,", "-n", "curiotree-test", "-i", str(ca)],
+        [*certutil, "-A", "-t", "C,,", "-n", "curio-test", "-i", str(ca)],
         check=True,
     )
     if extra_ca is not None:
         await asyncio.to_thread(
             subprocess.run,
-            [*certutil, "-A", "-t", "C,,", "-n", "curiotree-dev", "-i", str(extra_ca)],
+            [*certutil, "-A", "-t", "C,,", "-n", "curio-dev", "-i", str(extra_ca)],
             check=True,
         )
     args = []
@@ -82,7 +82,7 @@ async def isolated_browser(
                 "-t",
                 "C,,",
                 "-n",
-                "curiotree-public-test",
+                "curio-public-test",
                 "-i",
                 str(directory / "public" / "ca"),
             ],
@@ -186,12 +186,12 @@ class Instance:
 
 @asynccontextmanager
 async def instance(*, public_entry=None, font=None):
-    with tempfile.TemporaryDirectory(prefix="curiotree-ui-") as directory:
+    with tempfile.TemporaryDirectory(prefix="curio-ui-") as directory:
         tmp = Path(directory)
         fixture = Instance(tmp)
-        values = {k: v for k, v in os.environ.items() if not k.startswith("CURIOTREE_")}
+        values = {k: v for k, v in os.environ.items() if not k.startswith("CURIO_")}
         values.update(issue(tmp))
-        values["CURIOTREE_DATA"] = str(tmp / "instance")
+        values["CURIO_DATA"] = str(tmp / "instance")
         with patch.dict(os.environ, values, clear=True):
             fixture.tls = LocalTLS.load()
             if public_entry:

@@ -90,7 +90,7 @@ class Runtime:
         plan.files[HOME + "/.gemini/antigravity-cli/settings.json"] = encode(
             policy(not self.oauth, bool(self.reader))
         )
-        plan.files[HOME + "/.gemini/config/agents/curiotree.md"] = instructions(
+        plan.files[HOME + "/.gemini/config/agents/curio.md"] = instructions(
             self.search, bool(self.reader)
         )
         if self.reader:

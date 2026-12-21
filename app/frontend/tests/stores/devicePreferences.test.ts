@@ -108,13 +108,13 @@ it('accepts matching library/project/tree/branch chains only, and partitions pan
   const [sample] = (await mock.api.listTrees(directory.projects[0].id)).trees;
   const tree = await mock.api.getTree(sample.id);
   localStorage.setItem(
-    'curiotree.panorama.v1.' + old + '.' + treeId,
+    'curio.panorama.v1.' + old + '.' + treeId,
     JSON.stringify({
       collapsedIds: [branch, stranger],
       manualOffsets: { [branch]: { dx: 1, dy: 3, body: 'hidden' }, [stranger]: { dx: 1, dy: 2 } },
     }),
   );
-  const oldCatalog = 'curiotree.catalog.' + old;
+  const oldCatalog = 'curio.catalog.' + old;
   localStorage.setItem(
     oldCatalog,
     JSON.stringify({
@@ -125,7 +125,7 @@ it('accepts matching library/project/tree/branch chains only, and partitions pan
       },
     }),
   );
-  const oldExpanded = 'curiotree.expanded.' + old + '.' + treeId;
+  const oldExpanded = 'curio.expanded.' + old + '.' + treeId;
   localStorage.setItem(oldExpanded, JSON.stringify({ [branch]: true, [stranger]: true }));
   vi.spyOn(mock.api, 'listProjects').mockResolvedValue({
     ...directory,
@@ -149,7 +149,7 @@ it('accepts matching library/project/tree/branch chains only, and partitions pan
   await trees.loadTree(treeId);
   trees.activate(treeId);
   const device = useDevicePreferences();
-  expect(device.read('curiotree.expanded.' + library + '.' + treeId)).toBeNull();
+  expect(device.read('curio.expanded.' + library + '.' + treeId)).toBeNull();
   const ids = new Set([branch]);
   const key = library + '.' + treeId;
   expect(loadPanoramaTreeState(key, device, ids).collapsedIds).toEqual([]);

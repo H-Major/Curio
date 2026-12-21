@@ -34,7 +34,7 @@ export const useTreeStore = defineStore('tree', () => {
   const expandedBranchIds = ref<Record<string, boolean>>({});
 
   function rootStorage(projectId: string) {
-    return 'curiotree.expandedRoot.' + directory.libraryId + '.' + projectId;
+    return 'curio.expandedRoot.' + directory.libraryId + '.' + projectId;
   }
 
   function restoredRoot(projectId: string) {
@@ -173,7 +173,7 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   function storage(id: string) {
-    return 'curiotree.expanded.' + directory.libraryId + '.' + id;
+    return 'curio.expanded.' + directory.libraryId + '.' + id;
   }
   function savedBranches(treeId: string): Record<string, unknown> {
     const key = storage(treeId);

@@ -9,7 +9,7 @@ await build({
   build: { outDir: process.argv[2], emptyOutDir: true, manifest: true },
   plugins: [
     {
-      name: 'curiotree-launcher-build',
+      name: 'curio-launcher-build',
       configResolved(config) {
         if (
           !config.isProduction ||

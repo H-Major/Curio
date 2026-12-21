@@ -41,7 +41,7 @@ async def unavailable():
     with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
         await proc.output(python("raise AssertionError"))
     assert proc.process is None and proc.listener is None and proc.done
-    assert not os.environ.get("CURIOTREE_MU_REQUIRE_NATIVE"), "native host required"
+    assert not os.environ.get("CURIO_MU_REQUIRE_NATIVE"), "native host required"
     return True
 
 

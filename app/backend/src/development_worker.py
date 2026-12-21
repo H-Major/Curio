@@ -138,7 +138,7 @@ def run():
     os.set_blocking(0, False)
     cfg = Settings(**config["settings"])
     ports = [cfg.port]
-    if raw := os.getenv("CURIOTREE_TUNNEL_PORT"):
+    if raw := os.getenv("CURIO_TUNNEL_PORT"):
         ports.append(int(raw))
     with contextlib.ExitStack() as stack:
         listeners = []

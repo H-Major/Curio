@@ -40,8 +40,8 @@ def supports(program, profile=None) -> bool:
             in {
                 ("account", "deepseek-account", "oauth"),
                 ("api_key", "deepseek-official", "api_key"),
-                ("custom", "curiotree", "api_key"),
-                ("custom", "curiotree", "anonymous"),
+                ("custom", "curio", "api_key"),
+                ("custom", "curio", "anonymous"),
             }
         )
     )

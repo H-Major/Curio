@@ -221,8 +221,8 @@ async def exercise(ui, pw, invite):
         assert await credentials(fourth, True) == rotated
         assert await reopen(fourth, private, marker, "authenticated", False) == sid
         await settings(fourth, "我的账号")
-        await button(fourth, "退出 CurioTree").click()
-        await confirm(fourth, "退出 CurioTree")
+        await button(fourth, "退出 Curio").click()
+        await confirm(fourth, "退出 Curio")
         await signed_out(fourth)
         await credentials(fourth, None)
     print("Renewed device survived restart, explicit logout succeeded", flush=True)

@@ -147,7 +147,7 @@ def register(router, jobs, runtime):
             return study.ProjectDownload(
                 dest,
                 media_type="application/json",
-                filename=f"curiotree-project-{id}.json",
+                filename=f"curio-project-{id}.json",
             )
         except BaseException:
             dest.unlink(missing_ok=True)

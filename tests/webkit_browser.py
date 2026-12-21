@@ -100,10 +100,10 @@ async def run(tmp, pw):
 
 
 async def main():
-    with tempfile.TemporaryDirectory(prefix="curiotree-webkit-") as root:
+    with tempfile.TemporaryDirectory(prefix="curio-webkit-") as root:
         tmp = Path(root)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CURIOTREE_")}
-        env.update(issue(tmp), CURIOTREE_DATA=str(tmp / "instance"))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CURIO_")}
+        env.update(issue(tmp), CURIO_DATA=str(tmp / "instance"))
         with patch.dict(os.environ, env, clear=True):
             async with async_playwright() as pw:
                 await run(tmp, pw)

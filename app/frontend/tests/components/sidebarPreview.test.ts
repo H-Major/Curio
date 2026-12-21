@@ -8,7 +8,7 @@ import AppShell from '@/components/layout/AppShell.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 
 enableAutoUnmount(afterEach);
-const preference = 'curiotree.sidebar.collapsed';
+const preference = 'curio.sidebar.collapsed';
 const panel = '[data-testid="desktop-sidebar"]';
 const trigger = '[data-sidebar-trigger]';
 const pin = '[aria-label="固定侧栏"]';
@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('innerWidth', 1280);
   useDevicePreferences().write(preference, 'true');
-  useDevicePreferences().write('curiotree.sidebar.width', '348');
+  useDevicePreferences().write('curio.sidebar.width', '348');
 });
 
 afterEach(() => {
@@ -116,7 +116,7 @@ it('鼠标悬停临时展开，触摸、按住鼠标和仅聚焦均不触发', a
   expect(button.attributes('tabindex')).toBeUndefined();
   expect(button.attributes('aria-expanded')).toBe('false');
   expect(useDevicePreferences().read(preference)).toBe('true');
-  expect(useDevicePreferences().read('curiotree.sidebar.width')).toBe('348');
+  expect(useDevicePreferences().read('curio.sidebar.width')).toBe('348');
 });
 
 it('返回面板取消收起，滑回途中可折返，点击栏内图钉后仅保留收起按钮', async () => {

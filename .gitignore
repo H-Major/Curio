@@ -32,7 +32,7 @@ learning.recovering
 .restore-journal.json
 .restore-journal.tmp
 .project-*.json
-curiotree-project-*.json
+curio-project-*.json
 backups/*/manifest.json
 backups/*/objects/
 attachments/objects/
@@ -71,7 +71,7 @@ dsh-home/
 .curio-*
 
 # Identity and host controls
-.curiotree-local/
+.curio-local/
 .identity.lock
 .identity.secret
 .launcher/

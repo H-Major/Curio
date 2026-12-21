@@ -30,11 +30,11 @@ def test_three_platforms_and_mirrors_keep_the_real_preflight():
         setup = (folder / f"setup.{suffix}").read_text()
         mirror = (folder / f"setup-cn.{suffix}").read_text()
         launch = (folder / f"dev.{suffix}").read_text()
-        assert "CURIOTREE_PROVIDER" in launch and "registered" in launch
+        assert "CURIO_PROVIDER" in launch and "registered" in launch
         assert f"setup.{suffix}" in mirror
         assert setup.count("prepare_harnesses.py") == 1
         assert "localhost" in setup and "app/backend/README.md" in setup
-        assert "CURIOTREE_DATA" not in setup + mirror
+        assert "CURIO_DATA" not in setup + mirror
         if platform == "windows":
             assert "'run', '--no-sync', 'python', 'src\\prepare_harnesses.py'" in setup
         else:
@@ -142,7 +142,7 @@ def test_real_setup_command_does_not_consume_host_or_instance(tmp_path, explicit
         data / "learning.sqlite3",
         data / "codex-programs" / "preferences.json",
         home / ".codex" / "auth.json",
-        home / ".local/share/CurioTree/learning.sqlite3",
+        home / ".local/share/Curio/learning.sqlite3",
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"sentinel")
@@ -167,12 +167,12 @@ def test_real_setup_command_does_not_consume_host_or_instance(tmp_path, explicit
         APPDATA=str(home),
         XDG_DATA_HOME=str(home / ".local/share"),
         CODEX_HOME=str(home / ".codex"),
-        CURIOTREE_PORT="invalid-if-settings-loaded",
+        CURIO_PORT="invalid-if-settings-loaded",
         PYTHONPATH=str(tmp_path),
         TEST_AUDIT=str(marker),
     )
     if explicit:
-        env["CURIOTREE_DATA"] = str(data)
+        env["CURIO_DATA"] = str(data)
     result = subprocess.run(
         [sys.executable, "-B", str(SCRIPT)],
         cwd=ROOT,

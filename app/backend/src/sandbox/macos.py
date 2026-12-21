@@ -17,7 +17,7 @@ from .process import launch as start_process
 from .process import stop
 
 BUNDLE = Path(__file__).resolve().parents[2] / "components" / "macos"
-PROGRAMS = ("BookmarkSender", "CurioTreeSandbox")
+PROGRAMS = ("BookmarkSender", "CurioSandbox")
 
 
 def helper(root: Path) -> Path:
@@ -39,7 +39,7 @@ def verify(directory: Path) -> bool:
                     "/usr/bin/codesign",
                     "--verify",
                     "--strict",
-                    '-R=anchor apple generic and identifier "app.curiotree.'
+                    '-R=anchor apple generic and identifier "app.curio.'
                     + program
                     + '"',
                     str(path),
@@ -72,7 +72,7 @@ def verify(directory: Path) -> bool:
                 plistlib.loads(
                     (Path(__file__).parent / "darwin/Sandbox.entitlements").read_bytes()
                 )
-                if program == "CurioTreeSandbox"
+                if program == "CurioSandbox"
                 else {}
             )
             if entitlements != expected:

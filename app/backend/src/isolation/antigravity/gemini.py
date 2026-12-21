@@ -17,10 +17,10 @@ BRIDGE = "http://127.0.0.1:18081"
 INFERENCE_ALIASES = {"gemini-3.1-pro": "gemini-3.1-pro-preview"}
 UTILITY = "/v1beta/models/gemini-3.1-flash-lite:"
 # agy attempts to title sessions on a model the user did not select. Satisfy
-# that internal UI request locally. CurioTree schedules its own authorized titles.
+# that internal UI request locally. Curio schedules its own authorized titles.
 NO_TITLE = Local(
     200,
-    b'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"CurioTree"}]},"finishReason":"STOP"}]}\n\n',
+    b'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Curio"}]},"finishReason":"STOP"}]}\n\n',
     "text/event-stream",
 )
 

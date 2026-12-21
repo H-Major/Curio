@@ -18,9 +18,9 @@ from db import Fault, Settings, uid
 from reader_broker import AuthorizedBlob, ReaderBroker
 from sandbox.policy import Sandbox
 
-AGY = os.getenv("CURIOTREE_TEST_AGY")
+AGY = os.getenv("CURIO_TEST_AGY")
 pytestmark = pytest.mark.skipif(
-    not AGY, reason="Set CURIOTREE_TEST_AGY to an official CLI for loopback tests"
+    not AGY, reason="Set CURIO_TEST_AGY to an official CLI for loopback tests"
 )
 TEST_KEY = "ct-test-only"
 FILE_MARKER = "READ_ONLY_123"
@@ -68,7 +68,7 @@ def upstream(monkeypatch, channels):
                     "functionCall": {
                         "name": "call_mcp_tool",
                         "args": {
-                            "ServerName": "curiotree",
+                            "ServerName": "curio",
                             "ToolName": "read_attachment",
                             "Arguments": {"attachment_id": match[1]},
                         },

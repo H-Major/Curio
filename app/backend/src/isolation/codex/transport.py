@@ -25,7 +25,7 @@ OAUTH_MODELS = "/backend-api/codex/models?client_version="
 USAGE = "/backend-api/wham/usage"
 OAUTH_PATH = "/backend-api/codex/responses"
 API_PATH = "/v1/responses"
-READER = "mcp__curiotree_attachments"
+READER = "mcp__curio_attachments"
 
 
 class SubscriptionUnauthorized(Fault):

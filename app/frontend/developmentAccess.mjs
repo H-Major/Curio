@@ -47,5 +47,5 @@ const version = digest.digest('hex');
 const page = files.get(accessBase + 'index.html');
 page.data = page.data
   .replace('<title>', '<title>开发 · ')
-  .replace('</head>', `<meta name="curiotree-bundle" content="${version}"></head>`);
+  .replace('</head>', `<meta name="curio-bundle" content="${version}"></head>`);
 parentPort.postMessage({ files, version });

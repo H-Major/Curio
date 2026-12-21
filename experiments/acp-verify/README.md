@@ -1,4 +1,4 @@
-# CurioTree P0 技术验证实验（Codex ACP）
+# Curio P0 技术验证实验（Codex ACP）
 
 本目录用于执行 `docs/技术选型/技术选型清单.md` 第 10 节中的 6 项 P0 技术验证（`T01`、`T02`、`T12`、`T13`、`T14`、`T15`）。
 

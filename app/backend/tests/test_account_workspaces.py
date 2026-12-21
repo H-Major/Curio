@@ -23,7 +23,7 @@ from workspaces.service import Workspaces
 @pytest.fixture(autouse=True)
 def private_key(tmp_path, monkeypatch):
     monkeypatch.setenv(
-        "CURIOTREE_VAULT_KEY_FILE", str(tmp_path / "offline" / "vault.key")
+        "CURIO_VAULT_KEY_FILE", str(tmp_path / "offline" / "vault.key")
     )
 
 
@@ -381,7 +381,7 @@ with browser(app) as c:
         env={
             **os.environ,
             "PYTHONPATH": os.pathsep.join(str(ROOT / d) for d in ("src", "tests")),
-            "CURIOTREE_DATA": str(root),
+            "CURIO_DATA": str(root),
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
         },

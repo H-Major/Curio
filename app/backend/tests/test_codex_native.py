@@ -20,8 +20,8 @@ from db import Settings
 from reader_broker import ReaderBroker
 
 native_cli = pytest.mark.skipif(
-    not os.getenv("CURIOTREE_TEST_CODEX") or not os.getenv("CURIOTREE_TEST_CODEX_ACP"),
-    reason="Set CURIOTREE_TEST_CODEX and CURIOTREE_TEST_CODEX_ACP for offline native tests",
+    not os.getenv("CURIO_TEST_CODEX") or not os.getenv("CURIO_TEST_CODEX_ACP"),
+    reason="Set CURIO_TEST_CODEX and CURIO_TEST_CODEX_ACP for offline native tests",
 )
 
 
@@ -148,7 +148,7 @@ async def test_native_reader_and_web_search(tmp_path, monkeypatch, offline_respo
                     "type": "function_call",
                     "id": "fc_local",
                     "call_id": "read",
-                    "namespace": "mcp__curiotree_attachments",
+                    "namespace": "mcp__curio_attachments",
                     "name": "read_attachment",
                     "status": "completed",
                     "arguments": json.dumps({"attachment_id": blob.attachment_id}),
@@ -193,8 +193,8 @@ async def verify_stream(tmp_path, monkeypatch, offline_responses, *, reader=None
     program = Programs(tmp_path)
     await program.set_paths(
         Paths(
-            codex_path=os.environ["CURIOTREE_TEST_CODEX"],
-            acp_adapter_path=os.environ["CURIOTREE_TEST_CODEX_ACP"],
+            codex_path=os.environ["CURIO_TEST_CODEX"],
+            acp_adapter_path=os.environ["CURIO_TEST_CODEX_ACP"],
         )
     )
     original = codex.environment

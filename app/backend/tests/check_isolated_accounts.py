@@ -28,12 +28,12 @@ def match(revision):
 async def enable(admin, h, actor):
     if h == "antigravity":
         fields = {
-            "path": str(Path(os.environ["CURIOTREE_ISOLATED_AGY"]).resolve(strict=True))
+            "path": str(Path(os.environ["CURIO_ISOLATED_AGY"]).resolve(strict=True))
         }
     else:
         fields = {
-            "codex_path": os.environ["CURIOTREE_TEST_CODEX"],
-            "acp_adapter_path": os.environ["CURIOTREE_TEST_CODEX_ACP"],
+            "codex_path": os.environ["CURIO_TEST_CODEX"],
+            "acp_adapter_path": os.environ["CURIO_TEST_CODEX_ACP"],
         }
     await admin.request("PATCH", f"/connection/{h}/program", fields)
     program = admin.app.state.gateway.programs.get(h)
@@ -130,7 +130,7 @@ async def test_codex_local_browser_private_callback(
     """Real isolated App Server and ACP with a synthetic provider. No external sign-in."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
     async with accounts(tmp_path, members=1) as (admin, actor):
         page = await enable(admin, "codex", actor)
@@ -267,7 +267,7 @@ async def test_codex_local_browser_private_callback(
 async def check_private_refusal(tmp_path, monkeypatch, reason, marker):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
     async with accounts(tmp_path, members=1) as (admin, actor):
         page = await enable(admin, "codex", actor)
@@ -339,7 +339,7 @@ async def test_codex_device_proxy_failure_is_private(tmp_path, monkeypatch):
 async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
     async with accounts(tmp_path, members=2) as (admin, first, second):
         pages = [await enable(admin, h, first), await activate(second, h)]
@@ -489,7 +489,7 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
     """Two devices, one personal subscription. GET neither asks a question nor logs in."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
     async with (
         accounts(tmp_path, members=1) as (admin, sibling),
@@ -572,7 +572,7 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
     """Bind one official API key after an explicit switch; never reuse the prior grant."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
     async with accounts(tmp_path, members=2) as (admin, member, sibling):
         page = await enable(admin, "codex", member)
@@ -639,7 +639,7 @@ async def test_codex_two_keys_never_exchange_calls_or_replies(
 ):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
     async with accounts(tmp_path, members=2) as (admin, a, b):
         first = await enable(admin, "codex", a)

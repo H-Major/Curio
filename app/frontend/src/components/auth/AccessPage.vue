@@ -142,14 +142,14 @@ async function submit() {
       </h1>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="recover" class="auth-note mt-2">
-        管理员如果忘记密码，请先在运行 CurioTree 的电脑上停止服务，再通过命令行重置管理员密码。
+        管理员如果忘记密码，请先在运行 Curio 的电脑上停止服务，再通过命令行重置管理员密码。
       </p>
       <p v-if="disabled" class="mt-4 text-sm" role="status">
         管理员暂未开放普通用户注册和登录，如有需要请联系管理员。
       </p>
       <template v-else>
         <p v-if="setup" class="auth-note mt-2">
-          个人使用只需创建这个管理员账号。请在运行 CurioTree 的电脑启动界面查看初始化码（10
+          个人使用只需创建这个管理员账号。请在运行 Curio 的电脑启动界面查看初始化码（10
           分钟内有效，过期可重启服务重新获取）。
         </p>
         <p v-else-if="page === 'register'" class="auth-note mt-2">

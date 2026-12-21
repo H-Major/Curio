@@ -1,7 +1,7 @@
 // The application shell owns navigation. Tear down the active transports
 // before notifying views, even when a full reload takes several seconds.
-export const accessDenied = 'curiotree:access-denied';
-export const libraryChanged = 'curiotree:library-changed';
+export const accessDenied = 'curio:access-denied';
+export const libraryChanged = 'curio:library-changed';
 
 let teardown: (() => void) | undefined;
 export function bindTransport(cleanup: () => void) {

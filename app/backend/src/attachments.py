@@ -455,7 +455,7 @@ class ReadLeaseManager:
 
 
 class BlobStore:
-    """Manages immutable content blobs under CURIOTREE_DATA/attachments/."""
+    """Manages immutable content blobs under CURIO_DATA/attachments/."""
 
     def __init__(self, cfg: Any) -> None:
         self.cfg = cfg

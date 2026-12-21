@@ -14,7 +14,7 @@
 
 - [注册对象](../harness_plugins/contracts.py)的 `program.entry` 选择程序入口，`components` 给出组件与依赖，`release.profile` 指定已审来源和布局。按 `catalog_id` 复用同一清单和缓存，按插件分别维护操作、候选、占用和运行时。旧签名格式由[清单读取](../harness_versions/layout.py)兼容。
 - 三端环境脚本运行[离线预检](../prepare_harnesses.py)，逐个列出内置签名组合、到期状态与执行资格。无已签文件时继续检查其他插件。预检不读实例和个人目录，不执行程序，不能代替本机复核。
-- 管理端 `GET /connection/{id}/versions` 通过 `components` 返回组件名、版本及来源。`managed` 显示「由 CurioTree 管理」，`host` 显示「由用户自行管理」，`missing` 显示「未安装」。已有程序的具体版本仅本机可见。`install_reason` 区分无已审包、需本机准备依赖、忙碌及其他不可用状态。普通用户不可调用管理接口。
+- 管理端 `GET /connection/{id}/versions` 通过 `components` 返回组件名、版本及来源。`managed` 显示「由 Curio 管理」，`host` 显示「由用户自行管理」，`missing` 显示「未安装」。已有程序的具体版本仅本机可见。`install_reason` 区分无已审包、需本机准备依赖、忙碌及其他不可用状态。普通用户不可调用管理接口。
 - 按[平级契约](../../../../docs/系统设计/接口设计.md#平级-harness-契约)设置 `X-Harness-Contract: 2`。本机管理员可 `PATCH /connection/{id}/program` 提交 `path` 或 `candidate_id`。「一键安装」统一使用 `POST /connection/{id}/install` 和空 JSON 对象，后端按当前选择补齐组件。配套程序保留指定路径、组件安装和候选选择的旧格式，未带版本头的旧页仍须按原格式操作。
 - [程序契约测试](../../tests/harness_contract/test_programs.py)使用临时签名包、隔离实例与合成资格。发布前按[推荐包审核](../../../../scripts/harness/README.md)及[平台验收](../../../../docs/技术验证/多用户管理与身份认证系统验证方案.md)另验。
 

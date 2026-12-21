@@ -172,7 +172,7 @@ class Manager:
                 agents = await self.call("agent")
                 if (
                     agents
-                    and agents[0]["id"] == "curiotree"
+                    and agents[0]["id"] == "curio"
                     and all(a["id"] != "title" for a in agents)
                 ):
                     connections = target.get("connections", [])

@@ -108,7 +108,7 @@ class Client:
         line = await self.runtime.proc.stdout.readline()
         require(line, FAILURE, 503)
         packet = json.loads(line)
-        if packet.get("method") == "_curiotree/event":
+        if packet.get("method") == "_curio/event":
             p = packet["params"]
             require(p.get("nonce") == self.runtime.nonce, POLICY, 503)
             if p["event"] == "ready":

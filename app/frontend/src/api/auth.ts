@@ -410,7 +410,7 @@ export class IdentityClient {
     let finished!: () => void;
     this.changing = new Promise<void>((resolve) => (finished = resolve));
     try {
-      return await (navigator.locks ? navigator.locks.request('curiotree.identity', run) : run());
+      return await (navigator.locks ? navigator.locks.request('curio.identity', run) : run());
     } finally {
       this.changing = undefined;
       finished();

@@ -198,8 +198,8 @@ async def password_and_logout(ui, page):
     await page.wait_for_url(ui.base + "/login")
     await authenticate(page, ui.email, new)
     await settings(page, "我的账号")
-    await button(page, "退出 CurioTree").click()
-    await confirm(page, "退出 CurioTree")
+    await button(page, "退出 Curio").click()
+    await confirm(page, "退出 Curio")
     await page.wait_for_url(ui.base + "/login")
 
 

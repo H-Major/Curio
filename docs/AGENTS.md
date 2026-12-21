@@ -1,4 +1,4 @@
-# CurioTree 文档导航
+# Curio 文档导航
 
 先看[根规范](../AGENTS.md)、目标目录规范与[项目状态](docs-for-agents/项目状态.md)，用 Git 核对工作区。按任务选择下表中的章节。接续开发再读[计划](docs-for-agents/开发计划.md)对应条目及其日志，不默认加载历史版本或遍历日志。
 

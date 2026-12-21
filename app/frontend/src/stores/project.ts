@@ -70,7 +70,7 @@ export const useProjectStore = defineStore('project', () => {
     requestSeq = 0;
   const deadlines = new Map<string, number>();
   function storage() {
-    return 'curiotree.catalog.' + libraryId.value;
+    return 'curio.catalog.' + libraryId.value;
   }
   function parseMemory(raw: string | Memory | null) {
     const result: Memory = { recent: {} };

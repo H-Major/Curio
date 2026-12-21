@@ -84,7 +84,7 @@ async def test_check_timeout_is_actionable_and_does_not_publish(
 
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     h = "opencode"
     async with site(tmp_path, h) as (driver, _, actor):
         page = await actor.get(root(h))
@@ -119,7 +119,7 @@ async def test_logout_interrupts_local_preparation_without_publishing(
 ):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     h = "opencode"
     async with site(tmp_path, h) as (driver, _, actor):
         entered, closed = asyncio.Event(), asyncio.Event()

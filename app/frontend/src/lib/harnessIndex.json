@@ -26,7 +26,7 @@
         "scope": "openid profile email offline_access api.connectors.read api.connectors.invoke",
         "id_token_add_organizations": "true",
         "codex_cli_simplified_flow": "true",
-        "originator": "curiotree"
+        "originator": "curio"
       }
     }
   },

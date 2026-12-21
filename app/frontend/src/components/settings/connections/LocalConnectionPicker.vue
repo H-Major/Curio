@@ -113,9 +113,9 @@ async function choose(item: LocalConnection) {
     danger: !!old,
     description:
       (old ? '会替换「' + old.alias + '」并停止它正在生成的回答。' : '') +
-      '连接会加密保存，登录你的 CurioTree 账号即可跨设备使用。' +
+      '连接会加密保存，登录你的 Curio 账号即可跨设备使用。' +
       '导入时会顺便检查连接是否正常。' +
-      (accessOnly ? '登录过期后，请先在原程序重新登录再导入，或者直接在 CurioTree 里独立登录。' : ''),
+      (accessOnly ? '登录过期后，请先在原程序重新登录再导入，或者直接在 Curio 里独立登录。' : ''),
     submit: async () => {
       await admin.useLocalConnection(harness, current.revision, item.candidate_id, proof);
       close();

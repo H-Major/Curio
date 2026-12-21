@@ -23,31 +23,31 @@ SCRIPTS = ROOT.parents[1] / "scripts" / PLATFORM
 def command(name: str) -> list[str]:
     if PLATFORM == "windows":
         return ["powershell.exe", "-NoProfile", "-File", str(SCRIPTS / (name + ".ps1"))]
-    suffix = ".command" if PLATFORM == "macos" and name == "open-curiotree" else ".sh"
+    suffix = ".command" if PLATFORM == "macos" and name == "open-curio" else ".sh"
     return [str(SCRIPTS / (name + suffix))]
 
 
 def test_launcher_smoke(tmp_path, unused_tcp_port_factory, monkeypatch):
     for key in os.environ.copy():
-        if key.startswith("CURIOTREE_"):
+        if key.startswith("CURIO_"):
             monkeypatch.delenv(key)
     data = tmp_path / "private"
     port = unused_tcp_port_factory()
     upstream = unused_tcp_port_factory()
     settings = {
         **issue(tmp_path),
-        "CURIOTREE_DATA": str(data),
-        "CURIOTREE_PROVIDER": "fake",
-        "CURIOTREE_PORT": str(port),
-        "CURIOTREE_TUNNEL_PORT": str(upstream),
-        "CURIOTREE_NO_OPEN": "1",
+        "CURIO_DATA": str(data),
+        "CURIO_PROVIDER": "fake",
+        "CURIO_PORT": str(port),
+        "CURIO_TUNNEL_PORT": str(upstream),
+        "CURIO_NO_OPEN": "1",
     }
     for name, path in settings.items():
         monkeypatch.setenv(name, path)
     tls = LocalTLS.load()
     run = data / ".launcher"
     try:
-        subprocess.run(command("open-curiotree"), timeout=300, check=True)
+        subprocess.run(command("open-curio"), timeout=300, check=True)
         state = read_state(run)
         assert state["port"] == port and state["tunnel_port"] == upstream
         subprocess.run(command("dev"), timeout=10, check=True)
@@ -62,7 +62,7 @@ def test_launcher_smoke(tmp_path, unused_tcp_port_factory, monkeypatch):
         )
         with httpx.Client(verify=tls.client, trust_env=False) as client:
             shell = client.get(site)
-            assert shell.status_code == 200 and "CurioTree" in shell.text
+            assert shell.status_code == 200 and "Curio" in shell.text
             assert not shell.cookies
             assert client.get(site + "/api/v1/settings").status_code == 401
             assert client.get(site + "/@vite/client").status_code == 404
@@ -107,7 +107,7 @@ def test_development_launcher(
     from listeners import DEVELOPMENT_HOST, LoopbackTransport
 
     for key in os.environ.copy():
-        if key.startswith("CURIOTREE_"):
+        if key.startswith("CURIO_"):
             monkeypatch.delenv(key)
     port = unused_tcp_port_factory()
     tunnel = unused_tcp_port_factory()
@@ -115,12 +115,12 @@ def test_development_launcher(
     run = data / ".launcher"
     for name, path in issue(tmp_path, names=(DEVELOPMENT_HOST,)).items():
         monkeypatch.setenv(name.replace("_TLS_", "_DEV_TLS_"), path)
-    monkeypatch.setenv("CURIOTREE_DATA", str(data))
-    monkeypatch.setenv("CURIOTREE_NO_OPEN", "1")
-    monkeypatch.setenv("CURIOTREE_DEV_PORT", str(port))
+    monkeypatch.setenv("CURIO_DATA", str(data))
+    monkeypatch.setenv("CURIO_NO_OPEN", "1")
+    monkeypatch.setenv("CURIO_DEV_PORT", str(port))
     if with_tunnel:
-        monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", str(tunnel))
-    monkeypatch.setenv("CURIOTREE_PROVIDER", "fake")
+        monkeypatch.setenv("CURIO_TUNNEL_PORT", str(tunnel))
+    monkeypatch.setenv("CURIO_PROVIDER", "fake")
     tls = LocalTLS.load("development")
     silent = "-Silent" if PLATFORM == "windows" else "--silent"
     try:

@@ -110,7 +110,7 @@ def connect(auth, h, body):
             profile = Profile(
                 alias=body.alias,
                 kind=body.kind,
-                provider="curiotree",
+                provider="curio",
                 purpose=purpose,
                 protocol=body.protocol,
                 base_url=address,

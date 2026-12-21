@@ -203,7 +203,7 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
     connection_status: 'connected',
     connection_message: '本地 Codex 连接组件已就绪',
     auth_status: 'authenticated',
-    auth_account: 'codex-local@curiotree.dev',
+    auth_account: 'codex-local@curio.dev',
     default_model: 'gpt-6-luna',
     default_effort: 'low',
     models: [
@@ -406,7 +406,7 @@ export function createSeedState(): MockDbState {
     branch_id: 'b-tco-frame',
     version_index: 1,
     raw_text:
-      '当多个子分支源自父回答中相互重叠的文本区间时，CurioTree 会按区间端点拆分成互不重叠的高亮段，并在末端展示角标数字，点击即可在多个关联子分支间自由选择跳转。',
+      '当多个子分支源自父回答中相互重叠的文本区间时，Curio 会按区间端点拆分成互不重叠的高亮段，并在末端展示角标数字，点击即可在多个关联子分支间自由选择跳转。',
     model: 'gpt-6-luna',
     effort: 'medium',
     created_at: t2,

@@ -29,7 +29,7 @@ from local_https import ManagedHTTPS
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     for key in list(os.environ):
-        if key.startswith("CURIOTREE_"):
+        if key.startswith("CURIO_"):
             monkeypatch.delenv(key)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
@@ -70,11 +70,11 @@ def test_empty_shell_and_stop(tmp_path, monkeypatch, managed):
     monkeypatch.setattr(main, "run_service", lambda *a, **k: captured.append((a, k)))
     main.main()
     (settings, control, _), options = captured[0]
-    assert settings.data == tmp_path / ".curiotree-local/instance"
+    assert settings.data == tmp_path / ".curio-local/instance"
     assert control == settings.data / ".launcher"
     assert options["managed"].root.parent == settings.data.parent / "https"
     assert managed[2] == ["add"]
-    monkeypatch.delenv("CURIOTREE_DATA")
+    monkeypatch.delenv("CURIO_DATA")
     monkeypatch.setattr(sys, "argv", ["main.py", "--stop"])
     main.main()
     assert managed[2] == ["add"] and legacy.read_bytes() == b"old"
@@ -83,15 +83,15 @@ def test_empty_shell_and_stop(tmp_path, monkeypatch, managed):
 @pytest.mark.parametrize(
     "key,value",
     [
-        ("CURIOTREE_TUNNEL_PORT", "9000"),
-        ("CURIOTREE_DATA", "relative"),
+        ("CURIO_TUNNEL_PORT", "9000"),
+        ("CURIO_DATA", "relative"),
     ],
 )
 def test_no_implicit_tunnel_or_relative_directory(
     monkeypatch, managed, key, value
 ):
     monkeypatch.setenv(key, value)
-    with pytest.raises(LaunchError, match="CURIOTREE_DATA"):
+    with pytest.raises(LaunchError, match="CURIO_DATA"):
         main.main()
     assert managed[2] == []
 
@@ -99,7 +99,7 @@ def test_no_implicit_tunnel_or_relative_directory(
 @pytest.mark.parametrize("key", ["CERT", "KEY", "CA"])
 @pytest.mark.parametrize("value", ["", "/invalid"])
 def test_partial_manual_never_triggers_auto(monkeypatch, managed, key, value):
-    monkeypatch.setenv("CURIOTREE_TLS_" + key, value)
+    monkeypatch.setenv("CURIO_TLS_" + key, value)
     with pytest.raises(LaunchError, match="手动 HTTPS"):
         main.main()
     assert not managed[2]
@@ -108,7 +108,7 @@ def test_partial_manual_never_triggers_auto(monkeypatch, managed, key, value):
 def test_manual_takes_priority_even_when_managed_exists(monkeypatch, tmp_path, managed):
     manager, _, events = managed
     manager.load()
-    monkeypatch.setenv("CURIOTREE_DATA", str(tmp_path / "separate"))
+    monkeypatch.setenv("CURIO_DATA", str(tmp_path / "separate"))
     for key, value in issue(tmp_path).items():
         monkeypatch.setenv(key, value)
     captured = []
@@ -315,7 +315,7 @@ def test_macos_limited_to_login_keychain_and_localhost(monkeypatch, tmp_path, ho
 
 def test_probe_only_reads_current_public_issuer(tmp_path, managed, monkeypatch):
     manager, store, events = managed
-    monkeypatch.setenv("CURIOTREE_DATA", str(tmp_path / "separate"))
+    monkeypatch.setenv("CURIO_DATA", str(tmp_path / "separate"))
     with pytest.raises(LaunchError):
         manager.load(active_only=True)
     assert not manager.state.exists()
@@ -339,23 +339,23 @@ def test_isolated_directories_and_no_trust_for_overlapping_roots(tmp_path, manag
 
 
 def test_modes_share_instance_and_select_only_their_own_port(tmp_path, monkeypatch):
-    monkeypatch.setenv("CURIOTREE_PORT", "9200")
+    monkeypatch.setenv("CURIO_PORT", "9200")
     production = local_https.launch_settings()
-    monkeypatch.delenv("CURIOTREE_DATA")
+    monkeypatch.delenv("CURIO_DATA")
     development = local_https.launch_settings("development")
-    assert production.data == development.data == tmp_path / ".curiotree-local/instance"
+    assert production.data == development.data == tmp_path / ".curio-local/instance"
     assert production.port == 9200 and development.port == 8100
 
-    monkeypatch.setenv("CURIOTREE_DATA", str(tmp_path / "explicit"))
-    monkeypatch.setenv("CURIOTREE_TUNNEL_PORT", "9001")
-    monkeypatch.setenv("CURIOTREE_DEV_PORT", "9000")
+    monkeypatch.setenv("CURIO_DATA", str(tmp_path / "explicit"))
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", "9001")
+    monkeypatch.setenv("CURIO_DEV_PORT", "9000")
     development = local_https.launch_settings("development")
     production = local_https.launch_settings("production")
     assert production.data == development.data == tmp_path / "explicit"
     assert production.port == 9200 and development.port == 9000
     for bad in ("0", "", "abc", "65536"):
-        monkeypatch.setenv("CURIOTREE_DEV_PORT", bad)
-        with pytest.raises(LaunchError, match="CURIOTREE_DEV_PORT"):
+        monkeypatch.setenv("CURIO_DEV_PORT", bad)
+        with pytest.raises(LaunchError, match="CURIO_DEV_PORT"):
             local_https.launch_settings("development")
         assert local_https.launch_settings().port == 9200
     with pytest.raises(LaunchError):
@@ -366,9 +366,9 @@ def test_mode_specific_manual_tls_is_required_when_configured(tmp_path, monkeypa
     for key, value in issue(tmp_path).items():
         monkeypatch.setenv(key, value)
     assert local_https.manual() and not local_https.manual("development")
-    monkeypatch.setenv("CURIOTREE_DEV_TLS_CA", "")
+    monkeypatch.setenv("CURIO_DEV_TLS_CA", "")
     assert local_https.manual("development")
-    with pytest.raises(LaunchError, match="CURIOTREE_DEV_TLS_CERT"):
+    with pytest.raises(LaunchError, match="CURIO_DEV_TLS_CERT"):
         LocalTLS.load("development")
     folder = tmp_path / "dev"
     folder.mkdir()
@@ -388,7 +388,7 @@ def test_managed_development_cert_and_rotation_leave_production_intact(
 ):
     production, store, _ = managed
     data = tmp_path / "separate"
-    monkeypatch.setenv("CURIOTREE_DATA", str(data))
+    monkeypatch.setenv("CURIO_DATA", str(data))
     tls = production.load()
     folder = current(production)
     original = store.copy()
@@ -423,8 +423,8 @@ async def test_development_ready_and_smoke_use_real_https_and_wss(
 ):
     data = tmp_path / "separate"
     port = unused_tcp_port_factory()
-    monkeypatch.setenv("CURIOTREE_DATA", str(data))
-    monkeypatch.setenv("CURIOTREE_DEV_PORT", str(port))
+    monkeypatch.setenv("CURIO_DATA", str(data))
+    monkeypatch.setenv("CURIO_DEV_PORT", str(port))
     monkeypatch.setenv("HTTPS_PROXY", "http://unavailable.invalid:8888")
     tls = ManagedHTTPS(data, "development").load()
     app = FastAPI()

@@ -182,7 +182,7 @@ def serve(manifest_path, audit_path, tessdata, tools_path):
             result = {
                 "protocolVersion": msg["params"]["protocolVersion"],
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "curiotree-fixture-reader", "version": "1"},
+                "serverInfo": {"name": "curio-fixture-reader", "version": "1"},
             }
         elif method == "tools/list":
             result = {"tools": [TOOL]}

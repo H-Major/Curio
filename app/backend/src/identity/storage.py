@@ -23,6 +23,7 @@ from private_files import is_link
 
 _RECOVERY = "身份实例不完整或损坏，请停服并核对一致的离线副本。"
 _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有权和访问权限。"
+# Frozen on-disk seal prefixes for existing identity stores.
 _FIRST = b"CurioTree:s0001:"
 _PROGRAMS = b"CurioTree:s0002:"
 _CURRENT = b"CurioTree:s0003:"

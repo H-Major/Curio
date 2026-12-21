@@ -53,7 +53,7 @@ def allowed_read(item: dict):
         item.get("name") == READ
         and isinstance(args, dict)
         and set(args) == {"ServerName", "ToolName", "Arguments"}
-        and args["ServerName"] == "curiotree"
+        and args["ServerName"] == "curio"
         and args["ToolName"] == "read_attachment"
         and isinstance(args["Arguments"], dict)
     )
@@ -65,12 +65,12 @@ def reader_server(runtime: Runtime, token: str):
     python, script, socket = runtime.reader
     return McpServerStdio.model_validate(
         {
-            "name": "curiotree",
+            "name": "curio",
             "command": python,
             "args": ["-IS", script],
             "env": [
-                {"name": "CURIOTREE_READER_SOCK", "value": socket},
-                {"name": "CURIOTREE_READER_TOKEN", "value": token},
+                {"name": "CURIO_READER_SOCK", "value": socket},
+                {"name": "CURIO_READER_TOKEN", "value": token},
             ],
         }
     )

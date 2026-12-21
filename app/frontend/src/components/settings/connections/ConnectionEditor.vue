@@ -357,7 +357,7 @@ function save() {
             maxlength="8192"
           />
         </label>
-        <p class="meta">保存后会加密存放，不再显示原文。注意这里填的是 AI 服务商的 API Key，不是你的 CurioTree 登录密码。</p>
+        <p class="meta">保存后会加密存放，不再显示原文。注意这里填的是 AI 服务商的 API Key，不是你的 Curio 登录密码。</p>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="controls">

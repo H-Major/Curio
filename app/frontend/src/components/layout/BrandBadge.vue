@@ -16,7 +16,7 @@ import { APP_VERSION } from '@/lib/appVersion';
     />
     <div class="flex min-w-0 items-baseline gap-1.5">
       <span class="truncate text-base font-semibold tracking-tight text-[var(--text-primary)]">
-        CurioTree
+        Curio
       </span>
       <span
         v-if="APP_VERSION"

@@ -56,8 +56,9 @@ EMBEDDED = Path(__file__).with_name("catalog.json")
 ANTIGRAVITY = EMBEDDED.with_name("antigravity.json")
 PUBLIC = Path(__file__).with_name("root.pub")
 MAX_SIZE = 1024**2
-CATALOG_URL = "https://raw.githubusercontent.com/H-Major/CurioTree/main/app/backend/src/harness_versions/catalog.json"
+CATALOG_URL = "https://raw.githubusercontent.com/H-Major/Curio/main/app/backend/src/harness_versions/catalog.json"
 ANTIGRAVITY_URL = CATALOG_URL.removesuffix("catalog.json") + "antigravity.json"
+# Frozen Ed25519 signature domain prefixes for already-signed release catalogs.
 KEY_DOMAIN = b"curiotree.harness.signer.v1\x00"
 LIST_DOMAIN = b"curiotree.harness.catalog.v1\x00"
 

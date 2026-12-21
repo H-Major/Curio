@@ -1,6 +1,6 @@
 // Private ACP extension notifications share the child's stdio pipe. Only visible
 // text leaves the stream listener. ACP's committed text remains authoritative.
-export const name = 'curiotree'
+export const name = 'curio'
 export const inject = ['tools']
 export function apply(ctx, config) {
   const { nonce, allowed, endpoint, login } = config
@@ -8,7 +8,7 @@ export function apply(ctx, config) {
     process.stdout.write(
       JSON.stringify({
         jsonrpc: '2.0',
-        method: '_curiotree/event',
+        method: '_curio/event',
         params: { nonce, event, ...data },
       }) + '\n',
     )

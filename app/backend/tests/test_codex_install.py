@@ -28,7 +28,7 @@ from harness_versions import staging as installer
 
 OFFICIAL = "registry.npmjs.org"
 MIRROR = "registry.npmmirror.com"
-BODY = b"curiotree-verified" * 5000
+BODY = b"curio-verified" * 5000
 
 
 def artifact(content=BODY, target: Target = "cli"):

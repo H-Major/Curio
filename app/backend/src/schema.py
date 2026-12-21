@@ -21,8 +21,8 @@ def describe(schema: dict):
             continue
         methods = schema["paths"].get(path, {})
         operation = methods[verb.lower()]
-        operation["x-curiotree-audience"] = rule.audience.value
-        operation["x-curiotree-reauth"] = rule.recent
+        operation["x-curio-audience"] = rule.audience.value
+        operation["x-curio-reauth"] = rule.recent
         public = rule.audience in (Audience.SHELL, Audience.READY, Audience.SETUP)
         headers = {}
         if not public:

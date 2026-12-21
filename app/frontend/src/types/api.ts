@@ -1,7 +1,7 @@
 import type { OpenCodeSource } from './opencode';
 
 /**
- * CurioTree HTTP API 契约类型（严格遵循 接口设计 V1.0 snake_case 约定）
+ * Curio HTTP API 契约类型（严格遵循 接口设计 V1.0 snake_case 约定）
  */
 
 export type ApiErrorCode =

@@ -14,7 +14,7 @@ CHOICE = {"harness_id": "fake", **COMBO}
 
 @pytest.fixture
 async def actor(tmp_path, monkeypatch):
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(tmp_path / "keys"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys"))
     codes = []
     app = application(tmp_path, display_setup=codes.append)
     async with app.router.lifespan_context(app), devices(app, 1) as (browser,):

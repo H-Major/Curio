@@ -313,7 +313,7 @@ async def test_execution_cache_rechecks_content_owner_and_location(tmp_path):
 async def go_connection(monkeypatch, tmp_path):
     keys = tmp_path / "private"
     keys.mkdir(mode=0o700)
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     h = "opencode"
     async with accounts(tmp_path) as (admin, a, b):
         gateway = a.app.state.gateway

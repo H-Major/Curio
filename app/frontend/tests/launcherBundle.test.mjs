@@ -142,8 +142,8 @@ describe('launcher preparation', () => {
 
   it('keys only production inputs and ignores machine and proxy settings', () => {
     const id = fingerprint(root);
-    vi.stubEnv('CURIOTREE_PORT', '9999');
-    vi.stubEnv('CURIOTREE_DATA', 'local-test');
+    vi.stubEnv('CURIO_PORT', '9999');
+    vi.stubEnv('CURIO_DATA', 'local-test');
     vi.stubEnv('VITE_USE_MOCK', 'true');
     put(root, 'public-domains.json', 'test');
     expect(fingerprint(root)).toBe(id);
@@ -240,7 +240,7 @@ describe('production receipt for same-origin FastAPI delivery', () => {
 
   it('hashes every shipped byte including copied files and dynamic chunks in a custom outDir', async () => {
     await production();
-    const receipt = 'curiotree-build.json';
+    const receipt = 'curio-build.json';
     const { assets, mock, version } = JSON.parse(readFileSync(join(dir, receipt), 'utf8'));
     expect(version).toBe(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version);
     expect(mock).toBe(false);

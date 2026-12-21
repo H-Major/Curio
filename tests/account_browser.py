@@ -145,8 +145,8 @@ async def two_tabs(ui, page):
     await expect(field).to_be_visible()
     await expect(field).to_have_value("不应丢失的输入")
     await settings(tab, "我的账号")
-    await button(tab, "退出 CurioTree").click()
-    await confirm(tab, "退出 CurioTree")
+    await button(tab, "退出 Curio").click()
+    await confirm(tab, "退出 Curio")
     await asyncio.gather(signed_out(page), signed_out(tab))
     return tab
 

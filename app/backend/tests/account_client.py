@@ -38,7 +38,7 @@ def bundle(tmp: Path):
             for p in ("index.html", "assets/ui.js")
         },
     }
-    (root / "curiotree-build.json").write_text(json.dumps(manifest))
+    (root / "curio-build.json").write_text(json.dumps(manifest))
     return root
 
 

@@ -1,6 +1,6 @@
 """MU-07 concurrent dsh. Real account gateway, vault, scheduler and isolated ACP.
 
-Set CURIOTREE_TEST_DSH to the reviewed npm entry and use a fresh HOME.
+Set CURIO_TEST_DSH to the reviewed npm entry and use a fresh HOME.
 Only the outermost provider transport receives synthetic responses.
 """
 
@@ -30,7 +30,7 @@ def revision(row):
 async def select_program(admin):
     started = time.monotonic()
     await admin.request(
-        "PATCH", PAGE + "/program", {"path": os.environ["CURIOTREE_TEST_DSH"]}
+        "PATCH", PAGE + "/program", {"path": os.environ["CURIO_TEST_DSH"]}
     )
     print(f"dsh selection {time.monotonic() - started:.3f}s", flush=True)
     program = admin.app.state.gateway.programs.get("dsh")
@@ -118,7 +118,7 @@ async def test_dsh_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     passwords = (secrets.token_urlsafe(30), secrets.token_urlsafe(30))
     async with accounts(tmp_path, member_passwords=passwords) as (admin, a, b):
         sites = {actor.id: Synthetic() for actor in (a, b)}

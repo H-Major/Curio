@@ -266,7 +266,7 @@ def command(plan: Image, files, unit: str, tls: bool):
         "--die-with-parent",
         "--new-session",
         "--hostname",
-        "curiotree",
+        "curio",
         "--cap-drop",
         "ALL",
     ]
@@ -351,7 +351,7 @@ class Process:
         self.done = False
         self.closing = None
         self.watch = None
-        self.unit = "curiotree-" + uuid4().hex + ".scope"
+        self.unit = "curio-" + uuid4().hex + ".scope"
 
     async def start(self, plan: Image, *, timeout=900) -> asyncio.subprocess.Process:
         require(

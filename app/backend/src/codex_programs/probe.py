@@ -170,7 +170,7 @@ async def check_cli(path: Path) -> str:
         b"cli_auth_credentials_store",
         b"sandbox_mode",
     )
-    with tempfile.TemporaryDirectory(prefix="curiotree-probe-") as temp:
+    with tempfile.TemporaryDirectory(prefix="curio-probe-") as temp:
         root = Path(temp)
         version = (await run(path, "--version", cwd=root)).decode().strip()
         match = re.fullmatch(r"codex-cli (\d+\.\d+\.\d+[-.a-zA-Z0-9+]*)", version)
@@ -178,7 +178,7 @@ async def check_cli(path: Path) -> str:
             path, "login", "--help", cwd=root
         ):
             raise ValueError
-        payload = b'{"id":1,"method":"initialize","params":{"clientInfo":{"name":"curiotree","version":"1"}}}\n'
+        payload = b'{"id":1,"method":"initialize","params":{"clientInfo":{"name":"curio","version":"1"}}}\n'
         output = await run(
             path,
             "app-server",
@@ -225,12 +225,12 @@ async def check_adapter(
             if not version:
                 raise ValueError
         node = node_runtime()
-        with tempfile.TemporaryDirectory(prefix="curiotree-node-") as temp:
+        with tempfile.TemporaryDirectory(prefix="curio-node-") as temp:
             await run(node, "--check", path, cwd=Path(temp))
         return version, node
     # A standalone release must support external CLI selection; never run wrappers.
     await asyncio.to_thread(native, path, b"CODEX_PATH", b"codex-acp", b"auth/status")
-    with tempfile.TemporaryDirectory(prefix="curiotree-adapter-") as temp:
+    with tempfile.TemporaryDirectory(prefix="curio-adapter-") as temp:
         version = await run(path, "--version", cwd=Path(temp))
         match = re.fullmatch(
             rb"(?:codex-acp )?(\d+\.\d+\.\d+[-.a-zA-Z0-9+]*)", version.strip()
@@ -248,7 +248,7 @@ async def check_pair(cli: Path, adapter: list[str]):
         "id": 1,
         "params": {"protocolVersion": 1, "clientCapabilities": {}},
     }
-    with tempfile.TemporaryDirectory(prefix="curiotree-pair-") as folder:
+    with tempfile.TemporaryDirectory(prefix="curio-pair-") as folder:
         raw = await run(
             *adapter,
             cwd=Path(folder),

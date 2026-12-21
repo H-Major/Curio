@@ -71,7 +71,7 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
     if (next.state === 'failed' && next.failure_reason === 'UNSUPPORTED_REGION')
       return finish('当前网络所在地区暂不支持获取设备码，请检查运行电脑的网络或代理。');
     if (next.state === 'failed' && next.failure_reason === 'PROXY_UNAVAILABLE')
-      return finish('代理连接失败，请检查启动 CurioTree 时的代理设置和代理软件。');
+      return finish('代理连接失败，请检查启动 Curio 时的代理设置和代理软件。');
     if (next.state !== 'pending' && next.state !== 'ready') {
       return finish(
         next.state === 'expired' ? '授权已过期，请重新登录。' : '授权未完成，请重新登录。',

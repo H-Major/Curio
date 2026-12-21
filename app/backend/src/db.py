@@ -21,8 +21,8 @@ MIGRATION_LOCK = threading.Lock()  # Alembic uses process-global context proxies
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="CURIOTREE_")
-    data: Path = user_data_path("CurioTree")
+    model_config = SettingsConfigDict(env_prefix="CURIO_")
+    data: Path = user_data_path("Curio")
     owner_id: str | None = Field(default=None, exclude=True)
     workspace_capacity: PositiveInt = 16
     queue_user_waiting: PositiveInt = 8
@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     reader_timeout: PositiveFloat = 30.0
 
     def __init__(self, *, owner_id: str | None = None, **kwargs: Any):
-        # Explicit None also takes precedence over CURIOTREE_OWNER_ID.
+        # Explicit None also takes precedence over CURIO_OWNER_ID.
         super().__init__(owner_id=owner_id, **kwargs)
 
     @property

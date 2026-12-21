@@ -29,7 +29,7 @@ from reader_broker import AuthorizedBlob, ReaderBroker
 @pytest.fixture(scope="module")
 def program():
     assert installed()
-    entry = Path(os.environ["CURIOTREE_TEST_OPENCODE"]).resolve(strict=True)
+    entry = Path(os.environ["CURIO_TEST_OPENCODE"]).resolve(strict=True)
     p = reviewed("opencode", entry)
     assert opencode.supports(p)
     return p
@@ -177,11 +177,11 @@ class Fixture:
             assert "authorization" not in header
         if self.mode == "tools":
             names = {tool["function"]["name"] for tool in data.get("tools", [])}
-            assert names == {"curiotree_read_attachment", "websearch"}
+            assert names == {"curio_read_attachment", "websearch"}
             if actor.calls == 1:
                 return completion(
                     "test-model",
-                    tool=("curiotree_read_attachment", {"attachment_id": actor.aid}),
+                    tool=("curio_read_attachment", {"attachment_id": actor.aid}),
                 )
             if actor.calls == 2:
                 assert actor.marker in json.dumps(data["messages"][-1])

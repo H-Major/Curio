@@ -490,7 +490,7 @@ async def inspect(
 async def confirm(releases: list[md.Release]):
     """Re-read metadata and rehash the reviewed bytes. Never unpack or execute on the signing host."""
     async with httpx.AsyncClient(timeout=30) as client:
-        with tempfile.TemporaryDirectory(prefix="curiotree-review-") as directory:
+        with tempfile.TemporaryDirectory(prefix="curio-review-") as directory:
             root = Path(directory)
             for release in releases:
                 pairs = list(release.components().items())

@@ -326,7 +326,7 @@ def run(folder, archives, h):
     production = bytes.fromhex(md.PUBLIC.read_text().strip())
     agy = h == "antigravity"
     with pytest.MonkeyPatch.context() as change:
-        change.setenv("CURIOTREE_VAULT_KEY_FILE", str(folder / "master.json"))
+        change.setenv("CURIO_VAULT_KEY_FILE", str(folder / "master.json"))
         signer = Samples(change, folder)
         assert signer.public != production
         embedded = signer.signed([pair[0]], antigravity=agy)

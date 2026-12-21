@@ -15,7 +15,7 @@ class Stream {
   onerror?: () => void;
   close = vi.fn();
   constructor(url: string) {
-    expect(url).toBe('/__curiotree/updates');
+    expect(url).toBe('/__curio/updates');
     streams.push(this);
   }
 }

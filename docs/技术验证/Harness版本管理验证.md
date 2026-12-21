@@ -20,7 +20,7 @@ WSL2 x86_64 已额外从固定官方源取得并验证内置签名的 Codex CLI 
 
 大型程序选择与之后的个人连接是不同的敏感动作。测试设备使用本人合成密码再次复核，必须仍在有效会话内，并严格保留过期拒绝与回滚验证。首次选择跨越五分钟且最终复核失败时，不发布候选，也不得以放宽时限使其通过。
 
-双用户联调在同一条件下执行 `uv run --frozen env CURIOTREE_TEST_DSH="$TEST_DSH" pytest -q -s tests/check_account_dsh.py`。两名普通用户创建同名连接和树，等待两份真实 ACP 请求同时抵达合成上游，检查各自的凭据、提示、回答与导出，验证断开连接能终止在途任务，另一账号仍可继续。
+双用户联调在同一条件下执行 `uv run --frozen env CURIO_TEST_DSH="$TEST_DSH" pytest -q -s tests/check_account_dsh.py`。两名普通用户创建同名连接和树，等待两份真实 ACP 请求同时抵达合成上游，检查各自的凭据、提示、回答与导出，验证断开连接能终止在途任务，另一账号仍可继续。
 
 [实际托管包验证](../../app/backend/tests/check_managed_programs.py)使用独立临时 HOME 及本机审核过的 Node。运行 `uv run --frozen env PYTHONPATH=src:tests python tests/check_managed_programs.py --official-download --harness codex`，按需替换为 opencode、antigravity。当 dsh 已随应用签发并在当前环境获准时，用 `--harness dsh --require-approved` 复核内置运行时和所有助手，无需主机 Node。签发前按[独立流程](../../scripts/harness/README.md#5-单独审核-deepseek-harness)在临时信任根下执行。该脚本将访问固定官方包源，按内置签名清单选择，执行安装、断网检测、重启校验和卸载。检查已批准组合时为此脚本或只读程序联调添加 `--require-approved`。不能按版本号、其它平台结果或同品牌程序推定[隔离资格](../../app/backend/src/account_programs/README.md#隔离资格与升级)。
 
@@ -34,7 +34,7 @@ WSL2 x86_64 已额外从固定官方源取得并验证内置签名的 Codex CLI 
 
 | 项目 | 实际证据 |
 | --- | --- |
-| 用户随应用拿到的清单 | [修订 1](../../app/backend/src/harness_versions/catalog.json) 沿用 Codex CLI 0.178.0、ACP 2.14.1、OpenCode 2.5.1。首批适用 CurioTree 0.2.6 至 1.0.0 之前的版本。每个平台只有一组推荐，当前没有备用版。清单有效期至 2027-06-15 11:28:06 UTC。到期前需按维护说明人工续期或签发新清单 |
+| 用户随应用拿到的清单 | [修订 1](../../app/backend/src/harness_versions/catalog.json) 沿用 Codex CLI 0.178.0、ACP 2.14.1、OpenCode 2.5.1。首批适用 Curio 0.2.6 至 1.0.0 之前的版本。每个平台只有一组推荐，当前没有备用版。清单有效期至 2027-06-15 11:28:06 UTC。到期前需按维护说明人工续期或签发新清单 |
 | 本机测试的新版 | 用独立测试密钥签发临时清单。Codex CLI 保持 0.178.0，ACP 从 2.14.1 更新至 2.16.1。OpenCode 从 2.5.1 更新至 2.6.0。分别启动真实程序、重启后端读取选择、恢复旧组合。测试版本没有加入推荐 |
 | 实际发布 | 工作流、签发工具和固定清单地址已实现。尚未在远端默认分支运行或公开清单。现阶段远端检查可能提示「暂时无法检查更新」，不影响仍在有效期内的内置清单。发布后须用旧客户端复查 |
 

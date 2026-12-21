@@ -34,7 +34,7 @@ def upstream_identity() -> tuple[str, str]:
     now = datetime.now(UTC)
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name(
-        [x509.NameAttribute(x509.NameOID.COMMON_NAME, "CurioTree Vite")]
+        [x509.NameAttribute(x509.NameOID.COMMON_NAME, "Curio Vite")]
     )
     cert = (
         x509.CertificateBuilder()

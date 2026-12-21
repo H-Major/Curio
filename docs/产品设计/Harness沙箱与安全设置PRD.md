@@ -2,7 +2,7 @@
 
 V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/2026-12-17-08-Harness沙箱与安全设置需求.md#答卷决策记录) · [实施与平台验证](../技术验证/Harness沙箱与安全设置验证.md) · [主 PRD](产品需求文档.md#55-安全与隐私边界) · [验收标准](#5-验收标准)
 
-**本机默认优先使用系统沙箱。沙箱不可用或已关闭时，本机静默直接运行，局域网设备暂停调用该 Harness，已有授权保留。** 直接运行仍可向模型服务商发送请求。「局域网调用」指从其他设备发给 CurioTree 的请求。
+**本机默认优先使用系统沙箱。沙箱不可用或已关闭时，本机静默直接运行，局域网设备暂停调用该 Harness，已有授权保留。** 直接运行仍可向模型服务商发送请求。「局域网调用」指从其他设备发给 Curio 的请求。
 
 ## 1. 适用范围
 
@@ -15,7 +15,7 @@ V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/20
 | Codex 和测试环境 | Codex 沿用自身沙箱和现有只读配置，安全页仅展示说明。测试用 Fake 不参与选择 |
 | 适用操作 | 统一覆盖需要启动程序的版本检查、连接与认证、目录和额度查询、问答、重试、重生成、自动起标题、长对话自动总结和历史压缩。程序安装与沙箱组件安装相互独立 |
 
-**例子**　小林用 Windows 浏览器打开运行在 WSL2 里的 CurioTree。Linux 未安装 Bubblewrap，她在本机可以照常用 OpenCode 提问，手机上已授权的连接暂不可调用。她在「设置 → 安全」点击「一键安装 Bubblewrap」。自动模式下，安装和复检通过后，新任务使用沙箱，手机可再次使用仍获授权的连接，无需重新授权。之前被拒的提问不会自行发送。
+**例子**　小林用 Windows 浏览器打开运行在 WSL2 里的 Curio。Linux 未安装 Bubblewrap，她在本机可以照常用 OpenCode 提问，手机上已授权的连接暂不可调用。她在「设置 → 安全」点击「一键安装 Bubblewrap」。自动模式下，安装和复检通过后，新任务使用沙箱，手机可再次使用仍获授权的连接，无需重新授权。之前被拒的提问不会自行发送。
 
 ## 2. 现状和改动边界
 
@@ -101,7 +101,7 @@ V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/20
 | --- | --- | --- |
 | Linux / WSL2 | 一键安装 Bubblewrap | 优先通过发行版包管理器安装 [bubblewrap](https://packages.debian.org/stable/bubblewrap)（Q07）。需要管理员权限时由系统请求授权。安装后实际启动受限测试进程，检查隔离效果。[Bubblewrap 依赖内核能力和所用参数](https://github.com/containers/bubblewrap#user-namespaces)。已有程序但系统策略限制时不反复安装，不改全局安全策略 |
 | Windows | 一键配置 AppContainer | [AppContainer 由 Windows 提供](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)。使用随应用提供或按需下载的签名启动组件，配置容器身份及最小权限。验证子进程、连接目录、模型联网、受保护的本机管理通道和本地模型端点。不能通过开放管理端口给局域网解决[网络隔离](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)问题 |
-| macOS | 一键安装沙箱组件 | [App Sandbox 由系统和应用签名中的权限配置配合启用](https://developer.apple.com/documentation/xcode/configuring-the-macos-app-sandbox)。准备有相应签名与权限的 CurioTree 组件，按 [Apple 的命令行工具嵌入方式](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)验证实际 OpenCode 进程是否受限。只为所选程序安装兼容组件（Q08） |
+| macOS | 一键安装沙箱组件 | [App Sandbox 由系统和应用签名中的权限配置配合启用](https://developer.apple.com/documentation/xcode/configuring-the-macos-app-sandbox)。准备有相应签名与权限的 Curio 组件，按 [Apple 的命令行工具嵌入方式](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)验证实际 OpenCode 进程是否受限。只为所选程序安装兼容组件（Q08） |
 
 **macOS 的程序选择（Q08）**　始终沿用用户在「OpenCode → 连接」选定的程序。即使只有另一签名版能通过验证，也不提供配套版切换、不覆盖或重新签名用户的 CLI。没有兼容组件时，安全页显示「当前程序暂不支持 App Sandbox」，本机继续直接运行，局域网调用暂停。兼容支持到位后，复检原程序并按保存的策略生效。
 
@@ -115,7 +115,7 @@ Windows 和 macOS 只需安装或配置适配组件。优先复用本机已验�
 
 - **默认国内优先**。先复用通过校验的本地缓存，需要下载时优先使用与平台匹配的可信国内源。无匹配镜像、连接超时或有限次重试后仍失败，自动尝试官方源。用户可手动切换到「官方源」或切回「国内优先」。只影响沙箱组件的下载，不改变模型服务地址、个人 CLI 或系统软件源。
 - Linux 使用与发行版、版本、架构匹配的仓库。Ubuntu 可评估[清华 TUNA](https://mirrors.tuna.tsinghua.edu.cn/help/ubuntu/)和[中科大 USTC](https://mirrors.ustc.edu.cn/help/ubuntu.html)，ARM64 区分 Ubuntu Ports。仅本次操作选源，保留[发行版签名与完整性校验](https://manpages.debian.org/stable/apt/apt-secure.8.en.html)，不改系统默认源。
-- CurioTree 组件优先随版本提供。需要独立下载时准备官方源和经过验证的国内分发点，发布前实测可达性。慢速、超时和中断可有限重试、切源、续传。仅对相同版本、架构和文件摘要续传。校验发布者签名及可信清单中的大小、SHA-256，异常文件禁止执行。公开镜像仅承担传输，不能替换信任依据。
+- Curio 组件优先随版本提供。需要独立下载时准备官方源和经过验证的国内分发点，发布前实测可达性。慢速、超时和中断可有限重试、切源、续传。仅对相同版本、架构和文件摘要续传。校验发布者签名及可信清单中的大小、SHA-256，异常文件禁止执行。公开镜像仅承担传输，不能替换信任依据。
 
 ## 5. 验收标准
 

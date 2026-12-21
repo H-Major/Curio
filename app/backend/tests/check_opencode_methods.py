@@ -93,7 +93,7 @@ async def test_two_accounts_by_sign_in_mode(tmp_path, monkeypatch, mode):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     fixture = Fixture()
     admitted = set()
     both = asyncio.Event()

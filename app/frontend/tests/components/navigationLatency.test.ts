@@ -151,7 +151,7 @@ it('LAT-06 removes drafts, settings and cached conversations before a late direc
   await app.get('textarea').setValue('只在原库显示');
   await app.get('[data-testid="sidebar-settings-section"] button').trigger('click');
   await flushPromises();
-  window.dispatchEvent(new Event('curiotree:access-denied'));
+  window.dispatchEvent(new Event('curio:access-denied'));
   await flushPromises();
   gate.resolve();
   await expect(inflight).rejects.toThrow('访问已失效');
@@ -180,7 +180,7 @@ it('LAT-06 clears unbound text and prevents delayed creation from returning afte
   expect(mock.api.catalog).toHaveBeenCalledTimes(1);
   await app.get('[data-testid="pending-session"] textarea').setValue('暂存文字');
   expect(store.activeSession?.text).toBe('暂存文字');
-  window.dispatchEvent(new Event('curiotree:library-changed'));
+  window.dispatchEvent(new Event('curio:library-changed'));
   await flushPromises();
   expect(app.find('[data-testid="opening-feedback"]').exists()).toBe(false);
   expect(app.find('textarea').exists()).toBe(false);
@@ -229,7 +229,7 @@ it('LAT-10 merges foreground notifications, keeping the original DOM and focus',
   expect(get).toHaveBeenCalledTimes(1);
   expect(app.get('textarea').element).toBe(input);
   expect(document.activeElement).toBe(input);
-  window.dispatchEvent(new Event('curiotree:access-denied'));
+  window.dispatchEvent(new Event('curio:access-denied'));
   await flushPromises();
   expect(app.find('textarea').exists()).toBe(false);
   expect(app.find('[data-testid="opening-feedback"]').exists()).toBe(false);

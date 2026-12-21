@@ -11,7 +11,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   REFRESH_RACE: '另一个页面正在刷新登录状态，请稍后再试。',
   STATE_CONFLICT: '状态已变化，请刷新页面后再试。',
   CONNECTION_BUSY: '这个连接正在使用中，请等当前操作完成后再试。',
-  CONNECTION_CHECK_TIMEOUT: '检查连接超时，请检查运行 CurioTree 的电脑网络是否正常。',
+  CONNECTION_CHECK_TIMEOUT: '检查连接超时，请检查运行 Curio 的电脑网络是否正常。',
   CONNECTION_CATALOG_TIMEOUT: '拉取模型列表或检查账号超时，请检查运行电脑的网络和代理。',
   CONNECTION_REFRESH_TIMEOUT: '刷新账号授权超时，请检查运行电脑的网络连接。',
   CONNECTION_PROGRAM_TIMEOUT: '检查程序超时，请检查运行电脑上的程序和沙箱状态。',
@@ -166,7 +166,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   FILE_READER_UNAVAILABLE: '文档读取功能暂不可用，请检查运行环境后重试。',
   STORAGE_FULL: '电脑存储空间不足，无法保存附件。',
   UPLOAD_INTERRUPTED: '上传中断了，请重新选择文件或移除。',
-  NETWORK_ERROR: '暂时连不上 CurioTree 服务，请确认服务正在运行且网络正常。',
+  NETWORK_ERROR: '暂时连不上 Curio 服务，请确认服务正在运行且网络正常。',
   UNKNOWN_ERROR: '操作失败，请稍后重试。',
 };
 

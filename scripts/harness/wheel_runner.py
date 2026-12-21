@@ -95,8 +95,8 @@ def accounts(folder, release, run_suite):
         "PATH": "/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
-        "CURIOTREE_MU_REQUIRE_NATIVE": "1",
-        "CURIOTREE_CANDIDATE": str(folder),
+        "CURIO_MU_REQUIRE_NATIVE": "1",
+        "CURIO_CANDIDATE": str(folder),
     }
     cases = run_suite(["check_wheel_accounts.py"], root / "accounts.xml", env, [])
     check(cases is not None, "audit: skipped account isolation check")

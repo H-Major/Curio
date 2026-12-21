@@ -4,14 +4,14 @@ import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import publicAssets from './publicAssets.json' with { type: 'json' };
 
-const receipt = 'curiotree-build.json';
+const receipt = 'curio-build.json';
 
 // Hash final emitted bytes (including copied public assets), never the source inputs.
 // Do not bless stale files in a reused output directory.
 export function productionReceipt(version: string): Plugin {
   let root: string;
   return {
-    name: 'curiotree-production-receipt',
+    name: 'curio-production-receipt',
     apply: 'build',
     enforce: 'post',
     configResolved(config) {

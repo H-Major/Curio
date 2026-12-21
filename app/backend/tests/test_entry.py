@@ -103,12 +103,12 @@ def test_shell_csp_probe_and_no_unlisted_assets(tmp_path):
             "/openapi.json",
             "/src/main.ts",
             "/@vite/client",
-            "/curiotree-build.json",
+            "/curio-build.json",
             "/index.html",
             "/.env",
             "/assets/new.js",
             "/projects/bad",
-            "/__curiotree/events",
+            "/__curio/events",
             "/api/v1/auth/session/",
         ):
             assert c.get(path).status_code == 404
@@ -121,7 +121,7 @@ def test_shell_csp_probe_and_no_unlisted_assets(tmp_path):
 )
 def test_missing_or_untrusted_distribution_blocks_readiness(tmp_path, case):
     app = application(tmp_path)
-    receipt = tmp_path / "dist/curiotree-build.json"
+    receipt = tmp_path / "dist/curio-build.json"
     data = json.loads(receipt.read_bytes())
     file = tmp_path / "dist/assets/ui.js"
     if case == "version":
@@ -230,8 +230,8 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
         if verb == "WS":
             continue
         operation = paths[path][verb.lower()]
-        assert operation["x-curiotree-audience"] == rule.audience.value
-        assert operation["x-curiotree-reauth"] == rule.recent
+        assert operation["x-curio-audience"] == rule.audience.value
+        assert operation["x-curio-reauth"] == rule.recent
         if rule.audience != Audience.READY:
             statuses = {401, 403, 404, 409, 413, 415, 422, 428, 429, 503}
             if (verb, path) in WORKSPACE:
@@ -263,8 +263,8 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
             assert "x-session-id" in required
             assert operation["security"] == [{"access": []}]
         if rule.audience in {Audience.ADMIN, Audience.HOST}:
-            assert not operation["x-curiotree-reauth"]
-    assert paths[API + "/auth/logout-all"]["post"]["x-curiotree-reauth"]
-    assert paths[API + "/backups/{id}/restore"]["post"]["x-curiotree-reauth"]
+            assert not operation["x-curio-reauth"]
+    assert paths[API + "/auth/logout-all"]["post"]["x-curio-reauth"]
+    assert paths[API + "/backups/{id}/restore"]["post"]["x-curio-reauth"]
     assert paths[API + "/auth/refresh"]["post"]["security"] == [{"refresh": []}]
     assert paths[API + "/auth/register"]["post"]["security"] == [{"anonymous": []}]

@@ -212,7 +212,7 @@ class Device:
         allow(self.user in (None, user))
         self.user = user
         return encode(
-            {"id": user, "email": "account@example.invalid", "name": "CurioTree"}
+            {"id": user, "email": "account@example.invalid", "name": "Curio"}
         )
 
     def remember_orgs(self, status, raw):

@@ -72,8 +72,8 @@ it('restores only the current root and preserves nested choices', async () => {
   const [a, b] = await useTreeStore().fetchTrees();
   const library = useProjectStore().libraryId;
   const device = useDevicePreferences();
-  device.write(`curiotree.expandedRoot.${library}.${a.project_id}`, a.root_branch_id);
-  device.write(`curiotree.expanded.${library}.${a.id}`, JSON.stringify({ 'b-tco': false }));
+  device.write(`curio.expandedRoot.${library}.${a.project_id}`, a.root_branch_id);
+  device.write(`curio.expanded.${library}.${a.id}`, JSON.stringify({ 'b-tco': false }));
   async function reload() {
     setActivePinia(workspacePinia());
     const tree = useTreeStore();
@@ -125,7 +125,7 @@ it('initializes persisted manual lists once using drafts and keeps later activit
   mock.state.drafts[draft.draft_id].question = '稍后继续';
   mock.state.drafts[draft.draft_id].updated_at = '2099-01-01T00:00:00Z';
   delete mock.state.catalog!.recentOrder;
-  localStorage.setItem('curiotree.mock.account.v2', JSON.stringify(mock.state));
+  localStorage.setItem('curio.mock.account.v2', JSON.stringify(mock.state));
   const upgraded = new MockCurioServer();
   expect(upgraded.state.catalog!.order[a.project_id]).toEqual([b.id, a.id]);
   const newer = await upgraded.api.createBranchDraft('b-tco', { kind: 'question', anchor: null });

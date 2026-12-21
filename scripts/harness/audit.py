@@ -66,7 +66,7 @@ def execute(folder: Path, new: md.Release, result: Result):
     )
     env.update(
         CODEX_HOME=str(work / "empty"),
-        CURIOTREE_CANDIDATE=str(folder),
+        CURIO_CANDIDATE=str(folder),
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONUTF8="1",
     )
@@ -84,10 +84,10 @@ def execute(folder: Path, new: md.Release, result: Result):
             "google_cli": "AGY",
             "wheel": "DSH",
         }[profile]
-        env["CURIOTREE_TEST_" + var] = str(binary)
+        env["CURIO_TEST_" + var] = str(binary)
     if profile == "wheel":
-        env["CURIOTREE_DSH_TEST_PROGRAM"] = env["CURIOTREE_TEST_DSH"]
-        env["CURIOTREE_DSH_TEST_VERSION"] = new.program.version
+        env["CURIO_DSH_TEST_PROGRAM"] = env["CURIO_TEST_DSH"]
+        env["CURIO_DSH_TEST_VERSION"] = new.program.version
         tests = [
             "harness_exercise.py::test_wheel_roundtrip",
             "test_dsh_versions.py",
@@ -256,7 +256,7 @@ async def assess(client, base, platform, result, run_tests, reuse, checkpoint):
     if not run_tests:
         result.error = "仅检测，未执行程序"
         return
-    with tempfile.TemporaryDirectory(prefix="curiotree-candidate-") as directory:
+    with tempfile.TemporaryDirectory(prefix="curio-candidate-") as directory:
         folder = Path(directory).resolve()
         new = await registry.candidate(
             client, spec, platform, old, versions, package, folder, result.warnings

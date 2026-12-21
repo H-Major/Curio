@@ -198,10 +198,10 @@ describe('identity lifecycle', () => {
     vi.stubGlobal('BroadcastChannel', undefined);
     const put = vi.spyOn(Storage.prototype, 'setItem');
     const { auth } = await fixture();
-    expect(put.mock.calls).toEqual([['curiotree.identity', 'changed']]);
-    expect(localStorage.getItem('curiotree.identity')).toBeNull();
+    expect(put.mock.calls).toEqual([['curio.identity', 'changed']]);
+    expect(localStorage.getItem('curio.identity')).toBeNull();
     window.dispatchEvent(
-      new StorageEvent('storage', { key: 'curiotree.identity', newValue: 'changed' }),
+      new StorageEvent('storage', { key: 'curio.identity', newValue: 'changed' }),
     );
     expect(auth.masked).toBe(true);
     await auth.check();

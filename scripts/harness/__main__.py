@@ -45,7 +45,7 @@ async def check_releases(options, ids):
 
 
 def main(args=None):
-    parser = argparse.ArgumentParser(description="CurioTree 维护端版本核对与逐次审核")
+    parser = argparse.ArgumentParser(description="Curio 维护端版本核对与逐次审核")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("matrix", help="按注册目录和平台列出 CI 任务")
     probe = commands.add_parser("audit", help="发现新版并复查地址，默认不运行候选程序")

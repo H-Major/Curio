@@ -8,7 +8,7 @@ export const programActions = {
 };
 export const existingProgramLabel = '使用已有程序';
 export const programSources = {
-  managed: '由 CurioTree 管理',
+  managed: '由 Curio 管理',
   host: '由用户自行管理',
   missing: '未安装',
 };
@@ -49,7 +49,7 @@ export const versionMessages: Record<string, string> = {
   VERSION_STORAGE: '无法读取本机版本记录，请检查应用目录权限。',
   VERSION_EXPIRED: '版本信息已过期或电脑时间不准，请检查系统时间后重试。',
   VERSION_INVALID: '版本信息校验失败，请稍后再试。',
-  VERSION_UNSUPPORTED: '暂无适合这台电脑的安装包，请更新 CurioTree 或改用已有程序。',
+  VERSION_UNSUPPORTED: '暂无适合这台电脑的安装包，请更新 Curio 或改用已有程序。',
   VERSION_NETWORK: '暂时连不上版本服务器，请稍后再试。',
   INSTALL_SPACE: '磁盘空间不足，请清理空间后再试。',
   INSTALL_NETWORK: '下载中断，请检查网络或换一条下载线路重试。',

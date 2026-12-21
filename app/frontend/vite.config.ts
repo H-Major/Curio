@@ -27,7 +27,7 @@ interface Launcher extends ConfigEnv {
 // before its client injection, always truthy to prevent a direct-port retry.
 function sameOriginHmr(): Plugin {
   return {
-    name: 'curiotree-same-origin-hmr',
+    name: 'curio-same-origin-hmr',
     enforce: 'pre',
     transform(code, id) {
       if (!id.endsWith('/vite/dist/client/client.mjs')) return;
@@ -73,7 +73,7 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
       vue(),
       tailwindcss(),
       {
-        name: 'curiotree-page-title',
+        name: 'curio-page-title',
         apply: 'serve',
         transformIndexHtml: (html) =>
           html.replace('<title>', '<title>' + (gateway ? '开发' : '模拟') + ' · '),
@@ -82,7 +82,7 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     server: {
       host: '127.0.0.1',
-      port: parsePort(process.env.CURIOTREE_FRONTEND_PORT, 5173),
+      port: parsePort(process.env.CURIO_FRONTEND_PORT, 5173),
       cors: false,
       ...server,
       fs: {

@@ -9,7 +9,7 @@ from codex_programs.paths import fingerprint
 
 @pytest.fixture(autouse=True)
 def explicit_fake_mode(monkeypatch):
-    monkeypatch.setenv("CURIOTREE_PROVIDER", "fake")
+    monkeypatch.setenv("CURIO_PROVIDER", "fake")
 
 
 @pytest.fixture

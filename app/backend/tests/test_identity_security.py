@@ -59,7 +59,7 @@ def test_normalization_limits_and_aliases():
 
 def test_nfc_password_bounds_and_offline_list(tmp_path, monkeypatch):
     email = "client+test@example.test"
-    monkeypatch.delenv("CURIOTREE_PASSWORD_BLOCKLIST", raising=False)
+    monkeypatch.delenv("CURIO_PASSWORD_BLOCKLIST", raising=False)
     for count in [15, 128]:
         raw = "🧩" * (count - 3) + " e\u0301 "
         normalized = "🧩" * (count - 3) + " é "
@@ -80,7 +80,7 @@ def test_nfc_password_bounds_and_offline_list(tmp_path, monkeypatch):
     path = tmp_path / "blocklist"
     sample = token()
     path.write_text(hashlib.sha256(sample.encode()).hexdigest() + "\n")
-    monkeypatch.setenv("CURIOTREE_PASSWORD_BLOCKLIST", str(path))
+    monkeypatch.setenv("CURIO_PASSWORD_BLOCKLIST", str(path))
     with pytest.raises(Fault) as invalid:
         new_password(email, sample, sample)
     assert invalid.value.code == "VALIDATION_ERROR"
@@ -278,7 +278,7 @@ def _seed(root):
 def test_reset_admin_no_noninteractive_or_missing_instances(tmp_path, monkeypatch):
     import manage_identity
 
-    env = {**os.environ, "CURIOTREE_DATA": str(tmp_path)}
+    env = {**os.environ, "CURIO_DATA": str(tmp_path)}
     for args in [[], ["unacceptable-argument"]]:
         result = subprocess.run(
             [
@@ -351,7 +351,7 @@ def _pty_reset(root, password):
     import select
 
     master, slave = pty.openpty()
-    env = {**os.environ, "CURIOTREE_DATA": str(root), "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "CURIO_DATA": str(root), "PYTHONIOENCODING": "utf-8"}
     process = subprocess.Popen(
         [sys.executable, str(ROOT / "src/manage_identity.py"), "reset-admin"],
         stdin=slave,

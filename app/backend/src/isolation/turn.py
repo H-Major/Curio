@@ -32,12 +32,12 @@ class Turn:
         plan.reader = self.reader
         return [
             {
-                "name": "curiotree-attachments",
+                "name": "curio-attachments",
                 "command": MCP[0],
                 "args": [MCP[1]],
                 "env": [
-                    {"name": "CURIOTREE_READER_SOCK", "value": MCP[2]},
-                    {"name": "CURIOTREE_READER_TOKEN", "value": self.token},
+                    {"name": "CURIO_READER_SOCK", "value": MCP[2]},
+                    {"name": "CURIO_READER_TOKEN", "value": self.token},
                 ],
             }
         ]

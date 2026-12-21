@@ -1,6 +1,6 @@
-# CurioTree 第三方组件与许可声明
+# Curio 第三方组件与许可声明
 
-CurioTree 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、图形及附带材料保留各自的版权与许可。点击组件名可查看对应版本的发布来源，点击许可名可离线阅读 [license/](license/) 下的全文与附带声明。
+Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、图形及附带材料保留各自的版权与许可。点击组件名可查看对应版本的发布来源，点击许可名可离线阅读 [license/](license/) 下的全文与附带声明。
 
 | 依赖清单 | 收录记录 | 分类 |
 | --- | ---: | --- |
@@ -8,7 +8,7 @@ CurioTree 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字�
 | [后端 uv](app/backend/uv.lock) | 64 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
-统计日期为 2026-12-20。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 CurioTree 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
+统计日期为 2026-12-20。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
 
 ## 字体与高亮资源
 
@@ -19,7 +19,7 @@ CurioTree 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字�
 | [TextMate YAML](https://github.com/textmate/yaml.tmbundle/blob/e54ceae3b719506dba7e481a77cea4a8b576ae46/README.mdown#license) | TextMate YAML 项目（来源） | [TextMate 授权及例外](license/assets/tm-grammars.txt) |
 | [tm-themes 1.12.0](https://www.npmjs.com/package/tm-themes/v/1.12.0) 的 Vitesse Light、GitHub Light / Dark / Dark Dimmed、Everforest Light / Dark、Kanagawa Lotus / Wave | Anthony Fu、Primer、sainnhe、Pierre-Alain Castella | [各主题 MIT 声明](license/assets/tm-themes.txt) |
 
-语法和主题按 [CurioTree 的导入列表](app/frontend/src/engine/markdown.ts)及 [Shiki 3.23.0 的锁文件](https://github.com/shikijs/shiki/blob/v3.23.0/pnpm-lock.yaml)核对。上游 NOTICE 将同一来源的多个文件合并列出，这里保留相关条目的完整文件列表和条款。
+语法和主题按 [Curio 的导入列表](app/frontend/src/engine/markdown.ts)及 [Shiki 3.23.0 的锁文件](https://github.com/shikijs/shiki/blob/v3.23.0/pnpm-lock.yaml)核对。上游 NOTICE 将同一来源的多个文件合并列出，这里保留相关条目的完整文件列表和条款。
 
 ## 品牌图标
 

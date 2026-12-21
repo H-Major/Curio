@@ -130,7 +130,7 @@ def main() -> int:
         return 2
     try:
         run = status if sys.argv[1] == "status" else reset_admin
-        run(Path(os.environ["CURIOTREE_DATA"]))
+        run(Path(os.environ["CURIO_DATA"]))
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - terminal errors must be sanitized
         message = (
             "请检查密码长度、强度与两次输入是否一致。"

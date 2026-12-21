@@ -25,8 +25,8 @@ FRONTEND = ROOT.parent / "frontend"
 
 
 def control_directory(data: Path, *, create: bool = True) -> Path:
-    if not os.getenv("CURIOTREE_DATA") or not data.is_absolute():
-        raise LaunchError("请先将 CURIOTREE_DATA 指向专用实例的绝对目录。")
+    if not os.getenv("CURIO_DATA") or not data.is_absolute():
+        raise LaunchError("请先将 CURIO_DATA 指向专用实例的绝对目录。")
     if ".." in data.parts or any(is_link(p) for p in (data, *data.parents)):
         raise LaunchError("数据根不能是链接。")
     if not create and not (data / ".launcher").exists():
@@ -116,7 +116,7 @@ def stop(run: Path, mode: str = "production"):
     for _ in range(200):
         with control_lock(run) as acquired:
             if acquired:
-                print("已停止 CurioTree。")
+                print("已停止 Curio。")
                 return
         if read_state(run).get("id", state["id"]) != state["id"]:
             raise LaunchError("实例已换代，停止指令不会影响新服务。")
@@ -131,13 +131,13 @@ def announce(port: int, mode: str = "production", tunnel: int | None = None):
         if mode == "development"
         else "生产运行，不自动重载"
     )
-    print(f"CurioTree {url} （{detail}）", flush=True)
+    print(f"Curio {url} （{detail}）", flush=True)
     if tunnel is not None:
         print(
             f"专用隧道上游 127.0.0.1:{tunnel}，公网访问仍需登记域名并打开公网开关。",
             flush=True,
         )
-    if os.getenv("CURIOTREE_NO_OPEN") == "1":
+    if os.getenv("CURIO_NO_OPEN") == "1":
         return
     if sys.platform == "linux" and shutil.which("wslview"):
         subprocess.Popen(
@@ -177,7 +177,7 @@ def build_frontend(dist: Path):
     pnpm = shutil.which("pnpm.cmd" if os.name == "nt" else "pnpm")
     if not pnpm:
         raise LaunchError("请先运行当前系统的 setup 脚本安装 pnpm。")
-    print("正在构建 CurioTree…", flush=True)
+    print("正在构建 Curio…", flush=True)
     result = subprocess.run(
         [pnpm, "build", "--outDir", str(dist)],
         cwd=FRONTEND,
@@ -245,14 +245,14 @@ def run_service(
     try:
         with contextlib.ExitStack() as stack:
             tunnel = None
-            if raw := os.getenv("CURIOTREE_TUNNEL_PORT"):
+            if raw := os.getenv("CURIO_TUNNEL_PORT"):
                 if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
-                    raise LaunchError("CURIOTREE_TUNNEL_PORT 须在 1 至 65535 范围内。")
+                    raise LaunchError("CURIO_TUNNEL_PORT 须在 1 至 65535 范围内。")
                 if mode == "development" and int(raw) == settings.port:
                     raise LaunchError("开发站端口和专用隧道端口不能相同。")
                 tunnel = stack.enter_context(bind(int(raw)))
                 session.tunnel_port = tunnel.getsockname()[1]
-            strict = mode == "development" or os.getenv("CURIOTREE_STRICT_PORT") == "1"
+            strict = mode == "development" or os.getenv("CURIO_STRICT_PORT") == "1"
             local = stack.enter_context(bind(settings.port, strict=strict))
             settings.port = session.port = local.getsockname()[1]
             session.publish(False)
@@ -341,7 +341,7 @@ def background(run: Path, tls: LocalTLS, build: bool, mode: str):
 
 
 def arguments():
-    parser = argparse.ArgumentParser(description="CurioTree HTTPS", allow_abbrev=False)
+    parser = argparse.ArgumentParser(description="Curio HTTPS", allow_abbrev=False)
     parser.add_argument("--launcher", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--mode",
@@ -373,7 +373,7 @@ def arguments():
 def main():
     args = arguments()
     if args.provider:
-        os.environ["CURIOTREE_PROVIDER"] = args.provider
+        os.environ["CURIO_PROVIDER"] = args.provider
     if os.name != "nt":
         os.umask(0o077)
     settings = launch_settings(args.mode)
@@ -381,7 +381,7 @@ def main():
         stop(control_directory(settings.data, create=False), args.mode)
         return
     run = control_directory(settings.data)
-    silent = args.silent or os.getenv("CURIOTREE_SILENT", "").lower() in {
+    silent = args.silent or os.getenv("CURIO_SILENT", "").lower() in {
         "1",
         "true",
         "yes",
@@ -403,7 +403,7 @@ def main():
                 env = {
                     k: v
                     for k, v in os.environ.items()
-                    if not k.startswith("CURIOTREE_TLS_")
+                    if not k.startswith("CURIO_TLS_")
                 }
                 if subprocess.run([prepare], env=env, check=False).returncode:
                     print(
@@ -440,4 +440,4 @@ if __name__ == "__main__":
         sys.exit(130)
     except Exception:  # noqa: BLE001 - never expose tracebacks to launcher logs
         # Pydantic, server and OS errors can include raw input, paths or keys.
-        sys.exit("CurioTree 启动或运行失败，请核对环境设置并检查本机服务状态。")
+        sys.exit("Curio 启动或运行失败，请核对环境设置并检查本机服务状态。")

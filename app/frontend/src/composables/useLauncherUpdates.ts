@@ -61,7 +61,7 @@ export function subscribeToBuilds(version: string, busy: () => boolean, reload: 
     if (document.hidden || navigator.onLine === false) return disconnect();
     if (stream || document.readyState !== 'complete') return;
     clearTimeout(timer);
-    const source = new EventSource('/__curiotree/updates');
+    const source = new EventSource('/__curio/updates');
     stream = source;
     source.onmessage = ({ data }) => {
       if (source !== stream || !/^[a-f0-9]{64}$/.test(data)) return;
@@ -118,7 +118,7 @@ export function useLauncherUpdates(busy: () => boolean) {
   let dispose: (() => void) | undefined;
   onMounted(() => {
     const version = document.querySelector<HTMLMetaElement>(
-      'meta[name="curiotree-bundle"]',
+      'meta[name="curio-bundle"]',
     )?.content;
     if (!version || !window.EventSource) return;
     dispose = subscribeToBuilds(

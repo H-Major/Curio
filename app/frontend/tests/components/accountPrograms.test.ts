@@ -119,10 +119,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-it('远端管理员只读由 CurioTree 管理的版本，复核后确认卸载仅提交对应操作 ID', async () => {
+it('远端管理员只读由 Curio 管理的版本，复核后确认卸载仅提交对应操作 ID', async () => {
   const calls = await fixture('public', 'opencode');
   expect(doc().text()).toContain('2.0.1');
-  expect(doc().text()).toContain('由 CurioTree 管理');
+  expect(doc().text()).toContain('由 Curio 管理');
   expect(doc().text()).not.toMatch(/使用已有程序|下载线路/);
   expect(calls.map((c) => c.path)).toEqual([
     '/api/v1/connection/opencode/versions',
@@ -162,7 +162,7 @@ it.each([
   });
   expect(doc().text()).not.toContain('使用已有程序');
   if (field !== 'install') {
-    expect(doc().text()).toContain('由 CurioTree 管理');
+    expect(doc().text()).toContain('由 Curio 管理');
     await click('管理');
     expect(doc().text()).toContain('检查更新');
   } else {
@@ -171,7 +171,7 @@ it.each([
   const sent = () => calls.filter((c) => c.path.endsWith('/' + operation));
   await click(label);
   const dialog = doc().get('[role="dialog"]');
-  expect(dialog.text()).toContain(field === 'install' ? '将在运行 CurioTree 的电脑上安装程序' : '此次操作对所有用户生效');
+  expect(dialog.text()).toContain(field === 'install' ? '将在运行 Curio 的电脑上安装程序' : '此次操作对所有用户生效');
   expect(sent()).toHaveLength(0);
   await click(label, true);
   expect(sent()).toHaveLength(1);
@@ -236,7 +236,7 @@ it('远程缺少可信的运行时须提示本机准备且不探测主机', asyn
   expect(calls.some((item) => item.path.includes('/program'))).toBe(false);
 });
 it.each([
-  ['ready', '由 CurioTree 管理'],
+  ['ready', '由 Curio 管理'],
   ['unqualified', '暂未通过安全沙箱测试'],
   ['sandbox_off', '设置 → 安全'],
   ['not_selected', '请先安装或选择程序'],

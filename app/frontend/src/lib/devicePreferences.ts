@@ -1,10 +1,10 @@
 import { useAuthStore } from '@/stores/auth';
 import type { SessionView } from '@/types/auth';
 
-export const uiKey = 'curiotree.ui.prefs.v1';
-export const sidebarWidthKey = 'curiotree.sidebar.width';
-export const sidebarCollapsedKey = 'curiotree.sidebar.collapsed';
-export const splitKey = 'curiotree.dual.splitRatio';
+export const uiKey = 'curio.ui.prefs.v1';
+export const sidebarWidthKey = 'curio.sidebar.width';
+export const sidebarCollapsedKey = 'curio.sidebar.collapsed';
+export const splitKey = 'curio.dual.splitRatio';
 const devices = new WeakMap<ReturnType<typeof useAuthStore>, DevicePreferences>();
 
 export function validId(id: unknown): id is string {
@@ -16,7 +16,7 @@ export function bindDevice(current: () => SessionView | null) {
   const initial = current();
   let account = initial?.state === 'authenticated' ? { ...initial.user } : null;
   let session = initial?.state === 'authenticated' ? initial.session.id : null;
-  let prefix = account ? 'curiotree.account.' + encodeURIComponent(account.id) + '.' : '';
+  let prefix = account ? 'curio.account.' + encodeURIComponent(account.id) + '.' : '';
   let retired = false;
 
   function live() {
@@ -27,7 +27,7 @@ export function bindDevice(current: () => SessionView | null) {
     if (!account && now?.state === 'authenticated') {
       account = { ...now.user };
       session = now.session.id;
-      prefix = 'curiotree.account.' + encodeURIComponent(account.id) + '.';
+      prefix = 'curio.account.' + encodeURIComponent(account.id) + '.';
     }
     return (
       !!account &&
@@ -37,7 +37,7 @@ export function bindDevice(current: () => SessionView | null) {
       now.user.role === account.role
     );
   }
-  const scoped = (key: string) => (prefix ? prefix + key.replace(/^curiotree\./, '') : key);
+  const scoped = (key: string) => (prefix ? prefix + key.replace(/^curio\./, '') : key);
   function read(key: string) {
     if (!live()) return null;
     try {

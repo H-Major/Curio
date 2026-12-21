@@ -29,8 +29,8 @@ async def test_interleaved_tool_activity_and_errors_are_per_turn():
     reader = start(
         "shared",
         "execute",
-        "curiotree-attachments: read_attachment",
-        rawInput={"server": "curiotree-attachments", "tool": "read_attachment"},
+        "curio-attachments: read_attachment",
+        rawInput={"server": "curio-attachments", "tool": "read_attachment"},
     )
     await client.session_update("a", reader)
     await client.session_update("b", start("shared"))
@@ -54,7 +54,7 @@ async def test_attachment_status_without_search_never_grants_tool_permissions():
     client.callbacks["a"] = turn
     await client.session_update("a", start("search"))
     await client.session_update("a", start("unrelated", "read", "Read file"))
-    reader = start("r", "execute", "curiotree-attachments: read_attachment")
+    reader = start("r", "execute", "curio-attachments: read_attachment")
     await client.session_update("a", reader)
     await client.session_update("a", update("r"))
     assert activity == ["attachment", None]
@@ -112,11 +112,11 @@ async def test_native_image_search_and_reader_cleanup(
     )
     load_client = AsyncMock(return_value=client)
     monkeypatch.setattr(provider, "client", load_client)
-    reader = {"name": "curiotree-attachments", "command": "stub-reader"}
+    reader = {"name": "curio-attachments", "command": "stub-reader"}
     sid = await provider.open(True, mcp_servers=[reader])
     load_client.assert_awaited_once_with(True)
     servers = client.conn.new_session.await_args.kwargs["mcp_servers"]
-    assert [server.name for server in servers] == ["curiotree-attachments"]
+    assert [server.name for server in servers] == ["curio-attachments"]
     with pytest.raises(asyncio.CancelledError if cancel else Fault) as error:
         await provider.generate(
             sid,

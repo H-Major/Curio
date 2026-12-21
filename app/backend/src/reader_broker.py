@@ -240,12 +240,12 @@ class ReaderBroker:
         if not self.ready or not self._sock_path:
             return None
         return {
-            "name": "curiotree-attachments",
+            "name": "curio-attachments",
             "command": sys.executable,
             "args": [str(MCP_PATH)],
             "env": [
-                {"name": "CURIOTREE_READER_SOCK", "value": str(self._sock_path)},
-                {"name": "CURIOTREE_READER_TOKEN", "value": token},
+                {"name": "CURIO_READER_SOCK", "value": str(self._sock_path)},
+                {"name": "CURIO_READER_TOKEN", "value": token},
             ],
         }
 

@@ -28,8 +28,8 @@ from entry import Distribution
 from frontend import DevelopmentFrontend, ProductionFrontend, public_frame, resource
 from listeners import Listener, bind
 
-SITE = "https://curiotree-dev.localhost:8100"
-WS = "wss://curiotree-dev.localhost:8100"
+SITE = "https://curio-dev.localhost:8100"
+WS = "wss://curio-dev.localhost:8100"
 HMR = WS + "/__dev/hmr"
 CHANNEL = HMR + "?token=aB3456789_-z"
 READY = API + "/health/ready"
@@ -122,7 +122,7 @@ async def upstream(tmp_path, unused_tcp_port):
         await ws.accept(subprotocol=ws.headers["sec-websocket-protocol"])
         if not ws.url.query and ws.headers["sec-websocket-protocol"] == "vite-hmr":
             await ws.send_json(
-                {"type": "custom", "event": "curiotree:bundle", "data": "a" * 64}
+                {"type": "custom", "event": "curio:bundle", "data": "a" * 64}
             )
         if ws.headers["sec-websocket-protocol"] == "vite-ping":
             await ws.close()
@@ -161,7 +161,7 @@ async def upstream(tmp_path, unused_tcp_port):
 def test_home_screen_assets(tmp_path):
     frontend = ROOT.parent / "frontend"
     dist = bundle(tmp_path)
-    receipt = dist / "curiotree-build.json"
+    receipt = dist / "curio-build.json"
     build_info = json.loads(receipt.read_bytes())
     for name in json.loads((frontend / "publicAssets.json").read_bytes()):
         data = (frontend / "public" / name).read_bytes()
@@ -271,7 +271,7 @@ async def test_development_is_same_origin_and_fail_closed(
                 "/__dev/src/test.ts?raw",
                 "/__dev/src/test.ts?t=12&t=99",
                 "/__dev/src/test.ts?token=private",
-                "/__curiotree/updates",
+                "/__curio/updates",
                 "/__dev/hmr",
             ):
                 assert client.get(path).status_code == 404, path

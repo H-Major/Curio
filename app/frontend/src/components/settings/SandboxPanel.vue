@@ -27,7 +27,7 @@ const statuses = {
   error: '检测失败',
 };
 const messages: Record<string, string> = {
-  INSTALL_AUTH_UNAVAILABLE: '无法弹出系统管理员授权窗口，请在运行 CurioTree 的电脑上手动安装组件后再点检测。',
+  INSTALL_AUTH_UNAVAILABLE: '无法弹出系统管理员授权窗口，请在运行 Curio 的电脑上手动安装组件后再点检测。',
   INSTALL_DENIED: '已取消系统授权，安装未完成。',
   INSTALL_CHECK_FAILED: '安装后检测未通过，请在运行电脑上检查组件状态。',
   INSTALL_UNSUPPORTED: '当前系统不支持自动安装。',

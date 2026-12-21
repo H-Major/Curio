@@ -23,7 +23,7 @@ def error(code):
         "REFRESH_RACE": "另一个页面正在刷新登录状态，请稍后再试",
         "STATE_CONFLICT": "当前状态已变化，请刷新页面后重试",
         "CONNECTION_BUSY": "这个连接正在使用中，请等当前操作完成后再试",
-        "CONNECTION_CHECK_TIMEOUT": "检查连接超时，请检查运行 CurioTree 的电脑网络是否正常",
+        "CONNECTION_CHECK_TIMEOUT": "检查连接超时，请检查运行 Curio 的电脑网络是否正常",
         "CONNECTION_CATALOG_TIMEOUT": "拉取模型列表或检查账号超时，请检查运行电脑的网络和代理",
         "CONNECTION_REFRESH_TIMEOUT": "刷新账号授权超时，请检查运行电脑的网络连接",
         "CONNECTION_PROGRAM_TIMEOUT": "检查程序超时，请检查运行电脑上的程序和沙箱状态",

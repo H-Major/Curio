@@ -143,9 +143,9 @@ def response(accepted):
     status = "200 OK" if accepted else "400 Bad Request"
     nonce = secrets.token_urlsafe(16)
     message = (
-        "请返回 CurioTree 查看授权结果。可以关闭此页。"
+        "请返回 Curio 查看授权结果。可以关闭此页。"
         if accepted
-        else "授权链接无效。请返回 CurioTree，取消未完成的授权后重新登录。请勿刷新或分享此页。"
+        else "授权链接无效。请返回 Curio，取消未完成的授权后重新登录。请勿刷新或分享此页。"
     )
     script = "history.replaceState(null,'',location.pathname);"
     if accepted:
@@ -154,7 +154,7 @@ def response(accepted):
         f"HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n"
         "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
         f"Content-Security-Policy: default-src 'none'; script-src 'nonce-{nonce}'; frame-ancestors 'none'; base-uri 'none'\r\n"
-        "Connection: close\r\n\r\n<!doctype html><html lang=zh-CN><title>CurioTree</title>"
+        "Connection: close\r\n\r\n<!doctype html><html lang=zh-CN><title>Curio</title>"
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<p>{message}</p><script nonce="{nonce}">{script}</script></html>'
     ).encode()

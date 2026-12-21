@@ -28,7 +28,7 @@ if (Test-Port1455Free) {
     exit 0
 }
 
-if ($env:CURIOTREE_NO_PORT_FIX -in @('1', 'true', 'TRUE', 'yes', 'YES')) {
+if ($env:CURIO_NO_PORT_FIX -in @('1', 'true', 'TRUE', 'yes', 'YES')) {
     exit 0
 }
 

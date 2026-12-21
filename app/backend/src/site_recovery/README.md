@@ -15,7 +15,7 @@
 ## 操作前
 
 1. 保留外层认证，停用生产转发，验证独立的本机管理路径。先排空问答、工具、登录、下载、上传、换库与用户清理，再停服。保全升级来源和旧版本的独立副本。用同版本的受信任代码及锁文件，在维护窗口前准备好 Python 3.12 和 `recovery` 依赖组。先按[维护终端准备](../../README.md#维护终端准备)确认 `uv` 可用。各组命令均在 `app/backend/src` 运行，已进入该目录时跳过 `cd`。
-2. 确认 `INSTANCE` 为已安装数据根。若存在 `credential-system/key.json`，显式设置 `CURIOTREE_VAULT_KEY_FILE` 指向该实例现用的独立文件，包括以前按目录派生的默认路径。先运行[主密钥核验与备份](../personal_credentials/README.md#停服维护)，确认能核验所有活动密文。备份命令会写审计，应在登记之前完成。密钥备份单独离线保管。只有从未初始化过凭据密钥且没有密文的实例可以省略。
+2. 确认 `INSTANCE` 为已安装数据根。若存在 `credential-system/key.json`，显式设置 `CURIO_VAULT_KEY_FILE` 指向该实例现用的独立文件，包括以前按目录派生的默认路径。先运行[主密钥核验与备份](../personal_credentials/README.md#停服维护)，确认能核验所有活动密文。备份命令会写审计，应在登记之前完成。密钥备份单独离线保管。只有从未初始化过凭据密钥且没有密文的实例可以省略。
 3. 下表变量均为操作人自行指定的仓库外绝对路径。使用互不嵌套的独立受限目录，文件和目录均归服务账号。POSIX 使用目录 0700、文件 0600，Windows 须限制 DACL。禁止软链接、重解析点、硬链接别名和目录树中的其他挂载。原机、归档、解密文件、凭据主密钥和登记簿分别保护。命令只接受路径，不传入任何密钥内容。
 
 | 变量 | 要求 |
@@ -57,7 +57,7 @@ uv run --frozen --group recovery --project .. python -m site_recovery restore --
 ```
 
 1. 保持原机离线，交接只允许一个实例写入。检查 `site.offline_restore` 审计，核对禁用、待删及其期限、已清除墓碑、同邮箱重注册后的 UUID 和最近授权变更。记录不含问题、邮箱、域名、用户路径或秘密。
-2. 先将维护目标和服务目录都切到新实例。Bash 执行 `export INSTANCE="$TARGET/instance"` 和 `export CURIOTREE_DATA="$INSTANCE"`。PowerShell 执行 `$env:INSTANCE = Join-Path $env:TARGET 'instance'` 和 `$env:CURIOTREE_DATA = $env:INSTANCE`。确认 `CURIOTREE_VAULT_KEY_FILE` 指向新环境独立的主密钥工作副本，使用新的备份文件路径执行[主密钥核验、轮换与旧钥退休](../personal_credentials/README.md#停服维护)，保留与各时点匹配的独立密钥备份。从未初始化过主密钥且无密文的实例可跳过密钥维护。核对本机服务账号、构建、凭据密钥路径、密码字典、证书、主机程序及运行时。不得重启原机复用同一密钥。
+2. 先将维护目标和服务目录都切到新实例。Bash 执行 `export INSTANCE="$TARGET/instance"` 和 `export CURIO_DATA="$INSTANCE"`。PowerShell 执行 `$env:INSTANCE = Join-Path $env:TARGET 'instance'` 和 `$env:CURIO_DATA = $env:INSTANCE`。确认 `CURIO_VAULT_KEY_FILE` 指向新环境独立的主密钥工作副本，使用新的备份文件路径执行[主密钥核验、轮换与旧钥退休](../personal_credentials/README.md#停服维护)，保留与各时点匹配的独立密钥备份。从未初始化过主密钥且无密文的实例可跳过密钥维护。核对本机服务账号、构建、凭据密钥路径、密码字典、证书、主机程序及运行时。不得重启原机复用同一密钥。
 3. 保持外部保护，先仅本机管理员重新登录。确认旧设备、未用码和旧库代次均不能操作。逐项复核程序资格、个人授权、端点和沙箱配置，按需重新授权。确认禁用状态和墓碑仍然有效。公网、普通用户、程序与端点未核清前均保持关闭。实际切换遵守[取消 Basic Auth 前的检查](../../../../docs/技术验证/多用户管理与身份认证系统验证方案.md#取消-basic-auth-前的检查)。
 
 ## 故障处理

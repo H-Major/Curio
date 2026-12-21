@@ -24,7 +24,7 @@ def test_tool_profiles_separate_config_and_limit_permissions(tmp_path):
     ):
         paths.add(base.fork(tools, session=True).config_path)
         config = configuration({}, tools)
-        agent = config["agents"]["curiotree"]
+        agent = config["agents"]["curio"]
         assert config["permissions"] == agent["permissions"]
         assert {
             p["action"] for p in agent["permissions"] if p["effect"] == "allow"
@@ -42,7 +42,7 @@ def test_tool_profiles_separate_config_and_limit_permissions(tmp_path):
         else:
             assert config["websearch"] is False
         if runtime.READER in tools:
-            expected.add(("mcp.use", "curiotree"))
+            expected.add(("mcp.use", "curio"))
             assert runtime.READER in agent["system"]
         assert allowed == expected
     assert len(paths) == 4 and base.config_path not in paths

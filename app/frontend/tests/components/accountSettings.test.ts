@@ -307,7 +307,7 @@ it('管理员跨端撤销和改密均无需原密码，保留注销警告', asyn
   await click('下线设备');
   await confirm('下线设备');
   expect((await admin.check()).state).toBe('anonymous');
-  await click('退出 CurioTree');
+  await click('退出 Curio');
   expect(dialog().text()).toContain('继续完成');
   await click('取消', dialog());
   await click('退出全部设备');
@@ -411,7 +411,7 @@ it('设备列表读取失败时仍可退出当前设备', async () => {
   send.mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }));
   await show('account');
   expect(page().get('[role="alert"]').text()).toContain('未能读取设备列表');
-  await click('退出 CurioTree');
-  await confirm('退出 CurioTree');
+  await click('退出 Curio');
+  await confirm('退出 Curio');
   await vi.waitFor(() => expect(auth.view).toBeNull());
 });

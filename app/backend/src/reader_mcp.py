@@ -1,6 +1,6 @@
 """Fixed stdio MCP server exposing only the restricted read_attachment tool.
 
-Forwards every call over the private CurioTree Unix domain socket with the per-run token.
+Forwards every call over the private Curio Unix domain socket with the per-run token.
 Never accesses filesystem paths or SQLite directly.
 """
 
@@ -62,9 +62,9 @@ def call_broker(sock_path: str, token: str, arguments: Any) -> dict[str, Any]:
 
 def main() -> None:
     os.umask(0o077)
-    sock_path = os.environ.get("CURIOTREE_READER_SOCK", "")
-    token = os.environ.get("CURIOTREE_READER_TOKEN", "")
-    channel = os.environ.get("CURIOTREE_READER_CHANNEL", "")
+    sock_path = os.environ.get("CURIO_READER_SOCK", "")
+    token = os.environ.get("CURIO_READER_TOKEN", "")
+    channel = os.environ.get("CURIO_READER_CHANNEL", "")
 
     for line in sys.stdin:
         line = line.strip()
@@ -83,7 +83,7 @@ def main() -> None:
             result: Any = {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "curiotree-attachments", "version": "1.0.0"},
+                "serverInfo": {"name": "curio-attachments", "version": "1.0.0"},
             }
         elif method == "tools/list":
             result = {"tools": [TOOL]}

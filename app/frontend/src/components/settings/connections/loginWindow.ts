@@ -9,8 +9,8 @@ export function reserveLoginWindow(): LoginWindow {
     if (popup) {
       popup.opener = null;
       const initial = popup.document;
-      initial.title = '正在打开登录页 · CurioTree';
-      initial.body.textContent = '正在打开官方登录页… 如果没有跳转，请返回 CurioTree 查看授权进度。';
+      initial.title = '正在打开登录页 · Curio';
+      initial.body.textContent = '正在打开官方登录页… 如果没有跳转，请返回 Curio 查看授权进度。';
       const win = popup;
       return (url) => {
         try {

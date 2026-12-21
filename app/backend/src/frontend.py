@@ -93,7 +93,7 @@ _ASSET_TYPES = _JS | {
     "font/woff2",
     "font/ttf",
 }
-_SOCKET_LOG = logging.getLogger("curiotree.vite.upstream")
+_SOCKET_LOG = logging.getLogger("curio.vite.upstream")
 _SOCKET_LOG.disabled = True  # Debug handshakes would include the private header.
 _RESOURCE = re.compile(
     r"/__dev/(?:"
@@ -150,7 +150,7 @@ def public_frame(frame: str) -> str | None:
     if (
         isinstance(payload, dict)
         and payload.get("type") == "custom"
-        and payload.get("event") == "curiotree:bundle"
+        and payload.get("event") == "curio:bundle"
         and isinstance(payload.get("data"), str)
         and re.fullmatch("[0-9a-f]{64}", payload["data"])
     ):

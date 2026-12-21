@@ -49,15 +49,15 @@ $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'Curren
 try {{
     if ($action -eq 'check') {{ $store.Open('ReadOnly') }}
     else {{ $store.Open('ReadWrite') }}
-    function Find-CurioTreeCertificate {{
+    function Find-CurioCertificate {{
         foreach ($item in $store.Certificates) {{
             if ([Convert]::ToBase64String($item.RawData) -ceq $der) {{ return $item }}
         }}
     }}
-    $found = Find-CurioTreeCertificate
+    $found = Find-CurioCertificate
     if ($action -eq 'add' -and !$found) {{ $store.Add($cert) }}
     if ($action -eq 'remove' -and $found) {{ $store.Remove($found) }}
-    if (Find-CurioTreeCertificate) {{ [Console]::Write('present') }}
+    if (Find-CurioCertificate) {{ [Console]::Write('present') }}
     else {{ [Console]::Write('absent') }}
 }} finally {{ $store.Close() }}
 """
@@ -145,7 +145,7 @@ def _nss(action: str, der: bytes, hostname: str = "localhost") -> bool:
             return False
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         _checked([*args, "-N", "--empty-password"])
-    nickname = f"CurioTree-{hostname}-" + hashlib.sha256(der).hexdigest()
+    nickname = f"Curio-{hostname}-" + hashlib.sha256(der).hexdigest()
     selector = ["-n", nickname]
     if (
         action == "add"

@@ -19,7 +19,7 @@ SOURCES = {
     "AppContainer.cs": "71d07d28ee80aa12cee6d1273cb0bff1f93bc293a2c218408d1ecf8b26769af3",
     "LocalModel.cs": "333ad39953a0f0e9b1f450366df39d7f7ebad6b2db5ecd1c431662a5b7dce9fd",
 }
-PROGRAMS = ("CurioTreeSandbox.exe", "LocalModel.exe")
+PROGRAMS = ("CurioSandbox.exe", "LocalModel.exe")
 
 
 def source(name: str) -> str:
@@ -86,7 +86,7 @@ def verify_host(components: Path | None = None) -> bool:
     }
     if ($env:CT_SIGNED) {
         $publisher = $null
-        foreach ($file in @("CurioTreeSandbox.exe", "LocalModel.exe")) {
+        foreach ($file in @("CurioSandbox.exe", "LocalModel.exe")) {
             $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $env:CT_SIGNED $file)
             if ($sig.Status -ne 'Valid' -or !$sig.SignerCertificate) { exit 1 }
             if ($publisher -and $publisher -ne $sig.SignerCertificate.Thumbprint) { exit 1 }
@@ -118,7 +118,7 @@ def verify_host(components: Path | None = None) -> bool:
 
 
 def container_id(path: Path):
-    return "CurioTree.OC." + hashlib.sha256(os.fsencode(path)).hexdigest()[:32]
+    return "Curio.OC." + hashlib.sha256(os.fsencode(path)).hexdigest()[:32]
 
 
 def environment(home: Path):

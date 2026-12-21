@@ -2,7 +2,7 @@
 # Optional user-local NSS CLI for Chromium. Never install OS packages or trust here.
 set -euo pipefail
 
-if [[ -n "${WSL_INTEROP:-}${WSL_DISTRO_NAME:-}${CURIOTREE_TLS_CERT+x}${CURIOTREE_TLS_KEY+x}${CURIOTREE_TLS_CA+x}" ]] \
+if [[ -n "${WSL_INTEROP:-}${WSL_DISTRO_NAME:-}${CURIO_TLS_CERT+x}${CURIO_TLS_KEY+x}${CURIO_TLS_CA+x}" ]] \
     || command -v certutil >/dev/null || command -v nsscertutil >/dev/null; then
     exit 0
 fi

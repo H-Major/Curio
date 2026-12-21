@@ -49,7 +49,7 @@ async function publicBuilds(server, config) {
       if (next.version !== current?.version) {
         previous = current;
         current = next;
-        server.ws.send('curiotree:bundle', current.version);
+        server.ws.send('curio:bundle', current.version);
       }
     } catch (error) {
       if (!current) throw error;
@@ -73,7 +73,7 @@ async function publicBuilds(server, config) {
   await rebuild();
   server.ws.on('connection', (socket) => {
     socket.send(
-      JSON.stringify({ type: 'custom', event: 'curiotree:bundle', data: current.version }),
+      JSON.stringify({ type: 'custom', event: 'curio:bundle', data: current.version }),
     );
   });
   return (url) => current.files.get(url) ?? previous?.files.get(url);

@@ -58,7 +58,7 @@ async def codex(program):
         {
             "id": 1,
             "method": "initialize",
-            "params": {"clientInfo": {"name": "curiotree", "version": "1"}},
+            "params": {"clientInfo": {"name": "curio", "version": "1"}},
         },
     )
     require(

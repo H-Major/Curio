@@ -68,7 +68,7 @@ async def refresh_account(home: Path, selection: Selection):
     if not allowed(home / "auth.json"):
         raise PermissionError
     # Use Codex's own file locking and persistence. No ACP paths, prompts or tools.
-    with tempfile.TemporaryDirectory(prefix="curiotree-auth-") as cwd:
+    with tempfile.TemporaryDirectory(prefix="curio-auth-") as cwd:
         proc = await asyncio.create_subprocess_exec(
             *selection.command(),
             "app-server",
@@ -88,7 +88,7 @@ async def refresh_account(home: Path, selection: Selection):
                     (
                         (
                             "initialize",
-                            {"clientInfo": {"name": "curiotree", "version": "1"}},
+                            {"clientInfo": {"name": "curio", "version": "1"}},
                         ),
                         ("account/read", {"refreshToken": True}),
                     )

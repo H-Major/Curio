@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
         }
 #ifdef CT_SENDER
         NSString *bin = [[[NSString stringWithUTF8String:argv[0]] stringByDeletingLastPathComponent]
-            stringByAppendingPathComponent:@"CurioTreeSandbox"];
+            stringByAppendingPathComponent:@"CurioSandbox"];
         argv[0] = (char *)bin.fileSystemRepresentation;
         execv(argv[0], argv);
         return failure();

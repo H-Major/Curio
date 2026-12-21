@@ -148,12 +148,12 @@ def _tool_kind(item: dict) -> ActivityKind | None:
     raw = item.get("rawInput")
     if isinstance(raw, dict) and ("server" in raw or "tool" in raw):
         if (
-            raw.get("server") == "curiotree-attachments"
+            raw.get("server") == "curio-attachments"
             and raw.get("tool") == "read_attachment"
         ):
             return "attachment"
         return None
-    if item.get("title") == "curiotree-attachments: read_attachment":
+    if item.get("title") == "curio-attachments: read_attachment":
         return "attachment"
     if (
         item.get("kind") == "search"
@@ -243,7 +243,7 @@ class Client:
 
     async def start(self, prefs):
         self.revision = auth_revision(self.provider.auth_file)
-        self.tmp = tempfile.TemporaryDirectory(prefix="curiotree-")
+        self.tmp = tempfile.TemporaryDirectory(prefix="curio-")
         root = Path(self.tmp.name)
         self.cwd = root / "empty"
         self.cwd.mkdir()

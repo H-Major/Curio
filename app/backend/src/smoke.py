@@ -168,9 +168,9 @@ if __name__ == "__main__":
         port = args.port
         if port is None:
             port = int(
-                os.getenv("CURIOTREE_DEV_PORT", "8100")
+                os.getenv("CURIO_DEV_PORT", "8100")
                 if args.mode == "development"
-                else os.getenv("CURIOTREE_PORT", "8000")
+                else os.getenv("CURIO_PORT", "8000")
             )
         if not 1 <= port <= 65535:
             raise ValueError

@@ -1,6 +1,6 @@
 """MU-07: real browser, local TLS, application, native CLI and private egress.
 
-Set CURIOTREE_TEST_OPENCODE to a qualified standalone absolute binary. The only
+Set CURIO_TEST_OPENCODE to a qualified standalone absolute binary. The only
 upstream is a synthetic provider served by the test. Never use real credentials.
 """
 
@@ -270,7 +270,7 @@ def configure(ui):
         patch.dict(
             os.environ,
             {
-                "CURIOTREE_VAULT_KEY_FILE": str(keys / "vault.key"),
+                "CURIO_VAULT_KEY_FILE": str(keys / "vault.key"),
                 "HOME": str(ui.tmp),
                 "XDG_CONFIG_HOME": str(ui.tmp / "config"),
             },
@@ -288,7 +288,7 @@ async def main():
         help="exercise the loopback TLS edge with a second site",
     )
     args = parser.parse_args()
-    program = str(Path(os.environ["CURIOTREE_TEST_OPENCODE"]).resolve(strict=True))
+    program = str(Path(os.environ["CURIO_TEST_OPENCODE"]).resolve(strict=True))
     if args.cutover:
         async with laboratory(configure=configure) as (ui, edge):
             await exercise(ui, program, token(), edge=edge)

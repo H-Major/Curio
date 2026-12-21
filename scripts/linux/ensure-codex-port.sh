@@ -37,7 +37,7 @@ if can_bind_1455; then
     exit 0
 fi
 
-if [[ "${CURIOTREE_NO_PORT_FIX:-0}" == 1 ]]; then
+if [[ "${CURIO_NO_PORT_FIX:-0}" == 1 ]]; then
     exit 0
 fi
 

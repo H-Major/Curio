@@ -268,7 +268,7 @@ class OpenCodeAcpProvider(AgentProvider):
             target = Target(self.target.owner, self.harness_id)
             await target.select(binary)
             mode = target.plan.mode
-            with tempfile.TemporaryDirectory(prefix="curiotree-desktop-") as folder:
+            with tempfile.TemporaryDirectory(prefix="curio-desktop-") as folder:
                 runtime = Runtime(binary, Path(folder) / "probe", target=target)
                 version = await runtime.version()
                 if confirm and ("opencode", version) not in self.catalog.denied:

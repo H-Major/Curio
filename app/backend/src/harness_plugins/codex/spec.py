@@ -24,7 +24,7 @@ BROWSER = BrowserLogin(
         ),
         ("id_token_add_organizations", "true"),
         ("codex_cli_simplified_flow", "true"),
-        ("originator", "curiotree"),
+        ("originator", "curio"),
     ),
 )
 

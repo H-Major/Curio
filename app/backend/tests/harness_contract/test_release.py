@@ -115,11 +115,11 @@ async def test_hp11_discovery_and_approval(
     # A native runner that started but skipped a prerequisite is never evidence.
     with monkeypatch.context() as native:
         native.setattr(audit.wheel_runner, "revision", lambda: "1" * 40)
-        native.setenv("CURIOTREE_TEST_SECRET", "must-not-leak")
+        native.setenv("CURIO_TEST_SECRET", "must-not-leak")
         native.setattr(audit.shutil, "which", lambda _: "bwrap")
 
         def skipped(args, *, env, **_):
-            assert "CURIOTREE_TEST_SECRET" not in env
+            assert "CURIO_TEST_SECRET" not in env
             assert "tests/harness_exercise.py::test_managed_roundtrip" in args
             tests = [arg for arg in args if arg.startswith("tests/")]
             assert any("native" in t or "candidate_codex_stream" in t for t in tests)

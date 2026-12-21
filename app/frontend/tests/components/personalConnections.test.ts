@@ -675,7 +675,7 @@ it.each([true, false])(
     });
     vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
     await openPanel();
-    expect(panel().text()).toContain('在运行 CurioTree 的电脑上重新登录 DeepSeek 账号');
+    expect(panel().text()).toContain('在运行 Curio 的电脑上重新登录 DeepSeek 账号');
     expect(panel().text()).not.toContain('检查连接');
     expect(panel().text()).not.toContain('允许跨设备使用');
     await click(local ? '重新授权' : '替换连接');

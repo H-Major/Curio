@@ -19,11 +19,11 @@ function localRequest(req: IncomingMessage, upgrade = false) {
   );
 }
 
-const retired = /^\/(?:api|__curiotree)(?:[/?]|$)/;
+const retired = /^\/(?:api|__curio)(?:[/?]|$)/;
 
 export function mockOnly(): Plugin {
   return {
-    name: 'curiotree-mock-only',
+    name: 'curio-mock-only',
     apply: 'serve',
     configurePreviewServer() {
       throw new Error('请通过 HTTPS 启动器预览构建。');

@@ -94,7 +94,7 @@ class Actor:
 
 @pytest.fixture
 async def pair(tmp_path, monkeypatch):
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(tmp_path / "keys" / "site.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys" / "site.json"))
     codes = []
     cfg = Settings(
         provider="fake",

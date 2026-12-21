@@ -69,7 +69,7 @@ def issue(directory: Path, *, names=("localhost",), expired=False):
     )
     (directory / "key").chmod(0o600)
     return {
-        f"CURIOTREE_TLS_{file.upper()}": str(directory / file)
+        f"CURIO_TLS_{file.upper()}": str(directory / file)
         for file in ("cert", "ca", "key")
     }
 
@@ -86,9 +86,9 @@ def tls(tmp_path, monkeypatch):
 )
 def test_invalid_tls_never_starts(tls, tmp_path, monkeypatch, case):
     if case == "missing":
-        monkeypatch.delenv("CURIOTREE_TLS_CERT")
+        monkeypatch.delenv("CURIO_TLS_CERT")
     elif case == "untrusted":
-        monkeypatch.delenv("CURIOTREE_TLS_CA")
+        monkeypatch.delenv("CURIO_TLS_CA")
     elif case == "expired":
         issue(tmp_path, expired=True)
     elif case == "wrong-key":
@@ -106,10 +106,10 @@ def test_invalid_tls_never_starts(tls, tmp_path, monkeypatch, case):
 
 
 def test_control_files_are_private_and_not_pid_based(tmp_path, monkeypatch):
-    monkeypatch.delenv("CURIOTREE_DATA", raising=False)
+    monkeypatch.delenv("CURIO_DATA", raising=False)
     with pytest.raises(LaunchError):
         control_directory(tmp_path)
-    monkeypatch.setenv("CURIOTREE_DATA", str(tmp_path))
+    monkeypatch.setenv("CURIO_DATA", str(tmp_path))
     with pytest.raises(LaunchError):
         control_directory(Path("relative"))
     run = control_directory(tmp_path)
@@ -262,7 +262,7 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
 
     ports = [unused_tcp_port_factory(), unused_tcp_port_factory()]
     local_origin = f"https://localhost:{ports[0]}"
-    monkeypatch.setenv("CURIOTREE_PORT", str(ports[0]))
+    monkeypatch.setenv("CURIO_PORT", str(ports[0]))
     codes = []
     app = application(tmp_path, display_setup=codes.append)
     password = token()

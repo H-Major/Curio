@@ -79,7 +79,7 @@ def test_hp02_reject_partial_preferences(harness_spec):
 async def exercise(path, patch, h):
     keys = path / "private"
     keys.mkdir(mode=0o700)
-    patch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "keys.json"))
+    patch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "keys.json"))
     async with accounts(path, members=0) as (actor,):
         gateway = actor.app.state.gateway
         driver = enable_driver(actor.app)

@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const frontend = fileURLToPath(new URL('.', import.meta.url));
 const mode = { NODE_ENV: 'production', VITE_API_BASE_URL: '', VITE_USE_MOCK: 'false' };
-const receipt = '.curiotree.json';
+const receipt = '.curio.json';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function* filesIn(root, name) {
@@ -139,7 +139,7 @@ function snapshot(directory, id, create = false) {
   // Public files can change without changing any module URL. Bind the HTML
   // validator to the actual outputs, independent of source-only changes.
   const version = digest(JSON.stringify(checksums));
-  const meta = `<meta name="curiotree-bundle" content="${version}">`;
+  const meta = `<meta name="curio-bundle" content="${version}">`;
   const bytes = Buffer.from(html.replace(/<head\b[^>]*>/i, '$&' + meta));
   files.set('index.html', { bytes, hash: digest(bytes) });
   return { files, version };

@@ -111,7 +111,7 @@ class Site(Instance):
         self.env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(("CURIOTREE_", "PYTHONPATH"))
+            if not k.startswith(("CURIO_", "PYTHONPATH"))
         }
         self.env.update(issue(tmp))
         dev = tmp / "dev"
@@ -119,21 +119,21 @@ class Site(Instance):
         self.env.update(
             {
                 k.replace("_TLS_", "_DEV_TLS_"): v
-                for k, v in issue(dev, names=("curiotree-dev.localhost",)).items()
+                for k, v in issue(dev, names=("curio-dev.localhost",)).items()
             }
         )
         self.env.update(
             HOME=str(tmp),
-            CURIOTREE_DATA=str(self.data),
-            CURIOTREE_PROVIDER="fake",
-            CURIOTREE_NO_OPEN="1",
-            CURIOTREE_STRICT_PORT="1",
-            CURIOTREE_PORT=str(port()),
-            CURIOTREE_DEV_PORT=str(port()),
-            CURIOTREE_TUNNEL_PORT=str(port()),
+            CURIO_DATA=str(self.data),
+            CURIO_PROVIDER="fake",
+            CURIO_NO_OPEN="1",
+            CURIO_STRICT_PORT="1",
+            CURIO_PORT=str(port()),
+            CURIO_DEV_PORT=str(port()),
+            CURIO_TUNNEL_PORT=str(port()),
         )
-        self.dev = "https://curiotree-dev.localhost:" + self.env["CURIOTREE_DEV_PORT"]
-        self.prod = "https://localhost:" + self.env["CURIOTREE_PORT"]
+        self.dev = "https://curio-dev.localhost:" + self.env["CURIO_DEV_PORT"]
+        self.prod = "https://localhost:" + self.env["CURIO_PORT"]
 
     def ready(self):
         return read_state(self.run).get("ready")
@@ -159,7 +159,7 @@ class Site(Instance):
             assert process.returncode is None, "service failed during startup"
             state = read_state(self.run)
             assert state["mode"] == mode
-            assert state["tunnel_port"] == int(self.env["CURIOTREE_TUNNEL_PORT"])
+            assert state["tunnel_port"] == int(self.env["CURIO_TUNNEL_PORT"])
             if not self.codes:
                 init = re.search(rb"[A-Za-z0-9_-]{43}", os.read(read, 4096))
                 assert init
@@ -457,7 +457,7 @@ async def main():
                 isolated_browser(
                     tmp, tmp / "ca", public_entry=route, extra_ca=tmp / "dev/ca"
                 ) as ui.browser,
-                tunnel_relay(edge, int(ui.env["CURIOTREE_TUNNEL_PORT"]), tls),
+                tunnel_relay(edge, int(ui.env["CURIO_TUNNEL_PORT"]), tls),
             ):
                 await exercise(ui)
 

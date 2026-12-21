@@ -31,7 +31,7 @@ def question(aid: str | None, search: bool):
     parts = ["这是一次工具检查。请实际使用指定工具，简短回答。不要调用其他工具。"]
     if aid:
         parts.append(
-            "请先用 mcp__curiotree-attachments__read_attachment，"
+            "请先用 mcp__curio-attachments__read_attachment，"
             f'Arguments={{"attachment_id":"{aid}"}} 读取附件《发布记录.txt》。'
             f"写出资料编号和记录中的发布日期（YYYY-MM-DD），附上文件引用 [发布记录](#ct-file/{aid}?line_start=1&line_end=2)。"
         )

@@ -1,10 +1,10 @@
 # DeepSeek Harness 接入可行性分析
 
-2026-12-18 · CurioTree v0.2.8 · [产品方案](../产品设计/DeepSeekHarness接入与设置PRD.md) · [验收场景](../产品设计/DeepSeekHarness接入与设置PRD.md#7-验收场景) · [定稿后的实施设计](../系统设计/专题设计/DeepSeekHarness接入与设置.md)
+2026-12-18 · Curio v0.2.8 · [产品方案](../产品设计/DeepSeekHarness接入与设置PRD.md) · [验收场景](../产品设计/DeepSeekHarness接入与设置PRD.md#7-验收场景) · [定稿后的实施设计](../系统设计/专题设计/DeepSeekHarness接入与设置.md)
 
 本文保留接入前的调研结论。开发版的实际实现、模拟测试与尚未通过的发布条件见[接入验证](DeepSeekHarness接入验证.md)。
 
-**本机 CLI 和 Windows 桌面端都能复用。** 两者都可以用 `dsh --profile acp` 在后台收发消息。桌面端即使没把命令注册到 PATH，也有可用入口。建议以 ACP 管会话，再用一个随 CurioTree 提供的小扩展处理实时正文和工具审批。官方另有自带运行时的安装包，适合作为一键下载的首选候选。
+**本机 CLI 和 Windows 桌面端都能复用。** 两者都可以用 `dsh --profile acp` 在后台收发消息。桌面端即使没把命令注册到 PATH，也有可用入口。建议以 ACP 管会话，再用一个随 Curio 提供的小扩展处理实时正文和工具审批。官方另有自带运行时的安装包，适合作为一键下载的首选候选。
 
 当前 [DeepSeek Harness 仍处于开发者预览阶段](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/SAFETY.zh.md)。以下结论按程序来源、版本、操作系统和测试方式区分，版本变化后需要复检。
 
@@ -18,7 +18,7 @@
 | Linux x64 官方运行包 `0.3.0rc2` | 实际下载整包，核对官方元数据、内容及两个镜像 | 尚未执行归档内的程序，未签发推荐清单。其它平台仅查发行信息 |
 | macOS、Linux 桌面端 | 有[官方终端命令说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/apps/desktop/README.zh.md#terminal-command) | 未在对应桌面系统上运行，不能承诺直接发现所有安装方式 |
 
-只用临时 `HOME`、`DSH_HOME`、空工作目录和测试凭据，未使用个人登录或真实模型服务。Windows 和 WSL2 分别启动原生程序，未把跨系统调用引入 CurioTree。下文涉及插件的测试均在临时目录完成，仓库未安装扩展。
+只用临时 `HOME`、`DSH_HOME`、空工作目录和测试凭据，未使用个人登录或真实模型服务。Windows 和 WSL2 分别启动原生程序，未把跨系统调用引入 Curio。下文涉及插件的测试均在临时目录完成，仓库未安装扩展。
 
 ## 2. 怎样找到能用的程序
 
@@ -62,7 +62,7 @@
 - **握手成功不证明登录成功。** 两端在无凭据时都返回了模型和档位，`authMethods` 均为空，图片能力均为 false。只有另行核实连接与目标路由后才可标为可用。原生图像需对实际模型单独探测。
 - 用 `session/prompt` 交付，`session/cancel` 取消，`session/close` 释放。关闭后仍可恢复会话，协议不负责删除。取消、超时、异常断连、请求是否已受理不明时废弃该会话和授权，按本地合法路径重建。不得唤醒可能仍含旧输入的队列。[内置重试](<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-retry/README.zh.md>)须显式核查，模拟中关闭了该插件，发布前另测断网、限流及中断是否重投。
 
-**仅监听 ACP 正文无法满足 CurioTree 的流式要求。** 模拟服务先发两段正文，间隔约 500 毫秒，再等待约 260 毫秒才结束。两个程序的 `agent_message_chunk` 都在结束后一次返回拼接结果。响应途中取消时，仍可能收到残文，随后才得到 `cancelled`。
+**仅监听 ACP 正文无法满足 Curio 的流式要求。** 模拟服务先发两段正文，间隔约 500 毫秒，再等待约 260 毫秒才结束。两个程序的 `agent_message_chunk` 都在结束后一次返回拼接结果。响应途中取消时，仍可能收到残文，随后才得到 `cancelled`。
 
 **已验证的改进办法。** 通过[启动补丁](<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/boot/app-boot/README.zh.md>)加载临时扩展，只监听 [`agent/assistant-stream`](<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/core/agent/README.zh.md>) 的正文 `text-delta`。在两端均提前收到了两段正文。实施时建议按以下规则接入[现有调度器](../../app/backend/src/scheduler.py)。
 
@@ -96,7 +96,7 @@
 
 使用真实 [`reader_mcp.py`](../../app/backend/src/reader_mcp.py)，读取授权服务、搜索服务及模型响应均为模拟。未执行真实文件解析、OCR、外网检索或真实引用核实。
 
-**审批要关联两条事件。** 实测 `session/request_permission` 带有会话 ID、`toolCallId` 和选项，工具名称和参数在此前的 `tool_call` 中。按同一会话和调用 ID 匹配，读取工具完整名称为 `mcp__curiotree-attachments__read_attachment`。来源、授权或调用上下文不匹配时拒绝，取消和断线撤权。
+**审批要关联两条事件。** 实测 `session/request_permission` 带有会话 ID、`toolCallId` 和选项，工具名称和参数在此前的 `tool_call` 中。按同一会话和调用 ID 匹配，读取工具完整名称为 `mcp__curio-attachments__read_attachment`。来源、授权或调用上下文不匹配时拒绝，取消和断线撤权。
 
 **沙箱判断。** [dsh 本地沙箱](<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/sandbox/sandbox-local/README.zh.md>)对命令和派生进程提供限制。它无法单独证明主进程、配置插件与附件解析均被隔离。按[现有安全策略](../产品设计/Harness沙箱与安全设置PRD.md#3-设置与生效方式)验证问答进程，附件解析继续独立执行 S01。权限配置缺失、守卫未加载或工具范围不明时，交付正文前停止。
 

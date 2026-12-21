@@ -23,7 +23,7 @@ from identity.storage import require_owned
 from private_files import is_link
 
 RENEWAL_CHECK_SECONDS = 3600
-DEVELOPMENT_HOST = "curiotree-dev.localhost"
+DEVELOPMENT_HOST = "curio-dev.localhost"
 
 
 class LaunchError(Exception):
@@ -44,9 +44,9 @@ def local_origin(hostname: str, port: int) -> str:
 
 def tls_prefix(mode: str) -> str:
     return (
-        "CURIOTREE_DEV_TLS_"
+        "CURIO_DEV_TLS_"
         if local_hostname(mode) == DEVELOPMENT_HOST
-        else "CURIOTREE_TLS_"
+        else "CURIO_TLS_"
     )
 
 

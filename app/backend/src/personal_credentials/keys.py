@@ -26,7 +26,7 @@ from .safe import (
     write,
 )
 
-ENV = "CURIOTREE_VAULT_KEY_FILE"
+ENV = "CURIO_VAULT_KEY_FILE"
 
 
 def key_path(instance: Path) -> Path:
@@ -35,7 +35,7 @@ def key_path(instance: Path) -> Path:
     else:
         slot = sha256(os.fsencode(instance)).hexdigest()[:32]
         path = (
-            user_config_path("CurioTree", appauthor=False)
+            user_config_path("Curio", appauthor=False)
             / "vault"
             / slot
             / "master.json"

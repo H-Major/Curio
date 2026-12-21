@@ -1,5 +1,5 @@
 // A paint hint only. Actual preferences are always read from the current account.
-const key = 'curiotree.lastCanvas';
+const key = 'curio.lastCanvas';
 
 export function lastCanvas() {
   try {

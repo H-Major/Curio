@@ -5,7 +5,7 @@ import {
 } from '@/engine/panoramaLayout';
 import { type DevicePreferences, useDevicePreferences } from './devicePreferences';
 
-const STORAGE_PREFIX = 'curiotree.panorama.v1.';
+const STORAGE_PREFIX = 'curio.panorama.v1.';
 
 export interface PersistedPanoramaTreeState {
   viewport: PanoramaViewport | null;

@@ -2,7 +2,7 @@
 
 2026-12-18 · AC-21d · [验收条件](../产品设计/Antigravity接入与设置PRD.md#7-验收场景) · [本次实施日志](../docs-for-agents/开发日志/2026-12-18-26-Antigravity接入实施.md) · [早期调研](Antigravity接入可行性分析.md)
 
-**已验证的使用路径**　WSL2、Linux glibc x64、Bubblewrap。选择本机 agy 1.5.30 或安装 CurioTree 推荐的 1.6.0。两版均以同一个真实个人 Google 账号完成同轮附件读取、联网搜索和出处核对。正式签名的推荐清单只包含 Linux x64。Windows、macOS、其他架构和 musl 暂无推荐包。它们保留本机检测、指定路径和官方安装指引，未完成原生验收。
+**已验证的使用路径**　WSL2、Linux glibc x64、Bubblewrap。选择本机 agy 1.5.30 或安装 Curio 推荐的 1.6.0。两版均以同一个真实个人 Google 账号完成同轮附件读取、联网搜索和出处核对。正式签名的推荐清单只包含 Linux x64。Windows、macOS、其他架构和 musl 暂无推荐包。它们保留本机检测、指定路径和官方安装指引，未完成原生验收。
 
 ## 实际账号与公开资料
 
@@ -35,7 +35,7 @@
 
 ```bash
 (cd app/backend && uv run --frozen pytest -q tests/test_antigravity.py tests/test_antigravity_versions.py)
-(cd app/backend && CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_antigravity_native.py)
+(cd app/backend && CURIO_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_antigravity_native.py)
 (cd app/frontend && pnpm test tests/components/personalConnections.test.ts tests/components/settingsPage.test.ts)
 uv run --frozen --project app/backend python -m scripts.harness list --antigravity
 ```

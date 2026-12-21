@@ -19,7 +19,7 @@ from .profiles import OFFICIAL, POLICY, Route
 
 BRIDGE = Path(__file__).with_name("bridge.mjs")
 SEARCH = "web_search"
-READ = "mcp__curiotree-attachments__read_attachment"
+READ = "mcp__curio-attachments__read_attachment"
 DISABLED = [
     "llm-retry",
     "tool-plugin-manager",
@@ -94,7 +94,7 @@ def patch(route: Route, has_key, bridge, nonce, read, search, login, *, model=No
                 for m in route.models
             ],
         }
-        profile["apiKeyEnv"] = "CURIOTREE_KEY"
+        profile["apiKeyEnv"] = "CURIO_KEY"
         rows.append({"id": "llm-pi-ai", "config": {"providers": {provider: profile}}})
     if route.kind != "account":
         rows.append({"id": "llm-deepseek-account", "disabled": True})
@@ -113,7 +113,7 @@ def patch(route: Route, has_key, bridge, nonce, read, search, login, *, model=No
     plugins.append(
         {
             "name": bridge,
-            "id": "curiotree",
+            "id": "curio",
             "inject": ["tools"]
             + (["appReady", "deepseekAccount"] if login else [])
             + (["webServer"] if login == "start" else []),
@@ -288,9 +288,9 @@ class Runtime:
                     payload["records"] = {OFFICIAL: self.credential}
                 else:
                     payload["refs"] = {
-                        "CURIOTREE_KEY"
+                        "CURIO_KEY"
                         if self.route.kind == "custom"
-                        else "DEEPSEEK_API_KEY": self.credential or "curiotree-no-auth"
+                        else "DEEPSEEK_API_KEY": self.credential or "curio-no-auth"
                     }
                 write_private(self.home / "dsh/.credentials.yaml", payload)
             if self.reader:
@@ -302,12 +302,12 @@ class Runtime:
                 )
                 self.mcp = [
                     {
-                        "name": "curiotree-attachments",
+                        "name": "curio-attachments",
                         "command": py,
                         "args": [reader],
                         "env": [
-                            {"name": "CURIOTREE_READER_SOCK", "value": socket},
-                            {"name": "CURIOTREE_READER_TOKEN", "value": token},
+                            {"name": "CURIO_READER_SOCK", "value": socket},
+                            {"name": "CURIO_READER_TOKEN", "value": token},
                         ],
                     }
                 ]

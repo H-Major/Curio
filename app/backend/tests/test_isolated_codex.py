@@ -774,7 +774,7 @@ def test_responses_bind_prompt_images_and_fresh_reader_calls_only():
     }
     call = {
         "type": "function_call",
-        "namespace": "mcp__curiotree_attachments",
+        "namespace": "mcp__curio_attachments",
         "name": "read_attachment",
         "call_id": "read",
     }

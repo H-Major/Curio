@@ -72,7 +72,7 @@ def probe() -> Component:
         path = Path(temp)
         (path / "private").touch()
         public = path / "public"
-        public.write_text("curiotree\n")
+        public.write_text("curio\n")
         args = base_args(program, "/work")
         args.extend(
             [
@@ -85,7 +85,7 @@ def probe() -> Component:
                 "/bin/sh",
                 "-c",
                 (
-                    'read -r value < /fixture && [ "$value" = curiotree ] && '
+                    'read -r value < /fixture && [ "$value" = curio ] && '
                     '[ ! -e "$1" ] && [ ! -w /fixture ] && [ "$PWD" = /work ] && '
                     '( [ ! -e "$1" ] && printf verified )'
                 ),

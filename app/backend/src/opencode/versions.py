@@ -26,7 +26,7 @@ async def verify_program(sandbox: Sandbox, binary: Path, package: md.Package):
         await target.select(binary)
         expected = target.plan.mode
         require(not target.incompatible, "INSTALL_INCOMPATIBLE", 503)
-        with tempfile.TemporaryDirectory(prefix="curiotree-check-") as folder:
+        with tempfile.TemporaryDirectory(prefix="curio-check-") as folder:
             runtime = Runtime(binary, Path(folder) / "probe", target=target)
             version = await runtime.version()
             require(version == package.version, "INSTALL_VERSION_MISMATCH", 503)

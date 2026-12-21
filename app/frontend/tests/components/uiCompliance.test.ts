@@ -441,11 +441,11 @@ describe('sidebar minimum width and floating tooltip', () => {
     await flushPromises();
     expect(aside1.attributes('style')).toContain('width: 240px');
     window.dispatchEvent(new MouseEvent('pointerup'));
-    expect(useDevicePreferences().read('curiotree.sidebar.width')).toBe('240');
+    expect(useDevicePreferences().read('curio.sidebar.width')).toBe('240');
     wrapper1.unmount();
 
     // 旧缓存小于 240px 时加载后自动提升到 240px
-    useDevicePreferences().write('curiotree.sidebar.width', '180');
+    useDevicePreferences().write('curio.sidebar.width', '180');
     const wrapper2 = mount(AppShell);
     expect(wrapper2.get('[data-testid="desktop-sidebar"]').attributes('style')).toContain(
       'width: 240px',

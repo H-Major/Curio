@@ -248,13 +248,13 @@ class Synthetic:
             assert aid
             evidence = re.search(r"资料编号 ([a-f0-9]{16})", raw)
             tool_names = {item.get("function", item)["name"] for item in data["tools"]}
-            expected = {"mcp__curiotree-attachments__read_attachment"}
+            expected = {"mcp__curio-attachments__read_attachment"}
             if self.mode == "combined":
                 expected.add("web_search")
             assert tool_names == expected
             if not evidence and "tool_result" not in raw:
                 tool = (
-                    "mcp__curiotree-attachments__read_attachment",
+                    "mcp__curio-attachments__read_attachment",
                     {"attachment_id": aid[1]},
                 )
             elif evidence and self.mode == "attachment":
@@ -281,7 +281,7 @@ async def scenario(program):
                 profile = Profile(
                     alias="sample",
                     kind="custom",
-                    provider="curiotree",
+                    provider="curio",
                     purpose="api_key",
                     protocol=proto,
                     endpoint_id="a" * 32,
@@ -430,7 +430,7 @@ def check(tmp, entry):
     keys = tmp / "keys"
     keys.mkdir(mode=0o700)
     with (
-        patch.dict(os.environ, {"CURIOTREE_VAULT_KEY_FILE": str(keys / "master.json")}),
+        patch.dict(os.environ, {"CURIO_VAULT_KEY_FILE": str(keys / "master.json")}),
         browser(app) as client,
     ):
         service = app.state.gateway.programs

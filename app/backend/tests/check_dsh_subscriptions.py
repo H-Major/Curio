@@ -159,7 +159,7 @@ async def setup(tmp_path, monkeypatch):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     passwords = (secrets.token_urlsafe(30), secrets.token_urlsafe(30))
     async with accounts(tmp_path, member_passwords=passwords) as actors:
         yield *actors, passwords

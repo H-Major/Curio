@@ -911,7 +911,7 @@ async function handleConfirmRestore() {
             <div>
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">我的数据备份</h3>
               <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
-                <span v-if="viewer">只备份你的个人数据，保存在运行 CurioTree 的电脑上，不影响登录状态、账号密钥和系统设置。</span>
+                <span v-if="viewer">只备份你的个人数据，保存在运行 Curio 的电脑上，不影响登录状态、账号密钥和系统设置。</span>
                 备份包含你的全部项目（含已归档）、对话、分支、历史回答、草稿和附件。
               </p>
             </div>

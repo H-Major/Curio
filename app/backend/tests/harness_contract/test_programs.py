@@ -251,7 +251,7 @@ async def test_hp11_candidate_archive_rehearsal(harness_spec, tmp_path, monkeypa
     old, new = pair(samples, harness_spec)
     directory = tmp_path / "artifacts"
     directory.mkdir()
-    monkeypatch.setenv("CURIOTREE_CANDIDATE", str(directory))
+    monkeypatch.setenv("CURIO_CANDIDATE", str(directory))
     for digest, data in samples.data.items():
         (directory / (digest + ".official")).write_bytes(data)
     (directory / "candidate.json").write_text(new.model_dump_json())

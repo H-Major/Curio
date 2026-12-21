@@ -1,6 +1,6 @@
 """Opt-in ACP catalog check with a loopback-only CLI.
 
-Run with CURIOTREE_TEST_OPENCODE=/absolute/path/to/opencode. This never uses an
+Run with CURIO_TEST_OPENCODE=/absolute/path/to/opencode. This never uses an
 existing OpenCode profile or an external inference endpoint.
 """
 
@@ -14,9 +14,9 @@ from db import uid
 from opencode.models import PROVIDERS
 from opencode.provider import OpenCodeAcpProvider
 
-BINARY = os.getenv("CURIOTREE_TEST_OPENCODE")
+BINARY = os.getenv("CURIO_TEST_OPENCODE")
 pytestmark = pytest.mark.skipif(
-    not BINARY, reason="Set CURIOTREE_TEST_OPENCODE for the real CLI"
+    not BINARY, reason="Set CURIO_TEST_OPENCODE for the real CLI"
 )
 
 

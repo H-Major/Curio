@@ -121,7 +121,7 @@ class Route(Contract):
         return {
             "account": "deepseek-account",
             "api_key": "deepseek-official",
-            "custom": "curiotree",
+            "custom": "curio",
         }[self.kind]
 
 

@@ -1,4 +1,4 @@
-# CurioTree 后端
+# Curio 后端
 
 > [账号版](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)是唯一正式入口。本机和公网都使用同一套账号，个人使用只需[初始化管理员](#初始化账号实例)。保持外部认证。
 
@@ -41,11 +41,11 @@ uv --version
 
 首次在服务电脑的交互终端运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，按终端显示的一次性初始化码认领管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
-**默认本机启动无需设置环境变量。** 当前用户的 `~/.curiotree-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIOTREE_DATA`，启动和停止保持一致。设置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
+**默认本机启动无需设置环境变量。** 当前用户的 `~/.curio-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIO_DATA`，启动和停止保持一致。设置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
 
 ### 自动管理本机证书
 
-三个 TLS 变量均未设置时，启动器按[本机 HTTPS 生命周期](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#本机-https-生命周期)自动签发、安装当前用户信任和续签，无需安装 mkcert 或在应用中确认。系统自身的安全提示仍可能出现。生产证书仅用于 localhost，开发站单独签发 curiotree-dev.localhost 证书，自动续签不处理公网域名、NATAPP 或 Cloudflare 的证书。
+三个 TLS 变量均未设置时，启动器按[本机 HTTPS 生命周期](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md#本机-https-生命周期)自动签发、安装当前用户信任和续签，无需安装 mkcert 或在应用中确认。系统自身的安全提示仍可能出现。生产证书仅用于 localhost，开发站单独签发 curio-dev.localhost 证书，自动续签不处理公网域名、NATAPP 或 Cloudflare 的证书。
 
 | 环境 | 信任位置及依赖 |
 | --- | --- |
@@ -54,52 +54,52 @@ uv --version
 | macOS | 使用 [Apple security 工具](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c)及当前用户登录钥匙串，按各自的本机站点名授权 SSL 策略 |
 | 原生 Linux | 使用 [Chromium 的用户 NSS 证书库](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/cert_management.md)。缺少 `certutil` 时，Debian/Ubuntu 的配置和启动脚本尝试使用已配置的系统软件源、索引摘要及 `dpkg-deb` 单独取出工具到仓库忽略的 `.local/nss`，不使用 sudo。离线、包不可用时请准备 `libnss3-tools` 或 `nss-tools` |
 
-自动证书和服务私钥按实例保存在 `~/.curiotree-local/https/`，独立于数据根、账号密钥和备份。不要复制私钥或将其提交到仓库。重启时复用有效证书。运行中每小时检查，剩余 30 天内自动更换。续签失败时查看终端，修复用户证书库权限后可重启重试。浏览器若仍提示不受信，请先重启浏览器，确认使用相同系统用户及对应信任库。使用独立证书库的浏览器或受组织策略限制的设备可改用手动配置，切勿跳过警告。
+自动证书和服务私钥按实例保存在 `~/.curio-local/https/`，独立于数据根、账号密钥和备份。不要复制私钥或将其提交到仓库。重启时复用有效证书。运行中每小时检查，剩余 30 天内自动更换。续签失败时查看终端，修复用户证书库权限后可重启重试。浏览器若仍提示不受信，请先重启浏览器，确认使用相同系统用户及对应信任库。使用独立证书库的浏览器或受组织策略限制的设备可改用手动配置，切勿跳过警告。
 
 ### 手动提供本机证书
 
 在启动终端导出[环境变量](.env.example)。任一 TLS 变量存在（含空字符串）即选择手动模式。证书和私钥须成对提供。证书的 SAN 只能包含 `DNS:localhost`，私钥不能有链接或共享权限。若 Python 默认信任库已包含颁发者，可省略 CA。浏览器也要信任该颁发者。启动器严格校验，不会为手动证书写入信任库、改写文件或续签。
 
 ```bash
-export CURIOTREE_TLS_CERT=/absolute/path/to/localhost.pem
-export CURIOTREE_TLS_KEY=/absolute/path/to/localhost-key.pem
-export CURIOTREE_TLS_CA=/absolute/path/to/issuer.pem
+export CURIO_TLS_CERT=/absolute/path/to/localhost.pem
+export CURIO_TLS_KEY=/absolute/path/to/localhost-key.pem
+export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 ./scripts/linux/dev.sh
 ```
 
-手动路径均须为绝对路径，证书和私钥放在仓库和数据根外。POSIX 私钥权限用 0600，Windows 使用受限 ACL。切换模式或更换手动证书时先停止服务。恢复自动管理时执行 `unset CURIOTREE_TLS_CERT CURIOTREE_TLS_KEY CURIOTREE_TLS_CA`，PowerShell 可执行 `Remove-Item Env:CURIOTREE_TLS_CERT,Env:CURIOTREE_TLS_KEY,Env:CURIOTREE_TLS_CA -ErrorAction SilentlyContinue`。
+手动路径均须为绝对路径，证书和私钥放在仓库和数据根外。POSIX 私钥权限用 0600，Windows 使用受限 ACL。切换模式或更换手动证书时先停止服务。恢复自动管理时执行 `unset CURIO_TLS_CERT CURIO_TLS_KEY CURIO_TLS_CA`，PowerShell 可执行 `Remove-Item Env:CURIO_TLS_CERT,Env:CURIO_TLS_KEY,Env:CURIO_TLS_CA -ErrorAction SilentlyContinue`。
 
 ### 启动、停止及入口
 
 - 默认生产模式由[启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
-- 就绪后自动打开 `https://localhost:8000/`。用 `CURIOTREE_NO_OPEN=1` 关闭自动打开。指定 `CURIOTREE_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIOTREE_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
-- 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIOTREE_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curiotree.sh`、`open-curiotree.command`、`open-curiotree.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
-- [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。另行设置 `CURIOTREE_TUNNEL_PORT` 才为同机受控隧道预留固定 HTTP 上游端口，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
+- 就绪后自动打开 `https://localhost:8000/`。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
+- 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIO_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curio.sh`、`open-curio.command`、`open-curio.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
+- [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。另行设置 `CURIO_TUNNEL_PORT` 才为同机受控隧道预留固定 HTTP 上游端口，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
 
 ### 开发联调
 
 在仓库根目录运行 `./scripts/linux/dev.sh --mode development`，停止用 `./scripts/linux/stop.sh --mode development`。macOS 用 `scripts/macos` 下的同名脚本，Windows 用 `dev.ps1 -Mode development` 和 `stop.ps1 -Mode development`。不带模式的命令和双击入口均为生产。后台开关同上。参见[三端命令](../../README.md#开发联调与演示)。
 
-按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIOTREE_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
+按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIO_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
 
-- 本机浏览器打开 `https://curiotree-dev.localhost:8100/`。可调整 `CURIOTREE_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIOTREE_DEV_TLS_CERT`、`CURIOTREE_DEV_TLS_KEY` 和可选的 `CURIOTREE_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
+- 本机浏览器打开 `https://curio-dev.localhost:8100/`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
 - [开发监护](src/development.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
 - [资源提供器](src/frontend.py)不接收账号材料，Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
 
 #### 开发模式公网联调
 
-1. 保留原实例的 `CURIOTREE_DATA` 绝对路径和主密钥设置。先停当前服务。若已配置 `CURIOTREE_TUNNEL_PORT=8001`，直接用上方开发命令启动。首次配置可在 Linux / WSL2 的同一终端执行下方示例。使用自定义实例时将第一行换成实际路径。
+1. 保留原实例的 `CURIO_DATA` 绝对路径和主密钥设置。先停当前服务。若已配置 `CURIO_TUNNEL_PORT=8001`，直接用上方开发命令启动。首次配置可在 Linux / WSL2 的同一终端执行下方示例。使用自定义实例时将第一行换成实际路径。
 2. 受保护的同机隧道指向 `http://127.0.0.1:8001`。公网域名提供 HTTPS 和 WSS，保留原始 Host、Origin、Cookie 和 WebSocket 子协议。业务 `/api/v1/ws` 与构建通知 `/__dev/hmr` 都需要升级。保留服务端缓存头与 ETag，不要强制缓存 API 或 HTML。继续使用外部认证。不要映射 8000、8100、5173 或内部 Vite 端口。
 3. 在本机开发站用管理员账号进入「设置 → 公网访问」，核对精确域名并开启公网访问。手机打开原 HTTPS 域名。登录后直接进入工作区并接收构建通知，仍无本机管理权限。同域已有会话会重新校验。
-4. 开发与生产切换时刷新旧标签页。要恢复仅本机联调，停止开发服务，取消导出 `CURIOTREE_TUNNEL_PORT` 再启动。若需立即撤销所有公网会话，在本机关闭公网开关。端口配置本身不会改动开关和名单。
+4. 开发与生产切换时刷新旧标签页。要恢复仅本机联调，停止开发服务，取消导出 `CURIO_TUNNEL_PORT` 再启动。若需立即撤销所有公网会话，在本机关闭公网开关。端口配置本身不会改动开关和名单。
 
 ```bash
-export CURIOTREE_DATA="$HOME/.curiotree-local/instance"
-export CURIOTREE_TUNNEL_PORT=8001
+export CURIO_DATA="$HOME/.curio-local/instance"
+export CURIO_TUNNEL_PORT=8001
 ./scripts/linux/dev.sh --mode development
 ```
 
-macOS 改用 `./scripts/macos/dev.sh --mode development`。Windows PowerShell 在已指定 `$env:CURIOTREE_DATA` 的终端执行 `$env:CURIOTREE_TUNNEL_PORT = '8001'`，再执行 `.\scripts\windows\dev.ps1 -Mode development`。实际隧道端口以启动器输出为准，修改启动参数或环境后需完整重启。
+macOS 改用 `./scripts/macos/dev.sh --mode development`。Windows PowerShell 在已指定 `$env:CURIO_DATA` 的终端执行 `$env:CURIO_TUNNEL_PORT = '8001'`，再执行 `.\scripts\windows\dev.ps1 -Mode development`。实际隧道端口以启动器输出为准，修改启动参数或环境后需完整重启。
 
 开发公网入口使用与生产相同的分块与缓存策略。前端改动会自动打包，成功后在空闲时刷新。失败期间继续提供上一版。本机 Vite 热更新不受影响。修改启动器、构建配置或依赖后需完整重启。
 
@@ -129,7 +129,7 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 [工作区网关](src/workspaces/gateway.py)以认证主体选择独立工作区。业务请求带会话 ID，写请求另带同源 Origin 和 CSRF。先读项目列表取得本人的库标识。工作区写入、分支同步和 WS 首帧均核对库标识，任何操作都不能通过指定用户或库选择另一人的工作区。详见[完整契约](../../docs/系统设计/接口设计.md#93-现有路由收口)。恢复只冻结本人工作区，要求没有在途任务、上传、登录或连接检查。普通用户还须通过密码复核。被动额度采样由服务排空，结束后按当前代次重启。换库后丢弃原页面快照，重新获取项目目录。
 
-在独立实例以 `CURIOTREE_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。真实调用按[程序隔离与联调](src/isolation/README.md)核对平台资格、程序、沙箱、[主密钥](src/personal_credentials/README.md)及个人连接。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
+在独立实例以 `CURIO_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。真实调用按[程序隔离与联调](src/isolation/README.md)核对平台资格、程序、沙箱、[主密钥](src/personal_credentials/README.md)及个人连接。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
 
 ```bash
 uv run --frozen pytest -q tests/test_workspace_gateway.py tests/test_workspace_transfers.py tests/test_workspace_capacity.py tests/test_task_authority.py tests/test_realtime.py tests/test_realtime_entry.py
@@ -138,7 +138,7 @@ uv run --frozen python src/schema.py
 
 ## 离线重置唯一管理员密码
 
-保留外部认证，正常停止服务。在服务电脑交互终端使用实例文件所有者账号，确认 `CURIOTREE_DATA` 指向目标实例且已有完整系统库、身份秘密及认领记录。在 `app/backend/` 运行以下命令。
+保留外部认证，正常停止服务。在服务电脑交互终端使用实例文件所有者账号，确认 `CURIO_DATA` 指向目标实例且已有完整系统库、身份秘密及认领记录。在 `app/backend/` 运行以下命令。
 
 ```bash
 uv run --frozen python src/manage_identity.py reset-admin
@@ -146,7 +146,7 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 [维护命令](src/manage_identity.py)取得与服务相同的排他锁，显示脱敏目标。核对后输入 `RESET`，再按提示输入两次新密码。不要通过命令行参数、环境变量、重定向或管道传密码。服务占用、目标异常、身份文件不全或终端无法隐藏输入时拒绝操作。管理员密码、授权代次、会话撤销和成功审计同事务提交。重新启动后验证旧设备失效、新密码可登录，核对 `admin.offline_reset` 审计。普通用户通过管理员签发的一次性恢复码找回。
 
-新密码和重复密码均按 NFC 规范化，保留空格，长度为 15～128 个 Unicode 码点。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIOTREE_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
+新密码和重复密码均按 NFC 规范化，保留空格，长度为 15～128 个 Unicode 码点。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIO_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
 
 ## Harness 出站代理
 
@@ -154,9 +154,9 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 Codex 提示无法通过代理连接时，检查后端所在环境能否访问该代理、代理能否为公网 IP 建立 CONNECT 隧道，以及证书是否有效。[本机网页登录](src/isolation/README.md#codex-本机网页登录)使用当前浏览器打开官方页面，浏览器需能直接回到服务电脑的 `127.0.0.1:1455`。请勿把该端口加入公网转发或反向代理。无法回调时取消并[改用设备代码登录](../../README.md#使用-codex)。排查时不要分享代理 URL、授权链接、凭据或设备码。
 
-若浏览器能登录但回到 CurioTree 后报代理错误，服务电脑的 DNS 可能返回了无法通过证书验证的公网地址。Codex 订阅会在发送业务请求前经同一代理尝试[备用解析](src/isolation/README.md#codex-订阅的备用解析)。若代理限制了 DNS 服务，请检查服务电脑的 DNS 和代理规则，修复后从「我的连接」重新授权。
+若浏览器能登录但回到 Curio 后报代理错误，服务电脑的 DNS 可能返回了无法通过证书验证的公网地址。Codex 订阅会在发送业务请求前经同一代理尝试[备用解析](src/isolation/README.md#codex-订阅的备用解析)。若代理限制了 DNS 服务，请检查服务电脑的 DNS 和代理规则，修复后从「我的连接」重新授权。
 
-若官方页面已经关闭，CurioTree 仍在核验账号或读取模型，请等待原事务结束。0.2.10 版由宿主 CLI 接收回调并按退出状态报告登录结果。账号版还会在隔离环境核对本人身份和模型目录。为避免首次代理建连超过 CLI 的等待时间，后端会在通知 CLI 完成前先核验账号，详见[本机网页登录](src/isolation/README.md#codex-本机网页登录)。若最后显示「授权未完成」，排查时请注明提示出现在哪一步和大致等待时长。
+若官方页面已经关闭，Curio 仍在核验账号或读取模型，请等待原事务结束。0.2.10 版由宿主 CLI 接收回调并按退出状态报告登录结果。账号版还会在隔离环境核对本人身份和模型目录。为避免首次代理建连超过 CLI 的等待时间，后端会在通知 CLI 完成前先核验账号，详见[本机网页登录](src/isolation/README.md#codex-本机网页登录)。若最后显示「授权未完成」，排查时请注明提示出现在哪一步和大致等待时长。
 
 若回调页显示「授权链接无效」，说明请求已到达监听器，但未通过校验。页面会主动清除查询参数。请关闭此页，在「我的连接」取消未完成的授权，重新发起登录并只使用最新打开的窗口。刷新或复制地址栏里的回调地址无法恢复授权。
 
@@ -172,7 +172,7 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 
 ## Harness 沙箱与安全设置
 
-[策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/account_programs/routes.py)持久化 `CURIOTREE_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
+[策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/account_programs/routes.py)持久化 `CURIO_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
 
 - Linux / WSL2 探测 `/usr/bin/bwrap`、`/bin/bwrap`。安装使用系统包管理器及其授权窗口，符合条件的 Debian / Ubuntu 软件源支持国内镜像、断点续传和回退官方源。
 - Windows 源码环境使用经过系统签名验证的 PowerShell 和校验过摘要的随库适配代码。C# 改动须同步 [SOURCES](src/sandbox/windows_host.py) 和原生隔离测试。正式组件由 [Windows 构建脚本](../../scripts/windows/build-sandbox.ps1)使用发布证书签名。
@@ -230,8 +230,8 @@ uv run python src/schema.py
 Schema 脚本在当前目录生成 openapi.json、ws-client.json 和 ws-server.json。默认单测使用临时库和模拟服务。Linux 或 WSL2 可用本机已安装的程序进行[离线流式验证](tests/test_codex_native.py)。将下列两个示例替换为当前系统下可信程序和组件的绝对路径，分别验证 CLI 和桌面端内置程序。测试只连接回环模拟服务，使用临时凭据。同轮用例通过 MCP 读取临时文件，再模拟搜索事件，不接入公网搜索。
 
 ```bash
-CURIOTREE_TEST_CODEX=/path/to/codex \
-CURIOTREE_TEST_CODEX_ACP=/path/to/package/dist/index.js \
+CURIO_TEST_CODEX=/path/to/codex \
+CURIO_TEST_CODEX_ACP=/path/to/package/dist/index.js \
 uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-with-parent \
   -- .venv/bin/python -m pytest -q -rs tests/test_codex_native.py
 ```
@@ -250,7 +250,7 @@ uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-wi
 
 划词位置以浏览器渲染后的可选文本为准。后端 `src/selectable.py` 对照前端 `markdown.ts` 与 `textModel.ts`，使用 Markdown 解析器处理表格、列表、实体和行内样式，按 Unicode 码点校验左闭右开区间。公式、代码块和 Mermaid 图表支持区内划词，定位文本按[接口约定](../../docs/系统设计/接口设计.md#子分支请求示例)追加各自源码。图片仍不可选，禁止跨区域划词。首次启动自动执行 0006 刷新旧回答定位缓存。
 
-[0007](migrations/versions/harness.py) 将原无归属节点补为 Codex，保存每个节点独立的模型与强度。账号版从[注册目录](src/harness_plugins/registry.py)逐项装配，按节点绑定的 ID 调用，没有已选目标的空白根可编辑草稿。每个执行方默认使用 `CURIOTREE_CONCURRENCY` 个名额。可导出 `CURIOTREE_HARNESS_CONCURRENCY='{"codex":2}'` 单独覆盖。隔离测试见 [test_harness.py](tests/test_harness.py)。
+[0007](migrations/versions/harness.py) 将原无归属节点补为 Codex，保存每个节点独立的模型与强度。账号版从[注册目录](src/harness_plugins/registry.py)逐项装配，按节点绑定的 ID 调用，没有已选目标的空白根可编辑草稿。每个执行方默认使用 `CURIO_CONCURRENCY` 个名额。可导出 `CURIO_HARNESS_CONCURRENCY='{"codex":2}'` 单独覆盖。隔离测试见 [test_harness.py](tests/test_harness.py)。
 
 启动时 Alembic 0002 自动备份旧库并重建规范化文本，保留消息原文、版本 ID 和已有锚点。恢复 0001 备份时先升级临时副本，再替换当前库。无需重新生成旧回答。
 

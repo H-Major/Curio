@@ -85,7 +85,7 @@ def build(
                     await asyncio.to_thread(auth.close)
 
     app = FastAPI(
-        title="CurioTree", lifespan=lifespan, openapi_url=None, redirect_slashes=False
+        title="Curio", lifespan=lifespan, openapi_url=None, redirect_slashes=False
     )
     app.state.ready = False
     app.state.frontend = ui

@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="app/frontend/public/favicon.svg" alt="CurioTree" width="96" height="96" />
-  <h1>CurioTree</h1>
+  <img src="app/frontend/public/favicon.svg" alt="Curio" width="96" height="96" />
+  <h1>Curio</h1>
   <p><strong>A local-first, non-linear AI workspace: branch out anytime, explore threads in parallel, and never lose the big picture.</strong></p>
   <p>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
@@ -28,7 +28,7 @@
 
 Researching an unfamiliar field, breaking down a technical design, debugging complex code, or refining a long piece of writing—every deep question spawns new sub-questions and side threads. Real thinking naturally **branches like a tree**, whereas ordinary linear chat UIs pile everything into one endless thread where detours bury the main line and bloat the context.
 
-**CurioTree** is a **local-first AI workspace** built for deep knowledge work. Branch out anytime from a specific passage or an entire reply to explore multiple threads in parallel with isolated contexts, while staying oriented through dual-pane views and a full-tree panorama. Administrators choose approved programs. Everyone connects their own accounts. Conversations, drafts and attachments are stored on the service computer. The selected model receives your prompt, relevant context and authorized excerpts from attachments. If you enable search, the search provider also receives the query.
+**Curio** is a **local-first AI workspace** built for deep knowledge work. Branch out anytime from a specific passage or an entire reply to explore multiple threads in parallel with isolated contexts, while staying oriented through dual-pane views and a full-tree panorama. Administrators choose approved programs. Everyone connects their own accounts. Conversations, drafts and attachments are stored on the service computer. The selected model receives your prompt, relevant context and authorized excerpts from attachments. If you enable search, the search provider also receives the query.
 
 ## Features
 
@@ -53,8 +53,8 @@ Researching an unfamiliar field, breaking down a technical design, debugging com
 ### 1. Clone and set up the environment
 
 ```bash
-git clone https://github.com/H-Major/CurioTree.git
-cd CurioTree
+git clone https://github.com/H-Major/Curio.git
+cd Curio
 ```
 
 Run the script for your OS (safe to re-run). Users in mainland China can use the `-cn` mirror variants for faster downloads:
@@ -67,7 +67,7 @@ Run the script for your OS (safe to re-run). Users in mainland China can use the
 
 ### 2. Start and open the app
 
-**Start with the foreground command below.** The launcher uses a separate `~/.curiotree-local/instance` by default and automatically configures and renews localhost HTTPS for the current user. Manual TLS settings take precedence. The OS may display a security prompt. See the [backend guide](app/backend/README.md). Keep this development branch isolated from production data and retain external authentication.
+**Start with the foreground command below.** The launcher uses a separate `~/.curio-local/instance` by default and automatically configures and renews localhost HTTPS for the current user. Manual TLS settings take precedence. The OS may display a security prompt. See the [backend guide](app/backend/README.md). Keep this development branch isolated from production data and retain external authentication.
 
 | Platform     | Foreground                    | Silent background                     | Stop background services       |
 | ------------ | ----------------------------- | ------------------------------------- | ------------------------------ |
@@ -88,19 +88,19 @@ For personal use, leave regular user access disabled. To invite others, first en
 Without a service you can still read history and work on a draft. In Settings → Harness settings, choose a service.
 
 1. In “程序管理”, the administrator chooses how to set up the program. [Program qualification and sandbox requirements](app/backend/src/account_programs/README.md) govern global activation. Turning the sandbox off suspends live requests.
-   - **一键安装 (one-click install, recommended)** installs an approved package on the service computer. Administrators can start the installation remotely. The program is labeled “由 CurioTree 管理” (managed by CurioTree).
+   - **一键安装 (one-click install, recommended)** installs an approved package on the service computer. Administrators can start the installation remotely. The program is labeled “由 Curio 管理” (managed by Curio).
    - **使用已有程序 (use an existing program)** is available only on the service computer. Select “检测本机程序” to find a program or enter its absolute path. The program is labeled “由用户自行管理” (managed by the user). Update it through its original source and confirm it again.
-2. Each person, including the administrator, enables the program for their own account and adds a connection in “我的连接”. Choose a default model, then check your selection in the composer. CurioTree does not inherit host logins or other users’ credentials. Signing out of CurioTree leaves your personal provider connections intact.
+2. Each person, including the administrator, enables the program for their own account and adds a connection in “我的连接”. Choose a default model, then check your selection in the composer. Curio does not inherit host logins or other users’ credentials. Signing out of Curio leaves your personal provider connections intact.
 3. Check the tool permissions for each turn. Model listings do not guarantee access or credit. Tool verification and requests already sent may incur charges.
 
-If the server requires a proxy, start CurioTree from a shell with `HTTPS_PROXY` or `HTTP_PROXY` set. The backend applies the [outbound proxy](app/backend/src/isolation/README.md#继承主机代理) to Harness requests for all accounts. Restart the service after changing these variables. On WSL, the proxy must be reachable from the distribution running CurioTree.
+If the server requires a proxy, start Curio from a shell with `HTTPS_PROXY` or `HTTP_PROXY` set. The backend applies the [outbound proxy](app/backend/src/isolation/README.md#继承主机代理) to Harness requests for all accounts. Restart the service after changing these variables. On WSL, the proxy must be reachable from the distribution running Curio.
 
 #### Using Codex
 
 The administrator prepares a compatible CLI, ACP adapter and Node runtime. Sign in with your ChatGPT subscription or use your own OpenAI API key. Legacy host login references require a new personal authorization.
 
-- **On the server computer**, open the launcher's `https://localhost:…` address. Under “设置 → Codex → 我的连接”, choose “登录 Codex”, continue and confirm “开始授权”. The official sign-in page opens automatically. If your browser blocks the popup, use “手动打开登录页”. Return to CurioTree to check the result.
-- **On the public domain**, or if local port 1455 is busy, CurioTree uses [device code login](https://developers.openai.com/codex/auth/). Enable it under Settings → Security in your own ChatGPT account. Only enter a code on the official page for a sign-in you initiated. Never share it.
+- **On the server computer**, open the launcher's `https://localhost:…` address. Under “设置 → Codex → 我的连接”, choose “登录 Codex”, continue and confirm “开始授权”. The official sign-in page opens automatically. If your browser blocks the popup, use “手动打开登录页”. Return to Curio to check the result.
+- **On the public domain**, or if local port 1455 is busy, Curio uses [device code login](https://developers.openai.com/codex/auth/). Enable it under Settings → Security in your own ChatGPT account. Only enter a code on the official page for a sign-in you initiated. Never share it.
 - If the browser cannot reach the local callback, for example when WSL loopback forwarding is unavailable, cancel and choose “改用设备码登录” when adding or replacing the connection. Keep port 1455 private.
 
 #### Using OpenCode
@@ -117,7 +117,7 @@ An administrator must select the approved local program and Node runtime. Comple
 
 #### Updating your CLI
 
-When the program is idle, administrators can select “更新版本” to install the recommended version, “回退版本” to restore an eligible previous version, or “卸载程序” to remove files installed by CurioTree. For an existing program, “解除关联” disconnects it and leaves the original files in place. Global deactivation stops related tasks for all users while keeping personal connections and history.
+When the program is idle, administrators can select “更新版本” to install the recommended version, “回退版本” to restore an eligible previous version, or “卸载程序” to remove files installed by Curio. For an existing program, “解除关联” disconnects it and leaves the original files in place. Global deactivation stops related tasks for all users while keeping personal connections and history.
 
 ## FAQ
 
@@ -138,14 +138,14 @@ Restart after production code or configuration changes. For local development, `
 <details>
 <summary><b>Why is live Codex sign-in unavailable on native Windows?</b></summary>
 
-Native Windows has not passed the account isolation checks. On WSL2 use approved Linux programs and the sandbox within the same distribution. Sign in separately in CurioTree and keep Windows login directories outside the sandbox.
+Native Windows has not passed the account isolation checks. On WSL2 use approved Linux programs and the sandbox within the same distribution. Sign in separately in Curio and keep Windows login directories outside the sandbox.
 
 </details>
 
 <details>
 <summary><b>Where is my data stored? Can I back it up?</b></summary>
 
-The launcher requires an explicit, dedicated `CURIOTREE_DATA` directory. Keep protected offline backups and test upgrades on independent copies.
+The launcher requires an explicit, dedicated `CURIO_DATA` directory. Keep protected offline backups and test upgrades on independent copies.
 
 </details>
 
@@ -177,9 +177,9 @@ Issues and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for
 
 ## License
 
-CurioTree is open source under the [GNU Affero General Public License, version 3 only](LICENSE.txt) (`AGPL-3.0-only`). You may use it commercially, modify it and redistribute it under the license terms. See [NOTICE](NOTICE) for copyright and licensing information.
+Curio is open source under the [GNU Affero General Public License, version 3 only](LICENSE.txt) (`AGPL-3.0-only`). You may use it commercially, modify it and redistribute it under the license terms. See [NOTICE](NOTICE) for copyright and licensing information.
 
-If you modify CurioTree and run it as a network service, section 13 requires you to prominently offer all users who interact with it remotely free access to the complete Corresponding Source of the running version. For example, add a download link in the interface to an archive that includes your changes and the necessary build and installation scripts.
+If you modify Curio and run it as a network service, section 13 requires you to prominently offer all users who interact with it remotely free access to the complete Corresponding Source of the running version. For example, add a download link in the interface to an archive that includes your changes and the necessary build and installation scripts.
 
 Earlier releases retain the licenses they shipped with. Third-party dependencies and assets retain their respective licenses. See [third-party notices and license texts](THIRD_PARTY_NOTICES.md).
 

@@ -61,7 +61,7 @@ class Distribution:
             if is_link(root) or is_link(root / "assets"):
                 return None
             package = json.loads((ROOT.parent / "frontend/package.json").read_bytes())
-            receipt = json.loads(_regular(root / "curiotree-build.json", 2_000_000))
+            receipt = json.loads(_regular(root / "curio-build.json", 2_000_000))
             if (
                 not isinstance(receipt, dict)
                 or receipt.get("version") != package["version"]

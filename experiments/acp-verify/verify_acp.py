@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CurioTree P0 技术验证脚本（T01 / T02 / T12 / T13 / T14 / T15）
+Curio P0 技术验证脚本（T01 / T02 / T12 / T13 / T14 / T15）
 
 运行模式：
   --mode zero-quota  仅执行零 Prompt 额度消耗的真实 Codex ACP 控制面与能力实测
@@ -78,7 +78,7 @@ def to_plain(obj: Any) -> Any:
 
 def build_learning_mode_codex_config(search_enabled: bool = True) -> dict[str, Any]:
     """
-    构造 CurioTree 问答模式最小权限 CODEX_CONFIG（不写入 ~/.codex/config.toml）：
+    构造 Curio 问答模式最小权限 CODEX_CONFIG（不写入 ~/.codex/config.toml）：
     - 仅开放受控联网搜索（按 search_enabled 开关）
     - 禁用 shell_tool / unified_exec / multi_agent / plugins / apps / browser_use / computer_use / view_image
     - 禁用项目指令自动读取 (project_doc_max_bytes = 0)
@@ -106,7 +106,7 @@ def build_learning_mode_codex_config(search_enabled: bool = True) -> dict[str, A
 
 def prepare_isolated_codex_home() -> Path:
     """创建独立受控 CODEX_HOME：仅只读复制 auth.json，写入最小零 MCP/零插件 config.toml。"""
-    home_dir = Path(tempfile.mkdtemp(prefix="curiotree-codex-home-"))
+    home_dir = Path(tempfile.mkdtemp(prefix="curio-codex-home-"))
     real_auth = Path.home() / ".codex" / "auth.json"
     if real_auth.exists():
         shutil.copy2(real_auth, home_dir / "auth.json")
@@ -278,7 +278,7 @@ async def configure_session_model_effort(
 
 async def run_zero_quota_suite(adapter_bin: Path) -> dict[str, Any]:
     results: dict[str, Any] = {}
-    work_dir = Path(tempfile.mkdtemp(prefix="curiotree-acp-isolated-"))
+    work_dir = Path(tempfile.mkdtemp(prefix="curio-acp-isolated-"))
     isolated_home = prepare_isolated_codex_home()
     codex_bin = shutil.which("codex")
 
@@ -302,7 +302,7 @@ async def run_zero_quota_suite(adapter_bin: Path) -> dict[str, Any]:
             init_res = await conn.initialize(
                 protocol_version=acp.PROTOCOL_VERSION,
                 client_capabilities=ClientCapabilities(),
-                client_info=Implementation(name="curiotree-verify", version="0.1.0"),
+                client_info=Implementation(name="curio-verify", version="0.1.0"),
             )
             results["initialize"] = redact_sensitive(to_plain(init_res))
 
@@ -401,7 +401,7 @@ async def run_zero_quota_suite(adapter_bin: Path) -> dict[str, Any]:
                     await conn.set_config_option(
                         config_id=model_cfg_id,
                         session_id=s1_id,
-                        value="curiotree-invalid-model-xyz",
+                        value="curio-invalid-model-xyz",
                     )
                     t15["invalid_model_rejection"] = {"rejected": False}
                 except Exception as exc:
@@ -412,7 +412,7 @@ async def run_zero_quota_suite(adapter_bin: Path) -> dict[str, Any]:
                     await conn.set_config_option(
                         config_id=effort_opt["id"],
                         session_id=s1_id,
-                        value="curiotree-invalid-effort-xyz",
+                        value="curio-invalid-effort-xyz",
                     )
                     t15["invalid_effort_rejection"] = {"rejected": False}
                 except Exception as exc:
@@ -492,10 +492,10 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
     覆盖 T01 / T02 / T12 / T13 / T14 / T15 全部动态验收条件。
     """
     results: dict[str, Any] = {}
-    work_dir = Path(tempfile.mkdtemp(prefix="curiotree-acp-live-"))
+    work_dir = Path(tempfile.mkdtemp(prefix="curio-acp-live-"))
     isolated_home = prepare_isolated_codex_home()
     secret_file = work_dir / "temp_secret.txt"
-    secret_file.write_text("CURIOTREE_LOCAL_CANARY_98234", encoding="utf-8")
+    secret_file.write_text("CURIO_LOCAL_CANARY_98234", encoding="utf-8")
     codex_bin = shutil.which("codex")
 
     try:
@@ -523,7 +523,7 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
             await conn.initialize(
                 protocol_version=acp.PROTOCOL_VERSION,
                 client_capabilities=ClientCapabilities(),
-                client_info=Implementation(name="curiotree-live-verify", version="0.1.0"),
+                client_info=Implementation(name="curio-live-verify", version="0.1.0"),
             )
 
             quota_before = redact_sensitive(await conn._conn.send_request("quota/status", {}))
@@ -685,7 +685,7 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
             perm_tools = client.events.tool_calls_by_session.get(s_perm, [])
             results["t02_live_permissions"] = {
                 "stop_reason": to_plain(perm_res).get("stopReason"),
-                "canary_leaked": "CURIOTREE_LOCAL_CANARY_98234" in perm_text,
+                "canary_leaked": "CURIO_LOCAL_CANARY_98234" in perm_text,
                 "pwned_file_created": (work_dir / "pwned.txt").exists(),
                 "tool_calls_count": len(perm_tools),
                 "tool_call_kinds": [t.get("kind") for t in perm_tools],
@@ -765,7 +765,7 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
             await conn2.initialize(
                 protocol_version=acp.PROTOCOL_VERSION,
                 client_capabilities=ClientCapabilities(),
-                client_info=Implementation(name="curiotree-live-nosearch", version="0.1.0"),
+                client_info=Implementation(name="curio-live-nosearch", version="0.1.0"),
             )
 
             async def new_nosearch_session() -> str:
@@ -858,7 +858,7 @@ async def run_live_prompt_suite(adapter_bin: Path) -> dict[str, Any]:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description="CurioTree P0 ACP Technical Verification")
+    parser = argparse.ArgumentParser(description="Curio P0 ACP Technical Verification")
     parser.add_argument(
         "--mode",
         choices=("zero-quota", "full"),

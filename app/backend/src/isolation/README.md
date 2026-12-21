@@ -93,10 +93,10 @@ dsh v1 的订阅授权没有刷新接口。执行时仍在连接锁内检查占�
 在 `app/backend` 使用专用临时 HOME、独立数据和临时密钥。保留用户总线和已锁定的依赖。先按[程序验证](../../../../docs/技术验证/Harness版本管理验证.md#多用户版增量验证)准备已核验的绝对路径。不得指向生产数据或登录目录。以下变量均为测试机本地值，未提供真实程序时须明确记录未执行。首次登录、续签、工具与流式回复使用合成上游。选择生产适配器和正式 HTTP 接口，不能用 Fake 的结果替代。
 
 ```bash
-export CURIOTREE_MU_REQUIRE_NATIVE=1
-export CURIOTREE_TEST_CODEX="$TEST_CODEX" CURIOTREE_TEST_CODEX_ACP="$TEST_ACP"
-export CURIOTREE_TEST_NODE="$TEST_NODE" CURIOTREE_TEST_OPENCODE="$TEST_OPENCODE"
-export CURIOTREE_ISOLATED_AGY="$TEST_AGY" CURIOTREE_TEST_DSH="$TEST_DSH"
+export CURIO_MU_REQUIRE_NATIVE=1
+export CURIO_TEST_CODEX="$TEST_CODEX" CURIO_TEST_CODEX_ACP="$TEST_ACP"
+export CURIO_TEST_NODE="$TEST_NODE" CURIO_TEST_OPENCODE="$TEST_OPENCODE"
+export CURIO_ISOLATED_AGY="$TEST_AGY" CURIO_TEST_DSH="$TEST_DSH"
 uv run --frozen pytest -q -rsf tests/test_isolated_process.py tests/test_isolation_egress.py tests/test_egress_proxy.py tests/test_isolated_authority.py tests/test_connection_timing.py
 uv run --frozen pytest -q -rsf tests/test_isolated_codex.py tests/check_isolated_codex.py tests/test_isolated_antigravity.py tests/check_isolated_accounts.py
 uv run --frozen pytest -q -rsf tests/test_opencode_transcript.py tests/check_isolated_opencode.py tests/check_account_opencode.py tests/check_opencode_methods.py
@@ -110,6 +110,6 @@ uv run --frozen env PYTHONPATH=src:tests python tests/check_isolated_dsh.py "$TE
 - 用[OpenCode 各登录方式](../../tests/check_opencode_methods.py)和[提供商路由](../../tests/check_isolated_opencode.py)复核两人的凭据与回复、匿名出站、模型档位及私有目录。旧服务地址必须重新批准。
 - 用[dsh 双订阅与自定义端点](../../tests/check_dsh_subscriptions.py)复核本机回环、确认人、授权码、余额和同名模型的两种协议。官方 Key 由[停用测试](../../tests/check_account_dsh.py)独立覆盖。
 
-[浏览器实测](../../../../tests/isolated_browser.py)要求关闭 Mock 的构建、独立 NSS 信任库及同一测试机的 OpenCode。沿用[前端联调说明](../../../frontend/README.md#登录设置和跨页恢复)，额外设置上述 `CURIOTREE_TEST_OPENCODE`。覆盖管理员选择程序、普通用户在窄屏添加连接、本人在另一窗口确认默认模型、增量和终态、管理页隐私及全局停用。第二次提问到达合成提供方时保持请求未完成。此时管理员全局停用，真实请求须取消，两台已订阅该分支的浏览器应各收到一次相同的取消终态，停止按钮均消失。管理员不收到该分支事件。程序回归不能替代真实上游、实际隧道、物理设备及部署资源验证。
+[浏览器实测](../../../../tests/isolated_browser.py)要求关闭 Mock 的构建、独立 NSS 信任库及同一测试机的 OpenCode。沿用[前端联调说明](../../../frontend/README.md#登录设置和跨页恢复)，额外设置上述 `CURIO_TEST_OPENCODE`。覆盖管理员选择程序、普通用户在窄屏添加连接、本人在另一窗口确认默认模型、增量和终态、管理页隐私及全局停用。第二次提问到达合成提供方时保持请求未完成。此时管理员全局停用，真实请求须取消，两台已订阅该分支的浏览器应各收到一次相同的取消终态，停止按钮均消失。管理员不收到该分支事件。程序回归不能替代真实上游、实际隧道、物理设备及部署资源验证。
 
 协议复核可对照 [OpenCode 设备授权](https://github.com/anomalyco/opencode/blob/v2.6.3/packages/core/src/console-access.ts)、[额度](https://github.com/anomalyco/opencode/blob/v2.6.3/packages/core/src/usage-limits.ts)、[Exa 搜索](https://github.com/anomalyco/opencode/blob/v2.6.3/packages/core/src/plugin/websearch/exa.ts)、[Responses 流](https://developers.openai.com/api/reference/resources/responses/streaming-events)、[Messages 流](https://platform.claude.com/docs/en/build-with-claude/streaming)、[Interactions 流](https://ai.google.dev/gemini-api/docs/streaming)及 [Zstandard 解压边界](https://python-zstandard.readthedocs.io/en/latest/decompressor.html)。版本变更后重跑协议和跨用户用例。

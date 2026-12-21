@@ -23,7 +23,7 @@ pytest_plugins = ("test_codex_native",)
 
 @pytest.fixture
 def pair(tmp_path, monkeypatch):
-    directory = Path(os.environ["CURIOTREE_CANDIDATE"])
+    directory = Path(os.environ["CURIO_CANDIDATE"])
     new = md.Release.model_validate_json((directory / "candidate.json").read_bytes())
     previous = directory / "current.json"
     old = (
@@ -167,7 +167,7 @@ async def test_wheel_roundtrip(tmp_path, monkeypatch):
 async def independent_roundtrip(
     tmp_path, monkeypatch, harness, programs, login, provider_cls, versions_cls
 ):
-    directory = Path(os.environ["CURIOTREE_CANDIDATE"])
+    directory = Path(os.environ["CURIO_CANDIDATE"])
     new = md.Release.model_validate_json((directory / "candidate.json").read_bytes())
     previous = directory / "current.json"
     old = (
@@ -250,7 +250,7 @@ async def test_managed_roundtrip(tmp_path, monkeypatch):
     from harness_versions import layout, storage
     from harness_versions.models import History, Installation
 
-    directory = Path(os.environ["CURIOTREE_CANDIDATE"])
+    directory = Path(os.environ["CURIO_CANDIDATE"])
     new = md.Release.model_validate_json((directory / "candidate.json").read_bytes())
     previous = directory / "current.json"
     old = (

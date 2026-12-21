@@ -310,7 +310,7 @@ async def main(dist):
     async with instance() as ui:
         keys = ui.tmp / "keys"
         keys.mkdir(mode=0o700)
-        os.environ["CURIOTREE_VAULT_KEY_FILE"] = str(keys / "vault.key")
+        os.environ["CURIO_VAULT_KEY_FILE"] = str(keys / "vault.key")
         os.environ["HOME"] = str(ui.tmp)
         os.environ["XDG_CONFIG_HOME"] = str(ui.tmp / "config")
         with patch.object(

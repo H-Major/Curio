@@ -100,7 +100,7 @@ def test_only_new_paired_results_may_extend_the_original_question(path):
         [user, pair[0]],
         [user, *exchange(path, "a", reply_id="b")],
         [user, *exchange(path, "a", tool="shell")],
-        [user, *exchange(path, "a", tool="curiotree_read_attachment")],
+        [user, *exchange(path, "a", tool="curio_read_attachment")],
         [user, *pair, *pair],
         [user, *pair, user],
     ):

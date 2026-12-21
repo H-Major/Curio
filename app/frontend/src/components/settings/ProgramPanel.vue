@@ -43,7 +43,7 @@ const host = ref<HostProgram>();
 const paths = ref({ path: '', adapter_path: '' });
 const installMessages = {
   no_approved_package: '当前系统暂无现成的安装包。',
-  runtime_required: '远程安装前，请先在运行 CurioTree 的电脑上点一次「检测本机程序」以准备 Node 运行环境。',
+  runtime_required: '远程安装前，请先在运行 Curio 的电脑上点一次「检测本机程序」以准备 Node 运行环境。',
   busy: '程序正在使用中，请等当前对话结束后再试。',
   unavailable: '当前系统暂不支持自动安装这个程序。',
 };
@@ -163,7 +163,7 @@ const notices: Record<ProgramStatus['readiness'], string> = {
   not_selected: '请先安装或选择程序，然后再打开「全局启用」。',
   sandbox_off: '请先去「设置 → 安全」开启沙箱，才能启用程序。',
   unqualified: '当前系统上的这个程序版本暂未通过安全沙箱测试，目前只能检测和管理，还不能启用。',
-  unavailable: '当前系统缺少可用的沙箱环境，请在运行 CurioTree 的电脑上检查「安全」设置。',
+  unavailable: '当前系统缺少可用的沙箱环境，请在运行 Curio 的电脑上检查「安全」设置。',
   ready: '',
 };
 watch(
@@ -229,13 +229,13 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
   let effect: string;
   if (action === 'uninstall') {
     effect =
-      '会删除由 CurioTree 安装的程序和可回退的旧版本，所有用户将无法继续使用此 Harness。每个人的连接、历史对话和自行安装的程序都会保留。';
+      '会删除由 Curio 安装的程序和可回退的旧版本，所有用户将无法继续使用此 Harness。每个人的连接、历史对话和自行安装的程序都会保留。';
   } else if (action === 'install') {
     const fallback = versions.value?.fallback_count
       ? '如主版本不可用，会自动改用备选版本。'
       : '';
     effect =
-      '将在运行 CurioTree 的电脑上安装程序，供所有用户使用。' +
+      '将在运行 Curio 的电脑上安装程序，供所有用户使用。' +
       download +
       (state.reversible ? '安装后支持回退到上一版本。' : fallback);
   } else {
@@ -261,7 +261,7 @@ function discover() {
   );
 }
 const confirmExisting =
-  '请确认这个程序来源可信。CurioTree 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测本机程序」即可。';
+  '请确认这个程序来源可信。Curio 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测本机程序」即可。';
 function choose(item: HostProgram['candidates'][number]) {
   ask(existingProgramLabel, item.path, confirmExisting, () => api!.choose(item.candidate_id), true);
 }

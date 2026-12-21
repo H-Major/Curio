@@ -440,5 +440,5 @@ if __name__ == "__main__":
     parser.add_argument("--effort", default="low")
     parser.add_argument("--suites", default="native,reader,ocr,acl")
     parser.add_argument("--timeout", type=int, default=90)
-    with TemporaryDirectory(prefix="curiotree-file-verify-") as folder:
+    with TemporaryDirectory(prefix="curio-file-verify-") as folder:
         asyncio.run(run(parser.parse_args(), Path(folder)))

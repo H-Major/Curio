@@ -53,7 +53,7 @@ const labels: Record<string, string> = {
 };
 function destination(c: PersonalConnection) {
   if (flow === 'confirm' && c.method === 'oauth' && c.needs_reauth)
-    return '请在运行 CurioTree 的电脑上重新登录 DeepSeek 账号，旧授权已无法直接使用。';
+    return '请在运行 Curio 的电脑上重新登录 DeepSeek 账号，旧授权已无法直接使用。';
   if (c.intranet_url) return '内网地址：' + c.intranet_url;
   if (c.endpoint_id)
     return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务地址已不可用';
@@ -115,7 +115,7 @@ function disconnect(c: PersonalConnection) {
     title: '断开连接',
     target: c.alias,
     description:
-      '会清除 CurioTree 里保存的这条连接和密钥，并停止它正在生成的回答。你的外部账号和 CurioTree 登录不受影响，之前的对话记录也会保留。',
+      '会清除 Curio 里保存的这条连接和密钥，并停止它正在生成的回答。你的外部账号和 Curio 登录不受影响，之前的对话记录也会保留。',
     submit: () => props.client.disconnect(c),
   });
 }
@@ -140,7 +140,7 @@ function checkFailure(error: unknown) {
       case 'MODEL_UNAVAILABLE':
         return '没有获取到可用模型，请检查账号权限或稍后再试。';
       case 'HARNESS_UNAVAILABLE':
-        return '检查失败，请确认运行 CurioTree 的电脑上 Harness 程序和沙箱都正常。';
+        return '检查失败，请确认运行 Curio 的电脑上 Harness 程序和沙箱都正常。';
       case 'CONNECTION_CHECK_TIMEOUT':
       case 'CONNECTION_CATALOG_TIMEOUT':
       case 'CONNECTION_REFRESH_TIMEOUT':
@@ -225,7 +225,7 @@ function check() {
       "
       class="meta"
     >
-      DeepSeek 账号登录需要在运行 CurioTree 的电脑上完成，登录成功后即可在其他设备上使用。
+      DeepSeek 账号登录需要在运行 Curio 的电脑上完成，登录成功后即可在其他设备上使用。
     </p>
     <SubscriptionLogin
       v-if="permitted"

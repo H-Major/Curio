@@ -219,7 +219,7 @@ class Runtime:
             }
         else:
             key_name = (
-                "CURIOTREE_KEY" if self.route.kind == "custom" else "DEEPSEEK_API_KEY"
+                "CURIO_KEY" if self.route.kind == "custom" else "DEEPSEEK_API_KEY"
             )
             credentials = {"refs": {key_name: fake}}
         plan.files[HOME + "/dsh/.credentials.yaml"] = encode(

@@ -154,7 +154,7 @@ it.each([true, false])(
     await page.get('a[href="/recover"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/recover');
-    expect(page.text()).toContain('管理员如果忘记密码，请先在运行 CurioTree 的电脑上停止服务');
+    expect(page.text()).toContain('管理员如果忘记密码，请先在运行 Curio 的电脑上停止服务');
     expect(page.text()).toContain('重置管理员密码');
     expect(page.find('form').exists()).toBe(!closed);
     expect(page.find('#recovery-code').exists()).toBe(!closed);

@@ -327,7 +327,7 @@ def tls_context(sites):
     leaf = ec.generate_private_key(ec.SECP256R1())
     now = datetime.now(UTC)
     root = x509.Name(
-        [x509.NameAttribute(NameOID.COMMON_NAME, "CurioTree ephemeral egress")]
+        [x509.NameAttribute(NameOID.COMMON_NAME, "Curio ephemeral egress")]
     )
 
     def base(subject, private):
@@ -351,7 +351,7 @@ def tls_context(sites):
         .sign(key, hashes.SHA256())
     )
     cert = (
-        base(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "CurioTree")]), leaf)
+        base(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Curio")]), leaf)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(
             x509.SubjectAlternativeName([x509.DNSName(name) for name in sites]),

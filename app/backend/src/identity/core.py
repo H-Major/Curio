@@ -87,7 +87,7 @@ def device(headers: Headers) -> str:
 
 def console_setup(code: str):
     if sys.stdout.isatty() and sys.stdin.isatty():
-        print(f"CurioTree 首次初始化码（仅本机，有效 10 分钟） {code}", flush=True)
+        print(f"Curio 首次初始化码（仅本机，有效 10 分钟） {code}", flush=True)
 
 
 def authenticated(row: sqlite3.Row, site: Site) -> Principal:
@@ -136,13 +136,14 @@ class Identity:
         self.limits = Limiter(self.store.secret, self.clock)
         self.sign = URLSafeSerializer(
             self.store.secret,
+            # Frozen cookie signing salt for existing browser sessions.
             salt="curiotree-device-v1",
             signer_kwargs={"digest_method": hashlib.sha256},
         )
         # An anonymous context is intentionally invalidated by a service restart.
         self.anonymous = URLSafeSerializer(
             self.store.secret,
-            salt="curiotree-anon-" + token(),
+            salt="curio-anon-" + token(),
             signer_kwargs={"digest_method": hashlib.sha256},
         )
         self.domain_list = tuple(PublicDomains.load(self.domains_path).domains)

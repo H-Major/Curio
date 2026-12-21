@@ -22,14 +22,14 @@ describe('isolated Vite development entry', () => {
   let port: number;
 
   beforeAll(async () => {
-    vi.stubEnv('CURIOTREE_DATA', data);
+    vi.stubEnv('CURIO_DATA', data);
     backend.on('upgrade', (req, socket) => {
       received(req.url);
       socket.end();
     });
     backend.listen(0, host);
     await once(backend, 'listening');
-    vi.stubEnv('CURIOTREE_PORT', String((backend.address() as AddressInfo).port));
+    vi.stubEnv('CURIO_PORT', String((backend.address() as AddressInfo).port));
     vite = await createViteServer({
       server: { hmr: false, watch: null },
       optimizeDeps: { noDiscovery: true },
@@ -68,7 +68,7 @@ describe('isolated Vite development entry', () => {
   it('selects only the simulation for a standalone server, regardless of Vite mode', async () => {
     expect(vite.config.mode).toBe('development');
     expect(JSON.parse(vite.config.define!.__RUN_MODE__)).toBe('mock');
-    expect((await probe('/')).body).toContain('<title>模拟 · CurioTree');
+    expect((await probe('/')).body).toContain('<title>模拟 · Curio');
   });
 
   it('only serves local static resources, including on a reused connection', async () => {
@@ -98,7 +98,7 @@ describe('isolated Vite development entry', () => {
         '/@vite/client',
         '/favicon.svg',
         '/api/v1/settings',
-        '/__curiotree/updates',
+        '/__curio/updates',
       ]) {
         expect((await probe(path, { Host })).res.statusCode).toBe(403);
       }
@@ -129,7 +129,7 @@ describe('isolated Vite development entry', () => {
       '/api/compressed',
       '/api/truncated',
       '/api/v1/ws',
-      '/__curiotree/updates',
+      '/__curio/updates',
     ]) {
       const { res, body } = await probe(path, { 'Accept-Encoding': 'gzip' });
       expect(res.statusCode).toBe(404);

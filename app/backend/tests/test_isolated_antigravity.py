@@ -158,7 +158,7 @@ def check_part(payload) -> dict:
             "functionCall": {
                 "name": "call_mcp_tool",
                 "args": {
-                    "ServerName": "curiotree",
+                    "ServerName": "curio",
                     "ToolName": "read_attachment",
                     "Arguments": {"attachment_id": match[1]},
                 },
@@ -198,11 +198,11 @@ def reply(part):
 
 @pytest.fixture
 def program(tmp_path, monkeypatch):
-    binary = os.getenv("CURIOTREE_ISOLATED_AGY")
+    binary = os.getenv("CURIO_ISOLATED_AGY")
     if not binary:
-        if os.getenv("CURIOTREE_MU_REQUIRE_NATIVE"):
-            pytest.fail("CURIOTREE_ISOLATED_AGY is required for native acceptance")
-        pytest.skip("Provide a trusted Linux agy via CURIOTREE_ISOLATED_AGY")
+        if os.getenv("CURIO_MU_REQUIRE_NATIVE"):
+            pytest.fail("CURIO_ISOLATED_AGY is required for native acceptance")
+        pytest.skip("Provide a trusted Linux agy via CURIO_ISOLATED_AGY")
     path = Path(binary).resolve(strict=True)
     monkeypatch.setenv("HOME", str(tmp_path))
     return reviewed("antigravity", path)
@@ -511,7 +511,7 @@ async def test_gemini_binds_actually_observed_tool_ids_arguments_and_search(tmp_
         return event, call, result
 
     args = {
-        "ServerName": "curiotree",
+        "ServerName": "curio",
         "ToolName": "read_attachment",
         "Arguments": {"attachment_id": uid()},
     }

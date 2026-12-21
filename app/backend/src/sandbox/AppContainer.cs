@@ -97,7 +97,7 @@ public static class CurioContainer {
         string name = Read("ID");
         try {
             IntPtr sid;
-            int created = CreateAppContainerProfile(name, "CurioTree", "OpenCode", IntPtr.Zero, 0, out sid);
+            int created = CreateAppContainerProfile(name, "Curio", "OpenCode", IntPtr.Zero, 0, out sid);
             if (created == unchecked((int)0x800700B7))
                 Check(DeriveAppContainerSidFromAppContainerName(name, out sid) == 0);
             else
