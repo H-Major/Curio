@@ -7,9 +7,13 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager
 from typing import Literal
 
-from db import require
+from db import Fault, require
 
 LocalStep = Literal["verify", "bootstrap"]
+
+
+class InspectionExpired(Fault):
+    """A budget elapsed during a synchronous check before the timer fired."""
 
 
 class Timing:
@@ -26,8 +30,20 @@ class Timing:
         self.loop = asyncio.get_running_loop()
         self.left = limits
         self.step = "online"
+        self.check_stage: Literal["catalog", "refresh", "program"] | None = None
         self.active = True
         self._start(self.step)
+
+    @property
+    def timeout_code(self):
+        # Diagnostics only. A stage change never reschedules the budget.
+        if self.step in ("verify", "bootstrap") or self.check_stage == "program":
+            return "CONNECTION_PROGRAM_TIMEOUT"
+        if self.check_stage == "catalog":
+            return "CONNECTION_CATALOG_TIMEOUT"
+        if self.check_stage == "refresh":
+            return "CONNECTION_REFRESH_TIMEOUT"
+        return "CONNECTION_CHECK_TIMEOUT"
 
     def _start(self, step):
         self.step = step
@@ -39,13 +55,12 @@ class Timing:
         return max(0.0, self.loop.time() - self.start, self.clock() - self.wall)
 
     def check(self):
-        require(
+        if not (
             self.active
             and not self.timer.expired()
-            and self.elapsed() < self.left[self.step],
-            "HARNESS_UNAVAILABLE",
-            503,
-        )
+            and self.elapsed() < self.left[self.step]
+        ):
+            raise InspectionExpired("HARNESS_UNAVAILABLE", 503)
 
     def _move(self, step):
         self.check()

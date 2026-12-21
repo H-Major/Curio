@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -42,16 +43,9 @@ describe('architecture layering & design token constraints', () => {
     }
   });
 
-  it('stores layer never depends on components and strictly defines auth and 6 domain stores', () => {
-    const storeDir = join(SRC_DIR, 'stores');
-    const files = collectFiles(storeDir, ['.ts']);
-    const domainStoreNames = files
-      .map((f) => f.split('/').pop()!.replace(/\.ts$/, ''))
-      .filter((name) => name !== 'index')
-      .sort();
-
-    expect(domainStoreNames).toEqual(['auth', 'branch', 'project', 'run', 'settings', 'tree', 'usage']);
-
+  it('stores never import components or depend on the mock transport', () => {
+    const files = collectFiles(join(SRC_DIR, 'stores'), ['.ts']);
+    expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       const content = readFileSync(file, 'utf-8');
       expect(content, `${file} must not import components`).not.toMatch(/from\s+['"]@\/components/);

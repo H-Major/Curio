@@ -2,6 +2,7 @@ name: Harness version checks
 
 on:
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**', 'license/**']
   schedule:
     - cron: '17 3 * * 2,5'
   workflow_dispatch:

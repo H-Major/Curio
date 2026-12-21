@@ -1,0 +1,54 @@
+name: Offline regression
+
+on:
+  pull_request:
+    paths-ignore: ['**/*.md', 'docs/**', 'license/**']
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', 'license/**']
+  schedule:
+    - cron: '31 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install pinned frontend dependencies
+        working-directory: app/frontend
+        run: |
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+      - name: Test affected modules
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: uv run scripts/check.py --base "$BASE"
+      - name: Run both complete offline suites
+        if: github.event_name != 'pull_request'
+        run: uv run scripts/check.py --full
+      - name: Check types and production build
+        if: github.event_name != 'pull_request'
+        working-directory: app/frontend
+        run: |
+          pnpm typecheck
+          VITE_USE_MOCK=false pnpm build

@@ -36,7 +36,7 @@
 ```bash
 (cd app/backend && uv run --frozen pytest -q tests/test_antigravity.py tests/test_antigravity_versions.py)
 (cd app/backend && CURIOTREE_TEST_AGY="$(command -v agy)" uv run --frozen pytest -q tests/test_antigravity_native.py)
-(cd app/frontend && pnpm exec vitest run tests/components/antigravity.test.ts)
+(cd app/frontend && pnpm test tests/components/antigravity.test.ts tests/components/settingsPage.test.ts)
 uv run --frozen --project app/backend python -m scripts.harness list --antigravity
 ```
 

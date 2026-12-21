@@ -15,6 +15,16 @@ export type ApiErrorCode =
   | 'REFRESH_RACE'
   | 'STATE_CONFLICT'
   | 'CONNECTION_BUSY'
+  | 'CONNECTION_CHECK_TIMEOUT'
+  | 'CONNECTION_CATALOG_TIMEOUT'
+  | 'CONNECTION_REFRESH_TIMEOUT'
+  | 'CONNECTION_PROGRAM_TIMEOUT'
+  | 'CODEX_DNS_FAILED'
+  | 'ENDPOINT_DNS_FAILED'
+  | 'ENDPOINT_NOT_PUBLIC'
+  | 'INTRANET_PROXY'
+  | 'INTRANET_CHANGED'
+  | 'PROXY_UNAVAILABLE'
   | 'LOGIN_BUSY'
   | 'LOGIN_EXPIRED'
   | 'LOGIN_REQUIRED'
@@ -921,6 +931,7 @@ export interface PersonalConnection {
   needs_reauth: boolean;
   pending_approval: boolean;
   endpoint_id: string | null;
+  intranet_url?: string | null;
   method: 'oauth' | 'api_key' | 'anonymous' | 'host';
   masked_identity: string | null;
   protocol: 'openai_chat' | 'anthropic_messages' | null;

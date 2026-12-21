@@ -122,6 +122,8 @@ export class MockConnections {
       return invalid();
     if (method === 'POST' && route === '/local/preview')
       return available() && host ? Response.json({ revision: page.revision, items: [] }) : blocked();
+    if (method === 'POST' && (route === '/local/target' || route === '/local/confirm'))
+      return available() && host ? absent() : blocked();
     const loginId = params.get('login_id') ?? payload.login_id;
     if (loginId) {
       const record = this.logins.get(String(loginId));

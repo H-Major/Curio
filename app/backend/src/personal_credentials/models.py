@@ -63,6 +63,9 @@ class Profile(Record):
     enabled: bool = True
     remote_allowed: bool = True
     endpoint_id: Identifier | None = None
+    intranet_pin: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda pin: pin is None
+    )
     base_url: Annotated[str, Field(max_length=2048)] | None = None
     protocol: Literal["openai_chat", "anthropic_messages"] | None = None
     models: list[Model] = Field(default_factory=list, max_length=512)
@@ -79,6 +82,14 @@ class Profile(Record):
 
     @model_validator(mode="after")
     def _destination(self) -> Self:
+        if self.intranet_pin and (
+            self.remote_allowed
+            or not self.endpoint_id
+            or self.kind != "custom"
+            or self.purpose != "api_key"
+            or self.protocol != "openai_chat"
+        ):
+            raise ValueError("invalid intranet connection")
         if any(
             imported_options(config, compatible=bool(self.base_url)) != config
             for config in self.imported_efforts.values()

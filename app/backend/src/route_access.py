@@ -290,6 +290,7 @@ declare(
     WORKSPACE,
     Permission(Audience.HOST),
     "POST /connection/{harness_id}/local/preview",
+    "POST /connection/{harness_id}/local/target",
     "POST /connection/{harness_id}/local/confirm",
 )
 declare(

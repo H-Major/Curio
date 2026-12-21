@@ -13,6 +13,7 @@ from codex import FEATURES
 from db import Fault, require
 from personal_credentials.safe import VaultError, decode, encode
 
+from .. import egress
 from ..egress import Forward, Network, Service, allow
 from ..process import HOME, Process, image
 from ..proxy_dns import Resolver
@@ -28,6 +29,13 @@ ROOT = HOME + "/.codex"
 FILE = ROOT + "/auth.json"
 ERROR = "LOGIN_REQUIRED"
 RESOLVERS = {site: Resolver(site.removeprefix("https://")) for site in (AUTH, CHAT)}
+# Only the two fixed, server-constructed subscription metadata GETs use this
+# policy. No sandbox request, user-supplied endpoint or token exchange can opt in.
+METADATA = Service(
+    CHAT,
+    lambda _: egress.Local(403, b"{}"),
+    resolver=Resolver(CHAT.removeprefix("https://"), prefer_encrypted=True),
+)
 
 
 def upstream(site, check):
@@ -154,6 +162,19 @@ def routing(auth, status, raw):
 
 def check_account_request(req):
     allow(req.method == "GET" and req.path == CHECK and not req.query and not req.body)
+
+
+async def verified_route(ctx, credentials):
+    """Verify only this grant's fixed account before the CLI's short read deadline."""
+    ctx.authorize()
+    msg = Forward(CHECK, headers(credentials))
+    async with egress.exchange(ctx, METADATA, "GET", msg) as response:
+        require(response.status_code not in (401, 403), ERROR, 503)
+        require(response.status_code == 200, "CODEX_UNREACHABLE", 503)
+        raw = await egress.bounded(response)
+        route = routing(credentials, response.status_code, raw)
+    ctx.authorize()
+    return route
 
 
 def account_check(req, auth):
@@ -373,6 +394,8 @@ async def read_auth(process):
 
 async def refresh(ctx, auth):
     verify(ctx, auth)
+    if ctx.timing:
+        ctx.timing.check_stage = "refresh"
     plan = plan_for(ctx)
     plan.files[FILE] = encode(auth)
     plan.command += ["app-server"]
@@ -389,12 +412,10 @@ async def refresh(ctx, auth):
             }
         return account_check(r, active)
 
-    process = Process(
-        ctx.authorize,
-        Network(
-            ctx, {AUTH: upstream(AUTH, step.dispatch), CHAT: upstream(CHAT, check)}
-        ),
+    network = Network(
+        ctx, {AUTH: upstream(AUTH, step.dispatch), CHAT: upstream(CHAT, check)}
     )
+    process = Process(ctx.authorize, network)
     try:
         child = await process.start(plan, timeout=12)
         result = await account_request(
@@ -405,5 +426,9 @@ async def refresh(ctx, auth):
         ctx.authorize()
         step.check(updated)
         return updated
+    except Fault as exc:
+        if exc.code == ERROR and network.proxy_failed:
+            raise Fault("PROXY_UNAVAILABLE", 503) from None
+        raise
     finally:
         await process.close()

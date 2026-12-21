@@ -269,6 +269,8 @@ uv run --frozen --group recovery pytest -q tests/test_setup_preflight.py tests/t
 
 ## 验证
 
+日常从仓库根目录[按改动选测](../../CONTRIBUTING.md#验证与检查)。例如只调整全局启用联动时用 `uv run scripts/check.py --group activation`。修改身份、凭据、隔离或恢复逻辑时执行对应专项。以下为后端目录下的完整检查入口。
+
 ```bash
 uv run ruff check
 uv run pyright

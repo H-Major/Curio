@@ -1,4 +1,4 @@
-"""A second DNS view for fixed subscription origins with unusable public answers."""
+"""Authenticated A and AAAA lookups for fixed subscription origins."""
 
 import asyncio
 import ipaddress
@@ -13,6 +13,10 @@ from . import proxy
 
 RESOLVER = "cloudflare-dns.com"
 ADDRESS = "1.1.1.1"
+
+
+class ResolutionError(proxy.ProxyError):
+    """No fully validated DNS result. Never include a name or address in errors."""
 
 
 def answers(raw: bytes, host: str, kind: int) -> tuple[list[str], int]:
@@ -58,7 +62,7 @@ def answers(raw: bytes, host: str, kind: int) -> tuple[list[str], int]:
 
 @dataclass(frozen=True, slots=True)
 class Pin:
-    original: str
+    original: str | None
     address: str
     expires: float
 
@@ -66,11 +70,13 @@ class Pin:
 class Resolver:
     """One short-lived, non-secret pin per explicitly registered DNS name."""
 
-    def __init__(self, host: str):
+    def __init__(self, host: str, *, prefer_encrypted=False):
         self.host = host
+        self.prefer_encrypted = prefer_encrypted
         self.pin: Pin | None = None
+        self._pending: dict[tuple[int, proxy.Proxy, str | None], asyncio.Task[Pin]] = {}
 
-    async def _resolve(self, original: str, query) -> Pin:
+    async def _resolve(self, original: str | None, query) -> Pin:
         start = time.monotonic()
         async with asyncio.TaskGroup() as group:
             a = group.create_task(query(1))
@@ -82,10 +88,53 @@ class Resolver:
                 return Pin(original, address, start + min(ttl4, ttl6))
         raise proxy.ProxyError
 
-    async def connect(self, relay: proxy.Proxy, original: str, dial, query, check):
+    async def _lookup(self, scope, relay, original, query):
+        if scope is None:
+            return await self._resolve(original, query)
+        # Only concurrent reads on this exact, live Operation can join. The
+        # owner drains the DNS task. A departing waiter cannot cancel it.
+        key = (id(scope), relay, original)
+        if pending := self._pending.get(key):
+            return await asyncio.shield(pending)
+        pending = asyncio.create_task(self._resolve(original, query))
+        self._pending[key] = pending
+        try:
+            return await pending
+        finally:
+            del self._pending[key]
+
+    async def connect(
+        self,
+        relay: proxy.Proxy,
+        original: str | None,
+        dial,
+        query,
+        check,
+        *,
+        scope=None,
+    ):
         try:
             async with asyncio.timeout(12):
                 same_proxy = proxy.select(RESOLVER, 443) == relay
+                if original is None:
+                    # Explicit primary source. Never rescue a rejected system
+                    # answer, nor fall back to another source after a refusal.
+                    if (
+                        not self.prefer_encrypted
+                        or not same_proxy
+                        or not policy.foreign_address(ADDRESS)
+                    ):
+                        raise ResolutionError
+                    check()
+                    try:
+                        resolved = await self._lookup(scope, relay, None, query)
+                    except Exception:  # noqa: BLE001 - includes malformed upstream DNS and TaskGroup failures
+                        check()
+                        raise ResolutionError from None
+                    check()
+                    if not policy.foreign_address(resolved.address):
+                        raise ResolutionError
+                    return await dial(resolved.address)
                 pin = self.pin
                 if (
                     pin
@@ -107,8 +156,10 @@ class Resolver:
 
                 # No proxy refusal, outer TLS error or application response reaches here.
                 check()
-                alternate = await self._resolve(original, query)
+                alternate = await self._lookup(scope, relay, original, query)
                 check()
+                if not policy.foreign_address(alternate.address):
+                    raise proxy.ProxyError
                 result = await dial(alternate.address)
                 self.pin = alternate
                 return result

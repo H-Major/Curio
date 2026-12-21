@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue';
 import { Monitor, RefreshCw } from 'lucide-vue-next';
-import type { LocalConnection, LocalConnections } from '@/api/admin';
 import Button from '@/components/ui/Button.vue';
 import { authMessage } from '@/lib/authForms';
 import { formFor } from '@/lib/personal';
 import { useAuthStore } from '@/stores/auth';
 import type { PersonalPage } from '@/types/api';
-import type { Endpoint } from '@/types/auth';
+import type { Endpoint, LocalConnection, LocalConnections } from '@/types/auth';
 import type { AccountActions } from '../accountActions';
 
 const props = defineProps<{
@@ -20,13 +19,17 @@ const admin = useAuthStore().client.admin;
 const harness = props.page.harness_id;
 const listing = shallowRef<LocalConnections>();
 const loading = ref(false);
+const checking = ref(false);
 const problem = ref('');
 const opened = ref(false);
+const approvals = ref(new Map<string, string | null>());
 const approved = (item: LocalConnection) =>
   !item.base_url ||
+  !!approvals.value.get(item.candidate_id) ||
   props.endpoints.some((e) => e.harness_id === harness && e.base_url === item.base_url);
 
 function close() {
+  approvals.value.clear();
   opened.value = false;
   listing.value = undefined;
   problem.value = '';
@@ -53,10 +56,40 @@ async function preview() {
   });
 }
 
-function choose(item: LocalConnection) {
+async function choose(item: LocalConnection) {
   const current = listing.value;
   if (!current || props.disabled) return;
   const address = item.base_url;
+  // An existing shared URL can now resolve to a different, private service.
+  if (address && !approvals.value.has(item.candidate_id)) {
+    let token: string | null | undefined;
+    await props.actions.reload(async () => {
+      checking.value = true;
+      problem.value = '';
+      try {
+        const result = await admin.localTarget(harness, current.revision, item.candidate_id);
+        token = result.intranet_token;
+      } catch (error) {
+        problem.value = authMessage(error, '无法核对服务地址，请重新读取。');
+      } finally {
+        checking.value = false;
+      }
+    });
+    if (token === undefined || listing.value !== current) return;
+    const proof = token;
+    if (proof) {
+      void props.actions.ask({
+        title: '批准内网服务地址',
+        target: address,
+        description: '仅限你在本机使用，不加入共享名单，也不能开启远程使用。请确认信任此内网服务。',
+        reloadAfterSubmit: false,
+        submit: async () => {
+          approvals.value.set(item.candidate_id, proof);
+        },
+      });
+      return;
+    }
+  }
   if (address && !approved(item)) {
     void props.actions.ask({
       title: '批准服务地址',
@@ -65,11 +98,13 @@ function choose(item: LocalConnection) {
       submit: async () => {
         const { revision } = await admin.endpoints();
         await admin.approveEndpoint(revision, { harness_id: harness, base_url: address });
+        approvals.value.set(item.candidate_id, null);
       },
     });
     return;
   }
   const old = props.page.connections.find((c) => c.id === item.replace_id);
+  const proof = approvals.value.get(item.candidate_id) ?? undefined;
   const accessOnly = item.method === 'oauth' && formFor(harness).flow !== 'confirm';
   void props.actions.ask({
     title: old ? '替换连接' : '导入连接',
@@ -77,10 +112,11 @@ function choose(item: LocalConnection) {
     danger: !!old,
     description:
       (old ? '将替换「' + old.alias + '」并停止相关任务。' : '') +
-      '仅为你加密保存，默认仅本机可用。将联系服务商检查连接。' +
+      (proof ? '内网连接仅限你在本机使用。' : '仅为你加密保存，默认仅本机可用。') +
+      '将联系服务商检查连接。' +
       (accessOnly ? '授权到期后，请在原程序更新并重新导入，或在应用内独立登录。' : ''),
     submit: async () => {
-      await admin.useLocalConnection(harness, current.revision, item.candidate_id);
+      await admin.useLocalConnection(harness, current.revision, item.candidate_id, proof);
       close();
     },
   });
@@ -109,15 +145,16 @@ function choose(item: LocalConnection) {
       </Button>
     </div>
     <p v-if="loading" role="status" class="meta">正在读取本机配置…</p>
-    <p v-else-if="problem" role="alert" class="meta">{{ problem }}</p>
-    <p v-else-if="!listing?.items.length" class="meta">
+    <p v-if="checking" role="status" class="meta">正在核对服务地址…</p>
+    <p v-if="problem" role="alert" class="meta">{{ problem }}</p>
+    <p v-if="!loading && !problem && !listing?.items.length" class="meta">
       未找到可用的本机连接。{{
         formFor(harness).flow === 'callback'
           ? '当前仅支持服务进程中的 Gemini API Key。'
           : '请检查本机登录和配置，或手动添加连接。'
       }}
     </p>
-    <div v-else class="max-h-72 overflow-y-auto">
+    <div v-if="listing?.items.length" class="max-h-72 overflow-y-auto">
       <div v-for="item in listing.items" :key="item.candidate_id" class="record">
         <div class="break-all">
           <span class="font-medium">{{ item.name }}</span>

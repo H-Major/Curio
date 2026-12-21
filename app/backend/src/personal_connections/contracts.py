@@ -146,6 +146,7 @@ class NativeView(Contract):
 
 
 class Summary(PersonalConnection):
+    intranet_url: str | None = None
     masked_identity: str | None
     protocol: str | None
     models: list[NativeView]
@@ -174,6 +175,17 @@ class Page(Contract):
 
 class LocalChoice(Empty):
     candidate_id: str = Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")
+
+
+IntranetToken = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class LocalTarget(Empty):
+    intranet_token: IntranetToken | None = Field(repr=False)
+
+
+class LocalConfirm(LocalChoice):
+    intranet_token: IntranetToken | None = Field(default=None, repr=False)
 
 
 class LocalItem(LocalChoice):

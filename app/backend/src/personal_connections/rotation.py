@@ -56,7 +56,7 @@ def bind(service, vault, ctx):
         )
 
     current = replace(ctx, profile=item, connection=item, authorize=authorize)
-    target(service.auth, h, item)
+    target(service.auth, h, item, owner=ctx.owner, remote=ctx.remote)
     # Both reveal and refresh still require the exact revision and reference.
     secret = vault.reveal(
         h,

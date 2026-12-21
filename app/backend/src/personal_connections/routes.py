@@ -171,13 +171,19 @@ def register(router, runtime, registry=BUILTINS):
     async def preview(req: Request, harness_id: str, body: dto.Empty):
         return await local.preview(Actions(runtime, req, harness_id))
 
-    @router.post("/connection/{harness_id}/local/confirm", response_model=dto.Page)
-    async def confirm(
+    @router.post("/connection/{harness_id}/local/target", response_model=dto.LocalTarget)
+    async def target(
         req: Request, harness_id: str, body: dto.LocalChoice, match: Match = None
     ):
-        return await local.confirm(
+        return await local.target(
             Actions(runtime, req, harness_id), body.candidate_id, match
         )
+
+    @router.post("/connection/{harness_id}/local/confirm", response_model=dto.Page)
+    async def confirm(
+        req: Request, harness_id: str, body: dto.LocalConfirm, match: Match = None
+    ):
+        return await local.confirm(Actions(runtime, req, harness_id), body, match)
 
     @router.post(
         "/connection/{harness_id}/connections/{id}/allow-remote",

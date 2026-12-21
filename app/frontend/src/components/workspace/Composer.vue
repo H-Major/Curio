@@ -565,9 +565,6 @@ const sendHint = computed(() => {
     }
     return '';
   }
-  if (sendGate.value.reasonCode === 'EMPTY_QUESTION') {
-    return hasAttachmentsOrFocus.value ? '请输入问题后再发送' : '';
-  }
   return sendGate.value.message;
 });
 
@@ -689,7 +686,6 @@ async function handleSend() {
   if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
     if (sendGate.value.reasonCode === 'EMPTY_QUESTION' && hasAttachmentsOrFocus.value) {
-      pushToast('请输入问题后再发送', { variant: 'warning', durationMs: 2400 });
       focusInput();
     } else if (sendGate.value.message) {
       pushToast(sendGate.value.message, { variant: 'warning', durationMs: 2400 });
@@ -1294,7 +1290,7 @@ defineExpose({
                 <button
                   v-if="!legacy && !isExpanded && firstQuestion && !isSubmitting"
                   type="button"
-                  class="h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer truncate rounded-full border border-transparent px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)]"
+                  class="h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer truncate rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)]"
                   data-testid="composer-harness"
                   aria-haspopup="menu"
                   @click="chooseTarget(true)"
@@ -1303,7 +1299,7 @@ defineExpose({
                 </button>
                 <span
                   v-else-if="!isExpanded && !hasQuestion && !isSubmitting"
-                  class="min-w-0 max-w-[min(9rem,40cqi)] truncate pr-3 text-sm text-[var(--text-muted)]"
+                  class="h-8 min-w-0 max-w-[min(9rem,40cqi)] truncate rounded-full bg-[var(--bg-subtle)] px-3 text-sm leading-8 text-[var(--text-muted)]"
                   data-testid="composer-harness"
                 >
                   {{ harnessLabel(saved.harnessId) }}
@@ -1332,7 +1328,7 @@ defineExpose({
                   <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
                 </Button>
                 <Button
-                  v-else-if="hasQuestion || isExpanded || isSubmitting"
+                  v-else-if="hasQuestion || hasAttachmentsOrFocus || isExpanded || isSubmitting"
                   size="icon"
                   class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   data-testid="composer-send-button"

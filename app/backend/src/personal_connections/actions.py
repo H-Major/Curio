@@ -13,7 +13,7 @@ from . import login, profiles
 from .driver import Verification
 from .policy import bind, pending_approval, settings, target
 from .profiles import valid
-from .timing import inspection
+from .timing import InspectionExpired, inspection
 
 
 class Actions:
@@ -96,10 +96,11 @@ class Actions:
     async def allow_remote(self, cid, match):
         grant = self.grant(match, cid, reauth=True)
         item = grant.existing
+        require(not item.intranet_pin, "PERMISSION_DENIED", 403)
         require(
             item and not item.remote_allowed and not item.needs_reauth, "STATE_CONFLICT"
         )
-        target(self.service.auth, self.h, item)
+        target(self.service.auth, self.h, item, owner=self.who.user_id, remote=True)
         await grant.commit(
             "connection.allow-remote",
             lambda: self.vault.edit(
@@ -152,6 +153,7 @@ class Actions:
             "HARNESS_UNAVAILABLE",
             503,
         )
+        timing = None
         try:
             async with inspection(self.service.auth.clock) as timing:
                 for item in manifest.connections:
@@ -161,15 +163,19 @@ class Actions:
                         item.enabled
                         and (item.remote_allowed or self.who.site.entry == "local")
                         and not item.needs_reauth
-                        and not pending_approval(self.service.auth, self.h, item)
+                        and not pending_approval(
+                            self.service.auth, self.h, item, self.who
+                        )
                         and self.service.driver.supports(self.h, program, item)
                     ):
                         grant = self.grant(
                             f'"{item.revision}"', item.connection_id, execute=True
                         )
                         await self.service.inspect(grant, timing=timing)
-        except TimeoutError:
-            raise Fault("HARNESS_UNAVAILABLE", 503) from None
+                        timing.check_stage = None
+        except (TimeoutError, InspectionExpired):
+            code = timing.timeout_code if timing else "CONNECTION_CHECK_TIMEOUT"
+            raise Fault(code, 503) from None
         return self.page()
 
     def model(self, selection):

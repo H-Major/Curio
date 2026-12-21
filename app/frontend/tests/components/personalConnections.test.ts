@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
 import { browserLogin, type Adapter } from '@/lib/personal';
+import { clearToasts, useToasts } from '@/lib/toast';
 import type { ModelCapability } from '@/types/api';
 import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
 import { useAuthStore } from '@/stores/auth';
@@ -63,6 +64,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
 });
 afterEach(() => {
+  clearToasts();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -590,6 +592,66 @@ it.each(['local', 'public'] as const)(
   },
 );
 
+it.each([
+  ['LOGIN_REQUIRED', '重新授权或检查 API Key'],
+  ['PROXY_UNAVAILABLE', '代理设置'],
+  ['CONNECTION_CHECK_TIMEOUT', '检查个人连接超时'],
+  ['CONNECTION_CATALOG_TIMEOUT', '获取模型目录或核验账号超时'],
+  ['CONNECTION_REFRESH_TIMEOUT', '订阅续签超时'],
+  ['CONNECTION_PROGRAM_TIMEOUT', '本机程序检查超时'],
+  ['CODEX_DNS_FAILED', '无法安全解析 Codex 服务地址'],
+  ['HARNESS_UNAVAILABLE', 'Harness 程序和运行环境'],
+  ['MODEL_UNAVAILABLE', '模型权限'],
+  ['CODEX_UNREACHABLE', '无法连接 Codex'],
+  ['UNRECOGNIZED', '未能确认检查结果'],
+  ['offline', '未能确认检查结果'],
+])('个人连接复检 %s 只显示安全提示，重读时不重交', async (code, expected) => {
+  const { api, auth, openPanel, send } = await setup('codex', true);
+  const { revision } = await auth.client.personalPage('codex');
+  await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
+  await openPanel();
+  await click('检查个人连接');
+  send.mockClear();
+  const privateText = crypto.randomUUID();
+  if (code === 'offline') send.mockRejectedValueOnce(new Error(privateText));
+  else send.mockResolvedValueOnce(Response.json({ code, message: privateText }, { status: 503 }));
+  await confirm('检查个人连接');
+  expect(panel().text()).toContain(expected);
+  expect(panel().text()).not.toContain('提交结果不明');
+  expect(body().html() + capture()).not.toContain(privateText);
+  if (code === 'offline') {
+    expect(auth.masked).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    await auth.check();
+    await flushPromises();
+  }
+  expect(
+    send.mock.calls.filter(([, init]) => init.method === 'POST').map(([path]) => path),
+  ).toEqual(['/api/v1/connection/codex/check']);
+  expect(send.mock.calls.some(([path]) => path === '/api/v1/connection/codex')).toBe(true);
+  expect(useToasts().items).toHaveLength(0);
+  await click('检查个人连接');
+  await confirm('检查个人连接');
+  expect(panel().text()).not.toContain(expected);
+  expect(useToasts().items.at(-1)?.title).toBe('已完成个人连接检查。');
+});
+
+it('检查请求完成但能力重读失败时不报告成功，刷新只读页面', async () => {
+  const { api, auth, openPanel, send } = await setup('codex', true);
+  const { revision } = await auth.client.personalPage('codex');
+  await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
+  await openPanel();
+  vi.mocked(useSettingsStore().refreshCapabilities).mockRejectedValueOnce(new Error());
+  send.mockClear();
+  await click('检查个人连接');
+  await confirm('检查个人连接');
+  expect(panel().text()).toContain('读取失败');
+  expect(useToasts().items).toHaveLength(0);
+  await click('刷新');
+  expect(panel().text()).not.toContain('读取失败');
+  expect(send.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
+});
+
 it('全局停用撤下编辑与执行入口，保留本人断开功能', async () => {
   const { api, owner, policy, openPanel, setCaps } = await setup('antigravity');
   await api.create(1, '仅本人', { kind: 'gemini_key', key: crypto.randomUUID() });
@@ -876,7 +938,8 @@ it('未填写名称时按授权方式给出不重名的建议，确认后才保�
   );
 });
 
-it('本机连接只在管理员点击后读取，审批地址和导入密钥分别确认', async () => {
+it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服务', async (scope) => {
+  const intranet_token = scope === '内网' ? 'b'.repeat(64) : null;
   const { auth, send, openPanel } = await setup('opencode', true);
   const page = await auth.client.personalPage('opencode');
   await openPanel();
@@ -888,24 +951,48 @@ it('本机连接只在管理员点击后读取，审批地址和导入密钥分�
     Response.json({
       revision: page.revision,
       items: [
-        { candidate_id, name: 'gateway', base_url, models: 2, method: 'api_key', replace_id: null },
+        {
+          candidate_id,
+          name: 'gateway',
+          base_url,
+          models: 2,
+          method: 'api_key',
+          replace_id: null,
+        },
       ],
     }),
   );
   await click('使用本机连接');
   expect(panel().text()).toContain('2 个模型');
+  if (intranet_token) {
+    const privateText = crypto.randomUUID();
+    send.mockResolvedValueOnce(
+      Response.json({ code: 'ENDPOINT_DNS_FAILED', message: privateText }, { status: 422 }),
+    );
+    await click('批准服务地址');
+    expect(panel().get('[role="alert"]').text()).toContain('DNS');
+    expect(panel().text()).not.toContain(privateText);
+  }
+  send.mockClear();
+  send.mockResolvedValueOnce(Response.json({ intranet_token }));
   await click('批准服务地址');
+  expect(calls()[0][0]).toBe('/api/v1/connection/opencode/local/target');
+  expect(JSON.parse(String(calls()[0][1].body))).toEqual({ candidate_id });
   expect(dialog().text()).toContain(base_url);
-  await confirm('批准服务地址');
+  await confirm(intranet_token ? '批准内网服务地址' : '批准服务地址');
   expect(calls()).toHaveLength(1);
+  expect(send.mock.calls.some(([url]) => url.endsWith('/admin/endpoints'))).toBe(!intranet_token);
   await click('导入连接');
-  expect(dialog().text()).toContain('默认仅本机可用');
+  expect(dialog().text()).toContain(intranet_token ? '内网' : '默认仅本机可用');
   send.mockResolvedValueOnce(Response.json(page));
   await confirm('导入连接');
   const [url, options] = calls()[1];
   expect(url).toBe('/api/v1/connection/opencode/local/confirm');
   expect(new Headers(options.headers).get('if-match')).toBe('"' + page.revision + '"');
-  expect(JSON.parse(String(options.body))).toEqual({ candidate_id });
+  expect(JSON.parse(String(options.body))).toEqual(
+    intranet_token ? { candidate_id, intranet_token } : { candidate_id },
+  );
+  if (intranet_token) expect(capture()).not.toContain(intranet_token);
   expect(capture()).not.toContain(candidate_id);
 });
 

@@ -224,6 +224,55 @@ async def test_egress_stops_before_child_is_reaped(monkeypatch, cause):
     assert not outbound and not network.calls and output.closed and not network.routes
 
 
+async def test_intranet_only_dials_approved_private_addresses(monkeypatch):
+    ctx = context()
+    ctx.remote = False
+    addresses = ["8.8.8.8", "10.2.3.4"]
+    calls = []
+
+    async def dns(host, port, **_):
+        assert (host, port) == ("model.example.org", 8443)
+        return [(None, None, None, None, (ip, port)) for ip in addresses]
+
+    async def connect(ip, port, *, ssl, server_hostname, **_):
+        assert ssl.check_hostname and ssl.verify_mode == 2
+        calls.append((ip, port, server_hostname))
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        reader.feed_eof()
+        return reader, Writer()
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
+    monkeypatch.setattr(asyncio, "open_connection", connect)
+    monkeypatch.setenv("no_proxy", "model.example.org")
+    pinned = await policy.intranet_target("model.example.org", 8443)
+    assert pinned
+    ctx.profile = ctx.profile.model_copy(
+        update={"remote_allowed": False, "intranet_pin": pinned[1]}
+    )
+    msg = net.Forward("/chat/completions", body=b"{}")
+    async with net.exchange(ctx, service(), "POST", msg) as response:
+        assert response.status_code == 200
+    ctx.remote = True
+    with pytest.raises(Fault):
+        async with net.exchange(ctx, service(), "POST", msg):
+            pytest.fail("remote")
+    ctx.remote = False
+    for replacement in (
+        ["8.8.8.8"],
+        ["10.2.3.5"],
+        ["10.2.3.4", "127.0.0.1"],
+        ["169.254.169.254"],
+        ["100.100.100.200"],
+        ["::ffff:10.2.3.4"],
+    ):
+        addresses[:] = replacement
+        with pytest.raises(Fault):
+            async with net.exchange(ctx, service(), "POST", msg):
+                pytest.fail("changed or forbidden address")
+    assert calls == [("10.2.3.4", 8443, "model.example.org")]
+
+
 async def test_pinned_sni_rebinding_revoke_and_no_redirect(monkeypatch):
     ctx = context()
     queries = []

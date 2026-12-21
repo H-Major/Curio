@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
-import { useBranchStore, useRunStore } from '@/stores';
-import type { BranchSyncResponse, VersionLookupResponse } from '@/types/api';
+import { useBranchStore } from '@/stores';
+import type { VersionLookupResponse } from '@/types/api';
 import { branchId as id, seedTurns } from '../branchSyncFixture';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 
@@ -129,23 +129,4 @@ it('shows the confirmed version while selecting, retries locally and restores th
   expect((app.get('textarea').element as HTMLTextAreaElement).value).toBe('返回后续写');
   expect(app.get(scroll).text()).toContain('v5 / 5');
   expect(lookup.mock.calls.every((call) => call[0] !== 'answer-5-5')).toBe(true);
-});
-
-it('retries a stalled incremental subscription without accepting its late snapshot', async () => {
-  const { mock } = await workspace.open();
-  const runs = useRunStore(),
-    store = useBranchStore();
-  const original = await mock.api.syncBranch(id, { mode: 'tail' });
-  const wait = deferred<BranchSyncResponse>();
-  vi.spyOn(mock.api, 'syncBranch').mockReturnValueOnce(wait.promise);
-  const first = runs.syncVisibleBranches();
-  await flushPromises();
-  expect(runs.syncingBranches.has(id)).toBe(true);
-  mock.state.branches[id].title = '重试后的新标题';
-  await runs.retrySync(id);
-  wait.resolve(original);
-  await first;
-  expect(store.branchesById[id].title).toBe('重试后的新标题');
-  expect(runs.syncingBranches.has(id)).toBe(false);
-  expect(runs.syncFailures[id]).toBeUndefined();
 });

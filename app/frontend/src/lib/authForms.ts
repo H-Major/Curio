@@ -36,6 +36,7 @@ export function authFailure(reason: unknown) {
   const rejected = reason instanceof ApiError ? reason : undefined;
   const uncertain = rejected?.ambiguous ?? true;
   return {
+    code: rejected?.code,
     uncertain,
     invalid: rejected?.code === 'VALIDATION_ERROR',
     reauth: rejected?.code === 'REAUTH_REQUIRED',

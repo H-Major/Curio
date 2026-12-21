@@ -52,19 +52,21 @@ async function openFromApp() {
   return { app, router, article };
 }
 
+let mock: MockCurioServer;
 enableAutoUnmount(afterEach);
 beforeEach(async () => {
   vi.stubGlobal('innerWidth', 1280);
   HTMLElement.prototype.scrollIntoView = vi.fn();
   localStorage.clear();
   setActivePinia(createPinia());
-  const mock = new MockCurioServer({ persist: false });
+  mock = new MockCurioServer({ persist: false });
   setTransportForTest({ api: mock.api, ws: mock.ws });
   await useSettingsStore().init();
   await useSettingsStore().confirmFirstUse();
 });
 afterEach(() => {
   useRunStore().disposeWs();
+  mock.clearAllTimers();
   setTransportForTest(null);
   vi.unstubAllGlobals();
   HTMLElement.prototype.scrollIntoView = scroll;
@@ -168,14 +170,27 @@ it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点�
   expect(settings.get<HTMLInputElement>(pathInput).element.value).toBe('/unsaved');
 });
 
-it.each(['Antigravity', 'DeepSeek Harness'])(
-  'SET-09 %s 切换分类时保留程序路径，退出设置后清除',
-  async (name) => {
-    const dialog = mount(SettingsModal, { props: { open: true } });
+it.each([
+  ['Antigravity', 'antigravity', 'previewGoogle', 'verifyAntigravity'],
+  ['DeepSeek Harness', 'dsh', 'dshImports', 'verifyDsh'],
+] as const)(
+  'SET-09 直达 %s 不触发授权或验证，切换分类保留程序路径，退出后清除',
+  async (name, id, previewMethod, verifyMethod) => {
+    const preview = vi.spyOn(mock.api, previewMethod);
+    const verify = vi.spyOn(mock.api, verifyMethod);
+    const dialog = mount(SettingsModal, { props: { open: true, connectionTarget: id } });
     const pathInput = '[aria-label="' + name + ' 程序路径"]';
-    await button(name).trigger('click');
     await vi.dynamicImportSettled();
     await flushPromises();
+    expect(button(name).attributes('aria-current')).toBe('page');
+    const main = body().get('main');
+    expect(main.get('h2').text()).toBe(name);
+    expect(main.findAll('[data-section] > header h3').map((el) => el.text())).toEqual(['连接', '模型']);
+    expect(main.text()).toContain('使用已有程序');
+    expect(main.text()).not.toContain('一键安装');
+    if (id === 'dsh') expect(main.get('[data-section="connection"] h4').text()).toBe('Deepseek Harness');
+    expect(preview).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
     await button('指定程序').trigger('click');
     await body().get(pathInput).setValue('/unsaved');
     await button('输入').trigger('click');

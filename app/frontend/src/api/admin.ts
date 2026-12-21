@@ -5,6 +5,7 @@ import type {
   Invitation,
   IssuedInvitation,
   ListOptions,
+  LocalConnections,
   Network,
   Page,
   Permission,
@@ -15,20 +16,6 @@ import type {
   UserRecord,
 } from '@/types/auth';
 import type { PublicDomainUpdate } from './http';
-
-export interface LocalConnection {
-  candidate_id: string;
-  name: string;
-  method: 'api_key' | 'oauth';
-  base_url: string | null;
-  models: number;
-  replace_id: string | null;
-}
-
-export interface LocalConnections {
-  revision: number;
-  items: LocalConnection[];
-}
 
 export interface ManagementCall {
   <T>(
@@ -188,11 +175,24 @@ export class ManagementClient {
     );
   }
 
-  useLocalConnection(harness: string, revision: number, candidate_id: string) {
+  localTarget(harness: string, revision: number, candidate_id: string) {
+    return this.request<{ intranet_token: string | null }>(
+      'host.manage',
+      '/connection/' + pathId(harness) + '/local/target',
+      { method: 'POST', revision, body: { candidate_id } },
+    );
+  }
+
+  useLocalConnection(
+    harness: string,
+    revision: number,
+    candidate_id: string,
+    intranet_token?: string,
+  ) {
     return this.request('host.manage', '/connection/' + pathId(harness) + '/local/confirm', {
       method: 'POST',
       revision,
-      body: { candidate_id },
+      body: { candidate_id, intranet_token },
     });
   }
 

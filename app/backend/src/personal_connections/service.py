@@ -214,7 +214,9 @@ class Connections:
         key_supported = available
         summaries = []
         for c in manifest.connections:
-            pending = pending_approval(self.auth, h, c)
+            if c.intranet_pin and "host.manage" not in who.permissions:
+                continue
+            pending = pending_approval(self.auth, h, c, who)
             fp = program.fingerprint if program else None
             label, balance = self.summaries.get(
                 (
@@ -252,6 +254,7 @@ class Connections:
                     needs_reauth=c.needs_reauth,
                     pending_approval=pending,
                     endpoint_id=c.endpoint_id,
+                    intranet_url=c.base_url if c.intranet_pin else None,
                     method=c.purpose,
                     protocol=c.protocol,
                     masked_identity=label,

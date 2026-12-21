@@ -106,7 +106,7 @@ describe('attachmentRules engine (pure TS)', () => {
         question: '   ',
         uploads: [{ state: 'ready', availability: 'available' }],
       }),
-    ).toMatchObject({ allowed: false, reasonCode: 'EMPTY_QUESTION', message: '请输入问题后再发送' });
+    ).toMatchObject({ allowed: false, reasonCode: 'EMPTY_QUESTION', message: null });
 
     expect(
       evaluateSendGate({

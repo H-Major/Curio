@@ -166,6 +166,7 @@ class Vault:
             item.base_url,
             item.protocol,
             item.credential_ref,
+            *([item.intranet_pin] if item.intranet_pin else []),
         ]
 
     def _path(self, item: Connection, *, create=False):

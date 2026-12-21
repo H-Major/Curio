@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import hashlib
 import ipaddress
 import re
 import socket
@@ -105,32 +106,60 @@ def public_address(value: str) -> bool:
 
 def foreign_address(value: str) -> bool:
     """Reject public addresses assigned to this host as well as non-public IPs."""
-    if not public_address(value):
-        return False
+    return public_address(value) and _off_host(value)
+
+
+def _off_host(value: str) -> bool:
     family = socket.AF_INET6 if ":" in value else socket.AF_INET
-    with socket.socket(family, socket.SOCK_DGRAM) as check:
-        try:
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as check:
             check.bind((value, 0))
-        except OSError as exc:
-            return exc.errno == errno.EADDRNOTAVAIL
+    except OSError as exc:
+        return exc.errno == errno.EADDRNOTAVAIL
     return False
 
 
-async def resolve_public(host: str, port: int) -> list[str]:
+async def _resolve(host: str, port: int) -> list[str]:
     try:
         async with asyncio.timeout(5):
             answers = await asyncio.get_running_loop().getaddrinfo(
                 host, port, type=socket.SOCK_STREAM
             )
-        addresses = list(dict.fromkeys(str(item[4][0]) for item in answers))
-        require(
-            addresses and all(foreign_address(value) for value in addresses),
-            "VALIDATION_ERROR",
-            422,
+        addresses = list(
+            dict.fromkeys(str(ipaddress.ip_address(item[4][0])) for item in answers)
         )
+        require(addresses, "ENDPOINT_DNS_FAILED", 422)
         return addresses
     except (OSError, ValueError):
-        raise Fault("VALIDATION_ERROR", 422) from None
+        raise Fault("ENDPOINT_DNS_FAILED", 422) from None
+
+
+async def resolve_public(host: str, port: int) -> list[str]:
+    addresses = await _resolve(host, port)
+    require(all(foreign_address(ip) for ip in addresses), "ENDPOINT_NOT_PUBLIC", 422)
+    return addresses
+
+
+_INTRANET = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+async def intranet_target(host: str, port: int) -> tuple[str, str] | None:
+    """Only local imports can pin RFC 1918 answers. Never dial a public alternative."""
+    private = []
+    for value in await _resolve(host, port):
+        ip = ipaddress.ip_address(value)
+        if any(ip in network for network in _INTRANET):
+            require(_off_host(value), "ENDPOINT_NOT_PUBLIC", 422)
+            private.append(value)
+        else:
+            require(foreign_address(value), "ENDPOINT_NOT_PUBLIC", 422)
+    if not private:
+        return None
+    pin = hashlib.sha256(",".join(sorted(private)).encode()).hexdigest()
+    return private[0], pin
 
 
 def endpoint_url(raw: str) -> str:
@@ -396,7 +425,7 @@ def register(router: APIRouter, auth: Identity) -> None:
         async with auth.write(req.scope) as (db, now):
             row = check_version(auth, match)
             require(
-                urlsplit(base).hostname not in auth.domains, "VALIDATION_ERROR", 422
+                urlsplit(base).hostname not in auth.domains, "ENDPOINT_NOT_PUBLIC", 422
             )
             # Reapproval uses a new ID. A retired connection cannot silently revive.
             existing = db.execute(

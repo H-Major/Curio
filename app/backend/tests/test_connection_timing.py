@@ -67,6 +67,52 @@ async def test_real_timer_cancels_work_and_cannot_be_extended_by_clock_rollback(
     assert retired.is_set() and timer is not None and not timer.active
 
 
+@pytest.mark.parametrize(
+    "stage, during_io, code",
+    [
+        (None, False, "CONNECTION_CHECK_TIMEOUT"),
+        (None, True, "CONNECTION_CHECK_TIMEOUT"),
+        ("catalog", True, "CONNECTION_CATALOG_TIMEOUT"),
+        ("refresh", False, "CONNECTION_REFRESH_TIMEOUT"),
+        ("program", False, "CONNECTION_PROGRAM_TIMEOUT"),
+    ],
+)
+async def test_check_timeout_is_actionable_and_does_not_publish(
+    tmp_path, monkeypatch, stage, during_io, code
+):
+    from personal_connections import actions
+
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
+    h = "opencode"
+    async with site(tmp_path, h) as (driver, _, actor):
+        page = await actor.get(root(h))
+        saved = await actor.request(
+            "POST", add(h), key_body(h, token()), headers=condition(page["revision"])
+        )
+        now = 0
+        calls = []
+
+        async def inspect(ctx, secret):
+            nonlocal now
+            calls.append(True)
+            ctx.timing.check_stage = stage
+            if during_io:
+                await asyncio.Event().wait()
+            now += 13
+            ctx.authorize()
+            pytest.fail("an expired check was allowed to proceed")
+
+        monkeypatch.setattr(driver, "inspect", inspect)
+        monkeypatch.setattr(
+            actions, "inspection", lambda clock: inspection(lambda: now, online=0.5)
+        )
+        error = await actor.request("POST", root(h) + "/check", status=503)
+        assert error["code"] == code and calls == [True]
+        assert (await actor.get(root(h)))["connections"] == saved["connections"]
+
+
 @pytest.mark.parametrize("step", ["verify", "bootstrap"])
 async def test_logout_interrupts_local_preparation_without_publishing(
     tmp_path, monkeypatch, step

@@ -23,10 +23,11 @@ from personal_credentials.safe import encode
 
 from ..process import WORK, Process, machine
 from ..proxy import ProxyError
+from ..proxy_dns import ResolutionError
 from . import authorization as auth
 from . import browser, quota
 from .capabilities import Capability, bundled_capabilities
-from .transport import Channel, directory
+from .transport import Channel, SubscriptionUnauthorized, directory
 
 ERROR = "HARNESS_UNAVAILABLE"
 
@@ -210,8 +211,11 @@ class Session(codex.Client):
 
 
 @asynccontextmanager
-async def worker(ctx, secret, turn=None, *, reporting=False):
+async def worker(ctx, secret, turn=None, *, reporting=False, catalog_route=None):
     client = Session(ctx, secret, turn, reporting=reporting)
+    if client.channel.oauth and turn is None and not reporting:
+        require(catalog_route, ERROR, 503)
+        client.channel.catalog_route = catalog_route
     try:
         async with asyncio.timeout(20):
             await client.start()
@@ -246,10 +250,37 @@ async def report(ctx, secret, publish):
     publish(data)
 
 
+async def catalog_sources(ctx, secret):
+    """Finish both reads within one online budget, before any local work."""
+    if ctx.profile.purpose != "oauth":
+        return await directory(ctx, secret), None
+    if not ctx.timing:
+        # Interactive login has its own authorization sequence and deadline.
+        return await directory(ctx, secret), await auth.verified_route(ctx, secret)
+
+    ctx.authorize()
+    route = asyncio.create_task(auth.verified_route(ctx, secret))
+    try:
+        # Only the directory can signal early renewal. Even if the account
+        # response arrives first, require both results for the same credential.
+        allowed = await directory(ctx, secret)
+        verified = await route
+    finally:
+        # Drain the old grant before renewal, cancellation or process startup.
+        route.cancel()
+        await asyncio.gather(route, return_exceptions=True)
+    ctx.authorize()
+    return allowed, verified
+
+
 async def catalog(ctx, secret):
-    allowed = await directory(ctx, secret)
+    if ctx.timing:
+        ctx.timing.check_stage = "catalog"
+    allowed, route = await catalog_sources(ctx, secret)
+    if ctx.timing:
+        ctx.timing.check_stage = "program"
     bundled = await bundled_capabilities(ctx)
-    async with worker(ctx, secret) as client:
+    async with worker(ctx, secret, catalog_route=route) as client:
         models = []
         for name in codex.values(codex.option(client.opts, "model")):
             if name not in allowed:
@@ -273,7 +304,9 @@ async def catalog(ctx, secret):
                 )
             )
         require(models, "MODEL_UNAVAILABLE", 503)
-        return models
+    if ctx.timing:
+        ctx.timing.check_stage = None
+    return models
 
 
 async def login(ctx, present, get_code):
@@ -288,12 +321,29 @@ async def login(ctx, present, get_code):
 async def inspect(ctx, secret):
     require(supports(ctx.program, ctx.profile), ERROR, 503)
     auth.verify(ctx, secret)
-    refreshed = (
-        await auth.refresh(ctx, secret)
-        if ctx.profile.purpose == "oauth" and not secret.get("local_access")
-        else None
-    )
-    models = await catalog(ctx, refreshed or secret)
+    renewable = ctx.profile.purpose == "oauth" and not secret.get("local_access")
+    refreshed = None
+    try:
+        if renewable and refresh_due(secret, before_catalog=True):
+            refreshed = await auth.refresh(ctx, secret)
+        try:
+            models = await catalog(ctx, refreshed or secret)
+        except SubscriptionUnauthorized:
+            # A still-recent grant can expire early. Only re-read the directory
+            # with a new credential, never replay a token exchange or a turn.
+            if not renewable or refreshed is not None:
+                raise
+            refreshed = await auth.refresh(ctx, secret)
+            models = await catalog(ctx, refreshed)
+    except ResolutionError:
+        raise Fault("CODEX_DNS_FAILED", 503) from None
+    except ProxyError:
+        raise Fault("PROXY_UNAVAILABLE", 503) from None
+    except TimeoutError:
+        code = ctx.timing.timeout_code if ctx.timing else "CONNECTION_CHECK_TIMEOUT"
+        raise Fault(code, 503) from None
+    except OSError:
+        raise Fault("CODEX_UNREACHABLE", 503) from None
     return Result(ctx.profile.identity, refreshed, models)
 
 
@@ -359,10 +409,22 @@ async def generate(ctx, secret, turn):
                 turn.activity(None)
 
 
-async def rotate(ctx, secret):
-    """Codex app-server owns OAuth refresh. Do not replay an acknowledged request."""
+def refresh_due(secret, *, before_catalog=False):
     from datetime import UTC, datetime, timedelta
 
+    try:
+        elapsed = datetime.now(UTC) - datetime.fromisoformat(secret.get("last_refresh"))
+    except (TypeError, ValueError):
+        return True
+    # WSL can step its wall clock back just after login. A metadata check
+    # still requires both live provider responses and can renew on a 401.
+    # Never apply this scheduling allowance to a turn or a session lifetime.
+    earliest = timedelta(seconds=-10 if before_catalog else 0)
+    return not earliest <= elapsed < timedelta(days=1)
+
+
+async def rotate(ctx, secret):
+    """Codex app-server owns OAuth refresh. Do not replay an acknowledged request."""
     require(
         supports(ctx.program, ctx.profile) and ctx.profile.purpose == "oauth",
         ERROR,
@@ -371,13 +433,7 @@ async def rotate(ctx, secret):
     auth.verify(ctx, secret)
     if secret.get("local_access"):
         return None
-    stamp = secret.get("last_refresh")
-    if isinstance(stamp, str):
-        try:
-            elapsed = datetime.now(UTC) - datetime.fromisoformat(stamp)
-            if timedelta(0) <= elapsed < timedelta(days=1):
-                return None
-        except (TypeError, ValueError):
-            pass
+    if not refresh_due(secret):
+        return None
     updated = await auth.refresh(ctx, secret)
     return Result(identity=ctx.profile.identity, secret=updated)

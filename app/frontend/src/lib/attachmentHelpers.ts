@@ -24,6 +24,8 @@ export function searchHint(
   enabled: boolean,
 ) {
   if (!enabled || !model || supportsSearch(caps, model)) return '';
+  if (caps?.harness_id === 'codex')
+    return '当前模型暂无法联网搜索。可在 Codex 设置中点击「检查个人连接」或切换模型。';
   if (caps?.harness_id === 'dsh')
     return model?.source === 'custom'
       ? '此自定义服务没有已验证的搜索来源。'

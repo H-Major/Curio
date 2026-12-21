@@ -317,6 +317,78 @@ def dns_response(host, kind, ip):
     }
 
 
+@pytest.mark.parametrize("case", ["valid", "mixed", "excluded", "denied", "direct"])
+async def test_metadata_uses_one_verified_dns_source(monkeypatch, tmp_path, case):
+    host = "chatgpt.com"
+    server = certificates(tmp_path, monkeypatch, (host, proxy_dns.RESOLVER))
+    ctx = context()
+    ctx.profile = Profile(
+        alias="test", kind="codex", provider="openai", purpose="oauth"
+    )
+    secret = token()
+    message = egress.Forward(auth.CHECK, {"authorization": "Bearer " + secret})
+    contacts, queries, local = [], [], []
+
+    async def system(name, port):
+        assert (name, port) == (host, 443)
+        local.append(True)
+        raise Fault("VALIDATION_ERROR", 422)
+
+    async def respond(reader, writer):
+        connect = await reader.readuntil(b"\r\n\r\n")
+        assert secret.encode() not in connect
+        target = connect.split()[1]
+        contacts.append(target)
+        writer.write(OK)
+        await writer.start_tls(server)
+        request = await reader.readuntil(b"\r\n\r\n")
+        if target == b"1.1.1.1:443":
+            assert request.startswith(b"GET /dns-query?name=chatgpt.com&type=")
+            assert (
+                secret.encode() not in request
+                and b"authorization:" not in request.lower()
+            )
+            assert b"host: cloudflare-dns.com" in request.lower()
+            kind = int(request.split()[1].split(b"=")[-1])
+            queries.append(kind)
+            v6 = "fc00::1" if case == "mixed" else "2001:4860:4860::8888"
+            ip = "8.8.4.4" if kind == 1 else v6
+            body = json.dumps(dns_response(host, kind, ip)).encode()
+        else:
+            assert case == "valid" and target == b"8.8.4.4:443"
+            assert (
+                b"host: chatgpt.com" in request.lower() and secret.encode() in request
+            )
+            body = b"ok"
+        writer.write(
+            f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+        )
+        await writer.drain()
+
+    async def read():
+        async with egress.exchange(ctx, auth.METADATA, "GET", message) as response:
+            return await egress.bounded(response)
+
+    async with relay(monkeypatch, respond):
+        monkeypatch.setattr(policy, "resolve_public", system)
+        if case == "excluded":
+            monkeypatch.setenv("NO_PROXY", proxy_dns.RESOLVER)
+        if case == "denied":
+            ctx.denied_hosts = lambda: frozenset({proxy_dns.RESOLVER})
+        if case == "direct":
+            monkeypatch.setenv("NO_PROXY", host)
+        if case == "valid":
+            assert await read() == b"ok"
+        else:
+            with pytest.raises(proxy_dns.ResolutionError):
+                await read()
+    if case in ("direct", "excluded", "denied"):
+        assert local == [True] and not contacts
+    else:
+        assert sorted(queries) == [1, 28] and not local
+        assert len(contacts) == (3 if case == "valid" else 2)
+
+
 @pytest.mark.parametrize("host", ["auth.openai.com", "chatgpt.com"])
 async def test_subscription_replaces_bad_dns_before_http(monkeypatch, tmp_path, host):
     wrong = tmp_path / "wrong"
@@ -438,6 +510,48 @@ def test_subscription_dns_follows_only_in_response_aliases():
     data["Answer"][0]["data"] = "elsewhere.example.org."
     with pytest.raises(proxy.ProxyError):
         proxy_dns.answers(json.dumps(data).encode(), host, 1)
+
+
+@pytest.mark.parametrize("other", ["same", "operation", "address", "proxy"])
+async def test_subscription_dns_shares_only_the_pending_lookup(monkeypatch, other):
+    monkeypatch.setenv("https_proxy", "localhost:8080")
+    resolver = proxy_dns.Resolver("chatgpt.com")
+    relay_config = proxy.select(resolver.host, 443)
+    assert relay_config is not None
+    scope = object()
+    queries, attempts = [], []
+
+    async def dial(ip):
+        attempts.append(ip)
+        if ip != "8.8.4.4":
+            raise proxy.OriginHandshakeError
+        return object()
+
+    async def query(kind):
+        queries.append(kind)
+        await asyncio.sleep(0)
+        ip = "8.8.4.4" if kind == 1 else "2001:4860:4860::8888"
+        return json.dumps(dns_response(resolver.host, kind, ip)).encode()
+
+    async def connect(second):
+        selected = relay_config
+        if second and other == "proxy":
+            monkeypatch.setenv("https_proxy", "localhost:8081")
+            selected = proxy.select(resolver.host, 443)
+        assert selected is not None
+        return await resolver.connect(
+            selected,
+            "9.9.9.9" if second and other == "address" else "8.8.8.8",
+            dial,
+            query,
+            lambda: None,
+            scope=object() if second and other == "operation" else scope,
+        )
+
+    first, second = await asyncio.gather(connect(False), connect(True))
+    assert first is not second and attempts.count("8.8.4.4") == 2
+    assert sorted(queries) == ([1, 28] if other == "same" else [1, 1, 28, 28])
+    assert not resolver._pending
 
 
 @pytest.mark.parametrize("expired", [False, True])

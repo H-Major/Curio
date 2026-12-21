@@ -40,4 +40,5 @@ SPEC = HarnessSpec(
     "console",
     "opencode",
     local_sources=local_sources,
+    local_intranet=True,
 )

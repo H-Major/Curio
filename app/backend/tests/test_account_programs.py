@@ -600,10 +600,7 @@ def test_failed_probe_cannot_publish(tmp_path, site, monkeypatch):
     assert not list((service.base / "opencode/releases").iterdir())
 
 
-@pytest.mark.parametrize("elapsed", [300, 899])
-def test_outstanding_install_reserves_all_users_and_outlives_password_window(
-    site, monkeypatch, elapsed
-):
+def test_outstanding_install_reserves_all_users_until_session_expiry(site, monkeypatch):
     import threading
 
     send, service, samples, _ = site
@@ -627,12 +624,11 @@ def test_outstanding_install_reserves_all_users_and_outlives_password_window(
         send("POST", OC + "/versions/update", {"action_id": "a" * 64}, status=409)
         send("PATCH", OC + "/program", {"path": ""}, status=409)
         send("POST", OC + "/install/cancel", {"task_id": "other"}, status=409)
-        # Anchor the simulated expiry to the actual login timestamp. Host
-        # wall-clock adjustments must not move the test across the boundary.
-        (reauth_at,) = service.auth.db.execute(
-            "SELECT reauth_at FROM web_sessions"
+        # Admin operations remain valid up to the access deadline.
+        (expires,) = service.auth.db.execute(
+            "SELECT access_expires_at FROM web_sessions"
         ).fetchone()
-        monkeypatch.setattr(service.auth, "clock", lambda: reauth_at + elapsed)
+        monkeypatch.setattr(service.auth, "clock", lambda: expires - 1)
     finally:
         release.set()
     view = finish(send)

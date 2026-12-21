@@ -22,7 +22,7 @@
 
 - [后端管理与权限](../../app/backend/tests/test_dsh.py)和[版本管理](../../app/backend/tests/test_dsh_versions.py)共 29 项通过。后端全量回归 456 项通过，当次跳过 42 项。条件测试单独运行，后续补测两条重定向。
 - [真实 CLI 隔离联调](../../app/backend/tests/test_dsh_native.py)10 项全部通过。复验时需要显式指定入口。代码在临时目录内构造测试配置，回环网关仅绑定本机，官方路径由测试进程提供模拟响应。下列命令在 Linux 安装了 Bubblewrap 和 dsh、已准备项目依赖时运行。`DSH_BIN` 指向受支持的真实入口。
-- [前端专项测试](../../app/frontend/tests/components/dsh.test.ts)覆盖设置导航、导入、连接管理、身份核对、原草稿发送、模型可见性和流式正文校正。全量 214 项通过。类型检查、ESLint、Vite 生产构建通过，构建提示部分资源超过 500 kB。
+- [前端专项测试](../../app/frontend/tests/components/dsh.test.ts)覆盖导入、连接管理、身份核对和流式正文校正，调用[共用场景](../../app/frontend/tests/legacyHarness.ts)验证原草稿发送与模型可见性。设置直达和路径保留见[设置页测试](../../app/frontend/tests/components/settingsPage.test.ts)。当次全量 214 项通过。类型检查、ESLint、Vite 生产构建通过，构建提示部分资源超过 500 kB。
 - Chromium 配合 Mock 在独立临时端口完成选择、导入、添加免 Key 自定义服务及进入模型验证确认页，检查了中文连接页与模型页。浏览器联调未调用实际模型。
 
 ```bash

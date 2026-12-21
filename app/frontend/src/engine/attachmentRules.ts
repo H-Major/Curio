@@ -348,7 +348,7 @@ export function evaluateSendGate(input: SendGateInput): SendGateResult {
     return {
       allowed: false,
       reasonCode: 'EMPTY_QUESTION',
-      message: input.uploads.length > 0 ? '请输入问题后再发送' : '请输入问题',
+      message: null,
     };
   }
 

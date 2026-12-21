@@ -122,6 +122,20 @@ export interface Network {
   public_access_enabled: boolean;
 }
 
+export interface LocalConnection {
+  candidate_id: string;
+  name: string;
+  method: 'api_key' | 'oauth';
+  base_url: string | null;
+  models: number;
+  replace_id: string | null;
+}
+
+export interface LocalConnections {
+  revision: number;
+  items: LocalConnection[];
+}
+
 export interface EndpointRequest {
   harness_id: string;
   base_url: string;

@@ -1,5 +1,6 @@
 import { onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { authFailure, authMessage } from '@/lib/authForms';
+import { pushToast } from '@/lib/toast';
 import { useReauth } from '@/composables/useReauth';
 import { useAuthStore } from '@/stores/auth';
 import type { Page } from '@/types/auth';
@@ -12,6 +13,8 @@ interface Intent {
   recent?: boolean;
   issuesCode?: boolean;
   reloadAfterSubmit?: boolean;
+  successMessage?: string;
+  failureMessage?: (error: unknown) => string | undefined;
   submit: () => Promise<unknown>;
   cancel?: () => void;
 }
@@ -107,6 +110,8 @@ export function useAccountActions(load: () => Promise<void>) {
       await action.submit();
       pending.value = undefined;
       if (live() && action.reloadAfterSubmit !== false) await read();
+      if (live() && ready.value && action.successMessage)
+        pushToast(action.successMessage, { variant: 'success' });
     } catch (err) {
       cancel();
       if (!live()) return;
@@ -115,10 +120,12 @@ export function useAccountActions(load: () => Promise<void>) {
         force.value = true;
         message.value = '密码验证已过期，请重新选择操作并验证。';
       } else {
-        message.value = issue.uncertain
-          ? '提交结果不明，请核对最新记录。' +
-            (action.issuesCode ? '若未收到码，请先作废对应记录。' : '')
-          : failure(err);
+        message.value =
+          action.failureMessage?.(err) ??
+          (issue.uncertain
+            ? '提交结果不明，请核对最新记录。' +
+              (action.issuesCode ? '若未收到码，请先作废对应记录。' : '')
+            : failure(err));
         if (issue.reload) await read();
       }
     } finally {

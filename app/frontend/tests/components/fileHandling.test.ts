@@ -127,7 +127,8 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     for (const zone of [leftDrop, rightDrop]) {
       expect(zone.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
       expect(zone.find('[data-testid="draft-attachments-bar"]').exists()).toBe(true);
-      expect(zone.text()).toContain('请输入问题后再发送');
+      expect(zone.text()).not.toContain('请输入问题后再发送');
+      expect(zone.get('[data-testid="composer-send-button"]').attributes('disabled')).toBeDefined();
     }
     const toggle = rightDrop.get<HTMLButtonElement>('[data-testid="composer-toggle"]');
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 60_000);

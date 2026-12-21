@@ -123,7 +123,9 @@ class Provider(AgentProvider):
             ):
                 continue
             try:
-                version = target(self.gateway.auth, h, item)
+                version = target(
+                    self.gateway.auth, h, item, owner=self.owner, remote=remote
+                )
             except Fault:
                 continue
             for native in item.models:

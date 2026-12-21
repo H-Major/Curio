@@ -9,7 +9,16 @@ from personal_credentials.safe import VaultError, decode, encode
 from .. import egress
 from ..egress import Forward, Network, Service, allow
 from . import quota
-from .authorization import API, CHAT, CHECK, account_check, headers, routing, upstream
+from .authorization import (
+    API,
+    CHAT,
+    CHECK,
+    METADATA,
+    account_check,
+    headers,
+    routing,
+    upstream,
+)
 from .capabilities import Capability, supported
 
 OAUTH_MODELS = "/backend-api/codex/models?client_version="
@@ -19,14 +28,20 @@ API_PATH = "/v1/responses"
 READER = "mcp__curiotree_attachments"
 
 
+class SubscriptionUnauthorized(Fault):
+    """Only an explicit 401 on the subscription directory permits early renewal."""
+
+
 async def directory(ctx, auth) -> dict[str, Capability]:
     ctx.authorize()
     oauth = ctx.profile.purpose == "oauth"
     request = Forward(
         OAUTH_MODELS + ctx.program.version if oauth else "/v1/models", headers(auth)
     )
-    service = upstream(CHAT if oauth else API, lambda _: egress.Local(403, b"{}"))
+    service = METADATA if oauth else upstream(API, lambda _: egress.Local(403, b"{}"))
     async with egress.exchange(ctx, service, "GET", request) as response:
+        if oauth and response.status_code == 401:
+            raise SubscriptionUnauthorized("LOGIN_REQUIRED", 503)
         require(
             response.status_code == 200,
             "LOGIN_REQUIRED"
@@ -210,6 +225,7 @@ class Channel:
         self.usage_state = None
         self.windows = {}
         self.check_requested = self.checked = False
+        self.catalog_route: bytes | None = None
 
     @property
     def quota_available(self):
@@ -232,6 +248,8 @@ class Channel:
         self.ctx.authorize()
         if req.path == CHECK and self.oauth:
             message = account_check(req, self.auth)
+            if self.catalog_route is not None:
+                return egress.Local(200, self.catalog_route)
             if not self.reporting:
                 return message
             allow(not self.check_requested)

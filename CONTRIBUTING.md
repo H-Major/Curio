@@ -57,20 +57,55 @@
 
 ## 验证与检查
 
-在提交 Pull Request 前，请在对应子项目目录运行以下检查：
+遵循[按改动验证](AGENTS.md#按改动验证)，只做覆盖本次改动的最少、最快的检查。禁止运行无关测试。单个用例足够时直接运行该用例。需要辅助选测时可在仓库根目录用[选测脚本](scripts/check.py)，需要 Git、uv 和所选端的开发依赖。Linux、macOS、Windows 共用以下命令。
 
-### 后端（`app/backend/`）
+```bash
+uv run scripts/check.py --plan              # 预览工作区对应的命令
+uv run scripts/check.py                     # 执行工作区选测
+uv run scripts/check.py --base origin/main  # 包括分支上已提交的改动
+uv run scripts/check.py app/frontend/src/lib/accentTheme.ts
+uv run scripts/check.py --group activation  # 只改了管理员启用联动时
+uv run scripts/check.py --full              # 完整离线回归
+```
+
+默认合并已暂存、未暂存和 Git 未忽略的新文件，重命名同时看新旧路径。`--base` 从共同祖先算起。并行开发时直接列出本任务的仓库相对文件路径，多个路径用空格分隔。显式路径、`--base`、`--group` 和 `--full` 四选一，均可加 `--plan`。未指定路径且没有改动时不启动测试。
+
+### 如何选择范围
+
+| 改动 | 日常验证 |
+| --- | --- |
+| 文档、纯注释 | 核对内容、链接和 Git 差异。脚本识别文档，纯注释由开发者检查差异后判断 |
+| 局部文案、颜色、间距 | 相关组件检查或现有用例，布局、焦点、触屏等需要时用浏览器确认 |
+| 功能或缺陷 | 测变更行为与关联模块，优先复用用例或加入一组参数。跨层时核对真实请求、Mock、权限及消费端 |
+| 身份、凭据、执行隔离、数据变更 | 跑受影响的完整专项，保留越权拒绝、撤销、旧库升级和失败回退等边界。多个模块取并集 |
+| 公共入口、大范围重构、版本发布 | 公共改动扩大到对应端。大重构和发布前使用 `--full`，另按[验证索引](docs/技术验证/验证状态索引.md)确定浏览器与实机范围 |
+
+专项可选 `auth`（认证和权限）、`policy`（管理员策略）、`credentials`（个人连接和凭据）、`isolation`（进程、网络和沙箱）、`storage`（存储与迁移）、`recovery`（备份与恢复）、`launcher`（运行入口）、`harness`（插件契约和程序管理）和 `legacy`（单用户兼容）。`activation` 专测全局与个人开关联动、权限、回滚和幂等。修改同一文件中的网络、授权或其他策略时使用更广的专项。
+
+路径规则是维护在脚本中的推荐范围，无法推断所有间接依赖。源文件匹配多条规则时合并去重，未知源码回退到对应端完整回归。重命名测试或新增模块时同步检查映射。测试文件可以单独指定。对新风险优先在能复现它的最低层验证，组件测试保留可观察交互，避免重复挂载完整工作区、断言内部文件清单或固定非契约用词。
+
+### 完整回归与持续集成
+
+[回归工作流](.github/workflows/regression.yml) 在 PR 上按基线选测，向 `main` 推送代码、每周一和手动触发时跑完整前后端回归、前端类型检查和生产构建。[Harness 专项工作流](.github/workflows/harness-versions.yml) 继续独立核对插件覆盖和版本审核。仅改文档时跳过这两条工作流的代码检查。
+
+完整离线回归保留兼容测试。需要指定可信 CLI、浏览器环境、真实账号或平台资格的检查仍按各自方案执行，跳过项单独报告。根目录 `tests/` 的浏览器脚本不会由选测命令自动启动。
+
+### 按需补充检查
+
+按受影响范围选择下面的命令。类型、依赖或构建配置发生变化时检查相应类型和产物。执行过完整回归后无需重复运行同一套测试。
+
+#### 后端（`app/backend/`）
 
 ```bash
 uv run ruff check     # 代码规范与 Lint 检查
 uv run pyright        # 静态类型检查
-uv run pytest         # 单元测试
+uv run --frozen pytest -q -rs     # 后端完整离线回归
 ```
 
 > [!NOTE]
 > 修改 REST/WS 接口或数据 Schema 时，请同步运行 `uv run python src/schema.py` 并检查生成的契约文件（`openapi.json`、`ws-client.json`、`ws-server.json`）。
 
-### 前端（`app/frontend/`）
+#### 前端（`app/frontend/`）
 
 ```bash
 pnpm typecheck        # Vue + TypeScript 类型检查

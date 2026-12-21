@@ -27,7 +27,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from db import require
+from db import Fault, require
 from identity import policy
 
 from . import proxy, proxy_dns
@@ -199,8 +199,46 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         headers["content-length"] = str(len(msg.body))
     else:
         allow(not msg.body)
-    ips = await policy.resolve_public(name, port)
-    allow(ips and all(policy.public_address(ip) for ip in ips))
+    relay = proxy.select(name, port)
+    resolver = service.resolver
+    if resolver:
+        allow(
+            not ctx.profile.endpoint_id
+            and not service.search
+            and service.upstream == "https://" + resolver.host
+        )
+    # Choose one DNS authority before looking up the target. A negative or
+    # mixed answer from either source must never cause a second attempt.
+    encrypted = (
+        resolver is not None
+        and resolver.prefer_encrypted
+        and relay is not None
+        and proxy.select(proxy_dns.RESOLVER, 443) == relay
+        and proxy_dns.RESOLVER not in ctx.denied_hosts()
+    )
+    ip = None
+    if ctx.profile.intranet_pin and not service.search:
+        allow(
+            not ctx.remote
+            and not ctx.profile.remote_allowed
+            and ctx.profile.endpoint_id
+        )
+        require(relay is None, "INTRANET_PROXY", 422)
+        pinned = await policy.intranet_target(name, port)
+        if not pinned or pinned[1] != ctx.profile.intranet_pin:
+            raise Fault("INTRANET_CHANGED", 422)
+        ip = pinned[0]
+    elif encrypted:
+        allow(method == "GET")
+    else:
+        try:
+            ips = await policy.resolve_public(name, port)
+        except Fault:
+            if resolver and resolver.prefer_encrypted:
+                raise proxy_dns.ResolutionError from None
+            raise
+        allow(ips and all(policy.public_address(value) for value in ips))
+        ip = ips[0]
 
     def recheck():
         ctx.authorize()
@@ -211,13 +249,7 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_verify_locations(cafile=certifi.where())
     tls.set_alpn_protocols(["http/1.1"])
-    relay = proxy.select(name, port)
-    if relay and service.resolver:
-        allow(
-            not ctx.profile.endpoint_id
-            and not service.search
-            and service.upstream == "https://" + service.resolver.host
-        )
+    if relay and resolver:
 
         def dial(ip):
             recheck()
@@ -243,17 +275,17 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
                     raise proxy.ProxyError
                 return await bounded(response, 16384)
 
-        reader, writer = await service.resolver.connect(
-            relay, ips[0], dial, query, recheck
+        reader, writer = await resolver.connect(
+            relay, ip, dial, query, recheck, scope=ctx if timing else None
         )
     elif relay:
-        reader, writer = await proxy.tunnel(
-            relay, ips[0], port, name, tls, recheck, HEAD
-        )
+        assert ip is not None
+        reader, writer = await proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
     else:
+        assert ip is not None
         async with asyncio.timeout(12):
             reader, writer = await asyncio.open_connection(
-                ips[0],
+                ip,
                 port,
                 ssl=tls,
                 server_hostname=name,

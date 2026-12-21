@@ -119,6 +119,8 @@ done
 
 ## 校验与构建命令
 
+日常从仓库根目录[按改动选测](../../CONTRIBUTING.md#验证与检查)。在前端目录可直接运行 `pnpm test tests/components/appearance.test.ts`。按行为选择[外观与品牌](tests/components/appearance.test.ts)、[使用量](tests/components/usage.test.ts)、[工作区](tests/components/uiCompliance.test.ts)、[旧版设置](tests/components/legacySettings.test.ts)或[账号连接](tests/components/personalConnections.test.ts)。[单用户 Mock 共用场景](tests/legacyHarness.ts)由 Antigravity 和 dsh 组件测试分别调用，账号版继续使用[插件契约](tests/harnessContract/account.test.ts)。
+
 ```bash
 pnpm typecheck   # Vue + TypeScript 类型检查
 pnpm lint        # ESLint 检查

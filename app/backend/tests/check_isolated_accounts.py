@@ -15,7 +15,7 @@ from test_identity_races import MEMBER, devices, member
 from test_isolated_antigravity import GEMINI_CATALOG, check_part, reply
 
 from db import uid
-from isolation import egress
+from isolation import egress, proxy
 from isolation.antigravity import gemini
 from isolation.codex import authorization as auth
 from isolation.codex.transport import USAGE
@@ -63,8 +63,10 @@ async def activate(actor, h):
     return await actor.get(prefix)
 
 
-async def ask(actor, h, model, expected, forbidden, *, question="synthetic question"):
-    await actor.request("PATCH", "/settings", {"search_enabled": False})
+async def ask(
+    actor, h, model, expected, forbidden, *, question="synthetic question", search=False
+):
+    await actor.request("PATCH", "/settings", {"search_enabled": search})
     current = await actor.get("/projects")
     tree = await actor.request(
         "POST",
@@ -99,7 +101,7 @@ async def ask(actor, h, model, expected, forbidden, *, question="synthetic quest
     assert expected in data.text and forbidden not in data.text
 
 
-async def subscribe(actor, revision, sibling):
+async def subscribe(actor, revision, sibling, site):
     result = await actor.request(
         "POST", "/connection/login/start", headers=match(revision)
     )
@@ -111,7 +113,9 @@ async def subscribe(actor, revision, sibling):
             result = await actor.get("/connection/codex?login_id=" + identifier)
     assert result["login"]["state"] == "complete"
     before = result["connections"][0]
+    site.expire_directory_once = True
     result = await actor.request("POST", "/connection/check")
+    assert not site.expire_directory_once and site.issued == 2
     after = result["connections"][0]
     assert after["id"] == before["id"] and after["revision"] > before["revision"]
     return after
@@ -133,16 +137,27 @@ async def test_codex_local_browser_private_callback(
         site = Site()
         site.owner = actor.id
         checks_before_directory = 0
+        checking = False
+        reject_proxy = False
+        marker = uid()
 
         @asynccontextmanager
         async def exchange(ctx, service, method, msg):
             nonlocal checks_before_directory
+            if reject_proxy and msg.path == auth.CHECK:
+                raise proxy.ProxyError(marker)
             if msg.path == auth.CHECK and not any(
                 "models" in p for _, _, p in site.calls
             ):
                 checks_before_directory += 1
                 if slow_check:
                     # A cold proxy connection can outlive the App Server's first read.
+                    await asyncio.sleep(7)
+            elif checking and slow_check and not reject_proxy:
+                # Each read fits the 12s allowance. Serial reads cannot fit.
+                if msg.path == auth.CHECK:
+                    await asyncio.sleep(6.5)
+                elif "models" in msg.path:
                     await asyncio.sleep(7)
             async with site.exchange(ctx, service, method, msg) as response:
                 yield response
@@ -221,6 +236,32 @@ async def test_codex_local_browser_private_callback(
         assert site.issued == 1 and not site.started
         assert checks_before_directory == 1
         assert not any("deviceauth" in call[2] for call in site.calls)
+        checking = True
+        start_at = len(site.calls)
+        site.model = "gpt-6.3-astra"
+        checked = await actor.request("POST", "/connection/codex/check")
+        before = result["connections"][0]
+        after = checked["connections"][0]
+        assert after["id"] == before["id"] and after["revision"] > before["revision"]
+        assert site.issued == 1 and not site.received
+        calls = site.calls[start_at:]
+        assert len(calls) == 2
+        assert all(call[:2] == (auth.CHAT, "GET") for call in calls)
+        assert sum("models" in path for _, _, path in calls) == 1
+        assert (auth.CHAT, "GET", auth.CHECK) in calls
+        caps = await actor.get("/capabilities")
+        models = next(h for h in caps["harnesses"] if h["harness_id"] == "codex")[
+            "models"
+        ]
+        assert len(models) == 1 and models[0]["native_id"] == site.model
+        assert models[0]["search_available"]
+        # A valid new directory alone cannot replace the last verified catalog.
+        reject_proxy = True
+        site.model = "gpt-5.5"
+        refused = await actor.request("POST", "/connection/codex/check", status=503)
+        assert refused["code"] == "PROXY_UNAVAILABLE" and marker not in str(refused)
+        assert (await actor.get("/connection/codex"))["connections"] == [after]
+        assert site.issued == 1 and not site.received
 
 
 async def check_private_refusal(tmp_path, monkeypatch, reason, marker):
@@ -366,7 +407,7 @@ async def scenario(admin, actor, sibling, sites, page, h):
     prefix = "/connection/" + h
     if h == "codex":
         assert page["login_supported"]
-        item = await subscribe(actor, page["revision"], sibling)
+        item = await subscribe(actor, page["revision"], sibling, site)
     else:
         assert page["key_supported"] and not page["login_supported"]
         blocked = await actor.request(
@@ -470,7 +511,7 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
         site.owner = first.id
         site.week = True
         monkeypatch.setattr(egress, "exchange", site.exchange)
-        item = await subscribe(first, page["revision"], sibling)
+        item = await subscribe(first, page["revision"], sibling, site)
         caps = await first.get("/capabilities")
         model = next(d for d in caps["harnesses"] if d["harness_id"] == "codex")[
             "models"
@@ -553,7 +594,7 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
                 yield response
 
         monkeypatch.setattr(egress, "exchange", exchange)
-        oauth = await subscribe(member, page["revision"], sibling)
+        oauth = await subscribe(member, page["revision"], sibling, site)
         assert oauth["method"] == "oauth" and site.issued == 2
         site.calls.clear()
         path = "/connection/codex/connections"
@@ -595,7 +636,10 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
         assert not empty["connections"]
 
 
-async def test_codex_two_keys_never_exchange_calls_or_replies(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["gpt-5.5", "gpt-6.3-astra"])
+async def test_codex_two_keys_never_exchange_calls_or_replies(
+    tmp_path, monkeypatch, name
+):
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIOTREE_VAULT_KEY_FILE", str(keys / "master.json"))
@@ -603,7 +647,7 @@ async def test_codex_two_keys_never_exchange_calls_or_replies(tmp_path, monkeypa
     async with accounts(tmp_path, members=2) as (admin, a, b):
         first = await enable(admin, "codex", a)
         second = await activate(b, "codex")
-        sites = {a.id: Site(), b.id: Site()}
+        sites = {a.id: Site(model=name), b.id: Site(model=name)}
         for owner, site in sites.items():
             site.owner = owner
         assert sites[a.id].api_key != sites[b.id].api_key
@@ -641,6 +685,8 @@ async def test_codex_two_keys_never_exchange_calls_or_replies(tmp_path, monkeypa
                 h["models"] for h in caps["harnesses"] if h["harness_id"] == "codex"
             )
             assert model["connection_id"] == connection["id"]
+            assert model["native_id"] == name and model["search_available"]
+            search = actor is a and name == "gpt-6.3-astra"
             await ask(
                 actor,
                 "codex",
@@ -648,12 +694,16 @@ async def test_codex_two_keys_never_exchange_calls_or_replies(tmp_path, monkeypa
                 own.reply,
                 theirs.reply,
                 question=prompts[actor.id],
+                search=search,
             )
             assert own.calls == [
                 (auth.API, "GET", "/v1/models"),
                 (auth.API, "POST", "/v1/responses"),
             ]
             (sent,) = own.received
+            assert sent.get("tools", []) == (
+                [{"type": "web_search", "external_web_access": True}] if search else []
+            )
             assert prompts[actor.id] in str(sent) and prompts[other.id] not in str(sent)
             assert not any(s.api_key in str([sent, caps, page]) for s in (own, theirs))
             return connection

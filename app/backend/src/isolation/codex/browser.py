@@ -9,7 +9,6 @@ from harness_plugins.codex.spec import BROWSER
 from personal_connections.profiles import validate_link
 from personal_credentials.safe import decode
 
-from .. import egress
 from ..egress import Forward, Local, Network, allow
 from ..loopback import Callback
 from ..process import Process
@@ -67,13 +66,7 @@ class BrowserGrant(auth.Grant):
     async def verify_account(self, ctx, credentials):
         # /success starts the CLI's short account routing deadline. Complete
         # the one upstream check first, keeping only this grant's verified row.
-        service = auth.upstream(auth.CHAT, self.account)
-        msg = Forward(auth.CHECK, auth.headers(credentials))
-        async with egress.exchange(ctx, service, "GET", msg) as response:
-            raw = await egress.bounded(response)
-            route = auth.routing(credentials, response.status_code, raw)
-        ctx.authorize()
-        self.route = route
+        self.route = await auth.verified_route(ctx, credentials)
 
 
 async def inside(process, path, status):

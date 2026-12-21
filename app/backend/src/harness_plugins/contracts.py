@@ -98,6 +98,7 @@ class HarnessSpec:
     contract_version: int = 1
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
+    local_intranet: bool = False
 
     @property
     def legacy_device_routes(self):

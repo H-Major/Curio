@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ChevronDown, Plus, Cable } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import { authFailure } from '@/lib/authForms';
+import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import { useAuthStore } from '@/stores/auth';
 import { formatDateTime } from '@/lib/utils';
 import { FREE_WARNING } from '@/lib/opencode';
@@ -52,6 +54,7 @@ const labels: Record<string, string> = {
 function destination(c: PersonalConnection) {
   if (flow === 'confirm' && c.method === 'oauth' && c.needs_reauth)
     return '请本人在运行 CurioTree 的本机重新登录 DeepSeek 订阅。原授权不能直接使用。';
+  if (c.intranet_url) return '内网服务 · ' + c.intranet_url;
   if (c.endpoint_id)
     return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务已不可用';
   if (c.pending_approval) return '原端点未获批准，请重新选择服务并提供密钥。';
@@ -138,6 +141,30 @@ function toggle(c: PersonalConnection) {
     submit: () => props.client.update(c, { enabled: !c.enabled }),
   });
 }
+function checkFailure(error: unknown) {
+  const { code, uncertain } = authFailure(error);
+  if (code) {
+    switch (code) {
+      case 'LOGIN_REQUIRED':
+        return '服务商未接受当前凭据，请重新授权或检查 API Key。';
+      case 'MODEL_UNAVAILABLE':
+        return '未能获取可用模型，请检查账号的模型权限或稍后重试。';
+      case 'HARNESS_UNAVAILABLE':
+        return '未能完成检查，请确认服务电脑上的 Harness 程序和运行环境可用。';
+      case 'CONNECTION_CHECK_TIMEOUT':
+      case 'CONNECTION_CATALOG_TIMEOUT':
+      case 'CONNECTION_REFRESH_TIMEOUT':
+      case 'CONNECTION_PROGRAM_TIMEOUT':
+      case 'CODEX_DNS_FAILED':
+      case 'PROXY_UNAVAILABLE':
+      case 'CODEX_UNREACHABLE':
+      case 'SANDBOX_CHECK_FAILED':
+        return DEFAULT_ERROR_MESSAGES[code];
+    }
+    if (!uncertain) return;
+  }
+  return '未能确认检查结果，请刷新后核对个人连接。';
+}
 function check() {
   void props.actions.ask({
     title: '检查个人连接',
@@ -145,6 +172,8 @@ function check() {
     description: '将联系服务商检查连接。目录可见不代表模型可用，不会发送项目内容。',
     danger: false,
     recent: false,
+    successMessage: '已完成个人连接检查。',
+    failureMessage: checkFailure,
     submit: () => props.client.check(),
   });
 }
@@ -265,7 +294,7 @@ function check() {
         </div>
         <fieldset v-if="permitted" class="controls min-w-0" :disabled="unavailable || !!editor">
           <Button
-            v-if="!c.remote_allowed && !c.needs_reauth && !c.pending_approval"
+            v-if="!c.intranet_url && !c.remote_allowed && !c.needs_reauth && !c.pending_approval"
             size="sm"
             variant="outline"
             @click="allow(c)"

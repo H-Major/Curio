@@ -1,14 +1,15 @@
-"""Two explicit local-administrator actions. Candidate IDs never grant access on their own."""
+"""Local administrator imports. Candidate IDs never grant access on their own."""
 
 import asyncio
 import hmac
 import secrets
 from itertools import islice
+from urllib.parse import urlsplit
 
-from db import Fault, require
+from db import Fault, require, uid
 from harness_plugins.registry import BUILTINS
 from identity.common import revision
-from identity.policy import endpoint_url
+from identity.policy import endpoint_url, intranet_target
 from personal_credentials import Profile, VaultError
 from personal_credentials.safe import encode
 from personal_credentials.vault import check_metadata
@@ -52,7 +53,7 @@ def _replacement(spec, manifest, profile):
     return None
 
 
-def _scan(spec, scope, until, selected=None):
+def _scan(spec, scope, until, selected=None, *, reveal=False):
     # File and SQLite reads stay outside the event loop and publication locks.
     choices = []
     try:
@@ -70,15 +71,18 @@ def _scan(spec, scope, until, selected=None):
                 continue
             payload = encode([scope, until, profile.model_dump(), source.binding])
             token = f"{until}." + hmac.digest(_KEY, payload, "sha256").hex()
-            if selected is None:
-                choices.append((token, profile))
-            elif hmac.compare_digest(token, selected):
+            if selected is not None and not hmac.compare_digest(token, selected):
+                continue
+            secret = None
+            if reveal:
                 profile, secret = source.selected()
                 check_metadata(profile, secret)
-                return profile, secret
+            choices.append((token, profile, secret))
+            if selected is not None:
+                break
     except Exception:  # noqa: BLE001 - never propagate paths, parser input or secret material
         raise Fault("LOCAL_CONNECTION_UNAVAILABLE", 422) from None
-    require(selected is None, "LOCAL_CONNECTION_CHANGED")
+    require(selected is None or choices, "LOCAL_CONNECTION_CHANGED")
     return choices
 
 
@@ -88,7 +92,7 @@ async def preview(actions):
     rows = await asyncio.to_thread(_scan, spec, scope, until)
     require(_scope(actions)[2] == scope, "REVISION_CONFLICT")
     items = []
-    for token, profile in rows:
+    for token, profile, _ in rows:
         old = _replacement(spec, manifest, profile)
         items.append(
             dto.LocalItem(
@@ -103,19 +107,74 @@ async def preview(actions):
     return dto.LocalList(revision=manifest.revision, items=items)
 
 
-async def confirm(actions, candidate_id, match):
+async def _selection(actions, candidate_id, match, *, reveal=False):
     spec, manifest, scope = _scope(actions)
     require(revision(match) == manifest.revision, "REVISION_CONFLICT")
     until = int(candidate_id.split(".")[0])
     auth = actions.service.auth
     require(auth.clock() < until, "LOCAL_CONNECTION_CHANGED")
-    profile, secret = await asyncio.to_thread(_scan, spec, scope, until, candidate_id)
-    require(
-        _scope(actions)[2] == scope and auth.clock() < until, "LOCAL_CONNECTION_CHANGED"
+    ((_, profile, secret),) = await asyncio.to_thread(
+        _scan, spec, scope, until, candidate_id, reveal=reveal
     )
+
+    def recheck():
+        require(
+            _scope(actions)[2] == scope and auth.clock() < until,
+            "LOCAL_CONNECTION_CHANGED",
+        )
+
+    recheck()
+    return spec, manifest, profile, secret, recheck
+
+
+async def _intranet(actions, spec, profile, candidate_id):
+    from isolation import proxy
+
+    require(profile.base_url and spec.features.custom_endpoint, "NOT_FOUND", 404)
+    url = urlsplit(profile.base_url)
+    host, port = url.hostname, url.port or 443
+    require(
+        host and host not in actions.service.auth.domains, "ENDPOINT_NOT_PUBLIC", 422
+    )
+    if not spec.local_intranet:
+        return None, None
+    result = await intranet_target(host, port)
+    if result is None:
+        return None, None
+    try:
+        require(proxy.select(host, port) is None, "INTRANET_PROXY", 422)
+    except proxy.ProxyError:
+        raise Fault("INTRANET_PROXY", 422) from None
+    pin = result[1]
+    proof = hmac.digest(_KEY, encode(["intranet", candidate_id, pin]), "sha256").hex()
+    return pin, proof
+
+
+async def target(actions, candidate_id, match):
+    spec, _, profile, _, recheck = await _selection(actions, candidate_id, match)
+    _, proof = await _intranet(actions, spec, profile, candidate_id)
+    recheck()
+    return dto.LocalTarget(intranet_token=proof)
+
+
+async def confirm(actions, body, match):
+    spec, manifest, profile, secret, recheck = await _selection(
+        actions, body.candidate_id, match, reveal=True
+    )
+    auth = actions.service.auth
     old = _replacement(spec, manifest, profile)
     fields = profile.model_dump()
-    if profile.base_url:
+    if body.intranet_token:
+        pin, proof = await _intranet(actions, spec, profile, body.candidate_id)
+        recheck()
+        require(
+            proof and hmac.compare_digest(proof, body.intranet_token),
+            "INTRANET_CHANGED",
+            422,
+        )
+        # The personal connection is the entire approval. No shared endpoint row.
+        fields.update(endpoint_id=uid(), intranet_pin=pin)
+    elif profile.base_url:
         row = auth.db.execute(
             "SELECT endpoint_id FROM allowed_endpoints WHERE harness_id=? AND base_url=? AND enabled=1",
             (actions.h, profile.base_url),

@@ -1,11 +1,19 @@
 """Signed-in local admin, synthetic host files and upstreams only."""
 
+import asyncio
 import json
 import time
 
 import pytest
 from personal_driver import enable_driver
-from test_personal_connections import condition, first, site, upgraded_devices, vault
+from test_personal_connections import (
+    condition,
+    first,
+    opencode_options,
+    site,
+    upgraded_devices,
+    vault,
+)
 
 from db import uid
 from identity.security import token
@@ -54,13 +62,26 @@ async def confirm(admin, h, listing, status=200):
     )
 
 
+@pytest.fixture
+async def addresses(monkeypatch):
+    values = ["8.8.8.8"]
+
+    async def dns(host, port, **_):
+        assert (host, port) == ("api.example.org", 443)
+        return [(None, None, None, None, (ip, port)) for ip in values]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
+    monkeypatch.setenv("no_proxy", "api.example.org")
+    return values
+
+
 async def test_custom_provider_requires_local_admin_approval_and_unchanged_source(
-    tmp_path, home
+    tmp_path, home, addresses
 ):
     h = "opencode"
     directory = home / h
     directory.mkdir()
-    path = directory / "opencode.jsonc"
+    config_path = directory / "opencode.jsonc"
     address = "https://api.example.org/v1"
     key = token()
 
@@ -70,7 +91,9 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
             "options": {"baseURL": address, "apiKey": value},
             "models": {"first": {}, "second": {}, "skip": {"disabled": True}},
         }
-        path.write_text("// fixture\n" + json.dumps({"provider": {"gateway": config}}))
+        config_path.write_text(
+            "// fixture\n" + json.dumps({"provider": {"gateway": config}})
+        )
 
     configure(key)
     # A configured inline key must never be replaced by a stored account key.
@@ -89,11 +112,25 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
         )
         await confirm(user, h, listing, 403)
         await confirm(admin, h, listing, 403)
-        target = uid()
-        with admin.app.state.gateway.auth.store.transaction() as db:
-            db.execute(
-                "INSERT INTO allowed_endpoints VALUES(?,?,?,1,1)", (target, h, address)
-            )
+        choice = {"candidate_id": row["candidate_id"]}
+        headers = condition(listing["revision"])
+        path = "/connection/opencode/local/target"
+        addresses.clear()
+        error = await admin.request("POST", path, choice, headers=headers, status=422)
+        assert error["code"] == "ENDPOINT_DNS_FAILED"
+        addresses.append("8.8.8.8")
+        assert await admin.request("POST", path, choice, headers=headers) == {
+            "intranet_token": None
+        }
+        policy = await admin.get("/admin/endpoints")
+        saved = await admin.request(
+            "POST",
+            "/admin/endpoints",
+            {"harness_id": h, "base_url": address},
+            headers=condition(policy["revision"]),
+            status=201,
+        )
+        target = saved["items"][0]["id"]
         configure(token())
         await confirm(admin, h, listing, 409)
         assert not driver.observed
@@ -114,6 +151,112 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
         ) == {"type": "api", "key": key}
         await confirm(admin, h, listing, 409)
         assert (await preview(admin, h))["items"][0]["replace_id"] == item["id"]
+
+
+async def test_intranet_import_belongs_only_to_local_admin(
+    tmp_path, home, addresses, monkeypatch
+):
+    write_private(
+        tmp_path / "state" / "public-domains.json", {"domains": ["legacy.invalid"]}
+    )
+    h = "opencode"
+    address = "https://api.example.org/v1"
+    key = token()
+    config = {
+        "npm": "@ai-sdk/openai-compatible",
+        "options": {"baseURL": address, "apiKey": key},
+        "models": {"demo": {}},
+    }
+    (home / h).mkdir()
+    (home / h / "opencode.json").write_text(
+        json.dumps({"provider": {"gateway": config}})
+    )
+    addresses[:] = ["2001:4860:4860::8888", "10.8.0.5"]
+    async with upgraded_devices(tmp_path) as (admin, remote, user):
+        driver = enable_driver(admin.app)
+        gateway = admin.app.state.gateway
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        store = vault(admin)
+        state = store.list(h)
+        if not state.enabled:
+            store.set_enabled(h, True, expected_revision=state.revision)
+
+        async def inspect(ctx, secret):
+            ctx.authorize()
+            assert ctx.owner == admin.id and not ctx.remote and secret["key"] == key
+            return Result(
+                models=[
+                    Model(
+                        id="ct-custom/demo",
+                        source="custom",
+                        billing="provider",
+                        program_fingerprint=driver.programs[h].fingerprint,
+                        verified=True,
+                    )
+                ]
+            )
+
+        driver.inspect = inspect
+        listing = await preview(admin, h)
+        choice = {"candidate_id": listing["items"][0]["candidate_id"]}
+        headers = condition(listing["revision"])
+        root = "/connection/opencode"
+        path = root + "/local/target"
+        for actor in (user, remote):
+            await actor.request("POST", path, choice, headers=headers, status=403)
+        shared = await admin.get("/admin/endpoints")
+        denied = await admin.request(
+            "POST",
+            "/admin/endpoints",
+            {"harness_id": h, "base_url": address},
+            headers=condition(shared["revision"]),
+            status=422,
+        )
+        assert denied["code"] == "ENDPOINT_NOT_PUBLIC"
+        monkeypatch.setenv("https_proxy", "http://proxy.example.org")
+        monkeypatch.setenv("no_proxy", "other.example.org")
+        assert (await admin.request("POST", path, choice, headers=headers, status=422))[
+            "code"
+        ] == "INTRANET_PROXY"
+        monkeypatch.setenv("no_proxy", "api.example.org")
+        proof = await admin.request("POST", path, choice, headers=headers)
+        assert (
+            proof["intranet_token"]
+            and key not in str(proof)
+            and addresses[1] not in str(proof)
+        )
+        await confirm(admin, h, listing, 403)
+        path = root + "/local/confirm"
+        await admin.request(
+            "POST",
+            path,
+            choice | {"intranet_token": "0" * 64},
+            headers=headers,
+            status=422,
+        )
+        addresses[1] = "10.8.0.6"
+        await admin.request("POST", path, choice | proof, headers=headers, status=422)
+        addresses[1] = "10.8.0.5"
+        saved = await admin.request("POST", path, choice | proof, headers=headers)
+        item = next(c for c in saved["connections"] if c["intranet_url"] == address)
+        assert not item["remote_allowed"] and not item["pending_approval"]
+        assert key not in str(saved) and proof["intranet_token"] not in str(saved)
+        assert await admin.get("/admin/endpoints") == shared
+        assert item["id"] in await opencode_options(admin)
+        for actor in (user, remote):
+            assert address not in str(await actor.get(root))
+            assert item["id"] not in await opencode_options(actor)
+            assert address not in str(await actor.get("/connection/endpoints"))
+        endpoint = root + "/connections/" + item["id"]
+        version = condition(item["revision"])
+        for actor in (admin, remote):
+            await actor.request(
+                "POST", endpoint + "/allow-remote", headers=version, status=403
+            )
+        await remote.request("DELETE", endpoint, headers=version, status=403)
+        await admin.request("DELETE", endpoint, headers=version)
+        assert item["id"] not in await opencode_options(admin)
 
 
 @pytest.mark.parametrize("h", ["codex", "opencode"])

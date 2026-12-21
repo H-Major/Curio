@@ -113,6 +113,27 @@ it('serializes page and post-write reads, preserves a newer preference overlay a
   expect(store.branchesById[id]).toBe(prior);
 });
 
+it('retries a stalled incremental subscription without accepting its late snapshot', async () => {
+  const runs = useRunStore(),
+    store = useBranchStore();
+  await store.loadBranch(id);
+  runs.syncSubscriptions([id]);
+  await runs.syncVisibleBranches();
+  const original = await mock.api.syncBranch(id, { mode: 'tail' });
+  const wait = deferred<BranchSyncResponse>();
+  vi.spyOn(mock.api, 'syncBranch').mockReturnValueOnce(wait.promise);
+  const first = runs.syncVisibleBranches();
+  await flushPromises();
+  expect(runs.syncingBranches.has(id)).toBe(true);
+  mock.state.branches[id].title = '重试后的新标题';
+  await runs.retrySync(id);
+  wait.resolve(original);
+  await first;
+  expect(store.branchesById[id].title).toBe('重试后的新标题');
+  expect(runs.syncingBranches.has(id)).toBe(false);
+  expect(runs.syncFailures[id]).toBeUndefined();
+});
+
 it('does not wait on stalled reads during retry, ignores outdated replies and clears a revoked view', async () => {
   const store = useBranchStore();
   const full = vi.spyOn(mock.api, 'getBranch');

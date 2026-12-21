@@ -7,7 +7,7 @@ import hashlib
 import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
@@ -16,7 +16,7 @@ import pytest
 
 from db import Fault, uid
 from identity.security import token
-from isolation import codex, egress, proxy
+from isolation import codex, egress, proxy, proxy_dns
 from isolation.codex import authorization as auth
 from isolation.codex import browser, quota
 from isolation.codex.transport import OAUTH_PATH, USAGE, Channel
@@ -142,6 +142,149 @@ async def test_browser_account_check_is_private_to_verified_grant(monkeypatch, c
     assert calls == [True]
     with pytest.raises(Fault):
         browser.BrowserGrant().account(req)
+
+
+def test_small_clock_step_only_changes_scheduling_before_live_catalog_check(
+    monkeypatch,
+):
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr("datetime.datetime", Frozen)
+    for seconds in (-1, 0, 5, 10, 11, -86400):
+        secret = {"last_refresh": (now + timedelta(seconds=seconds)).isoformat()}
+        assert codex.refresh_due(secret) == (seconds > 0 or seconds <= -86400)
+        assert codex.refresh_due(secret, before_catalog=True) == (
+            seconds > 10 or seconds <= -86400
+        )
+
+
+@pytest.mark.parametrize(
+    "method, failure, code, renewals, reads",
+    [
+        ("oauth", 401, "LOGIN_REQUIRED", 1, 2),
+        ("clock_step", 401, "LOGIN_REQUIRED", 1, 2),
+        ("clock_step", 403, "LOGIN_REQUIRED", 0, 1),
+        ("stale", 401, "LOGIN_REQUIRED", 1, 1),
+        ("local", 401, "LOGIN_REQUIRED", 0, 1),
+        ("api_key", 401, "LOGIN_REQUIRED", 0, 1),
+        ("oauth", 403, "LOGIN_REQUIRED", 0, 1),
+        ("oauth", 503, "MODEL_UNAVAILABLE", 0, 1),
+        ("oauth", 200, "MODEL_UNAVAILABLE", 0, 1),
+        ("oauth", proxy.ProxyError(), "PROXY_UNAVAILABLE", 0, 1),
+        ("oauth", proxy_dns.ResolutionError(), "CODEX_DNS_FAILED", 0, 1),
+        ("oauth", TimeoutError(), "CONNECTION_CHECK_TIMEOUT", 0, 1),
+        ("oauth", OSError(), "CODEX_UNREACHABLE", 0, 1),
+    ],
+)
+async def test_inspection_errors_do_not_replay_or_expose_credentials(
+    monkeypatch, method, failure, code, renewals, reads
+):
+    key = method == "api_key"
+    secret: dict = {"OPENAI_API_KEY": token()} if key else credentials()
+    if method in {"oauth", "clock_step"}:
+        shift = timedelta(seconds=5 if method == "clock_step" else 0)
+        secret["last_refresh"] = (datetime.now(UTC) + shift).isoformat()
+    elif method == "local":
+        secret["local_access"] = True
+        secret["tokens"]["refresh_token"] = ""
+    item = Connection(
+        connection_id=uid(),
+        credential_ref=uid(),
+        alias="tester",
+        kind="codex",
+        provider="openai",
+        purpose="api_key" if key else "oauth",
+        identity=None if key else auth.identity(secret),
+    )
+    program = SimpleNamespace(version="0.179.0")
+    ctx = Operation(uid(), "codex", program, item, item, False, lambda: None)
+    attempts, issued = [], []
+    marker = token()
+
+    async def refresh(current, old):
+        assert current == ctx and old is secret
+        issued.append({**old, "tokens": {**old["tokens"], "access_token": token()}})
+        return issued[-1]
+
+    @asynccontextmanager
+    async def exchange(current, service, verb, msg):
+        assert current == ctx and verb == "GET" and "models" in msg.path
+        assert service.upstream == (auth.API if key else auth.CHAT)
+        assert msg.headers == auth.headers(issued[-1] if issued else secret)
+        attempts.append(True)
+        if isinstance(failure, Exception):
+            raise failure
+        yield httpx.Response(failure, content=marker)
+
+    monkeypatch.setattr(codex, "supports", lambda *_: True)
+    monkeypatch.setattr(egress, "exchange", exchange)
+    monkeypatch.setattr(auth, "refresh", refresh)
+    with pytest.raises(Fault) as exc:
+        await codex.inspect(ctx, secret)
+    assert exc.value.code == code and exc.value.status == 503
+    assert len(attempts) == reads and len(issued) == renewals
+    assert marker not in str(exc.value) and marker not in repr(exc.value)
+
+
+@pytest.mark.parametrize("failure", ["expired", "revoked", "cancelled"])
+async def test_concurrent_catalog_drains_account_read_before_return(
+    monkeypatch, failure
+):
+    started, closed = asyncio.Event(), asyncio.Event()
+    secret = credentials()
+    active = True
+
+    def authorize():
+        if not active:
+            raise Fault("PERMISSION_DENIED", 403)
+
+    ctx = SimpleNamespace(
+        profile=SimpleNamespace(purpose="oauth"),
+        program=SimpleNamespace(version="0.179.0"),
+        authorize=authorize,
+        timing=object(),
+    )
+
+    @asynccontextmanager
+    async def exchange(current, service, method, message):
+        nonlocal active
+        assert current is ctx and service.upstream == auth.CHAT and method == "GET"
+        assert message.headers == auth.headers(secret)
+        if message.path == auth.CHECK:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+        assert "models" in message.path
+        await started.wait()
+        if failure == "revoked":
+            active = False
+            yield httpx.Response(200, json={"models": [{"slug": "model"}]})
+        elif failure == "cancelled":
+            await asyncio.Event().wait()
+        else:
+            yield httpx.Response(401)
+
+    monkeypatch.setattr(egress, "exchange", exchange)
+    async with asyncio.timeout(2):
+        task = asyncio.create_task(codex.catalog_sources(ctx, secret))
+        await started.wait()
+        if failure == "cancelled":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            with pytest.raises(Fault) as exc:
+                await task
+            expected = "LOGIN_REQUIRED" if failure == "expired" else "PERMISSION_DENIED"
+            assert exc.value.code == expected
+        assert closed.is_set()
 
 
 async def test_login_maps_proxy_failure_after_callback(monkeypatch):

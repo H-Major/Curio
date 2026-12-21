@@ -113,6 +113,7 @@ describe('identity request contract', () => {
       reason: 'GLOBAL_DISABLED',
       key_supported: false,
       login_supported: false,
+      local_supported: false,
       reader_ready: false,
       providers: {},
       login: null,

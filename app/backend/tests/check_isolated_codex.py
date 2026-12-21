@@ -114,6 +114,7 @@ class Site:
         self.oauth = sample_identity(self.account)
         self.rotating = token()
         self.issued = 0
+        self.expire_directory_once = False
         self.steps = []
         self.received = []
         self.verifier = token()
@@ -208,6 +209,10 @@ class Site:
             and target == auth.CHAT
             and msg.path == OAUTH_MODELS + ctx.program.version
         ):
+            if self.expire_directory_once:
+                self.expire_directory_once = False
+                yield httpx.Response(401)
+                return
             data = {"models": [{"slug": self.model, "visibility": "list"}]}
         elif method == "GET" and target == auth.API and msg.path == "/v1/models":
             data = {"data": [{"id": self.model}]}
@@ -248,7 +253,8 @@ async def account(site, program, oauth):
         )
         assert "refresh_token" in result.secret["tokens"]
         assert not auth.snapshot(result.secret)["tokens"]["refresh_token"]
-        checked = await codex.inspect(ctx, result.secret)
+        stale = {**result.secret, "last_refresh": "2020-01-01T00:00:00Z"}
+        checked = await codex.inspect(ctx, stale)
         assert checked.identity == result.identity and site.issued == 2
         secret = checked.secret
     else:

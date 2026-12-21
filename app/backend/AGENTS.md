@@ -20,6 +20,7 @@ app/backend/
 
 ## 环境与依赖约束
 
+- 按[仓库选测规则](../../AGENTS.md#按改动验证)核对测试范围。局部逻辑可直接用 `uv run --frozen pytest -q tests/test_模块.py::test_场景`。纯计算优先用小样本，涉及权限、事务、并发和恢复的专项保留独立数据目录、真实边界与失败路径。
 - 默认使用 `uv` 托管 Python 3.12（`uv sync --python 3.12`），将虚拟环境限定在项目目录 `app/backend/.venv/`（已被 `.gitignore` 忽略），禁止向本机系统 Python 或全局 conda 环境安装依赖。
 - 依赖变更后必须同步更新 `pyproject.toml` 与 `uv.lock`，所有运行与检查命令统一使用 `uv run`。
 
