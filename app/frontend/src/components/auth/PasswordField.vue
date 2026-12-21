@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-vue-next';
 
 defineProps<{
   id: string;
+  placeholder?: string;
   label: string;
   autocomplete: 'current-password' | 'new-password';
   hint?: string;
@@ -22,6 +23,7 @@ const visible = ref(false);
       <input
         :id="id"
         v-model="value"
+        :placeholder="placeholder"
         :name="id"
         :type="visible ? 'text' : 'password'"
         :autocomplete="autocomplete"

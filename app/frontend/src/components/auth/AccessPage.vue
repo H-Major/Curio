@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
-import { ArrowLeft, LoaderCircle } from 'lucide-vue-next';
+import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-vue-next';
 import BrandWave from '@/components/intro/BrandWave.vue';
 import curioIcon from '@/components/intro/curio.svg';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
@@ -163,14 +163,18 @@ async function submit() {
       </header>
     </template>
     <section class="access-card" aria-labelledby="access-title">
-      <BrandBadge v-if="!branded" />
-      <h1
-        id="access-title"
-        class="font-semibold tracking-tight"
-        :class="branded ? 'text-center text-3xl' : 'mt-6 text-2xl'"
-      >
-        {{ titles[page] }} <span v-if="branded" class="highlight">Curio</span>
-      </h1>
+      <div v-if="branded" class="access-heading">
+        <img :src="curioIcon" alt="" width="48" height="48" />
+        <h1 id="access-title">{{ login ? '欢迎回来' : '创建 Curio 账号' }}</h1>
+        <p v-if="login">登录 Curio，继续你的对话</p>
+        <p v-else-if="!disabled">邮箱仅用于登录，无需验证，也不会收到邮件。</p>
+      </div>
+      <template v-else>
+        <BrandBadge />
+        <h1 id="access-title" class="mt-6 text-2xl font-semibold tracking-tight">
+          {{ titles[page] }}
+        </h1>
+      </template>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="recover" class="auth-note mt-2">
         管理员如果忘记密码，请先在运行 Curio 的电脑上停止服务，再通过命令行重置管理员密码。
@@ -183,13 +187,9 @@ async function submit() {
           个人使用只需创建这个管理员账号。请在运行 Curio 的电脑启动界面查看初始化码（10
           分钟内有效，过期可重启服务重新获取）。
         </p>
-        <p v-else-if="page === 'register'" class="auth-note mt-2">
-          邮箱只作为登录账号使用，无需验证，也不会发送验证邮件。
-        </p>
         <p v-else-if="recover" class="auth-note mt-2">
           普通用户请联系管理员获取你专用的密码重置码（15 分钟内有效）。
         </p>
-        <p v-else class="sr-only">请登录后继续。</p>
 
         <form
           ref="form"
@@ -215,6 +215,7 @@ async function submit() {
                 id="email"
                 v-model="email"
                 type="email"
+                :placeholder="branded ? 'name@example.com' : undefined"
                 name="email"
                 autocomplete="username"
                 inputmode="email"
@@ -242,6 +243,7 @@ async function submit() {
               id="password"
               v-model="password"
               :label="newPasswordLabel"
+              :placeholder="branded ? (login ? '输入密码' : '设置密码') : undefined"
               :autocomplete="login ? 'current-password' : 'new-password'"
               :hint="login ? undefined : passwordHint(minimum)"
               :error="faults.password"
@@ -255,6 +257,7 @@ async function submit() {
               id="password-confirm"
               v-model="confirmation"
               :label="'确认' + newPasswordLabel"
+              :placeholder="branded ? '再次输入密码' : undefined"
               autocomplete="new-password"
               :error="faults.confirm"
               @update:model-value="faults.confirm = ''"
@@ -263,26 +266,30 @@ async function submit() {
             <OneTimeCode
               v-if="page === 'register'"
               id="invite-code"
+              placeholder="输入管理员提供的邀请码"
               v-model="code"
               :label="codeLabel"
               :error="faults.code"
               @update:model-value="faults.code = ''"
             />
             <div v-if="login" class="-mt-1">
-              <label
-                class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"
-              >
-                <input
-                  v-model="remember"
-                  type="checkbox"
-                  class="size-[18px] accent-[var(--accent-primary)]"
-                  aria-describedby="keep-hint"
-                />保持登录
-              </label>
+              <div class="flex items-center justify-between gap-2">
+                <label
+                  class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"
+                >
+                  <input
+                    v-model="remember"
+                    type="checkbox"
+                    class="size-[18px] accent-[var(--accent-primary)]"
+                    aria-describedby="keep-hint"
+                  />保持登录
+                </label>
+                <RouterLink v-if="!busy" class="reset-link" to="/recover">忘记密码</RouterLink>
+              </div>
               <p id="keep-hint" class="auth-note">
                 {{
                   remember
-                    ? '14 天不使用会自动退出，最长保持 90 天。在公用电脑上请取消勾选。'
+                    ? '14 天未使用将自动退出，最长保持 90 天。公用设备请取消勾选。'
                     : '仅在本次打开浏览器期间有效，30 分钟不使用或满 12 小时会自动退出。'
                 }}
               </p>
@@ -295,26 +302,40 @@ async function submit() {
             type="submit"
             class="min-h-11 w-full"
             :class="
-              branded ? 'min-h-12 rounded-full bg-white text-base text-black hover:bg-zinc-200' : ''
+              branded
+                ? 'submit-action group rounded-xl bg-white text-[15px] font-semibold text-black hover:bg-zinc-100'
+                : ''
             "
             :disabled="busy"
           >
             <LoaderCircle v-if="busy" :size="17" class="animate-spin" aria-hidden="true" />
             {{ busy ? '正在提交…' : titles[page] }}
+            <ArrowRight
+              v-if="branded && !busy"
+              :size="17"
+              aria-hidden="true"
+              class="motion-safe:transition-transform group-hover:translate-x-0.5"
+            />
           </Button>
         </form>
       </template>
       <nav v-if="!setup && !busy" class="access-links" aria-label="登录与注册">
         <template v-if="login">
-          <RouterLink to="/recover">忘记密码</RouterLink>
-          <RouterLink v-if="auth.view?.user_access_enabled" to="/register"
-            >有邀请码？注册</RouterLink
+          <RouterLink
+            v-if="auth.view?.user_access_enabled"
+            to="/register"
+            aria-label="有邀请码？注册"
+            >有邀请码？<strong>注册</strong></RouterLink
           >
           <span v-else class="auth-note">暂未开放普通用户访问</span>
         </template>
-        <RouterLink v-else to="/login">{{
-          page === 'register' && !disabled ? '已有账号？登录' : '返回登录'
-        }}</RouterLink>
+        <RouterLink
+          v-else-if="page === 'register' && !disabled"
+          to="/login"
+          aria-label="已有账号？登录"
+          >已有账号？<strong>登录</strong></RouterLink
+        >
+        <RouterLink v-else to="/login">返回登录</RouterLink>
       </nav>
     </section>
   </main>
@@ -348,34 +369,100 @@ async function submit() {
   opacity: 0.85;
 }
 .branded .access-card {
-  width: min(440px, 100% - 32px);
-  padding: 36px 36px 22px;
-  border-radius: 24px;
-  border: 1px solid #ffffff21;
-  background: #111114f7;
+  --inset: 36px;
+  width: min(424px, 100% - 32px);
+  padding: 32px var(--inset) 0;
+  border-radius: 22px;
+  border: 1px solid #ffffff26;
+  background: radial-gradient(ellipse 76% 190px at 50% 0, #687cfc25, transparent), #101014f5;
   box-shadow:
-    0 24px 72px #0008,
-    0 0 0 5px #ffffff04;
+    inset 0 1px #ffffff0d,
+    0 22px 70px #0008;
 }
-.highlight {
-  background: linear-gradient(110deg, #b8f1ff, #92b5ff 50%, #c2a1ff);
-  background-clip: text;
-  color: transparent;
+.access-heading {
+  text-align: center;
+}
+.access-heading img {
+  display: block;
+  margin: 0 auto 16px;
+  border-radius: 25%;
+  box-shadow:
+    0 0 0 5px #ffffff08,
+    0 0 0 6px #ffffff0e,
+    0 0 32px #687bff42;
+}
+.access-heading h1 {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+.access-heading p {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  text-wrap: balance;
+}
+.branded form {
+  margin-block: 24px;
+}
+.branded :deep(.auth-field label) {
+  color: #ededf2;
 }
 .branded :deep(.auth-input) {
-  border-radius: 12px;
-  height: 48px;
+  border-radius: 11px;
+  height: 46px;
+  padding-inline: 14px;
+  background-color: #ffffff09;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.branded :deep(.auth-input::placeholder) {
+  color: #92929e;
+  font-size: 14px;
+}
+.branded :deep(.auth-input:hover:not([aria-invalid='true'])) {
+  border-color: #656571;
 }
 .branded :deep(.auth-input:focus) {
   outline: 2px solid var(--accent-primary);
   outline-offset: 1px;
+  box-shadow: 0 0 0 5px #819aff1a;
+}
+.branded :deep(.auth-note) {
+  color: #aaaab6;
+  text-wrap: pretty;
+}
+.reset-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  color: #c3cdff;
+}
+.reset-link:hover {
+  text-decoration: underline;
+}
+.submit-action {
+  min-height: 46px;
+  gap: 8px;
 }
 .branded .access-links {
   justify-content: center;
+  padding: 6px 0;
+  margin: 22px calc(-1 * var(--inset)) 0;
+  border-top: 1px solid #ffffff12;
+  border-radius: 0 0 22px 22px;
+  background: #ffffff04;
 }
-.branded .access-links a + a,
-.branded .access-links span {
-  margin-left: auto;
+.branded .access-links a {
+  color: var(--text-secondary);
+}
+.branded .access-links strong {
+  margin-left: 4px;
+  font-weight: 600;
+  color: white;
 }
 @media (max-width: 480px) {
   .branded {
@@ -388,8 +475,22 @@ async function submit() {
     opacity: 0.5;
   }
   .branded .access-card {
-    padding: 26px 18px 12px;
-    border-radius: 20px;
+    --inset: clamp(18px, 6vw, 26px);
+    padding-top: 26px;
+  }
+  .access-heading img {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 12px;
+  }
+  .access-heading h1 {
+    font-size: 24px;
+  }
+  .branded form {
+    margin-block: 18px;
+  }
+  .branded .access-links {
+    margin-top: 18px;
   }
 }
 </style>

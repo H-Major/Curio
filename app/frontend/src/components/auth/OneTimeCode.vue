@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ id: string; label: string; error: string }>();
+defineProps<{ id: string; label: string; error: string; placeholder?: string }>();
 const value = defineModel<string>({ required: true });
 </script>
 <template>
@@ -8,6 +8,7 @@ const value = defineModel<string>({ required: true });
     <input
       :id="id"
       v-model="value"
+      :placeholder="placeholder"
       autocomplete="one-time-code"
       autocapitalize="none"
       spellcheck="false"
