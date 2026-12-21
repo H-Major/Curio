@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
-import DeploymentGuide from '@/components/intro/DeploymentGuide.vue';
+import apple from '@/components/intro/apple.svg';
+import linux from '@/components/intro/linux.svg';
+import windows from '@/components/intro/windows11.svg';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -8,6 +10,11 @@ import BrandBadge from '@/components/layout/BrandBadge.vue';
 import { workspacePath } from '@/router';
 
 const repository = 'https://github.com/H-Major/Curio';
+const platforms = [
+  { name: 'Linux / WSL2', icon: linux },
+  { name: 'Windows', icon: windows },
+  { name: 'macOS', icon: apple },
+];
 const questions = [
   {
     title: '怎么从回答里开分支？',
@@ -100,8 +107,7 @@ const questions = [
           ><span class="inline-block">四款 Harness</span>
         </h2>
         <p class="mt-6 text-zinc-300">
-          用自己的账号或 API Key 连接。新建会话或开分支时，选好 Harness 和模型，Curio
-          就会在服务电脑上直接调用。
+          用自己的订阅、账号或 API Key 连接。新建会话或开分支时，就能选择要调用的 Harness。
         </p>
         <ul class="mt-8 grid gap-x-8 sm:grid-cols-2">
           <li v-for="item in harnesses" :key="item.icon_key" class="border-t border-white/15 py-6">
@@ -110,10 +116,8 @@ const questions = [
               {{ item.display_name }}
             </h3>
             <p class="text-sm text-zinc-300">{{ item.connection }}</p>
-            <p class="mt-1 text-sm text-zinc-400">{{ item.models.join(' · ') }}</p>
           </li>
         </ul>
-        <p class="text-sm text-zinc-400">以上模型仅供演示，可用模型和费用以你的连接为准。</p>
       </section>
 
       <section id="deploy" class="reading" aria-labelledby="deploy-title">
@@ -121,10 +125,21 @@ const questions = [
           多平台部署、多端访问
         </h2>
         <p class="mt-6 text-zinc-300">
-          在一台电脑上部署 Curio，配置公网 HTTPS
-          入口，就能在其他电脑和手机的浏览器里继续对话。下载项目后，选择服务电脑的系统，在项目根目录依次运行以下命令。
+          在一台电脑上部署 Curio，开通公网 HTTPS
+          访问后，就能在电脑、平板和手机的浏览器里继续同一段对话，无需重复安装。
         </p>
-        <DeploymentGuide />
+        <ul
+          class="mt-7 flex justify-between border-y border-white/15 py-6 sm:justify-start sm:gap-12"
+        >
+          <li
+            v-for="platform in platforms"
+            :key="platform.name"
+            class="flex flex-col items-center gap-3 text-sm sm:flex-row sm:text-lg"
+          >
+            <img :src="platform.icon" alt="" width="28" height="28" class="invert" />
+            {{ platform.name }}
+          </li>
+        </ul>
         <p class="mt-4 text-sm text-zinc-400">
           实际调用 Harness 需要 x86_64 Linux 或 WSL2。Windows 原生和 macOS 可使用模拟模式。
         </p>

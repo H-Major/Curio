@@ -9,7 +9,7 @@ export const harnesses = [
   },
   {
     ...index.opencode,
-    connection: 'OpenCode 账号或多家服务商的 API Key',
+    connection: 'OpenCode 账号、Console Key 或服务商 API Key',
     models: ['Claude Sonnet 5.5', 'Claude Opus 4.8'],
   },
   {
@@ -19,7 +19,7 @@ export const harnesses = [
   },
   {
     ...index.dsh,
-    connection: 'DeepSeek 订阅、API Key 或自定义服务',
+    connection: 'DeepSeek 订阅、官方 API Key 或管理员允许的自定义服务',
     models: ['DeepSeek V4 Pro', 'DeepSeek V4.1 Flash'],
   },
 ];
