@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
-import { LoaderCircle } from 'lucide-vue-next';
+import { ArrowLeft, LoaderCircle } from 'lucide-vue-next';
+import BrandWave from '@/components/intro/BrandWave.vue';
+import curioIcon from '@/components/intro/curio.svg';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import Button from '@/components/ui/Button.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -26,11 +28,14 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const minimum = computed(() => (props.page === 'register' ? registrationMinimum : passwordMinimum));
 const login = computed(() => props.page === 'login');
+const branded = computed(() => login.value || props.page === 'register');
 const setup = computed(() => props.page === 'setup');
 const recover = computed(() => props.page === 'recover');
 const disabled = computed(() => !login.value && !setup.value && !auth.view?.user_access_enabled);
 const titles = { setup: '创建管理员账号', login: '登录', register: '注册', recover: '重设密码' };
-const codeLabel = computed(() => (setup.value ? '初始化码' : recover.value ? '密码重置码' : '邀请码'));
+const codeLabel = computed(() =>
+  setup.value ? '初始化码' : recover.value ? '密码重置码' : '邀请码',
+);
 const newPasswordLabel = computed(() => (recover.value ? '新密码' : '密码'));
 const email = ref('');
 const password = ref('');
@@ -111,7 +116,10 @@ async function submit() {
   } catch (err) {
     if (disposed) return;
     const issue = authFailure(err);
-    if (login.value && (issue.uncertain || issue.checkSession || issue.code === 'SESSION_INVALID')) {
+    if (
+      login.value &&
+      (issue.uncertain || issue.checkSession || issue.code === 'SESSION_INVALID')
+    ) {
       // A missing response can still mean the server set the login cookie.
       // Observe it once. Session recovery handles any further interruption.
       clearSecrets();
@@ -137,11 +145,31 @@ async function submit() {
 </script>
 
 <template>
-  <main class="access-screen">
+  <main class="access-screen" :class="{ branded }">
+    <template v-if="branded">
+      <BrandWave class="access-wave" />
+      <header
+        class="mx-auto flex min-h-17 w-full max-w-400 items-center justify-between px-4 sm:px-9"
+      >
+        <a href="/" aria-label="Curio 首页" class="flex min-h-11 items-center">
+          <BrandBadge prominent :icon="curioIcon" />
+        </a>
+        <a
+          href="/"
+          class="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/6 px-4 text-sm font-medium hover:bg-white/12"
+        >
+          <ArrowLeft :size="16" aria-hidden="true" />返回首页
+        </a>
+      </header>
+    </template>
     <section class="access-card" aria-labelledby="access-title">
-      <BrandBadge />
-      <h1 id="access-title" class="mt-6 text-2xl font-semibold tracking-tight">
-        {{ titles[page] }}
+      <BrandBadge v-if="!branded" />
+      <h1
+        id="access-title"
+        class="font-semibold tracking-tight"
+        :class="branded ? 'text-center text-3xl' : 'mt-6 text-2xl'"
+      >
+        {{ titles[page] }} <span v-if="branded" class="highlight">Curio</span>
       </h1>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="recover" class="auth-note mt-2">
@@ -263,7 +291,14 @@ async function submit() {
           <p v-if="problem" ref="failed" role="alert" tabindex="-1" class="auth-error">
             {{ problem }}
           </p>
-          <Button type="submit" class="min-h-11 w-full" :disabled="busy">
+          <Button
+            type="submit"
+            class="min-h-11 w-full"
+            :class="
+              branded ? 'min-h-12 rounded-full bg-white text-base text-black hover:bg-zinc-200' : ''
+            "
+            :disabled="busy"
+          >
             <LoaderCircle v-if="busy" :size="17" class="animate-spin" aria-hidden="true" />
             {{ busy ? '正在提交…' : titles[page] }}
           </Button>
@@ -284,3 +319,77 @@ async function submit() {
     </section>
   </main>
 </template>
+
+<style scoped>
+/* The public pages stay dark even when the last workspace used a light canvas. */
+.branded {
+  --text-primary: #fafafa;
+  --text-secondary: #b4b4bf;
+  --text-muted: #a1a1aa;
+  --bg-surface: #1b1b20;
+  --border-default: #3b3b44;
+  --accent-primary: #a6c4ff;
+  --accent-primary-soft: #799fff24;
+  --status-danger: #ff969b;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: #09090b;
+  color: var(--text-primary);
+  color-scheme: dark;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    max(32px, env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  gap: 24px;
+}
+.access-wave {
+  inset: 50% 0 auto;
+  height: min(80%, 780px);
+  transform: translateY(-45%);
+  opacity: 0.85;
+}
+.branded .access-card {
+  width: min(440px, 100% - 32px);
+  padding: 36px 36px 22px;
+  border-radius: 24px;
+  border: 1px solid #ffffff21;
+  background: #111114f7;
+  box-shadow:
+    0 24px 72px #0008,
+    0 0 0 5px #ffffff04;
+}
+.highlight {
+  background: linear-gradient(110deg, #b8f1ff, #92b5ff 50%, #c2a1ff);
+  background-clip: text;
+  color: transparent;
+}
+.branded :deep(.auth-input) {
+  border-radius: 12px;
+  height: 48px;
+}
+.branded :deep(.auth-input:focus) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+.branded .access-links {
+  justify-content: center;
+}
+.branded .access-links a + a,
+.branded .access-links span {
+  margin-left: auto;
+}
+@media (max-width: 480px) {
+  .branded {
+    gap: 16px;
+  }
+  .access-wave {
+    inset: 0;
+    height: 420px;
+    transform: none;
+    opacity: 0.5;
+  }
+  .branded .access-card {
+    padding: 26px 18px 12px;
+    border-radius: 20px;
+  }
+}
+</style>
