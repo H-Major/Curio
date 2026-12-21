@@ -22,7 +22,7 @@ export class PersonalClient {
     private readonly request: Request,
     readonly features?: HarnessFeatures,
   ) {
-    if (!isAdapter(harness) && !features) throw new TypeError('未知服务');
+    if (!isAdapter(harness) && !features) throw new TypeError('未知 Harness');
     this.base = '/connection/' + pathId(harness);
     this.form = formFor(harness);
   }
@@ -78,7 +78,7 @@ export class PersonalClient {
 
   efforts(target: Target, model: string, efforts: string[] | null) {
     if (!(this.features?.edit_efforts ?? this.form.flow === 'provider'))
-      throw new TypeError('不可修改档位');
+      throw new TypeError('这个模型不支持修改思考强度');
     return this.request(this.path(target) + '/efforts', {
       method: 'PATCH',
       body: { model, efforts },
@@ -88,7 +88,7 @@ export class PersonalClient {
 
   verify(target: Target, model: string, read: boolean, search: boolean) {
     if (!(this.features?.verify_tools ?? ['callback', 'confirm'].includes(this.form.flow)))
-      throw new TypeError('暂不支持模型验证');
+      throw new TypeError('暂不支持测试这个模型');
     return this.request<Verification>(this.base + '/models/verify', {
       method: 'POST',
       body: { model, read, search, confirmed: true },

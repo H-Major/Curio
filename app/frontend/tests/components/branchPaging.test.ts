@@ -107,7 +107,7 @@ it('shows the confirmed version while selecting, retries locally and restores th
   await app.get(previous).trigger('click');
   await flushPromises();
   expect(lookup.mock.calls.map((c) => c[0])).toEqual(['answer-5-4', 'answer-5-3']);
-  expect(app.get(scroll).text()).toContain('旧版加载失败');
+  expect(app.get(scroll).text()).toContain('切换版本失败');
   expect(app.get(scroll).text()).toContain('v5 / 5');
   const retry = app
     .get('[aria-label="切换回答版本"]')
@@ -123,7 +123,7 @@ it('shows the confirmed version while selecting, retries locally and restores th
   expect(app.get(scroll).text()).toContain('v3 / 5');
   await app
     .findAll('button')
-    .find((b) => b.text() === '返回当前路径')!
+    .find((b) => b.text() === '回到最新对话')!
     .trigger('click');
   await flushPromises();
   expect((app.get('textarea').element as HTMLTextAreaElement).value).toBe('返回后续写');

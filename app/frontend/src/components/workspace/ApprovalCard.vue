@@ -41,7 +41,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     role="region"
-    aria-label="工具权限审批"
+    aria-label="操作确认"
     class="rounded-[var(--radius-xl)] border border-[var(--status-warning)]/45 bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-popover)]"
   >
     <div class="flex flex-wrap items-start justify-between gap-3">
@@ -54,7 +54,7 @@ onBeforeUnmount(() => {
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-              请求单次工具授权：{{ approval.capability }}
+              AI 请求执行操作：{{ approval.capability }}
             </h3>
             <span
               class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
@@ -66,11 +66,14 @@ onBeforeUnmount(() => {
               data-testid="approval-countdown"
             >
               <Clock :size="12" :stroke-width="1.75" />
-              {{ isExpired ? '已过期（默认拒绝）' : `剩余 ${remainingSeconds}s` }}
+              {{ isExpired ? '已超时（已自动拒绝）' : `剩余 ${remainingSeconds} 秒` }}
             </span>
           </div>
           <p class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-            {{ approval.description || '问答模式仅允许对已启用能力进行单次授权，超时或断线默认拒绝。' }}
+            {{
+              approval.description ||
+              '为了安全，此类操作每次都需要你手动确认；超时或断网会自动拒绝。'
+            }}
           </p>
         </div>
       </div>

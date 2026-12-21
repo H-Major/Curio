@@ -232,14 +232,13 @@ def create_tree(d, jobs, body):
     if body.get("reuse_blank"):
         pid = body["project_id"]
         active(d, pid)
-        require(body["title"] == "新建会话", "VALIDATION_ERROR", 422)
+        require(body["title"] in ("新建对话", "新建会话"), "VALIDATION_ERROR", 422)
         existing = d.value(
             """select t.id from trees t join branches b on b.tree_id=t.id
-               where t.project_id=? and t.state='active' and t.title=? and b.parent_id is null
+               where t.project_id=? and t.state='active' and t.title in ('新建对话', '新建会话') and b.parent_id is null
                and not exists (select 1 from messages where branch_id=b.id)
                order by t.position limit 1""",
             pid,
-            body["title"],
         )
         if existing:
             if not modern:

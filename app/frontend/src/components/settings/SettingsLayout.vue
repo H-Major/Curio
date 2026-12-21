@@ -109,7 +109,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         "
       >
         <button type="button" class="back-button mb-3" @click="emit('back')">
-          <ArrowLeft :size="18" />返回应用
+          <ArrowLeft :size="18" />返回对话
         </button>
         <slot name="navigation" :select="() => closeDrawer(true)" />
         <SidebarResizer v-if="!isMobile" />
@@ -128,7 +128,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             <Menu :size="20" />
           </button>
           <button type="button" class="back-button" @click="emit('back')">
-            <ArrowLeft :size="18" />返回应用
+            <ArrowLeft :size="18" />返回对话
           </button>
         </header>
         <main

@@ -124,7 +124,7 @@ onBeforeUnmount(reset);
       >
     </div>
     <p v-if="ready && state.lan_enabled && state.lan_paused" class="text-[var(--text-secondary)]">
-      系统沙箱不可用，远端调用已暂停。
+      沙箱暂不可用，远程调用已暂停。
     </p>
     <p v-if="!ready && !state.connections.length">先选择或安装程序，再添加账号。</p>
     <p v-else-if="!state.connections.length && !mode && !pending">
@@ -151,8 +151,8 @@ onBeforeUnmount(reset);
               c.method === 'gemini_key'
                 ? 'Gemini API Key'
                 : c.method === 'host'
-                  ? 'Google · 复用本机登录'
-                  : 'Google · 独立登录'
+                  ? 'Google（使用本机登录）'
+                  : 'Google（独立登录）'
             }}
           </p>
         </div>
@@ -166,13 +166,13 @@ onBeforeUnmount(reset);
       <p v-if="!c.enabled">已停用</p>
       <p v-else-if="!ready">等待选择程序</p>
       <p v-else-if="c.error" class="text-[var(--status-warning)]">{{ issue(c.error) }}</p>
-      <p v-else>{{ c.count }} 个模型 · {{ c.verified ? '已成功调用' : '尚未验证实际调用' }}</p>
+      <p v-else>{{ c.count }} 个模型 · {{ c.verified ? '已测试可用' : '尚未测试' }}</p>
       <div class="flex flex-wrap items-center gap-1">
         <Button size="xs" variant="outline" :disabled="locked" @click="edit('rename', c)"
           >改名</Button
         >
         <Button size="xs" variant="outline" :disabled="locked || !ready" @click="edit('add', c)"
-          >重新认证</Button
+          >重新授权</Button
         >
         <Button size="xs" variant="ghost" :disabled="locked" @click="removing = c">断开</Button>
       </div>
@@ -185,8 +185,7 @@ onBeforeUnmount(reset);
       <template v-if="pending">
         <h5 class="font-semibold text-[var(--text-primary)]">完成 Google 登录</h5>
         <p>
-          在浏览器中确认要使用的个人账号。完成登录后，在下方粘贴官方页面提供的授权码或回调地址。此流程
-          5 分钟后失效。
+          在浏览器里登录你的 Google 账号，完成后把页面给出的授权码或完整链接粘贴到下面（5 分钟内有效）。
         </p>
         <a
           v-if="state.login.url"
@@ -203,7 +202,7 @@ onBeforeUnmount(reset);
             autocomplete="off"
             required
             aria-label="Google 登录授权码"
-            placeholder="授权码或回调地址"
+            placeholder="粘贴授权码或授权完成后的页面链接"
             class="private-input"
           />
           <Button size="sm" type="submit" :disabled="busy">完成登录</Button>
@@ -214,7 +213,7 @@ onBeforeUnmount(reset);
       </template>
       <form v-else class="space-y-3" autocomplete="off" @submit.prevent="save(false)">
         <h5 class="font-semibold text-[var(--text-primary)]">
-          {{ mode === 'rename' ? '修改名称' : active ? '重新认证 · ' + active.alias : '添加连接' }}
+          {{ mode === 'rename' ? '修改名称' : active ? '重新授权 · ' + active.alias : '添加连接' }}
         </h5>
         <p v-if="active && mode !== 'rename'" class="text-[var(--status-warning)]">
           换成不同账号或 Key 后，原模型选择将失效。若想保留原连接，请取消并点「添加连接」。
@@ -271,11 +270,11 @@ onBeforeUnmount(reset);
             检测到
             <strong class="text-[var(--text-primary)]">{{
               preview.account
-            }}</strong>。使用本机登录时，如果终端换号，需要重新确认。
+            }}</strong>。使用本机登录时，如果本机程序切换了账号，需要回来重新确认。
           </p>
-          <p v-else>未发现可用的个人 Google 登录。</p>
+          <p v-else>没有找到本机已登录的 Google 账号。</p>
           <p v-if="!state.private_login">
-            请在本机运行 agy login 后再次点击「Google 账号」检查登录。
+            请先在这台电脑上运行 agy login 完成登录，再回来点「Google 账号」检查。
           </p>
         </template>
         <div class="flex flex-wrap gap-2">
@@ -314,7 +313,7 @@ onBeforeUnmount(reset);
       confirm-label="断开"
       :loading="busy"
       :description="
-        '从 CurioTree 移除「' + removing?.alias + '」及其授权。保留历史对话，不注销终端或桌面端。'
+        '将从 CurioTree 移除「' + removing?.alias + '」和它的登录信息，历史对话会保留，不会退出本机其他软件的登录。'
       "
       @update:open="if (!$event) removing = undefined;"
       @confirm="removing && sendCommand({ action: 'disconnect', id: removing.id })"

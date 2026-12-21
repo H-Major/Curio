@@ -76,7 +76,7 @@ const pillClass = computed<string>(() => {
     :data-level="level"
     :data-historical="String(historical)"
     :title="
-      historical ? '上次会话的实测剩余量，等待当前会话上报' : `上下文 ${roundedPercent}%`
+      historical ? '上次对话的剩余容量，正在等待最新数据' : `当前对话剩余容量 ${roundedPercent}%`
     "
   >
     <svg
@@ -85,7 +85,7 @@ const pillClass = computed<string>(() => {
       viewBox="0 0 16 16"
       fill="none"
       role="progressbar"
-      aria-label="上下文"
+      aria-label="剩余容量"
       :aria-valuenow="roundedPercent"
       aria-valuemin="0"
       aria-valuemax="100"
@@ -118,7 +118,7 @@ const pillClass = computed<string>(() => {
       />
     </svg>
 
-    <span>上下文</span>
+    <span>剩余容量</span>
     <span class="tabular-nums" data-testid="context-remaining-value">
       {{ roundedPercent }}%
     </span>

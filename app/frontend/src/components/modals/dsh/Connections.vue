@@ -38,9 +38,9 @@ function uses(c: DshConnection) {
       .map((m) => m.id),
   );
   return [
-    ['默认问答', s.harness_preferences?.dsh?.model],
-    ['标题辅助', s.title_config?.model],
-    ['分支摘要', s.branch_summary?.model],
+    ['默认模型', s.harness_preferences?.dsh?.model],
+    ['自动起标题', s.title_config?.model],
+    ['长对话自动总结', s.branch_summary?.model],
   ]
     .filter(([, id]) => id && modelIds.has(id))
     .map(([title]) => title)
@@ -97,8 +97,8 @@ async function add(i: DshImport & { alias: string }) {
 function status(c: DshConnection) {
   if (!c.enabled) return '已停用';
   if (c.error) return DEFAULT_ERROR_MESSAGES[c.error as ApiErrorCode] || '连接异常，请重新检测';
-  if (c.verified) return '已验证问答';
-  return c.auth_status === 'authenticated' ? '身份已核实，待验证问答' : '配置已保存，待验证问答';
+  if (c.verified) return '已测试可用';
+  return c.auth_status === 'authenticated' ? '已登录，待测试模型' : '已保存，待测试模型';
 }
 </script>
 <template>
@@ -111,12 +111,12 @@ function status(c: DshConnection) {
     </div>
     <p v-if="!ready">选择程序后即可添加账号、密钥或自定义服务。</p>
     <p v-if="ready && state.lan_enabled && state.lan_paused" class="text-[var(--text-secondary)]">
-      系统沙箱不可用，远端调用已暂停。
+      沙箱暂不可用，远程调用已暂停。
     </p>
     <p v-if="message" role="alert">{{ message }}</p>
     <div v-if="preview" class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-3">
-      <p v-if="!preview.length">没有更多可添加的配置。也可以在下方单独登录或填写。</p>
-      <p v-else>只读引用选中的本机授权。更换账号、密钥或地址后需要重新核对。</p>
+      <p v-if="!preview.length">没有更多可导入的本机配置，你也可以在下面手动登录或添加。</p>
+      <p v-else>会直接使用本机已有的登录信息（不会改动原配置）。原账号或地址变动后需要重新导入。</p>
       <div
         v-for="(i, n) of preview"
         :key="i.candidate_id || n"
@@ -133,7 +133,7 @@ function status(c: DshConnection) {
         <div v-else class="flex items-center gap-2">
           <Input v-model="i.alias" maxlength="60" aria-label="导入连接名称" />
           <Button size="xs" :disabled="busy || !i.alias.trim()" @click="add(i)">{{
-            i.existing_id ? '重新核对并更新' : '添加'
+            i.existing_id ? '验证并更新' : '添加'
           }}</Button>
         </div>
       </div>
@@ -185,7 +185,7 @@ function status(c: DshConnection) {
           size="xs"
           :disabled="!ready || busy"
           @click="edit(c.kind, 'auth', c)"
-          >重新认证</Button
+          >重新授权</Button
         >
         <Button
           v-if="c.origin === 'app' && c.kind === 'custom'"
@@ -207,7 +207,7 @@ function status(c: DshConnection) {
         >
       </div>
       <div v-if="removing === c.id" class="space-y-2">
-        <p>将清除本应用保存的授权或引用，保留历史记录和本机 dsh 配置。</p>
+        <p>会清除 CurioTree 里保存的这条连接，历史对话和本机原有的 DeepSeek 配置都会保留。</p>
         <Button size="xs" :disabled="busy" @click="submit({ action: 'disconnect', id: c.id })"
           >确认断开</Button
         >
@@ -271,7 +271,7 @@ function status(c: DshConnection) {
       @close="close"
     />
     <Button v-if="state.connections.length" variant="outline" size="sm" @click="emit('models')"
-      >查看和验证模型</Button
+      >查看和测试模型</Button
     >
   </section>
 </template>

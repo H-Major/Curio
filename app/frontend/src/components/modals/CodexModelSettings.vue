@@ -14,8 +14,8 @@ const models = computed(() =>
   settings.allModels.map((model) => {
     const roles = [];
     if (model.id === settings.savedDefaultModel) roles.push('默认');
-    else if (model.id === settings.globalSettings.model) roles.push('待选强度');
-    if (model.id === settings.globalSettings.auxiliary_model) roles.push('标题辅助');
+    else if (model.id === settings.globalSettings.model) roles.push('待选思考强度');
+    if (model.id === settings.globalSettings.auxiliary_model) roles.push('自动起标题');
     return { ...model, roles, visible: !settings.isModelHidden(model.id) };
   }),
 );
@@ -58,19 +58,19 @@ async function changeVisibility(id: string, event: Event) {
           @update:effort="save(settings.selectGlobalEffort($event))"
         />
         <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-          保存后用于新建根节点和切换创建目标时的初始选择，已有节点保持各自的组合。
+          新建对话时会默认使用这里选的模型，已开始的对话保持各自原来的选择。
         </p>
       </div>
 
       <fieldset class="min-w-0 space-y-2">
         <legend class="text-sm font-semibold text-[var(--text-primary)]">
-          展示的模型
+          显示的模型
           <span class="ml-1 text-xs font-normal text-[var(--text-muted)]">
             {{ settings.availableModels.length }} / {{ models.length }}
           </span>
         </legend>
         <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-          勾选范围用于问答和标题，分支摘要可选全部模型。隐藏默认模型前请先改选，标题辅助模型可在「模型与搜索」中更换。
+          勾选的模型会出现在提问和「自动起标题」里，「长对话自动总结」可选全部模型。隐藏默认模型前请先换掉，自动起标题模型可在「模型与搜索」里更换。
         </p>
         <div
           class="divide-y divide-[var(--border-default)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)]"
@@ -90,7 +90,7 @@ async function changeVisibility(id: string, event: Event) {
               :data-testid="`model-visible-${model.id}`"
               :checked="model.visible"
               :disabled="settings.isSavingSettings || (model.visible && model.roles.length > 0)"
-              :aria-label="`展示 ${model.label}`"
+              :aria-label="`显示 ${model.label}`"
               class="size-3.5 shrink-0 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
               @change="changeVisibility(model.id, $event)"
             />

@@ -49,7 +49,7 @@ const selection = computed(() => {
   const effort = m.efforts.find((option) => option.value === prefs.value.effort);
   return [
     label(m),
-    m.supports_effort && (effort?.label ?? '请重新选择强度'),
+    m.supports_effort && (effort?.label ?? '请重新选择思考强度'),
     groupBy.value !== 'flat' && m.connection_label,
     groupBy.value === 'provider' && m.source && sourceNames[m.source],
   ]
@@ -82,10 +82,10 @@ function details(m: ModelCapability) {
   const together = (props.harnessId || props.verifyText) && m.read_search_available;
   return [
     m.native_id && m.native_id !== label(m) && m.native_id,
-    m.supports_effort ? m.efforts.length + ' 档思考强度' : '固定强度',
-    together && '附件和联网搜索可同时使用',
-    !together && m.files?.readable_extensions?.length && '附件',
-    !together && m.search_available && '联网搜索',
+    m.supports_effort ? '支持调节思考强度（' + m.efforts.length + ' 档）' : '固定思考强度',
+    together && '可同时读附件和联网搜索',
+    !together && m.files?.readable_extensions?.length && '支持读附件',
+    !together && m.search_available && '支持联网搜索',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -93,15 +93,15 @@ function details(m: ModelCapability) {
 function use(m: ModelCapability, blocking = false) {
   const list = [];
   const s = settings.globalSettings;
-  if (prefs.value.model === m.id) list.push('默认问答');
+  if (prefs.value.model === m.id) list.push('默认模型');
   if (s.title_config?.harness_id === service.value && s.title_config.model === m.id)
-    list.push('标题辅助');
+    list.push('自动起标题');
   if (
     (!blocking || !props.harnessId) &&
     s.branch_summary?.harness_id === service.value &&
     s.branch_summary.model === m.id
   )
-    list.push('分支摘要');
+    list.push('长对话自动总结');
   return list.join('、');
 }
 async function patch(value: HarnessPreferences, visibility = false) {
@@ -126,7 +126,7 @@ function toggle(m: ModelCapability) {
   const next = new Set(hidden.value);
   if (next.has(m.id)) next.delete(m.id);
   else if (use(m, true)) {
-    pushToast('请先改选或清空' + use(m, true) + '，再隐藏这个模型。', { variant: 'warning' });
+    pushToast('这个模型正用于「' + use(m, true) + '」，请先换掉或清空后再隐藏。', { variant: 'warning' });
     return;
   } else next.add(m.id);
   void patch({ ...prefs.value, hidden_models: [...next] }, true);
@@ -171,7 +171,7 @@ async function check(m: ModelCapability) {
   )
     return;
   checking.value = true;
-  status.value = '正在使用公开样例验证，请稍候…';
+  status.value = '正在发送一条测试消息检查能力，请稍候…';
   try {
     const send = props.verifyModel ?? (props.verifyText ? verifyDsh : verifyAntigravity);
     const result = await send({
@@ -184,20 +184,20 @@ async function check(m: ModelCapability) {
     const combined = 'read_search' in result ? result.read_search : result.read && result.search;
     status.value =
       result.read && result.search && combined
-        ? '已验证同轮读附件和联网搜索。'
+        ? '测试通过：支持同时读附件和联网搜索。'
         : result.read
-          ? '已验证附件读取。'
+          ? '测试通过：支持读附件。'
           : result.search
-            ? '已验证联网搜索。'
+            ? '测试通过：支持联网搜索。'
             : 'text' in result && !result.text
-              ? '文字问答未通过验证。'
-              : '已验证文字问答。';
-    if (read.value && search.value && !combined) status.value += '暂不能同时读取附件和联网搜索。';
-    if (partial) status.value += '未通过的工具保持关闭。';
+              ? '文字问答测试未通过。'
+              : '测试通过：文字问答正常。';
+    if (read.value && search.value && !combined) status.value += '暂不支持在同一轮里同时读附件和联网搜索。';
+    if (partial) status.value += '未通过的能力将保持关闭。';
     if (!props.harnessId) await settings.refreshCapabilities();
     emit('refresh');
   } catch (e) {
-    status.value = e instanceof Error ? e.message : '验证未通过，请稍后重试。';
+    status.value = e instanceof Error ? e.message : '测试未通过，请稍后重试。';
   } finally {
     checking.value = false;
   }
@@ -210,8 +210,8 @@ async function check(m: ModelCapability) {
       v-if="!models.length"
       class="space-y-2 rounded-lg border border-[var(--border-default)] p-3"
     >
-      <p v-if="paused">系统沙箱不可用，远端无法检测程序或验证模型。</p>
-      <p v-else>暂无可用模型。请先选择程序并启用连接。</p>
+      <p v-if="paused">沙箱暂不可用，远程设备暂时无法检测程序或测试模型。</p>
+      <p v-else>还没有可用模型，请先在上方准备好程序并启用连接。</p>
       <Button size="sm" variant="subtle" @click="emit('connect')"
         >前往连接 <ArrowUp :size="13"
       /></Button>
@@ -220,7 +220,7 @@ async function check(m: ModelCapability) {
       <div
         class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[var(--bg-subtle)] px-3 py-2"
       >
-        <h4 class="text-sm font-medium">默认问答</h4>
+        <h4 class="text-sm font-medium">默认模型</h4>
         <p
           class="min-w-0 flex-1 basis-36 text-sm [overflow-wrap:anywhere]"
           :class="
@@ -242,21 +242,21 @@ async function check(m: ModelCapability) {
       </div>
       <div class="space-y-1 text-xs leading-relaxed text-[var(--text-secondary)]">
         <p>
-          已展示 {{ shown }} / {{ models.length }} ·
+          已显示 {{ shown }} / {{ models.length }} ·
           {{
             harnessId
-              ? '勾选用于问答和标题辅助，不影响分支摘要。'
-              : '勾选后在问答、标题辅助和分支摘要中展示。'
+              ? '勾选的模型会出现在提问和「自动起标题」的选项里，隐藏不影响「长对话自动总结」。'
+              : '勾选的模型会出现在提问、自动起标题和长对话总结的选项里。'
           }}
         </p>
-        <p v-if="paused">远端调用已暂停。仍可调整模型的显示范围和默认选择。</p>
+        <p v-if="paused">远程调用已暂停，但你仍可以调整模型的显示和默认设置。</p>
         <p v-else-if="canVerify">
-          附件和联网搜索需按模型验证。
+          如需使用读附件或联网搜索，请先点对应模型的「测试能力」。
           <span v-if="!reader">{{
-            verifyModel ? '附件读取器暂不可用，请联系管理员。' : '附件解析不可用，请检查安全设置。'
+            verifyModel ? '文档读取功能暂不可用，请联系管理员。' : '文档读取功能暂不可用，请检查「安全」设置。'
           }}</span>
           <span v-if="!searchEnabled">{{
-            verifyModel ? '你已关闭联网搜索。' : '全局联网搜索已关闭。'
+            verifyModel ? '你已关闭联网搜索。' : '联网搜索已关闭。'
           }}</span>
         </p>
       </div>
@@ -299,10 +299,10 @@ async function check(m: ModelCapability) {
               size="xs"
               :variant="editing === m.id ? 'subtle' : 'ghost'"
               :disabled="busy || !m.available"
-              :aria-label="'配置思考档位 ' + m.label"
+              :aria-label="'配置思考强度 ' + m.label"
               :aria-expanded="editing === m.id"
               @click="toggleEditor(m)"
-              ><SlidersHorizontal :size="13" />档位</Button
+              ><SlidersHorizontal :size="13" />思考强度</Button
             >
             <Button
               v-if="canVerify"
@@ -313,7 +313,7 @@ async function check(m: ModelCapability) {
                 paused || busy || !m.available || (!verifyText && !(reader || searchEnabled))
               "
               @click="verify === m.id ? (verify = '') : confirmCheck(m)"
-              >{{ verifyText ? '验证模型' : '验证工具' }}</Button
+              >{{ verifyText ? '测试模型' : '测试能力' }}</Button
             >
             <Button
               v-if="edit !== m.id && (prefs.model !== m.id || m.supports_effort)"
@@ -321,7 +321,7 @@ async function check(m: ModelCapability) {
               variant="ghost"
               :disabled="busy || !m.available"
               @click="choose(m)"
-              >{{ prefs.model === m.id ? '调整强度' : '设为默认' }}</Button
+              >{{ prefs.model === m.id ? '改思考强度' : '设为默认' }}</Button
             >
           </div>
           <label class="col-start-3 row-start-1 grid size-8 cursor-pointer place-items-center">
@@ -331,7 +331,7 @@ async function check(m: ModelCapability) {
               class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
               :checked="!hidden.has(m.id)"
               :disabled="busy || !m.available"
-              :aria-label="'展示 ' + m.label"
+              :aria-label="'显示 ' + m.label"
               @change="
                 ($event.target as HTMLInputElement).checked = !hidden.has(m.id);
                 toggle(m);
@@ -363,7 +363,7 @@ async function check(m: ModelCapability) {
             size="xs"
             :disabled="busy || !m.available || !m.efforts.some((o) => o.value === effort)"
             @click="setDefault(m)"
-            >确认默认组合</Button
+            >确认保存</Button
           >
           <Button size="xs" variant="ghost" :disabled="busy" @click="edit = ''">取消</Button>
         </div>
@@ -374,14 +374,14 @@ async function check(m: ModelCapability) {
           <p>
             {{
               verifyText && !read && !search
-                ? '发送一次“请只回复 OK”的文字测试。'
-                : '使用此连接和模型发送一次公开的 Python 发布日期问题，不读取你的项目。'
+                ? '会发一条简短测试消息（请回复 OK），确认这个模型能正常回答。'
+                : '会用一条普通的公开常识问题测试所选能力，不会读取你的任何对话或文件。'
             }}
           </p>
           <div class="flex flex-wrap gap-3">
             <label
               ><input v-model="read" type="checkbox" :disabled="!reader || checking" />
-              读取示例附件</label
+              读附件</label
             >
             <label
               ><input
@@ -393,12 +393,12 @@ async function check(m: ModelCapability) {
             >
           </div>
           <p v-if="verifyText && m.source === 'custom'">自定义服务不支持官方联网搜索。</p>
-          <p>成功后只启用本次验证通过的工具。要在同一轮使用两项，请同时勾选。</p>
+          <p>只开启测试通过的能力。如果想在同一轮提问里同时读附件和联网搜索，请两项一起勾选。</p>
           <p v-if="status" role="status" class="font-medium text-[var(--text-primary)]">
             {{ status }}
           </p>
           <Button size="xs" :disabled="busy || (!verifyText && !read && !search)" @click="check(m)"
-            >确认发送一次</Button
+            >开始测试</Button
           >
           <Button size="xs" variant="ghost" :disabled="checking" @click="verify = ''">关闭</Button>
         </div>

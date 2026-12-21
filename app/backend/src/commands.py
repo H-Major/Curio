@@ -279,7 +279,7 @@ def admit(d, scheduler, op, i, data, key):
     p = PathView(d, b)
     req = uid()
     first_root = op == "questions" and node["parent_id"] is None and not p.versions
-    name_root = first_root and node["title"] == "新建会话"
+    name_root = first_root and node["title"] in ("新建对话", "新建会话")
     title = prefs["title_config"]
     if not d.owner_id and title is None and prefs["auxiliary_model"]:
         title = {

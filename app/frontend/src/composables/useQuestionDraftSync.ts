@@ -62,8 +62,8 @@ export function useQuestionDraftSync(
   function conflict(slot: QuestionDraftSlot, remote: DraftRecord | null) {
     slot.conflict = remote;
     slot.syncError = remote
-      ? '草稿在别处有更新，已保留本页输入。'
-      : '原草稿已被使用或移除，已保留本页输入。';
+      ? '草稿已在其他页面更新，本页输入已保留。'
+      : '原有草稿已被发送或删除，本页输入已保留。';
     clearTimeout(timers.get(slot.branchId));
   }
   function merge(slot: QuestionDraftSlot, remote: DraftRecord, keepLocal = true) {
@@ -253,7 +253,7 @@ export function useQuestionDraftSync(
         await reads.get(id);
       }
       if (!current(slot) || slot.conflict !== undefined) return;
-      if (draftReads.value[id]?.status === 'failed') throw new Error('请先重新核对草稿');
+      if (draftReads.value[id]?.status === 'failed') throw new Error('请先刷新草稿状态');
       await ensureQuestionServerDraft(id);
       if (!current(slot) || !slot.draftId || slot.conflict !== undefined) return;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -271,7 +271,7 @@ export function useQuestionDraftSync(
             updated = await getApiClient().getDraft(slot.draftId);
             if (!current(slot)) return;
             if (updated.draft_revision < slot.draftRevision)
-              throw new Error('草稿有更新，请重新核对');
+              throw new Error('草稿刚有更新，请刷新后再试');
             if (!matches(updated, patch.question, patch.focus_attachment_ids))
               return conflict(slot, updated);
           }

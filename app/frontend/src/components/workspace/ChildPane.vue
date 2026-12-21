@@ -25,7 +25,7 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
 <template>
   <section
     data-testid="child-pane"
-    aria-label="新建分支首问"
+    aria-label="新建分支"
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"
   >
     <FirstQuestionLayout
@@ -59,7 +59,7 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
     <ConfirmDialog
       v-model:open="confirming"
       title="丢弃分支草稿？"
-      description="将删除这份首问及其新增附件。来源对话和继承的资料会保留。"
+      description="将删除这段分支草稿和新添加的附件，原对话和上文带入的附件不受影响。"
       confirm-label="丢弃"
       @confirm="discard"
     />

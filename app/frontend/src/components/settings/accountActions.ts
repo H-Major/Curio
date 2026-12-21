@@ -19,7 +19,7 @@ interface Intent {
   cancel?: () => void;
 }
 
-const failure = (error: unknown) => authMessage(error, '操作未完成，请重新读取。');
+const failure = (error: unknown) => authMessage(error, '操作未完成，请刷新后重试。');
 
 export const vFocusPolicy = {
   mounted(el: HTMLElement, { value }: { value?: boolean }) {
@@ -118,13 +118,13 @@ export function useAccountActions(load: () => Promise<void>) {
       const issue = authFailure(err);
       if (issue.reauth) {
         force.value = true;
-        message.value = '密码验证已过期，请重新选择操作并验证。';
+        message.value = '密码验证已过期，请重新点击操作并验证。';
       } else {
         message.value =
           action.failureMessage?.(err) ??
           (issue.uncertain
-            ? '提交结果不明，请核对最新记录。' +
-              (action.issuesCode ? '若未收到码，请先作废对应记录。' : '')
+            ? '网络异常，暂不确定操作是否成功，请刷新页面查看。' +
+              (action.issuesCode ? '如果页面上没有显示新生成的码，请先在列表里作废刚生成的那条。' : '')
             : failure(err));
         if (issue.reload) await read();
       }

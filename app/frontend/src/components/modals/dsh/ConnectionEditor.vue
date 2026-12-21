@@ -84,21 +84,21 @@ async function save() {
         <select
           v-model="protocol"
           class="w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
-          aria-label="接口类型"
+          aria-label="接口格式"
         >
-          <option value="openai_chat">OpenAI Chat Completions</option>
-          <option value="anthropic_messages">Anthropic Messages</option>
+          <option value="openai_chat">OpenAI 兼容格式（Chat Completions）</option>
+          <option value="anthropic_messages">Anthropic 格式（Messages）</option>
         </select>
         <Input
           v-model="base"
           type="url"
           required
           autocomplete="off"
-          aria-label="基础地址"
+          aria-label="服务地址"
           :placeholder="
             protocol === 'openai_chat'
-              ? '基础地址，如 http://127.0.0.1:8000/v1'
-              : '基础地址，如 https://example.com（不含 /v1）'
+              ? '服务地址，如 http://127.0.0.1:8000/v1'
+              : '服务地址，如 https://example.com（末尾不要带 /v1）'
           "
         />
       </template>
@@ -124,11 +124,11 @@ async function save() {
           <Input
             v-model="m.limit"
             class="min-w-28 flex-1"
-            aria-label="上下文上限"
+            aria-label="最大上下文（tokens）"
             type="number"
             :min="1"
             :max="100000000"
-            placeholder="上下文上限（选填）"
+            placeholder="最大上下文 tokens（选填）"
           />
           <Button
             v-if="models.length > 1"

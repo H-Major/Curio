@@ -286,7 +286,7 @@ function ownedApi() {
 it('uses account DTOs, never probes a host or silently replaces the user’s chosen connection', async () => {
   const { api, capabilities } = ownedApi();
   const forbidden = ['getSettings', 'getCapabilities', 'checkConnection', 'patchSettings'] as const;
-  expect(() => listLocalOpenCodeProviders()).toThrow('旧版接口不可用');
+  expect(() => listLocalOpenCodeProviders()).toThrow('旧版设置暂不可用');
   const spies = forbidden.map((name) => vi.spyOn(api, name));
   const settings = useSettingsStore();
   await settings.init();

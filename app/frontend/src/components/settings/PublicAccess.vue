@@ -27,10 +27,10 @@ function access(enabled: boolean) {
   if (!current) return;
   void actions.ask({
     title: enabled ? '开放公网访问' : '关闭公网访问',
-    target: '全部已登记域名',
+    target: '全部已添加的公网域名',
     description: enabled
-      ? '所有已登记域名将可用于登录。请确保专用隧道和 HTTPS 已配置，并保留现有外部认证。'
-      : '全部公网会话和连接将立即失效，独立本机入口仍可登录。',
+      ? '开启后，手机等设备就能通过下面这些域名访问 CurioTree。请确认内网穿透和 HTTPS 已配置好，并保留外层访问保护。'
+      : '关闭后，通过公网登录的设备都会立即下线，本机电脑上仍可正常使用。',
     submit: () => admin.setNetwork(current.revision, enabled),
   });
 }
@@ -44,11 +44,11 @@ function save() {
   const raw = draft.value.trim().replace(/^https:\/\/([^/]+)\/?$/i, '$1');
   const name = raw.toLowerCase();
   if (!/^\p{ASCII}+$/u.test(raw) || !isPublicDomain(name)) {
-    invalid.value = '请填写完整域名，不含通配符、端口或路径。';
+    invalid.value = '请填写完整域名（如 chat.example.org），不要包含 * 号、端口号或路径。';
   } else if (previous.includes(name)) {
-    invalid.value = '此域名已添加。';
+    invalid.value = '这个域名已经添加过了。';
   } else if (!editing.value && previous.length >= maxPublicDomains) {
-    invalid.value = `最多可添加 ${maxPublicDomains} 个域名。`;
+    invalid.value = `最多只能添加 ${maxPublicDomains} 个域名。`;
   } else {
     const next = editing.value
       ? previous.map((item) => (item === editing.value ? name : item))
@@ -57,8 +57,8 @@ function save() {
       title: editing.value ? '修改域名' : '添加域名',
       target: editing.value ? editing.value + ' → ' + name : name,
       description: editing.value
-        ? '将撤销原域名的会话并断开实时连接。请确认新域名由你控制。'
-        : '请确认此域名由你控制。启用公网后，可通过此域名登录。',
+        ? '通过旧域名登录的设备会立即下线并断开连接。请确认新域名归你所有。'
+        : '请确认这个域名归你所有。开启公网访问后，就能用它登录 CurioTree。',
       submit: () => admin.domains({ previous, domains: next }),
     });
     return;
@@ -71,8 +71,8 @@ function remove(name: string) {
     title: '删除域名',
     target: name,
     description:
-      '将撤销该域名的会话并断开实时连接。' +
-      (previous.length === 1 ? '删除最后一个域名会同时关闭公网访问。' : ''),
+      '通过这个域名登录的设备会立即下线并断开连接。' +
+      (previous.length === 1 ? '删除最后一个域名后，公网访问也会自动关闭。' : ''),
     submit: () => admin.domains({ previous, domains: previous.filter((item) => item !== name) }),
   });
 }
@@ -80,16 +80,15 @@ function remove(name: string) {
 <template>
   <AccountActions :actions="actions">
     <template #intro
-      >手机等远程设备通过已登记的 HTTPS 域名登录。专用隧道须保留原始 Host，并支持
-      WebSocket。</template
+      >在这里登记你的 HTTPS 域名后，就能在手机或其他电脑上远程打开 CurioTree（需提前配好支持 WebSocket 且保留原始域名的穿透隧道）。</template
     >
     <SettingRow
       v-if="network"
       label="开放公网访问"
       :description="
         network.public_access_enabled
-          ? '已开放 · 仅允许已登记域名'
-          : '已关闭 · 开放前请先登记域名并配置专用隧道入口'
+          ? '已开放 · 仅允许下面列出的域名访问'
+          : '已关闭 · 请先在下方添加域名并配好隧道入口'
       "
     >
       <Switch

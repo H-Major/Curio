@@ -42,10 +42,10 @@ const versions = ref<ProgramStatus>();
 const host = ref<HostProgram>();
 const paths = ref({ path: '', adapter_path: '' });
 const installMessages = {
-  no_approved_package: '此平台暂无已审核安装包。',
-  runtime_required: '远程安装前，请在服务电脑上点击「检测本机程序」，准备经审核的 Node 运行时。',
-  busy: '程序正在使用，请等待任务结束。',
-  unavailable: '此程序暂时无法安装，请检查版本或平台资格。',
+  no_approved_package: '当前系统暂无现成的安装包。',
+  runtime_required: '远程安装前，请先在运行 CurioTree 的电脑上点一次「检测本机程序」以准备 Node 运行环境。',
+  busy: '程序正在使用中，请等当前对话结束后再试。',
+  unavailable: '当前系统暂不支持自动安装这个程序。',
 };
 function componentName(key: string) {
   return versions.value?.components?.find((c) => c.id === key)?.label ?? parts[key as Part] ?? key;
@@ -142,10 +142,10 @@ const installed = computed(
 );
 const summary = computed(() => {
   if (!installed.value)
-    return program.value.some((c) => c.source !== 'missing') ? '组件未齐' : '未安装';
+    return program.value.some((c) => c.source !== 'missing') ? '缺少部分组件' : '未安装';
   const main = program.value[0];
   const source = program.value.some((c) => c.source !== main.source)
-    ? '分组件管理'
+    ? '混合来源'
     : programSources[main.source];
   return [main.version, source].filter(Boolean).join(' · ');
 });
@@ -159,11 +159,11 @@ watch(installed, (complete) => {
   existing.value = false;
 });
 const notices: Record<ProgramStatus['readiness'], string> = {
-  busy: '正在维护，页面会自动读取进度。请勿重复提交。',
-  not_selected: '请先选择或安装完整程序，再启用。',
-  sandbox_off: '请先到「设置 → 安全」启用沙箱，再启用程序。',
-  unqualified: '此平台上的程序版本或依赖尚未通过隔离验收，仅可离线检测和管理。',
-  unavailable: '当前平台缺少可用的隔离环境，请在服务电脑上检查安全组件。',
+  busy: '正在安装或更新，页面会自动刷新进度，不用重复点击。',
+  not_selected: '请先安装或选择程序，然后再打开「全局启用」。',
+  sandbox_off: '请先去「设置 → 安全」开启沙箱，才能启用程序。',
+  unqualified: '当前系统上的这个程序版本暂未通过安全沙箱测试，目前只能检测和管理，还不能启用。',
+  unavailable: '当前系统缺少可用的沙箱环境，请在运行 CurioTree 的电脑上检查「安全」设置。',
   ready: '',
 };
 watch(
@@ -229,31 +229,31 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
   let effect: string;
   if (action === 'uninstall') {
     effect =
-      '将从服务电脑删除 CurioTree 安装的程序及可回退版本，所有用户都将无法继续使用。保留个人连接、数据和自行安装的程序。';
+      '会删除由 CurioTree 安装的程序和可回退的旧版本，所有用户将无法继续使用此 Harness。每个人的连接、历史对话和自行安装的程序都会保留。';
   } else if (action === 'install') {
     const fallback = versions.value?.fallback_count
-      ? '首次安装仅在版本下架或不兼容时尝试已审核的备选版本。'
-      : '暂无备用版本。';
+      ? '如主版本不可用，会自动改用备选版本。'
+      : '';
     effect =
-      'CurioTree 将在服务电脑上安装程序，供所有用户使用。' +
+      '将在运行 CurioTree 的电脑上安装程序，供所有用户使用。' +
       download +
-      (state.reversible ? '可回退到上一版。' : fallback);
+      (state.reversible ? '安装后支持回退到上一版本。' : fallback);
   } else {
-    const rollback = state.reversible ? '可回退到上一版。' : '本次操作后无法回退。';
-    effect = '此次操作影响所有用户。' + download + rollback;
+    const rollback = state.reversible ? '之后可以回退到上一版本。' : '切换后无法回退。';
+    effect = '此次操作对所有用户生效。' + download + rollback;
   }
   ask(programActions[action], target, effect, () => api!.apply(action, body), action !== 'install');
 }
 function source(value: DownloadSource) {
-  ask('更改下载线路', sources[value], '仅更改此程序后续下载的优先线路。', () => api!.source(value));
+  ask('切换下载线路', sources[value], '只改变之后下载此程序时优先使用的线路。', () => api!.source(value));
 }
 function discover() {
   ask(
     '检测本机程序',
-    '仅本机管理员可见',
+    '仅本机管理员可用',
     host.value?.runtime_available != null || api?.dual
-      ? '检查候选路径，并为远程安装保存已审核的 Node 程序副本。不自动选择或登录。'
-      : '检查候选路径，不自动选择或登录。',
+      ? '扫描这台电脑上已安装的程序，并顺便准备好 Node 运行环境（不会自动切换或登录）。'
+      : '扫描这台电脑上已安装的程序（不会自动切换或登录）。',
     async () => {
       await api!.discover();
       searched.value = true;
@@ -261,15 +261,15 @@ function discover() {
   );
 }
 const confirmExisting =
-  '请确认程序来源可信。CurioTree 将复制程序及必要依赖供所有用户使用，不会复制登录状态。请通过原渠道更新后重新检测。';
+  '请确认这个程序来源可信。CurioTree 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测本机程序」即可。';
 function choose(item: HostProgram['candidates'][number]) {
   ask(existingProgramLabel, item.path, confirmExisting, () => api!.choose(item.candidate_id), true);
 }
 function detachBoth() {
   ask(
     '同时解除两项关联',
-    'Codex CLI 和 ACP 连接组件',
-    '解除两项关联，所有用户都将停止使用。保留主机上的原文件。',
+    'Codex 程序和 Codex 连接组件',
+    '解除关联后，所有用户都将暂停使用 Codex，电脑上的原文件不会被删除。',
     () => api!.select({ codex_path: '', acp_adapter_path: '' }),
     true,
   );
@@ -280,7 +280,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
   ask(
     clear ? '解除关联' : existingProgramLabel,
     clear ? host.value![field] : path,
-    clear ? '所有用户都将停止使用此组件，服务电脑上的原文件会保留。' : confirmExisting,
+    clear ? '解除关联后，所有用户都将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting,
     () => api!.select(body),
     true,
   );
@@ -291,7 +291,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
     <template #header>
       <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 class="flex items-center gap-2 whitespace-nowrap font-medium">
-          <Package :size="17" class="shrink-0 text-[var(--text-secondary)]" />全局管理
+          <Package :size="17" class="shrink-0 text-[var(--text-secondary)]" />程序管理
         </h3>
         <p
           v-if="versions && actions.ready"
@@ -325,24 +325,24 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       <p v-if="uncertain" role="status" class="meta">
         {{
           maintaining
-            ? '提交结果待确认，正在重新读取状态。'
-            : '提交结果未确认，请核对最新程序信息。'
+            ? '暂未收到服务器确认，正在刷新最新进度。'
+            : '暂不确定操作是否生效，请查看下方的最新程序状态。'
         }}
       </p>
       <p v-if="local && host?.error" role="alert" class="text-[var(--status-warning)]">
-        程序已变化或不兼容，请重新检测并确认来源。
+        本机程序已变动或不兼容，请重新检测并确认。
       </p>
       <p v-if="revoked" role="alert" class="text-[var(--status-danger)]">
-        该版本已停用，请更换程序。
+        当前版本已停用，请更换其他版本。
       </p>
       <p v-if="versions.busy && !maintaining" role="status" class="meta">
-        程序正在使用或维护，请稍后刷新。
+        程序正在使用或更新中，请稍后刷新。
       </p>
       <p v-if="versions.check_error" role="status" class="meta">
-        {{ installed ? '暂时无法检查更新。' : '暂时无法读取安装清单。' }}
+        {{ installed ? '暂时无法检查更新。' : '暂时无法获取可用安装包信息。' }}
       </p>
       <p v-if="versions.installation.error === 'PROGRAM_UNQUALIFIED'" role="alert">
-        新组合尚未通过隔离验收，已保留原版本。
+        新版本暂未通过安全沙箱测试，已自动保留原版本。
       </p>
       <div
         v-if="
@@ -362,8 +362,8 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             (task) =>
               ask(
                 '取消下载',
-                '全局程序',
-                '保留可复用的下载部分。',
+                '程序安装',
+                '已下载的部分会保留，下次可以继续下。',
                 () => api!.apply('install/cancel', { task_id: task }),
                 true,
               )
@@ -449,7 +449,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             variant="outline"
             :disabled="actions.busy || maintaining"
             @click="
-              ask('检查更新', '版本清单', '仅检查已审核的版本，不会自动安装。', () =>
+              ask('检查更新', '可用版本', '只查看有没有新版本，不会自动安装。', () =>
                 api!.check('manual'),
               )
             "

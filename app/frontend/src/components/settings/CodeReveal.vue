@@ -16,13 +16,13 @@ async function copy() {
 }
 </script>
 <template>
-  <Dialog :open="true" :title="email ? '恢复码' : '邀请码'" @close="emit('close')">
+  <Dialog :open="true" :title="email ? '密码重置码' : '邀请码'" @close="emit('close')">
     <div class="space-y-3 text-sm [overflow-wrap:anywhere]">
       <p v-if="email">
-        持有此码和 {{ email }} 即可重设密码，请在站外核实身份后仅交给本人。15 分钟内一次有效。
+        凭此重置码和 {{ email }} 即可重设密码，请确认对方身份后私下发给本人。15 分钟内有效，用完即失效。
       </p>
-      <p v-else>24 小时内限一人注册，请私下交给受邀人。</p>
-      <p>仅本次显示，关闭后无法找回。</p>
+      <p v-else>24 小时内限 1 人注册，请私下发给受邀人。</p>
+      <p>只会显示这一次，关闭窗口后无法再查看。</p>
       <code class="block select-all rounded-md bg-[var(--bg-subtle)] p-3">{{ code }}</code>
       <p class="text-xs text-[var(--text-secondary)]">
         编号 {{ id }}<br />到期 {{ formatDateTime(expires) }}

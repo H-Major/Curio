@@ -594,7 +594,7 @@ export const useBranchStore = defineStore('branch', () => {
           item.state = 'failed';
           item.error = {
             code: 'UNSUPPORTED_FILE_TYPE',
-            message: '当前后端尚未启用文件草稿上传能力。',
+            message: '当前环境暂不支持上传附件。',
             retryable: false,
           };
         }
@@ -1060,7 +1060,7 @@ export const useBranchStore = defineStore('branch', () => {
       .then((detail) => {
         if (!valid() || projects.libraryId !== library || projects.branchSync !== incremental)
           return detail;
-        if (detail.id !== branchId) throw new Error('对话内容不匹配，请重新加载');
+        if (detail.id !== branchId) throw new Error('对话加载异常，请重新加载');
         if (!incremental) publish(detail);
         const shown = historicalViewByBranch.value[branchId];
         if (shown?.is_historical) versions.revalidate(branchId, shown);
@@ -1108,7 +1108,7 @@ export const useBranchStore = defineStore('branch', () => {
         result.branch_id !== id ||
         (result.active_run && result.active_run.branch_id !== id)
       ) {
-        throw new Error('任务同步结果已失效');
+        throw new Error('同步状态已过期，请刷新重试');
       }
       return result.active_run;
     } catch (error) {
@@ -1218,9 +1218,9 @@ export const useBranchStore = defineStore('branch', () => {
         };
         if (matches()) return;
         if (!device.legacy && (branchesById.value[id]?.preference_revision ?? 1) !== 1)
-          throw new Error('原会话的模型选择已变化，请核对后再发送。');
+          throw new Error('这条对话的模型设置刚有变动，请确认后再发送。');
         if (choice.model) await saveCombo(id, choice.model, choice.effort, choice.harnessId);
-        if (!matches()) throw new Error('模型选择有变化，请重新核对。');
+        if (!matches()) throw new Error('模型设置刚有变动，请重新确认。');
       },
       complete(id, action) {
         setQuestionVerbosity(id, action.verbosity);
@@ -1273,7 +1273,7 @@ export const useBranchStore = defineStore('branch', () => {
           ? { model: body.model, effort: body.effort }
           : null;
       } else void settings.refreshSettings().catch(() => {
-        if (device.live()) pushToast('首问已受理，暂时无法刷新上次选择。', { variant: 'warning' });
+        if (device.live()) pushToast('问题已发送，但暂时没能更新常用模型记录。', { variant: 'warning' });
       });
     }
     const slot = questionDraftsByBranch.value[id];
@@ -1353,7 +1353,7 @@ export const useBranchStore = defineStore('branch', () => {
         slot.question.trim() !== question ||
         draftSync.draftReads.value[id]?.status === 'failed'
       ) {
-        throw new Error(slot.syncError || '请核对本次草稿后再发送');
+        throw new Error(slot.syncError || '草稿内容尚未同步，请检查后再发送');
       }
       if (slot.draftId) {
         // PATCH already returns the saved revision. Admission checks that same
@@ -1370,7 +1370,7 @@ export const useBranchStore = defineStore('branch', () => {
           ) {
             slot.hasUnsyncedText = true;
             draftSync.reconcile(slot, fresh);
-            throw new Error('草稿或附件发生变化，请先核对');
+            throw new Error('草稿或附件刚发生变化，请确认后再发送');
           }
         }
         Object.assign(body, {
@@ -1389,7 +1389,7 @@ export const useBranchStore = defineStore('branch', () => {
         versions.versionBusy(id) ||
         slot !== questionDraftsByBranch.value[id]
       ) {
-        throw new Error('当前路径已变化，请先核对');
+        throw new Error('对话刚发生变化，请确认后再发送');
       }
       return body;
     });

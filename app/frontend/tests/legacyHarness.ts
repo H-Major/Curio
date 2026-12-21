@@ -70,7 +70,7 @@ export function legacyHarness(id: 'antigravity' | 'dsh', Panel: Component) {
         ).toBeDefined();
         await composer.get('[data-testid="effort-picker-trigger"]').trigger('click');
         await composer.get('[data-testid="effort-option-low"]').trigger('click');
-        expect(composer.text()).toContain('附件读取和联网搜索暂不可用');
+        expect(composer.text()).toContain('读附件和联网搜索暂未开启');
       }
       await flushPromises();
       const effort = id === 'antigravity' ? 'low' : null;
@@ -98,7 +98,7 @@ export function legacyHarness(id: 'antigravity' | 'dsh', Panel: Component) {
       expect(shown()).toHaveLength(2);
       const [first] = all();
       const checkbox = () =>
-        panel.get<HTMLInputElement>(`input[aria-label="展示 ${first.label}"]`).element;
+        panel.get<HTMLInputElement>(`input[aria-label="显示 ${first.label}"]`).element;
       async function hideFirst() {
         const input = checkbox();
         expect(input.checked).toBe(true);
@@ -117,7 +117,7 @@ export function legacyHarness(id: 'antigravity' | 'dsh', Panel: Component) {
       await button(panel, '设为默认').trigger('click');
       if (id === 'antigravity') {
         await panel.get('select[aria-label="默认思考强度"]').setValue('high');
-        await button(panel, '确认默认组合').trigger('click');
+        await button(panel, '确认保存').trigger('click');
       }
       await flushPromises();
       expect(shown()).toHaveLength(2);
@@ -125,9 +125,9 @@ export function legacyHarness(id: 'antigravity' | 'dsh', Panel: Component) {
         model: first.id,
         effort: id === 'antigravity' ? 'high' : null,
       });
-      await button(panel, id === 'dsh' ? '验证模型' : '验证工具').trigger('click');
+      await button(panel, id === 'dsh' ? '测试模型' : '测试能力').trigger('click');
       expect(verify).not.toHaveBeenCalled();
-      await button(panel, '确认发送一次').trigger('click');
+      await button(panel, '开始测试').trigger('click');
       await flushPromises();
       expect(verify).toHaveBeenCalledOnce();
       expect(all().map((m) => m.search_available)).toEqual([true, false]);

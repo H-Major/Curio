@@ -86,9 +86,9 @@ it('沙箱暂停时设置页允许修改默认值，问答和样例验证仍不�
   const panel = mount(DshSettings);
   try {
     await flushPromises();
-    expect(panel.text()).toContain('仍可调整模型');
+    expect(panel.text()).toContain('仍可以调整模型');
     const buttons = panel.findAll('button');
-    expect(buttons.find((b) => b.text() === '验证模型')!.attributes('disabled')).toBeDefined();
+    expect(buttons.find((b) => b.text() === '测试模型')!.attributes('disabled')).toBeDefined();
     await buttons.find((b) => b.text() === '设为默认')!.trigger('click');
     await flushPromises();
     expect(settings.globalSettings.harness_preferences?.dsh?.model).toBe(models[0].id);

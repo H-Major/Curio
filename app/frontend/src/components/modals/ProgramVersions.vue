@@ -33,11 +33,11 @@ const managed = computed(() => current.value.some((v) => v?.managed));
 const external = computed(() => {
   const c = info.value?.current;
   if (c?.dsh && !c.dsh.managed)
-    return c.dsh.source === 'desktop' ? 'DeepSeek Harness 桌面端' : 'dsh CLI';
-  if (c?.antigravity && !c.antigravity.managed) return 'Antigravity CLI';
+    return c.dsh.source === 'desktop' ? 'DeepSeek Harness 桌面端' : 'DeepSeek Harness 程序';
+  if (c?.antigravity && !c.antigravity.managed) return 'Antigravity 程序';
   if (c?.opencode && !c.opencode.managed) return 'OpenCode';
   if (c?.cli && !c.cli.managed) return 'Codex';
-  return c?.adapter && !c.adapter.managed ? 'ACP 连接组件' : '';
+  return c?.adapter && !c.adapter.managed ? 'Codex 连接组件' : '';
 });
 const missing = computed(() =>
   'versions' in props.state
@@ -136,7 +136,7 @@ async function change(action: 'update' | 'rollback', target: VersionAction) {
     }
   } catch (err) {
     if (active && ticket === sequence) {
-      message.value = err instanceof Error ? err.message : '操作未完成，请重新核对版本。';
+      message.value = err instanceof Error ? err.message : '操作未完成，请刷新后重试。';
       submitting.value = false;
       await read();
       emit('refresh');
@@ -200,7 +200,7 @@ onBeforeUnmount(leave);
       <div class="space-y-0.5">
         <h4 class="font-medium text-[var(--text-primary)]">版本更新</h4>
         <p v-if="checked" class="text-[var(--text-muted)]">上次检查成功 {{ checked }}</p>
-        <p v-else class="text-[var(--text-muted)]">检查时只读取版本信息</p>
+        <p v-else class="text-[var(--text-muted)]">只检查有没有新版本，不会自动安装</p>
       </div>
       <Button size="xs" variant="outline" :disabled="locked" @click="check('manual')">
         <RefreshCw :size="13" :class="checking ? 'motion-safe:animate-spin' : ''" />
@@ -245,7 +245,7 @@ onBeforeUnmount(leave);
         内置程序随 {{ harness === 'dsh' ? 'DeepSeek Harness' : 'OpenCode' }} 桌面端更新。
       </p>
       <p v-else-if="external" class="text-[var(--text-secondary)]">
-        {{ external }} {{ programSources.host }}，请通过原渠道更新。
+        {{ external }} {{ programSources.host }}，请按你原来的方式更新。
       </p>
       <p v-if="managed && !external && !revoked" class="text-[var(--text-secondary)]">
         {{ programSources.managed }}
@@ -253,36 +253,36 @@ onBeforeUnmount(leave);
           · {{ versionMessages[info.update_error] }}</template
         >
         <template v-else-if="!info.update && !missing && names(info.recommended)">
-          · 推荐版 {{ names(info.recommended) }}</template
+          · 推荐版本 {{ names(info.recommended) }}</template
         >
       </p>
       <p v-if="missing && !info.unavailable && !installing" class="text-[var(--text-secondary)]">
         <template v-if="info.recommended.antigravity || info.recommended.dsh"
-          >推荐版 {{ names(info.recommended) }}。</template
+          >推荐版本 {{ names(info.recommended) }}。</template
         >
         <template v-if="'desktop_candidate' in state && state.desktop_candidate"
-          >单独安装 CLI 时，</template
+          >如果单独安装命令行版，</template
         >
         <template v-if="info.download_size">需下载约 {{ size(info.download_size) }}。</template>
-        <template v-else-if="names(info.recommended)">将核验本机缓存。</template>
+        <template v-else-if="names(info.recommended)">将直接复用本地已下载的文件。</template>
         {{
           info.fallback_count
-            ? '推荐版下架或不兼容时，最多再试 ' + info.fallback_count + ' 个备用版。'
-            : '暂无备用版本。'
+            ? '如果主版本不可用，会自动改用备选版本。'
+            : ''
         }}
       </p>
       <p
         v-if="!info.mirror && !info.unavailable && (missing || info.update)"
         class="text-[var(--text-muted)]"
       >
-        暂无已验证的国内线路，将从官方源下载。
+        暂无可用的国内镜像，将从官方源下载。
       </p>
-      <p v-if="controls" class="text-[var(--text-muted)]">可在高级设置中管理 ACP 连接组件。</p>
+      <p v-if="controls" class="text-[var(--text-muted)]">可在下方「高级设置」里管理 Codex 连接组件。</p>
       <Teleport :to="controls || 'body'" :disabled="!controls">
         <div v-if="!installing" class="space-y-2">
           <p v-if="controls && !info.update" class="text-[var(--text-secondary)]">
-            ACP 连接组件{{ programSources.managed }}{{
-              info.recommended.adapter ? '，推荐版 ' + info.recommended.adapter : ''
+            Codex 连接组件 {{ programSources.managed }}{{
+              info.recommended.adapter ? '，推荐版本 ' + info.recommended.adapter : ''
             }}。
           </p>
           <div
@@ -291,7 +291,7 @@ onBeforeUnmount(leave);
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="space-y-1">
-                <p class="font-medium">推荐版 {{ names(info.update.versions) }}</p>
+                <p class="font-medium">推荐版本 {{ names(info.update.versions) }}</p>
                 <p class="text-[var(--text-secondary)]">
                   {{
                     info.update.download_size
@@ -314,8 +314,8 @@ onBeforeUnmount(leave);
               <p role="alert" class="text-[var(--status-warning)]">
                 {{
                   revoked
-                    ? '当前版本已停用，更新后不能再使用。'
-                    : '更新后的数据可能无法在当前版本打开。'
+                    ? '当前版本已停用，更新后不能再切回旧版。'
+                    : '升级后生成的数据可能无法再切回当前旧版本。'
                 }}
               </p>
               <div class="flex flex-wrap justify-end gap-2">

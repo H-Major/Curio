@@ -105,7 +105,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
         : ['connection', 'models'],
     );
     expect(panel.text()).toContain('添加连接');
-    expect(panel.text()).not.toMatch(/全局管理|全局启用|检测本机程序/);
+    expect(panel.text()).not.toMatch(/程序管理|全局管理|全局启用|检测本机程序/);
     expect(endpoints).toHaveBeenCalledTimes(features.custom_endpoint ? 1 : 0);
     expect(request).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
         paused: false,
       },
     });
-    expect(menu.text()).toContain('分支摘要');
+    expect(menu.text()).toContain('长对话自动总结');
     await menu.findAll('input[type=checkbox]')[2].setValue(false);
     await flushPromises();
     expect(settings.modelsFor(id)).toHaveLength(9);
@@ -146,7 +146,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     expect(api.settings.branch_summary).toEqual(ref);
     const summary = mount(BranchSummarySettings);
     if (rows[0].features.group_by === 'provider')
-      await summary.get('[aria-label="摘要来源"]').setValue('conn-2:');
+      await summary.get('[aria-label="长对话自动总结服务商"]').setValue('conn-2:');
     await summary.get('[data-testid="model-picker-trigger"]').trigger('click');
     expect(summary.get('[data-testid="model-option-choice-2"]').text()).not.toContain('隐藏');
     rows[0].models.push({
@@ -183,7 +183,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     api.settings.settings_revision++;
     api.settings.search_enabled = false;
     await expect(settings.savePreferences({ response_verbosity: 'detailed' })).rejects.toThrow(
-      '重新保存',
+      '确认后再保存',
     );
     expect(patch).toHaveBeenCalledTimes(2);
     expect(settings.globalSettings.search_enabled).toBe(false);
@@ -241,7 +241,7 @@ it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新�
     attachTo: document.body,
     props: { branchId: '', homeProjectId: 'home' },
   });
-  expect(view.get('[data-testid=composer-harness]').text()).toBe('请选择工具');
+  expect(view.get('[data-testid=composer-harness]').text()).toBe('请选择 Harness');
   await view.get('textarea').setValue('未发出的问题');
   await view.get('[data-testid=composer-send-button]').trigger('click');
   await flushPromises();
@@ -256,7 +256,7 @@ it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新�
   expect(settings.configuredHarnessIds).toEqual([...ids].reverse());
   rows.length = 0;
   await settings.refreshCapabilities();
-  expect(view.text()).toContain('还没有可用的工具');
+  expect(view.text()).toContain('还没有可用的 Harness');
 });
 it('HP-05 首页刷新后可直接沿用上次首问组合，隐藏后不改投默认模型', async () => {
   const { api, rows, settings } = await setup([fifth, 'codex'], fifth);
@@ -293,7 +293,7 @@ it('HP-05 上次工具已被移除时保留旧 ID，唯一可用项不会覆盖�
   expect(settings.newSessionHarnessId).toBe('gone');
   const view = mount(Composer, { props: { branchId: '', homeProjectId: 'home' } });
   expect(view.text()).toContain('gone 暂不可用');
-  expect(view.text()).toContain('改选工具');
+  expect(view.text()).toContain('换个 Harness');
 });
 it('HP-05 待选根明确提交 null，复用不覆盖选择或稿件', async () => {
   await setup(ids);
@@ -317,11 +317,11 @@ it('HP-02 并发修改展示范围后核对再保存，其他设备隐藏的模�
   api.settings.harness_preferences[fifth].hidden_models = ['choice-0'];
   await expect(
     settings.savePreferences({ harness_preferences: { [fifth]: { hidden_models: ['choice-1'] } } }),
-  ).rejects.toThrow('重新保存');
+  ).rejects.toThrow('确认后再保存');
   expect(settings.preferenceConflict).toBeDefined();
   const review = mount(PreferenceConflict, { attachTo: document.body });
   await flushPromises();
-  expect(document.body.textContent).toContain('隐藏 test-extra · 连接 1 · 同名模型');
+  expect(document.body.textContent).toContain('隐藏模型：test-extra · 连接 1 · 同名模型');
   expect(patch).toHaveBeenCalledTimes(1);
   await settings.retryPreferences();
   expect(patch).toHaveBeenCalledTimes(2);

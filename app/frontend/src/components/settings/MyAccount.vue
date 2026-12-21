@@ -30,7 +30,7 @@ const actions = useAccountActions(async () => {
     sessionError.value = authMessage(reason, '未能读取设备列表，请刷新。');
   }
 });
-const warning = '所有设备都需重新登录，未完成的任务将取消。';
+const warning = '修改后所有设备都需要重新登录，正在生成的回答也会停止。';
 function clear() {
   current.value = password.value = confirm.value = '';
   errors.value = [];
@@ -72,16 +72,16 @@ function logout(all: boolean) {
   void actions.ask({
     title: all ? '退出全部设备' : '退出 CurioTree',
     target: props.view.user.email,
-    description: all ? warning : '仅退出当前设备。已受理的任务会继续执行。',
+    description: all ? '所有设备都会退出登录，正在生成的回答也会停止。' : '只退出当前设备。正在生成的回答会继续完成。',
     recent: all,
     submit: () => (all ? auth.client.logoutAll() : auth.logout()),
   });
 }
 function revoke(device: DeviceSession) {
   void actions.ask({
-    title: '撤销设备',
+    title: '下线设备',
     target: device.device + ' · ' + formatDateTime(device.created_at),
-    description: '这台设备需重新登录。已受理任务将继续执行。',
+    description: '这台设备需要重新登录。正在生成的回答会继续完成。',
     submit: () => auth.client.revoke(device.id),
   });
 }
@@ -90,14 +90,14 @@ function revoke(device: DeviceSession) {
 <template>
   <AccountActions :actions="actions">
     <template #intro
-      >站点登录与个人 Harness 订阅相互独立，退出 CurioTree 不会断开订阅连接。</template
+      >CurioTree 账号与各个 Harness 的连接相互独立，退出 CurioTree 不会断开你配置的 AI 账号或 API Key。</template
     >
     <div class="record">
       <div>
         <h3 class="font-medium">{{ view.user.email }}</h3>
         <p class="meta">
           {{ view.user.role === 'admin' ? '管理员' : '普通用户' }} ·
-          {{ view.session.remember ? '保持登录' : '仅当前浏览器会话' }}
+          {{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}
         </p>
       </div>
       <div class="controls">
@@ -142,7 +142,7 @@ function revoke(device: DeviceSession) {
       <PasswordField
         id="account-password-2"
         v-model="confirm"
-        label="重复新密码"
+        label="确认新密码"
         autocomplete="new-password"
         :error="errors[2]"
       />
@@ -163,7 +163,7 @@ function revoke(device: DeviceSession) {
             登录于 {{ formatDateTime(device.created_at) }} · 最后活动
             {{ formatDateTime(device.last_active_at) }}
           </p>
-          <p class="meta">最晚到期 {{ formatDateTime(device.absolute_expires_at) }}</p>
+          <p class="meta">登录有效期至 {{ formatDateTime(device.absolute_expires_at) }}</p>
         </div>
         <Button
           v-if="!device.current"
@@ -171,12 +171,12 @@ function revoke(device: DeviceSession) {
           size="sm"
           :disabled="actions.busy"
           @click="revoke(device)"
-          >撤销设备</Button
+          >下线设备</Button
         >
       </li>
     </ul>
     <div class="record">
-      <p class="meta">{{ warning }}</p>
+      <p class="meta">所有设备都会退出登录，正在生成的回答也会停止。</p>
       <Button variant="destructiveOutline" :disabled="actions.busy" @click="logout(true)"
         >退出全部设备</Button
       >

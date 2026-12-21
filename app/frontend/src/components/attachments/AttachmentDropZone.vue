@@ -10,7 +10,7 @@ const props = withDefaults(
   }>(),
   {
     disabled: false,
-    label: '松开添加资料',
+    label: '松开添加附件',
     testId: 'attachment-drop-zone',
   },
 );

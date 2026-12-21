@@ -69,7 +69,7 @@ const turnStatus = computed(() => statusMeta(firstTurn.value?.visible_status));
         {{ node.title }}
       </p>
       <Badge v-if="node.active_run?.has_pending_approval" variant="warning" class="shrink-0">
-        待审批
+        待确认
       </Badge>
       <Badge v-else-if="turnStatus" :variant="turnStatus.variant" class="shrink-0">
         {{ turnStatus.label }}
@@ -82,7 +82,7 @@ const turnStatus = computed(() => statusMeta(firstTurn.value?.visible_status));
         class="flex items-center gap-1.5 py-1 text-[11px] text-[var(--text-muted)]"
       >
         <Loader2 :size="12" class="animate-spin text-[var(--accent-primary)]" />
-        正在加载首问与回答预览…
+        正在加载预览…
       </div>
 
       <div
@@ -90,12 +90,12 @@ const turnStatus = computed(() => statusMeta(firstTurn.value?.visible_status));
         class="flex items-center gap-1.5 py-1 text-[11px] text-[var(--text-muted)]"
       >
         <MessageSquare :size="12" :stroke-width="1.75" />
-        该节点暂无问答记录
+        这个分支还没有问答记录
       </div>
 
       <div v-else class="space-y-1.5 text-xs">
         <div>
-          <span class="text-[10px] font-medium text-[var(--text-muted)]">首问</span>
+          <span class="text-[10px] font-medium text-[var(--text-muted)]">第一个问题</span>
           <p class="mt-0.5 line-clamp-2 leading-relaxed text-[var(--text-primary)]">
             {{ formatExcerpt(firstTurn.question) }}
           </p>
@@ -113,7 +113,7 @@ const turnStatus = computed(() => statusMeta(firstTurn.value?.visible_status));
             {{
               firstTurn.visible_status === 'queued' || firstTurn.visible_status === 'running'
                 ? '正在生成回答中…'
-                : '暂无回答正文'
+                : '暂无回答内容'
             }}
           </p>
         </div>

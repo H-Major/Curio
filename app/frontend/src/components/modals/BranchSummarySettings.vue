@@ -4,6 +4,6 @@ import BackgroundModelControls from './BackgroundModelControls.vue';
 
 <template>
   <BackgroundModelControls purpose="summary">
-    新分支优先使用问答原文。仅超出预算时，所选摘要服务才会收到需要压缩的早期问答。会话重建使用本轮问答模型。
+    新建分支时优先保留完整对话原文。只有历史对话太长、超出模型字数上限时，才会用这里选的模型把早期对话浓缩一下。
   </BackgroundModelControls>
 </template>

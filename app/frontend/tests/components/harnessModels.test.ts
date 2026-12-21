@@ -33,7 +33,7 @@ function catalog(harnessId: string, models: ModelCapability[]) {
       editEfforts: harness.features.edit_efforts ? vi.fn() : undefined,
     },
   });
-  const filter = panel.get('[aria-label="按展示状态筛选"]');
+  const filter = panel.get('[aria-label="按显示状态筛选"]');
   const search = panel.get('input[type=search]');
   const checkboxes = () => panel.findAll<HTMLInputElement>('input[type=checkbox]');
   const click = (text: string) =>
@@ -73,7 +73,7 @@ it('按连接折叠、搜索、筛选与重置不会写入偏好，清空后恢�
   expect(heading.text()).toContain('主连接 · Google');
   expect(panel.text()).toContain('备用连接 · Gemini API Key');
   expect(panel.text()).not.toMatch(/计费|账号额度/);
-  expect(panel.text()).toContain('已展示 1 / 2');
+  expect(panel.text()).toContain('已显示 1 / 2');
   await heading.trigger('click');
   expect(heading.attributes('aria-expanded')).toBe('false');
   expect(checkboxes()).toHaveLength(1);
@@ -109,15 +109,15 @@ it('同一提供商的同名模型按来源区分，隐藏项设为默认后退�
   expect(panel.text()).toContain('主连接 · Go');
   expect(panel.text()).toContain('主连接 · Zen');
   await filter.setValue('hidden');
-  await click('档位');
-  expect(panel.find('[aria-label="配置思考档位"]').exists()).toBe(true);
+  await click('思考强度');
+  expect(panel.find('[aria-label="配置思考强度"]').exists()).toBe(true);
   await click('设为默认');
-  expect(panel.find('[aria-label="配置思考档位"]').exists()).toBe(false);
+  expect(panel.find('[aria-label="配置思考强度"]').exists()).toBe(false);
   const effort = panel.get<HTMLSelectElement>('[aria-label="默认思考强度"]');
   expect(effort.element.value).toBe('default');
   await effort.setValue('high');
   expect(patch).not.toHaveBeenCalled();
-  await click('确认默认组合');
+  await click('确认保存');
   await flushPromises();
   expect(patch).toHaveBeenCalledWith({
     harness_preferences: { opencode: { default: { model: 'two', effort: 'high' } } },

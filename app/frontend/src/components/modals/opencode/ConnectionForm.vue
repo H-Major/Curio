@@ -102,16 +102,16 @@ async function connect() {
   <form ref="form" class="space-y-3 text-xs" autocomplete="off" @submit.prevent="connect">
     <template v-if="account">
       <p class="leading-relaxed text-[var(--text-secondary)]">
-        在授权页选择工作区，或填写该工作区的 Key。Go 与 Zen 共用此连接。
+        在登录页选择工作区，或直接填工作区 API Key（OpenCode Go 和 Zen 共用这一条连接）。
       </p>
       <div class="flex gap-4">
-        <label><input v-model="useKey" type="radio" :value="false" /> 网页授权</label>
+        <label><input v-model="useKey" type="radio" :value="false" /> 网页登录</label>
         <label><input v-model="useKey" type="radio" :value="true" /> 工作区 API Key</label>
       </div>
     </template>
     <template v-if="custom">
       <label class="block space-y-1">
-        <span>Base URL</span>
+        <span>服务地址</span>
         <Input
           v-model="baseURL"
           type="url"
@@ -122,22 +122,22 @@ async function connect() {
       </label>
       <label class="block space-y-1">
         <span>模型 ID</span>
-        <Input v-model="modelId" required maxlength="256" placeholder="服务商提供的模型标识" />
+        <Input v-model="modelId" required maxlength="256" placeholder="填写服务商提供的模型名称/ID" />
       </label>
       <p class="leading-relaxed text-[var(--text-secondary)]">
-        使用 HTTPS 或本机 HTTP 地址。地址中请勿包含密钥、查询或片段。
+        填写 HTTPS 地址（本机服务可用 HTTP），不要带密钥或 ?/# 后的额外参数。
       </p>
     </template>
     <p v-if="duplicate" role="alert" class="text-[var(--status-warning)]">
-      此提供商已有连接。如需更换账号，请使用原连接的「替换」。
+      这个服务商已经添加过了，想换账号请点原连接里的「替换」。
     </p>
     <template v-else>
       <label class="block space-y-1">
-        <span>{{ account ? '工作区别名' : '连接别名' }}（可选）</span>
-        <Input v-model="alias" maxlength="64" placeholder="方便识别连接，请勿填写密钥" />
+        <span>{{ account ? '工作区名称' : '连接名称' }}（选填）</span>
+        <Input v-model="alias" maxlength="64" placeholder="方便区分不同账号，不要填 API Key" />
       </label>
       <label v-if="!account || useKey" class="block space-y-1">
-        <span>API Key{{ custom ? '（可选）' : '' }}</span>
+        <span>API Key{{ custom ? '（选填）' : '' }}</span>
         <input
           ref="password"
           type="password"
@@ -145,19 +145,18 @@ async function connect() {
           maxlength="8192"
           autocomplete="new-password"
           :disabled="busy"
-          placeholder="提交后清空"
+          placeholder="粘贴你的 API Key"
           class="block h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm"
         />
       </label>
       <label v-if="custom && host" class="flex items-start gap-2 break-all">
         <input v-model="confirmed" type="checkbox" required class="mt-0.5" />
         <span
-          >确认将此连接的凭据及后续选用它的请求发送给 <b>{{ host }}</b></span
+          >确认把这里的 API Key 和后续对话请求发送到 <b>{{ host }}</b></span
         >
       </label>
       <p class="leading-relaxed text-[var(--text-secondary)]">
-        凭据由本机独立的 OpenCode
-        环境保存。读取模型目录不会试发问题，仍需在首次使用时确认权限。
+        登录信息和 API Key 仅保存在本机独立的 OpenCode 目录中，拉取模型列表不会发送测试提问。
       </p>
     </template>
     <p v-if="error" role="alert" class="leading-relaxed text-[var(--status-danger)]">{{ error }}</p>

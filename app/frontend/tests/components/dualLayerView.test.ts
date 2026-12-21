@@ -55,7 +55,7 @@ describe('single and dual-layer workspace view', () => {
     const back = wrapper.get('[data-testid="jump-parent-button"]');
     expect(back.element.nextElementSibling).toBe(toggleBtn.element);
     expect(back.text().trim()).toBe('');
-    expect(back.attributes('aria-label')).toBe('返回上一层');
+    expect(back.attributes('aria-label')).toBe('返回上级对话');
     expect(back.get('svg').attributes('width')).toBe('24');
     expect(back.get('svg').attributes('height')).toBe('16');
     expect(toggleBtn.element.tagName).toBe('BUTTON');
@@ -244,10 +244,10 @@ describe('single and dual-layer workspace view', () => {
     });
     await flushPromises();
 
-    // 点击划词浮条「深入探索 / 新建子分支」
+    // 点击划词浮条「新建分支」
     const createTrigger = wrapper
       .findAll('button')
-      .find((btn) => btn.text().includes('深入探索 / 新建子分支'));
+      .find((btn) => btn.text().includes('新建分支'));
     expect(createTrigger).toBeDefined();
     await createTrigger!.trigger('click');
     await flushPromises();

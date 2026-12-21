@@ -90,7 +90,7 @@ export function useVersionView(bindings: {
         if (!turn || highlight) {
           const { target } = await bindings.locate(id, versionId);
           if (!valid()) return;
-          if (!target) throw new Error('未能定位目标版本');
+          if (!target) throw new Error('找不到要查看的回答版本');
           historical = target.view === 'history';
           focus = target.question_version_id;
         } else {
@@ -110,12 +110,12 @@ export function useVersionView(bindings: {
             response.version.branch_id !== id ||
             (response.question_files && response.question_files.question_version_id !== focus)
           ) {
-            throw new Error('回答版本与目标不匹配');
+            throw new Error('回答版本加载异常，请重试');
           }
           if (!response.is_historical || revision !== bindings.detail(id)?.revision) {
             const { target } = await bindings.locate(id, versionId);
             if (!valid()) return;
-            if (target?.view !== 'current') throw new Error('对话路径已变化，请重试');
+            if (target?.view !== 'current') throw new Error('对话内容刚有变动，请重试');
             focus = target.question_version_id;
           } else {
             const entries = cache.get(id) ?? new Map<string, VersionLookupResponse>();
@@ -128,7 +128,7 @@ export function useVersionView(bindings: {
         const response = await getApiClient().getVersion(versionId);
         if (!valid()) return;
         if (response.branch_id !== id || response.version.id !== versionId)
-          throw new Error('回答版本与目标不匹配');
+          throw new Error('回答版本加载异常，请重试');
         if (response.is_historical) view = response;
       }
       if (!valid()) return;

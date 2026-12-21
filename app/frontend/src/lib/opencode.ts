@@ -16,26 +16,26 @@ export function openCodeUses(s: PersonalSettings) {
   return [
     {
       key: 'default',
-      label: '默认问答',
+      label: '默认模型',
       id: s.harness_preferences?.opencode?.model,
       effort: s.harness_preferences?.opencode?.effort,
     },
     {
       key: 'title',
-      label: '标题辅助',
+      label: '自动起标题',
       id: s.title_config?.harness_id === 'opencode' ? s.title_config.model : null,
       effort: s.title_config?.effort,
     },
     {
       key: 'summary',
-      label: '分支摘要',
+      label: '长对话自动总结',
       id: s.branch_summary?.harness_id === 'opencode' ? s.branch_summary.model : null,
       effort: s.branch_summary?.effort,
     },
   ] as const;
 }
 
-export const FREE_WARNING = '部分模型可能留存数据或用于改进。避免提交敏感资料。';
+export const FREE_WARNING = '注意：部分免费模型可能会保存你的对话用于模型改进，请勿发送敏感信息。';
 
 export const sourceNames: Record<NonNullable<ModelCapability['source']>, string> = {
   account: 'DeepSeek 账号',
@@ -45,8 +45,8 @@ export const sourceNames: Record<NonNullable<ModelCapability['source']>, string>
   free: '免费',
   go: 'Go',
   zen: 'Zen',
-  provider: '提供商',
-  custom: '兼容服务',
+  provider: '服务商',
+  custom: '自定义服务',
 };
 
 export function sourceKey(model: ModelCapability) {

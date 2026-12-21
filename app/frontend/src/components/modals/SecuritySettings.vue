@@ -37,7 +37,7 @@ const stages = {
   authorizing: '请在系统窗口中授权',
   installing: '安装中',
   checking: '复检中',
-  completed: '安装完成，复检通过',
+  completed: '安装完成，检测通过',
   failed: '安装失败',
   cancelled: '已取消下载',
 };
@@ -55,25 +55,25 @@ const nextRun = {
   native: '由程序管理',
 };
 const messages: Record<string, string> = {
-  INSTALL_NETWORK: '下载未完成，请切换线路或稍后重试。',
-  INSTALL_INTEGRITY: '文件校验失败，已停止安装。',
-  INSTALL_DENIED: '系统授权已取消，原有配置未改变。',
-  INSTALL_UNSUPPORTED: '当前系统不支持自动安装，请在服务所在电脑安装组件后重新检测。',
-  INSTALL_AUTH_UNAVAILABLE: '当前环境无法打开系统授权窗口，请在服务所在电脑安装组件后重新检测。',
-  INSTALL_CHECK_FAILED: '安装后未通过检测，请检查系统限制。',
-  INSTALL_FAILED: '安装未完成，请检查系统授权和软件源后重试。',
-  SIGNATURE_FAILED: '组件签名校验失败，已停止调用。',
-  PROGRAM_INCOMPATIBLE: '当前程序暂不支持 App Sandbox。',
-  NO_COMPATIBLE_COMPONENT: '当前系统没有兼容的沙箱组件。',
-  SYSTEM_RESTRICTED: '系统策略限制了沙箱运行。调整系统环境后可重新检测。',
-  PROBE_FAILED: '未能确认隔离状态，请重新检测。',
+  INSTALL_NETWORK: '下载中断，请换一条下载线路或稍后重试。',
+  INSTALL_INTEGRITY: '下载的文件校验不通过，已停止安装。',
+  INSTALL_DENIED: '已取消系统授权，原来的设置未改动。',
+  INSTALL_UNSUPPORTED: '当前系统不支持自动安装，请在运行 CurioTree 的电脑上手动安装组件后再点检测。',
+  INSTALL_AUTH_UNAVAILABLE: '无法弹出系统授权窗口，请在运行 CurioTree 的电脑上手动安装组件后再点检测。',
+  INSTALL_CHECK_FAILED: '安装后检测没通过，请检查系统限制。',
+  INSTALL_FAILED: '安装未完成，请检查系统授权和网络后重试。',
+  SIGNATURE_FAILED: '组件安全校验失败，已停止运行。',
+  PROGRAM_INCOMPATIBLE: '当前程序暂不支持系统沙箱。',
+  NO_COMPATIBLE_COMPONENT: '当前系统没有可用的沙箱组件。',
+  SYSTEM_RESTRICTED: '系统限制了沙箱运行，调整系统环境后再点重新检测。',
+  PROBE_FAILED: '暂时无法确认沙箱状态，请点重新检测。',
 };
 const modes = [
   { value: 'auto', label: '自动' },
   { value: 'off', label: '关闭' },
 ];
 const lines = [
-  { value: 'domestic_first', label: '国内优先' },
+  { value: 'domestic_first', label: '国内镜像优先' },
   { value: 'official', label: '官方源' },
 ];
 const installation = computed(() => state.value?.installation);
@@ -173,11 +173,11 @@ onBeforeUnmount(() => {
           request({ action: 'save', data: { mode: $event === 'off' ? 'off' : 'auto' } })
         "
       />
-      <p class="col-span-2">适用于没有原生沙箱的 Harness。自动模式优先使用系统沙箱。</p>
+      <p class="col-span-2">用于没有自带沙箱的 Harness。选「自动」会优先开启沙箱保护本机文件。</p>
     </div>
     <p v-if="error" role="alert" class="text-[var(--status-danger)]">{{ error }}</p>
     <p v-if="invalid" role="alert" class="text-[var(--status-danger)]">
-      无法读取已保存的安全设置。请重新选择运行方式，下载线路将恢复为国内优先。
+      无法读取之前保存的安全设置，请重新选择运行方式，下载线路将恢复为国内镜像优先。
     </p>
     <div v-if="!state" role="status">
       <Button v-if="error" variant="outline" size="sm" @click="request()">重新加载</Button>
@@ -235,8 +235,8 @@ onBeforeUnmount(() => {
           <p class="min-w-40 flex-1">
             {{
               state.component.name === 'Bubblewrap'
-                ? '由系统包管理器安装到本机，可能需要系统授权。'
-                : '为当前用户配置沙箱组件，可能需要系统授权。'
+                ? '通过系统软件库安装到这台电脑，可能需要你在系统弹窗里授权。'
+                : '为当前用户配置沙箱组件，可能需要你在系统弹窗里授权。'
             }}
           </p>
           <Button size="sm" :disabled="busy" @click="request({ action: 'install' })">
@@ -302,7 +302,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="flex flex-wrap justify-between gap-1">
             <dt class="font-medium text-[var(--text-primary)]">附件读取</dt>
-            <dd>{{ state.reader_ready ? '独立隔离解析可用' : '隔离解析不可用' }}</dd>
+            <dd>{{ state.reader_ready ? '沙箱安全读取可用' : '沙箱读取不可用' }}</dd>
           </div>
         </dl>
       </div>

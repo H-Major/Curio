@@ -88,13 +88,13 @@ it('保存冲突不覆盖其他标签页，重新读取后显示最新状态', a
   useSettingsStore().globalSettings.lan_access_enabled = false;
   const panel = mount(PublicDomainSettings);
   await flushPromises();
-  expect(panel.text()).toContain('局域网访问已关闭');
+  expect(panel.text()).toContain('远程访问目前是关闭的');
   await server.api.publicDomains({ previous: [], domains: ['new.example.org'] });
   const input = panel.get<HTMLInputElement>('input');
   await input.setValue('stale.example.org');
   await panel.get('form').trigger('submit');
   await flushPromises();
-  expect(panel.text()).toContain('域名列表已更新');
+  expect(panel.text()).toContain('域名列表刚被修改过');
   expect(input.element.value).toBe('stale.example.org');
   await panel.get('[role="alert"] button').trigger('click');
   await flushPromises();

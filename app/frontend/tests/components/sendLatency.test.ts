@@ -77,12 +77,12 @@ it('LAT-04 only retries reads after acceptance, with an independent next draft',
   await app.get(send).trigger('click');
   await flushPromises();
   expect(store.commands[id].stage).toBe('syncFailed');
-  expect(app.text()).toContain('回答同步失败');
+  expect(app.text()).toContain('刷新回答失败');
   expect(app.findAll(question).at(-1)!.text()).toBe('已受理');
   await app.get('textarea').setValue('下一问');
   await app
     .findAll('button')
-    .find((b) => b.text() === '重新同步')!
+    .find((b) => b.text() === '重试')!
     .trigger('click');
   await flushPromises();
   expect(get).toHaveBeenCalledTimes(2);
@@ -109,7 +109,7 @@ it('LAT-04 lets a newer subscription snapshot complete an accepted command', asy
   const latest = store.refreshBranchIfLoaded(id, newer.promise);
   earlier.resolve(await original(id));
   await flushPromises();
-  expect(app.text()).not.toContain('回答同步失败');
+  expect(app.text()).not.toContain('刷新回答失败');
   newer.resolve(await original(id));
   await latest;
   await flushPromises();
@@ -127,12 +127,12 @@ it('LAT-04 checks a dropped receipt before user-directed replay with identical k
   await app.get(send).trigger('click');
   await flushPromises();
   const button = (text: string) => app.findAll('button').find((b) => b.text() === text);
-  expect(app.text()).toContain('发送结果待确认');
-  expect(button('按原请求重试')).toBeUndefined();
-  await button('重新核对')!.trigger('click');
+  expect(app.text()).toContain('不确定是否已发送成功');
+  expect(button('重新发送')).toBeUndefined();
+  await button('重新查询')!.trigger('click');
   await flushPromises();
   expect(submit).toHaveBeenCalledTimes(1);
-  await button('按原请求重试')!.trigger('click');
+  await button('重新发送')!.trigger('click');
   await flushPromises();
   expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
   expect(app.findAll(question)).toHaveLength(count + 1);

@@ -21,7 +21,7 @@ const props = defineProps<{
 const path = defineModel<string>('path', { required: true });
 const emit = defineEmits<{ run: [cmd: OpenCodeCommand]; providers: [] }>();
 const origins = {
-  path: '本机 CLI',
+  path: '本机已安装',
   desktop: '桌面端内置程序',
   app: programSources.managed,
   manual: '手动指定',
@@ -99,7 +99,7 @@ const status = computed(() => {
       >
         {{
           state.platform === 'wsl2' && state.error === 'OPENCODE_MISSING'
-            ? '当前 WSL 中未找到 OpenCode CLI 或桌面端。请指定 Linux 程序路径或安装 CLI。'
+            ? '在当前 WSL 环境里没找到 OpenCode，请填写 Linux 程序路径或一键安装。'
             : DEFAULT_ERROR_MESSAGES[state.error]
         }}
       </p>
@@ -117,8 +117,8 @@ const status = computed(() => {
               <template v-if="state.error === 'PROGRAM_CHANGED'"
                 >内置程序已变化，请重新确认。</template
               >
-              无需另装 CLI。{{
-                state.connections.length ? '保留已配置的提供商。' : '可在下方「提供商」区添加或导入账号。'
+              不用另装命令行版。{{
+                state.connections.length ? '已配置的服务商会保留。' : '可以在下方「服务商」里添加或导入账号。'
               }}
             </p>
           </div>
@@ -157,7 +157,7 @@ const status = computed(() => {
                   ? '继续安装'
                   : programActions.install
             }}
-            OpenCode CLI
+            OpenCode
             {{ state.install_version }}
           </Button>
           <DownloadLine
@@ -190,16 +190,16 @@ const status = computed(() => {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="leading-relaxed text-[var(--text-secondary)]">
           <template v-if="state.connections.length">
-            已启用 {{ activeCount }} / {{ state.connections.length }} 个提供商
+            已启用 {{ activeCount }} / {{ state.connections.length }} 个服务商
           </template>
-          <template v-else>首次添加提供商时会自动启用。</template>
+          <template v-else>首次添加服务商时会自动启用。</template>
         </p>
         <Button
           size="xs"
           :variant="state.connections.length ? 'outline' : 'default'"
           @click="emit('providers')"
         >
-          {{ state.connections.length || !state.local ? '查看提供商' : '添加提供商' }}
+          {{ state.connections.length || !state.local ? '查看服务商' : '添加服务商' }}
           <ArrowDown :size="13" />
         </Button>
       </div>
@@ -231,14 +231,13 @@ const status = computed(() => {
         >
       </div>
       <p class="leading-relaxed text-[var(--text-muted)]">
-        可填写 OpenCode 2.x 可执行文件或桌面端安装目录的绝对路径。{{
+        可以填写 OpenCode 2.x 程序或桌面端安装目录的完整路径。{{
           state.platform === 'macos' ? '例如 /Applications/OpenCode.app。' : ''
         }}
       </p>
     </form>
     <p class="leading-relaxed text-[var(--text-muted)]">
-      OpenCode 2.5.1 起，支持工具的模型可在同一轮读取授权附件并通过 Exa 搜索。
-      在「模型与搜索」中关闭搜索后仍可读取附件。图片和扫描件通过本地 OCR 识别文字。命令执行始终关闭。
+      OpenCode 2.5.1 起支持在同一次提问里同时读附件和联网搜索；关闭联网搜索后仍可读附件；图片和扫描件会自动识别文字；为了安全，命令执行始终保持关闭。
     </p>
   </div>
 </template>

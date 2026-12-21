@@ -570,7 +570,7 @@ class CodexAcpProvider(AgentProvider):
         if not self.selection.valid():
             self.caps = capabilities({}, None, None, "unknown", "disconnected")
             self.caps["connection_message"] = self.program_problem or (
-                "请在 Codex 连接页检测本机程序和 codex-acp 连接组件。"
+                "请在 Codex 设置中检测本机程序和连接组件。"
             )
             return self.caps
         auth = "unknown"

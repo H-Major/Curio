@@ -152,7 +152,7 @@ it('LAT-06 removes drafts, settings and cached conversations before a late direc
   await flushPromises();
   gate.resolve();
   await expect(inflight).rejects.toThrow('访问已失效');
-  expect(app.text()).toContain('当前访问权限已失效');
+  expect(app.text()).toContain('当前访问已失效');
   expect(app.find('textarea').exists()).toBe(false);
   expect(app.find('[data-testid="sidebar-settings-section"]').exists()).toBe(false);
   expect(store.branchesById).toEqual({});
@@ -172,14 +172,14 @@ it('LAT-06 clears unbound text and prevents delayed creation from returning afte
   });
   // Native clicks let Vue timestamp the event on receipt even if the system
   // clock steps backwards between rendering and clicking.
-  app.get<HTMLButtonElement>('[aria-label="新建对话树"]').element.click();
+  app.get<HTMLButtonElement>('[aria-label="新建对话"]').element.click();
   await nextTick();
   expect(mock.api.catalog).toHaveBeenCalledTimes(1);
   await app.get('[data-testid="pending-session"] textarea').setValue('暂存文字');
   expect(store.activeSession?.text).toBe('暂存文字');
   window.dispatchEvent(new Event('curiotree:library-changed'));
   await flushPromises();
-  expect(app.text()).toContain('数据库已切换');
+  expect(app.text()).toContain('数据已更新，正在重新加载');
   expect(app.find('textarea').exists()).toBe(false);
   gate.resolve();
   await flushPromises();
@@ -196,13 +196,13 @@ it('LAT-10 retries a stalled foreground sync without waiting for the original re
   vi.useFakeTimers();
   document.dispatchEvent(new Event('visibilitychange'));
   await vi.advanceTimersByTimeAsync(8100);
-  const retry = app.findAll('button').find((b) => b.text() === '重新同步');
+  const retry = app.findAll('button').find((b) => b.text() === '重试');
   expect(retry).toBeDefined();
   expect(get).toHaveBeenCalledTimes(1);
   await retry!.trigger('click');
   await flushPromises();
   expect(get).toHaveBeenCalledTimes(2);
-  expect(app.text()).not.toContain('重新同步');
+  expect(app.text()).not.toContain('正在同步');
   stall.reject(new Error('旧读取失效'));
   await flushPromises();
   expect(useRunStore().syncFailures).toEqual({});
@@ -228,5 +228,5 @@ it('LAT-10 merges foreground notifications, keeping the original DOM and focus',
   window.dispatchEvent(new Event('curiotree:access-denied'));
   await flushPromises();
   expect(app.find('textarea').exists()).toBe(false);
-  expect(app.text()).toContain('访问权限已失效');
+  expect(app.text()).toContain('当前访问已失效');
 });

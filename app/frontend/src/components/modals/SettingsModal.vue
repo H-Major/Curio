@@ -104,11 +104,11 @@ const allItems = [
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
   { id: 'security', label: '安全', icon: ShieldCheck },
-  { id: 'audit', label: '安全审计', icon: ListChecks },
+  { id: 'audit', label: '安全日志', icon: ListChecks },
   { id: 'public', label: '公网访问', icon: Globe },
   { id: 'network', label: '局域网访问', icon: Wifi },
   { id: 'domains', label: '公网域名', icon: Globe },
-  { id: 'archive', label: '已归档内容', icon: ArchiveRestore },
+  { id: 'archive', label: '已归档项目', icon: ArchiveRestore },
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
@@ -248,10 +248,10 @@ const restoreCandidate = ref<BackupRecord | null>(null);
 
 // 旧单库迁入个人工作区后也会成为 bundle_v2，格式本身不能说明是否含附件。
 function backupLabel(item: BackupRecord) {
-  if (item.format === 'sqlite_v1') return '旧版单库（无附件）';
-  if ((item.missing_count ?? 0) > 0) return '整套备份（附件缺失）';
-  if (item.attachment_count == null) return '整套备份';
-  return item.attachment_count > 0 ? '整套备份（含附件）' : '整套备份（无附件）';
+  if (item.format === 'sqlite_v1') return '旧版备份（不含附件）';
+  if ((item.missing_count ?? 0) > 0) return '完整备份（部分附件丢失）';
+  if (item.attachment_count == null) return '完整备份';
+  return item.attachment_count > 0 ? '完整备份（含附件）' : '完整备份（不含附件）';
 }
 
 const restoreDetail = computed(() => {
@@ -260,19 +260,19 @@ const restoreDetail = computed(() => {
   const single = item.format === 'sqlite_v1';
   const count = single ? 0 : item.attachment_count;
   const missing = item.missing_count ?? 0;
-  const attachments = count == null ? '附件数量未知' : `${count} 份附件`;
-  const warning = count != null && count <= missing ? '恢复后将清空现有附件。' : '';
+  const attachments = count == null ? '附件数量未知' : `${count} 个附件`;
+  const warning = count != null && count <= missing ? '恢复后会清空现有附件。' : '';
   const summary = [
-    `${item.tree_count} 棵树`,
+    `${item.tree_count} 个对话`,
     `${item.branch_count} 个分支`,
-    attachments + (missing > 0 ? `（缺失 ${missing} 份）` : ''),
+    attachments + (missing > 0 ? `（丢失 ${missing} 个）` : ''),
     formatBytes(item.size_bytes),
   ].join(' · ');
   return (
-    (single ? '该备份为旧版无附件单库格式。' : '') +
+    (single ? '这是旧版备份，不包含附件。' : '') +
     warning +
-    `备份于 ${formatDateTime(item.created_at)}，${summary}。` +
-    '恢复成功后将清空本地缓存、关闭已打开预览、重建实时连接并重新加载对话树与草稿。'
+    `备份时间：${formatDateTime(item.created_at)}（${summary}）。` +
+    '恢复后会自动刷新页面并重新加载所有对话和草稿。'
   );
 });
 
@@ -360,7 +360,7 @@ function formatBytes(bytes: number): string {
 async function handleToggleSearch(enabled: boolean) {
   try {
     await settingsStore.setSearchEnabled(enabled);
-    pushToast(enabled ? '已开启按需联网搜索' : '已关闭联网搜索', { variant: 'info' });
+    pushToast(enabled ? '已开启联网搜索' : '已关闭联网搜索', { variant: 'info' });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '更新搜索开关失败', { variant: 'danger' });
   }
@@ -370,7 +370,7 @@ async function handleSelectVerbosity(verbosity: ResponseVerbosity) {
   try {
     await settingsStore.setResponseVerbosity(verbosity);
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '更新回答详略度失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '更新回答篇幅失败', { variant: 'danger' });
   }
 }
 
@@ -395,21 +395,21 @@ async function handleCopyLanUrl(url: string) {
 async function handleResetModelSettings() {
   try {
     await settingsStore.resetGlobalSettingsToDefault();
-    pushToast('已恢复模型与搜索默认配置', { variant: 'success' });
+    pushToast('已恢复模型与搜索的默认设置', { variant: 'success' });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '恢复默认配置失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '恢复默认设置失败', { variant: 'danger' });
   }
 }
 
 function handleResetLocalPrefs() {
   settingsStore.resetLocalPreferences();
-  pushToast('已恢复外观、主题色、字号、宽度与输入默认偏好', { variant: 'success' });
+  pushToast('已恢复默认外观、字号、宽度和发送快捷键', { variant: 'success' });
 }
 
 async function handleCreateBackup() {
   try {
     await settingsStore.createBackup();
-    pushToast(viewer.value ? '已创建我的工作区备份' : '已创建全部应用数据的本地备份', { variant: 'success' });
+    pushToast(viewer.value ? '已创建我的数据备份' : '已创建完整本地备份', { variant: 'success' });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '创建备份失败', { variant: 'danger' });
   }
@@ -609,9 +609,9 @@ async function handleConfirmRestore() {
               <Input
                 type="text"
                 class="h-7 w-24 font-mono text-xs uppercase"
-                aria-label="自定义主题色十六进制色值"
+                aria-label="自定义主题色代码"
                 data-testid="custom-accent-hex"
-                placeholder="十六进制色值"
+                placeholder="颜色代码"
                 :model-value="customAccentHexInput"
                 @update:model-value="handleCustomHexInput"
                 @blur="handleCustomHexCommit"
@@ -792,11 +792,11 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3 pt-4">
             <p class="text-xs text-[var(--text-secondary)]">
-              恢复外观、主题色、Markdown 主题、阅读字号、对话宽度与快捷键为默认值（不影响应用数据）。
+              恢复默认的外观、字号、宽度和发送快捷键，不会影响你的对话和数据。
             </p>
             <Button variant="outline" size="xs" @click="handleResetLocalPrefs">
               <RotateCcw :size="13" :stroke-width="1.75" />
-              恢复偏好默认
+              恢复默认设置
             </Button>
           </div>
           <LegacyPreferences v-if="admin" />
@@ -823,7 +823,7 @@ async function handleConfirmRestore() {
                 />
                 <div class="text-xs">
                   <p class="font-medium text-[var(--text-primary)]">Enter 发送，Shift + Enter 换行</p>
-                  <p class="mt-0.5 text-[var(--text-secondary)]">适合高频快速追问与短问题输入。</p>
+                  <p class="mt-0.5 text-[var(--text-secondary)]">适合平时快速发短问题。</p>
                 </div>
               </label>
 
@@ -844,7 +844,7 @@ async function handleConfirmRestore() {
                 />
                 <div class="text-xs">
                   <p class="font-medium text-[var(--text-primary)]">Ctrl / Cmd + Enter 发送，Enter 换行</p>
-                  <p class="mt-0.5 text-[var(--text-secondary)]">适合编写多段落、带代码片段的长问题。</p>
+                  <p class="mt-0.5 text-[var(--text-secondary)]">适合写多段文字或粘贴代码，不容易误发。</p>
                 </div>
               </label>
             </div>
@@ -862,14 +862,14 @@ async function handleConfirmRestore() {
             class="text-left text-xs text-[var(--accent-primary)] hover:underline"
             @click="openHarness('codex')"
           >
-            前往 Codex 设置，管理展示的模型和默认组合
+            前往 Codex 设置，管理显示模型和默认模型
           </button>
           <button
             type="button"
             class="block text-left text-xs text-[var(--accent-primary)] hover:underline"
             @click="openHarness('opencode')"
           >
-            前往 OpenCode 设置，管理连接、提供商和模型
+            前往 OpenCode 设置，管理连接、服务商和模型
           </button>
           <button
             type="button"
@@ -886,7 +886,7 @@ async function handleConfirmRestore() {
           <BranchSummarySettings />
           <Separator />
 
-          <SettingRow label="回答详略度" wide>
+          <SettingRow label="回答篇幅" wide>
             <template #value>
               <span
                 class="text-xs font-medium text-[var(--accent-primary)]"
@@ -930,13 +930,13 @@ async function handleConfirmRestore() {
               </button>
             </div>
             <p class="text-[11px] text-[var(--text-muted)]">
-              控制主问答及分支提问时附带的篇幅风格指令，立即作用于后续提问，不改变用户问题原文记录。
+              决定 AI 回答默认写多详细，只影响之后发送的问题，提问时也可以临时切换。
             </p>
           </SettingRow>
 
           <Separator />
 
-          <SettingRow label="按需联网搜索" description="支持搜索的模型可按需查网页，也能结合已授权的附件回答。关闭搜索后仍可读附件，模型问答仍可能联网。">
+          <SettingRow label="按需联网搜索" description="开启后，支持搜索的模型会自动查网页，也能同时读附件。关闭后只停用网页搜索，不影响读附件，使用云端模型本身仍需联网。">
             <Switch
               :model-value="settingsStore.globalSettings.search_enabled"
               aria-label="切换按需联网搜索"
@@ -948,7 +948,7 @@ async function handleConfirmRestore() {
 
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              恢复回答详略度和搜索默认值，清空标题辅助。若 Harness 默认模型已勾选，同时恢复默认模型与思考强度。
+              恢复默认的回答篇幅、联网搜索与默认模型，并清空「自动起标题」设置。
             </p>
             <Button
               variant="outline"
@@ -957,7 +957,7 @@ async function handleConfirmRestore() {
               @click="handleResetModelSettings"
             >
               <RotateCcw :size="13" :stroke-width="1.75" />
-              恢复模型默认
+              恢复默认设置
             </Button>
           </div>
         </section>
@@ -1030,7 +1030,7 @@ async function handleConfirmRestore() {
               v-if="lanUrls.length === 0"
               class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] px-3.5 py-4 text-center text-xs text-[var(--text-muted)]"
             >
-              未检测到可用的 IPv4 局域网地址。
+              未检测到可用的局域网地址。
             </p>
             <div v-else class="space-y-2">
               <div
@@ -1051,7 +1051,7 @@ async function handleConfirmRestore() {
         <template v-else-if="legacy && open && activeTab === 'domains'">
           <PublicDomainSettings v-if="isLocalClient" />
           <p v-else class="text-sm text-[var(--text-secondary)]">
-            请在运行 CurioTree 的电脑上通过本机地址管理公网域名。
+            请在运行 CurioTree 的电脑上打开本机页面来管理公网域名。
           </p>
         </template>
 
@@ -1077,7 +1077,7 @@ async function handleConfirmRestore() {
             <div class="min-w-0 flex-1 basis-36">
               <p class="truncate font-medium" :title="p.title">{{ p.title }}</p>
               <p class="mt-1 text-xs text-[var(--text-muted)]">
-                {{ p.tree_count }} 棵树 · {{ p.branch_count }} 个节点 ·
+                {{ p.tree_count }} 个对话 · {{ p.branch_count }} 个分支 ·
                 {{ p.archived_at && formatDateTime(p.archived_at) }}
               </p>
             </div>
@@ -1095,10 +1095,10 @@ async function handleConfirmRestore() {
         <section v-else-if="activeTab === 'data'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ viewer ? '我的工作区备份' : '应用内完整备份与恢复' }}</h3>
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ viewer ? '我的数据备份' : '本地备份与恢复' }}</h3>
               <p class="mt-0.5 text-xs text-[var(--text-secondary)]">
-                <span v-if="viewer">仅备份本人的工作区，存放在服务电脑上。登录、凭据与系统策略不受影响。</span>
-                新备份包含全部项目（含归档）、对话树、分支、新旧回答版本、选区锚点、草稿与已保存的附件原件副本。
+                <span v-if="viewer">只备份你的个人数据，保存在运行 CurioTree 的电脑上，不影响登录状态、账号密钥和系统设置。</span>
+                备份包含你的全部项目（含已归档）、对话、分支、历史回答、草稿和附件。
               </p>
             </div>
             <Button
@@ -1111,7 +1111,7 @@ async function handleConfirmRestore() {
             </Button>
           </div>
 
-          <p v-if="directory.pendingDeletes" class="text-xs text-[var(--status-warning)]">删除处理中，请在撤销或清理完成后备份或恢复。</p>
+          <p v-if="directory.pendingDeletes" class="text-xs text-[var(--status-warning)]">有项目正在等待彻底删除，请先撤销或等几秒完成后再备份/恢复。</p>
           <Separator />
           <div class="space-y-2">
             <div
@@ -1124,7 +1124,7 @@ async function handleConfirmRestore() {
               v-else-if="settingsStore.backups.length === 0"
               class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] py-8 text-center text-xs text-[var(--text-muted)]"
             >
-              暂无本地备份，可点击右上角「立即备份」创建快照。
+              还没有备份，点右上角「立即备份」就能存一份。
             </div>
             <div
               v-for="item in settingsStore.backups"
@@ -1137,22 +1137,22 @@ async function handleConfirmRestore() {
                     {{ formatDateTime(item.created_at) }}
                   </span>
                   <Badge :variant="item.compatible ? 'success' : 'danger'">
-                    {{ item.compatible ? `兼容 v${item.schema_version}` : '版本不兼容' }}
+                    {{ item.compatible ? '可恢复' : '版本不兼容' }}
                   </Badge>
                   <Badge v-if="item.format" variant="default">
                     {{ backupLabel(item) }}
                   </Badge>
                 </div>
                 <p class="text-[11px] text-[var(--text-secondary)]">
-                  {{ item.tree_count }} 棵树 · {{ item.branch_count }} 个分支
+                  {{ item.tree_count }} 个对话 · {{ item.branch_count }} 个分支
                   <template v-if="typeof item.attachment_count === 'number'">
-                    · {{ item.attachment_count }} 份附件
+                    · {{ item.attachment_count }} 个附件
                   </template>
                   <span
                     v-if="typeof item.missing_count === 'number' && item.missing_count > 0"
                     class="font-medium text-[var(--status-danger)]"
                   >
-                    （缺失 {{ item.missing_count }} 份）
+                    （丢失 {{ item.missing_count }} 个）
                   </span>
                   · {{ formatBytes(item.size_bytes) }}
                   <span v-if="item.note"> · {{ item.note }}</span>
@@ -1175,8 +1175,8 @@ async function handleConfirmRestore() {
       <ConfirmDialog
         :open="restoreCandidate !== null"
         :focus-cancel="!!viewer"
-        :title="viewer ? '恢复我的备份' : '确认恢复应用数据备份'"
-        :description="viewer ? '用所选备份覆盖我的工作区和附件，尚未备份的修改将丢失。登录、凭据和系统策略不会改变。' : '恢复后将用所选备份完整替换当前的数据库与全部附件副本（含对话树、分支、问答历史、草稿及原件），当前尚未备份的变更会被覆盖。取消不会修改任何数据。'"
+        :title="viewer ? '恢复我的备份' : '确认恢复备份'"
+        :description="viewer ? '将用这份备份覆盖你当前的全部对话和附件，之后的新修改会丢失。登录状态、账号密钥和系统设置不受影响。' : '将用这份备份完整替换当前的全部对话、草稿和附件，之后未备份的修改会丢失。点击取消不会改动任何数据。'"
         :detail="restoreDetail"
         confirm-label="确认覆盖恢复"
         :danger="true"

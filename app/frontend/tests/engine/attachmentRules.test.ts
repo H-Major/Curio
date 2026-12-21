@@ -64,7 +64,7 @@ describe('attachmentRules engine (pure TS)', () => {
     const truncated = truncateFilenameMiddle('2026-分布式系统一致性算法详解最终修订版讲义.pptx', 22);
     expect(truncated.endsWith('.pptx')).toBe(true);
     expect(truncated).toContain('…');
-    expect(formatFileSize(104_857_600)).toBe('100 MiB');
+    expect(formatFileSize(104_857_600)).toBe('100 MB');
     expect(generateClipboardImageName('image/png', new Date(2026, 11, 14, 9, 5, 3))).toBe(
       'screenshot-20261214-090503.png',
     );

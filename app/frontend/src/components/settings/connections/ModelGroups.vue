@@ -85,7 +85,7 @@ watch(
       <input
         v-model="query"
         type="search"
-        placeholder="搜索模型或连接"
+        placeholder="搜索模型名称或连接"
         :aria-label="'搜索 ' + harness + ' 模型'"
         class="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
         :disabled="checking"
@@ -93,12 +93,12 @@ watch(
     </label>
     <select
       v-model="visibility"
-      aria-label="按展示状态筛选"
+      aria-label="按显示状态筛选"
       class="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-sm"
       :disabled="checking"
     >
       <option value="all">全部模型</option>
-      <option value="shown">已展示</option>
+      <option value="shown">已显示</option>
       <option value="hidden">已隐藏</option>
     </select>
   </div>

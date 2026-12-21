@@ -4,9 +4,9 @@ import type { DownloadSource } from '@/types/versions';
 defineProps<{ name: string; source: DownloadSource; disabled: boolean }>();
 const emit = defineEmits<{ change: [value: DownloadSource] }>();
 const lines = [
-  { value: 'auto', label: '自动' },
-  { value: 'domestic_first', label: '国内优先' },
-  { value: 'official', label: '仅官方源' },
+  { value: 'auto', label: '自动选择' },
+  { value: 'domestic_first', label: '国内镜像优先' },
+  { value: 'official', label: '官方源' },
 ];
 </script>
 

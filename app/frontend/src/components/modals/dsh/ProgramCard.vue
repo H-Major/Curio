@@ -34,7 +34,7 @@ const missing = computed(
     !props.state.candidates.some((c) => c.source !== 'desktop') &&
     !versions.value.current.dsh?.revoked,
 );
-const origins = { cli: '本机 CLI', desktop: '桌面端', managed: programSources.managed };
+const origins = { cli: '本机已安装', desktop: '桌面端', managed: programSources.managed };
 const issue = computed(() => {
   const code = props.state.error;
   if (!code || code === 'DSH_MISSING') return '';
@@ -62,7 +62,7 @@ const issue = computed(() => {
               : versions.current.dsh?.revoked
                 ? '已停用 · ' + versions.current.dsh.version
                 : missing && !state.candidates.length
-                  ? '未找到可用的 dsh 程序'
+                  ? '未找到可用的 DeepSeek Harness 程序'
                   : '已检测到程序，请选择'
           }}
         </p>
@@ -71,14 +71,14 @@ const issue = computed(() => {
     </div>
     <p v-if="program" class="break-all text-[var(--text-muted)]">{{ program.path }}</p>
     <p v-if="state.platform === 'wsl2'">
-      后端在 WSL2 中运行，仅使用当前 Linux 发行版的程序和账号。
+      当前运行在 WSL2 环境下，只会使用这个 Linux 环境里的程序和账号。
     </p>
     <p v-if="issue" role="alert" class="text-[var(--status-warning)]">{{ issue }}</p>
     <p v-if="missing">
-      可指定 dsh 命令或桌面端安装目录。也可在桌面端的「管理 dsh 命令」中注册命令后重新检测。
+      可以手动填写程序或桌面端目录路径，或者在 DeepSeek 桌面端的「管理 dsh 命令」里开启后再点重新检测。
     </p>
     <p v-if="missing && versions.unavailable === 'VERSION_UNSUPPORTED'">
-      当前平台暂无已审核的安装包。请按
+      当前系统暂不支持一键安装。请按
       <a
         class="text-[var(--accent-primary)] underline underline-offset-2"
         href="https://github.com/deepseek-ai/deepseek-harness/blob/master/README.zh.md#run"
@@ -86,7 +86,7 @@ const issue = computed(() => {
         rel="noopener noreferrer"
         >官方指引</a
       >
-      安装 CLI，然后重新检测。
+      安装后再点「重新检测」。
     </p>
     <div
       v-for="candidate in state.candidates"
@@ -123,7 +123,7 @@ const issue = computed(() => {
         @click="emit('run', { action: 'install' })"
       >
         <Download :size="14" />{{
-          partialDownload ? '继续安装 dsh CLI' : programActions.install + ' dsh CLI'
+          partialDownload ? '继续安装 DeepSeek Harness' : programActions.install + ' DeepSeek Harness'
         }}
       </Button>
       <Button size="sm" variant="outline" :disabled="disabled" @click="manual = !manual"
@@ -151,7 +151,7 @@ const issue = computed(() => {
         autocomplete="off"
         class="min-w-0 flex-1 basis-52"
         :disabled="disabled"
-        placeholder="请输入 dsh 的绝对路径"
+        placeholder="填写 dsh 程序的完整路径"
       />
       <Button type="submit" size="sm" :disabled="disabled || !path.trim()">检测并使用</Button>
     </form>

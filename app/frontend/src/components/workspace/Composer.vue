@@ -391,12 +391,16 @@ const needsTarget = computed(() => !legacy && firstQuestion.value &&
 const filesEnabled = computed(() => !needsTarget.value && access.value.uploadExtensions.length > 0);
 const repairReason = computed(() => {
   const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
-  if (!entry) return '此工具未注册。';
+  if (!entry) return '这个 Harness 未注册。';
   if (!entry.global_enabled) return '管理员已全局停用。';
-  if (!entry.personal_enabled) return '已为本人停用。';
-  if (entry.available) return '请在设置中勾选可用于问答的模型。';
-  return entry.connection_message || (entry.reason === 'LOGIN_REQUIRED'
-    ? '请检查个人连接或重新登录。' : '请联系管理员检查程序。');
+  if (!entry.personal_enabled) return '你已停用这个 Harness。';
+  if (entry.available) return '请在设置中勾选要使用的模型。';
+  return (
+    entry.connection_message ||
+    (entry.reason === 'LOGIN_REQUIRED'
+      ? '请检查账号连接或重新登录。'
+      : '请联系管理员检查程序状态。')
+  );
 });
 async function chooseTarget(forceHarness = false) {
   isExpanded.value = true;
@@ -416,10 +420,10 @@ const filesLocked = computed(() =>
 );
 const acceptAttr = computed(() => buildAcceptAttribute(access.value.uploadExtensions));
 const attachHint = computed(() => {
-  if (filesLocked.value) return '当前草稿暂时无法添加文件';
-  if (needsTarget.value) return '请先选择工具、模型和思考强度';
-  if (!filesEnabled.value) return '当前工具未开放文件上传，请在设置中检查连接和附件读取能力';
-  return '添加文件（支持多选、拖放或粘贴截图）';
+  if (filesLocked.value) return '当前草稿暂时无法添加附件';
+  if (needsTarget.value) return '请先选好 Harness、模型和思考强度';
+  if (!filesEnabled.value) return '当前 Harness 暂不支持上传文件，请在设置中检查连接或附件读取能力';
+  return '添加附件（支持多选、拖入或粘贴截图）';
 });
 
 const hasAttachmentsOrFocus = computed(
@@ -588,7 +592,7 @@ function openFromHome(files?: readonly File[]) {
 function handleIncomingFiles(files: readonly File[]) {
   if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) {
-    pushToast('暂时无法添加资料，请检查模型或等待提交完成。', { variant: 'warning' });
+    pushToast('暂时无法添加附件，请先选好模型或等待发送完成。', { variant: 'warning' });
     return;
   }
   if (home.value) return openFromHome(files);
@@ -672,7 +676,7 @@ function handlePreviewDraftAttachment(payload: {
     branchId: props.branchId,
     attachment: payload.attachment,
     contextQuery,
-    sourceLabel: payload.isDraftOwn ? '本轮新增（未提交草稿）' : '路径继承资料',
+    sourceLabel: payload.isDraftOwn ? '本次添加（未发送）' : '上文带入',
     canFocusInTarget: !filesLocked.value,
     targetComposerBranchId: props.branchId,
     targetChildKey: props.child?.key,
@@ -718,7 +722,7 @@ async function handleCancelRun() {
   try {
     await runStore.cancelRun(id, props.branchId);
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '取消任务失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '停止生成失败', { variant: 'danger' });
   }
 }
 
@@ -728,11 +732,11 @@ async function handleApprovalReply(decision: 'allow_once' | 'deny') {
   isApproving.value = true;
   try {
     await runStore.replyApproval(approval.approval_id, approval.run_id, decision);
-    pushToast(decision === 'allow_once' ? '已授权本次工具调用' : '已拒绝该工具调用', {
+    pushToast(decision === 'allow_once' ? '已允许本次操作' : '已拒绝该操作', {
       variant: decision === 'allow_once' ? 'success' : 'info',
     });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '提交审批决定失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '提交确认结果失败', { variant: 'danger' });
   } finally {
     isApproving.value = false;
   }
@@ -744,14 +748,14 @@ async function handleRetryConnection() {
     const res = caps.value;
     if (res?.connection_status === 'connected' && !unavailable.value) {
       branchStore.clearModelRecoveryBanner();
-      pushToast('连接检测正常', { variant: 'success' });
+      pushToast('连接正常', { variant: 'success' });
     } else {
-      pushToast(res?.connection_message || '所选模型仍不可用，请检查 Harness 设置', {
+      pushToast(res?.connection_message || '当前所选模型仍不可用，请检查 Harness 设置', {
         variant: 'danger',
       });
     }
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '重试连接失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '检查连接失败', { variant: 'danger' });
   }
 }
 
@@ -768,9 +772,9 @@ async function confirmSwitchToHarnessDefault() {
     if (!(await selectCombo(recovery.value.model, recovery.value.effort))) return;
     branchStore.clearModelRecoveryBanner();
     confirmUseDefaultOpen.value = false;
-    pushToast('已切换为 Harness 默认组合', { variant: 'success' });
+    pushToast('已切换到默认模型', { variant: 'success' });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '切换默认组合失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '切换默认模型失败', { variant: 'danger' });
   }
 }
 
@@ -814,13 +818,13 @@ defineExpose({
         role="status"
         class="pointer-events-auto flex items-center justify-end gap-2 text-xs text-[var(--text-secondary)]"
       >
-        {{ stop?.retry ? '停止结果待确认，请重试停止' : '正在等待停止确认…' }}
+        {{ stop?.retry ? '不确定是否已停止，请重试' : '正在停止…' }}
         <Button
           v-if="stopPhase === 'long' && stopId"
           size="xs"
           variant="outline"
           @click="runStore.resyncRunSnapshot(stopId)"
-          >重新核对</Button
+          >重新查询</Button
         >
       </div>
       <!-- 1. 工具审批卡片 -->
@@ -839,12 +843,12 @@ defineExpose({
       >
         <template v-if="!legacy">
           <span v-if="repairTarget"
-            >当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。{{ repairReason }}</span
+            >当前对话的 {{ harnessLabel(repairTarget) }} 暂不可用。{{ repairReason }}</span
           >
           <span v-else>{{
             configurable.length
-              ? '还没有可用的工具。配置自己的问答服务即可发送，草稿会保留。'
-              : '还没有可用的工具。请联系管理员，草稿会保留。'
+              ? '还没有可用的 Harness。前往配置连接后即可提问，输入的内容会保留。'
+              : '还没有可用的 Harness，请联系管理员。你输入的内容会保留。'
           }}</span>
           <div class="flex flex-wrap gap-2">
             <Button
@@ -852,7 +856,7 @@ defineExpose({
               size="sm"
               variant="subtle"
               @click="chooseTarget(true)"
-              >改选工具</Button
+              >换个 Harness</Button
             >
             <Button
               v-for="key in configurable.filter((id) => !repairTarget || repairTarget === id)"
@@ -872,7 +876,7 @@ defineExpose({
           >请在运行 CurioTree 的电脑上配置 {{ harnessLabel(repairTarget) }}。</span
         >
         <template v-else-if="repairTarget">
-          <span>当前会话的 {{ harnessLabel(repairTarget) }} 暂不可用。</span>
+          <span>当前对话的 {{ harnessLabel(repairTarget) }} 暂不可用。</span>
           <Button
             variant="subtle"
             size="xs"
@@ -882,7 +886,7 @@ defineExpose({
           </Button>
         </template>
         <template v-else>
-          <span>配置一个问答服务即可发送，草稿会保留。</span>
+          <span>先配置一个 Harness 即可提问，输入的内容会保留。</span>
           <div class="flex flex-wrap gap-2">
             <Button v-if="local" variant="subtle" size="xs" @click="openConnection?.('codex')"
               >配置 Codex</Button
@@ -914,7 +918,7 @@ defineExpose({
           />
           <div class="min-w-0 flex-1">
             <p class="font-medium text-[var(--text-primary)]">
-              当前所选模型组合不可用或被 Harness 拒绝（已保留您的草稿，未自动替换）
+              当前选中的模型不可用或被拒绝（你输入的内容已保留，没有自动替换）
             </p>
             <p
               v-if="!child && branchStore.modelRecoveryBanner?.message"
@@ -936,7 +940,7 @@ defineExpose({
             @click="handleRetryConnection"
           >
             <RefreshCw :size="12" :stroke-width="1.75" />
-            {{ settingsStore.isCheckingConnection ? '检测中…' : '重试连接' }}
+            {{ settingsStore.isCheckingConnection ? '检查中…' : '检查连接' }}
           </Button>
           <Button
             v-if="recoveryModel"
@@ -944,7 +948,7 @@ defineExpose({
             size="xs"
             @click="confirmUseDefaultOpen = true"
           >
-            改用 Harness 默认组合
+            改用默认模型
           </Button>
         </div>
       </Alert>
@@ -955,7 +959,7 @@ defineExpose({
         data-testid="child-draft-stale-banner"
         class="pointer-events-auto text-xs"
       >
-        来源回答已离开当前路径，这份首问仅可查看或丢弃。
+        这条分支引用的回答已经不是最新版本，这段草稿只能查看或丢弃。
       </Alert>
       <Alert
         v-if="child?.status === 'preparing' && !child.compression"
@@ -970,13 +974,13 @@ defineExpose({
         role="status"
         class="pointer-events-auto flex items-center gap-2 text-xs text-[var(--text-secondary)]"
       >
-        {{ reading?.status === 'failed' ? '草稿核对失败，' + reading.error : '正在核对草稿…' }}
+        {{ reading?.status === 'failed' ? '加载草稿失败，' + reading.error : '正在加载草稿…' }}
         <Button
           v-if="reading?.status === 'failed' || readPhase === 'long'"
           variant="outline"
           size="xs"
           @click="branchStore.loadBranchDrafts(branchId, true)"
-          >重试核对</Button
+          >重试</Button
         >
       </div>
       <div
@@ -993,7 +997,7 @@ defineExpose({
       >
         <p>尚未保存。{{ question.syncError }}</p>
         <p v-if="question.conflict" class="max-h-20 overflow-auto whitespace-pre-wrap break-all">
-          最新稿 {{ question.conflict.question || '（无文字）' }}
+          最新草稿：{{ question.conflict.question || '（无文字）' }}
         </p>
         <div class="flex flex-wrap gap-2">
           <Button
@@ -1058,12 +1062,12 @@ defineExpose({
             "
             class="max-h-64 overflow-auto"
           >
-            <summary class="cursor-pointer">设置分支摘要</summary>
+            <summary class="cursor-pointer">设置长对话自动总结</summary>
             <BranchSummarySettings />
           </details>
         </div>
         <Button v-if="child?.requestId" size="xs" @click="branchStore.submitChild()"
-          >继续查询</Button
+          >重新查询</Button
         >
       </Alert>
 
@@ -1211,14 +1215,14 @@ defineExpose({
               class="first-use col-span-full flex flex-wrap items-center gap-2 px-2 pt-1 text-xs text-[var(--text-secondary)]"
             >
               <span v-if="!isExpanded">
-                首次使用请确认 {{ legacy ? '' : harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
-                {{ selected.effort ?? '默认档位' }}，或点「＋」改选
+                首次使用请确认：{{ legacy ? '' : harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
+                {{ selected.effort ?? '默认思考强度' }}，也可以点「＋」改选
               </span>
               <Button
                 size="xs"
                 :disabled="frozen || !!activeRun || saving || unavailable || mismatch"
                 @click="selectCombo(selected.model, selected.effort)"
-                >确认当前组合</Button
+                >确认使用</Button
               >
             </div>
             <div
@@ -1232,8 +1236,8 @@ defineExpose({
                   variant="ghost"
                   class="size-9 rounded-full text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] aria-expanded:bg-[var(--accent-primary-soft)]"
                   :aria-expanded="isExpanded"
-                  :aria-label="isExpanded ? '收起输入工具' : '展开输入工具'"
-                  :title="isExpanded ? '收起输入工具' : '展开输入工具'"
+                  :aria-label="isExpanded ? '收起选项' : '展开选项'"
+                  :title="isExpanded ? '收起选项' : '展开选项'"
                   @mousedown.left.prevent
                   @click="toggleTools"
                 >
@@ -1252,13 +1256,13 @@ defineExpose({
                     :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                     class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/60 hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
                     :title="attachHint"
-                    aria-label="添加文件"
+                    aria-label="添加附件"
                     @click="handleOpenFilePicker"
                   >
                     <Paperclip :size="15" :stroke-width="1.75" />
                   </button>
 
-                  <!-- 输入框旁「可用资料 N」按钮 -->
+                  <!-- 输入框旁「可用附件 N」按钮 -->
                   <button
                     v-if="!home && (availableMaterialsCount > 0 || filesEnabled)"
                     type="button"
@@ -1269,14 +1273,14 @@ defineExpose({
                         ? 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60 hover:text-[var(--accent-primary)]'
                         : 'border-transparent bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-secondary)]'
                     "
-                    :aria-label="`查看当前路径可用资料，共 ${availableMaterialsCount} 份`"
+                    :aria-label="`查看当前对话的可用附件，共 ${availableMaterialsCount} 份`"
                     @click="
                       emit('activate-pane');
                       emit('open-materials');
                     "
                   >
                     <Files :size="14" :stroke-width="1.75" />
-                    <span>可用资料 {{ availableMaterialsCount }}</span>
+                    <span>可用附件 {{ availableMaterialsCount }}</span>
                   </button>
 
                   <span v-if="!compact" class="shortcut text-[12px] text-[var(--text-muted)]">
@@ -1334,7 +1338,7 @@ defineExpose({
                   :aria-busy="isSubmitting"
                   :aria-label="
                     command?.stage === 'uncertain'
-                      ? '发送结果待确认'
+                      ? '不确定是否已发送'
                       : isSubmitting
                         ? '提交中'
                         : '发送问题'
@@ -1362,12 +1366,12 @@ defineExpose({
       </AttachmentDropZone>
     </div>
 
-    <!-- 显式确认改用 Harness 默认组合弹窗 -->
+    <!-- 显式确认改用默认模型弹窗 -->
     <ConfirmDialog
       v-model:open="confirmUseDefaultOpen"
-      title="确认改用 Harness 默认组合"
-      description="确认后将把本节点的模型与思考强度切换为当前 Harness 报告的默认组合，您的草稿将继续保留，不会自动发送。"
-      :detail="`目标默认组合：${recoveryModel?.label ?? 'Harness 默认'} · ${recovery.effort ?? '默认档位'}`"
+      title="改用默认模型"
+      description="将当前对话切换为该 Harness 的默认模型和思考强度。你已输入的内容会保留，不会自动发送。"
+      :detail="`切换后使用：${recoveryModel?.label ?? '默认模型'} · ${recovery.effort ?? '默认思考强度'}`"
       confirm-label="确认切换"
       :danger="false"
       @confirm="confirmSwitchToHarnessDefault"

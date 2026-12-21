@@ -29,7 +29,7 @@ const workspaceActions = inject<{
         class="focus-visible:outline-[var(--text-secondary)]"
         @click="workspaceActions.openSidebar()"
       />
-      <span class="text-sm font-medium text-[var(--text-secondary)]">CurioTree 工作台</span>
+      <span class="text-sm font-medium text-[var(--text-secondary)]">CurioTree</span>
     </header>
 
     <div :inert="navigation?.blocked.value" class="flex flex-1 items-center justify-center p-6">
@@ -45,17 +45,17 @@ const workspaceActions = inject<{
           欢迎来到 CurioTree（好奇树）
         </h1>
         <p class="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-          点击左侧 ＋ 新建对话树。一个项目可以容纳多棵树，随时切换工作主题。
+          点击左上角 ＋ 开始新对话。你可以按项目分类管理多个对话，随时切换主题。
         </p>
 
         <div class="mt-6 flex flex-col gap-2.5">
           <Button class="w-full" @click="workspaceActions?.openCreateTree()">
             <Plus :size="16" :stroke-width="1.75" />
-            新建对话树
+            新建对话
           </Button>
 
           <div v-if="treeStore.trees.length > 0" class="pt-2 text-left">
-            <p class="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">或继续已有对话树</p>
+            <p class="mb-1.5 text-[11px] font-medium text-[var(--text-muted)]">或继续已有对话</p>
             <div class="space-y-1">
               <button
                 v-for="tree in treeStore.trees.slice(0, 4)"
@@ -73,7 +73,7 @@ const workspaceActions = inject<{
                   <span class="truncate font-medium">{{ tree.title }}</span>
                 </span>
                 <span class="shrink-0 text-[11px] text-[var(--text-muted)]">
-                  {{ tree.branch_count }} 个分支
+                  {{ tree.branch_count > 1 ? '含 ' + (tree.branch_count - 1) + ' 个分支' : '主对话' }}
                 </span>
               </button>
             </div>

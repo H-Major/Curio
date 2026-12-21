@@ -81,13 +81,13 @@ const canPreview = computed(() => {
 });
 
 const statusText = computed(() => {
-  if (isMissing.value) return '原件缺失';
+  if (isMissing.value) return '文件已丢失';
   if (props.mode === 'submitted') return '已附带';
   if (props.state === 'queued_local' || props.state === 'reserved') return '等待上传';
   if (props.state === 'uploading') return `${Math.max(0, Math.min(100, props.progress))}%`;
-  if (props.state === 'confirming') return '正在确认';
+  if (props.state === 'confirming') return '处理中';
   if (props.state === 'failed') return formatErrorDisplay(props.error) || '上传失败';
-  return props.justCompleted ? '已就绪' : '';
+  return props.justCompleted ? '已上传' : '';
 });
 
 function handleCardClick() {
@@ -160,7 +160,7 @@ function handleReselectChange(event: Event) {
           :stroke-width="2.2"
           data-testid="upload-just-completed-tick"
           class="shrink-0 text-[var(--status-success)] transition-transform duration-150 motion-reduce:transition-none"
-          aria-label="上传就绪"
+          aria-label="已上传"
         />
         <Loader2
           v-else-if="isUploading"
@@ -213,8 +213,8 @@ function handleReselectChange(event: Event) {
             ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
             : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         "
-        :title="focused ? '取消本轮重点' : '设为本轮重点资料'"
-        :aria-label="focused ? `取消 ${name} 本轮重点` : `将 ${name} 设为本轮重点`"
+        :title="focused ? '取消重点参考' : '设为重点参考'"
+        :aria-label="focused ? `取消 ${name} 重点参考` : `将 ${name} 设为重点参考`"
         @click="emit('toggle-focus')"
       >
         <Star :size="12" :stroke-width="1.8" :class="focused ? 'fill-current' : ''" />

@@ -31,8 +31,8 @@ const subscription: Partial<Record<Adapter, Pick<Choice, 'title' | 'notice'>>> =
       instruction:
         '请先在自己的 ChatGPT 账号中进入「设置 → 安全」，打开「为 Codex、Excel、PowerPoint 和 Word 启用设备代码登录」。',
       description:
-        '使用设备代码登录远程或无头环境中的 Codex，或通过浏览器登录 Excel、PowerPoint 和 Word 中的 ChatGPT。',
-      warning: '请谨慎使用设备代码，因为设备代码可能遭到网络钓鱼攻击。切勿与他人分享设备代码。',
+        '用于在手机或远程浏览器中通过设备码登录 Codex。',
+      warning: '注意防钓鱼：只在 ChatGPT 官方页面输入设备码，切勿把设备码发给任何人。',
     },
   },
   antigravity: { title: '登录 Google 账号' },
@@ -56,8 +56,8 @@ const apiKeys: Partial<Record<Adapter, Pick<Choice, 'title' | 'detail'>>> = {
     detail: '提交到 DeepSeek 官方服务。',
   },
 };
-const genericKey = { title: 'API Key', detail: '提交给所选服务。' };
-const workspaceDetail = 'Go 与 Zen 共用所选工作区的连接。';
+const genericKey = { title: 'API Key', detail: '只发往所选服务。' };
+const workspaceDetail = 'OpenCode Go 与 Zen 方案共用同一条工作区连接。';
 export function choices(
   harness: string,
   page: PersonalPage,
@@ -73,7 +73,7 @@ export function choices(
     result.push({
       ...(subscription[harness] ?? { title: '登录个人账号' }),
       kind: 'login',
-      detail: flow === 'provider' ? workspaceDetail : '请使用本人的账号授权。',
+      detail: flow === 'provider' ? workspaceDetail : '使用你自己的账号登录授权。',
     });
   if (page.key_supported) {
     if (flow !== 'provider')
@@ -92,16 +92,16 @@ export function choices(
         )
       )
         result.push({
-          title: '官方提供商',
+          title: '官方服务商',
           kind: 'provider',
-          detail: '提交给所选提供商。',
+          detail: 'API Key 只发往所选服务商。',
         });
     }
     if (flow === 'provider' || flow === 'confirm' || flow === 'generic')
       result.push({
         title: '自定义服务',
         kind: 'custom',
-        detail: '仅发送给你选择的已批准服务。',
+        detail: '只发往你选中的已允许服务地址。',
       });
   }
   return features ? result.filter((item) => supportsMethod(features, item.kind)) : [];

@@ -59,7 +59,7 @@ const expanded = ref('');
               close();
             "
           >
-            <Plus :size="16" />添加项目
+            <Plus :size="16" />新建项目
           </button>
           <div class="max-h-[55vh] overflow-auto border-t border-[var(--border-default)] pt-1">
             <div
@@ -141,7 +141,7 @@ const expanded = ref('');
                   v-if="store.projects.length === 1"
                   class="pb-1 pl-1 text-[13px] text-[var(--text-muted)]"
                 >
-                  请先新建或恢复其他项目
+                  至少需要保留一个项目，请先新建或恢复其他项目
                 </p>
               </div>
             </div>
@@ -152,8 +152,8 @@ const expanded = ref('');
         variant="subtle"
         size="icon"
         class="size-9 shrink-0 rounded-full hover:bg-[var(--accent-primary)]/20"
-        aria-label="新建对话树"
-        title="新建对话树"
+        aria-label="新建对话"
+        title="新建对话"
         :disabled="!store.current"
         @click="emit('create-tree')"
       >

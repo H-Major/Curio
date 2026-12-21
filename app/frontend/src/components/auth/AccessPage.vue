@@ -28,7 +28,7 @@ const setup = computed(() => props.page === 'setup');
 const recover = computed(() => props.page === 'recover');
 const disabled = computed(() => !login.value && !setup.value && !auth.view?.user_access_enabled);
 const titles = { setup: '创建管理员账号', login: '登录', register: '注册', recover: '重设密码' };
-const codeLabel = computed(() => (setup.value ? '初始化码' : recover.value ? '恢复码' : '邀请码'));
+const codeLabel = computed(() => (setup.value ? '初始化码' : recover.value ? '密码重置码' : '邀请码'));
 const newPasswordLabel = computed(() => (recover.value ? '新密码' : '密码'));
 const email = ref('');
 const password = ref('');
@@ -69,9 +69,9 @@ function keydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) event.preventDefault();
 }
 function uncertainMessage() {
-  if (login.value) return '登录结果尚未确认，请先检查登录状态。';
-  if (recover.value) return '无法确认密码是否已重设，请先尝试用新密码登录。';
-  return '无法确认是否已受理，请检查登录状态，稍后尝试登录。请勿重复提交。';
+  if (login.value) return '暂时无法确认是否已登录，请先检查登录状态。';
+  if (recover.value) return '暂时无法确认密码是否已重设，请先尝试用新密码登录。';
+  return '暂时无法确认是否已提交成功，请检查登录状态或稍后尝试登录，不要重复提交。';
 }
 async function submit() {
   if (busy.value || disabled.value || uncertain.value || auth.masked) return;
@@ -101,7 +101,7 @@ async function submit() {
         : await auth.client.register({ ...pair, invite_code: code.value.trim() });
       message =
         result.state === 'provisioning'
-          ? '已受理，正在准备工作区。请稍后登录。'
+          ? '账号已创建，正在准备你的工作区，请稍候再登录。'
           : setup.value
             ? '管理员账号已创建，请登录。'
             : '注册成功，请登录。';
@@ -113,7 +113,7 @@ async function submit() {
     emit('submitting', false);
     const issue = authFailure(err);
     if (issue.invalid && !login.value) {
-      faults.password = '请检查邮箱和密码，避免使用常见或已泄露的密码。';
+      faults.password = '请检查邮箱和密码，避免使用过于简单或常见的密码。';
     } else {
       uncertain.value = issue.uncertain;
       if (uncertain.value) clearSecrets();
@@ -138,20 +138,21 @@ async function submit() {
       </h1>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="recover" class="auth-note mt-2">
-        管理员请先在服务电脑上停止 CurioTree 服务，再按后端 README
-        中的「离线重置唯一管理员密码」运行维护命令。
+        管理员如果忘记密码，请先在运行 CurioTree 的电脑上停止服务，再通过命令行重置管理员密码。
       </p>
-      <p v-if="disabled" class="mt-4 text-sm" role="status">普通用户访问已关闭。请联系管理员。</p>
+      <p v-if="disabled" class="mt-4 text-sm" role="status">
+        管理员暂未开放普通用户注册和登录，如有需要请联系管理员。
+      </p>
       <template v-else>
         <p v-if="setup" class="auth-note mt-2">
-          首位管理员将接收原有数据。在服务电脑的启动器中查看初始化码，10
-          分钟内有效。若已过期，请重启服务获取新码。
+          首位管理员将接管原有数据。请在运行 CurioTree 的电脑启动界面查看初始化码（10
+          分钟内有效，过期可重启服务重新获取）。
         </p>
         <p v-else-if="page === 'register'" class="auth-note mt-2">
-          邮箱用作登录名。无需验证，不会发送验证邮件。
+          邮箱只作为登录账号使用，无需验证，也不会发送验证邮件。
         </p>
         <p v-else-if="recover" class="auth-note mt-2">
-          普通用户请向管理员索取本人专用的恢复码，15 分钟内有效。
+          普通用户请联系管理员获取你专用的密码重置码（15 分钟内有效）。
         </p>
         <p v-else class="sr-only">请登录后继续。</p>
 
@@ -218,7 +219,7 @@ async function submit() {
               v-if="!login"
               id="password-confirm"
               v-model="confirmation"
-              :label="'重复' + newPasswordLabel"
+              :label="'确认' + newPasswordLabel"
               autocomplete="new-password"
               :error="faults.confirm"
               @update:model-value="faults.confirm = ''"
@@ -246,8 +247,8 @@ async function submit() {
               <p id="keep-hint" class="auth-note">
                 {{
                   remember
-                    ? '空闲 14 天，最长 90 天。共用设备请取消勾选。'
-                    : '仅当前浏览器会话。空闲 30 分钟，最长 12 小时。'
+                    ? '14 天不使用会自动退出，最长保持 90 天。在公用电脑上请取消勾选。'
+                    : '仅在本次打开浏览器期间有效，30 分钟不使用或满 12 小时会自动退出。'
                 }}
               </p>
             </div>
@@ -277,7 +278,7 @@ async function submit() {
           <RouterLink v-if="auth.view?.user_access_enabled" to="/register"
             >有邀请码？注册</RouterLink
           >
-          <span v-else class="auth-note">普通用户访问已关闭</span>
+          <span v-else class="auth-note">暂未开放普通用户访问</span>
         </template>
         <RouterLink v-else to="/login">{{
           page === 'register' && !disabled ? '已有账号？登录' : '返回登录'

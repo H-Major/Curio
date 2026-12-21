@@ -56,7 +56,7 @@ it('coalesces session reads, stays private on deep links, and permits explicit r
   expect(wrapper.find('[role="status"]').exists()).toBe(false);
   await useAuthStore(pinia).check();
   await flushPromises();
-  expect(wrapper.get('[role="alert"]').text()).toContain('无法确认');
+  expect(wrapper.get('[role="alert"]').text()).toContain('无法检查登录状态');
   expect(startup.hidden).toBe(true);
   expect(fetch).toHaveBeenCalledTimes(1);
   await wrapper.get('button').trigger('click');
@@ -141,7 +141,7 @@ it.each([
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(value)));
   const wrapper = start();
   await flushPromises();
-  expect(wrapper.get('[role="alert"]').text()).toContain('无法确认');
+  expect(wrapper.get('[role="alert"]').text()).toContain('无法检查登录状态');
   expect(wrapper.text()).not.toContain('初始化');
   wrapper.unmount();
 });

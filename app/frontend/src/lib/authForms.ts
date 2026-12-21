@@ -1,6 +1,6 @@
 import { ApiError } from '@/api/errors';
 
-export const passwordHint = '15～128 个字符，可含空格，避免常见或已泄露密码。';
+export const passwordHint = '15～128 个字符，可含空格，请勿使用过于简单或常见的密码。';
 
 export function passwordError(raw: string, email = '') {
   const value = raw.normalize('NFC');

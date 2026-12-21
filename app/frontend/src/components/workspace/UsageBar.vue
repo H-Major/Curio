@@ -60,19 +60,19 @@ const metrics = computed<Reading[]>(() => {
   if (props.mode === 'all' && props.showContext) {
     list.push({
       key: 'context',
-      label: '上下文',
+      label: '剩余容量',
       percent: usageStore.getContextRemaining(props.branchId),
     });
   }
   list.push(
     {
       key: 'five_hour',
-      label: '5h 剩余',
+      label: '5 小时剩余',
       percent: value('five_hour'),
     },
     {
       key: 'week',
-      label: 'Week 剩余',
+      label: '本周剩余',
       percent: value('week'),
     },
   );
@@ -83,7 +83,7 @@ const metrics = computed<Reading[]>(() => {
   const includeMonth = fields?.monthly === true &&
     (selected.value?.supported_usage_fields?.monthly ?? settingsStore.harness(props.harnessId)?.supported_usage_fields.monthly ?? false);
   if (includeMonth) {
-    list.push({ key: 'monthly', label: '月剩余', percent: value('monthly') });
+    list.push({ key: 'monthly', label: '本月剩余', percent: value('monthly') });
   }
   const supported = list.filter(
     (item): item is Reading => fields?.[item.key] !== false && Number.isFinite(item.percent),
@@ -93,8 +93,10 @@ const metrics = computed<Reading[]>(() => {
   // 先比较原始读数，再按显示精度取整。相等时保留排在前面的 5h。
   const lowest = supported.reduce((a, b) => (a.percent <= b.percent ? a : b));
   if (!includeMonth) return [lowest];
-  const name = { context: '上下文', five_hour: '5 小时', week: '周', monthly: '月' }[lowest.key];
-  return [{ ...lowest, label: name + '额度最低' }];
+  const name = { context: '剩余容量', five_hour: '5 小时', week: '本周', monthly: '本月' }[
+    lowest.key
+  ];
+  return [{ ...lowest, label: name + '剩余最低' }];
 });
 
 type UsageLevel = 'danger' | 'warning' | 'caution' | 'normal';
@@ -142,7 +144,7 @@ function textColorClass(level: UsageLevel): string {
         ? 'flex flex-col gap-2 text-[11px] leading-none'
         : 'flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] leading-none'
     "
-    :aria-label="mode === 'all' ? '实时上下文与额度余量' : '剩余额度'"
+    :aria-label="mode === 'all' ? '对话容量与剩余额度' : '剩余额度'"
   >
     <template v-for="(item, idx) in metrics" :key="item.key">
       <span v-if="idx > 0 && !stacked" class="text-[var(--border-default)]" aria-hidden="true"

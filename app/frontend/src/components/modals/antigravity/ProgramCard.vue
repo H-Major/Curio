@@ -34,7 +34,7 @@ const missing = computed(
     !props.state.candidates.length &&
     !versions.value.current.antigravity?.revoked,
 );
-const origins = { path: '本机 CLI', manual: '指定程序', app: programSources.managed };
+const origins = { path: '本机已安装', manual: '手动指定', app: programSources.managed };
 const issue = computed(() => {
   const code = props.state.error;
   if (!code || code === 'ANTIGRAVITY_MISSING') return '';
@@ -54,7 +54,7 @@ const issue = computed(() => {
         <HarnessIcon harness="antigravity" />
       </span>
       <div class="min-w-0 flex-1">
-        <h4 class="text-sm font-semibold text-[var(--text-primary)]">Antigravity CLI</h4>
+        <h4 class="text-sm font-semibold text-[var(--text-primary)]">Antigravity</h4>
         <p>
           {{
             program
@@ -62,7 +62,7 @@ const issue = computed(() => {
               : versions.current.antigravity?.revoked
                 ? '已停用 · ' + versions.current.antigravity.version
                 : missing
-                  ? '未找到可用的 agy 程序'
+                  ? '未找到可用的 Antigravity 程序'
                   : '已检测到程序，请选择'
           }}
         </p>
@@ -71,12 +71,12 @@ const issue = computed(() => {
     </div>
     <p v-if="program" class="break-all text-[var(--text-muted)]">{{ program.path }}</p>
     <p v-if="state.platform === 'wsl2'">
-      后端在 WSL2 中运行，仅使用当前 Linux 发行版的程序和账号。
+      当前运行在 WSL2 环境下，只会使用这个 Linux 环境里的程序和账号。
     </p>
     <p v-if="issue" role="alert" class="text-[var(--status-warning)]">{{ issue }}</p>
-    <p v-if="missing">只有 Antigravity 桌面端时，仍需安装 CLI。也可以指定已安装的 agy 路径。</p>
+    <p v-if="missing">如果只装了 Antigravity 桌面端，还需要安装命令行程序（或手动填写已有程序的路径）。</p>
     <p v-if="missing && versions.unavailable === 'VERSION_UNSUPPORTED'">
-      当前系统还不能一键安装。请按
+      当前系统暂不支持一键安装。请按
       <a
         class="text-[var(--accent-primary)] underline underline-offset-2"
         href="https://antigravity.google/docs/install/?tab=cli"
@@ -84,7 +84,7 @@ const issue = computed(() => {
         rel="noopener noreferrer"
         >官方指引</a
       >
-      安装 CLI，然后重新检测。
+      安装后再点「重新检测」。
     </p>
     <div
       v-for="candidate in state.candidates"
@@ -113,7 +113,7 @@ const issue = computed(() => {
         @click="emit('run', { action: 'install' })"
       >
         <Download :size="14" />{{
-          partialDownload ? '继续安装 Antigravity CLI' : programActions.install + ' Antigravity CLI'
+          partialDownload ? '继续安装 Antigravity' : programActions.install + ' Antigravity'
         }}
       </Button>
       <Button size="sm" variant="outline" :disabled="disabled" @click="manual = !manual"
@@ -141,7 +141,7 @@ const issue = computed(() => {
         autocomplete="off"
         class="min-w-0 flex-1 basis-52"
         :disabled="disabled"
-        placeholder="请输入 agy 的绝对路径"
+        placeholder="填写 agy 程序的完整路径"
       />
       <Button type="submit" size="sm" :disabled="disabled || !path.trim()">检测并使用</Button>
     </form>

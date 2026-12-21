@@ -727,23 +727,23 @@ onBeforeUnmount(() => {
         v-if="open"
         data-testid="panorama-overlay"
         role="region"
-        aria-label="对话树全景图"
+        aria-label="对话全景图"
         class="fixed inset-0 z-50 flex flex-col overflow-hidden curio-panorama-grid text-[var(--text-primary)] select-none"
       >
-        <!-- 顶部悬浮栏：左树名与统计 / 中折叠式搜索框 / 右关闭返回按钮 -->
+        <!-- 顶部悬浮栏：左对话标题与统计 / 中折叠式搜索框 / 右关闭返回按钮 -->
         <header
           class="pointer-events-none fixed top-0 right-0 left-0 z-[65] flex items-center justify-between gap-3 px-4 py-3"
         >
-          <!-- 左侧对话树标题胶囊 -->
+          <!-- 左侧对话标题胶囊 -->
           <div
             class="pointer-events-auto flex min-w-0 items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)]/92 px-3 py-1.5 shadow-[var(--shadow-popover)] backdrop-blur-md"
           >
             <FolderTree :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--accent-primary)]" />
             <span class="max-w-[220px] truncate text-xs font-semibold text-[var(--text-primary)]">
-              {{ currentTree?.title ?? '对话树全景图' }}
+              {{ currentTree?.title ?? '对话全景图' }}
             </span>
             <span class="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
-              {{ branches.length }} 个节点
+              {{ branches.length }} 个分支
             </span>
           </div>
 
@@ -766,8 +766,8 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 data-testid="panorama-search-toggle"
-                aria-label="搜索节点"
-                title="搜索节点标题"
+                aria-label="搜索分支"
+                title="搜索分支标题"
                 class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 @click.stop="openSearch"
               >
@@ -780,7 +780,7 @@ onBeforeUnmount(() => {
                   v-model="searchQuery"
                   type="text"
                   data-testid="panorama-search-input"
-                  placeholder="搜索节点标题…"
+                  placeholder="搜索分支标题…"
                   class="min-w-0 flex-1 bg-transparent px-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                   @keydown="handleSearchKeydown"
                 />
@@ -798,7 +798,7 @@ onBeforeUnmount(() => {
                 <div v-if="matchedBranchIds.length > 0" class="flex shrink-0 items-center">
                   <button
                     type="button"
-                    aria-label="上一个匹配节点"
+                    aria-label="上一个匹配分支"
                     class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                     @click.stop="jumpToMatch(-1)"
                   >
@@ -806,7 +806,7 @@ onBeforeUnmount(() => {
                   </button>
                   <button
                     type="button"
-                    aria-label="下一个匹配节点"
+                    aria-label="下一个匹配分支"
                     class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                     @click.stop="jumpToMatch(1)"
                   >
@@ -963,11 +963,11 @@ onBeforeUnmount(() => {
                 v-if="item.hasChildren"
                 type="button"
                 :data-testid="`panorama-collapse-${item.branch.id}`"
-                :aria-label="item.isCollapsed ? '展开子树' : '折叠子树'"
+                :aria-label="item.isCollapsed ? '展开下级' : '折叠下级'"
                 :title="
                   item.isCollapsed
-                    ? `展开子树（已隐藏 ${item.hiddenDescendantCount} 个节点）`
-                    : '折叠子树'
+                    ? `展开下级（已折叠 ${item.hiddenDescendantCount} 个分支）`
+                    : '折叠下级'
                 "
                 class="absolute top-1/2 -right-3 inline-flex h-6 min-w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-1 text-[10px] font-medium tabular-nums shadow-xs transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
                 :class="
@@ -1045,18 +1045,18 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="xs"
             data-testid="panorama-fit-all"
-            title="适应画布展示整棵对话树"
+            title="调整缩放以完整显示全部内容"
             @click="fitToTree"
           >
             <Maximize2 :size="13" :stroke-width="1.75" />
-            适应全树
+            完整显示
           </Button>
 
           <Button
             variant="ghost"
             size="xs"
             data-testid="panorama-focus-current"
-            title="居中定位当前正在查看的节点"
+            title="定位到当前正在查看的分支"
             @click="focusCurrentNode"
           >
             <Crosshair :size="13" :stroke-width="1.75" />
@@ -1069,7 +1069,7 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="xs"
             data-testid="panorama-expand-all"
-            title="展开全部子树"
+            title="展开所有分支"
             @click="expandAllNodes"
           >
             <UnfoldHorizontal :size="13" :stroke-width="1.75" />
@@ -1079,7 +1079,7 @@ onBeforeUnmount(() => {
           <DropdownMenu side="top" align="right" class="w-36">
             <template #trigger>
               <Button variant="ghost" size="xs" data-testid="panorama-collapse-depth-trigger">
-                折叠到第 N 层
+                按层折叠
                 <ChevronDown :size="12" :stroke-width="1.75" />
               </Button>
             </template>
@@ -1096,7 +1096,7 @@ onBeforeUnmount(() => {
                   close();
                 "
               >
-                <span>保留前 {{ lvl }} 层</span>
+                <span>只显示前 {{ lvl }} 层</span>
               </button>
             </template>
           </DropdownMenu>
@@ -1107,11 +1107,11 @@ onBeforeUnmount(() => {
               variant="subtle"
               size="xs"
               data-testid="panorama-reset-layout"
-              title="清除手动拖拽偏移，恢复自动树形排版"
+              title="清除手动拖动的位置，恢复默认排版"
               @click="resetAutoLayout"
             >
               <RotateCcw :size="13" :stroke-width="1.75" />
-              恢复自动排版
+              恢复默认排版
             </Button>
           </template>
         </div>

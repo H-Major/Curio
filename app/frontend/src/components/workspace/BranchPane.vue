@@ -96,7 +96,7 @@ async function handleRegenerate(payload: {
       responseVerbosity: payload.responseVerbosity,
     });
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '重新生成失败', { variant: 'danger' });
+    pushToast(err instanceof Error ? err.message : '重新回答失败', { variant: 'danger' });
   }
 }
 
@@ -130,9 +130,9 @@ defineExpose({
     :class="role === 'parent' ? 'bg-[var(--bg-sidebar)]/35' : 'bg-[var(--bg-canvas)]'"
     :aria-label="
       role === 'parent'
-        ? '上一层对话面板'
+        ? '上级对话面板'
         : role === 'current'
-          ? '当前层对话面板'
+          ? '当前对话面板'
           : '当前对话工作区'
     "
     :data-testid="`branch-pane-${role}`"
@@ -152,7 +152,7 @@ defineExpose({
       class="flex items-center justify-center gap-2 px-4 py-1 text-xs text-[var(--text-secondary)]"
       role="status"
     >
-      <span class="truncate">更新对话失败，{{ readError }}</span>
+      <span class="truncate">刷新对话失败，{{ readError }}</span>
       <button type="button" class="shrink-0 underline" @click="retryLoad">重新加载</button>
     </div>
 

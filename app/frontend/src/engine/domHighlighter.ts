@@ -158,8 +158,8 @@ export function applyHighlightsToDom(
         mark.setAttribute(
           'title',
           seg.anchors.length === 1
-            ? `跳转子分支：${seg.anchors[0].child_branch_title}`
-            : `包含 ${seg.anchors.length} 个关联子分支，点击选择`,
+            ? `打开分支：${seg.anchors[0].child_branch_title}`
+            : `这里有 ${seg.anchors.length} 个分支，点击选择`,
         );
         mark.textContent = markText;
         frag.appendChild(mark);
@@ -172,7 +172,7 @@ export function applyHighlightsToDom(
           badge.className = 'curio-anchor-badge';
           badge.setAttribute('data-non-selectable', 'true');
           badge.setAttribute('data-anchor-ids', anchorIds.join(','));
-          badge.setAttribute('aria-label', `${seg.anchors.length} 个子分支`);
+          badge.setAttribute('aria-label', `${seg.anchors.length} 个分支`);
           badge.textContent = String(seg.anchors.length);
           frag.appendChild(badge);
         }

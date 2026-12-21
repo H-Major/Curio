@@ -161,10 +161,10 @@ export const useProjectStore = defineStore('project', () => {
   function check(s: CatalogSnapshot) {
     if (revoked || !device.live()) throw new Error('当前访问已失效');
     if (!s.library_id || !Number.isFinite(s.catalog_revision))
-      throw new Error('无法确认资料库，请重新加载');
+      throw new Error('数据加载异常，请重新加载');
     if (libraryId.value && libraryId.value !== s.library_id) {
       reloadLibrary();
-      throw new Error('数据库已切换，正在重新加载');
+      throw new Error('数据已更新，正在重新加载');
     }
     if (!libraryId.value) {
       libraryId.value = s.library_id;
@@ -218,7 +218,7 @@ export const useProjectStore = defineStore('project', () => {
       syncOperations(data, start, seq);
       return;
     }
-    throw new Error('目录仍在更新，请重试');
+    throw new Error('项目列表正在更新，请重试');
   }
   async function refreshArchive() {
     const seq = ++archiveSeq;
@@ -250,7 +250,7 @@ export const useProjectStore = defineStore('project', () => {
       tree.cacheRoots(data.trees);
       return data.trees;
     }
-    throw new Error('对话树已更新，请重试');
+    throw new Error('对话列表刚有更新，请重试');
   }
   function invalidate(version?: { library_id: string; catalog_revision: number }) {
     if (revoked) return;

@@ -685,7 +685,7 @@ export class MockCurioServer {
     if (!modelCap || !modelCap.available) {
       throw new ApiError(503, {
         code: 'MODEL_UNAVAILABLE',
-        message: `模型 ${chosenModelId ?? '未指定'} 当前不可用或被 Harness 拒绝，请重新选择、重试连接或确认改用默认组合。`,
+        message: `模型 ${chosenModelId ?? '未指定'} 当前不可用或被拒绝，请重新选择、检查连接或改用默认模型。`,
         retryable: true,
       });
     }
@@ -946,7 +946,7 @@ export class MockCurioServer {
           sim.pausedForApproval = false;
           this.finishRunAsFailed(sim, run, branch, version, {
             code: 'PERMISSION_DENIED',
-            message: '工具审批已超时，默认拒绝该次搜索调用。',
+            message: '操作确认已超时，已自动拒绝这次搜索。',
             retryable: true,
           });
         }
@@ -1258,7 +1258,7 @@ export class MockCurioServer {
     if (draft.is_stale) {
       throw new ApiError(409, {
         code: 'HISTORICAL_VERSION_READ_ONLY',
-        message: '该草稿来源回答已离开当前路径，仅供回看或丢弃。',
+        message: '这条分支引用的回答已经不是最新版本，这段草稿只能查看或丢弃。',
         retryable: false,
       });
     }
@@ -1317,7 +1317,7 @@ export class MockCurioServer {
       if (!dto || dto.availability === 'missing') {
         throw new ApiError(410, {
           code: 'ATTACHMENT_MISSING',
-          message: '草稿中存在原件缺失的新增附件，请移除后再提交。',
+          message: '草稿中有文件已丢失的附件，请移除后再发送。',
           retryable: false,
         });
       }
@@ -1338,7 +1338,7 @@ export class MockCurioServer {
       if (!allowedFocusSet.has(fid)) {
         throw new ApiError(422, {
           code: 'INVALID_ATTACHMENT_INPUT',
-          message: '包含无权作为本轮重点的附件。',
+          message: '包含无权设为重点参考的附件。',
           retryable: false,
         });
       }
@@ -1346,7 +1346,7 @@ export class MockCurioServer {
       if (!dto || dto.availability === 'missing') {
         throw new ApiError(410, {
           code: 'ATTACHMENT_MISSING',
-          message: '所选本轮重点资料原件缺失，请取消重点后再提交。',
+          message: '所选的重点参考附件文件已丢失，请取消后再发送。',
           retryable: false,
         });
       }
@@ -1641,9 +1641,9 @@ export class MockCurioServer {
           case 'create_tree':
             getProject(s, action.body.project_id);
             if (action.body.reuse_blank) {
-              if (action.body.title !== '新建会话') failure('VALIDATION_ERROR');
+              if (!['新建对话', '新建会话'].includes(action.body.title)) failure('VALIDATION_ERROR');
               const blank = roots(s, action.body.project_id).find(
-                (tree) => tree.title === '新建会话' && !s.branches[tree.root_branch_id].turns.length,
+                (tree) => ['新建对话', '新建会话'].includes(tree.title) && !s.branches[tree.root_branch_id].turns.length,
               );
               if (blank) {
                 t = blank;
@@ -1759,7 +1759,7 @@ export class MockCurioServer {
         if (!tree) {
           throw new ApiError(404, {
             code: 'NOT_FOUND',
-            message: '目标对话树不存在。',
+            message: '目标对话不存在。',
             retryable: false,
           });
         }
@@ -1840,7 +1840,7 @@ export class MockCurioServer {
         if (branch.parent_branch_id === null) {
           throw new ApiError(403, {
             code: 'PERMISSION_DENIED',
-            message: '根分支仅允许通过对话树删除入口删除。',
+            message: '主对话请通过「删除对话」操作删除。',
             retryable: false,
           });
         }
@@ -1848,7 +1848,7 @@ export class MockCurioServer {
         if (tree && tree.summary.revision !== revision) {
           throw new ApiError(409, {
             code: 'REVISION_CONFLICT',
-            message: '对话树版本已变化，请刷新后再次确认删除。',
+            message: '对话内容已变化，请刷新后再次确认删除。',
             retryable: true,
           });
         }
@@ -2351,7 +2351,7 @@ export class MockCurioServer {
         if (req.tip_version_id !== currentTip) {
           throw new ApiError(409, {
             code: 'HISTORICAL_VERSION_READ_ONLY',
-            message: '当前路径已变化或正在查看历史只读版本，请返回当前路径后再提交。',
+            message: '对话已更新或当前处于历史只读模式，请回到最新对话后再发送。',
             retryable: false,
           });
         }
@@ -2376,7 +2376,7 @@ export class MockCurioServer {
         if (req.question.includes('[模型不可用]')) {
           throw new ApiError(503, {
             code: 'MODEL_UNAVAILABLE',
-            message: '当前模型暂不可用或被 Harness 拒绝，请重新选择、重试连接或确认改用默认组合。',
+            message: '当前模型暂不可用或被拒绝，请重新选择、检查连接或改用默认模型。',
             retryable: true,
           });
         }
@@ -2425,7 +2425,7 @@ export class MockCurioServer {
         if (!branch.turns.length && !branch.parent_branch_id) {
           this.state.settings.last_root_harness_id = owner;
           this.state.settings.last_root_combo = { model: resolvedModel, effort: resolvedEffort };
-          if (branch.title === '新建会话') {
+          if (['新建对话', '新建会话'].includes(branch.title)) {
             const tree = this.state.trees[branch.tree_id].summary;
             const title = sliceByCodePoints(req.question.trim().replace(/\s+/g, ' '), 0, 20).trimEnd();
             if (title && title !== branch.title) {
@@ -2470,7 +2470,7 @@ export class MockCurioServer {
           this.dropResponseAfterSubmitOnce = false;
           throw new ApiError(0, {
             code: 'NETWORK_ERROR',
-            message: '提交响应丢失，请重试（同幂等键不会重复创建问题）。',
+            message: '网络响应丢失，请重试（不会重复发送同一条问题）。',
             retryable: true,
           });
         }
@@ -2887,7 +2887,7 @@ export class MockCurioServer {
         this.state.capabilities = {
           ...this.state.capabilities,
           connection_status: 'connected',
-          connection_message: '本地 Codex ACP 适配器检测通过，可正常收发问答与受控搜索。',
+          connection_message: '本地 Codex 连接组件检测正常，可以正常对话和联网搜索。',
           auth_status: 'authenticated',
           checked_at: nowIso(),
         };
@@ -2941,7 +2941,7 @@ export class MockCurioServer {
           format: 'bundle_v2',
           attachment_count: counts.attachment_count,
           missing_count: counts.missing_count,
-          note: `整套备份（${Object.keys(clonedSnapshot.trees).length} 棵树 / ${counts.attachment_count} 份附件）`,
+          note: `完整备份（${Object.keys(clonedSnapshot.trees).length} 个对话 / ${counts.attachment_count} 份附件）`,
         };
         this.state.backups.unshift({ record, snapshot: clonedSnapshot });
         this.saveState();
@@ -3106,7 +3106,7 @@ export class MockCurioServer {
         if (draft.is_stale) {
           throw new ApiError(409, {
             code: 'HISTORICAL_VERSION_READ_ONLY',
-            message: '草稿来源已离开当前路径，仅可回看或丢弃。',
+            message: '草稿引用的回答已经不是最新版本，只能查看或丢弃。',
             retryable: false,
           });
         }
@@ -3151,7 +3151,7 @@ export class MockCurioServer {
               if (rawDto && rawDto.availability === 'missing') {
                 throw new ApiError(410, {
                   code: 'ATTACHMENT_MISSING',
-                  message: '原件已缺失，不能设为本轮重点。',
+                  message: '文件已丢失，不能设为重点参考。',
                   retryable: false,
                 });
               }
@@ -3284,7 +3284,7 @@ export class MockCurioServer {
         if (req.size_bytes > maxBytes) {
           throw new ApiError(413, {
             code: 'FILE_TOO_LARGE',
-            message: `单份文件超过 ${Math.round(maxBytes / (1024 * 1024))} MiB 上限。`,
+            message: `单个文件不能超过 ${Math.round(maxBytes / (1024 * 1024))} MB。`,
             retryable: false,
           });
         }
@@ -3618,7 +3618,7 @@ export class MockCurioServer {
         if (!allowedIds.has(attachmentId)) {
           throw new ApiError(403, {
             code: 'PERMISSION_DENIED',
-            message: '当前路径或版本无权访问该资料。',
+            message: '当前对话或版本无权访问这个附件。',
             retryable: false,
           });
         }
@@ -3628,7 +3628,7 @@ export class MockCurioServer {
         if (!att || !blobRec || blobRec.availability === 'missing') {
           throw new ApiError(410, {
             code: 'ATTACHMENT_MISSING',
-            message: '该资料原件已缺失，无法打开预览。',
+            message: '这个附件的文件已丢失，无法打开预览。',
             retryable: false,
           });
         }
@@ -3636,7 +3636,7 @@ export class MockCurioServer {
         if (att.preview_kind === 'none') {
           throw new ApiError(415, {
             code: 'PREVIEW_UNAVAILABLE',
-            message: '该格式不支持站内直接预览，可点击「向 Harness 提问」将其设为本轮重点。',
+            message: '当前格式不支持站内直接预览，可点击「设为重点去提问」将其设为重点参考。',
             retryable: false,
           });
         }

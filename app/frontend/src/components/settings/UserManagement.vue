@@ -33,11 +33,11 @@ onScopeDispose(() => {
 });
 
 const states = {
-  active: '已启用',
+  active: '正常',
   disabled: '已禁用',
-  pending_delete: '待删除',
-  purging: '清理中',
-  provisioning: '准备中',
+  pending_delete: '等待删除',
+  purging: '正在删除数据',
+  provisioning: '正在创建账号',
 };
 const codes = { unused: '未使用', used: '已使用', revoked: '已作废', expired: '已过期' };
 function status(item: Invitation) {
@@ -53,9 +53,9 @@ function changeAccess(enabled: boolean) {
     target: '普通用户注册、登录',
     description: enabled
       ? current.ever_multi_user
-        ? '已启用的普通账号可以重新登录，旧会话不会恢复。'
-        : '首次开放会停止本机直接执行。以后即使关闭普通访问，也不会恢复直接执行。启用的账号可登录，持邀请码者可注册。'
-      : '普通用户的会话立即失效，未完成任务将取消，未使用的邀请码和恢复码全部作废。保留所有账号和数据，管理员不受影响。',
+        ? '已启用的普通账号可以重新登录，之前下线的设备需要重新登录。'
+        : '首次开放后，AI 程序将始终在沙箱内运行（之后即使关闭普通用户访问，也不会改回无沙箱运行）。开启后，已启用账号可登录，拿到邀请码的人可注册。'
+      : '所有普通用户会立即下线，正在生成的回答会停止，未使用的邀请码和密码重置码也会失效。账号和对话数据会保留，管理员不受影响。',
     submit: () => admin.updatePolicy(current.revision, { user_access_enabled: enabled }),
   });
 }
@@ -64,7 +64,7 @@ function invite() {
     title: '生成邀请码',
     issuesCode: true,
     target: '一名新用户',
-    description: '持码者可在 24 小时内创建一个普通账号。请仅交给受邀人。',
+    description: '拿到邀请码的人可以在 24 小时内注册一个普通账号，请私下发给受邀人。',
     danger: false,
     async submit() {
       const item = await admin.invite();
@@ -77,18 +77,18 @@ function revoke(item: Invitation) {
   void actions.ask({
     title: '作废邀请码',
     target: item.id,
-    description: '作废后不能再用此码注册。',
+    description: '作废后，这个邀请码就不能再用来注册了。',
     submit: () => admin.revokeInvitation(item.id),
   });
 }
 function recovery(user: UserRecord) {
   void actions.ask({
-    title: user.recovery ? '重发恢复码' : '生成恢复码',
+    title: user.recovery ? '重新生成密码重置码' : '生成密码重置码',
     issuesCode: true,
     target: user.email,
     description:
-      (user.recovery ? '原码会立即失效。' : '') +
-      '持有此码和该邮箱即可重设密码，请在站外核实身份后仅交给本人。',
+      (user.recovery ? '原来的重置码会立即失效。' : '') +
+      '凭此重置码和邮箱就能重设密码，请确认对方身份后再私下发给本人。',
     async submit() {
       const item = await admin.issueRecovery(user.id, user.revision);
       if (disposed) return;
@@ -100,9 +100,9 @@ function revokeRecovery(user: UserRecord) {
   const id = user.recovery?.id;
   if (!id) return;
   void actions.ask({
-    title: '作废恢复码',
+    title: '作废密码重置码',
     target: user.email,
-    description: '该用户将无法再用此码重设密码。',
+    description: '作废后，对方就不能再用这个码重设密码了。',
     submit: () => admin.revokeRecovery(user.id, user.revision, id),
   });
 }
@@ -114,13 +114,13 @@ function update(user: UserRecord, action: UserAction | 'delete') {
     'undo-delete': '撤销删除',
   };
   const descriptions = {
-    disable: '立即撤销其所有会话和恢复码，取消未完成任务。账号数据将保留。',
-    enable: '允许该用户在普通访问开放时重新登录。不会恢复旧会话。',
-    'undo-delete': '保留全部数据，账号恢复为已禁用。需单独启用后才能登录。',
+    disable: '对方会立即下线，正在生成的回答会停止，未使用的重置码也会失效。对话和数据会保留。',
+    enable: '对方在开放普通用户访问时可以重新登录。',
+    'undo-delete': '保留该账号的全部数据，状态恢复为「已禁用」，需要再点「启用用户」才能登录。',
     delete:
-      '立即冻结账号、撤销会话并取消任务。7 天后将永久清理该账号的工作区、凭据、缓存和受管备份。预计可撤销至 ' +
+      '对方会立即下线并冻结账号。7 天后将永久删除该用户的全部对话、附件、账号密钥和备份。预计在 ' +
       formatDateTime(new Date(Date.now() + 7 * 86400000).toISOString()) +
-      '，以提交后显示的截止时间为准。',
+      ' 前都可撤销，具体以提交后显示的时间为准。',
   };
   void actions.ask({
     title: titles[action],
@@ -137,7 +137,7 @@ function update(user: UserRecord, action: UserAction | 'delete') {
 
 <template>
   <AccountActions :actions="actions">
-    <template #intro>管理访问权限和账号状态。管理员不能在此查看他人的项目、对话或凭据。</template>
+    <template #intro>管理谁可以注册登录，以及各个账号的状态。管理员看不到别人的项目、对话或密钥。</template>
     <div v-if="policy" id="access-policy" v-focus-policy="focusPolicy" tabindex="-1">
       <SettingRow
         label="开放普通用户注册、登录"
@@ -156,7 +156,7 @@ function update(user: UserRecord, action: UserAction | 'delete') {
         v-if="policy.sandbox_mode !== 'auto'"
         class="flex flex-wrap items-center gap-2 rounded-md bg-[var(--bg-subtle)] p-3"
       >
-        请先启用沙箱
+        为了保护多人使用时的数据隔离，请先在「安全」中开启沙箱
         <Button variant="outline" size="sm" :disabled="actions.busy" @click="$emit('security')"
           >前往安全设置</Button
         >
@@ -206,10 +206,10 @@ function update(user: UserRecord, action: UserAction | 'delete') {
             {{ formatDateTime(user.created_at) }}<br />编号 {{ user.id }}
           </p>
           <p v-if="user.delete_after" class="mt-1 text-xs text-[var(--status-danger)]">
-            删除截止 {{ formatDateTime(user.delete_after) }}
+            {{ formatDateTime(user.delete_after) }} 前可撤销，过期后永久删除
           </p>
           <p v-if="user.recovery" class="meta">
-            恢复码到期 {{ formatDateTime(user.recovery.expires_at) }}
+            密码重置码有效期至 {{ formatDateTime(user.recovery.expires_at) }}
           </p>
         </div>
         <template v-if="user.role === 'user'">
@@ -237,7 +237,7 @@ function update(user: UserRecord, action: UserAction | 'delete') {
                   variant="outline"
                   :disabled="actions.busy"
                   @click="recovery(user)"
-                  >{{ user.recovery ? '重发恢复码' : '生成恢复码' }}</Button
+                  >{{ user.recovery ? '重新生成密码重置码' : '生成密码重置码' }}</Button
                 >
                 <Button
                   v-if="user.recovery && Date.parse(user.recovery.expires_at) > now"
@@ -245,7 +245,7 @@ function update(user: UserRecord, action: UserAction | 'delete') {
                   variant="outline"
                   :disabled="actions.busy"
                   @click="revokeRecovery(user)"
-                  >作废恢复码</Button
+                  >作废密码重置码</Button
                 >
               </template>
             </div>

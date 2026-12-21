@@ -67,10 +67,10 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
         data-testid="verbosity-picker-trigger"
         :disabled="disabled"
         :tabindex="tabindex"
-        :aria-label="`回答详略度：${currentOption.label}`"
+        :aria-label="`回答篇幅：${currentOption.label}`"
         :aria-expanded="open"
         aria-haspopup="menu"
-        :title="`回答详略度：${currentOption.label}`"
+        :title="`回答篇幅：${currentOption.label}`"
         class="inline-flex h-7 cursor-pointer items-center justify-between gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
         :class="
           composer
@@ -85,7 +85,7 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
             :stroke-width="1.75"
             class="shrink-0 text-[var(--text-muted)]"
           />
-          <span v-if="!compact" class="text-[var(--text-secondary)]">详略 ·</span>
+          <span v-if="!compact" class="text-[var(--text-secondary)]">篇幅 ·</span>
           <span class="truncate">{{ currentOption.label }}</span>
         </span>
         <ChevronDown

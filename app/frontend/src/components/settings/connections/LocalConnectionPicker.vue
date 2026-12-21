@@ -44,12 +44,12 @@ async function preview() {
     try {
       const result = await admin.localConnections(harness);
       if (result.revision !== props.page.revision) {
-        problem.value = '个人连接已变化，请刷新设置后重新选择。';
+        problem.value = '你的连接列表刚有变化，请刷新后再选。';
         return;
       }
       listing.value = result;
     } catch (error) {
-      problem.value = authMessage(error, '无法读取本机连接，请重试或手动添加。');
+      problem.value = authMessage(error, '读取本机连接失败，请重试或手动添加。');
     } finally {
       loading.value = false;
     }
@@ -70,7 +70,7 @@ async function choose(item: LocalConnection) {
         const result = await admin.localTarget(harness, current.revision, item.candidate_id);
         token = result.intranet_token;
       } catch (error) {
-        problem.value = authMessage(error, '无法核对服务地址，请重新读取。');
+        problem.value = authMessage(error, '检查服务地址失败，请点「重新读取」。');
       } finally {
         checking.value = false;
       }
@@ -79,9 +79,9 @@ async function choose(item: LocalConnection) {
     const proof = token;
     if (proof) {
       void props.actions.ask({
-        title: '批准内网服务地址',
+        title: '允许使用内网服务地址',
         target: address,
-        description: '仅限你在本机使用，不加入共享名单，也不能开启远程使用。请确认信任此内网服务。',
+        description: '仅限你在这台电脑上使用，不会开放给其他用户，也不支持跨设备使用。请确认信任这个内网服务。',
         reloadAfterSubmit: false,
         submit: async () => {
           approvals.value.set(item.candidate_id, proof);
@@ -92,9 +92,9 @@ async function choose(item: LocalConnection) {
   }
   if (address && !approved(item)) {
     void props.actions.ask({
-      title: '批准服务地址',
+      title: '允许该服务地址',
       target: address,
-      description: '所有用户都能选择这个地址，密钥各自提供。批准后可继续导入你的连接。',
+      description: '允许后，所有用户都能选用这个地址（API Key 各自填写）。确认后可继续导入你的连接。',
       submit: async () => {
         const { revision } = await admin.endpoints();
         await admin.approveEndpoint(revision, { harness_id: harness, base_url: address });
@@ -111,10 +111,10 @@ async function choose(item: LocalConnection) {
     target: [item.name, address].filter(Boolean).join(' · '),
     danger: !!old,
     description:
-      (old ? '将替换「' + old.alias + '」并停止相关任务。' : '') +
-      (proof ? '内网连接仅限你在本机使用。' : '仅为你加密保存，默认仅本机可用。') +
-      '将联系服务商检查连接。' +
-      (accessOnly ? '授权到期后，请在原程序更新并重新导入，或在应用内独立登录。' : ''),
+      (old ? '会替换「' + old.alias + '」并停止它正在生成的回答。' : '') +
+      (proof ? '内网连接仅限你在这台电脑使用。' : '会加密保存给你自己用，默认仅限本机使用。') +
+      '导入时会顺便检查连接是否正常。' +
+      (accessOnly ? '登录过期后，请先在原程序重新登录再导入，或者直接在 CurioTree 里独立登录。' : ''),
     submit: async () => {
       await admin.useLocalConnection(harness, current.revision, item.candidate_id, proof);
       close();
@@ -145,24 +145,24 @@ async function choose(item: LocalConnection) {
       </Button>
     </div>
     <p v-if="loading" role="status" class="meta">正在读取本机配置…</p>
-    <p v-if="checking" role="status" class="meta">正在核对服务地址…</p>
+    <p v-if="checking" role="status" class="meta">正在检查服务地址…</p>
     <p v-if="problem" role="alert" class="meta">{{ problem }}</p>
     <p v-if="!loading && !problem && !listing?.items.length" class="meta">
-      未找到可用的本机连接。{{
+      没有找到可用的本机连接。{{
         formFor(harness).flow === 'callback'
-          ? '当前仅支持服务进程中的 Gemini API Key。'
-          : '请检查本机登录和配置，或手动添加连接。'
+          ? '目前只支持读取启动环境变量里的 Gemini API Key，你也可以点「添加连接」手动填写。'
+          : '请确认这台电脑上已经登录并配置好，或点「添加连接」手动添加。'
       }}
     </p>
     <div v-if="listing?.items.length" class="max-h-72 overflow-y-auto">
       <div v-for="item in listing.items" :key="item.candidate_id" class="record">
         <div class="break-all">
           <span class="font-medium">{{ item.name }}</span>
-          <span class="meta"> · {{ item.method === 'oauth' ? '订阅授权' : 'API Key' }}</span>
+          <span class="meta"> · {{ item.method === 'oauth' ? '账号登录' : 'API Key' }}</span>
           <p v-if="item.base_url" class="meta">{{ item.base_url }} · {{ item.models }} 个模型</p>
         </div>
         <Button size="sm" variant="outline" :disabled="disabled" @click="choose(item)">
-          {{ !approved(item) ? '批准服务地址' : item.replace_id ? '替换连接' : '导入连接' }}
+          {{ !approved(item) ? '允许服务地址' : item.replace_id ? '替换连接' : '导入连接' }}
         </Button>
       </div>
     </div>

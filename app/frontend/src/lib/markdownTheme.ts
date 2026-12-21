@@ -19,7 +19,7 @@ export const MARKDOWN_THEMES: readonly MarkdownThemeOption[] = [
   {
     id: 'kanagawa',
     label: '浮世清川',
-    description: 'Kanagawa 浮世绘暖纸色调，靛蓝、青瓷、抹茶与浅赭温润平衡',
+    description: '温润暖纸色调，靛蓝、青瓷与茶色柔和搭配',
     shikiLightTheme: 'kanagawa-lotus',
     shikiDarkTheme: 'kanagawa-wave',
   },

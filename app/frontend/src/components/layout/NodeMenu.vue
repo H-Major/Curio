@@ -46,7 +46,7 @@ onBeforeUnmount(() => {
     @click.stop="emit('close')"
   >
     <button role="menuitem" data-testid="panorama-ctx-rename" @click="emit('rename', node)">
-      <Pencil :size="14" />{{ root ? '重命名对话树' : '重命名分支' }}
+      <Pencil :size="14" />{{ root ? '重命名对话' : '重命名分支' }}
     </button>
     <button v-if="root" role="menuitem" @click="actions?.move(node)">
       <FolderInput :size="14" />移动到项目
@@ -57,7 +57,7 @@ onBeforeUnmount(() => {
       data-testid="panorama-ctx-delete"
       @click="emit('delete', node)"
     >
-      <Trash2 :size="14" />{{ root ? '删除整棵对话树' : '删除分支' }}
+      <Trash2 :size="14" />{{ root ? '删除对话' : '删除分支' }}
     </button>
   </div>
 </template>

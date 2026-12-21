@@ -90,7 +90,7 @@ async function loadViewerContent() {
   const v = viewer.value;
   if (!v) return;
   if (v.attachment.availability === 'missing') {
-    errorMessage.value = '该资料原件已缺失，无法打开查看。';
+    errorMessage.value = '这个附件的文件已丢失，无法打开查看。';
     return;
   }
 
@@ -139,10 +139,10 @@ async function loadViewerContent() {
           if (idx >= 0) {
             highlightedLineRange.value = { start: idx + 1, end: idx + 1 };
           } else {
-            locateNotice.value = '已打开原文件，暂无法精确定位该引用位置。';
+            locateNotice.value = '已打开文件，但未能精确定位到引用处。';
           }
         } else if (c.page || c.sheet || c.lineStart) {
-          locateNotice.value = '已打开原文件，暂无法精确定位该引用位置。';
+          locateNotice.value = '已打开文件，但未能精确定位到引用处。';
         }
       }
 
@@ -173,15 +173,15 @@ async function loadViewerContent() {
       }
       if (v.citation) {
         if (kind === 'image' && (v.citation.page || v.citation.lineStart || v.citation.sheet || v.citation.chapter)) {
-          locateNotice.value = '已打开原图片，图片暂不支持细粒度坐标定位。';
+          locateNotice.value = '已打开图片（图片暂不支持定位到具体位置）。';
         } else if (kind === 'pdf' && !v.citation.page && (v.citation.chapter || v.citation.lineStart || v.citation.sheet)) {
-          locateNotice.value = '已打开 PDF 原文件，暂无法精确定位该章节或行号。';
+          locateNotice.value = '已打开 PDF，暂不支持直接定位到该章节或行号。';
         }
       }
     }
   } catch (err) {
     if (!current()) return;
-    const msg = err instanceof Error ? err.message : '加载原件失败';
+    const msg = err instanceof Error ? err.message : '加载文件失败';
     if (msg.includes('不支持站内直接预览') || msg.includes('PREVIEW_UNAVAILABLE')) {
       degradedPreview.value = true;
     } else {
@@ -243,7 +243,7 @@ onBeforeUnmount(() => {
       v-if="viewer"
       role="dialog"
       aria-modal="true"
-      aria-label="站内只读资料查看器"
+      aria-label="附件预览"
       data-testid="attachment-viewer-modal"
       class="fixed inset-0 z-[75] flex items-center justify-center p-4"
     >
@@ -281,13 +281,13 @@ onBeforeUnmount(() => {
               @click="handleAskOrFocus"
             >
               <Star :size="12" :stroke-width="1.8" />
-              设为本轮重点
+              设为重点参考
             </Button>
             <button
               type="button"
               data-testid="viewer-close-button"
               class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-              aria-label="关闭站内查看器"
+              aria-label="关闭附件预览"
               @click="handleClose"
             >
               <X :size="16" :stroke-width="1.75" />
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
             class="flex h-full items-center justify-center gap-2 text-xs text-[var(--text-muted)]"
           >
             <Loader2 :size="16" class="animate-spin text-[var(--accent-primary)]" />
-            正在安全加载只读原件…
+            正在加载文件…
           </div>
 
           <!-- 1. 图片原件只读展示 -->
@@ -391,10 +391,10 @@ onBeforeUnmount(() => {
             class="mx-auto mt-12 max-w-md space-y-3 rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-center"
           >
             <p class="text-sm font-semibold text-[var(--text-primary)]">
-              当前格式不支持站内直接预览
+              当前格式暂不支持直接预览
             </p>
             <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-              为防止执行活动内容，应用不会唤起外部程序或第三方预览服务。你可以将该资料设为本轮重点，等待你在输入框发送问题后由 Harness 读取解答。
+              为了安全，这里不会调用外部程序打开文件。你可以把它设为重点参考，发送问题后让 Harness 帮你读取并解答。
             </p>
             <div class="pt-1">
               <Button
@@ -404,7 +404,7 @@ onBeforeUnmount(() => {
                 @click="handleAskOrFocus"
               >
                 <MessageSquarePlus :size="14" :stroke-width="1.75" />
-                向 Harness 提问
+                设为重点去提问
               </Button>
             </div>
           </div>

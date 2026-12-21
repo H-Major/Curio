@@ -62,7 +62,7 @@ function submit() {
   const raw = draft.value.trim().replace(/^https:\/\/([^/]+)\/?$/i, '$1');
   const name = raw.toLowerCase();
   if (!/^\p{ASCII}+$/u.test(raw) || !isPublicDomain(name)) {
-    error.value = '请填写完整域名，如 chat.example.com。不要包含通配符、端口或路径。';
+    error.value = '请填写完整域名（如 chat.example.com），不要包含 * 号、端口号或路径。';
   } else if (name !== editing.value && current.includes(name)) {
     error.value = '此域名已添加。';
   } else if (!editing.value && current.length >= maxPublicDomains) {
@@ -81,13 +81,12 @@ function submit() {
   <section class="space-y-5 pt-4">
     <div class="space-y-2 text-sm leading-relaxed text-[var(--text-secondary)]">
       <p>
-        仅添加自己控制、已由 Cloudflare Access 等服务保护的域名。请将隧道指向前端端口，保留原始
-        Host，并允许 WebSocket。
+        只添加归你所有、且已加了外层访问保护（如 Cloudflare Access）的域名。配置穿透隧道时请指向前端端口，保留原始域名并允许 WebSocket。
       </p>
-      <p>保存后立即生效，只允许列出的域名。公网与局域网共享工作区和远端权限。</p>
+      <p>保存后立即生效，只允许通过下面列出的域名访问。公网和局域网共用同一套对话数据。</p>
     </div>
     <Alert v-if="!settings.globalSettings.lan_access_enabled" variant="warning">
-      局域网访问已关闭。可先保存域名，再到「局域网访问」开启远端访问。
+      远程访问目前是关闭的。你可以先保存域名，再去「局域网访问」里打开总开关。
     </Alert>
     <form v-if="domains" ref="form" class="space-y-2" @submit.prevent="submit">
       <label for="public-domain" class="block text-sm font-medium">{{
@@ -147,7 +146,7 @@ function submit() {
       v-if="domains && removing"
       :open="true"
       title="删除公网域名？"
-      :description="`将停止通过 ${removing} 访问，并断开该域名的实时连接。`"
+      :description="`删除后无法再通过 ${removing} 访问，当前通过该域名打开的页面也会断开。`"
       confirm-label="删除"
       :loading="busy"
       @update:open="removing = ''"

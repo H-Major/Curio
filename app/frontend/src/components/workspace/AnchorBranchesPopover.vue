@@ -53,12 +53,12 @@ onBeforeUnmount(() => {
     <div
       data-anchor-popover="true"
       role="dialog"
-      aria-label="关联子分支列表"
+      aria-label="相关分支列表"
       class="fixed z-50 w-68 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
       :style="positionStyle"
     >
       <div class="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
-        该片段关联 {{ anchors.length }} 个子分支
+        从这里新建了 {{ anchors.length }} 个分支
       </div>
       <div class="max-h-56 space-y-0.5 overflow-y-auto">
         <button

@@ -23,7 +23,7 @@ const label = computed(() => {
   if (props.error) return props.error;
   if (failure.value) return '对话同步失败';
   if (phase.value !== 'slow' && phase.value !== 'long') return '';
-  return disconnected.value ? '实时连接中断，正在重连' : '正在同步…';
+  return disconnected.value ? '网络连接中断，正在重连…' : '正在同步…';
 });
 </script>
 
@@ -40,7 +40,7 @@ const label = computed(() => {
       class="pointer-events-auto shrink-0 underline"
       @click="failure ? runs.retrySync(failure) : emit('retry')"
     >
-      重新同步
+      重试
     </button>
   </div>
 </template>

@@ -27,18 +27,18 @@ const statuses = {
   error: '检测失败',
 };
 const messages: Record<string, string> = {
-  INSTALL_AUTH_UNAVAILABLE: '无法打开系统授权窗口。请在服务电脑上安装组件后重新检测。',
-  INSTALL_DENIED: '已取消系统授权，未完成安装。',
-  INSTALL_CHECK_FAILED: '组件复检失败。请在服务电脑上核对安装。',
+  INSTALL_AUTH_UNAVAILABLE: '无法弹出系统管理员授权窗口，请在运行 CurioTree 的电脑上手动安装组件后再点检测。',
+  INSTALL_DENIED: '已取消系统授权，安装未完成。',
+  INSTALL_CHECK_FAILED: '安装后检测未通过，请在运行电脑上检查组件状态。',
   INSTALL_UNSUPPORTED: '当前系统不支持自动安装。',
-  SESSION_INVALID: '原会话已失效，请重新登录。',
+  SESSION_INVALID: '登录已失效，请重新登录。',
   REAUTH_REQUIRED: '密码验证已过期，请重新验证。',
 };
 const stages = {
   idle: '',
   downloading: '正在下载',
   verifying: '正在校验',
-  authorizing: '等待在服务电脑上授权',
+  authorizing: '请在电脑弹出的系统窗口中授权',
   installing: '正在安装',
   checking: '正在检测',
   completed: '安装完成',
@@ -57,10 +57,10 @@ function apply(action: keyof typeof operation) {
     target: data.value.component.name,
     description:
       action === 'install'
-        ? '这将修改服务电脑的系统组件。请仅在操作系统的授权窗口确认，网页不会要求系统口令。'
+        ? '会在运行电脑上安装系统安全组件，需要你在电脑的系统弹窗里确认（网页不会要你的电脑密码）。'
         : action === 'check'
-          ? '仅在此电脑上检测组件，不会改变沙箱策略。'
-          : '仅取消当前下载，不会移除已安装的组件。',
+          ? '只检查当前电脑是否已装好沙箱组件，不会改动上面的沙箱开关。'
+          : '只取消当前下载，不会删掉已装好的组件。',
     danger: action !== 'check',
     submit: () => api.apply(action),
   });
@@ -70,9 +70,9 @@ function line() {
   const revision = data.value.revision;
   const next = data.value.download_source === 'official' ? 'domestic_first' : 'official';
   void actions.ask({
-    title: '更改组件线路',
+    title: '切换下载线路',
     target: next === 'official' ? '官方源' : '国内镜像优先',
-    description: '仅调整后续可用下载线路，不改变系统软件源。',
+    description: '只影响之后下载沙箱组件的线路，不会修改你的电脑系统设置。',
     danger: false,
     async submit() {
       try {
@@ -88,15 +88,14 @@ function line() {
   <AccountActions :key="props.revision" :actions="actions">
     <template #intro>
       <h3 class="text-sm font-semibold text-[var(--text-primary)]">本机沙箱组件与下载线路</h3>
-      检测结果仅供诊断，普通用户访问开关依据沙箱策略。
+      这里用来查看和安装这台电脑的沙箱组件，确认沙箱能否正常工作。
     </template>
     <div v-if="data && job" class="space-y-2 rounded-lg border p-3">
       <p>{{ data.component.name }} · {{ data.platform }} · {{ statuses[data.status] }}</p>
       <p v-if="data.platform === 'linux' || data.platform === 'wsl2'" class="meta">
-        组件下载线路 ·
-        {{
+        下载线路：{{
           data.download_source === 'official' ? '官方源' : '国内镜像优先'
-        }}。无对应镜像时使用系统软件源。
+        }}（没有对应镜像时会自动使用系统默认源）
       </p>
       <p v-if="job.stage !== 'idle'" role="status">
         {{ stages[job.stage] }}
@@ -106,7 +105,7 @@ function line() {
         {{
           messages[job.error] ||
           versionMessages[job.error] ||
-          '组件安装未完成，请在服务电脑上核对。'
+          '组件安装未完成，请在运行电脑上检查。'
         }}
       </p>
       <div class="controls">
@@ -123,7 +122,7 @@ function line() {
           variant="outline"
           :disabled="actions.busy || active"
           @click="line"
-          >更改组件线路</Button
+          >切换下载线路</Button
         >
         <Button
           v-if="data.component.installable && !active"

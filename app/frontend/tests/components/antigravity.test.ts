@@ -64,8 +64,8 @@ it('同名模型可分别作为标题和摘要，保存档位和清空互不影�
   const title = mount(AuxiliaryModelSettings);
   const summary = mount(BranchSummarySettings);
   try {
-    await title.get('[aria-label="标题 Harness"]').setValue('antigravity');
-    expect(title.find('[aria-label="标题来源"]').exists()).toBe(false);
+    await title.get('[aria-label="自动起标题 Harness"]').setValue('antigravity');
+    expect(title.find('[aria-label="自动起标题服务商"]').exists()).toBe(false);
     await title.get('[data-testid="model-picker-trigger"]').trigger('click');
     await title.get('[data-testid="model-option-' + personal.id + '"]').trigger('click');
     await title.get('[data-testid="effort-picker-trigger"]').trigger('click');
@@ -76,7 +76,7 @@ it('同名模型可分别作为标题和摘要，保存档位和清空互不影�
       model: personal.id,
       effort: 'high',
     });
-    await summary.get('[aria-label="摘要 Harness"]').setValue('antigravity');
+    await summary.get('[aria-label="长对话自动总结 Harness"]').setValue('antigravity');
     await summary.get('[data-testid="model-picker-trigger"]').trigger('click');
     await summary.get('[data-testid="model-option-' + paid.id + '"]').trigger('click');
     await summary.get('[data-testid="effort-picker-trigger"]').trigger('click');
@@ -116,9 +116,9 @@ it('未发布推荐包的平台保留官方安装指引与指定路径，不显�
   const panel = mount(AntigravitySettings);
   try {
     await flushPromises();
-    expect(panel.text()).toContain('当前系统还不能一键安装');
+    expect(panel.text()).toContain('当前系统暂不支持一键安装');
     expect(panel.text()).toContain('指定程序');
-    expect(panel.text()).not.toContain('一键安装 Antigravity CLI');
+    expect(panel.text()).not.toContain('一键安装 Antigravity');
     expect(panel.text()).not.toContain('国内优先');
     expect(panel.get('a').attributes('href')).toMatch(/^https:\/\/antigravity\.google\//);
   } finally {
@@ -137,7 +137,7 @@ it('只有部分下载才提示继续安装，完整缓存和首次下载显示�
     const panel = mount(AntigravitySettings);
     try {
       await flushPromises();
-      const label = downloaded === 20 ? '继续安装 Antigravity CLI' : '一键安装 Antigravity CLI';
+      const label = downloaded === 20 ? '继续安装 Antigravity' : '一键安装 Antigravity';
       expect(button(panel, label).attributes('disabled')).toBeUndefined();
       expect(panel.find('[aria-label="Antigravity 下载线路"]').exists()).toBe(false);
     } finally {

@@ -45,7 +45,7 @@ async function recheck() {
 function copyCodeAndOpen() {
   if (settings.loginCode && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     void navigator.clipboard.writeText(settings.loginCode).then(
-      () => pushToast('已复制授权码，请在新页面粘贴完成授权', { variant: 'info' }),
+      () => pushToast('已复制设备码，请在新页面粘贴完成登录', { variant: 'info' }),
       () => undefined,
     );
   }
@@ -63,7 +63,7 @@ function copyCodeAndOpen() {
     <ConfirmDialog
       v-model:open="confirmLogout"
       title="退出 Codex 登录？"
-      description="仅退出 CurioTree。本机 Codex CLI 会保持登录。重新登录 CurioTree 后即可继续提问。"
+      description="只退出 CurioTree，不会影响你电脑上原本登录的 Codex。重新登录后就能继续提问。"
       confirm-label="确认退出"
       :loading="settings.signingOut"
       @confirm="signOut"
@@ -87,7 +87,7 @@ function copyCodeAndOpen() {
       <template v-if="inSettings">
         <p v-if="settings.isCheckingConnection">正在连接 Codex…</p>
         <template v-else-if="settings.loginUrl && settings.loginCode">
-          <p>请打开授权页面并输入一次性授权码：</p>
+          <p>请打开登录页面并输入设备码：</p>
           <code
             data-testid="codex-device-code"
             class="block select-all font-mono text-base font-semibold tracking-wider text-[var(--text-primary)]"
@@ -96,7 +96,7 @@ function copyCodeAndOpen() {
           </code>
           <div class="flex flex-wrap items-center gap-2">
             <Button data-testid="codex-copy-open-btn" size="xs" @click="copyCodeAndOpen">
-              <Copy :size="13" />复制授权码并打开登录页
+              <Copy :size="13" />复制设备码并打开登录页
             </Button>
             <a
               :href="settings.loginUrl"
@@ -131,7 +131,7 @@ function copyCodeAndOpen() {
       <template v-else>
         <span v-if="settings.isCheckingConnection">正在连接 Codex…</span>
         <template v-else-if="settings.loginUrl && settings.loginCode">
-          <span>请打开授权页面并输入一次性授权码：</span>
+          <span>请打开登录页面并输入设备码：</span>
           <code
             data-testid="codex-device-code"
             class="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-[var(--text-primary)]"
@@ -139,7 +139,7 @@ function copyCodeAndOpen() {
             {{ settings.loginCode }}
           </code>
           <Button data-testid="codex-copy-open-btn" size="xs" @click="copyCodeAndOpen">
-            <Copy :size="13" />复制授权码并打开登录页
+            <Copy :size="13" />复制设备码并打开登录页
           </Button>
           <a :href="settings.loginUrl" target="_blank" rel="noopener noreferrer" class="text-xs underline">
             仅打开页面
@@ -183,10 +183,10 @@ function copyCodeAndOpen() {
       v-if="local"
       v-model:open="showReusePrompt"
       title="检测到本机已有 Codex 登录"
-      description="检测到当前电脑上已有可用的 Codex CLI 登录凭据，是否直接使用？"
-      detail="如果直接使用，当本机已有的 Codex CLI 登录凭据失效时会影响 CurioTree。"
-      confirm-label="是，直接使用"
-      cancel-label="否，新建凭据"
+      description="这台电脑上已经登录过 Codex，是否直接使用这个登录状态？"
+      detail="如果直接使用，电脑上原有的 Codex 退出登录时，CurioTree 里也会跟着失效。"
+      confirm-label="直接使用"
+      cancel-label="重新独立登录"
       :danger="false"
       :loading="settings.reusingHostLogin"
       @confirm="confirmReuse"

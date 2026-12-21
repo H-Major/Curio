@@ -185,7 +185,7 @@ export function useChildDrafts(deps: {
       isStale: d.is_stale,
       requestId: request,
       status: request ? 'preparing' : 'idle',
-      stageMessage: request ? '正在继续查询分支准备进度…' : '',
+      stageMessage: request ? '正在查看分支创建进度…' : '',
       conflict: false,
       syncError: null,
       hasUnsyncedText: false,
@@ -373,14 +373,14 @@ export function useChildDrafts(deps: {
   // Never adopt another tab's revision just to make a write or DELETE succeed.
   function conflict(s: ChildSession): never {
     s.conflict = true;
-    throw new Error('这份草稿已在另一页更新。已保留本页输入，请复制需要的内容后载入最新草稿。');
+    throw new Error('这份草稿已在其他页面更新。本页内容已保留，请先复制需要的文字，再载入最新草稿。');
   }
 
   function report(s: ChildSession, e: unknown) {
     if (!live(s)) return;
     if (e instanceof ApiError && e.code === 'HISTORICAL_VERSION_READ_ONLY') s.isStale = true;
     if (e instanceof ApiError && e.code === 'DRAFT_CONFLICT') s.conflict = true;
-    s.syncError = e instanceof Error ? e.message : '首问未能同步，请重试。';
+    s.syncError = e instanceof Error ? e.message : '分支草稿保存失败，请重试。';
     if (s !== childSession.value) pushToast(s.syncError, { variant: 'warning' });
   }
 
@@ -538,7 +538,7 @@ export function useChildDrafts(deps: {
     });
     if (live(s)) {
       s.status = 'failed';
-      if (!s.conflict) s.syncError = '未能清理这份草稿。请重试丢弃或继续编辑。';
+      if (!s.conflict) s.syncError = '未能删除这份草稿，请重试或继续编辑。';
     }
     return !live(s);
   }
@@ -570,7 +570,7 @@ export function useChildDrafts(deps: {
           if (!live(s) || s.requestId !== requestId) return null;
           s.compression = result.compression;
           if (result.status === 'preparing') {
-            s.stageMessage = result.stage_message || '正在整理上下文并创建分支…';
+            s.stageMessage = result.stage_message || '正在整理历史对话并创建分支…';
             await new Promise((resolve) => setTimeout(resolve, 220));
             continue;
           }
@@ -600,7 +600,7 @@ export function useChildDrafts(deps: {
           s.status = 'failed';
           s.error = result.error ?? {
             code: 'UNKNOWN_ERROR',
-            message: '分支准备失败，已保留草稿。',
+            message: '创建分支失败，草稿已保留。',
             retryable: true,
           };
           s.idempotencyKey = createIdempotencyKey('child');
@@ -614,7 +614,7 @@ export function useChildDrafts(deps: {
         s.error =
           e instanceof ApiError
             ? e.toPayload()
-            : { code: 'NETWORK_ERROR', message: '查询分支进度失败，请继续查询。', retryable: true };
+            : { code: 'NETWORK_ERROR', message: '获取创建进度失败，请点击重试。', retryable: true };
       }
       return null;
     })().finally(() => polling.delete(s));
@@ -636,7 +636,7 @@ export function useChildDrafts(deps: {
       return null;
     s.status = 'preparing';
     s.error = null;
-    s.stageMessage = '正在整理上下文并创建分支…';
+    s.stageMessage = '正在整理历史对话并创建分支…';
     if (s.requestId) return poll(s);
     let body = submissions.get(s);
     try {
@@ -683,7 +683,7 @@ export function useChildDrafts(deps: {
           ? e.toPayload()
           : {
               code: 'NETWORK_ERROR',
-              message: e instanceof Error ? e.message : '请重试。',
+              message: e instanceof Error ? e.message : '创建分支失败，请重试。',
               retryable: true,
             };
       if (s.error.code !== 'NETWORK_ERROR') {

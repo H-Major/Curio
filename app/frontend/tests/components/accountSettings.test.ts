@@ -117,7 +117,7 @@ it('普通用户只读取个人设备，旧管理入口与越权定位均不可�
   const { send } = await fixture('public', true);
   await show('security');
   expect(page().get('h2').text()).toBe('外观与阅读');
-  expect(page().text()).not.toMatch(/局域网|公网访问|用户管理|安全审计|主机程序/);
+  expect(page().text()).not.toMatch(/局域网|公网访问|用户管理|安全日志|主机程序/);
   await click('我的账号');
   expect(page().text()).toContain(member);
   expect(page().text()).toContain('当前设备');
@@ -126,7 +126,7 @@ it('普通用户只读取个人设备，旧管理入口与越权定位均不可�
 it('本机管理员进入安全页直接看到沙箱组件和线路，只读取状态', async () => {
   const { send } = await fixture();
   await show('security');
-  await vi.waitFor(() => expect(page().text()).toContain('更改组件线路'));
+  await vi.waitFor(() => expect(page().text()).toContain('切换下载线路'));
   const heading = page()
     .findAll('h3')
     .find((el) => el.text() === '本机沙箱组件与下载线路');
@@ -142,11 +142,11 @@ it('本机管理员进入安全页直接看到沙箱组件和线路，只读取�
 it('远程管理员只加载安全策略，隐藏端点、域名和旧局域网入口', async () => {
   const { send } = await fixture('public');
   await show('security');
-  await vi.waitFor(() => expect(page().text()).toContain('已启用'));
-  expect(page().text()).not.toMatch(/本机沙箱组件与下载线路|端点|公网访问|局域网/);
+  await vi.waitFor(() => expect(page().text()).toContain('已开启'));
+  expect(page().text()).not.toMatch(/本机沙箱组件与下载线路|允许的自定义服务地址|公网访问|局域网/);
   expect(send.mock.calls.map((args) => args[0])).toEqual(['/api/v1/admin/policy']);
-  await click('安全审计');
-  await vi.waitFor(() => expect(page().text()).toContain('操作人'));
+  await click('安全日志');
+  await vi.waitFor(() => expect(page().text()).toContain('操作账号'));
   expect(page().text()).not.toContain(email);
 });
 it('手机互锁跳转聚焦对应开关，取消不操作，开放及关闭均按服务器回读', async () => {
@@ -154,7 +154,7 @@ it('手机互锁跳转聚焦对应开关，取消不操作，开放及关闭均�
   const { admin } = await fixture();
   await admin.admin.updatePolicy(1, { sandbox_mode: 'off' });
   await show('users');
-  await vi.waitFor(() => expect(page().text()).toContain('请先启用沙箱'));
+  await vi.waitFor(() => expect(page().text()).toContain('开启沙箱'));
   expect(page().get('[aria-label="开放普通用户注册、登录"]').attributes('disabled')).toBeDefined();
   await click('前往安全设置');
   await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('沙箱'));
@@ -163,7 +163,7 @@ it('手机互锁跳转聚焦对应开关，取消不操作，开放及关闭均�
   await click('取消', dialog());
   expect((await admin.admin.policy()).sandbox_mode).toBe('off');
   await toggle('沙箱');
-  await confirm('启用沙箱');
+  await confirm('开启沙箱');
   await page().get('[aria-label="打开设置分类"]').trigger('click');
   await click('用户管理');
   await toggle('开放普通用户注册、登录');
@@ -177,7 +177,7 @@ it('手机互锁跳转聚焦对应开关，取消不操作，开放及关闭均�
     expect(document.activeElement?.getAttribute('aria-label')).toBe('开放普通用户注册、登录'),
   );
   await toggle('开放普通用户注册、登录');
-  expect(dialog().text()).toContain('全部作废');
+  expect(dialog().text()).toContain('也会失效');
   await confirm('关闭普通用户访问');
   expect(page().text()).not.toContain('生成邀请码');
   expect((await admin.admin.policy()).user_access_enabled).toBe(false);
@@ -197,11 +197,11 @@ it('码值只在当次弹层展示，重发和撤销使用绑定用户，删除�
       .findAll('button')
       .filter((b) => b.text() === '删除用户'),
   ).toHaveLength(1);
-  for (const title of ['生成邀请码', '生成恢复码', '重发恢复码']) {
+  for (const title of ['生成邀请码', '生成密码重置码', '重新生成密码重置码']) {
     await click(title);
     if (title !== '生成邀请码') {
       expect(dialog().text()).toContain(member);
-      expect(dialog().text()).toContain('站外核实');
+      expect(dialog().text()).toContain('确认对方身份后再私下发给本人');
     }
     await confirm(title);
     const code = dialog().get('code').text();
@@ -214,7 +214,7 @@ it('码值只在当次弹层展示，重发和撤销使用绑定用户，删除�
   }
   for (const title of [
     '作废邀请码',
-    '作废恢复码',
+    '作废密码重置码',
     '禁用用户',
     '启用用户',
     '删除用户',
@@ -226,7 +226,7 @@ it('码值只在当次弹层展示，重发和撤销使用绑定用户，删除�
       expect(dialog().text()).toContain(member);
     }
     await confirm(title);
-    if (title === '删除用户') expect(page().text()).toContain('删除截止');
+    if (title === '删除用户') expect(page().text()).toContain('前可撤销，过期后永久删除');
   }
   expect(page().text()).toContain('已禁用');
   expect(page().text()).not.toContain('撤销删除');
@@ -245,8 +245,8 @@ it('管理员超过五分钟只需确认，取消不提交，状态冲突后不�
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(0);
   await admin.admin.updatePolicy(1, { sandbox_mode: 'off' });
   await confirm('开放普通用户访问');
-  expect(page().text()).toContain('记录已更新');
-  expect(page().text()).toContain('请先启用沙箱');
+  expect(page().text()).toContain('页面信息刚有更新');
+  expect(page().text()).toContain('开启沙箱');
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
   expect(send.mock.calls.some(([path]) => path.endsWith('/auth/reauth'))).toBe(false);
 });
@@ -264,7 +264,7 @@ it('发码后丢失响应，刷新列表供作废，不再发码', async () => {
   expect(auth.masked).toBe(true);
   await auth.check();
   await flushPromises();
-  expect(page().text()).toContain('提交结果不明');
+  expect(page().text()).toContain('暂不确定操作是否成功');
   expect(page().text()).toContain('作废邀请码');
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'POST')).toHaveLength(1);
   expect(body().find('code').exists()).toBe(false);
@@ -284,34 +284,34 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   await confirm('开放公网访问');
   expect((await admin.admin.network()).public_access_enabled).toBe(true);
   await click('删除');
-  expect(dialog().text()).toContain('同时关闭公网访问');
+  expect(dialog().text()).toContain('公网访问也会自动关闭');
   await confirm('删除域名');
   expect((await admin.admin.network()).public_access_enabled).toBe(false);
   useSettingsStore().accountCapabilities = { harnesses: [mockHarness('opencode')] };
   await click('安全');
   await vi.waitFor(() => expect(page().find('#endpoint-url').exists()).toBe(true));
-  await page().get('[aria-label="端点所属 Harness"]').setValue('opencode');
+  await page().get('[aria-label="所属 Harness"]').setValue('opencode');
   await submitEndpoint('https://api.example.invalid/?secret=test');
-  expect(page().text()).toContain('查询参数');
+  expect(page().text()).toContain('?/# 后的参数');
   await submitEndpoint('https://api.example.invalid/v1');
-  await confirm('批准端点');
+  await confirm('允许该服务地址');
   expect((await admin.admin.endpoints()).items).toHaveLength(1);
-  await click('撤销批准');
-  await confirm('撤销批准');
+  await click('取消允许');
+  await confirm('取消允许');
   expect((await admin.admin.endpoints()).items).toHaveLength(0);
 });
 it('管理员跨端撤销和改密均无需原密码，保留注销警告', async () => {
   const { auth, admin, send, advance } = await fixture();
   advance();
   await show('account');
-  await click('撤销设备');
-  await confirm('撤销设备');
+  await click('下线设备');
+  await confirm('下线设备');
   expect((await admin.check()).state).toBe('anonymous');
   await click('退出 CurioTree');
-  expect(dialog().text()).toContain('继续执行');
+  expect(dialog().text()).toContain('继续完成');
   await click('取消', dialog());
   await click('退出全部设备');
-  expect(dialog().text()).toContain('任务将取消');
+  expect(dialog().text()).toContain('正在生成的回答也会停止');
   await click('取消', dialog());
   await click('修改密码');
   await page().get('form').trigger('submit');
@@ -362,11 +362,11 @@ function backup() {
   };
 }
 it.each([
-  ['bundle_v2', 0, 0, '整套备份（无附件）', true],
-  ['bundle_v2', 2, 0, '整套备份（含附件）', false],
-  ['bundle_v2', 2, 1, '整套备份（附件缺失）', false],
-  ['bundle_v2', 2, 2, '整套备份（附件缺失）', true],
-  ['sqlite_v1', 0, 0, '旧版单库（无附件）', true],
+  ['bundle_v2', 0, 0, '完整备份（不含附件）', true],
+  ['bundle_v2', 2, 0, '完整备份（含附件）', false],
+  ['bundle_v2', 2, 1, '完整备份（部分附件丢失）', false],
+  ['bundle_v2', 2, 2, '完整备份（部分附件丢失）', true],
+  ['sqlite_v1', 0, 0, '旧版备份（不含附件）', true],
 ] as const)(
   '恢复 %s 共 %i 份附件缺失 %i 份，按实际内容提示覆盖后果',
   async (format, attachment_count, missing_count, label, clears) => {
@@ -375,11 +375,11 @@ it.each([
     await show();
     await click('数据备份与恢复');
     expect(page().text()).toContain(label);
-    expect(page().text()).toContain(`${attachment_count} 份附件`);
+    expect(page().text()).toContain(`${attachment_count} 个附件`);
     await click('恢复此备份');
     const detail = dialog().text();
-    expect(detail).toContain(`${attachment_count} 份附件`);
-    if (missing_count) expect(detail).toContain(`缺失 ${missing_count} 份`);
+    expect(detail).toContain(`${attachment_count} 个附件`);
+    if (missing_count) expect(detail).toContain(`丢失 ${missing_count} 个`);
     expect(detail.includes('清空现有附件')).toBe(clears);
     await click('取消', dialog());
   },
@@ -401,7 +401,7 @@ it('普通用户恢复本人备份需复核，取消后不发送覆盖请求', a
   await dialog().get('input').setValue(pwd);
   await dialog().get('form').trigger('submit');
   await vi.waitFor(() => expect(dialog().attributes('aria-label')).toBe('恢复我的备份'));
-  expect(dialog().text()).toContain('登录、凭据和系统策略不会改变');
+  expect(dialog().text()).toContain('登录状态、账号密钥和系统设置不受影响');
   expect(dialog().text()).toContain('附件数量未知');
   await click('确认覆盖恢复', dialog());
   expect(restore).toHaveBeenCalledWith(settings.backups[0].id);

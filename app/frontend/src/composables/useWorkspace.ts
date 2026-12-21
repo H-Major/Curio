@@ -103,7 +103,7 @@ export function useWorkspace(closePanorama: () => void) {
     const home = route.name === 'home';
     const external = !device.legacy && !confirmed.value && entryPath === route.fullPath && !home;
     const unavailable = async () => {
-      pushToast('目标不可用，已返回首页', { variant: 'warning' });
+      pushToast('页面不存在或已不可用，已回到首页', { variant: 'warning' });
       await navigation.replace({ name: 'home' });
     };
     const stale = () =>
@@ -209,7 +209,7 @@ export function useWorkspace(closePanorama: () => void) {
           await projects.refreshArchive();
           if (stale()) return;
           if (projects.archived.some((p) => p.id === pid)) pendingArchive = true;
-          pushToast('项目已归档或删除，已返回可用项目', { variant: 'warning' });
+          pushToast('该项目已归档或删除，已切换到其他项目', { variant: 'warning' });
         }
         const recent = projects.last();
         pid =
@@ -235,7 +235,7 @@ export function useWorkspace(closePanorama: () => void) {
           (detail.catalog_revision < projects.revision ||
             !rows.some((t) => t.id === tid && t.revision <= detail!.revision)))
       ) {
-        if (++inconsistentReads >= 4) throw new Error('目录持续变更，请重新加载');
+        if (++inconsistentReads >= 4) throw new Error('项目列表一直在变动，请刷新页面');
         projects.invalidate();
         return;
       }
@@ -301,7 +301,7 @@ export function useWorkspace(closePanorama: () => void) {
         const node = detail.branches.find((n) => n.id === bid);
         if (!node) {
           if (external) return unavailable();
-          pushToast('该节点不属于这棵树或已被删除', { variant: 'warning' });
+          pushToast('找不到这个分支，可能已被删除', { variant: 'warning' });
           await navigation.replace(branchPath(tid, detail.root_branch_id));
           return;
         }
@@ -472,8 +472,8 @@ export function useWorkspace(closePanorama: () => void) {
     confirmedChild.value = null;
     failure.value =
       event.type === libraryChanged
-        ? '数据库已切换，正在重新加载'
-        : '当前访问权限已失效，请确认访问地址后重新加载';
+        ? '数据已更新，正在重新加载'
+        : '当前访问已失效，请确认网址后刷新页面';
   }
   watch(
     () => runs.wsState,
@@ -518,7 +518,7 @@ export function useWorkspace(closePanorama: () => void) {
       await sync(true, true);
     } catch (e) {
       if (startup === id && !revoked.value)
-        failure.value = e instanceof Error ? e.message : '初始化失败';
+        failure.value = e instanceof Error ? e.message : '页面加载失败，请重试';
     }
   }
   onMounted(() => {

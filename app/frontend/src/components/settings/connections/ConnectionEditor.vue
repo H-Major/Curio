@@ -73,8 +73,8 @@ const rows = ref(
 const migratedModels = computed(() => {
   if (!providerForm || item?.kind !== 'custom' || selected.value !== 'custom') return '';
   if (item.models.length && rows.value[0].id.trim() !== item.models[0].id)
-    return '首个模型已更改，仅添加填写的模型，原有档位不沿用。';
-  return '服务地址与首个模型 ID 均与原连接相同时，保留原模型列表及对应档位。否则仅添加填写的模型。';
+    return '第 1 个模型 ID 已改，保存后只会保留你刚填的模型，原来的思考强度设置会重置。';
+  return '如果服务地址和第 1 个模型 ID 与原来一致，会自动保留你之前的模型列表和思考强度设置。';
 });
 const target = computed(() => {
   if (selected.value === 'provider') return providers.find(([id]) => id === provider.value)?.[1];
@@ -149,13 +149,13 @@ function save() {
   if (item && props.mode !== 'auth') {
     const change = props.mode === 'models' ? { models } : { alias: aliasValue };
     void props.actions.ask({
-      title: props.mode === 'models' ? '更新模型列表' : '修改连接名',
+      title: props.mode === 'models' ? '更新模型列表' : '修改连接名称',
       target: item.alias,
       danger: false,
       description:
         props.mode === 'models'
-          ? '移除原模型会影响已有选择，原有会话不会改用其他模型。'
-          : '新名称仅在本人账号内显示。',
+          ? '移除已有的模型后，之前选过它的对话需要重选模型。'
+          : '这个名称只有你自己看得到，方便区分不同账号。',
       submit: async () => {
         await props.client.update(item, change);
         if (!disposed) emit('close');
@@ -166,7 +166,7 @@ function save() {
   const kind = choice.value?.kind,
     address = target.value;
   if (!kind || !address) {
-    error.value = '请先选择获准的目标。';
+    error.value = '请先选择要连接的服务。';
     return;
   }
   const title = kind === 'login' ? '开始授权' : item ? '替换连接' : '添加连接';
@@ -182,8 +182,8 @@ function save() {
       reloadAfterSubmit: kind !== 'login',
       description:
         (item
-          ? '原连接和相关任务将停止。历史记录不会改用新身份，原远程限制保留。'
-          : '新连接仅供本人已登录设备使用。') +
+          ? '替换后会停用旧连接并停止它正在生成的回答，历史对话会保留，跨设备权限维持原样。'
+          : '添加后只供你自己的账号在各设备上使用。') +
         choice.value!.detail +
         migratedModels.value,
       cancel: clear,
@@ -264,12 +264,11 @@ function save() {
           >
         </p>
         <Alert v-if="preferBrowser" :id="noticeId" variant="info" role="note">
-          确认后将打开 ChatGPT
-          官方网页登录，无需开启设备代码登录。本机回调端口被占用时会自动改用设备代码。
+          确认后会自动打开 ChatGPT 官方网页登录，无需打开设备码登录。如果本机登录端口被占用，会自动改用设备码方式。
         </Alert>
         <DeviceNotice v-else-if="choice?.notice" :id="noticeId" :harness="harness" />
         <Button v-if="localBrowser" size="sm" variant="outline" @click="deviceOnly = !deviceOnly">
-          {{ deviceOnly ? '改用网页登录' : '改用设备代码登录' }}
+          {{ deviceOnly ? '改用网页登录' : '改用设备码登录' }}
         </Button>
       </template>
       <label v-if="mode === 'rename' || (mode === 'auth' && !single && selected !== 'free')"
@@ -278,33 +277,33 @@ function save() {
           v-model="alias"
           :required="mode === 'rename'"
           maxlength="64"
-          :placeholder="suggestedAlias || '用于区分你的账号或服务'"
+          :placeholder="suggestedAlias || '起个名字，方便区分不同账号'"
         />
       </label>
       <label v-if="mode === 'auth' && selected === 'provider'"
-        >选择官方提供商
+        >选择官方服务商
         <select v-model="provider" required>
-          <option disabled value="">选择提供商</option>
+          <option disabled value="">选择服务商</option>
           <option v-for="[id, name] in providers" :key="id" :value="id">{{ name }}</option>
         </select>
       </label>
       <template v-if="mode === 'auth' && selected === 'custom'">
         <label v-if="customModels"
-          >接口类型
+          >接口格式
           <select v-model="protocol">
-            <option value="openai_chat">OpenAI Chat Completions</option>
-            <option value="anthropic_messages">Anthropic Messages</option>
+            <option value="openai_chat">OpenAI 兼容格式（Chat Completions）</option>
+            <option value="anthropic_messages">Anthropic 格式（Messages）</option>
           </select>
         </label>
         <label
-          >获批服务地址
+          >可选服务地址
           <select v-model="endpoint" required>
             <option disabled value="">请选择服务地址</option>
             <option v-for="e in endpoints" :key="e.id" :value="e.id">{{ e.base_url }}</option>
           </select>
         </label>
         <p v-if="!endpoints.length" class="meta">
-          暂无获批地址，请联系管理员在本机「安全」中批准。
+          暂无可选地址，请让管理员在本机「设置 → 安全」里添加允许的自定义服务地址。
         </p>
         <template v-if="migratedModels">
           <p class="meta">{{ migratedModels }}</p>
@@ -330,12 +329,12 @@ function save() {
               >显示名<Input v-model="m.label" maxlength="64" placeholder="选填"
             /></label>
             <label class="min-w-24 flex-1"
-              >上下文上限<Input
+              >最大上下文（tokens）<Input
                 v-model="m.limit"
                 type="number"
                 :min="1"
                 :max="100000000"
-                placeholder="选填"
+                placeholder="选填，如 128000"
             /></label>
             <Button v-if="rows.length > 1" size="sm" variant="ghost" @click="rows.splice(index, 1)"
               >移除</Button
@@ -352,12 +351,12 @@ function save() {
         >
       </template>
       <template v-if="mode === 'auth' && usingKey && target">
-        <p class="break-all">密钥仅用于 {{ target }}</p>
+        <p class="break-all">API Key 只会发往 {{ target }}</p>
         <p v-if="selected === 'custom' && item" class="meta">
-          留空将以匿名方式连接，不会沿用原密钥。
+          留空表示不使用 API Key 直接连接，不会沿用之前的 Key。
         </p>
         <label
-          >API Key{{ selected === 'custom' ? '（选填，服务要求时填写）' : '' }}
+          >API Key{{ selected === 'custom' ? '（选填，服务要求时再填）' : '' }}
           <input
             ref="key"
             type="password"
@@ -368,7 +367,7 @@ function save() {
             maxlength="8192"
           />
         </label>
-        <p class="meta">只写入本次提交的新 Key，保存后不再显示。不要填写 CurioTree 登录密码。</p>
+        <p class="meta">保存后会加密存放，不再显示原文。注意这里填的是 AI 服务商的 API Key，不是你的 CurioTree 登录密码。</p>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="controls">

@@ -88,26 +88,26 @@ watch(capability, () => {
 const status = computed(() => {
   if (!enabled.value) {
     if (canManage.value)
-      return canEnable.value ? '请先打开上方的「全局启用」。' : '全局启用后，即可配置个人连接。';
-    return '管理员已全局停用。历史记录和个人配置仍保留。';
+      return canEnable.value ? '请先打开上方的「全局启用」。' : '在上方装好程序并打开「全局启用」后，就能添加连接了。';
+    return '管理员已全局停用此 Harness。你之前的对话和连接配置都还保留着。';
   }
-  if (!page.value?.enabled) return '打开「为我启用」，即可使用自己的连接。';
+  if (!page.value?.enabled) return '打开「为我启用」，就可以用自己的账号或 API Key 对话了。';
   if (capability.value?.available && permitted.value) return '';
-  if (needsCheck.value) return '请先检查个人连接，刷新模型目录。';
+  if (needsCheck.value) return '请点一下「检查连接」来刷新可用模型。';
   if (capability.value?.reason === 'LOGIN_REQUIRED' && permitted.value) {
     const { connections } = page.value;
     if (!connections.length) return '';
-    if (connections.every((c) => c.needs_reauth)) return '请重新授权本人的连接。';
+    if (connections.every((c) => c.needs_reauth)) return '你的连接已失效，请重新授权。';
     if (
       features.connections === 'multiple' &&
       connections.some((c) => !c.enabled && canExecute(c, auth.view?.entry))
     )
-      return '请启用本人的连接。';
-    return '请查看个人连接的状态与使用范围。';
+      return '请启用一条连接后再使用。';
+    return '请检查下面连接的状态和跨设备权限。';
   }
   if (capability.value?.reason === 'VAULT_UNAVAILABLE')
-    return '无法读取个人凭据，请联系管理员检查密钥。';
-  return canManage.value ? '请在上方检查全局程序的状态。' : '程序或连接暂不可用，请联系管理员。';
+    return '暂时无法读取你保存的账号与密钥，请联系管理员检查服务端密钥配置。';
+  return canManage.value ? '请在上方检查程序状态。' : '程序或连接暂不可用，请联系管理员。';
 });
 function scopeChange(value: boolean) {
   const current = policy.value;
@@ -117,8 +117,8 @@ function scopeChange(value: boolean) {
     target: label,
     danger: !value,
     description: value
-      ? '同时打开你的「为我启用」，其他用户的个人开关保持不变。'
-      : '将中止所有用户在此服务的任务，保留每个人的开关、历史记录和凭据。',
+      ? '对所有用户开放此 Harness，同时为你开启「为我启用」，其他人的开关保持不变。'
+      : '会停止所有人使用此 Harness 正在生成的回答，各自的开关、历史对话和连接都会保留。',
     submit: () => auth.client.admin.setHarness(id, current.revision, value),
   });
 }
@@ -126,13 +126,13 @@ function personalChange(value: boolean) {
   const current = page.value;
   if (!current || (value && !enabled.value)) return;
   void actions.ask({
-    title: value ? '为本人启用' : '为本人停用',
+    title: value ? '为我启用' : '为我停用',
     target: label,
     danger: !value,
     recent: false,
     description: value
-      ? '只使用你自己的连接与配置。'
-      : '将中止本人在此服务的任务，保留历史记录和凭据。',
+      ? '开启后，只使用你自己的账号连接和模型设置。'
+      : '会停止你使用此 Harness 正在生成的回答，历史对话和连接都会保留。',
     submit: () => auth.client.setPersonalEnabled(id, current.revision, value),
   });
 }
@@ -177,7 +177,7 @@ function personalChange(value: boolean) {
             </Button>
             为我启用
             <Switch
-              :aria-label="'为本人启用 ' + label"
+              :aria-label="'为我启用 ' + label"
               :model-value="page.enabled"
               :disabled="id === 'fake' || actions.busy || (!enabled && !page.enabled)"
               @update:model-value="personalChange"
@@ -217,8 +217,8 @@ function personalChange(value: boolean) {
         >
           <span>{{
             page.connections.length
-              ? '当前没有可用模型，已有设置仍保留。'
-              : '连接成功后，模型会显示在这里。'
+              ? '当前没有可用模型，你之前的模型设置已保留。'
+              : '添加并启用连接后，可用模型就会显示在这里。'
           }}</span>
           <Button
             v-if="canNavigate && id !== 'fake' && enabled"
@@ -226,7 +226,7 @@ function personalChange(value: boolean) {
             variant="ghost"
             @click="connect"
           >
-            <ArrowUp :size="14" />{{ providerGroup && permitted ? '前往提供商' : '前往我的连接' }}
+            <ArrowUp :size="14" />{{ providerGroup && permitted ? '前往服务商' : '前往我的连接' }}
           </Button>
         </div>
         <PersonalModels

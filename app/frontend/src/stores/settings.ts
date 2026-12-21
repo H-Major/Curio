@@ -46,7 +46,7 @@ import type {
 
 function legacyClient() {
   const device = useDevicePreferences();
-  if (!device.legacy || !device.live()) throw new Error('旧版接口不可用');
+  if (!device.legacy || !device.live()) throw new Error('旧版设置暂不可用');
   return getApiClient();
 }
 
@@ -110,9 +110,9 @@ export const RESPONSE_VERBOSITY_OPTIONS: ReadonlyArray<{
   label: string;
   description: string;
 }> = [
-  { value: 'concise', label: '简洁', description: '直奔核心结论与关键公式，省去铺垫' },
-  { value: 'balanced', label: '均衡', description: '重点清晰、步骤适量（默认）' },
-  { value: 'detailed', label: '详尽', description: '完整原理推导、示例与边界展开' },
+  { value: 'concise', label: '简洁', description: '直奔重点和结论，少铺垫' },
+  { value: 'balanced', label: '均衡', description: '重点清晰、细节适中（默认）' },
+  { value: 'detailed', label: '详尽', description: '全面展开，附带详细说明和举例' },
 ] as const;
 
 export interface LocalUiPreferences {
@@ -233,12 +233,12 @@ export const useSettingsStore = defineStore('settings', () => {
     if (!Array.isArray(data.harnesses) ||
         new Set(data.harnesses.map(h => h.harness_id)).size !== data.harnesses.length ||
         data.harnesses.some(h => !('features' in h) || !h.features))
-      throw new Error('工具目录无效，请刷新后重试。');
+      throw new Error('Harness 列表无效，请刷新后重试。');
     accountCapabilities.value = {harnesses: [...(data as AccountCapabilities).harnesses]};
   }
   function adopt(next: AccountSettings) {
     if (next.preferences_version !== 2 || !Number.isSafeInteger(next.settings_revision))
-      throw new Error('设置格式已变化，请保留未发送内容后刷新。');
+      throw new Error('页面设置已过期，请先复制保留未发送的内容，再刷新页面。');
     if (accountSettings.value && next.settings_revision < accountSettings.value.settings_revision)
       return;
     accountSettings.value = next;
@@ -481,7 +481,7 @@ export const useSettingsStore = defineStore('settings', () => {
     harnessId: string; model: string | null; effort: string | null;
   }) {
     if (device.legacy) return;
-    if (!harnessId) throw new Error('请先选择工具。');
+    if (!harnessId) throw new Error('请先选择 Harness。');
     if (needsFirstUseConfirmation.value) throw new Error('请先确认模型和思考强度。');
     const option = modelsFor(harnessId).find(item => item.id === model);
     if (!option || (option.supports_effort ? !option.efforts.some(e => e.value === effort) : effort !== null))
@@ -572,7 +572,7 @@ export const useSettingsStore = defineStore('settings', () => {
       return opt ? opt.label : globalSettings.value.effort;
     }
     if (!cap) return '使用 Harness 默认值';
-    return '需重选档位';
+    return '请重选思考强度';
   });
 
   function getModelCapabilityById(modelId: string | null): ModelCapability | null {
@@ -674,7 +674,7 @@ export const useSettingsStore = defineStore('settings', () => {
         // A first-use confirmation without settings is retried in its composer.
         if (Object.keys(patch).some(field => field !== 'confirm_selection'))
           preferenceConflict.value = {patch, origin};
-        throw new Error('设置已在其它页面更改，已读取最新值。请核对后重新保存。');
+        throw new Error('设置已在其他页面修改，已加载最新设置，请确认后再保存。');
       }
       throw err;
     } finally {
@@ -692,7 +692,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (!device.legacy) {
       if (Object.keys(patch).some(key => ![
         'search_enabled', 'response_verbosity', 'branch_summary', 'title_config',
-      ].includes(key))) throw new Error('仅可修改本人偏好');
+      ].includes(key))) throw new Error('只能修改自己的设置');
       await savePreferences(patch as PersonalPatch);
       return globalSettings.value;
     }
@@ -886,13 +886,13 @@ export const useSettingsStore = defineStore('settings', () => {
       capabilities.value = res;
       if (res.auth_status === 'authenticated') {
         prefillDefault();
-        pushToast('已使用本机 Codex 登录凭据', { variant: 'success' });
+        pushToast('已使用本机 Codex 登录', { variant: 'success' });
       } else {
-        loginMessage.value = res.connection_message || '本机 Codex 登录已失效，请新建独立凭据。';
+        loginMessage.value = res.connection_message || '本机 Codex 登录已失效，请重新独立登录。';
       }
       return res;
     } catch (err) {
-      loginMessage.value = err instanceof Error ? err.message : '复用本机登录失败，请重试或新建凭据。';
+      loginMessage.value = err instanceof Error ? err.message : '复用本机登录失败，请重试或重新独立登录。';
       pushToast(loginMessage.value, { variant: 'danger' });
       return null;
     } finally {
@@ -909,7 +909,7 @@ export const useSettingsStore = defineStore('settings', () => {
       await getApiClient().codexLogin('cancel');
       loginMessage.value = '';
     } catch {
-      loginMessage.value = '无法取消登录，请检查本地服务。';
+      loginMessage.value = '无法取消登录，请检查服务是否正在运行。';
     } finally {
       loginPending.value = false;
     }
@@ -958,7 +958,7 @@ export const useSettingsStore = defineStore('settings', () => {
         loginMessage.value = '暂未确认登录，请重新检测。';
       }
     } catch {
-      loginMessage.value = '登录检测失败，请检查本地服务后重新检测。';
+      loginMessage.value = '检测登录状态失败，请检查服务运行状态后重试。';
     } finally {
       if (attempt === loginAttempt) {
         loginPending.value = false;

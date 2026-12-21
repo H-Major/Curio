@@ -71,13 +71,13 @@ const progressLabel = {
   'install/cancel': '正在取消…',
   program: '正在更新程序设置…',
   connect: '正在读取可用模型…',
-  import: '正在导入提供商并检测模型…',
-  efforts: '正在保存模型档位…',
+  import: '正在导入服务商并检测模型…',
+  efforts: '正在保存思考强度…',
   login: '正在申请授权…',
   cancel: '正在取消授权…',
   share: '正在更新局域网权限…',
-  disconnect: '正在删除提供商…',
-  activate: '正在更新提供商状态…',
+  disconnect: '正在删除服务商…',
+  activate: '正在更新服务商状态…',
 };
 let active = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -244,7 +244,7 @@ onBeforeUnmount(deactivate);
 
       <template v-if="state">
         <p v-if="!state.local" class="leading-relaxed text-[var(--text-secondary)]">
-          连接、提供商和模型展示由服务所在电脑管理。局域网设备只能调用已获授权的提供商。
+          连接、服务商和模型显示请在运行 CurioTree 的电脑上管理。局域网设备只能使用已允许的服务商。
         </p>
         <ProgramSettings
           v-model:path="path"

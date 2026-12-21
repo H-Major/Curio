@@ -35,7 +35,7 @@ const settings = useSettingsStore();
 const models = computed(() => settings.modelsFor(props.harnessId));
 const current = computed(() => models.value.find((m) => m.id === props.model));
 const harness = computed(() =>
-  settings.isInitialized ? harnessLabel(props.harnessId) : '加载工具中…',
+  settings.isInitialized ? harnessLabel(props.harnessId) : '加载中…',
 );
 const fields = computed(() => ({
   harness: {
@@ -56,12 +56,12 @@ const fields = computed(() => ({
     value: !current.value
       ? '请先选择模型'
       : !current.value.supports_effort
-        ? '模型默认'
+        ? '默认'
         : (current.value.efforts.find((e) => e.value === props.effort)?.label ?? '请选择'),
     disabled: props.saving || !current.value?.supports_effort,
   },
   verbosity: {
-    label: '回答详略度',
+    label: '回答篇幅',
     icon: Text,
     value: RESPONSE_VERBOSITY_OPTIONS.find((v) => v.value === props.verbosity)?.label,
     disabled: false,
@@ -130,7 +130,7 @@ async function navigate(to: Field | null) {
         type="button"
         data-testid="composer-harness"
         :disabled="disabled"
-        :aria-label="`提问选项，当前工具 ${harness}`"
+        :aria-label="`提问选项，当前 Harness：${harness}`"
         class="h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer truncate rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--border-default)]"
       >
         {{ harness }}
@@ -145,7 +145,7 @@ async function navigate(to: Field | null) {
         hide-when-detached
         aria-label="提问选项"
         data-testid="composer-options"
-        class="z-50 w-[19rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+        class="z-50 w-[16rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
         @escape-key-down="
           (event) => {
             if (page) {
@@ -163,6 +163,7 @@ async function navigate(to: Field | null) {
               @click="navigate(null)"
             >
               <ChevronLeft :size="17" aria-hidden="true" />
+              <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
               <span class="sr-only">返回提问选项，</span>{{ fields[page].label }}
             </button>
             <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
@@ -193,16 +194,16 @@ async function navigate(to: Field | null) {
               @click="navigate(key)"
             >
               <component :is="field.icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
-              <span class="shrink-0">{{ field.label }}</span>
+              <span class="sr-only">{{ field.label }}</span>
               <span
-                class="min-w-0 flex-1 truncate text-right text-[13px] text-[var(--text-muted)]"
+                class="min-w-0 flex-1 truncate text-left"
                 :title="field.value"
                 >{{ field.value }}</span
               >
               <LockKeyhole
                 v-if="key === 'harness' && !canChangeHarness"
                 :size="14"
-                aria-label="当前会话已绑定工具"
+                aria-label="当前对话已锁定 Harness"
               />
               <ChevronRight v-else :size="15" class="text-[var(--text-muted)]" aria-hidden="true" />
             </button>

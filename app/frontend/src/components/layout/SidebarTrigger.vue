@@ -7,7 +7,7 @@ import { sidebarPreviewKey } from '@/composables/useSidebarPreview';
 const props = defineProps<{ mobile: boolean }>();
 const preview = inject(sidebarPreviewKey, null);
 const temporary = computed(() => !props.mobile && !!preview?.visible.value);
-const label = computed(() => (props.mobile ? '打开导航菜单' : '展开侧栏'));
+const label = computed(() => (props.mobile ? '打开侧栏' : '展开侧栏'));
 </script>
 
 <template>

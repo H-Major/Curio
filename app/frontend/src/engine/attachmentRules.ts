@@ -89,10 +89,10 @@ export function classifyAttachmentCategory(
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const kib = bytes / 1024;
-  if (kib < 1024) return `${kib.toFixed(kib >= 100 ? 0 : 1)} KiB`;
-  const mib = kib / 1024;
-  return `${mib.toFixed(mib >= 100 ? 0 : 1)} MiB`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(kb >= 100 ? 0 : 1)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
 }
 
 /**
@@ -209,7 +209,7 @@ export function validateCandidateFiles<T extends CandidateFileLike>(
         name: cleanName,
         size: file.size,
         code: 'FILE_TOO_LARGE',
-        message: `「${cleanName}」超过单份 ${Math.round(maxFileBytes / (1024 * 1024))} MiB 上限，已跳过。`,
+        message: `「${cleanName}」超过单个 ${Math.round(maxFileBytes / (1024 * 1024))} MB 上限，已跳过。`,
       });
       continue;
     }
@@ -220,7 +220,7 @@ export function validateCandidateFiles<T extends CandidateFileLike>(
         name: cleanName,
         size: file.size,
         code: 'UNSUPPORTED_FILE_TYPE',
-        message: `「${cleanName}」格式（${ext ? `.${ext}` : '无后缀'}）当前不支持上传。`,
+        message: `「${cleanName}」格式（${ext ? `.${ext}` : '无后缀'}）暂不支持上传。`,
       });
       continue;
     }
@@ -230,7 +230,7 @@ export function validateCandidateFiles<T extends CandidateFileLike>(
         name: cleanName,
         size: file.size,
         code: 'TOO_MANY_FILES',
-        message: `单轮最多新增 ${maxNewFiles} 份资料，「${cleanName}」已超出上限。`,
+        message: `单次提问最多添加 ${maxNewFiles} 个附件，「${cleanName}」已超出上限。`,
       });
       continue;
     }
@@ -288,25 +288,25 @@ export interface SendGateResult {
 
 export function evaluateSendGate(input: SendGateInput): SendGateResult {
   if (input.isSubmitting) {
-    return { allowed: false, reasonCode: 'SUBMITTING', message: '正在提交，请稍候。' };
+    return { allowed: false, reasonCode: 'SUBMITTING', message: '正在发送，请稍候。' };
   }
   if (input.isPreparing) {
-    return { allowed: false, reasonCode: 'PREPARING', message: '正在准备分支，请稍候。' };
+    return { allowed: false, reasonCode: 'PREPARING', message: '正在创建分支，请稍候。' };
   }
   if (input.isHistorical) {
-    return { allowed: false, reasonCode: 'HISTORICAL', message: '历史版本仅可查看，返回当前路径后可提问。' };
+    return { allowed: false, reasonCode: 'HISTORICAL', message: '正在查看历史版本，回到最新对话后才能继续提问。' };
   }
   if (input.isStale) {
-    return { allowed: false, reasonCode: 'STALE_DRAFT', message: '来源回答已离开当前路径，该草稿仅供回看或丢弃。' };
+    return { allowed: false, reasonCode: 'STALE_DRAFT', message: '上级回答已切换为其他版本，这份分支草稿只能查看或丢弃。' };
   }
   if (input.isBranchBusy) {
-    return { allowed: false, reasonCode: 'BRANCH_BUSY', message: '当前分支仍有正在执行的任务。' };
+    return { allowed: false, reasonCode: 'BRANCH_BUSY', message: '正在生成回答，请等完成后再试。' };
   }
   if (input.filesBlockedMessage) {
     return { allowed: false, reasonCode: 'FILES_UNSUPPORTED', message: input.filesBlockedMessage };
   }
   if (input.isModelBlocked) {
-    return { allowed: false, reasonCode: 'MODEL_BLOCKED', message: '请先确认或修正当前模型与思考强度组合。' };
+    return { allowed: false, reasonCode: 'MODEL_BLOCKED', message: '请先确认或重新选择模型和思考强度。' };
   }
 
   const hasPendingUpload = input.uploads.some(
@@ -320,7 +320,7 @@ export function evaluateSendGate(input: SendGateInput): SendGateResult {
     return {
       allowed: false,
       reasonCode: 'UPLOADS_PENDING',
-      message: '请等待全部新增附件上传并确认就绪后再发送。',
+      message: '请等全部附件上传完成后再发送。',
     };
   }
 
@@ -329,7 +329,7 @@ export function evaluateSendGate(input: SendGateInput): SendGateResult {
     return {
       allowed: false,
       reasonCode: 'UPLOADS_FAILED',
-      message: '存在上传失败的附件，请先重试或移除后再发送。',
+      message: '有附件上传失败，请先重试或移除后再发送。',
     };
   }
 
@@ -340,7 +340,7 @@ export function evaluateSendGate(input: SendGateInput): SendGateResult {
     return {
       allowed: false,
       reasonCode: 'MISSING_ATTACHMENT',
-      message: '包含原件缺失的附件或重点，请移除后再发送。',
+      message: '有附件文件已丢失，请先移除后再发送。',
     };
   }
 

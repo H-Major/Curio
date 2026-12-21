@@ -416,10 +416,10 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     const legacy = { harness_id: 'codex', model: 'gpt-5.4' };
     await settings.patchGlobalSettings({ branch_summary: legacy });
     const summary = mount(BranchSummarySettings);
-    expect(summary.text()).toContain('新分支优先使用问答原文');
+    expect(summary.text()).toContain('新建分支时优先保留完整对话原文');
     const title = mount(AuxiliaryModelSettings);
-    const model = summary.get('[aria-label="分支摘要模型"]');
-    const effort = summary.get<HTMLButtonElement>('[aria-label="分支摘要思考强度"]');
+    const model = summary.get('[aria-label="长对话自动总结模型"]');
+    const effort = summary.get<HTMLButtonElement>('[aria-label="长对话自动总结思考强度"]');
     async function pick(kind: 'model' | 'effort', id: string) {
       await summary.get('[data-testid="' + kind + '-picker-trigger"]').trigger('click');
       await summary.get('[data-testid="' + kind + '-option-' + id + '"]').trigger('click');
@@ -453,12 +453,12 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     expect(settings.globalSettings.branch_summary).toEqual({
       harness_id: 'codex', model: 'codex-mini-fast', effort: null,
     });
-    await summary.get('[aria-label="清空分支摘要"]').trigger('click');
+    await summary.get('[aria-label="清空长对话自动总结"]').trigger('click');
     await flushPromises();
     expect(settings.globalSettings.branch_summary).toBeNull();
     expect(settings.globalSettings.title_config?.effort).toBe('medium');
     patch.mockRejectedValueOnce(new Error('保存失败'));
-    await title.get('[aria-label="清空标题辅助"]').trigger('click');
+    await title.get('[aria-label="清空自动起标题"]').trigger('click');
     await flushPromises();
     expect(title.get('[data-testid="effort-picker-trigger"]').text()).toContain('Medium');
     await title.get('[data-testid="model-picker-trigger"]').trigger('click');

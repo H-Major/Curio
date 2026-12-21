@@ -11,7 +11,7 @@ import type { TitleConfig } from '@/types/api';
 const props = defineProps<{ purpose: 'title' | 'summary' }>();
 const settings = useSettingsStore();
 const title = computed(() => props.purpose === 'title');
-const heading = computed(() => (title.value ? '标题辅助' : '分支摘要'));
+const heading = computed(() => (title.value ? '自动起标题' : '长对话自动总结'));
 const saved = computed<TitleConfig | null>(() => {
   const s = settings.globalSettings;
   if (!title.value) {
@@ -146,7 +146,7 @@ async function save(clear = false) {
     <div class="grid min-w-0 items-center gap-2 @min-[30rem]:grid-cols-[8rem_minmax(0,1fr)]">
       <select
         v-model="harness"
-        :aria-label="title ? '标题 Harness' : '摘要 Harness'"
+        :aria-label="title ? '自动起标题 Harness' : '长对话自动总结 Harness'"
         class="h-9 w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2"
         :disabled="settings.isSavingSettings"
         @change="
@@ -154,7 +154,7 @@ async function save(clear = false) {
           resetModel();
         "
       >
-        <option v-if="!harness" value="" disabled>选择工具</option>
+        <option v-if="!harness" value="" disabled>选择 Harness</option>
         <option
           v-if="harness && !settings.configuredHarnessIds.includes(harness)"
           :value="harness"
@@ -169,12 +169,12 @@ async function save(clear = false) {
       <select
         v-if="grouped"
         v-model="source"
-        :aria-label="title ? '标题来源' : '摘要来源'"
+        :aria-label="title ? '自动起标题服务商' : '长对话自动总结服务商'"
         :disabled="settings.isSavingSettings"
         class="h-9 w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2"
         @change="resetModel"
       >
-        <option value="">选择来源</option>
+        <option value="">选择服务商</option>
         <option v-for="[id, label] in sources" :key="id" :value="id">{{ label }}</option>
       </select>
       <div

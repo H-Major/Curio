@@ -18,42 +18,41 @@ defineExpose({ accept, current });
 </script>
 <template>
   <div v-if="current && !auth.masked" class="space-y-3 rounded-lg bg-[var(--bg-subtle)] p-3">
-    <h4 class="font-semibold">授权本人订阅</h4>
+    <h4 class="font-semibold">登录你的账号</h4>
     <template v-if="browser && current.device_code">
-      <p>本机网页登录暂不可用，已改用设备代码登录。</p>
+      <p>网页登录暂时不可用，已自动改用设备码登录。</p>
       <DeviceNotice :harness="client.harness" />
     </template>
     <p v-if="current.url">
-      <template v-if="web">如未自动打开，请</template>
+      <template v-if="web">如果没自动弹出，请</template>
       <a
         :href="current.url"
         target="_blank"
         rel="noopener noreferrer"
         referrerpolicy="no-referrer"
         class="text-[var(--accent-primary)] underline"
-        >{{ web ? '手动打开登录页 ↗' : '在官方页面授权 ↗' }}</a
+        >{{ web ? '手动打开登录页 ↗' : '前往官方页面登录 ↗' }}</a
       >
-      ，完成后回到本页。
+      ，登录完成后回到这里。
     </p>
     <p v-if="web && current.url" class="meta">
-      如果浏览器无法连接本机回调地址，可取消授权，重新添加或替换连接时选择「改用设备代码登录」。
+      如果浏览器打开登录页后无法跳回本机，可以点「取消授权」，重新添加连接时选择「改用设备码登录」。
     </p>
     <p v-if="current.device_code">
-      请仅在官方页面输入设备码
+      请在打开的官方页面输入设备码
       <code class="select-all break-all font-semibold">{{
         current.device_code
-      }}</code>。不要发给其他人。
+      }}</code>（切勿发给他人）。
     </p>
     <p class="meta">
-      仅限发起登录的设备，有效至
-      {{ formatDateTime(current.expires_at) }}。切换设置分类会结束本次操作。
+      仅在当前设备上有效，截止到 {{ formatDateTime(current.expires_at) }}。切换到其他设置页会取消本次登录。
     </p>
     <form v-if="google && current.url" class="space-y-2" @submit.prevent="act('complete')">
       <p class="meta">
-        仅支持已开通且只有一个订阅方案的账号，暂不支持新增或切换方案。请复制授权成功页完整地址，包含一次性授权码和本次请求标识。不要将链接分享给他人。
+        仅支持已开通且只有一个订阅方案的账号。授权成功后，请复制浏览器地址栏里的完整链接粘贴到下面（不要把链接发给他人）。
       </p>
       <label class="block"
-        >完整回调链接
+        >授权完成后的页面链接
         <input
           ref="code"
           type="password"
@@ -64,7 +63,7 @@ defineExpose({ accept, current });
           class="block w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
         />
       </label>
-      <Button size="sm" type="submit" :disabled="busy">提交回调链接</Button>
+      <Button size="sm" type="submit" :disabled="busy">提交链接</Button>
     </form>
     <div
       v-else-if="

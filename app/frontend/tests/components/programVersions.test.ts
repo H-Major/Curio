@@ -101,9 +101,9 @@ describe('HV 连接页的程序版本与下载', () => {
     const dialog = new DOMWrapper(document.body).get('[role="dialog"][aria-label="设置"]');
     const click = (label: string) =>
       dialog.findAll('button').find((b) => b.text() === label)!.trigger('click');
-    await click('添加提供商');
+    await click('添加服务商');
     expect(document.activeElement).toBe(dialog.get('#harness-providers').element);
-    await click('前往提供商');
+    await click('前往服务商');
     await vi.advanceTimersByTimeAsync(15000);
     expect(calls()).toEqual([{ action: 'check', data: { trigger: 'open' } }]);
     await click('检查更新');
@@ -143,7 +143,7 @@ describe('HV 连接页的程序版本与下载', () => {
     await show();
     expect(panel.text()).toContain('暂时无法检查更新');
     expect(panel.text()).toContain('上次检查');
-    expect(panel.text()).toContain('128.0 MiB');
+    expect(panel.text()).toContain('128.0 MB');
     expect(panel.text()).not.toContain('自动更新');
     expect(panel.findAll('select')).toHaveLength(0);
     expect(calls()).toHaveLength(1);
@@ -192,7 +192,7 @@ describe('HV 连接页的程序版本与下载', () => {
     info.rollback = null;
     panel = mount(CodexConnectionSettings);
     await flushPromises();
-    expect(panel.text()).toContain('原渠道更新');
+    expect(panel.text()).toContain('原来的方式更新');
     expect(panel.get('details').text()).toContain('更新版本');
     expect(panel.get('details').text()).toContain('2.15.0');
     expect(panel.get('[data-testid=program-versions]').text()).not.toContain('更新版本');
@@ -236,7 +236,7 @@ describe('HV 连接页的程序版本与下载', () => {
       error: 'INSTALL_REFRESH',
     };
     panel = mount(ProgramProgress, { props: { job, disabled: false, installing: false } });
-    expect(panel.text()).toContain('已生效');
+    expect(panel.text()).toContain('新版本已装好');
     expect(panel.text()).toContain('重新检测');
     expect(panel.text()).not.toContain('安装失败');
   });

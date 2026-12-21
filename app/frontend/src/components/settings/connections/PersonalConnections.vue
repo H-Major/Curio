@@ -47,19 +47,19 @@ const editor = shallowRef<Editor>();
 const expanded = ref<string>();
 const labels: Record<string, string> = {
   api_key: 'API Key',
-  oauth: '订阅授权',
-  host: '需重新授权',
-  anonymous: '免密钥',
+  oauth: '账号登录',
+  host: '需重新登录',
+  anonymous: '无需密钥',
 };
 function destination(c: PersonalConnection) {
   if (flow === 'confirm' && c.method === 'oauth' && c.needs_reauth)
-    return '请本人在运行 CurioTree 的本机重新登录 DeepSeek 订阅。原授权不能直接使用。';
-  if (c.intranet_url) return '内网服务 · ' + c.intranet_url;
+    return '请在运行 CurioTree 的电脑上重新登录 DeepSeek 账号，旧授权已无法直接使用。';
+  if (c.intranet_url) return '内网地址：' + c.intranet_url;
   if (c.endpoint_id)
-    return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务已不可用';
-  if (c.pending_approval) return '原端点未获批准，请重新选择服务并提供密钥。';
+    return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务地址已不可用';
+  if (c.pending_approval) return '这个自定义服务地址还没有获得管理员允许，请换个地址或联系管理员。';
   if (c.kind === 'free') return FREE_WARNING;
-  if (c.kind === 'provider') return props.page.providers[c.provider] ?? '原提供商不可用';
+  if (c.kind === 'provider') return props.page.providers[c.provider] ?? '原服务商不可用';
   return '';
 }
 
@@ -115,17 +115,17 @@ function disconnect(c: PersonalConnection) {
     title: '断开连接',
     target: c.alias,
     description:
-      '清除本应用中的该连接与凭据，停止相关任务。外部账号和 CurioTree 登录均保留。历史节点不会改用其他连接。',
+      '会清除 CurioTree 里保存的这条连接和密钥，并停止它正在生成的回答。你的外部账号和 CurioTree 登录不受影响，之前的对话记录也会保留。',
     submit: () => props.client.disconnect(c),
   });
 }
 function allow(c: PersonalConnection) {
   void props.actions.ask({
-    title: '允许本人远程使用',
+    title: '允许跨设备使用',
     target: c.alias,
     danger: false,
     description:
-      '本人在其他设备登录后也能使用这条连接。不会授权其他 CurioTree 账号。',
+      '开启后，你在手机或其他电脑登录自己的 CurioTree 账号时也能使用这条连接（不会分享给其他用户）。',
     submit: () => props.client.allowRemote(c),
   });
 }
@@ -136,8 +136,8 @@ function toggle(c: PersonalConnection) {
     danger: c.enabled,
     recent: !providerForm,
     description: c.enabled
-      ? '将停止此连接的相关任务，保留凭据与历史。'
-      : '仅供本人使用。' + destination(c),
+      ? '会停止这条连接正在生成的回答，登录信息和历史对话都会保留。'
+      : '仅限你自己使用。' + destination(c),
     submit: () => props.client.update(c, { enabled: !c.enabled }),
   });
 }
@@ -146,11 +146,11 @@ function checkFailure(error: unknown) {
   if (code) {
     switch (code) {
       case 'LOGIN_REQUIRED':
-        return '服务商未接受当前凭据，请重新授权或检查 API Key。';
+        return '登录信息或 API Key 无效，请重新授权或检查 Key 是否正确。';
       case 'MODEL_UNAVAILABLE':
-        return '未能获取可用模型，请检查账号的模型权限或稍后重试。';
+        return '没有获取到可用模型，请检查账号权限或稍后再试。';
       case 'HARNESS_UNAVAILABLE':
-        return '未能完成检查，请确认服务电脑上的 Harness 程序和运行环境可用。';
+        return '检查失败，请确认运行 CurioTree 的电脑上 Harness 程序和沙箱都正常。';
       case 'CONNECTION_CHECK_TIMEOUT':
       case 'CONNECTION_CATALOG_TIMEOUT':
       case 'CONNECTION_REFRESH_TIMEOUT':
@@ -163,16 +163,16 @@ function checkFailure(error: unknown) {
     }
     if (!uncertain) return;
   }
-  return '未能确认检查结果，请刷新后核对个人连接。';
+  return '暂不确定检查结果，请刷新页面查看连接状态。';
 }
 function check() {
   void props.actions.ask({
-    title: '检查个人连接',
-    target: '仅检查本人的连接与模型目录',
-    description: '将联系服务商检查连接。目录可见不代表模型可用，不会发送项目内容。',
+    title: '检查连接',
+    target: '检查你的连接状态并刷新可用模型列表',
+    description: '会向服务商确认连接是否正常并更新模型列表（不会发送你的对话内容）。',
     danger: false,
     recent: false,
-    successMessage: '已完成个人连接检查。',
+    successMessage: '连接检查完成。',
     failureMessage: checkFailure,
     submit: () => props.client.check(),
   });
@@ -190,8 +190,8 @@ function check() {
           page.connections.length
             ? '我的连接 · ' + page.connections.length
             : providerForm
-              ? '选择要使用的提供商。'
-              : '使用自己的账号或密钥。'
+              ? '添加你要使用的 AI 服务商。'
+              : '登录你的 AI 账号或填写 API Key。'
         }}
       </h4>
       <LocalConnectionPicker
@@ -214,7 +214,7 @@ function check() {
         :disabled="unavailable"
         @click="check"
       >
-        <Cable :size="14" />检查个人连接
+        <Cable :size="14" />检查连接
       </Button>
       <Button
         v-if="mayAdd"
@@ -227,7 +227,7 @@ function check() {
       </Button>
     </div>
     <p v-if="permitted && !page.login_supported && !page.key_supported" class="meta">
-      当前环境没有通过隔离验证的授权方式。
+      当前环境暂无可用的连接方式。
     </p>
     <p
       v-if="
@@ -235,7 +235,7 @@ function check() {
       "
       class="meta"
     >
-      DeepSeek 订阅登录请在本机完成。登录后可按本人连接的授权范围跨设备使用。
+      DeepSeek 账号登录需要在运行 CurioTree 的电脑上完成，登录成功后即可在其他设备上使用。
     </p>
     <SubscriptionLogin
       v-if="permitted"
@@ -278,17 +278,17 @@ function check() {
                   c.needs_reauth
                     ? '需重新授权'
                     : c.pending_approval
-                      ? '等待管理员批准端点'
+                      ? '等待管理员允许该地址'
                       : c.error === 'HARNESS_UNAVAILABLE'
-                        ? '当前版本尚未验证此连接方式，可替换或断开'
+                        ? '当前版本暂不支持此连接方式，请替换或断开'
                         : c.error
-                          ? '连接异常，请重新检查'
+                          ? '连接异常，请点「检查连接」'
                           : c.verified
                             ? '已验证'
-                            : '尚未验证'
+                            : '未验证'
                 }}
               </span>
-              · {{ c.remote_allowed ? '本人跨设备使用' : '仅限本人在本机使用' }}
+              · {{ c.remote_allowed ? '支持跨设备使用' : '仅限本机使用' }}
             </p>
           </div>
         </div>
@@ -298,7 +298,7 @@ function check() {
             size="sm"
             variant="outline"
             @click="allow(c)"
-            >允许本人远程使用</Button
+            >允许跨设备使用</Button
           >
           <Button
             v-if="!single && (c.enabled || canExecute(c, auth.view?.entry))"
@@ -338,7 +338,7 @@ function check() {
         余额 {{ c.balance.amount }} {{ c.balance.currency }} ·
         {{ formatDateTime(c.balance.checked_at) }}
       </p>
-      <p v-else-if="flow === 'confirm' && c.kind !== 'custom'" class="meta">暂无可核实的余额。</p>
+      <p v-else-if="flow === 'confirm' && c.kind !== 'custom'" class="meta">暂未查到余额信息。</p>
       <fieldset
         v-if="permitted && expanded === c.id"
         class="controls min-w-0 border-t border-[var(--border-default)] pt-2"

@@ -99,7 +99,7 @@ it('详情显示回答时的组合，切换到只读旧版会收起浮层并保�
   expect(dialog()).toBeNull();
   expect(view.get('button[aria-label="详情"]').attributes('aria-expanded')).toBe('false');
   expect(view.find('[aria-label="重新回答"]').exists()).toBe(false);
-  expect(view.find('[aria-label="重新生成模型选项"]').exists()).toBe(false);
+  expect(view.find('[aria-label="换个模型重新回答"]').exists()).toBe(false);
   expect(view.get('[aria-label="上一版本"]').attributes('disabled')).toBeDefined();
   await view.get('[aria-label="下一版本"]').trigger('click');
   expect(view.emitted('switch-version')?.at(-1)).toEqual(['v2']);
@@ -108,7 +108,7 @@ it('详情显示回答时的组合，切换到只读旧版会收起浮层并保�
 it('受保护、未完成或分支忙碌时，重新回答和改选模型两个入口同步隐藏', async () => {
   const view = render();
   const regenerate = () =>
-    view.findAll('button[aria-label="重新回答"], button[aria-label="重新生成模型选项"]');
+    view.findAll('button[aria-label="重新回答"], button[aria-label="换个模型重新回答"]');
   await view.setProps({ canRegenerate: false });
   expect(regenerate()).toHaveLength(0);
   await view.setProps({ canRegenerate: true, version: { ...version, status: 'interrupted' } });

@@ -56,7 +56,7 @@ function setLine(value: DownloadSource) {
                 ? '继续下载'
                 : '重试安装'
               : needsCli
-                ? programActions.install + ' Codex CLI'
+                ? programActions.install + ' Codex'
                 : '准备连接组件'
           }}
         </Button>
@@ -76,11 +76,10 @@ function setLine(value: DownloadSource) {
       <p v-else class="text-[var(--text-secondary)]">
         {{
           needsCli
-            ? 'Codex CLI ' + state.cli_version + (needsAdapter ? ' 和连接组件' : '')
-            : '仅下载 ACP 连接组件'
+            ? 'Codex ' + state.cli_version + (needsAdapter ? ' 和连接组件' : '')
+            : '只下载 Codex 连接组件'
         }}
-        <template v-if="bytes"> · 安装包 {{ size(bytes) }}</template> · 仅供 CurioTree
-        使用，不修改系统 PATH
+        <template v-if="bytes"> · 约 {{ size(bytes) }}</template> · 装在 CurioTree 内部，不影响你电脑上的其他软件
       </p>
     </template>
   </div>

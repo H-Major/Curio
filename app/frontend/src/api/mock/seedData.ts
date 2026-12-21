@@ -201,7 +201,7 @@ export function createDefaultCapabilities(): CapabilitiesResponse {
   return {
     harness_id: 'codex',
     connection_status: 'connected',
-    connection_message: '本地 Codex ACP 适配器连接正常',
+    connection_message: '本地 Codex 连接组件已就绪',
     auth_status: 'authenticated',
     auth_account: 'codex-local@curiotree.dev',
     default_model: 'gpt-6-luna',
@@ -496,7 +496,7 @@ export function createSeedState(): MockDbState {
     branch_id: 'b-linear',
     version_index: 1,
     raw_text:
-      '这里是第 7 层分支！你可以在侧栏横向滚动观察完整递归缩进，也可以点击顶部折叠面包屑中的 `…` 一键跳转回任意祖先分支。',
+      '这里是第 7 层分支！你可以在侧栏横向滚动查看完整层级，也可以点击顶部路径中的 `…` 一键跳回任意上级对话。',
     model: 'gpt-5.4',
     effort: 'medium',
     created_at: t6,
@@ -508,7 +508,7 @@ export function createSeedState(): MockDbState {
     branch_id: 'b-broken-anchor',
     version_index: 1,
     raw_text:
-      '本分支用于演示锚点降级行为：点击顶部「返回上一层」后，由于其记录的原始文本在父回答中已无法精确匹配，系统不会猜测高亮位置，而是展示原引用文本与「原文定位失效」提示。',
+      '这个分支用于演示定位降级提示：点击顶部「返回上级对话」后，因为原引用文字在父回答中已无法精确匹配，页面会显示原始引文和「无法精确定位原文」提示。',
     model: 'gpt-6-luna',
     effort: 'low',
     created_at: t3,

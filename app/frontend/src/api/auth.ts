@@ -105,9 +105,9 @@ function requestTimeout(path: string, method: string) {
 
 function error(code: ApiErrorCode, status: number, ambiguous = false, retryAfter?: number) {
   const messages: Partial<Record<ApiErrorCode, string>> = {
-    REVISION_CONFLICT: '记录已更新，请重新读取后再操作。',
-    PERMISSION_DENIED: '没有执行此操作的权限。',
-    VALIDATION_ERROR: '请检查填写的信息和请求条件。',
+    REVISION_CONFLICT: '页面信息刚有更新，请刷新后再试。',
+    PERMISSION_DENIED: '没有权限执行这项操作。',
+    VALIDATION_ERROR: '请检查填写的信息是否正确。',
   };
   return new ApiError(
     status,

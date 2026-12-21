@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     data-testid="panorama-minimap"
-    aria-label="全景图缩略小地图"
+    aria-label="全景图小地图"
     class="pointer-events-auto fixed right-4 bottom-4 z-[64] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)]/92 shadow-[var(--shadow-popover)] backdrop-blur-md select-none"
     @mousedown.stop
     @wheel.stop

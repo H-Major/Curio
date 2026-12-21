@@ -190,12 +190,12 @@ function renderKatexSafely(expr: string, displayMode: boolean): { html: string; 
   } catch {
     if (displayMode) {
       return {
-        html: renderFallbackBlock('数学公式渲染降级（源码）', expr),
+        html: renderFallbackBlock('公式无法渲染，已显示源码', expr),
         degraded: true,
       };
     }
     return {
-      html: renderInlineFallback('数学公式渲染降级（源码）', expr),
+      html: renderInlineFallback('公式无法渲染，已显示源码', expr),
       degraded: true,
     };
   }
@@ -208,7 +208,7 @@ function renderMathWithLimit(
   maxMath: number,
 ): { html: string; degraded: boolean } {
   if (mathCount > maxMath) {
-    const label = '公式数量超出单条上限（源码）';
+    const label = '单条回答公式过多，已显示源码';
     return {
       html: isDisplay
         ? renderFallbackBlock(label, rawExpr)
@@ -1018,7 +1018,7 @@ export function renderMarkdownSync(
         html = replaceBlockToken(
           html,
           block.token,
-          renderFallbackBlock('图表数量超出单条上限（Mermaid 源码）', block.raw),
+          renderFallbackBlock('单条回答图表过多，已显示源码', block.raw),
           true,
         );
       } else {
@@ -1040,7 +1040,7 @@ export function renderMarkdownSync(
       html = replaceBlockToken(
         html,
         block.token,
-        renderFallbackBlock('代码块数量超出单条上限（源码）', block.raw),
+        renderFallbackBlock('单条回答代码块过多，已显示源码', block.raw),
         true,
       );
     } else {
@@ -1102,7 +1102,7 @@ export async function renderMarkdownAsync(
         html = replaceBlockToken(
           html,
           block.token,
-          renderFallbackBlock('图表数量超出单条上限（Mermaid 源码）', block.raw),
+          renderFallbackBlock('单条回答图表过多，已显示源码', block.raw),
           true,
         );
         continue;
@@ -1125,7 +1125,7 @@ export async function renderMarkdownAsync(
         html = replaceBlockToken(
           html,
           block.token,
-          renderFallbackBlock('图表渲染降级（Mermaid 源码）', block.raw),
+          renderFallbackBlock('图表无法渲染，已显示源码', block.raw),
           true,
         );
       }
@@ -1139,7 +1139,7 @@ export async function renderMarkdownAsync(
       html = replaceBlockToken(
         html,
         block.token,
-        renderFallbackBlock('代码块数量超出单条上限（源码）', block.raw),
+        renderFallbackBlock('单条回答代码块过多，已显示源码', block.raw),
         true,
       );
       continue;
@@ -1162,7 +1162,7 @@ export async function renderMarkdownAsync(
       html = replaceBlockToken(
         html,
         block.token,
-        renderFallbackBlock(`代码高亮降级（${block.lang || 'text'} 源码）`, block.raw),
+        renderFallbackBlock(`代码高亮失败，已显示原文（${block.lang || 'text'}）`, block.raw),
         true,
       );
     }

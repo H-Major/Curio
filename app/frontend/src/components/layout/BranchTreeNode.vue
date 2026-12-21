@@ -59,10 +59,10 @@ const statusIndicator = computed<'approval' | 'running' | 'danger' | null>(() =>
 });
 
 const statusLabel = computed(() => {
-  if (statusIndicator.value === 'approval') return '等待工具审批';
+  if (statusIndicator.value === 'approval') return '等待操作确认';
   if (statusIndicator.value === 'running') return '正在生成';
   if (statusIndicator.value === 'danger') {
-    return props.node.last_visible_status === 'interrupted' ? '任务已中断' : '上次生成失败';
+    return props.node.last_visible_status === 'interrupted' ? '回答已中断' : '上次生成失败';
   }
   return '';
 });
@@ -121,7 +121,7 @@ function closeContextMenu() {
         v-if="hasChildren"
         type="button"
         class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--border-default)]/50 hover:text-[var(--text-primary)]"
-        :aria-label="expanded ? '折叠子分支' : '展开子分支'"
+        :aria-label="expanded ? '折叠下级分支' : '展开下级分支'"
         :aria-expanded="expanded"
         @click.stop="toggleExpand"
       >
@@ -185,7 +185,7 @@ function closeContextMenu() {
       <button
         type="button"
         class="shrink-0 rounded px-1 py-1 text-[var(--text-muted)] opacity-0 hover:bg-[var(--bg-surface)] group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
-        :aria-label="node.title + ' 的节点操作'"
+        :aria-label="node.title + ' 的更多操作'"
         @click.stop="openContextMenu"
       >
         <MoreHorizontal :size="17" />
@@ -249,7 +249,7 @@ function closeContextMenu() {
           class="rounded bg-[var(--bg-subtle)] px-1.5 text-[13px] text-[var(--text-muted)]"
           >草稿</span
         >
-        <span v-if="draft.error" class="text-[var(--status-warning)]">未同步</span>
+        <span v-if="draft.error" class="text-[var(--status-warning)]">未保存</span>
       </button>
       <BranchTreeNode
         v-for="child in children"

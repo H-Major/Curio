@@ -185,7 +185,7 @@ export function useBranchCommands(bindings: Bindings) {
         (request.kind === 'question' &&
           (!receipt.question_message_id || !receipt.question_version_id))
       ) {
-        throw new Error('服务回执不完整');
+        throw new Error('服务器返回不完整，请重试');
       }
     } catch (error) {
       if (!current(c)) return;
@@ -247,13 +247,13 @@ export function useBranchCommands(bindings: Bindings) {
     try {
       await bindings.refresh(id);
       if (!current(c)) return;
-      if (!(await bindings.checkDraft(id))) throw new Error('草稿尚未核对成功');
+      if (!(await bindings.checkDraft(id))) throw new Error('草稿状态刷新失败');
       // Without an accepted id we cannot infer ownership from new turns, text
       // equality, or a consumed draft. Never issue another POST from here.
       c.checked = true;
       c.error = undefined;
     } catch (error) {
-      c.error = error instanceof Error ? error.message : '核对失败';
+      c.error = error instanceof Error ? error.message : '刷新失败';
     } finally {
       if (current(c)) c.stage = 'uncertain';
     }

@@ -51,9 +51,9 @@ describe('HS-02 安全设置', () => {
         .find((btn) => btn.text() === '一键安装 Bubblewrap')!
         .trigger('click');
       await flushPromises();
-      expect(body.text()).toContain('安装完成，复检通过');
+      expect(body.text()).toContain('安装完成，检测通过');
       expect(body.get<HTMLSelectElement>(mode).element.value).toBe('off');
-      expect(body.text()).toContain('隔离解析不可用');
+      expect(body.text()).toContain('沙箱读取不可用');
       await body.get(mode).setValue('auto');
       await flushPromises();
       expect(body.text()).toContain('新任务在沙箱中运行');
@@ -161,7 +161,7 @@ describe('HS-02 安全设置', () => {
     vi.spyOn(server.api, 'sandbox').mockResolvedValueOnce(snapshot);
     const panel = mount(SecuritySettings);
     await flushPromises();
-    expect(panel.text()).toContain('当前程序暂不支持 App Sandbox');
+    expect(panel.text()).toContain('当前程序暂不支持系统沙箱');
     expect(panel.findAll('button').map((button) => button.text())).toEqual(['重新检测']);
     panel.unmount();
   });

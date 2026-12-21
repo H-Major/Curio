@@ -349,7 +349,7 @@ def register(router, jobs, s: DshProvider, can_manage):
                     try:
                         item = await identify(s, item.credential)
                     except (Fault, TimeoutError):
-                        item.reason = "登录无法核实，请重新登录"
+                        item.reason = "无法确认这个登录状态，请重新登录"
                 existing = next(
                     (
                         c.id

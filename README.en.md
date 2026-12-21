@@ -87,7 +87,7 @@ For personal use, leave regular user access disabled. To invite others, first en
 
 Without a service you can still read history and work on a draft. In Settings → Harness settings, choose a service.
 
-1. In “全局管理”, the administrator chooses how to set up the program. [Program qualification and sandbox requirements](app/backend/src/account_programs/README.md) govern global activation. Turning the sandbox off suspends live requests.
+1. In “程序管理”, the administrator chooses how to set up the program. [Program qualification and sandbox requirements](app/backend/src/account_programs/README.md) govern global activation. Turning the sandbox off suspends live requests.
    - **一键安装 (one-click install, recommended)** installs an approved package on the service computer. Administrators can start the installation remotely. The program is labeled “由 CurioTree 管理” (managed by CurioTree).
    - **使用已有程序 (use an existing program)** is available only on the service computer. Select “检测本机程序” to find a program or enter its absolute path. The program is labeled “由用户自行管理” (managed by the user). Update it through its original source and confirm it again.
 2. Each person, including the administrator, enables the program for their own account and adds a connection in “我的连接”. Choose a default model, then check your selection in the composer. CurioTree does not inherit host logins or other users’ credentials. Signing out of CurioTree leaves your personal provider connections intact.
@@ -101,11 +101,11 @@ The administrator prepares a compatible CLI, ACP adapter and Node runtime. Sign 
 
 - **On the server computer**, open the launcher's `https://localhost:…` address. Under “设置 → Codex → 我的连接”, choose “登录 Codex”, continue and confirm “开始授权”. The official sign-in page opens automatically. If your browser blocks the popup, use “手动打开登录页”. Return to CurioTree to check the result.
 - **On the public domain**, or if local port 1455 is busy, CurioTree uses [device code login](https://developers.openai.com/codex/auth/). Enable it under Settings → Security in your own ChatGPT account. Only enter a code on the official page for a sign-in you initiated. Never share it.
-- If the browser cannot reach the local callback, for example when WSL loopback forwarding is unavailable, cancel and choose “改用设备代码登录” when adding or replacing the connection. Keep port 1455 private.
+- If the browser cannot reach the local callback, for example when WSL loopback forwarding is unavailable, cancel and choose “改用设备码登录” when adding or replacing the connection. Keep port 1455 private.
 
 #### Using OpenCode
 
-Choose Free, device sign-in, a Console key, a supported provider key or an approved custom service. A connection works only for its owner. New connections work across that person’s signed-in devices. Older local-only connections require individual confirmation through “允许本人远程使用”. An administrator must approve custom destinations locally before use.
+Choose Free, device sign-in, a Console key, a supported provider key or an approved custom service. A connection works only for its owner. New connections work across that person’s signed-in devices. Older local-only connections require individual confirmation through “允许跨设备使用”. An administrator must approve custom destinations locally before use.
 
 #### Using Antigravity
 

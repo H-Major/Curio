@@ -88,7 +88,7 @@ it('PJ-03a never substitutes the last child draft for / and keeps its explicit l
 
 it('IN-02 centers a blank session until sending and restores the original editor on rejection', async () => {
   const { app } = await workspace.open('/');
-  await app.get('[aria-label="新建对话树"]').trigger('click');
+  await app.get('[aria-label="新建对话"]').trigger('click');
   await flushPromises();
   expect(app.get(centered + ' h1').text()).toBe('想聊点什么？');
   const field = app.get<HTMLTextAreaElement>(centered + ' textarea');
@@ -261,7 +261,7 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
   gate.resolve();
   await flushPromises();
   expect(router.currentRoute.value.params.branchId).toBe('b-root');
-  app.get<HTMLButtonElement>('[aria-label="新建对话树"]').element.click();
+  app.get<HTMLButtonElement>('[aria-label="新建对话"]').element.click();
   await flushPromises();
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('稍后再发');
   expect(submit).not.toHaveBeenCalled();

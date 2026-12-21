@@ -17,7 +17,7 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
       :rows="1"
       :disabled="disabled"
       :readonly="readonly"
-      :placeholder="!focused && !expanded ? (placeholder ?? '点击输入问题…') : ''"
+      :placeholder="!focused && !expanded ? (placeholder ?? '输入你的问题…') : ''"
       aria-label="输入问题"
       class="composer-text min-w-0 overflow-y-auto rounded-none border-0 bg-transparent p-0 shadow-none focus:border-0"
       @focus="focused = true"

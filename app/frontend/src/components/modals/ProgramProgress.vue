@@ -19,7 +19,7 @@ function failure(code: string | null) {
     if (code === 'INSTALL_INCOMPATIBLE') return '当前版本不兼容，请选择其他可用程序。';
     if (code === 'INSTALL_VERSION_MISMATCH') return '程序版本与安装包不符，已停止安装。';
   }
-  return versionMessages[code || ''] || '操作未完成，请重试或指定已安装的程序。';
+  return versionMessages[code || ''] || '操作未完成，请重试或改用已安装的程序。';
 }
 const emit = defineEmits<{ cancel: [task: string] }>();
 const job = computed(() => props.job);
@@ -56,18 +56,18 @@ const stages = {
   downloading: '正在下载',
   verifying: '正在校验',
   installing: '正在安装',
-  checking: '正在复检',
-  waiting_idle: '等待空闲',
+  checking: '正在检查',
+  waiting_idle: '等待当前对话结束',
   switching: '正在切换版本',
   completed: '安装完成',
   failed: '安装失败',
   cancelled: '已取消下载',
 };
 const details = {
-  switching: '正在比较线路',
-  repacking: '下载文件已变化，正在重新计算进度',
-  reconnecting: '正在重连',
-  discarded: '缓存未通过校验，正在重新下载',
+  switching: '正在自动选择更快的线路',
+  repacking: '安装包有变动，正在重新计算进度',
+  reconnecting: '网络中断，正在重连',
+  discarded: '本地缓存校验失败，正在重新下载',
 };
 const ratio = computed(() =>
   job.value.total ? Math.min(job.value.downloaded / job.value.total, 1) : null,
@@ -80,10 +80,10 @@ const caption = computed(() =>
 <template>
   <div v-if="job.stage !== 'idle'" class="space-y-2 text-xs leading-relaxed">
     <p v-if="job.reason && attempt" class="text-[var(--status-warning)]">
-      {{ job.reason === 'INSTALL_MISSING' ? '上一个安装包已下架' : '上一个版本不兼容' }}，{{
-        installing ? '正在尝试' : '已尝试'
+      {{ job.reason === 'INSTALL_MISSING' ? '原安装包已下架' : '原版本不兼容' }}，{{
+        installing ? '正在自动改用备选版本' : '已尝试备选版本'
       }}
-      {{ target }}。需下载 {{ size(attempt.total) }}。
+      {{ target }}（需下载 {{ size(attempt.total) }}）。
     </p>
     <template v-if="installing">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -101,11 +101,11 @@ const caption = computed(() =>
         </Button>
       </div>
       <p v-if="job.stage === 'waiting_idle'" class="text-[var(--text-secondary)]">
-        等登录和问答结束后再切换，不会中断当前任务。
+        等正在进行的登录和对话结束后再自动切换，不会打断当前对话。
       </p>
       <template v-else-if="job.operation !== 'rollback'">
         <p v-if="job.restarted && job.detail !== 'discarded'" class="text-[var(--status-warning)]">
-          文件未通过校验，已清除损坏部分并重新下载。
+          下载文件校验失败，已清理损坏部分并重新下载。
         </p>
         <div
           v-if="job.stage === 'downloading' || job.total"
@@ -184,7 +184,7 @@ const caption = computed(() =>
           ? '回退完成'
           : job.operation === 'update'
             ? '更新完成'
-            : '安装完成，复检通过'
+            : '安装完成，检测通过'
       }}
       · {{ target }}
     </p>

@@ -13,6 +13,7 @@ import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka
 import Button from '@/components/ui/Button.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { searchHint } from '@/lib/attachmentHelpers';
+import { harnessLabel } from '@/lib/harnessLabel';
 import { historicalModel } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 import { copyToClipboard, formatDateTime } from '@/lib/utils';
@@ -135,8 +136,8 @@ const savedModel = computed(() =>
 const savedEffortLabel = computed(() => {
   const cap = savedModel.value;
   const effort = props.version?.effort;
-  if (cap && !cap.supports_effort) return '模型默认（不可调）';
-  if (!effort) return '未知 / 模型默认';
+  if (cap && !cap.supports_effort) return '默认（不可调）';
+  if (!effort) return '未知 / 默认';
   return cap?.efforts.find((e) => e.value === effort)?.label ?? effort;
 });
 
@@ -202,13 +203,13 @@ const panelProps = {
             class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 leading-5 [overflow-wrap:anywhere] [&_dt]:text-[var(--text-secondary)]"
           >
             <dt>Harness</dt>
-            <dd>{{ version.harness_id ?? '未知' }}</dd>
+            <dd>{{ version.harness_id ? harnessLabel(version.harness_id) : '未知' }}</dd>
             <dt>模型</dt>
             <dd>
               {{
                 version.model
                   ? (savedModel?.label ?? historicalModel(version.model))
-                  : '未知 / Harness 默认'
+                  : '未知 / 默认'
               }}
             </dd>
             <dt>思考强度</dt>
@@ -220,7 +221,7 @@ const panelProps = {
             <dt>生成时间</dt>
             <dd>{{ formatDateTime(version.created_at) }}</dd>
             <template v-if="version.anchors.length">
-              <dt>衍生子分支</dt>
+              <dt>下级分支</dt>
               <dd>{{ version.anchors.length }} 个</dd>
             </template>
           </dl>
@@ -249,25 +250,25 @@ const panelProps = {
       </Tooltip>
 
       <PopoverRoot v-slot="{ open, close }" @update:open="initRegenPickerDefaults">
-        <Tooltip text="重新生成模型选项" :disabled="open">
+        <Tooltip text="换个模型重新回答" :disabled="open">
           <PopoverTrigger as-child>
             <Button
               variant="ghost"
               size="icon"
               class="aria-expanded:bg-[var(--bg-subtle)]"
               :disabled="!!command"
-              aria-label="重新生成模型选项"
+              aria-label="换个模型重新回答"
             >
               <ChevronDown aria-hidden="true" :size="13" :stroke-width="1.75" />
             </Button>
           </PopoverTrigger>
         </Tooltip>
         <PopoverPortal>
-          <PopoverContent v-bind="panelProps" class="space-y-2.5" aria-label="本次重新生成配置">
+          <PopoverContent v-bind="panelProps" class="space-y-2.5" aria-label="换个模型重新回答">
             <div>
-              <p class="font-semibold">本次重新生成配置</p>
+              <p class="font-semibold">换个模型重新回答</p>
               <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                仅作用于本次重新生成，不会更改全局默认组合。
+                只对这一次生效，不会修改全局默认模型。
               </p>
             </div>
             <ModelEffortPicker
@@ -280,7 +281,7 @@ const panelProps = {
             />
             <p v-if="regenSearchHint" class="text-[var(--text-muted)]">{{ regenSearchHint }}</p>
             <div class="flex items-center justify-between gap-2">
-              <span class="font-medium text-[var(--text-secondary)]">回答详略</span>
+              <span class="font-medium text-[var(--text-secondary)]">回答篇幅</span>
               <VerbosityPicker v-model="regenVerbosity" compact menu-side="top" align="right" />
             </div>
             <div class="flex justify-end gap-1.5 pt-1">
@@ -297,7 +298,7 @@ const panelProps = {
                   });
                   close();
                 "
-                >使用此组合重新生成</Button
+                >重新回答</Button
               >
             </div>
           </PopoverContent>
@@ -338,7 +339,7 @@ const panelProps = {
         role="status"
       >
         <template v-if="request.failed"
-          >旧版加载失败
+          >切换版本失败
           <button type="button" class="underline" @click="emit('switch-version', request.id)">
             重试
           </button>

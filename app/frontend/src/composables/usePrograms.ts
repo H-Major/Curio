@@ -44,7 +44,7 @@ export function supported(h: string) {
 }
 
 export function programClient(h: string) {
-  if (!supported(h)) throw new Error('Unknown program');
+  if (!supported(h)) throw new Error('未知程序');
   const { client } = useAuthStore();
   const path = '/connection/' + h;
   const host = '/admin/harnesses/' + h + '/program';

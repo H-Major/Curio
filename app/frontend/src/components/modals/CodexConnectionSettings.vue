@@ -51,12 +51,12 @@ const caps = computed(() => settings.capabilities);
 const authenticated = computed(() => caps.value?.auth_status === 'authenticated');
 const askable = computed(() => settings.askableHarnessIds.includes('codex'));
 const origin = {
-  path: '本机 CLI',
+  path: '本机已安装',
   desktop: '桌面端内置程序',
   app: programSources.managed,
-  legacy: '项目已有程序',
+  legacy: '已有程序',
   manual: '手动指定',
-  experiment: 'ACP 验证目录',
+  experiment: '内置目录',
 };
 const status = {
   ready: '可用',
@@ -78,8 +78,8 @@ const programStatus = computed(() => {
   return status[current.program.status];
 });
 const authStatus = computed(() => {
-  if (authenticated.value) return '已认证';
-  return caps.value?.auth_status === 'unauthenticated' ? '未认证' : '认证状态未知';
+  if (authenticated.value) return '已登录';
+  return caps.value?.auth_status === 'unauthenticated' ? '未登录' : '登录状态未知';
 });
 const example = computed(() => {
   if (state.value?.platform === 'windows') return '例如 C:\\Tools\\Codex\\codex.exe';
@@ -91,20 +91,20 @@ const guidance = computed(() => {
   if (!current) return '';
   if (blocked.value) return '当前版本已停用，请检查下方的版本信息。';
   if (current.program.error === 'PROGRAM_SETTINGS')
-    return '请检查 Codex 设置与独立登录目录是否可访问、是否与本机登录目录冲突。修复后重启服务。';
+    return '无法读写 Codex 设置或登录目录，请检查目录权限，修复后重启 CurioTree。';
   if (current.mode === 'manual' && !ready.value)
-    return '已保留失效的手动路径。请重新指定程序、确认替代项或恢复自动检测。';
+    return '你手动填写的路径已失效，请重新填写、选择下方找到的程序，或点「恢复自动检测」。';
   if (current.program.status === 'timeout')
-    return '部分程序检测超时，可能还有未识别的副本。请重新检测或指定路径。';
+    return '检测部分程序时超时了，请再点一次「重新检测」或手动填写路径。';
   if (current.program.status === 'restricted')
-    return '部分位置无访问权限，可能还有未识别的副本。请检查权限或指定其他路径。';
+    return '部分目录没有访问权限，请检查权限或手动填写路径。';
   if (current.program.status === 'incompatible')
-    return '未找到兼容版本。请升级已有程序、指定其他路径或按需安装。';
+    return '没有找到兼容的版本，请升级本机程序、手动填写路径或一键安装。';
   if (!ready.value)
     return current.platform === 'wsl2'
-      ? '未在当前 WSL 中找到可用的 Codex。请指定 WSL 内的 Linux 程序路径，或下载安装 Linux 版。'
-      : '已检查本机 CLI 和桌面端。若安装在其他位置，可在下方指定路径。';
-  if (!canConnect.value) return '已找到 Codex。准备好 ACP 连接组件即可继续，无需重装 CLI。';
+      ? '在当前 WSL 环境里没找到 Codex，请填写 WSL 里的 Linux 程序路径，或一键安装。'
+      : '在这台电脑上没找到已安装的 Codex。如果装在其他位置，可以在下面手动填写路径。';
+  if (!canConnect.value) return '已找到 Codex，点击下方按钮准备好连接组件就能用，不用重装 Codex。';
   return '';
 });
 </script>
@@ -210,7 +210,7 @@ const guidance = computed(() => {
               />
               <CircleAlert v-else :size="13" class="text-[var(--status-warning)]" />
               <span>
-                ACP 连接组件
+                Codex 连接组件
                 <span class="text-[var(--text-muted)]">
                   {{
                     state.adapter.version
@@ -287,7 +287,7 @@ const guidance = computed(() => {
           </p>
           <div v-if="settings.allModels.length" class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[var(--text-secondary)]">
-              已展示 {{ settings.availableModels.length }} / {{ settings.allModels.length }} 个模型
+              已显示 {{ settings.availableModels.length }} / {{ settings.allModels.length }} 个模型
             </span>
             <Button size="xs" variant="outline" @click="emit('models')">
               查看模型 <ArrowDown :size="13" />
@@ -341,8 +341,8 @@ const guidance = computed(() => {
           <p class="leading-relaxed text-[var(--text-muted)]">
             {{
               state.platform === 'wsl2'
-                ? '仅支持当前 WSL 发行版内的 Linux 程序绝对路径。'
-                : '填写受信任的 Codex 程序或桌面端安装目录的绝对路径。'
+                ? '请填写当前 WSL 里的 Linux 程序完整路径。'
+                : '请填写 Codex 程序或桌面端安装目录的完整路径。'
             }}
           </p>
         </form>
@@ -402,7 +402,7 @@ const guidance = computed(() => {
               :size="14"
               class="text-[var(--text-muted)] transition-transform group-open:rotate-90"
             />
-            高级设置 · ACP 连接组件
+            高级设置 · Codex 连接组件
           </summary>
           <div class="mt-3 space-y-2">
             <div ref="advanced" />
@@ -427,7 +427,7 @@ const guidance = computed(() => {
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <label for="codex-acp-path" class="block font-medium text-[var(--text-secondary)]">
-                  ACP 适配器绝对路径
+                  连接组件完整路径（codex-acp）
                 </label>
                 <Button
                   v-if="state.adapter.manual_path || state.adapter.pending_path"
@@ -445,8 +445,8 @@ const guidance = computed(() => {
                   id="codex-acp-path"
                   v-model="adapterInput"
                   class="h-8 min-w-36 flex-1 text-xs"
-                  aria-label="ACP 适配器路径"
-                  placeholder="填写 codex-acp 的完整路径"
+                  aria-label="连接组件路径"
+                  placeholder="填写 codex-acp 文件的完整路径"
                   :disabled="disabled || installing"
                   autocomplete="off"
                   spellcheck="false"

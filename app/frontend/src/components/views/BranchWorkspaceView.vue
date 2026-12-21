@@ -160,7 +160,7 @@ async function handleLocateSourceQuestion(material: MaterialRecord) {
     } catch {
       if (branchStore.questionHighlightTarget === pending) {
         branchStore.clearQuestionHighlight();
-        pushToast('未能定位来源问题，请重试', { variant: 'warning' });
+        pushToast('未能找到这条附件所在的提问，请重试', { variant: 'warning' });
       }
     }
   }
@@ -181,7 +181,7 @@ function handleAskHarnessFromPreview(payload: {
     void nextTick(() => {
       childPaneRef.value?.focusComposer();
     });
-    pushToast('已将该资料设为子分支首问重点，请输入问题后主动发送', { variant: 'info' });
+    pushToast('已将该附件设为新分支的重点参考，输入问题后即可发送', { variant: 'info' });
     return;
   }
 
@@ -192,7 +192,7 @@ function handleAskHarnessFromPreview(payload: {
       : props.branchId);
 
   if (branchStore.historicalViewByBranch[targetBranchId]?.is_historical) {
-    pushToast('历史版本仅可查看，返回当前路径后可提问', { variant: 'warning' });
+    pushToast('历史版本只读，回到最新对话后才能继续提问', { variant: 'warning' });
     return;
   }
 
@@ -206,7 +206,7 @@ function handleAskHarnessFromPreview(payload: {
       currentPaneRef.value?.focusComposer();
     }
   });
-  pushToast('已将该资料设为本轮重点，请输入问题后发送', { variant: 'info' });
+  pushToast('已将该附件设为本轮重点参考，输入问题后即可发送', { variant: 'info' });
 }
 
 const visibleSelection = computed(() => {
@@ -232,7 +232,7 @@ async function loadParentBranch(targetParentId: string, fresh = false) {
     });
   } catch (err) {
     if (parentSeq === visit && parentBranchId.value === targetParentId) {
-      parentLoadError.value = err instanceof Error ? err.message : '加载上一层分支失败';
+      parentLoadError.value = err instanceof Error ? err.message : '加载上级对话失败';
     }
   }
 }
@@ -264,7 +264,7 @@ async function syncRouteTarget(treeId: string, branchId: string, fresh = false) 
     await branchStore.loadBranch(branchId, { setCurrent: true, fresh });
   } catch (err) {
     if (visit === targetSeq && props.treeId === treeId && props.branchId === branchId) {
-      loadError.value = err instanceof Error ? err.message : '加载分支失败';
+      loadError.value = err instanceof Error ? err.message : '加载对话失败';
     }
   }
 }
@@ -394,7 +394,7 @@ watch(
 function handleUpdateViewMode(mode: WorkspaceViewMode) {
   settingsStore.setWorkspaceViewMode(mode);
   if (mode === 'dual' && !isMobile.value && !parentBranchId.value) {
-    pushToast('已开启双层视图：当前为根分支，进入任意子分支后左侧将同步显示上一层', {
+    pushToast('已开启双栏对照：当前是主对话，进入任意分支后左侧会自动显示上级对话', {
       variant: 'info',
     });
   }
@@ -430,7 +430,7 @@ async function handleJumpToParent() {
     }
   } catch (err) {
     if (current())
-      pushToast(err instanceof Error ? err.message : '返回上一层失败', { variant: 'danger' });
+      pushToast(err instanceof Error ? err.message : '返回上级对话失败', { variant: 'danger' });
   }
 }
 
@@ -577,7 +577,7 @@ onBeforeUnmount(() => {
             <div
               role="separator"
               aria-orientation="vertical"
-              aria-label="调整双层视图左右宽度"
+              aria-label="调整左右两栏宽度"
               data-testid="dual-split-handle"
               class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
               :class="

@@ -42,8 +42,8 @@ it('自定义地址预览与协议一致，切换表单清空密钥，登录需�
   try {
     await flushPromises();
     await button(p, '自定义连接').trigger('click');
-    await p.get('[aria-label="接口类型"]').setValue('anthropic_messages');
-    await p.get('[aria-label="基础地址"]').setValue('http://localhost:1234');
+    await p.get('[aria-label="接口格式"]').setValue('anthropic_messages');
+    await p.get('[aria-label="服务地址"]').setValue('http://localhost:1234');
     expect(p.text()).toContain('http://localhost:1234/v1/messages');
     await p.get('[aria-label="连接名称"]').setValue('自建');
     await p.get('[aria-label="模型 ID"]').setValue('local-test');

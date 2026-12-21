@@ -162,7 +162,7 @@ async function saveEfforts(model: ModelCapability, efforts: string[] | null) {
     await props.submit({ action: 'efforts', id: model.connection_id, model: model.id, efforts })
   ) {
     editing.value = '';
-    pushToast(efforts ? '已保存思考档位' : '已恢复自动档位', { variant: 'success' });
+    pushToast(efforts ? '已保存思考强度' : '已恢复默认思考强度', { variant: 'success' });
   }
 }
 
@@ -224,23 +224,23 @@ async function onCheck(m: ModelCapability, event: Event) {
 <template>
   <section ref="root" class="space-y-3 text-xs" aria-label="OpenCode 模型目录">
     <p v-if="connections.length" class="leading-relaxed text-[var(--text-secondary)]">
-      取消勾选后，所有模型选择器都会隐藏该模型，包括标题辅助和分支摘要。
+      取消勾选后，所有模型菜单里都会隐藏这个模型（包括自动起标题和长对话总结）。
     </p>
     <div
       v-if="connections.length || prefs.model"
       class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-3 py-2"
     >
       <div class="min-w-0 flex-1 basis-36 space-y-1">
-        <h4 class="font-medium">默认问答</h4>
+        <h4 class="font-medium">默认模型</h4>
         <p v-if="active?.available" class="break-all text-[var(--text-secondary)]">
           {{ active.label }} ·
           {{ active.efforts.find((e) => e.value === prefs.effort)?.label ?? '模型默认' }}
         </p>
         <p v-else-if="prefs.model" class="break-all text-[var(--status-warning)]">
-          {{ historicalModel(prefs.model) }} 不可用，请启用提供商或改选。
+          {{ historicalModel(prefs.model) }} 不可用，请启用对应服务商或重选模型。
         </p>
         <p v-else class="text-[var(--text-secondary)]">
-          设为默认后会自动勾选，新建对话树时即可选择 OpenCode。
+          设为默认后会自动勾选显示，新建对话时即可选择 OpenCode。
         </p>
       </div>
       <Button
@@ -256,9 +256,9 @@ async function onCheck(m: ModelCapability, event: Event) {
       v-if="!connections.length"
       class="space-y-3 rounded-lg border border-dashed border-[var(--border-default)] px-4 py-10 text-center"
     >
-      <p class="text-[var(--text-secondary)]">暂无模型，先添加或启用一个提供商。</p>
+      <p class="text-[var(--text-secondary)]">还没有可用模型，请先添加或启用一个服务商。</p>
       <Button v-if="!readonly" variant="outline" size="sm" @click="emit('providers')">
-        前往提供商 <ArrowUp :size="13" />
+        前往服务商 <ArrowUp :size="13" />
       </Button>
     </div>
     <div v-else ref="filters" class="sticky -top-px z-10 space-y-2 bg-[var(--bg-surface)] py-1.5">
@@ -286,13 +286,13 @@ async function onCheck(m: ModelCapability, event: Event) {
         </select>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-1.5 text-[var(--text-secondary)]">
-        <span>已展示 {{ shown.size }} / {{ all.length }}</span>
+        <span>已显示 {{ shown.size }} / {{ all.length }}</span>
         <label class="flex items-center gap-1.5"
           ><input
             v-model="shownOnly"
             type="checkbox"
             class="accent-[var(--accent-primary)]"
-          />只看已展示</label
+          />只看已显示</label
         >
       </div>
     </div>
@@ -391,11 +391,11 @@ async function onCheck(m: ModelCapability, event: Event) {
             size="xs"
             :variant="editing === m.id ? 'subtle' : 'ghost'"
             :disabled="busy || !m.available"
-            :aria-label="'配置思考档位 ' + m.label"
+            :aria-label="'配置思考强度 ' + m.label"
             :aria-expanded="editing === m.id"
             @click="edit(m)"
           >
-            <SlidersHorizontal :size="12" />档位
+            <SlidersHorizontal :size="12" />思考强度
           </Button>
           <Button
             v-if="!readonly && m.id !== pending && (m.id !== prefs.model || m.supports_effort)"
@@ -404,14 +404,14 @@ async function onCheck(m: ModelCapability, event: Event) {
             :disabled="busy || !m.available"
             @click="choose(m)"
           >
-            {{ m.id === prefs.model ? '修改强度' : '设为默认' }}
+            {{ m.id === prefs.model ? '改思考强度' : '设为默认' }}
           </Button>
           <input
             :id="'oc-visible-' + m.id"
             type="checkbox"
             :checked="shown.has(m.id)"
             :disabled="busy || (!m.available && !shown.has(m.id))"
-            :aria-label="'展示 ' + m.label"
+            :aria-label="'显示 ' + m.label"
             class="size-4 shrink-0 cursor-pointer accent-[var(--accent-primary)] max-sm:ml-auto disabled:cursor-not-allowed"
             @change="onCheck(m, $event)"
           />
@@ -452,9 +452,9 @@ async function onCheck(m: ModelCapability, event: Event) {
           : '隐藏 ' + hiding.length + ' 个模型？'
       "
       :description="
-        '同时清空' +
+        '同时会清空「' +
         affected.map((u) => u.label).join('、') +
-        '设置。已有节点保留原选择，发送前需改选或重新勾选。'
+        '」设置。已开始的对话仍保留原来的模型，发送前需要重选或重新勾选显示。'
       "
       confirm-label="清空并隐藏"
       @update:open="!$event && (hiding = [])"

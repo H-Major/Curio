@@ -78,7 +78,7 @@ const effortMismatch = computed(() => {
 const effortDisabledReason = computed(
   () =>
     activeModelCap.value?.effort_disabled_reason ||
-    '该模型不支持调节思考强度，将按模型默认行为运行。',
+    '这个模型不支持调节思考强度，将按默认强度回答。',
 );
 
 const displayModelLabel = computed(() => {
@@ -90,20 +90,20 @@ const displayModelLabel = computed(() => {
     return props.model ? `${props.model}（不可用）` : '未设置';
   }
   if (settingsStore.accountCapabilities && !props.model) return '请选择模型';
-  return props.model || '使用 Harness 默认值';
+  return props.model || '默认模型';
 });
 
 const displayEffortLabel = computed(() => {
   if (hidden.value) return '请先选择模型';
   if (activeModelCap.value && !activeModelCap.value.supports_effort) {
-    return '模型默认';
+    return '默认';
   }
   if (activeModelCap.value) {
     const matched = activeModelCap.value.efforts.find((opt) => opt.value === props.effort);
     return matched ? matched.label : '请选择思考强度';
   }
   if (props.auxiliary || settingsStore.accountCapabilities) return '请先选择模型';
-  return props.effort || '使用 Harness 默认值';
+  return props.effort || '默认';
 });
 
 function selectModel(nextModel: string, close: () => void) {
@@ -141,7 +141,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
           type="button"
           data-testid="model-picker-trigger"
           :disabled="modelMenuDisabled"
-          :aria-label="auxiliary === 'summary' ? '分支摘要模型' : auxiliary ? '选择辅助模型' : '选择模型'"
+          :aria-label="
+            auxiliary === 'summary'
+              ? '长对话自动总结模型'
+              : auxiliary
+                ? '自动起标题模型'
+                : '选择模型'
+          "
           :aria-expanded="open"
           aria-haspopup="menu"
           class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
@@ -208,7 +214,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--accent-primary-soft)] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--accent-primary)]"
             @click="close()"
           >
-            <span class="truncate">使用 Harness 默认值</span>
+            <span class="truncate">默认模型</span>
             <Check :size="13" :stroke-width="2" class="shrink-0" />
           </button>
 
@@ -265,7 +271,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             type="button"
             data-testid="effort-picker-trigger"
             :disabled="effortDisabled"
-            :aria-label="auxiliary === 'summary' ? '分支摘要思考强度' : auxiliary ? '选择辅助思考强度' : '选择思考强度'"
+            :aria-label="
+              auxiliary === 'summary'
+                ? '长对话自动总结思考强度'
+                : auxiliary
+                  ? '自动起标题思考强度'
+                  : '选择思考强度'
+            "
             :aria-expanded="open"
             aria-haspopup="menu"
             class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-55"
@@ -345,7 +357,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       role="status"
     >
       <AlertCircle :size="12" :stroke-width="1.75" />
-      {{ auxiliary ? '请选择思考强度以保存' : '原档位不适用，请重选' }}
+      {{ auxiliary ? '请选择思考强度后保存' : '原思考强度不适用，请重选' }}
     </span>
   </div>
 </template>

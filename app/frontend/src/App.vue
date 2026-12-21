@@ -162,9 +162,9 @@ onBeforeUnmount(() => {
   <main v-if="problem" class="identity-shell">
     <BrandBadge />
     <p v-if="leaving" role="status">正在重新加载…</p>
-    <p v-else-if="auth.logoutPending" role="alert">尚未确认退出结果，请恢复网络后重试退出。</p>
-    <p v-else-if="auth.failed" role="alert">暂时无法确认登录状态，请稍后重试。</p>
-    <p v-else-if="loadFailed" role="alert">无法加载工作区，请刷新页面。</p>
+    <p v-else-if="auth.logoutPending" role="alert">暂时无法确认是否已退出，请检查网络后重试。</p>
+    <p v-else-if="auth.failed" role="alert">暂时无法检查登录状态，请稍后重试。</p>
+    <p v-else-if="loadFailed" role="alert">页面加载失败，请刷新重试。</p>
     <Button v-if="!leaving" class="min-h-11" @click="retry">
       {{ auth.logoutPending ? '重试退出' : '重试' }}
     </Button>

@@ -17,8 +17,8 @@ const windows = computed(() => {
   const q = quota.value;
   return [
     { label: '5 小时', value: value('five_hour'), reset: q?.resets_at?.five_hour },
-    { label: '周', value: value('week'), reset: q?.resets_at?.week },
-    { label: '月', value: value('monthly'), reset: q?.resets_at?.monthly },
+    { label: '本周', value: value('week'), reset: q?.resets_at?.week },
+    { label: '本月', value: value('monthly'), reset: q?.resets_at?.monthly },
   ];
 });
 </script>
@@ -41,7 +41,7 @@ const windows = computed(() => {
         target="_blank"
         rel="noopener noreferrer"
         class="text-[var(--accent-primary)] hover:underline"
-        >打开 Console ↗</a
+        >前往控制台 ↗</a
       >
     </div>
     <div

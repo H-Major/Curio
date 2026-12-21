@@ -59,7 +59,7 @@ async function submit() {
     if (request !== pending.value) return;
     password.value = '';
     busy.value = false;
-    problem.value = authMessage(err, '暂时无法验证密码，请检查登录状态后重试。');
+    problem.value = authMessage(err, '暂时无法验证密码，请检查网络或刷新后重试。');
     await nextTick();
     document.getElementById('reauth-password')?.focus();
   }
@@ -85,7 +85,7 @@ async function submit() {
       <p class="text-sm break-words">
         即将{{ pending.action
         }}<span v-if="pending.target">（{{ pending.target }}）</span
-        >。请验证本人身份，验证后还需确认操作。
+        >。为了账号安全，请先输入当前密码，验证通过后还需再次确认才会执行。
       </p>
       <PasswordField
         id="reauth-password"

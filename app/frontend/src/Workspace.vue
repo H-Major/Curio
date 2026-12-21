@@ -68,8 +68,8 @@ const busy = ref(false),
   legacy = ref(''),
   nameError = ref('');
 const labels = {
-  'create-project': '添加项目',
-  'rename-tree': '重命名对话树',
+  'create-project': '新建项目',
+  'rename-tree': '重命名对话',
   'rename-project': '重命名项目',
   'rename-branch': '重命名分支',
 };
@@ -115,29 +115,36 @@ watch(settingsOpen, (open) => {
   });
 });
 const archiving = computed(() => impact.value?.action === 'archive_project');
-const impactName = computed(() => (impact.value?.tree_id ? '对话树' : '项目'));
+const impactName = computed(() => (impact.value?.tree_id ? '对话' : '项目'));
 const impactText = computed(() => {
   const v = impact.value;
   if (!v) return '';
   const subject = v.tree_id
-    ? '项目「' + v.project_title + '」中的对话树「' + v.tree_title + '」'
-    : '项目「' + v.project_title + '」';
+    ? '项目「' +
+      v.project_title +
+      '」中的对话「' +
+      v.tree_title +
+      '」' +
+      (v.branch_count > 1 ? '（包含 ' + (v.branch_count - 1) + ' 个下级分支）。' : '。')
+    : '项目「' +
+      v.project_title +
+      '」包含 ' +
+      v.tree_count +
+      ' 个对话、共 ' +
+      v.branch_count +
+      ' 个分支。';
   return (
     subject +
-    '包含 ' +
-    v.tree_count +
-    ' 棵树、' +
-    v.branch_count +
-    ' 个节点（含根节点）。' +
     (archiving.value
-      ? '归档将保留内容与已提交的问答，可从设置中恢复。'
+      ? '归档后会保留全部对话和附件，之后可在「设置 → 已归档项目」中恢复。'
       : '涉及 ' +
         v.draft_count +
-        ' 份草稿和 ' +
+        ' 份草稿、' +
         v.attachment_count +
-        ' 份附件，将停止 ' +
-        v.active_run_count +
-        ' 个未结束任务。')
+        ' 份附件' +
+        (v.active_run_count > 0
+          ? '，并将停止 ' + v.active_run_count + ' 个正在生成的回答。'
+          : '。'))
   );
 });
 function error(e: unknown) {
@@ -165,7 +172,7 @@ function openName(mode: keyof typeof labels, id = '', title = '', revision = pro
       .legacyTitles(id)
       .then((v) => {
         if (rename.value?.id === id && v.tree_title && v.root_title !== v.tree_title)
-          legacy.value = '迁移前的树名「' + v.tree_title + '」，根标题「' + v.root_title + '」';
+          legacy.value = '原对话名称为「' + v.tree_title + '」，原主分支标题为「' + v.root_title + '」';
       })
       .catch(error);
 }
@@ -572,12 +579,12 @@ function selectNode(id: string) {
       open
       title="移动到项目"
       max-width-class="max-w-sm"
-      :description="'将「' + move.title + '」及其全部分支移到所选项目。'"
+      :description="'将对话「' + move.title + '」及所有下级分支移到所选项目。'"
       :prevent-close="busy"
       @update:open="move = null"
     >
       <p v-if="projects.projects.length < 2" class="text-sm text-[var(--text-secondary)]">
-        请先添加其他项目。
+        请先新建其他项目。
       </p>
       <button
         v-for="p in projects.projects.filter((p) => p.id !== move?.from)"
@@ -596,8 +603,8 @@ function selectNode(id: string) {
       :description="impactText"
       :detail="
         archiving
-          ? '归档后 5 秒内可直接撤销，之后仍可从「已归档内容」恢复。'
-          : '5 秒内可撤销，之后将永久清理。撤销不会重启已停止的任务。'
+          ? '归档后 5 秒内可直接撤销；之后也能在「设置 → 已归档项目」中恢复。'
+          : '5 秒内可撤销，过期后将永久删除。撤销后不会自动继续已停止的回答。'
       "
       :confirm-label="archiving ? '确认归档' : '确认删除'"
       :loading="busy"
@@ -607,16 +614,18 @@ function selectNode(id: string) {
     <ConfirmDialog
       v-if="deleting"
       open
-      title="确认删除分支子树"
+      title="确认删除分支"
       :description="
-        '将永久删除「' +
-        deleting.title +
-        '」及其 ' +
-        deleting.count +
-        ' 个后代分支，取消未结束的任务并移除对应高亮。'
+        deleting.count > 0
+          ? '将永久删除「' +
+            deleting.title +
+            '」及其下 ' +
+            deleting.count +
+            ' 个下级分支，停止正在生成的回答并清除对应的划词标记。'
+          : '将永久删除「' + deleting.title + '」，停止正在生成的回答并清除对应的划词标记。'
       "
-      detail="该操作无法撤销。"
-      confirm-label="确认级联删除"
+      detail="删除后无法恢复。"
+      :confirm-label="deleting.count > 0 ? '连同下级一起删除' : '确认删除'"
       :loading="busy"
       @update:open="deleting = null"
       @confirm="confirmBranch"
@@ -625,8 +634,8 @@ function selectNode(id: string) {
       v-if="exporting"
       open
       title="导出项目"
-      :description="'导出「' + exporting.title + '」中全部对话树的 JSON 文件？'"
-      detail="包括问答历史版本和附件名称。请确认分享范围。文件不含附件原件和草稿，无法用于整库恢复。"
+      :description="'将「' + exporting.title + '」中的全部对话导出为 JSON 文件？'"
+      detail="导出文件包含全部问答记录、历史版本和附件名称（分享前请注意隐私）。不包含附件原文件和未发送草稿，不能用于全量备份恢复。"
       confirm-label="确认导出"
       :danger="false"
       :loading="busy"
@@ -649,7 +658,7 @@ function selectNode(id: string) {
                 ? '已归档项目'
                 : op.kind === 'delete_project'
                   ? '已删除项目'
-                  : '已删除对话树'
+                  : '已删除对话'
             }}「{{ op.target_title }}」</span
           >
           <button

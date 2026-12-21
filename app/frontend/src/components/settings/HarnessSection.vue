@@ -3,7 +3,7 @@ import { inject, onActivated, onMounted, ref, watch } from 'vue';
 import { harnessSectionKey, type HarnessSectionName } from '@/composables/useConnectionSettings';
 
 const props = defineProps<{ name: HarnessSectionName; waiting?: boolean }>();
-const titles = { connection: '连接', providers: '提供商', models: '模型' };
+const titles = { connection: '连接', providers: '服务商', models: '模型' };
 const target = inject(harnessSectionKey, null);
 const heading = ref<HTMLElement>();
 

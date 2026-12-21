@@ -244,7 +244,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     branchStore.enqueueQuestionFiles(rootId, [makeMockFile('diagram.png', 'pngbytes', 'image/png')]);
     await waitUntil(() => branchStore.getQuestionDraft(rootId).uploads[0]?.state === 'ready');
     await flushPromises();
-    expect(wrapper.find('[data-testid="model-files-hint"]').text()).toContain('OCR');
+    expect(wrapper.find('[data-testid="model-files-hint"]').text()).toContain('识别图片中的文字');
 
     // 在历史只读态下打开非原生附件预览：「向 Harness 提问」必须禁用
     branchStore.openAttachmentPreview({
@@ -320,7 +320,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await waitUntil(() => Boolean(document.body.querySelector('[data-testid="viewer-locate-notice"]')));
     expect(
       document.body.querySelector('[data-testid="viewer-locate-notice"]')?.textContent,
-    ).toContain('无法精确定位');
+    ).toContain('未能精确定位');
     branchStore.closeAttachmentViewer();
 
     wrapper.unmount();

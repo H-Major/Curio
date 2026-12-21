@@ -80,19 +80,19 @@ describe('用量和上下文余量', () => {
         expect(text).toBe(mode === 'collapsed' ? '' : `${label}${value}%`);
         return [label, value];
       }
-      expect(await update(57.4, 57.1)).toEqual(['Week剩余', '57']);
-      expect(await update(15, 15)).toEqual(['5h剩余', '15']);
+      expect(await update(57.4, 57.1)).toEqual(['本周剩余', '57']);
+      expect(await update(15, 15)).toEqual(['5小时剩余', '15']);
       expect(wrapper.get('[role="progressbar"] span').classes()).toContain(
         'bg-[var(--status-orange)]',
       );
-      expect(await update(22, 8)).toEqual(['Week剩余', '8']);
+      expect(await update(22, 8)).toEqual(['本周剩余', '8']);
       expect(wrapper.get('[role="progressbar"] span').classes()).toContain(
         'bg-[var(--status-danger)]',
       );
-      expect(await update(null, 0)).toEqual(['Week剩余', '0']);
+      expect(await update(null, 0)).toEqual(['本周剩余', '0']);
       expect(wrapper.get('[role="progressbar"]').find('span').exists()).toBe(false);
-      expect(await update(23, null)).toEqual(['5h剩余', '23']);
-      expect(await update(1, 45, false)).toEqual(['Week剩余', '45']);
+      expect(await update(23, null)).toEqual(['5小时剩余', '23']);
+      expect(await update(1, 45, false)).toEqual(['本周剩余', '45']);
       expect(wrapper.get('[role="progressbar"] span').classes()).toContain(
         'bg-[var(--status-caution)]',
       );
@@ -213,7 +213,7 @@ describe('用量和上下文余量', () => {
     const wrapper = mount(ContextRemainingBadge, { props: { branchId: 'b-ctx-normal' } });
     expect(wrapper.attributes('data-level')).toBe('normal');
     expect(wrapper.attributes('data-historical')).toBe('false');
-    expect(wrapper.text()).toContain('上下文');
+    expect(wrapper.text()).toContain('剩余容量');
     expect(wrapper.get('[data-testid="context-remaining-value"]').text()).toBe('68%');
     expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(
       'var(--status-success)',
@@ -254,7 +254,7 @@ describe('用量和上下文余量', () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.attributes('data-historical')).toBe('true');
     expect(wrapper.attributes('data-level')).toBe('normal');
-    expect(wrapper.text()).toContain('上下文');
+    expect(wrapper.text()).toContain('剩余容量');
     expect(wrapper.text()).not.toContain('上次上下文');
     expect(wrapper.text()).toContain('72%');
     expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(

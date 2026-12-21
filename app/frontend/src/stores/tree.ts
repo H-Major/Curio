@@ -288,7 +288,7 @@ export const useTreeStore = defineStore('tree', () => {
     const work = (async () => {
       for (let attempt = 0; attempt < 4; attempt++) {
         const detail = await getApiClient().getTree(treeId);
-        if (epoch.get(treeId) !== requested) throw new Error('对话树已关闭');
+        if (epoch.get(treeId) !== requested) throw new Error('对话已关闭');
         directory.check(detail);
         if (
           detail.catalog_revision < directory.revision ||
@@ -301,7 +301,7 @@ export const useTreeStore = defineStore('tree', () => {
         cacheRoots([{ ...meta, root, branch_count: branches.length }]);
         return detail;
       }
-      throw new Error('对话树正在更新，请重试');
+      throw new Error('对话正在更新，请重试');
     })()
       .catch((err) => {
         if (device.live() && epoch.get(treeId) === requested) errors.value[treeId] = err.message;
@@ -338,7 +338,7 @@ export const useTreeStore = defineStore('tree', () => {
         if (!device.live() || key !== directory.libraryId + '/' + pid)
           throw new DOMException('工作区已失效', 'AbortError');
         const entry = unresolved.get(key) ?? {
-          body: { project_id: pid, title: '新建会话', harness_id: harnessId, reuse_blank: true },
+          body: { project_id: pid, title: '新建对话', harness_id: harnessId, reuse_blank: true },
           conditions: {
             key: createIdempotencyKey('catalog'),
             revision: directory.revision,
@@ -370,7 +370,7 @@ export const useTreeStore = defineStore('tree', () => {
   ) {
     const res = await directory.command({ kind: 'create_tree', body }, version, replay);
     if (!device.live()) throw new DOMException('工作区已失效', 'AbortError');
-    if (!res.tree || !res.root_branch) throw new Error('对话树已不可用');
+    if (!res.tree || !res.root_branch) throw new Error('对话暂不可用');
     cacheRoots([res.tree]);
     return { tree: res.tree, root_branch: res.root_branch, reused: res.replayed || res.reused };
   }
@@ -410,7 +410,7 @@ export const useTreeStore = defineStore('tree', () => {
     if (!treeId || !branch) {
       throw new ApiError(404, {
         code: 'NOT_FOUND',
-        message: '目标分支不存在。',
+        message: '找不到这个分支，可能已被删除。',
         retryable: false,
       });
     }

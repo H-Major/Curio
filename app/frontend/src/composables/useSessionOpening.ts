@@ -98,7 +98,7 @@ export function useSessionOpening(
     const prior = sessions.value[project];
     if (prior && !retry) {
       if (action) {
-        pushToast('请先处理侧栏中尚未核对的「新建会话」。', { variant: 'warning' });
+        pushToast('请先处理侧栏里还没准备好的「新建对话」。', { variant: 'warning' });
         return;
       }
       visible.value = project;
@@ -141,7 +141,7 @@ export function useSessionOpening(
       ) {
         item.state = 'invalid';
         item.action = undefined;
-        item.error = '原会话已变更，请复制刚才输入的文字。';
+        item.error = '这个对话刚发生变化，请先复制刚才输入的文字。';
         return;
       }
       item.tree = tree.id;
@@ -151,7 +151,7 @@ export function useSessionOpening(
     } catch (err) {
       if (!retained(item)) return;
       item.action = undefined;
-      item.error = err instanceof Error ? err.message : '新建会话失败';
+      item.error = err instanceof Error ? err.message : '新建对话失败';
       item.state = 'failed';
     }
   }
@@ -167,7 +167,7 @@ export function useSessionOpening(
   function invalid(item: OpeningSession) {
     item.action = undefined;
     item.state = 'invalid';
-    item.error = '这条会话已被使用或变更，请先复制刚才输入的文字。';
+    item.error = '这个对话已被使用或发生变化，请先复制刚才输入的文字。';
   }
 
   function finish(item: OpeningSession) {
@@ -187,7 +187,7 @@ export function useSessionOpening(
       let result = await sync.loadBranchDrafts(id);
       if (current() && result.status === 'stale') result = await sync.loadBranchDrafts(id);
       if (!current()) return;
-      if (result.status !== 'ready') throw new Error('草稿尚未核对成功');
+      if (result.status !== 'ready') throw new Error('草稿状态刷新失败');
       if (item.composing) {
         item.state = 'opened';
         return;
@@ -217,7 +217,7 @@ export function useSessionOpening(
       )
         return finish(item);
       if (slot.conflict !== undefined || slot.syncError) {
-        throw new Error('原草稿尚未同步。请先返回原会话处理草稿，再核对临时文字。');
+        throw new Error('原有草稿尚未保存。请先回到原对话处理草稿，再合并刚输入的文字。');
       }
       // A read verified that the previous append did not produce this version.
       // Only a new explicit choice may append to the newly displayed baseline.
@@ -240,7 +240,7 @@ export function useSessionOpening(
           (branch.next_effort ?? null) !== action.choice.effort)
       ) {
         item.action = action = undefined;
-        pushToast('已保留原会话的工具和模型，请核对后再发送或添加资料。', { variant: 'warning' });
+        pushToast('已保留原对话的 Harness 和模型，请确认后再发送或添加附件。', { variant: 'warning' });
         if (!item.text) return finish(item);
       }
       if (action && !occupied()) {
@@ -248,12 +248,12 @@ export function useSessionOpening(
         if (!current()) return;
         if (!validRoot(item, id)) return invalid(item);
         if (slot !== slotFor(id) || slot.conflict !== undefined || slot.syncError || slot.isStale)
-          throw new Error('原稿有变化，请重新核对');
+          throw new Error('原有草稿刚有更新，请重新刷新');
       }
       if (occupied() || hadAttempt) {
         item.action = undefined;
         if (action?.files) {
-          pushToast('已有草稿，请核对后重新添加资料。', { variant: 'warning' });
+          pushToast('这里已有草稿，请确认后再添加附件。', { variant: 'warning' });
           if (!item.text) return finish(item);
         }
         item.state = 'merge';
@@ -290,7 +290,7 @@ export function useSessionOpening(
         slot.hasUnsyncedText ||
         slot.hasUnsyncedFocus
       )
-        throw new Error('原稿有变化，请重新核对');
+        throw new Error('原有草稿刚有更新，请重新刷新');
       const question = original ? original + '\n' + item.text : item.text;
       item.append = { id: slot.draftId, revision: slot.draftRevision, question };
       const saved = await getApiClient().patchDraft(slot.draftId, { question }, slot.draftRevision);
@@ -300,14 +300,14 @@ export function useSessionOpening(
         slot.draftRevision > saved.draft_revision ||
         slot.hasUnsyncedText
       ) {
-        throw new Error('原稿有变化，请重新核对');
+        throw new Error('原有草稿刚有更新，请重新刷新');
       }
       sync.merge(slot, saved, false);
       finish(item);
     } catch {
       if (!retained(item)) return;
       item.state = 'failed';
-      item.error = '追加结果待核对，已保留刚才输入的文字。';
+      item.error = '没能确认是否合并成功，已为你保留刚才输入的文字。';
     } finally {
       if (item.state === 'appending' && retained(item)) item.state = 'opened';
     }

@@ -142,7 +142,7 @@ export function bindDevice(current: () => SessionView | null, mock = false) {
     }
   }
   function importFile(text: string) {
-    if (!admin || !live() || text.length > 16384) throw new Error('文件不可用');
+    if (!admin || !live() || text.length > 16384) throw new Error('无法读取这个文件');
     const bundle = JSON.parse(text);
     if (
       bundle.format !== 'curiotree-ui-v1' ||
@@ -150,18 +150,18 @@ export function bindDevice(current: () => SessionView | null, mock = false) {
       typeof bundle.values !== 'object' ||
       Object.keys(bundle).some((k) => k !== 'format' && k !== 'values')
     )
-      throw new Error('格式无效');
+      throw new Error('文件格式不正确');
     const entries = Object.entries(bundle.values).map(([key, value]) => {
-      if (!portable.includes(key) || typeof value !== 'string') throw new Error('包含非偏好字段');
+      if (!portable.includes(key) || typeof value !== 'string') throw new Error('文件里包含不支持的设置项');
       const safe = clean(key, value);
-      if (!safe) throw new Error('字段无效');
+      if (!safe) throw new Error('文件里的设置值无效');
       return { key, safe };
     });
-    if (!entries.length) throw new Error('没有有效偏好');
+    if (!entries.length) throw new Error('文件里没有可导入的设置');
     let count = 0;
     for (const { key, safe } of entries) {
       if (preference(key) !== null) continue;
-      if (!write(key, safe)) throw new Error('无法写入');
+      if (!write(key, safe)) throw new Error('保存设置失败');
       count++;
     }
     return count;

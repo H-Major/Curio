@@ -35,10 +35,10 @@ const confirmation = ref<{
 }>();
 
 const options = computed(() => [
-  { id: 'free', name: 'OpenCode Free', detail: '免登录' },
-  { id: 'console', name: 'OpenCode', detail: 'Go、Zen · 网页授权或工作区 Key' },
+  { id: 'free', name: 'OpenCode Free', detail: '免登录免费模型' },
+  { id: 'console', name: 'OpenCode', detail: '支持 Go / Zen · 网页登录或工作区 Key' },
   ...Object.entries(props.state.providers).map(([id, name]) => ({ id, name, detail: id })),
-  { id: 'custom', name: '自定义提供商', detail: 'OpenAI 兼容服务' },
+  { id: 'custom', name: '自定义服务商', detail: 'OpenAI 兼容接口' },
 ]);
 const choices = computed(() => {
   const configured = new Set(props.state.connections.map(providerId));
@@ -63,11 +63,12 @@ const affected = computed(() => {
   const affectedModels = openCodeUses(settings.globalSettings)
     .filter(({ id }) => id?.startsWith('oc:' + c.id + ':'))
     .map(({ label }) => label);
-  const impacts = affectedModels.length ? affectedModels.join('、') + '将失效。' : '';
+  const impacts = affectedModels.length ? '「' + affectedModels.join('、') + '」设置将会失效。' : '';
   return (
     impacts +
+    '当前有 ' +
     c.nodes +
-    ' 个节点当前选择此连接。原任务重试不会改用新账号。对话记录保留，不会退订或撤销提供商侧 Key。'
+    ' 条对话在使用这个连接。历史对话记录会保留，也不会退订或注销你在服务商那边的 Key。'
   );
 });
 const confirmationContent = computed(() => {
@@ -78,8 +79,8 @@ const confirmationContent = computed(() => {
       title: '允许局域网使用「' + providerName(target.connection) + '」？',
       description:
         target.connection.kind === 'console'
-          ? '开启局域网访问后，其他设备可使用此工作区的 Go、Zen 和免费模型。'
-          : '开启局域网访问后，其他设备可通过此连接问答、生成摘要和标题。',
+          ? '开启局域网访问后，局域网里的其他设备也能用这个工作区的 Go、Zen 和免费模型。'
+          : '开启局域网访问后，局域网里的其他设备也能用这个连接提问、自动起标题和总结长对话。',
       button: '允许使用',
     };
   }
@@ -169,7 +170,7 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
         v-if="!state.connections.length"
         class="rounded-lg border border-dashed border-[var(--border-default)] px-3 py-4 text-center text-[var(--text-secondary)]"
       >
-        {{ state.local ? '还没有配置提供商，从下方选择一个添加。' : '还没有配置提供商。' }}
+        {{ state.local ? '还没有配置服务商，从下方选一个添加。' : '还没有配置服务商。' }}
       </p>
       <div
         v-else
@@ -233,7 +234,7 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
               class="text-[var(--accent-primary)] hover:underline"
               @click="emit('models', c.id)"
             >
-              选择要展示的模型 →
+              选择要显示的模型 →
             </button>
           </p>
           <p v-if="c.enabled && (c.error || c.last_call_error)" class="text-[var(--status-danger)]">
@@ -260,7 +261,7 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
                 上次检测 {{ formatDateTime(c.checked_at)
                 }}{{
                   !c.last_call_error && !Object.keys(c.last_success).length
-                    ? ' · 本次启动后尚未调用'
+                    ? ' · 尚未发起过提问'
                     : ''
                 }}
               </p>
@@ -304,7 +305,7 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
 
     <div v-if="state.local" class="space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="text-sm font-medium">添加提供商</h4>
+        <h4 class="text-sm font-medium">添加服务商</h4>
         <label
           class="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-[var(--border-default)] px-2 focus-within:border-[var(--accent-primary)] sm:max-w-56"
         >
@@ -312,14 +313,14 @@ function share(connection: OpenCodeConnection, enabled: boolean) {
           <input
             v-model="query"
             type="search"
-            placeholder="搜索名称或 ID"
-            aria-label="搜索提供商"
+            placeholder="搜索服务商名称"
+            aria-label="搜索服务商"
             class="min-w-0 flex-1 outline-none"
           />
         </label>
       </div>
       <p v-if="!choices.length" class="py-4 text-center text-[var(--text-muted)]">
-        没有匹配的可添加提供商。
+        没有找到可添加的服务商。
       </p>
       <div
         v-else

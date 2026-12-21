@@ -131,7 +131,7 @@ it('远端管理员只读由 CurioTree 管理的版本，复核后确认卸载�
   expect(doc().text()).not.toMatch(/检查更新|卸载程序/);
   await click('管理');
   await click('卸载程序');
-  expect(doc().get('[role="dialog"]').text()).toContain('保留个人连接、数据和自行安装的程序');
+  expect(doc().get('[role="dialog"]').text()).toContain('每个人的连接、历史对话和自行安装的程序都会保留');
   expect(calls.some((c) => c.path.endsWith('/uninstall'))).toBe(false);
   expect(document.activeElement?.textContent?.trim()).toBe('取消');
   await click('卸载程序', true);
@@ -171,7 +171,7 @@ it.each([
   const sent = () => calls.filter((c) => c.path.endsWith('/' + operation));
   await click(label);
   const dialog = doc().get('[role="dialog"]');
-  expect(dialog.text()).toContain(field === 'install' ? '在服务电脑上安装' : '影响所有用户');
+  expect(dialog.text()).toContain(field === 'install' ? '将在运行 CurioTree 的电脑上安装程序' : '此次操作对所有用户生效');
   expect(sent()).toHaveLength(0);
   await click(label, true);
   expect(sent()).toHaveLength(1);
@@ -192,7 +192,7 @@ it('已有程序显示管理方式，解除关联只清空原路径', async () =
   expect(doc().text()).not.toContain('卸载程序');
   await click('管理');
   await click('解除关联');
-  expect(doc().get('[role="dialog"]').text()).toContain('原文件会保留');
+  expect(doc().get('[role="dialog"]').text()).toContain('电脑上的原文件不会被删除');
   await click('解除关联', true);
   expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ path: '' });
   expect(calls.some((c) => c.path.endsWith('/uninstall'))).toBe(false);
@@ -211,8 +211,8 @@ it('本机管理员确认使用已有程序，提交值在确认时冻结', asyn
 it('系统组件线路只提交线路与系统修订，无提权口令字段', async () => {
   const calls = await fixture('local', 'sandbox');
   expect(doc().find('input').exists()).toBe(false);
-  await click('更改组件线路');
-  await click('更改组件线路', true);
+  await click('切换下载线路');
+  await click('切换下载线路', true);
   const op = calls.find((c) => c.method === 'PATCH');
   expect(op?.body).toEqual({ download_source: 'domestic_first' });
   expect(op?.headers.get('If-Match')).toBe('"3"');
@@ -232,15 +232,15 @@ it('两个旧路径同时失效时能一起解除关联', async () => {
 });
 it('远程缺少可信的运行时须提示本机准备且不探测主机', async () => {
   const calls = await fixture('public', 'codex', 'not_selected');
-  expect(doc().text()).toContain('准备经审核的 Node 运行时');
+  expect(doc().text()).toContain('准备 Node 运行环境');
   expect(calls.some((item) => item.path.includes('/program'))).toBe(false);
 });
 it.each([
   ['ready', '由 CurioTree 管理'],
-  ['unqualified', '尚未通过隔离验收'],
+  ['unqualified', '暂未通过安全沙箱测试'],
   ['sandbox_off', '设置 → 安全'],
-  ['not_selected', '请先选择或安装'],
-  ['unavailable', '缺少可用的隔离环境'],
+  ['not_selected', '请先安装或选择程序'],
+  ['unavailable', '缺少可用的沙箱环境'],
 ])('全局开关服从程序资格与沙箱状态 %s', async (status, message) => {
   const onReady = vi.fn();
   await fixture('local', 'opencode', status, onReady);
@@ -272,20 +272,20 @@ it('程序选择结果不明时只读跟进维护状态，恢复后对照主机�
   await doc().get('input').setValue(path);
   await click('确认路径');
   await click('使用已有程序', true);
-  expect(doc().text()).toContain('提交结果不明');
+  expect(doc().text()).toContain('暂不确定操作是否成功');
   expect(useAuthStore().masked).toBe(true);
   await useAuthStore().check();
   await flushPromises();
-  expect(doc().text()).toContain('请勿重复提交');
+  expect(doc().text()).toContain('不用重复点击');
   expect(doc().get('input').attributes('disabled')).toBeDefined();
   await vi.advanceTimersByTimeAsync(1600);
   await flushPromises();
-  expect(doc().text()).toContain('正在重新读取状态');
+  expect(doc().text()).toContain('正在刷新最新进度');
   stage = 'ready';
   await vi.advanceTimersByTimeAsync(1600);
   await flushPromises();
   expect(doc().text()).toContain('1.6.0');
-  expect(doc().text()).toContain('请核对最新程序信息');
+  expect(doc().text()).toContain('请查看下方的最新程序状态');
   expect(doc().get('input').element.value).toBe(path);
   const count = calls.length;
   await vi.advanceTimersByTimeAsync(3500);
@@ -312,7 +312,7 @@ it.each([...mockHarnessIds, 'test-extra'])(
         install_reason: 'no_approved_package',
       });
     });
-    expect(doc().text()).toContain('暂无已审核安装包');
+    expect(doc().text()).toContain('当前系统暂无现成的安装包');
     expect(doc().text()).toContain('组件甲');
     expect(doc().text()).toContain('未安装');
     expect(doc().text()).not.toContain('检查更新');
@@ -469,7 +469,7 @@ it('HP-04a 管理已有程序时，收起再打开保留未提交路径，检测
   expect(calls.some((c) => c.path.endsWith('/program/check'))).toBe(false);
   await click('检测本机程序');
   await click('检测本机程序', true);
-  expect(doc().text()).toContain('未检测到可选程序');
+  expect(doc().text()).toContain('没有自动找到可用程序');
   expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
 });
 

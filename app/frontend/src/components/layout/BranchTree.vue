@@ -24,7 +24,7 @@ const candidate = computed(() => {
   return treeStore.trees.find((t) =>
     session.value?.tree
       ? t.id === session.value.tree
-      : t.title === '新建会话' && !t.root.active_run && !t.root.last_visible_status,
+      : ['新建对话', '新建会话'].includes(t.title) && !t.root.active_run && !t.root.last_visible_status,
   );
 });
 const viewport = ref<HTMLElement>();
@@ -54,7 +54,7 @@ watch(
   <div
     ref="viewport"
     class="branch-tree min-h-0 flex-1 overflow-auto px-2 py-2 text-sm"
-    aria-label="分支树"
+    aria-label="对话列表"
   >
     <button
       v-if="session && !candidate"
@@ -63,13 +63,13 @@ watch(
       class="flex w-full items-center gap-2 rounded-[var(--radius-md)] px-3 py-1.5 text-left text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
       @click="actions?.openCreateTree()"
     >
-      新建会话 <span class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse" />
+      新建对话 <span class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse" />
     </button>
     <div
       v-if="!session && treeStore.trees.length === 0"
       class="px-2 py-4 text-center text-[var(--text-muted)]"
     >
-      {{ projects.current ? '暂无对话树' : '' }}
+      {{ projects.current ? '暂无对话' : '' }}
     </div>
     <div v-else class="space-y-0.5 pb-4">
       <BranchTreeNode

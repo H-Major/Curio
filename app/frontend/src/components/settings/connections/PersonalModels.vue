@@ -61,7 +61,7 @@ async function editEfforts(model: string, efforts: string[] | null) {
     return true;
   } catch (err) {
     if (authFailure(err).reload) await props.actions.reload();
-    message.value = authMessage(err, '保存结果不明，请核对后再操作。');
+    message.value = authMessage(err, '暂不确定是否保存成功，请刷新后确认。');
     return false;
   } finally {
     writing.value = false;

@@ -185,7 +185,7 @@ export function extractAnchorFromRange(
     return {
       valid: false,
       reason: 'empty',
-      message: '请先划选非空文本片段。',
+      message: '请先选中要提问的文字。',
     };
   }
 
@@ -196,7 +196,7 @@ export function extractAnchorFromRange(
     return {
       valid: false,
       reason: 'cross_message',
-      message: '不支持跨消息划词，请在单条已完成回答内选择内容。',
+      message: '不能跨两条消息选择，请在单条已完成的回答里选中文字。',
     };
   }
 
@@ -209,7 +209,7 @@ export function extractAnchorFromRange(
     return {
       valid: false,
       reason: 'non_selectable',
-      message: '请在同一正文区域、代码块、公式或图表内划选，避开按钮和角标。',
+      message: '请在同一段正文、代码块、公式或图表内选择，避开按钮和角标。',
     };
   }
 
@@ -240,7 +240,7 @@ export function extractAnchorFromRange(
     return {
       valid: false,
       reason: 'unmappable',
-      message: '无法将所选内容映射为有效文本区间。',
+      message: '无法识别选中的文字，请重新选择。',
     };
   }
 
@@ -249,7 +249,7 @@ export function extractAnchorFromRange(
     return {
       valid: false,
       reason: 'empty',
-      message: '选区仅包含空白字符，请重新划选。',
+      message: '选中的内容都是空白，请重新选择。',
     };
   }
 

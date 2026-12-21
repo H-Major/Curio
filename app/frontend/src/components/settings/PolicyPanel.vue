@@ -32,13 +32,13 @@ function changeSandbox(enabled: boolean) {
   const current = policy.value;
   if (!current || (!enabled && current.user_access_enabled)) return;
   void actions.ask({
-    title: enabled ? '启用沙箱' : '关闭沙箱',
-    target: '系统安全策略 · 切换后会停止受影响的任务',
+    title: enabled ? '开启沙箱' : '关闭沙箱',
+    target: '所有用户的 AI 程序运行保护 · 切换会停止正在生成的回答',
     description: enabled
-      ? '使用自动沙箱策略。开放普通访问还需在用户管理中单独开启。'
+      ? '开启后，AI 程序将在沙箱内安全运行。如需开放给其他人使用，请再去「用户管理」开启。'
       : current.ever_multi_user
-        ? '本机已承载过多用户数据，关闭后将暂停受管程序。历史记录仍可查看。'
-        : '关闭后将暂停全部受管程序。个人连接和历史记录会保留，重新启用沙箱后可继续使用。',
+        ? '这台电脑已有其他用户的数据，关闭沙箱后会暂停所有 AI 问答，历史对话仍可查看。'
+        : '关闭沙箱后会暂停所有 AI 问答，你的连接和历史记录会保留，重新开启沙箱即可恢复。',
     danger: !enabled,
     submit: () => admin.updatePolicy(current.revision, { sandbox_mode: enabled ? 'auto' : 'off' }),
   });
@@ -51,20 +51,20 @@ function approve() {
     !/^https:\/\/[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?(?:\/[a-zA-Z0-9._~-]+)*\/?$/.test(base_url) ||
     base_url.split('/').some((p) => p === '.' || p === '..')
   ) {
-    invalid.value = '请填写准确的公网 HTTPS 地址，不含账号、密钥、查询参数或片段。';
+    invalid.value = '请填写完整的公网 HTTPS 地址（如 https://api.example.org/v1），不要包含账号、密钥或 ?/# 后的参数。';
     document.getElementById('endpoint-url')?.focus();
     return;
   }
   const harness_id = harness.value;
   if (!targets.value.some((h) => h.harness_id === harness_id)) {
-    invalid.value = '请选择适用的工具。';
+    invalid.value = '请选择适用的 Harness。';
     return;
   }
   void actions.ask({
-    title: '批准端点',
+    title: '允许该服务地址',
     target: label(harness_id) + ' · ' + base_url,
     description:
-      '所有用户都能选择这个地址。服务方可收到用户提交的密钥和消息，请先核实服务提供方和完整路径。',
+      '允许后，所有用户都能在个人连接里选择这个地址。对方服务器会收到用户填写的 API Key 和对话内容，请确认服务可信。',
     async submit() {
       await admin.approveEndpoint(current.revision, { harness_id, base_url });
       url.value = '';
@@ -78,9 +78,9 @@ function revoke(item: Endpoint) {
   const current = endpoints.value;
   if (!current || !props.localAdmin) return;
   void actions.ask({
-    title: '撤销批准',
+    title: '取消允许',
     target: label(item.harness_id) + ' · ' + item.base_url,
-    description: '将中止所有人使用此端点的任务。',
+    description: '取消后，所有人使用这个地址正在生成的回答都会停止。',
     submit: () => admin.revokeEndpoint(current.revision, item.id),
   });
 }
@@ -88,12 +88,12 @@ function revoke(item: Endpoint) {
 <template>
   <AccountActions :actions="actions">
     <template #intro
-      >沙箱策略作用于所有用户。组件安装、系统提权和主机诊断请在服务电脑上办理。</template
+      >沙箱用于限制 AI 程序的访问范围，保护电脑上的文件和隐私，对所有用户生效。安装组件和检查本机环境请在运行 CurioTree 的电脑上操作。</template
     >
     <div v-if="policy" id="sandbox-policy" v-focus-policy="focusPolicy" tabindex="-1">
       <SettingRow
         label="沙箱"
-        :description="policy.sandbox_mode === 'auto' ? '已启用 · 自动' : '已关闭'"
+        :description="policy.sandbox_mode === 'auto' ? '已开启 · 自动保护 AI 程序运行环境' : '已关闭 · AI 问答已暂停'"
       >
         <Switch
           :model-value="policy.sandbox_mode === 'auto'"
@@ -106,13 +106,13 @@ function revoke(item: Endpoint) {
         v-if="policy.user_access_enabled"
         class="flex flex-wrap items-center gap-2 rounded-md bg-[var(--bg-subtle)] p-3"
       >
-        请先关闭普通用户注册、登录
+        当前已开放普通用户访问，想关闭沙箱请先去关闭普通用户访问
         <Button variant="outline" size="sm" :disabled="actions.busy" @click="$emit('users')"
           >前往用户管理</Button
         >
       </div>
       <p v-else-if="policy.ever_multi_user" class="meta">
-        本机已承载过多用户数据。关闭沙箱会暂停受管程序，不能恢复直接执行。
+        这台电脑已有其他用户数据。关闭沙箱会暂停所有 AI 问答，不再支持无沙箱运行。
       </p>
     </div>
     <SandboxPanel
@@ -123,9 +123,9 @@ function revoke(item: Endpoint) {
     />
     <template v-if="localAdmin && endpoints">
       <div>
-        <h3 class="font-semibold">自定义模型端点</h3>
+        <h3 class="font-semibold">允许的自定义服务地址</h3>
         <p class="meta">
-          逐一批准可选的公网 HTTPS 地址。修改地址需单独批准新地址，密钥由用户在个人连接中填写。
+          在这里添加信任的第三方模型接口地址后，大家才能在自己的连接里选用它（API Key 由每个人自己填写）。
         </p>
       </div>
       <form v-if="targets.length" class="space-y-2" @submit.prevent="approve">
@@ -133,11 +133,11 @@ function revoke(item: Endpoint) {
         <div class="flex flex-wrap gap-2">
           <select
             v-model="harness"
-            aria-label="端点所属 Harness"
+            aria-label="所属 Harness"
             :disabled="actions.busy"
             class="max-w-full rounded-md border bg-[var(--bg-surface)] px-2"
           >
-            <option disabled value="">选择工具</option>
+            <option disabled value="">选择 Harness</option>
             <option v-for="h in targets" :key="h.harness_id" :value="h.harness_id">
               {{ h.display_name }}
             </option>
@@ -155,13 +155,13 @@ function revoke(item: Endpoint) {
             placeholder="https://api.example.org/v1"
             @input="invalid = ''"
           />
-          <Button type="submit" :disabled="actions.busy || !url.trim()">批准端点</Button>
+          <Button type="submit" :disabled="actions.busy || !url.trim()">允许该地址</Button>
         </div>
         <p id="endpoint-error" role="alert" class="text-xs text-[var(--status-danger)]">
           {{ invalid }}
         </p>
       </form>
-      <p v-if="!endpoints.items.length" class="meta">暂无获批端点</p>
+      <p v-if="!endpoints.items.length" class="meta">还没有添加自定义服务地址</p>
       <ul>
         <li v-for="item in endpoints.items" :key="item.id" class="record">
           <div>
@@ -173,7 +173,7 @@ function revoke(item: Endpoint) {
             variant="destructiveOutline"
             :disabled="actions.busy"
             @click="revoke(item)"
-            >撤销批准</Button
+            >取消允许</Button
           >
         </li>
       </ul>

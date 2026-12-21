@@ -46,7 +46,7 @@ const hasDistinctFirstAndLatest = computed(
 
 const nodeStatus = computed(() => {
   if (props.node.active_run?.has_pending_approval) {
-    return { label: '等待审批', variant: 'warning' as const };
+    return { label: '等待确认', variant: 'warning' as const };
   }
   return statusMeta(props.node.active_run?.visible_status ?? props.node.last_visible_status);
 });
@@ -55,7 +55,7 @@ const nodeStatus = computed(() => {
 <template>
   <aside
     data-testid="panorama-preview-card"
-    aria-label="节点轻量预览"
+    aria-label="分支预览"
     class="pointer-events-auto fixed right-4 bottom-16 z-[65] flex max-h-[min(520px,calc(100vh-140px))] w-[min(360px,calc(100vw-32px))] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]/96 shadow-[var(--shadow-modal)] backdrop-blur-md sm:top-16 sm:bottom-auto"
     @mousedown.stop
     @wheel.stop
@@ -84,7 +84,7 @@ const nodeStatus = computed(() => {
       <button
         type="button"
         data-testid="panorama-preview-close"
-        aria-label="关闭节点预览"
+        aria-label="关闭分支预览"
         class="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
         @click="emit('close')"
       >
@@ -99,7 +99,7 @@ const nodeStatus = computed(() => {
         class="flex items-center gap-2 py-6 text-[var(--text-muted)]"
       >
         <Loader2 :size="14" class="animate-spin text-[var(--accent-primary)]" />
-        正在加载节点预览…
+        正在加载分支预览…
       </div>
 
       <template v-else>
@@ -122,13 +122,13 @@ const nodeStatus = computed(() => {
           class="flex items-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] px-3 py-4 text-[var(--text-muted)]"
         >
           <MessageSquare :size="14" :stroke-width="1.75" />
-          该节点还没有问答记录，进入后可直接开始提问。
+          这个分支还没有问答记录，进入后可直接提问。
         </div>
 
         <!-- 最近问答（若有多轮则清晰标明最近一轮） -->
         <div v-else class="space-y-2.5">
           <div v-if="hasDistinctFirstAndLatest && firstTurn" class="space-y-1">
-            <div class="text-[11px] font-medium text-[var(--text-muted)]">首轮提问</div>
+            <div class="text-[11px] font-medium text-[var(--text-muted)]">第一个问题</div>
             <p class="line-clamp-2 rounded-[var(--radius-sm)] bg-[var(--bg-canvas)] px-2.5 py-1.5 leading-relaxed text-[var(--text-secondary)]">
               {{ formatExcerpt(firstTurn.question) }}
             </p>
@@ -161,7 +161,7 @@ const nodeStatus = computed(() => {
               {{
                 latestTurn.visible_status === 'queued' || latestTurn.visible_status === 'running'
                   ? 'AI 正在生成回答…'
-                  : '暂无回答正文'
+                  : '暂无回答内容'
               }}
             </p>
           </div>
@@ -171,7 +171,7 @@ const nodeStatus = computed(() => {
 
     <!-- 底部主操作 -->
     <div class="flex items-center justify-between gap-2 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)]/50 px-4 py-2.5">
-      <span class="text-[11px] text-[var(--text-muted)]">双击节点也可直接进入</span>
+      <span class="text-[11px] text-[var(--text-muted)]">双击分支也可直接进入</span>
       <Button
         size="sm"
         data-testid="panorama-enter-branch"

@@ -163,7 +163,7 @@ it('只有管理员加载全局管理，普通用户只能管理本人连接', a
   const { owner, auth, openPanel, send } = await setup('opencode');
   await openPanel();
   expect(panel().text()).toContain('添加连接');
-  expect(panel().text()).not.toContain('检查个人连接');
+  expect(panel().text()).not.toContain('检查连接');
   expect(panel().text()).not.toMatch(/全局管理|复用主机|宿主机|全局启用/);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/opencode',
@@ -229,7 +229,7 @@ it.each([
   if (harness === 'codex') {
     await click('前往我的连接');
     expect(document.activeElement).toBe(panel().get('#harness-connection').element);
-    expect(panel().text()).toContain('请先检查个人连接');
+    expect(panel().text()).toContain('请点一下「检查连接」');
   }
   expect(send.mock.calls.every(([, init]) => (init.method ?? 'GET') === 'GET')).toBe(true);
 });
@@ -245,7 +245,7 @@ it('管理员确认一次全局启用即为本人开启，全局停用保留个�
   await flushPromises();
   send.mockClear();
   const global = panel().get('[aria-label^="全局启用"]');
-  const personal = panel().get('[aria-label^="为本人启用"]');
+  const personal = panel().get('[aria-label^="为我启用"]');
   expect(personal.attributes('aria-checked')).toBe('false');
   await global.trigger('click');
   await flushPromises();
@@ -352,7 +352,7 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当
   item.endpoint_id = null;
   vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
   await openPanel();
-  expect(panel().text()).not.toContain('检查个人连接');
+  expect(panel().text()).not.toContain('检查连接');
   await click('替换连接');
   expect(select().element.value).toBe('custom');
   expect(panel().get('details').text()).toContain('2 个模型');
@@ -360,14 +360,14 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当
   const id = panel().findAll<HTMLInputElement>('input[type=text]')[1];
   expect(id.element.value).toBe('first');
   await id.setValue('third');
-  expect(panel().text()).toContain('原有档位不沿用');
+  expect(panel().text()).toContain('原来的思考强度设置会重置');
   await id.setValue('first');
   await panel().findAll('select')[1].setValue(endpoint_id);
-  expect(panel().text()).toContain('不会沿用原密钥');
+  expect(panel().text()).toContain('不会沿用之前的 Key');
   expect(secret().element.value).toBe('');
   send.mockClear();
   await submit();
-  expect(dialog().text()).toContain('保留原模型列表及对应档位');
+  expect(dialog().text()).toContain('保留你之前的模型列表和思考强度设置');
   await confirm('替换连接');
   const posts = send.mock.calls.filter(([, init]) => init.method === 'POST');
   expect(posts).toHaveLength(1);
@@ -389,9 +389,9 @@ it('登录 Codex 在授权前提示本人开启设备代码登录并防范钓鱼
   expect(notice.text()).toContain('自己的 ChatGPT 账号');
   expect(notice.text()).toContain('设置 → 安全');
   expect(notice.text()).toContain('为 Codex、Excel、PowerPoint 和 Word 启用设备代码登录');
-  expect(notice.text()).toContain('远程或无头环境');
-  expect(notice.text()).toContain('网络钓鱼攻击');
-  expect(notice.text()).toContain('切勿与他人分享设备代码');
+  expect(notice.text()).toContain('在手机或远程浏览器中');
+  expect(notice.text()).toContain('防钓鱼');
+  expect(notice.text()).toContain('切勿把设备码发给任何人');
   expect(panel().text()).not.toContain('计费');
   await select().setValue('api_key');
   expect(panel().find('[role="note"]').exists()).toBe(false);
@@ -428,7 +428,7 @@ it('本机网页登录被拦截时保留本次官方链接，不重新申请授�
     expires_at: new Date(Date.now() + 300000).toISOString(),
   };
   await click('添加连接');
-  expect(panel().text()).toContain('无需开启设备代码登录');
+  expect(panel().text()).toContain('无需打开设备码登录');
   await submit();
   expect(window.open).not.toHaveBeenCalled();
   send.mockResolvedValueOnce(Response.json({ ...page, login }));
@@ -450,8 +450,8 @@ it('本机明确选择设备代码时不打开网页登录窗口', async () => {
   const { openPanel } = await setup('codex');
   await openPanel();
   await click('添加连接');
-  await click('改用设备代码登录');
-  expect(panel().text()).toContain('切勿与他人分享设备代码');
+  await click('改用设备码登录');
+  expect(panel().text()).toContain('切勿把设备码发给任何人');
   await submit();
   await confirm('开始授权');
   expect(window.open).not.toHaveBeenCalled();
@@ -512,9 +512,9 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
   expect(secret().element.value).toBe('');
   await secret().setValue(key);
   await select().setValue('login');
-  expect(panel().text()).toContain('改用设备代码登录');
+  expect(panel().text()).toContain('改用设备码登录');
   await select().setValue('api_key');
-  expect(panel().text()).not.toContain('设备代码登录');
+  expect(panel().text()).not.toContain('设备码登录');
   expect(secret().element.value).toBe('');
 });
 
@@ -524,7 +524,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
     const { auth, openPanel, send } = await setup(harness);
     await openPanel();
     await click('添加连接');
-    expect(panel().text().includes('设备代码登录')).toBe(harness === 'codex');
+    expect(panel().text().includes('设备码登录')).toBe(harness === 'codex');
     if (harness === 'codex') expect(select().element.selectedOptions[0]?.text).toBe('登录 Codex');
     if (harness !== 'codex') await panel().get('input[type=text]').setValue('我的授权');
     await submit();
@@ -538,7 +538,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
       await secret().setValue('https://antigravity.google/oauth-callback?state=old&code=' + code);
       await submit();
       expect(secret().element.value).toBe('');
-      expect(panel().text()).toContain('链接与本次授权不匹配');
+      expect(panel().text()).toContain('粘贴的链接不对');
       expect(send.mock.calls.some(([path]) => path.endsWith('/login/complete'))).toBe(false);
       await secret().setValue(
         'https://antigravity.google/oauth-callback?state=synthetic&code=' + code,
@@ -557,7 +557,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
       }
     }
     expect(panel().find('a').exists()).toBe(false);
-    expect(panel().text()).toContain('授权已完成');
+    expect(panel().text()).toContain('登录成功');
     expect((await auth.client.personalPage(harness)).connections).toHaveLength(1);
   },
 );
@@ -579,45 +579,45 @@ it.each(['local', 'public'] as const)(
     expect(writes()).toHaveLength(0);
     expect(panel().text()).not.toMatch(/请添加|重新授权/);
     if (entry === 'public') {
-      expect(panel().text()).toContain('仅限本人在本机使用');
-      expect(panel().text()).toContain('允许本人远程使用');
-      expect(panel().text()).not.toContain('检查个人连接');
+      expect(panel().text()).toContain('仅限本机使用');
+      expect(panel().text()).toContain('允许跨设备使用');
+      expect(panel().text()).not.toContain('检查连接');
       return;
     }
-    expect(panel().text()).toContain('请先检查个人连接');
-    await click('检查个人连接');
+    expect(panel().text()).toContain('请点一下「检查连接」');
+    await click('检查连接');
     expect(writes()).toHaveLength(0);
-    await confirm('检查个人连接');
+    await confirm('检查连接');
     expect(writes().map(([path]) => path)).toEqual(['/api/v1/connection/codex/check']);
   },
 );
 
 it.each([
-  ['LOGIN_REQUIRED', '重新授权或检查 API Key'],
+  ['LOGIN_REQUIRED', '重新授权或检查 Key'],
   ['PROXY_UNAVAILABLE', '代理设置'],
-  ['CONNECTION_CHECK_TIMEOUT', '检查个人连接超时'],
-  ['CONNECTION_CATALOG_TIMEOUT', '获取模型目录或核验账号超时'],
-  ['CONNECTION_REFRESH_TIMEOUT', '订阅续签超时'],
-  ['CONNECTION_PROGRAM_TIMEOUT', '本机程序检查超时'],
-  ['CODEX_DNS_FAILED', '无法安全解析 Codex 服务地址'],
-  ['HARNESS_UNAVAILABLE', 'Harness 程序和运行环境'],
-  ['MODEL_UNAVAILABLE', '模型权限'],
-  ['CODEX_UNREACHABLE', '无法连接 Codex'],
-  ['UNRECOGNIZED', '未能确认检查结果'],
-  ['offline', '未能确认检查结果'],
+  ['CONNECTION_CHECK_TIMEOUT', '检查连接超时'],
+  ['CONNECTION_CATALOG_TIMEOUT', '拉取模型列表或检查账号超时'],
+  ['CONNECTION_REFRESH_TIMEOUT', '刷新账号授权超时'],
+  ['CONNECTION_PROGRAM_TIMEOUT', '检查程序超时'],
+  ['CODEX_DNS_FAILED', '无法连接到 Codex 服务地址'],
+  ['HARNESS_UNAVAILABLE', 'Harness 程序和沙箱'],
+  ['MODEL_UNAVAILABLE', '检查账号权限'],
+  ['CODEX_UNREACHABLE', '连不上 Codex'],
+  ['UNRECOGNIZED', '暂不确定检查结果'],
+  ['offline', '暂不确定检查结果'],
 ])('个人连接复检 %s 只显示安全提示，重读时不重交', async (code, expected) => {
   const { api, auth, openPanel, send } = await setup('codex', true);
   const { revision } = await auth.client.personalPage('codex');
   await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
   await openPanel();
-  await click('检查个人连接');
+  await click('检查连接');
   send.mockClear();
   const privateText = crypto.randomUUID();
   if (code === 'offline') send.mockRejectedValueOnce(new Error(privateText));
   else send.mockResolvedValueOnce(Response.json({ code, message: privateText }, { status: 503 }));
-  await confirm('检查个人连接');
+  await confirm('检查连接');
   expect(panel().text()).toContain(expected);
-  expect(panel().text()).not.toContain('提交结果不明');
+  expect(panel().text()).not.toContain('暂不确定操作是否成功');
   expect(body().html() + capture()).not.toContain(privateText);
   if (code === 'offline') {
     expect(auth.masked).toBe(true);
@@ -630,10 +630,10 @@ it.each([
   ).toEqual(['/api/v1/connection/codex/check']);
   expect(send.mock.calls.some(([path]) => path === '/api/v1/connection/codex')).toBe(true);
   expect(useToasts().items).toHaveLength(0);
-  await click('检查个人连接');
-  await confirm('检查个人连接');
+  await click('检查连接');
+  await confirm('检查连接');
   expect(panel().text()).not.toContain(expected);
-  expect(useToasts().items.at(-1)?.title).toBe('已完成个人连接检查。');
+  expect(useToasts().items.at(-1)?.title).toBe('连接检查完成。');
 });
 
 it('检查请求完成但能力重读失败时不报告成功，刷新只读页面', async () => {
@@ -643,8 +643,8 @@ it('检查请求完成但能力重读失败时不报告成功，刷新只读页�
   await openPanel();
   vi.mocked(useSettingsStore().refreshCapabilities).mockRejectedValueOnce(new Error());
   send.mockClear();
-  await click('检查个人连接');
-  await confirm('检查个人连接');
+  await click('检查连接');
+  await confirm('检查连接');
   expect(panel().text()).toContain('读取失败');
   expect(useToasts().items).toHaveLength(0);
   await click('刷新');
@@ -664,7 +664,7 @@ it('全局停用撤下编辑与执行入口，保留本人断开功能', async (
   setCaps([], false);
   await flushPromises();
   expect(input.element.value).toBe('');
-  expect(panel().text()).not.toMatch(/添加连接|检查个人连接|重新授权|替换连接/);
+  expect(panel().text()).not.toMatch(/添加连接|检查连接|重新授权|替换连接/);
   expect(panel().text()).toContain('管理员已全局停用');
   await click('断开连接');
   await confirm('断开连接');
@@ -686,11 +686,11 @@ it.each([true, false])(
     });
     vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
     await openPanel();
-    expect(panel().text()).toContain('本人在运行 CurioTree 的本机重新登录 DeepSeek 订阅');
-    expect(panel().text()).not.toContain('检查个人连接');
-    expect(panel().text()).not.toContain('允许本人远程使用');
+    expect(panel().text()).toContain('在运行 CurioTree 的电脑上重新登录 DeepSeek 账号');
+    expect(panel().text()).not.toContain('检查连接');
+    expect(panel().text()).not.toContain('允许跨设备使用');
     await click(local ? '重新授权' : '替换连接');
-    expect(panel().text().includes('登录 DeepSeek 账号')).toBe(local);
+    expect(panel().get('form').text().includes('登录 DeepSeek 账号')).toBe(local);
     if (local) expect(select().element.value).toBe('login');
   },
 );
@@ -705,15 +705,15 @@ it.each(['local', 'public'] as const)('旧连接按 %s 入口决定能否直接�
   expect(panel().text()).toContain('已停用');
   await click('管理连接');
   expect(panel().text()).toContain('断开连接');
-  expect(panel().text()).not.toContain('检查个人连接');
+  expect(panel().text()).not.toContain('检查连接');
   if (entry === 'public') {
     expect(panel().text()).not.toContain('启用连接');
-    await click('允许本人远程使用');
-    await confirm('允许本人远程使用');
+    await click('允许跨设备使用');
+    await confirm('允许跨设备使用');
   }
   await click('启用连接');
   await confirm('启用连接');
-  expect(panel().text()).toContain('请先检查个人连接');
+  expect(panel().text()).toContain('请点一下「检查连接」');
   expect(panel().text()).toContain('停用连接');
 });
 
@@ -735,7 +735,7 @@ it.each([
   settings.globalSettings.search_enabled = false;
   setCaps([sample(item.id)]);
   await openPanel();
-  const label = harness === 'dsh' ? '验证模型' : '验证工具';
+  const label = harness === 'dsh' ? '测试模型' : '测试能力';
   const button = panel()
     .findAll('button')
     .find((b) => b.text() === label);
@@ -744,13 +744,13 @@ it.each([
   await click(label);
   const reader = panel()
     .findAll('label')
-    .find((el) => el.text() === '读取示例附件');
+    .find((el) => el.text() === '读附件');
   const input = reader!.get<HTMLInputElement>('input').element;
   expect(input.disabled).toBe(!ready);
   expect(input.checked).toBe(ready);
   const requests = () => send.mock.calls.filter(([path]) => path.endsWith('/models/verify'));
   expect(requests()).toHaveLength(0);
-  await click('确认发送一次');
+  await click('开始测试');
   expect(requests()).toHaveLength(1);
   expect(JSON.parse(String(requests()[0][1].body))).toEqual({
     model: 'sample',
@@ -772,16 +772,16 @@ it('收到同一模型的新能力快照后重读本人连接，读取器离线�
   settings.globalSettings.search_enabled = false;
   setCaps(models);
   await openPanel();
-  await click('验证工具');
-  expect(panel().text()).toContain('确认发送一次');
+  await click('测试能力');
+  expect(panel().text()).toContain('开始测试');
   setCaps(models);
   await flushPromises();
-  expect(panel().text()).not.toContain('确认发送一次');
-  expect(panel().text()).toContain('附件读取器暂不可用');
+  expect(panel().text()).not.toContain('开始测试');
+  expect(panel().text()).toContain('文档读取功能暂不可用');
   setCaps(models);
   await flushPromises();
-  await click('验证工具');
-  expect(panel().text()).toContain('确认发送一次');
+  await click('测试能力');
+  expect(panel().text()).toContain('开始测试');
   expect(read).toHaveBeenCalledTimes(3);
   expect(settings.refreshCapabilities).toHaveBeenCalledTimes(1);
   expect(send.mock.calls.some(([path]) => path.endsWith('/models/verify'))).toBe(false);
@@ -807,21 +807,21 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
   setCaps([model, { ...model, id: 'other', label: '不可用连接', connection_id: 'other' }]);
   await openPanel();
   expect(panel().text()).not.toContain('不可用连接');
-  await click('允许本人远程使用');
-  expect(dialog().text()).toContain('不会授权其他 CurioTree 账号');
-  await confirm('允许本人远程使用');
+  await click('允许跨设备使用');
+  expect(dialog().text()).toContain('不会分享给其他用户');
+  await confirm('允许跨设备使用');
   expect(read).toHaveBeenCalledTimes(2);
-  expect(panel().text()).toContain('本人跨设备使用');
+  expect(panel().text()).toContain('支持跨设备使用');
   const patch = vi.spyOn(settings, 'savePreferences').mockResolvedValue();
   await click('设为默认');
   await panel().get('[aria-label="默认思考强度"]').setValue('high');
-  await click('确认默认组合');
+  await click('确认保存');
   expect(patch).toHaveBeenCalledWith({
     harness_preferences: { dsh: { default: { model: 'opaque', effort: 'high' } } },
   });
-  await click('验证模型');
+  await click('测试模型');
   expect(send.mock.calls.some(([path]) => path.endsWith('/models/verify'))).toBe(false);
-  await click('确认发送一次');
+  await click('开始测试');
   const calls = send.mock.calls.filter(([path]) => path.endsWith('/models/verify'));
   expect(calls).toHaveLength(1);
   expect(JSON.parse(String(calls[0][1].body))).toMatchObject({ model: 'opaque', confirmed: true });
@@ -829,8 +829,8 @@ it('迁移连接必须单独确认远程使用，模型只绑定本人不透明�
 });
 
 it.each([
-  ['UNSUPPORTED_REGION', '不支持的地区'],
-  ['PROXY_UNAVAILABLE', '无法通过代理连接授权服务'],
+  ['UNSUPPORTED_REGION', '当前网络所在地区暂不支持'],
+  ['PROXY_UNAVAILABLE', '代理连接失败'],
   [null, '授权未完成，请重新登录'],
   ['untrusted-detail', '授权未完成，请重新登录'],
 ] as const)('Codex 发码前明确显示进度，失败时只展示已知原因 %s', async (reason, text) => {
@@ -847,7 +847,7 @@ it.each([
     failure_reason: null,
   };
   await click('添加连接');
-  await click('改用设备代码登录');
+  await click('改用设备码登录');
   await submit();
   send.mockResolvedValueOnce(Response.json({ ...page, login }));
   await confirm('开始授权');
@@ -868,8 +868,8 @@ it('切后台移除设备码，恢复时仍是原事务，离开页面时撤销�
   await click('添加连接');
   await submit();
   await confirm('开始授权');
-  expect(panel().text()).toContain('已改用设备代码登录');
-  expect(panel().text()).toContain('切勿与他人分享设备代码');
+  expect(panel().text()).toContain('已自动改用设备码登录');
+  expect(panel().text()).toContain('切勿把设备码发给任何人');
   expect(panel().get('code').text()).toBe('DEMO');
   auth.masked = true;
   await flushPromises();
@@ -894,7 +894,7 @@ it('切后台移除设备码，恢复时仍是原事务，离开页面时撤销�
   expect(JSON.parse(String(cancels[0][1].body))).toEqual({ login_id: id });
   finish(Response.json({ harness_id: 'codex', login: { login_id: id, state: 'complete' } }));
   await flushPromises();
-  expect(body().text()).not.toContain('授权已完成');
+  expect(body().text()).not.toContain('登录成功');
   expect((await auth.client.personalPage('codex')).connections).toEqual([]);
 });
 
@@ -969,21 +969,21 @@ it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服�
     send.mockResolvedValueOnce(
       Response.json({ code: 'ENDPOINT_DNS_FAILED', message: privateText }, { status: 422 }),
     );
-    await click('批准服务地址');
-    expect(panel().get('[role="alert"]').text()).toContain('DNS');
+    await click('允许服务地址');
+    expect(panel().get('[role="alert"]').text()).toContain('无法解析这个服务地址');
     expect(panel().text()).not.toContain(privateText);
   }
   send.mockClear();
   send.mockResolvedValueOnce(Response.json({ intranet_token }));
-  await click('批准服务地址');
+  await click('允许服务地址');
   expect(calls()[0][0]).toBe('/api/v1/connection/opencode/local/target');
   expect(JSON.parse(String(calls()[0][1].body))).toEqual({ candidate_id });
   expect(dialog().text()).toContain(base_url);
-  await confirm(intranet_token ? '批准内网服务地址' : '批准服务地址');
+  await confirm(intranet_token ? '允许使用内网服务地址' : '允许该服务地址');
   expect(calls()).toHaveLength(1);
   expect(send.mock.calls.some(([url]) => url.endsWith('/admin/endpoints'))).toBe(!intranet_token);
   await click('导入连接');
-  expect(dialog().text()).toContain(intranet_token ? '内网' : '默认仅本机可用');
+  expect(dialog().text()).toContain(intranet_token ? '内网' : '默认仅限本机使用');
   send.mockResolvedValueOnce(Response.json(page));
   await confirm('导入连接');
   const [url, options] = calls()[1];

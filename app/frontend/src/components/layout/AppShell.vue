@@ -104,7 +104,7 @@ defineExpose({
             : 'border-r border-[var(--border-default)]'
         "
         :style="{ width: `${sidebarWidth}px`, '--exit-duration': `${exitDuration}ms` }"
-        aria-label="对话树与分支导航"
+        aria-label="对话导航"
       >
         <template v-if="!isCollapsed || visible">
           <div
@@ -155,7 +155,7 @@ defineExpose({
         />
         <aside
           class="relative z-10 flex h-full w-[280px] max-w-[84vw] flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]"
-          aria-label="对话树与分支导航抽屉"
+          aria-label="对话导航抽屉"
         >
           <div class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-4">
             <BrandBadge />

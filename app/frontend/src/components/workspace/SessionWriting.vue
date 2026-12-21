@@ -36,12 +36,12 @@ const pending = computed(() =>
 const phase = useWaitPhase(() => (pending.value ? item.value.started : undefined));
 const status = computed(() => {
   if (item.value.error) return item.value.error;
-  if (item.value.state === 'appending') return '正在追加到草稿…';
+  if (item.value.state === 'appending') return '正在合并到草稿…';
   if (comparing.value) return '刚才输入';
   if (phase.value === 'slow' || phase.value === 'long') {
-    return item.value.branch ? '正在核对草稿…' : '正在等待新建会话确认…';
+    return item.value.branch ? '正在加载草稿…' : '正在创建新对话…';
   }
-  return '新建会话';
+  return '新建对话';
 });
 
 function keydown(event: KeyboardEvent) {
@@ -120,21 +120,21 @@ defineExpose({ focus });
           <span role="status" :class="{ 'text-[var(--status-warning)]': item.error }">{{
             status
           }}</span>
-          <span class="text-[var(--text-muted)]">仅本页暂存，刷新可能丢失</span>
+          <span class="text-[var(--text-muted)]">暂未保存，刷新页面可能丢失</span>
           <div class="ml-auto flex flex-wrap items-center gap-1">
             <Button
               v-if="comparing"
               size="xs"
               :disabled="!text || pending || item.composing"
               @click="store.appendSession()"
-              >追加到草稿</Button
+              >合并到草稿</Button
             >
             <Button
               v-if="item.state === 'failed'"
               variant="outline"
               size="xs"
               @click="$emit('retry')"
-              >重试核对</Button
+              >重试</Button
             >
             <Button v-if="text" variant="ghost" size="xs" @click="copy">复制</Button>
             <Button
@@ -142,7 +142,7 @@ defineExpose({ focus });
               variant="ghost"
               size="xs"
               @click="store.forgetSession(item.project)"
-              >放弃临时文字</Button
+              >放弃输入</Button
             >
           </div>
         </div>
@@ -175,7 +175,7 @@ defineExpose({ focus });
             已有草稿
             <span v-if="source.uploads.length"> · {{ source.uploads.length }} 个附件</span>
             <span v-if="source.focusAttachmentIds.length">
-              · {{ source.focusAttachmentIds.length }} 个重点</span
+              · {{ source.focusAttachmentIds.length }} 份重点参考</span
             >
           </p>
           <p

@@ -72,14 +72,13 @@ async function add(provider: LocalOpenCodeProvider) {
   >
     <div class="space-y-3 text-xs">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="text-sm font-medium">本机 OpenCode 提供商</h4>
+        <h4 class="text-sm font-medium">本机已配置的 OpenCode 服务商</h4>
         <Button variant="ghost" size="xs" :disabled="loading || !!adding" @click="refresh">
           <RefreshCw :size="13" :class="{ 'animate-spin': loading }" /> 刷新列表
         </Button>
       </div>
       <p class="leading-relaxed text-[var(--text-secondary)]">
-        仅将选中项的连接信息、凭据和模型思考档位复制到
-        CurioTree。不会同步后续修改，也不会导入对话和插件。
+        只把选中的连接信息、API Key 和思考强度设置复制到 CurioTree，不会导入原来的聊天记录，以后两边互不同步。
       </p>
       <p v-if="!ready" class="text-[var(--status-warning)]">
         请先在「连接」区检测并启用 OpenCode。
@@ -140,14 +139,13 @@ async function add(provider: LocalOpenCodeProvider) {
         v-else-if="!loadError"
         class="rounded-lg border border-dashed border-[var(--border-default)] p-5 text-center leading-relaxed text-[var(--text-secondary)]"
       >
-        没有找到已保存的提供商。请确认 OpenCode 与 CurioTree
-        服务运行在同一系统和用户下，或返回手动添加。
+        没有找到本机已保存的服务商。请确认 OpenCode 和 CurioTree 运行在同一台电脑的同一个系统账号下，或返回手动添加。
       </p>
       <p
         v-if="providers.some((p) => p.method === 'oauth')"
         class="leading-relaxed text-[var(--text-secondary)]"
       >
-        网页授权到期或令牌更新后，可能需要重新登录。
+        网页登录过期后，可能需要重新登录。
       </p>
     </div>
   </Dialog>

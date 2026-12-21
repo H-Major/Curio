@@ -29,7 +29,7 @@ afterEach(() => {
 it.each([
   ['interrupted', '已中断', '重新发送'],
   ['cancelled', '已取消', '重新发送'],
-  ['failed', '生成失败', '原样重试'],
+  ['failed', '生成失败', '重新发送'],
 ] as const)(
   'only offers a manual retry for the latest %s answer',
   async (status, label, action) => {

@@ -25,12 +25,12 @@ const changes = computed(() => {
   if (patch.response_verbosity) {
     const label = (v: string) => RESPONSE_VERBOSITY_OPTIONS.find((o) => o.value === v)?.label;
     result.push(
-      '回答详略度 ' + label(current.response_verbosity) + ' → ' + label(patch.response_verbosity),
+      '回答篇幅：' + label(current.response_verbosity) + ' → ' + label(patch.response_verbosity),
     );
   }
   if (patch.search_enabled !== undefined)
     result.push(
-      '联网搜索 ' +
+      '联网搜索：' +
         (current.search_enabled ? '开' : '关') +
         ' → ' +
         (patch.search_enabled ? '开' : '关'),
@@ -40,7 +40,7 @@ const changes = computed(() => {
     const now = current[field];
     if (value !== undefined)
       result.push(
-        (field === 'title_config' ? '标题辅助 ' : '分支摘要 ') +
+        (field === 'title_config' ? '自动起标题：' : '长对话自动总结：') +
           choice(now?.harness_id ?? '', now) +
           ' → ' +
           choice(value?.harness_id ?? '', value),
@@ -50,7 +50,7 @@ const changes = computed(() => {
     if (item.default !== undefined)
       result.push(
         harnessLabel(id) +
-          ' 默认问答 ' +
+          ' 默认模型：' +
           choice(id, current.harness_preferences[id]?.default) +
           ' → ' +
           choice(id, item.default),
@@ -58,11 +58,11 @@ const changes = computed(() => {
     if (item.hidden_models) {
       const before = new Set(origin.harness_preferences[id]?.hidden_models);
       const after = new Set(item.hidden_models);
-      for (const model of before) if (!after.has(model)) result.push('展示 ' + name(id, model));
-      for (const model of after) if (!before.has(model)) result.push('隐藏 ' + name(id, model));
+      for (const model of before) if (!after.has(model)) result.push('显示模型：' + name(id, model));
+      for (const model of after) if (!before.has(model)) result.push('隐藏模型：' + name(id, model));
     }
   }
-  return result.join('。');
+  return result.join('；');
 });
 async function retry() {
   try {
@@ -77,8 +77,8 @@ async function retry() {
 <template>
   <ConfirmDialog
     :open="true"
-    title="设置已在别处更改"
-    description="已重新读取最新设置。请核对本次修改，其他设置会保留。"
+    title="设置刚在其他页面修改过"
+    description="已加载最新设置。请确认是否还要保存下面这些改动，其他设置不受影响。"
     :detail="changes"
     :danger="false"
     focus-cancel

@@ -99,7 +99,7 @@ describe('单用户模拟设置与登录', () => {
         .find((b) => b.text() === '查看模型')!
         .trigger('click');
       expect(document.activeElement).toBe(dialog.get('#harness-models').element);
-      expect(dialog.get('[data-testid="codex-model-settings"]').text()).toContain('展示的模型');
+      expect(dialog.get('[data-testid="codex-model-settings"]').text()).toContain('显示的模型');
       expect(dialog.get(path).isVisible()).toBe(true);
       expect(selected()).toEqual(['Codex']);
       expect(dialog.text()).toContain('默认模型与思考强度');
@@ -172,7 +172,7 @@ describe('单用户模拟设置与登录', () => {
       expect(dialog.get('#harness-settings-tabs [aria-current="page"]').text()).toBe('Codex');
       expect(document.activeElement).toBe(dialog.get('#harness-connection').element);
       await flushPromises();
-      expect(dialog.text()).toContain('未认证');
+      expect(dialog.text()).toContain('未登录');
       expect(dialog.text()).toContain('重新检测');
       expect(dialog.find('[data-testid="codex-model-settings"]').exists()).toBe(true);
       wrapper.unmount();
@@ -247,16 +247,16 @@ describe('单用户模拟设置与登录', () => {
       await flushPromises();
       await nextTick();
 
-      expect(wrapper.text()).not.toContain('是否直接使用？');
+      expect(wrapper.text()).not.toContain('是否直接使用这个登录状态？');
       await wrapper.get('[data-testid="codex-login-btn"]').trigger('click');
       await flushPromises();
       expect(wrapper.text()).toContain('检测到本机已有 Codex 登录');
-      expect(wrapper.text()).toContain('是否直接使用？');
+      expect(wrapper.text()).toContain('是否直接使用这个登录状态？');
       expect(wrapper.text()).toContain(
-        '如果直接使用，当本机已有的 Codex CLI 登录凭据失效时会影响 CurioTree。',
+        '如果直接使用，电脑上原有的 Codex 退出登录时，CurioTree 里也会跟着失效。',
       );
       expect(wrapper.text()).not.toContain('不复制凭据文件');
-      const confirmBtn = wrapper.findAll('button').find((b) => b.text().includes('是，直接使用'));
+      const confirmBtn = wrapper.findAll('button').find((b) => b.text().includes('直接使用'));
       expect(confirmBtn).toBeDefined();
       await confirmBtn!.trigger('click');
       await flushPromises();
@@ -291,10 +291,10 @@ describe('单用户模拟设置与登录', () => {
       await flushPromises();
       await nextTick();
 
-      expect(wrapper2.text()).not.toContain('是否直接使用？');
+      expect(wrapper2.text()).not.toContain('是否直接使用这个登录状态？');
       await wrapper2.get('[data-testid="codex-login-btn"]').trigger('click');
       await flushPromises();
-      const declineBtn = wrapper2.findAll('button').find((b) => b.text().includes('否，新建凭据'));
+      const declineBtn = wrapper2.findAll('button').find((b) => b.text().includes('重新独立登录'));
       expect(declineBtn).toBeDefined();
       await declineBtn!.trigger('click');
       await flushPromises();

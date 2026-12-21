@@ -29,7 +29,7 @@ const phase = useWaitPhase(() => (props.error ? undefined : props.started));
         class="shrink-0 motion-safe:animate-spin"
       />
       <span class="truncate" role="status">{{
-        error || '正在打开' + (title || '会话') + '…'
+        error || '正在打开' + (title || '对话') + '…'
       }}</span>
       <button v-if="error || phase === 'long'" class="shrink-0 underline" @click="$emit('retry')">
         重新加载

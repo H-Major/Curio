@@ -75,7 +75,7 @@ onBeforeUnmount(() => {
     <div
       ref="popoverRef"
       role="toolbar"
-      aria-label="划词操作浮条"
+      aria-label="划词操作"
       data-testid="selection-popover"
       class="fixed z-50 -translate-x-1/2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-popover)]"
       :style="positionStyle"
@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
     >
       <Button size="xs" @click="emit('create-child')">
         <GitBranchPlus :size="14" :stroke-width="1.75" />
-        深入探索 / 新建子分支
+        新建分支
       </Button>
     </div>
   </Teleport>

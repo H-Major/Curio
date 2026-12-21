@@ -21,12 +21,13 @@ const otherTurn = computed(() => {
 });
 const label = computed(() => {
   const { stage, kind } = props.action;
-  if (stage === 'uncertain') return kind === 'regenerate' ? '重新回答结果待确认' : '发送结果待确认';
-  if (stage === 'checking') return '正在核对…';
-  if (stage === 'accepted') return '已收到，正在同步…';
-  if (stage === 'syncFailed') return '回答同步失败';
+  if (stage === 'uncertain')
+    return kind === 'regenerate' ? '不确定是否已开始重新回答' : '不确定是否已发送成功';
+  if (stage === 'checking') return '正在查询状态…';
+  if (stage === 'accepted') return '已收到，正在刷新…';
+  if (stage === 'syncFailed') return '刷新回答失败';
   if (otherTurn.value || phase.value === 'slow' || phase.value === 'long') {
-    return stage === 'saving' ? '正在核对草稿…' : '正在等待服务确认…';
+    return stage === 'saving' ? '正在保存草稿…' : '正在等待服务器响应…';
   }
   return '';
 });
@@ -39,7 +40,7 @@ async function readHistory() {
     await store.loadBranch(action.branch, { setCurrent: false, silent: true, fresh: true });
   } catch {
     if (action === props.action && action.stage === 'sending') {
-      pushToast('核对失败，仍在等待服务确认', { variant: 'warning' });
+      pushToast('查询失败，仍在等待服务器响应', { variant: 'warning' });
     }
   } finally {
     checking.value = false;
@@ -73,17 +74,17 @@ async function replay() {
       size="xs"
       variant="secondary"
       @click="store.checkCommand(action.branch)"
-      >重新同步</Button
+      >重试</Button
     >
     <template v-if="action.stage === 'uncertain'">
       <span v-if="action.error" class="text-[var(--status-warning)]">{{ action.error }}</span>
       <Button size="xs" variant="outline" @click="store.checkCommand(action.branch)"
-        >重新核对</Button
+        >重新查询</Button
       >
       <template v-if="action.checked">
-        <Button size="xs" @click="replay">按原请求重试</Button>
-        <Button size="xs" variant="ghost" @click="store.endWaiting(action.branch)">结束等待</Button>
-        <span>请核对历史记录，结束等待不会撤销服务端操作。</span>
+        <Button size="xs" @click="replay">重新发送</Button>
+        <Button size="xs" variant="ghost" @click="store.endWaiting(action.branch)">不再等待</Button>
+        <span>请先查看上方对话确认是否已发出；点「不再等待」不会取消已经发出的请求。</span>
       </template>
     </template>
     <Button
@@ -92,11 +93,11 @@ async function replay() {
       variant="outline"
       :disabled="checking"
       @click="readHistory"
-      >{{ checking ? '正在核对…' : '核对历史' }}</Button
+      >{{ checking ? '正在查询…' : '刷新查看' }}</Button
     >
     <template v-if="action.stage === 'uncertain' || otherTurn">
       <details v-if="action.text" class="min-w-0">
-        <summary class="cursor-pointer">查看原稿</summary>
+        <summary class="cursor-pointer">查看已输入内容</summary>
         <p class="max-h-20 overflow-auto whitespace-pre-wrap break-all">{{ action.text }}</p>
       </details>
     </template>

@@ -32,7 +32,7 @@ const settings = useSettingsStore();
     </template>
     <template #default="{ close }">
       <p v-if="!settings.availableHarnessIds.length" role="status" class="px-2 py-1 text-xs">
-        {{ settings.isInitialized ? '还没有可用的工具' : '加载工具中…' }}
+        {{ settings.isInitialized ? '还没有可用的 Harness' : '加载中…' }}
       </p>
       <button
         v-for="id in settings.availableHarnessIds"

@@ -66,11 +66,11 @@ const modelCapabilityHint = computed<string | null>(() => {
   );
   if (hasImage && !modelFiles.vision) {
     return filesCap.ocr_ready
-      ? '当前模型未启用视觉输入，图片将交由受限工具按需 OCR 处理。'
-      : '当前模型未启用视觉输入且 OCR 未就绪，图片可能无法读取。';
+      ? '当前模型不支持直接看图，发送后将先识别图片中的文字。'
+      : '当前模型不支持看图，且未启用文字识别，可能无法读取图片内容。';
   }
   if (!filesCap.reader_ready) {
-    return '文档读取器暂未就绪，非原生文档可能无法被模型读取。';
+    return '文档读取功能暂未就绪，部分文档可能无法被模型读取。';
   }
   return null;
 });
@@ -123,7 +123,7 @@ const modelCapabilityHint = computed<string | null>(() => {
     <div v-if="inheritedFocusItems.length > 0" class="flex flex-wrap items-center gap-1">
       <span class="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-primary)]">
         <Star :size="11" :stroke-width="2" class="fill-current" />
-        本轮重点：
+        重点参考：
       </span>
       <span
         v-for="mat in inheritedFocusItems"
@@ -149,7 +149,7 @@ const modelCapabilityHint = computed<string | null>(() => {
           v-if="!disabled"
           type="button"
           class="inline-flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--accent-primary)]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
-          :aria-label="`取消重点资料 ${mat.name}`"
+          :aria-label="`取消重点参考 ${mat.name}`"
           @click="emit('toggle-focus', mat.attachment_id)"
         >
           <X :size="10" :stroke-width="2.2" />

@@ -152,7 +152,7 @@ const effectiveStatus = computed(
 const runningLabel = computed(() => {
   const activity = props.activeRun?.tool_activity;
   if (activity === 'search') return '正在联网搜索…';
-  if (activity === 'attachment') return '正在读取资料…';
+  if (activity === 'attachment') return '正在读取附件…';
   return '生成中…';
 });
 
@@ -511,7 +511,7 @@ function handlePreviewQuestionAttachment(payload: {
     branchId: props.branchId,
     attachment: payload.attachment,
     contextQuery: { version_id: versionId },
-    sourceLabel: props.isHistoricalMode ? '历史版本原问题附件' : '本轮提问附带资料',
+    sourceLabel: props.isHistoricalMode ? '历史版本原问题附件' : '本次提问的附件',
     canFocusInTarget: !props.isHistoricalMode,
     targetComposerBranchId: props.branchId,
     isHistorical: props.isHistoricalMode,
@@ -543,7 +543,7 @@ async function handleCitationClick(
   }
 
   if (matched.availability === 'missing') {
-    pushToast(`「${matched.name}」原件已缺失，无法打开查看。`, { variant: 'warning' });
+    pushToast(`「${matched.name}」文件已丢失，无法打开查看。`, { variant: 'warning' });
     return;
   }
 
@@ -553,7 +553,7 @@ async function handleCitationClick(
       branchId: props.branchId,
       attachment: matched,
       contextQuery: { version_id: versionId },
-      sourceLabel: '回答引用资料',
+      sourceLabel: '回答引用的附件',
       canFocusInTarget: !props.isHistoricalMode,
       targetComposerBranchId: props.branchId,
       isHistorical: props.isHistoricalMode,
@@ -774,9 +774,7 @@ function handleSelectionCheck() {
           {{
             branchStore.commands[branchId]?.kind === 'retry'
               ? '正在重新发送'
-              : effectiveStatus === 'failed'
-                ? '原样重试'
-                : '重新发送'
+              : '重新发送'
           }}
         </Button>
       </div>
@@ -790,7 +788,7 @@ function handleSelectionCheck() {
         />
         <div class="min-w-0 flex-1 space-y-1 text-xs">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-semibold text-[var(--status-warning)]">原文定位失效</span>
+            <span class="font-semibold text-[var(--status-warning)]">无法精确定位原文</span>
             <button
               type="button"
               class="text-[11px] text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
@@ -800,9 +798,9 @@ function handleSelectionCheck() {
             </button>
           </div>
           <p class="text-[var(--text-secondary)]">
-            子分支「{{
+            分支「{{
               degradedJumpAnchor.child_branch_title
-            }}」所引用的片段无法在本版本正文中唯一精确定位，系统已保留原始引文且未猜测高亮位置：
+            }}」引用的片段在这个版本中无法精确定位，原始引文如下：
           </p>
           <blockquote
             class="rounded-[var(--radius-sm)] border-l-2 border-[var(--status-warning)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[var(--text-secondary)]"

@@ -37,13 +37,13 @@ const effectiveViewMode = computed<WorkspaceViewMode>(() =>
 );
 
 const viewModeToggleLabel = computed(() => {
-  if (props.isMobile) return '窄屏下自动使用单层视图';
+  if (props.isMobile) return '窄屏下自动使用单栏视图';
   if (effectiveViewMode.value === 'dual') {
-    return '当前：双层视图，点击切换为单层视图';
+    return '当前：双栏对照，点击切回单栏视图';
   }
   return props.parentAnchor
-    ? '当前：单层视图，点击切换为双层视图（左侧查看上一层）'
-    : '当前：单层视图，点击切换为双层视图（进入子分支后左侧显示上一层）';
+    ? '当前：单栏视图，点击切换为双栏对照（左侧显示上级对话）'
+    : '当前：单栏视图，点击切换为双栏对照（进入分支后左侧显示上级对话）';
 });
 
 function toggleViewMode() {
@@ -77,8 +77,8 @@ function toggleViewMode() {
       size="iconSm"
       class="size-9 rounded-full"
       data-testid="jump-parent-button"
-      title="返回上一层"
-      aria-label="返回上一层"
+      title="返回上级对话"
+      aria-label="返回上级对话"
       @click="emit('jump-parent')"
     >
       <svg width="24" height="16" viewBox="0 0 24 14" fill="none" aria-hidden="true">
@@ -135,7 +135,7 @@ function toggleViewMode() {
       size="iconSm"
       data-testid="open-panorama-button"
       :disabled="!canOpenPanorama"
-      :title="canOpenPanorama ? '打开当前对话树全景图' : '正在加载当前会话'"
+      :title="canOpenPanorama ? '打开当前对话全景图' : '正在加载当前对话'"
       aria-label="全景图"
       class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
       @click="emit('open-panorama')"

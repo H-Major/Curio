@@ -25,13 +25,13 @@ export function searchHint(
 ) {
   if (!enabled || !model || supportsSearch(caps, model)) return '';
   if (caps?.harness_id === 'codex')
-    return '当前模型暂无法联网搜索。可在 Codex 设置中点击「检查个人连接」或切换模型。';
+    return '当前模型暂不支持联网搜索。可以去 Codex 设置里点「检查连接」刷新，或换个模型。';
   if (caps?.harness_id === 'dsh')
     return model?.source === 'custom'
-      ? '此自定义服务没有已验证的搜索来源。'
-      : '联网搜索暂不可用，请在服务电脑的 DeepSeek Harness 设置的「模型」区验证。';
+      ? '这个自定义服务不支持联网搜索。'
+      : '联网搜索暂未开启，请先去 DeepSeek Harness 的「模型」设置里测试一下。';
   return caps?.harness_id === 'antigravity'
-    ? '联网搜索暂不可用，请在服务电脑的 Antigravity 设置的「模型」区验证。'
+    ? '联网搜索暂未开启，请先去 Antigravity 的「模型」设置里测试一下。'
     : '当前模型不支持联网搜索。';
 }
 
@@ -58,19 +58,19 @@ export function attachmentAccess(
   const unreadable = available.some((file) => !readable.includes(file.extension));
   let blocked: string | undefined;
   if (hasFiles && (!enabled || unreadable)) {
-    blocked = '当前模型或读取环境无法处理这些资料。请改选支持该格式的模型，或移除本次新增的附件。';
+    blocked = '当前模型不支持读取这些附件，请换个支持该格式的模型，或先移除附件。';
   }
   let hint = searchHint(caps, model, searchEnabled);
   if (caps?.harness_id === 'antigravity' && model?.available && !enabled) {
-    const tools = hint ? '附件读取和联网搜索' : '附件读取';
-    hint = tools + '暂不可用，请在服务电脑的 Antigravity 设置的「模型」区验证。';
+    const tools = hint ? '读附件和联网搜索' : '读附件';
+    hint = tools + '暂未开启，请先去 Antigravity 的「模型」设置里测试一下。';
   }
   if (caps?.harness_id === 'dsh' && model?.available) {
     if (!enabled) {
-      const unavailable = hint && model.source !== 'custom' ? '附件读取和联网搜索' : '附件读取';
+      const unavailable = hint && model.source !== 'custom' ? '读附件和联网搜索' : '读附件';
       hint =
         unavailable +
-        '暂不可用，请在服务电脑的 DeepSeek Harness 设置的「模型」区验证。' +
+        '暂未开启，请先去 DeepSeek Harness 的「模型」设置里测试一下。' +
         (model.source === 'custom' ? hint : '');
     }
   }
@@ -82,7 +82,7 @@ export function attachmentAccess(
     model.read_search_available === false &&
     available.some((file) => !model.files?.native_image_extensions.includes(file.extension))
   )
-    blocked = '当前模型暂无法同轮读附件与搜索，请在模型设置中验证或手动关闭搜索。';
+    blocked = '当前模型暂不能同时读附件和联网搜索，请在模型设置里测试，或先关掉联网搜索。';
   return { uploadExtensions, blocked, hint };
 }
 

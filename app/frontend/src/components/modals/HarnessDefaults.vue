@@ -53,7 +53,7 @@ async function toggle(id: string, event: Event) {
       @update:model="save($event, saved.effort)"
       @update:effort="save(pending ?? saved.model, $event)"
     />
-    <p class="text-xs text-[var(--text-muted)]">已有节点保留各自的组合。取消勾选不影响分支摘要。</p>
+    <p class="text-xs text-[var(--text-muted)]">已开始的对话会保留原来的模型设置。取消勾选不影响「长对话自动总结」。</p>
     <label v-for="model in caps?.models" :key="model.id" class="flex items-center gap-2">
       <input
         type="checkbox"

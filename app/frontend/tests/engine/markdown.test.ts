@@ -60,9 +60,9 @@ describe('markdown rendering engine & single-block fallback', () => {
     expect(res.html).toContain('尾部段落不受影响。');
     expect(res.html).toContain('katex');
     expect(res.fallbackCount).toBe(3);
-    expect(res.html).toContain('数学公式渲染降级（源码）');
-    expect(res.html).toContain('图表渲染降级（Mermaid 源码）');
-    expect(res.html).toContain('代码高亮降级（ts 源码）');
+    expect(res.html).toContain('公式无法渲染，已显示源码');
+    expect(res.html).toContain('图表无法渲染，已显示源码');
+    expect(res.html).toContain('代码高亮失败，已显示原文（ts）');
   });
 
   it('throttles rapid streaming deltas and renders trailing chunk', async () => {
@@ -165,7 +165,7 @@ describe('markdown rendering engine & single-block fallback', () => {
     const denseRes = renderMarkdownSync(denseItems);
     expect(denseRes.fallbackCount).toBe(0);
     expect(denseRes.html.match(/curio-math-inline/g)?.length).toBe(120);
-    expect(denseRes.html).not.toContain('公式数量超出单条上限');
+    expect(denseRes.html).not.toContain('单条回答公式过多');
 
     const cappedInline = renderMarkdownSync('$a$，$b$，$\\hat{\\mathbf p}_i(t)$', {
       maxMathBlocks: 2,
@@ -178,7 +178,7 @@ describe('markdown rendering engine & single-block fallback', () => {
       maxMathBlocks: 2,
     });
     expect(cappedBlock.fallbackCount).toBe(1);
-    expect(cappedBlock.html).toContain('公式数量超出单条上限（源码）');
+    expect(cappedBlock.html).toContain('单条回答公式过多，已显示源码');
     expect(cappedBlock.html).toContain('curio-fallback-block');
   });
 

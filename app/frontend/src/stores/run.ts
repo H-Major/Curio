@@ -280,14 +280,14 @@ export const useRunStore = defineStore('run', () => {
       .then((snapshot) => {
         if (!current() || knownDeletedBranchIds.value[snapshot.branch_id]) return false;
         if (snapshot.run_id !== runId || (trigger && snapshot.branch_id !== trigger.branch_id)) {
-          throw new Error('任务快照不匹配');
+          throw new Error('回答状态不一致');
         }
         const first = !runsById.value[runId];
         applyRunSnapshot(snapshot);
         // GET may describe the server at the start of a long round trip. Keep
         // subsequent events, including a terminal status with no later delta.
         const latest = runsById.value[runId];
-        if (trigger && trigger.seq > latest.seq + 1) throw new Error('任务序号仍有缺口');
+        if (trigger && trigger.seq > latest.seq + 1) throw new Error('回答内容有缺失');
         resyncingRuns.delete(runId);
         for (const event of events) applyOrderedTaskEvent(event);
         if (
@@ -301,7 +301,7 @@ export const useRunStore = defineStore('run', () => {
       .catch(() => {
         const id = trigger?.branch_id;
         if (current() && id && subscribedBranchSet.has(id)) {
-          syncFailures.value[id] = '任务同步失败';
+          syncFailures.value[id] = '回答同步失败';
           syncingBranches.value.add(id);
         }
         return false;
@@ -347,7 +347,7 @@ export const useRunStore = defineStore('run', () => {
       void useUsageStore().fetchBranchUsage(branchId);
     try {
       if (reconnectDirectory && !(await reconnectDirectory))
-        throw new Error('读取目录失败，请重试');
+        throw new Error('项目列表加载失败，请重试');
       if (!current()) return;
       let active: RunSnapshot | null;
       if (useProjectStore().branchSync) {
@@ -367,7 +367,7 @@ export const useRunStore = defineStore('run', () => {
         applyRunSnapshot(active);
       } else {
         const prior = activeRunIdByBranch.value[branchId];
-        if (prior && !(await resyncRunSnapshot(prior))) throw new Error('任务同步失败');
+        if (prior && !(await resyncRunSnapshot(prior))) throw new Error('回答同步失败');
       }
       if (!current()) return;
       clearBranchSync(branchId);
@@ -534,7 +534,7 @@ export const useRunStore = defineStore('run', () => {
           snap.branch_id !== receipt.branch_id ||
           (messageId && snap.message_id !== messageId)))
     ) {
-      throw new Error('任务回执不匹配');
+      throw new Error('服务器返回异常，请刷新重试');
     }
     applyRunSnapshot(snap);
     return snap;
@@ -557,7 +557,7 @@ export const useRunStore = defineStore('run', () => {
       try {
         snapshot = await getApiClient().cancelRun(runId, { displayed_seq: displayed });
         if (snapshot.run_id !== runId || (branch && snapshot.branch_id !== branch))
-          throw new Error('停止回执不匹配');
+          throw new Error('停止请求返回异常，请刷新确认');
       } catch (error) {
         const terminal = runsById.value[runId];
         if (terminal && !isUnfinishedStatus(terminal.visible_status) && !stopping.value[runId])

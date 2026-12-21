@@ -19,7 +19,16 @@ const emit = defineEmits<{
   pin: [field: PathField, clear?: boolean];
   detachBoth: [];
 }>();
+const platformNames: Record<string, string> = {
+  linux: 'Linux',
+  wsl2: 'Linux (WSL2)',
+  darwin: 'macOS',
+  macos: 'macOS',
+  win32: 'Windows',
+  windows: 'Windows',
+};
 const prefix = useId();
+const platformLabel = computed(() => platformNames[props.host.platform] ?? props.host.platform);
 const candidates = computed(() =>
   props.host.candidates.flatMap((item) => {
     const field = props.fields.find((f) => f.key === item.component);
@@ -31,29 +40,29 @@ const candidates = computed(() =>
 <template>
   <div class="space-y-3 rounded-lg bg-[var(--bg-subtle)] p-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 class="font-medium">服务电脑上的程序 · {{ host.platform }}</h4>
+      <h4 class="font-medium">本机已安装的程序 · {{ platformLabel }}</h4>
       <Button size="sm" variant="outline" :disabled="disabled" @click="emit('discover')">
         检测本机程序
       </Button>
     </div>
     <p v-if="searched && !candidates.length" role="status" class="meta">
-      未检测到可选程序，请手动填写路径。
+      没有自动找到可用程序，你可以手动填写程序路径。
     </p>
-    <p v-else class="meta">检测后选择程序，或填写可信程序的绝对路径。自行更新后请重新检测。</p>
+    <p v-else class="meta">点「检测本机程序」自动查找，或手动填写程序文件的完整路径。自行更新后请重新检测。</p>
     <p v-if="host.runtime_available != null || dual" class="meta">
       {{
         host.runtime_available
-          ? '已准备好远程安装所需的 Node 运行时。'
-          : '检测时会尝试准备远程安装所需的 Node 运行时。'
+          ? 'Node 运行环境已就绪，支持远程一键安装。'
+          : '点击检测时，会顺便准备远程安装需要的 Node 运行环境。'
       }}
     </p>
     <p v-for="path in host.suggestions" :key="path" class="meta break-all">
-      迁移前的路径，仅供核对 · {{ path }}
+      之前使用过的路径（仅供参考）：{{ path }}
     </p>
     <div v-for="{ item, label } in candidates" :key="item.candidate_id" class="record">
       <span class="break-all">{{ label }} {{ item.version }} · {{ item.path }}</span>
       <Button size="sm" variant="outline" :disabled="disabled" @click="emit('choose', item)"
-        >选择</Button
+        >使用</Button
       >
     </div>
     <form
@@ -67,7 +76,7 @@ const candidates = computed(() =>
         :id="prefix + field"
         v-model="paths[field]"
         class="min-w-0 flex-1 basis-56"
-        placeholder="程序的绝对路径"
+        placeholder="填写程序文件的完整路径"
         autocomplete="off"
         autocapitalize="none"
         :spellcheck="false"

@@ -22,7 +22,7 @@ const runStore = useRunStore();
 
 const wsStatusLabel = computed(() => {
   if (runStore.wsState === 'connected' && runStore.syncingBranches.size) return '正在同步';
-  if (runStore.wsState === 'connected') return '实时连接正常';
+  if (runStore.wsState === 'connected') return '已连接';
   if (runStore.wsState === 'reconnecting' || runStore.wsState === 'connecting') return '正在重连…';
   return '离线';
 });
@@ -63,7 +63,7 @@ const wsStatusLabel = computed(() => {
                 'bg-[var(--status-danger)]': runStore.wsState === 'disconnected',
               }"
             />
-            <span>{{ wsStatusLabel === '实时连接正常' ? '在线' : wsStatusLabel }}</span>
+            <span>{{ wsStatusLabel === '已连接' ? '在线' : wsStatusLabel }}</span>
           </span>
         </button>
       </div>

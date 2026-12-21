@@ -43,7 +43,7 @@ export function visibleRange(detail: BranchDetail, focus?: string): BranchTurn[]
 
 export class InvalidBranchSync extends Error {
   constructor() {
-    super('对话同步结果不完整，请重新读取');
+    super('对话加载不完整，请刷新重试');
   }
 }
 

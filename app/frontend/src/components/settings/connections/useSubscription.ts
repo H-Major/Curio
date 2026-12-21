@@ -64,14 +64,14 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
       !/^[a-zA-Z0-9_-]+$/.test(next.login_id) ||
       (!starting && next.login_id !== current.value?.login_id)
     ) {
-      finish('授权状态不明，请核对连接列表。');
+      finish('暂未确认授权状态，请查看下方的连接列表。');
       return;
     }
-    if (next.state === 'complete') return finish('授权已完成，请核对连接及可用模型。');
+    if (next.state === 'complete') return finish('登录成功！可以在下方查看你的连接和可用模型。');
     if (next.state === 'failed' && next.failure_reason === 'UNSUPPORTED_REGION')
-      return finish('服务商将 CurioTree 服务器的网络出口识别为不支持的地区，未发放设备码。');
+      return finish('当前网络所在地区暂不支持获取设备码，请检查运行电脑的网络或代理。');
     if (next.state === 'failed' && next.failure_reason === 'PROXY_UNAVAILABLE')
-      return finish('无法通过代理连接授权服务。请检查启动 CurioTree 的终端代理设置和代理服务。');
+      return finish('代理连接失败，请检查启动 CurioTree 时的代理设置和代理软件。');
     if (next.state !== 'pending' && next.state !== 'ready') {
       return finish(
         next.state === 'expired' ? '授权已过期，请重新登录。' : '授权未完成，请重新登录。',
@@ -112,7 +112,7 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
       return;
     if (authCode && !matchesCallback(client.harness, target.url, authCode)) {
       if (code.value) code.value.value = '';
-      message.value = '链接与本次授权不匹配，请粘贴刚才收到的完整回调链接。';
+      message.value = '粘贴的链接不对，请完整复制刚刚授权成功后的页面地址栏链接。';
       return;
     }
     if (Date.now() >= deadline) return finish('授权已过期，请重新登录。');
@@ -135,8 +135,8 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
       if (action === 'poll') {
         popup?.();
         popup = undefined;
-        message.value = authMessage(err, '暂时无法核对授权，请手动刷新状态。');
-      } else finish(authMessage(err, '本次操作结果不明，请核对连接列表。'));
+        message.value = authMessage(err, '暂时没查到授权进度，请点「刷新授权状态」。');
+      } else finish(authMessage(err, '暂不确定操作是否完成，请查看连接列表。'));
     } finally {
       if (mark === generation) busy.value = polling = false;
     }

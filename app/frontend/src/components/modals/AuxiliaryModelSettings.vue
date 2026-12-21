@@ -4,7 +4,6 @@ import BackgroundModelControls from './BackgroundModelControls.vue';
 
 <template>
   <BackgroundModelControls purpose="title">
-    后台会将「新建会话」和未命名子分支的首问发给所选模型，生成约 10
-    字的标题。未设置时，新会话用首问开头命名。
+    新建对话或分支发出第一个问题后，自动用这里选的模型起一个 10 字以内的简短标题。不设置时，直接截取问题开头作为标题。
   </BackgroundModelControls>
 </template>

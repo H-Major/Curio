@@ -210,7 +210,7 @@ def collect() -> list[Item]:
                             name,
                             Route.model_construct(kind="custom"),
                             None,
-                            "接口、模型或凭据无法安全识别，请手动配置",
+                            "无法识别这项配置的接口、模型或密钥，请手动添加",
                         )
                     )
         except (ValueError, TypeError, AttributeError, OSError, yaml.YAMLError):
@@ -220,7 +220,7 @@ def collect() -> list[Item]:
                     "profile",
                     Route.model_construct(kind="custom"),
                     None,
-                    "无法安全解析此配置",
+                    "无法读取这项配置",
                 )
             )
     return items[:256]

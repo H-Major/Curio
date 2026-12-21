@@ -178,12 +178,12 @@ describe('工作区导航和审批', () => {
       expect(create).toHaveBeenCalledWith(
         {
           kind: 'create_tree',
-          body: { project_id: 'default', title: '新建会话', harness_id: 'codex', reuse_blank: true },
+          body: { project_id: 'default', title: '新建对话', harness_id: 'codex', reuse_blank: true },
         },
         expect.anything(),
       );
       const tree = useTreeStore().trees[0];
-      expect(tree.title).toBe('新建会话');
+      expect(tree.title).toBe('新建对话');
       expect(router.currentRoute.value.params.branchId).toBe(tree.root_branch_id);
       const branches = useBranchStore();
       await branches.loadBranch(tree.root_branch_id);
@@ -192,11 +192,11 @@ describe('工作区导航和审批', () => {
       await flushPromises();
       expect(router.currentRoute.value.params.branchId).toBe(tree.root_branch_id);
       expect(branches.getDraft(tree.root_branch_id)).toBe('保留草稿');
-      expect(useTreeStore().trees.filter((t) => t.title === '新建会话')).toHaveLength(1);
+      expect(useTreeStore().trees.filter((t) => t.title === '新建对话')).toHaveLength(1);
       branches.resetAll();
       sidebar.vm.$emit('rename-branch', useTreeStore().trees[0].root);
       await nextTick();
-      expect(body.find('[aria-label="重命名对话树"]').exists()).toBe(true);
+      expect(body.find('[aria-label="重命名对话"]').exists()).toBe(true);
       expect(body.find(picker).exists()).toBe(false);
     } finally {
       wrapper.unmount();
@@ -264,7 +264,7 @@ describe('工作区导航和审批', () => {
     try {
       await flushPromises();
       const push = vi.spyOn(router, 'push');
-      await row('b-raft-root').get('[aria-label="展开子分支"]').trigger('click');
+      await row('b-raft-root').get('[aria-label="展开下级分支"]').trigger('click');
       expect(row('b-root').find('[draggable]').exists()).toBe(false);
       await row('b-root').trigger('contextmenu');
       const menu = document.querySelector('[data-testid="panorama-context-menu"]');
@@ -279,7 +279,7 @@ describe('工作区导航和审批', () => {
       expect(row('b-raft-election').exists()).toBe(false);
       expect(row('b-raft-root').classes()).toContain('text-[var(--sidebar-node-text)]');
       expect(row('b-tco').classes()).toContain('text-[var(--sidebar-node-text)]');
-      await row('b-tco').get('[aria-label="折叠子分支"]').trigger('click');
+      await row('b-tco').get('[aria-label="折叠下级分支"]').trigger('click');
       expect(row('b-stack').exists()).toBe(false);
       await click('b-tco');
       expect(row('b-stack').exists()).toBe(true);
@@ -299,7 +299,7 @@ describe('工作区导航和审批', () => {
       expect(row('b-tco').exists()).toBe(true);
       expect(push).toHaveBeenCalledTimes(3);
       expect(row('b-tco').get('[aria-expanded]').attributes('aria-expanded')).toBe('false');
-      await row('b-raft-root').get('[aria-label="展开子分支"]').trigger('click');
+      await row('b-raft-root').get('[aria-label="展开下级分支"]').trigger('click');
       expect(row('b-tco').exists()).toBe(false);
       expect(row('b-raft-election').exists()).toBe(true);
       expect(router.currentRoute.value.params.branchId).toBe('b-root');
@@ -360,7 +360,7 @@ describe('工作区导航和审批', () => {
       },
     });
 
-    expect(expiredWrapper.get('[data-testid="approval-countdown"]').text()).toContain('已过期');
+    expect(expiredWrapper.get('[data-testid="approval-countdown"]').text()).toContain('已超时');
     const buttons = expiredWrapper.findAll('button');
     expect(buttons.length).toBe(2);
     for (const btn of buttons) {
@@ -472,7 +472,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     const wrapper = mount(TreeSelector);
     const switcherRow = wrapper.get('[data-testid="tree-switcher-row"]');
     const switcher = switcherRow.get('button[aria-label="切换项目"]');
-    const createBtn = switcherRow.get('button[aria-label="新建对话树"]');
+    const createBtn = switcherRow.get('button[aria-label="新建对话"]');
     expect(switcherRow.classes()).toContain('flex');
     expect(switcher.classes()).toContain('text-sm');
     expect(switcher.get('span').classes()).toContain('truncate');
@@ -494,7 +494,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(wrapper.emitted('create-tree')).toHaveLength(1);
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);
     await switcher.trigger('click');
-    expect(wrapper.get('[role="menu"]').text()).toContain('添加项目');
+    expect(wrapper.get('[role="menu"]').text()).toContain('新建项目');
     expect(wrapper.emitted('create-tree')).toHaveLength(1);
     wrapper.unmount();
   });
@@ -528,7 +528,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await flushPromises();
       expect(order()).toEqual([other, current]);
       expect(directory.currentId).toBe(current);
-      expect(wrapper.get('[role="menuitem"]').text()).toBe('添加项目');
+      expect(wrapper.get('[role="menuitem"]').text()).toBe('新建项目');
     } finally {
       wrapper.unmount();
       directory.dispose();
@@ -602,7 +602,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     const input = wrapper.get('textarea');
     const toggle = wrapper.get('[data-testid="composer-toggle"]');
     const send = '[data-testid="composer-send-button"]';
-    expect(input.element.placeholder).toBe('点击输入问题…');
+    expect(input.element.placeholder).toBe('输入你的问题…');
     expect(input.attributes('aria-label')).toBe('输入问题');
     expect(input.classes()).toContain('composer-text');
     expect(wrapper.get('[data-testid="composer-harness"]').classes()).toContain('text-sm');
@@ -882,7 +882,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     await wrapper.setProps({ activeRun: { ...run, tool_activity: 'search' } });
     expect(wrapper.get('[role="status"]').text()).toBe('正在联网搜索…');
     await wrapper.setProps({ activeRun: { ...run, tool_activity: 'attachment' } });
-    expect(wrapper.get('[role="status"]').text()).toBe('正在读取资料…');
+    expect(wrapper.get('[role="status"]').text()).toBe('正在读取附件…');
     await wrapper.setProps({ activeRun: { ...run, tool_activity: null } });
     expect(wrapper.get('[role="status"]').text()).toBe('生成中…');
     wrapper.unmount();
@@ -979,9 +979,9 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(box.find('[data-testid="harness-picker-trigger"]').exists()).toBe(false);
       expect(box.find('[data-testid="composer-quota"]').exists()).toBe(false);
       const context = box.get('[data-testid="context-remaining-badge"]');
-      expect(context.text()).toContain('上下文');
+      expect(context.text()).toContain('剩余容量');
       expect(context.text()).not.toContain('上下文剩余');
-      expect(context.get('[role="progressbar"]').attributes('aria-label')).toBe('上下文');
+      expect(context.get('[role="progressbar"]').attributes('aria-label')).toBe('剩余容量');
       expect(actions.findAll('[role="progressbar"]')).toHaveLength(1);
       const toolbar = box.get('[data-testid="composer-harness"]').element.parentElement!;
       const controls = Array.from(toolbar.querySelectorAll('[data-testid$="-picker-trigger"]'));
@@ -1008,7 +1008,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       const settingsSection = wrapper.get('[data-testid="sidebar-settings-section"]');
       expect(settingsSection.text()).toContain('设置');
       expect(settingsSection.get('button').classes()).toContain('text-sm');
-      expect(wrapper.get('[aria-label="分支树"]').classes()).toContain('text-sm');
+      expect(wrapper.get('[aria-label="对话列表"]').classes()).toContain('text-sm');
       wrapper.unmount();
     } finally {
       mock.clearAllTimers();
@@ -1124,16 +1124,16 @@ describe('sidebar minimum width and floating tooltip', () => {
           isLastTurn: false,
         },
       });
-      await bubble.get('button[aria-label="重新生成模型选项"]').trigger('click');
+      await bubble.get('button[aria-label="换个模型重新回答"]').trigger('click');
       // 配置浮层挂在 body 下，避免被消息滚动容器裁切。
       const panel = await vi.waitFor(() => {
-        const el = document.querySelector<HTMLElement>('[role="dialog"][aria-label="本次重新生成配置"]');
+        const el = document.querySelector<HTMLElement>('[role="dialog"][aria-label="换个模型重新回答"]');
         expect(el?.querySelector('[data-testid="confirm-custom-regenerate"]')).toBeTruthy();
         return new DOMWrapper(el!);
       });
       const regenHarness = settingsStore.harness(settingsStore.activeHarnessId)!;
       expect(regenHarness.harness_id).toBe('codex');
-      const searchHint = '当前模型暂无法联网搜索。可在 Codex 设置中点击「检查个人连接」或切换模型。';
+      const searchHint = '当前模型暂不支持联网搜索。可以去 Codex 设置里点「检查连接」刷新，或换个模型。';
       regenHarness.search_available = false;
       await flushPromises();
       expect(panel.text()).toContain(searchHint);

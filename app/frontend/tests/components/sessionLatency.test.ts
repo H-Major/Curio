@@ -6,7 +6,7 @@ import type { DraftRecord } from '@/types/api';
 import { workspaceFixture, deferred } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
-const plus = '[aria-label="新建对话树"]';
+const plus = '[aria-label="新建对话"]';
 const temp = '[data-testid="pending-session"]';
 const composer = '[data-testid="composer-section"] textarea';
 
@@ -29,7 +29,7 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   await field.trigger('compositionstart');
   await app.get(plus).trigger('click');
   expect(app.get(temp + ' textarea').element).toBe(field.element);
-  expect(app.get(temp).text()).toContain('仅本页暂存');
+  expect(app.get(temp).text()).toContain('暂未保存');
   expect(app.find(temp + ' [data-testid="composer-send-button"]').exists()).toBe(false);
   expect(app.findAll('[data-testid="session-row"]')).toHaveLength(1);
   expect(command).toHaveBeenCalledTimes(1);
@@ -81,13 +81,13 @@ it('LAT-03 compares an existing draft, keeps both after conflict and appends exa
       .get(temp)
       .findAll('button')
       .find((b) => b.text() === label)!;
-  await button('追加到草稿').trigger('click');
+  await button('合并到草稿').trigger('click');
   await flushPromises();
-  expect(app.get(temp).text()).toContain('待核对');
-  await button('重试核对').trigger('click');
+  expect(app.get(temp).text()).toContain('没能确认是否合并成功');
+  await button('重试').trigger('click');
   await flushPromises();
   expect(app.get(temp).text()).toContain('另一端');
-  await Promise.all([button('追加到草稿').trigger('click'), button('追加到草稿').trigger('click')]);
+  await Promise.all([button('合并到草稿').trigger('click'), button('合并到草稿').trigger('click')]);
   await flushPromises();
   expect(app.find(temp).exists()).toBe(false);
   expect(patch).toHaveBeenCalledTimes(2);
@@ -103,7 +103,7 @@ it('LAT-03 refuses to bind on read errors, and recognises a competing creation',
   await app.get(plus).trigger('click');
   await app.get(temp + ' textarea').setValue('本页');
   await flushPromises();
-  expect(app.get(temp).text()).toContain('重试核对');
+  expect(app.get(temp).text()).toContain('重试');
   expect(createDraft).not.toHaveBeenCalled();
   read.mockRestore();
   createDraft.mockImplementationOnce(async (...args) => {
@@ -113,7 +113,7 @@ it('LAT-03 refuses to bind on read errors, and recognises a competing creation',
   await app
     .get(temp)
     .findAll('button')
-    .find((b) => b.text() === '重试核对')!
+    .find((b) => b.text() === '重试')!
     .trigger('click');
   await flushPromises();
   expect(app.get(temp).text()).toContain('抢先输入');
@@ -121,7 +121,7 @@ it('LAT-03 refuses to bind on read errors, and recognises a competing creation',
   await app
     .get(temp)
     .findAll('button')
-    .find((b) => b.text() === '放弃临时文字')!
+    .find((b) => b.text() === '放弃输入')!
     .trigger('click');
   await flushPromises();
   expect(app.get<HTMLTextAreaElement>(composer).element.value).toBe('抢先输入');

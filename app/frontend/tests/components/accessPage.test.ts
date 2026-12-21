@@ -154,8 +154,8 @@ it.each([true, false])(
     await page.get('a[href="/recover"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/recover');
-    expect(page.text()).toContain('管理员请先在服务电脑上停止 CurioTree 服务');
-    expect(page.text()).toContain('离线重置唯一管理员密码');
+    expect(page.text()).toContain('管理员如果忘记密码，请先在运行 CurioTree 的电脑上停止服务');
+    expect(page.text()).toContain('重置管理员密码');
     expect(page.find('form').exists()).toBe(!closed);
     expect(page.find('#recovery-code').exists()).toBe(!closed);
     expect(page.text().includes('15 分钟内有效')).toBe(!closed);
@@ -171,7 +171,7 @@ it.each(['register', 'recover'])(
   async (path) => {
     const { page, router } = await fixture('/' + path, { closed: true });
     expect(page.find('form').exists()).toBe(false);
-    expect(page.text()).toContain('普通用户访问已关闭');
+    expect(page.text()).toContain('管理员暂未开放普通用户注册和登录');
     await router.push('/login');
     expect(page.find('#password').exists()).toBe(true);
     expect(page.find('a[href="/register"]').exists()).toBe(false);
@@ -222,7 +222,7 @@ it('handles 202 once without retaining the invitation or password', async () => 
   release(Response.json({ state: 'provisioning' }, { status: 202 }));
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/login');
-  expect(page.text()).toContain('正在准备工作区');
+  expect(page.text()).toContain('正在准备你的工作区');
   expect(page.find('#invite-code').exists()).toBe(false);
   for (const secret of [code, password]) {
     expect(JSON.stringify(history.state)).not.toContain(secret);

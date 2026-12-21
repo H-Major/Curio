@@ -82,7 +82,7 @@ async function loadLightweightPreview() {
   const p = preview.value;
   if (!p) return;
   if (p.attachment.availability === 'missing') {
-    errorMessage.value = '该资料原件已缺失，无法打开或预览。';
+    errorMessage.value = '这个附件的文件已丢失，无法打开或预览。';
     return;
   }
 
@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
             class="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--status-danger)]/40 bg-[var(--status-danger-soft)] px-2.5 py-2 text-xs text-[var(--status-danger)]"
           >
             <AlertTriangle :size="14" class="mt-0.5 shrink-0" />
-            <span>{{ errorMessage || '该资料原件已缺失，无法打开或作为本轮重点。' }}</span>
+            <span>{{ errorMessage || '这个附件的文件已丢失，无法打开或设为重点参考。' }}</span>
           </div>
 
           <div
@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
             class="flex items-center justify-center gap-2 py-6 text-xs text-[var(--text-muted)]"
           >
             <Loader2 :size="14" class="animate-spin text-[var(--accent-primary)]" />
-            正在安全加载只读预览…
+            正在加载预览…
           </div>
 
           <template v-else-if="effectiveKind === 'image' && imageUrl">
@@ -285,20 +285,20 @@ onBeforeUnmount(() => {
 
           <template v-else-if="effectiveKind === 'pdf'">
             <p class="rounded-[var(--radius-md)] bg-[var(--bg-subtle)]/65 px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              PDF 原件支持在站内隔离只读查看器中打开浏览。
+              PDF 文件可在站内预览窗口中打开查看。
             </p>
           </template>
 
-          <!-- 非原生安全预览格式：清晰说明 + 「向 Harness 提问」入口（不自动发问） -->
+          <!-- 非原生安全预览格式：清晰说明 + 「设为重点去提问」入口（不自动发问） -->
           <template v-else>
             <p class="rounded-[var(--radius-md)] bg-[var(--bg-subtle)]/65 px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              当前格式（.{{ preview.attachment.extension || '未知' }}）不支持浏览器站内直接预览。可将其设为本轮重点资料，由 Harness 在你发送问题后按需读取。
+              当前格式（.{{ preview.attachment.extension || '未知' }}）暂不支持直接预览。你可以先将它设为重点参考，发送问题后让 Harness 读取内容。
             </p>
             <p
               v-if="preview.isHistorical"
               class="text-[11px] text-[var(--status-warning)]"
             >
-              历史版本仅可查看，返回当前路径后可提问。
+              历史版本只读，回到最新对话后才能提问。
             </p>
           </template>
 
@@ -322,7 +322,7 @@ onBeforeUnmount(() => {
               @click="handleAskHarness"
             >
               <MessageSquarePlus :size="12" :stroke-width="1.8" />
-              向 Harness 提问
+              设为重点去提问
             </Button>
           </div>
         </div>

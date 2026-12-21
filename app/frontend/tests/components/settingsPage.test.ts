@@ -108,7 +108,7 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
       .get(page + ' h2')
       .text(),
   ).toBe('局域网访问');
-  await button('返回应用').trigger('click');
+  await button('返回对话').trigger('click');
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe(path);
   expect(body().find(page).exists()).toBe(false);
@@ -215,7 +215,7 @@ it('SET-05 输入法和备份恢复确认分别处理 Esc，浏览器后退不�
   const trigger = button('恢复此备份');
   (trigger.element as HTMLElement).focus();
   await trigger.trigger('click');
-  const confirm = '[aria-label="确认恢复应用数据备份"]';
+  const confirm = '[aria-label="确认恢复备份"]';
   escape(true);
   await nextTick();
   expect(body().find(confirm).exists()).toBe(true);

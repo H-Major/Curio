@@ -46,10 +46,10 @@ const child = computed(() =>
 const currentBranchTitle = computed(() =>
   branchStore.childSession
     ? '新建分支'
-    : (branchStore.branchesById[props.currentBranchId]?.title ?? '当前层'),
+    : (branchStore.branchesById[props.currentBranchId]?.title ?? '当前对话'),
 );
 const parentBranchTitle = computed(() =>
-  props.parentBranchId ? (branchStore.branchesById[props.parentBranchId]?.title ?? '上一层') : '',
+  props.parentBranchId ? (branchStore.branchesById[props.parentBranchId]?.title ?? '上级对话') : '',
 );
 const targetBranchTitle = computed(() =>
   props.isDualActive && props.activePane === 'parent' && props.parentBranchId
@@ -111,7 +111,7 @@ function handlePreview(event: MouseEvent, item: MaterialRecord) {
     branchId: targetBranchId.value,
     attachment: item,
     contextQuery: queryContext.value,
-    sourceLabel: item.origin === 'new' ? '本轮新增资料' : '路径继承资料',
+    sourceLabel: item.origin === 'new' ? '本次添加' : '上文带入',
     canFocusInTarget: canFocus.value,
     targetComposerBranchId: targetBranchId.value,
     targetChildKey: child.value?.key,
@@ -135,32 +135,32 @@ function handleToggleFocus(item: MaterialRecord) {
     v-if="isMobile"
     :open="open"
     side="right"
-    title="可用资料"
+    title="可用附件"
     :description="`${targetBranchTitle} · 共 ${availableCount} 份可用`"
     width-class="w-[min(320px,88vw)]"
     @update:open="emit('update:open', $event)"
   >
     <div data-testid="materials-drawer-mobile" class="space-y-4">
       <Badge v-if="isTargetHistorical" variant="warning">
-        历史版本只读授权（不可点名续问）
+        历史版本只读，不能设为重点参考
       </Badge>
 
       <div v-if="isLoading && items.length === 0" class="flex items-center gap-2 py-8 justify-center text-xs text-[var(--text-muted)]">
         <Loader2 :size="14" class="animate-spin" />
-        正在加载授权资料…
+        正在加载附件…
       </div>
 
       <div
         v-else-if="items.length === 0"
         class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] px-3 py-8 text-center text-xs text-[var(--text-muted)]"
       >
-        当前路径暂无已提交的可用资料。未提交的草稿附件仅显示在输入框中。
+        当前对话还没有已发送的附件。还没发送的草稿附件会显示在输入框里。
       </div>
 
       <template v-else>
         <section v-if="newItems.length > 0" class="space-y-1.5">
           <h3 class="text-[11px] font-semibold text-[var(--text-muted)]">
-            本轮新增（{{ newItems.length }}）
+            本次添加（{{ newItems.length }}）
           </h3>
           <div class="space-y-1.5">
             <div
@@ -191,7 +191,7 @@ function handleToggleFocus(item: MaterialRecord) {
                     v-if="item.availability === 'missing'"
                     class="ml-1 font-medium text-[var(--status-danger)]"
                   >
-                    · 原件缺失
+                    · 文件已丢失
                   </span>
                 </p>
               </button>
@@ -200,8 +200,8 @@ function handleToggleFocus(item: MaterialRecord) {
                   type="button"
                   data-testid="material-locate-source"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                  title="定位来源问题"
-                  aria-label="定位来源问题"
+                  title="跳到所在提问"
+                  aria-label="跳到所在提问"
                   @click="
                     emit('locate-source', item);
                     emit('update:open', false);
@@ -219,7 +219,7 @@ function handleToggleFocus(item: MaterialRecord) {
                       ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   "
-                  :title="targetFocusIds.includes(item.attachment_id) ? '取消本轮重点' : '设为本轮重点'"
+                  :title="targetFocusIds.includes(item.attachment_id) ? '取消重点参考' : '设为重点参考'"
                   @click="handleToggleFocus(item)"
                 >
                   <Star
@@ -235,7 +235,7 @@ function handleToggleFocus(item: MaterialRecord) {
 
         <section v-if="inheritedItems.length > 0" class="space-y-1.5">
           <h3 class="text-[11px] font-semibold text-[var(--text-muted)]">
-            路径继承（{{ inheritedItems.length }}）
+            上文带入（{{ inheritedItems.length }}）
           </h3>
           <div class="space-y-1.5">
             <div
@@ -266,7 +266,7 @@ function handleToggleFocus(item: MaterialRecord) {
                     v-if="item.availability === 'missing'"
                     class="ml-1 font-medium text-[var(--status-danger)]"
                   >
-                    · 原件缺失
+                    · 文件已丢失
                   </span>
                 </p>
               </button>
@@ -275,8 +275,8 @@ function handleToggleFocus(item: MaterialRecord) {
                   type="button"
                   data-testid="material-locate-source"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                  title="定位来源问题"
-                  aria-label="定位来源问题"
+                  title="跳到所在提问"
+                  aria-label="跳到所在提问"
                   @click="
                     emit('locate-source', item);
                     emit('update:open', false);
@@ -294,7 +294,7 @@ function handleToggleFocus(item: MaterialRecord) {
                       ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   "
-                  :title="targetFocusIds.includes(item.attachment_id) ? '取消本轮重点' : '设为本轮重点'"
+                  :title="targetFocusIds.includes(item.attachment_id) ? '取消重点参考' : '设为重点参考'"
                   @click="handleToggleFocus(item)"
                 >
                   <Star
@@ -317,7 +317,7 @@ function handleToggleFocus(item: MaterialRecord) {
     data-testid="materials-drawer-desktop"
     :data-target-branch-id="targetBranchId"
     :data-active-pane="activePane"
-    aria-label="可用资料栏"
+    aria-label="可用附件栏"
     class="flex h-full w-[296px] shrink-0 flex-col border-l border-[var(--border-default)] bg-[var(--bg-sidebar)]/65 text-[var(--text-primary)]"
   >
     <!-- 顶部标题与关闭按钮 -->
@@ -325,7 +325,7 @@ function handleToggleFocus(item: MaterialRecord) {
       <div class="flex min-w-0 items-center gap-1.5">
         <Files :size="14" :stroke-width="1.8" class="shrink-0 text-[var(--accent-primary)]" />
         <h2 class="truncate text-xs font-semibold text-[var(--text-primary)]">
-          可用资料
+          可用附件
         </h2>
         <span class="shrink-0 rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
           {{ availableCount }}
@@ -335,14 +335,14 @@ function handleToggleFocus(item: MaterialRecord) {
         type="button"
         data-testid="materials-drawer-close"
         class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-        aria-label="收起资料栏"
+        aria-label="收起附件栏"
         @click="emit('update:open', false)"
       >
         <X :size="14" :stroke-width="1.75" />
       </button>
     </div>
 
-    <!-- 双层视图活动面板标识与快捷切换（严禁合并左右权限） -->
+    <!-- 双栏对照活动面板标识与快捷切换（严禁合并左右权限） -->
     <div
       v-if="isDualActive && parentBranchId"
       class="border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/55 px-3 py-2"
@@ -357,10 +357,10 @@ function handleToggleFocus(item: MaterialRecord) {
               ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
-          :title="`上一层 · ${parentBranchTitle}`"
+          :title="`上级对话 · ${parentBranchTitle}`"
           @click="emit('switch-pane', 'parent')"
         >
-          上一层
+          上级对话
         </button>
         <button
           type="button"
@@ -371,14 +371,14 @@ function handleToggleFocus(item: MaterialRecord) {
               ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
-          :title="`当前层 · ${currentBranchTitle}`"
+          :title="`当前对话 · ${currentBranchTitle}`"
           @click="emit('switch-pane', 'current')"
         >
-          当前层
+          当前对话
         </button>
       </div>
       <p class="mt-1.5 truncate text-[11px] text-[var(--text-muted)]" :title="targetBranchTitle">
-        {{ activePane === 'parent' ? '上一层' : '当前层' }} · {{ targetBranchTitle }}
+        {{ activePane === 'parent' ? '上级对话' : '当前对话' }} · {{ targetBranchTitle }}
       </p>
     </div>
     <div
@@ -388,14 +388,14 @@ function handleToggleFocus(item: MaterialRecord) {
       <span class="block truncate" :title="targetBranchTitle">{{ targetBranchTitle }}</span>
     </div>
 
-    <!-- 资料分组列表 -->
+    <!-- 附件分组列表 -->
     <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
       <div
         v-if="isTargetHistorical"
         class="flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-2.5 py-1.5 text-[11px] text-[var(--status-warning)]"
       >
         <AlertTriangle :size="13" class="shrink-0" />
-        <span>历史版本只读授权，不可点名续问</span>
+        <span>历史版本只读，不能设为重点参考</span>
       </div>
 
       <div
@@ -403,22 +403,22 @@ function handleToggleFocus(item: MaterialRecord) {
         class="flex items-center justify-center gap-2 py-10 text-xs text-[var(--text-muted)]"
       >
         <Loader2 :size="14" class="animate-spin text-[var(--accent-primary)]" />
-        正在加载授权资料…
+        正在加载附件…
       </div>
 
       <div
         v-else-if="items.length === 0"
         class="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--bg-surface)]/50 px-3 py-8 text-center text-xs leading-relaxed text-[var(--text-muted)]"
       >
-        当前路径暂无已提交资料。<br />
-        未提交的草稿附件仅在输入框内展示。
+        当前对话还没有已发送的附件。<br />
+        还没发送的草稿附件会显示在输入框里。
       </div>
 
       <template v-else>
-        <!-- 本轮新增分组（查看已提交/历史版本时存在） -->
+        <!-- 本次添加分组（查看已提交/历史版本时存在） -->
         <section v-if="newItems.length > 0" class="space-y-1.5">
           <h3 class="text-[11px] font-semibold text-[var(--text-muted)]">
-            本轮新增（{{ newItems.length }}）
+            本次添加（{{ newItems.length }}）
           </h3>
           <div class="space-y-1.5">
             <div
@@ -453,7 +453,7 @@ function handleToggleFocus(item: MaterialRecord) {
                     v-if="item.availability === 'missing'"
                     class="ml-1 font-medium text-[var(--status-danger)]"
                   >
-                    · 原件缺失
+                    · 文件已丢失
                   </span>
                 </span>
               </button>
@@ -463,8 +463,8 @@ function handleToggleFocus(item: MaterialRecord) {
                   type="button"
                   data-testid="material-locate-source"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                  title="定位来源问题"
-                  aria-label="定位来源问题"
+                  title="跳到所在提问"
+                  aria-label="跳到所在提问"
                   @click="emit('locate-source', item)"
                 >
                   <Crosshair :size="13" :stroke-width="1.75" />
@@ -479,11 +479,11 @@ function handleToggleFocus(item: MaterialRecord) {
                       ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   "
-                  :title="targetFocusIds.includes(item.attachment_id) ? '取消本轮重点' : '设为本轮重点'"
+                  :title="targetFocusIds.includes(item.attachment_id) ? '取消重点参考' : '设为重点参考'"
                   :aria-label="
                     targetFocusIds.includes(item.attachment_id)
-                      ? `取消 ${item.name} 本轮重点`
-                      : `将 ${item.name} 设为本轮重点`
+                      ? `取消 ${item.name} 重点参考`
+                      : `将 ${item.name} 设为重点参考`
                   "
                   @click="handleToggleFocus(item)"
                 >
@@ -501,7 +501,7 @@ function handleToggleFocus(item: MaterialRecord) {
         <!-- 路径继承分组 -->
         <section v-if="inheritedItems.length > 0" class="space-y-1.5">
           <h3 class="text-[11px] font-semibold text-[var(--text-muted)]">
-            路径继承（{{ inheritedItems.length }}）
+            上文带入（{{ inheritedItems.length }}）
           </h3>
           <div class="space-y-1.5">
             <div
@@ -536,7 +536,7 @@ function handleToggleFocus(item: MaterialRecord) {
                     v-if="item.availability === 'missing'"
                     class="ml-1 font-medium text-[var(--status-danger)]"
                   >
-                    · 原件缺失
+                    · 文件已丢失
                   </span>
                 </span>
               </button>
@@ -546,8 +546,8 @@ function handleToggleFocus(item: MaterialRecord) {
                   type="button"
                   data-testid="material-locate-source"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                  title="定位来源问题"
-                  aria-label="定位来源问题"
+                  title="跳到所在提问"
+                  aria-label="跳到所在提问"
                   @click="emit('locate-source', item)"
                 >
                   <Crosshair :size="13" :stroke-width="1.75" />
@@ -562,11 +562,11 @@ function handleToggleFocus(item: MaterialRecord) {
                       ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   "
-                  :title="targetFocusIds.includes(item.attachment_id) ? '取消本轮重点' : '设为本轮重点'"
+                  :title="targetFocusIds.includes(item.attachment_id) ? '取消重点参考' : '设为重点参考'"
                   :aria-label="
                     targetFocusIds.includes(item.attachment_id)
-                      ? `取消 ${item.name} 本轮重点`
-                      : `将 ${item.name} 设为本轮重点`
+                      ? `取消 ${item.name} 重点参考`
+                      : `将 ${item.name} 设为重点参考`
                   "
                   @click="handleToggleFocus(item)"
                 >
