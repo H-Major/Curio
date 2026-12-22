@@ -13,6 +13,7 @@ const props = withDefaults(
     isMobile: boolean;
     isSidebarCollapsed: boolean;
     viewMode?: WorkspaceViewMode;
+    hideViewModeToggle?: boolean;
     parentAnchor?: AnchorInput;
     childrenMap: Record<string, BranchNodeSummary[]>;
     canOpenPanorama?: boolean;
@@ -95,6 +96,7 @@ function toggleViewMode() {
 
     <!-- 页面右上角：单层 / 双层视图切换（纯图标，点击控件任意位置即切换） -->
     <button
+      v-if="!hideViewModeToggle"
       type="button"
       data-testid="view-mode-toggle"
       :data-view-mode="effectiveViewMode"

@@ -15,7 +15,7 @@ export const harnesses = [
   {
     ...index.antigravity,
     connection: 'Gemini API Key',
-    models: ['Gemini 3.1 Pro', 'Gemini 3.8 Flash'],
+    models: ['Gemini 4 Ne', 'Gemini 4 He'],
   },
   {
     ...index.dsh,
@@ -23,3 +23,13 @@ export const harnesses = [
     models: ['DeepSeek V4 Pro', 'DeepSeek V4.1 Flash'],
   },
 ];
+
+export const demoEfforts = [
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '中' },
+  { value: 'high', label: '高' },
+];
+
+export function demoHarness(id: string) {
+  return harnesses.find((item) => item.icon_key === id)!;
+}

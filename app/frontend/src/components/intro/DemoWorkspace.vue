@@ -13,20 +13,22 @@ import {
 } from 'lucide-vue-next';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
-import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import ComposerOptionsMenu from '@/components/workspace/ComposerOptionsMenu.vue';
+import type { ResponseVerbosity } from '@/types/api';
+import DemoSettings from './DemoSettings.vue';
 import ComposerTools from '@/components/workspace/ComposerTools.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import DemoThread from './DemoThread.vue';
 import { debounce, debounceAnchor, race, search, thread, type ExampleThread } from './conversation';
-import { harnesses } from './harnesses';
+import { demoEfforts, demoHarness, harnesses } from './harnesses';
 
 const props = defineProps<{ mobile: boolean }>();
 const pinned = ref(true);
 const drawer = ref(false);
 const expanded = ref(true);
 const dual = ref(true);
-const panel = ref<'models' | 'panorama' | 'project'>();
+const panel = ref<'settings' | 'panorama' | 'project'>();
 const closePanel = ref<HTMLButtonElement>();
 watch(panel, () => closePanel.value?.focus({ preventScroll: true }), { flush: 'post' });
 const sidebar = computed(() => (props.mobile ? drawer.value : pinned.value));
@@ -39,6 +41,21 @@ watch(
 
 const model = ref(harnesses[0].models[0]);
 const harness = computed(() => harnesses.find((item) => item.models.includes(model.value))!);
+const effort = ref('medium');
+const verbosity = ref<ResponseVerbosity>('balanced');
+const models = computed(() =>
+  harness.value.models.map((id) => ({
+    id,
+    label: id,
+    available: true,
+    supports_effort: true,
+    efforts: demoEfforts,
+  })),
+);
+function changeHarness(id: string) {
+  if (id !== harness.value.icon_key) model.value = demoHarness(id).models[0];
+}
+
 const root = ref(thread('search', search, model.value));
 const children = ref([thread('debounce', debounce, model.value, debounceAnchor)]);
 const current = ref(children.value[0]);
@@ -87,10 +104,10 @@ function send() {
   }
   select(current.value);
 }
-function showModels() {
+function showSettings() {
   toolsOpen.value = false;
   drawer.value = false;
-  panel.value = 'models';
+  panel.value = 'settings';
 }
 </script>
 
@@ -149,7 +166,7 @@ function showModels() {
         <div v-if="composing && child" class="row active"><GitBranch :size="15" />新建分支</div>
       </div>
       <div class="mt-auto flex">
-        <SidebarAccountMenu email="demo@example.com" @open-settings="showModels" />
+        <SidebarAccountMenu email="demo@example.com" @open-settings="showSettings" />
       </div>
     </aside>
 
@@ -159,6 +176,7 @@ function showModels() {
         :children-map="{ search: branches }"
         :is-mobile="mobile"
         :is-sidebar-collapsed="!pinned"
+        :hide-view-mode-toggle="mobile"
         :view-mode="dual ? 'dual' : 'single'"
         :composing-child="composing && child"
         :parent-anchor="current.anchor"
@@ -216,15 +234,21 @@ function showModels() {
                     输入你的问题…
                   </button>
                   <span v-else class="flex-1"></span>
-                  <button
-                    class="flex max-w-[50%] items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3.5 py-1.5 text-sm text-[var(--text-muted)] hover:text-white"
-                    :title="harness.display_name + ' · ' + model"
-                    aria-label="选择 Harness 和模型"
-                    @click="showModels"
-                  >
-                    <HarnessIcon :harness="harness.icon_key" :size="16" />
-                    <span class="truncate">{{ harness.display_name }}</span>
-                  </button>
+                  <ComposerOptionsMenu
+                    v-model:model="model"
+                    v-model:effort="effort"
+                    v-model:verbosity="verbosity"
+                    initialized
+                    can-change-harness
+                    :disabled="false"
+                    :saving="false"
+                    :harness-id="harness.icon_key"
+                    :harness-ids="harnesses.map((item) => item.icon_key)"
+                    :harness-label="(id) => demoHarness(id).display_name"
+                    :harness-icon-key="(id) => demoHarness(id).icon_key"
+                    :models="models"
+                    @update:harness-id="changeHarness"
+                  />
                   <button
                     v-if="filled"
                     class="icon bg-white text-black"
@@ -241,8 +265,14 @@ function showModels() {
       </div>
     </div>
 
+    <DemoSettings
+      v-if="panel === 'settings'"
+      v-model:verbosity="verbosity"
+      :mobile="mobile"
+      @back="panel = undefined"
+    />
     <div
-      v-if="panel"
+      v-else-if="panel"
       class="absolute inset-0 z-20 grid place-items-center bg-black/40 p-4"
       @click.self="panel = undefined"
     >
@@ -253,33 +283,13 @@ function showModels() {
       >
         <div class="mb-2 flex items-center justify-between pl-2">
           <h3 id="panel-title" class="font-medium">
-            {{ panel === 'models' ? '提问选项' : panel === 'project' ? '切换项目' : '对话全景图' }}
+            {{ panel === 'project' ? '切换项目' : '对话全景图' }}
           </h3>
           <button ref="closePanel" class="icon" aria-label="关闭" @click="panel = undefined">
             <X :size="18" />
           </button>
         </div>
-        <template v-if="panel === 'models'">
-          <div v-for="item in harnesses" :key="item.icon_key" class="mb-2">
-            <p class="flex items-center gap-2 px-2 py-1 font-medium">
-              <HarnessIcon :harness="item.icon_key" :size="17" />{{ item.display_name }}
-            </p>
-            <button
-              v-for="option in item.models"
-              :key="option"
-              class="row text-[var(--text-secondary)]"
-              :aria-pressed="model === option"
-              @click="
-                model = option;
-                panel = undefined;
-              "
-            >
-              <span class="pl-6">{{ option }}</span>
-              <Check v-if="model === option" :size="15" class="ml-auto" />
-            </button>
-          </div>
-        </template>
-        <button v-else-if="panel === 'project'" class="row active" @click="panel = undefined">
+        <button v-if="panel === 'project'" class="row active" @click="panel = undefined">
           <Check :size="16" />默认项目
         </button>
         <template v-else>
@@ -339,7 +349,6 @@ button:not(:disabled) {
   background-color: var(--bg-subtle);
   color: white;
 }
-.row[aria-pressed='true'],
 .active {
   background: var(--accent-primary-soft);
 }

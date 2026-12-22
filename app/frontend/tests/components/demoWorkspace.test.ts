@@ -1,0 +1,40 @@
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
+import { expect, it, vi } from 'vitest';
+import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
+
+it('介绍页独立展示设置，移动端隐藏视图切换并可逐项调整提问选项', async () => {
+  const scroll = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  const wrapper = mount(DemoWorkspace, { attachTo: document.body, props: { mobile: false } });
+  const body = new DOMWrapper(document.body);
+  try {
+    expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(true);
+    await wrapper.get('[aria-label^="账号菜单"]').trigger('click');
+    await wrapper.get('[role="menuitem"]').trigger('click');
+    expect(body.find('[data-testid="composer-options"]').exists()).toBe(false);
+    const settings = wrapper.get('[aria-label="设置"]');
+    await settings.findAll('nav button')[1].trigger('click');
+    await settings.findAll('button[aria-pressed]')[2].trigger('click');
+    await settings.get('button').trigger('click');
+    await wrapper.setProps({ mobile: true });
+    expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
+    await wrapper.get('[data-testid="composer-harness"]').trigger('click');
+    await flushPromises();
+    const menu = body.get('[data-testid="composer-options"]');
+    expect(menu.get('[data-field="verbosity"]').text()).toContain('详尽');
+    for (const [field, value, label] of [
+      ['harness', 'antigravity', 'Antigravity'],
+      ['model', 'Gemini 4 He', 'Gemini 4 He'],
+      ['effort', 'high', '高'],
+      ['verbosity', 'concise', '简洁'],
+    ]) {
+      await menu.get(`[data-field="${field}"]`).trigger('click');
+      if (field === 'model') expect(menu.text()).toContain('Gemini 4 Ne');
+      await menu.get(`[data-testid="${field}-option-${value}"]`).trigger('click');
+      expect(menu.get(`[data-field="${field}"]`).text()).toContain(label);
+    }
+  } finally {
+    wrapper.unmount();
+    HTMLElement.prototype.scrollIntoView = scroll;
+  }
+});

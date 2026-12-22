@@ -33,7 +33,7 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
-访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，切换网页端与移动端预览。两端共享[同一段示例对话](src/components/intro/WorkspacePreview.vue)，可在浏览器内体验开分支、选择 Harness 和模型，不依赖账号或 Mock。点击右上角「登录 / 注册」或直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
+访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，切换网页端与移动端预览。两端共享[同一段示例对话](src/components/intro/WorkspacePreview.vue)，移动预览固定单栏，隐藏单双栏切换。账号菜单的设置打开预览内独立页面。输入框复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。回答篇幅与设置页同步，重置预览后恢复默认。所有选项仅供演示，不依赖账号或 Mock。点击右上角「登录 / 注册」或直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
 
 [页面壳](src/App.vue)只经 [auth Store](src/stores/auth.ts) 请求 `GET /api/v1/auth/session`，不从旧设置、项目或其他业务接口取得身份。网络失败时手动重试。身份未确认前不挂载[工作区](src/Workspace.vue)，不读取偏好、启动 WebSocket、订阅版本通知或加载私人数据。
 
