@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 
-from .models import Program
+from .models import Program, Selection
 
 # Explicit architecture: isolation.process.machine() reports only x86_64.
 NODE_22_22_2 = "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
@@ -107,9 +107,24 @@ QUALIFIED = {
 }
 
 
+# These versions track breaking requirements, independently of Curio releases.
+SANDBOX_ABI = 1
+BUILTIN_ABI = (1, 1)
+
+
+def requirements(harness: str) -> tuple[int, int]:
+    source = BUILTINS.require(harness).release.acceptance
+    return (source.driver_abi if source else 1, SANDBOX_ABI)
+
+
+def confirmation_current(selection: Selection, harness: str) -> bool:
+    return tuple(selection.native_abi or (1, 1)) == requirements(harness)
+
+
 def qualified_wheel(harness: str, package: md.Package, machine: str | None) -> bool:
     return bool(
         machine
+        and requirements(harness) == BUILTIN_ABI
         and package.wheel
         and any(
             table.get(harness) == WheelPin.from_package(package)
@@ -154,7 +169,7 @@ def approved(program: Program | None, machine: str | None) -> bool:
     if not program or not machine or machine not in QUALIFIED:
         return False
     spec = BUILTINS.get(program.harness_id)
-    if not spec:
+    if not spec or requirements(program.harness_id) != BUILTIN_ABI:
         return False
     if program.wheel_package is not None:
         return (

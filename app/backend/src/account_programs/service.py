@@ -35,7 +35,7 @@ from .models import (
     Selection,
     Versions,
 )
-from .qualification import qualified_wheel
+from .qualification import confirmation_current, qualified_wheel, requirements
 from .security import Security
 
 
@@ -285,6 +285,7 @@ class Programs:
             pin
             and old.native_fingerprint
             and old.fingerprint == old.native_fingerprint
+            and confirmation_current(old, h)
             and pin.version
         ):
             return
@@ -483,11 +484,13 @@ class Programs:
                     root, self.instance, catalog, h, new, probe=probe, install=True
                 )
                 new.native_fingerprint = None
+                new.native_abi = None
                 # Only an explicit administrator selection, after the offline
                 # probe and a second byte check. Reading personal host settings
                 # is a separate opt-in and never grants program trust.
                 if event == "program.select" and p and p.source == "host":
                     new.native_fingerprint = p.fingerprint
+                    new.native_abi = list(requirements(h))
             if progress:
                 progress.stage = "switching"
             async with maintenance.commit(self.auth, scope) as (db, now):

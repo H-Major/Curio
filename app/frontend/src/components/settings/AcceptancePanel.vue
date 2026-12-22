@@ -40,7 +40,6 @@ const catalogs = ref<
     entries: {
       execution_id: string;
       combo: Combo;
-      valid_until?: number;
     }[];
   }[]
 >([]);
@@ -94,7 +93,7 @@ const messages: Record<string, string> = {
   test_failed: '验收未通过',
   cleanup_failed: '清理失败，请重新清理临时环境',
   session_lost: '操作授权已失效',
-  expired: '已过期，请重新验收',
+  retest_required: '兼容性要求已变化，请重新验收',
   revoked: '此组合已停用',
   resume_required: '资格已恢复，等待管理员确认恢复使用',
   pending: '待处理',
@@ -111,7 +110,6 @@ const messages: Record<string, string> = {
   returned: '项目已退回',
   partial: '部分完成',
   grant: '发布到本实例',
-  renew: '续期本实例资格',
   reinstate: '解除本实例停用',
   disable: '在本实例停用',
   submit: '提交项目审核',
@@ -145,8 +143,10 @@ const recheck = computed(() =>
 const date = (n: number) => new Date(n * 1000).toLocaleString();
 const ready = computed(() => Object.values(reports.value).filter((r) => !r.reason));
 const chosen = computed(() => ready.value.filter((r) => selected.value.includes(r.id)));
+const deploymentAction = (action: string) => action === 'grant' || action === 'reinstate';
+const publishable = computed(() => chosen.value.filter((r) => r.actions.some(deploymentAction)));
 const instanceAction = computed(() => {
-  const actions = chosen.value.map((r) => r.actions.find((x) => x !== 'submit'));
+  const actions = publishable.value.map((r) => r.actions.find(deploymentAction));
   return actions.length && actions.every((x) => x === actions[0]) ? actions[0] : undefined;
 });
 const running = computed(() => job.value?.state === 'running');
@@ -371,18 +371,18 @@ function review(action: string, executionId = props.qualification?.execution_id)
     resume.value = action === 'resume';
     preview.value = undefined;
     if (!resume.value) {
-      const deploy = ['grant', 'renew', 'reinstate'].includes(action);
+      const deploy = deploymentAction(action);
       const items =
         action === 'disable'
           ? [{ execution_id: executionId }]
-          : chosen.value.map((report) => ({ report_id: report.id }));
+          : (deploy ? publishable : chosen).value.map((report) => ({ report_id: report.id }));
       preview.value = await api.post<Preview>(
         '/previews',
         {
           action,
           items,
           ...(deploy ? { deploy } : {}),
-          ...(action === 'disable' ? { reason: 'withdrawn' } : {}),
+          ...(action === 'disable' ? { reason: 'incompatible' } : {}),
         },
         201,
       );
@@ -485,6 +485,9 @@ function readJob(id: string) {
     </p>
     <p v-else class="meta">
       检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在隔离环境中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动发布。
+    </p>
+    <p class="meta">
+      验收通过后永久有效。程序或依赖变化时重新判定，兼容性要求重大变化时需重新验收。
     </p>
     <div class="flex flex-wrap gap-2">
       <Button v-if="batch" size="sm" :disabled="!canStart" @click="start()">
@@ -603,9 +606,7 @@ function readJob(id: string) {
             <summary class="cursor-pointer">
               查看报告 ·
               {{
-                reports[item.report_id].reason
-                  ? '已过期'
-                  : '有效至 ' + date(reports[item.report_id].expires_at)
+                reports[item.report_id].reason ? text(reports[item.report_id].reason!) : '永久有效'
               }}
             </summary>
             <p>
@@ -632,6 +633,18 @@ function readJob(id: string) {
             <p v-for="check in reports[item.report_id].checks" :key="check.id">
               {{ check.id }} · 通过 · {{ check.duration_ms }} ms
             </p>
+            <Button
+              v-if="
+                reports[item.report_id].actions.includes('grant') &&
+                (!qualification?.sources.length ||
+                  reports[item.report_id].execution_id !== qualification.execution_id)
+              "
+              size="xs"
+              variant="ghost"
+              :disabled="busy || publishing"
+              @click="review('disable', reports[item.report_id].execution_id)"
+              >停用此组合</Button
+            >
           </details>
         </template>
       </div>
@@ -668,6 +681,7 @@ function readJob(id: string) {
           @click="review(instanceAction)"
           >{{ text(instanceAction) }}</Button
         >
+        <span v-else-if="!publishable.length" class="meta">已在本实例生效</span>
         <span v-else class="meta">请选择发布操作相同的报告。</span>
         <Button
           size="sm"
@@ -702,7 +716,6 @@ function readJob(id: string) {
         <p v-if="!source.entries.length" class="meta">此程序暂无条目</p>
         <div v-for="entry in source.entries" :key="entry.execution_id" class="break-all">
           {{ comboTitle(entry.combo) }} · {{ entry.combo.machine }}
-          {{ entry.valid_until ? ' · 到期 ' + date(entry.valid_until) : '' }}
           <span class="meta">{{ entry.execution_id.slice(0, 12) }}</span>
           <Button
             v-if="entry.execution_id !== qualification?.execution_id"
@@ -759,7 +772,7 @@ function readJob(id: string) {
           <p>
             {{
               preview.action === 'disable'
-                ? '停用将中断相关任务。重新验收并解除停用后仍需确认恢复。'
+                ? '确认此组合存在不兼容问题后再停用。停用会中断本实例所有账号的相关任务。恢复前需重新验收并解除停用。'
                 : '确认后，Curio 会切换到下列版本。优先使用本机文件，缺少时自动下载并安装。保留原有启用状态，不改动系统中自行安装的程序。'
             }}
           </p>
@@ -775,10 +788,7 @@ function readJob(id: string) {
               >{{ harnessLabel(c.combo.harness_id) }} · {{ c.combo.machine }}
               {{ c.combo.arch }}</strong
             >
-            <p class="meta">
-              原资格 · {{ c.sources.map(text).join('、') || '无' }}
-              {{ c.valid_until ? ' · 有效至 ' + date(c.valid_until) : '' }}
-            </p>
+            <p class="meta">原资格 · {{ c.sources.map(text).join('、') || '无' }}</p>
             <p v-for="part in c.combo.components" :key="part.name" class="break-all text-xs">
               <span v-if="preview.deploy">
                 {{ c.replace?.includes(part.name) ? '切换到' : '复用' }} ·

@@ -547,6 +547,84 @@ it('旧版未启用的本机程序可直接重新检测，不查询验收任务�
   expect(calls.some((c) => /harness-qualifications|\/native/.test(c.path))).toBe(false);
 });
 
+it('已发布的报告长期有效，管理员确认不兼容时可停用该组合', async () => {
+  const combo = {
+    harness_id: 'opencode',
+    cli_version: '2.5.2',
+    machine: 'linux',
+    arch: 'x86_64',
+    components: [],
+  };
+  const calls = await fixture(
+    'local',
+    'opencode',
+    'ready',
+    undefined,
+    (url) => {
+      if (url.includes('/versions'))
+        return Response.json({
+          ...listing,
+          readiness: 'ready',
+          qualification: {
+            current_version: '2.5.2',
+            sources: ['instance'],
+            reason: 'qualified',
+            execution_id: action_id,
+          },
+        });
+      if (url.endsWith('/jobs'))
+        return Response.json(
+          {
+            id: 'job',
+            revision: 1,
+            state: 'finished',
+            items: [
+              {
+                id: 'i',
+                harness_id: 'opencode',
+                stage: 'passed',
+                report_id: 'report',
+                progress: { completed: 6, total: 6 },
+              },
+            ],
+          },
+          { status: 202 },
+        );
+      if (url.endsWith('/reports/report'))
+        return Response.json({
+          id: 'report',
+          execution_id: action_id,
+          combo,
+          actions: ['submit'],
+          reason: null,
+          checks: [],
+        });
+      if (url.endsWith('/catalogs')) return Response.json({ project_available: false });
+      if (url.endsWith('/previews'))
+        return Response.json(
+          {
+            action: 'disable',
+            changes: [{ combo, sources: ['instance'] }],
+            impact: { busy_harnesses: 0, tasks: 0 },
+          },
+          { status: 201 },
+        );
+    },
+    true,
+  );
+  await click('重新验收当前版本');
+  expect(doc().text()).toContain('已在本实例生效');
+  expect(doc().text()).not.toMatch(/续期|有效至|到期|Invalid Date/);
+  await click('停用此组合');
+  expect(calls.find((c) => c.path.endsWith('/previews'))?.body).toMatchObject({
+    action: 'disable',
+    reason: 'incompatible',
+    items: [{ execution_id: action_id }],
+  });
+  expect(doc().get('dialog').text()).toContain('不兼容');
+  expect(calls.some((c) => c.path.endsWith('/publications'))).toBe(false);
+});
+
 it('公网管理员点击验收才创建任务，缺环境时不自动批准或送审', async () => {
   let installed = false;
   const calls = await fixture(

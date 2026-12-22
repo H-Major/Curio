@@ -1230,14 +1230,14 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
 
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    from account_programs import helpers
+    from account_programs import helpers, qualification
     from account_programs.receipts import CASES, SUITE, expected
     from account_programs.workers.binding import Trust
     from account_programs.workers.common import atomic, envelope
     from account_programs.workers.signer import Signer
     from isolation import process
 
-    send, programs, samples, _ = site
+    send, programs, samples, app = site
     service = programs.acceptance
     release = samples.initial[1]
     if release.platform != "linux-x64":
@@ -1405,6 +1405,18 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     assert current["items"][0]["stage"] == "passed"
     assert programs.readiness("opencode") == "unqualified"
     report = job["items"][0]["report_id"]
+
+    def read_report():
+        return send("GET", root + "/reports/" + report, v2=True)
+
+    # The report survives the former 14-day cleanup even before publication.
+    key = job["items"][0]["execution_id"]
+    future = service.now + 5 * 365 * 86400
+    with monkeypatch.context() as clock:
+        clock.setattr(type(service), "now", property(lambda _: future))
+        app.state.test_portal.call(service.load_heads)
+        assert key in service.tested
+        assert "grant" in service.report(report)["actions"]
     match = post("/reports/" + report + "/match", 200)
 
     def approve(revision, **body):
@@ -1428,14 +1440,101 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
         ],
     )
     assert programs.readiness("opencode") == "ready"
-    key = job["items"][0]["execution_id"]
-    approve(1, action="disable", reason="security", items=[{"execution_id": key}])
-    assert not programs.acceptance.allows(programs.current["opencode"])
+    result = read_report()
+    assert result["actions"] == ["submit"] and "expires_at" not in result
+    post("/previews", 422, action="renew", deploy=True, items=[{"report_id": report}])
+    program = programs.current["opencode"]
+    with monkeypatch.context() as clock:
+        clock.setattr(type(service), "now", property(lambda _: future))
+        app.state.test_portal.call(service.load_heads)
+        assert service.decision(program)[1] == ["instance"]
+        assert service.report(report)["checks"] == result["checks"]
+    with monkeypatch.context() as update:
+        update.setattr(qualification, "SANDBOX_ABI", 2)
+        app.state.test_portal.call(service.load_heads)
+        assert not service.resolver.suspended and key not in service.tested
+        assert service.decision(program)[2] == "retest_required"
+        history = read_report()
+        assert history["reason"] == "retest_required" and not history["actions"]
+        post(
+            "/previews", 409, action="grant", deploy=True, items=[{"report_id": report}]
+        )
+    app.state.test_portal.call(service.load_heads)
+    approve(1, action="disable", reason="incompatible", items=[{"execution_id": key}])
+    assert not service.allows(program)
+    assert read_report()["reason"] == "revoked"
+    assert service.snapshot().decisions[0].reason == "incompatible"
+    # Advance storage maintenance last, since it also expires web sessions.
+    app.state.test_portal.call(service.auth.store.prune, future)
+    assert service.report(report)["checks"] == result["checks"]
+
+
+def test_existing_signed_grants_survive_time_but_not_dependency_changes(site):
+    from dataclasses import replace
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from account_programs.execution import Resolver, checked, combo, release_program
+    from account_programs.receipts import proposal
+    from account_programs.workers.common import envelope
+    from harness_versions import metadata as md
+
+    _, _, samples, _ = site
+    program = release_program(samples.initial[0])
+    data = combo(program, "linux")
+    key = md.digest(data)
+    signer = Ed25519PrivateKey.generate()
+    public = signer.public_key().public_bytes_raw().hex()
+    original = {
+        "purpose": "curio.execution",
+        "format": 1,
+        "scope": "instance",
+        "instance_id": "test",
+        "issuer": md.digest(public),
+        "generation": 1,
+        "revision": 1,
+        "previous_digest": None,
+        "issued_at": 10,
+        "expires_at": 100,
+        "decisions": [],
+        "grants": [
+            {
+                "execution_id": key,
+                "combo": data,
+                "evidence_id": "a" * 64,
+                "valid_until": 100,
+            }
+        ],
+    }
+    old = checked(envelope(signer, original), public, "test", 1000)
+    assert old.model_dump() == original
+    new = proposal(
+        old,
+        "test",
+        public,
+        "disable",
+        [{"execution_id": "b" * 64, "reason": "incompatible"}],
+        "",
+        "linux",
+        1000,
+    )
+    assert new.previous_digest == md.digest(original)
+    assert (
+        "expires_at" not in new.model_dump()
+        and "valid_until" not in new.model_dump()["grants"][0]
+    )
+    for snapshot in (old, new):
+        resolver = Resolver((snapshot,))
+        assert "instance" in resolver.resolve(program, "linux", 10**10)[1]
+        for field in ("artifact_digest", "runtime_digest", "adapter_digest"):
+            changed = replace(program, **{field: "e" * 64})
+            assert "instance" not in resolver.resolve(changed, "linux", 10**10)[1]
 
 
 def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypatch):
     from dataclasses import replace
 
+    from account_programs import qualification
     from isolation import process
     from personal_connections import native as host_mode
 
@@ -1449,6 +1548,9 @@ def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypat
     assert not send("GET", "/connection/native")["enabled"]
     confirmed = service.get("opencode")
     assert confirmed.accepted()
+    with monkeypatch.context() as update:
+        update.setattr(qualification, "SANDBOX_ABI", 2)
+        assert service.acceptance.decision(confirmed)[2] == "retest_required"
     assert not replace(confirmed, fingerprint="0" * 64).accepted()
     assert not replace(confirmed, artifact_digest="0" * 64).accepted()
     send(
@@ -1465,13 +1567,13 @@ def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypat
     assert page["program_changed"] and service.get("opencode") is None
 
 
-def test_version_interval_requires_the_official_program_and_live_ceiling(
+def test_version_interval_tracks_verified_bytes_and_current_requirements(
     site, monkeypatch
 ):
     from dataclasses import replace
 
+    from account_programs import qualification
     from account_programs.execution import combo, release_program
-    from harness_versions import metadata as md
     from isolation import process
 
     _, service, samples, _ = site
@@ -1488,9 +1590,9 @@ def test_version_interval_requires_the_official_program_and_live_ceiling(
     monkeypatch.setattr(catalog.Catalog, "match", lambda self, h: [samples.oc("2.9.0")])
     assert not ledger.allows(later)
     point = combo(replace(later, version="2.10.0"), "wsl2")
-    ledger.remember(point, int(ledger.now))
+    ledger.remember(point)
     assert ledger.decision(later)[1] == ["range"]
-    ledger.tested[md.digest(point)] = (point, ledger.now - 1)
+    monkeypatch.setattr(qualification, "SANDBOX_ABI", 2)
     assert not ledger.allows(later)
 
 
@@ -1557,6 +1659,29 @@ async def test_official_version_targets_are_owned_by_each_plugin():
                 Artifact(spec.program.entry, package, "linux-x64").url("official")
                 == url
             )
+
+
+async def test_joint_acceptance_rechecks_runtime_before_reusing_report(
+    site, tmp_path, monkeypatch
+):
+    from account_programs import acceptance_parts, qualification
+    from account_programs.acceptance_parts import Local, Plan
+    from harness_plugins.registry import BUILTINS
+
+    _, programs, _, _ = site
+    spec = BUILTINS.require("codex")
+    cli, binary, runtime, adapter, script = qualification.LINUX_X64["codex"]
+    parts = {
+        "cli": Local(cli, tmp_path / "app", binary),
+        "adapter": Local(adapter, tmp_path / "bridge", script),
+    }
+    plan = Plan({k: v.version for k, v in parts.items()}, parts)
+    monkeypatch.setattr(acceptance_parts, "machine", lambda: "linux")
+    monkeypatch.setattr(inventory, "node", lambda: tmp_path / "node")
+    monkeypatch.setattr(inventory, "digest", lambda _: runtime)
+    assert await plan.tested(programs.acceptance, spec)
+    monkeypatch.setattr(inventory, "digest", lambda _: "f" * 64)
+    assert not await plan.tested(programs.acceptance, spec)
 
 
 def test_component_acceptance_reuses_sibling_and_binds_consent(

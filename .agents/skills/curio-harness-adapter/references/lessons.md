@@ -5,6 +5,7 @@
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
 | 主程序版本正确却提示缺少目标版本 | 固定 CLI 版本，只改变配套组件的目标版本，比较两次匹配结果 | 先看[多组件版本排障](#多组件版本排障)，逐项解释差异 |
+| 版本相同却要求重新验收 | 固定程序及配套文件，把时钟推进数年，再单独替换程序、Node 或改变兼容要求。旧报告仅随时间推移仍可用 | 核对[执行标识](../../../../app/backend/src/account_programs/execution.py)和[联合验收](../../../../app/backend/src/account_programs/acceptance_parts.py)。到期的操作预览可重新生成。[验证依据](../../../../docs/技术验证/Harness验收与发布验证方案.md#验收长期有效) |
 | 选用可信本机程序却提示安装验收服务 | 在新实例分别走程序选择和管理员验收，检查哪一步阻止启用 | [程序探测](../../../../app/backend/src/isolation/probe.py)与[版本验收](../../../../app/backend/src/account_programs/acceptance.py)职责分开。保留停用、程序身份和沙箱校验。[WSL2 验证](../../../../docs/docs-for-agents/开发日志/2026-12-22-23-Harness自动兼容检测.md) |
 | 验收页所有插件都缺环境，重新配置后仍能看到失败 | 比较当前环境状态和失败任务时间。先核对两项子进程状态与实例绑定，再查候选本身 | [版本验收与排障](version-acceptance.md#按症状定位)和[环境检查](../../../../app/backend/src/account_programs/acceptance.py)。历史失败记录不能说明当前环境仍不可用 |
 | 验收清理时普通问答中断或残留检查误报 | 在同一用户总线上保留一次普通会话与另一轮验收，只清理目标任务。按用户或 `curio-*` 清理会误伤无关进程 | [作用域与 IPC](../../../../app/backend/src/isolation/ipc.py)须使用同一任务前缀。参照[并行清理用例](../../../../app/backend/tests/test_isolated_process.py)和 [WSL2 验证](../../../../docs/技术验证/Harness验收与发布验证方案.md#内置运行器和实例签发) |

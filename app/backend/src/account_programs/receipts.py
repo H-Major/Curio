@@ -7,12 +7,11 @@ from pydantic import Field
 from contracts import Contract
 from harness_versions import metadata as md
 
-from .execution import LIFETIME, Combo, Snapshot, combo, release_program, verify
+from .execution import Combo, Snapshot, combo, release_program, verify
 
 SUITE = "hq-1"
 CASES = [f"HQ-{i:02d}" for i in range(1, 7)]
-REPORT_TTL = 14 * 86400
-Action = Literal["grant", "renew", "disable", "reinstate", "submit"]
+Action = Literal["grant", "disable", "reinstate", "submit"]
 
 
 def expected(release, machine):
@@ -36,36 +35,44 @@ class Evidence(Contract):
     cleaned: Literal[True]
     created_at: md.Number
 
+    def validate_evidence(self, machine, now):
+        if (
+            self.created_at > now
+            or not self.combo.current
+            or self.combo.machine != machine
+            or (
+                self.downloaded
+                and (
+                    self.release is not None
+                    or len(self.downloaded) != len(set(self.downloaded))
+                    or not set(self.downloaded)
+                    <= {c.name for c in self.combo.components}
+                )
+            )
+            or (
+                self.release is not None
+                and (
+                    self.release.platform != "linux-x64"
+                    or self.combo.model_dump() != expected(self.release, machine)
+                )
+            )
+            or [x.id for x in self.checks] != CASES
+        ):
+            raise ValueError("incomplete evidence")
 
-def evidence(envelope, key, machine, now):
+
+def signed_report(envelope, key):
+    """Read signed history even when it no longer qualifies the installed bytes."""
     if set(envelope) != {"signed", "signature"}:
         raise ValueError("envelope")
     data = envelope["signed"]
     verify(key, data, envelope["signature"])
-    report = Evidence.model_validate(data)
-    if (
-        not report.created_at <= now < report.created_at + REPORT_TTL
-        or report.combo.machine != machine
-        or (
-            report.downloaded
-            and (
-                report.release is not None
-                or len(report.downloaded) != len(set(report.downloaded))
-                or not set(report.downloaded)
-                <= {c.name for c in report.combo.components}
-            )
-        )
-        or (
-            report.release is not None
-            and (
-                report.release.platform != "linux-x64"
-                or not report.release.supports(md.application())
-                or report.combo.model_dump() != expected(report.release, machine)
-            )
-        )
-        or [x.id for x in report.checks] != CASES
-    ):
-        raise ValueError("incomplete evidence")
+    return Evidence.model_validate(data)
+
+
+def evidence(envelope, key, machine, now):
+    report = signed_report(envelope, key)
+    report.validate_evidence(machine, now)
     return report
 
 
@@ -74,14 +81,14 @@ def proposal(previous, instance, issuer, action, changes, runner_key, machine, n
     now = int(now)
     rev = previous.revision + 1 if previous else 1
     grants = (
-        {x.execution_id: x.model_dump() for x in previous.grants if x.valid_until > now}
+        {x.execution_id: x.model_dump(exclude={"valid_until"}) for x in previous.grants}
         if previous
         else {}
     )
     decisions = (
         {x.execution_id: x.model_dump() for x in previous.decisions} if previous else {}
     )
-    if not changes or action not in ("disable", "grant", "renew", "reinstate"):
+    if not changes or action not in ("disable", "grant", "reinstate"):
         raise ValueError("invalid decision")
     seen = set()
     for change in changes:
@@ -89,9 +96,9 @@ def proposal(previous, instance, issuer, action, changes, runner_key, machine, n
         if key in seen:
             raise ValueError("duplicate decision")
         seen.add(key)
-        disabled = decisions.get(key, {}).get("action") == "disable"
+        disabled_at = previous.disabled_since(key) if previous else None
         if action == "disable":
-            if disabled or change["reason"] not in (
+            if disabled_at or change["reason"] not in (
                 "security",
                 "incompatible",
                 "withdrawn",
@@ -103,27 +110,26 @@ def proposal(previous, instance, issuer, action, changes, runner_key, machine, n
             identity = report.combo.model_dump()
             if (
                 key != md.digest(identity)
-                or disabled != (action == "reinstate")
-                or (action == "renew") != (key in grants)
-                or (disabled and report.created_at <= previous.issued_at)
+                or bool(disabled_at) != (action == "reinstate")
+                or (disabled_at and report.created_at <= disabled_at)
             ):
                 raise ValueError("invalid grant")
             grants[key] = {
                 "execution_id": key,
                 "combo": identity,
                 "evidence_id": md.digest(change["receipt"]["signed"]),
-                "valid_until": now + LIFETIME,
             }
         if action in ("disable", "reinstate"):
             decisions[key] = {
                 "execution_id": key,
                 "revision": rev,
+                "decided_at": now,
                 "action": action,
                 "reason": "retested" if action == "reinstate" else change["reason"],
             }
     return Snapshot(
         purpose="curio.execution",
-        format=1,
+        format=2,
         scope="instance" if instance else "project",
         instance_id=instance,
         issuer=md.digest(issuer),
@@ -131,7 +137,6 @@ def proposal(previous, instance, issuer, action, changes, runner_key, machine, n
         revision=rev,
         previous_digest=md.digest(previous.model_dump()) if previous else None,
         issued_at=now,
-        expires_at=now + LIFETIME,
         grants=[grants[k] for k in sorted(grants)],
         decisions=[decisions[k] for k in sorted(decisions)],
     )

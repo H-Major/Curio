@@ -546,13 +546,6 @@ class SystemStore:
     def prune(self, now: float):
         """Call under gate. Preserve unexpired spent refreshes and used invitations."""
         with self.transaction() as db:
-            # Expired evidence cannot be approved again. Retain only the public
-            # combination for history, never reuse the unsigned summary.
-            db.execute(
-                """UPDATE hq_reports SET receipt=json_object('summary',json_extract(receipt,'$.signed.combo'))
-                WHERE expires_at<=? AND json_type(receipt,'$.signed')='object'""",
-                (now,),
-            )
             db.execute(
                 """UPDATE hq_previews SET payload='{}' WHERE expires_at<=? AND payload!='{}'
                 AND NOT EXISTS(SELECT 1 FROM hq_publications p WHERE p.preview_id=hq_previews.id

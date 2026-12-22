@@ -43,6 +43,8 @@ class AcceptanceSource:
     normalize: Callable[[str], str] = stable
 
     assemble: Callable | None = None
+    # Bump only when the driver requires previously untested behaviour.
+    driver_abi: int = 1
 
     def canonical(self, version: str | None):
         return self.normalize(version) if version is not None else None

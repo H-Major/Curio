@@ -184,8 +184,8 @@ const problem = computed(() => {
   switch (state.qualification?.reason) {
     case 'revoked':
       return '当前版本已停用，请更换其他版本。';
-    case 'expired':
-      return '当前版本的使用许可已过期，请换用可用版本。';
+    case 'retest_required':
+      return '兼容性要求已变化，请在「Harness 版本验收」中重新验收当前组合。';
     case 'resume_required':
       return '此版本已恢复可用，等待管理员确认恢复使用。';
     case 'reconciling':
@@ -201,7 +201,7 @@ const recheck = computed(() => {
   if (state.readiness !== 'unqualified' && !(state.readiness === 'not_selected' && machine.error))
     return;
   if (
-    ['revoked', 'expired', 'resume_required', 'reconciling'].includes(
+    ['revoked', 'retest_required', 'resume_required', 'reconciling'].includes(
       state.qualification?.reason ?? '',
     )
   )

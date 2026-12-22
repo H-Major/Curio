@@ -8,7 +8,7 @@ from harness_versions import metadata as md
 from harness_versions.catalog import Catalog
 
 from .execution import combo, identity, release_program
-from .qualification import NODE_22_22_2, QUALIFIED, WheelPin
+from .qualification import BUILTIN_ABI, NODE_22_22_2, QUALIFIED, WheelPin, requirements
 
 
 @lru_cache
@@ -58,11 +58,19 @@ def evidence_points(ledger, h, host):
         for d in s.decisions
         if d.action == "disable"
     }
-    points = dict(baselines(h, host))
-    points.update({k: c for k, (c, expiry) in ledger.tested.items() if expiry > now})
+    abi = requirements(h)
+    points = dict(baselines(h, host)) if abi == BUILTIN_ABI else {}
+    points.update(
+        {
+            k: data
+            for k, data in ledger.tested.items()
+            if data["harness_id"] == h
+            and (data["driver_abi"], data["sandbox_abi"]) == abi
+        }
+    )
     for snapshot in ledger.resolver.snapshots:
         for grant in snapshot.grants:
-            if snapshot.issued_at <= now < grant.valid_until:
+            if snapshot.issued_at <= now and grant.combo.current:
                 points[grant.execution_id] = grant.combo.model_dump()
 
     return points, disabled

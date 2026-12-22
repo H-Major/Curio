@@ -18,7 +18,7 @@ from .execution import Combo
 from .ledger import machine, owner
 from .models import HARNESSES
 from .publication import Publications
-from .receipts import CASES, REPORT_TTL, SUITE, evidence
+from .receipts import CASES, SUITE, evidence
 from .workers import binding
 
 ACTIVE = ("queued", "discovering", "verifying", "testing", "cleaning", "needs_choice")
@@ -54,8 +54,6 @@ class Acceptance(Publications):
         await self.load_heads()
 
     async def close(self):
-        if self.timer:
-            self.timer.cancel()
         tasks = list(self.work.values()) + list(self.pending)
         for task in tasks:
             task.cancel()
@@ -127,6 +125,11 @@ class Acceptance(Publications):
             self.pending.add(self.preparing)
             self.preparing.add_done_callback(self.pending.discard)
 
+    async def ensure_identity(self):
+        if not self.trust and not self.resolver.suspended and machine():
+            with suppress(*helpers.FAILURES):
+                await self.workers.initialize(self.instance)
+
     async def environment(self, *, inspect=False):
         from isolation.process import installed
 
@@ -141,10 +144,7 @@ class Acceptance(Publications):
                 missing.append("sandbox_off")
             if not installed():
                 missing.append("sandbox")
-            # New instances incur no worker startup cost until the first request.
-            if not self.trust and not self.resolver.suspended:
-                with suppress(*helpers.FAILURES):
-                    await self.workers.initialize(self.instance)
+            await self.ensure_identity()
             if self.resolver.suspended:
                 missing.append("reconciling")
             statuses = await asyncio.gather(
@@ -483,7 +483,7 @@ class Acceptance(Publications):
                                 md.digest(data),
                                 json.dumps(receipt),
                                 data["created_at"],
-                                data["created_at"] + REPORT_TTL,
+                                0,  # s0004 reserves a non-null expires_at column.
                             ),
                         )
                     for item in rows:
@@ -499,10 +499,7 @@ class Acceptance(Publications):
                         )
 
             if receipt:
-                self.remember(
-                    receipt["signed"]["combo"], receipt["signed"]["created_at"]
-                )
-                await self.expire()
+                self.remember(receipt["signed"]["combo"])
 
         async def progress(n):
             maintenance.check(self.auth, actor)
@@ -549,7 +546,7 @@ class Acceptance(Publications):
                     plan = await acceptance_parts.plan(
                         self, actor, spec, request.versions
                     )
-                    if request.versions is None and plan.tested(self, spec):
+                    if request.versions is None and await plan.tested(self, spec):
                         return await stage("unchanged", "joint_tested")
                     if plan.missing and (
                         not download or not plan.permits_download(request.previous)
@@ -561,8 +558,7 @@ class Acceptance(Publications):
                     version = plan.versions[spec.program.entry]
                 else:
                     if version is None:
-                        if not self.trust:
-                            await self.environment()
+                        await self.ensure_identity()
                         if not self.trust:
                             return await stage("blocked", "environment_missing")
                         latest = await self.workers.call("runner", "latest", harness=h)
@@ -748,6 +744,7 @@ class Acceptance(Publications):
 
     async def match(self, scope, id, candidate):
         report = self.report(id)
+        require(not report["reason"], CONFLICT)
         h = report["combo"]["harness_id"]
         p = await self.programs.verify(h)
         maintenance.check(self.auth, scope)

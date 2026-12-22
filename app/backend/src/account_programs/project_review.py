@@ -171,7 +171,7 @@ class ProjectReview(Ledger):
                 envelope, self.project_key(), None, self.now, self.snapshot("project")
             )
             require(
-                self.now < signed.expires_at <= authority()["expires"]
+                signed.issued_at < authority()["expires"]
                 and signed.generation == authority()["generation"],
                 "STATE_CONFLICT",
             )
@@ -266,12 +266,11 @@ class ProjectReview(Ledger):
                 s = self.snapshot("project")
             require(
                 s
-                and s.expires_at > self.now
                 and r.execution_revision
                 and s.revision >= r.execution_revision
                 and r.execution_id == row["execution_id"]
                 and any(
-                    g.execution_id == r.execution_id and g.valid_until > self.now
+                    g.execution_id == r.execution_id and g.combo.current
                     for g in s.grants
                 )
                 and (

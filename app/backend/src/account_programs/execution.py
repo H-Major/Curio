@@ -13,9 +13,7 @@ from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 
 from .models import Program
-from .qualification import NODE_22_22_2, approved, managed_wheel
-
-LIFETIME = 180 * 86400
+from .qualification import NODE_22_22_2, approved, managed_wheel, requirements
 
 
 def combo(p: Program | None, machine: str | None):
@@ -64,6 +62,7 @@ def combo(p: Program | None, machine: str | None):
 
 
 def identity(h, machine, layout, version, parts):
+    driver, sandbox = requirements(h)
     return {
         "v": 1,
         "harness_id": h,
@@ -75,8 +74,8 @@ def identity(h, machine, layout, version, parts):
             {"role": r, "name": n, "version": v, "sha256": s}
             for r, n, v, s in sorted(parts)
         ],
-        "driver_abi": 1,
-        "sandbox_abi": 1,
+        "driver_abi": driver,
+        "sandbox_abi": sandbox,
     }
 
 
@@ -126,8 +125,25 @@ class Combo(Contract):
     layout: Literal["npm_pair", "google_cli", "github_cli", "wheel", "npm_tree"]
     cli_version: observed_versions.ObservedVersion
     components: list[Component] = Field(min_length=1, max_length=32)
-    driver_abi: Literal[1]
-    sandbox_abi: Literal[1]
+    driver_abi: md.Number
+    sandbox_abi: md.Number
+
+    @property
+    def current(self) -> bool:
+        return (self.driver_abi, self.sandbox_abi) == requirements(
+            self.harness_id
+        ) and all(
+            c.sha256 == NODE_22_22_2 and c.version == "22.22.2"
+            for c in self.components
+            if c.role == "runtime"
+        )
+
+    def matches_files(self, data) -> bool:
+        return bool(
+            data
+            and self.model_dump()
+            == dict(data, driver_abi=self.driver_abi, sandbox_abi=self.sandbox_abi)
+        )
 
     @model_validator(mode="after")
     def validate_layout(self) -> Self:
@@ -150,15 +166,7 @@ class Combo(Contract):
             or not cli
             or cli[0].name != spec.program.entry
             or cli[0].version != self.cli_version
-            or any(
-                c.role == "runtime"
-                and (
-                    c.name != "node"
-                    or c.sha256 != NODE_22_22_2
-                    or c.version != "22.22.2"
-                )
-                for c in self.components
-            )
+            or any(c.role == "runtime" and c.name != "node" for c in self.components)
         ):
             raise ValueError("invalid components")
         return self
@@ -168,7 +176,8 @@ class Grant(Contract):
     execution_id: md.Digest
     evidence_id: md.Digest
     combo: Combo
-    valid_until: md.Number
+    # Preserve format 1 bytes for signed history and previous_digest.
+    valid_until: md.Number | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Decision(Contract):
@@ -176,11 +185,12 @@ class Decision(Contract):
     action: Literal["disable", "reinstate"]
     revision: md.Number
     reason: Literal["security", "incompatible", "withdrawn", "retested"]
+    decided_at: md.Number | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Snapshot(Contract):
     purpose: Literal["curio.execution"]
-    format: Literal[1]
+    format: Literal[1, 2]
     scope: Literal["instance", "project"]
     instance_id: str | None
     issuer: md.Digest
@@ -188,21 +198,36 @@ class Snapshot(Contract):
     revision: md.Number
     previous_digest: md.Digest | None
     issued_at: md.Number
-    expires_at: md.Number
+    expires_at: md.Number | None = Field(default=None, exclude_if=lambda v: v is None)
     grants: list[Grant]
     decisions: list[Decision]
+
+    def disabled_since(self, key):
+        for decision in self.decisions:
+            if decision.execution_id == key and decision.action == "disable":
+                return decision.decided_at or self.issued_at
+        return None
 
     @model_validator(mode="after")
     def valid(self) -> Self:
         if (
-            not 0 < self.expires_at - self.issued_at <= LIFETIME
+            (self.format == 1) != (self.expires_at is not None)
+            or (self.expires_at is not None and self.expires_at <= self.issued_at)
             or (self.revision == 1) != (self.previous_digest is None)
             or any(
                 md.digest(g.combo.model_dump()) != g.execution_id
-                or not self.issued_at < g.valid_until <= self.expires_at
+                or (self.format == 1) != (g.valid_until is not None)
+                or (
+                    g.valid_until is not None
+                    and self.expires_at is not None
+                    and not self.issued_at < g.valid_until <= self.expires_at
+                )
                 for g in self.grants
             )
-            or any(d.revision > self.revision for d in self.decisions)
+            or any(
+                d.revision > self.revision or (d.decided_at or 0) > self.issued_at
+                for d in self.decisions
+            )
         ):
             raise ValueError("invalid snapshot")
         for group in (self.grants, self.decisions):
@@ -266,14 +291,11 @@ class Resolver:
         sources = ["builtin"] if approved(p, machine) else []
         reason = "unqualified"
         for s in self.snapshots:
-            if any(
-                d.execution_id == key and d.action == "disable" for d in s.decisions
-            ):
+            if s.disabled_since(key):
                 return key, [], "revoked"
             for g in s.grants:
-                if g.execution_id == key:
-                    if s.issued_at <= now < g.valid_until:
-                        sources.append(s.scope)
-                    else:
-                        reason = "expired"
+                if g.execution_id == key and g.combo.current and s.issued_at <= now:
+                    sources.append(s.scope)
+                elif not g.combo.current and g.combo.matches_files(data):
+                    reason = "retest_required"
         return key, sources, "qualified" if sources else reason

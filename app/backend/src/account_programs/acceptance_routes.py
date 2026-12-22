@@ -125,7 +125,7 @@ class Preview(Command):
             self.action, {"report_id", "candidate_id"}
         )
         if self.deploy:
-            if self.action not in ("grant", "renew", "reinstate"):
+            if self.action not in ("grant", "reinstate"):
                 raise ValueError("invalid deployment action")
             keys = {"report_id"}
         if (self.action == "disable") != bool(self.reason) or any(
@@ -204,6 +204,9 @@ def register(api, programs):
                 result = await service.match(scope, id, body.candidate_id)
             if isinstance(body, Resume):
                 verified = await programs.verify(body.harness_id)
+            if isinstance(body, Preview) and body.action == "disable":
+                # Built-in combinations can be disabled before the first local run.
+                await service.ensure_identity()
             if isinstance(body, Environment):
                 before = await service.environment()
                 require(body.action in before["actions"], "STATE_CONFLICT")

@@ -11,7 +11,7 @@ from harness_versions import metadata as md
 from identity.common import audit, policy
 
 from . import deployment, helpers, maintenance
-from .execution import LIFETIME, Resolver, checked, combo
+from .execution import Resolver, checked, combo
 from .project_review import LOCAL, ProjectReview
 from .receipts import evidence, proposal
 
@@ -49,19 +49,19 @@ class Publications(ProjectReview):
             {
                 "scope": "builtin",
                 "revision": 0,
-                "expires_at": None,
                 "entries": [e for e in selected if "builtin" in e["sources"]],
             }
         ]
         for s in self.resolver.snapshots:
             entries = [
-                g.model_dump() for g in s.grants if not h or h == g.combo.harness_id
+                g.model_dump(exclude={"valid_until"})
+                for g in s.grants
+                if g.combo.current and (not h or h == g.combo.harness_id)
             ]
             sources.append(
                 {
                     "scope": s.scope,
                     "revision": s.revision,
-                    "expires_at": s.expires_at,
                     "entries": entries,
                     "decisions": [d.model_dump() for d in s.decisions],
                 }
@@ -113,36 +113,35 @@ class Publications(ProjectReview):
                     combination = combo(found[1], machine())
                 elif grant:
                     combination = grant.combo.model_dump()
+                elif key in self.tested:
+                    combination = self.tested[key]
                 else:
                     raise Fault(CONFLICT, 409)
                 if not combination:
                     raise Fault(CONFLICT, 409)
                 h = combination["harness_id"]
-                require(self.action(key) != "reinstate", CONFLICT)
+                require(
+                    not any(s.disabled_since(key) for s in self.resolver.snapshots),
+                    CONFLICT,
+                )
                 change = {"reason": body.reason}
             else:
                 report = self.report(item.report_id)
-                require(not report["reason"], CONFLICT)
+                require(action in report["actions"], CONFLICT)
                 key = report["execution_id"]
                 combination = report["combo"]
                 h = combination["harness_id"]
-                expires = min(expires, report["expires_at"])
                 change = {
                     "report_id": report["id"],
                     "evidence_id": report["evidence_id"],
                 }
                 if body.deploy:
-                    require(self.action(key) == action, CONFLICT)
                     change.update(deployment.describe(self.programs, h, combination))
-                    change.update(valid_until=int(self.now) + LIFETIME)
                 elif dest == "instance":
                     entry = self.handle(scope, h, item.candidate_id)
-                    require(entry[4] == key and self.action(key) == action, CONFLICT)
+                    require(entry[4] == key, CONFLICT)
                     expires = min(expires, entry[0])
-                    change.update(
-                        candidate_id=item.candidate_id,
-                        valid_until=int(self.now) + LIFETIME,
-                    )
+                    change.update(candidate_id=item.candidate_id)
                 else:
                     outbound.append(self.outbound(combination))
             require(h not in seen, "VALIDATION_ERROR", 422)
@@ -363,11 +362,9 @@ class Publications(ProjectReview):
                 for target in deployments:
                     require(
                         not any(
-                            d.action == "disable"
-                            and d.execution_id == target.change["execution_id"]
+                            snap.disabled_since(target.change["execution_id"])
                             for snap in self.resolver.snapshots
                             if snap.scope == "project"
-                            for d in snap.decisions
                         ),
                         CONFLICT,
                     )
@@ -461,15 +458,15 @@ class Publications(ProjectReview):
             self.tested.clear()
             if self.trust:
                 for row in self.db.execute(
-                    "SELECT receipt FROM hq_reports WHERE expires_at>?", (self.now,)
+                    "SELECT receipt FROM hq_reports WHERE rowid IN (SELECT max(rowid) FROM hq_reports GROUP BY execution_id)"
                 ):
                     with suppress(*helpers.FAILURES):
                         report = evidence(
                             json.loads(row[0]), self.trust.runner, machine(), self.now
                         )
-                        self.remember(report.combo.model_dump(), report.created_at)
+                        self.remember(report.combo.model_dump())
             self.resolver = Resolver(tuple(snapshots))
-            await self.expire()
+            await self.apply_disables()
         except helpers.FAILURES:
             self.resolver = Resolver(suspended=True)
 

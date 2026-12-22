@@ -135,8 +135,7 @@ async def check(ledger, scope, h, key):
     maintenance.check(ledger.auth, scope)
     newest = None
     try:
-        if not ledger.trust:
-            await ledger.environment()
+        await ledger.ensure_identity()
         newest = await latest(ledger, spec, key)
     except helpers.FAILURES:
         errors.append("source_unavailable")
@@ -186,7 +185,7 @@ class Plan:
             and previous.hashes.items() <= self.hashes.items()
         )
 
-    def tested(self, ledger, spec):
+    async def tested(self, ledger, spec):
         # Independent ranges are not evidence for a new pairing.
         host = machine()
         if self.missing or not host or ledger.resolver.suspended:
@@ -211,6 +210,16 @@ class Plan:
                 == (item.version, item.digest)
                 for k, item in self.local.items()
             ):
+                # The assembler obtains the runtime separately from the CLI and
+                # adapter. Its bytes must still match before skipping the run.
+                if runtime := by_name.get("node"):
+                    try:
+                        digest = await file_io(
+                            lambda: inventory.digest(inventory.node())
+                        )
+                    except inventory.IGNORED:
+                        return False
+                    return digest == runtime["sha256"]
                 return True
         return False
 

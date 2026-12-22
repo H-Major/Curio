@@ -13,7 +13,8 @@ from identity.common import policy
 from . import helpers, inventory
 from .compatibility import interval
 from .execution import Combo, Resolver
-from .receipts import REPORT_TTL, evidence
+from .qualification import confirmation_current
+from .receipts import signed_report
 from .workers import binding
 
 CONFLICT = "STATE_CONFLICT"
@@ -49,7 +50,6 @@ class Ledger:
         self.queue = asyncio.Lock()
         self.handles = {}
         self.choices = {}
-        self.timer = None
         self.pending = set()
         self.preparing = None
         self.writing = asyncio.Lock()
@@ -59,11 +59,8 @@ class Ledger:
         self.instance = self.one("SELECT instance_uuid FROM hq_instance")[0]
         self.workers.trust = binding.load(self.workers.root, self.instance)
 
-    def remember(self, data, created):
-        key = md.digest(data)
-        expires = created + REPORT_TTL
-        if key not in self.tested or expires > self.tested[key][1]:
-            self.tested[key] = (data, expires)
+    def remember(self, data):
+        self.tested[md.digest(data)] = data
 
     @property
     def trust(self):
@@ -95,6 +92,12 @@ class Ledger:
                 == p.fingerprint
                 and p.fingerprint
             )
+            if (
+                native
+                and selection
+                and not confirmation_current(selection, p.harness_id)
+            ):
+                return key, [], "retest_required"
             # Independent component ranges cannot qualify an untested combination.
             bounds = (
                 None
@@ -124,24 +127,38 @@ class Ledger:
     def report(self, id):
         row = self.one("SELECT * FROM hq_reports WHERE id=?", id)
         data = json.loads(row["receipt"])
-        expired = row["expires_at"] <= self.now
-        if expired:
-            combination = Combo.model_validate(
-                data["summary"] if "summary" in data else data["signed"]["combo"]
-            ).model_dump()
+        if "summary" in data:
+            # Historic, compacted rows contain no signed evidence.
+            combination = Combo.model_validate(data["summary"]).model_dump()
+            reason = "retest_required"
         else:
             if not self.trust:
                 raise Fault("SERVICE_UNAVAILABLE", 503)
-            result = evidence(data, self.trust.runner, machine(), self.now)
+            result = signed_report(data, self.trust.runner)
             combination = result.combo.model_dump()
+            reason = (
+                None
+                if result.combo.current and result.combo.machine == machine()
+                else "retest_required"
+            )
+            if not reason:
+                result.validate_evidence(machine(), self.now)
+            require(md.digest(data["signed"]) == row["evidence_id"], CONFLICT)
         key = md.digest(combination)
-        require(
-            row["execution_id"] == key
-            and (expired or md.digest(data["signed"]) == row["evidence_id"]),
-            CONFLICT,
-        )
+        require(row["execution_id"] == key, CONFLICT)
         h = combination["harness_id"]
-        match = self.decision(self.programs.current.get(h))[0] == key
+        selected, sources, _ = self.decision(self.programs.current.get(h))
+        match = selected == key
+        head = self.snapshot()
+        disabled_at = head.disabled_since(key) if head else None
+        project = self.snapshot("project")
+        if (disabled_at and row["created_at"] <= disabled_at) or (
+            project and project.disabled_since(key)
+        ):
+            reason = "revoked"
+        actions = ["submit"]
+        if not (match and "instance" in sources):
+            actions.insert(0, "reinstate" if disabled_at else "grant")
         return {
             "id": id,
             "evidence_id": row["evidence_id"],
@@ -153,7 +170,7 @@ class Ledger:
             "downloaded": data.get("signed", {}).get("downloaded", []),
             "origin_match": data.get("signed", {}).get("release") is not None,
             "host_match": match,
-            "checks": [] if expired else data["signed"]["checks"],
+            "checks": data.get("signed", {}).get("checks", []),
             "coverage": {
                 "real_package": True,
                 "native": True,
@@ -161,9 +178,8 @@ class Ledger:
                 "real_account": False,
             },
             "created_at": row["created_at"],
-            "expires_at": row["expires_at"],
-            "reason": "expired" if expired else None,
-            "actions": [] if expired else [self.action(key), "submit"],
+            "reason": reason,
+            "actions": [] if reason else actions,
         }
 
     def external_files(self, combination):
@@ -225,19 +241,6 @@ class Ledger:
         head = self.snapshot(scope)
         return head.revision if head else 0
 
-    def action(self, key):
-        head = self.snapshot()
-        if head:
-            if any(
-                d.execution_id == key and d.action == "disable" for d in head.decisions
-            ):
-                return "reinstate"
-            if any(
-                g.execution_id == key and g.valid_until > self.now for g in head.grants
-            ):
-                return "renew"
-        return "grant"
-
     def preview(self, scope, id, *, consumed=False):
 
         row = self.one("SELECT * FROM hq_previews WHERE id=?", id)
@@ -286,30 +289,16 @@ class Ledger:
             tuple(s for s in self.resolver.snapshots if s.scope != signed.scope)
             + (signed,)
         )
-        await self.expire()
+        await self.apply_disables()
 
-    async def expire(self):
-        if self.timer:
-            self.timer.cancel()
+    async def apply_disables(self):
         now = self.now
-        wake = [
-            g.valid_until
-            for s in self.resolver.snapshots
-            for g in s.grants
-            if g.valid_until > now
-        ]
-        self.tested = {k: v for k, v in self.tested.items() if v[1] > now}
-        wake.extend(expiry for _, expiry in self.tested.values())
-        if wake:
-            self.timer = asyncio.get_running_loop().call_later(
-                min(wake) - now, lambda: asyncio.create_task(self.expire())
-            )
         affected = []
         async with self.auth.store.gate:
             with self.auth.store.transaction() as db:
                 for h, p in self.programs.current.items():
                     key, _, why = self.decision(p)
-                    if why not in ("revoked", "expired"):
+                    if why != "revoked":
                         continue
                     row = self.one(
                         "SELECT enabled,revision FROM harness_policy WHERE harness_id=?",

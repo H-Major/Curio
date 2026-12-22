@@ -30,9 +30,10 @@
 
 批量任务逐项看结果。`unchanged` 表示没有变化，`blocked` 要追查阻塞阶段。`passed` 可能复用了同一组合的有效报告，核对报告时间和实际候选后再描述本次执行范围。不要把一项通过写成整批通过。
 
-[HQ-01～06](../../../../docs/技术验证/Harness验收与发布验证方案.md#候选版本自动验收)按顺序覆盖来源和身份、隔离与资源、协议与工具、账号与撤权、安装与恢复、清理。候选进程必须确实启动并产生预期事件。当前 [Runner.run](../../../../app/backend/src/account_programs/workers/runner.py) 读取前五项进度，待子进程成功退出、检查残留和清理目录后才补第六项。不要让候选自报清理成功。取消、缺项、重复、跳过、过期或清理失败都不能补成通过。
+[HQ-01～06](../../../../docs/技术验证/Harness验收与发布验证方案.md#候选版本自动验收)按顺序覆盖来源和身份、隔离与资源、协议与工具、账号与撤权、安装与恢复、清理。候选进程必须确实启动并产生预期事件。当前 [Runner.run](../../../../app/backend/src/account_programs/workers/runner.py) 读取前五项进度，待子进程成功退出、检查残留和清理目录后才补第六项。不要让候选自报清理成功。取消、缺项、重复、跳过、回执不匹配或清理失败都不能补成通过。
 
-- [实例报告](../../../../app/backend/src/account_programs/receipts.py)核对签名、测试集、顺序、时间与程序组合。控制器另核对本次任务编号和随机数。推荐包的[报告](../../../../scripts/harness/reports.py)另查 `archives / native / integration / restore`、当前提交、平台及清单基线。两种报告的有效期分别看 `REPORT_TTL` 与 `MAX_AGE`，不能互用。
+- [实例报告](../../../../app/backend/src/account_programs/receipts.py)核对签名、测试集、顺序、时间与程序组合。控制器另核对本次任务编号和随机数。推荐包的[报告](../../../../scripts/harness/reports.py)另查 `archives / native / integration / restore`、当前提交、平台及清单基线。实例完整报告和已发布执行资格永久有效。推荐包审核仍校验 `MAX_AGE`，短期候选和发布预览也有各自期限。
+- 程序、运行时、适配器和辅助文件按[组合](../../../../app/backend/src/account_programs/execution.py)逐项判定。仅在旧证据无法覆盖新要求时提升插件 [driver_abi](../../../../app/backend/src/harness_plugins/releases.py) 或公共 [SANDBOX_ABI](../../../../app/backend/src/account_programs/qualification.py)。常规 Curio 升级保留原值。核对旧组合退出区间与自动跳过，历史报告仍可读，新报告需重新批准。
 - 首次发行缺旧版时，记录实际完成的安装、重启和恢复路径。只有走过两个真实版本的更新、切回和重启才报告双版本回退。可参考[版本管理验证](../../../../docs/技术验证/Harness版本管理验证.md#多用户版增量验证)。
 - 交付时列明版本与组件、环境、真实和模拟的部分、失败阶段、剩余未验项、是否已发布及回读。区分“合成报告验证了审批逻辑”“真实 CLI 通过模拟上游”“真实账号调用成功”。避开私有路径、凭据和签名材料。
 
@@ -45,7 +46,7 @@
 | 多个插件同时报 `environment_missing` | 先比较当前环境状态与历史任务时间。按[部署说明](../../../../scripts/harness/验收服务.md)查服务电脑的沙箱、[进程通信](../../../../app/backend/src/account_programs/helpers.py)、[实例身份](../../../../app/backend/src/account_programs/workers/binding.py)、运行器和签发端各自的就绪状态、平台与测试集。环境恢复后重新检测，旧任务不自动变为通过。不要把这类失败归因于订阅 |
 | `source_unavailable` 或 `file_mismatch` | 前者先查能否从支持的官方源复现候选，旧构建可能已下架。后者核对选用程序是否在排队时改变、同版本换包、组件不齐或摘要不符。不得按显示名强行匹配 |
 | `test_failed`、`evidence_incomplete` 或 `cleanup_failed` | 查最近成功阶段和所选用例，区分测试失败、回执不匹配与残留进程或 IPC。清理异常先核实隔离环境，不要删除信任配置或伪造回执 |
-| 报告通过但无法使用 | 查服务电脑文件是否匹配、报告是否有效、是否已批准、实际选择与开关、显式停用、暂停和本人授权。发布预览直接使用报告，确认后[补齐组件并切换](../../../../app/backend/src/account_programs/deployment.py)，保留开关。若仍要求先选用匹配文件，核对请求是否还在走 match，刷新后复用有效报告。停用后解除需新证据，`resume_required` 另需明确恢复 |
+| 报告通过但无法使用 | 查服务电脑文件是否匹配、驱动和沙箱要求是否变化、是否已批准、实际选择与开关、显式停用、暂停和本人授权。发布预览直接使用报告，确认后[补齐组件并切换](../../../../app/backend/src/account_programs/deployment.py)，保留开关。若仍要求先选用匹配文件，核对请求是否还在走 match，刷新后复用有效报告。确认不兼容后可停用，解除需该组合停用后的新证据，`resume_required` 另需明确恢复 |
 | 审批期间断线、重启或基线变化 | 通过原任务或操作编号查询[发布与恢复](../../../../app/backend/src/account_programs/publication.py)。预签名不能直接生效。旧预览失效时重新核对差异，不重复提交、重置修订或删除签发状态 |
 
 ## 复现与恢复

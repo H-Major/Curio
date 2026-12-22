@@ -53,6 +53,7 @@ export interface Combo {
   components: { name: string; version: string | null; sha256: string }[];
 }
 export interface Report {
+  execution_id: string;
   downloaded?: string[];
   labels?: Record<string, string>;
   origin_match?: boolean;
@@ -61,7 +62,6 @@ export interface Report {
   actions: string[];
   host_match: boolean;
   reason: string | null;
-  expires_at: number;
   checks: { id: string; duration_ms: number; state: string }[];
 }
 export interface Preview {
@@ -75,7 +75,6 @@ export interface Preview {
     replace?: string[];
     labels?: Record<string, string>;
     combo: Combo;
-    valid_until?: number;
     sources: string[];
   }[];
   impact: { active: boolean; busy_harnesses: number; tasks: number; resume_required: boolean };

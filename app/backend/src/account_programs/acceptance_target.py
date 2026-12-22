@@ -31,15 +31,14 @@ def in_range(ledger, h, host, version, adapter, program):
         key, sources, reason = ledger.decision(program)
         if not key or reason in (
             "revoked",
-            "expired",
             "resume_required",
             "reconciling",
         ):
             return False
-        if any(s != "native" for s in sources) or (
-            key in ledger.tested and ledger.tested[key][1] > ledger.now
-        ):
+        if any(s != "native" for s in sources) or key in ledger.tested:
             return True
+        if reason == "retest_required":
+            return False
         bounds = interval(ledger, h, host, program, confirmed=True)
         return bool(bounds and bounds.covered)
     bounds = interval(ledger, h, host, adapter=adapter)

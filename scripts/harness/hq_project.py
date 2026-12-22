@@ -18,6 +18,7 @@ from pydantic import Field, model_validator
 from account_programs import helpers
 from account_programs.execution import checked
 from account_programs.project_review import URL, ProjectReview, Receipt, exchange
+from account_programs.qualification import requirements
 from account_programs.receipts import SUITE, evidence, proposal
 from account_programs.workers.common import atomic, ensure, envelope
 from account_programs.workers.runner import DownloadSource
@@ -38,12 +39,14 @@ class Submission(Contract):
     release: list[Part] = Field(min_length=1, max_length=2)
     machine: Literal["linux", "wsl2"]
     arch: Literal["x86_64"]
-    driver_abi: Literal[1]
-    sandbox_abi: Literal[1]
+    driver_abi: md.Number
+    sandbox_abi: md.Number
 
     @model_validator(mode="after")
     def components(self):
         spec = BUILTINS.require(self.harness_id)
+        if (self.driver_abi, self.sandbox_abi) != requirements(self.harness_id):
+            raise ValueError("incompatible requirements")
         required = ["adapter", "cli"] if spec.program.paired else [spec.program.entry]
         if [p.component for p in self.release] != required:
             raise ValueError("unexpected components")
@@ -253,17 +256,11 @@ def approve(receipt, runner_public, private, previous, *, reviewed_digest):
     public = private.public_key().public_bytes_raw().hex()
     old = checked(previous, public, None, now) if previous else None
     key = md.digest(result.combo.model_dump())
-    action = (
-        "renew"
-        if old
-        and any(g.execution_id == key and g.valid_until > now for g in old.grants)
-        else "grant"
-    )
     snap = proposal(
         old,
         None,
         public,
-        action,
+        "grant",
         [{"execution_id": key, "receipt": receipt}],
         runner_public,
         platform,
@@ -286,7 +283,7 @@ async def readback(path, digest, public, revision, *, url=URL):
         ensure(
             published.revision == revision
             and any(
-                g.execution_id == row["execution_id"] and g.valid_until > now
+                g.execution_id == row["execution_id"] and g.combo.current
                 for g in published.grants
             )
         )

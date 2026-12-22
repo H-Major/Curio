@@ -53,6 +53,10 @@ class Selection(Contract):
     native_fingerprint: md.Digest | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # An older saved confirmation was made under driver and sandbox ABI 1.
+    native_abi: list[md.Number] | None = Field(
+        default=None, min_length=2, max_length=2, exclude_if=lambda value: value is None
+    )
     history: History = Field(default_factory=History)
     source: Source = "auto"
     pins: dict[md.Component, Pin] = Field(default_factory=dict)

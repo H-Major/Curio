@@ -20,7 +20,7 @@ from . import dependency, helpers, inventory, maintenance, selection
 from .execution import combo
 from .ledger import machine
 from .models import Selection
-from .receipts import evidence
+from .receipts import signed_report
 
 BAD = "INSTALL_INTEGRITY"
 
@@ -70,9 +70,10 @@ def identify(catalog, root, h, key, directory, checksum, record):
         if not trust:
             return None
         raw = record["acceptance"]
-        # Report freshness is enforced at publication. Reopening the selected
-        # files relies on their signed hashes, with grant expiry checked separately.
-        report = evidence(raw, trust.runner, machine(), raw["signed"]["created_at"])
+        # Old ABI receipts still identify files so the admin can re-test them.
+        report = signed_report(raw, trust.runner)
+        if report.combo.machine != machine():
+            return None
         part = components(report.combo.model_dump())[key]
         pkg = md.Package.model_validate(record["package"])
         if (

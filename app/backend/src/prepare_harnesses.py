@@ -3,7 +3,13 @@
 import sys
 import time
 
-from account_programs.qualification import NODE_22_22_2, QUALIFIED, qualified_wheel
+from account_programs.qualification import (
+    BUILTIN_ABI,
+    NODE_22_22_2,
+    QUALIFIED,
+    qualified_wheel,
+    requirements,
+)
 from db import Fault
 from harness_plugins.registry import BUILTINS
 from harness_versions import layout
@@ -43,7 +49,7 @@ def recommendation(envelope: md.Envelope, harness: str, platform: str):
 
 def qualified(release: md.Release, node_digest=NODE_22_22_2):
     """Only Linux x64/WSL2 have reviewed tuples. Never infer host readiness."""
-    if release.platform != "linux-x64":
+    if release.platform != "linux-x64" or requirements(release.harness) != BUILTIN_ABI:
         return False
     cli, acp = release.program, release.adapter
     if cli.wheel:
