@@ -118,7 +118,7 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
                     (
                         "POST",
                         "/trees",
-                        {"project_id": owner.project, "title": "forbidden"},
+                        {"project_id": owner.project, "title": "forbidden", "harness_id": "fake"},
                     ),
                     (
                         "PUT",

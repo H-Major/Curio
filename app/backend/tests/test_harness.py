@@ -82,7 +82,6 @@ def test_branch_summary_effort_persists_and_is_used_for_every_batch(tmp_path):
     with Browser(tmp_path) as ui:
         service = ui.agent
         service.summarize = summarize
-        service.windows[config["model"]] = 1200
         assert ui.get("settings")["branch_summary"] == config
         root = ui.post("trees", {"title": "T", "harness_id": "fake"}, 201)[
             "root_branch"

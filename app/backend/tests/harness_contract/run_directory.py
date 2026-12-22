@@ -35,7 +35,7 @@ def main(mode, folder):
     from account_client import application
     from leased_client import Actor
     from test_identity_races import devices, initialize
-    from test_runtime import V2, exercise
+    from test_runtime import exercise
 
     import records
     from db import Settings, uid
@@ -54,13 +54,11 @@ def main(mode, folder):
         async with app.router.lifespan_context(app), devices(app, 1) as (browser,):
             await initialize(browser, codes[0])
             actor = await Actor(app, browser).open()
-            caps = await actor.get("/capabilities", headers=V2)
+            caps = await actor.get("/capabilities")
             assert list(actor.jobs.providers) == list(registry.BUILTINS.ids)
             assert [s["harness_id"] for s in caps["harnesses"]] == list(
                 registry.BUILTINS.ids
             )
-            old = await actor.get("/capabilities")
-            assert old["harness_id"] == "codex" and not old["available"]
             if mode in ("empty", "remove"):
 
                 def history(d):
@@ -68,14 +66,14 @@ def main(mode, folder):
                     return d.value("select id from branches where tree_id=?", tree)
 
                 branch = await actor.jobs.db.call(history)
-                view = await actor.get(f"/branches/{branch}", headers=V2)
+                view = await actor.get(f"/branches/{branch}")
                 assert view["harness_id"] == "codex"
                 rejected = await actor.request(
                     "POST",
                     f"/branches/{branch}/questions",
                     {"question": "test", "tip_version_id": None, "harness_id": "codex"},
                     status=422,
-                    headers=V2 | {"idempotency-key": uid()},
+                    headers={"idempotency-key": uid()},
                 )
                 assert rejected["code"] == "HARNESS_UNAVAILABLE"
                 assert not actor.jobs.jobs

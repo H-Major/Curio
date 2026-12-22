@@ -120,7 +120,7 @@ def test_reference_pages_sparse_location_reset_and_reusable_markers(ui):
         return full["turns"][i - 1]["question_version_id"]
 
     token = page["token"]
-    assert "正文" not in repr(ui.app.state.branch_index.entries)
+    assert "正文" not in repr(ui.app.state.runtime.index.entries)
     with ThreadPoolExecutor(2) as pool:
         pages = list(pool.map(lambda _: sync(ui, b, token, "before", q(81)), range(2)))
     assert pages[0]["changes"] == pages[1]["changes"]
@@ -146,11 +146,11 @@ def test_reference_pages_sparse_location_reset_and_reusable_markers(ui):
         assert sync(ui, b, page["token"], mode, at)["kind"] == "same"
     page = sync(ui, b, uid(), "before", q(41))
     equivalent(view, page, full, [*range(21, 42), *range(81, 101)])
-    ui.app.state.branch_index.limit = 1
+    ui.app.state.runtime.index.limit = 1
     another = sync(ui, b)
     assert sync(ui, b, page["token"])["kind"] == "reset"
     assert sync(ui, b, another["token"])["kind"] == "reset"
-    ui.app.state.branch_index.ttl = 0
+    ui.app.state.runtime.index.ttl = 0
     assert sync(ui, b, sync(ui, b)["token"])["kind"] == "reset"
 
 
@@ -286,18 +286,15 @@ def test_reject_invalid_or_unauthorized_reads_even_if_same(ui):
     ):
         res = ui.http.get(url + query, headers={BASE: token})
         assert res.status_code == 422 and res.json()["code"] == "VALIDATION_ERROR"
-    for headers in ({BASE: "invalid"}, {LIBRARY: ""}):
-        assert ui.http.get(url, headers=headers).status_code == 422
-    assert (
-        ui.http.get(url, headers={LIBRARY: uid(), BASE: token}).json()["code"]
-        == "LIBRARY_CHANGED"
-    )
+    assert ui.http.get(url, headers={BASE: "invalid"}).status_code == 422
+    for library in ("", uid()):
+        response = ui.http.get(url, headers={LIBRARY: library, BASE: token})
+        assert response.status_code == 409 and response.json()["code"] == "LIBRARY_CHANGED"
     assert ui.http.get(f"branches/{uid()}/sync?mode=activity").status_code == 404
     library = ui.http.headers.pop(LIBRARY)
-    assert ui.http.get(url).status_code == 422
+    assert ui.http.get(url).json()["code"] == "LIBRARY_CHANGED"
     assert ui.http.get(f"branches/{b}").status_code == 200
     ui.http.headers[LIBRARY] = library
-    assert sync(ui, b, token, **{"X-Curio-Remote": "1"})["kind"] == "reset"
     add(ui, "other")
     op = archive(ui, ui.pid)
     assert ui.http.get(url, headers={BASE: token}).json()["code"] == "PROJECT_ARCHIVED"
@@ -307,7 +304,7 @@ def test_reject_invalid_or_unauthorized_reads_even_if_same(ui):
     assert ui.http.get(url, headers={BASE: token}).json()["code"] == "PENDING_DELETE"
     catalog_client.undo(ui.http, op)
     ui.http.cookies.clear()
-    assert ui.http.get(url, headers={BASE: token}).status_code == 403
+    assert ui.http.get(url, headers={BASE: token}).status_code == 401
 
 
 def test_unloaded_anchor_protection_matches_database(ui):

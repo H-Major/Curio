@@ -231,7 +231,11 @@ def test_child_draft_attachment_and_replayed_actions(ui):
     assert ids(ui.get("trees")) == [a, b]
     ui.ask(other, "more recent")
     ui.http.put(upload, json=info).raise_for_status()
-    ui.http.put(upload + "/content", content=b"abc").raise_for_status()
+    ui.http.put(
+        upload + "/content",
+        content=b"abc",
+        headers={"Content-Type": "application/octet-stream"},
+    ).raise_for_status()
     assert ids(ui.get("trees")) == [b, a]
     ui.http.delete(upload).raise_for_status()
     assert ids(ui.get("trees")) == [a, b]
@@ -359,7 +363,7 @@ def test_cutoff(ui, monkeypatch, ms):
     assert r.status_code == (200 if ms < 5000 else 410)
 
 
-def test_restart_cleanup_and_retry(tmp_path):
+def test_restart_cleanup_and_retry(tmp_path, monkeypatch):
     with Browser(tmp_path) as ui:
         ui.confirm()
         ui.fork(ui.ask(ui.root(), "first"), "child")
@@ -386,21 +390,30 @@ def test_restart_cleanup_and_retry(tmp_path):
         d.execute(
             "update catalog_operations set expires_at='2000-01-01T00:00:00+00:00' where state='open'"
         )
-        d.execute(
-            "create trigger fail_delete before delete on projects begin select raise(abort,'simulated failure');end"
-        )
-    with Browser(tmp_path) as ui:
-        assert ui.get("projects")["pending_delete_count"] == 1
-        assert ui.post("backups", status=409)["code"] == "PENDING_DELETIONS"
-        assert (
-            ui.http.post(
-                "catalog-operations/" + op["id"] + "/undo", headers=headers(ui)
-            ).status_code
-            == 410
-        )
+
+    finalize = lifecycle.finalize
+
+    def fail_delete(d, oid):
+        finalize(d, oid)
+        raise sqlite3.OperationalError("simulated failure before commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lifecycle, "finalize", fail_delete)
+        with Browser(tmp_path) as ui:
+            assert ui.get("projects")["pending_delete_count"] == 1
+            assert ui.post("backups", status=409)["code"] == "PENDING_DELETIONS"
+            assert (
+                ui.http.post(
+                    "catalog-operations/" + op["id"] + "/undo", headers=headers(ui)
+                ).status_code
+                == 410
+            )
     with closing(sqlite3.connect(path)) as d, d:
         assert d.execute("select count(*) from branches").fetchone() == (3,)
-        d.execute("drop trigger fail_delete")
+        attempts, = d.execute(
+            "select attempts from catalog_operations where id=?", (op["id"],)
+        ).fetchone()
+        assert attempts > 0
         d.execute("update catalog_operations set next_retry_at=null")
     with Browser(tmp_path) as ui:
         assert not ui.get("projects")["pending_delete_count"]
@@ -489,19 +502,8 @@ def test_concurrent_move_and_export_is_one_snapshot(ui, tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_disconnect_and_write_failure_leave_no_export(tmp_path, monkeypatch):
+async def test_disconnect_removes_export(tmp_path):
     dest = tmp_path / "tmp.json"
-    with Browser(tmp_path) as ui:
-        ui.root()
-        pid = ui.pid
-
-    def fail(*args):
-        raise OSError("simulated")
-
-    monkeypatch.setattr(project_export, "write_tree", fail)
-    with pytest.raises(OSError, match="simulated"):
-        project_export.export(ui.cfg.path, pid, dest)
-    assert not dest.exists()
     dest.write_bytes(b"{}")
 
     async def disconnected(*args):

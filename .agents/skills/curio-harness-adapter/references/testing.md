@@ -14,7 +14,7 @@
 
 范围不清时用 `uv run scripts/check.py --plan app/backend/src/isolation/driver.py`，将路径换成本任务文件。完整专项可先用 `uv run scripts/check.py --plan --group credentials` 预览，再按需去掉 `--plan`。`--group` 单次选一个组，不与文件路径并用。大重构、发布前或明确要求全量时按根规范执行。
 
-版本验收另按[候选程序与推荐包](version-acceptance.md)分别核对。插件契约通过只覆盖所测的接口和行为。
+HP-11 或 HP-12 失败时，先核对[实际验收阶段和客户端默认请求头](lessons.md#按症状排障)。版本验收另按[候选程序与推荐包](version-acceptance.md)分别核对。插件契约通过只覆盖所测的接口和行为。
 
 ## 新插件或真实协议改变
 

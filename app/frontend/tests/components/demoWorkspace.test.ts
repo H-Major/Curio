@@ -1,11 +1,16 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
 import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
 
 it('介绍页独立展示设置，移动端隐藏视图切换并可逐项调整提问选项', async () => {
   const scroll = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = vi.fn();
-  const wrapper = mount(DemoWorkspace, { attachTo: document.body, props: { mobile: false } });
+  const wrapper = mount(DemoWorkspace, {
+    attachTo: document.body,
+    global: { plugins: [createPinia()] },
+    props: { mobile: false },
+  });
   const body = new DOMWrapper(document.body);
   try {
     expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(true);

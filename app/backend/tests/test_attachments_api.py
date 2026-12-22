@@ -263,7 +263,7 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         ).json()
         ui.wait_run(r_a3["run_id"])
 
-        # Create B from A1 (even after A3): B must see NO files, and 403 on F & G
+        # Create B from A1 (even after A3): B must see NO files, and 404 on F & G
         anchor_a1 = {
             "message_version_id": a1_ans,
             "start_offset": 0,
@@ -283,8 +283,8 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         branch_b = res_b["branch_id"]
         ui.wait_run(res_b["run_id"])
         assert ui.http.get(f"branches/{branch_b}/attachments").json()["items"] == []
-        assert ui.http.get(f"branches/{branch_b}/attachments/{py_id}/content").status_code == 403
-        assert ui.http.get(f"branches/{branch_b}/attachments/{g_id}/content").status_code == 403
+        assert ui.http.get(f"branches/{branch_b}/attachments/{py_id}/content").status_code == 404
+        assert ui.http.get(f"branches/{branch_b}/attachments/{g_id}/content").status_code == 404
 
         # Create child draft for C from A2 with H, test summary failure unlocks draft without creating branch
         anchor_a2 = {
@@ -370,10 +370,10 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         # C sees F + H, NOT G; A still sees F + G, NOT H
         c_mats = ui.http.get(f"branches/{branch_c}/attachments").json()
         assert {m["attachment_id"] for m in c_mats["items"]} == {py_id, docx_id, png_id, h_id}
-        assert ui.http.get(f"branches/{branch_c}/attachments/{g_id}/content").status_code == 403
+        assert ui.http.get(f"branches/{branch_c}/attachments/{g_id}/content").status_code == 404
         a_mats = ui.http.get(f"branches/{branch_a}/attachments").json()
         assert {m["attachment_id"] for m in a_mats["items"]} == {py_id, docx_id, png_id, g_id}
-        assert ui.http.get(f"branches/{branch_a}/attachments/{h_id}/content").status_code == 403
+        assert ui.http.get(f"branches/{branch_a}/attachments/{h_id}/content").status_code == 404
 
         # Delete C, verify H blob physically GC'd, regenerate A2 -> A now sees only F (not G)
         tree_rev2 = ui.http.get(f"trees/{tree_id}").json()["revision"]
@@ -394,10 +394,10 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         assert g_id in {m["attachment_id"] for m in hist_mats["items"]}
         assert ui.http.get(f"versions/{r_a3['question_version_id']}").json()["question_files"]["attachments"][0]["attachment_id"] == g_id
 
-        # Missing blob returns 410 AFTER authorization succeeds, while unauthorized ID still returns 403
-        store = ui.app.state.store
+        # Only a branch with access can distinguish a missing blob (410).
+        store = ui.handle.store
         for p in store.objects_dir.iterdir():
             p.chmod(0o600)
             p.unlink()
         assert ui.http.get(f"branches/{branch_a}/attachments/{py_id}/content").status_code == 410
-        assert ui.http.get(f"branches/{branch_b}/attachments/{py_id}/content").status_code == 403
+        assert ui.http.get(f"branches/{branch_b}/attachments/{py_id}/content").status_code == 404

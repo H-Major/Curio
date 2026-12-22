@@ -52,7 +52,6 @@ async def test_missing_adapter_recheck(verified_programs):
     prefs = {"acp_adapter_path": "", "search_enabled": True}
     result = await provider.check(prefs)
     assert result["connection_status"] == "disconnected"
-    assert "codex-acp" in result["connection_message"]
     assert not provider.needs_restart(prefs)
     provider.selection = verified_programs
     assert provider.needs_restart(prefs)

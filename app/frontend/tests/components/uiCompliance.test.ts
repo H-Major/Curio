@@ -1117,23 +1117,18 @@ describe('sidebar minimum width and floating tooltip', () => {
       await panel.get('[data-testid="model-option-gpt-6-luna"]').trigger('click');
       const regenHarness = settingsStore.registered.get('codex')!;
       expect(regenHarness.harness_id).toBe('codex');
-      const searchHint = '当前模型暂不支持联网搜索。可以去 Codex 设置里点「检查连接」刷新，或换个模型。';
-      regenHarness.search_available = false;
-      await flushPromises();
-      expect(panel.text()).toContain(searchHint);
-      expect(
-        panel.get('[data-testid="confirm-custom-regenerate"]').attributes('disabled'),
-      ).toBeUndefined();
-      regenHarness.search_available = true;
-      await flushPromises();
-      expect(panel.text()).not.toContain(searchHint);
       const regenModel = regenHarness.models.find((m) => m.id === 'gpt-6-luna')!;
-      regenModel.search_available = false;
-      await flushPromises();
-      expect(panel.text()).toContain(searchHint);
-      regenModel.search_available = true;
-      await flushPromises();
-      expect(panel.text()).not.toContain(searchHint);
+      for (const source of [regenHarness, regenModel]) {
+        source.search_available = false;
+        await flushPromises();
+        expect(panel.text()).toContain('联网搜索不可用');
+        expect(
+          panel.get('[data-testid="confirm-custom-regenerate"]').attributes('disabled'),
+        ).toBeUndefined();
+        source.search_available = true;
+        await flushPromises();
+        expect(panel.text()).not.toContain('联网搜索不可用');
+      }
       await panel.get('[data-testid="model-picker-trigger"]').trigger('click');
       expect(panel.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
       await panel.get('[data-testid="model-picker-trigger"]').trigger('click');

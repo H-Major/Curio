@@ -33,7 +33,13 @@ async def submit(actor, branch, model, *, key=None, status=202):
     return await actor.request(
         "POST",
         f"/branches/{branch}/questions",
-        {"question": "hi", "tip_version_id": None, "model": model, "effort": None},
+        {
+            "question": "hi",
+            "tip_version_id": None,
+            "harness_id": "opencode",
+            "model": model,
+            "effort": None,
+        },
         headers={"idempotency-key": key or uid()},
         status=status,
     )
@@ -183,7 +189,7 @@ async def test_inspection_wins_before_admission_and_retry_uses_renewal(
 
 async def test_background_meter_does_not_prevent_admission(monkeypatch, tmp_path):
     async with go_connection(monkeypatch, tmp_path) as scenario:
-        _, actor, _, gateway, driver, grant, _, _, branch, model, url = scenario
+        _, actor, _, gateway, driver, grant, _, _, branch, model, _ = scenario
         entered, stopped = asyncio.Event(), asyncio.Event()
 
         async def report(ctx, secret, publish):
@@ -203,11 +209,14 @@ async def test_background_meter_does_not_prevent_admission(monkeypatch, tmp_path
         monkeypatch.setattr(driver, "rotate", rotate, raising=False)
         monkeypatch.setattr(gateway.driver, "generate", generate)
         monkeypatch.setattr(gateway.driver, "report", report)
-        await actor.get(url)
+        request = asyncio.create_task(
+            actor.send("POST", "/usage/quota", {"harness_id": "opencode", "model": model})
+        )
         await asyncio.wait_for(entered.wait(), 4)
         run = await submit(actor, branch, model)
         await actor.wait_jobs()
         await asyncio.wait_for(stopped.wait(), 4)
+        await request
         assert (await actor.get("/runs/" + run["run_id"]))["status"] == "completed"
 
 

@@ -231,7 +231,7 @@ it('handles 202 once without retaining the invitation or password', async () => 
   }
 });
 
-it('requires an explicit check for unknown recovery and never replays its POST', async () => {
+it('clears secrets after unknown recovery and never replays its POST', async () => {
   const { page, fill, calls } = await fixture('/recover', {
     post: async () => {
       throw new TypeError();
@@ -245,10 +245,10 @@ it('requires an explicit check for unknown recovery and never replays its POST',
   await page.get('form').trigger('submit');
   await flushPromises();
   expect(page.text()).toContain('尝试用新密码登录');
-  expect(page.get<HTMLInputElement>('#recovery-code').element.value).toBe('');
-  expect(page.get('fieldset').attributes('disabled')).toBeDefined();
+  for (const field of ['#password', '#password-confirm', '#recovery-code']) {
+    expect(page.get<HTMLInputElement>(field).element.value).toBe('');
+  }
   await page.get('form').trigger('submit');
-  await page.get('form button.min-h-11').trigger('click');
   await flushPromises();
   expect(calls).toHaveLength(1);
 });

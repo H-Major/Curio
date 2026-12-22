@@ -10,7 +10,7 @@ import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+import { useBranchStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 
 async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
   const start = performance.now();
@@ -30,12 +30,13 @@ describe('single and dual-layer workspace view', () => {
     Element.prototype.scrollIntoView = () => undefined;
     Element.prototype.scrollTo = () => undefined;
     setActivePinia(workspacePinia());
-    mock = new MockCurioServer({ persist: false });
+    mock = new MockCurioServer({ persist: false, chunkIntervalMs: 1 });
     setTransportForTest({ api: mock.api, ws: mock.ws });
   });
 
   afterEach(() => {
     useRunStore().disposeWs();
+    mock.clearAllTimers();
     setTransportForTest(null);
   });
 
@@ -157,7 +158,12 @@ describe('single and dual-layer workspace view', () => {
     });
     await router.isReady();
 
-    const wrapper = mount(App, { global: { plugins: [router], stubs: { Teleport: true } } });
+    const wrapper = mount(App, {
+      global: {
+        plugins: [router],
+        stubs: { Teleport: true, PopoverPortal: { template: '<slot />' } },
+      },
+    });
 
     await waitFor(() => Boolean(branchStore.branchesById[childBranch.id]));
     expect(wrapper.find('[data-testid="branch-pane-single"]').exists()).toBe(true);
@@ -186,7 +192,12 @@ describe('single and dual-layer workspace view', () => {
 
     // 逐个打开加号浮层，只能看到当前面板的上下文，原有提问选项不变。
     expect(wrapper.find('[data-testid="workspace-status-bar"]').exists()).toBe(false);
-    for (const pane of [parentPane, currentPane]) {
+    for (const [pane, branch] of [[parentPane, rootBranch], [currentPane, childBranch]] as const) {
+      useUsageStore().contextByBranch[branch.id] = {
+        generation: branchStore.branchesById[branch.id].session_generation,
+        seq: 1,
+        remaining_percent: 60,
+      };
       const toggle = pane.get('[data-testid="composer-toggle"]');
       const harness = pane.get('[data-testid="composer-harness"]').element;
       await toggle.trigger('click');

@@ -1,9 +1,9 @@
 import time
+from contextlib import contextmanager
 
 import catalog_client as catalog
 import pytest
 from account_client import API, LOCAL, application, browser, initialize, login
-from contextlib import contextmanager
 
 from db import Settings, uid
 
@@ -269,7 +269,8 @@ def test_versions_backup_and_restore(ui):
     a1, a2, a3 = [ui.ask(a, q) for q in ("Q1", "Q2", "Q3")]
     b = ui.fork(a1, "child")["branch_id"]
     newer = ui.wait("runs/" + ui.regen(a2, model="fixed", effort=None)["run_id"])
-    assert newer["model"] == "fixed" and ui.get("settings")["model"] == COMBO["model"]
+    assert newer["model"] == "fixed"
+    assert ui.get("settings")["harness_preferences"]["fake"]["default"] == COMBO
     assert len(ui.branch(a)["turns"]) == 2
     for r in (a2, a3):
         assert ui.get("versions/" + r["answer_version_id"])["is_historical"]
@@ -506,8 +507,11 @@ def test_invalid_backup_and_online_writes(ui, tmp_path):
     assert ui.wait("runs/" + i)["status"] == "completed"
     ui.post(route, {"confirm": True}, 200)
     assert ui.get("runs/" + i)["status"] == "interrupted"
-    (ui.cfg.data / "backups" / saved["id"] / "learning.sqlite3").write_bytes(b"broken")
-    ui.post(route, {"confirm": True}, 422)
+    # Keep account ownership readable and invalidate only the backup checksum.
+    path = ui.cfg.data / "backups" / saved["id"] / "learning.sqlite3"
+    with path.open("ab") as stream:
+        stream.write(b"corrupt")
+    assert ui.post(route, {"confirm": True}, 422)["code"] == "INVALID_BACKUP"
     assert ui.branch(a)["turns"][0]["question_text"] == "Q"
 
 
@@ -541,7 +545,7 @@ def test_model_validation_and_freeze(ui):
         ui.regen(r, 422, model="fixed", effort="high")["code"] == "UNSUPPORTED_EFFORT"
     )
     ui.agent.matrix.pop("gpt-6-luna")
-    ui.post("connection/check", status=200)
+    ui.http.portal.call(ui.agent.check, {})
     assert ui.submit(a, "q", 503)["code"] == "MODEL_UNAVAILABLE"
 
 

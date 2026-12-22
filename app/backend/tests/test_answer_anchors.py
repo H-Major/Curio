@@ -251,11 +251,12 @@ def test_strict_anchor_shapes_and_draft_isolation(tmp_path):
         ui.post(url, dict(body, anchor=answer(pending)), 422)
         ui.post("runs/" + pending["run_id"] + "/cancel", {"displayed_seq": 0}, 200)
         ui.wait("runs/" + pending["run_id"])
+        ui.post(url, dict(body, anchor=answer(other)), 404)
+        ui.post(draft_url, {"kind": "child", "anchor": answer(other)}, 404)
         for invalid in (
             None,
             {},
             {"message_version_id": a["answer_version_id"]},
-            answer(other),
             answer(pending),
             dict(answer(a), message_version_id=a["question_version_id"]),
             dict(answer(a), exact_text=None),
@@ -280,7 +281,11 @@ def test_strict_anchor_shapes_and_draft_isolation(tmp_path):
             ui.http.put(
                 path, json={"name": "file.txt", "size_bytes": len(content)}
             ).raise_for_status()
-            res = ui.http.put(path + "/content", content=content).raise_for_status()
+            res = ui.http.put(
+                path + "/content",
+                content=content,
+                headers={"Content-Type": "application/octet-stream"},
+            ).raise_for_status()
             links[draft["draft_id"]] = {
                 "draft_id": draft["draft_id"],
                 "draft_revision": int(res.headers["X-Draft-Revision"]),

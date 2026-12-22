@@ -61,7 +61,7 @@ it('coalesces session reads and recovers deep links without prompting on a trans
   expect(fetch).toHaveBeenCalledTimes(1);
   window.dispatchEvent(new Event('online'));
   await flushPromises();
-  expect(wrapper.text()).toContain('请登录');
+  expect(wrapper.find('form #password').exists()).toBe(true);
   expect(startup.hidden).toBe(true);
   expect(fetch).toHaveBeenCalledTimes(2);
   for (const [path, params] of fetch.mock.calls) {

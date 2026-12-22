@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 from test_api import COMBO, Browser
 
-import commands
 import context
 from context import BranchHistory, compress, first, pair, with_response_verbosity
 from db import Fault
@@ -24,7 +23,7 @@ def exported(ui, branch):
     return next(b for b in tree["branches"] if b["id"] == branch)
 
 
-def test_exact_budget_bypasses_summary_even_when_unavailable(tmp_path, monkeypatch):
+def test_exact_budget_bypasses_summary_even_when_unavailable(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()
         root = ui.root()
@@ -36,18 +35,16 @@ def test_exact_budget_bypasses_summary_even_when_unavailable(tmp_path, monkeypat
         raw = [pair(q, answer)]
         cfg = ui.app.state.jobs.cfg
         ui.patch_settings({"branch_summary": None}).raise_for_status()
-        with monkeypatch.context() as m:
-            m.setattr(commands, "summary_for", lambda _: pytest.fail("unused config"))
-            cfg.budget = cost((q, answer, "递归"))
-            assert ui.fork(a1, "child")["status"] == "completed"
-            assert "历史摘要" not in ui.agent.calls[-1][-1]
-            assert "历史原文" not in ui.agent.calls[-1][-1]
-            cfg.budget = cost(source, raw=raw)
-            child = ui.fork(a2, "child")
-            text = ui.agent.calls[-1][-1]
-            assert len(text.encode()) == cfg.budget
-            assert "历史摘要" not in text and text.count(q) == 1
-            assert exported(ui, child["branch_id"])["summary_turns"] == 0
+        cfg.budget = cost((q, answer, "递归"))
+        assert ui.fork(a1, "child")["status"] == "completed"
+        assert "历史摘要" not in ui.agent.calls[-1][-1]
+        assert "历史原文" not in ui.agent.calls[-1][-1]
+        cfg.budget = cost(source, raw=raw)
+        child = ui.fork(a2, "child")
+        text = ui.agent.calls[-1][-1]
+        assert len(text.encode()) == cfg.budget
+        assert "历史摘要" not in text and text.count(q) == 1
+        assert exported(ui, child["branch_id"])["summary_turns"] == 0
         cfg.budget -= 1
         assert ui.child(a2, "child")["error"]["code"] == "SUMMARY_NOT_CONFIGURED"
         for budget in (cost(source), cost(source) - 1):

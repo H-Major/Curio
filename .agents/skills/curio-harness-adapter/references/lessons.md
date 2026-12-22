@@ -4,6 +4,8 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| HP-11 新插件审核样例找不到 native 测试 | 对照[候选审核](../../../../scripts/harness/audit.py)的执行顺序。wheel 先跑实际程序往返，成功后才进入账号隔离阶段 | [发布契约](../../../../app/backend/tests/harness_contract/test_release.py)用含跳过项的结果验证拒签，避免依赖文件名或把全部阶段放在同一批执行 |
+| HP-12 空目录或单插件缺少顶层 harness_id | [账号测试客户端](../../../../app/backend/tests/leased_client.py)默认带 `X-Harness-Contract: 2`，省略显式请求头仍会读取 v2 | [目录样例](../../../../app/backend/tests/harness_contract/run_directory.py)核对 `harnesses` 中的注册顺序。移除插件后再核对历史可读、禁止新提问 |
 | 换平台后 CLI 能启动但登录、附件或工具失效 | 用[替代平台](../../../../app/backend/tests/test_isolation_platform.py)改变工作区、程序后缀、配置目录及工具命令。检查程序收到的路径是否仍为原系统的绝对路径 | 通过[平台执行接口](isolation.md#平台执行接口)取得隔离区路径，读取凭据和管理端仅用本次会话的受控操作。若只有真实机器失败，另查程序资格与可用组件 |
 | 主程序版本正确却提示缺少目标版本 | 固定 CLI 版本，只改变配套组件的目标版本，比较两次匹配结果 | 先看[多组件版本排障](#多组件版本排障)，逐项解释差异 |
 | 版本相同却要求重新验收 | 固定程序及配套文件，把时钟推进数年，再单独替换程序、Node 或改变兼容要求。旧报告仅随时间推移仍可用 | 核对[执行标识](../../../../app/backend/src/account_programs/execution.py)和[联合验收](../../../../app/backend/src/account_programs/acceptance_parts.py)。到期的操作预览可重新生成。[验证依据](../../../../docs/技术验证/Harness验收与发布验证方案.md#验收长期有效) |
