@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+## [0.3.4] - 2026-12-23
+
+### 变更
+
+- Curio 按需启动和回收验收运行器与实例签发服务，两个进程独立运行，无需单独部署。
+- 通过验收的版本长期有效，已移除「续期本实例资格」按钮。程序文件或依赖变化时重新判定，Curio 的兼容性要求发生重大变化时重新验收。
+- 管理员可主动停用已确认不兼容的版本。
+
 ## [0.3.3] - 2026-12-23
 
 > **升级提示**　Linux 和 WSL2 x86_64 用户如需使用「Harness 版本验收」，请用运行 Curio 的普通账号重新执行[配置脚本](scripts/harness/验收服务.md#首次部署)，按提示用 `sudo` 安装或更新验收与签发服务。日常安装 Harness、登录和提问无需验收服务。Windows 用户若使用不含 Git 历史的源码包，更新后请重新运行 [Windows 配置脚本](scripts/windows/setup.ps1)生成沙箱源码校验清单。
@@ -321,7 +329,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.3-harness-compatibility...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.4-builtin-harness-acceptance...main
+[0.3.4]: https://github.com/H-Major/Curio/compare/dev-v0.3.3-harness-compatibility...dev-v0.3.4-builtin-harness-acceptance
 [0.3.3]: https://github.com/H-Major/Curio/compare/dev-v0.3.2-rename-to-curio...dev-v0.3.3-harness-compatibility
 [0.3.2]: https://github.com/H-Major/Curio/compare/dev-v0.3.1-harness-plugins...dev-v0.3.2-rename-to-curio
 [0.3.1]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.0-multi-user-auth...dev-v0.3.1-harness-plugins
