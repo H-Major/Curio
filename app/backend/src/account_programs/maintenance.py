@@ -10,6 +10,7 @@ from harness_versions.models import Attempt
 from identity.common import audit
 
 from . import selection
+from .models import Selection
 
 
 def actor(scope):
@@ -102,14 +103,22 @@ async def attempts(plans, choices, progress, activate):
             progress.reason = exc.code
 
 
-async def execute(service, scope, plans, choices, progress, expected_revision):
+async def execute(
+    service, scope, plans, choices, progress, expected_revision, *, repair=False
+):
     h = plans.harness
     event = "program." + progress.operation
 
     async def activate(history, revision, stack):
-        new = service.selection[h].model_copy(deep=True)
+        new = (
+            Selection(source=plans.source)
+            if repair
+            else service.selection[h].model_copy(deep=True)
+        )
         new.history = history
-        await service.publish(scope, h, new, event, revision, progress, stack)
+        await service.publish(
+            scope, h, new, event, revision, progress, stack, repair=repair
+        )
 
     try:
         check(service.auth, scope)

@@ -15,7 +15,7 @@ import {
   type Environment,
 } from '@/composables/useAcceptance';
 
-const props = defineProps<{ harnessId: string; qualification: Qualification; expanded: boolean }>();
+const props = defineProps<{ harnessId: string; qualification: Qualification }>();
 const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
 const api = useAcceptance();
@@ -43,7 +43,6 @@ const busy = ref(false);
 const batch = ref(false);
 const error = ref('');
 const projectAvailable = ref(false);
-const open = ref(false);
 const resume = ref(false);
 const messages: Record<string, string> = {
   queued: '排队中',
@@ -101,16 +100,6 @@ const messages: Record<string, string> = {
 };
 const text = (key: string) => messages[key] ?? key;
 const date = (n: number) => new Date(n * 1000).toLocaleString();
-const visible = computed(
-  () =>
-    batch.value ||
-    open.value ||
-    props.expanded ||
-    !!job.value ||
-    !!publication.value ||
-    !props.qualification.sources.length ||
-    props.qualification.resume_required,
-);
 const ready = computed(() => Object.values(reports.value).filter((r) => !r.reason));
 const chosen = computed(() => ready.value.filter((r) => selected.value.includes(r.id)));
 const instanceAction = computed(() => {
@@ -223,7 +212,6 @@ watch(
 );
 function start(force = false) {
   void act(async () => {
-    open.value = true;
     env.value = undefined;
     reports.value = {};
     selected.value = [];
@@ -341,7 +329,6 @@ async function history() {
   publications.value = results.items;
   catalogs.value = list.sources;
   env.value = environment;
-  open.value = true;
 }
 function readPublication(id: string) {
   void act(async () => {
@@ -359,10 +346,10 @@ function readJob(id: string) {
 }
 </script>
 <template>
-  <section v-if="visible" class="space-y-2 rounded-xl border border-[var(--border-default)] p-3">
+  <section class="space-y-2 rounded-xl border border-[var(--border-default)] p-3">
     <div class="flex flex-wrap items-center gap-2">
       <ShieldCheck :size="16" /><strong class="font-medium">{{
-        batch ? '全部 Harness' : '服务电脑 · 沙箱验收'
+        batch ? '全部 Harness' : harnessLabel(harnessId) + ' · 版本验收'
       }}</strong>
       <span class="meta"
         >{{ text(qualification.reason) }} {{ qualification.sources.map(text).join('、') }}</span
@@ -386,7 +373,6 @@ function readJob(id: string) {
             job = undefined;
             reports = {};
             selected = [];
-            open = true;
           "
           >{{ batch ? '返回当前程序' : '全部 Harness' }}</Button
         >

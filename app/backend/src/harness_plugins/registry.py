@@ -53,6 +53,7 @@ class Registry:
                 or not spec.display_name.strip()
                 or not callable(spec.driver)
                 or not callable(spec.selection)
+                or (spec.program.probe is not None and not callable(spec.program.probe))
                 or spec.routes not in _METHODS
                 or set(spec.features.methods) != _METHODS[spec.routes]
                 or len(spec.features.methods) != len(_METHODS[spec.routes])

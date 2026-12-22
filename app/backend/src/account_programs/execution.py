@@ -85,6 +85,25 @@ def wheel_program(h, package):
     )
 
 
+def release_program(release):
+    """Expected identity for planning only. Recheck actual files before switching."""
+    pkg, adapter = release.program, release.adapter
+    if pkg.wheel:
+        return wheel_program(release.harness, pkg)
+    return Program(
+        release.harness,
+        Path("/bin/cli"),
+        source="managed",
+        version=pkg.version,
+        artifact_digest=pkg.entry,
+        acp=Path("/bin/adapter") if adapter else None,
+        acp_version=adapter.version if adapter else None,
+        adapter_digest=adapter.entry if adapter else None,
+        node=Path("/bin/node") if adapter else None,
+        runtime_digest=NODE_22_22_2 if adapter else None,
+    )
+
+
 class Component(Contract):
     role: Literal["cli", "adapter", "runtime", "helper", "archive"]
     name: str = Field(pattern=r"^[a-z0-9_-]{1,128}$")

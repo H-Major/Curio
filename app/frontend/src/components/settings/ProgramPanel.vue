@@ -2,7 +2,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { ChevronDown, Download, FolderOpen, Package, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import AcceptancePanel from './AcceptancePanel.vue';
 import HostProgramPicker from './HostProgramPicker.vue';
 import ProgramProgress from '@/components/modals/ProgramProgress.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -22,7 +21,7 @@ import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
 const { harnessId: id, native } = defineProps<{ harnessId: string; native?: boolean }>();
-const emit = defineEmits<{ changed: []; ready: [value: boolean] }>();
+const emit = defineEmits<{ changed: []; ready: [value: boolean]; security: [] }>();
 const auth = useAuthStore();
 const allowed = computed(
   () =>
@@ -111,14 +110,22 @@ const disabled = computed(() => actions.busy || maintaining.value || !!versions.
 const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
 const managing = ref(false);
 const existing = ref(false);
-watch(() => native && actions.ready && !actions.busy && !maintaining.value && versions.value?.readiness === 'not_selected', (ready) => {
-  if (!ready || searched.value || !api) return;
-  searched.value = true;
-  existing.value = true;
-  void actions.reload(async () => {
-    host.value = await api.discover();
-  });
-});
+watch(
+  () =>
+    native &&
+    actions.ready &&
+    !actions.busy &&
+    !maintaining.value &&
+    versions.value?.readiness === 'not_selected',
+  (ready) => {
+    if (!ready || searched.value || !api) return;
+    searched.value = true;
+    existing.value = true;
+    void actions.reload(async () => {
+      host.value = await api.discover();
+    });
+  },
+);
 // A prepared runtime by itself doesn't mean a Harness is installed.
 const components = computed(() => {
   const state = versions.value;
@@ -151,6 +158,13 @@ const revoked = computed(() =>
   Object.values(versions.value?.current ?? {}).some((v) => v?.revoked),
 );
 const details = computed(() => !installed.value || managing.value);
+const repair = computed(() => {
+  const state = versions.value;
+  if (!state?.repair || state.readiness === 'sandbox_off' || state.readiness === 'unavailable')
+    return;
+  if (details.value || state.readiness !== 'ready' || revoked.value || host.value?.error)
+    return state.repair;
+});
 const canUseExisting = computed(() => !!host.value && fields.value.length > 0);
 watch(installed, (complete) => {
   managing.value = complete && uncertain.value;
@@ -160,10 +174,46 @@ const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在安装或更新，页面会自动刷新进度，不用重复点击。',
   not_selected: '请先安装或选择程序，然后再打开「全局启用」。',
   sandbox_off: '请先去「设置 → 安全」开启沙箱，才能启用程序。',
-  unqualified: '此程序组合尚不可启用，请查看下方沙箱验收状态。',
+  unqualified: '当前版本与运行环境尚未确认兼容，请更新程序或换用推荐版本。',
   unavailable: '当前系统缺少可用的沙箱环境，请在运行 Curio 的电脑上检查「安全」设置。',
   ready: '',
 };
+const problem = computed(() => {
+  const state = versions.value;
+  if (!state || state.readiness !== 'unqualified') return state && notices[state.readiness];
+  switch (state.qualification?.reason) {
+    case 'revoked':
+      return '当前版本已停用，请更换其他版本。';
+    case 'expired':
+      return '当前版本的使用许可已过期，请换用可用版本。';
+    case 'resume_required':
+      return '此版本已恢复可用，等待管理员确认恢复使用。';
+    case 'reconciling':
+      return '暂时无法确认此版本的可用状态，请稍后刷新。';
+    default:
+      return host.value?.path ? '已有程序需要重新检测，确认兼容后即可启用。' : notices.unqualified;
+  }
+});
+const recheck = computed(() => {
+  const state = versions.value;
+  const machine = host.value;
+  if (!api || !state || !machine || revoked.value) return;
+  if (state.readiness !== 'unqualified' && !(state.readiness === 'not_selected' && machine.error))
+    return;
+  if (
+    ['revoked', 'expired', 'resume_required', 'reconciling'].includes(
+      state.qualification?.reason ?? '',
+    )
+  )
+    return;
+  // Use only the saved paths shown in the confirmation, never unsaved form edits.
+  const paths = fields.value.filter(({ field }) => machine[field]);
+  if (!paths.length) return;
+  return {
+    target: paths.map(({ field }) => machine[field]).join('、'),
+    body: Object.assign({}, ...paths.map(({ field }) => api.pinBody(field, machine[field]))),
+  };
+});
 watch(
   () =>
     allowed.value &&
@@ -240,6 +290,17 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
   }
   ask(programActions[action], target, effect, () => api!.apply(action, body), action !== 'install');
 }
+function useRecommended(state: VersionAction) {
+  const download = state.download_size ? `需下载 ${size(state.download_size)}。` : '';
+  ask(
+    '换用推荐版',
+    names(state.versions),
+    download +
+      '检测通过后为所有用户切换到 Curio 管理的版本。保留自行安装的程序和个人连接。失败时保留原配置。',
+    () => api!.apply('versions/update', { action_id: state.action_id }),
+    true,
+  );
+}
 function source(value: DownloadSource) {
   ask('切换下载线路', sources[value], '只改变之后下载此程序时优先使用的线路。', () =>
     api!.source(value),
@@ -258,11 +319,15 @@ function discover() {
     },
   );
 }
-const confirmExisting = computed(() => native
-  ? '请确认程序来源可信。通过隔离检查后，即使版本未收录，也可供所有用户使用。只共享程序，各人使用自己的连接。'
-  : '请确认这个程序来源可信。Curio 会复制一份给所有用户共用（不会复制你的个人登录状态）。以后更新完原程序后，再点「检测服务电脑程序」即可。');
+const confirmExisting =
+  '请确认程序来源可信。Curio 将在隔离环境中检测兼容性，通过后供所有用户共用。只复制程序，每个人使用自己的连接。';
+function checkAgain() {
+  const saved = recheck.value;
+  if (saved && api)
+    ask('重新检测并使用', saved.target, confirmExisting, () => api.select(saved.body), true);
+}
 function choose(item: HostProgram['candidates'][number]) {
-  ask(existingProgramLabel, item.path, confirmExisting.value, () => api!.choose(item.candidate_id), true);
+  ask(existingProgramLabel, item.path, confirmExisting, () => api!.choose(item.candidate_id), true);
 }
 function detachBoth() {
   ask(
@@ -279,7 +344,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
   ask(
     clear ? '解除关联' : existingProgramLabel,
     clear ? host.value![field] : path,
-    clear ? '解除关联后，所有用户都将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting.value,
+    clear ? '解除关联后，所有用户都将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting,
     () => api!.select(body),
     true,
   );
@@ -318,19 +383,55 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       </header>
     </template>
     <div v-if="versions" class="space-y-3 text-sm empty:hidden">
-      <p v-if="notices[versions.readiness] && !installing" class="meta" role="status">
-        {{ native && versions.readiness === 'unqualified' ? '请在「使用已有程序」中重新确认可信程序。已撤销的版本不能启用。' : notices[versions.readiness] }}
+      <p v-if="problem && !installing && !revoked && !host?.error" class="meta" role="status">
+        {{ problem }}
       </p>
-      <AcceptancePanel
-        v-if="versions.qualification"
-        :harness-id="id"
-        :qualification="versions.qualification"
-        :expanded="details"
-        @changed="
-          actions.reload();
-          emit('changed');
+      <Button v-if="recheck" size="sm" :disabled="disabled" @click="checkAgain">
+        <RefreshCw :size="14" />重新检测并使用
+      </Button>
+      <Button
+        v-else-if="
+          ['sandbox_off', 'unavailable'].includes(versions.readiness) &&
+          auth.view?.state === 'authenticated' &&
+          auth.view.permissions.includes('policy.manage')
         "
-      />
+        size="sm"
+        variant="outline"
+        @click="emit('security')"
+        >前往安全设置</Button
+      >
+      <template
+        v-else-if="
+          !repair && !details && (versions.readiness === 'unqualified' || revoked || host?.error)
+        "
+      >
+        <Button
+          v-if="versions.update"
+          size="sm"
+          :disabled="disabled"
+          @click="maintain('versions/update', versions.update)"
+          >更新版本</Button
+        >
+        <Button
+          v-else-if="versions.rollback"
+          size="sm"
+          :disabled="disabled"
+          @click="maintain('versions/rollback', versions.rollback)"
+          >回退版本</Button
+        >
+        <Button
+          v-else
+          size="sm"
+          :disabled="disabled"
+          @click="
+            ask('检查更新', '可用版本', '查找适合当前系统的推荐版本。', () => api!.check('manual'))
+          "
+          >检查更新</Button
+        >
+      </template>
+      <Button v-if="repair" size="sm" :disabled="disabled" @click="useRecommended(repair)">
+        <Download :size="14" />换用推荐版
+      </Button>
       <p v-if="uncertain" role="status" class="meta">
         {{
           maintaining
@@ -351,7 +452,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         {{ installed ? '暂时无法检查更新。' : '暂时无法获取可用安装包信息。' }}
       </p>
       <p v-if="versions.installation.error === 'PROGRAM_UNQUALIFIED'" role="alert">
-        新版本暂未通过安全沙箱测试，已自动保留原版本。
+        新版本与当前环境不兼容，已保留原版本。
       </p>
       <div
         v-if="

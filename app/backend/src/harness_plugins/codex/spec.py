@@ -37,6 +37,12 @@ def driver():
     return codex
 
 
+async def probe(program, version):
+    from isolation.probe import codex
+
+    await codex(program)
+
+
 def local_sources():
     from personal_connections.local_sources import codex
 
@@ -68,6 +74,7 @@ SPEC = HarnessSpec(
             Component("cli"),
             Component("adapter", ("node", "cli")),
         ),
+        probe=probe,
     ),
     Release("catalog", 1, "npm_pair"),
     driver,

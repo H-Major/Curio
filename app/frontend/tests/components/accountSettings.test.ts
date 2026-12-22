@@ -115,22 +115,42 @@ afterEach(() => {
 });
 it('普通用户只读取个人设备，旧管理入口与越权定位均不可用', async () => {
   const { send } = await fixture('public', true);
+  useSettingsStore().accountCapabilities = { harnesses: [mockHarness('antigravity')] };
   await show('security');
   expect(page().get('h2').text()).toBe('外观与阅读');
-  expect(page().text()).not.toMatch(/局域网|公网访问|用户管理|安全日志|主机程序/);
+  expect(page().text()).not.toMatch(/局域网|公网访问|用户管理|安全日志|主机程序|Harness 版本验收/);
   await click('我的账号');
   expect(page().text()).toContain(member);
   expect(page().text()).toContain('当前设备');
   expect(send.mock.calls.map((args) => args[0])).toEqual(['/api/v1/auth/sessions']);
 });
+it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响入口', async () => {
+  const { send } = await fixture('public');
+  useSettingsStore().accountCapabilities = {
+    harnesses: [mockHarness('antigravity'), mockHarness('opencode')],
+  };
+  await show();
+  await click('Harness 设置');
+  await click('Harness 版本验收');
+  await vi.waitFor(() => expect(page().text()).toContain('检测并验收新版'));
+  const group = page().get('[aria-label="选择验收程序"]');
+  await click('OpenCode', group);
+  await vi.waitFor(() => expect(page().text()).toContain('OpenCode · 版本验收'));
+  expect(send.mock.calls.map(([path]) => path)).toEqual([
+    '/api/v1/connection/antigravity/versions',
+    '/api/v1/connection/opencode/versions',
+  ]);
+  expect(page().text()).not.toMatch(/全局启用|使用已有程序/);
+});
 it('本机管理员进入安全页直接看到沙箱组件和线路，只读取状态', async () => {
   const { send } = await fixture();
   await show('security');
   await vi.waitFor(() => expect(page().text()).toContain('切换下载线路'));
-  const heading = page()
-    .findAll('h3')
-    .find((el) => el.text() === '本机沙箱组件与下载线路');
-  expect(heading?.element.closest('details')).toBeNull();
+  expect(page().get('button[aria-label="沙箱"]').element.closest('details')).toBeNull();
+  const check = page()
+    .findAll('button')
+    .find((el) => el.text() === '检测沙箱组件');
+  expect(check?.element.closest('details')).toBeNull();
   expect(page().text()).toContain('检测沙箱组件');
   expect(page().text()).toContain('国内镜像优先');
   expect(
@@ -139,12 +159,15 @@ it('本机管理员进入安全页直接看到沙箱组件和线路，只读取�
       .map(([path, init]) => [path, init?.method ?? 'GET']),
   ).toEqual([['/api/v1/security/sandbox', 'GET']]);
 });
-it('远程管理员只加载安全策略，隐藏端点、域名和旧局域网入口', async () => {
+it('远程管理员可只读查看服务电脑的沙箱状态，隐藏端点、域名和旧局域网入口', async () => {
   const { send } = await fixture('public');
   await show('security');
-  await vi.waitFor(() => expect(page().text()).toContain('已开启'));
-  expect(page().text()).not.toMatch(/本机沙箱组件与下载线路|允许的自定义服务地址|公网访问|局域网/);
-  expect(send.mock.calls.map((args) => args[0])).toEqual(['/api/v1/admin/policy']);
+  await vi.waitFor(() => expect(page().text()).toContain('检测沙箱组件'));
+  expect(page().text()).not.toMatch(/允许的自定义服务地址|公网访问|局域网/);
+  expect(send.mock.calls.map(([path, init]) => [path, init?.method ?? 'GET'])).toEqual([
+    ['/api/v1/admin/policy', 'GET'],
+    ['/api/v1/security/sandbox', 'GET'],
+  ]);
   await click('安全日志');
   await vi.waitFor(() => expect(page().text()).toContain('操作账号'));
   expect(page().text()).not.toContain(email);

@@ -1,6 +1,5 @@
 """Only the independent runner can attest these results. No logs or local paths."""
 
-from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
@@ -8,9 +7,7 @@ from pydantic import Field
 from contracts import Contract
 from harness_versions import metadata as md
 
-from .execution import LIFETIME, Combo, Snapshot, combo, verify, wheel_program
-from .models import Program
-from .qualification import NODE_22_22_2
+from .execution import LIFETIME, Combo, Snapshot, combo, release_program, verify
 
 SUITE = "hq-1"
 CASES = [f"HQ-{i:02d}" for i in range(1, 7)]
@@ -19,23 +16,7 @@ Action = Literal["grant", "renew", "disable", "reinstate", "submit"]
 
 
 def expected(release, machine):
-    pkg = release.program
-    adapter = release.adapter
-    if pkg.wheel:
-        program = wheel_program(release.harness, pkg)
-    else:
-        program = Program(
-            release.harness,
-            Path("/bin/cli"),
-            version=pkg.version,
-            artifact_digest=pkg.entry,
-            acp=Path("/bin/adapter") if adapter else None,
-            acp_version=adapter.version if adapter else None,
-            adapter_digest=adapter.entry if adapter else None,
-            node=Path("/bin/node") if adapter else None,
-            runtime_digest=NODE_22_22_2 if adapter else None,
-        )
-    return combo(program, machine)
+    return combo(release_program(release), machine)
 
 
 class Check(Contract):

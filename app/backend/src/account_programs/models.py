@@ -96,6 +96,7 @@ class Qualification(Contract):
 
 class Versions(Snapshot):
     qualification: Qualification
+    repair: Action | None = None
     components: list[ComponentState]
     install_reason: (
         Literal["no_approved_package", "runtime_required", "busy", "unavailable"] | None

@@ -9,6 +9,12 @@ def driver():
     return antigravity
 
 
+async def probe(program, version):
+    from isolation.antigravity import probe as check
+
+    await check(program, version)
+
+
 def local_sources():
     from personal_connections.local_sources import antigravity
 
@@ -29,7 +35,7 @@ SPEC = HarnessSpec(
         verify_tools=True,
         compact_id=True,
     ),
-    Program("antigravity", (Component("antigravity"),), binary_name="agy"),
+    Program("antigravity", (Component("antigravity"),), binary_name="agy", probe=probe),
     Release("antigravity", 2, "google_cli"),
     driver,
     selection,

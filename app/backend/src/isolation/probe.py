@@ -69,8 +69,18 @@ async def codex(program):
     adapter = image(program, adapter=True)
     adapter.files.update(cli.files)
     adapter.env.update(cli.env, CODEX_PATH="/bin/codex")
+    reply = await initialize_acp(adapter)
+    if program.acp_version and reply.get("agentInfo", {}).get("version"):
+        require(
+            reply["agentInfo"]["version"] == program.acp_version,
+            "INSTALL_VERSION_MISMATCH",
+            503,
+        )
+
+
+async def initialize_acp(plan):
     reply = await initialize(
-        adapter,
+        plan,
         {
             "id": 1,
             "jsonrpc": "2.0",
@@ -84,12 +94,7 @@ async def codex(program):
         BAD,
         503,
     )
-    if program.acp_version and reply.get("agentInfo", {}).get("version"):
-        require(
-            reply["agentInfo"]["version"] == program.acp_version,
-            "INSTALL_VERSION_MISMATCH",
-            503,
-        )
+    return reply
 
 
 async def probe_program(program) -> str:
@@ -102,8 +107,8 @@ async def probe_program(program) -> str:
         spec = BUILTINS.require(program.harness_id)
         name = spec.program.binary_name or spec.id
         version = observed_versions.observed(raw, name, spec.id, spec.id + "-cli")
-        if program.harness_id == "codex":
-            await codex(program)
+        if spec.program.probe:
+            await spec.program.probe(program, version)
         return version
     except Fault:
         raise

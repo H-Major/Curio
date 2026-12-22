@@ -772,6 +772,43 @@ def test_exact_digest_and_platform_qualification(tmp_path):
             assert not approved(replace(p, **{key: different}), "wsl2")
 
 
+def test_repair_host_program_keeps_previous_selection_until_verified(
+    tmp_path, site, monkeypatch
+):
+    send, service, samples, _ = site
+    exe = native(tmp_path, "bin/opencode" + inventory.EXE)
+    original = exe.read_bytes()
+    selected = {"path": str(exe)}
+    send("PATCH", OC + "/program", selected)
+    assert not send("GET", OC + "/versions")["repair"]
+    release = samples.initial[1]
+    samples.cache(service.base / "opencode", release)
+    approve_oc_samples(monkeypatch, release)
+    plan = send("GET", OC + "/versions")["repair"]
+    assert plan["versions"] == {"opencode": release.program.version}
+    assert not plan["reversible"]
+    action = {"action_id": plan["action_id"]}
+    send("PATCH", OC + "/download-source", {"download_source": "official"})
+    send("POST", OC + "/versions/update", action, status=409)
+    before = service.get("opencode")
+    action = {"action_id": send("GET", OC + "/versions")["repair"]["action_id"]}
+
+    async def reject(p):
+        raise Fault("PROGRAM_INCOMPATIBLE", 503)
+
+    service.probe = reject
+    send("POST", OC + "/versions/update", action)
+    assert finish(send)["installation"]["stage"] == "failed"
+    assert service.get("opencode") == before and send("GET", HOST)["path"] == str(exe)
+    service.probe = compatible
+    send("POST", OC + "/versions/update", action)
+    result = finish(send)
+    assert result["installation"]["stage"] == "completed"
+    assert result["current"]["opencode"]["managed"] and not result["repair"]
+    assert not send("GET", HOST)["path"] and exe.read_bytes() == original
+    assert service.get("opencode").accepted()
+
+
 def test_unqualified_managed_upgrade_preserves_approved_program(site, monkeypatch):
     from account_programs import qualification
     from isolation import process
@@ -1304,17 +1341,23 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
 
 
 def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypatch):
+    from dataclasses import replace
+
     from isolation import process
     from personal_connections import native as host_mode
 
     monkeypatch.setattr(process, "installed", lambda: True)
     send, service, _, _ = site
     exe = native(tmp_path, "bin/opencode" + inventory.EXE)
-    send("PATCH", OC + "/program", {"path": str(exe)})
-    assert send("GET", OC + "/versions")["readiness"] == "unqualified"
-    send("PATCH", "/connection/native", {"enabled": True}, version=1)
+    assert not send("GET", "/connection/native")["enabled"]
+    assert not service.acceptance.trust
     send("PATCH", OC + "/program", {"path": str(exe)})
     assert send("GET", OC + "/versions")["readiness"] == "ready"
+    assert not send("GET", "/connection/native")["enabled"]
+    confirmed = service.get("opencode")
+    assert confirmed.accepted()
+    assert not replace(confirmed, fingerprint="0" * 64).accepted()
+    assert not replace(confirmed, artifact_digest="0" * 64).accepted()
     send(
         "PATCH",
         "/admin/harnesses/opencode",
@@ -1322,6 +1365,7 @@ def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypat
         version=send("GET", "/admin/policy")["revision"],
     )
     assert service.acceptance.decision(service.get("opencode"))[1] == ["native"]
+    send("PATCH", "/connection/native", {"enabled": True}, version=1)
     monkeypatch.setattr(host_mode, "scan", lambda *_: ({}, 0))
     exe.unlink()
     page = send("POST", OC + "/native/refresh", {}, v2=True)

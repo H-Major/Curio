@@ -114,19 +114,16 @@ class Routes:
         base = {"client_id", "client_secret", "grant_type"}
         if data["grant_type"] == "authorization_code":
             fields = base | {"code", "code_verifier", "redirect_uri"}
-            if self.ctx.program.version == "1.6.0":
-                fields.add("scope")
-            allow(set(data) == fields and self.consent)
+            # Some releases explicitly request the identity scope. Consent
+            # checks its exact value, independently of the CLI version.
+            allow(set(data) in (fields, fields | {"scope"}) and self.consent)
             if self.consent:
                 self.consent.consume(data)
         else:
-            scopes = {CLOUD, AICODE}
-            if self.ctx.program.version == "1.6.0":
-                scopes.add(PROFILE)
             allow(
                 data["grant_type"] == "refresh_token"
                 and set(data) == base | {"refresh_token", "scope"}
-                and data["scope"] in scopes
+                and data["scope"] in {CLOUD, AICODE, PROFILE}
             )
         self.pending_tokens += 1
         return Forward(

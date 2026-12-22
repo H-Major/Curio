@@ -9,6 +9,7 @@ import { useCatalogActions } from '@/composables/useCatalogActions';
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue';
 import {
   ArchiveRestore,
+  ClipboardCheck,
   CircleUserRound,
   Users,
   ListChecks,
@@ -83,6 +84,7 @@ const reauth = useReauth();
 const UserManagement = defineAsyncComponent(() => import('@/components/settings/UserManagement.vue'));
 const PolicyPanel = defineAsyncComponent(() => import('@/components/settings/PolicyPanel.vue'));
 const AuditPanel = defineAsyncComponent(() => import('@/components/settings/AuditPanel.vue'));
+const AcceptanceSettings = defineAsyncComponent(() => import('@/components/settings/AcceptanceSettings.vue'));
 const PublicAccess = defineAsyncComponent(() => import('@/components/settings/PublicAccess.vue'));
 
 const allItems = [
@@ -92,6 +94,7 @@ const allItems = [
   { id: 'input', label: '输入', icon: Keyboard },
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
+  { id: 'acceptance', label: 'Harness 版本验收', icon: ClipboardCheck },
   { id: 'security', label: '安全', icon: ShieldCheck },
   { id: 'audit', label: '安全日志', icon: ListChecks },
   { id: 'public', label: '公网访问', icon: Globe },
@@ -109,6 +112,7 @@ function visible(id: NavId) {
     case 'audit': return admin.value && can?.includes('audit.read');
     case 'public': return localAdmin.value;
     case 'harness': return harnessTabs.value.length > 0;
+    case 'acceptance': return admin.value && can?.includes('harness.manage') && acceptanceTabs.value.length > 0;
     default: return true;
   }
 }
@@ -123,6 +127,11 @@ const harnessTabs = computed(() => (settingsStore.accountCapabilities?.harnesses
   icon: h.icon_key,
 })));
 type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number]['id'];
+const acceptanceTabs = computed(() => harnessTabs.value.filter(tab => tab.harnessId !== 'fake'));
+const acceptanceChoice = ref<string>();
+const acceptanceTarget = computed(() =>
+  acceptanceTabs.value.find(tab => tab.harnessId === acceptanceChoice.value) ?? acceptanceTabs.value[0],
+);
 
 const settingsStore = useSettingsStore();
 const savePhase = useWaitPhase(() => settingsStore.savingSince);
@@ -453,6 +462,24 @@ async function handleConfirmRestore() {
         <UserManagement v-if="activeTab === 'users' && visible('users')" :focus-policy="jump==='users'" @security="goPolicy('security')" />
         <PolicyPanel v-if="viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" :focus-policy="jump==='security'" @users="goPolicy('users')" />
         <AuditPanel v-if="activeTab === 'audit' && visible('audit')" />
+        <section v-if="activeTab === 'acceptance' && visible('acceptance') && acceptanceTarget" class="space-y-4">
+          <p class="text-sm text-[var(--text-secondary)]">
+            这里供管理员测试和发布新版本。日常安装、登录和使用模型无需执行验收。
+          </p>
+          <div role="group" aria-label="选择验收程序" class="flex flex-wrap gap-2">
+            <Button
+              v-for="tab in acceptanceTabs"
+              :key="tab.id"
+              size="sm"
+              :aria-pressed="tab.id === acceptanceTarget.id"
+              :variant="tab.id === acceptanceTarget.id ? 'default' : 'outline'"
+              @click="acceptanceChoice = tab.harnessId"
+            >
+              <HarnessIcon :harness="tab.icon" :size="16" />{{ tab.label }}
+            </Button>
+          </div>
+          <AcceptanceSettings :key="acceptanceTarget.id" :harness-id="acceptanceTarget.harnessId" />
+        </section>
         <PublicAccess v-if="activeTab === 'public' && localAdmin" />
         <!-- 1. 外观与阅读 -->
         <section v-if="activeTab === 'appearance'">
@@ -869,6 +896,7 @@ async function handleConfirmRestore() {
           v-if="viewer && selectedHarness"
           :key="selectedHarness + JSON.stringify(settingsStore.registered.get(selectedHarness)?.features)"
           :harness-id="selectedHarness"
+          @security="goPolicy('security')"
         />
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
           <p class="text-xs text-[var(--text-secondary)]">

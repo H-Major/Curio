@@ -24,7 +24,7 @@ from identity.common import Revocation, audit, policy
 from . import dependency, inventory, maintenance
 from . import selection as selected
 from .acceptance import Acceptance
-from .execution import wheel_program
+from .execution import release_program, wheel_program
 from .maintenance import can_manage
 from .models import (
     HARNESSES,
@@ -424,14 +424,17 @@ class Programs:
         progress=None,
         stack=None,
         native_mode=None,
+        repair=False,
     ):
         old = self.selection[h]
         root = self.base / h
         catalog = self.catalog[h]
         original = self.current.get(h)
         reversible = self.acceptance.allows(original)
-        require_qualified = event == "program.rollback" or (
-            event == "program.update" and reversible
+        require_qualified = (
+            repair
+            or event == "program.rollback"
+            or (event == "program.update" and reversible)
         )
 
         async def probe(program):
@@ -473,16 +476,11 @@ class Programs:
                     root, self.instance, catalog, h, new, probe=probe, install=True
                 )
                 new.native_fingerprint = None
-                if (
-                    event == "program.select"
-                    and p
-                    and p.source == "host"
-                    and getattr(self, "native", None)
-                    and self.native.active(scope["curio.principal"].user_id)
-                ):
+                # Only an explicit administrator selection, after the offline
+                # probe and a second byte check. Reading personal host settings
+                # is a separate opt-in and never grants program trust.
+                if event == "program.select" and p and p.source == "host":
                     new.native_fingerprint = p.fingerprint
-                if require_qualified:
-                    require(self.acceptance.allows(p), "PROGRAM_UNQUALIFIED", 503)
             if progress:
                 progress.stage = "switching"
             async with maintenance.commit(self.auth, scope) as (db, now):
@@ -499,6 +497,8 @@ class Programs:
                     catalog.ensure(revision)
                 if not detaching:
                     selected.authorize(h, catalog, new)
+                    if require_qualified:
+                        require(self.acceptance.allows(p), "PROGRAM_UNQUALIFIED", 503)
                 if (
                     not p
                     or self.acceptance.decision(original)[0]
@@ -583,6 +583,25 @@ class Programs:
             )
         return result
 
+    def recovery(self, plans):
+        """Prepare a clean managed replacement, bound to the original selection."""
+        h = plans.harness
+        if not selected.bundled(h) <= plans.active.keys() or not (
+            h in self.errors
+            or self.selection[h].pins
+            or not self.acceptance.allows(self.current.get(h))
+        ):
+            return None
+        # Keep the original selection digest in the action ID. Never reuse
+        # a damaged component, or detach it as a separate first operation.
+        fresh = replace(plans, active={}, history=History())
+        for choice in fresh.candidates(selected.primary(h)):
+            if choice.release and self.acceptance.allows(
+                release_program(choice.release)
+            ):
+                return fresh, choice
+        return None
+
     def versions(self, scope, h, *, completing=False):
         plans = self.plans(h)
         snapshot = plans.snapshot(self.progress[h])
@@ -628,8 +647,10 @@ class Programs:
             and not selected.bundled(h) <= plans.active.keys()
         ):
             reason = "unavailable"
+        recovery = None if busy else self.recovery(plans)
         return Versions(
             **snapshot.model_dump(),
+            repair=recovery[0].describe(recovery[1]) if recovery else None,
             components=components,
             install_reason=reason,
             busy=busy,
@@ -660,6 +681,7 @@ class Programs:
             return self.versions(scope, h)
         with self.reserve(h):
             plans = self.plans(h)
+            repair = False
             if operation == "install":
                 choices = plans.candidates(argument)
                 require(
@@ -686,6 +708,14 @@ class Programs:
                 update, _, rollback, _ = plans.switches()
                 choice = update if operation == "update" else rollback
                 action = plans.describe(choice)
+                if operation == "update" and (
+                    not action or action.action_id != argument
+                ):
+                    replacement = self.recovery(plans)
+                    if replacement:
+                        plans, choice = replacement
+                        action = plans.describe(choice)
+                        repair = True
                 require(action and action.action_id == argument, "VERSION_CHANGED")
                 choices = [choice]
             revision = plans.catalog.revision
@@ -707,6 +737,7 @@ class Programs:
                     choices,
                     self.progress[h],
                     revision,
+                    repair=repair,
                 ),
                 context=execution_context(),
             )

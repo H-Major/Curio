@@ -19,6 +19,7 @@ import NativeModePanel from './NativeModePanel.vue';
 import ProgramPanel from './ProgramPanel.vue';
 
 const props = defineProps<{ harnessId: string }>();
+const emit = defineEmits<{ security: [] }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const id = props.harnessId; // The parent keys this panel by id.
@@ -150,6 +151,7 @@ function personalChange(value: boolean) {
       :harness-id="id"
       class="rounded-xl border border-[var(--border-default)] px-4 py-3"
       @changed="actions.reload()"
+      @security="emit('security')"
       @ready="canEnable = $event"
     >
       <template #switch>

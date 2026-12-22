@@ -55,15 +55,15 @@ def test_hp09_no_approved_package(harness_spec, site, monkeypatch, tmp_path):
         r["source"] == "missing" and r["version"] is None for r in summary["components"]
     )
     if harness_spec.program.paired:
-        send("POST", path + "/install", {}, status=422)
-        send("PATCH", path + "/program", {"path": ""}, status=422)
+        send("POST", path + "/install", {"version": "latest"}, status=422)
+        send("PATCH", path + "/program", {"path": "", "enabled": True}, status=422)
     send("POST", path + "/install", {}, status=503, v2=True)
     assert not service.tasks and not service.current
     with monkeypatch.context() as isolated:
         isolated.setattr(inventory, "discover", lambda *_: [])
         assert send("POST", host + "/check")["candidates"] == []
     assert not service.get(h)
-    # The same missing catalog cannot disable local reuse or permit it remotely.
+    # Either administrator entry may select the same service-side program.
     layout = harness_spec.program
     name = layout.binary_name or h
     exe = native(tmp_path, "bin/" + name + inventory.EXE)
@@ -103,16 +103,20 @@ def test_hp09_no_approved_package(harness_spec, site, monkeypatch, tmp_path):
     assert state["current"][layout.entry]["version"] == selected.version
     client, view = remote(app, send)
     try:
-        assert call(client, view, "POST", host + "/check").status_code == 403
+        checked = call(client, view, "POST", host + "/check")
+        assert checked.status_code == 200
+        assert checked.json()["path"] == str(exe)
         response = call(client, view, "GET", path + "/versions")
         assert response.status_code == 200
-        assert str(exe) not in response.text and selected.version not in response.text
+        assert str(exe) not in response.text
+        assert response.json()["current"][layout.entry]["version"] == selected.version
         assert (
             call(
                 client, view, "PATCH", path + "/program", {"path": str(exe)}
             ).status_code
-            == 403
+            == 200
         )
+        assert call(client, view, "GET", "/admin/network").status_code == 403
     finally:
         client.close()
     send("PATCH", path + "/program", {"path": ""}, v2=True)

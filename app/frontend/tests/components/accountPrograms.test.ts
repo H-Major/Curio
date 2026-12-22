@@ -10,6 +10,7 @@ import { MockIdentityServer } from '@/api/mock/identity';
 import { useAuthStore } from '@/stores/auth';
 import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 import ProgramPanel from '@/components/settings/ProgramPanel.vue';
+import AcceptanceSettings from '@/components/settings/AcceptanceSettings.vue';
 import SandboxPanel from '@/components/settings/SandboxPanel.vue';
 
 const password = crypto.randomUUID();
@@ -47,6 +48,7 @@ async function fixture(
   readiness = 'ready',
   onReady?: (value: boolean) => void,
   intercept?: (path: string, method: string) => Response | undefined,
+  acceptance = false,
 ) {
   const server = new MockIdentityServer();
   const admin = new IdentityClient(server.browser());
@@ -95,7 +97,9 @@ async function fixture(
       default: () =>
         panel === 'sandbox'
           ? h(SandboxPanel, { revision: 3 })
-          : h(ProgramPanel, { harnessId: panel, onReady }),
+          : acceptance
+            ? h(AcceptanceSettings, { harnessId: panel })
+            : h(ProgramPanel, { harnessId: panel, onReady }),
     },
   });
   await flushPromises();
@@ -242,7 +246,7 @@ it('远程缺少可信的运行时须提示本机准备且不探测主机', asyn
 });
 it.each([
   ['ready', '由 Curio 管理'],
-  ['unqualified', '尚不可启用'],
+  ['unqualified', '兼容'],
   ['sandbox_off', '设置 → 安全'],
   ['not_selected', '请先安装或选择程序'],
   ['unavailable', '缺少可用的沙箱环境'],
@@ -501,45 +505,94 @@ it('首次安装失败时保留原因，不提示操作缺失的更新按钮', a
   expect(doc().text()).not.toContain('检查更新');
 });
 
-it('公网管理员点击验收才创建任务，缺环境时不自动批准或送审', async () => {
-  const calls = await fixture('public', 'opencode', 'unqualified', undefined, (url) => {
+it('程序失效时可直接换用推荐版，不会先卸载或发送本机路径', async () => {
+  const calls = await fixture('local', 'opencode', 'not_selected', undefined, (url) => {
     if (url.includes('/versions'))
       return Response.json({
         ...listing,
-        readiness: 'unqualified',
-        qualification: {
-          sources: [],
-          reason: 'unqualified',
-          job_id: null,
-          execution_id: action_id,
-        },
+        current: { opencode: { version: '2.2.7', managed: false } },
+        readiness: 'not_selected',
+        repair: target,
       });
-    if (url.endsWith('/jobs'))
-      return Response.json(
-        {
-          id: 'job',
-          revision: 2,
-          state: 'finished',
-          items: [
-            {
-              id: 'i',
-              harness_id: 'opencode',
-              stage: 'blocked',
-              reason: 'environment_missing',
-              progress: { completed: 0, total: 6 },
-            },
-          ],
-        },
-        { status: 202 },
-      );
-    if (url.endsWith('/environment'))
-      return Response.json({
-        state: 'missing',
-        missing: ['runner'],
-        machine: 'linux',
-        arch: 'x86_64',
-      });
+    if (url.endsWith('/program'))
+      return Response.json({ ...host, path: '/opt/opencode', error: 'PROGRAM_CHANGED' });
   });
+  await click('换用推荐版');
+  expect(doc().get('[role="dialog"]').text()).toContain('2.0.1');
+  await click('换用推荐版', true);
+  expect(
+    calls
+      .filter((c) => c.method === 'POST' && !c.path.endsWith('/check'))
+      .map((c) => [c.path, c.body]),
+  ).toEqual([['/api/v1/connection/opencode/versions/update', { action_id }]]);
+});
+
+it('旧版未启用的本机程序可直接重新检测，不查询验收任务或读取本机账号', async () => {
+  const path = '/opt/bin/agy';
+  const calls = await fixture('public', 'antigravity', 'unqualified', undefined, (url) => {
+    if (url.includes('/versions'))
+      return Response.json({
+        ...listing,
+        current: { antigravity: { version: '1.6.1', managed: false } },
+        readiness: 'unqualified',
+        qualification: { reason: 'unqualified', sources: [], job_id: 'old-job' },
+      });
+    if (url.endsWith('/program')) return Response.json({ ...host, path });
+  });
+  expect(doc().text()).not.toMatch(/验收|签发|实例编号/);
+  await click('重新检测并使用');
+  expect(doc().get('[role="dialog"]').text()).toContain(path);
+  await click('重新检测并使用', true);
+  expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ path }]);
+  expect(calls.some((c) => /harness-qualifications|\/native/.test(c.path))).toBe(false);
+});
+
+it('公网管理员点击验收才创建任务，缺环境时不自动批准或送审', async () => {
+  const calls = await fixture(
+    'public',
+    'opencode',
+    'unqualified',
+    undefined,
+    (url) => {
+      if (url.includes('/versions'))
+        return Response.json({
+          ...listing,
+          readiness: 'unqualified',
+          qualification: {
+            sources: [],
+            reason: 'unqualified',
+            job_id: null,
+            execution_id: action_id,
+          },
+        });
+      if (url.endsWith('/jobs'))
+        return Response.json(
+          {
+            id: 'job',
+            revision: 2,
+            state: 'finished',
+            items: [
+              {
+                id: 'i',
+                harness_id: 'opencode',
+                stage: 'blocked',
+                reason: 'environment_missing',
+                progress: { completed: 0, total: 6 },
+              },
+            ],
+          },
+          { status: 202 },
+        );
+      if (url.endsWith('/environment'))
+        return Response.json({
+          state: 'missing',
+          missing: ['runner'],
+          machine: 'linux',
+          arch: 'x86_64',
+        });
+    },
+    true,
+  );
   expect(calls.some((c) => c.path.endsWith('/jobs'))).toBe(false);
   await click('检测并验收新版');
   const writes = calls.filter(

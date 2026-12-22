@@ -117,9 +117,9 @@ Turning regular access off signs out all regular users and cancels unused invita
 
 In Settings → Harness settings, choose a service. Setup has two steps:
 
-1. **The administrator installs the program** under "程序管理" (program management). A program must pass the [safety checks](app/backend/src/account_programs/README.md) before it can be enabled for everyone. Turning the sandbox off pauses real requests.
+1. **The administrator installs the program** under "程序管理" (program management). Curio checks compatibility in an isolated environment. When ready, enable the program for everyone. Everyday use requires no separate testing service.
    - **一键安装 (one-click install, recommended)**: Curio installs an approved version, labeled "由 Curio 管理" (managed by Curio). You can do this from a phone or another computer.
-   - **使用已有程序 (use an existing program)**: Only on the service computer. Select "检测本机程序" (detect local program) or enter its path. It is labeled "由用户自行管理" (managed by the user); update it yourself and detect it again afterwards.
+   - **使用已有程序 (use an existing program)**: Select "检测服务电脑程序" or enter the path on the service computer. Confirm that you trust the source. To recover an older selection, choose "重新检测并使用" (check and use again). Where available, "换用推荐版" switches to a compatible managed release while keeping the original program.
 2. **Everyone connects their own account**: Enable the program for yourself, add your account or key under "我的连接" (my connections), and choose a default model. Curio never uses accounts already signed in on the service computer or anyone else's credentials.
 
 **Everyday use**:

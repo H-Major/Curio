@@ -10,6 +10,8 @@
 - [双账号](../../app/backend/tests/check_isolated_accounts.py)并行使用 Google 订阅与 Gemini Key，跨用户提交回调被拒绝。验证个人连接、调度问答、断开与私密材料隔离。复现时将 `CURIO_ISOLATED_AGY` 指向受审程序，运行 `tests/test_isolated_antigravity.py` 和 `tests/check_isolated_accounts.py::test_program_to_answer_and_disconnect[antigravity]`。
 - 订阅模拟环境中两个版本都未提供可用的 MCP 附件调用，未取得读取及同轮读搜证据。保留独立工具判定。真实订阅、计费与额度、浏览器、其他平台及 [AGY-10](../产品设计/Antigravity接入与设置PRD.md#7-验收场景) 待验。下方为单用户版历史证据。
 
+**账号版兼容补验**　[自动检测记录](../docs-for-agents/开发日志/2026-12-22-23-Harness自动兼容检测.md)补充 WSL2 实际 agy 1.6.1。未部署验收服务、关闭本机凭据复用时，管理员选用程序后通过断网握手、重启复核和暂停检查。双账号使用模拟上游完成 Google 订阅与 Gemini Key 问答、搜索与断开。未接入真实私人账号。
+
 ## 单用户版记录
 
 **已验证的使用路径**　WSL2、Linux glibc x64、Bubblewrap。选择本机 agy 1.5.30 或安装 Curio 推荐的 1.6.0。两版均以同一个真实个人 Google 账号完成同轮附件读取、联网搜索和出处核对。正式签名的推荐清单只包含 Linux x64。Windows、macOS、其他架构和 musl 暂无推荐包。它们保留本机检测、指定路径和官方安装指引，未完成原生验收。

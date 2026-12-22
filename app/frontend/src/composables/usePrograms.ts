@@ -15,6 +15,7 @@ export interface ProgramStatus extends VersionSnapshot {
   }[];
   install_reason: null | 'no_approved_package' | 'runtime_required' | 'busy' | 'unavailable';
   install: VersionAction | null;
+  repair?: VersionAction | null;
   uninstall: VersionAction | null;
   busy: boolean;
   runtime_required: boolean;

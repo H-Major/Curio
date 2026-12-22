@@ -68,7 +68,10 @@ class Ledger:
             selection = self.programs.selection.get(p.harness_id)
             if (
                 selection
-                and selection.native_fingerprint == p.fingerprint
+                and self.programs.current.get(p.harness_id) == p
+                and selection.native_fingerprint
+                == selection.fingerprint
+                == p.fingerprint
                 and p.fingerprint
             ):
                 sources, reason = ["native"], "qualified"

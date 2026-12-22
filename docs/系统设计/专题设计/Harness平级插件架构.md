@@ -75,6 +75,10 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 | 程序 | `spec.program` 声明入口、组件、依赖和启动类型。[inventory](../../../app/backend/src/account_programs/inventory.py) 的 `discover` 和 `resolve` 按受审布局处理候选与依赖，[资格检查](../../../app/backend/src/account_programs/qualification.py) 比对整组身份，宿主保管路径并在隔离中复核 |
 | 维护 | [registry.discover](../../../scripts/harness/registry.py) 读取 `spec.release.profile`， 按目标和平台返回候选或明确的无变更、无支持、失败原因。沿用 [Release](../../../app/backend/src/harness_versions/metadata.py) 的版本、组件、归档、兼容范围及来源语义。归档校验和受控测试产生[报告](../../../scripts/harness/reports.py)，公共审核程序只接收可复核数据 |
 
+### 接入自动兼容性检测
+
+安装与管理员确认程序共用[断网探测](../../../app/backend/src/isolation/probe.py)。默认在临时沙箱读取版本。协议有额外要求时，在 `Program.probe` 注册按需加载的异步回调，参数为受控程序与已观测版本。ACP 插件可以复用 `initialize_acp`，只核对必要协议、身份和认证能力。禁止在探测中读用户登录、外发问题或创建完整验收任务。托管发行仍在开发与发布阶段审核签名和平台资格。
+
 ### 复用手动回填登录
 
 适用于 CLI 输出官方授权地址、用户在原设备回填完整 HTTPS 链接、CLI 以 S256 PKCE 交换授权码的多连接插件。参考 [Antigravity 声明](../../../app/backend/src/harness_plugins/antigravity/spec.py) 和[换用另一域名的最小测试](../../../app/backend/tests/harness_contract/test_runtime.py)。

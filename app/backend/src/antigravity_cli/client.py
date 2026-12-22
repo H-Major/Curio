@@ -93,6 +93,16 @@ def reader_server(runtime: Runtime, token: str):
     )
 
 
+def acp_arguments(*, native: bool):
+    return (
+        "acp",
+        "--process-per-session",
+        "--disable-telemetry",
+        *([] if native else ["--agent", AGENT]),
+        "--include-default-customizations=false",
+    )
+
+
 class Client:
     def __init__(self, runtime: Runtime, version: str):
         self.runtime = runtime
@@ -125,13 +135,7 @@ class Client:
         )
 
     async def start(self):
-        proc = await self.runtime.start(
-            "acp",
-            "--process-per-session",
-            "--disable-telemetry",
-            *([] if self.program else ["--agent", AGENT]),
-            "--include-default-customizations=false",
-        )
+        proc = await self.runtime.start(*acp_arguments(native=bool(self.program)))
         self.conn = acp.connect_to_agent(
             cast(Any, self), proc.stdin, proc.stdout, use_unstable_protocol=True
         )

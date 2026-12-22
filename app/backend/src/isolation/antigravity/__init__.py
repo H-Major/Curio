@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
-from antigravity_cli.client import Client, classify
+from antigravity_cli.client import Client, acp_arguments, classify
 from antigravity_cli.runtime import Runtime as Legacy
 from antigravity_cli.runtime import policy
 from antigravity_cli.verification import question
@@ -25,10 +25,28 @@ from personal_credentials.safe import encode
 from reader_broker import AuthorizedBlob, ReaderBroker
 
 from ..decisions import check_turn
+from ..probe import initialize_acp
 from ..process import HOME, MCP, WORK, Process, image, machine
 from ..turn import Turn
 from . import gemini, google
 from .subscription import Subscription
+
+
+async def probe(program, version):
+    plan = image(program)
+    plan.command.extend(acp_arguments(native=True))
+    reply = await initialize_acp(plan)
+    agent = reply.get("agentInfo", {})
+    require(
+        agent.get("name") == "Antigravity ACP Server"
+        and agent.get("version") == version
+        and any(
+            isinstance(m, dict) and m.get("id") in ("oauth-personal", "gemini-api-key")
+            for m in reply.get("authMethods", [])
+        ),
+        "PROGRAM_INCOMPATIBLE",
+        503,
+    )
 
 
 def supports(program, profile=None):

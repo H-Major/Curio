@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -58,6 +58,8 @@ class Program:
     components: tuple[Component, ...]
     script: bool = False
     binary_name: str | None = None
+    # Optional extra handshake inside the credential-free offline sandbox.
+    probe: Callable[[object, str], Awaitable[None]] | None = None
 
     @property
     def paired(self):
