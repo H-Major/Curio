@@ -193,8 +193,11 @@ async def catalog(ctx, secret):
 
     allowed = {} if oauth else await gemini.catalog(ctx, secret)
     async with worker(ctx, secret) as client:
+        groups = {}
         if oauth:
-            allowed = cast(Runtime, client.runtime).subscription.models
+            subscription = cast(Runtime, client.runtime).subscription
+            allowed = subscription.options()
+            groups = subscription.groups
         changes = discovery(ctx)
 
         def reuse(name, label, window):
@@ -224,6 +227,11 @@ async def catalog(ctx, secret):
             if "cached" in row:
                 models.append(row["cached"])
                 continue
+            efforts = row["efforts"]
+            if native in groups:
+                efforts = [e for e in efforts if e["value"] in groups[native]]
+                if not efforts:
+                    continue
             models.append(
                 Model(
                     id=native,
@@ -232,7 +240,7 @@ async def catalog(ctx, secret):
                     source=ctx.profile.kind,
                     billing=billing,
                     context_window=row["context_window"],
-                    **effort_fields(row["efforts"], row.get("default_effort")),
+                    **effort_fields(efforts, row.get("default_effort")),
                     catalog_status="listed" if allowed[exact] else "unconfirmed",
                 )
             )
@@ -249,11 +257,11 @@ async def run(ctx, secret, turn):
     )
     async with worker(ctx, secret, turn) as client:
         runtime = cast(Runtime, client.runtime)
+        effort = turn.effort
         if runtime.oauth:
             require(ctx.profile.identity, "LOGIN_REQUIRED", 403)
-            require(
-                turn.model.id in runtime.subscription.models, "MODEL_UNAVAILABLE", 503
-            )
+            require(runtime.subscription.target(), "MODEL_UNAVAILABLE", 503)
+            effort = runtime.subscription.effort
 
         def delta(value):
             if not runtime.oauth or runtime.subscription.answered:
@@ -261,7 +269,7 @@ async def run(ctx, secret, turn):
 
         await client.generate(
             turn.model.id,
-            turn.effort,
+            effort,
             turn.prompt,
             delta,
             turn.usage,

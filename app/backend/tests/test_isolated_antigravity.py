@@ -759,6 +759,96 @@ async def test_native_runtime_mcp_permissions(program, monkeypatch):
     assert len(calls) == 3 and "2853" in str(calls[-1][-1])
 
 
+async def test_google_grouped_models_intersect_acp_options_and_pin_effort(
+    tmp_path, monkeypatch
+):
+    from isolation.antigravity import subscription
+    from isolation.antigravity.transcript import Transcript
+
+    base = "future-model"
+    ctx = replace(
+        operation(Program("antigravity", tmp_path / "agy", version="1.6.0")),
+        profile=Profile(
+            alias="test", kind="google", provider="google", purpose="oauth"
+        ),
+    )
+    levels = ["low", "high", "ultra", "retired", "disabled", "missing", "no-acp"]
+    rows = {base + "-" + k: {} for k in levels if k != "missing"}
+    rows[base + "-disabled"] = {"disabled": True}
+    data = {
+        "models": {**rows, "flat": {}, "undeclared-high": {}, "off": {}},
+        "groupedModels": {
+            base: {
+                "supportedThinkingLevels": [
+                    {"thinkingSuffix": k} for k in levels if k != "ultra"
+                ],
+            },
+            "off": {"disabled": True},
+        },
+        "deprecatedModelIds": {base + "-retired": {}},
+    }
+    routes = subscription.Subscription(ctx, None, Transcript())
+    routes.load(200, b'{"cloudaicompanionProject":"test"}')
+    routes.catalog(200, json.dumps(data).encode())
+    client = Client(SimpleNamespace(subscription=routes), "1.6.0")
+    client.current = {"model": SimpleNamespace(current_value=base)}
+    client.values = lambda key: dict.fromkeys(
+        [base, "flat", "undeclared", "off"] if key == "model" else levels[:-1], "choice"
+    )
+
+    async def select(name, **kwargs):
+        return SimpleNamespace(current_value="high") if name == base else None
+
+    @asynccontextmanager
+    async def worker(*args):
+        yield client
+
+    monkeypatch.setattr(client, "select", select)
+    monkeypatch.setattr(adapter, "worker", worker)
+    grouped, flat = models = await adapter.catalog(ctx, {})
+    assert grouped.id == base and grouped.efforts == ["low", "high"]
+    assert grouped.default_effort == "high" and flat.id == "flat"
+
+    def message(model):
+        body = {
+            "project": "test",
+            "requestId": "agent/test",
+            "userAgent": "antigravity",
+            "requestType": "agent",
+            "model": model,
+            "request": {"contents": [{"parts": [{"text": "hello"}]}]},
+        }
+        return egress.Request(
+            "POST",
+            subscription.STREAM,
+            "alt=sse",
+            {"authorization": "Bearer synthetic"},
+            json.dumps(body).encode(),
+        )
+
+    for requested, selected in ((None, "high"), ("low", "low")):
+        turn = Turn(grouped, requested, False, "hello", None, None, None)
+        outbound = subscription.Subscription(ctx, turn, Transcript())
+        outbound.load(200, b'{"cloudaicompanionProject":"test"}')
+        outbound.catalog(200, json.dumps(data).encode())
+        for wrong in (base, "flat", base + ("-low" if requested is None else "-high")):
+            with pytest.raises(Fault):
+                outbound.directory(message(wrong))
+        assert outbound.directory(message(base + "-" + selected)).generation
+        outbound.catalog(403, b"{}")
+        assert not outbound.target()
+
+    # A retired level must also disappear on incremental refresh.
+    prior = Snapshot((), models, 0, details=ctx.discovery.details)
+    fresh = replace(ctx, discovery=type(ctx.discovery)())
+    fresh.discovery.resume(prior)
+    data["deprecatedModelIds"][base + "-high"] = {}
+    routes.ctx = fresh
+    routes.catalog(200, json.dumps(data).encode())
+    refreshed, _ = await adapter.catalog(fresh, {})
+    assert refreshed.efforts == ["low"] and refreshed.default_effort is None
+
+
 def test_subscription_requires_current_directory_prompt_and_explicit_routes(tmp_path):
     from isolation.antigravity import google, subscription
     from isolation.antigravity.transcript import Transcript

@@ -32,13 +32,61 @@ class Subscription(google.Routes):
         self.project = None
         self.loaded = False
         self.models = {}
+        self.groups: dict[str, dict[str, str]] = {}
         self.search_models = set()
         self.sent = set()
         self.answered = False
 
     def invalidate(self):
         self.models.clear()
+        self.groups.clear()
         self.search_models.clear()
+
+    def options(self):
+        """Candidates for ACP selection, separate from the wire allowlist."""
+        names = self.models.copy()
+        for name, levels in self.groups.items():
+            if levels:
+                names[name] = True
+            else:
+                names.pop(name, None)
+        return names
+
+    @property
+    def effort(self):
+        if self.turn.effort is None and self.turn.model.id in self.groups:
+            return self.turn.model.default_effort
+        return self.turn.effort
+
+    def target(self):
+        name = self.turn.model.id
+        if name in self.groups:
+            return self.groups[name].get(self.effort)
+        return name if name in self.models else None
+
+    def grouped_models(self, groups, blocked):
+        # agy advertises a base ID and a separate thought_level. Google lists
+        # the actual wire IDs as well as the permitted suffixes for that base.
+        if not isinstance(groups, dict):
+            return
+        for name, group in groups.items():
+            if not valid(name) or name in blocked:
+                continue
+            # Never fall back to a bare ID for a disabled or malformed group.
+            variants = self.groups[name] = {}
+            if not isinstance(group, dict) or group.get("disabled"):
+                continue
+            levels = group.get("supportedThinkingLevels")
+            if not isinstance(levels, list):
+                continue
+            for level in levels:
+                if not isinstance(level, dict) or level.get("disabled"):
+                    continue
+                suffix = level.get("thinkingSuffix")
+                if valid(suffix) and (wire := f"{name}-{suffix}") in self.models:
+                    variants[suffix] = wire
+            if self.turn is None:
+                discovery(self.ctx).source(name, {"thinking": variants})
 
     def load(self, status, raw):
         self.loaded = False
@@ -72,6 +120,7 @@ class Subscription(google.Routes):
                     self.models[name] = True
                     if self.turn is None:
                         discovery(self.ctx).source(name, entry)
+            self.grouped_models(data.get("groupedModels"), blocked)
             search = data.get("webSearchModelIds")
             self.search_models = (
                 {n for n in search if valid(n) and n not in blocked}
@@ -181,7 +230,7 @@ class Subscription(google.Routes):
         allow(
             kind == "agent"
             and r.query == "alt=sse"
-            and model == turn.model.id
+            and model == self.target()
             and model in self.models
             and valid(envelope.get("requestId"))
         )
