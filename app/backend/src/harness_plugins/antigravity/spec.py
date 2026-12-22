@@ -47,5 +47,6 @@ SPEC = HarnessSpec(
     key_profile=KeyProfile("gemini_key", "google"),
     login_redirect="https://antigravity.google/oauth-callback",
     local_sources=local_sources,
+    oauth_check_seconds=75,
     resources=frozenset({"attachments", "search", "combined", "sandbox", "delegation"}),
 )

@@ -144,9 +144,11 @@ Choose free models, OpenCode account sign-in, a Console key, a supported provide
 
 #### Using Antigravity
 
-Under Settings → Harness settings → Antigravity → My connections, add a connection and choose Google sign-in. Authorize on Google's page, then paste the full address of the resulting page back into the original Curio tab. Keep that one-time link private.
+If Antigravity is already signed in to Google on the server, the administrator can enable native reuse under Settings → Harness settings → Antigravity. Once the Google subscription shows a model count, choose a model in chat. Only that administrator can use this sign-in.
 
-Use a personal account with exactly one active plan. You can add a Gemini API key separately. Curio never switches to it automatically. The multi-user integration passed chat and search tests with the real CLI and simulated services. [Live subscription and combined attachment and search checks](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅) are pending.
+For a separate login, add a connection under Settings → Harness settings → Antigravity → Connections and choose Google sign-in. Authorize on Google's page, then paste the full address of the resulting page back into the original Curio tab. Keep that one-time link private.
+
+For separate sign-in, use a personal account with exactly one active plan. You can add a Gemini API key separately. Curio never switches to it automatically. The multi-user integration passed chat and search tests with the real CLI and simulated services. [Live subscription and combined attachment and search checks](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅) are pending.
 
 #### Using DeepSeek Harness
 

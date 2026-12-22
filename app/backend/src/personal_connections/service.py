@@ -165,7 +165,13 @@ class Connections:
                 grant.expires = self.auth.clock() + timeout
                 async with asyncio.timeout(timeout):
                     return await self.spawn(grant, work())
-            window = nullcontext(timing) if timing else inspection(self.auth.clock)
+            online = BUILTINS.require(grant.h).oauth_check_seconds
+            if timing:
+                window = nullcontext(timing)
+            elif online and grant.profile and grant.profile.purpose == "oauth":
+                window = inspection(self.auth.clock, online=online)
+            else:
+                window = inspection(self.auth.clock)
             async with window as shared:
                 grant.timing = shared
                 grant.check()

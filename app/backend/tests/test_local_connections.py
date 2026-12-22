@@ -491,6 +491,78 @@ async def test_native_remote_discovery_rotation_and_revocation(
         assert not await opencode_options(admin)
 
 
+async def test_native_google_subscription_is_bound_to_current_host_account(
+    tmp_path, home, monkeypatch
+):
+    import base64
+
+    from personal_driver import fingerprint
+
+    from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES
+    from db import Fault
+    from isolation import antigravity
+    from personal_connections import Operation
+
+    h = "antigravity"
+    folder = home / CLI_DIR
+    folder.mkdir(parents=True)
+    grant, marker = (folder / name for name in GOOGLE_FILES)
+    marker.touch(mode=0o600)
+    grant.touch(mode=0o600)
+    original = token()
+    grant.write_text(original)
+    refresh = "/connection/antigravity/native/refresh"
+    checks = []
+
+    async def status(ctx, files):
+        ctx.authorize()
+        assert not files[marker.name]
+        identity = fingerprint(base64.b64decode(files[grant.name]).decode())
+        checks.append(identity)
+        if ctx.profile.identity and ctx.profile.identity != identity:
+            raise Fault("LOGIN_REQUIRED", 403)
+        return identity, None, files
+
+    async def catalog(ctx, files):
+        return [Model(id="demo", billing="account", source="google")]
+
+    async with site(tmp_path, h) as (driver, admin, user):
+        service = admin.app.state.gateway.connections
+        driver.inspect = antigravity.inspect
+        driver.rotate = antigravity.rotate
+        monkeypatch.setattr(antigravity, "supports", lambda *_: True)
+        monkeypatch.setattr(antigravity.google, "status", status)
+        monkeypatch.setattr(antigravity, "catalog", catalog)
+        await admin.request(
+            "PATCH", "/connection/native", {"enabled": True}, headers=condition(1)
+        )
+        await user.request("POST", refresh, status=403)
+        listing = await admin.request("POST", refresh)
+        assert listing["unsupported"] == 0 and listing["items"][0]["state"] == "ready"
+        assert original not in str(listing)
+        assert await admin.request("POST", refresh) == listing
+        assert checks == [fingerprint(original)]
+        store = vault(admin)
+        assert not store.list(h).connections
+        assert not service.native.project(vault(user).list(h)).connections
+        item = service.native.project(store.list(h)).connections[0]
+        ctx = Operation(
+            admin.id, h, driver.programs[h], item, item, False, lambda: None
+        )
+        await service.execution(store, ctx, uid())
+        assert checks == [fingerprint(original)] * 2 and grant.read_text() == original
+        grant.write_text(token())
+        with pytest.raises(Fault, match="LOGIN_REQUIRED"):
+            await service.execution(store, ctx, uid())
+        changed = await admin.request("POST", refresh)
+        assert changed["items"][0]["id"] != item.connection_id
+        assert changed["items"][1]["state"] == "stale"
+        grant.unlink()
+        marker.unlink()
+        await admin.request("POST", refresh)
+        assert not service.native.project(store.list(h)).connections
+
+
 async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeypatch):
     from isolation import process
 

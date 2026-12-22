@@ -246,7 +246,16 @@ class Actions:
         )
         timing = None
         try:
-            async with inspection(self.service.auth.clock) as timing:
+            online = BUILTINS.require(self.h).oauth_check_seconds
+            window = (
+                inspection(self.service.auth.clock, online=online)
+                if online
+                and any(
+                    c.enabled and c.purpose == "oauth" for c in manifest.connections
+                )
+                else inspection(self.service.auth.clock)
+            )
+            async with window as timing:
                 for item in manifest.connections:
                     # A paused subscription must not prevent an independent
                     # provider on the same Harness from refreshing its catalog.

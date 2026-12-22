@@ -1,5 +1,6 @@
 """Read bounded, user-level settings only. Never source shell or project files."""
 
+import base64
 import hashlib
 import os
 import re
@@ -14,7 +15,7 @@ from opencode.local_providers import native_env
 from opencode.models import PROVIDERS, endpoint
 from personal_credentials import Model, Profile
 from personal_credentials.models import NativeConnection
-from personal_credentials.safe import encode, read
+from personal_credentials.safe import directory, encode, read, regular
 from personal_credentials.vault import check_metadata
 
 from . import local_sources as local
@@ -208,6 +209,45 @@ def opencode():
             yield None
 
 
+def google_subscription():
+    from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES, auth_files
+
+    home = Path.home()
+    files = auth_files(home)
+    if not files:
+        return
+    directory(home / CLI_DIR.parent, private=False)
+    directory(home / CLI_DIR, private=False)
+    require(len(files) == len(GOOGLE_FILES), "LOGIN_REQUIRED", 403)
+
+    def version(path):
+        info = regular(path)
+        return (
+            info.st_dev,
+            info.st_ino,
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+        )
+
+    before = [version(path) for path in files]
+    secret = {}
+    for path in files:
+        # agy can keep a zero-byte session marker beside a non-empty grant.
+        value = (
+            b""
+            if path.name == GOOGLE_FILES[1] and not regular(path).st_size
+            else read(path, limit=512 * 1024)
+        )
+        secret[path.name] = base64.b64encode(value).decode("ascii")
+    require(before == [version(path) for path in files], "LOCAL_CONNECTION_CHANGED")
+    yield Candidate(
+        Profile(alias="Google 订阅", provider="google", kind="google", purpose="oauth"),
+        secret,
+        "google",
+    )
+
+
 def sources(h):
     if h == "codex":
         yield from codex()
@@ -221,13 +261,9 @@ def sources(h):
             p, key = source.selected()
             yield Candidate(p, key, p.alias)
     elif h == "antigravity":
-        from antigravity_cli.runtime import auth_files
-
         for source in local.antigravity():
             yield Candidate(source.profile, source.binding, "gemini")
-        if auth_files(Path.home()):
-            # Personal OAuth uses private login files. Never import a shared host session.
-            yield None
+        yield from google_subscription()
 
 
 def scan(owner, h):

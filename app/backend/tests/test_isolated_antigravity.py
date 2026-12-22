@@ -889,7 +889,20 @@ def test_google_transient_refresh_failure_does_not_revoke_the_grant(tmp_path):
             "scope": google.CLOUD,
         }
     )
-    message = routes.token(egress.Request("POST", "/token", "", {}, form.encode()))
+    request = egress.Request("POST", "/token", "", {}, form.encode())
+    message = routes.token(request)
     message.transform(503, b"{}")
     with pytest.raises(Fault, match="PROVIDER_UNAVAILABLE"):
+        routes.check_tokens()
+    success = b'{"access_token":"synthetic"}'
+    late = routes.token(request)
+    retry = routes.token(request)
+    late.transform(200, success)
+    with pytest.raises(Fault, match="PROVIDER_UNAVAILABLE"):
+        routes.check_tokens()
+    retry.transform(200, success)
+    routes.check_tokens()
+    routes.token(request).transform(400, b'{"error":"invalid_grant"}')
+    routes.token(request).transform(200, success)
+    with pytest.raises(Fault, match="LOGIN_REQUIRED"):
         routes.check_tokens()

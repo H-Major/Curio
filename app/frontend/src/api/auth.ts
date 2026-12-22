@@ -15,6 +15,7 @@ import type {
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from './errors';
 import { trackWrite } from '@/lib/developmentWrites';
+import { callbackForm } from '@/lib/personal';
 import { ManagementClient, pathId } from './admin';
 import { PersonalClient } from './personal';
 import type { HarnessFeatures } from '@/types/api';
@@ -95,7 +96,7 @@ function requestTimeout(path: string, method: string) {
       /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections|local\/confirm)$/.test(path)) ||
     (method === 'PATCH' && /^\/connection\/[a-zA-Z0-9_-]+\/connections\/[^/]+(?:\/activation)?$/.test(path))
   )
-    return 95_000;
+    return callbackForm(path.split('/')[2] ?? '') ? 160_000 : 95_000;
   if (
     /^\/connection\/[a-zA-Z0-9_-]+\/(program|select|uninstall)$/.test(path) ||
     /^\/admin\/harnesses\/[a-zA-Z0-9_-]+\/program\/check$/.test(path)

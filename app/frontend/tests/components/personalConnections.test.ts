@@ -986,6 +986,27 @@ it.each([
   expect(panel().text()).not.toContain('使用本机连接');
 });
 
+it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Google 登录入口', async () => {
+  const { auth, send, openPanel } = await setup('antigravity', true);
+  const mode = await auth.client.admin.setNativeMode(true, 1);
+  await openPanel();
+  send.mockResolvedValueOnce(Response.json(mode)).mockResolvedValueOnce(
+    Response.json({
+      items: [{ id: crypto.randomUUID(), alias: '原生 · Google 订阅', state: 'ready', models: 2 }],
+      unsupported: 0,
+      program_changed: false,
+      components: [],
+      approval: null,
+    }),
+  );
+  await click('刷新来源');
+  expect(panel().text()).toContain('原生 · Google 订阅');
+  expect(panel().text()).toContain('2 个模型');
+  expect(panel().text()).not.toContain('暂不支持');
+  await click('添加连接');
+  expect(select().element.value).toBe('login');
+});
+
 it('公网管理员可开启和停止本机原生复用，独立于个人连接导入', async () => {
   const { openPanel, send, auth } = await setup('opencode', true, 'public');
   await openPanel();

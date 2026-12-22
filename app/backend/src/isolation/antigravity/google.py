@@ -7,6 +7,7 @@ particular, a successful sign-in is never treated as execution qualification.
 
 import asyncio
 import base64
+import hashlib
 import re
 
 from antigravity_cli.profiles import account_id, masked
@@ -85,14 +86,14 @@ class Routes:
     def __init__(self, ctx):
         self.ctx = ctx
         self.consent: Consent | None = None
-        self.pending_tokens = 0
+        self.pending_tokens: dict[bytes, object] = {}
         self.denied = False
 
-    def token_response(self, status, raw):
+    def token_response(self, key, attempt, status, raw):
         # A failed exchange cannot be masked by a cached "signed in" status.
         if status in (400, 401, 403):
             self.denied = True
-        elif status == 200:
+        elif status == 200 and self.pending_tokens.get(key) is attempt:
             data = decode(raw)
             if (
                 isinstance(data, dict)
@@ -100,7 +101,7 @@ class Routes:
                 and data.get("access_token")
                 and not data.get("error")
             ):
-                self.pending_tokens -= 1
+                del self.pending_tokens[key]
         return raw
 
     def check_tokens(self):
@@ -125,12 +126,19 @@ class Routes:
                 and set(data) == base | {"refresh_token", "scope"}
                 and data["scope"] in {CLOUD, AICODE, PROFILE}
             )
-        self.pending_tokens += 1
+        # agy can retry the same refresh after a failed TLS handshake. A
+        # successful retry settles only this grant and scope. A late response
+        # cannot settle a newer attempt, and explicit rejection stays fatal.
+        key = hashlib.sha256(encode(data)).digest()
+        attempt = object()
+        self.pending_tokens[key] = attempt
         return Forward(
             r.path,
             {"content-type": "application/x-www-form-urlencoded"},
             r.body,
-            transform=self.token_response,
+            transform=lambda status, raw: self.token_response(
+                key, attempt, status, raw
+            ),
         )
 
     def userinfo(self, r):
@@ -200,7 +208,7 @@ async def status(ctx, secret):
     routes = Routes(ctx)
     sandbox = Process(ctx.authorize, routes.network())
     try:
-        async with asyncio.timeout(20):
+        async with asyncio.timeout(30):
             child = await sandbox.start(plan)
             assert child.stdin and child.stdout
             child.stdin.close()

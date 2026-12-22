@@ -8,8 +8,10 @@ import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
+import { loginChoice } from './connections/choices';
 
 const props = defineProps<{ harnessId: string; permitted: boolean }>();
+const nativeHint = loginChoice(props.harnessId)?.nativeHint;
 const api = useAuthStore().client.admin;
 const settings = useSettingsStore();
 const mode = shallowRef<NativeMode>();
@@ -39,6 +41,12 @@ function status(entry: NativeListing['items'][number]) {
       return '等待全局启用和为我启用';
     case 'approval_required':
       return '等待授权凭据组件';
+    case 'login_required':
+      return '请在服务电脑上重新登录，然后刷新来源';
+    case 'network_error':
+      return '暂时无法连接服务，请检查网络后刷新来源';
+    case 'no_models':
+      return '当前账号没有返回可用模型，请检查账号权限后刷新来源';
     default:
       return '请检查原程序的登录、服务地址和模型后刷新';
   }
@@ -78,6 +86,9 @@ function approve() {
 
 <template>
   <AccountActions :actions="actions" compact>
+    <template #intro>
+      <span v-if="mode?.enabled && actions.busy" role="status">正在检查本机连接和可用模型…</span>
+    </template>
     <section
       v-if="mode"
       class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3 text-sm"
@@ -111,9 +122,7 @@ function approve() {
         <p v-if="listing.program_changed" class="meta" role="status">
           原程序已更改或找不到，已暂停使用。请在「使用已有程序」重新检测并确认。
         </p>
-        <p v-if="harnessId === 'antigravity'" class="meta">
-          目前只能复用 Gemini API Key，Google 订阅暂不支持隔离问答。
-        </p>
+        <p v-if="nativeHint" class="meta">{{ nativeHint }}</p>
         <div
           v-for="entry in listing.items"
           :key="entry.id"
@@ -123,7 +132,7 @@ function approve() {
           <span class="meta">{{ status(entry) }}</span>
         </div>
         <p v-if="listing.unsupported" class="meta">
-          {{ listing.unsupported }} 项配置无法读取或暂不支持隔离调用。
+          {{ listing.unsupported }} 项本机配置无法读取。请检查原程序的登录和配置后刷新来源。
         </p>
         <p v-else-if="!listing.items.length" class="meta">
           当前服务账号下未找到配置。若服务在 WSL 或容器中运行，请检查该环境下的登录和配置。

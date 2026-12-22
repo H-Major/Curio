@@ -158,7 +158,7 @@ async def worker(ctx, secret, turn=None):
     # Client's existing runtime annotation predates the isolated transport.
     client = BoundClient(cast(Legacy, runtime), ctx.program.version)
     try:
-        async with clock.initialization(20):
+        async with clock.initialization(60 if runtime.oauth else 20):
             with ctx.bootstrap():
                 await client.open(turn.token if turn else None)
         ctx.authorize()
@@ -175,8 +175,12 @@ async def inspect(ctx, secret):
     require(supports(ctx.program, ctx.profile), "HARNESS_UNAVAILABLE", 503)
     if ctx.profile.purpose == "oauth":
         identity, label, updated = await google.status(ctx, secret)
+        identify = discovery(ctx).identify
+        if identify:
+            await identify(identity)
         models = await catalog(ctx, updated)
-        return Result(identity, updated if updated != secret else None, models, label)
+        publish = not ctx.profile.identity or updated != secret
+        return Result(identity, updated if publish else None, models, label)
     return Result(models=await catalog(ctx, secret))
 
 

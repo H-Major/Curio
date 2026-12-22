@@ -101,6 +101,8 @@ class HarnessSpec:
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
     local_intranet: bool = False
+    # Shared online budget for multi-step subscription discovery, in seconds.
+    oauth_check_seconds: int | None = None
     resources: frozenset[
         Literal[
             "attachments",

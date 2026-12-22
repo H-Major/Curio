@@ -284,7 +284,8 @@ class Native:
             and program
             and self.service.driver.supports(h, program)
         )
-        stamp, fingerprint = self.inspected.get(h, (0, None))
+        stamp, fingerprint, previous = self.inspected.get(h, (0, None, {}))
+        bindings = {}
         reuse = (
             not body.force
             and program
@@ -301,7 +302,15 @@ class Native:
                 cid = item.connection_id
                 old = None
                 try:
-                    cached = self.catalogs.get(h, {}).get(cid)
+                    # Opaque grants have no stable connection ID until the CLI
+                    # identifies them. Only reuse the exact in-memory snapshot.
+                    snapshot = (
+                        digest([item.origin, source.secret])
+                        if item.needs_reauth
+                        else None
+                    )
+                    cache_id = previous.get(snapshot, cid) if snapshot else cid
+                    cached = self.catalogs.get(h, {}).get(cache_id)
                     if (
                         reuse
                         and not source.helper
@@ -309,8 +318,10 @@ class Native:
                         and cached.source_revision == item.source_revision
                         and cached.default_model == item.default_model
                         and cached.models
-                        and not getattr(index.entries.get((h, cid)), "stale", False)
-                        and index.states.get((h, cid), "ready") == "ready"
+                        and not getattr(
+                            index.entries.get((h, cache_id)), "stale", False
+                        )
+                        and index.states.get((h, cache_id), "ready") == "ready"
                     ):
                         item = cached
                     else:
@@ -377,6 +388,8 @@ class Native:
                         await index.save(h, item.connection_id)
                         guard()
                     items[item.connection_id] = item
+                    if snapshot:
+                        bindings[snapshot] = item.connection_id
                     state = "ready"
                 except Exception as exc:  # noqa: BLE001 - one invalid provider must not hide siblings
                     guard()
@@ -395,7 +408,19 @@ class Native:
                         index.state(h, cid, "stale", code)
                     else:
                         failures[cid] = code
-                    state = "check_failed"
+                    if code in {"LOGIN_REQUIRED", "ANTIGRAVITY_AUTH"}:
+                        state = "login_required"
+                    elif code in {"MODEL_UNAVAILABLE", "ANTIGRAVITY_NO_MODELS"}:
+                        state = "no_models"
+                    elif code in {
+                        "NETWORK_TIMEOUT",
+                        "PROXY_UNAVAILABLE",
+                        "PROVIDER_UNAVAILABLE",
+                        "ANTIGRAVITY_UNAVAILABLE",
+                    }:
+                        state = "network_error"
+                    else:
+                        state = "check_failed"
             entries.append(
                 Entry(
                     id=item.connection_id,
@@ -417,8 +442,12 @@ class Native:
             index.state(h, cid, "failed", code)
         index.state(h, None, "ready")
         index.notify(h)
-        if not reuse and program:
-            self.inspected[h] = time.monotonic(), program.fingerprint
+        if program:
+            self.inspected[h] = (
+                stamp if reuse else time.monotonic(),
+                program.fingerprint,
+                bindings,
+            )
         listed = {entry.id for entry in entries}
         entries.extend(v for k, v in self.stale[h].items() if k not in listed)
         return Listing(
@@ -459,5 +488,14 @@ class Native:
             from isolation.dsh import account
 
             await account.identity(current, secret)
+        elif item.purpose == "oauth" and not source.profile.identity:
+            # Opaque host grants must prove the selected identity on every use.
+            # A renewed grant lives only for this operation, never in the host or vault.
+            require(item.identity, "LOGIN_REQUIRED", 403)
+            renewed = await self.service.driver.rotate(current, secret)
+            if renewed is not None:
+                secret = checked_result(renewed, item).secret
+                require(secret and renewed.models is None, "LOGIN_REQUIRED", 403)
+                check_metadata(item, secret)
         guard()
         return current, secret

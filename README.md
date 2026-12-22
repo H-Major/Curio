@@ -170,9 +170,11 @@ cd Curio
 
 #### 使用 Antigravity
 
-在「设置 → Harness 设置 → Antigravity → 我的连接 → 添加连接」选择「登录 Google 账号」。在 Google 官方页面授权后，把地址栏里的完整链接粘贴回发起登录的 Curio 页面。链接仅供本次登录，请勿分享。
+如果服务电脑上的 Antigravity 已登录 Google，管理员可在「设置 → Harness 设置 → Antigravity」开启「本机原生复用」。看到「原生 · Google 订阅」的模型数量后，即可在对话中选择模型。该登录仅供管理员本人使用。
 
-目前支持只有一个已开通方案的个人账号。也可单独添加 Gemini API Key，订阅失败时不会自动改用 Key。账号版已用真实 CLI 和模拟服务验证问答与搜索，真实订阅和附件同轮读搜[待验证](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅)。
+独立登录时，在「设置 → Harness 设置 → Antigravity → 连接 → 添加连接」选择「登录 Google 账号」。在 Google 官方页面授权后，把地址栏里的完整链接粘贴回发起登录的 Curio 页面。链接仅供本次登录，请勿分享。
+
+独立登录目前支持只有一个已开通方案的个人账号。也可单独添加 Gemini API Key，订阅失败时不会自动改用 Key。账号版已用真实 CLI 和模拟服务验证问答与搜索，真实订阅和附件同轮读搜[待验证](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅)。
 
 #### 使用 DeepSeek Harness
 
