@@ -27,6 +27,10 @@ def render():
             "dualProgram": spec.program.paired,
             "login": "https://" + spec.login_host + spec.login_path,
         }
+        if spec.login_redirect:
+            forms[spec.id]["redirect"] = spec.login_redirect
+            forms[spec.id]["keyKind"] = spec.key_profile.kind
+            forms[spec.id]["loginKind"] = spec.login_kind
         if browser := spec.browser_login:
             forms[spec.id]["browser"] = {
                 "login": "https://" + spec.login_host + browser.path,

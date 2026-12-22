@@ -46,7 +46,7 @@ class LoginIdBody(Empty):
     login_id: LoginId
 
 
-class GoogleFinish(LoginIdBody):
+class CallbackFinish(LoginIdBody):
     code: Key
 
 

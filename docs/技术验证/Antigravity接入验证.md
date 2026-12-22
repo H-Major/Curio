@@ -2,6 +2,16 @@
 
 2026-12-18 · AC-21d · [验收条件](../产品设计/Antigravity接入与设置PRD.md#7-验收场景) · [本次实施日志](../docs-for-agents/开发日志/2026-12-18-26-Antigravity接入实施.md) · [早期调研](Antigravity接入可行性分析.md)
 
+## 账号版 Google 订阅
+
+2026-12-22 · [实施与检查](../docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md) · WSL2 x86_64 · 真实 agy 1.5.30、1.6.0，模拟 OAuth、账号目录、生成与搜索。未使用私人凭据。
+
+- [隔离协议](../../app/backend/tests/test_isolated_antigravity.py)覆盖官方 CLI 单方案登录、一次性回填、短期令牌续签、撤销、身份变化、目录和问答。限制项目、模型、工具与搜索，拒绝附加点数、重复请求和未授权出口。两个版本都收到正文与搜索回执。
+- [双账号](../../app/backend/tests/check_isolated_accounts.py)并行使用 Google 订阅与 Gemini Key，跨用户提交回调被拒绝。验证个人连接、调度问答、断开与私密材料隔离。复现时将 `CURIO_ISOLATED_AGY` 指向受审程序，运行 `tests/test_isolated_antigravity.py` 和 `tests/check_isolated_accounts.py::test_program_to_answer_and_disconnect[antigravity]`。
+- 订阅模拟环境中两个版本都未提供可用的 MCP 附件调用，未取得读取及同轮读搜证据。保留独立工具判定。真实订阅、计费与额度、浏览器、其他平台及 [AGY-10](../产品设计/Antigravity接入与设置PRD.md#7-验收场景) 待验。下方为单用户版历史证据。
+
+## 单用户版记录
+
 **已验证的使用路径**　WSL2、Linux glibc x64、Bubblewrap。选择本机 agy 1.5.30 或安装 Curio 推荐的 1.6.0。两版均以同一个真实个人 Google 账号完成同轮附件读取、联网搜索和出处核对。正式签名的推荐清单只包含 Linux x64。Windows、macOS、其他架构和 musl 暂无推荐包。它们保留本机检测、指定路径和官方安装指引，未完成原生验收。
 
 ## 实际账号与公开资料

@@ -275,3 +275,66 @@ def dispatch(mode, tmp_path):
 )
 def test_hp12_directories(mode, tmp_path):
     dispatch(mode, tmp_path)
+
+
+def test_manual_callback_uses_the_registered_plugin_and_its_own_redirect(monkeypatch):
+    import base64
+    import hashlib
+    from urllib.parse import urlencode
+
+    from harness_plugins.contracts import Component, Program
+    from identity.security import token
+    from isolation.authorization_code import AuthorizationCode
+    from personal_connections import profiles
+
+    base = BUILTINS.require("antigravity")
+    sample = replace(
+        base,
+        id="sample",
+        program=Program("sample", (Component("sample"),)),
+        login_host="auth.example.invalid",
+        login_path="/start",
+        login_redirect="https://sample.example.invalid/finish",
+    )
+    for invalid in (
+        "http://example.invalid/finish",
+        "https://example.invalid/path#other",
+        None,
+    ):
+        with pytest.raises(ValueError):
+            Registry([replace(sample, login_redirect=invalid)])
+    monkeypatch.setattr(profiles, "BUILTINS", Registry([sample]))
+
+    class SampleGrant(AuthorizationCode):
+        def check_request(self, auth):
+            assert auth["client_id"] == "sample-client"
+
+    verifier, state, code = token(), token(), token()
+    fields = {
+        "client_id": "sample-client",
+        "response_type": "code",
+        "state": state,
+        "code_challenge": base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode()).digest()
+        )
+        .decode()
+        .rstrip("="),
+        "code_challenge_method": "S256",
+        "redirect_uri": sample.login_redirect,
+    }
+    grant = SampleGrant(
+        sample, "https://auth.example.invalid/start?" + urlencode(fields)
+    )
+    response = "?" + urlencode({"code": code, "state": state})
+    with pytest.raises(Fault):
+        grant.complete(base.login_redirect + response)
+    assert grant.complete(sample.login_redirect + response) == code
+    grant.consume(
+        {
+            "code_verifier": verifier,
+            "code": code,
+            "client_id": "sample-client",
+            "redirect_uri": sample.login_redirect,
+        }
+    )
+    assert grant.consumed

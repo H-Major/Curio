@@ -1,4 +1,4 @@
-"""Native OAuth qualification, deliberately closed to accounts until ACP isolation passes.
+"""Google CLI OAuth and same-account renewal, isolated from model generation.
 
 The login and status commands see only an empty private HOME or the files from
 this operation. The directory worker has no model or prompt egress. In
@@ -7,24 +7,22 @@ particular, a successful sign-in is never treated as execution qualification.
 
 import asyncio
 import base64
-import hashlib
-import hmac
 import re
-from urllib.parse import parse_qs, urlsplit
 
 from antigravity_cli.profiles import account_id, masked
 from antigravity_cli.runtime import GOOGLE_FILES, google_email, policy
-from db import require
-from personal_connections.profiles import validate_link
+from db import Fault, require
+from harness_plugins.antigravity.spec import SPEC
 from personal_credentials.safe import decode, encode
 
+from ..authorization_code import AuthorizationCode, unique
 from ..egress import Forward, Network, Service, allow
 from ..process import HOME, Process, image
 
 TOKEN = "https://oauth2.googleapis.com"
 INFO = "https://www.googleapis.com"
 CATALOG = "https://daily-cloudcode-pa.googleapis.com"
-REDIRECT = "https://antigravity.google/oauth-callback"
+REDIRECT = SPEC.login_redirect
 ROOT = HOME + "/.gemini/antigravity-cli/"
 FILES = tuple(ROOT + name for name in GOOGLE_FILES)
 FAILURE = "LOGIN_REQUIRED"
@@ -44,18 +42,11 @@ CLOUD = " ".join(
 AICODE = CLOUD + " https://www.googleapis.com/auth/aicode"
 
 
-def unique(data):
-    values = parse_qs(
-        data, keep_blank_values=True, max_num_fields=16, strict_parsing=True
-    )
-    allow(all(len(item) == 1 and item[0] for item in values.values()))
-    return {name: item[0] for name, item in values.items()}
-
-
-class Consent:
+class Consent(AuthorizationCode):
     def __init__(self, url):
-        validate_link("antigravity", url, None)
-        auth = unique(urlsplit(url).query)
+        super().__init__(SPEC, url)
+
+    def check_request(self, auth):
         allow(
             set(auth)
             == {
@@ -71,69 +62,51 @@ class Consent:
             }
         )
         allow(
-            auth["response_type"] == "code"
-            and auth["access_type"] == "offline"
+            auth["access_type"] == "offline"
             and auth["scope"] == FLEXIBLE
             and re.fullmatch(
                 r"[a-zA-Z0-9.-]+\.apps\.googleusercontent\.com", auth["client_id"]
             )
-            and re.fullmatch(r"[a-zA-Z0-9_-]{22,128}", auth["state"])
         )
-        self.scope = auth["scope"]
-        self.client = auth["client_id"]
-        self.challenge = auth["code_challenge"]
-        self.state = auth["state"]
-        self.code = None
-        self.consumed = False
 
-    def complete(self, response):
+    def check_extra(self, fields):
         allow(
-            self.state
-            and re.fullmatch(r"[!-~]{1,8192}", response)
-            and "#" not in response
-        )
-        base, _, fields = response.partition("?")
-        allow(base == REDIRECT)
-        data = unique(fields)
-        allow(
-            set(data) <= {"state", "code", "scope", "authuser", "prompt", "iss", "hd"}
-            and data.get("iss", "https://accounts.google.com")
+            set(fields) <= {"scope", "authuser", "prompt", "iss", "hd"}
+            and fields.get("iss", "https://accounts.google.com")
             == "https://accounts.google.com"
-            and hmac.compare_digest(data["state"], self.state or "")
-            and re.fullmatch(r"[A-Za-z0-9./_~+-]{1,4096}", data["code"])
         )
-        self.state = None
-        self.code = data["code"]
-        return self.code
 
     def consume(self, fields):
-        allow(
-            not self.consumed
-            and self.code
-            and fields["redirect_uri"] == REDIRECT
-            and fields["client_id"] == self.client
-            and (
-                "scope" not in fields
-                or (self.scope == FLEXIBLE and fields["scope"] == USER)
-            )
-            and hmac.compare_digest(fields["code"], self.code)
-        )
-        proof = (
-            base64.urlsafe_b64encode(
-                hashlib.sha256(fields["code_verifier"].encode("ascii")).digest()
-            )
-            .rstrip(b"=")
-            .decode("ascii")
-        )
-        allow(hmac.compare_digest(self.challenge, proof))
-        self.consumed = True
-        self.code = None
+        allow("scope" not in fields or fields["scope"] == USER)
+        super().consume(fields)
 
 
 class Routes:
     def __init__(self, ctx):
         self.ctx = ctx
         self.consent: Consent | None = None
+        self.pending_tokens = 0
+        self.denied = False
+
+    def token_response(self, status, raw):
+        # A failed exchange cannot be masked by a cached "signed in" status.
+        if status in (400, 401, 403):
+            self.denied = True
+        elif status == 200:
+            data = decode(raw)
+            if (
+                isinstance(data, dict)
+                and isinstance(data.get("access_token"), str)
+                and data.get("access_token")
+                and not data.get("error")
+            ):
+                self.pending_tokens -= 1
+        return raw
+
+    def check_tokens(self):
+        # A timeout, rate limit or malformed response is not evidence of revocation.
+        require(not self.denied, FAILURE, 403)
+        require(not self.pending_tokens, "PROVIDER_UNAVAILABLE", 503)
 
     def token(self, r):
         allow(r.path == "/token" and r.method == "POST" and not r.query)
@@ -155,8 +128,12 @@ class Routes:
                 and set(data) == base | {"refresh_token", "scope"}
                 and data["scope"] in scopes
             )
+        self.pending_tokens += 1
         return Forward(
-            r.path, {"content-type": "application/x-www-form-urlencoded"}, r.body
+            r.path,
+            {"content-type": "application/x-www-form-urlencoded"},
+            r.body,
+            transform=self.token_response,
         )
 
     def userinfo(self, r):
@@ -185,13 +162,21 @@ class Routes:
                 }
                 and set(data) == {"project"}
             )
+        return Forward(r.path, self.headers(r), r.body)
+
+    def headers(self, r):
+        auth = r.headers["authorization"]
+        allow(re.fullmatch(r"Bearer [!-~]+", auth))
         headers = {
-            "authorization": r.headers["authorization"],
+            "authorization": auth,
             "content-type": "application/json",
         }
         if "x-aicode-account-track" in r.headers:
             headers["x-aicode-account-track"] = r.headers["x-aicode-account-track"]
-        return Forward(r.path, headers, r.body)
+        agent = r.headers.get("user-agent", "")
+        if agent.startswith(f"antigravity/cli/{self.ctx.program.version} "):
+            headers["user-agent"] = agent
+        return headers
 
     def network(self):
         return Network(
@@ -205,7 +190,7 @@ class Routes:
 
 
 def mount(plan, secret: dict[str, str]):
-    allow(type(secret) is dict and secret and secret.keys() <= set(GOOGLE_FILES))
+    allow(type(secret) is dict and secret.keys() == set(GOOGLE_FILES))
     for name, value in secret.items():
         plan.files[ROOT + name] = base64.b64decode(value, validate=True)
 
@@ -214,9 +199,51 @@ async def status(ctx, secret):
     plan = image(ctx.program)
     plan.command += ["login", "--status"]
     mount(plan, secret)
-    output = await Process(ctx.authorize, Routes(ctx).network()).output(plan)
-    email = google_email(output)
-    return account_id(email), masked(email)
+    plan.outputs = FILES
+    routes = Routes(ctx)
+    sandbox = Process(ctx.authorize, routes.network())
+    try:
+        async with asyncio.timeout(20):
+            child = await sandbox.start(plan)
+            assert child.stdin and child.stdout
+            child.stdin.close()
+            output = await finish(child, routes)
+            email = google_email(output)
+            identity = account_id(email)
+            require(
+                not ctx.profile.identity or identity == ctx.profile.identity,
+                FAILURE,
+                403,
+            )
+            return identity, masked(email), await credentials(ctx, sandbox)
+    except TimeoutError:
+        raise Fault("NETWORK_TIMEOUT", 503) from None
+    finally:
+        await sandbox.close()
+
+
+async def finish(child, routes):
+    # Pipes can split even a short status line. Drain to EOF within the caller's deadline.
+    output = bytearray()
+    while chunk := await child.stdout.read(8192):
+        output.extend(chunk)
+        require(len(output) <= 8192, FAILURE, 503)
+    status = await child.wait()
+    routes.check_tokens()
+    require(status == 0, FAILURE, 403)
+    return bytes(output)
+
+
+async def credentials(ctx, sandbox):
+    # Only login and status may publish files. Never accept changes from a turn.
+    if sandbox.control:
+        await sandbox.control
+    ctx.authorize()
+    require(set(sandbox.outputs) == set(FILES), FAILURE, 403)
+    return {
+        name: base64.b64encode(sandbox.outputs[ROOT + name]).decode("ascii")
+        for name in GOOGLE_FILES
+    }
 
 
 async def qualify(ctx, present, get_code):
@@ -259,22 +286,9 @@ async def qualify(ctx, present, get_code):
             child.stdin.write(b"1\n")
             await child.stdin.drain()
             child.stdin.close()
-            remaining = await child.stdout.read(8193)
-            require(
-                len(remaining) <= 8192
-                and await child.wait() == 0
-                and routes.consent.consumed,
-                FAILURE,
-                503,
-            )
-            if control := getattr(sandbox, "control", None):
-                await control
-            ctx.authorize()
-            secret = {name: sandbox.outputs[ROOT + name] for name in GOOGLE_FILES}
+            await finish(child, routes)
+            require(routes.consent.consumed, FAILURE, 503)
+            secret = await credentials(ctx, sandbox)
     finally:
         await sandbox.close()
-    encoded = {
-        name: base64.b64encode(value).decode("ascii") for name, value in secret.items()
-    }
-    identity, label = await status(ctx, encoded)
-    return identity, label, encoded
+    return await status(ctx, secret)

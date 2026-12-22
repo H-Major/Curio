@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | Codex | ACP 原生默认、订阅与 Key 分开，Responses 的工具发现与续轮配对。代码环境不得取得登录快照。仅参考资料缺项时可选 | [隔离](../../app/backend/tests/test_isolated_codex.py) · [程序](../../app/backend/tests/check_isolated_codex.py) | 0.179.0 + ACP 2.14.1，原生读搜和图片、延迟工具发现、隔离 Python 与分派通过 |
 | OpenCode | 默认项换序、title 出现、免费与 Go/Zen 来源、提供商前缀、AN-08 Exa、导入的大名单保留和原生档位 | [调用记录](../../app/backend/tests/test_opencode_transcript.py) · [程序](../../app/backend/tests/check_isolated_opencode.py) | 2.6.3，原生读搜、多协议续轮、隔离 Python、同模型分派和长流通过 |
-| Antigravity | 默认 Agent、命令集变化、本轮任务管理、Gemini 多页目录及路径编码。保留专用工具路由。Google 订阅的认证、续签与出口单列证据 | [隔离](../../app/backend/tests/test_isolated_antigravity.py) · [账号](../../app/backend/tests/check_isolated_accounts.py) | 1.6.0，Gemini Key 合成上游，目录、双账号读搜、清单与 Shell 通过。Google 订阅仍关闭 |
+| Antigravity | 默认 Agent、命令集变化、本轮任务管理、Gemini 多页目录及路径编码。保留专用工具路由。Google 订阅的认证、续签与出口单列证据 | [隔离](../../app/backend/tests/test_isolated_antigravity.py) · [账号](../../app/backend/tests/check_isolated_accounts.py) | 1.6.0，Gemini Key 合成上游，目录、双账号读搜、清单与 Shell 通过。[Google 订阅](Antigravity接入验证.md#账号版-google-订阅)两版 CLI 通过模拟问答与搜索，实账和附件待验 |
 | DeepSeek Harness | 受控扩展、两类自定义协议、AN-11 名单、AN-14 文字诊断、正文去重。自定义服务不借用官方搜索 | [隔离](../../app/backend/tests/test_isolated_dsh.py) · [程序](../../app/backend/tests/check_isolated_dsh.py) · [账号](../../app/backend/tests/check_account_dsh.py) | 0.3.0-rc.2 wheel，双协议、模拟授权与 Key、读搜、清单、隔离 Python 和中断防重通过 |
 
 ## 本次实施记录

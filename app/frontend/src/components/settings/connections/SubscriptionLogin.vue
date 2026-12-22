@@ -5,6 +5,7 @@ import Button from '@/components/ui/Button.vue';
 import { formatDateTime } from '@/lib/utils';
 import type { PersonalClient } from '@/stores/auth';
 import { useSubscription } from './useSubscription';
+import { loginChoice } from './choices';
 import DeviceNotice from './DeviceNotice.vue';
 
 const auth = useAuthStore();
@@ -13,7 +14,7 @@ const emit = defineEmits<{ changed: [] }>();
 const { current, busy, message, code, act, accept, browser } = useSubscription(props.client, () => {
   emit('changed');
 });
-const google = computed(() => props.client.form.flow === 'callback');
+const callback = computed(() => props.client.form.flow === 'callback');
 const web = computed(() => browser.value && !current.value?.device_code);
 defineExpose({ accept, current });
 </script>
@@ -46,11 +47,12 @@ defineExpose({ accept, current });
       }}</code>（切勿发给他人）。
     </p>
     <p class="meta">
-      仅在当前设备上有效，截止到 {{ formatDateTime(current.expires_at) }}。切换到其他设置页会取消本次登录。
+      仅在当前设备上有效，截止到
+      {{ formatDateTime(current.expires_at) }}。切换到其他设置页会取消本次登录。
     </p>
-    <form v-if="google && current.url" class="space-y-2" @submit.prevent="act('complete')">
+    <form v-if="callback && current.url" class="space-y-2" @submit.prevent="act('complete')">
       <p class="meta">
-        仅支持已开通且只有一个订阅方案的账号。授权成功后，请复制浏览器地址栏里的完整链接粘贴到下面（不要把链接发给他人）。
+        {{ loginChoice(client.harness)?.callbackHint }}授权成功后，请复制浏览器地址栏里的完整链接粘贴到下面（不要把链接发给他人）。
       </p>
       <label class="block"
         >授权完成后的页面链接

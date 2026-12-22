@@ -1,5 +1,5 @@
 import { mockSlice } from './accountHarness';
-import { formFor, isAdapter } from '@/lib/personal';
+import { callbackForm, formFor, isAdapter } from '@/lib/personal';
 import forms from '@/lib/harnessIndex.json';
 import type { Endpoint } from '@/types/auth';
 import type {
@@ -37,7 +37,8 @@ function loginUrl(id: string) {
     login +
     '?state=synthetic&code_challenge_method=S256&code_challenge=' +
     'x'.repeat(43) +
-    '&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback'
+    '&redirect_uri=' +
+    encodeURIComponent(callbackForm(id)!.redirect)
   );
 }
 
@@ -260,7 +261,15 @@ export class MockConnections {
         flow === 'device' && (replace || this.previousDevice.has(page)) ? page.revision + 1 : 1,
       alias: String(payload.alias ?? h),
       provider: flow === 'device' ? 'openai' : String(payload.provider ?? h),
-      kind: flow === 'device' ? h : String(payload.kind ?? (login ? 'account' : 'gemini_key')),
+      kind:
+        flow === 'device'
+          ? h
+          : String(
+              payload.kind ??
+                (login
+                  ? (callbackForm(h)?.loginKind ?? 'account')
+                  : (callbackForm(h)?.keyKind ?? 'api_key')),
+            ),
       method: login ? 'oauth' : payload.key ? 'api_key' : 'anonymous',
       enabled: true,
       remote_allowed: true,

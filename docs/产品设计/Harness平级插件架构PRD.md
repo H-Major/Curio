@@ -92,7 +92,7 @@ Codex、OpenCode、Antigravity、DeepSeek Harness（`dsh`）平级。以只启�
 | Codex | 用户级登录文件中的 ChatGPT 授权或 OpenAI Key，以及服务进程明确配置的 OpenAI Key |
 | OpenCode | 用户级凭据库或静态配置中的受支持服务商 Key、Console 授权、兼容 OpenAI 的自定义服务商及其模型与思考强度 |
 | DeepSeek Harness | 用户级订阅授权、官方 Key 和已配置的自定义服务商与模型 |
-| Antigravity | 服务进程的 Gemini Key。现有隔离程序尚未放行 Google 订阅问答，不转换其授权 |
+| Antigravity | 服务进程的 Gemini Key。Google 订阅走个人授权，不导入宿主登录 |
 
 - 自定义地址须匹配该 Harness 已允许的精确 HTTPS 地址。尚未允许时先核对服务地址，再由本人确认导入。公网地址审批须说明其他用户也能选择此地址，密钥仍各自提供。
 - OpenCode 已有的内网 HTTPS 服务单独显示「允许使用内网服务地址」。导入后本人在所有已登录设备均可查看、管理和使用，不进入共享名单。取消导入不保留持久授权，断开即取消允许。地址变化时重新允许。

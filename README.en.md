@@ -144,7 +144,9 @@ Choose free models, OpenCode account sign-in, a Console key, a supported provide
 
 #### Using Antigravity
 
-Enter your own Gemini API key. Google subscription sign-in is not available yet. To use attachments and web search in the same turn, test that your chosen model supports both.
+Under Settings → Harness settings → Antigravity → My connections, add a connection and choose Google sign-in. Authorize on Google's page, then paste the full address of the resulting page back into the original Curio tab. Keep that one-time link private.
+
+Use a personal account with exactly one active plan. You can add a Gemini API key separately. Curio never switches to it automatically. The multi-user integration passed chat and search tests with the real CLI and simulated services. [Live subscription and combined attachment and search checks](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅) are pending.
 
 #### Using DeepSeek Harness
 

@@ -143,15 +143,17 @@ def register(router, runtime, registry=BUILTINS):
         if spec.routes == "key":
 
             @router.post(path + "/login/complete", response_model=dto.Page)
-            async def google_grant(req: Request, body: dto.GoogleFinish):
+            async def callback_grant(req: Request, body: dto.CallbackFinish):
                 return await actions(req).complete(body)
 
             @router.post(path + "/connections", response_model=dto.Page)
-            async def gemini(req: Request, body: dto.OfficialKey, match: Match = None):
+            async def official_key(
+                req: Request, body: dto.OfficialKey, match: Match = None
+            ):
                 return await actions(req).connect(body, match)
 
             @router.patch(path + "/connections/{id}", response_model=dto.Page)
-            async def edit_google(
+            async def edit_connection(
                 req: Request, id: str, body: dto.Rename, match: Match = None
             ):
                 return await actions(req).update(id, body, match)

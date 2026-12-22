@@ -147,7 +147,11 @@ class Client:
             and agent.name == "Antigravity ACP Server"
             and agent.version == self.version
             and (
-                {"gemini-api-key"}
+                {
+                    "oauth-personal"
+                    if getattr(self.runtime, "oauth", False)
+                    else "gemini-api-key"
+                }
                 if self.program
                 else {"oauth-personal", "gemini-api-key"}
             )

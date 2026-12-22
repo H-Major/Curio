@@ -197,7 +197,7 @@ def check_part(payload) -> dict:
         for group in payload.get("tools", [])
         for part in group["functionDeclarations"]
     }
-    assert tools <= {"call_mcp_tool", "search_web"}
+    assert tools <= {"call_mcp_tool", "search_web", "update_steps"}
     if (
         "这是一次工具检查" in last
         and "call_mcp_tool" in tools
@@ -395,6 +395,11 @@ def test_google_callback_state_pkce_and_redirect_are_single_use():
         code,
         callback.replace("antigravity.google", "example.invalid"),
         callback + "&state=" + state,
+        callback + "&iss=https://example.invalid",
+        callback + "&error=access_denied",
+        callback + "&code=" + token(),
+        google.REDIRECT + "?state=" + state,
+        google.REDIRECT + "?code=" + code,
     ):
         with pytest.raises(Fault):
             request.complete(bad)
@@ -417,32 +422,28 @@ def test_google_callback_state_pkce_and_redirect_are_single_use():
         request.consume(fields)
 
 
-async def test_real_google_qualification_never_authorizes_an_unrestricted_session(
-    program, monkeypatch
-):
-    from urllib.parse import parse_qs, urlsplit
-
-    from antigravity_cli.profiles import account_id
-    from isolation.antigravity import google
-
-    profile = Profile(alias="test", kind="google", provider="google", purpose="oauth")
-    ctx = replace(operation(program), profile=profile)
-    assert not adapter.supports_login(program) and not adapter.supports(
-        program, profile
-    )
-    owner = "synthetic@example.invalid"
-    access, refresh = token(), token()
-    observed = []
+class GoogleSite:
+    def __init__(self, owner, answer=None, expires=3600):
+        self.owner, self.answer, self.expires = owner, answer, expires
+        self.access, self.refresh = token(), token()
+        self.observed = []
+        self.revoked = False
 
     @asynccontextmanager
-    async def exchange(ctx, service, method, msg):
+    async def exchange(self, ctx, service, method, msg):
+        from isolation.antigravity import google
+
         ctx.authorize()
-        observed.append((service.upstream, msg.path))
+        access, refresh = self.access, self.refresh
+        self.observed.append((service.upstream, msg.path))
         if service.upstream == google.TOKEN and msg.path == "/token":
+            if self.revoked:
+                yield httpx.Response(400, json={"error": "invalid_grant"})
+                return
             result = {
                 "access_token": access,
                 "token_type": "Bearer",
-                "expires_in": 3600,
+                "expires_in": self.expires,
                 "refresh_token": refresh,
                 "scope": "openid email",
             }
@@ -450,7 +451,7 @@ async def test_real_google_qualification_never_authorizes_an_unrestricted_sessio
             result = {
                 "id": "synthetic",
                 "sub": "synthetic",
-                "email": owner,
+                "email": self.owner,
                 "verified_email": True,
                 "email_verified": True,
             }
@@ -480,6 +481,7 @@ async def test_real_google_qualification_never_authorizes_an_unrestricted_sessio
                         },
                     }
                 },
+                "webSearchModelIds": ["gemini-3.1-pro"],
                 "agentModelSorts": [
                     {
                         "name": "default",
@@ -489,6 +491,31 @@ async def test_real_google_qualification_never_authorizes_an_unrestricted_sessio
                     }
                 ],
             }
+        elif "generate" in msg.path.lower():
+            assert service.upstream == google.CATALOG and method == "POST"
+            assert msg.headers["authorization"] == "Bearer " + access
+            assert refresh.encode() not in msg.body and access.encode() not in msg.body
+            envelope = json.loads(msg.body)
+            assert envelope["project"] == "synthetic-12345"
+            assert envelope["model"] == "gemini-3.1-pro"
+            if envelope["requestType"] == "web_search":
+                assert msg.path == "/v1internal:generateContent"
+                result = {"response": reply({"text": "synthetic-search-result"})}
+            else:
+                assert msg.path == "/v1internal:streamGenerateContent?alt=sse"
+                assert envelope["requestType"] == "agent"
+                part = (
+                    check_part(envelope["request"])
+                    if self.answer is None
+                    or "这是一次工具检查" in str(envelope["request"]["contents"])
+                    else {"text": self.answer}
+                )
+                yield httpx.Response(
+                    200,
+                    content="data: " + json.dumps({"response": reply(part)}) + "\n\n",
+                    headers={"content-type": "text/event-stream"},
+                )
+                return
         else:
             assert service.upstream == google.CATALOG and msg.path in {
                 "/v1internal:fetchUserInfo",
@@ -499,7 +526,22 @@ async def test_real_google_qualification_never_authorizes_an_unrestricted_sessio
             result = {}
         yield httpx.Response(200, json=result)
 
-    monkeypatch.setattr(egress, "exchange", exchange)
+
+async def test_real_google_subscription_login_rotation_and_tools(program, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    from antigravity_cli.profiles import account_id
+    from isolation.antigravity import google
+
+    profile = Profile(alias="test", kind="google", provider="google", purpose="oauth")
+    ctx = replace(operation(program), profile=profile)
+    assert adapter.supports_login(program) and adapter.supports(program, profile)
+    assert not adapter.supports(
+        program, profile.model_copy(update={"kind": "gemini_key"})
+    )
+    site = GoogleSite("synthetic@example.invalid", expires=5)
+    observed = site.observed
+    monkeypatch.setattr(egress, "exchange", site.exchange)
     received = []
 
     def present(url):
@@ -509,17 +551,58 @@ async def test_real_google_qualification_never_authorizes_an_unrestricted_sessio
         return google.REDIRECT + "?state=" + received.pop() + "&code=" + token()
 
     async with asyncio.timeout(35):
-        identity, masked, files = await google.qualify(ctx, present, complete)
-    assert identity == account_id(owner) and masked == "s***c@example.invalid"
+        result = await adapter.login(ctx, present, complete)
+    assert (
+        result.identity == account_id(site.owner)
+        and result.masked_identity == "s***c@example.invalid"
+    )
+    files = result.secret
     assert set(files) == set(google.GOOGLE_FILES)
+    assert result.models and len(result.models) == 1
+    model = result.models[0]
+    assert model.id == "gemini-3.1-pro" and model.agent and model.billing == "account"
     assert (google.TOKEN, "/token") in observed and (
         google.INFO,
         "/oauth2/v2/userinfo",
     ) in observed
-    with pytest.raises(Fault) as blocked:
-        await adapter.qualify_google(ctx, files)
-    assert blocked.value.code == "ANTIGRAVITY_ISOLATION"
+    ctx = replace(
+        ctx,
+        profile=profile.model_copy(
+            update={"identity": result.identity, "models": result.models}
+        ),
+    )
+    site.revoked = True
+    with pytest.raises(Fault):
+        await adapter.rotate(ctx, files)
+    site.revoked = False
+    site.expires = 3600
+    observed.clear()
+    rotated = await adapter.rotate(ctx, files)
+    assert (google.TOKEN, "/token") in observed
+    if rotated:
+        assert rotated.identity == result.identity
+        files = rotated.secret
+    wrong = replace(
+        ctx,
+        profile=profile.model_copy(
+            update={"identity": account_id("other@example.invalid")}
+        ),
+    )
+    with pytest.raises(Fault, match="LOGIN_REQUIRED"):
+        await adapter.rotate(wrong, files)
+    checked = await adapter.inspect(ctx, files)
+    assert checked.identity == result.identity and checked.models
     assert not any("generate" in path.lower() for _, path in observed)
+    answer = []
+    turn = Turn(
+        model, None, False, "synthetic test", answer.append, lambda *_: None, None
+    )
+    await adapter.generate(ctx, files, turn)
+    assert "".join(answer) == "reply"
+    proof = await adapter.verify(ctx, files, model.id, True, True)
+    # This synthetic subscription exposes native search but no MCP dispatcher.
+    # Never infer attachment delivery from a successful search.
+    assert proof.text and proof.search and not proof.read and not proof.read_search
 
 
 async def test_gemini_binds_actually_observed_tool_ids_arguments_and_search(tmp_path):
@@ -674,3 +757,139 @@ async def test_native_runtime_mcp_permissions(program, monkeypatch):
     model = models[0]
     assert await controlled(ctx, "synthetic", model) == "reply"
     assert len(calls) == 3 and "2853" in str(calls[-1][-1])
+
+
+def test_subscription_requires_current_directory_prompt_and_explicit_routes(tmp_path):
+    from isolation.antigravity import google, subscription
+    from isolation.antigravity.transcript import Transcript
+
+    ctx = operation(Program("antigravity", tmp_path / "agy", version="1.6.0"))
+    turn = Turn(Model(id="vendor/new:model"), None, False, "hello", None, None, None)
+    headers = {"authorization": "Bearer synthetic", "x-goog-api-key": "unrelated"}
+    request = {
+        "project": "first",
+        "requestId": "agent/sample",
+        "userAgent": "antigravity",
+        "requestType": "agent",
+        "model": turn.model.id,
+        "request": {
+            "contents": [{"parts": [{"text": turn.prompt}]}],
+            "tools": [
+                {
+                    "functionDeclarations": [
+                        {"name": n}
+                        for n in (
+                            "search_web",
+                            "run_command",
+                            "read_file",
+                            "call_mcp_tool",
+                        )
+                    ]
+                }
+            ],
+        },
+    }
+
+    def message(data, path=subscription.STREAM, query="alt=sse"):
+        return egress.Request("POST", path, query, headers, json.dumps(data).encode())
+
+    routes = subscription.Subscription(ctx, turn, Transcript())
+    assert set(routes.network().routes) == {google.INFO, google.TOKEN, google.CATALOG}
+    with pytest.raises(Fault):
+        google.Routes(ctx).directory(message(request))
+    with pytest.raises(Fault):
+        subscription.Subscription(ctx, None, Transcript()).directory(message(request))
+    routes.load(200, b'{"cloudaicompanionProject":"first"}')
+    with pytest.raises(Fault):
+        routes.directory(message(request))
+    listing = json.dumps(
+        {
+            "models": {
+                turn.model.id: {},
+                "other": {},
+                "disabled": {"disabled": True},
+                "old": {},
+            },
+            "deprecatedModelIds": {"old": {"newModelId": "other"}},
+            "webSearchModelIds": ["search", "disabled", "old"],
+        }
+    ).encode()
+    routes.catalog(200, listing)
+    assert set(routes.models) == {turn.model.id, "other"} and routes.search_models == {
+        "search"
+    }
+    with pytest.raises(Fault):
+        routes.load(200, b'{"cloudaicompanionProject":"other"}')
+    assert not routes.models and not routes.search_models
+    with pytest.raises(Fault):
+        routes.catalog(200, listing)
+    routes.load(200, b'{"cloudaicompanionProject":"first"}')
+    routes.catalog(200, listing)
+    for bad in (
+        message(request | {"project": "other"}),
+        message(request | {"model": "other"}),
+        message(request | {"requestType": "other"}),
+        message(request | {"allowedCreditTypes": ["extra"]}),
+        message(request, query="alt=sse&key=other"),
+        message(request, path="/v1internal:other"),
+        message(request | {"request": request["request"] | {"fileData": {}}}),
+        message(
+            request | {"request": {"contents": [{"parts": [{"text": "changed"}]}]}}
+        ),
+    ):
+        with pytest.raises(Fault):
+            routes.directory(bad)
+    assert isinstance(
+        routes.directory(message(request | {"requestType": "checkpoint"})), egress.Local
+    )
+    forwarded = routes.directory(message(request))
+    assert forwarded.generation and "tools" not in json.loads(forwarded.body)["request"]
+    assert "x-goog-api-key" not in forwarded.headers
+    with pytest.raises(Fault):
+        routes.directory(message(request))
+    with pytest.raises(Fault):
+        routes.directory(
+            message(
+                request
+                | {
+                    "model": "search",
+                    "requestType": "web_search",
+                    "request": {
+                        "contents": [{"parts": [{"text": "query"}]}],
+                        "tools": [{"googleSearch": {}}],
+                    },
+                },
+                subscription.SEARCH,
+                "",
+            )
+        )
+    assert not routes.answered
+    forwarded.on_event({"response": reply({"text": "internal", "thought": True})})
+    assert not routes.answered
+    forwarded.on_event({"response": reply({"text": "answer"})})
+    assert routes.answered
+    routes.catalog(403, b"{}")
+    assert not routes.models and not routes.search_models
+
+
+def test_google_transient_refresh_failure_does_not_revoke_the_grant(tmp_path):
+    from urllib.parse import urlencode
+
+    from isolation.antigravity import google
+
+    routes = google.Routes(
+        operation(Program("antigravity", tmp_path / "agy", version="1.6.0"))
+    )
+    form = urlencode(
+        {
+            "grant_type": "refresh_token",
+            "client_id": "synthetic",
+            "client_secret": token(),
+            "refresh_token": token(),
+            "scope": google.CLOUD,
+        }
+    )
+    message = routes.token(egress.Request("POST", "/token", "", {}, form.encode()))
+    message.transform(503, b"{}")
+    with pytest.raises(Fault, match="PROVIDER_UNAVAILABLE"):
+        routes.check_tokens()

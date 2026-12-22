@@ -147,7 +147,7 @@ class Actions:
         flow = login.find(self.service, self.who, self.h, body.login_id)
         code = (
             profiles.require_key(body.code)
-            if isinstance(body, dto.GoogleFinish)
+            if isinstance(body, dto.CallbackFinish)
             else None
         )
         await flow.complete(code)

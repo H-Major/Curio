@@ -54,7 +54,7 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 | --- | --- | --- |
 | [codex](../../../app/backend/src/isolation/codex/) | 单连接，设备授权或 OpenAI Key，订阅窗口 | npm 的 CLI、ACP 配对，Node 另验。按组件区分主机与托管，格式 1 |
 | [opencode](../../../app/backend/src/isolation/opencode/) | 多连接、提供商分组，Free、Console、提供商 Key 或获批自定义端点，手动档位和 Go 用量 | 独立程序优先，受控桌面入口按现有规则复核，GitHub Releases 与已核验的替代来源，格式 1 |
-| [antigravity](../../../app/backend/src/isolation/antigravity/) | 多连接，Gemini Key、工具验证。Google 订阅未获隔离资格，保持拒绝 | Google 官方元数据、构建号与 `agy` 入口，格式 2 |
+| [antigravity](../../../app/backend/src/isolation/antigravity/) | 多连接，Google 订阅与 Gemini Key 分别授权、发现目录和验证工具 | Google 官方元数据、构建号与 `agy` 入口，格式 2 |
 | [dsh](../../../app/backend/src/isolation/dsh/) | 多连接，官方授权、Key、获批端点与协议、工具验证和余额 | 本机 npm 树和 Node 与 PyPI 托管 wheel 分开核验，包版本与 CLI 版本分开。[格式 3 首版](../../技术验证/DeepSeekHarness接入验证.md#3-包与发布条件)仅在通过隔离验收的环境提供 |
 
 ### 插件交付物与调用入口
@@ -74,6 +74,15 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 | 隔离 | `Driver` 的 `adapter(h)` 用目录解析。必需的支持检查、连接探测和生成沿用 [Driver](../../../app/backend/src/isolation/driver.py) 的参数及上下文。按声明分派 `login / rotate / verify / report`，每次均在宿主授权和占用范围内。用量订阅和主动余额查询分别声明，不推断对方可用 |
 | 程序 | `spec.program` 声明入口、组件、依赖和启动类型。[inventory](../../../app/backend/src/account_programs/inventory.py) 的 `discover` 和 `resolve` 按受审布局处理候选与依赖，[资格检查](../../../app/backend/src/account_programs/qualification.py) 比对整组身份，宿主保管路径并在隔离中复核 |
 | 维护 | [registry.discover](../../../scripts/harness/registry.py) 读取 `spec.release.profile`， 按目标和平台返回候选或明确的无变更、无支持、失败原因。沿用 [Release](../../../app/backend/src/harness_versions/metadata.py) 的版本、组件、归档、兼容范围及来源语义。归档校验和受控测试产生[报告](../../../scripts/harness/reports.py)，公共审核程序只接收可复核数据 |
+
+### 复用手动回填登录
+
+适用于 CLI 输出官方授权地址、用户在原设备回填完整 HTTPS 链接、CLI 以 S256 PKCE 交换授权码的多连接插件。参考 [Antigravity 声明](../../../app/backend/src/harness_plugins/antigravity/spec.py) 和[换用另一域名的最小测试](../../../app/backend/tests/harness_contract/test_runtime.py)。
+
+1. 在 `HarnessSpec` 声明 `routes="key"`、`methods=("login", "api_key")`、`login_host`、`login_path`、固定的 `login_redirect`、`login_kind`、`login_provider` 和 `key_profile`。注册后在仓库根运行 `uv run app/frontend/generate_harness_index.py`。通用表单、Mock 和真实回填从生成的索引取值，专属提示可放在[表单文案](../../../app/frontend/src/components/settings/connections/choices.ts)。`features.subscription` 控制额度订阅，只有实现该能力才开启。
+2. 隔离驱动继承 [AuthorizationCode](../../../app/backend/src/isolation/authorization_code.py)，在 `check_request` 限定客户端、请求字段和授权范围，按需在 `check_extra` 验证回调附加字段。展示前构造一次，回填时调用 `complete`，只在固定令牌出口校验字段后调用 `consume`。共用层校验地址、一次性 state、授权码、客户端与 PKCE，厂商协议见 [Google 示例](../../../app/backend/src/isolation/antigravity/google.py)。
+3. 实现 `supports_login / login / inspect / rotate / generate`。用独立私有目录核实外部身份，变化的授权只通过同身份的 `Result` 交给宿主轮转。认证、模型发现和生成分别限制出口。实际调用绑定本轮选择与工具授权，禁止借用其他连接。
+4. 运行插件契约及凭据、隔离专项，覆盖错误回调、重放、续签拒绝、跨用户、模型目录变化与工具越权。用真实 CLI 加合成上游核对协议，单独记录真实服务与平台验收。
 
 ### 代码边界
 

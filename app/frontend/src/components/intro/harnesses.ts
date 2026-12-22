@@ -14,7 +14,7 @@ export const harnesses = [
   },
   {
     ...index.antigravity,
-    connection: 'Gemini API Key',
+    connection: 'Google 订阅或 Gemini API Key',
     models: ['Gemini 4 Ne', 'Gemini 4 He'],
   },
   {

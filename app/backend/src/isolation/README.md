@@ -28,7 +28,7 @@
 
 四个适配器按本人连接、程序指纹和当前目录判断能力。测试中的型号仅用于模拟上游。草稿按本机已支持的格式上传，发送时逐项核对原生图片、读取授权和本轮搜索。只有需要读取器的资料才要求读附件与搜索可同时使用。 [策略](decisions.py)按本轮通道和授权判断，未知能力允许直接尝试。由[实际回执](turn.py)分开记录读、搜和同一轮的组合，主动诊断只作补充。
 
-- [Antigravity](antigravity/gemini.py) 取 ACP 选项与本人可生成内容的 Gemini 目录交集。只接受安全的单段模型 ID，保留 CLI 协议别名，隔离内部标题与搜索路由。
+- Antigravity 取 ACP 选项与本人目录交集。[Gemini Key](antigravity/gemini.py) 只接受安全的单段模型 ID，保留 CLI 协议别名。[Google 订阅](antigravity/subscription.py)以本进程取得的项目和可用模型为准，拒绝附加点数。两者都在本地响应 CLI 标题请求，按批准的工具调用单独放行搜索。
 - [DeepSeek Harness](dsh/runtime.py) 发现时使用本人目录中首个兼容协议的条目启动 ACP，实际问答绑定已选模型。它与 Antigravity 使用原生默认 Agent，允许本轮清单。自定义 dsh 连接不能使用官方搜索。
 - [OpenCode](opencode/runtime.py) 从目录读取工具支持和思考档位来源。仅缺少来源的旧记录沿用兼容判断。原生档位即便与备用档位同名，也保留提供商参数。
 
@@ -107,7 +107,7 @@ uv run --frozen env PYTHONPATH=src:tests python tests/check_isolated_dsh.py "$TE
 
 [直接调用夹具](../../tests/reviewed_program.py)核验 CLI、Node 和 ACP 的实际内容及平台组合，缺少程序的严格验收应失败。Codex、OpenCode、Antigravity 的主机与托管版本各运行一次适用组。dsh 主机路径要求经复核的 npm 树和 Node。官方 wheel 走[独立验收](../../../../scripts/harness/README.md#5-单独审核-deepseek-harness)，经签名安装后只映射已核对的入口和助手，无需主机 Node。保留每组的具体版本、用例数量和退出状态。直接协议测试和账号链路互相补充。
 
-- 用[双账号测试](../../tests/check_isolated_accounts.py)复核 Codex 订阅、独立 Key 和 Gemini Key。生成请求须绑定本人，撤权后不得替换为其他账号。Google 订阅继续执行拒绝用例。
+- 用[双账号测试](../../tests/check_isolated_accounts.py)复核 Codex 订阅与独立 Key、Google 订阅与 Gemini Key。生成请求须绑定本人，跨用户回填、身份变化和撤权后继续调用均应失败。
 - 用[OpenCode 各登录方式](../../tests/check_opencode_methods.py)和[提供商路由](../../tests/check_isolated_opencode.py)复核两人的凭据与回复、匿名出站、模型档位及私有目录。旧服务地址必须重新批准。
 - 用[dsh 双订阅与自定义端点](../../tests/check_dsh_subscriptions.py)复核本机回环、确认人、授权码、余额和同名模型的两种协议。官方 Key 由[停用测试](../../tests/check_account_dsh.py)独立覆盖。
 

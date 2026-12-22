@@ -64,6 +64,12 @@ class Registry:
                     and not callable(spec.key_profile.encode)
                 )
                 or (spec.routes == "key") != bool(spec.login_redirect)
+                or (
+                    spec.login_redirect
+                    and not re.fullmatch(
+                        r"https://[a-z0-9.-]+/[a-zA-Z0-9_/-]+", spec.login_redirect
+                    )
+                )
                 or spec.features.meter not in {"none", "windows", "go"}
                 or spec.program.paired != (spec.release.profile == "npm_pair")
                 or spec.program.script != (spec.release.profile == "wheel")

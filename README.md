@@ -170,7 +170,9 @@ cd Curio
 
 #### 使用 Antigravity
 
-填写自己的 Gemini API Key 即可。Google 账号订阅登录暂未开放。想在同一轮同时使用附件和联网搜索时，请先测试所选模型是否支持。
+在「设置 → Harness 设置 → Antigravity → 我的连接 → 添加连接」选择「登录 Google 账号」。在 Google 官方页面授权后，把地址栏里的完整链接粘贴回发起登录的 Curio 页面。链接仅供本次登录，请勿分享。
+
+目前支持只有一个已开通方案的个人账号。也可单独添加 Gemini API Key，订阅失败时不会自动改用 Key。账号版已用真实 CLI 和模拟服务验证问答与搜索，真实订阅和附件同轮读搜[待验证](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅)。
 
 #### 使用 DeepSeek Harness
 

@@ -31,6 +31,25 @@ def text(content):
     return value
 
 
+def search_result(event, wrapped):
+    if "error" in event:
+        return False
+    if wrapped:
+        event = event.get("response")
+    return (
+        isinstance(event, dict)
+        and "error" not in event
+        and isinstance(event.get("candidates"), list)
+        and any(
+            isinstance(row, dict)
+            and isinstance(row.get("content"), dict)
+            and row["content"].get("parts")
+            and row.get("finishReason") in (None, "STOP")
+            for row in event["candidates"]
+        )
+    )
+
+
 class Transcript:
     def __init__(
         self, operations: set[str] | frozenset[str] = frozenset(), *, checklist=False
@@ -80,7 +99,7 @@ class Transcript:
         self.events[key] = evidence
         self.ready.set()
 
-    async def search(self, ctx, query, message):
+    async def search(self, ctx, query, message, *, wrapped=False):
         # ACP notifications and the local HTTP request may arrive in either order.
         expected = (SEARCH, digest({"query": query}))
         async with clock.watch(clock.PAIR, "TOOL_AUTH_TIMEOUT"):
@@ -100,17 +119,7 @@ class Transcript:
                         return replace(
                             message,
                             delivered=lambda key=key: self.returned.add(key),
-                            receipt=lambda event: (
-                                "error" not in event
-                                and isinstance(event.get("candidates"), list)
-                                and any(
-                                    isinstance(row, dict)
-                                    and isinstance(row.get("content"), dict)
-                                    and row["content"].get("parts")
-                                    and row.get("finishReason") in (None, "STOP")
-                                    for row in event["candidates"]
-                                )
-                            ),
+                            receipt=lambda event: search_result(event, wrapped),
                         )
                     return message
                 await self.ready.wait()

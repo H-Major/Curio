@@ -45,6 +45,12 @@ export function browserLogin(harness: string) {
   return 'browser' in form ? form.browser : undefined;
 }
 
+export function callbackForm(harness: string) {
+  if (!isAdapter(harness)) return;
+  const form = forms[harness];
+  return 'redirect' in form ? form : undefined;
+}
+
 export function officialURL(harness: string, raw: string | null, browser = false): string | null {
   if (!raw || raw.length > 8192 || !/^[!-~]+$/.test(raw) || /[#\\]/.test(raw)) return null;
   if (!isAdapter(harness)) return null;
@@ -80,18 +86,19 @@ export function officialURL(harness: string, raw: string | null, browser = false
     (query.get('code_challenge_method') !== 'S256' ||
       !/^[a-zA-Z0-9_-]{43}$/.test(query.get('code_challenge') ?? '') ||
       !query.get('state') ||
-      query.get('redirect_uri') !== 'https://antigravity.google/oauth-callback')
+      query.get('redirect_uri') !== callbackForm(harness)?.redirect)
   )
     return null;
   return raw;
 }
 
 export function matchesCallback(id: string, start: string | null, raw: string) {
+  const form = callbackForm(id);
   if (
     !start ||
-    formFor(id).flow !== 'callback' ||
+    !form ||
     !officialURL(id, start) ||
-    !raw.startsWith('https://antigravity.google/oauth-callback?') ||
+    !raw.startsWith(form.redirect + '?') ||
     raw.length > 8192 ||
     !/^[!-~]+$/.test(raw) ||
     /[#\\]/.test(raw)

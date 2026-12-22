@@ -12,7 +12,7 @@ import pytest
 from check_isolated_codex import Site
 from leased_client import COMBO, Actor, accounts
 from test_identity_races import MEMBER, devices, member
-from test_isolated_antigravity import GEMINI_CATALOG, check_part, reply
+from test_isolated_antigravity import GEMINI_CATALOG, GoogleSite, check_part, reply
 
 from db import uid
 from isolation import egress, proxy
@@ -346,6 +346,7 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
         sites = {actor.id: Site() for actor in (first, second)}
         for owner, site in sites.items():
             site.owner = owner
+        subscription = GoogleSite("synthetic@example.invalid", sites[first.id].reply)
 
         @asynccontextmanager
         async def exchange(ctx, service, method, msg):
@@ -353,6 +354,10 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
             site = sites[ctx.owner]
             if h == "codex":
                 async with site.exchange(ctx, service, method, msg) as resp:
+                    yield resp
+                return
+            if ctx.owner == first.id:
+                async with subscription.exchange(ctx, service, method, msg) as resp:
                     yield resp
                 return
             assert (
@@ -388,7 +393,7 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
 
         monkeypatch.setattr(egress, "exchange", exchange)
         result = await asyncio.gather(
-            scenario(admin, first, second, sites, pages[0], h),
+            scenario(admin, first, second, sites, pages[0], h, oauth=True),
             scenario(admin, second, first, sites, pages[1], h),
         )
         assert result[0] != result[1]
@@ -398,26 +403,56 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
                 for site in sites.values():
                     assert not any(
                         x.encode() in data
-                        for x in (site.api_key, site.oauth, site.rotating)
+                        for x in (
+                            site.api_key,
+                            site.oauth,
+                            site.rotating,
+                            subscription.access,
+                            subscription.refresh,
+                        )
                     )
 
 
-async def scenario(admin, actor, sibling, sites, page, h):
+async def scenario(admin, actor, sibling, sites, page, h, *, oauth=False):
     site = sites[actor.id]
     prefix = "/connection/" + h
     if h == "codex":
         assert page["login_supported"]
         item = await subscribe(actor, page["revision"], sibling, site)
-    else:
-        assert page["key_supported"] and not page["login_supported"]
-        blocked = await actor.request(
+    elif oauth:
+        from isolation.antigravity import google
+
+        assert page["key_supported"] and page["login_supported"]
+        start = await actor.request(
             "POST",
             prefix + "/login/start",
             {"alias": "subscription"},
             headers=match(page["revision"]),
-            status=503,
         )
-        assert blocked["code"] == "HARNESS_UNAVAILABLE"
+        login = start["login"]
+        async with asyncio.timeout(35):
+            while not login["url"]:
+                assert login["state"] == "pending"
+                await asyncio.sleep(0.1)
+                login = (await actor.get(prefix + "?login_id=" + login["login_id"]))[
+                    "login"
+                ]
+        state = parse_qs(urlsplit(login["url"]).query)["state"][0]
+        callback = {
+            "login_id": login["login_id"],
+            "code": google.REDIRECT + "?state=" + state + "&code=" + uid(),
+        }
+        await sibling.request("POST", prefix + "/login/complete", callback, status=404)
+        page = await actor.request("POST", prefix + "/login/complete", callback)
+        async with asyncio.timeout(60):
+            while page["login"]["state"] == "pending":
+                await asyncio.sleep(0.1)
+                page = await actor.get(prefix + "?login_id=" + login["login_id"])
+        assert page["login"]["state"] == "complete"
+        item = page["connections"][0]
+        assert item["method"] == "oauth"
+    else:
+        assert page["key_supported"] and page["login_supported"]
         page = await actor.request(
             "POST",
             prefix + "/connections",
@@ -438,7 +473,7 @@ async def scenario(admin, actor, sibling, sites, page, h):
             {"model": model["id"], "confirmed": True, "read": True, "search": True},
             headers=match(item["revision"]),
         )
-        assert evidence["read_search"]
+        assert evidence["search"] and evidence["read_search"] == (not oauth)
     else:
         # Simulate a prior day's encrypted OAuth grant, with real private
         # CLI output and no host login. The scheduled job must rotate it.

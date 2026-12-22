@@ -12,7 +12,7 @@
 
 在 Linux 或 WSL2 隔离测试目录执行 `uv run --frozen pytest -q tests/test_account_programs.py -k 'revalidation or program_replacement_at_open'`。覆盖目录增项、不安全写权限、符号或硬链接、同长度替换后恢复时间戳、内容改变但旧缓存仍返回原摘要。核对未授权内容无法提交运行。慢速平台可在独立临时 HOME 和已审查 npm 目录下用 `uv run --frozen env PYTHONPATH=src:tests python tests/check_dsh_inventory.py "$TEST_DSH"` 分别记录冷启动、复检、目录和原文件 SHA-256 耗时。该诊断不能代替登录、并发及运行隔离验收。
 
-WSL2 x86_64 已额外从固定官方源取得并验证内置签名的 Codex CLI 0.178.0 和 ACP 2.14.1、OpenCode 2.5.1、Antigravity CLI 1.6.0。在临时实例验证安装、断网运行、重启、卸载，分别执行[隔离 Codex](../../app/backend/tests/check_isolated_codex.py)、[隔离 OpenCode](../../app/backend/tests/check_isolated_opencode.py)和[隔离 Antigravity](../../app/backend/tests/test_isolated_antigravity.py)全部真实程序用例。Antigravity 仅开放经验证的 Gemini Key，未批准 Google 订阅执行。另通过本机管理员准备受审 Node 后再以远程身份安装的正例，以及缺依赖、替换副本后拒绝的反例。所有运行均使用合成上游。
+WSL2 x86_64 已额外从固定官方源取得并验证内置签名的 Codex CLI 0.178.0 和 ACP 2.14.1、OpenCode 2.5.1、Antigravity CLI 1.6.0。在临时实例验证安装、断网运行、重启、卸载，分别执行[隔离 Codex](../../app/backend/tests/check_isolated_codex.py)、[隔离 OpenCode](../../app/backend/tests/check_isolated_opencode.py)和[隔离 Antigravity](../../app/backend/tests/test_isolated_antigravity.py)全部真实程序用例。该轮 Antigravity 仅验证 Gemini Key。后续 [Google 订阅验证](Antigravity接入验证.md#账号版-google-订阅)单独记录。另通过本机管理员准备受审 Node 后再以远程身份安装的正例，以及缺依赖、替换副本后拒绝的反例。所有运行均使用合成上游。
 
 在 `app/backend` 使用独立临时 HOME、显式只读程序绝对路径、独立实例和可用的用户服务管理器执行。先运行 `uv run --frozen env PYTHONPATH=src:tests python tests/check_host_programs.py --help` 查看受支持入口。dsh 实际联调使用 `uv run --frozen env PYTHONPATH=src:tests python tests/check_isolated_dsh.py "$TEST_DSH"`，其中 TEST_DSH 为事先审核的 npm 入口。脚本只在临时数据根创建账号，不会修改主机程序。官方和自定义响应由测试替身提供，不证明真实供应商服务可用。
 

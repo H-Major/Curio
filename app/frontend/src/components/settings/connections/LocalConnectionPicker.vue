@@ -4,6 +4,7 @@ import { ref, shallowRef, watch } from 'vue';
 import { Monitor, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { authMessage } from '@/lib/authForms';
+import { loginChoice } from './choices';
 import { formFor } from '@/lib/personal';
 import { useAuthStore } from '@/stores/auth';
 import type { PersonalPage } from '@/types/api';
@@ -151,9 +152,7 @@ async function choose(item: LocalConnection) {
     <p v-if="problem" role="alert" class="meta">{{ problem }}</p>
     <p v-if="!loading && !problem && !listing?.items.length" class="meta">
       没有找到可用的本机连接。{{
-        formFor(harness).flow === 'callback'
-          ? '目前只支持读取启动环境变量里的 Gemini API Key，你也可以点「添加连接」手动填写。'
-          : '请确认这台电脑上已经登录并配置好，或点「添加连接」手动添加。'
+        loginChoice(harness)?.localHint ?? '请确认这台电脑上已经登录并配置好，或点「添加连接」手动添加。'
       }}
     </p>
     <div v-if="listing?.items.length" class="max-h-72 overflow-y-auto">

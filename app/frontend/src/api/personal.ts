@@ -143,7 +143,8 @@ export class PersonalClient {
     }
     const path = this.base + '/connections';
     if (
-      (this.form.flow === 'callback' && input.kind === 'gemini_key') ||
+      (this.form.flow === 'callback' &&
+        (input.kind === 'api_key' || input.kind === 'gemini_key')) ||
       (this.form.flow === 'device' && input.kind === 'api_key')
     )
       return submit(path, { alias, replace_id, key: input.key });

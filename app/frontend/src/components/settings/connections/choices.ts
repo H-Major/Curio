@@ -1,5 +1,6 @@
 import { FREE_WARNING } from '@/lib/opencode';
 import {
+  callbackForm,
   formFor,
   supportsMethod,
   isAdapter,
@@ -18,7 +19,8 @@ export interface Choice {
   detail: string;
   notice?: { instruction: string; description: string; warning: string };
 }
-const subscription: Partial<Record<Adapter, Pick<Choice, 'title' | 'notice'>>> = {
+type LoginChoice = Pick<Choice, 'title' | 'notice'> & { callbackHint?: string; localHint?: string };
+const subscription: Partial<Record<Adapter, LoginChoice>> = {
   codex: {
     title: '登录 Codex',
     notice: {
@@ -29,12 +31,19 @@ const subscription: Partial<Record<Adapter, Pick<Choice, 'title' | 'notice'>>> =
       warning: '注意防钓鱼：只在 ChatGPT 官方页面输入设备码，切勿把设备码发给任何人。',
     },
   },
-  antigravity: { title: '登录 Google 账号' },
+  antigravity: {
+    title: '登录 Google 账号',
+    callbackHint: '仅支持已开通且只有一个订阅方案的账号。',
+    localHint: '本机仅可导入 Gemini API Key。使用订阅请点「添加连接」并登录 Google 账号。',
+  },
   dsh: { title: '登录 DeepSeek 账号' },
   opencode: { title: '登录 OpenCode' },
 };
+export function loginChoice(harness: string) {
+  return isAdapter(harness) ? subscription[harness] : undefined;
+}
 export function deviceNotice(harness: string) {
-  return isAdapter(harness) ? subscription[harness]?.notice : undefined;
+  return loginChoice(harness)?.notice;
 }
 const apiKeys: Partial<Record<Adapter, Pick<Choice, 'title' | 'detail'>>> = {
   codex: {
@@ -72,7 +81,7 @@ export function choices(
   if (page.key_supported) {
     if (flow !== 'provider')
       result.push({
-        kind: flow === 'callback' ? 'gemini_key' : 'api_key',
+        kind: callbackForm(harness)?.keyKind === 'gemini_key' ? 'gemini_key' : 'api_key',
         ...(isAdapter(harness) ? (apiKeys[harness] ?? genericKey) : genericKey),
       });
     if (flow === 'provider') {

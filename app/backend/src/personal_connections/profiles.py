@@ -201,9 +201,6 @@ def check_duplicate(manifest, profile, replacing):
         )
 
 
-URLS = {spec.id: (spec.login_host, spec.login_path) for spec in BUILTINS.all()}
-
-
 def validate_link(h, url, device_code, *, browser=False):
     """Driver owns OAuth state/PKCE binding. Also refuse links outside the fixed authorization surface."""
     require(
@@ -232,7 +229,8 @@ def validate_link(h, url, device_code, *, browser=False):
         require(fields == {k: [v] for k, v in web.parameters}, "LOGIN_REQUIRED", 503)
         return
     require(
-        link.scheme == "https" and (link.netloc, link.path) == URLS[h],
+        link.scheme == "https"
+        and (link.netloc, link.path) == (spec.login_host, spec.login_path),
         "LOGIN_REQUIRED",
         503,
     )
@@ -256,20 +254,20 @@ def validate_link(h, url, device_code, *, browser=False):
         "LOGIN_REQUIRED",
         503,
     )
-    if BUILTINS.require(h).routes == "device":
+    if spec.routes == "device":
         require(not link.query and device_code, "LOGIN_REQUIRED", 503)
-    if BUILTINS.require(h).routes == "key":
+    if spec.routes == "key":
         require(
             query.get("code_challenge_method") == ["S256"]
             and re.fullmatch(r"[A-Za-z0-9_-]{43}", query.get("code_challenge", [""])[0])
             and query.get("state", [""])[0]
-            and query.get("redirect_uri") == [BUILTINS.require(h).login_redirect],
+            and query.get("redirect_uri") == [spec.login_redirect],
             "LOGIN_REQUIRED",
             503,
         )
     if device_code is not None:
         require(
-            BUILTINS.require(h).routes in ("device", "provider")
+            spec.routes in ("device", "provider")
             and re.fullmatch(r"[A-Za-z0-9-]{4,32}", device_code),
             "LOGIN_REQUIRED",
             503,

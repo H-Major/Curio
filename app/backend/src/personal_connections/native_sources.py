@@ -226,7 +226,7 @@ def sources(h):
         for source in local.antigravity():
             yield Candidate(source.profile, source.binding, "gemini")
         if auth_files(Path.home()):
-            # No prompt-capable, isolated Google subscription transport yet.
+            # Personal OAuth uses private login files. Never import a shared host session.
             yield None
 
 

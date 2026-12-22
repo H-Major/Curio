@@ -28,6 +28,7 @@ from ..decisions import check_turn
 from ..process import HOME, MCP, WORK, Process, image, machine
 from ..turn import Turn
 from . import gemini, google
+from .subscription import Subscription
 
 
 def supports(program, profile=None):
@@ -39,24 +40,28 @@ def supports(program, profile=None):
         and (
             profile is None
             or (
-                profile.kind == "gemini_key"
-                and profile.provider == "google"
-                and profile.purpose == "api_key"
+                profile.provider == "google"
                 and not profile.base_url
+                and (profile.kind, profile.purpose)
+                in {("gemini_key", "api_key"), ("google", "oauth")}
             )
         )
     )
 
 
 def supports_login(program):
-    # Both qualified agy versions can sign in but do not acknowledge our restricted
-    # agent under the Google subscription profile. Never offer an unqualified
-    # flow or map an existing Google identity to a different paid provider.
-    return False
+    return supports(program)
 
 
 async def login(ctx, present, get_code):
-    raise Fault("LOGIN_REQUIRED", 503)
+    require(
+        supports(ctx.program, ctx.profile) and ctx.profile.purpose == "oauth",
+        "LOGIN_REQUIRED",
+        403,
+    )
+    identity, label, secret = await google.qualify(ctx, present, get_code)
+    models = await catalog(ctx, secret)
+    return Result(identity, secret, models, label)
 
 
 class Runtime:
@@ -74,14 +79,14 @@ class Runtime:
         self.reader = MCP if turn and turn.reader else None
         self.search = bool(turn and turn.search)
         self.oauth = ctx.profile.purpose == "oauth"
+        self.native_program = ctx.program
+        self.expected_agent = turn.model.agent if turn else None
         if self.oauth:
-            require(turn is None, "PERMISSION_DENIED", 403)
-            network = google.Routes(ctx).network()
+            self.subscription = Subscription(ctx, turn, self.history)
+            network = self.subscription.network()
             self.files = secret
         else:
             network = gemini.gateway(ctx, secret, turn, self.history) if turn else None
-            self.native_program = ctx.program
-            self.expected_agent = turn.model.agent if turn else None
         self.sandbox = Process(ctx.authorize, network)
         self.proc = None
 
@@ -117,23 +122,6 @@ class Runtime:
         await self.sandbox.close(acp=acp)
 
 
-async def qualify_google(ctx, secret):
-    """Only the protocol probe. Never send a user prompt during qualification."""
-    require(
-        ctx.profile.kind == "google" and ctx.profile.purpose == "oauth",
-        "PERMISSION_DENIED",
-        403,
-    )
-    runtime = Runtime(ctx, secret, None)
-    client = Client(cast(Legacy, runtime), ctx.program.version)
-    try:
-        async with asyncio.timeout(20):
-            await client.open()
-            client.confirm()
-    finally:
-        await runtime.close(acp=client.conn)
-
-
 class BoundClient(Client):
     async def session_update(self, session_id, update, **kwargs):
         await super().session_update(session_id, update, **kwargs)
@@ -167,12 +155,28 @@ async def worker(ctx, secret, turn=None):
 
 async def inspect(ctx, secret):
     require(supports(ctx.program, ctx.profile), "HARNESS_UNAVAILABLE", 503)
-    allowed = await gemini.catalog(ctx, secret)
+    if ctx.profile.purpose == "oauth":
+        identity, label, updated = await google.status(ctx, secret)
+        models = await catalog(ctx, updated)
+        return Result(identity, updated if updated != secret else None, models, label)
+    return Result(models=await catalog(ctx, secret))
+
+
+async def catalog(ctx, secret):
+    oauth = ctx.profile.purpose == "oauth"
+    billing = "account" if oauth else "paid"
+
+    def inference(name):
+        return name if oauth else gemini.inference_id(name)
+
+    allowed = {} if oauth else await gemini.catalog(ctx, secret)
     async with worker(ctx, secret) as client:
+        if oauth:
+            allowed = cast(Runtime, client.runtime).subscription.models
         changes = discovery(ctx)
 
         def reuse(name, label, window):
-            exact = gemini.inference_id(name)
+            exact = inference(name)
             if exact is None:
                 return None
             prior = changes.reuse(
@@ -180,7 +184,7 @@ async def inspect(ctx, secret):
                 getattr(client, "agent", None),
                 allowed[exact],
                 ctx.profile.kind,
-                "paid",
+                billing,
                 window,
                 source=exact,
             )
@@ -189,10 +193,10 @@ async def inspect(ctx, secret):
 
         models = []
         for row in await client.models(
-            eligible=lambda name: gemini.inference_id(name) in allowed, reuse=reuse
+            eligible=lambda name: inference(name) in allowed, reuse=reuse
         ):
             native = row["native_id"]
-            exact = gemini.inference_id(native)
+            exact = inference(native)
             if exact is None or exact not in allowed:
                 continue
             if "cached" in row:
@@ -204,7 +208,7 @@ async def inspect(ctx, secret):
                     agent=getattr(client, "agent", None),
                     label=row["label"],
                     source=ctx.profile.kind,
-                    billing="paid",
+                    billing=billing,
                     context_window=row["context_window"],
                     **effort_fields(row["efforts"], row.get("default_effort")),
                     catalog_status="listed" if allowed[exact] else "unconfirmed",
@@ -212,7 +216,7 @@ async def inspect(ctx, secret):
             )
         require(models, "MODEL_UNAVAILABLE", 503)
         ctx.authorize()
-        return Result(models=models)
+        return models
 
 
 async def run(ctx, secret, turn):
@@ -222,17 +226,30 @@ async def run(ctx, secret, turn):
         422,
     )
     async with worker(ctx, secret, turn) as client:
+        runtime = cast(Runtime, client.runtime)
+        if runtime.oauth:
+            require(ctx.profile.identity, "LOGIN_REQUIRED", 403)
+            require(
+                turn.model.id in runtime.subscription.models, "MODEL_UNAVAILABLE", 503
+            )
+
+        def delta(value):
+            if not runtime.oauth or runtime.subscription.answered:
+                turn.delta(value)
+
         await client.generate(
             turn.model.id,
             turn.effort,
             turn.prompt,
-            turn.delta,
+            delta,
             turn.usage,
             turn.approve,
             ctx.authorize,
             turn.activity,
         )
         ctx.authorize()
+        if runtime.oauth:
+            require(runtime.subscription.answered, "UNCONFIRMED_COMPLETION", 503)
         return client.completed
 
 
@@ -246,6 +263,8 @@ async def verify(ctx, secret, model: str, read: bool, search: bool):
     selected = next((m for m in ctx.profile.models if m.id == model), None)
     if not selected or not (read or search):
         raise Fault("MODEL_UNAVAILABLE", 503)
+    if ctx.profile.purpose == "oauth":
+        _, _, secret = await google.status(ctx, secret)
     marker = secrets.token_hex(6)
     aid = uid() if read else None
     run_id = uid()
@@ -310,6 +329,12 @@ async def verify(ctx, secret, model: str, read: bool, search: bool):
 
 
 async def rotate(ctx, secret):
-    # The account adapter currently qualifies only Gemini key mode. Do not
-    # refresh a migrated Google login until its restricted agent is qualified.
-    raise Fault("LOGIN_REQUIRED", 403)
+    require(
+        supports(ctx.program, ctx.profile)
+        and ctx.profile.identity
+        and ctx.profile.purpose == "oauth",
+        "LOGIN_REQUIRED",
+        403,
+    )
+    identity, _, updated = await google.status(ctx, secret)
+    return Result(identity, updated) if updated != secret else None
