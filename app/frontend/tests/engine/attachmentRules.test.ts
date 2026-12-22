@@ -113,7 +113,7 @@ describe('attachmentRules engine (pure TS)', () => {
         question: '解释这份资料',
         uploads: [{ state: 'confirming', availability: 'available' }],
       }),
-    ).toMatchObject({ allowed: false, reasonCode: 'UPLOADS_PENDING' });
+    ).toMatchObject({ allowed: false, reasonCode: 'UPLOADS_PENDING', message: null });
 
     expect(
       evaluateSendGate({

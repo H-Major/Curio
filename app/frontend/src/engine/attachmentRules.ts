@@ -320,7 +320,7 @@ export function evaluateSendGate(input: SendGateInput): SendGateResult {
     return {
       allowed: false,
       reasonCode: 'UPLOADS_PENDING',
-      message: '请等全部附件上传完成后再发送。',
+      message: null,
     };
   }
 
