@@ -5,6 +5,7 @@
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
 | 选用可信本机程序却提示安装验收服务 | 在没有独立验收服务的环境中分别走程序选择和管理员验收，检查哪一步阻止启用 | [程序探测](../../../../app/backend/src/isolation/probe.py)与[版本验收](../../../../app/backend/src/account_programs/acceptance.py)职责分开。保留停用、程序身份和沙箱校验。[WSL2 验证](../../../../docs/docs-for-agents/开发日志/2026-12-22-23-Harness自动兼容检测.md) |
+| 验收页所有插件都缺环境，重新配置后仍能看到失败 | 比较当前环境状态和失败任务时间。先核对共享服务与实例绑定，再查候选本身 | [版本验收与排障](version-acceptance.md#按症状定位)和[环境检查](../../../../app/backend/src/account_programs/acceptance.py)。历史失败记录不能说明当前环境仍不可用 |
 | CLI 升级后握手正常，命令增减却导致整款不可用 | 改变选项顺序、显示名和无害字段，再改实际默认项或目标。仅后者应影响当前绑定 | 对照[原生默认选择](../../../../app/backend/src/harness_plugins/agent.py)和[兼容性样本](../../../../app/backend/tests/harness_contract/test_compatibility.py)，从命令全集匹配改为校验必要协议与实际资源 |
 | Google 登录和目录通过，选中模型却被拒绝 | 单独核对模型组、明确档位、默认档位和最终 ID。按平面 ID 求交会漏掉分组 | 在 [agy 适配器](../../../../app/backend/src/isolation/antigravity/subscription.py)映射，保留明确停用。[分组复现及实测边界](../../../../docs/docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md#agy-分组模型与强度) |
 | Google 订阅复检偶发失败，CLI 重试已成功 | 同一授权请求第一次握手失败、随后成功，再注入明确拒绝。区分未完成请求、过期回包和撤权 | [令牌请求跟踪](../../../../app/backend/src/isolation/antigravity/google.py)按尝试核对。多阶段检查按需声明 `oauth_check_seconds`，不统一拉长所有插件等待时间。[复用修复记录](../../../../docs/docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md#本机-google-订阅复用修复) |

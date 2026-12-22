@@ -18,4 +18,4 @@
 | 新发行源或格式 | 核对[维护分派](../../../../scripts/harness/registry.py)、[元数据](../../../../app/backend/src/harness_versions/metadata.py)、[暂存与布局](../../../../app/backend/src/harness_versions/staging.py)、[审核与发布](../../../../scripts/harness/README.md)。无有效推荐包时保留适用的本机选用路径，不伪造签名、支持平台或包来源 |
 | 切换或回退 | 先在暂存区验证，提交时重查选择、权限和资格。失败保留原选择。回退重新核对旧组件，不能删除用户自行安装的文件 |
 
-按[程序契约样本](../../../../app/backend/tests/harness_contract/test_programs.py)区分“能探测”“可执行”“可托管安装”。版本验收属于单独任务，添加插件不隐含发布、签名或授权操作。
+按[程序契约样本](../../../../app/backend/tests/harness_contract/test_programs.py)区分“能探测”“可执行”“可托管安装”。新插件还要核对[版本验收与排障](version-acceptance.md)中的实包用例。添加插件不隐含发布、签名或授权操作。

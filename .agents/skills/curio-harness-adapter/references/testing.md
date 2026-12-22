@@ -14,6 +14,8 @@
 
 范围不清时用 `uv run scripts/check.py --plan app/backend/src/isolation/driver.py`，将路径换成本任务文件。完整专项可先用 `uv run scripts/check.py --plan --group credentials` 预览，再按需去掉 `--plan`。`--group` 单次选一个组，不与文件路径并用。大重构、发布前或明确要求全量时按根规范执行。
 
+版本验收另按[候选程序与推荐包](version-acceptance.md)分别核对。插件契约通过只覆盖所测的接口和行为。
+
 ## 新插件或真实协议改变
 
 - 先在临时工作区用假凭据和受控上游跑实际程序。沿“选择 → 探测 → 本人连接 → 模型 → 问答 → 断开”检查身份、目标和请求次数。多账号覆盖同名模型与交错请求。工具回执、失败与取消按声明覆盖。参考 [Codex](../../../../app/backend/tests/check_isolated_codex.py)、[OpenCode](../../../../app/backend/tests/check_isolated_opencode.py)、[Antigravity](../../../../app/backend/tests/test_isolated_antigravity.py)、[dsh](../../../../app/backend/tests/check_isolated_dsh.py)和[账号链路](../../../../app/backend/tests/check_isolated_accounts.py)。先读对应夹具的程序资格和参数，`check_*.py` 按需显式指定。

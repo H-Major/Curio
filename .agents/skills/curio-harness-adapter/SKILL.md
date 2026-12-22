@@ -1,6 +1,6 @@
 ---
 name: curio-harness-adapter
-description: 在 Curio 仓库接入新 Harness，扩展已有插件的订阅、API Key 或本机复用，排查程序升级、模型目录、流式问答与工具兼容问题。适用于适配器开发、方案分析和代码审查。普通账号使用、单纯安装 CLI 或无关的界面修改无需使用。
+description: 在 Curio 仓库接入新 Harness、扩展订阅、API Key 或本机复用，排查模型、流式问答与工具兼容问题，或处理 Harness 版本验收、验收环境故障、执行资格与推荐包审核。适用于适配器开发、方案分析和代码审查。普通账号使用、单纯安装 CLI 或无关的界面修改无需使用。
 ---
 
 # Curio Harness 适配
@@ -23,6 +23,7 @@ uv run --frozen --project app/backend python .agents/skills/curio-harness-adapte
 | --- | --- |
 | 新增插件、组合已有能力、找前后端接入点 | [声明与扩展边界](references/architecture.md) |
 | 找不到程序、版本变化、安装与回退 | [程序与自动探测](references/installation.md) |
+| 为新插件补版本验收、排查缺环境或核对发布证据 | [版本验收与排障](references/version-acceptance.md) |
 | 登录、Key、续签、本机授权、额度 | [认证与账号](references/authentication.md) |
 | 模型少了、选错强度、增量更新 | [模型目录与选择](references/models.md) |
 | 请求或数据会去哪里，断开后还有什么权限 | [进程、账号与网络隔离](references/isolation.md) |
@@ -34,6 +35,7 @@ uv run --frozen --project app/backend python .agents/skills/curio-harness-adapte
 ## 接入和交付
 
 - 新插件从最短用户路径走通。选用程序后由 Curio 自动探测，添加本人连接，找到模型，用受控上游完成一问，另验中途停止。检查管理员与普通用户各自需要做什么。完整版本验收与签发留在独立管理和发布流程。
+- 接入新插件时核对真实程序用例是否接入独立验收和推荐包审核。逐项标明已覆盖、未支持和待验范围。只要求验收时不额外签发、切换程序或向项目送审。
 - 按资源授权。身份、目标、费用或基础隔离无法确认时停止相应调用。可选工具或单个模型失效时保留其他可用项。新增限制要说清保护的对象、作用范围和恢复方式。
 - 对照[第五插件演练](../../../docs/技术验证/Harness插件契约测试方案.md#3-第五插件演练)复核差异。如果只是组合已有能力却需要改调度、权限和页面中的品牌列表，先找公共抽象缺口。避免借机重写无关路径。
 - 分开报告实际程序、上游、账号、平台和验证到的环节。留下可重现的检查入口。不要将模拟回答写成真实订阅可用。
