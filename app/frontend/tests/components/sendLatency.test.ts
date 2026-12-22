@@ -1,4 +1,4 @@
-import { flushPromises } from '@vue/test-utils';
+import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import { useBranchStore, useRunStore } from '@/stores';
 import { deferred, workspaceFixture } from '../workspaceFixture';
@@ -181,11 +181,19 @@ it('LAT-09 guards repeated regeneration, retaining the old answer and blocking o
     return regen(...args);
   });
   const submit = vi.spyOn(mock.api, 'submitQuestion');
-  const button = app.findAll('[data-testid="regenerate-button"]').at(-1)!;
+  const more = app.findAll('[data-testid="answer-actions"] [aria-label="更多操作"]').at(-1)!;
   const field = app.get('textarea');
   await field.setValue('保留下一稿');
+  await more.trigger('click');
+  await flushPromises();
+  const menu = new DOMWrapper(document.body).get('[role="dialog"][aria-label="更多操作"]');
+  await menu.get('[aria-label="重新回答"]').trigger('click');
+  expect(action).not.toHaveBeenCalled();
+  await menu.get('[data-testid="model-option-gpt-6-luna"]').trigger('click');
+  expect(action).not.toHaveBeenCalled();
+  const button = menu.get('[data-testid="confirm-custom-regenerate"]');
   await Promise.all([button.trigger('click'), button.trigger('click')]);
-  expect(button.attributes('aria-busy')).toBe('true');
+  expect(more.attributes('aria-busy')).toBe('true');
   await field.trigger('keydown', { key: 'Enter' });
   expect(submit).not.toHaveBeenCalled();
   expect(action).toHaveBeenCalledTimes(1);

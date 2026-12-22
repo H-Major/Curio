@@ -1007,7 +1007,10 @@ describe('sidebar minimum width and floating tooltip', () => {
   it('allows choosing response_verbosity in Composer, ChildPane, and MessageBubble regenerate menu', async () => {
     const mock = new MockCurioServer({ persist: false, chunkIntervalMs: 5, prepareDelayMs: 10 });
     setTransportForTest({ api: mock.api, ws: mock.ws });
+    const previousScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
     try {
+      const body = new DOMWrapper(document.body);
       const settingsStore = useSettingsStore();
       const treeStore = useTreeStore();
       const branchStore = useBranchStore();
@@ -1022,12 +1025,12 @@ describe('sidebar minimum width and floating tooltip', () => {
       // 1. 从提问选项选择回答篇幅，再输入续问。
       const composer = mount(Composer, {
         props: { branchId: rootId },
-        global: { stubs: { Teleport: true } },
+        attachTo: document.body,
       });
       await composer.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
-      await composer.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
-      await composer.get('[data-testid="verbosity-option-concise"]').trigger('click');
+      await body.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+      await body.get('[data-testid="verbosity-option-concise"]').trigger('click');
       await composer.get('[data-testid="composer-harness"]').trigger('click');
       await composer.get('textarea').setValue('在输入框中选择简洁模式');
       expect(branchStore.getQuestionVerbosity(rootId)).toBe('concise');
@@ -1052,7 +1055,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       const childPaneWrapper = mount(ChildPane, {
         props: { session: branchStore.childSession!, dual: false },
-        global: { stubs: { Teleport: true } },
+        attachTo: document.body,
       });
       await flushPromises();
       const childOptionsRow = childPaneWrapper.get('[data-testid="composer-box"]');
@@ -1061,7 +1064,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       const key = branchStore.childSession!.idempotencyKey;
       await harness.trigger('click');
       await flushPromises();
-      const options = childPaneWrapper.get('[data-testid="composer-options"]');
+      const options = body.get('[data-testid="composer-options"]');
       await options.get('[data-testid="harness-picker-trigger"]').trigger('click');
       const codex = options.get('[data-testid="harness-option-codex"]');
       expect(codex.attributes('aria-pressed')).toBe('true');
@@ -1073,8 +1076,8 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(branchStore.childSession!.model).toBe('gpt-6-luna');
       expect(branchStore.childSession!.effort).toBe('low');
       const createChild = vi.spyOn(mock.api, 'createChildBranch');
-      await childPaneWrapper.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
-      await childPaneWrapper.get('[data-testid="verbosity-option-detailed"]').trigger('click');
+      await options.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
+      await options.get('[data-testid="verbosity-option-detailed"]').trigger('click');
       expect(branchStore.childSession!.responseVerbosity).toBe('detailed');
       branchStore.updateChild({ question: '新建分支详尽追问' });
       const created = await branchStore.submitChild();
@@ -1084,6 +1087,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       childPaneWrapper.unmount();
 
       // 3. 重新回答配置菜单中选择回答详略度「简洁」并触发 regenerate 事件
+      const combo = vi.spyOn(branchStore, 'combo').mockReturnValue(branchStore.combo(rootId));
       const bubble = mount(MessageBubble, {
         attachTo: document.body,
         props: {
@@ -1097,14 +1101,21 @@ describe('sidebar minimum width and floating tooltip', () => {
           isLastTurn: false,
         },
       });
-      await bubble.get('button[aria-label="换个模型重新回答"]').trigger('click');
-      // 配置浮层挂在 body 下，避免被消息滚动容器裁切。
-      const panel = await vi.waitFor(() => {
-        const el = document.querySelector<HTMLElement>('[role="dialog"][aria-label="换个模型重新回答"]');
-        expect(el?.querySelector('[data-testid="confirm-custom-regenerate"]')).toBeTruthy();
-        return new DOMWrapper(el!);
-      });
-      const regenHarness = settingsStore.harness('codex')!;
+      await bubble.get('button[aria-label="更多操作"]').trigger('click');
+      await flushPromises();
+      const firstPanel = body.get('[role="dialog"][aria-label="更多操作"]');
+      await firstPanel.get('button[aria-label="重新回答"]').trigger('click');
+      expect(firstPanel.find('[data-testid="model-option-gpt-5.4"]').exists()).toBe(false);
+      await firstPanel.get('[data-testid="model-option-gpt-6-luna"]').trigger('click');
+      await firstPanel.findAll('button').find((button) => button.text() === '取消')!.trigger('click');
+      await flushPromises();
+      await bubble.get('button[aria-label="更多操作"]').trigger('click');
+      await flushPromises();
+      const panel = body.get('[role="dialog"][aria-label="更多操作"]');
+      await panel.get('button[aria-label="重新回答"]').trigger('click');
+      expect(panel.find('[data-testid="confirm-custom-regenerate"]').exists()).toBe(false);
+      await panel.get('[data-testid="model-option-gpt-6-luna"]').trigger('click');
+      const regenHarness = settingsStore.registered.get('codex')!;
       expect(regenHarness.harness_id).toBe('codex');
       const searchHint = '当前模型暂不支持联网搜索。可以去 Codex 设置里点「检查连接」刷新，或换个模型。';
       regenHarness.search_available = false;
@@ -1116,7 +1127,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       regenHarness.search_available = true;
       await flushPromises();
       expect(panel.text()).not.toContain(searchHint);
-      const regenModel = regenHarness.models.find((m) => m.id === branchStore.combo(rootId).model)!;
+      const regenModel = regenHarness.models.find((m) => m.id === 'gpt-6-luna')!;
       regenModel.search_available = false;
       await flushPromises();
       expect(panel.text()).toContain(searchHint);
@@ -1134,7 +1145,9 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       expect(settingsStore.globalSettings.response_verbosity).toBe('balanced');
       bubble.unmount();
+      combo.mockRestore();
     } finally {
+      HTMLElement.prototype.scrollIntoView = previousScroll;
       mock.clearAllTimers();
       setTransportForTest(null);
     }

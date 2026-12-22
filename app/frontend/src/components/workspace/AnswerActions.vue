@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Check,
-  ChevronDown,
+  Ellipsis,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -89,14 +89,31 @@ const selectionPos = computed(() =>
     : currentVersionPos.value,
 );
 const combo = computed(() => branchStore.combo(props.branchId));
-const defaults = computed(() => ({
-  model: combo.value.model,
-  effort: combo.value.effort,
-  responseVerbosity: settingsStore.globalSettings.response_verbosity,
-}));
-const regenCap = computed(() =>
-  settingsStore.modelsFor(combo.value.harnessId).find((m) => m.id === regenModel.value),
+const moreOpen = ref(false);
+const page = ref<'更多操作' | '回答详情' | '重新回答'>('更多操作');
+const panel = ref<HTMLElement>();
+const models = computed(() => settingsStore.modelsFor(combo.value.harnessId));
+const regenCap = computed(() => models.value.find((m) => m.id === regenModel.value));
+
+watch(
+  () => props.canRegenerate,
+  (allowed) => {
+    if (!allowed && page.value === '重新回答') moreOpen.value = false;
+  },
 );
+
+async function navigate(to: typeof page.value) {
+  page.value = to;
+  if (to === '重新回答') {
+    regenModel.value = null;
+    regenEffort.value = combo.value.effort;
+    regenVerbosity.value = settingsStore.globalSettings.response_verbosity;
+    void settingsStore.syncNative(combo.value.harnessId);
+  }
+  await nextTick();
+  panel.value?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true });
+}
+
 const regenSearchHint = computed(() =>
   searchHint(
     settingsStore.harness(combo.value.harnessId),
@@ -112,15 +129,30 @@ const regenEffortMismatch = computed(() => {
   return !cap.efforts.some((e) => e.value === regenEffort.value);
 });
 
-function initRegenPickerDefaults(open: boolean) {
-  if (!open) return;
-  regenModel.value = defaults.value.model;
-  regenEffort.value = defaults.value.effort;
-  regenVerbosity.value = defaults.value.responseVerbosity;
+function confirmRegeneration() {
+  if (
+    !moreOpen.value ||
+    !props.canRegenerate ||
+    command.value ||
+    !regenCap.value?.available ||
+    regenEffortMismatch.value
+  )
+    return;
+  moreOpen.value = false;
+  emit('regenerate', {
+    model: regenCap.value.id,
+    effort: regenEffort.value,
+    responseVerbosity: regenVerbosity.value,
+  });
 }
 
 function handleRegenModelChange(modelId: string) {
+  const firstChoice = !regenModel.value;
   regenModel.value = modelId;
+  if (firstChoice)
+    void nextTick(() =>
+      panel.value?.querySelector<HTMLElement>('[data-testid="model-picker-trigger"]')?.focus(),
+    );
   const cap = regenCap.value;
   if (cap && !cap.supports_effort) {
     regenEffort.value = null;
@@ -151,8 +183,6 @@ const panelProps = {
   collisionPadding: { top: 24, bottom: 12, left: 12, right: 12 },
   prioritizePosition: true,
   hideWhenDetached: true,
-  class:
-    'z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-primary)] shadow-[var(--shadow-popover)]',
 } as const;
 </script>
 
@@ -194,131 +224,149 @@ const panelProps = {
       </Button>
     </Tooltip>
 
-    <PopoverRoot v-if="version" v-slot="{ open }">
-      <Tooltip text="详情" :disabled="open">
+    <PopoverRoot v-if="version" v-model:open="moreOpen" @update:open="page = '更多操作'">
+      <Tooltip text="更多操作" :disabled="moreOpen">
         <PopoverTrigger as-child>
           <Button
             variant="ghost"
             size="icon"
-            aria-label="详情"
+            aria-label="更多操作"
+            :aria-busy="regenerating"
             class="aria-expanded:bg-[var(--bg-subtle)]"
           >
-            <Info aria-hidden="true" :size="17" :stroke-width="1.75" />
+            <RefreshCw
+              v-if="regenerating"
+              class="motion-safe:animate-spin"
+              :size="17"
+              aria-hidden="true"
+            />
+            <Ellipsis v-else aria-hidden="true" :size="18" />
           </Button>
         </PopoverTrigger>
       </Tooltip>
       <PopoverPortal>
         <PopoverContent
           v-bind="panelProps"
-          class="max-h-[calc(100dvh-3rem)] overflow-y-auto"
-          aria-label="回答详情"
+          :aria-label="page"
+          class="z-50 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+          :class="page === '更多操作' ? 'w-44 p-1.5' : 'w-80 p-3'"
+          @escape-key-down="
+            (event) => {
+              if (page !== '更多操作') {
+                event.preventDefault();
+                navigate('更多操作');
+              }
+            }
+          "
         >
-          <dl
-            class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 leading-5 [overflow-wrap:anywhere] [&_dt]:text-[var(--text-secondary)]"
-          >
-            <dt>Harness</dt>
-            <dd>{{ version.harness_id ? harnessLabel(version.harness_id) : '未知' }}</dd>
-            <dt>模型</dt>
-            <dd>
-              {{
-                version.model
-                  ? (savedModel?.label ?? historicalModel(version.model))
-                  : '未知 / 默认'
-              }}
-            </dd>
-            <dt>思考强度</dt>
-            <dd>{{ savedEffortLabel }}</dd>
-            <dt>联网搜索</dt>
-            <dd>{{ version.search_enabled ? '已开启' : '已关闭' }}</dd>
-            <dt>版本</dt>
-            <dd>v{{ version.version_index }}</dd>
-            <dt>生成时间</dt>
-            <dd>{{ formatDateTime(version.created_at) }}</dd>
-            <template v-if="version.anchors.length">
-              <dt>下级分支</dt>
-              <dd>{{ version.anchors.length }} 个</dd>
+          <div ref="panel">
+            <template v-if="page === '更多操作'">
+              <Button
+                variant="ghost"
+                class="w-full justify-start gap-2 rounded-xl"
+                aria-label="详情"
+                @click="navigate('回答详情')"
+              >
+                <Info :size="16" aria-hidden="true" />详情
+              </Button>
+              <Button
+                v-if="canRegenerate"
+                variant="ghost"
+                class="w-full justify-start gap-2 rounded-xl"
+                aria-label="重新回答"
+                :disabled="!!command"
+                @click="navigate('重新回答')"
+              >
+                <RefreshCw :size="16" aria-hidden="true" />重新回答
+                <ChevronRight class="ml-auto" :size="15" aria-hidden="true" />
+              </Button>
             </template>
-          </dl>
+            <template v-else>
+              <button
+                type="button"
+                class="mb-2 flex items-center gap-1 rounded-md p-1 text-sm font-medium hover:bg-[var(--bg-subtle)]"
+                @click="navigate('更多操作')"
+              >
+                <ChevronLeft :size="16" aria-hidden="true" />
+                <span class="sr-only">返回更多操作，</span>{{ page }}
+              </button>
+              <dl
+                v-if="page === '回答详情'"
+                class="max-h-[65dvh] overflow-y-auto grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 leading-5 [overflow-wrap:anywhere] [&_dt]:text-[var(--text-secondary)]"
+              >
+                <dt>Harness</dt>
+                <dd>{{ version.harness_id ? harnessLabel(version.harness_id) : '未知' }}</dd>
+                <dt>模型</dt>
+                <dd>
+                  {{
+                    version.model
+                      ? (savedModel?.label ?? historicalModel(version.model))
+                      : '未知 / 默认'
+                  }}
+                </dd>
+                <dt>思考强度</dt>
+                <dd>{{ savedEffortLabel }}</dd>
+                <dt>联网搜索</dt>
+                <dd>{{ version.search_enabled ? '已开启' : '已关闭' }}</dd>
+                <dt>版本</dt>
+                <dd>v{{ version.version_index }}</dd>
+                <dt>生成时间</dt>
+                <dd>{{ formatDateTime(version.created_at) }}</dd>
+                <template v-if="version.anchors.length">
+                  <dt>下级分支</dt>
+                  <dd>{{ version.anchors.length }} 个</dd>
+                </template>
+              </dl>
+              <template v-else-if="!regenModel">
+                <p class="mb-1 px-2 text-[var(--text-secondary)]">请选择本次回答的模型</p>
+                <div class="max-h-[min(18rem,55dvh)] overflow-y-auto overscroll-contain">
+                  <p v-if="!models.length" role="status" class="p-2">暂无可用模型</p>
+                  <button
+                    v-for="model in models"
+                    :key="model.id"
+                    type="button"
+                    :data-testid="`model-option-${model.id}`"
+                    :title="model.label"
+                    class="block w-full truncate rounded-lg px-2 py-2.5 text-left text-sm hover:bg-[var(--bg-subtle)]"
+                    @click="handleRegenModelChange(model.id)"
+                  >
+                    {{ model.label }}
+                    <small v-if="model.native" class="block truncate text-[var(--text-muted)]">{{
+                      model.connection_label
+                    }}</small>
+                  </button>
+                </div>
+              </template>
+              <div v-else class="space-y-2.5">
+                <ModelEffortPicker
+                  :harness-id="combo.harnessId"
+                  :model="regenModel"
+                  :effort="regenEffort"
+                  stacked
+                  @update:model="handleRegenModelChange"
+                  @update:effort="regenEffort = $event"
+                />
+                <p v-if="regenSearchHint" class="text-[var(--text-muted)]">{{ regenSearchHint }}</p>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-[var(--text-secondary)]">回答篇幅</span>
+                  <VerbosityPicker v-model="regenVerbosity" compact menu-side="top" align="right" />
+                </div>
+                <div class="flex justify-end gap-1.5 pt-1">
+                  <Button variant="outline" size="xs" @click="moreOpen = false">取消</Button>
+                  <Button
+                    size="xs"
+                    data-testid="confirm-custom-regenerate"
+                    :disabled="!!command || !regenCap?.available || regenEffortMismatch"
+                    @click="confirmRegeneration"
+                    >确认重新回答</Button
+                  >
+                </div>
+              </div>
+            </template>
+          </div>
         </PopoverContent>
       </PopoverPortal>
     </PopoverRoot>
-
-    <div v-if="version && canRegenerate" class="inline-flex items-center">
-      <Tooltip text="重新回答">
-        <Button
-          variant="ghost"
-          size="icon"
-          :aria-label="regenerating ? '正在重新回答' : '重新回答'"
-          :disabled="!!command"
-          :aria-busy="regenerating"
-          data-testid="regenerate-button"
-          @click="emit('regenerate', defaults)"
-        >
-          <RefreshCw
-            aria-hidden="true"
-            :size="17"
-            :stroke-width="1.75"
-            :class="{ 'motion-safe:animate-spin': regenerating }"
-          />
-        </Button>
-      </Tooltip>
-
-      <PopoverRoot v-slot="{ open, close }" @update:open="initRegenPickerDefaults">
-        <Tooltip text="换个模型重新回答" :disabled="open">
-          <PopoverTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="aria-expanded:bg-[var(--bg-subtle)]"
-              :disabled="!!command"
-              aria-label="换个模型重新回答"
-            >
-              <ChevronDown aria-hidden="true" :size="13" :stroke-width="1.75" />
-            </Button>
-          </PopoverTrigger>
-        </Tooltip>
-        <PopoverPortal>
-          <PopoverContent v-bind="panelProps" class="space-y-2.5" aria-label="换个模型重新回答">
-            <div>
-              <p class="font-semibold">换个模型重新回答</p>
-              <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                只对这一次生效，不会修改全局默认模型。
-              </p>
-            </div>
-            <ModelEffortPicker
-              :harness-id="combo.harnessId"
-              :model="regenModel"
-              :effort="regenEffort"
-              stacked
-              @update:model="handleRegenModelChange"
-              @update:effort="regenEffort = $event"
-            />
-            <p v-if="regenSearchHint" class="text-[var(--text-muted)]">{{ regenSearchHint }}</p>
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-medium text-[var(--text-secondary)]">回答篇幅</span>
-              <VerbosityPicker v-model="regenVerbosity" compact menu-side="top" align="right" />
-            </div>
-            <div class="flex justify-end gap-1.5 pt-1">
-              <Button variant="outline" size="xs" @click="close()">取消</Button>
-              <Button
-                size="xs"
-                data-testid="confirm-custom-regenerate"
-                :disabled="regenEffortMismatch"
-                @click="
-                  emit('regenerate', {
-                    model: regenModel,
-                    effort: regenEffort,
-                    responseVerbosity: regenVerbosity,
-                  });
-                  close();
-                "
-                >重新回答</Button
-              >
-            </div>
-          </PopoverContent>
-        </PopoverPortal>
-      </PopoverRoot>
-    </div>
 
     <div
       v-if="allVersions.length > 1 && currentVersionPos >= 0"
@@ -338,7 +386,9 @@ const panelProps = {
       </Button>
       <span
         :aria-busy="!!request && !request.failed"
-        :class="{ 'motion-safe:animate-pulse': !!request && !request.failed && versionPhase !== 'immediate' }"
+        :class="{
+          'motion-safe:animate-pulse': !!request && !request.failed && versionPhase !== 'immediate',
+        }"
         >v{{ version?.version_index }} / {{ allVersions.length }}</span
       >
       <Button
