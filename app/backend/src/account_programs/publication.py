@@ -2,13 +2,15 @@
 
 import asyncio
 import json
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 
-from db import Fault, execution_context, require, uid
+import httpx
+
+from db import Fault, execution_context, file_io, require, uid
 from harness_versions import metadata as md
 from identity.common import audit, policy
 
-from . import helpers, maintenance
+from . import deployment, helpers, maintenance
 from .execution import LIFETIME, checked, combo
 from .project_review import LOCAL, ProjectReview
 from .receipts import proposal
@@ -17,6 +19,17 @@ CONFLICT = "STATE_CONFLICT"
 
 
 class Publications(ProjectReview):
+    def publication(self, id):
+        result = super().publication(id)
+        if result["scope"] == "instance":
+            row = self.one(
+                """SELECT payload FROM hq_previews JOIN hq_publications
+                ON hq_publications.preview_id=hq_previews.id WHERE hq_publications.id=?""",
+                id,
+            )
+            result["deploy"] = json.loads(row["payload"]).get("deploy", False)
+        return result
+
     def catalogs(self, h=None):
         from .ledger import machine
 
@@ -118,7 +131,11 @@ class Publications(ProjectReview):
                     "report_id": report["id"],
                     "evidence_id": report["evidence_id"],
                 }
-                if dest == "instance":
+                if body.deploy:
+                    require(self.action(key) == action, CONFLICT)
+                    change.update(deployment.describe(self.programs, h, combination))
+                    change.update(valid_until=int(self.now) + LIFETIME)
+                elif dest == "instance":
                     entry = self.handle(scope, h, item.candidate_id)
                     require(entry[4] == key and self.action(key) == action, CONFLICT)
                     expires = min(expires, entry[0])
@@ -142,11 +159,12 @@ class Publications(ProjectReview):
                 )
             )
         id = uid()
-        affected = [c["harness_id"] for c in changes if c["selected"]]
+        affected = [c["harness_id"] for c in changes if c["selected"] or body.deploy]
         payload = {
             "id": id,
             "action": action,
             "scope": dest,
+            "deploy": body.deploy,
             "base_revision": self.revision(dest),
             "expires_at": expires,
             "changes": changes,
@@ -250,8 +268,11 @@ class Publications(ProjectReview):
                 changes.append({"execution_id": key, "reason": c["reason"]})
             else:
                 h = c["harness_id"]
-                await self.verify_handle(actor, h, c["candidate_id"], c["combo"])
-                require(self.handle(actor, h, c["candidate_id"])[4] == key, CONFLICT)
+                if not preview.get("deploy"):
+                    await self.verify_handle(actor, h, c["candidate_id"], c["combo"])
+                    require(
+                        self.handle(actor, h, c["candidate_id"])[4] == key, CONFLICT
+                    )
                 receipt = json.loads(
                     self.one(
                         "SELECT receipt FROM hq_reports WHERE id=? AND evidence_id=?",
@@ -269,10 +290,35 @@ class Publications(ProjectReview):
         from .ledger import machine
 
         committed = False
+        deployments = []
+        reservations = ExitStack()
+        switched = False
         try:
             if not self.trust:
                 raise Fault("SERVICE_UNAVAILABLE", 503)
             changes = await self.validate_changes(actor, preview)
+            if preview.get("deploy"):
+                targets = [change["harness_id"] for change in preview["changes"]]
+                if any(self.programs.busy(h) for h in targets):
+                    async with maintenance.commit(self.auth, actor):
+                        self.mark(id, "pending", "waiting_idle")
+                    while any(self.programs.busy(h) for h in targets):
+                        await asyncio.sleep(1)
+                        maintenance.check(self.auth, actor)
+                        self.preview(actor, preview["id"], consumed=True)
+                    async with maintenance.commit(self.auth, actor):
+                        self.mark(id, "pending")
+                for change, item in zip(preview["changes"], changes, strict=True):
+                    h = change["harness_id"]
+                    deployments.append(
+                        deployment.Deployment(
+                            self.programs, actor, change, item["receipt"]
+                        )
+                    )
+                    reservations.enter_context(self.programs.reserve(h))
+                for target in deployments:
+                    await target.prepare()
+                self.preview(actor, preview["id"], consumed=True)
             previous = self.snapshot()
             issued = int(self.now)
             expected = proposal(
@@ -301,6 +347,8 @@ class Publications(ProjectReview):
                 envelope, self.trust.signer, self.instance, self.now, previous
             )
             require(signed == expected, CONFLICT)
+            for target in deployments:
+                await target.verify()
             await self.validate_changes(actor, preview)
             async with maintenance.commit(self.auth, actor) as (db, now):
                 self.preview(actor, preview["id"], consumed=True)
@@ -313,6 +361,18 @@ class Publications(ProjectReview):
                     "UPDATE hq_publications SET revision=?,digest=? WHERE id=?",
                     (signed.revision, digest, id),
                 )
+                for target in deployments:
+                    require(
+                        not any(
+                            d.action == "disable"
+                            and d.execution_id == target.change["execution_id"]
+                            for snap in self.resolver.snapshots
+                            if snap.scope == "project"
+                            for d in snap.decisions
+                        ),
+                        CONFLICT,
+                    )
+                    target.persist(db, now)
                 self.mark(id, "committed")
                 audit(db, actor, now, "hq." + preview["action"], target=id)
             committed = True
@@ -323,12 +383,15 @@ class Publications(ProjectReview):
             )
             status = await helpers.call(self.trust, "signer", "status")
             require(status["digest"] == digest, CONFLICT)
+            for target in deployments:
+                target.activate()
+            switched = True
             if preview["action"] != "disable":
                 await self.activate(signed)
             async with self.auth.store.gate:
                 with self.auth.store.transaction():
                     self.mark(id, "active")
-        except helpers.FAILURES as exc:
+        except (*helpers.FAILURES, httpx.HTTPError) as exc:
             if not committed:
                 with suppress(*helpers.FAILURES):
                     await helpers.call(self.trust, "signer", "abort", operation=id)
@@ -341,10 +404,27 @@ class Publications(ProjectReview):
                         else "conflict"
                         if isinstance(exc, Fault)
                         else "failed",
-                        "file_mismatch"
+                        deployment.failure(exc)
+                        if deployments
+                        else "file_mismatch"
                         if isinstance(exc, Fault)
                         else "evidence_incomplete",
                     )
+            if committed and deployments and not switched:
+                # The durable selection and grant committed together. Do not
+                # let later maintenance overwrite them with a stale selection.
+                for target in deployments:
+                    target.activate()
+                await self.load_heads()
+                switched = not self.resolver.suspended
+        finally:
+            reservations.close()
+            for target in deployments:
+                if switched and target.new is not target.old:
+                    self.programs._notify(target.h)
+                if not committed or switched:
+                    with suppress(*helpers.FAILURES):
+                        await file_io(target.cleanup, committed)
 
     async def reconcile(self):
         status = await helpers.call(self.trust, "signer", "status")

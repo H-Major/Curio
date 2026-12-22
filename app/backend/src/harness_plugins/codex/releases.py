@@ -116,6 +116,48 @@ def assemble(folder, versions, entries):
     )
 
 
+async def install_package(component, platform, version, entry):
+    """Joint reports pin the executable; resolve only its exact npm archive."""
+    import re
+
+    import httpx
+
+    from harness_versions import files, metadata as md
+    from harness_versions.catalog import fetch
+
+    path = files.registry_path(component, platform, stable(version))
+    name, filename = path.split("/-/")
+    tag = filename.removeprefix(name.split("/")[-1] + "-").removesuffix(".tgz")
+    base = "https://registry.npmjs.org/"
+    info = md.strict_json(await fetch(base + name + "/" + tag))
+    integrity = info["dist"]["integrity"]
+    if (
+        info["name"] != name
+        or info["version"] != tag
+        or not integrity.startswith("sha512-")
+    ):
+        raise ValueError("unexpected npm release")
+    async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
+        async with client.stream(
+            "GET",
+            base + path,
+            headers={"Range": "bytes=0-0", "Accept-Encoding": "identity"},
+        ) as response:
+            response.raise_for_status()
+            match = re.fullmatch(
+                r"bytes 0-0/([0-9]+)", response.headers.get("content-range", "")
+            )
+            size = int(match[1]) if match else int(response.headers["content-length"])
+    return md.Package(
+        origin="npm",
+        version=version,
+        size=size,
+        checksum=integrity[7:],
+        entry=entry,
+        mirror=False,
+    )
+
+
 CLI = ComponentSource(
     "Codex CLI",
     "codex",
@@ -123,6 +165,7 @@ CLI = ComponentSource(
     observe_cli,
     partial(latest, CLI_PACKAGE),
     partial(download, "cli"),
+    install_package=partial(install_package, "cli"),
 )
 ACP = ComponentSource(
     "Codex ACP",
@@ -131,5 +174,6 @@ ACP = ComponentSource(
     observe_adapter,
     partial(latest, ACP_PACKAGE),
     partial(download, "adapter"),
+    install_package=partial(install_package, "adapter"),
 )
 SOURCE = AcceptanceSource(resolve, assemble=assemble)

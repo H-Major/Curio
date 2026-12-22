@@ -24,6 +24,7 @@ class ComponentSource:
     observe: Callable
     latest: Callable
     download: Callable
+    install_package: Callable | None = None
     normalize: Callable[[str], str] = stable
 
     def order(self, value: str | None):

@@ -87,8 +87,12 @@ def identify(
                 return None
             # This proves an existing file was approved, never authorization to
             # download it. Current revocations and app support are checked separately.
+            raw = proof.read_bytes()
+            verifier = getattr(catalog, "accepted_file", None)
+            if verifier and "acceptance" in (record := md.strict_json(raw)):
+                return verifier(root, harness, component, directory, checksum, record)
             releases = layout.verify(
-                proof.read_bytes(), catalog.root, catalog.id, catalog.format
+                raw, catalog.root, catalog.id, catalog.format
             ).signed.releases
         else:
             releases = catalog.known(harness)

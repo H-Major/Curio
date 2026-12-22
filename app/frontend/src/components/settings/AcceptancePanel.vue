@@ -55,6 +55,11 @@ const error = ref('');
 const projectAvailable = ref<boolean>();
 const localReview = ref(false);
 function publicationStatus(item: Publication) {
+  if (item.deploy && item.state === 'active') return '已发布并切换到报告版本';
+  if (item.deploy && item.reason === 'waiting_idle') return '等待当前任务完成后自动切换';
+  if (item.deploy && item.state === 'pending') return '正在准备并安装所需组件';
+  if (item.deploy && item.reason && ['failed', 'conflict'].includes(item.state))
+    return '未切换程序 · ' + text(item.reason);
   if (item.scope === 'project' && item.local) {
     if (item.state === 'submitted') return '本机已收件，等待维护者处理';
     if (item.state === 'publishing') return '正在写入本机审核清单';
@@ -64,6 +69,8 @@ function publicationStatus(item: Publication) {
 }
 const resume = ref(false);
 const messages: Record<string, string> = {
+  program_busy: '程序仍在使用，请在任务结束后重新发布',
+  disk_full: '空间不足，请清理后重新发布',
   queued: '排队中',
   discovering: '正在查找目标版本',
   verifying: '正在准备验收副本',
@@ -152,15 +159,21 @@ const publishing = computed(
     publication.value?.scope === 'instance' &&
     ['pending', 'signing', 'committed'].includes(publication.value.state),
 );
-const submitting = computed(() =>
-  publication.value?.scope === 'project' && publication.value.items.some((item) => item.state === 'pending'),
+const submitting = computed(
+  () =>
+    publication.value?.scope === 'project' &&
+    publication.value.items.some((item) => item.state === 'pending'),
 );
 let timer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
 let sequence = 0;
 function schedule() {
   clearTimeout(timer);
-  if (!disposed && (publishing.value || submitting.value || env.value?.state === 'preparing') && !document.hidden)
+  if (
+    !disposed &&
+    (publishing.value || submitting.value || env.value?.state === 'preparing') &&
+    !document.hidden
+  )
     timer = setTimeout(follow, 1600);
 }
 async function follow() {
@@ -239,7 +252,9 @@ async function showJob(value: Job) {
     schedule();
   }
   if (results.length) {
-    const listing = await api.get<{ project_available: boolean; project_local?: boolean }>('/catalogs');
+    const listing = await api.get<{ project_available: boolean; project_local?: boolean }>(
+      '/catalogs',
+    );
     if (current()) {
       projectAvailable.value = listing.project_available;
       localReview.value = !!listing.project_local;
@@ -360,33 +375,19 @@ function review(action: string, executionId = props.qualification?.execution_id)
     resume.value = action === 'resume';
     preview.value = undefined;
     if (!resume.value) {
-      let items: object[] = [];
-      if (action === 'disable') items = [{ execution_id: executionId }];
-      else
-        for (const r of chosen.value) {
-          const report_id = r.id;
-          if (action === 'submit') items.push({ report_id });
-          else {
-            const match = await api.post<{ candidates: { candidate_id: string }[] }>(
-              '/reports/' + report_id + '/match',
-              {},
-              200,
-            );
-            if (match.candidates.length !== 1) {
-              const temporary = r.combo.components
-                .filter((part) => r.downloaded?.includes(part.name))
-                .map((part) => (r.labels?.[part.name] ?? part.name) + ' ' + part.version);
-              const detail = temporary.length
-                ? '验收时临时下载的 ' + temporary.join('、') + ' 没有自动安装。'
-                : '本机文件与报告不匹配。';
-              throw Error('请先在服务电脑安装或选择 ' + comboTitle(r.combo, r.labels) + '。' + detail);
-            }
-            items.push({ report_id, candidate_id: match.candidates[0].candidate_id });
-          }
-        }
+      const deploy = ['grant', 'renew', 'reinstate'].includes(action);
+      const items =
+        action === 'disable'
+          ? [{ execution_id: executionId }]
+          : chosen.value.map((report) => ({ report_id: report.id }));
       preview.value = await api.post<Preview>(
         '/previews',
-        { action, items, ...(action === 'disable' ? { reason: 'withdrawn' } : {}) },
+        {
+          action,
+          items,
+          ...(deploy ? { deploy } : {}),
+          ...(action === 'disable' ? { reason: 'withdrawn' } : {}),
+        },
         201,
       );
     }
@@ -671,7 +672,7 @@ function readJob(id: string) {
           @click="review(instanceAction)"
           >{{ text(instanceAction) }}</Button
         >
-        <span v-else class="meta">本实例发布需选择与服务电脑文件匹配且操作相同的报告。</span>
+        <span v-else class="meta">请选择发布操作相同的报告。</span>
         <Button
           size="sm"
           variant="ghost"
@@ -685,7 +686,14 @@ function readJob(id: string) {
       <p v-if="publication">
         {{ text(publication.action) }} · {{ publicationStatus(publication) }}
         {{ publication.revision ? ' · #' + publication.revision : '' }}
-        <Button v-if="publication.scope === 'project'" size="xs" variant="ghost" :disabled="busy || submitting" @click="readPublication(publication.id)">刷新审核进度</Button>
+        <Button
+          v-if="publication.scope === 'project'"
+          size="xs"
+          variant="ghost"
+          :disabled="busy || submitting"
+          @click="readPublication(publication.id)"
+          >刷新审核进度</Button
+        >
       </p>
       <p v-if="error" role="alert" class="text-[var(--status-danger)]">{{ error }}</p>
     </div>
@@ -737,13 +745,15 @@ function readJob(id: string) {
     </details>
     <dialog
       ref="dialog"
-      class="m-auto max-h-[85dvh] w-[min(92vw,30rem)] space-y-3 overflow-auto rounded-xl bg-[var(--bg-primary)] p-5 text-[var(--text-primary)] shadow-xl backdrop:bg-black/35"
+      class="m-auto max-h-[85dvh] w-[min(92vw,30rem)] space-y-3 overflow-auto rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-modal)] backdrop:bg-[var(--overlay-backdrop)]"
     >
       <h3 class="font-semibold">{{ resume ? '恢复已启用程序' : text(preview?.action || '') }}</h3>
       <p v-if="resume">恢复当前程序的执行资格，个人连接及开关保持不变。</p>
       <template v-else-if="preview">
         <template v-if="preview.action === 'submit'">
-          <p v-if="preview.recipient === 'local://curio-review'">仅将下列版本信息提交到本机，等待维护者处理。不会自动下载、复验或公开发布。</p>
+          <p v-if="preview.recipient === 'local://curio-review'">
+            仅将下列版本信息提交到本机，等待维护者处理。不会自动下载、复验或公开发布。
+          </p>
           <p v-else class="break-all">将以下信息发送至 {{ preview.recipient }}</p>
           <pre class="whitespace-pre-wrap break-all text-xs">{{
             JSON.stringify(preview.outbound, null, 2)
@@ -754,12 +764,15 @@ function readJob(id: string) {
             {{
               preview.action === 'disable'
                 ? '停用将中断相关任务。重新验收并解除停用后仍需确认恢复。'
-                : '批准仅适用于以下组合，不会自动安装、切换或启用。'
+                : '确认后，Curio 会切换到下列版本。优先使用本机文件，缺少时自动下载并安装。保留原有启用状态，不改动系统中自行安装的程序。'
             }}
           </p>
           <p>
             使用中的程序数 · {{ preview.impact.busy_harnesses }}，执行及排队任务 ·
             {{ preview.impact.tasks }}
+          </p>
+          <p v-if="preview.deploy && preview.impact.busy_harnesses" class="meta">
+            当前任务结束后会自动切换。
           </p>
           <div v-for="c in preview.changes" :key="c.combo.harness_id">
             <strong
@@ -771,7 +784,10 @@ function readJob(id: string) {
               {{ c.valid_until ? ' · 有效至 ' + date(c.valid_until) : '' }}
             </p>
             <p v-for="part in c.combo.components" :key="part.name" class="break-all text-xs">
-              {{ part.name }} {{ part.version }} · {{ part.sha256 }}
+              <span v-if="preview.deploy">
+                {{ c.replace?.includes(part.name) ? '切换到' : '复用' }} ·
+              </span>
+              {{ c.labels?.[part.name] ?? part.name }} {{ part.version }} · {{ part.sha256 }}
             </p>
           </div>
         </template>

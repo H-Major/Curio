@@ -65,17 +65,26 @@ export interface Report {
   checks: { id: string; duration_ms: number; state: string }[];
 }
 export interface Preview {
+  deploy?: boolean;
   id: string;
   digest: string;
   base_revision: number;
   action: string;
   expires_at: number;
-  changes: { combo: Combo; valid_until?: number; sources: string[] }[];
+  changes: {
+    replace?: string[];
+    labels?: Record<string, string>;
+    combo: Combo;
+    valid_until?: number;
+    sources: string[];
+  }[];
   impact: { active: boolean; busy_harnesses: number; tasks: number; resume_required: boolean };
   outbound: object[];
   recipient: string | null;
 }
 export interface Publication {
+  reason?: string | null;
+  deploy?: boolean;
   local?: boolean;
   id: string;
   scope: string;

@@ -115,6 +115,7 @@ class Change(Contract):
 
 class Preview(Command):
     action: Action
+    deploy: bool = False
     items: list[Change] = Field(min_length=1, max_length=len(HARNESSES))
     reason: Literal["security", "incompatible", "withdrawn"] | None = None
 
@@ -123,6 +124,10 @@ class Preview(Command):
         keys = {"disable": {"execution_id"}, "submit": {"report_id"}}.get(
             self.action, {"report_id", "candidate_id"}
         )
+        if self.deploy:
+            if self.action not in ("grant", "renew", "reinstate"):
+                raise ValueError("invalid deployment action")
+            keys = {"report_id"}
         if (self.action == "disable") != bool(self.reason) or any(
             i.model_fields_set != keys or not all(getattr(i, k) for k in keys)
             for i in self.items

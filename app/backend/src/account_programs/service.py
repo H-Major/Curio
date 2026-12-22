@@ -44,6 +44,11 @@ class AccountCatalog(Catalog):
 
     acceptance: Acceptance | None = None
 
+    def accepted_file(self, root, h, component, directory, checksum, record):
+        from .deployment import identify
+
+        return identify(self, root, h, component, directory, checksum, record)
+
     def match(self, harness):
         from isolation.process import machine
 
