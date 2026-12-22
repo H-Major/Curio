@@ -19,6 +19,30 @@ def test_windows_adapter_sources_match_application():
         assert windows_host.source(name)
 
 
+def test_windows_source_archive_requires_install_manifest(tmp_path, monkeypatch):
+    folder = tmp_path / "app/backend/src/sandbox"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(windows_host, "SOURCE_DIR", folder)
+    name, other = windows_host.SOURCES
+    path = folder / name
+    path.write_bytes(b"original")
+    with pytest.raises(ValueError):
+        windows_host.source(name)
+
+    manifest = tmp_path / ".local/windows/sandbox-sources.json"
+    manifest.parent.mkdir(parents=True)
+    digest = hashlib.sha256(b"original").hexdigest()
+    manifest.write_text(json.dumps({name: digest, other: digest}))
+    path.write_bytes(b"modified")
+    with pytest.raises(ValueError):
+        windows_host.source(name)
+    path.write_bytes(b"original")
+    assert windows_host.source(name) == "original"
+    path.write_bytes(b"modified")
+    with pytest.raises(ValueError):
+        windows_host.source(name)
+
+
 @pytest.mark.parametrize(
     "url",
     [

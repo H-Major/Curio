@@ -13,20 +13,70 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+from functools import cache
 from pathlib import Path
 
-SOURCES = {
-    "AppContainer.cs": "71d07d28ee80aa12cee6d1273cb0bff1f93bc293a2c218408d1ecf8b26769af3",
-    "LocalModel.cs": "333ad39953a0f0e9b1f450366df39d7f7ebad6b2db5ecd1c431662a5b7dce9fd",
-}
+SOURCE_DIR = Path(__file__).resolve().parent
+SOURCES = ("AppContainer.cs", "LocalModel.cs")
 PROGRAMS = ("CurioSandbox.exe", "LocalModel.exe")
+
+
+@cache
+def _source_digests(directory: Path) -> dict[str, str]:
+    """Pin one committed revision or the archive's setup manifest per process."""
+    root = directory.parents[3]
+    if not (root / ".git").exists():
+        manifest = root / ".local/windows/sandbox-sources.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            raise ValueError("Missing Windows adapter manifest")
+        records = json.loads(manifest.read_bytes())
+        if not isinstance(records, dict) or records.keys() != set(SOURCES):
+            raise ValueError("Invalid Windows adapter manifest")
+        return records
+
+    git = shutil.which("git.exe" if os.name == "nt" else "git")
+    if not git:
+        raise ValueError("Cannot verify Windows adapter checkout")
+    env = {
+        k: os.environ[k]
+        for k in ("PATH", "SystemRoot", "HOME", "USERPROFILE", "TEMP", "TMP")
+        if k in os.environ
+    }
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+
+    def read_git(*args: str) -> bytes:
+        try:
+            return subprocess.run(
+                [git, "--no-replace-objects", "--git-dir=.git", *args],
+                cwd=root,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=5,
+            ).stdout
+        except subprocess.SubprocessError as exc:
+            raise ValueError("Cannot verify Windows adapter checkout") from exc
+
+    revision = read_git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    folder = directory.relative_to(root).as_posix()
+    return {
+        name: hashlib.sha256(
+            read_git("cat-file", "blob", f"{revision}:{folder}/{name}")
+        ).hexdigest()
+        for name in SOURCES
+    }
 
 
 def source(name: str) -> str:
     """Use the verified bytes, never re-open source from the launcher."""
-    path = Path(__file__).with_name(name)
+    path = SOURCE_DIR / name
+    if name not in SOURCES or path.is_symlink() or not path.is_file():
+        raise ValueError("Invalid Windows adapter")
+    expected = _source_digests(SOURCE_DIR)[name]
     code = path.read_bytes()
-    if path.is_symlink() or hashlib.sha256(code).hexdigest() != SOURCES[name]:
+    if not code or hashlib.sha256(code).hexdigest() != expected:
         raise ValueError("Invalid Windows adapter")
     return code.decode()
 

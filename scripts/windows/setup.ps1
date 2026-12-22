@@ -146,6 +146,15 @@ try {
         }
     } finally { Pop-Location }
 
+    # Source archives have no Git objects. Record their trusted install-time bytes.
+    if (!(Test-Path -LiteralPath "$root\.git") -and !(Test-Path -LiteralPath "$backend\components\windows")) {
+        $sources = @{}
+        foreach ($name in 'AppContainer.cs', 'LocalModel.cs') {
+            $sources[$name] = (Get-FileHash -LiteralPath "$backend\src\sandbox\$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        $sources | ConvertTo-Json | Set-Content -LiteralPath "$tools\sandbox-sources.json" -Encoding ASCII
+    }
+
     Write-Host '[3/4] Installing frontend dependencies and checking Vite'
     Write-Host '  -> Running pnpm install...'
     Invoke-CurioTool $pnpm (@('--dir', $frontend, 'install', '--frozen-lockfile') + $pnpmFlags)

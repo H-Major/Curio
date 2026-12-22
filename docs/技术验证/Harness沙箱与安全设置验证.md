@@ -42,6 +42,6 @@ HTTPS 仓库、无匹配索引的环境和其他发行版走[系统包管理器]
 ## 发布前复验
 
 - **Linux 与 WSL2**　在干净的测试机分别验证点击安装、授权取消、安装成功、缺少包索引、内核禁止命名空间和应用重启。确认没有改动系统源或全局内核策略。核对受限环境下「关闭」不会被安装或复检重置。
-- **Windows**　在发布机使用 [构建脚本](../../scripts/windows/build-sandbox.ps1)和代码签名证书生成组件及清单。验证一键配置、签名异常、旧版保留、连接间隔离和真实外网模型。参照 [AppContainer 实现](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)及[网络隔离](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)。源码环境测试使用微软签名系统宿主和固定摘要的 C# 源文件。
+- **Windows**　在发布机使用 [构建脚本](../../scripts/windows/build-sandbox.ps1)和代码签名证书生成组件及清单。验证一键配置、签名异常、旧版保留、连接间隔离和真实外网模型。参照 [AppContainer 实现](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)及[网络隔离](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)。[源码校验](../docs-for-agents/开发日志/2026-12-22-25-Windows沙箱源码校验.md)使用微软签名系统宿主。核对 Git 提交更新后重启生效、拒绝未提交的 C# 修改，以及无 Git 源码包安装后替换文件会被拒绝。
 - **macOS**　在装有 Xcode 的发布机指定 `CURIO_SIGN_IDENTITY`，运行 [构建脚本](../../scripts/macos/build-sandbox.sh)。复核签名、权限、[目录书签](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)与[子进程隔离](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)。分别使用可兼容和不兼容的用户 CLI，核对原路径和摘要不变、禁止访问合成的私人文件和其他连接、回环管理认证及撤销权限。
 - **共同项**　在隔离数据目录按[后端说明](../../app/backend/README.md#接入-opencode)运行真实程序套件。使用物理双端复验远端来源、恢复前撤权、含摘要和历史压缩的调用次数。单独完成 S01。真实提供商、费用及跨账号行为沿用 OC 验收。

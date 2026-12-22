@@ -174,7 +174,7 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 [策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/account_programs/routes.py)持久化 `CURIO_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
 
 - Linux / WSL2 探测 `/usr/bin/bwrap`、`/bin/bwrap`。安装使用系统包管理器及其授权窗口，符合条件的 Debian / Ubuntu 软件源支持国内镜像、断点续传和回退官方源。
-- Windows 源码环境使用经过系统签名验证的 PowerShell 和校验过摘要的随库适配代码。C# 改动须同步 [SOURCES](src/sandbox/windows_host.py) 和原生隔离测试。正式组件由 [Windows 构建脚本](../../scripts/windows/build-sandbox.ps1)使用发布证书签名。
+- Windows 源码环境使用经过系统签名验证的 PowerShell。[启动器](src/sandbox/windows_host.py)在进程首次校验时通过本机 Git 从当前提交读取两份 C# 的校验依据。修改 C# 后提交并重启后端即可，无需手填摘要。没有 `.git` 的可信源码包由 [Windows 配置脚本](../../scripts/windows/setup.ps1)在安装时生成本地清单，更新源码包后重新运行配置脚本。每次编译只使用校验通过的字节。正式组件由 [Windows 构建脚本](../../scripts/windows/build-sandbox.ps1)使用发布证书签名。
 - macOS 由 [macOS 构建脚本](../../scripts/macos/build-sandbox.sh)使用 Developer ID 签名。缺少匹配组件时按不兼容处理，不修改用户 CLI。
 - 两种签名包都把 `components/<平台>/manifest.json` 和对应程序随应用分发。不要提交证书、构建产物或测试目录。发布前按[验证记录](../../docs/技术验证/Harness沙箱与安全设置验证.md)复核目标平台。日常回归运行 `uv run --frozen pytest -q tests/test_sandbox*.py`，原生命令见上。
 
