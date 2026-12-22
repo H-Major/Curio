@@ -13,6 +13,7 @@ import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue'
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import ComposerWriting from './ComposerWriting.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
@@ -1250,10 +1251,11 @@ defineExpose({
                   size="icon"
                   class="size-9 rounded-full"
                   aria-label="取消等待发送"
+                  aria-busy="true"
                   title="正在核对模型，点击取消发送"
                   @click="cancelCheck"
                 >
-                  <LoaderCircle :size="17" class="motion-safe:animate-spin" aria-hidden="true" />
+                  <PulseDots />
                 </Button>
                 <Button
                   v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild"
@@ -1277,12 +1279,7 @@ defineExpose({
                     :size="17"
                     aria-hidden="true"
                   />
-                  <LoaderCircle
-                    v-else-if="isSubmitting || preparingChild"
-                    :size="17"
-                    aria-hidden="true"
-                    class="motion-safe:animate-spin"
-                  />
+                  <PulseDots v-else-if="isSubmitting || preparingChild" />
                   <ArrowUp v-else :size="20" :stroke-width="2.5" aria-hidden="true" />
                 </Button>
               </div>

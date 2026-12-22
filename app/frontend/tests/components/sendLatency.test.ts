@@ -27,7 +27,8 @@ it('LAT-04 paints before the draft round trip and restores a rejected question',
   await field.trigger('keydown', { key: 'Enter' });
   expect(app.findAll(question)).toHaveLength(count + 1);
   expect(app.get('[data-pending]').text()).toBe('[超限] 回退测试');
-  expect(app.get(send).get('svg').classes()).toContain('motion-safe:animate-spin');
+  expect(app.get(send).attributes('aria-busy')).toBe('true');
+  expect(app.get(send).findAll('.curio-status-pulse')).toHaveLength(3);
   expect(field.element.value).toBe('');
   expect(field.element.readOnly).toBe(true);
   expect(submit).not.toHaveBeenCalled();
@@ -37,15 +38,18 @@ it('LAT-04 paints before the draft round trip and restores a rejected question',
   expect(app.findAll(question)).toHaveLength(count);
   expect(field.element.value).toBe('[超限] 回退测试');
   expect(field.element.readOnly).toBe(false);
+  expect(app.get(send).attributes('aria-busy')).toBe('false');
 });
 
 it('LAT-04 accepts real-time history before the receipt without duplicating or assuming ownership', async () => {
   const { app, mock } = await workspace.open();
   const store = useBranchStore();
+  const processing = deferred<void>();
   const receipt = deferred<SubmitQuestionAccepted>();
   const actual = mock.api.submitQuestion;
   let accepted!: SubmitQuestionAccepted;
   vi.spyOn(mock.api, 'submitQuestion').mockImplementationOnce(async (...args) => {
+    await processing.promise;
     accepted = await actual(...args);
     return receipt.promise;
   });
@@ -53,8 +57,17 @@ it('LAT-04 accepts real-time history before the receipt without duplicating or a
   await app.get('textarea').setValue('实时先到');
   await app.get(send).trigger('click');
   await flushPromises();
+  expect(mock.api.submitQuestion).toHaveBeenCalledTimes(1);
+  store.commands[id].started -= 9_000;
+  await flushPromises();
+  const composer = app.get('[data-testid="composer-section"]');
+  const hasCopy = () => composer.findAll('button').some((button) => button.text() === '复制');
+  expect(hasCopy()).toBe(false);
+  processing.resolve();
+  await flushPromises();
   await store.refreshBranchIfLoaded(id);
   await flushPromises();
+  expect(hasCopy()).toBe(true);
   expect(app.findAll(question)).toHaveLength(count + 1);
   expect(store.getDraft(id)).toBe('实时先到');
   expect(app.get('textarea').element.readOnly).toBe(true);

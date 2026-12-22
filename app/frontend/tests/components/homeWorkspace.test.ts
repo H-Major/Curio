@@ -268,9 +268,12 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
   app.get<HTMLButtonElement>(send).element.click();
   await nextTick();
   expect(mock.api.catalog).toHaveBeenCalledTimes(1);
-  expect(
-    app.get<HTMLTextAreaElement>('[data-testid="pending-session"] textarea').element.value,
-  ).toBe('稍后再发');
+  const pending = app.get('[data-testid="pending-session"]');
+  expect(pending.get('textarea').element.value).toBe('稍后再发');
+  expect(pending.text()).not.toContain('暂未保存');
+  expect(pending.get<HTMLButtonElement>(send).element.disabled).toBe(true);
+  expect(pending.get(send).attributes('aria-busy')).toBe('true');
+  expect(pending.get(send).findAll('.curio-status-pulse')).toHaveLength(3);
   app.get<HTMLElement>('#branch-row-b-root').element.click();
   await flushPromises();
   gate.resolve();

@@ -2,6 +2,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
 import type { OpeningSession } from '@/composables/useSessionOpening';
 import { useBranchStore, useSettingsStore } from '@/stores';
 import { copyToClipboard } from '@/lib/utils';
@@ -91,9 +92,9 @@ defineExpose({ focus });
         :class="{ 'sm:grid-cols-2': comparing }"
         style="max-width: var(--reading-max-width)"
       >
-        <!-- 有暂存文字才提示丢失风险，避免空输入框在交接时跳动。 -->
+        <!-- 首页发起的发送或添加附件正在交接，只有手动暂存或需处理的草稿显示操作栏。 -->
         <div
-          v-if="text || !pending || comparing"
+          v-if="(text && !item.action) || !pending || comparing"
           class="flex flex-wrap items-center gap-2"
           :class="
             pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
@@ -148,6 +149,17 @@ defineExpose({ focus });
             @keyup="remember"
             @pointerup="remember"
           />
+          <Button
+            v-if="item.action && !item.action.files"
+            data-testid="composer-send-button"
+            size="icon"
+            class="size-9 rounded-full"
+            aria-label="提交中"
+            aria-busy="true"
+            disabled
+          >
+            <PulseDots />
+          </Button>
         </div>
         <div
           v-if="source && comparing"

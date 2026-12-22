@@ -7,6 +7,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import FirstQuestionLayout from './FirstQuestionLayout.vue';
 import { ArrowDown } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
 import { useBranchStore, useRunStore } from '@/stores';
 import { useReadingGutter } from '@/composables/useReadingGutter';
 import type { JumpHighlightTarget } from '@/stores/branch';
@@ -557,18 +558,7 @@ onBeforeUnmount(() => {
           @mousedown.left.prevent
           @click="handleReturnToBottom"
         >
-          <span
-            v-if="generating"
-            aria-hidden="true"
-            class="flex gap-0.5 group-hover:hidden group-focus-visible:hidden"
-          >
-            <span
-              v-for="i in 3"
-              :key="i"
-              class="curio-status-pulse h-1 w-1 rounded-full bg-current"
-              :style="{ animationDelay: `${(i - 3) * 180}ms` }"
-            />
-          </span>
+          <PulseDots v-if="generating" class="group-hover:hidden group-focus-visible:hidden" />
           <ArrowDown
             aria-hidden="true"
             :size="18"

@@ -10,7 +10,11 @@ import { pushToast } from '@/lib/toast';
 
 const props = defineProps<{ action: BranchCommand }>();
 const store = useBranchStore();
-const phase = useWaitPhase(() => props.action.started);
+const phase = useWaitPhase(() =>
+  props.action.kind !== 'question' && props.action.stage === 'sending'
+    ? props.action.started
+    : undefined,
+);
 const otherTurn = computed(() => {
   const { kind, stage, originalCount, branch } = props.action;
   return (
@@ -60,7 +64,7 @@ async function replay() {
 
 <template>
   <div
-    v-if="label || otherTurn || (phase === 'long' && action.stage === 'sending')"
+    v-if="label || otherTurn || phase === 'long'"
     class="pointer-events-auto flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)] shadow-[var(--shadow-bubble)]"
   >
     <span v-if="label" role="status">{{ label }}</span>
@@ -83,7 +87,7 @@ async function replay() {
       </template>
     </template>
     <Button
-      v-if="phase === 'long' && action.stage === 'sending' && !action.text"
+      v-if="phase === 'long'"
       size="xs"
       variant="outline"
       :disabled="checking"
@@ -91,18 +95,12 @@ async function replay() {
       @click="readHistory"
       >刷新查看</Button
     >
-    <template v-if="action.stage === 'uncertain' || otherTurn">
-      <details v-if="action.text" class="min-w-0">
+    <template v-if="action.text && (action.stage === 'uncertain' || otherTurn)">
+      <details class="min-w-0">
         <summary class="cursor-pointer">查看已输入内容</summary>
         <p class="max-h-20 overflow-auto whitespace-pre-wrap break-all">{{ action.text }}</p>
       </details>
+      <Button size="xs" variant="ghost" @click="copy">复制</Button>
     </template>
-    <Button
-      v-if="action.text && (action.stage === 'uncertain' || otherTurn || phase === 'long')"
-      size="xs"
-      variant="ghost"
-      @click="copy"
-      >复制</Button
-    >
   </div>
 </template>
