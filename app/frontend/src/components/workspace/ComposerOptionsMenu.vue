@@ -217,7 +217,7 @@ defineExpose({ openPicker });
               <ChevronRight v-else :size="15" class="text-[var(--text-muted)]" aria-hidden="true" />
             </button>
             <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
-            <div class="space-y-3 px-2.5 pt-2 pb-2.5">
+            <div class="px-2.5 pb-1">
               <ComposerEffort
                 :key="current?.id"
                 :model="current"
@@ -226,17 +226,18 @@ defineExpose({ openPicker });
                 :saving="saving"
                 @select="emit('update:effort', $event)"
               />
-              <div role="group" aria-label="回答篇幅">
-                <div class="mb-2 flex items-center gap-2.5">
-                  <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
-                  回答篇幅
-                </div>
-                <div class="segments grid grid-cols-3 rounded-full p-0.5">
+              <div
+                role="group"
+                aria-label="回答篇幅"
+                class="flex h-[2.625rem] items-center gap-2.5"
+              >
+                <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
+                <div class="segments grid min-w-0 flex-1 grid-cols-3 rounded-full p-0.5">
                   <button
                     v-for="option in RESPONSE_VERBOSITY_OPTIONS"
                     :key="option.value"
                     type="button"
-                    class="h-8 rounded-full text-[13px] transition-colors"
+                    class="h-8 truncate rounded-full text-[13px] transition-colors"
                     :data-testid="`verbosity-option-${option.value}`"
                     :title="option.description"
                     :aria-pressed="verbosity === option.value"

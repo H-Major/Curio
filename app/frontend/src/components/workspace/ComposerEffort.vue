@@ -45,75 +45,59 @@ function position(event: Event) {
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center gap-2.5">
-      <Brain :size="17" :stroke-width="1.7" aria-hidden="true" />
-      <span class="shrink-0">思考强度</span>
-      <button
-        v-if="last === 0 && selected < 0"
-        type="button"
-        data-field="effort"
-        class="ml-auto truncate rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-xs"
-        :disabled="disabled || saving"
-        @click="choose(0)"
-      >
-        选择 {{ levels[0].label }}
-      </button>
-      <span v-else class="ml-auto truncate text-[13px] text-[var(--text-secondary)]" :title="label">
-        {{ label }}
-      </span>
-    </div>
-    <template v-if="last > 0">
-      <div class="slider relative flex h-9 items-center px-2.5">
-        <div class="relative h-1 w-full rounded-full bg-[var(--border-default)]" aria-hidden="true">
-          <div
-            class="h-full rounded-full bg-[var(--text-primary)]"
-            :style="{ width: (Math.max(0, index) / last) * 100 + '%' }"
-          />
-          <span
-            v-for="(level, i) in levels"
-            :key="level.value"
-            class="absolute top-1/2 size-1 -translate-x-1/2 -translate-y-1/2 rounded-full"
-            :class="i < index ? 'bg-[var(--bg-surface)]' : 'bg-[var(--border-strong)]'"
-            :style="{ left: (i / last) * 100 + '%' }"
-          />
-        </div>
-        <input
-          type="range"
-          data-field="effort"
-          aria-label="思考强度"
-          :aria-valuetext="label"
-          min="0"
-          :max="last"
-          step="1"
-          :value="Math.max(0, index)"
-          :disabled="disabled || saving"
-          :class="{ pending: index < 0 }"
-          class="absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-lg bg-transparent disabled:cursor-default"
-          @input="preview = position($event)"
-          @change="choose(position($event))"
-          @click="index < 0 && choose(0)"
-          @keydown.enter.prevent="index < 0 && choose(0)"
-          @pointercancel="preview = undefined"
+  <div class="flex h-[2.625rem] items-center gap-2.5" role="group" aria-label="思考强度">
+    <Brain class="shrink-0" :size="17" :stroke-width="1.7" aria-hidden="true" />
+    <div v-if="last > 0" class="slider relative flex h-full min-w-0 flex-1 items-center px-2.5">
+      <div class="relative h-1 w-full rounded-full bg-[var(--border-default)]" aria-hidden="true">
+        <div
+          class="h-full rounded-full bg-[var(--text-primary)]"
+          :style="{ width: (Math.max(0, index) / last) * 100 + '%' }"
+        />
+        <span
+          v-for="(level, i) in levels"
+          :key="level.value"
+          class="absolute top-1/2 size-1 -translate-x-1/2 -translate-y-1/2 rounded-full"
+          :class="i < index ? 'bg-[var(--bg-surface)]' : 'bg-[var(--border-strong)]'"
+          :style="{ left: (i / last) * 100 + '%' }"
         />
       </div>
-      <div class="flex justify-between gap-1">
-        <template v-for="(level, i) in levels" :key="level.value">
-          <button
-            v-if="last <= 3 || i === 0 || i === last"
-            type="button"
-            class="min-w-0 flex-1 truncate rounded text-xs leading-6 text-[var(--text-muted)] first:text-left last:text-right enabled:hover:text-[var(--text-primary)] aria-pressed:text-[var(--text-primary)]"
-            :title="level.label"
-            :aria-pressed="index === i"
-            :data-testid="`effort-option-${level.value}`"
-            :disabled="disabled || saving"
-            @click="choose(i)"
-          >
-            {{ level.label.replace(/（[a-z]+）$/i, '') }}
-          </button>
-        </template>
-      </div>
-    </template>
+      <input
+        type="range"
+        data-field="effort"
+        aria-label="思考强度"
+        :aria-valuetext="label"
+        min="0"
+        :max="last"
+        step="1"
+        :value="Math.max(0, index)"
+        :disabled="disabled || saving"
+        :class="{ pending: index < 0 }"
+        class="absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-lg bg-transparent disabled:cursor-default"
+        @input="preview = position($event)"
+        @change="choose(position($event))"
+        @click="index < 0 && choose(0)"
+        @keydown.enter.prevent="index < 0 && choose(0)"
+        @pointercancel="preview = undefined"
+      />
+    </div>
+    <button
+      v-if="last === 0 && selected < 0"
+      type="button"
+      data-field="effort"
+      class="truncate rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-xs"
+      :disabled="disabled || saving"
+      @click="choose(0)"
+    >
+      选择 {{ levels[0].label }}
+    </button>
+    <span
+      v-else
+      class="truncate text-[13px] text-[var(--text-secondary)]"
+      :class="{ 'w-14 shrink-0 text-right': last > 0 }"
+      :title="label"
+    >
+      {{ label.replace(/（[a-z]+）$/i, '') }}
+    </span>
   </div>
 </template>
 

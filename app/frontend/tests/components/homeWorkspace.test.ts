@@ -1,4 +1,4 @@
-import { flushPromises } from '@vue/test-utils';
+import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import { hasPendingWork } from '@/composables/useLauncherUpdates';
@@ -181,7 +181,7 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   await flushPromises();
   await choose('model-picker-trigger');
   await choose('model-option-gpt-5.4');
-  await choose('effort-option-high');
+  await new DOMWrapper(document.body).get('[aria-label="思考强度"][type="range"]').setValue('2');
   await choose('verbosity-option-concise');
   await choose('composer-harness');
   expect(hasPendingWork()).toBe(true);

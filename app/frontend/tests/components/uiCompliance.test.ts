@@ -983,7 +983,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await options.get('[data-testid="model-picker-trigger"]').trigger('click');
       await options.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
       await flushPromises();
-      await options.get('[data-testid="effort-option-medium"]').trigger('click');
+      await options.get('input[type="range"]').setValue('1');
       await flushPromises();
       expect(settingsStore.defaultsFor('codex').model).toBe(before);
       expect((await mock.api.getBranch(root.root_branch_id)).next_model).toBe('gpt-5.4');
