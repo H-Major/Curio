@@ -2,13 +2,10 @@ import { useDevicePreferences } from '@/lib/devicePreferences';
 import { ref, watchEffect } from 'vue';
 import { defineStore } from 'pinia';
 import { getApiClient } from '@/api/transport';
-import type { QuotaUsage, UsageSnapshot } from '@/types/api';
+import type { ContextUsage, QuotaUsage, UsageSnapshot } from '@/types/api';
 
-interface BranchContextEntry {
-  last_remaining_percent?: number | null;
+interface BranchContextEntry extends ContextUsage {
   generation: number;
-  seq: number;
-  remaining_percent: number | null;
 }
 
 type QuotaPoolState = Omit<QuotaUsage, 'pool_id'> & { pool_id: string | null };
@@ -174,11 +171,14 @@ export const useUsageStore = defineStore('usage', () => {
       snapshot.generation > existingCtx.generation ||
       (snapshot.generation === existingCtx.generation && snapshot.context.seq >= existingCtx.seq)
     ) {
+      const previous = existingCtx?.generation === snapshot.generation ? existingCtx : undefined;
       contextByBranch.value[snapshot.branch_id] = {
+        ...snapshot.context,
         generation: snapshot.generation,
-        seq: snapshot.context.seq,
-        remaining_percent: snapshot.context.remaining_percent,
-        last_remaining_percent: snapshot.context.last_remaining_percent,
+        last_remaining_percent:
+          snapshot.context.last_remaining_percent ??
+          previous?.remaining_percent ??
+          previous?.last_remaining_percent,
       };
     }
 
@@ -231,7 +231,11 @@ export const useUsageStore = defineStore('usage', () => {
     }
     quota.value = { ...quota.value, seq: -1 };
     requests.clear();
-    contextByBranch.value = {};
+    for (const context of Object.values(contextByBranch.value)) {
+      context.seq = -1;
+      context.last_remaining_percent = context.remaining_percent ?? context.last_remaining_percent;
+      context.remaining_percent = null;
+    }
     branchPool.value = {};
   }
 
@@ -239,6 +243,7 @@ export const useUsageStore = defineStore('usage', () => {
     if (forgetConnections) allowedConnections = new Set();
     pending.clear();
     reconnect();
+    contextByBranch.value = {};
     pools.value = {};
     quota.value = {
       pool_id: null,

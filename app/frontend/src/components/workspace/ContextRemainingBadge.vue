@@ -1,25 +1,36 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useUsageStore } from '@/stores';
+import { useBranchStore, useUsageStore } from '@/stores';
 
 const props = defineProps<{
   branchId: string | null;
 }>();
 
 const usageStore = useUsageStore();
+const branchStore = useBranchStore();
 
 const RING_RADIUS = 6;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-const reading = computed(() =>
-  props.branchId ? usageStore.contextByBranch[props.branchId] : undefined,
-);
-const percent = computed(
-  () => reading.value?.remaining_percent ?? reading.value?.last_remaining_percent ?? null,
-);
-const historical = computed(
-  () => reading.value?.remaining_percent == null && percent.value !== null,
-);
+const reading = computed(() => {
+  // 首页和子首问都没有自己的分支，不能借用父分支的读数。
+  if (!props.branchId) return { percent: 100, source: 'initial' };
+  const generation = branchStore.branchesById[props.branchId]?.session_generation;
+  const context = usageStore.contextByBranch[props.branchId];
+  if (context && generation !== undefined && generation > context.generation) {
+    // 分支详情可能先于重建后的用量快照到达。
+    return context.generation > 0 ? { percent: 100, source: 'initial' } : null;
+  }
+  if (context?.remaining_percent != null)
+    return { percent: context.remaining_percent, source: 'live' };
+  if (context?.last_remaining_percent != null)
+    return { percent: context.last_remaining_percent, source: 'history' };
+  if (context?.initial || (context?.generation ?? generation) === 0)
+    return { percent: 100, source: 'initial' };
+  return null;
+});
+const percent = computed(() => reading.value?.percent ?? null);
+const historical = computed(() => reading.value?.source === 'history');
 
 type ContextLevel = 'danger' | 'warning' | 'caution' | 'normal';
 
@@ -36,6 +47,12 @@ const level = computed<ContextLevel | null>(() => {
 const roundedPercent = computed<number>(() =>
   percent.value === null ? 0 : Math.min(100, Math.max(0, Math.round(percent.value))),
 );
+
+const hint = computed(() => {
+  if (reading.value?.source === 'initial') return '新会话初始容量，等待首次用量上报';
+  if (historical.value) return '本会话上次的剩余容量，正在等待最新数据';
+  return `当前对话剩余容量 ${roundedPercent.value}%`;
+});
 
 const strokeDashoffset = computed<number>(
   () => RING_CIRCUMFERENCE * (1 - roundedPercent.value / 100),
@@ -75,9 +92,7 @@ const pillClass = computed<string>(() => {
     :data-branch-id="branchId ?? ''"
     :data-level="level"
     :data-historical="String(historical)"
-    :title="
-      historical ? '上次对话的剩余容量，正在等待最新数据' : `当前对话剩余容量 ${roundedPercent}%`
-    "
+    :title="hint"
   >
     <svg
       width="15"

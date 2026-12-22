@@ -356,8 +356,12 @@ def test_websocket_snapshot_and_quota(ui):
     with ui.socket() as ws:
         subscribe(ws, a)
         i = ui.submit(a, "Q")["run_id"]
+        initial = False
         while (event := ws.receive_json())["type"] != "run.delta":
-            pass
+            if event["type"] == "usage.updated" and event["context"]["initial"]:
+                assert event["context"]["remaining_percent"] is None
+                initial = True
+        assert initial
         assert ui.get("runs/" + i)["text"].startswith(event["delta"])
     with ui.socket() as ws:
         subscribe(ws, a)
@@ -376,6 +380,7 @@ def test_websocket_snapshot_and_quota(ui):
     x, y = [ui.get(f"branches/{branch}/usage") for branch in (a, b)]
     assert (
         x["quota"] == y["quota"]
+        and not x["context"]["initial"]
         and x["context"]["remaining_percent"] == 68
         and y["context"]["remaining_percent"] is None
     )

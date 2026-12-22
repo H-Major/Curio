@@ -881,6 +881,7 @@ class PersonalPage(Contract):
 
 
 class ContextUsage(Contract):
+    initial: bool = False
     last_remaining_percent: int | None = None
     seq: int
     remaining_percent: int | None

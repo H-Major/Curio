@@ -1,9 +1,10 @@
 import { workspacePinia } from '../workspaceAccount';
 import { nextTick } from 'vue';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { useUsageStore } from '@/stores';
+import { getApiClient } from '@/api/transport';
 import ContextRemainingBadge from '@/components/workspace/ContextRemainingBadge.vue';
 import UsageBar from '@/components/workspace/UsageBar.vue';
 
@@ -176,6 +177,51 @@ describe('用量和上下文余量', () => {
     expect(wkRed.get('[data-testid="usage-value"]').classes()).toContain(
       'text-[var(--status-danger)]',
     );
+  });
+
+  it('ContextRemainingBadge starts fresh, keeps same-session readings through reconnect and resets on rebuild', async ({ onTestFinished }) => {
+    const store = useUsageStore();
+    const wrapper = mount(ContextRemainingBadge, { props: { branchId: null } });
+    onTestFinished(() => wrapper.unmount());
+    const value = () => wrapper.get('[data-testid="context-remaining-value"]').text();
+    const update = async (generation: number, seq: number, remaining: number | null, initial = false) => {
+      store.applyUsageSnapshot({
+        branch_id: 'b',
+        generation,
+        context: { seq, remaining_percent: remaining, initial },
+        quota: { pool_id: 'p', seq, five_hour_percent: null, week_percent: null },
+      });
+      await nextTick();
+    };
+    expect(value()).toBe('100%');
+    await wrapper.setProps({ branchId: 'b' });
+    await update(0, 0, null);
+    expect(value()).toBe('100%');
+    await update(1, 1, 0);
+    await update(1, 2, null);
+    expect(value()).toBe('0%');
+    expect(wrapper.attributes('data-historical')).toBe('true');
+
+    await update(1, 3, 42);
+    store.reconnect();
+    const request = vi.spyOn(getApiClient(), 'getBranchUsage').mockRejectedValueOnce(new Error());
+    onTestFinished(() => request.mockRestore());
+    await store.fetchBranchUsage('b');
+    expect(value()).toBe('42%');
+    expect(wrapper.attributes('data-historical')).toBe('true');
+    await update(1, 0, null);
+    expect(value()).toBe('42%');
+    await update(2, 0, null, true);
+    await update(1, 9, 88);
+    expect(value()).toBe('100%');
+    expect(wrapper.attributes('data-historical')).toBe('false');
+    await update(2, 1, 64);
+    expect(value()).toBe('64%');
+    await wrapper.setProps({ branchId: null });
+    expect(value()).toBe('100%');
+    store.resetAll(true);
+    await wrapper.setProps({ branchId: 'b' });
+    expect(wrapper.text()).toBe('');
   });
 
   it('ContextRemainingBadge renders 4-tier colors, uniform 上下文 label, muted ring for historical readings, 0%, and unavailable', async () => {

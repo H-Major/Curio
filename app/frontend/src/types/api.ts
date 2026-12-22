@@ -970,6 +970,7 @@ export interface PersonalPage {
 }
 
 export interface ContextUsage {
+  initial?: boolean;
   last_remaining_percent?: number | null;
   seq: number;
   remaining_percent: number | null;

@@ -104,6 +104,11 @@ class Sessions:
             "branch_id": b,
             "generation": gen,
             "context": {
+                # Only a newly attached session starts full. Restored snapshots also
+                # start at seq 0 but need not have a known window.
+                "initial": b in self.live
+                and ctx.get("generation") == gen
+                and ctx.get("seq") == 0,
                 "seq": ctx.get("seq", 0),
                 "last_remaining_percent": ctx.get("last_remaining_percent")
                 if ctx.get("generation") == gen
