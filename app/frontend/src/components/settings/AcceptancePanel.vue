@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, ref, watch, nextTick } from 'vue';
 import { ShieldCheck } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import { pendingStage, type AcceptanceQueueState } from '@/composables/useAcceptanceQueue';
 import VersionCheck from './VersionCheck.vue';
 import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
@@ -17,11 +18,19 @@ import {
   type Environment,
 } from '@/composables/useAcceptance';
 
-const props = defineProps<{ harnessId: string; qualification: Qualification }>();
+const props = defineProps<{
+  harnessId?: string;
+  qualification?: Qualification;
+  queue: AcceptanceQueueState;
+}>();
 const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
 const api = useAcceptance();
-const job = ref<Job>();
+// The parent keys this panel by the selected tab. Job size never controls navigation.
+const batch = !props.harnessId;
+const target = props.harnessId ?? 'all';
+const record = ref<Job>();
+const job = computed(() => record.value ?? props.queue.latest(target));
 const recentJobs = ref<Job[]>([]);
 const publications = ref<Publication[]>([]);
 const catalogs = ref<
@@ -42,7 +51,6 @@ const preview = ref<Preview>();
 const dialog = ref<HTMLDialogElement>();
 const publication = ref<Publication>();
 const busy = ref(false);
-const batch = computed(() => (job.value?.items.length ?? 0) > 1);
 const error = ref('');
 const projectAvailable = ref(false);
 const resume = ref(false);
@@ -140,11 +148,7 @@ let disposed = false;
 let sequence = 0;
 function schedule() {
   clearTimeout(timer);
-  if (
-    !disposed &&
-    (running.value || publishing.value || env.value?.state === 'preparing') &&
-    !document.hidden
-  )
+  if (!disposed && (publishing.value || env.value?.state === 'preparing') && !document.hidden)
     timer = setTimeout(follow, 1600);
 }
 async function follow() {
@@ -157,10 +161,6 @@ async function follow() {
     if (env.value?.state === 'preparing') {
       const current = await api.get<Environment>('/environment');
       if (sequence === token) env.value = current;
-    }
-    if (running.value) {
-      const latest = await api.get<Job>('/jobs/' + job.value!.id);
-      if (sequence === token) await showJob(latest);
     }
     if (publishing.value) {
       const latest = await api.get<Publication>('/publications/' + publication.value!.id);
@@ -196,10 +196,10 @@ async function act(fn: () => Promise<void>) {
     schedule();
   }
 }
+let reportSequence = 0;
 async function showJob(value: Job) {
-  if (disposed) return;
-  job.value = value;
-  if (value.state === 'running' && !value.items.some((i) => i.report_id)) return;
+  const token = ++reportSequence;
+  const current = () => !disposed && token === reportSequence && value.id === job.value?.id;
   const results = await Promise.all(
     value.items.flatMap((i) =>
       i.report_id
@@ -211,33 +211,55 @@ async function showJob(value: Job) {
         : [],
     ),
   );
+  if (!current()) return;
   reports.value = Object.fromEntries(results.map((r) => [r.id, r]));
-  selected.value = !batch.value && results.length === 1 ? [results[0].id] : [];
+  if (!batch) selected.value = results.length === 1 ? [results[0].id] : [];
+  else
+    selected.value = selected.value.filter((id) => reports.value[id] && !reports.value[id].reason);
   if (
     value.items.some((i) =>
       ['environment_missing', 'cleanup_failed', 'unsupported'].includes(i.reason ?? ''),
     )
-  )
-    env.value = await api.get<Environment>('/environment');
-  if (results.length && value.state !== 'running' && value.id !== props.qualification.job_id)
-    emit('changed');
-  if (results.length && value.state !== 'running')
-    projectAvailable.value = (
-      await api.get<{ project_available: boolean }>('/catalogs')
-    ).project_available;
+  ) {
+    const environment = await api.get<Environment>('/environment');
+    if (!current()) return;
+    env.value = environment;
+    schedule();
+  }
+  if (results.length && value.state !== 'running') {
+    const catalogs = await api.get<{ project_available: boolean }>('/catalogs');
+    if (current()) projectAvailable.value = catalogs.project_available;
+  }
 }
 watch(
-  () => props.qualification.job_id,
-  (id) => {
-    if (id && id !== job.value?.id)
-      void act(async () => showJob(await api.get<Job>('/jobs/' + id)));
+  job,
+  async (value, previous) => {
+    if (value?.id !== previous?.id) {
+      env.value = undefined;
+      reports.value = {};
+      selected.value = [];
+      publication.value = undefined;
+      projectAvailable.value = false;
+    }
+    if (!value) return;
+    if (
+      value.state === 'running' &&
+      !value.items.some((i) => i.report_id && !reports.value[i.report_id])
+    )
+      return;
+    try {
+      await showJob(value);
+    } catch {
+      if (!disposed && value === job.value) error.value = '读取验收结果失败，请重新查看。';
+    }
   },
   { immediate: true },
 );
-const canStart = computed(() => !busy.value && !publishing.value && !running.value);
-defineExpose({ running, canStart, startAll: () => start('all') });
+const canStart = computed(
+  () => !busy.value && !publishing.value && !running.value && props.queue.canStart(target),
+);
 
-const parts = computed(() => props.qualification.components ?? []);
+const parts = computed(() => props.qualification?.components ?? []);
 const targets = ref<Record<string, string>>({});
 function joint() {
   const versions = Object.fromEntries(
@@ -246,7 +268,7 @@ function joint() {
       return version ? [[part.id, version]] : [];
     }),
   );
-  start('current', false, undefined, versions);
+  start(false, undefined, versions);
 }
 function comboTitle(combo: Combo, labels?: Record<string, string>) {
   const names = labels ?? Object.fromEntries(parts.value.map((c) => [c.id, c.label]));
@@ -258,35 +280,11 @@ function comboTitle(combo: Combo, labels?: Record<string, string>) {
   );
 }
 
-function start(
-  scope: 'current' | 'all',
-  force = false,
-  version?: string,
-  versions?: Record<string, string>,
-) {
+function start(force = false, version?: string, versions?: Record<string, string>) {
   if (!canStart.value) return;
-  void act(async () => {
-    const created = await api
-      .post<Job>('/jobs', {
-        targets: scope === 'all' ? 'all' : [{ harness_id: props.harnessId, version, versions }],
-        force,
-      })
-      .catch((e) => {
-        if ((version || versions) && e?.status === 422)
-          throw new Error('请先核对官方版本号，当前格式无法用于下载。');
-        throw e;
-      });
-    env.value = undefined;
-    reports.value = {};
-    selected.value = [];
-    publication.value = undefined;
-    await showJob(created);
-  });
-}
-function returnToCurrent() {
-  job.value = undefined;
-  reports.value = {};
-  selected.value = [];
+  record.value = undefined;
+  error.value = '';
+  void props.queue.start(target, force, version, versions);
 }
 function choose(item: Item, action: 'confirm' | 'download' | 'recheck' = 'confirm') {
   changeJob('/choose', { item_id: item.id, candidate_id: item.candidate_id, action }, item);
@@ -317,7 +315,7 @@ function changeJob(path: string, body: object, item?: Item) {
         next = await submit(next.revision);
       }
     }
-    await showJob(next);
+    props.queue.remember(next);
   });
 }
 async function showPublication(value: Publication) {
@@ -341,7 +339,7 @@ function prepare(action: 'prepare' | 'cleanup' | 'cancel' = 'prepare') {
     });
   });
 }
-function review(action: string, executionId = props.qualification.execution_id) {
+function review(action: string, executionId = props.qualification?.execution_id) {
   void act(async () => {
     resume.value = action === 'resume';
     preview.value = undefined;
@@ -375,7 +373,7 @@ function review(action: string, executionId = props.qualification.execution_id) 
 function confirm() {
   dialog.value?.close();
   void act(async () => {
-    if (resume.value) {
+    if (resume.value && props.qualification) {
       const policy = await auth.client.admin.policy();
       await api.post(
         '/resumptions',
@@ -422,7 +420,17 @@ function readJob(id: string) {
   void act(async () => {
     reports.value = {};
     selected.value = [];
-    await showJob(await api.get<Job>('/jobs/' + id));
+    const result = await api.get<Job>('/jobs/' + id);
+    if (disposed) return;
+    props.queue.remember(result);
+    // A batch in a program's history shows only that program's report.
+    record.value =
+      result.state === 'running'
+        ? undefined
+        : {
+            ...result,
+            items: result.items.filter((item) => item.harness_id === props.harnessId),
+          };
   });
 }
 </script>
@@ -430,13 +438,13 @@ function readJob(id: string) {
   <section class="space-y-2 rounded-xl border border-[var(--border-default)] p-3">
     <div class="flex flex-wrap items-center gap-2">
       <ShieldCheck :size="16" /><strong class="font-medium">{{
-        batch ? '全部 Harness' : harnessLabel(harnessId) + ' · 版本验收'
+        batch ? '全部 Harness' : harnessLabel(target) + ' · 版本验收'
       }}</strong>
-      <span v-if="!batch" class="meta"
+      <span v-if="qualification && !pendingStage(qualification.reason)" class="meta"
         >{{ text(qualification.reason) }} {{ qualification.sources.map(text).join('、') }}</span
       >
     </div>
-    <template v-if="!batch && parts.length">
+    <template v-if="qualification && parts.length">
       <p class="meta">
         分别检查组件更新，留空优先使用当前或本机版本。联合验收会在隔离环境中测试整套组合，只在缺少组件时询问是否下载。
       </p>
@@ -446,8 +454,8 @@ function readJob(id: string) {
         v-model="targets[part.id]"
         :part="part"
         :qualification="qualification"
-        :harness-id="harnessId"
-        :disabled="!canStart"
+        :harness-id="target"
+        :disabled="busy"
         @start="joint"
       />
     </template>
@@ -458,52 +466,56 @@ function readJob(id: string) {
       检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在隔离环境中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动发布。
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button v-if="running" size="sm" :disabled="busy" @click="cancel()">取消验收</Button>
-      <template v-else>
-        <Button v-if="!batch && parts.length" size="sm" :disabled="!canStart" @click="joint"
-          >联合验收</Button
-        >
-        <Button v-else-if="!batch" size="sm" :disabled="!canStart" @click="start('current')"
-          >检测并验收新版</Button
-        >
-        <Button v-else size="sm" variant="ghost" :disabled="busy" @click="returnToCurrent"
-          >返回当前程序</Button
-        >
-        <Button
-          v-if="!batch && qualification.resume_required"
-          size="sm"
-          :disabled="busy"
-          @click="review('resume')"
-          >恢复使用</Button
-        >
-        <Button
-          v-if="!batch && qualification.sources.length"
-          size="sm"
-          variant="ghost"
-          :disabled="busy"
-          @click="review('disable')"
-          >停用此组合</Button
-        >
-        <Button
-          v-if="batch || (!parts.length && qualification.current_version)"
-          size="sm"
-          variant="ghost"
-          :disabled="!canStart"
-          @click="start(batch ? 'all' : 'current', true)"
-          >{{ batch ? '重新验收全部当前版本' : '重新验收当前版本' }}</Button
-        >
-        <Button size="sm" variant="ghost" :disabled="busy" @click="act(history)"
-          >环境与最近发布</Button
-        >
-      </template>
+      <Button v-if="batch" size="sm" :disabled="!canStart" @click="start()">
+        {{ job ? '再次检测并验收全部' : '开始验收全部' }}
+      </Button>
+      <Button v-else-if="parts.length" size="sm" :disabled="!canStart" @click="joint"
+        >联合验收</Button
+      >
+      <Button v-else size="sm" :disabled="!canStart" @click="start()">检测并验收新版</Button>
+      <Button
+        v-if="qualification?.resume_required"
+        size="sm"
+        :disabled="busy"
+        @click="review('resume')"
+        >恢复使用</Button
+      >
+      <Button
+        v-if="qualification?.sources.length"
+        size="sm"
+        variant="ghost"
+        :disabled="busy"
+        @click="review('disable')"
+        >停用此组合</Button
+      >
+      <Button
+        v-if="batch || (!parts.length && qualification?.current_version)"
+        size="sm"
+        variant="ghost"
+        :disabled="!canStart"
+        @click="start(true)"
+        >{{ batch ? '重新验收全部当前版本' : '重新验收当前版本' }}</Button
+      >
+      <Button v-if="!batch" size="sm" variant="ghost" :disabled="busy" @click="act(history)"
+        >环境与最近发布</Button
+      >
+      <Button
+        v-if="running"
+        size="sm"
+        variant="destructiveOutline"
+        :disabled="busy"
+        @click="cancel()"
+      >
+        {{ batch ? '取消整批验收' : '取消验收' }}
+      </Button>
     </div>
     <VersionCheck
-      v-if="!batch && !parts.length"
+      v-if="qualification && !parts.length"
       :qualification="qualification"
-      :harness-id="harnessId"
+      :harness-id="target"
       :disabled="!canStart"
       @changed="emit('changed')"
-      @start="(version) => start('current', false, version)"
+      @start="(version) => start(false, version)"
     />
     <div aria-live="polite" class="space-y-2">
       <div v-for="item in job?.items" :key="item.id" class="space-y-1">
@@ -532,9 +544,7 @@ function readJob(id: string) {
           </template>
           <p v-else class="meta">
             要下载 {{ harnessLabel(item.harness_id) }}
-            {{
-              item.candidates[0].cli_version
-            }}
+            {{ item.candidates[0].cli_version }}
             吗？下载仅用于临时验收，不会覆盖或切换本机程序。也可以手动更新后重新检测。
           </p>
           <div class="flex flex-wrap gap-2">
@@ -665,7 +675,7 @@ function readJob(id: string) {
           {{ entry.valid_until ? ' · 到期 ' + date(entry.valid_until) : '' }}
           <span class="meta">{{ entry.execution_id.slice(0, 12) }}</span>
           <Button
-            v-if="entry.execution_id !== qualification.execution_id"
+            v-if="entry.execution_id !== qualification?.execution_id"
             size="xs"
             variant="ghost"
             :disabled="busy || publishing"

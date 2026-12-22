@@ -129,9 +129,6 @@ const harnessTabs = computed(() => (settingsStore.accountCapabilities?.harnesses
 type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number]['id'];
 const acceptanceTabs = computed(() => harnessTabs.value.filter(tab => tab.harnessId !== 'fake'));
 const acceptanceChoice = ref<string>();
-const acceptanceTarget = computed(() =>
-  acceptanceTabs.value.find(tab => tab.harnessId === acceptanceChoice.value) ?? acceptanceTabs.value[0],
-);
 
 const settingsStore = useSettingsStore();
 const savePhase = useWaitPhase(() => settingsStore.savingSince);
@@ -462,22 +459,11 @@ async function handleConfirmRestore() {
         <UserManagement v-if="activeTab === 'users' && visible('users')" :focus-policy="jump==='users'" @security="goPolicy('security')" />
         <PolicyPanel v-if="viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" :focus-policy="jump==='security'" @users="goPolicy('users')" />
         <AuditPanel v-if="activeTab === 'audit' && visible('audit')" />
-        <section v-if="activeTab === 'acceptance' && visible('acceptance') && acceptanceTarget" class="space-y-4">
+        <section v-if="activeTab === 'acceptance' && visible('acceptance')" class="space-y-4">
           <p class="text-sm text-[var(--text-secondary)]">
             这里供管理员测试和发布新版本。日常安装、登录和使用模型无需执行验收。
           </p>
-          <AcceptanceSettings :key="acceptanceTarget.id" :harness-id="acceptanceTarget.harnessId">
-            <Button
-              v-for="tab in acceptanceTabs"
-              :key="tab.id"
-              size="sm"
-              :aria-pressed="tab.id === acceptanceTarget.id"
-              :variant="tab.id === acceptanceTarget.id ? 'default' : 'outline'"
-              @click="acceptanceChoice = tab.harnessId"
-            >
-              <HarnessIcon :harness="tab.icon" :size="16" />{{ tab.label }}
-            </Button>
-          </AcceptanceSettings>
+          <AcceptanceSettings v-model="acceptanceChoice" :tabs="acceptanceTabs" />
         </section>
         <PublicAccess v-if="activeTab === 'public' && localAdmin" />
         <!-- 1. 外观与阅读 -->

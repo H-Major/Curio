@@ -26,6 +26,8 @@
 
 可独立选版本的依赖通过 [Component.acceptance](../../../../app/backend/src/harness_plugins/contracts.py) 声明位置、探测、版本规则、最新版查询及单包下载，在 `AcceptanceSource.assemble` 组装实际程序。复用[公共规划](../../../../app/backend/src/account_programs/acceptance_parts.py)和[设置控件](../../../../app/frontend/src/components/settings/VersionCheck.vue)。新执行布局另需适配组合身份、隔离挂载与实包用例。验证只有缺失项被下载，区间不会拼出未测试过的组合。
 
+切换程序仍显示整批时，先检查多个程序的 `qualification.job_id` 是否相同。用[设置交互用例](../../../../app/frontend/tests/components/accountSettings.test.ts)模拟两个程序共用任务编号并延后返回进度。[选项卡](../../../../app/frontend/src/components/settings/AcceptanceSettings.vue)决定查看对象，[队列](../../../../app/frontend/src/composables/useAcceptanceQueue.ts)按编号恢复和跟踪进度，任务项数量只用于辨别任务范围。
+
 批量任务逐项看结果。`unchanged` 表示没有变化，`blocked` 要追查阻塞阶段。`passed` 可能复用了同一组合的有效报告，核对报告时间和实际候选后再描述本次执行范围。不要把一项通过写成整批通过。
 
 [HQ-01～06](../../../../docs/技术验证/Harness验收与发布验证方案.md#候选版本自动验收)按顺序覆盖来源和身份、隔离与资源、协议与工具、账号与撤权、安装与恢复、清理。候选进程必须确实启动并产生预期事件。当前 [Runner.run](../../../../scripts/harness/hq_service.py) 读取前五项进度，待子进程成功退出、检查残留和清理目录后才补第六项。不要让候选自报清理成功。取消、缺项、重复、跳过、过期或清理失败都不能补成通过。

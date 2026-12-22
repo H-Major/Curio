@@ -1,52 +1,69 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue';
-import { programClient } from '@/composables/usePrograms';
-import type { Qualification } from '@/composables/useAcceptance';
+import { computed, ref } from 'vue';
+import { useAcceptanceQueue } from '@/composables/useAcceptanceQueue';
 import { useSettingsStore } from '@/stores/settings';
 import Button from '@/components/ui/Button.vue';
-import { useAccountActions } from './accountActions';
-import AccountActions from './AccountActions.vue';
 import BackgroundModelControls from '@/components/modals/BackgroundModelControls.vue';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import AcceptancePanel from './AcceptancePanel.vue';
+import AcceptanceProgram from './AcceptanceProgram.vue';
+import AcceptanceQueue from './AcceptanceQueue.vue';
 
-// The settings category keys this component by Harness. Switching destroys
-// the previous job poller, dialogs and pending reads together.
-const props = defineProps<{ harnessId: string }>();
+const props = defineProps<{ tabs: { harnessId: string; icon: string; label: string }[] }>();
+const choice = defineModel<string>();
+const batch = ref(false);
+const selected = computed(() =>
+  batch.value
+    ? 'all'
+    : (props.tabs.find((tab) => tab.harnessId === choice.value)?.harnessId ??
+      props.tabs[0].harnessId),
+);
+function select(target: string) {
+  batch.value = target === 'all';
+  if (!batch.value) choice.value = target;
+}
 const settings = useSettingsStore();
-const client = programClient(props.harnessId);
-const qualification = shallowRef<Qualification>();
-const panel = shallowRef<InstanceType<typeof AcceptancePanel>>();
-const actions = useAccountActions(async () => {
-  qualification.value = (await client.versions()).qualification;
-});
+const queue = useAcceptanceQueue();
+function openBatch() {
+  if (selected.value === 'all') return;
+  void queue.openBatch();
+  select('all');
+}
 function changed() {
-  void actions.reload();
   void settings.refreshCapabilities().catch(() => {});
 }
 </script>
 
 <template>
-  <AccountActions :actions="actions" compact>
-    <template #header>
-      <div role="group" aria-label="选择验收程序" class="flex flex-wrap items-center gap-2">
-        <slot />
-        <Button
-          v-if="panel && !panel.running"
-          size="sm"
-          :disabled="!panel.canStart"
-          @click="panel.startAll()"
-          >一键验收全部</Button
-        >
-      </div>
-    </template>
-    <AcceptancePanel
-      v-if="qualification"
-      ref="panel"
-      :harness-id="harnessId"
-      :qualification="qualification"
+  <section class="space-y-3 text-sm">
+    <div role="group" aria-label="选择验收程序" class="flex flex-wrap items-center gap-2">
+      <Button
+        v-for="tab in tabs"
+        :key="tab.harnessId"
+        size="sm"
+        :aria-pressed="tab.harnessId === selected"
+        :variant="tab.harnessId === selected ? 'default' : 'outline'"
+        @click="select(tab.harnessId)"
+      >
+        <HarnessIcon :harness="tab.icon" :size="16" />{{ tab.label }}
+      </Button>
+      <Button
+        size="sm"
+        :aria-pressed="selected === 'all'"
+        :variant="selected === 'all' ? 'default' : 'outline'"
+        @click="openBatch"
+        >一键验收全部</Button
+      >
+    </div>
+    <AcceptanceQueue :queue="queue" :selected="selected" @open="select" />
+    <AcceptancePanel v-if="selected === 'all'" :queue="queue" @changed="changed" />
+    <AcceptanceProgram
+      v-else
+      :key="selected"
+      :harness-id="selected"
+      :queue="queue"
       @changed="changed"
     />
-    <p v-else class="meta">当前服务暂不提供版本验收。</p>
     <details class="rounded-xl border border-[var(--border-default)] p-3 text-sm">
       <summary class="cursor-pointer">
         辅助配置模型 · {{ settings.globalSettings.configuration_model ? '已设置' : '可选' }}
@@ -56,5 +73,5 @@ function changed() {
         共用。点击“判断版本区间”时，用你的连接判断版本先后，支持联网的模型可以查询官方发布记录。每次判断可能消耗模型额度。
       </BackgroundModelControls>
     </details>
-  </AccountActions>
+  </section>
 </template>

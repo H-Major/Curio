@@ -98,7 +98,7 @@ async function fixture(
         panel === 'sandbox'
           ? h(SandboxPanel, { revision: 3 })
           : acceptance
-            ? h(AcceptanceSettings, { harnessId: panel })
+            ? h(AcceptanceSettings, { tabs: [{ harnessId: panel, label: panel, icon: panel }] })
             : h(ProgramPanel, { harnessId: panel, onReady }),
     },
   });

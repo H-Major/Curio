@@ -142,30 +142,110 @@ it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响�
   ]);
   expect(page().text()).not.toMatch(/全局启用|使用已有程序/);
   send.mockClear();
+  const batch = {
+    id: 'batch',
+    revision: 1,
+    state: 'running',
+    created_at: Date.now() / 1000,
+    items: ['antigravity', 'opencode'].map((id) => ({
+      id,
+      harness_id: id,
+      stage: 'queued',
+      progress: { completed: 0, total: 6 },
+    })),
+  };
+  const jobs = '/api/v1/admin/harness-qualifications/jobs';
+  const tabs = () => page().get('[aria-label="选择验收程序"]');
+  const selected = () => tabs().get('[aria-pressed="true"]').text();
+  send.mockResolvedValueOnce(Response.json(batch, { status: 202 }));
+  await click('一键验收全部', tabs());
+  expect(send).toHaveBeenCalledTimes(1);
+  const [path, request] = send.mock.calls[0];
+  expect(path).toBe(jobs);
+  expect(request?.method).toBe('POST');
+  expect(JSON.parse(String(request?.body))).toMatchObject({ targets: 'all', force: false });
+  expect(selected()).toBe('一键验收全部');
+  expect(page().get('[aria-label="验收队列"]').text()).toContain('2 项排队中');
+  // The server returns the same latest batch id for every participating Harness.
+  send.mockResolvedValueOnce(
+    Response.json({
+      qualification: { job_id: batch.id, reason: 'unqualified', sources: [] },
+    }),
+  );
+  await click('Antigravity', tabs());
+  expect(selected()).toBe('Antigravity');
+  expect(page().text()).toContain('Antigravity · 版本验收');
+  expect(page().text()).toContain('指定版本验收');
+  expect(page().text()).not.toMatch(/取消整批验收|OpenCode · 排队中/);
+  await click('查看进度', page().get('[aria-label="验收队列"]'));
+  expect(selected()).toBe('一键验收全部');
+  expect(page().text()).toContain('取消整批验收');
+  await click('OpenCode', tabs());
+  expect(page().text()).toContain('OpenCode · 版本验收');
+  await click('一键验收全部', tabs());
   send.mockResolvedValueOnce(
     Response.json(
       {
-        id: 'batch',
-        revision: 1,
-        state: 'running',
-        items: ['antigravity', 'opencode'].map((id) => ({
-          id,
-          harness_id: id,
-          stage: 'queued',
-          progress: { completed: 0, total: 6 },
-        })),
+        ...batch,
+        revision: 2,
+        state: 'finished',
+        items: batch.items.map((item) => ({ ...item, stage: 'cancelled' })),
       },
       { status: 202 },
     ),
   );
-  await click('一键验收全部', page().get('[aria-label="选择验收程序"]'));
-  expect(send).toHaveBeenCalledTimes(1);
-  const [path, request] = send.mock.calls[0];
-  expect(path).toBe('/api/v1/admin/harness-qualifications/jobs');
-  expect(request?.method).toBe('POST');
-  expect(JSON.parse(String(request?.body))).toMatchObject({ targets: 'all', force: false });
-  expect(page().text()).toContain('取消验收');
-  expect(page().text()).not.toContain('一键验收全部');
+  await click('取消整批验收');
+  expect(page().find('[aria-label="验收队列"]').exists()).toBe(false);
+  await click('OpenCode', tabs());
+  await click('一键验收全部', tabs());
+  expect(page().text()).toContain('已取消');
+  expect(send.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(
+    [jobs, jobs + '/batch/cancel'],
+  );
+});
+it('恢复批量任务时可以切换程序，迟到的队列只更新进度', async () => {
+  const { send, jar } = await fixture('public');
+  useSettingsStore().accountCapabilities = {
+    harnesses: [mockHarness('opencode'), mockHarness('codex')],
+  };
+  let finish!: (response: Response) => void;
+  const previous = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  send.mockImplementation(async (path, init) => {
+    if (path.endsWith('/jobs/previous')) return previous;
+    const response = await jar(path, init);
+    if (!path.endsWith('/versions')) return response;
+    const data = await response.json();
+    data.qualification.job_id = 'previous';
+    return Response.json(data);
+  });
+  await show();
+  await click('Harness 版本验收');
+  await vi.waitFor(() => expect(page().text()).toContain('OpenCode · 版本验收'));
+  await click('一键验收全部');
+  await click('Codex', page().get('[aria-label="选择验收程序"]'));
+  expect(page().text()).toContain('联合验收');
+  finish(
+    Response.json({
+      id: 'previous',
+      revision: 3,
+      state: 'running',
+      items: ['codex', 'opencode'].map((harness_id) => ({
+        id: harness_id,
+        harness_id,
+        stage: 'queued',
+        progress: { completed: 0, total: 6 },
+      })),
+    }),
+  );
+  await flushPromises();
+  expect(page().text()).toContain('Codex · 版本验收');
+  expect(page().find('[aria-label="验收队列"]').exists()).toBe(true);
+  await click('一键验收全部');
+  expect(page().text()).toContain('取消整批验收');
+  expect(send.mock.calls.filter(([path]) => path.endsWith('/jobs/previous'))).toHaveLength(1);
+  expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
 it('本机管理员进入安全页直接看到沙箱组件和线路，只读取状态', async () => {
   const { send } = await fixture();
