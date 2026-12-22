@@ -6,6 +6,27 @@
 
 ## [未发布]
 
+## [0.3.3] - 2026-12-22
+
+> **升级提示**　Linux 和 WSL2 x86_64 用户如需使用「Harness 版本验收」，请用运行 Curio 的普通账号重新执行[配置脚本](scripts/harness/验收服务.md#首次部署)，按提示用 `sudo` 安装或更新验收与签发服务。日常安装 Harness、登录和提问无需验收服务。Windows 用户若使用不含 Git 历史的源码包，更新后请重新运行 [Windows 配置脚本](scripts/windows/setup.ps1)生成沙箱源码校验清单。
+
+### 新增
+
+- 安装 Harness 时自动在隔离环境中检测兼容性。管理员可直接选用服务电脑上的可信程序，无需开启本机原生复用。旧程序无法启用时，可重新检测或换用推荐版，原文件保留。
+- 管理员可在「设置 → Harness 版本验收」中单独验收或「一键验收全部」。验收后仍需单独确认发布。
+- Antigravity 支持个人登录 Google 订阅，管理员也可复用服务电脑上本人的登录。可按模型选择思考强度，订阅失败时不会自动改用 Gemini API Key。真实订阅生成与计费[待验证](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅)。
+
+### 变更
+
+- 首页和已有对话均可在提问前按所选模型查看可用的订阅额度。切换连接、程序或服务地址后不再沿用旧读数。
+- 新建或重建会话时，上下文余量先显示 100%，收到实测值后更新。短暂断线时保留该会话最近的读数。
+- 「会话文件」移至输入框「＋」菜单的「添加文件」下方，有历史附件时显示文件数量。
+
+### 修复
+
+- 修复模型调用工具后继续回答时，上一轮连接关闭较慢导致误报资源不足的问题。
+- 改善弱网下的 Antigravity 订阅目录检查，修复部分模型和思考强度缺失的问题。
+
 ## [0.3.2] - 2026-12-22
 
 > **升级提示**　环境变量前缀由 `CURIOTREE_*` 变更为 `CURIO_*`，默认运行目录改为 `~/.curio-local`，开发站地址改为 `https://curio-dev.localhost:8100/`，快捷启动脚本更名为 `open-curio.*`。代码保留了既有身份库落盘格式常量，已有 `~/.curiotree-local/instance` 实例与 `~/.config/CurioTree/vault/.../master.json` 主密钥可按新路径复制后直接沿用，无需重新初始化账号。
@@ -297,7 +318,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.2-rename-to-curio...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.3-harness-compatibility...main
+[0.3.3]: https://github.com/H-Major/Curio/compare/dev-v0.3.2-rename-to-curio...dev-v0.3.3-harness-compatibility
 [0.3.2]: https://github.com/H-Major/Curio/compare/dev-v0.3.1-harness-plugins...dev-v0.3.2-rename-to-curio
 [0.3.1]: https://github.com/H-Major/CurioTree/compare/dev-v0.3.0-multi-user-auth...dev-v0.3.1-harness-plugins
 [0.3.0]: https://github.com/H-Major/CurioTree/compare/dev-v0.2.10-remote-feedback...dev-v0.3.0-multi-user-auth
