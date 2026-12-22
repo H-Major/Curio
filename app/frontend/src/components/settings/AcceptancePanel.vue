@@ -40,7 +40,7 @@ const preview = ref<Preview>();
 const dialog = ref<HTMLDialogElement>();
 const publication = ref<Publication>();
 const busy = ref(false);
-const batch = ref(false);
+const batch = computed(() => (job.value?.items.length ?? 0) > 1);
 const error = ref('');
 const projectAvailable = ref(false);
 const resume = ref(false);
@@ -190,7 +190,6 @@ async function act(fn: () => Promise<void>) {
 async function showJob(value: Job) {
   if (disposed) return;
   job.value = value;
-  batch.value = value.items.length > 1;
   if (value.state === 'running' && !value.items.some((i) => i.report_id)) return;
   const results = await Promise.all(
     value.items.flatMap((i) =>
@@ -224,19 +223,23 @@ watch(
   },
   { immediate: true },
 );
-function start(force = false) {
+function start(scope: 'current' | 'all', force = false) {
   void act(async () => {
+    const created = await api.post<Job>('/jobs', {
+      targets: scope === 'all' ? 'all' : [{ harness_id: props.harnessId }],
+      force,
+    });
     env.value = undefined;
     reports.value = {};
     selected.value = [];
     publication.value = undefined;
-    await showJob(
-      await api.post<Job>('/jobs', {
-        targets: batch.value ? 'all' : [{ harness_id: props.harnessId }],
-        force,
-      }),
-    );
+    await showJob(created);
   });
+}
+function returnToCurrent() {
+  job.value = undefined;
+  reports.value = {};
+  selected.value = [];
 }
 function choose(item: Item) {
   const current = job.value!;
@@ -369,7 +372,7 @@ function readJob(id: string) {
       <ShieldCheck :size="16" /><strong class="font-medium">{{
         batch ? '全部 Harness' : harnessLabel(harnessId) + ' · 版本验收'
       }}</strong>
-      <span class="meta"
+      <span v-if="!batch" class="meta"
         >{{ text(qualification.reason) }} {{ qualification.sources.map(text).join('、') }}</span
       >
     </div>
@@ -379,23 +382,20 @@ function readJob(id: string) {
     <div class="flex flex-wrap gap-2">
       <Button v-if="running" size="sm" :disabled="busy" @click="cancel">取消验收</Button>
       <template v-else>
-        <Button size="sm" :disabled="busy || publishing" @click="start()">{{
-          batch ? '检测并验收全部' : '检测并验收新版'
-        }}</Button>
+        <Button size="sm" :disabled="busy || publishing" @click="start('all')">一键验收全部</Button>
         <Button
+          v-if="!batch"
           size="sm"
-          variant="ghost"
-          :disabled="busy"
-          @click="
-            batch = !batch;
-            job = undefined;
-            reports = {};
-            selected = [];
-          "
-          >{{ batch ? '返回当前程序' : '全部 Harness' }}</Button
+          variant="outline"
+          :disabled="busy || publishing"
+          @click="start('current')"
+          >检测并验收新版</Button
+        >
+        <Button v-else size="sm" variant="ghost" :disabled="busy" @click="returnToCurrent"
+          >返回当前程序</Button
         >
         <Button
-          v-if="qualification.resume_required"
+          v-if="!batch && qualification.resume_required"
           size="sm"
           :disabled="busy"
           @click="review('resume')"
@@ -413,9 +413,9 @@ function readJob(id: string) {
           v-if="job || qualification.sources.length"
           size="sm"
           variant="ghost"
-          :disabled="busy"
-          @click="start(true)"
-          >重新验收</Button
+          :disabled="busy || publishing"
+          @click="start(batch ? 'all' : 'current', true)"
+          >{{ batch ? '重新验收全部' : '重新验收' }}</Button
         >
         <Button size="sm" variant="ghost" :disabled="busy" @click="act(history)"
           >环境与最近发布</Button

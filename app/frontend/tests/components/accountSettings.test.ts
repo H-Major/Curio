@@ -141,6 +141,31 @@ it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响�
     '/api/v1/connection/opencode/versions',
   ]);
   expect(page().text()).not.toMatch(/全局启用|使用已有程序/);
+  send.mockClear();
+  send.mockResolvedValueOnce(
+    Response.json(
+      {
+        id: 'batch',
+        revision: 1,
+        state: 'running',
+        items: ['antigravity', 'opencode'].map((id) => ({
+          id,
+          harness_id: id,
+          stage: 'queued',
+          progress: { completed: 0, total: 6 },
+        })),
+      },
+      { status: 202 },
+    ),
+  );
+  await click('一键验收全部');
+  expect(send).toHaveBeenCalledTimes(1);
+  const [path, request] = send.mock.calls[0];
+  expect(path).toBe('/api/v1/admin/harness-qualifications/jobs');
+  expect(request?.method).toBe('POST');
+  expect(JSON.parse(String(request?.body))).toMatchObject({ targets: 'all', force: false });
+  expect(page().text()).toContain('取消验收');
+  expect(page().text()).not.toContain('一键验收全部');
 });
 it('本机管理员进入安全页直接看到沙箱组件和线路，只读取状态', async () => {
   const { send } = await fixture();
