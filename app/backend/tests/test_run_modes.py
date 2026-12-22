@@ -91,15 +91,17 @@ def test_launcher_defaults_and_platform_forwarding(monkeypatch):
     assert "-Silent" in (windows / "open-curio.ps1").read_text()
 
 
-@pytest.mark.parametrize("tunnel_port", [None, 8001])
+@pytest.mark.parametrize(
+    "configured,tunnel_port", [(None, 8001), ("8201", 8201), ("off", None)]
+)
 def test_development_keeps_both_configured_loopback_ports(
-    monkeypatch, instance, capsys, tunnel_port
+    monkeypatch, instance, capsys, configured, tunnel_port
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--launcher", "--mode", "development"])
     monkeypatch.setenv("CURIO_PORT", "8190")
     monkeypatch.setenv("CURIO_DEV_PORT", "8191")
-    if tunnel_port:
-        monkeypatch.setenv("CURIO_TUNNEL_PORT", str(tunnel_port))
+    if configured is not None:
+        monkeypatch.setenv("CURIO_TUNNEL_PORT", configured)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(instance / "secret"))
     monkeypatch.setenv("VITE_SECRET", "private")
     local = Mock()
@@ -134,7 +136,8 @@ def test_development_keeps_both_configured_loopback_ports(
     assert bind.call_args_list == [*expected, call(8191, strict=True)]
     output = capsys.readouterr().out
     assert output.count("https://curio-dev.localhost:8191/") == 1
-    assert ("127.0.0.1:8001" in output) == bool(tunnel_port)
+    if tunnel_port:
+        assert f"127.0.0.1:{tunnel_port}" in output
     assert not main.read_state(run) and not (run / "stop.json").exists()
     with main.control_lock(run) as acquired:
         assert acquired

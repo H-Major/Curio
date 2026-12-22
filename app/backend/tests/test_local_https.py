@@ -63,6 +63,13 @@ def current(manager):
     return manager.root / json.loads(manager.state.read_bytes())["slot"].split(":")[0]
 
 
+def test_development_default_tunnel_without_environment(tmp_path):
+    settings = local_https.launch_settings("development")
+    assert settings.data == tmp_path / ".curio-local/instance"
+    assert local_https.tunnel_port("development") == 8001
+    assert local_https.tunnel_port("production") is None
+
+
 def test_empty_shell_and_stop(tmp_path, monkeypatch, managed):
     legacy = tmp_path / "old"
     legacy.write_bytes(b"old")

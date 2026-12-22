@@ -61,6 +61,15 @@ def _home() -> Path:
     return base
 
 
+def tunnel_port(mode: str) -> int | None:
+    raw = os.getenv("CURIO_TUNNEL_PORT", "8001" if mode == "development" else "")
+    if not raw or raw == "off":
+        return None
+    if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
+        raise LaunchError("CURIO_TUNNEL_PORT 须为 1 至 65535 的端口号或 off。")
+    return int(raw)
+
+
 def launch_settings(mode: str = "production") -> Settings:
     if local_hostname(mode) == DEVELOPMENT_HOST:
         raw = os.getenv("CURIO_DEV_PORT", "8100")
@@ -70,7 +79,7 @@ def launch_settings(mode: str = "production") -> Settings:
     else:
         settings = Settings()
     if "CURIO_DATA" not in os.environ:
-        if os.getenv("CURIO_TUNNEL_PORT"):
+        if "CURIO_TUNNEL_PORT" in os.environ and tunnel_port(mode) is not None:
             raise LaunchError(
                 "配置隧道时须显式指定 CURIO_DATA，不能使用默认实例。"
             )

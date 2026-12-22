@@ -18,7 +18,7 @@ from pathlib import Path
 from db import ROOT, Settings
 from identity.storage import StorageError, require_owned
 from listeners import LaunchError, LocalTLS, bind, local_hostname, local_origin, serve
-from local_https import ManagedHTTPS, launch_settings, manual
+from local_https import ManagedHTTPS, launch_settings, manual, tunnel_port
 from private_files import is_link, write_private
 
 FRONTEND = ROOT.parent / "frontend"
@@ -245,12 +245,10 @@ def run_service(
     try:
         with contextlib.ExitStack() as stack:
             tunnel = None
-            if raw := os.getenv("CURIO_TUNNEL_PORT"):
-                if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
-                    raise LaunchError("CURIO_TUNNEL_PORT 须在 1 至 65535 范围内。")
-                if mode == "development" and int(raw) == settings.port:
+            if port := tunnel_port(mode):
+                if mode == "development" and port == settings.port:
                     raise LaunchError("开发站端口和专用隧道端口不能相同。")
-                tunnel = stack.enter_context(bind(int(raw)))
+                tunnel = stack.enter_context(bind(port))
                 session.tunnel_port = tunnel.getsockname()[1]
             strict = mode == "development" or os.getenv("CURIO_STRICT_PORT") == "1"
             local = stack.enter_context(bind(settings.port, strict=strict))

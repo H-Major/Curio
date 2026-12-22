@@ -74,7 +74,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 - 默认生产模式由[启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
 - 就绪后自动打开 `https://localhost:8000/`。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
 - 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIO_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curio.sh`、`open-curio.command`、`open-curio.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
-- [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。另行设置 `CURIO_TUNNEL_PORT` 才为同机受控隧道预留固定 HTTP 上游端口，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
+- [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。开发默认监听 `127.0.0.1:8001`，生产默认关闭隧道端口。`CURIO_TUNNEL_PORT=off` 可关闭，显式指定端口时须同时设置 `CURIO_DATA`，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
 
 ### 开发联调
 
@@ -88,18 +88,17 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 
 #### 开发模式公网联调
 
-1. 保留原实例的 `CURIO_DATA` 绝对路径和主密钥设置。先停当前服务。若已配置 `CURIO_TUNNEL_PORT=8001`，直接用上方开发命令启动。首次配置可在 Linux / WSL2 的同一终端执行下方示例。使用自定义实例时将第一行换成实际路径。
+1. 保留原实例的 `CURIO_DATA` 绝对路径和主密钥设置。先停当前服务。开发模式默认预留 8001，无需设置端口。首次配置可在 Linux / WSL2 的同一终端执行下方示例。使用自定义实例时将第一行换成实际路径。
 2. 受保护的同机隧道指向 `http://127.0.0.1:8001`。公网域名提供 HTTPS 和 WSS，保留原始 Host、Origin、Cookie 和 WebSocket 子协议。业务 `/api/v1/ws` 与构建通知 `/__dev/hmr` 都需要升级。保留服务端缓存头与 ETag，不要强制缓存 API 或 HTML。继续使用外部认证。不要映射 8000、8100、5173 或内部 Vite 端口。
 3. 在本机开发站用管理员账号进入「设置 → 公网访问」，核对精确域名并开启公网访问。手机打开原 HTTPS 域名。登录后直接进入工作区并接收构建通知，仍无本机管理权限。同域已有会话会重新校验。
 4. 开发与生产切换时刷新旧标签页。要恢复仅本机联调，停止开发服务，取消导出 `CURIO_TUNNEL_PORT` 再启动。若需立即撤销所有公网会话，在本机关闭公网开关。端口配置本身不会改动开关和名单。
 
 ```bash
 export CURIO_DATA="$HOME/.curio-local/instance"
-export CURIO_TUNNEL_PORT=8001
 ./scripts/linux/dev.sh --mode development
 ```
 
-macOS 改用 `./scripts/macos/dev.sh --mode development`。Windows PowerShell 在已指定 `$env:CURIO_DATA` 的终端执行 `$env:CURIO_TUNNEL_PORT = '8001'`，再执行 `.\scripts\windows\dev.ps1 -Mode development`。实际隧道端口以启动器输出为准，修改启动参数或环境后需完整重启。
+macOS 改用 `./scripts/macos/dev.sh --mode development`。Windows PowerShell 执行 `.\scripts\windows\dev.ps1 -Mode development`。实际隧道端口以启动器输出为准，修改启动参数或环境后需完整重启。
 
 开发公网入口使用与生产相同的分块与缓存策略。前端改动会自动打包，成功后在空闲时刷新。失败期间继续提供上一版。本机 Vite 热更新不受影响。修改启动器、构建配置或依赖后需完整重启。
 

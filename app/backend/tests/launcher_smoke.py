@@ -118,8 +118,7 @@ def test_development_launcher(
     monkeypatch.setenv("CURIO_DATA", str(data))
     monkeypatch.setenv("CURIO_NO_OPEN", "1")
     monkeypatch.setenv("CURIO_DEV_PORT", str(port))
-    if with_tunnel:
-        monkeypatch.setenv("CURIO_TUNNEL_PORT", str(tunnel))
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", str(tunnel) if with_tunnel else "off")
     monkeypatch.setenv("CURIO_PROVIDER", "fake")
     tls = LocalTLS.load("development")
     silent = "-Silent" if PLATFORM == "windows" else "--silent"

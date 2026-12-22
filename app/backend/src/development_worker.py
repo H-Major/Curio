@@ -16,7 +16,7 @@ from db import Settings
 from frontend import DevelopmentFrontend
 from identity.storage import StorageError
 from listeners import LaunchError, LocalTLS, serve
-from local_https import ManagedHTTPS, manual
+from local_https import ManagedHTTPS, manual, tunnel_port
 
 
 def busy(app: FastAPI) -> bool:
@@ -138,8 +138,8 @@ def run():
     os.set_blocking(0, False)
     cfg = Settings(**config["settings"])
     ports = [cfg.port]
-    if raw := os.getenv("CURIO_TUNNEL_PORT"):
-        ports.append(int(raw))
+    if port := tunnel_port("development"):
+        ports.append(port)
     with contextlib.ExitStack() as stack:
         listeners = []
         for handle, port in zip(config["sockets"], ports, strict=True):
