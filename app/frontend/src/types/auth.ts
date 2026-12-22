@@ -122,6 +122,15 @@ export interface Network {
   public_access_enabled: boolean;
 }
 
+export type NativeMode = { enabled: boolean; revision: number };
+export type NativeListing = {
+  program_changed: boolean;
+  items: { id: string; alias: string; models: number; state: string }[];
+  unsupported: number;
+  components: string[];
+  approval: string | null;
+};
+
 export interface LocalConnection {
   candidate_id: string;
   name: string;

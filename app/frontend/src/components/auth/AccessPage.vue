@@ -342,20 +342,11 @@ async function submit() {
 </template>
 
 <style scoped>
-/* The public pages stay dark even when the last workspace used a light canvas. */
 .branded {
-  --text-primary: #fafafa;
-  --text-secondary: #b4b4bf;
-  --text-muted: #a1a1aa;
-  --bg-surface: #1b1b20;
-  --border-default: #3b3b44;
-  --accent-primary: #a6c4ff;
-  --accent-primary-soft: #799fff24;
-  --status-danger: #ff969b;
   position: relative;
   isolation: isolate;
   overflow: clip;
-  background: #09090b;
+  background: var(--brand-canvas);
   color: var(--text-primary);
   color-scheme: dark;
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
@@ -373,11 +364,9 @@ async function submit() {
   width: min(424px, 100% - 32px);
   padding: 32px var(--inset) 0;
   border-radius: 22px;
-  border: 1px solid #ffffff26;
-  background: radial-gradient(ellipse 76% 190px at 50% 0, #687cfc25, transparent), #101014f5;
-  box-shadow:
-    inset 0 1px #ffffff0d,
-    0 22px 70px #0008;
+  border: 1px solid var(--brand-card-border);
+  background: var(--brand-card-background);
+  box-shadow: var(--brand-card-shadow);
 }
 .access-heading {
   text-align: center;
@@ -386,10 +375,7 @@ async function submit() {
   display: block;
   margin: 0 auto 16px;
   border-radius: 25%;
-  box-shadow:
-    0 0 0 5px #ffffff08,
-    0 0 0 6px #ffffff0e,
-    0 0 32px #687bff42;
+  box-shadow: var(--brand-icon-shadow);
 }
 .access-heading h1 {
   font-size: 26px;
@@ -407,31 +393,31 @@ async function submit() {
   margin-block: 24px;
 }
 .branded :deep(.auth-field label) {
-  color: #ededf2;
+  color: var(--brand-label);
 }
 .branded :deep(.auth-input) {
   border-radius: 11px;
   height: 46px;
   padding-inline: 14px;
-  background-color: #ffffff09;
+  background-color: var(--brand-input);
   transition:
     border-color 150ms,
     box-shadow 150ms;
 }
 .branded :deep(.auth-input::placeholder) {
-  color: #92929e;
+  color: var(--brand-placeholder);
   font-size: 14px;
 }
 .branded :deep(.auth-input:hover:not([aria-invalid='true'])) {
-  border-color: #656571;
+  border-color: var(--brand-input-hover);
 }
 .branded :deep(.auth-input:focus) {
   outline: 2px solid var(--accent-primary);
   outline-offset: 1px;
-  box-shadow: 0 0 0 5px #819aff1a;
+  box-shadow: var(--brand-focus-shadow);
 }
 .branded :deep(.auth-note) {
-  color: #aaaab6;
+  color: var(--brand-note);
   text-wrap: pretty;
 }
 .reset-link {
@@ -439,7 +425,7 @@ async function submit() {
   align-items: center;
   min-height: 44px;
   font-size: 14px;
-  color: #c3cdff;
+  color: var(--brand-link);
 }
 .reset-link:hover {
   text-decoration: underline;
@@ -452,9 +438,9 @@ async function submit() {
   justify-content: center;
   padding: 6px 0;
   margin: 22px calc(-1 * var(--inset)) 0;
-  border-top: 1px solid #ffffff12;
+  border-top: 1px solid var(--brand-footer-border);
   border-radius: 0 0 22px 22px;
-  background: #ffffff04;
+  background: var(--brand-footer-background);
 }
 .branded .access-links a {
   color: var(--text-secondary);

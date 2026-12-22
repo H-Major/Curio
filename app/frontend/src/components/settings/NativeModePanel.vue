@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { shallowRef, watch } from 'vue';
 import { Monitor } from 'lucide-vue-next';
-import type { NativeMode, NativeListing } from '@/api/admin';
+import type { NativeListing, NativeMode } from '@/types/auth';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import Button from '@/components/ui/Button.vue';

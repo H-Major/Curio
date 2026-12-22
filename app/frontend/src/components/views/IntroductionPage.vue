@@ -45,7 +45,7 @@ const questions = [
 
 <template>
   <div id="overview" class="overview">
-    <header class="sticky top-0 z-20 bg-[#09090b]/90 backdrop-blur-md">
+    <header class="sticky top-0 z-20 bg-[var(--brand-canvas)]/90 backdrop-blur-md">
       <div
         class="mx-auto flex h-17 max-w-400 items-center justify-between px-3 min-[380px]:px-5 sm:px-9"
       >
@@ -207,7 +207,7 @@ const questions = [
 
 <style scoped>
 .overview {
-  background: #09090b;
+  background: var(--brand-canvas);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .hero {
@@ -218,7 +218,7 @@ h1 {
   line-height: 1.16;
 }
 .highlight {
-  background: linear-gradient(110deg, #b8f1ff, #92b5ff 50%, #c2a1ff);
+  background: var(--brand-highlight);
   background-clip: text;
   color: transparent;
 }
@@ -243,10 +243,10 @@ h1 {
   min-height: 2.875rem;
   padding: 0 1.25rem;
   background: white;
-  color: #111;
+  color: var(--brand-action-text);
 }
 .primary:hover {
-  background: #e4e4e7;
+  background: var(--brand-action-hover);
 }
 nav a:hover {
   color: white;

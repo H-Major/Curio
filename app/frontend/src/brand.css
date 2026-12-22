@@ -1,0 +1,70 @@
+/* 公开页面使用固定深色。主题变量只作用于对应页面，工作区预览仍可切换主题。 */
+.overview,
+.access-screen.branded {
+  --brand-canvas: #09090b;
+}
+
+.access-screen.branded {
+  --text-primary: #fafafa;
+  --text-secondary: #b4b4bf;
+  --text-muted: #a1a1aa;
+  --bg-surface: #1b1b20;
+  --border-default: #3b3b44;
+  --accent-primary: #a6c4ff;
+  --accent-primary-soft: #799fff24;
+  --status-danger: #ff969b;
+  --brand-card-border: #ffffff26;
+  --brand-card-background:
+    radial-gradient(ellipse 76% 190px at 50% 0, #687cfc25, transparent), #101014f5;
+  --brand-card-shadow:
+    inset 0 1px #ffffff0d,
+    0 22px 70px #0008;
+  --brand-icon-shadow:
+    0 0 0 5px #ffffff08,
+    0 0 0 6px #ffffff0e,
+    0 0 32px #687bff42;
+  --brand-label: #ededf2;
+  --brand-input: #ffffff09;
+  --brand-placeholder: #92929e;
+  --brand-input-hover: #656571;
+  --brand-focus-shadow: 0 0 0 5px #819aff1a;
+  --brand-note: #aaaab6;
+  --brand-link: #c3cdff;
+  --brand-footer-border: #ffffff12;
+  --brand-footer-background: #ffffff04;
+}
+
+.brand-wave {
+  --brand-wave-blue: #5591ff;
+  --brand-wave-cyan: #83e4ff;
+  --brand-wave-indigo: #446aff;
+  --brand-wave-lilac: #afa0ff;
+  --brand-wave-violet: #985dff;
+  --brand-wave-glow:
+    radial-gradient(ellipse 39% 49% at 17% 37%, #446bff80, transparent),
+    radial-gradient(ellipse 40% 43% at 88% 35%, #7739e8a8, transparent),
+    radial-gradient(ellipse 68% 50% at 50% 30%, #2740ad88, transparent);
+}
+
+.overview {
+  --brand-highlight: linear-gradient(110deg, #b8f1ff, #92b5ff 50%, #c2a1ff);
+  --brand-action-text: #111;
+  --brand-action-hover: #e4e4e7;
+  --brand-device-label: #aeafb9;
+  --brand-device-switch: #19191c;
+  --brand-device-border: #ffffff14;
+  --brand-device-selected: #39393e;
+  --brand-screen-border: #ffffff38;
+  --brand-screen-shadow:
+    0 24px 65px #0009,
+    0 0 0 5px #ffffff08;
+  --brand-phone-frame: #080809;
+  --brand-phone-shadow:
+    0 0 0 1px #aaa9a6,
+    0 0 0 3px #514f50,
+    0 20px 55px #000b;
+  --brand-preview-shadow: 0 10px 32px #0007;
+  --brand-preview-border: #ffffff30;
+  --brand-preview-frame: #050505;
+  --brand-preview-outline: #777;
+}

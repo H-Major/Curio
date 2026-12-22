@@ -6,6 +6,8 @@ import type {
   IssuedInvitation,
   ListOptions,
   LocalConnections,
+  NativeListing,
+  NativeMode,
   Network,
   Page,
   Permission,
@@ -46,15 +48,6 @@ function query({ cursor, limit }: ListOptions = {}) {
   }
   return params.size ? '?' + params.toString() : '';
 }
-
-export type NativeMode = { enabled: boolean; revision: number };
-export type NativeListing = {
-  program_changed: boolean;
-  items: { id: string; alias: string; models: number; state: string }[];
-  unsupported: number;
-  components: string[];
-  approval: string | null;
-};
 
 export class ManagementClient {
   constructor(private readonly request: ManagementCall) {}

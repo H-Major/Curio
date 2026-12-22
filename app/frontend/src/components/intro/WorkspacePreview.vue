@@ -86,7 +86,7 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
 .toolbar button {
   gap: 0.5rem;
   min-height: 44px;
-  color: #aeafb9;
+  color: var(--brand-device-label);
   font-weight: 500;
   cursor: pointer;
 }
@@ -96,8 +96,8 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
 .devices {
   border-radius: 999px;
   padding: 4px;
-  background: #19191c;
-  border: 1px solid #ffffff14;
+  background: var(--brand-device-switch);
+  border: 1px solid var(--brand-device-border);
 }
 .devices button {
   min-height: 34px;
@@ -106,7 +106,7 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
   border-radius: inherit;
 }
 .devices button[aria-pressed='true'] {
-  background: #39393e;
+  background: var(--brand-device-selected);
 }
 .stage {
   position: relative;
@@ -123,10 +123,8 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
   margin: auto;
   background: var(--bg-canvas);
   border-radius: 18px;
-  border: 1px solid #ffffff38;
-  box-shadow:
-    0 24px 65px #0009,
-    0 0 0 5px #ffffff08;
+  border: 1px solid var(--brand-screen-border);
+  box-shadow: var(--brand-screen-shadow);
   overflow: hidden;
 }
 .display {
@@ -138,12 +136,9 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
   width: min(314px, 89%);
   height: auto;
   aspect-ratio: 71.5 / 149.6;
-  border: 7px solid #080809;
+  border: 7px solid var(--brand-phone-frame);
   border-radius: 48px;
-  box-shadow:
-    0 0 0 1px #aaa9a6,
-    0 0 0 3px #514f50,
-    0 20px 55px #000b;
+  box-shadow: var(--brand-phone-shadow);
 }
 .phone .display {
   zoom: 0.75;

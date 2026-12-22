@@ -146,12 +146,12 @@ timer = setTimeout(
   background: var(--bg-canvas);
   color: var(--text-primary);
   line-height: 1.55;
-  box-shadow: 0 10px 32px #0007;
+  box-shadow: var(--brand-preview-shadow);
   overflow: hidden;
 }
 .desktop {
   min-height: 452px;
-  border: 1px solid #ffffff30;
+  border: 1px solid var(--brand-preview-border);
   border-radius: 18px;
   font-size: 17px;
 }
@@ -225,8 +225,8 @@ timer = setTimeout(
   width: 230px;
   min-height: 481px;
   flex-direction: column;
-  border: 5px solid #050505;
-  outline: 2px solid #777;
+  border: 5px solid var(--brand-preview-frame);
+  outline: 2px solid var(--brand-preview-outline);
   border-radius: 36px;
 }
 .status {

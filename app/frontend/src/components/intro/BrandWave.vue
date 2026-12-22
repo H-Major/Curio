@@ -8,11 +8,11 @@
     >
       <defs>
         <linearGradient id="spectrum">
-          <stop stop-color="#5591ff" />
-          <stop offset=".15" stop-color="#83e4ff" />
-          <stop offset=".5" stop-color="#446aff" />
-          <stop offset=".87" stop-color="#afa0ff" />
-          <stop offset="1" stop-color="#985dff" />
+          <stop stop-color="var(--brand-wave-blue)" />
+          <stop offset=".15" stop-color="var(--brand-wave-cyan)" />
+          <stop offset=".5" stop-color="var(--brand-wave-indigo)" />
+          <stop offset=".87" stop-color="var(--brand-wave-lilac)" />
+          <stop offset="1" stop-color="var(--brand-wave-violet)" />
         </linearGradient>
       </defs>
       <g stroke="url(#spectrum)" stroke-width="0.85">
@@ -41,9 +41,6 @@
   position: absolute;
   inset: 0;
   mask-image: linear-gradient(transparent, black 25%, black 80%, transparent);
-  background:
-    radial-gradient(ellipse 39% 49% at 17% 37%, #446bff80, transparent),
-    radial-gradient(ellipse 40% 43% at 88% 35%, #7739e8a8, transparent),
-    radial-gradient(ellipse 68% 50% at 50% 30%, #2740ad88, transparent);
+  background: var(--brand-wave-glow);
 }
 </style>
