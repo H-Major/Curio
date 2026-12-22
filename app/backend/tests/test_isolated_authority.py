@@ -281,6 +281,10 @@ def test_codex_meters_expire_and_never_follow_replaced_identity(monkeypatch):
     binding = replace(binding, item=item.model_copy(update={"identity_version": 2}))
     assert book.snapshot(binding)["five_hour_percent"] is None
     assert not book.cache
+    current = book.snapshot(binding)["pool_id"]
+    assert current != both["pool_id"]
+    assert current != book.snapshot(replace(binding, endpoint_revision=9))["pool_id"]
+    assert current != book.snapshot(replace(binding, program_fingerprint="new"))["pool_id"]
 
 
 async def test_execution_cache_rechecks_content_owner_and_location(tmp_path):

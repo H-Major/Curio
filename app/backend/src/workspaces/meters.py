@@ -1,5 +1,6 @@
 """Short-lived, in-memory quota readings for one private workspace."""
 
+import hashlib
 import time
 from collections import OrderedDict
 from datetime import datetime
@@ -14,7 +15,11 @@ FRESH_SECONDS = 300
 def pool(h, binding):
     # Keep the connection prefix for client-side revocation, but isolate replacements.
     item = binding.item
-    return f"{_slot(h, binding)}:{item.identity_version}:{item.execution_revision}"
+    version = (
+        f"{item.identity_version}:{item.execution_revision}:"
+        f"{binding.endpoint_revision}:{binding.program_fingerprint}"
+    )
+    return f"{_slot(h, binding)}:{hashlib.sha256(version.encode()).hexdigest()[:24]}"
 
 
 def _slot(h, binding):
