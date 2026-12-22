@@ -25,8 +25,9 @@ from . import login, paging, rotation
 from .catalog import Directory, Observation, key_for, retained
 from .driver import Result
 from .native import Native
-from .policy import Grant, pending_approval, settings, target
+from .policy import CatalogOwner, Grant, pending_approval, settings, target
 from .profiles import check_duplicate, checked_result, custom_name
+from .refresh import RefreshQueue
 from .timing import inspection
 
 
@@ -43,6 +44,7 @@ class Connections:
         self.closed = False
         self.publishing = None
         self.native = Native(self)
+        self.refresh = RefreshQueue(self)
         self.directories: dict[str, Directory] = {}
 
     def directory(self, owner):
@@ -77,7 +79,7 @@ class Connections:
         return any(g.h == h for g in self.active)
 
     def in_use(self, owner, *, include_observers=True):
-        return any(
+        return owner in self.refresh.draining or any(
             g.owner == owner and (include_observers or not g.observing)
             for g in self.active
         )
@@ -93,11 +95,7 @@ class Connections:
         # but the checked balance belongs to an account connection.
         if event.session_id or event.sites or event.reason in {"network", "domain"}:
             return
-        # A same-identity token rotation preserves the execution revision.
-        if event.cancel_work or event.reason == "shutdown":
-            for owner, index in self.directories.items():
-                if not event.user_id or event.user_id == owner:
-                    index.clear(event.harness_id, event.connection_id)
+        self.refresh.invalidate(event)
         for key in list(self.summaries):
             if (
                 (not event.user_id or key[0] == event.user_id)
@@ -111,6 +109,7 @@ class Connections:
     async def close(self):
         self.closed = True
         self.revoke(Revocation("shutdown"))
+        await self.refresh.close()
         await asyncio.gather(
             *(g.task for g in self.active if g.task), return_exceptions=True
         )
@@ -173,7 +172,8 @@ class Connections:
                 return await self.spawn(grant, work())
         except asyncio.CancelledError:
             if grant.revoked:
-                self.auth.check_live(grant.who)
+                if not isinstance(grant.who, CatalogOwner):
+                    self.auth.check_live(grant.who)
                 raise Fault("PERMISSION_DENIED", 403) from None
             raise
         except (Fault, VaultError):
@@ -366,7 +366,7 @@ class Connections:
         check_metadata(profile, secret)
         if result.secret is not None:
             check_metadata(profile, result.secret)
-        size = index.prepare(grant.h, grant.cid, rows)
+        size = index.prepare(grant.h, grant.cid, rows, grant.discovery.details)
         profile = profile.model_copy(update={"models": retained(profile, rows)})
 
         def commit():
@@ -397,7 +397,9 @@ class Connections:
             grant.endpoint_version,
             rows,
             size,
+            grant.discovery.details,
         )
+        index.save_later(grant.h, saved.connection_id)
         self.remember(grant, saved, result)
         return saved
 
@@ -417,12 +419,20 @@ class Connections:
     async def inspect(self, grant, *, alias=None, timing=None, background=False):
         async def work():
             old = grant.item
+            index = self.directory(grant.owner)
+            if background:
+                grant.discovery.resume(
+                    index.prior(
+                        grant.h, old, grant.program.fingerprint, grant.endpoint_version
+                    )
+                )
             secret = grant.reveal(enabling=not old.enabled)
             result = await self.driver.inspect(grant.operation(), secret)
             grant.check()
             result = checked_result(result, old)
-            index = self.directory(grant.owner)
             rows = result.models
+            if background:
+                require(rows, "MODEL_UNAVAILABLE", 503)
             models = old.models
             size = 0
             if rows is not None:
@@ -430,11 +440,24 @@ class Connections:
                 check_metadata(checked, secret)
                 if result.secret is not None:
                     check_metadata(checked, result.secret)
-                size = index.prepare(grant.h, grant.cid, rows)
+                size = index.prepare(grant.h, grant.cid, rows, grant.discovery.details)
                 if not background:
                     models = retained(old, rows)
             item = old
-            if (
+            if background and result.secret is not None:
+                async with self.auth.store.gate:
+                    self.publishing = grant
+                    try:
+                        item = rotation.publish(
+                            self,
+                            grant.vault,
+                            grant.operation(),
+                            result,
+                            grant.request_id,
+                        )
+                    finally:
+                        self.publishing = None
+            elif (
                 not old.enabled
                 or alias
                 or result.secret is not None
@@ -463,8 +486,11 @@ class Connections:
                     grant.endpoint_version,
                     rows,
                     size,
+                    grant.discovery.details,
                 )
             self.remember(grant, item, result)
             return item
 
-        return await self.run(grant, work, timing=timing, require_idle=True)
+        item = await self.run(grant, work, timing=timing, require_idle=True)
+        await self.directory(grant.owner).save(grant.h, item.connection_id)
+        return item

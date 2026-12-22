@@ -319,6 +319,37 @@ async def test_dsh_upstream_never_uses_local_bootstrap_budget(monkeypatch, answe
     )
 
 
+async def test_catalog_probes_only_authorized_changes(monkeypatch):
+    from isolation.dsh import runtime
+    from personal_connections.catalog import Snapshot
+
+    rows = [{"id": "a"}, {"id": "b", "version": 1}]
+    probes = []
+
+    async def fetch(*args):
+        return {"data": rows}
+
+    async def opened(client):
+        client.candidates = lambda: [(name, {}) for name in ("a", "b", "cli-only")]
+
+    async def select(client, name, *, inspect):
+        assert inspect
+        probes.append(name)
+
+    monkeypatch.setattr(runtime, "fetch", fetch)
+    monkeypatch.setattr(runtime.TrackedClient, "open", opened)
+    monkeypatch.setattr(runtime.TrackedClient, "select", select)
+    ctx, token = operation(), secrets.token_urlsafe()
+    first = await runtime.catalog(ctx, token)
+    assert probes == ["a", "b"]
+    probes.clear()
+    again = operation()
+    again.discovery.resume(Snapshot((), first, 0, details=ctx.discovery.details))
+    rows[1]["version"] = 2
+    assert [m.id for m in await runtime.catalog(again, token)] == ["a", "b"]
+    assert probes == ["b"]
+
+
 def paid(runtime, messages, **options):
     payload = {"model": "approved", "messages": messages, "stream": True, **options}
     return runtime.check(request("/anthropic/v1/messages", payload))

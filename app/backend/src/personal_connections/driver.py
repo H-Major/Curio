@@ -11,6 +11,7 @@ from typing import Any
 
 from personal_credentials import Connection, Harness, Model, Profile
 
+from .incremental import Discovery
 from .timing import Timing
 
 
@@ -26,6 +27,7 @@ class Operation:
     denied_hosts: Callable[[], frozenset[str]] = frozenset
     timing: Timing | None = None
     prefer_browser: bool = False
+    discovery: Discovery = field(default_factory=Discovery, compare=False)
 
     def bootstrap(self):
         return self.timing.local("bootstrap") if self.timing else nullcontext()

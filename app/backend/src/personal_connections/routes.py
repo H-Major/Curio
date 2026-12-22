@@ -44,7 +44,10 @@ def register(router, runtime, registry=BUILTINS):
             name=h + "_models_query",
         )
         async def query(req: Request, body: dto.ModelQuery):
-            return actions(req).query(body)
+            current = actions(req)
+            if body.prepare and body.ids:
+                await current.prepare(body.ids[0])
+            return current.query(body)
 
         if spec.features.verify_tools:
 

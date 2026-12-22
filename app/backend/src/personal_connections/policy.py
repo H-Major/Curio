@@ -14,6 +14,7 @@ from personal_credentials import Connection, Harness, Manifest, Profile, Vault
 from personal_credentials.models import HARNESSES, NativeConnection
 
 from .driver import Operation
+from .incremental import Discovery
 from .profiles import endpoint
 from .timing import Timing
 
@@ -67,11 +68,44 @@ def pending_approval(auth, h, profile):
     return False
 
 
+@dataclass(frozen=True, slots=True)
+class CatalogOwner:
+    """Server-only authority for one boot pass. Never a device, login or turn."""
+
+    user_id: str
+    role: str
+    task_epoch: int
+    access_epoch: int
+    library: str
+
+    @classmethod
+    def current(cls, service, owner, library):
+        row = service.auth.db.execute(
+            """SELECT role,task_epoch,access_epoch FROM users CROSS JOIN system_policy
+               WHERE users.id=? AND state='active' AND system_policy.id=1
+               AND (role='admin' OR user_access_enabled)""",
+            (owner,),
+        ).fetchone()
+        require(
+            row and not service.closed and service.refresh.valid(owner, library),
+            "PERMISSION_DENIED",
+            403,
+        )
+        return cls(owner, row[0], row[1], row[2] if row[0] == "user" else 0, library)
+
+    def check(self, service):
+        require(
+            self == self.current(service, self.user_id, self.library),
+            "PERMISSION_DENIED",
+            403,
+        )
+
+
 @dataclass(eq=False, slots=True, repr=False)
 class Grant:
     service: Any
     vault: Vault
-    who: Principal
+    who: Principal | CatalogOwner
     request_id: str
     h: Harness
     expected: int
@@ -86,6 +120,7 @@ class Grant:
     task: asyncio.Task | None = field(default=None)
     timing: Timing | None = None
     observing: bool = False
+    discovery: Discovery = field(default_factory=Discovery)
 
     @property
     def owner(self):
@@ -103,23 +138,27 @@ class Grant:
 
     @property
     def remote(self):
-        return self.who.site.entry == "public"
+        return isinstance(self.who, CatalogOwner) or self.who.site.entry == "public"
 
     @property
     def scope(self):
+        require(not isinstance(self.who, CatalogOwner), "PERMISSION_DENIED", 403)
         return {"curio.principal": self.who, "curio.request_id": self.request_id}
 
     def matches(self, event: Revocation):
+        if event.session_id or event.sites:
+            if isinstance(self.who, CatalogOwner):
+                return False
+            if event.session_id and event.session_id != self.who.session_id:
+                return False
+            if event.sites and not event.sites.intersection(
+                (self.who.site.origin, self.who.site.host)
+            ):
+                return False
         return (
             (event.reason not in {"domain", "network"} or self.remote)
             and (not event.user_id or event.user_id == self.owner)
-            and (not event.session_id or event.session_id == self.who.session_id)
             and (not event.ordinary or self.who.role == "user")
-            and (
-                not event.sites
-                or self.who.site.origin in event.sites
-                or self.who.site.host in event.sites
-            )
             and (not event.harness_id or event.harness_id == self.h)
             and (not event.connection_id or event.connection_id == self.cid)
             and (
@@ -142,7 +181,26 @@ class Grant:
         auth = self.service.auth
         if self.timing:
             self.timing.check()
-        auth.check_live(self.who, recent=self.needs_recent)
+        if isinstance(self.who, CatalogOwner):
+            self.who.check(self.service)
+            require(
+                self.program
+                and not self.needs_recent
+                and (
+                    self.item is not None
+                    and self.profile == self.item
+                    and self.item.enabled
+                    and not self.item.needs_reauth
+                    or self.item is None
+                    and isinstance(self.profile, NativeConnection)
+                    and self.who.role == "admin"
+                    and self.service.native.active(self.owner)
+                ),
+                "PERMISSION_DENIED",
+                403,
+            )
+        else:
+            auth.check_live(self.who, recent=self.needs_recent)
         require(
             not self.revoked
             and not self.service.closed
@@ -203,6 +261,7 @@ class Grant:
             self.authorize,
             lambda: self.service.auth.domains,
             self.timing,
+            discovery=self.discovery,
         )
 
     def reveal(self, *, enabling=False):
@@ -211,6 +270,7 @@ class Grant:
         if not item or item.needs_reauth:
             raise Fault("PERMISSION_DENIED", 403)
         if enabling:
+            require(not isinstance(self.who, CatalogOwner), "PERMISSION_DENIED", 403)
             return self.vault.inspect_disabled(
                 self.h,
                 item.connection_id,
@@ -231,6 +291,7 @@ class Grant:
 
     def publish(self, event, change, *, interrupt=False):
         """Call with auth.store.gate held. Detach affected clients before deleting old ciphertext."""
+        require(not isinstance(self.who, CatalogOwner), "PERMISSION_DENIED", 403)
         auth = self.service.auth
         self.check()
         # Even an alias change affects the revision frozen

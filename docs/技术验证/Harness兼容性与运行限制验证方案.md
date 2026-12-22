@@ -24,6 +24,14 @@
 - **未验范围**　按本次仅做必要测试的要求，未跑全量、构建或浏览器联调。未用真实服务验证计费、账号额度、Google 订阅或公网弱网，未在原生 Linux、其他平台或全部版本组合复验。未遍历完整的升级回退、崩溃与并发矩阵。以上结果不新增程序或平台资格。
 
 
+## 启动目录核对
+
+[AC-38 实施记录](../docs-for-agents/开发日志/2026-12-22-13-启动增量更新模型目录.md)使用临时实例、模拟服务商和程序响应，无真实模型请求。
+
+- [多账号重启](../../app/backend/tests/test_personal_connections.py)覆盖登出后启动、离线无工作区、禁用跳过、管理员原生订阅确认身份、同身份续签、损坏重建、缓存不变免写、超时保留旧目录及前台合并请求。
+- [Codex](../../app/backend/tests/test_codex_search.py)覆盖 304、增删和能力变化。[Antigravity](../../app/backend/tests/test_isolated_antigravity.py)覆盖连续分页和不重复逐项检查。[dsh](../../app/backend/tests/test_isolated_dsh.py)覆盖版本变化及拒绝仅 CLI 可见的条目。OpenCode 使用原生批量目录，复核原生连接、轮换、撤权与档位修订。
+- [输入框](../../app/frontend/tests/components/composer.test.ts)覆盖恢复期间不误导登录、取消或编辑阻止发送、连续触发仅提交一次。浏览器和真实服务商尚未联调。
+
 ## 功能与隔离
 
 | 编号 | 构造与判定 |

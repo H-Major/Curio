@@ -84,6 +84,7 @@ def error(code):
         "EXECUTION_RESOURCE_LIMIT": "运行电脑的可用资源不足，部分工作未完成",
         "TOOL_EXECUTION_UNAVAILABLE": "当前环境无法安全执行这项操作",
         "AGENT_CHANGED": "默认 Agent 已变化，请重新发起",
+        "CATALOG_UNAVAILABLE": "暂时无法确认模型是否可用，草稿已保留",
         "CATALOG_CHANGED": "模型目录已更新，请重新读取",
         "SEARCH_UNAVAILABLE": "联网搜索暂时不可用",
         "LOGOUT_FAILED": "退出 Codex 失败，请重新检测后再试",

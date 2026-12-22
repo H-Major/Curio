@@ -16,6 +16,7 @@ from opencode.client import Client, classify
 from opencode.efforts import DEFAULT_LEVELS
 from opencode.models import catalog
 from opencode.runtime import ISOLATION, READER, SEARCH, configuration
+from personal_connections.incremental import discovery
 from personal_credentials import Model
 from personal_credentials.safe import decode, encode
 
@@ -219,43 +220,62 @@ async def models(api, ctx):
             break
         await asyncio.sleep(0.15)
     require(data, "OPENCODE_EMPTY", 503)
+
+    def build(row, agent):
+        tools = row["supports_tools"] is True
+        return Model(
+            id=row["native_id"],
+            agent=agent,
+            label=row["label"][:128],
+            function_tools=row["supports_tools"],
+            catalog_status=row.get("catalog_status", "listed"),
+            context_window=row["context_window"],
+            **effort_fields(row["efforts"], "default"),
+            unavailable_tools=("read", "search")
+            if row["supports_tools"] is False
+            else (),
+            effort_source=row["effort_source"],
+            source=row["source"],
+            billing=row["billing"],
+            verified=True,
+            program_fingerprint=ctx.program.fingerprint,
+            read_available=tools,
+            search_available=tools,
+            read_search_available=tools,
+        )
+
+    agent = None
+    if isinstance(api, Manager):
+        # The manager lists the options in bulk. Only the default Agent needs ACP.
+        probe = Turn(
+            build(next(iter(data.values())), None), None, False, "", None, None, None
+        )
+        with ctx.bootstrap():
+            async with client(ctx, None, probe) as (c, _):
+                agent = c.agent
     result = []
     seen = set()
+    changes = discovery(ctx)
     for row in data.values():
         name = row["native_id"]
         require(name not in seen, "MODEL_UNAVAILABLE", 503)
         seen.add(name)
-        tools = row["supports_tools"] is True
-        result.append(
-            Model(
-                id=name,
-                label=row["label"][:128],
-                function_tools=row["supports_tools"],
-                catalog_status=row.get("catalog_status", "listed"),
-                context_window=row["context_window"],
-                **effort_fields(row["efforts"], "default"),
-                unavailable_tools=("read", "search")
-                if row["supports_tools"] is False
-                else (),
-                effort_source=row["effort_source"],
-                source=row["source"],
-                billing=row["billing"],
-                verified=True,
-                program_fingerprint=ctx.program.fingerprint,
-                read_available=tools,
-                search_available=tools,
-                read_search_available=tools,
-            )
+        prior = changes.reuse(
+            name,
+            agent,
+            row["source"],
+            row["billing"],
+            row["context_window"],
+            row["efforts"],
+            row["effort_source"],
+            row["supports_tools"],
+            row.get("catalog_status", "listed"),
         )
-    if isinstance(api, Manager):
-        # Read the actual selection from an empty ACP session. The management
-        # list can contain multiple primaries with no explicit default.
-        probe = Turn(result[0], None, False, "", None, None, None)
-        with ctx.bootstrap():
-            async with client(ctx, None, probe) as (c, _):
-                result = [
-                    model.model_copy(update={"agent": c.agent}) for model in result
-                ]
+        result.append(
+            prior.model_copy(update={"label": row["label"][:128]})
+            if prior
+            else build(row, agent)
+        )
     return result
 
 

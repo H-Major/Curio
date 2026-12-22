@@ -35,7 +35,7 @@ import { formatErrorDisplay } from '@/lib/errorMessages';
 import ComposerOptions from './ComposerOptions.vue';
 import CompressionProgress from './CompressionProgress.vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore } from '@/stores';
 import { needsModelRecovery } from '@/stores/branch';
 import type { ChildSession } from '@/composables/useChildDrafts';
 import type { HomeDraft } from '@/composables/useSessionOpening';
@@ -209,10 +209,21 @@ const configurable = computed(() => {
     .filter((h) => h.global_enabled || viewer.permissions.includes('harness.manage'))
     .map((h) => h.harness_id);
 });
+const pendingCatalog = computed(() => {
+  const id = saved.value.harnessId;
+  const entries = id ? [settingsStore.registered.get(id)] : [...settingsStore.registered.values()];
+  return entries.some(
+    (entry) =>
+      entry?.global_enabled &&
+      entry.personal_enabled &&
+      (entry.catalog_state === 'loading' || entry.catalog_state === 'refreshing'),
+  );
+});
 const showSetup = computed(
   () =>
     settingsStore.isInitialized &&
     firstQuestion.value &&
+    !pendingCatalog.value &&
     !settingsStore.askableHarnessIds.length,
 );
 const repairTarget = computed(() => {
@@ -220,6 +231,7 @@ const repairTarget = computed(() => {
   return id &&
     settingsStore.isInitialized &&
     !activeRun.value &&
+    !pendingCatalog.value &&
     !settingsStore.askableHarnessIds.includes(id)
     ? id
     : null;
@@ -276,10 +288,19 @@ const recoveryModel = computed(() =>
     .modelsFor(saved.value.harnessId)
     .find((m) => m.id === recovery.value.model && m.available),
 );
+const resolving = ref(false);
 watch(
   [() => saved.value.harnessId, () => selected.value.model, () => caps.value?.catalog?.revision],
-  () => {
-    void settingsStore.resolveModels(saved.value.harnessId, selected.value.model);
+  (_, __, cleanup) => {
+    let active = true;
+    cleanup(() => {
+      active = false;
+    });
+    const pending = settingsStore.resolveModels(saved.value.harnessId, selected.value.model);
+    resolving.value = !!pending;
+    void pending?.finally(() => {
+      if (active) resolving.value = false;
+    });
   },
   { immediate: true },
 );
@@ -383,6 +404,8 @@ const repairReason = computed(() => {
   if (!entry.global_enabled) return '管理员已全局停用。';
   if (!entry.personal_enabled) return '你已停用这个 Harness。';
   if (entry.available) return '请在设置中勾选要使用的模型。';
+  if (entry.reason === 'CATALOG_UNAVAILABLE') return '未能获取模型目录，请稍后检查连接。';
+  if (entry.reason === 'DISCONNECTED') return '请在设置中检查已启用的连接和模型。';
   return (
     entry.connection_message ||
     (entry.reason === 'LOGIN_REQUIRED'
@@ -446,7 +469,8 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect());
 
 const showModelRecovery = computed(() => {
-  if (showSetup.value || repairTarget.value) return false;
+  if (showSetup.value || repairTarget.value || pendingCatalog.value || resolving.value)
+    return false;
   if (unavailable.value) return true;
   if (props.child) return !!props.child.error && needsModelRecovery(props.child.error.code);
   const banner = branchStore.modelRecoveryBanner;
@@ -650,7 +674,42 @@ function handlePreviewDraftAttachment(payload: {
   });
 }
 
+// This intent lives only in this composer and ends before the existing idempotent submit.
+const projects = useProjectStore();
+const checkingTarget = ref<symbol>();
+function cancelCheck() {
+  checkingTarget.value = undefined;
+}
+onBeforeUnmount(cancelCheck);
+watch(
+  () =>
+    checkingTarget.value
+      ? JSON.stringify([
+          props.branchId,
+          props.homeProjectId,
+          props.child?.key,
+          projects.libraryId,
+          branchStore.branchesById[props.branchId]?.current_tip_version_id,
+          identity.view?.state === 'authenticated' ? identity.view.user.id : null,
+          draft.value,
+          selected.value.harnessId,
+          selected.value.model,
+          selected.value.effort,
+          verbosity.value,
+          settingsStore.globalSettings.search_enabled,
+          offline.value,
+          draftSlot.value.focusAttachmentIds,
+          draftSlot.value.uploads.map((u) => u.uploadId),
+        ])
+      : null,
+  (value, prior) => {
+    if (value && prior) cancelCheck();
+  },
+  { flush: 'sync' },
+);
+
 async function handleSend() {
+  if (checkingTarget.value) return;
   if (composing.value || offline.value || activeRun.value || command.value || needsDraftRetry.value)
     return;
   if (needsTarget.value) return void chooseTarget();
@@ -661,6 +720,34 @@ async function handleSend() {
       pushToast(sendGate.value.message, { variant: 'warning', durationMs: 2400 });
     }
     return;
+  }
+  const { harnessId, model } = selected.value;
+  if (model && currentCap.value?.catalog_state && currentCap.value.catalog_state !== 'ready') {
+    const intent = Symbol();
+    checkingTarget.value = intent;
+    try {
+      const ready = await settingsStore.prepareModel(harnessId, model);
+      if (checkingTarget.value !== intent) return;
+      if (
+        !ready ||
+        !sendGate.value.allowed ||
+        needsTarget.value ||
+        needsDraftRetry.value ||
+        composing.value ||
+        offline.value ||
+        activeRun.value ||
+        command.value
+      ) {
+        pushToast('模型或对话状态已变化，草稿已保留。', { variant: 'warning' });
+        return;
+      }
+    } catch {
+      if (checkingTarget.value === intent)
+        pushToast('未能确认当前模型，草稿已保留。', { variant: 'warning' });
+      return;
+    } finally {
+      if (checkingTarget.value === intent) cancelCheck();
+    }
   }
   if (home.value) return openFromHome();
   const branchId = props.branchId;
@@ -819,7 +906,13 @@ defineExpose({
               size="sm"
               @click="openConnection?.({ harness: key })"
             >
-              {{ repairTarget ? '修复连接' : '配置 ' + harnessLabel(key) }}
+              {{
+                repairTarget
+                  ? settingsStore.registered.get(key)?.reason === 'LOGIN_REQUIRED'
+                    ? '修复连接'
+                    : '检查设置'
+                  : '配置 ' + harnessLabel(key)
+              }}
             </Button>
           </div>
       </div>
@@ -1157,6 +1250,16 @@ defineExpose({
                     class="motion-safe:animate-spin"
                   />
                   <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
+                </Button>
+                <Button
+                  v-else-if="checkingTarget"
+                  size="icon"
+                  class="size-9 rounded-full"
+                  aria-label="取消等待发送"
+                  title="正在核对模型，点击取消发送"
+                  @click="cancelCheck"
+                >
+                  <LoaderCircle :size="17" class="motion-safe:animate-spin" aria-hidden="true" />
                 </Button>
                 <Button
                   v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting"

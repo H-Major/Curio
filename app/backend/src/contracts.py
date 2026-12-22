@@ -779,7 +779,11 @@ class CatalogPage(Contract):
     complete: bool
 
 
+CatalogState = Literal["ready", "refreshing", "loading", "stale", "failed"]
+
+
 class PersonalModel(Contract):
+    catalog_state: CatalogState = "ready"
     default_effort: str | None = None
     catalog_status: Literal["listed", "unconfirmed", "observed"] = "listed"
     tool_evidence: ToolEvidence = Field(default_factory=ToolEvidence)
@@ -837,6 +841,7 @@ class ModelV2(PersonalModel):
 
 
 class AccountHarnessV2(HarnessFields):
+    catalog_state: CatalogState = "ready"
     catalog: CatalogPage | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

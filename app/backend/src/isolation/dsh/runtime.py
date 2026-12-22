@@ -8,6 +8,7 @@ from dsh_cli.profiles import OFFICIAL, POLICY, Model, Route
 from dsh_cli.runtime import BRIDGE, CHECKLIST, READ, SEARCH, patch
 from harness_plugins.catalog import effort_fields, valid
 from harness_plugins.protocol import strip_annotations
+from personal_connections.incremental import discovery
 from personal_credentials import Model as Native
 from personal_credentials.models import NativeConnection
 
@@ -213,6 +214,10 @@ class Runtime:
                 "MODEL_UNAVAILABLE",
                 503,
             )
+            changes = discovery(self.ctx)
+            for row in rows:
+                if isinstance(row, dict) and valid(row.get("id")):
+                    changes.source(row["id"], row)
             self.inspected = tuple(
                 item["id"]
                 for item in rows
@@ -312,10 +317,26 @@ async def client(ctx, secret, turn=None):
 
 async def catalog(ctx, secret):
     async with client(ctx, secret) as session:
-        rows = await session.models()
+        changes = discovery(ctx)
+
+        def reuse(name, label, configured):
+            prior = changes.reuse(
+                name,
+                getattr(session, "agent", None),
+                configured.efforts if configured else None,
+                configured.context_window if configured else None,
+            )
+            if prior:
+                return prior.model_copy(update={"label": label})
+
         allowed = set(session.runtime.inspected)
+        custom = ctx.profile.kind == "custom"
+        rows = await session.models(
+            eligible=lambda name: custom or name in allowed, reuse=reuse
+        )
         result = [
-            Native(
+            row.get("cached")
+            or Native(
                 id=name,
                 agent=getattr(session, "agent", None),
                 label=row["label"],
@@ -323,7 +344,7 @@ async def catalog(ctx, secret):
                 **effort_fields(row["efforts"], row.get("default_effort")),
             )
             for name, row in rows.items()
-            if ctx.profile.kind == "custom" or name in allowed
+            if custom or name in allowed
         ]
         require(result, "DSH_NO_MODELS", 503)
         ctx.authorize()

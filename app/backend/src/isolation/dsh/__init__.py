@@ -13,6 +13,7 @@ from db import Settings, require, uid
 from dsh_cli.profiles import POLICY
 from dsh_cli.verification import question
 from personal_connections.driver import Result, Verification
+from personal_connections.incremental import discovery
 from personal_credentials.models import NativeConnection
 from reader_broker import AuthorizedBlob, ReaderBroker
 from sandbox.linux import executable
@@ -81,6 +82,9 @@ async def inspect(ctx, secret) -> Result:
         if ctx.profile.kind == "account"
         else Result()
     )
+    identify = discovery(ctx).identify
+    if result.identity and identify:
+        await identify(result.identity)
     return replace(result, models=await catalog(ctx, secret))
 
 

@@ -12,7 +12,7 @@ from itertools import count
 
 from pydantic import TypeAdapter
 
-from db import require
+from db import finish_io, require
 from personal_credentials import Model
 from personal_credentials.models import NativeConnection
 
@@ -41,6 +41,9 @@ def scope(item, fingerprint, endpoint=None):
         item.provider,
         item.purpose,
         getattr(item, "source_revision", None),
+        getattr(item, "base_url", None),
+        getattr(item, "protocol", None),
+        getattr(item, "intranet_pin", None),
         fingerprint,
     )
 
@@ -63,6 +66,8 @@ class Snapshot:
     rows: list[Model] = field(repr=False)
     size: int
     stale: bool = False
+    details: dict = field(default_factory=dict, repr=False)
+    persisted: bytes | None = field(default=None, compare=False, repr=False)
     selectors: dict[str, list[Model]] | None = field(
         default=None, compare=False, repr=False
     )
@@ -95,9 +100,14 @@ class Directory:
         self.entries: dict[tuple, Snapshot] = {}
         self.facts: dict[tuple, Observation] = {}
         self.recent: OrderedDict[tuple, None] = OrderedDict()
-        self.loading: dict[tuple, asyncio.Task] = {}
+        self.writes: set[asyncio.Task] = set()
         self.sequence = count(1)
         self.revisions: dict[str, int] = {}
+        self.cache = None
+        self.epoch = 0
+        self.checked = {}
+        self.states = {}
+        self.errors = {}
         self.changed = changed
         self.pending = False
 
@@ -112,17 +122,103 @@ class Directory:
         self.changed()
 
     def clear(self, h=None, cid=None):
-        for table in (self.entries, self.facts, self.recent):
+        self.epoch += 1
+        for table in (self.entries, self.facts, self.recent, self.states, self.errors):
             for key in tuple(table):
                 if (h is None or key[0] == h) and (cid is None or key[1] == cid):
                     del table[key]
 
-    def prepare(self, h, cid, rows):
-        size = len(_ROWS.dump_json(rows)) + sum(
-            # Reserve one refusal record per indexed model. A cache eviction
-            # must not convert an explicit rejection into permission to retry.
-            1024 + len((row.agent or "").encode())
-            for row in rows
+    def state(self, h, cid, value, error=None):
+        key = h, cid
+        if self.states.get(key) != value or self.errors.get(key) != error:
+            self.states[key] = value
+            self.errors[key] = error
+            self.notify(h)
+
+    def status(self, h, cid):
+        return self.states.get((h, cid), "ready")
+
+    def summary(self, h):
+        states = {value for (name, _), value in self.states.items() if name == h}
+        if states & {"refreshing", "loading"}:
+            return "refreshing" if any(k[0] == h for k in self.entries) else "loading"
+        if "stale" in states:
+            return "stale"
+        if "failed" in states and not any(
+            name == h and cid and status == "ready"
+            for (name, cid), status in self.states.items()
+        ):
+            return "failed"
+        return "ready"
+
+    def prior(self, h, item, fingerprint, endpoint):
+        snapshot = self.entries.get((h, item.connection_id))
+        if snapshot and snapshot.scope == scope(item, fingerprint, endpoint):
+            return snapshot
+        return None
+
+    async def restore(self, h, item, fingerprint, endpoint):
+        key = h, item.connection_id
+        expected = scope(item, fingerprint, endpoint)
+        if not self.cache or self.prior(h, item, fingerprint, endpoint):
+            return
+        before = self.entries.get(key)
+        epoch = self.epoch
+        cache = self.cache
+        match = await asyncio.to_thread(cache.read, *key, expected)
+        if (
+            not match
+            or self.cache is not cache
+            or self.entries.get(key) is not before
+            or epoch != self.epoch
+        ):
+            return
+        snapshot, digest = match
+        snapshot.persisted = digest
+        snapshot.size = self.prepare(*key, snapshot.rows, snapshot.details)
+        self.entries[key] = snapshot
+        ready = self.checked.get(key) == digest
+        self.state(*key, "ready" if ready else "refreshing")
+
+    async def save(self, h, cid):
+        cache = self.cache
+        key = h, cid
+        snapshot = self.entries.get(key)
+        if not cache or not snapshot or snapshot.stale:
+            return
+        if snapshot.persisted:
+            self.checked[key] = snapshot.persisted
+            return
+
+        async def publish():
+            temp, digest = await asyncio.to_thread(cache.stage, *key, snapshot)
+            try:
+                if (
+                    self.cache is cache
+                    and self.entries.get(key) is snapshot
+                    and not snapshot.stale
+                ):
+                    temp.replace(temp.parent / cid)
+                    snapshot.persisted = digest
+                    self.checked[key] = digest
+            finally:
+                temp.unlink(missing_ok=True)
+
+        try:
+            await finish_io(asyncio.create_task(publish(), context=Context()))
+        except Exception:  # noqa: BLE001 - a cache write must never roll back a successful login
+            self.checked.pop(key, None)
+
+    def prepare(self, h, cid, rows, details=None):
+        size = (
+            len(_ROWS.dump_json(rows))
+            + (len(json.dumps(details)) if details else 0)
+            + sum(
+                # Reserve one refusal record per indexed model. A cache eviction
+                # must not convert an explicit rejection into permission to retry.
+                1024 + len((row.agent or "").encode())
+                for row in rows
+            )
         )
         require(
             size
@@ -133,9 +229,12 @@ class Directory:
         )
         return size
 
-    def publish(self, h, item, fingerprint, endpoint, rows, size):
+    def publish(self, h, item, fingerprint, endpoint, rows, size, details=None):
         key = h, item.connection_id
-        snapshot = Snapshot(scope(item, fingerprint, endpoint), rows, size)
+        snapshot = Snapshot(
+            scope(item, fingerprint, endpoint), rows, size, details=details or {}
+        )
+        self.state(*key, "ready")
         if self.entries.get(key) != snapshot:
             self.entries[key] = snapshot
             self.notify(h)
@@ -156,7 +255,9 @@ class Directory:
                 self._remember(k, value)
                 self.notify(h)
 
-    def agent_changed(self, h, item, fingerprint, endpoint, model):
+    def agent_changed(
+        self, h, item, fingerprint, endpoint, model, *, effort_only=False
+    ):
         """Refresh on the next authorized read. A late failure cannot age a newer snapshot."""
         prior = self.entries.get((h, item.connection_id))
         if (
@@ -165,7 +266,13 @@ class Directory:
             and prior.scope == scope(item, fingerprint, endpoint)
             and any(m is model for m in prior.rows)
         ):
-            prior.stale = True
+            if effort_only:
+                prior.details.get("models", {}).pop(model.id, None)
+                prior.persisted = None
+            else:
+                prior.stale = True
+            self.state(h, item.connection_id, "refreshing")
+            self.checked.pop((h, item.connection_id), None)
             self.notify(h)
 
     def relabel(self, h, old, updated, previous):
@@ -183,6 +290,7 @@ class Directory:
                 previous.rows,
                 previous.size,
                 stale=previous.stale,
+                details=previous.details,
             )
             self.notify(h)
 
@@ -263,17 +371,14 @@ class Directory:
             del self.facts[oldest]
             self.notify(oldest[0])
 
-    def load_once(self, key, work):
-        if key in self.loading:
-            return
-        task = asyncio.create_task(work(), context=Context())
-        self.loading[key] = task
-        task.add_done_callback(lambda _: self.loading.pop(key, None), context=Context())
+    def save_later(self, h, cid):
+        # The login flow must reach "complete" in the same tick as vault publication.
+        task = asyncio.create_task(self.save(h, cid), context=Context())
+        self.writes.add(task)
+        task.add_done_callback(self.writes.discard, context=Context())
 
     async def close(self):
         self.changed = lambda: None
-        tasks = tuple(self.loading.values())
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*self.writes, return_exceptions=True)
+        self.cache = None
         self.clear()

@@ -7,7 +7,7 @@ from harness_plugins.registry import BUILTINS
 from identity.common import revision
 from maintenance import preferences
 from opencode.efforts import valid_level
-from personal_credentials import Model, VaultError
+from personal_credentials import Model
 
 from . import contracts as dto
 from . import login, profiles
@@ -91,55 +91,44 @@ class Actions:
         return {"models": item.models, "catalog": item.catalog}
 
     def discover(self):
-        """Cold start only. Use the authenticated grant, without a prompt or a retry loop."""
+        self.service.refresh.offer(
+            self.who.user_id,
+            self.h,
+            native=(
+                self.who.role == "admin"
+                and self.service.native.active(self.who.user_id)
+            ),
+        )
+
+    async def prepare(self, key):
+        # No prompt is held by the server here. Only an existing, visible
+        # binding may be promoted ahead of queued background checks.
         owner, h = self.who.user_id, self.h
+        provider = self.jobs.providers[h]
+        before = provider.bind(key)
         index = self.service.directory(owner)
-        program = self.service.programs.get(h)
-        if not program:
-            return
-        manifest = self.vault.list(h)
-        if not manifest.enabled:
-            return
-        pending = []
-        for c in manifest.connections:
-            if (
-                not c.enabled
-                or c.needs_reauth
-                or pending_approval(self.service.auth, h, c)
-                or not self.service.driver.supports(h, program, c)
-            ):
-                continue
-            grant = self.grant(f'"{c.revision}"', c.connection_id, execute=True)
-            prior = index.entries.get((h, c.connection_id))
-            if (
-                prior
-                and not prior.stale
-                and prior.scope == scope(c, program.fingerprint, grant.endpoint_version)
-            ):
-                continue
-            if (
-                not c.models
-                or getattr(self.service.driver, "requires_agent", False)
-                or any(
-                    m.program_fingerprint
-                    and m.program_fingerprint != program.fingerprint
-                    for m in c.models
-                )
-            ):
-                pending.append(grant)
-        if not pending:
-            return
-
-        async def warm():
-            for grant in pending:
-                if self.library != self.runtime.handle.library_id or self.jobs.stopping:
-                    break
-                try:
-                    await self.service.inspect(grant, background=True)
-                except (Fault, VaultError, TimeoutError, InspectionExpired):
-                    continue
-
-        index.load_once((h, program.fingerprint, manifest.revision), warm)
+        cid = before.id
+        if index.status(h, cid) != "ready":
+            native = bool(getattr(before.item, "origin", None))
+            self.service.refresh.offer(owner, h, native=native, retry=cid)
+            await self.service.refresh.join(owner, h, None if native else cid)
+        self.service.auth.check_live(self.who)
+        require(self.library == self.runtime.handle.library_id, "LIBRARY_CHANGED")
+        current = provider.bind(key)
+        require(
+            current.id == cid
+            and current.native.id == before.native.id
+            and current.native.billing == before.native.billing
+            and current.native.source == before.native.source
+            and current.native.agent == before.native.agent
+            and scope(
+                current.item, current.program_fingerprint, current.endpoint_revision
+            )
+            == scope(before.item, before.program_fingerprint, before.endpoint_revision),
+            "CATALOG_CHANGED",
+            409,
+        )
+        require(index.status(h, cid) == "ready", "CATALOG_UNAVAILABLE", 503)
 
     async def login(self, body, match):
         profile = profiles.login_profile(self.h, body)
@@ -218,7 +207,11 @@ class Actions:
             await self.service.inspect(grant, alias=alias)
         elif (enabled is not None and enabled != old.enabled) or alias or models:
             index = self.service.directory(grant.owner)
-            previous = index.entries.get((self.h, cid))
+            previous = (
+                index.entries.get((self.h, cid))
+                if index.status(self.h, cid) == "ready"
+                else None
+            )
             updated = await grant.commit(
                 "connection.disable" if enabled is False else "connection.edit",
                 lambda: self.vault.edit(
@@ -235,6 +228,7 @@ class Actions:
                 # Editing the label needs no execution grant. Reuse the exact
                 # projection only while its original authority is unchanged.
                 index.relabel(self.h, old, updated, previous)
+                await index.save(self.h, cid)
         return self.page()
 
     async def check(self):
@@ -262,6 +256,15 @@ class Actions:
                         and not pending_approval(self.service.auth, self.h, item)
                         and self.service.driver.supports(self.h, program, item)
                     ):
+                        if await self.service.refresh.join(
+                            self.who.user_id, self.h, item.connection_id
+                        ):
+                            error = self.service.directory(self.who.user_id).errors.get(
+                                (self.h, item.connection_id)
+                            )
+                            if error:
+                                raise Fault(error, 503)
+                            continue
                         grant = self.grant(
                             f'"{item.revision}"', item.connection_id, execute=True
                         )
@@ -337,7 +340,12 @@ class Actions:
             rows = index.rows(
                 self.h, old, grant.program.fingerprint, grant.endpoint_version
             )
-            size = index.prepare(self.h, cid, rows)
+            require(index.status(self.h, cid) == "ready", "CATALOG_UNAVAILABLE", 503)
+            prior = index.prior(
+                self.h, old, grant.program.fingerprint, grant.endpoint_version
+            )
+            details = prior.details if prior else {}
+            size = index.prepare(self.h, cid, rows, details)
             updated = grant.publish(
                 "connection.efforts",
                 lambda: self.vault.edit(
@@ -354,7 +362,9 @@ class Actions:
                 grant.endpoint_version,
                 rows,
                 size,
+                details,
             )
+        await index.save(self.h, cid)
         return self.page()
 
     async def verify(self, body, match):
@@ -434,7 +444,7 @@ class Actions:
             )
             # This driver task has an empty Context. Project capabilities only
             # for the revalidated account, without leaking it to the worker.
-            token = current_principal.set(grant.who)
+            token = current_principal.set(self.who)
             try:
                 latest = self.model(body.model)
                 require(

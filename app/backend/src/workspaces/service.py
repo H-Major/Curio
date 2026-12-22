@@ -272,6 +272,7 @@ class Workspaces:
         current = self.auth.db.execute(
             "SELECT id FROM users WHERE state IN ('active','disabled','pending_delete')"
         ).fetchall()
+        registered = {}
         await self.scan(startup=True)
         for item in current:
             owner = item[0]
@@ -281,7 +282,7 @@ class Workspaces:
             ).fetchone():
                 continue
             try:
-                await recover_registered(self.auth, owner)
+                registered[owner] = await recover_registered(self.auth, owner)
             except Exception:  # noqa: BLE001 - quarantine only the damaged workspace.
                 self.registry.blocked.add(owner)
                 with self.auth.store.transaction() as db:
@@ -294,6 +295,7 @@ class Workspaces:
                         result="unavailable",
                     )
         self.worker = asyncio.create_task(self._maintain())
+        return registered
 
     async def _maintain(self):
         while not self.stopping:

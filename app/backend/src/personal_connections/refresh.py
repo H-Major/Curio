@@ -1,0 +1,381 @@
+"""Bounded server startup pass and interactive single-flight catalog discovery."""
+
+import asyncio
+from collections import OrderedDict
+from contextlib import suppress
+from contextvars import Context
+from dataclasses import dataclass
+
+from db import Fault, uid
+from personal_credentials import Vault, VaultError
+from personal_credentials.models import HARNESSES
+
+from .cache import Cache, discard
+from .native import Refresh
+from .policy import CatalogOwner, bind, settings, target
+
+
+@dataclass(slots=True)
+class CatalogJob:
+    service: object
+    who: CatalogOwner
+    vault: Vault
+    h: str
+    revision: int | None = None
+
+    def grant(self, match, *, profile, execute):
+        return bind(
+            self.service,
+            self.vault,
+            self.who,
+            uid(),
+            self.h,
+            int(match.strip('"')),
+            profile=profile,
+            execute=execute,
+        )
+
+
+class RefreshQueue:
+    def __init__(self, service):
+        self.service = service
+        self.auth = service.auth
+        self.libraries = {}
+        self.attached = {}
+        self.checked = {}
+        self.registry = None
+        self.boot = set()
+        self.loading = {}
+        self.workers = set()
+        self.draining = {}
+        self.queue = {}
+        self.pending = {}
+        self.failed = {}
+
+    def valid(self, owner, library):
+        handle = self.attached.get(owner)
+        return (
+            self.libraries.get(owner) == library
+            and (not handle or not handle.restoring and handle.library_id == library)
+            and (
+                not self.registry
+                or not self.registry.stopping
+                and owner not in self.registry.blocked
+            )
+        )
+
+    def start(self, registered, registry):
+        self.registry = registry
+        self.libraries.update(registered)
+        owners = iter(registered)
+        # Each worker retains at most one offline directory. The driver also
+        # charges every inspection to the existing per-Harness fair pool.
+        for _ in range(min(len(registered), max(1, self.auth.cfg.concurrency), 4)):
+            task = asyncio.create_task(self._worker(owners), context=Context())
+            self.workers.add(task)
+            task.add_done_callback(self.workers.discard)
+
+    async def _worker(self, owners):
+        for owner in owners:
+            if self.service.closed:
+                return
+            self.boot.add(owner)
+            try:
+                library = self.libraries[owner]
+                actor = CatalogOwner.current(self.service, owner, library)
+                await self.load(owner, library)
+                actor.check(self.service)
+                for h in HARNESSES:
+                    with suppress(Fault, VaultError):
+                        self.offer(owner, h, native=True)
+                if owner in self.draining:
+                    await asyncio.shield(self.draining[owner])
+            except Fault:
+                # Disabled accounts and revoked workspaces are ineligible.
+                continue
+            except Exception:  # noqa: BLE001 - no failed account may stop the pass
+                self.service.failure(
+                    owner, uid(), "catalog", "catalog.start", "unavailable"
+                )
+            finally:
+                self.boot.discard(owner)
+                await self.release(owner)
+
+    async def attach(self, handle):
+        self.attached[handle.owner] = handle
+        self.libraries[handle.owner] = handle.library_id
+        await self.load(handle.owner, handle.library_id)
+
+    async def release(self, owner, *, detach=False):
+        if detach:
+            self.attached.pop(owner, None)
+        if owner not in self.attached and owner not in self.boot:
+            # The one active host projection lives outside the workspace LRU.
+            # Keep its readiness and refusal states with that same projection.
+            native = self.service.native
+            if (
+                not self.service.closed
+                and native.owner == owner
+                and native.mode.enabled
+            ):
+                return
+            index = self.service.directories.pop(owner, None)
+            if index:
+                await index.close()
+
+    def reset(self, owner, library):
+        self._clear(owner, None, None)
+        self.libraries[owner] = library
+        self.checked.pop(owner, None)
+        index = self.service.directory(owner)
+        index.cache = Cache(self.auth.store, owner, library)
+        index.checked = self.checked.setdefault(owner, {})
+
+    async def load(self, owner, library):
+        index = self.service.directory(owner)
+        if owner in self.loading:
+            await asyncio.shield(self.loading[owner])
+        elif not index.cache:
+
+            async def read():
+                index.cache = Cache(self.auth.store, owner, library)
+                index.checked = self.checked.setdefault(owner, {})
+                for h in HARNESSES:
+                    with suppress(Fault, VaultError):
+                        for item, fp, endpoint in self.connections(owner, h):
+                            if not self.valid(owner, library):
+                                return
+                            with suppress(Fault):
+                                await index.restore(h, item, fp, endpoint)
+
+            task = asyncio.create_task(read(), context=Context())
+            self.loading[owner] = task
+            task.add_done_callback(lambda _: self.loading.pop(owner, None))
+            await asyncio.shield(task)
+
+    def connections(self, owner, h):
+        program = self.service.programs.get(h)
+        if not program or not settings(self.auth, h)[1]:
+            return
+        manifest = Vault(self.auth.store.root, owner).list(h)
+        if not manifest.enabled:
+            return
+        for item in manifest.connections:
+            if (
+                item.enabled
+                and not item.needs_reauth
+                and self.service.driver.supports(h, program, item)
+            ):
+                with suppress(Fault):
+                    yield item, program.fingerprint, target(self.auth, h, item)
+
+    def offer(self, owner, h, *, native=False, retry=None):
+        if self.service.closed or owner not in self.libraries:
+            return
+        actor = CatalogOwner.current(self.service, owner, self.libraries[owner])
+        index = self.service.directory(owner)
+        vault = Vault(self.auth.store.root, owner)
+        for item, fp, endpoint in self.connections(owner, h):
+            cid = item.connection_id
+            prior = index.prior(h, item, fp, endpoint)
+            if (
+                prior
+                and not prior.stale
+                and index.states.get((h, cid), "ready") == "ready"
+            ):
+                continue
+            if (
+                not prior
+                and item.models
+                and not getattr(self.service.driver, "requires_agent", False)
+                and all(
+                    not m.program_fingerprint or m.program_fingerprint == fp
+                    for m in item.models
+                )
+                and not native
+            ):
+                continue
+            self._add(
+                owner,
+                h,
+                cid,
+                CatalogJob(self.service, actor, vault, h, item.revision),
+                (fp, item.execution_revision, endpoint),
+                retry == cid,
+            )
+        if (
+            native
+            and actor.role == "admin"
+            and self.service.native.active(owner)
+            and settings(self.auth, h)[1]
+            and vault.list(h).enabled
+            and self.service.programs.get(h)
+            and (
+                (h, None) not in index.states
+                or retry is not None
+                or any(
+                    index.status(h, cid) == "refreshing"
+                    for cid in self.service.native.catalogs.get(h, {})
+                )
+            )
+        ):
+            self._add(
+                owner,
+                h,
+                None,
+                CatalogJob(self.service, actor, vault, h),
+                (
+                    self.service.native.mode.revision,
+                    self.service.programs.get(h).fingerprint,
+                ),
+                retry is not None,
+            )
+
+    def _add(self, owner, h, cid, work, version, priority):
+        key = owner, h, cid
+        index = self.service.directory(owner)
+        if key in self.pending:
+            if priority and key in self.queue.get(owner, {}):
+                self.queue[owner].move_to_end(key, last=False)
+            return
+        failure = self.failed.get(key)
+        if failure and failure[0] == version and not priority:
+            index.state(
+                h, cid, "stale" if (h, cid) in index.entries else "failed", failure[1]
+            )
+            return
+        self.failed.pop(key, None)
+        index.state(h, cid, "refreshing" if (h, cid) in index.entries else "loading")
+        self.pending[key] = asyncio.get_running_loop().create_future()
+        queue = self.queue.setdefault(owner, OrderedDict())
+        queue[key] = work, version
+        if priority:
+            queue.move_to_end(key, last=False)
+        if owner not in self.draining:
+            self.draining[owner] = asyncio.create_task(
+                self._drain(owner), context=Context()
+            )
+
+    async def _drain(self, owner):
+        queue = self.queue[owner]
+        try:
+            while queue and not self.service.closed:
+                key, (work, version) = queue.popitem(last=False)
+                _, h, cid = key
+                index = self.service.directory(owner)
+                grant = None
+                try:
+                    work.who.check(self.service)
+                    if cid is None:
+                        await self.service.native.refresh(work, Refresh(), None, None)
+                        index.state(h, None, "ready")
+                    else:
+                        # Bind only at the head of the queue. Queued entries never
+                        # retain credentials, full manifests or a browser session.
+                        grant = bind(
+                            self.service,
+                            work.vault,
+                            work.who,
+                            uid(),
+                            h,
+                            work.revision,
+                            cid,
+                            execute=True,
+                        )
+                        await self.service.inspect(grant, background=True)
+                    self.failed.pop(key, None)
+                except Exception as exc:  # noqa: BLE001 - isolate the failing connection
+                    if (not grant or not grant.revoked) and self.valid(
+                        owner, work.who.library
+                    ):
+                        code = (
+                            exc.code
+                            if isinstance(exc, (VaultError, Fault))
+                            else "CATALOG_UNAVAILABLE"
+                        )
+                        if code in {"REVISION_CONFLICT", "PERMISSION_DENIED"}:
+                            if index.status(h, cid) in ("loading", "refreshing"):
+                                index.state(h, cid, "failed", code)
+                            continue
+                        self.failed[key] = version, code
+                        self.service.failure(owner, uid(), h, "catalog.check", code)
+                        if code == "LOGIN_REQUIRED" and cid:
+                            index.clear(h, cid)
+                            discard(self.auth.store.root, owner, h, cid)
+                        state = "stale" if (h, cid) in index.entries else "failed"
+                        index.state(h, cid, state, code)
+                finally:
+                    self.pending.pop(key).set_result(None)
+        finally:
+            for key in queue:
+                self.pending.pop(key).set_result(None)
+            self.queue.pop(owner, None)
+            self.draining.pop(owner, None)
+
+    async def join(self, owner, h, cid):
+        key = owner, h, cid
+        pending = self.pending.get(key)
+        if pending:
+            if key in self.queue[owner]:
+                self.queue[owner].move_to_end(key, last=False)
+            await asyncio.shield(pending)
+            return True
+        return False
+
+    def invalidate(self, event):
+        if not event.cancel_work or event.reason == "shutdown":
+            return
+        owners = (event.user_id,) if event.user_id else tuple(self.libraries)
+        for owner in owners:
+            if (
+                event.ordinary
+                and not self.auth.db.execute(
+                    "SELECT 1 FROM users WHERE id=? AND role='user'", (owner,)
+                ).fetchone()
+            ):
+                continue
+            if event.endpoint_id:
+                vault = Vault(self.auth.store.root, owner)
+                for h in HARNESSES:
+                    with suppress(VaultError):
+                        for item in vault.list(h).connections:
+                            if item.endpoint_id == event.endpoint_id:
+                                self._clear(owner, h, item.connection_id)
+            else:
+                self._clear(owner, event.harness_id, event.connection_id)
+
+    def _clear(self, owner, h, cid):
+        native = self.service.native
+        if not cid and native.owner == owner:
+            if h:
+                native.catalogs.pop(h, None)
+                native.inspected.pop(h, None)
+            else:
+                native.catalogs.clear()
+                native.inspected.clear()
+        index = self.service.directories.get(owner)
+        if index:
+            index.clear(h, cid)
+
+        def matches(key):
+            return (not h or key[0] == h) and (not cid or key[1] == cid)
+
+        checked = self.checked.get(owner, {})
+        for key in tuple(checked):
+            if matches(key):
+                checked.pop(key)
+        for key in tuple(self.failed):
+            if key[0] == owner and matches(key[1:]):
+                self.failed.pop(key)
+        queue = self.queue.get(owner, {})
+        for key in tuple(queue):
+            if matches(key[1:]):
+                queue.pop(key)
+                self.pending.pop(key).set_result(None)
+        discard(self.auth.store.root, owner, h, cid)
+
+    async def close(self):
+        tasks = (*self.workers, *self.draining.values(), *self.loading.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

@@ -201,6 +201,12 @@ class Provider(AgentProvider):
             require(self.spec.features.supports_title, "MODEL_UNAVAILABLE", 503)
         binding = self.bind(key, state=state, frozen=frozen is not None)
         c, m = binding.item, binding.native
+        if not frozen:
+            require(
+                self.directory.status(self.harness_id, c.connection_id) == "ready",
+                "CATALOG_UNAVAILABLE",
+                503,
+            )
         tools = role == "answer"
         grants = self.access(binding, frozen=frozen is not None)
         require(not search or (tools and grants.search), "SEARCH_UNAVAILABLE", 503)
@@ -244,6 +250,7 @@ class Provider(AgentProvider):
         data = {
             "id": key,
             "available": True,
+            "catalog_state": self.directory.status(self.harness_id, c.connection_id),
             "catalog_status": "observed"
             if m.catalog_status == "unconfirmed" and facts.observed
             else m.catalog_status,
@@ -674,7 +681,7 @@ class Provider(AgentProvider):
                     key, observed=True, results=turn.results, order=order
                 )
         except Fault as exc:
-            if exc.code == "AGENT_CHANGED":
+            if exc.code in {"AGENT_CHANGED", "UNSUPPORTED_EFFORT"}:
                 ctx.authorize()
                 self.directory.agent_changed(
                     h,
@@ -682,6 +689,7 @@ class Provider(AgentProvider):
                     binding.program_fingerprint,
                     binding.endpoint_revision,
                     binding.native,
+                    effort_only=exc.code == "UNSUPPORTED_EFFORT",
                 )
             elif (
                 not entry.private

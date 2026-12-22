@@ -67,8 +67,11 @@ def capabilities(runtime, *, only=None, query=None):
         enabled = global_enabled(auth, h)
         personal = False
         caps = {}
+        directory = runtime.gateway.connections.directory(runtime.handle.owner)
+        state = directory.summary(h)
         try:
-            personal = personal_state(runtime, h).enabled
+            manifest = personal_state(runtime, h)
+            personal = manifest.enabled
             if not enabled:
                 reason = "GLOBAL_DISABLED"
             elif not personal:
@@ -80,7 +83,21 @@ def capabilities(runtime, *, only=None, query=None):
                 if query and h != "fake"
                 else adapter.caps
             ).get("auth_status") != "authenticated":
-                reason = "LOGIN_REQUIRED"
+                errors = {
+                    code
+                    for (name, _), code in directory.errors.items()
+                    if name == h and code
+                }
+                if state in ("refreshing", "loading"):
+                    reason = "CATALOG_LOADING"
+                elif errors == {"LOGIN_REQUIRED"} or any(
+                    c.needs_reauth for c in manifest.connections
+                ):
+                    reason = "LOGIN_REQUIRED"
+                elif errors:
+                    reason = "CATALOG_UNAVAILABLE"
+                else:
+                    reason = "DISCONNECTED"
             elif caps.get("connection_status") != "connected":
                 reason = "DISCONNECTED"
             else:
@@ -139,6 +156,7 @@ def capabilities(runtime, *, only=None, query=None):
         result.append(
             dict(
                 data,
+                catalog_state=state,
                 global_enabled=enabled,
                 personal_enabled=personal,
                 available=not reason,
@@ -199,6 +217,11 @@ def register(router, runtime):
     @router.get("/capabilities", response_model=c.CapabilitiesV2)
     async def read_capabilities(req: Request):
         paged = req.scope.get("curio.paged")
+        for h in HARNESSES:
+            try:
+                Actions(runtime, req, h).discover()
+            except (VaultError, Fault):
+                pass
         data = capabilities(
             runtime, query=ModelQuery(view="capabilities") if paged else None
         )
@@ -207,11 +230,6 @@ def register(router, runtime):
             h = entry["harness_id"]
             if h == "fake":
                 continue
-            if entry["personal_enabled"] and entry["global_enabled"]:
-                try:
-                    Actions(runtime, req, h).discover()
-                except (VaultError, Fault):
-                    pass
             if not paged:
                 paging.legacy(entry["models"])
         if who.role == "admin":

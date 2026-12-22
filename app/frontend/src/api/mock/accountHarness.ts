@@ -65,6 +65,7 @@ export function mockSlice<T extends { id: string; label?: string | null }>(
 
 export function mockModel(m: AccountHarnessV2['models'][number]) {
   return {
+    catalog_state: 'ready' as const,
     catalog_status: 'listed' as const,
     tool_evidence: { read: 'unknown', search: 'unknown', read_search: 'unknown' } as const,
     sandbox_execution_available: false,
@@ -99,6 +100,7 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
     getAccountCapabilities: async () =>
       structuredClone({
         harnesses: harnesses.map((h) => ({
+          catalog_state: 'ready' as const,
           ...h,
           ...mockSlice(h.models.map(mockModel), h.harness_id + ':' + h.models.length),
         })),

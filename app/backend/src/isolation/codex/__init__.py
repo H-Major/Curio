@@ -22,6 +22,7 @@ from harness_plugins import agent
 from harness_plugins.catalog import effort_fields
 from harness_plugins.protocol import finish_reason, prompt_reason
 from personal_connections import Result
+from personal_connections.incremental import discovery
 from personal_credentials import Model
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import encode
@@ -325,14 +326,36 @@ async def catalog(ctx, secret):
     allowed, route = await catalog_sources(ctx, secret)
     if ctx.timing:
         ctx.timing.check_stage = "program"
-    bundled = await bundled_capabilities(ctx)
+    changes = discovery(ctx)
+    # This reference is bundled in the verified program. The authenticated
+    # directory and actual ACP default still come from this inspection.
+    reference = changes.previous.get("bundled")
+    bundled = (
+        {name: Capability(value) for name, value in reference.items()}
+        if reference
+        else await bundled_capabilities(ctx)
+    )
     # A failed probe must not publish an empty replacement or downgrade an
     # entire existing catalog to unconfirmed. A missing individual row is OK.
     require(bundled, "MODEL_UNAVAILABLE", 503)
+    changes.details["bundled"] = {name: flags.value for name, flags in bundled.items()}
     async with worker(ctx, secret, catalog_route=route) as client:
         models = []
         for name in codex.values(codex.option(client.opts, "model")):
             if name not in allowed:
+                continue
+            known = name in bundled
+            reference = bundled.get(name, Capability.NONE)
+            prior = changes.reuse(
+                name,
+                getattr(client, "agent", None),
+                allowed[name].value,
+                known,
+                reference.value,
+                client.supports_image,
+            )
+            if prior:
+                models.append(prior)
                 continue
             try:
                 await client.select(name)
@@ -341,8 +364,6 @@ async def catalog(ctx, secret):
                     raise
                 continue
             choices = codex.efforts(client.opts)
-            known = name in bundled
-            reference = bundled.get(name, Capability.NONE)
             available = allowed[name] & reference
             # The authenticated directory is mandatory. A missing optional
             # reference only makes this an explicit, unconfirmed choice.

@@ -13,6 +13,7 @@ from isolation import codex, egress
 from isolation.codex import capabilities
 from isolation.codex.transport import API_PATH, Channel
 from personal_connections import Operation
+from personal_connections.catalog import Snapshot
 from personal_credentials import Profile
 from personal_credentials.safe import decode, encode
 
@@ -105,7 +106,13 @@ async def test_catalog_intersects_personal_directory_acp_and_cli(monkeypatch):
     @asynccontextmanager
     async def exchange(ctx, service, method, request):
         assert (method, request.path) == ("GET", "/v1/models")
-        yield httpx.Response(200, json={"data": rows})
+        if (
+            request.headers.get("if-none-match") == '"v1"'
+            and rows[0].get("version") is None
+        ):
+            yield httpx.Response(304)
+        else:
+            yield httpx.Response(200, json={"data": rows}, headers={"etag": '"v1"'})
 
     names = ["new", "only-account", "denied", "hidden", "gpt-5.5", "only-acp"]
     select = AsyncMock()
@@ -143,7 +150,8 @@ async def test_catalog_intersects_personal_directory_acp_and_cli(monkeypatch):
     monkeypatch.setattr(codex, "worker", worker)
     monkeypatch.setattr(capabilities.Process, "output", output)
     secret = {"OPENAI_API_KEY": "synthetic"}
-    models = {m.id: m for m in await codex.catalog(operation(), secret)}
+    first = operation()
+    models = {m.id: m for m in await codex.catalog(first, secret)}
     assert set(models) == {"new", "only-account", "denied", "gpt-5.5"}
     assert {m.id for m in models.values() if m.search_available} == {"new"}
     assert models["new"].vision and models["new"].read_search_available
@@ -159,8 +167,22 @@ async def test_catalog_intersects_personal_directory_acp_and_cli(monkeypatch):
         m.program_fingerprint == "build" and m.read_search_available == (m.id == "new")
         for m in models.values()
     )
-    rows[0]["web_search_tool_type"] = None
-    assert not any(m.search_available for m in await codex.catalog(operation(), secret))
+    prior = Snapshot((), list(models.values()), 1, details=first.discovery.details)
+    current = operation()
+    current.discovery.resume(prior)
+    select.reset_mock()
+    assert await codex.catalog(current, secret) == list(models.values())
+    select.assert_not_awaited()
+    rows[0].update(version=2, web_search_tool_type=None)
+    rows.pop()
+    names.append("added")
+    rows.append({"id": "added"})
+    changed = operation()
+    changed.discovery.resume(prior)
+    updated = await codex.catalog(changed, secret)
+    assert {m.id for m in updated} == {"new", "only-account", "denied", "added"}
+    assert [call.args[0] for call in select.await_args_list] == ["new", "added"]
+    assert not next(m for m in updated if m.id == "new").search_available
 
 
 @pytest.mark.parametrize(

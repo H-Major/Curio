@@ -61,11 +61,12 @@ def build(
             await asyncio.to_thread(auth.start)
             await gateway.programs.start()
             gateway.driver.start()
-            await workspaces.start()
+            registered = await workspaces.start()
             if auth.unclaimed:
                 auth.issue_setup(display_setup)
             maintenance = asyncio.create_task(auth.maintain())
             app.state.ready = True
+            gateway.connections.refresh.start(registered, workspaces.registry)
             yield
         finally:
             app.state.ready = False

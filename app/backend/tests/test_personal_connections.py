@@ -1649,3 +1649,205 @@ async def test_custom_model_changes_preserve_unloaded_rows_and_revision(tmp_path
         assert last["models"][0]["context_window"] == rows[-1]["context_window"]
         stored = vault(user).list(h).connections[0]
         assert len(stored.models) == 599 and stored.models[-1].id == rows[-1]["id"]
+
+
+async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypatch):
+    from personal_driver import FakeDriver
+
+    from personal_credentials import Vault
+
+    password = token()
+    h = "dsh"
+    owners = {}
+    async with accounts(tmp_path, members=1, member_passwords=[password]) as actors:
+        driver = enable_driver(actors[0].app)
+        driver.requires_agent = True
+
+        async def initial(ctx, secret):
+            ctx.authorize()
+            ctx.discovery.reuse("private-model", "agent", 1)
+            return Result(
+                models=[
+                    Model(
+                        id="private-model",
+                        agent="agent",
+                        catalog_status="unconfirmed",
+                        efforts=["deep"],
+                        unavailable_tools=("search",),
+                        function_tools=False,
+                    )
+                ]
+            )
+
+        driver.inspect = initial
+        for actor in actors:
+            vault(actor).set_enabled(h, True, expected_revision=1)
+            page = await actor.request(
+                "POST", add(h), key_body(h, token()), headers=condition(2)
+            )
+            owners[actor.id] = first(page)["id"]
+            assert (await actor.device.send("/auth/logout")).status_code == 204
+        admin, member = actors[0].id, actors[1].id
+    base = tmp_path / "state" / "model-cache"
+    unchanged = base / admin / h / owners[admin]
+    original = unchanged.read_bytes()
+    assert b"private-model" not in original
+
+    app = application(tmp_path)
+    gateway = app.state.gateway
+    service = gateway.connections
+    driver = FakeDriver()
+    driver.requires_agent = True
+    service.driver = driver
+    service.programs = driver.programs
+    seen = []
+    cached = {}
+    monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+    monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+    driver.proceed.clear()
+
+    async def restarted(ctx, secret):
+        ctx.authorize()
+        seen.append(ctx.owner)
+        cached[ctx.owner] = ctx.discovery.reuse("private-model", "agent", 1)
+        if ctx.owner == admin:
+            return Result(models=[cached[admin]])
+        driver.inspecting.set()
+        await driver.proceed.wait()
+        return Result(models=[cached[ctx.owner], Model(id="added", agent="agent")])
+
+    driver.inspect = restarted
+    async with app.router.lifespan_context(app):
+        await asyncio.wait_for(driver.inspecting.wait(), 3)
+        assert not app.state.workspaces.registry.slots
+        assert cached[member] and cached[member].function_tools is False
+        assert cached[member].unavailable_tools == ("search",)
+        async with devices(app, 1) as (device,):
+            assert (
+                await device.login("test1@example.test", password)
+            ).status_code == 200
+            actor = await Actor(app, device).open()
+
+            async def capabilities():
+                data = await actor.get(
+                    "/capabilities", headers={"x-model-catalog": "paged"}
+                )
+                return next(e for e in data["harnesses"] if e["harness_id"] == h)
+
+            before = await capabilities()
+            assert before["available"] and before["catalog_state"] == "refreshing"
+            selected = before["models"][0]
+            assert selected["catalog_status"] == "unconfirmed"
+            target = {"view": "capabilities", "ids": [selected["id"]], "prepare": True}
+            waiting = asyncio.create_task(
+                actor.request("POST", root(h) + "/models/query", target)
+            )
+            await asyncio.sleep(0)
+            driver.proceed.set()
+            assert (await waiting)["models"][0]["catalog_state"] == "ready"
+            await asyncio.gather(*service.refresh.workers)
+            after = await capabilities()
+            assert after["catalog_state"] == "ready"
+            assert {m["native_id"] for m in after["models"]} == {
+                "private-model",
+                "added",
+            }
+            assert sorted(seen) == sorted(owners)
+            assert unchanged.read_bytes() == original
+            assert (admin, h, owners[admin]) not in service.refresh.failed
+            for owner in owners:
+                assert cached[owner]
+                assert (
+                    not Vault(tmp_path / "state", owner).list(h).connections[0].models
+                )
+
+
+async def test_boot_scopes_native_rotation_and_failed_list(tmp_path, monkeypatch):
+    from personal_driver import FakeDriver
+
+    from personal_connections import native
+    from personal_connections.native_sources import Candidate
+    from personal_credentials import Vault
+    from personal_credentials.models import NativeConnection
+
+    async with site(tmp_path, "dsh", "codex", members=2) as (
+        driver,
+        admin,
+        member,
+        disabled,
+    ):
+        driver.resume.set()
+        await settled(member, "codex", await start(member, "codex"), "complete")
+        old = vault(member).list("codex").connections[0]
+        for actor in (disabled, member):
+            await actor.request(
+                "POST", add("dsh"), key_body("dsh", token()), headers=condition(2)
+            )
+        cid = vault(member).list("dsh").connections[0].connection_id
+        await admin.request(
+            "PATCH", "/connection/native", {"enabled": True}, headers=condition(1)
+        )
+        with admin.app.state.identity.store.transaction() as db:
+            db.execute("UPDATE users SET state='disabled' WHERE id=?", (disabled.id,))
+
+    source = Candidate(
+        Profile(
+            alias="local",
+            kind="account",
+            provider="deepseek-account",
+            purpose="oauth",
+        ),
+        token(),
+        "host",
+    )
+
+    def scan(owner, h):
+        assert owner == admin.id
+        return ({source.connection(owner, h).origin: source} if h == "dsh" else {}, 0)
+
+    monkeypatch.setattr(native, "scan", scan)
+    root_dir = tmp_path / "state"
+    cache = root_dir / "model-cache"
+    kept = cache / member.id / "dsh" / cid
+    original = kept.read_bytes()
+    corrupted = cache / member.id / "codex" / old.connection_id
+    corrupted.write_bytes(b"damaged")
+
+    app = application(tmp_path)
+    service = app.state.gateway.connections
+    driver = FakeDriver()
+    driver.refresh = True
+    service.driver = driver
+    service.programs = driver.programs
+    inspected = driver.inspect
+    seen = set()
+
+    async def inspect(ctx, secret):
+        ctx.authorize()
+        seen.add((ctx.owner, ctx.harness_id))
+        if ctx.owner == member.id and ctx.harness_id == "dsh":
+            assert ctx.discovery.prior
+            raise TimeoutError()
+        if ctx.owner == admin.id:
+            assert isinstance(ctx.profile, NativeConnection)
+            await ctx.discovery.identify(fingerprint(admin.id))
+        else:
+            assert not ctx.discovery.prior
+        return await inspected(ctx, secret)
+
+    driver.inspect = inspect
+
+    async with app.router.lifespan_context(app):
+        await asyncio.gather(*service.refresh.workers)
+        assert seen == {(member.id, "dsh"), (member.id, "codex"), (admin.id, "dsh")}
+        assert original == kept.read_bytes() and corrupted.read_bytes() != b"damaged"
+        native_id = source.connection(
+            admin.id, "dsh", fingerprint(admin.id)
+        ).connection_id
+        assert set(service.native.catalogs["dsh"]) == {native_id}
+        assert service.directory(admin.id).summary("dsh") == "ready"
+        current = Vault(root_dir, member.id).list("codex").connections[0]
+        assert current.revision > old.revision
+        assert current.execution_revision == old.execution_revision
+        assert current.identity == old.identity
+        assert not app.state.workspaces.registry.slots

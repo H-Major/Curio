@@ -9,6 +9,7 @@ from db import require
 from harness_plugins import activity as clock
 from harness_plugins.catalog import valid
 from harness_plugins.protocol import strip_annotations
+from personal_connections.incremental import discovery
 from personal_credentials.safe import decode, encode
 
 from .. import egress
@@ -55,6 +56,8 @@ async def catalog(ctx, secret):
     """Read the authenticated directory, never spend a prompt to check a key."""
     service = Service(ORIGIN, lambda _: NO_TITLE)
     headers = {"x-goog-api-key": key(secret)}
+    changes = discovery(ctx)
+    conditional = changes.conditional(headers)
     token = None
     seen = set()
     result: dict[str, bool] = {}
@@ -66,9 +69,14 @@ async def catalog(ctx, secret):
         ctx.authorize()
         params = {"pageSize": "1000"}
         if token:
+            headers.pop("if-none-match", None)
             params["pageToken"] = token
         msg = Forward("/v1beta/models?" + urlencode(params), headers)
         async with egress.exchange(ctx, service, "GET", msg) as response:
+            if not token and conditional and response.status_code == 304:
+                ctx.authorize()
+                return changes.unchanged()
+            tag = getattr(response, "headers", {}).get("etag")
             require(
                 response.status_code == 200,
                 "LOGIN_REQUIRED"
@@ -92,6 +100,7 @@ async def catalog(ctx, secret):
             if not valid(name) or not name.startswith("models/"):
                 continue
             native = name.removeprefix("models/")
+            changes.source(native, entry)
             methods = entry.get("supportedGenerationMethods")
             if "supportedGenerationMethods" in entry and (
                 not isinstance(methods, list) or "generateContent" not in methods
@@ -102,6 +111,8 @@ async def catalog(ctx, secret):
                 result[native] = methods is not None or result.get(native, False)
         token = data.get("nextPageToken")
         if token is None or token == "":
+            if not seen:
+                changes.remember(tag, result)
             return result
         require(
             remaining > 0

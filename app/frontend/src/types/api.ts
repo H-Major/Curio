@@ -154,6 +154,8 @@ export type ApiErrorCode =
   | 'EXECUTION_RESOURCE_LIMIT'
   | 'TOOL_EXECUTION_UNAVAILABLE'
   | 'AGENT_CHANGED'
+  | 'CATALOG_LOADING'
+  | 'CATALOG_UNAVAILABLE'
   | 'CATALOG_CHANGED'
   | 'SEARCH_UNAVAILABLE'
   | 'PREFERENCE_CONFLICT'
@@ -826,7 +828,9 @@ export interface ModelSlice<T> {
   models: T[];
   catalog: ModelCatalogPage;
 }
+export type CatalogState = 'ready' | 'loading' | 'refreshing' | 'stale' | 'failed';
 export interface ModelQuery {
+  prepare?: boolean;
   q?: string;
   ids?: string[];
   cursor?: string;
@@ -834,6 +838,7 @@ export interface ModelQuery {
 }
 export type ModelEvidence = 'supported' | 'unsupported' | 'unknown';
 export interface ModelCapability {
+  catalog_state?: CatalogState;
   default_effort?: string | null;
   catalog_status?: 'listed' | 'unconfirmed' | 'observed';
   tool_evidence?: Record<'read' | 'search' | 'read_search', ModelEvidence>;
@@ -864,6 +869,7 @@ export interface ModelCapability {
 }
 
 export interface CapabilitiesResponse {
+  catalog_state?: CatalogState;
   catalog?: ModelCatalogPage;
   search_available?: boolean;
   harness_id: string;

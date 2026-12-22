@@ -7,6 +7,7 @@ from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins.catalog import valid
 from harness_plugins.protocol import strip_annotations
+from personal_connections.incremental import discovery
 from personal_credentials.safe import VaultError, decode, encode
 
 from .. import egress
@@ -49,7 +50,15 @@ async def directory(ctx, auth) -> dict[str, Capability]:
     if getattr(ctx.profile, "base_url", None):
         service = Service(ctx.profile.base_url, lambda _: egress.Local(403, b"{}"))
         request = Forward("/models", headers(auth))
+    changes = discovery(ctx)
+    conditional = changes.conditional(request.headers)
     async with egress.exchange(ctx, service, "GET", request) as response:
+        if conditional and response.status_code == 304:
+            ctx.authorize()
+            return {
+                name: Capability(flags) for name, flags in changes.unchanged().items()
+            }
+        tag = getattr(response, "headers", {}).get("etag")
         if oauth and response.status_code == 401:
             raise SubscriptionUnauthorized("LOGIN_REQUIRED", 503)
         require(
@@ -80,9 +89,11 @@ async def directory(ctx, auth) -> dict[str, Capability]:
             hidden.add(name)
             result.pop(name, None)
         elif name not in hidden:
+            changes.source(name, item)
             flags = supported(item, bundled=False)
             result[name] = result.get(name, flags) & flags
     require(result, "MODEL_UNAVAILABLE", 503)
+    changes.remember(tag, {k: v.value for k, v in result.items()})
     return result
 
 

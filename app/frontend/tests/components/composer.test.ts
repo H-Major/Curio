@@ -292,3 +292,53 @@ it('忽略受理前的旧草稿快照和预写保存前的空列表', async () =
   expect(store.getQuestionDraft(branchId).draftId).toBe(saved);
   expect(saved).not.toBe(old[0].draft_id);
 });
+
+it('目录恢复保留原对话，取消和编辑都会撤回等待中的发送', async () => {
+  const settings = useSettingsStore();
+  const entry = settings.registered.get('codex')!;
+  const original = entry.models;
+  Object.assign(entry, {
+    available: false,
+    catalog_state: 'loading',
+    reason: 'CATALOG_LOADING',
+    models: [],
+  });
+  const view = open();
+  const input = view.get('textarea');
+  await input.setValue('原始问题');
+  expect(view.find('[data-testid="harness-setup"]').exists()).toBe(false);
+  expect(view.text()).not.toContain('重新登录');
+  Object.assign(entry, {
+    available: true,
+    catalog_state: 'refreshing',
+    reason: null,
+    models: original,
+  });
+  for (const model of entry.models) model.catalog_state = 'refreshing';
+  await flushPromises();
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  let finish!: () => void;
+  const prepare = vi.spyOn(settings, 'prepareModel').mockImplementation(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = () => resolve(true);
+      }),
+  );
+  await view.get(send).trigger('click');
+  await view.get('[aria-label="取消等待发送"]').trigger('click');
+  finish();
+  await flushPromises();
+  expect(submit).not.toHaveBeenCalled();
+  await view.get(send).trigger('click');
+  await input.setValue('更新的问题');
+  finish();
+  await flushPromises();
+  expect(submit).not.toHaveBeenCalled();
+  expect(input.element.value).toBe('更新的问题');
+  await view.get(send).trigger('click');
+  await input.trigger('keydown', { key: 'Enter' });
+  expect(prepare).toHaveBeenCalledTimes(3);
+  finish();
+  await flushPromises();
+  expect(submit).toHaveBeenCalledTimes(1);
+});

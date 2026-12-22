@@ -57,7 +57,7 @@ async def recover_registered(auth: Identity, owner: str):
     store = BlobStore(cfg)
     await asyncio.to_thread(Backups(cfg, store).recover_interrupted_restore)
     await asyncio.to_thread(upgrade.upgrade_registered, cfg)
-    await asyncio.to_thread(check_root, cfg)
+    stamp = await asyncio.to_thread(check_root, cfg)
     await asyncio.to_thread(add_registered, cfg.data, owner, auth.store.root)
     db = Database(cfg)
     try:
@@ -68,6 +68,7 @@ async def recover_registered(auth: Identity, owner: str):
         await asyncio.to_thread(cleanup_exports, cfg.data)
     finally:
         await db.engine.dispose()
+    return stamp
 
 
 @dataclass(slots=True)

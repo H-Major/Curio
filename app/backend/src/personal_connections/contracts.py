@@ -119,6 +119,7 @@ class Edit(Rename):
 
 
 class ModelQuery(Empty):
+    prepare: bool = False
     view: Literal["connection", "capabilities"]
     connection_id: Identifier | None = None
     q: str | None = Field(default=None, max_length=1024)
@@ -128,6 +129,8 @@ class ModelQuery(Empty):
 
     @model_validator(mode="after")
     def valid_query(self) -> Self:
+        if self.prepare and (self.view != "capabilities" or len(self.ids or ()) != 1):
+            raise ValueError("one selection required")
         if (self.view == "connection") != bool(self.connection_id) or (
             self.ids and (self.connection_id or self.q is not None or self.cursor)
         ):

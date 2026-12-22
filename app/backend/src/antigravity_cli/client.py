@@ -241,7 +241,7 @@ class Client:
             native_agent.options(self.current).get(option, {}).get("options")
         )
 
-    async def models(self):
+    async def models(self, *, eligible=None, reuse=None):
         choices = self.current["model"]
         # session/new reports the window of its initial selection. Switching a
         # config option alone does not produce a usage update for every model.
@@ -249,6 +249,14 @@ class Client:
         result = []
         values = self.values("model")
         for name in sorted(values, key=lambda value: value != initial):
+            if eligible and not eligible(name):
+                continue
+            label = " ".join(values[name].split())[:120]
+            if reuse and (
+                prior := reuse(name, label, window if name == initial else None)
+            ):
+                result.append({"native_id": name, "cached": prior})
+                continue
             try:
                 level = await self.select(name, listing=True)
             except Fault as exc:
@@ -267,7 +275,7 @@ class Client:
                 {
                     "native_id": name,
                     "default_effort": getattr(level, "current_value", None),
-                    "label": " ".join(values[name].split())[:120],
+                    "label": label,
                     "supports_effort": bool(efforts),
                     "efforts": efforts,
                     "effort_source": "native" if efforts else None,

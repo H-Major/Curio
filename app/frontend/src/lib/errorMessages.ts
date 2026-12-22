@@ -152,6 +152,8 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   EXECUTION_RESOURCE_LIMIT: '运行电脑的可用资源不足，部分工作未完成。',
   TOOL_EXECUTION_UNAVAILABLE: '当前环境无法安全执行这项操作。',
   AGENT_CHANGED: '默认 Agent 已变化，请重新发起。',
+  CATALOG_UNAVAILABLE: '暂时无法确认模型是否可用，草稿已保留。',
+  CATALOG_LOADING: '正在读取模型目录。',
   CATALOG_CHANGED: '模型目录已更新，请重新读取。',
   SEARCH_UNAVAILABLE: '联网搜索暂时不可用，本次提问已结束，请稍后重试。',
   PREFERENCE_CONFLICT: '这条对话的模型设置刚被修改，请刷新后重选。',

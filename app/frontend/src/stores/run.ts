@@ -479,6 +479,16 @@ export const useRunStore = defineStore('run', () => {
     if (!unsubState) {
       unsubState = ws.onStateChange((next) => {
         if (next !== 'connected') endConnection();
+        if (next === 'connected' && wsState.value !== 'reconnecting') {
+          // A startup check can finish between the first HTTP snapshot and WS registration.
+          const settings = useSettingsStore();
+          if (
+            [...settings.registered.values()].some(
+              (h) => h.catalog_state === 'loading' || h.catalog_state === 'refreshing',
+            )
+          )
+            void settings.refreshCapabilities().catch(() => {});
+        }
         if (next === 'connected' && wsState.value === 'reconnecting') {
           for (const id of subscribedBranchSet) syncingBranches.value.add(id);
           // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。

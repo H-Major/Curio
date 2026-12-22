@@ -250,14 +250,23 @@ class Client:
         elif effort is not None:
             raise Fault("UNSUPPORTED_EFFORT", 422)
 
-    async def models(self):
+    async def models(self, *, eligible=None, reuse=None):
         result = {}
         route = self.runtime.route
         configured = {m.id: m for m in route.models}
         for native, opt in self.candidates():
-            if (configured and native not in configured) or native in result:
+            if (
+                (configured and native not in configured)
+                or native in result
+                or (eligible and not eligible(native))
+            ):
                 continue
             m = configured.get(native)
+            label = (m.label if m else None) or opt.get("name")
+            label = label[:128] if valid(label) else native[:128]
+            if reuse and (prior := reuse(native, label, m)):
+                result[native] = {"cached": prior}
+                continue
             try:
                 efforts = (await self.select(native, inspect=True)) or []
             except Fault as exc:
@@ -265,10 +274,9 @@ class Client:
                     raise
                 continue
             current = self.options.get("reasoning_effort", {}).get("currentValue")
-            label = (m.label if m else None) or opt.get("name")
             result[native] = {
                 "native_id": native,
-                "label": label[:128] if valid(label) else native[:128],
+                "label": label,
                 "default_effort": "default" if current == "" else current,
                 "efforts": efforts,
                 "supports_effort": bool(efforts),

@@ -659,6 +659,24 @@ export const useSettingsStore = defineStore('settings', () => {
     return res;
   }
 
+  async function prepareModel(id: string, model: string) {
+    const epoch = lifetime;
+    valid(epoch);
+    // Check a selection without handing over the draft. Refresh even on rejection
+    // so a removed selection cannot remain available after a missed WS event.
+    try {
+      await getApiClient().queryModels(id, { ids: [model], prepare: true });
+    } finally {
+      valid(epoch);
+      await refreshCapabilities();
+      valid(epoch);
+      await resolveModels(id, model);
+    }
+    valid(epoch);
+    const target = modelsFor(id).find((item) => item.id === model);
+    return target?.available && target.catalog_state === 'ready';
+  }
+
   async function recheckConnection() {
     isCheckingConnection.value = true;
     try {
@@ -775,6 +793,7 @@ export const useSettingsStore = defineStore('settings', () => {
     modelsFor,
     queryModels,
     resolveModels,
+    prepareModel,
     validateQuestionChoice,
     filesCapability,
     needsFirstUseConfirmation,

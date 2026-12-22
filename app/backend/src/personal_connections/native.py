@@ -9,13 +9,13 @@ from pathlib import Path
 from pydantic import Field
 
 from contracts import Contract
-from db import require
+from db import Fault, require
 from identity.common import Revocation, audit, revision
 from personal_credentials.safe import VaultError, decode, read, write
 from personal_credentials.vault import check_metadata
 
 from .native_sources import digest, helper_id, scan
-from .policy import settings
+from .policy import CatalogOwner, settings
 from .profiles import checked_result
 
 
@@ -90,6 +90,14 @@ class Native:
         return self.mode.enabled and owner == self.owner
 
     def admin(self, who):
+        if isinstance(who, CatalogOwner):
+            who.check(self.service)
+            require(
+                who.role == "admin" and self.active(who.user_id),
+                "PERMISSION_DENIED",
+                403,
+            )
+            return self.mode
         self.auth.check_live(who)
         require(
             who.role == "admin" and "harness.manage" in who.permissions,
@@ -130,6 +138,7 @@ class Native:
             for h in list(self.catalogs):
                 self.publish(h, {})
             self.stale.clear()
+            self.inspected.clear()
         return mode
 
     def publish(self, h, items):
@@ -219,6 +228,8 @@ class Native:
 
     async def refresh(self, actions, body, scope, match):
         h = actions.h
+        if not isinstance(actions.who, CatalogOwner):
+            await self.service.refresh.join(actions.who.user_id, h, None)
         async with self.locks.setdefault(h, asyncio.Lock()):
             return await self._refresh(actions, body, scope, match)
 
@@ -228,7 +239,7 @@ class Native:
         require(mode.enabled, "PERMISSION_DENIED", 403)
         programs = self.service.programs
         program_changed = False
-        if hasattr(programs, "follow_native"):
+        if not isinstance(a.who, CatalogOwner) and hasattr(programs, "follow_native"):
             program_changed = bool(await programs.follow_native(scope, h, mode))
             if program_changed:
                 # Invalidate the old program before any directory probe can use it.
@@ -251,6 +262,7 @@ class Native:
             else None
         )
         if body.approve:
+            require(not isinstance(a.who, CatalogOwner), "PERMISSION_DENIED", 403)
             require(approval and approval == body.approve, "REVISION_CONFLICT")
             mode = await self.change(
                 scope, True, match, approval=(h, sorted(components))
@@ -262,7 +274,7 @@ class Native:
             require(self.admin(a.who) == mode, "REVISION_CONFLICT")
 
         guard()
-        entries, items = [], {}
+        entries, items, failures = [], {}, {}
         program = self.service.programs.get(h)
         manifest = a.vault.list(h)
         available = (
@@ -279,14 +291,17 @@ class Native:
             and program.fingerprint == fingerprint
             and time.monotonic() - stamp < 60
         )
+        index = self.service.directory(owner)
         for source in sources.values():
             item = source.connection(owner, h)
             state = "disabled"
             if source.helper in pending:
                 state = "approval_required"
             elif available:
+                cid = item.connection_id
+                old = None
                 try:
-                    cached = self.catalogs.get(h, {}).get(item.connection_id)
+                    cached = self.catalogs.get(h, {}).get(cid)
                     if (
                         reuse
                         and not source.helper
@@ -294,6 +309,8 @@ class Native:
                         and cached.source_revision == item.source_revision
                         and cached.default_model == item.default_model
                         and cached.models
+                        and not getattr(index.entries.get((h, cid)), "stale", False)
+                        and index.states.get((h, cid), "ready") == "ready"
                     ):
                         item = cached
                     else:
@@ -301,11 +318,83 @@ class Native:
                             f'"{manifest.revision}"', profile=item, execute=True
                         )
 
-                        item = await self.inspect(grant, source, item, guard)
+                        async def resume(identity=None, grant=grant, source=source):
+                            # A host subscription may only acquire its stable ID
+                            # after WHO. Publish and report errors under that ID.
+                            nonlocal item, cid, old
+                            current = (
+                                source.connection(owner, h, identity)
+                                if identity is not None
+                                else item
+                            )
+                            await index.restore(h, current, program.fingerprint, None)
+                            guard()
+                            if identity is not None:
+                                grant.authorize()
+                            else:
+                                grant.check()
+                            if current.connection_id != cid:
+                                index.clear(h, cid)
+                                item, cid = current, current.connection_id
+                            old = index.prior(h, item, program.fingerprint, None)
+                            if old:
+                                if not body.force:
+                                    grant.discovery.resume(old)
+                                self.catalogs.setdefault(h, {})[cid] = item.model_copy(
+                                    update={"models": old.rows}
+                                )
+                            index.state(h, cid, "refreshing" if old else "loading")
+
+                        if item.needs_reauth:
+                            index.state(h, cid, "loading")
+                            grant.discovery.identify = resume
+                        else:
+                            await resume()
+                        try:
+                            item = await self.inspect(grant, source, item, guard)
+                        finally:
+                            grant.discovery.identify = None
+                        guard()
+                        # The inspection timer has drained. Recheck the binding at
+                        # publication without extending the driver's access lease.
+                        grant.timing = None
+                        grant.check()
+                        size = index.prepare(
+                            h, item.connection_id, item.models, grant.discovery.details
+                        )
+                        if item.connection_id != cid:
+                            index.clear(h, cid)
+                        index.publish(
+                            h,
+                            item,
+                            program.fingerprint,
+                            None,
+                            item.models,
+                            size,
+                            grant.discovery.details,
+                        )
+                        self.catalogs.setdefault(h, {})[item.connection_id] = item
+                        await index.save(h, item.connection_id)
+                        guard()
                     items[item.connection_id] = item
                     state = "ready"
-                except Exception:  # noqa: BLE001 - one invalid provider must not hide siblings
+                except Exception as exc:  # noqa: BLE001 - one invalid provider must not hide siblings
                     guard()
+                    code = exc.code if isinstance(exc, Fault) else "CATALOG_UNAVAILABLE"
+                    if (
+                        old
+                        and code
+                        not in (
+                            "LOGIN_REQUIRED",
+                            "PERMISSION_DENIED",
+                            "REVISION_CONFLICT",
+                        )
+                        and self.service.programs.get(h) is program
+                    ):
+                        items[cid] = item.model_copy(update={"models": old.rows})
+                        index.state(h, cid, "stale", code)
+                    else:
+                        failures[cid] = code
                     state = "check_failed"
             entries.append(
                 Entry(
@@ -322,6 +411,12 @@ class Native:
             "REVISION_CONFLICT",
         )
         self.publish(h, items)
+        # Revoking a removed source clears its directory. Report the current
+        # failure after that cleanup so a rejected login stays distinguishable.
+        for cid, code in failures.items():
+            index.state(h, cid, "failed", code)
+        index.state(h, None, "ready")
+        index.notify(h)
         if not reuse and program:
             self.inspected[h] = time.monotonic(), program.fingerprint
         listed = {entry.id for entry in entries}

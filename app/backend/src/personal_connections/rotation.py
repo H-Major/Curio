@@ -84,7 +84,7 @@ def publish(service, vault, current, result, request_id):
 
     current.authorize()
     with vault.publication(h, detach), auth.store.transaction() as db:
-        vault.refresh(
+        updated = vault.refresh(
             h,
             cid,
             result.secret,
@@ -102,6 +102,7 @@ def publish(service, vault, current, result, request_id):
             actor=current.owner,
             target=cid,
         )
+    return updated
 
 
 async def execution(service, vault, ctx, request_id):

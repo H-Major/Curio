@@ -19,6 +19,7 @@ from db import Fault, Settings, require, uid
 from harness_plugins import activity as clock
 from harness_plugins.catalog import effort_fields
 from personal_connections import Result, Verification
+from personal_connections.incremental import discovery
 from personal_credentials import Model
 from personal_credentials.safe import encode
 from reader_broker import AuthorizedBlob, ReaderBroker
@@ -168,11 +169,34 @@ async def inspect(ctx, secret):
     require(supports(ctx.program, ctx.profile), "HARNESS_UNAVAILABLE", 503)
     allowed = await gemini.catalog(ctx, secret)
     async with worker(ctx, secret) as client:
+        changes = discovery(ctx)
+
+        def reuse(name, label, window):
+            exact = gemini.inference_id(name)
+            if exact is None:
+                return None
+            prior = changes.reuse(
+                name,
+                getattr(client, "agent", None),
+                allowed[exact],
+                ctx.profile.kind,
+                "paid",
+                window,
+                source=exact,
+            )
+            if prior:
+                return prior.model_copy(update={"label": label})
+
         models = []
-        for row in await client.models():
+        for row in await client.models(
+            eligible=lambda name: gemini.inference_id(name) in allowed, reuse=reuse
+        ):
             native = row["native_id"]
             exact = gemini.inference_id(native)
-            if exact not in allowed:
+            if exact is None or exact not in allowed:
+                continue
+            if "cached" in row:
+                models.append(row["cached"])
                 continue
             models.append(
                 Model(

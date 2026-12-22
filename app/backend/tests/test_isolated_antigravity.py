@@ -16,6 +16,7 @@ import pytest
 from reviewed_program import reviewed
 
 from account_programs import Program
+from antigravity_cli.client import Client
 from db import Fault, uid
 from identity.security import token
 from isolation import antigravity as adapter
@@ -23,6 +24,7 @@ from isolation import egress
 from isolation.antigravity import gemini
 from isolation.turn import Turn
 from personal_connections import Operation
+from personal_connections.catalog import Snapshot
 from personal_credentials import Model, Profile
 
 # Sample upstream directory for the real ACP fixture. Production discovers
@@ -51,20 +53,22 @@ async def test_catalog_accepts_new_shared_model_without_opening_other_routes(
 ):
     ctx = operation(Program("antigravity", tmp_path / "agy", version="1.5.30"))
     invalid = ["../other", "other:generateContent", "a?b", "gemini-3.1-flash-lite"]
-    rows = [
-        {"native_id": name, "label": name, "efforts": [], "context_window": None}
-        for name in [
-            "future.model",
-            "client-only",
-            "unknown.method",
-            "blocked.method",
-            *invalid,
-        ]
+    names = [
+        "future.model",
+        "client-only",
+        "unknown.method",
+        "blocked.method",
+        *invalid,
     ]
+    select = AsyncMock(return_value=None)
+    client = Client(SimpleNamespace(), "1.5.30")
+    client.current = {"model": SimpleNamespace(current_value=names[0])}
+    monkeypatch.setattr(client, "values", lambda option: {n: n for n in names})
+    monkeypatch.setattr(client, "select", select)
 
     @asynccontextmanager
     async def worker(*args):
-        yield SimpleNamespace(models=AsyncMock(return_value=rows))
+        yield client
 
     monkeypatch.setattr(adapter, "worker", worker)
     pages = []
@@ -102,6 +106,19 @@ async def test_catalog_accepts_new_shared_model_without_opening_other_routes(
         ("future.model", "listed"),
         ("unknown.method", "unconfirmed"),
     ]
+    assert [call.args[0] for call in select.await_args_list] == [
+        "future.model",
+        "unknown.method",
+    ]
+    pages.clear()
+    select.reset_mock()
+    again = operation(ctx.program)
+    again.discovery.resume(
+        Snapshot((), result.models, 0, details=ctx.discovery.details)
+    )
+    assert (await adapter.inspect(again, "synthetic")).models == result.models
+    assert len(pages) == 2
+    select.assert_not_awaited()
 
 
 def test_inference_pinned_to_one_service_model_and_approved_tools(tmp_path):
