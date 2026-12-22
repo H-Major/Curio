@@ -928,6 +928,8 @@ describe('sidebar minimum width and floating tooltip', () => {
   it('keeps settings in the account menu and persists model changes in the node composer', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest({ api: mock.api, ws: mock.ws });
+    const previousScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
     try {
       const settingsStore = useSettingsStore();
       const usageStore = useUsageStore();
@@ -981,7 +983,6 @@ describe('sidebar minimum width and floating tooltip', () => {
       await options.get('[data-testid="model-picker-trigger"]').trigger('click');
       await options.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
       await flushPromises();
-      await options.get('[data-testid="effort-picker-trigger"]').trigger('click');
       await options.get('[data-testid="effort-option-medium"]').trigger('click');
       await flushPromises();
       expect(settingsStore.defaultsFor('codex').model).toBe(before);
@@ -999,6 +1000,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(wrapper.get('[aria-label="对话列表"]').classes()).toContain('text-sm');
       wrapper.unmount();
     } finally {
+      HTMLElement.prototype.scrollIntoView = previousScroll;
       mock.clearAllTimers();
       setTransportForTest(null);
     }
@@ -1029,7 +1031,6 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       await composer.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
-      await body.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
       await body.get('[data-testid="verbosity-option-concise"]').trigger('click');
       await composer.get('[data-testid="composer-harness"]').trigger('click');
       await composer.get('textarea').setValue('在输入框中选择简洁模式');
@@ -1076,7 +1077,6 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(branchStore.childSession!.model).toBe('gpt-6-luna');
       expect(branchStore.childSession!.effort).toBe('low');
       const createChild = vi.spyOn(mock.api, 'createChildBranch');
-      await options.get('[data-testid="verbosity-picker-trigger"]').trigger('click');
       await options.get('[data-testid="verbosity-option-detailed"]').trigger('click');
       expect(branchStore.childSession!.responseVerbosity).toBe('detailed');
       branchStore.updateChild({ question: '新建分支详尽追问' });

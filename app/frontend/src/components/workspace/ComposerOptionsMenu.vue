@@ -1,16 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
-import {
-  Box,
-  Brain,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Cpu,
-  LockKeyhole,
-  Text,
-} from 'lucide-vue-next';
+import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
+import ComposerEffort from './ComposerEffort.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 import type { ModelCapability, ResponseVerbosity } from '@/types/api';
@@ -53,25 +45,11 @@ const fields = computed(() => ({
     value: current.value?.label ?? (props.model ? '请重选模型' : '请选择模型'),
     disabled: props.saving || !props.models.length,
   },
-  effort: {
-    label: '思考强度',
-    icon: Brain,
-    value: !current.value
-      ? '请先选择模型'
-      : !current.value.supports_effort
-        ? '默认'
-        : (current.value.efforts.find((e) => e.value === props.effort)?.label ?? '请选择'),
-    disabled: props.saving || !current.value?.supports_effort,
-  },
-  verbosity: {
-    label: '回答篇幅',
-    icon: Text,
-    value: RESPONSE_VERBOSITY_OPTIONS.find((v) => v.value === props.verbosity)?.label,
-    disabled: false,
-  },
 }));
 
 type Field = keyof typeof fields.value;
+type Picker = Field | 'effort';
+let initialFocus: Picker | null = null;
 const open = ref(false);
 const page = ref<Field | null>(null);
 const panel = ref<HTMLElement>();
@@ -93,43 +71,36 @@ const choices = computed(() => {
         disabled: !m.available,
         choose: () => emit('update:model', m.id),
       }));
-    case 'effort':
-      return (current.value?.efforts ?? []).map(({ value, label }) => ({
-        value,
-        label,
-        selected: value === props.effort,
-        disabled: false,
-        choose: () => emit('update:effort', value),
-      }));
-    case 'verbosity':
-      return RESPONSE_VERBOSITY_OPTIONS.map(({ value, label }) => ({
-        value,
-        label,
-        selected: value === props.verbosity,
-        disabled: false,
-        choose: () => emit('update:verbosity', value),
-      }));
     default:
       return [];
   }
 });
 
-async function navigate(to: Field | null) {
-  const previous = page.value;
+async function navigate(to: Field | null, previous: Picker | null = page.value) {
   page.value = to;
   await nextTick();
   const target = to ? '[aria-pressed="true"]:enabled' : `[data-field="${previous}"]:enabled`;
-  const button =
-    panel.value?.querySelector<HTMLButtonElement>(target) ??
+  const control =
+    panel.value?.querySelector<HTMLElement>(target) ??
     panel.value?.querySelector<HTMLButtonElement>('button:enabled');
-  button?.focus({ preventScroll: true });
-  button?.scrollIntoView({ block: 'nearest' });
+  control?.focus({ preventScroll: true });
+  control?.scrollIntoView({ block: 'nearest' });
 }
 
-function openPicker(field: Field) {
+function openPicker(field: Picker) {
   if (props.disabled) return;
+  const to = field === 'effort' || fields.value[field].disabled ? null : field;
+  if (open.value) return void navigate(to, field);
+  initialFocus = field;
+  page.value = to;
   open.value = true;
-  void navigate(fields.value[field].disabled ? null : field);
+}
+
+function focusOnOpen(event: Event) {
+  if (!initialFocus) return;
+  event.preventDefault();
+  void navigate(page.value, initialFocus);
+  initialFocus = null;
 }
 
 defineExpose({ openPicker });
@@ -146,7 +117,11 @@ defineExpose({ openPicker });
         :aria-label="initialized ? `提问选项，当前 Harness：${harness}` : '提问选项'"
         class="flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--border-default)]"
       >
-        <HarnessIcon v-if="initialized && harnessId" :harness="harnessIconKey(harnessId)" :size="16" />
+        <HarnessIcon
+          v-if="initialized && harnessId"
+          :harness="harnessIconKey(harnessId)"
+          :size="16"
+        />
         <span class="truncate">{{ harness }}</span>
       </button>
     </PopoverTrigger>
@@ -160,6 +135,7 @@ defineExpose({ openPicker });
         aria-label="提问选项"
         data-testid="composer-options"
         class="z-50 w-[16rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+        @open-auto-focus="focusOnOpen"
         @escape-key-down="
           (event) => {
             if (page) {
@@ -177,7 +153,12 @@ defineExpose({ openPicker });
               @click="navigate(null)"
             >
               <ChevronLeft :size="17" aria-hidden="true" />
-              <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
+              <component
+                :is="fields[page].icon"
+                :size="17"
+                :stroke-width="1.7"
+                aria-hidden="true"
+              />
               <span class="sr-only">返回提问选项，</span>{{ fields[page].label }}
             </button>
             <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
@@ -193,7 +174,11 @@ defineExpose({ openPicker });
                 navigate(null);
               "
             >
-              <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
+              <HarnessIcon
+                v-if="page === 'harness'"
+                :harness="harnessIconKey(item.value)"
+                :size="17"
+              />
               <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
               <Check v-if="item.selected" :size="17" aria-hidden="true" />
             </button>
@@ -213,13 +198,17 @@ defineExpose({ openPicker });
                 :harness="harnessIconKey(harnessId)"
                 :size="17"
               />
-              <component v-else :is="field.icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
+              <component
+                v-else
+                :is="field.icon"
+                :size="17"
+                :stroke-width="1.7"
+                aria-hidden="true"
+              />
               <span class="sr-only">{{ field.label }}</span>
-              <span
-                class="min-w-0 flex-1 truncate text-left"
-                :title="field.value"
-                >{{ field.value }}</span
-              >
+              <span class="min-w-0 flex-1 truncate text-left" :title="field.value">{{
+                field.value
+              }}</span>
               <LockKeyhole
                 v-if="key === 'harness' && !canChangeHarness"
                 :size="14"
@@ -227,6 +216,38 @@ defineExpose({ openPicker });
               />
               <ChevronRight v-else :size="15" class="text-[var(--text-muted)]" aria-hidden="true" />
             </button>
+            <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
+            <div class="space-y-3 px-2.5 pt-2 pb-2.5">
+              <ComposerEffort
+                :key="current?.id"
+                :model="current"
+                :effort="effort"
+                :disabled="disabled"
+                :saving="saving"
+                @select="emit('update:effort', $event)"
+              />
+              <div role="group" aria-label="回答篇幅">
+                <div class="mb-2 flex items-center gap-2.5">
+                  <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
+                  回答篇幅
+                </div>
+                <div class="segments grid grid-cols-3 rounded-full p-0.5">
+                  <button
+                    v-for="option in RESPONSE_VERBOSITY_OPTIONS"
+                    :key="option.value"
+                    type="button"
+                    class="h-8 rounded-full text-[13px] transition-colors"
+                    :data-testid="`verbosity-option-${option.value}`"
+                    :title="option.description"
+                    :aria-pressed="verbosity === option.value"
+                    :disabled="disabled"
+                    @click="emit('update:verbosity', option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </div>
+            </div>
           </template>
         </div>
       </PopoverContent>
@@ -239,7 +260,7 @@ defineExpose({ openPicker });
   max-height: min(22rem, calc(var(--reka-popover-content-available-height, 80dvh) - 1rem));
   scroll-padding-top: 3rem;
 }
-.options button {
+.options > button {
   display: flex;
   align-items: center;
   width: 100%;
@@ -252,8 +273,8 @@ defineExpose({ openPicker });
 .options button:enabled {
   cursor: pointer;
 }
-.options button:enabled:hover,
-.options button:focus-visible {
+.options > button:enabled:hover,
+.options > button:focus-visible {
   background: var(--bg-subtle);
 }
 .options button:disabled {
@@ -261,5 +282,20 @@ defineExpose({ openPicker });
 }
 .options svg {
   flex-shrink: 0;
+}
+.segments {
+  background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
+}
+.segments button {
+  color: var(--text-secondary);
+}
+.segments button:enabled:hover {
+  color: var(--text-primary);
+}
+.segments button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
 }
 </style>

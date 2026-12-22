@@ -143,8 +143,16 @@ it('IN-02 changes all four options from the capsule without expanding the compos
   }
   await choose('harness', 'codex');
   await choose('model', 'gpt-5.4');
-  await choose('effort', 'high');
-  await choose('verbosity', 'concise');
+  const slider = panel.querySelector<HTMLInputElement>('input[type="range"]')!;
+  slider.value = '1';
+  slider.dispatchEvent(new Event('input'));
+  await nextTick();
+  expect(slider.getAttribute('aria-valuetext')).toContain('Medium');
+  expect(useBranchStore().homeDrafts.default?.choice?.model).not.toBe('gpt-5.4');
+  slider.value = '2';
+  slider.dispatchEvent(new Event('change'));
+  await nextTick();
+  panel.querySelector<HTMLButtonElement>('[data-testid="verbosity-option-concise"]')!.click();
   expect(app.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
   expect(useBranchStore().homeDrafts.default).toMatchObject({
     choice: { harnessId: 'codex', model: 'gpt-5.4', effort: 'high' },
@@ -173,9 +181,7 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   await flushPromises();
   await choose('model-picker-trigger');
   await choose('model-option-gpt-5.4');
-  await choose('effort-picker-trigger');
   await choose('effort-option-high');
-  await choose('verbosity-picker-trigger');
   await choose('verbosity-option-concise');
   await choose('composer-harness');
   expect(hasPendingWork()).toBe(true);

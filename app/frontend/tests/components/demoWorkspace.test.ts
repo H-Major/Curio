@@ -21,18 +21,24 @@ it('介绍页独立展示设置，移动端隐藏视图切换并可逐项调整�
     await wrapper.get('[data-testid="composer-harness"]').trigger('click');
     await flushPromises();
     const menu = body.get('[data-testid="composer-options"]');
-    expect(menu.get('[data-field="verbosity"]').text()).toContain('详尽');
+    expect(menu.get('[data-testid="verbosity-option-detailed"]').attributes('aria-pressed')).toBe(
+      'true',
+    );
     for (const [field, value, label] of [
       ['harness', 'antigravity', 'Antigravity'],
       ['model', 'Gemini 4 He', 'Gemini 4 He'],
-      ['effort', 'high', '高'],
-      ['verbosity', 'concise', '简洁'],
     ]) {
       await menu.get(`[data-field="${field}"]`).trigger('click');
       if (field === 'model') expect(menu.text()).toContain('Gemini 4 Ne');
       await menu.get(`[data-testid="${field}-option-${value}"]`).trigger('click');
       expect(menu.get(`[data-field="${field}"]`).text()).toContain(label);
     }
+    const slider = menu.get('input[type="range"]');
+    await slider.setValue('2');
+    expect(slider.attributes('aria-valuetext')).toBe('高');
+    const concise = menu.get('[data-testid="verbosity-option-concise"]');
+    await concise.trigger('click');
+    expect(concise.attributes('aria-pressed')).toBe('true');
   } finally {
     wrapper.unmount();
     HTMLElement.prototype.scrollIntoView = scroll;

@@ -36,4 +36,32 @@ describe('ComposerOptions', () => {
       wrapper.unmount();
     }
   });
+
+  it('缺失强度时定位滑块，支持选第一档，固定模型不显示滑块', async () => {
+    const wrapper = mount(ComposerOptions, {
+      attachTo: document.body,
+      props: {
+        harnessId: 'codex',
+        canChangeHarness: false,
+        model: 'gpt-6-luna',
+        effort: null,
+        verbosity: 'balanced',
+        disabled: false,
+        saving: false,
+      },
+    });
+    try {
+      wrapper.vm.openPicker('effort');
+      await flushPromises();
+      const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
+      const slider = menu.get('input[type="range"]');
+      expect(document.activeElement).toBe(slider.element);
+      await slider.trigger('click');
+      expect(wrapper.emitted('update:effort')).toEqual([['low']]);
+      await wrapper.setProps({ model: 'codex-mini-fast' });
+      expect(menu.find('input[type="range"]').exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
 });
