@@ -1,0 +1,4 @@
+interface:
+  display_name: "Curio Harness 适配"
+  short_description: "在 Curio 中接入新 Harness，复用认证、模型和隔离问答流程并排查兼容问题"
+  default_prompt: "请用 $curio-harness-adapter 对照现有插件，按我指定的范围接入或修复 Curio 的 Harness，并说明验证范围。"

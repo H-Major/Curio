@@ -1,0 +1,21 @@
+# 按改动验证
+
+先遵循[仓库选测规则](../../../../AGENTS.md)和[验证与检查](../../../../CONTRIBUTING.md#验证与检查)。只选相关检查。文档只核对内容、链接、差异。以下是可选入口，不要整页照跑。
+
+## 选最短证据
+
+| 改动 | 从哪里开始 |
+| --- | --- |
+| 注册、能力声明 | [注册测试](../../../../app/backend/tests/harness_contract/test_runtime.py)和[陌生 ID 夹具](../../../../app/backend/tests/harness_contract/conftest.py)。确认新 ID 被自动收集，空目录、变序、单独启用及移除不影响历史。不要把测试 ID 放进生产 |
+| 前端表单与能力展示 | `uv run --frozen --project app/backend python app/frontend/generate_harness_index.py --check`，按影响选 [账号契约](../../../../app/frontend/tests/harnessContract/account.test.ts)、[连接编辑](../../../../app/frontend/tests/components/personalConnections.test.ts)或[模型面板](../../../../app/frontend/tests/components/harnessModels.test.ts)。接口或 Schema 变化再从 `app/backend` 运行 `uv run --frozen python src/schema.py` 并核对生成物与类型 |
+| 模型、活动时钟、降级 | 从[兼容性契约](../../../../app/backend/tests/harness_contract/test_compatibility.py)选对应场景。至少能说明一次正常行为与导致本次回归的条件 |
+| 安装、版本与组件 | 按入口选[程序管理](../../../../app/backend/tests/test_account_programs.py)、[程序契约](../../../../app/backend/tests/harness_contract/test_programs.py)、[发布契约](../../../../app/backend/tests/harness_contract/test_release.py) |
+| 身份、凭据、权限、隔离、迁移或恢复 | 对应完整专项由 [check.py](../../../../scripts/check.py) 决定。覆盖换号、撤权、跨用户、无许可出口和断开后的迟到结果等适用边界。专项不能用单个样例代替 |
+
+范围不清时用 `uv run scripts/check.py --plan app/backend/src/isolation/driver.py`，将路径换成本任务文件。完整专项可先用 `uv run scripts/check.py --plan --group credentials` 预览，再按需去掉 `--plan`。`--group` 单次选一个组，不与文件路径并用。大重构、发布前或明确要求全量时按根规范执行。
+
+## 新插件或真实协议改变
+
+- 先在临时工作区用假凭据和受控上游跑实际程序。沿“选择 → 探测 → 本人连接 → 模型 → 问答 → 断开”检查身份、目标和请求次数。多账号覆盖同名模型与交错请求。工具回执、失败与取消按声明覆盖。参考 [Codex](../../../../app/backend/tests/check_isolated_codex.py)、[OpenCode](../../../../app/backend/tests/check_isolated_opencode.py)、[Antigravity](../../../../app/backend/tests/test_isolated_antigravity.py)、[dsh](../../../../app/backend/tests/check_isolated_dsh.py)和[账号链路](../../../../app/backend/tests/check_isolated_accounts.py)。先读对应夹具的程序资格和参数，`check_*.py` 按需显式指定。
+- 验证整个插件契约时按[收集与对账](../../../../docs/技术验证/Harness插件契约测试方案.md#5-执行入口)使用 JUnit 与 `check_report.py`，前端 HP-04 另核对。缺程序、未收集或跳过均不能写成通过。
+- 按[验收要求](../../../../docs/技术验证/Harness兼容性与运行限制验证方案.md#实施后验证入口)分开记录平台、架构、程序及组件版本、认证路径、后端与浏览器、上游真实性、实际通过项和未验原因。真实账号和可能计费的操作须在授权范围内。不得把真实 CLI 加合成上游当作真实计费或正式发布证明。

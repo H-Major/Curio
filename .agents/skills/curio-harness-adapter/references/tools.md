@@ -1,0 +1,18 @@
+# 工具、授权与回执
+
+从[资源决策](../../../../app/backend/src/isolation/decisions.py)的 `decide` 开始，经 `Provider.freeze` 固定上限，再由 `check_turn` 与每次工具调用核对。动态发现的工具名只能帮助识别操作，不能扩大授权。缺少说明但通道已受控、当前用户已授权时允许尝试。明确不支持或没有通道时收窄到对应能力。
+
+| 资源 | 交付与证据 | 反例 |
+| --- | --- | --- |
+| 附件 `attachments` | 通过 [ReaderBroker](../../../../app/backend/src/reader_broker.py) 给本轮授权资料签发短期令牌。使用 `turn.servers(plan)` 或映射对应 MCP 协议，`turn.read_receipt()` 核对真实交付 | 装载了工具、模型说读过、出现文件名都不足以证明读取。原生图片另需明确视觉支持 |
+| 搜索 `search` | 按本轮开关、批准、固定服务和具体查询绑定。`Forward.receipt` 核对有效响应，`delivered` 对应实际交付，再记录 `turn.delivered("search")` | 工具可见、收到拒绝、另一请求的成功结果均不足。自定义连接需单独声明 `custom_search` 并具备受控出口 |
+| 同轮读搜 `combined` | [Turn.delivered](../../../../app/backend/src/isolation/turn.py) 只在同一轮取得两种证据后记录组合。工具诊断与真实回答分别报告 | 两个单项测试各成功一次不能合并。附件不可用时保留普通问答，明确要求读附件的请求不可悄悄丢弃资料 |
+| 计算与分派 `sandbox / delegation` | 用 [operations.attach / Channel](../../../../app/backend/src/isolation/operations.py) 和[独立计算环境](../../../../app/backend/src/isolation/compute.py)。父子共享限制、撤权和取消，子任务只取授权子集 | 禁止开启宿主 Shell、扩大资料范围、改用其他账号或由子任务自行选择模型 |
+
+## 工具结果怎样安全地进入下一次生成
+
+1. 首次请求绑定原始问题和已授权输入。后续报文只接受相同历史加本轮新内容。按协议处理允许的包装或增量，拒绝替换既有问题。
+2. 新调用按 ID、名称、规范参数与批准、执行回执配对。考虑事件与请求到达顺序相反的情况。搜索和计算分别核对，`Channel.confirm` 只消费匹配的执行凭证。
+3. 在外发前登记防重信息，不能靠丢弃较早调用记录节约空间。未完成、回放、改参或串轮时拒绝越界请求。用 `Turn.rejection` 按明确的模型或工具拒绝更新证据，短暂网络错误不能永久禁用工具。
+
+按消息形态选例子。[Codex 工具发现](../../../../app/backend/src/isolation/codex/transport.py)、[OpenCode 历史配对](../../../../app/backend/src/isolation/opencode/transcript.py)、[agy 搜索和 MCP](../../../../app/backend/src/isolation/antigravity/transcript.py)、[dsh 双协议续轮](../../../../app/backend/src/isolation/dsh/dispatch.py)。

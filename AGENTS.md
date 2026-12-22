@@ -2,6 +2,8 @@
 
 本项目需要完全由Coding Agent开发，所以一切的文档编写、程序架构等（包括但不限于这些部分）都要符合利于Coding Agent开发的原则。
 
+为 Curio 新增 Harness、扩展其认证方式或修复适配兼容性时，优先使用 [`$curio-harness-adapter`](.agents/skills/curio-harness-adapter/SKILL.md)。未自动加载时直接阅读该文件。收尾时将新的公共入口、可复用的经验和验证依据更新到对应专题。
+
 # 隐私要求
 
 由于仓库后期会公开，所以不要将敏感信息提交。敏感信息使用.gitignore防止进入git。
@@ -44,6 +46,7 @@
 
 ```text
 Curio/
+├── .agents/skills/ # 随仓库维护的开发技能
 ├── .github/       # GitHub 工作流与协作模板
 ├── app/           # 前后端应用源码
 ├── docs/          # 项目文档

@@ -1,0 +1,21 @@
+# 程序与自动探测
+
+先分清用户选用的本机程序、Curio 托管的推荐包、管理员的版本验收任务。按[程序管理约定](../../../../app/backend/src/account_programs/README.md)追踪当前来源和具体组件。
+
+## 用户选用程序
+
+- [发现与捕获](../../../../app/backend/src/account_programs/inventory.py)的 `discover / resolve / capture` 核对入口、依赖、文件身份和受控副本。程序共享与个人账号独立。管理员选用可信程序不代表任何人授权了宿主账号。
+- [断网探测](../../../../app/backend/src/isolation/probe.py)的 `probe_program` 先在私有环境读取版本，交给 [observed](../../../../app/backend/src/harness_plugins/versions.py) 保留预发布与构建信息。仅当版本不足以判断关键协议时注册 `Program.probe(program, version)`。ACP 可复用 `initialize_acp`，参考 [agy](../../../../app/backend/src/isolation/antigravity/__init__.py) 对身份和授权方式的确认。若版本查询方式也不同，先处理公共探测的前置假设。
+- 探测不使用用户凭据、不外发问题、不创建验收任务。安装或确认后由程序管理自动检测，执行前复核当前指纹、依赖、许可及沙箱。版本字符串、更多命令、可选字段缺失各自不足以判断兼容。
+- 遇到“缺少验收环境”，先查入口。[独立管理员验收](../../../../app/frontend/src/components/settings/AcceptanceSettings.vue)才涉及运行器与签发服务。普通路径查[程序面板](../../../../app/frontend/src/components/settings/ProgramPanel.vue)、`/versions` 的 `readiness`、[执行资格](../../../../app/backend/src/account_programs/qualification.py)及 [Driver.supports](../../../../app/backend/src/isolation/driver.py)。修复错误依赖，同时保留明确停用、过期、指纹异常和隔离失败的拦截。
+
+## 托管安装与发布
+
+| 变动 | 需要确认 |
+| --- | --- |
+| 单文件或配套组件 | `Program.entry`、`binary_name`、依赖顺序与 `bundled`。Codex 分别核对 CLI、ACP 和 Node，不能从一个组件推出整套资格 |
+| 同一产品多种安装来源 | 按实际布局构造启动计划。dsh 本机依赖 Node 与 npm 树，[托管 wheel](../../../../app/backend/src/harness_versions/wheel.py)另核对发行包、入口与 CLI 版本 |
+| 新发行源或格式 | 核对[维护分派](../../../../scripts/harness/registry.py)、[元数据](../../../../app/backend/src/harness_versions/metadata.py)、[暂存与布局](../../../../app/backend/src/harness_versions/staging.py)、[审核与发布](../../../../scripts/harness/README.md)。无有效推荐包时保留适用的本机选用路径，不伪造签名、支持平台或包来源 |
+| 切换或回退 | 先在暂存区验证，提交时重查选择、权限和资格。失败保留原选择。回退重新核对旧组件，不能删除用户自行安装的文件 |
+
+按[程序契约样本](../../../../app/backend/tests/harness_contract/test_programs.py)区分“能探测”“可执行”“可托管安装”。版本验收属于单独任务，添加插件不隐含发布、签名或授权操作。

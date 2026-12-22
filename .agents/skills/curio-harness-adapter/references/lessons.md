@@ -1,0 +1,16 @@
+# 按症状排障
+
+以下是可重现的原因或测试边界。先用对应样本区分原因，再决定改哪一层。不要把单一版本的现象固化成公共限制。
+
+| 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
+| --- | --- | --- |
+| 选用可信本机程序却提示安装验收服务 | 在没有独立验收服务的环境中分别走程序选择和管理员验收，检查哪一步阻止启用 | [程序探测](../../../../app/backend/src/isolation/probe.py)与[版本验收](../../../../app/backend/src/account_programs/acceptance.py)职责分开。保留停用、程序身份和沙箱校验。[WSL2 验证](../../../../docs/docs-for-agents/开发日志/2026-12-22-23-Harness自动兼容检测.md) |
+| CLI 升级后握手正常，命令增减却导致整款不可用 | 改变选项顺序、显示名和无害字段，再改实际默认项或目标。仅后者应影响当前绑定 | 对照[原生默认选择](../../../../app/backend/src/harness_plugins/agent.py)和[兼容性样本](../../../../app/backend/tests/harness_contract/test_compatibility.py)，从命令全集匹配改为校验必要协议与实际资源 |
+| Google 登录和目录通过，选中模型却被拒绝 | 单独核对模型组、明确档位、默认档位和最终 ID。按平面 ID 求交会漏掉分组 | 在 [agy 适配器](../../../../app/backend/src/isolation/antigravity/subscription.py)映射，保留明确停用。[分组复现及实测边界](../../../../docs/docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md#agy-分组模型与强度) |
+| Google 订阅复检偶发失败，CLI 重试已成功 | 同一授权请求第一次握手失败、随后成功，再注入明确拒绝。区分未完成请求、过期回包和撤权 | [令牌请求跟踪](../../../../app/backend/src/isolation/antigravity/google.py)按尝试核对。多阶段检查按需声明 `oauth_check_seconds`，不统一拉长所有插件等待时间。[复用修复记录](../../../../docs/docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md#本机-google-订阅复用修复) |
+| OpenCode 的同名强度选项发错参数 | 对比原生选项与备用选项同名、来源缺失和明确冲突三种结果 | 保留[目录中的原生来源](../../../../app/backend/src/isolation/opencode/runtime.py)，按[同名档位用例](../../../../app/backend/tests/test_isolated_authority.py)核对启动配置 |
+| Codex 工具续轮偶发资源不足 | 只延迟已完成响应的 HTTP 尾部或连接关闭，再与两条真实并发请求比较 | 查[出站交付](../../../../app/backend/src/isolation/egress.py)和[生成名额](../../../../app/backend/src/harness_plugins/activity.py)的释放时点，保留并发保护。[延迟复现](../../../../docs/docs-for-agents/开发日志/2026-12-22-21-生成续轮与连接清理.md) |
+| dsh 续轮存在重复请求或误判重放风险 | 用同一问题依次发送合法的新工具结果、重复旧结果、伪造参数和失败回执，记录上游调用次数 | [分派与防重](../../../../app/backend/src/isolation/dsh/dispatch.py)按实际调用历史判定，不能只比较末条或固定保留最近几条。[续轮测试](../../../../app/backend/tests/test_isolated_dsh.py) |
+| 如何排除订阅搜索成功导致的附件误判 | 模拟只返回搜索结果，不提供读取通道，再用同一模型分两轮分别成功 | 分开记录[读、搜、同轮组合](../../../../app/backend/src/isolation/turn.py)。[订阅模拟记录](../../../../docs/技术验证/Antigravity接入验证.md#账号版-google-订阅)只证明对应环境，不能推断所有账号的 MCP 能力 |
+
+补充案例时记录最小触发条件、受影响的协议或版本、修复位置和能区分错误实现的验证。仅有推测时将线索留在任务日志。
