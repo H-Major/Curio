@@ -522,7 +522,7 @@ onBeforeUnmount(() => {
             :version="null"
             :compact="compact"
             :delivery="
-              outgoing.receipt ? undefined : outgoing.stage === 'uncertain' ? '等待确认' : '发送中'
+              outgoing.receipt ? undefined : outgoing.stage === 'uncertain' ? 'uncertain' : 'sending'
             "
             :active-run="outgoing.receipt ? runStore.runsById[outgoing.receipt.run_id] : null"
             :pane-role="paneRole"

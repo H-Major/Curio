@@ -163,7 +163,7 @@ function handleReselectChange(event: Event) {
           aria-label="已上传"
         />
         <Loader2
-          v-else-if="isUploading"
+          v-else-if="isUploading || isQueued"
           :size="12"
           :stroke-width="2"
           class="shrink-0 animate-spin text-[var(--accent-primary)] motion-reduce:animate-none"
@@ -181,7 +181,7 @@ function handleReselectChange(event: Event) {
       <div class="mt-0.5 flex items-center gap-1.5 text-[10px] leading-tight">
         <span class="shrink-0 tabular-nums text-[var(--text-muted)]">{{ sizeLabel }}</span>
         <span
-          v-if="statusText"
+          v-if="statusText && (isMissing || (!isQueued && state !== 'confirming'))"
           class="truncate"
           :class="
             isFailed || isMissing
@@ -190,9 +190,7 @@ function handleReselectChange(event: Event) {
                 ? 'text-[var(--text-secondary)]'
                 : isReady && justCompleted
                   ? 'text-[var(--status-success)]'
-                  : isQueued
-                    ? 'text-[var(--text-muted)]'
-                    : 'text-[var(--accent-primary)]'
+                  : 'text-[var(--accent-primary)]'
           "
           :title="statusText"
         >

@@ -288,10 +288,10 @@ export interface SendGateResult {
 
 export function evaluateSendGate(input: SendGateInput): SendGateResult {
   if (input.isSubmitting) {
-    return { allowed: false, reasonCode: 'SUBMITTING', message: '正在发送，请稍候。' };
+    return { allowed: false, reasonCode: 'SUBMITTING', message: null };
   }
   if (input.isPreparing) {
-    return { allowed: false, reasonCode: 'PREPARING', message: '正在创建分支，请稍候。' };
+    return { allowed: false, reasonCode: 'PREPARING', message: null };
   }
   if (input.isHistorical) {
     return { allowed: false, reasonCode: 'HISTORICAL', message: '正在查看历史版本，回到最新对话后才能继续提问。' };
@@ -300,7 +300,7 @@ export function evaluateSendGate(input: SendGateInput): SendGateResult {
     return { allowed: false, reasonCode: 'STALE_DRAFT', message: '上级回答已切换为其他版本，这份分支草稿只能查看或丢弃。' };
   }
   if (input.isBranchBusy) {
-    return { allowed: false, reasonCode: 'BRANCH_BUSY', message: '正在生成回答，请等完成后再试。' };
+    return { allowed: false, reasonCode: 'BRANCH_BUSY', message: null };
   }
   if (input.filesBlockedMessage) {
     return { allowed: false, reasonCode: 'FILES_UNSUPPORTED', message: input.filesBlockedMessage };

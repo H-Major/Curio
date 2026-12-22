@@ -8,7 +8,7 @@ defineEmits<{ cancel: [] }>();
     class="flex w-full flex-wrap items-center gap-2 py-1 text-xs text-[var(--text-secondary)]"
     @click.stop
   >
-    <span role="status"
+    <span role="status" class="sr-only"
       >{{
         state.phase === 'merge'
           ? '正在整理历史总结'

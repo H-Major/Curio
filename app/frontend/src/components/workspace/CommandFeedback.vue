@@ -23,12 +23,7 @@ const label = computed(() => {
   const { stage, kind } = props.action;
   if (stage === 'uncertain')
     return kind === 'regenerate' ? '不确定是否已开始重新回答' : '不确定是否已发送成功';
-  if (stage === 'checking') return '正在查询状态…';
-  if (stage === 'accepted') return '已收到，正在刷新…';
   if (stage === 'syncFailed') return '刷新回答失败';
-  if (otherTurn.value || phase.value === 'slow' || phase.value === 'long') {
-    return stage === 'saving' ? '正在保存草稿…' : '正在等待服务器响应…';
-  }
   return '';
 });
 const checking = ref(false);
@@ -65,10 +60,10 @@ async function replay() {
 
 <template>
   <div
-    v-if="label"
+    v-if="label || otherTurn || (phase === 'long' && action.stage === 'sending')"
     class="pointer-events-auto flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)] shadow-[var(--shadow-bubble)]"
   >
-    <span role="status">{{ label }}</span>
+    <span v-if="label" role="status">{{ label }}</span>
     <Button
       v-if="action.stage === 'syncFailed'"
       size="xs"
@@ -92,8 +87,9 @@ async function replay() {
       size="xs"
       variant="outline"
       :disabled="checking"
+      :aria-busy="checking"
       @click="readHistory"
-      >{{ checking ? '正在查询…' : '刷新查看' }}</Button
+      >刷新查看</Button
     >
     <template v-if="action.stage === 'uncertain' || otherTurn">
       <details v-if="action.text" class="min-w-0">

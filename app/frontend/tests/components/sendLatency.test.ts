@@ -26,7 +26,7 @@ it('LAT-04 paints before the draft round trip and restores a rejected question',
   await app.get(send).trigger('click');
   await field.trigger('keydown', { key: 'Enter' });
   expect(app.findAll(question)).toHaveLength(count + 1);
-  expect(app.get('[data-pending]').text()).toContain('发送中');
+  expect(app.get('[data-pending]').text()).toBe('[超限] 回退测试');
   expect(app.get(send).get('svg').classes()).toContain('motion-safe:animate-spin');
   expect(field.element.value).toBe('');
   expect(field.element.readOnly).toBe(true);

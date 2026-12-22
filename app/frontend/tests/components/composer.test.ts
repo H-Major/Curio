@@ -4,6 +4,7 @@ import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
+import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
 import Composer from '@/components/workspace/Composer.vue';
 import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 
@@ -96,6 +97,28 @@ it('输入法选词、按键连发和提交中的连击均不误发，失败后�
   expect(submit).toHaveBeenCalledTimes(1);
   expect(input.element.value).toBe('[超限] 原稿');
   expect(view.get(send).attributes('disabled')).toBeUndefined();
+});
+
+it('生成时可为下一问改选模型，保留草稿与本轮模型', async () => {
+  vi.useFakeTimers();
+  const view = open();
+  const input = view.get('textarea');
+  await input.setValue('第一问');
+  await view.get(send).trigger('click');
+  await flushPromises();
+  const runs = useRunStore();
+  const { run_id, model } = runs.getActiveRunForBranch(branchId)!;
+  await input.setValue('下一问');
+  await view.get('[data-testid="composer-harness"]').trigger('click');
+  await flushPromises();
+  const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
+  await menu.get('[data-testid="model-picker-trigger"]').trigger('click');
+  await menu.get('[data-testid="model-option-codex-mini-fast"]').trigger('click');
+  await flushPromises();
+  expect(useBranchStore().combo(branchId).model).toBe('codex-mini-fast');
+  expect(model).not.toBe('codex-mini-fast');
+  expect(runs.getActiveRunForBranch(branchId)).toMatchObject({ run_id, model });
+  expect(input.element.value).toBe('下一问');
 });
 
 it.each(['completed', 'failed', 'interrupted'] as const)(
@@ -239,6 +262,21 @@ it('草稿同步失败时不发送旧内容，重试保存后仍需手动发送'
   await view.get(send).trigger('click');
   await flushPromises();
   expect(submit.mock.calls[0][1].question).toBe('新内容');
+});
+
+it('附件排队和确认时仅显示文件信息，传输时显示真实进度', async () => {
+  const chip = mount(AttachmentChip, {
+    props: { mode: 'draft', name: 'notes.md', sizeBytes: 1024, state: 'queued_local' },
+  });
+  const info = chip.text();
+  expect(info).toContain('notes.md');
+  expect(info).not.toContain('等待上传');
+  await chip.setProps({ state: 'uploading', progress: 37 });
+  expect(chip.text()).toContain('37%');
+  await chip.setProps({ state: 'confirming', progress: 100 });
+  expect(chip.text()).toBe(info);
+  await chip.setProps({ state: 'failed' });
+  expect(chip.text()).toContain('上传失败');
 });
 
 it('收起时粘贴截图和上传失败均保留文字，显示资料与修复入口', async () => {

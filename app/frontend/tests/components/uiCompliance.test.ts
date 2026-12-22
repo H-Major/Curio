@@ -334,7 +334,7 @@ describe('工作区导航和审批', () => {
       session.status = 'preparing';
       session.stageMessage = '正在整理上下文并创建分支…';
       const wrapper = mount(ChildPane, { props: { session, dual: false } });
-      expect(wrapper.text()).toContain(session.stageMessage);
+      expect(wrapper.get('[data-testid="composer-send-button"]').attributes('aria-busy')).toBe('true');
       expect(wrapper.get('textarea').attributes('disabled')).toBeDefined();
       expect(wrapper.get('[data-testid="composer-harness"]').attributes('disabled')).toBeDefined();
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -613,7 +613,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(wrapper.get(send).attributes('aria-label')).toBe('发送问题');
     expect(wrapper.get(send).text()).toBe('');
     expect(wrapper.get(send).classes()).toContain('rounded-full');
-    expect(wrapper.find('[data-testid="composer-harness"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="composer-harness"]').attributes('disabled')).toBeUndefined();
     expect(wrapper.find('[data-testid="composer-quota"]').exists()).toBe(false);
     expect(toggle.attributes('aria-expanded')).toBe('false');
     expect(toggle.classes()).toContain('size-9');
@@ -625,7 +625,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     await flushPromises();
     const tools = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
     expect(tools.find('[data-testid="context-remaining-badge"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="composer-right-actions"]').text()).toBe('');
+    expect(wrapper.get('[data-testid="composer-right-actions"]').text()).toBe(wrapper.get('[data-testid="composer-harness"]').text());
     expect(wrapper.get('textarea').element).toBe(input.element);
     await tools.trigger('keydown', { key: 'Escape' });
     expect(toggle.attributes('aria-expanded')).toBe('false');
@@ -848,7 +848,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     }
   });
 
-  it('MessageBubble shows 生成中 badge without waiting-first-chunk text while streaming empty response', async () => {
+  it('MessageBubble uses an accessible progress indicator without waiting text', async () => {
     const wrapper = mount(MessageBubble, {
       props: {
         branchId: 'b-stream',
@@ -875,15 +875,15 @@ describe('sidebar minimum width and floating tooltip', () => {
       },
     });
     await flushPromises();
-    expect(wrapper.text()).toContain('生成中…');
+    expect(wrapper.get('[role="status"]').text()).toBe('');
     expect(wrapper.text()).not.toContain('正在等待模型返回首个片段…');
     const run = wrapper.props('activeRun')!;
     await wrapper.setProps({ activeRun: { ...run, tool_activity: 'search' } });
-    expect(wrapper.get('[role="status"]').text()).toBe('正在联网搜索…');
+    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('正在联网搜索…');
     await wrapper.setProps({ activeRun: { ...run, tool_activity: 'attachment' } });
-    expect(wrapper.get('[role="status"]').text()).toBe('正在读取附件…');
+    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('正在读取附件…');
     await wrapper.setProps({ activeRun: { ...run, tool_activity: null } });
-    expect(wrapper.get('[role="status"]').text()).toBe('生成中…');
+    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('生成中…');
     wrapper.unmount();
   });
 

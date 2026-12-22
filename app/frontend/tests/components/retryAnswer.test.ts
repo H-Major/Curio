@@ -107,7 +107,7 @@ it.each([true, false])(
     expect(next.run_id).not.toBe(original.run_id);
     expect(next.message_id).toBe(original.message_id);
     expect(mock.runVerbosityById[next.run_id]).toBe('detailed');
-    expect(pane.text()).toContain('生成中');
+    expect(pane.find('[data-testid="composer-stop-button"]').exists()).toBe(true);
     expect(pane.text()).not.toContain('重新发送');
     // Streaming and rendering the full answer can outlast the default 1 s wait.
     await vi.waitFor(() => expect(store.branchesById[id].active_run).toBeNull(), {

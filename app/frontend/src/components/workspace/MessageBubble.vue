@@ -2,7 +2,7 @@
 import { locateAnchor } from '@/engine/anchorLocator';
 import { buildSelectableTextModel } from '@/engine/textModel';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { AlertTriangle, RotateCcw } from 'lucide-vue-next';
+import { AlertTriangle, FileText, Globe, RotateCcw } from 'lucide-vue-next';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -38,7 +38,7 @@ const props = withDefaults(
   defineProps<{
     branchId: string;
     questionMessageId: string;
-    delivery?: string;
+    delivery?: 'sending' | 'uncertain';
     questionVersionId?: string | null;
     questionText: string;
     questionCreatedAt: string;
@@ -54,7 +54,6 @@ const props = withDefaults(
     compact?: boolean;
   }>(),
   {
-    delivery: '',
     questionVersionId: null,
     questionFiles: null,
     allVersions: () => [],
@@ -150,6 +149,8 @@ const effectiveStatus = computed(
 );
 
 const runningLabel = computed(() => {
+  if (effectiveStatus.value === 'queued') return '排队中';
+  if (effectiveStatus.value === 'cancelling') return '取消中';
   const activity = props.activeRun?.tool_activity;
   if (activity === 'search') return '正在联网搜索…';
   if (activity === 'attachment') return '正在读取附件…';
@@ -696,7 +697,8 @@ function handleSelectionCheck() {
     :data-message-id="questionMessageId || undefined"
     :data-question-version="questionVersionId || undefined"
     :data-version-id="version?.id"
-    :data-pending="delivery || undefined"
+    :data-pending="delivery"
+    :aria-busy="delivery === 'sending' || isStreamingRun"
   >
     <!-- 用户提问气泡（紧凑偏右）+ 本轮新增附件卡片 -->
     <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end sm:max-w-3/4">
@@ -710,9 +712,9 @@ function handleSelectionCheck() {
         <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
       </div>
 
-      <span v-if="delivery" role="status" class="mt-1 text-xs text-[var(--text-muted)]">{{
-        delivery
-      }}</span>
+      <span v-if="delivery === 'uncertain'" role="status" class="mt-1 text-xs text-[var(--text-muted)]">
+        等待确认
+      </span>
       <MessageAttachmentStrip
         v-if="effectiveQuestionFiles && effectiveQuestionFiles.attachments.length > 0"
         :attachments="effectiveQuestionFiles.attachments"
@@ -747,15 +749,16 @@ function handleSelectionCheck() {
         class="mb-2.5 flex flex-wrap items-center justify-between gap-2"
       >
         <div class="flex items-center gap-2">
-          <Badge v-if="effectiveStatus === 'queued'" variant="accent">
-            <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] curio-status-pulse" />
-            排队中
-          </Badge>
-          <Badge v-else-if="effectiveStatus === 'running'" variant="accent">
-            <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] curio-status-pulse" />
-            <span role="status">{{ runningLabel }}</span>
-          </Badge>
-          <Badge v-else-if="effectiveStatus === 'cancelling'" variant="warning"> 取消中… </Badge>
+          <span
+            v-if="isStreamingRun"
+            role="status"
+            :aria-label="runningLabel"
+            class="flex items-center text-[var(--accent-primary)] curio-status-pulse"
+          >
+            <Globe v-if="activeRun?.tool_activity === 'search'" :size="15" aria-hidden="true" />
+            <FileText v-else-if="activeRun?.tool_activity === 'attachment'" :size="15" aria-hidden="true" />
+            <span v-else class="size-2 rounded-full bg-current" />
+          </span>
           <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">生成失败</Badge>
           <Badge v-else-if="effectiveStatus === 'cancelled'" variant="warning">已取消</Badge>
           <Badge v-else-if="effectiveStatus === 'interrupted'" variant="danger">已中断</Badge>
@@ -776,11 +779,7 @@ function handleSelectionCheck() {
               'motion-safe:animate-spin': branchStore.commands[branchId]?.kind === 'retry',
             }"
           />
-          {{
-            branchStore.commands[branchId]?.kind === 'retry'
-              ? '正在重新发送'
-              : '重新发送'
-          }}
+          重新发送
         </Button>
       </div>
 

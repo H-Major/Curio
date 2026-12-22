@@ -84,6 +84,7 @@ const submission = computed(() =>
   props.child ? undefined : branchStore.submittingByBranch[props.branchId],
 );
 const command = computed(() => (props.child ? undefined : branchStore.commands[props.branchId]));
+const preparingChild = computed(() => props.child?.status === 'preparing');
 const isSubmitting = computed(() => submission.value === 'sending');
 const composing = ref(false);
 const offline = ref(navigator.onLine === false);
@@ -856,11 +857,11 @@ defineExpose({
     >
       <CommandFeedback v-if="command" :action="command" />
       <div
-        v-if="stop?.retry || stopPhase === 'slow' || stopPhase === 'long'"
+        v-if="stop?.retry || (stopPhase === 'long' && stopId)"
         role="status"
         class="pointer-events-auto flex items-center justify-end gap-2 text-xs text-[var(--text-secondary)]"
       >
-        {{ stop?.retry ? '不确定是否已停止，请重试' : '正在停止…' }}
+        <span v-if="stop?.retry">不确定是否已停止，请重试</span>
         <Button
           v-if="stopPhase === 'long' && stopId"
           size="xs"
@@ -973,14 +974,9 @@ defineExpose({
       >
         这条分支引用的回答已经不是最新版本，这段草稿只能查看或丢弃。
       </Alert>
-      <Alert
-        v-if="child?.status === 'preparing' && !child.compression"
-        variant="info"
-        class="pointer-events-auto text-xs"
-        role="status"
-      >
+      <span v-if="child?.status === 'preparing' && !child.compression" class="sr-only" role="status">
         {{ child.stageMessage }}
-      </Alert>
+      </span>
       <div
         v-if="question && question.conflict !== undefined"
         role="status"
@@ -1215,10 +1211,7 @@ defineExpose({
                 class="composer-right flex min-w-0 items-center justify-end gap-2"
               >
                 <ComposerOptions
-                  v-if="
-                    !isSubmitting &&
-                    (firstQuestion || !hasQuestion || showModelRecovery || mismatch || !selected.model)
-                  "
+                  v-if="!isSubmitting"
                   ref="options"
                   :key="child?.key ?? homeProjectId ?? branchId"
                   v-model:verbosity="verbosity"
@@ -1226,7 +1219,7 @@ defineExpose({
                   :can-change-harness="firstQuestion"
                   :model="selected.model"
                   :effort="selected.effort"
-                  :disabled="frozen || !!activeRun"
+                  :disabled="frozen"
                   :saving="saving"
                   @update:harness-id="selectHarness"
                   @update:model="selectCombo($event, selected.effort)"
@@ -1262,16 +1255,16 @@ defineExpose({
                   <LoaderCircle :size="17" class="motion-safe:animate-spin" aria-hidden="true" />
                 </Button>
                 <Button
-                  v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting"
+                  v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild"
                   size="icon"
                   class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   data-testid="composer-send-button"
                   :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || offline || composing || saving"
-                  :aria-busy="isSubmitting"
+                  :aria-busy="isSubmitting || preparingChild"
                   :aria-label="
                     command?.stage === 'uncertain'
                       ? '不确定是否已发送'
-                      : isSubmitting
+                      : isSubmitting || preparingChild
                         ? '提交中'
                         : '发送问题'
                   "
@@ -1284,7 +1277,7 @@ defineExpose({
                     aria-hidden="true"
                   />
                   <LoaderCircle
-                    v-else-if="isSubmitting"
+                    v-else-if="isSubmitting || preparingChild"
                     :size="17"
                     aria-hidden="true"
                     class="motion-safe:animate-spin"

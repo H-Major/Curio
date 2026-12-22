@@ -116,7 +116,7 @@ it('IN-02 centers a blank session until sending and restores the original editor
   expect(app.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
   await app.get(send).trigger('click');
   expect(app.find(centered).exists()).toBe(false);
-  expect(app.get('[data-pending]').text()).toContain('发送中');
+  expect(app.get('[data-pending]').text()).toBe('[超限] 保留首问');
   await flushPromises();
   expect(app.get(centered + ' textarea').element).toBe(field.element);
   expect(field.element.value).toBe('[超限] 保留首问');
