@@ -138,9 +138,6 @@ def check_choice(jobs, h, item, *, purpose="answer"):
             require(spec.features.supports_summary, "SUMMARY_UNAVAILABLE", 422)
         if purpose == "title":
             require(spec.features.supports_title, "MODEL_UNAVAILABLE", 422)
-    if item["effort"] is None:
-        model = available_models(provider).get(item["model"])
-        require(model and not model.get("efforts"), "UNSUPPORTED_EFFORT", 422)
 
 
 def merge(jobs, current, patch):

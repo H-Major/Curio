@@ -15,6 +15,7 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from contracts import Contract
 from db import require
+from harness_plugins.catalog import NativeValue
 from harness_versions.models import History, Source
 from private_files import is_link, write_private
 
@@ -80,26 +81,17 @@ def address(raw: str, protocol: Protocol, *, native=False) -> str:
 
 
 class Model(Contract):
-    id: Annotated[
-        str, Field(min_length=1, max_length=256, pattern=r"^[^\s\x00-\x1f\x7f]+$")
-    ]
+    id: NativeValue
     label: Alias | None = None
     context_window: int | None = Field(default=None, gt=0, le=100000000)
-    efforts: list[str] = Field(default_factory=list, max_length=16)
-
-    @field_validator("efforts")
-    @classmethod
-    def known_efforts(cls, v):
-        if not all(re.fullmatch(r"[a-z0-9_-]{1,32}", x) for x in v):
-            raise ValueError("invalid effort")
-        return v
+    efforts: list[NativeValue] = Field(default_factory=list)
 
 
 class Route(Contract):
     kind: Kind
     protocol: Protocol | None = None
     base_url: str | None = Field(default=None, max_length=2048)
-    models: list[Model] = Field(default_factory=list, max_length=256)
+    models: list[Model] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def route(self, info):

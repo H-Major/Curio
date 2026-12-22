@@ -10,7 +10,7 @@ import signal
 import sys
 import tempfile
 from contextlib import contextmanager, nullcontext, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,8 @@ class RunGrant:
     token: str
     attachments: dict[str, AuthorizedBlob]
     active: bool = True
+    children: set[str] = field(default_factory=set)
+    delivered: bool = False
 
 
 def _validate_tool_args(args: Any) -> dict[str, Any] | None:
@@ -194,6 +196,29 @@ class ReaderBroker:
         self._tokens_by_run[run_id] = token
         return token
 
+    def delivered(self, token: str | None) -> bool:
+        grant = self._grants_by_token.get(token or "")
+        return bool(grant and grant.active and grant.delivered)
+
+    @contextmanager
+    def subset(self, token: str, ids: list[str]):
+        """A child can refer only to the requested part of this exact live grant."""
+        grant = self._grants_by_token.get(token)
+        if not grant or not grant.active or not set(ids) <= grant.attachments.keys():
+            raise Fault("PERMISSION_DENIED", 403)
+        child = self.register_run(
+            secrets.token_hex(24),
+            grant.branch_id,
+            grant.generation,
+            [grant.attachments[aid] for aid in ids],
+        )
+        grant.children.add(child)
+        try:
+            yield child
+        finally:
+            grant.children.discard(child)
+            self.revoke_session_token(child)
+
     def allocate_session_token(self) -> str:
         return secrets.token_urlsafe(32)
 
@@ -203,6 +228,8 @@ class ReaderBroker:
         grant = self._grants_by_token.pop(token, None)
         if grant:
             grant.active = False
+            for child in tuple(grant.children):
+                self.revoke_session_token(child)
             if self._tokens_by_run.get(grant.run_id) == token:
                 self._tokens_by_run.pop(grant.run_id, None)
             self._kill_procs(grant.run_id)
@@ -218,12 +245,11 @@ class ReaderBroker:
                         proc.kill()
 
     def revoke_run(self, run_id: str) -> None:
-        token = self._tokens_by_run.pop(run_id, None)
+        token = self._tokens_by_run.get(run_id)
         if token:
-            grant = self._grants_by_token.pop(token, None)
-            if grant:
-                grant.active = False
-        self._kill_procs(run_id)
+            self.revoke_session_token(token)
+        else:
+            self._kill_procs(run_id)
 
     def revoke_branch(self, branch_id: str) -> None:
         for run_id, token in list(self._tokens_by_run.items()):
@@ -297,6 +323,9 @@ class ReaderBroker:
             resp = await self.invoke(token, req.get("arguments"))
             writer.write((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8"))
             await writer.drain()
+            grant = self._grants_by_token.get(token)
+            if grant and grant.active and resp.get("ok") is True:
+                grant.delivered = True
         except (OSError, TimeoutError, TypeError, ValueError):
             with suppress(Exception):
                 writer.write(

@@ -1,6 +1,10 @@
 """Process-wide program selections. No workspace or personal secrets."""
 
 import asyncio
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from personal_connections.native import Native
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -56,6 +60,8 @@ class AccountCatalog(Catalog):
 
 
 class Programs:
+    native: "Native"
+
     def __init__(self, auth, busy, probe=None, *, claims=None):
         self.auth = auth
         self.acceptance = Acceptance(self)

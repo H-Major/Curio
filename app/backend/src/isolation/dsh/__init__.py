@@ -11,12 +11,13 @@ from account_programs.qualification import qualified_here
 from attachments import BlobStore, ToolEnv
 from db import Settings, require, uid
 from dsh_cli.profiles import POLICY
-from dsh_cli.verification import evidence, question
+from dsh_cli.verification import question
 from personal_connections.driver import Result, Verification
 from personal_credentials.models import NativeConnection
 from reader_broker import AuthorizedBlob, ReaderBroker
 from sandbox.linux import executable
 
+from ..decisions import check_turn
 from ..turn import Turn
 from . import account
 from .runtime import catalog, client
@@ -118,6 +119,7 @@ async def run(ctx, secret, turn):
 
 
 async def generate(ctx, secret, turn) -> None:
+    check_turn(ctx, turn)
     if ctx.profile.purpose == "oauth":
         # A v1 account has one operation, the turn itself. Driver.generate
         # has just verified both executable trees and the runtime. This
@@ -192,17 +194,16 @@ async def verify(ctx, secret, model: str, read: bool, search: bool) -> Verificat
                     ],
                 )
             async with asyncio.timeout(175):
-                completed = await run(ctx, secret, turn)
+                await run(ctx, secret, turn)
         finally:
             if broker:
                 broker.revoke_run(run_id)
                 await broker.close()
     ctx.authorize()
     text = "".join(answer).strip()
-    result = evidence(ctx.program.fingerprint, completed, text, aid, marker)
     return Verification(
-        bool(text) if read or search else text.upper() == "OK",
-        result.read,
-        result.search,
-        result.read and result.search,
+        bool(text),
+        turn.results.get("read") == "supported",
+        turn.results.get("search") == "supported",
+        turn.results.get("read_search") == "supported",
     )

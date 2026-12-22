@@ -1,17 +1,28 @@
 # Harness、Agent 与模型兼容性及运行限制验证方案
 
-2026-12-22 · **AC-37 已定稿，尚未实施或执行以下验收。**　[需求](../产品设计/Harness兼容性与运行限制PRD.md) · [公共契约](../系统设计/专题设计/Harness兼容性与运行限制.md) · [执行与隔离](../系统设计/专题设计/Agent原生能力与沙箱边界.md)
+2026-12-22 · **AC-37 已实施，关键验证见下表。**　[需求](../产品设计/Harness兼容性与运行限制PRD.md) · [公共契约](../系统设计/专题设计/Harness兼容性与运行限制.md) · [执行与隔离](../系统设计/专题设计/Agent原生能力与沙箱边界.md)
 
 ## 四款验收矩阵
 
-从[正式注册表](../../app/backend/src/harness_plugins/registry.py)收集。四款均须验证 AN-01～07、09～10、12～13、15～19。AN-08、11、14 按下表的协议和入口验证，其他插件仍要覆盖等价的公共行为。AN-20 单独演练。下表列出已有测试入口，不能据此认定新行为通过。
+从[正式注册表](../../app/backend/src/harness_plugins/registry.py)收集。四款均须验证 AN-01～07、09～10、12～13、15～19。AN-08、11、14 按下表的协议和入口验证，其他插件仍要覆盖等价的公共行为。AN-20 单独演练。结果一栏仅列本次实际通过的范围。完整发布条件保留在后文。
 
 | 目标 | 特有用例及保留边界 | 扩展入口 | 结果 |
 | --- | --- | --- | --- |
-| Codex | ACP 原生默认、订阅与 Key 分开，Responses 的工具发现与续轮配对。代码环境不得取得登录快照。仅参考资料缺项时可选 | [隔离](../../app/backend/tests/test_isolated_codex.py) · [程序](../../app/backend/tests/check_isolated_codex.py) | 待验 |
-| OpenCode | 默认项换序、title 出现、免费与 Go/Zen 来源、提供商前缀、AN-08 Exa、导入的大名单保留和原生档位 | [调用记录](../../app/backend/tests/test_opencode_transcript.py) · [程序](../../app/backend/tests/check_isolated_opencode.py) | 待验 |
-| Antigravity | 默认 Agent、命令集变化、本轮任务管理、Gemini 多页目录及路径编码。保留专用工具路由。Google 订阅的认证、续签与出口单列证据 | [隔离](../../app/backend/tests/test_isolated_antigravity.py) · [账号](../../app/backend/tests/check_isolated_accounts.py) | 待验 |
-| DeepSeek Harness | 受控扩展、两类自定义协议、AN-11 名单、AN-14 文字诊断、正文去重。自定义服务不借用官方搜索 | [隔离](../../app/backend/tests/test_isolated_dsh.py) · [程序](../../app/backend/tests/check_isolated_dsh.py) · [账号](../../app/backend/tests/check_account_dsh.py) | 待验 |
+| Codex | ACP 原生默认、订阅与 Key 分开，Responses 的工具发现与续轮配对。代码环境不得取得登录快照。仅参考资料缺项时可选 | [隔离](../../app/backend/tests/test_isolated_codex.py) · [程序](../../app/backend/tests/check_isolated_codex.py) | 0.179.0 + ACP 2.14.1，原生读搜和图片、延迟工具发现、隔离 Python 与分派通过 |
+| OpenCode | 默认项换序、title 出现、免费与 Go/Zen 来源、提供商前缀、AN-08 Exa、导入的大名单保留和原生档位 | [调用记录](../../app/backend/tests/test_opencode_transcript.py) · [程序](../../app/backend/tests/check_isolated_opencode.py) | 2.6.3，原生读搜、多协议续轮、隔离 Python、同模型分派和长流通过 |
+| Antigravity | 默认 Agent、命令集变化、本轮任务管理、Gemini 多页目录及路径编码。保留专用工具路由。Google 订阅的认证、续签与出口单列证据 | [隔离](../../app/backend/tests/test_isolated_antigravity.py) · [账号](../../app/backend/tests/check_isolated_accounts.py) | 1.6.0，Gemini Key 合成上游，目录、双账号读搜、清单与 Shell 通过。Google 订阅仍关闭 |
+| DeepSeek Harness | 受控扩展、两类自定义协议、AN-11 名单、AN-14 文字诊断、正文去重。自定义服务不借用官方搜索 | [隔离](../../app/backend/tests/test_isolated_dsh.py) · [程序](../../app/backend/tests/check_isolated_dsh.py) · [账号](../../app/backend/tests/check_account_dsh.py) | 0.3.0-rc.2 wheel，双协议、模拟授权与 Key、读搜、清单、隔离 Python 和中断防重通过 |
+
+## 本次实施记录
+
+2026-12-22，AC-37 代码提交，WSL2 x86_64。表中四款为实际程序、Bubblewrap 和 systemd 用户作用域，凭据临时合成，由本机模拟上游。程序与依赖按[资格表](../../app/backend/src/account_programs/qualification.py)复核。Codex 与 OpenCode 取 `LINUX_X64`，含 Node 22.22.2 及 ACP 的完整指纹，Antigravity 取 `SIGNED_X64`，dsh 取 `WSL_WHEELS` 的入口、包和助手指纹。未使用个人账号或产生真实模型请求。
+
+- **活动时限**　OpenCode 自定义连接经实际驱动与隔离进程接收模拟 SSE，22 段正文间隔 45 秒，约 946 秒完成，只有一次上游提交。跨过原有 5、10、15 分钟截止点。[可控时钟](../../app/backend/tests/harness_contract/test_compatibility.py)另覆盖超过 30 分钟的有效进度、纯心跳、过期事件、阶段超时及兄弟任务隔离。
+- **目录与局部恢复**　[个人连接](../../app/backend/tests/test_personal_connections.py)覆盖 1,201 项、页外未确认项及第 70 档直接问答、按 ID 补取、跨账号和失效游标、600 项局部修改、旧修订拒绝、配置保留与观察结果隔离。[Codex](../../app/backend/tests/test_codex_search.py)覆盖授权交集和参考缺项，共用契约覆盖 OpenCode 来源冲突、非标准版本和默认 Agent 改变。
+- **资源与权限**　四款协议分别通过第 65 次合法模型请求与重复提交拒绝。覆盖 [Codex 同轮压缩](../../app/backend/tests/test_isolated_codex.py)、[计算镜像](../../app/backend/tests/test_isolated_process.py)的凭据隔离、只读输入、禁用网络与输出截断、[读取授权子集](../../app/backend/tests/test_reader_and_isolation.py)、[取消后拒绝回写](../../app/backend/tests/test_isolated_authority.py)、凭据和代理的相关专项。原生父子会话实测为 Codex、OpenCode。其余两款实测了受控工具，父子授权按共用契约验证。
+- **选择与插件**　[后端契约](../../app/backend/tests/harness_contract/test_compatibility.py)、[前端第五插件](../../app/frontend/tests/harnessContract/account.test.ts)、[编辑器选择](../../app/frontend/tests/components/composerOptions.test.ts)及[回答操作](../../app/frontend/tests/components/answerActions.test.ts)覆盖资源声明、局部证据、动态档位、缺项不误选与重试等关键场景。
+- **未验范围**　按本次仅做必要测试的要求，未跑全量、构建或浏览器联调。未用真实服务验证计费、账号额度、Google 订阅或公网弱网，未在原生 Linux、其他平台或全部版本组合复验。未遍历完整的升级回退、崩溃与并发矩阵。以上结果不新增程序或平台资格。
+
 
 ## 功能与隔离
 

@@ -2,7 +2,7 @@ import type { ModelCapability } from '@/types/api';
 import type { OpenCodeSource } from '@/types/opencode';
 
 export const effortPresets = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
-export const effortPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
+export const effortPattern = /^(?!__proto__$|constructor$|prototype$)(?=.*\S)[^\p{Cc}\p{Cs}]+$/u;
 
 export const FREE_WARNING = '注意：部分免费模型可能会保存你的对话用于模型改进，请勿发送敏感信息。';
 

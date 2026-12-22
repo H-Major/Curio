@@ -5,9 +5,9 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from harness_plugins.catalog import NativeValue
 from harness_plugins.registry import BUILTINS
 from opencode.efforts import imported_options
-from opencode.models import SAFE_ID
 
 HARNESSES = BUILTINS.ids
 Harness = Annotated[str, Field(pattern="^(" + "|".join((*HARNESSES, "fake")) + ")$")]
@@ -18,15 +18,7 @@ Name = Annotated[
 ]
 Tag = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9._-]+$")]
 Positive = Annotated[int, Field(ge=1)]
-ModelId = Annotated[
-    str, Field(min_length=1, max_length=256, pattern=r"^[^\s\x00-\x1f\x7f]+$")
-]
-# A provider prefix is added by OpenCode after validating the raw model ID.
-# It never consumes the user's 256-character budget or enlarges the input DTO.
-CatalogId = (
-    ModelId
-    | Annotated[str, Field(pattern=rf"^[a-zA-Z0-9._-]{{1,128}}/{SAFE_ID.pattern}$")]
-)
+ModelId = CatalogId = NativeValue
 
 
 class Record(BaseModel):
@@ -37,12 +29,24 @@ class Record(BaseModel):
 
 class Model(Record):
     id: CatalogId
+    # Per-discovery facts. Never write ephemeral authority or observations into a manifest.
+    catalog_status: Literal["listed", "unconfirmed", "observed"] = Field(
+        default="listed", exclude=True
+    )
+    unavailable_tools: tuple[Literal["read", "search", "read_search"], ...] = Field(
+        default=(), exclude=True
+    )
+    agent: NativeValue | None = Field(default=None, exclude=True)
+    function_tools: bool | None = Field(default=None, exclude=True)
     label: Name | None = None
     context_window: Positive | None = None
-    efforts: list[Tag] = Field(default_factory=list, max_length=64)
+    efforts: list[NativeValue] = Field(default_factory=list)
+    effort_labels: dict[NativeValue, NativeValue] = Field(
+        default_factory=dict, exclude_if=lambda values: not values
+    )
     billing: Tag | None = None
     source: Tag | None = None
-    default_effort: Tag | None = None
+    default_effort: NativeValue | None = None
     effort_source: Literal["native", "fallback", "imported"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -67,13 +71,9 @@ class Profile(Record):
     )
     base_url: Annotated[str, Field(max_length=2048)] | None = None
     protocol: Literal["openai_chat", "anthropic_messages", "responses"] | None = None
-    models: list[Model] = Field(default_factory=list, max_length=512)
-    imported_efforts: dict[CatalogId, dict] = Field(
-        default_factory=dict, max_length=512
-    )
-    effort_overrides: dict[CatalogId, list[Tag]] = Field(
-        default_factory=dict, max_length=512
-    )
+    models: list[Model] = Field(default_factory=list)
+    imported_efforts: dict[CatalogId, dict] = Field(default_factory=dict)
+    effort_overrides: dict[CatalogId, list[NativeValue]] = Field(default_factory=dict)
 
     @property
     def pending_approval(self):

@@ -18,12 +18,14 @@ from identity.security import RateLimit
 from opencode.models import PROVIDERS
 from personal_credentials import Profile, VaultError
 from personal_credentials.models import NativeConnection
+from personal_credentials.vault import check_metadata
 
 from . import contracts as dto
-from . import login, rotation
+from . import login, paging, rotation
+from .catalog import Directory, Observation, key_for, retained
 from .driver import Result
 from .native import Native
-from .policy import Grant, pending_approval, settings
+from .policy import Grant, pending_approval, settings, target
 from .profiles import check_duplicate, checked_result, custom_name
 from .timing import inspection
 
@@ -41,6 +43,12 @@ class Connections:
         self.closed = False
         self.publishing = None
         self.native = Native(self)
+        self.directories: dict[str, Directory] = {}
+
+    def directory(self, owner):
+        if owner not in self.directories:
+            self.directories[owner] = Directory()
+        return self.directories[owner]
 
     def failure(self, owner, request_id, h, event, result):
         # Async failure after an accepted HTTP request has no response in
@@ -85,6 +93,11 @@ class Connections:
         # but the checked balance belongs to an account connection.
         if event.session_id or event.sites or event.reason in {"network", "domain"}:
             return
+        # A same-identity token rotation preserves the execution revision.
+        if event.cancel_work or event.reason == "shutdown":
+            for owner, index in self.directories.items():
+                if not event.user_id or event.user_id == owner:
+                    index.clear(event.harness_id, event.connection_id)
         for key in list(self.summaries):
             if (
                 (not event.user_id or key[0] == event.user_id)
@@ -102,6 +115,9 @@ class Connections:
             *(g.task for g in self.active if g.task), return_exceptions=True
         )
         self.active.clear()
+        for directory in self.directories.values():
+            await directory.close()
+        self.directories.clear()
 
     def spawn(self, grant, work):
         task = asyncio.create_task(work, context=Context())
@@ -193,7 +209,17 @@ class Connections:
         if len(self.summaries) > 512:
             self.summaries.popitem(last=False)
 
-    def page(self, vault, who, h, login_id=None, *, reader_ready: bool):
+    def page(
+        self,
+        vault,
+        who,
+        h,
+        login_id=None,
+        *,
+        reader_ready: bool,
+        library=None,
+        query=None,
+    ):
         self.auth.check_live(who)
         require(vault.owner_id == who.user_id, "NOT_FOUND", 404)
         _, global_enabled = settings(self.auth, h)
@@ -219,6 +245,8 @@ class Connections:
         key_supported = available
         summaries = []
         for c in manifest.connections:
+            if query and c.connection_id != query.connection_id:
+                continue
             pending = pending_approval(self.auth, h, c)
             fp = program.fingerprint if program else None
             label, balance = self.summaries.get(
@@ -244,6 +272,31 @@ class Connections:
             )
             if not available or error or not c.enabled:
                 label = balance = None
+            index = self.directory(who.user_id)
+            endpoint = None if pending else target(self.auth, h, c)
+            rows = index.rows(h, c, fp, endpoint)
+            name = (
+                custom_name
+                if BUILTINS.require(h).routes == "provider" and c.kind == "custom"
+                else lambda m: m.id
+            )
+            catalog = None
+            if library is not None:
+                batch, catalog = paging.connection_models(
+                    rows, who.user_id, library, h, c, name, query, source=(fp, endpoint)
+                )
+                models = [dto.NativeView(**row) for row in batch]
+            else:
+                models = [
+                    dto.NativeView(
+                        id=name(m),
+                        label=m.label,
+                        context_window=m.context_window,
+                        efforts=c.effort_overrides.get(m.id, m.efforts),
+                    )
+                    for m in rows
+                ]
+                paging.legacy(models)
             summaries.append(
                 dto.Summary(
                     id=c.connection_id,
@@ -264,21 +317,15 @@ class Connections:
                     verified=bool(
                         fp
                         and any(
-                            m.verified and m.program_fingerprint == fp for m in c.models
+                            (m.verified and m.program_fingerprint == fp)
+                            or index.facts.get(
+                                key_for(h, c, m, fp, endpoint), Observation()
+                            ).observed
+                            for m in rows
                         )
                     ),
-                    models=[
-                        dto.NativeView(
-                            id=custom_name(m)
-                            if BUILTINS.require(h).routes == "provider"
-                            and c.kind == "custom"
-                            else m.id,
-                            label=m.label,
-                            context_window=m.context_window,
-                            efforts=c.effort_overrides.get(m.id, m.efforts),
-                        )
-                        for m in c.models
-                    ],
+                    models=models,
+                    catalog=catalog,
                 )
             )
         return dto.Page(
@@ -314,6 +361,14 @@ class Connections:
             }
         )
 
+        index = self.directory(grant.owner)
+        rows = profile.models
+        check_metadata(profile, secret)
+        if result.secret is not None:
+            check_metadata(profile, result.secret)
+        size = index.prepare(grant.h, grant.cid, rows)
+        profile = profile.model_copy(update={"models": retained(profile, rows)})
+
         def commit():
             manifest = grant.check()
             check_duplicate(manifest, profile, grant.cid)
@@ -335,6 +390,14 @@ class Connections:
             commit,
             interrupt=True,
         )
+        index.publish(
+            grant.h,
+            saved,
+            grant.program.fingerprint,
+            grant.endpoint_version,
+            rows,
+            size,
+        )
         self.remember(grant, saved, result)
         return saved
 
@@ -351,39 +414,25 @@ class Connections:
 
         return await self.run(grant, work)
 
-    async def inspect(self, grant, *, alias=None, timing=None):
+    async def inspect(self, grant, *, alias=None, timing=None, background=False):
         async def work():
             old = grant.item
             secret = grant.reveal(enabling=not old.enabled)
             result = await self.driver.inspect(grant.operation(), secret)
             grant.check()
             result = checked_result(result, old)
-            models = old.models if result.models is None else result.models
-            # Catalog refresh alone is not a new tools test. Retain evidence
-            # only for the original identity, model and executable fingerprint.
-            if (
-                BUILTINS.require(grant.h).features.verify_tools
-                and result.models is not None
-            ):
-                saved = {
-                    m.id: m
-                    for m in old.models
-                    if m.program_fingerprint == grant.program.fingerprint and m.verified
-                }
-                models = [
-                    m.model_copy(
-                        update={
-                            "read_available": saved[m.id].read_available,
-                            "search_available": saved[m.id].search_available,
-                            "read_search_available": saved[m.id].read_search_available,
-                            "verified": True,
-                            "program_fingerprint": grant.program.fingerprint,
-                        }
-                    )
-                    if m.id in saved and not m.verified
-                    else m
-                    for m in models
-                ]
+            index = self.directory(grant.owner)
+            rows = result.models
+            models = old.models
+            size = 0
+            if rows is not None:
+                checked = old.model_copy(update={"models": rows})
+                check_metadata(checked, secret)
+                if result.secret is not None:
+                    check_metadata(checked, result.secret)
+                size = index.prepare(grant.h, grant.cid, rows)
+                if not background:
+                    models = retained(old, rows)
             item = old
             if (
                 not old.enabled
@@ -405,6 +454,15 @@ class Connections:
 
                 item = await grant.commit(
                     "connection.refresh" if old.enabled else "connection.enable", edit
+                )
+            if rows is not None:
+                index.publish(
+                    grant.h,
+                    item,
+                    grant.program.fingerprint,
+                    grant.endpoint_version,
+                    rows,
+                    size,
                 )
             self.remember(grant, item, result)
             return item

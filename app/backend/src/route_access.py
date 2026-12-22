@@ -197,7 +197,12 @@ def plugin_permissions(registry):
                 Permission(Audience.OWNER),
                 f"PATCH {prefix}/connections/{{id}}/efforts",
             )
-        declare(routes, Permission(Audience.OWNER), f"GET {prefix}")
+        declare(
+            routes,
+            Permission(Audience.OWNER),
+            f"GET {prefix}",
+            f"POST {prefix}/models/query",
+        )
         declare(routes, Permission(Audience.ADMIN), f"GET {prefix}/versions")
         declare(
             routes,

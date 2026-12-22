@@ -1,5 +1,7 @@
 from uuid import UUID, uuid5
 
+from harness_plugins.catalog import selection_id
+
 from ..contracts import (
     BrowserLogin,
     Component,
@@ -44,8 +46,8 @@ def local_sources():
 def selection(owner, cid, native):
     # Only a migrated independent account owns unqualified Codex IDs.
     if cid == str(uuid5(UUID(owner), "codex-legacy-login")):
-        return native.id
-    return f"codex:{cid}:{native.id}"
+        return selection_id(native.id, owner, "codex", cid, native)
+    return selection_id(f"codex:{cid}:{native.id}", owner, "codex", cid, native)
 
 
 SPEC = HarnessSpec(
@@ -78,4 +80,5 @@ SPEC = HarnessSpec(
     key_profile=KeyProfile("codex", "openai", lambda key: {"OPENAI_API_KEY": key}),
     browser_login=BROWSER,
     local_sources=local_sources,
+    resources=frozenset({"attachments", "search", "combined", "sandbox", "delegation"}),
 )

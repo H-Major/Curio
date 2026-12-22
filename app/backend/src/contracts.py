@@ -764,7 +764,27 @@ class FilesCapability(Contract):
     source_extensions: list[str]
 
 
+Evidence = Literal["unknown", "supported", "unsupported"]
+
+
+class ToolEvidence(Contract):
+    read: Evidence = "unknown"
+    search: Evidence = "unknown"
+    read_search: Evidence = "unknown"
+
+
+class CatalogPage(Contract):
+    revision: str
+    next_cursor: str | None
+    complete: bool
+
+
 class PersonalModel(Contract):
+    default_effort: str | None = None
+    catalog_status: Literal["listed", "unconfirmed", "observed"] = "listed"
+    tool_evidence: ToolEvidence = Field(default_factory=ToolEvidence)
+    sandbox_execution_available: bool = False
+    delegation_available: bool = False
     native: bool = Field(default=False, exclude_if=lambda value: not value)
     id: str
     label: str
@@ -817,6 +837,9 @@ class ModelV2(PersonalModel):
 
 
 class AccountHarnessV2(HarnessFields):
+    catalog: CatalogPage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     models: list[ModelV2]
     global_enabled: bool
     personal_enabled: bool

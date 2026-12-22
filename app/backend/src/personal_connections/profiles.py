@@ -8,7 +8,7 @@ from pydantic import SecretStr
 
 from db import Fault, require
 from harness_plugins.registry import BUILTINS
-from opencode.models import PROVIDERS, SAFE_ID
+from opencode.models import PROVIDERS, valid_id
 from personal_credentials import Model, Profile
 from personal_credentials.safe import encode
 
@@ -60,7 +60,7 @@ def connect(auth, h, body):
             valid(
                 body.endpoint_id
                 and body.model_id
-                and SAFE_ID.fullmatch(body.model_id)
+                and valid_id(body.model_id)
                 and not body.provider
             )
             if not body.model_id:
@@ -168,7 +168,7 @@ def restore_custom(profile: Profile, old) -> Profile:
     ):
         return profile
     names = [custom_name(m) for m in old.models]
-    valid(len(set(names)) == len(names) and all(SAFE_ID.fullmatch(n) for n in names))
+    valid(len(set(names)) == len(names) and all(valid_id(n) for n in names))
     allowed = {"ct-custom/" + n for n in names}
     # Never carry over credentials, program/tool evidence, or endpoint approval.
     return Profile.model_validate(
@@ -298,13 +298,12 @@ def checked_result(result: Result, profile: Profile, login: bool = False):
             )
     if result.models is not None:
         require(
-            len(result.models) <= 512
-            and len({m.id for m in result.models}) == len(result.models)
+            len({m.id for m in result.models}) == len(result.models)
             and all(isinstance(m, Model) for m in result.models),
             "MODEL_UNAVAILABLE",
             503,
         )
-    if profile.kind == "custom" and profile.provider == "ct-custom":
+    if profile.kind == "custom" and profile.provider in {"ct-custom", "curio"}:
         # Discovery may reorder the list. Don't silently lose a migrated model,
         # change the primary model, or accept an unrequested addition.
         expected = [custom_name(m) for m in profile.models]

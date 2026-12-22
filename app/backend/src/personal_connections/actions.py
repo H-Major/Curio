@@ -6,10 +6,12 @@ from db import Fault, current_principal, require
 from harness_plugins.registry import BUILTINS
 from identity.common import revision
 from maintenance import preferences
-from personal_credentials import Model
+from opencode.efforts import valid_level
+from personal_credentials import Model, VaultError
 
 from . import contracts as dto
 from . import login, profiles
+from .catalog import key_for, scope
 from .driver import Verification
 from .policy import bind, pending_approval, settings
 from .profiles import valid
@@ -19,6 +21,9 @@ from .timing import InspectionExpired, inspection
 class Actions:
     def __init__(self, runtime, req, h):
         self.h = h
+        self.runtime = runtime
+        self.library = runtime.handle.library_id
+        self.paged = req.scope.get("curio.paged", False)
         self.jobs = runtime.jobs
         self.service = runtime.gateway.connections
         self.who = req.scope["curio.principal"]
@@ -41,10 +46,100 @@ class Actions:
             reauth=reauth,
         )
 
-    def page(self, login_id=None):
+    def page(self, login_id=None, *, query=None):
         return self.service.page(
-            self.vault, self.who, self.h, login_id, reader_ready=self.jobs.broker.ready
+            self.vault,
+            self.who,
+            self.h,
+            login_id,
+            reader_ready=self.jobs.broker.ready,
+            library=self.library if self.paged or query else None,
+            query=query,
         )
+
+    def query(self, body):
+        h = self.h
+        if body.view == "capabilities":
+            from workspaces.personal import capabilities
+
+            entry = next(
+                (
+                    row
+                    for row in capabilities(self.runtime, only=h, query=body)[
+                        "harnesses"
+                    ]
+                    if row["harness_id"] == h
+                ),
+                None,
+            )
+            if not entry:
+                raise Fault("NOT_FOUND", 404)
+            return {"models": entry["models"], "catalog": entry["catalog"]}
+        item = next(
+            (
+                c
+                for c in self.page(query=body).connections
+                if c.id == body.connection_id
+            ),
+            None,
+        )
+        if not item:
+            raise Fault(
+                "CATALOG_CHANGED" if body.cursor else "NOT_FOUND",
+                409 if body.cursor else 404,
+            )
+        return {"models": item.models, "catalog": item.catalog}
+
+    def discover(self):
+        """Cold start only. Use the authenticated grant, without a prompt or a retry loop."""
+        owner, h = self.who.user_id, self.h
+        index = self.service.directory(owner)
+        program = self.service.programs.get(h)
+        if not program:
+            return
+        manifest = self.vault.list(h)
+        if not manifest.enabled:
+            return
+        pending = []
+        for c in manifest.connections:
+            if (
+                not c.enabled
+                or c.needs_reauth
+                or pending_approval(self.service.auth, h, c)
+                or not self.service.driver.supports(h, program, c)
+            ):
+                continue
+            grant = self.grant(f'"{c.revision}"', c.connection_id, execute=True)
+            prior = index.entries.get((h, c.connection_id))
+            if (
+                prior
+                and not prior.stale
+                and prior.scope == scope(c, program.fingerprint, grant.endpoint_version)
+            ):
+                continue
+            if (
+                not c.models
+                or getattr(self.service.driver, "requires_agent", False)
+                or any(
+                    m.program_fingerprint
+                    and m.program_fingerprint != program.fingerprint
+                    for m in c.models
+                )
+            ):
+                pending.append(grant)
+        if not pending:
+            return
+
+        async def warm():
+            for grant in pending:
+                if self.library != self.runtime.handle.library_id or self.jobs.stopping:
+                    break
+                try:
+                    await self.service.inspect(grant, background=True)
+                except (Fault, VaultError, TimeoutError, InspectionExpired):
+                    continue
+
+        index.load_once((h, program.fingerprint, manifest.revision), warm)
 
     async def login(self, body, match):
         profile = profiles.login_profile(self.h, body)
@@ -104,13 +199,27 @@ class Actions:
             reauth=BUILTINS.require(self.h).routes != "provider",
         )
         old = grant.existing
-        if models:
+        changes = getattr(body, "model_changes", None)
+        if models or changes:
             valid(old.kind == "custom" and enabled is not True)
-            models = profiles.models(models)
+            if changes:
+                by_id = {m.id: m for m in old.models}
+                valid(set(changes.remove) <= by_id.keys())
+                for name in changes.remove:
+                    del by_id[name]
+                for row in changes.upsert:
+                    by_id[row.id] = Model.model_validate(row.model_dump())
+                models = list(by_id.values())
+                valid(models)
+            else:
+                assert models is not None
+                models = profiles.models(models)
         if enabled is True and not old.enabled:
             await self.service.inspect(grant, alias=alias)
-        elif enabled != old.enabled or alias or models:
-            await grant.commit(
+        elif (enabled is not None and enabled != old.enabled) or alias or models:
+            index = self.service.directory(grant.owner)
+            previous = index.entries.get((self.h, cid))
+            updated = await grant.commit(
                 "connection.disable" if enabled is False else "connection.edit",
                 lambda: self.vault.edit(
                     self.h,
@@ -122,6 +231,10 @@ class Actions:
                 ),
                 interrupt=enabled is False,
             )
+            if previous and not models and updated.enabled:
+                # Editing the label needs no execution grant. Reuse the exact
+                # projection only while its original authority is unchanged.
+                index.relabel(self.h, old, updated, previous)
         return self.page()
 
     async def check(self):
@@ -162,7 +275,17 @@ class Actions:
     def model(self, selection):
         adapter = self.jobs.providers.get(self.h)
         if adapter:
-            for m in adapter.caps.get("models", []):
+            if resolve := getattr(adapter, "resolve", None):
+                try:
+                    _, row = resolve(selection)
+                except Fault as exc:
+                    if exc.code not in {"MODEL_UNAVAILABLE", "HARNESS_UNAVAILABLE"}:
+                        raise
+                    raise Fault("NOT_FOUND", 404) from None
+                rows = [row]
+            else:
+                rows = adapter.caps.get("models", [])
+            for m in rows:
                 if (
                     m.get("id") == selection
                     and m.get("connection_id")
@@ -178,7 +301,12 @@ class Actions:
         require(old.enabled, "PERMISSION_DENIED", 403)
         levels = body.efforts
         if levels is not None:
-            valid(levels and levels[0] == "default" and len(set(levels)) == len(levels))
+            valid(
+                levels
+                and levels[0] == "default"
+                and len(set(levels)) == len(levels)
+                and all(valid_level(v) for v in levels)
+            )
         # AccessLock takes the system gate first and keeps settings CAS atomic
         # with this short metadata update. No driver call under either lock.
         async with self.jobs.db.lock:
@@ -205,7 +333,12 @@ class Actions:
                         (use.get("effort") or "default") in levels,
                         "OPENCODE_EFFORT_IN_USE",
                     )
-            grant.publish(
+            index = self.service.directory(grant.owner)
+            rows = index.rows(
+                self.h, old, grant.program.fingerprint, grant.endpoint_version
+            )
+            size = index.prepare(self.h, cid, rows)
+            updated = grant.publish(
                 "connection.efforts",
                 lambda: self.vault.edit(
                     self.h,
@@ -213,6 +346,14 @@ class Actions:
                     expected_revision=grant.expected,
                     effort_overrides=overrides,
                 ),
+            )
+            index.publish(
+                self.h,
+                updated,
+                grant.program.fingerprint,
+                grant.endpoint_version,
+                rows,
+                size,
             )
         return self.page()
 
@@ -245,9 +386,26 @@ class Actions:
 
         async def work():
             secret = grant.reveal()
-            result = await self.service.driver.verify(
-                grant.operation(), secret, native, body.read, body.search
-            )
+            index = self.service.directory(grant.owner)
+            ctx = index.context(grant.operation(), grant.endpoint_version)
+            item = next((m for m in ctx.profile.models if m.id == native), None)
+            require(item, "MODEL_UNAVAILABLE", 503)
+            order = next(index.sequence)
+            try:
+                result = await self.service.driver.verify(
+                    ctx, secret, native, body.read, body.search
+                )
+            except Fault as exc:
+                if exc.code == "AGENT_CHANGED":
+                    grant.check()
+                    index.agent_changed(
+                        self.h,
+                        old,
+                        ctx.program.fingerprint,
+                        grant.endpoint_version,
+                        item,
+                    )
+                raise
             grant.check()
             require(
                 isinstance(result, Verification)
@@ -278,39 +436,25 @@ class Actions:
             # for the revalidated account, without leaking it to the worker.
             token = current_principal.set(grant.who)
             try:
-                require(self.model(body.model) == model, "REVISION_CONFLICT")
+                latest = self.model(body.model)
+                require(
+                    latest["connection_id"] == cid and latest["native_id"] == native,
+                    "REVISION_CONFLICT",
+                )
             finally:
                 current_principal.reset(token)
-            models = list(old.models)
-            item = next((m for m in models if m.id == native), None)
-            if not item:
-                raise Fault("MODEL_UNAVAILABLE", 503)
-            fp = grant.program.fingerprint
-            compatible = item.program_fingerprint == fp
-            read = result.read if body.read else compatible and item.read_available
-            search = (
-                result.search if body.search else compatible and item.search_available
+            key = key_for(
+                self.h, old, item, grant.program.fingerprint, grant.endpoint_version
             )
-            combined = (
-                result.read_search
-                if body.read and body.search
-                else compatible and item.read_search_available and read and search
-            )
-            models[models.index(item)] = Model.model_validate(
-                {
-                    **item.model_dump(),
-                    "program_fingerprint": fp,
-                    "read_available": read,
-                    "search_available": search,
-                    "read_search_available": combined,
-                    "verified": True,
-                }
-            )
-            await grant.commit(
-                "connection.verify",
-                lambda: self.vault.edit(
-                    self.h, cid, expected_revision=grant.expected, models=models
-                ),
+            index.observe(
+                key,
+                observed=result.text,
+                order=order,
+                results={
+                    name: "supported"
+                    for name in ("read", "search", "read_search")
+                    if getattr(result, name)
+                },
             )
             return dto.Tools(**asdict(result))
 

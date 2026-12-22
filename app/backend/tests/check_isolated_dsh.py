@@ -460,6 +460,55 @@ def check(tmp, entry):
         assert confirmed.status_code == 200
         exercise_api(client, confirmed.json())
         asyncio.run(scenario(program))
+        asyncio.run(controlled_tool(program))
+
+
+async def controlled_tool(program):
+    """The extension must forward only declared operations to the runtime MCP endpoint."""
+    from reviewed_program import controlled
+
+    profile = Profile(
+        alias="sample",
+        kind="custom",
+        provider="curio",
+        purpose="api_key",
+        protocol="openai_chat",
+        endpoint_id="a" * 32,
+        base_url="https://api.example.invalid",
+        models=[Model(id="test")],
+    )
+    ctx = Operation("sample", "dsh", program, profile, None, False, lambda: None)
+    key = secrets.token_urlsafe()
+    calls = []
+
+    @asynccontextmanager
+    async def exchange(ctx, service, method, msg):
+        data = json.loads(msg.body)
+        calls.append(data["messages"])
+        tool = None
+        if len(calls) == 1:
+            assert {t["function"]["name"] for t in data["tools"]} == {
+                "mcp__runtime__execute_code",
+                "mcp__runtime__delegate_task",
+                "todo_write",
+            }
+            tool = (
+                "todo_write",
+                {"todos": [{"content": "calculate", "status": "in_progress"}]},
+            )
+        elif len(calls) == 2:
+            tool = (
+                "mcp__runtime__execute_code",
+                {"runtime": "python", "code": "print(317*9)"},
+            )
+        yield sse(data["model"], False, "OK！", tool)
+
+    with patch.object(egress, "exchange", exchange):
+        models = (await dsh.inspect(ctx, key)).models
+        assert models
+        model = models[0]
+        assert await controlled(ctx, key, model) == "OK！"
+        assert len(calls) == 3 and "2853" in str(calls[-1][-1])
 
 
 if __name__ == "__main__":

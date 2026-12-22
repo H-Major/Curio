@@ -15,6 +15,10 @@ from acp.schema import (
 )
 
 from db import Fault, require
+from harness_plugins import activity as clock
+from harness_plugins import agent
+from harness_plugins.catalog import choices
+from harness_plugins.protocol import finish_reason, prompt_reason
 from tool_activity import ToolActivity
 
 from .runtime import (
@@ -98,6 +102,8 @@ def options(response):
 class Client:
     def __init__(self, runtime: Runtime):
         self.runtime = runtime
+        self.program = getattr(runtime, "native_program", None)
+        self.agent = None
         self.proc = None
         self.conn: Any = None
         self.sessions = set()
@@ -114,7 +120,10 @@ class Client:
             await asyncio.wait_for(self.conn.cancel(session_id=session_id), 2)
 
     async def request_permission(self, session_id, **kwargs):
-        await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
+        # The account sandbox can reject an ungranted action in place. No host
+        # execution or unapproved request is reachable from this session.
+        if not self.program:
+            await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
         return RequestPermissionResponse.model_validate(
             {"outcome": {"outcome": "cancelled"}}
         )
@@ -125,6 +134,19 @@ class Client:
         delta, usage, activity = self.callbacks[session_id]
         item = update.model_dump(mode="json", by_alias=True)
         kind = item["sessionUpdate"]
+        if kind == "agent_thought_chunk" and (item.get("content") or {}).get("text"):
+            clock.progress()
+        if self.program and kind in ("config_option_update", "current_mode_update"):
+            try:
+                if kind == "current_mode_update":
+                    require(
+                        item.get("currentModeId") == self.mode, "AGENT_CHANGED", 409
+                    )
+                elif "mode" in agent.options(item):
+                    agent.confirm(self.agent, agent.identity(self.program, item))
+            except Fault as exc:
+                await self.interrupt(session_id, exc)
+            return
         if kind == "session_info_update":
             # v2.5 surfaces an impending native retry before the backoff. Interrupt
             # this turn only. Never relay provider metadata or replay the question.
@@ -156,12 +178,20 @@ class Client:
                 await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
                 return
             previous = calls.current
-            calls.start(key, tool, "search" if tool == SEARCH else "attachment")
+            calls.start(
+                key,
+                tool,
+                "search"
+                if tool == SEARCH
+                else "attachment"
+                if tool == READER
+                else None,
+            )
             if item.get("status") in ("failed", "completed"):
                 calls.finish(key)
             if activity and previous != calls.current:
                 activity(calls.current)
-            if tool == SEARCH and item.get("status") == "failed":
+            if not self.program and tool == SEARCH and item.get("status") == "failed":
                 await self.interrupt(session_id, Fault("SEARCH_UNAVAILABLE", 503))
 
     async def start(self):
@@ -176,6 +206,7 @@ class Client:
             protocol_version=acp.PROTOCOL_VERSION,
             client_capabilities=ClientCapabilities(),
         )
+        clock.progress()
         require(info.protocol_version == acp.PROTOCOL_VERSION, "OPENCODE_VERSION", 503)
         # Only delete sessions created by this client. Process generations can
         # overlap during a policy change, including within the same account.
@@ -185,7 +216,10 @@ class Client:
         return self.proc is not None and self.proc.returncode is None
 
     async def open(self):
-        servers = []
+        servers = [
+            McpServerStdio.model_validate(s)
+            for s in getattr(self.runtime, "operation_servers", ())
+        ]
         if READER in self.runtime.tools:
             python, script, socket = self.runtime.reader
             servers.append(
@@ -213,7 +247,15 @@ class Client:
             sid = result.session_id
             self.sessions.add(sid)
             mode = options(result).get("mode")
-            if mode and mode.current_value == "curio":
+            if self.program:
+                self.mode = mode.current_value if mode else None
+                clock.progress("session")
+                self.agent = agent.confirm(
+                    getattr(self.runtime, "expected_agent", None),
+                    agent.identity(self.program, result),
+                )
+                return sid
+            if not self.program and mode and mode.current_value == "curio":
                 return sid
             await self.release(sid)
             await asyncio.sleep(0.25)
@@ -228,10 +270,16 @@ class Client:
         # Older profiles saved null when no controls were offered. Explicitly
         # reset the ACP session so the previous turn's level never carries over.
         current = opts.get("effort")
-        if current or effort not in (None, "default"):
+        if self.program:
+            agent.confirm(self.agent, agent.identity(self.program, opts))
+        if (current and (effort is not None or not self.program)) or effort not in (
+            None,
+            "default",
+        ):
             effort = effort or "default"
             require(
-                current and any(x.value == effort for x in current.options),
+                current
+                and effort in choices(agent.options(opts)["effort"].get("options")),
                 "UNSUPPORTED_EFFORT",
                 422,
             )
@@ -240,16 +288,20 @@ class Client:
                     session_id=sid, config_id="effort", value=effort
                 )
             )
-        require(
-            "mode" in opts and opts["mode"].current_value == "curio", ISOLATION, 503
-        )
+        if self.program:
+            agent.confirm(self.agent, agent.identity(self.program, opts))
+        else:
+            require(
+                "mode" in opts and opts["mode"].current_value == "curio", ISOLATION, 503
+            )
         require(
             "model" in opts and opts["model"].current_value == model,
             "MODEL_UNAVAILABLE",
             503,
         )
         require(
-            getattr(opts.get("effort"), "current_value", "default")
+            (self.program and effort is None)
+            or getattr(opts.get("effort"), "current_value", "default")
             == (effort or "default"),
             "UNSUPPORTED_EFFORT",
             422,
@@ -267,8 +319,10 @@ class Client:
         try:
             authorize()
             try:
-                result = await self.conn.prompt(
-                    session_id=sid, prompt=[TextContentBlock(type="text", text=prompt)]
+                reason = await prompt_reason(
+                    self.conn,
+                    session_id=sid,
+                    prompt=[TextContentBlock(type="text", text=prompt)],
                 )
             except acp.RequestError:
                 if sid in self.interrupted:
@@ -276,7 +330,7 @@ class Client:
                 raise
             if sid in self.interrupted:
                 raise self.interrupted[sid]
-            require(result.stop_reason == "end_turn", UNAVAILABLE, 503)
+            finish_reason(reason)
         except asyncio.CancelledError:
             with suppress(Exception):
                 await asyncio.wait_for(self.conn.cancel(session_id=sid), 2)

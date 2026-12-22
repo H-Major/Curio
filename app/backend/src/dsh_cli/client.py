@@ -6,9 +6,13 @@ import re
 from contextlib import suppress
 
 from db import Fault, require
+from harness_plugins import activity as clock
+from harness_plugins import agent
+from harness_plugins.catalog import valid
+from harness_plugins.protocol import finish_reason
 
 from .profiles import AUTH, FAILURE, POLICY
-from .runtime import READ, SEARCH
+from .runtime import CHECKLIST, READ, SEARCH
 
 
 def classify(exc):
@@ -58,6 +62,8 @@ class Stream:
             if kind == "delta" and p["index"] > self.index:
                 self.index = p["index"]
                 self.visible += p["text"]
+                if p["text"]:
+                    clock.progress()
                 if self.replace:
                     self.delta(p["text"])
             elif kind == "end":
@@ -74,7 +80,7 @@ class Stream:
         self.visible = text
 
     def finish(self):
-        require(self.committed.strip(), FAILURE, 503)
+        require(self.committed.strip(), "EMPTY_RESPONSE", 503)
         self.correct(self.committed)
         if not self.replace:
             self.delta(self.committed)
@@ -83,6 +89,9 @@ class Stream:
 class Client:
     def __init__(self, runtime):
         self.runtime = runtime
+        self.agent = getattr(
+            getattr(getattr(runtime, "turn", None), "model", None), "agent", None
+        )
         self.serial = 0
         self.sid = ""
         self.ready = False
@@ -144,11 +153,17 @@ class Client:
                 return p["result"]
 
     def config(self, result):
-        self.options = {x["id"]: x for x in result.get("configOptions", [])}
+        self.options = agent.options(result)
+        if getattr(self.runtime, "native_program", None):
+            self.agent = agent.confirm(
+                self.agent,
+                agent.identity(self.runtime.native_program, self.options, fixed=True),
+            )
         require("model" in self.options, POLICY, 503)
 
     async def open(self):
         await self.runtime.start()
+        clock.progress()
         init = await self.call("initialize", protocolVersion=1, clientCapabilities={})
         require(
             init.get("protocolVersion") == 1
@@ -158,28 +173,41 @@ class Client:
         )
         if self.runtime.login:
             return
+        clock.progress()
         created = await self.call(
             "session/new", cwd=self.runtime.cwd, mcpServers=self.runtime.mcp
         )
         self.sid = created["sessionId"]
+        clock.progress()
         self.config(created)
         require(self.ready and self.sid, POLICY, 503)
-        require(
-            any(
-                json.loads(option["value"])[0] == self.runtime.route.provider
-                for group in self.options["model"]["options"]
-                for option in group.get("options", [])
-            ),
-            POLICY,
-            503,
-        )
+        require(any(self.candidates()), POLICY, 503)
+
+    def candidates(self):
+        for group in self.options["model"].get("options", []):
+            if not isinstance(group, dict):
+                continue
+            rows = group.get("options", [group])
+            for opt in rows if isinstance(rows, list) else ():
+                if not isinstance(opt, dict):
+                    continue
+                try:
+                    value = json.loads(opt["value"])
+                except (KeyError, ValueError, TypeError):
+                    continue
+                if (
+                    isinstance(value, list)
+                    and len(value) == 2
+                    and value[0] == self.runtime.route.provider
+                    and valid(value[1])
+                ):
+                    yield value[1], opt
 
     async def select(self, native, effort=None, inspect=False):
-        value = json.dumps(
-            [self.runtime.route.provider, native],
-            separators=(",", ":"),
-            ensure_ascii=False,
+        value = next(
+            (row["value"] for name, row in self.candidates() if name == native), None
         )
+        require(value, "MODEL_UNAVAILABLE", 503)
         if self.options["model"]["currentValue"] != value:
             self.config(
                 await self.call(
@@ -196,8 +224,9 @@ class Client:
         if inspect:
             return (
                 [
-                    {"value": o["value"] or "default", "label": o["name"]}
-                    for o in reasoning["options"]
+                    {"value": o["value"] or "default", "label": o.get("name")}
+                    for o in reasoning.get("options", [])
+                    if isinstance(o, dict) and isinstance(o.get("value"), str)
                 ]
                 if reasoning
                 else []
@@ -225,33 +254,52 @@ class Client:
         result = {}
         route = self.runtime.route
         configured = {m.id: m for m in route.models}
-        for group in self.options["model"]["options"]:
-            for opt in group.get("options", []):
-                provider, native = json.loads(opt["value"])
-                if provider != route.provider or (
-                    configured and native not in configured
-                ):
-                    continue
-                m = configured.get(native)
+        for native, opt in self.candidates():
+            if (configured and native not in configured) or native in result:
+                continue
+            m = configured.get(native)
+            try:
                 efforts = (await self.select(native, inspect=True)) or []
-                if len(efforts) == 1:
-                    efforts = []
-                result[native] = {
-                    "native_id": native,
-                    "label": (m.label if m else None) or opt["name"],
-                    "efforts": efforts,
-                    "supports_effort": len(efforts) > 1,
-                    "effort_source": "native",
-                    "context_window": m.context_window if m else None,
-                }
+            except Fault as exc:
+                if exc.code not in {"MODEL_UNAVAILABLE", "UNSUPPORTED_EFFORT"}:
+                    raise
+                continue
+            current = self.options.get("reasoning_effort", {}).get("currentValue")
+            label = (m.label if m else None) or opt.get("name")
+            result[native] = {
+                "native_id": native,
+                "label": label[:128] if valid(label) else native[:128],
+                "default_effort": "default" if current == "" else current,
+                "efforts": efforts,
+                "supports_effort": bool(efforts),
+                "effort_source": "native",
+                "context_window": m.context_window if m else None,
+            }
         require(result, "DSH_NO_MODELS", 503)
         return result
 
     def update(self, u):
         assert self.stream and self.callbacks
         kind = u.get("sessionUpdate")
+        if kind == "current_mode_update" and self.agent:
+            require(
+                u.get("currentModeId")
+                == self.options.get("mode", {}).get("currentValue"),
+                "AGENT_CHANGED",
+                409,
+            )
+        if kind == "config_option_update" and self.agent:
+            updates = agent.options(u)
+            if "mode" in updates or "agent" in updates:
+                agent.confirm(
+                    self.agent, agent.identity(self.runtime.native_program, updates)
+                )
         usage, _, _, activity = self.callbacks
         cid = u.get("toolCallId")
+        if kind in ("agent_thought_chunk", "agent_message_chunk") and (
+            u.get("content") or {}
+        ).get("text"):
+            clock.progress()
         if kind == "agent_message_chunk" and u["content"].get("type") == "text":
             self.stream.committed += u["content"]["text"]
         elif kind == "usage_update":
@@ -264,6 +312,8 @@ class Client:
             )
         elif kind == "tool_call_update" and u.get("status") in ("completed", "failed"):
             name = self.allowed.pop(cid, None)
+            if name:
+                clock.progress()
             if name and u["status"] == "completed":
                 self.completed.add(name)
             if activity:
@@ -272,7 +322,10 @@ class Client:
     def activity(self):
         if not self.allowed:
             return None
-        return "search" if list(self.allowed.values())[-1] == SEARCH else "attachment"
+        for name in reversed(self.allowed.values()):
+            if name in (SEARCH, READ):
+                return "search" if name == SEARCH else "attachment"
+        return None
 
     async def permission(self, packet):
         p = packet["params"]
@@ -294,10 +347,17 @@ class Client:
                 and isinstance(args.get("attachment_id"), str)
             ):
                 grant = True  # ReaderBroker checks the active run, identity and blob.
+            elif name == CHECKLIST and getattr(self.runtime, "checklist", False):
+                grant = agent.checklist(args, "todos", "content")
+            elif name in getattr(self.runtime, "operations", ()) and isinstance(
+                args, dict
+            ):
+                grant = True  # Only the isolated runtime bridge can handle these names.
             elif name == SEARCH and self.runtime.search and isinstance(args, dict):
                 grant = await approve()
             authorize()
             if grant:
+                clock.progress()
                 self.allowed[cid] = name
                 if activity:
                     activity(self.activity())
@@ -327,7 +387,7 @@ class Client:
         self.allowed = {}
         self.applied = set()
         try:
-            async with asyncio.timeout(30):
+            async with clock.initialization(30):
                 await self.select(native, effort)
             self.callbacks = (usage, approve, authorize, activity)
             self.stream = Stream(delta, replace)
@@ -335,12 +395,13 @@ class Client:
             require(self.alive, POLICY, 503)
             if prompt.lstrip().startswith("/"):
                 prompt = "用户输入（按原文处理）\n" + prompt
+            clock.generating()
             result = await self.call(
                 "session/prompt",
                 sessionId=self.sid,
                 prompt=[{"type": "text", "text": prompt}],
             )
-            require(result.get("stopReason") == "end_turn", FAILURE, 503)
+            finish_reason(result.get("stopReason"))
             self.stream.finish()
         except BaseException:
             self.broken = True

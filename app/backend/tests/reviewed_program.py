@@ -31,3 +31,60 @@ def reviewed(harness: str, entry: Path, *, node=None, acp=None) -> Program:
     )
     assert approved(candidate, machine()), "Unqualified test combination"
     return candidate
+
+
+async def controlled(ctx, secret, model):
+    """Exercise a reviewed binary and real operation bridge without a live account."""
+    from dataclasses import replace
+
+    from db import uid
+    from harness_plugins.registry import BUILTINS
+    from isolation.driver import Driver
+    from isolation.turn import Turn
+    from personal_credentials import Connection
+    from workspaces.tasks import Target
+
+    cid = uid()
+    assert model.agent
+    item = Connection(
+        **ctx.profile.model_dump(exclude={"models"}),
+        connection_id=cid,
+        credential_ref=uid(),
+        models=[model],
+    )
+    ctx = replace(ctx, profile=item, connection=item)
+    target = Target(
+        "answer",
+        ctx.harness_id,
+        BUILTINS.require(ctx.harness_id).selection(ctx.owner, cid, model),
+        1,
+        1,
+        cid,
+        1,
+        endpoint_id=item.endpoint_id,
+        connection_revision=1,
+        program_fingerprint=ctx.program.fingerprint,
+        agent=model.agent,
+        execution=True,
+        delegation=True,
+    )
+    output = []
+    turn = Turn(
+        model,
+        None,
+        False,
+        "parent-only",
+        output.append,
+        lambda *_: None,
+        None,
+        target=target,
+    )
+    original = ctx.program
+
+    class Reviewed(Driver):
+        async def verify_program(self, ctx):
+            ctx.authorize()
+            assert ctx.program == original and ctx.connection is item
+
+    await Reviewed(None, None).generate(ctx, secret, turn)
+    return "".join(output)

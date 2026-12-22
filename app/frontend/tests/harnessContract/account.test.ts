@@ -334,3 +334,35 @@ it('HP-02 并发修改展示范围后核对再保存，其他设备隐藏的模�
   expect(settings.preferenceConflict).toBeUndefined();
   review.unmount();
 });
+
+it('AC-37 · 新插件分批取回当前和辅助选择，未确认模型只能主动选择', async () => {
+  const row = plugin(fifth);
+  const example = row.models[0];
+  row.models = Array.from({ length: 120 }, (_, i) => ({
+    ...example,
+    id: 'opaque-' + i,
+    label: '团队模型 ' + i,
+    catalog_status: i === 108 ? 'unconfirmed' : 'listed',
+  }));
+  const api = mockAccount([row]);
+  api.settings.last_root_harness_id = fifth;
+  api.settings.last_root_combo = { model: 'opaque-108', effort: null };
+  api.settings.title_config = { harness_id: fifth, model: 'opaque-110', effort: null };
+  Object.assign(server.api, api);
+  const settings = useSettingsStore();
+  await settings.init();
+  await flushPromises();
+  expect(settings.modelsFor(fifth, 'title').some((m) => m.id === 'opaque-110')).toBe(true);
+  expect(settings.newSessionCombo(fifth).model).toBeNull();
+  expect(settings.modelsFor(fifth).find((m) => m.id === 'opaque-108')?.label).toContain('未确认');
+  const first = settings.harness(fifth)!;
+  expect(first.models.length).toBeLessThan(120);
+  const result = await settings.queryModels(fifth, { q: '团队模型 119' });
+  expect(result?.models.map((m) => m.id)).toEqual(['opaque-119']);
+  await settings.queryModels(fifth, { cursor: first.catalog!.next_cursor! });
+  expect(settings.modelsFor(fifth).some((m) => m.id === 'opaque-50')).toBe(true);
+  row.models[0].label = '最新名称';
+  await settings.refreshCapabilities();
+  expect(settings.modelsFor(fifth)[0].label).toBe('最新名称');
+  expect(settings.modelsFor(fifth).some((m) => m.id === 'opaque-119')).toBe(true);
+});

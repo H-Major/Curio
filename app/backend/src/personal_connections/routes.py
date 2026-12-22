@@ -24,7 +24,11 @@ def register(router, runtime, registry=BUILTINS):
 
         @router.get(path, response_model=dto.Page, name=h + "_personal_page")
         async def page(req: Request, login_id: dto.LoginId | None = None):
-            return actions(req).page(login_id)
+            current = actions(req)
+            snapshot = current.page(login_id)
+            if not snapshot.reason:
+                current.discover()
+            return snapshot
 
         @router.post(
             path + "/check",
@@ -33,6 +37,14 @@ def register(router, runtime, registry=BUILTINS):
         )
         async def check(req: Request, body: dto.Empty):
             return await actions(req).check()
+
+        @router.post(
+            path + "/models/query",
+            response_model=dto.ModelResults,
+            name=h + "_models_query",
+        )
+        async def query(req: Request, body: dto.ModelQuery):
+            return actions(req).query(body)
 
         if spec.features.verify_tools:
 

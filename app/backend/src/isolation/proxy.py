@@ -20,6 +20,7 @@ from urllib.request import getproxies_environment
 import h11
 
 from db import Fault
+from harness_plugins import activity as clock
 
 
 class ProxyError(Exception):
@@ -152,20 +153,22 @@ async def tunnel(
     target = f"[{address}]:{port}" if address.version == 6 else f"{address}:{port}"
     writer = None
     try:
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(clock.CONNECT):
             reader, writer = await asyncio.open_connection(
                 proxy.host,
                 proxy.port,
                 ssl=tls if proxy.secure else None,
                 server_hostname=proxy.host if proxy.secure else None,
-                ssl_handshake_timeout=8 if proxy.secure else None,
+                ssl_handshake_timeout=clock.CONNECT if proxy.secure else None,
             )
-            check()
+        check()
+        async with asyncio.timeout(clock.CONNECT):
             await _connect(reader, writer, proxy, target, limit)
-            check()
+        check()
+        async with asyncio.timeout(clock.CONNECT):
             try:
                 await writer.start_tls(
-                    tls, server_hostname=hostname, ssl_handshake_timeout=8
+                    tls, server_hostname=hostname, ssl_handshake_timeout=clock.CONNECT
                 )
             except OSError:
                 raise OriginHandshakeError from None
@@ -175,6 +178,8 @@ async def tunnel(
     except BaseException as exc:
         if writer is not None:
             writer.transport.abort()
+        if isinstance(exc, TimeoutError) and clock.current():
+            raise Fault("NETWORK_TIMEOUT", 503) from None
         if isinstance(exc, (Fault, ProxyError)) or not isinstance(exc, Exception):
             raise
         raise ProxyError from None

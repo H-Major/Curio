@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import Field, model_validator
 
 from contracts import Contract
+from harness_plugins import versions as observed_versions
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 
@@ -87,7 +88,7 @@ def wheel_program(h, package):
 class Component(Contract):
     role: Literal["cli", "adapter", "runtime", "helper", "archive"]
     name: str = Field(pattern=r"^[a-z0-9_-]{1,128}$")
-    version: str | None = Field(max_length=64, pattern=r"^[a-zA-Z0-9.\-]+$")
+    version: observed_versions.ObservedVersion | None
     sha256: md.Digest
 
 
@@ -97,7 +98,7 @@ class Combo(Contract):
     machine: Literal["linux", "wsl2"]
     arch: Literal["x86_64"]
     layout: Literal["npm_pair", "google_cli", "github_cli", "wheel", "npm_tree"]
-    cli_version: md.Version | md.DshVersion
+    cli_version: observed_versions.ObservedVersion
     components: list[Component] = Field(min_length=1, max_length=32)
     driver_abi: Literal[1]
     sandbox_abi: Literal[1]

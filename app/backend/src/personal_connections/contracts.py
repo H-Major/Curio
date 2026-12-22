@@ -4,8 +4,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import ConfigDict, Field, SecretStr, StringConstraints, model_validator
 
-from contracts import Contract, PersonalConnection
-from opencode.efforts import LEVEL_PATTERN, MAX_LEVELS
+from contracts import CatalogPage, Contract, ModelV2, PersonalConnection
+from harness_plugins.catalog import NativeValue
 from personal_credentials.models import Identifier, ModelId
 
 Alias = Annotated[
@@ -20,7 +20,7 @@ Alias = Annotated[
 Selector = Annotated[
     str, Field(min_length=1, max_length=1024, pattern=r"^[^\s\x00-\x1f\x7f]+$")
 ]
-Level = Annotated[str, Field(pattern=LEVEL_PATTERN)]
+Level = NativeValue
 Key = Annotated[SecretStr, Field(min_length=1, max_length=8192)]
 LoginId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$")]
 
@@ -79,7 +79,7 @@ class Dsh(Named):
     key: Key | None = None
     endpoint_id: Identifier | None = None
     protocol: Literal["openai_chat", "anthropic_messages"] | None = None
-    models: list[Native] = Field(default_factory=list, max_length=256)
+    models: list[Native] = Field(default_factory=list)
 
 
 class Rename(Empty):
@@ -95,13 +95,49 @@ class Rename(Empty):
         return self
 
 
+class ModelChanges(Empty):
+    upsert: list[Native] = Field(default_factory=list)
+    remove: list[ModelId] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def distinct(self) -> Self:
+        ids = [m.id for m in self.upsert] + self.remove
+        if not ids or len(set(ids)) != len(ids):
+            raise ValueError("ambiguous model changes")
+        return self
+
+
 class Edit(Rename):
-    models: list[Native] | None = Field(default=None, min_length=1, max_length=256)
+    models: list[Native] | None = Field(default=None, min_length=1)
+    model_changes: ModelChanges | None = None
+
+    @model_validator(mode="after")
+    def one_method(self) -> Self:
+        if self.models is not None and self.model_changes:
+            raise ValueError("conflicting changes")
+        return self
+
+
+class ModelQuery(Empty):
+    view: Literal["connection", "capabilities"]
+    connection_id: Identifier | None = None
+    q: str | None = Field(default=None, max_length=1024)
+    cursor: str | None = Field(default=None, min_length=1, max_length=128)
+    ids: list[Selector] | None = Field(default=None, min_length=1, max_length=200)
+    limit: int = Field(default=50, ge=1, le=200)
+
+    @model_validator(mode="after")
+    def valid_query(self) -> Self:
+        if (self.view == "connection") != bool(self.connection_id) or (
+            self.ids and (self.connection_id or self.q is not None or self.cursor)
+        ):
+            raise ValueError("ambiguous model query")
+        return self
 
 
 class Efforts(Empty):
     model: Selector
-    efforts: list[Level] | None = Field(min_length=1, max_length=MAX_LEVELS)
+    efforts: list[Level] | None = Field(min_length=1)
 
 
 class Verify(Empty):
@@ -145,7 +181,15 @@ class NativeView(Contract):
     efforts: list[str]
 
 
+class ModelResults(Contract):
+    models: list[ModelV2] | list[NativeView]
+    catalog: CatalogPage
+
+
 class Summary(PersonalConnection):
+    catalog: CatalogPage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     intranet_url: str | None = None
     masked_identity: str | None
     protocol: str | None

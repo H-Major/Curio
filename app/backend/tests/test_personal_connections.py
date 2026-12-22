@@ -622,15 +622,15 @@ def capability(actor, h, connection, monkeypatch):
     ]
 
     provider = actor.jobs.providers[h]
-    original = provider.capabilities
+    original = provider.resolve
 
-    def view():
-        if current_principal.get() is None:
-            return original()
+    def view(key):
+        if current_principal.get() is None or key != identifier:
+            return original(key)
         provider.require_actor()
-        return {"models": models}
+        return None, models[0]
 
-    monkeypatch.setattr(provider, "capabilities", view)
+    monkeypatch.setattr(provider, "resolve", view)
     return identifier
 
 
@@ -662,8 +662,9 @@ async def test_first_sample_verification_does_not_require_file_grants(
         caps = await capabilities()
         (model,) = caps["models"]
         assert caps["files"]["enabled"] and "txt" in caps["files"]["extensions"]
-        assert not caps["files"]["reader_ready"]
-        assert model["files"]["readable_extensions"] == []
+        assert caps["files"]["reader_ready"]
+        assert model["files"]["readable_extensions"]
+        assert model["tool_evidence"]["read"] == "unknown"
         path = root(h) + "/models/verify"
         body = {"model": model["id"], "confirmed": True, "read": True, "search": False}
         version = condition(item["revision"])
@@ -683,6 +684,7 @@ async def test_first_sample_verification_does_not_require_file_grants(
         verified = await capabilities()
         assert verified["files"]["reader_ready"]
         assert verified["models"][0]["files"]["readable_extensions"]
+        assert verified["models"][0]["tool_evidence"]["read"] == "supported"
         paused = await user.request(
             "PATCH",
             root(h) + "/activation",
@@ -726,19 +728,17 @@ async def test_verify_only_confirmed_own_active_model_and_forget_program(
         }
         assert driver.verifications == [(user.id, h, "test", False, True)]
         item = first(await user.get(root(h)))
-        assert item["revision"] == 2 and item["verified"]
-        old = vault(user).list(h).connections[0].models[0]
-        assert old.program_fingerprint == driver.programs[h].fingerprint
-        assert old.search_available and not old.read_search_available
+        assert item["revision"] == 1 and item["verified"]
+        assert not vault(user).list(h).connections[0].models
         driver.programs[h] = type(driver.programs[h])(
             harness_id=h, fingerprint=fingerprint("other")
         )
         assert not first(await user.get(root(h)))["verified"]
         activation = root(h) + "/connections/" + cid
         await user.request(
-            "PATCH", activation, {"enabled": False}, headers=condition(2)
+            "PATCH", activation, {"enabled": False}, headers=condition(1)
         )
-        await user.request("POST", operation, body, headers=condition(3), status=403)
+        await user.request("POST", operation, body, headers=condition(2), status=403)
         assert len(driver.verifications) == 1
 
 
@@ -752,7 +752,7 @@ async def test_opencode_revisions_efforts_and_reset(tmp_path, monkeypatch):
         model = capability(user, h, cid, monkeypatch)
         operation = root(h) + "/connections/" + cid + "/efforts"
         body = {"model": model, "efforts": ["default", "low"]}
-        for invalid in (["high"], ["default", "default"], [], ["default", "/"]):
+        for invalid in (["high"], ["default", "default"], [], ["default", "\x00"]):
             await user.request(
                 "PATCH",
                 operation,
@@ -1487,3 +1487,165 @@ async def test_restore_requires_completion_or_cancellation_of_device_login(tmp_p
         await member.open()
         assert previous != member.library
         assert not (await member.get(root("codex")))["connections"]
+
+
+async def test_catalog_paging_large_reference_and_owner_scope(tmp_path, monkeypatch):
+    h = "dsh"
+    async with site(tmp_path, h) as (driver, admin, user):
+        gateway = user.app.state.gateway
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        levels = [f"推理 等级/{i}" for i in range(70)]
+        rows = [Model(id=f"组织/新 模型:{i}") for i in range(1200)]
+        rows.append(
+            Model(
+                id="unlisted / 特殊",
+                catalog_status="unconfirmed",
+                efforts=levels,
+                effort_labels={levels[-1]: "深入"},
+            )
+        )
+
+        async def inspect(ctx, secret):
+            ctx.authorize()
+            return Result(models=rows)
+
+        monkeypatch.setattr(driver, "inspect", inspect)
+        headers = {"x-model-catalog": "paged"}
+        created = await user.request(
+            "POST", add(h), key_body(h, token()), headers=headers | condition(2)
+        )
+        item = first(created)
+        assert len(item["models"]) == 50 and not item["catalog"]["complete"]
+        assert not vault(user).list(h).connections[0].models
+        caps = await user.get("/capabilities", headers=headers)
+        entry = next(c for c in caps["harnesses"] if c["harness_id"] == h)
+        assert len(entry["models"]) == 50 and not entry["default_model"]
+        url = root(h) + "/models/query"
+        query = {"view": "capabilities", "cursor": entry["catalog"]["next_cursor"]}
+        result = await user.request("POST", url, query)
+        assert result["models"][0]["native_id"] == rows[50].id
+        for actor, body in ((admin, query), (user, dict(query, q="other"))):
+            assert (await actor.request("POST", url, body, status=409))[
+                "code"
+            ] == "CATALOG_CHANGED"
+        (candidate,) = (
+            await user.request("POST", url, {"view": "capabilities", "q": "特殊"})
+        )["models"]
+        assert candidate["catalog_status"] == "unconfirmed"
+        assert candidate["efforts"][-1] == {"value": levels[-1], "label": "深入"}
+        direct = await user.request(
+            "POST", url, {"view": "capabilities", "ids": [candidate["id"], "missing"]}
+        )
+        assert direct["models"] == [candidate] and direct["catalog"]["complete"]
+        assert len(first(await user.get(root(h)))["models"]) == len(rows)
+
+        # A selection from outside the first page must resolve through the real
+        # scheduler and original credential binding. No diagnostic is necessary.
+        seen = []
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            seen.append((turn.model.id, turn.effort, turn.search))
+            assert turn.model in ctx.profile.models
+            turn.delivered("search")
+            turn.delta("reply")
+
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        projects = await user.get("/projects")
+        tree = await user.request(
+            "POST",
+            "/trees",
+            {"title": "large", "harness_id": h, "project_id": user.project},
+            status=201,
+            headers={
+                "x-catalog-revision": str(projects["catalog_revision"]),
+                "idempotency-key": uid(),
+            },
+        )
+        branch = tree["root_branch"]["id"]
+        result = await user.request(
+            "POST",
+            f"/branches/{branch}/questions",
+            {
+                "question": "trial",
+                "tip_version_id": None,
+                "harness_id": h,
+                "model": candidate["id"],
+                "effort": levels[-1],
+            },
+            status=202,
+            headers={"idempotency-key": uid()},
+        )
+        await user.wait_jobs()
+        assert (await user.get("/runs/" + result["run_id"]))["status"] == "completed"
+        assert seen == [(rows[-1].id, levels[-1], True)]
+        (observed,) = (
+            await user.request(
+                "POST", url, {"view": "capabilities", "ids": [candidate["id"]]}
+            )
+        )["models"]
+        assert observed["catalog_status"] == "observed"
+        assert observed["tool_evidence"] == {
+            "search": "supported",
+            "read": "unknown",
+            "read_search": "unknown",
+        }
+        assert not vault(user).list(h).connections[0].models
+
+
+async def test_custom_model_changes_preserve_unloaded_rows_and_revision(tmp_path):
+    h = "dsh"
+    async with site(tmp_path, h, members=0) as (_, user):
+        target = uid()
+        with user.app.state.gateway.auth.store.transaction() as db:
+            db.execute(
+                "INSERT INTO allowed_endpoints VALUES(?,?,?,1,1)",
+                (target, h, "https://synthetic.example.invalid/v1"),
+            )
+        headers = {"x-model-catalog": "paged"}
+        rows = [
+            {"id": f"团队/模型 A:{i}+test", "context_window": 12000 + i}
+            for i in range(600)
+        ]
+        body = {
+            "kind": "custom",
+            "alias": "test",
+            "endpoint_id": target,
+            "protocol": "openai_chat",
+            "models": rows,
+            "key": token(),
+        }
+        created = first(
+            await user.request("POST", add(h), body, headers=condition(2) | headers)
+        )
+        assert (
+            len(created["models"]) == 50 and created["models"][0]["id"] == rows[0]["id"]
+        )
+        path = add(h) + "/" + created["id"]
+        query = root(h) + "/models/query"
+        page = {"view": "connection", "connection_id": created["id"]}
+        original = {**page, "cursor": created["catalog"]["next_cursor"]}
+        following = await user.request("POST", query, original)
+        assert following["models"][0]["id"] == rows[50]["id"]
+        patch = {
+            "alias": "revised",
+            "model_changes": {
+                "upsert": [{**rows[0], "label": "new"}],
+                "remove": [rows[2]["id"]],
+            },
+        }
+        item = first(
+            await user.request("PATCH", path, patch, headers=condition(1) | headers)
+        )
+        assert item["models"][0]["label"] == "new"
+        assert (await user.request("POST", query, original, status=409))[
+            "code"
+        ] == "CATALOG_CHANGED"
+        await user.request(
+            "PATCH", path, patch, headers=condition(1) | headers, status=409
+        )
+        last = await user.request("POST", query, {**page, "q": rows[-1]["id"]})
+        assert last["models"][0]["context_window"] == rows[-1]["context_window"]
+        stored = vault(user).list(h).connections[0]
+        assert len(stored.models) == 599 and stored.models[-1].id == rows[-1]["id"]

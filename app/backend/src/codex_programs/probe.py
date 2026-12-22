@@ -5,12 +5,13 @@ import hashlib
 import json
 import mmap
 import os
-import re
 import signal
 import sys
 import tempfile
 from contextlib import suppress
 from pathlib import Path
+
+from harness_plugins import versions as observed_versions
 
 from .paths import ARCH, safe_file, search_dirs
 
@@ -172,11 +173,10 @@ async def check_cli(path: Path) -> str:
     )
     with tempfile.TemporaryDirectory(prefix="curio-probe-") as temp:
         root = Path(temp)
-        version = (await run(path, "--version", cwd=root)).decode().strip()
-        match = re.fullmatch(r"codex-cli (\d+\.\d+\.\d+[-.a-zA-Z0-9+]*)", version)
-        if not match or b"--device-auth" not in await run(
-            path, "login", "--help", cwd=root
-        ):
+        version = observed_versions.observed(
+            await run(path, "--version", cwd=root), "codex-cli", "codex"
+        )
+        if b"--device-auth" not in await run(path, "login", "--help", cwd=root):
             raise ValueError
         payload = b'{"id":1,"method":"initialize","params":{"clientInfo":{"name":"curio","version":"1"}}}\n'
         output = await run(
@@ -210,7 +210,7 @@ async def check_cli(path: Path) -> str:
                     ),
                 }
             ):
-                return match[1]
+                return version
         raise ValueError
 
 
@@ -232,12 +232,7 @@ async def check_adapter(
     await asyncio.to_thread(native, path, b"CODEX_PATH", b"codex-acp", b"auth/status")
     with tempfile.TemporaryDirectory(prefix="curio-adapter-") as temp:
         version = await run(path, "--version", cwd=Path(temp))
-        match = re.fullmatch(
-            rb"(?:codex-acp )?(\d+\.\d+\.\d+[-.a-zA-Z0-9+]*)", version.strip()
-        )
-        if not match:
-            raise ValueError
-        return match[1].decode(), None
+        return observed_versions.observed(version, "codex-acp"), None
 
 
 async def check_pair(cli: Path, adapter: list[str]):

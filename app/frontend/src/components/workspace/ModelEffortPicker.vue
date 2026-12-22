@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import ModelPages from './ModelPages.vue';
+import { computed, watch } from 'vue';
 import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -41,6 +42,17 @@ const emit = defineEmits<{
 }>();
 
 const settingsStore = useSettingsStore();
+watch(
+  [
+    () => props.harnessId,
+    () => props.model,
+    () => settingsStore.harness(props.harnessId)?.catalog?.revision,
+  ],
+  () => {
+    void settingsStore.resolveModels(props.harnessId, props.model);
+  },
+  { immediate: true },
+);
 
 const triggerStyle = computed(() =>
   props.lightText
@@ -48,7 +60,8 @@ const triggerStyle = computed(() =>
     : 'border-[var(--border-default)] text-[var(--text-primary)]',
 );
 
-const auxiliaryTrigger = 'h-9 w-full min-w-0 rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
+const auxiliaryTrigger =
+  'h-9 w-full min-w-0 rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
 
 const models = computed(() => {
   const all = settingsStore.modelsFor(props.harnessId, props.auxiliary ?? 'ask');
@@ -59,19 +72,26 @@ const hidden = computed(() => !!props.model && !models.value.some((m) => m.id ==
 const activeModelCap = computed(() => models.value.find((m) => m.id === props.model) ?? null);
 
 const modelMenuDisabled = computed(
-  () => props.disabled || (models.value.length === 0 && !(props.auxiliary && props.model)),
+  () =>
+    props.disabled ||
+    (models.value.length === 0 &&
+      !settingsStore.harness(props.harnessId)?.catalog?.next_cursor &&
+      !(props.auxiliary && props.model)),
 );
 
 const effortDisabled = computed(() => {
   if (props.disabled || hidden.value) return true;
   if (!activeModelCap.value) return !!props.auxiliary;
-  return !activeModelCap.value.supports_effort || (!!props.auxiliary && !activeModelCap.value.available);
+  return (
+    (!activeModelCap.value.supports_effort && !props.effort) ||
+    (!!props.auxiliary && !activeModelCap.value.available)
+  );
 });
 
 const effortMismatch = computed(() => {
   const cap = activeModelCap.value;
-  if (!cap || !cap.supports_effort) return false;
-  if (!props.effort) return true;
+  if (!cap || !props.effort) return false;
+  if (!cap.supports_effort) return true;
   return !cap.efforts.some((e) => e.value === props.effort);
 });
 
@@ -96,11 +116,12 @@ const displayModelLabel = computed(() => {
 const displayEffortLabel = computed(() => {
   if (hidden.value) return '请先选择模型';
   if (activeModelCap.value && !activeModelCap.value.supports_effort) {
-    return '默认';
+    return effortMismatch.value ? '请重选思考强度' : '默认';
   }
   if (activeModelCap.value) {
-    const matched = activeModelCap.value.efforts.find((opt) => opt.value === props.effort);
-    return matched ? matched.label : '请选择思考强度';
+    const value = props.effort ?? activeModelCap.value.default_effort;
+    const matched = activeModelCap.value.efforts.find((opt) => opt.value === value);
+    return matched ? matched.label : props.effort ? '请重选思考强度' : '模型默认';
   }
   if (props.auxiliary || settingsStore.accountCapabilities) return '请先选择模型';
   return props.effort || '默认';
@@ -115,8 +136,7 @@ function selectModel(nextModel: string, close: () => void) {
 function selectEffort(nextEffort: string | null, close: () => void) {
   emit('update:effort', nextEffort || null);
   close();
-}
-</script>
+}</script>
 
 <template>
   <div
@@ -133,9 +153,9 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :side="menuSide"
       :align="modelAlign"
       :disabled="modelMenuDisabled"
-      @opening="settingsStore.syncNative(harnessId)"
       :wrapper-class="stacked || auxiliary ? 'block w-full min-w-0' : 'inline-block'"
       :class="stacked ? 'w-full min-w-[200px]' : auxiliary ? 'min-w-0 w-full' : 'w-56'"
+      @opening="settingsStore.syncNative(harnessId)"
     >
       <template #trigger="{ open }">
         <button
@@ -226,29 +246,33 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             暂无可用模型
           </div>
 
-          <button
-            v-for="m in models"
-            :key="m.id"
-            type="button"
-            role="menuitem"
-            :data-testid="`model-option-${m.id}`"
-            :disabled="!m.available"
-            class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
-            :class="
-              !m.available
-                ? 'cursor-not-allowed text-[var(--text-muted)] opacity-55'
-                : model === m.id
-                  ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
-                  : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-            "
-            @click="selectModel(m.id, close)"
-          >
-            <span class="min-w-0 truncate" :title="m.label">
-              {{ m.label }}
-              <small v-if="m.native" class="block truncate text-[var(--text-muted)]">{{ m.connection_label }}</small>
-            </span>
-            <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
-          </button>
+          <ModelPages v-slot="{ visible }" :harness-id="harnessId">
+            <button
+              v-for="m in models.filter((row) => visible(row.id))"
+              :key="m.id"
+              type="button"
+              role="menuitem"
+              :data-testid="`model-option-${m.id}`"
+              :disabled="!m.available"
+              class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
+              :class="
+                !m.available
+                  ? 'cursor-not-allowed text-[var(--text-muted)] opacity-55'
+                  : model === m.id
+                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+              "
+              @click="selectModel(m.id, close)"
+            >
+              <span class="min-w-0 break-words [overflow-wrap:anywhere]" :title="m.label">
+                {{ m.label }}
+                <small v-if="m.connection_label" class="block truncate text-[var(--text-muted)]">
+                  {{ m.connection_label }}
+                </small>
+              </span>
+              <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
+            </button>
+          </ModelPages>
         </div>
       </template>
     </DropdownMenu>
@@ -323,7 +347,25 @@ function selectEffort(nextEffort: string | null, close: () => void) {
 
         <template #default="{ close }">
           <div class="max-h-56 overflow-y-auto py-0.5">
-            <template v-if="activeModelCap && activeModelCap.supports_effort">
+            <button
+              v-if="effortMismatch && !activeModelCap?.supports_effort"
+              type="button"
+              role="menuitem"
+              class="w-full px-2.5 py-1.5 text-left text-xs hover:bg-[var(--bg-subtle)]"
+              @click="selectEffort(null, close)"
+            >
+              使用模型默认
+            </button>
+            <template v-else-if="activeModelCap && activeModelCap.supports_effort">
+              <button
+                v-if="!activeModelCap.efforts.some((o) => o.value === 'default')"
+                type="button"
+                role="menuitem"
+                class="w-full px-2.5 py-1.5 text-left text-xs hover:bg-[var(--bg-subtle)]"
+                @click="selectEffort(null, close)"
+              >
+                模型默认
+              </button>
               <button
                 v-for="opt in activeModelCap.efforts"
                 :key="opt.value"

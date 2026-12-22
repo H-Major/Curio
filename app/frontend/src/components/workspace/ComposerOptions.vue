@@ -17,7 +17,7 @@ defineProps<{
 const emit = defineEmits<{
   'update:harnessId': [id: string];
   'update:model': [id: string];
-  'update:effort': [value: string];
+  'update:effort': [value: string | null];
   'update:verbosity': [value: ResponseVerbosity];
 }>();
 
@@ -39,6 +39,7 @@ defineExpose({
     :harness-label="harnessLabel"
     :harness-icon-key="harnessIconKey"
     :models="settings.modelsFor(harnessId)"
+    :paged="!!settings.harness(harnessId)?.catalog"
     @update:harness-id="emit('update:harnessId', $event)"
     @update:model="emit('update:model', $event)"
     @update:effort="emit('update:effort', $event)"

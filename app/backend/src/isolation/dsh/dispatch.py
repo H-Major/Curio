@@ -4,6 +4,8 @@ import hashlib
 import json
 
 from dsh_cli.client import Client
+from dsh_cli.runtime import READ, SEARCH
+from harness_plugins import activity as clock
 
 from ..egress import allow
 from .account import decode
@@ -15,9 +17,25 @@ class TrackedClient(Client):
     def __init__(self, runtime):
         super().__init__(runtime)
         self.results = {}
+        self.failures: set[str] = set()
 
     def update(self, u):
         cid = u.get("toolCallId")
+        if (
+            u.get("sessionUpdate") == "tool_call_update"
+            and u.get("status") == "failed"
+            and cid in self.allowed
+            and self.allowed[cid] == self.calls[cid][0]
+            and (
+                cid in self.runtime.admitted_searches
+                or self.allowed[cid] in self.runtime.operations
+            )
+        ):
+            # A dispatched search or an execution with a matching bridge
+            # receipt may return its local error to the same model. It
+            # contributes no positive evidence and cannot be retried.
+            self.results[cid] = self.calls[cid]
+            self.failures.add(cid)
         if (
             u.get("sessionUpdate") == "tool_call_update"
             and u.get("status") == "completed"
@@ -25,6 +43,11 @@ class TrackedClient(Client):
             and self.allowed[cid] == self.calls[cid][0]
         ):
             self.results[cid] = self.calls[cid]
+            turn = self.runtime.turn
+            if self.allowed[cid] == SEARCH and cid in self.runtime.searched:
+                turn.delivered("search")
+            if self.allowed[cid] == READ and getattr(turn, "broker", None):
+                turn.read_receipt()
         super().update(u)
 
 
@@ -80,8 +103,8 @@ def initial(rows, prompt, anthropic):
         )
 
 
-def continuation(rows, anthropic, allowed, completed):
-    allow(2 <= len(rows) <= 65 and rows[0].get("role") == "assistant")
+def continuation(rows, anthropic, allowed, completed, failures=frozenset()):
+    allow(2 <= len(rows) and rows[0].get("role") == "assistant")
     calls = rows[0].get("content" if anthropic else "tool_calls")
     allow(isinstance(calls, list))
     pending = set()
@@ -122,7 +145,13 @@ def continuation(rows, anthropic, allowed, completed):
         if anthropic:
             allow(
                 result.get("type") == "tool_result"
-                and result.get("is_error", False) is False
+                and (
+                    result.get("is_error", False) is False
+                    or (
+                        result.get("is_error") is True
+                        and result.get("tool_use_id") in failures
+                    )
+                )
             )
             cid = result.get("tool_use_id")
         else:
@@ -143,7 +172,8 @@ class Dispatch:
 
     def reserve(self, kind, digest):
         key = kind, digest
-        allow(len(self.sent) < 64 and key not in self.sent)
+        allow(key not in self.sent)
+        clock.reserve(len(digest) + 160)
         self.sent.add(key)
 
     def search(self, query):
@@ -151,7 +181,7 @@ class Dispatch:
         self.reserve("search", fingerprint(query.strip()))
 
     def model(self, messages, prompt, anthropic, allowed, client):
-        allow(messages and len(messages) <= 4096)
+        allow(messages)
         # Anthropic moves its ephemeral marker to the latest result each round.
         # Only ignore that marker in comparisons, never change the outgoing body.
         rows = []
@@ -175,9 +205,26 @@ class Dispatch:
                 len(rows) > self.length
                 and fingerprint(rows[: self.length]) == self.previous
             )
-            continuation(rows[self.length :], anthropic, allowed, client.results)
+            continuation(
+                rows[self.length :],
+                anthropic,
+                allowed,
+                client.results,
+                getattr(client, "failures", frozenset()),
+            )
+            runtime = getattr(client, "runtime", None)
+            if runtime and runtime.operations:
+                runtime.turn.operations.confirm(
+                    [
+                        (cid, name.removeprefix("mcp__runtime__"), args)
+                        for cid, (name, args) in client.results.items()
+                        if name in runtime.operations
+                    ]
+                )
         current = fingerprint(rows)
         self.reserve("model", current)
         self.length = len(rows)
         self.previous = current
         client.results.clear()
+        if hasattr(client, "failures"):
+            client.failures.clear()

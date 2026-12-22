@@ -793,7 +793,7 @@ def test_responses_bind_prompt_images_and_fresh_reader_calls_only():
             send(invalid)
     first = [user, lookup, found]
     send(first)
-    send([*first, call, reply])
+    response = send([*first, call, reply])
     for invalid in [
         [*first, call, reply, lookup, found],
         [
@@ -807,3 +807,27 @@ def test_responses_bind_prompt_images_and_fresh_reader_calls_only():
     ]:
         with pytest.raises(Fault):
             send(invalid)
+
+    compact = {"type": "compaction", "encrypted_content": "same-session-opaque"}
+    next_input = [compact, call | {"call_id": "fresh"}, reply | {"call_id": "fresh"}]
+    with pytest.raises(Fault):
+        send(next_input)
+    assert response.on_event
+    response.on_event({"type": "response.output_item.done", "item": compact})
+    for invalid in (
+        [compact, call, reply],
+        [compact, user, *next_input[1:]],
+        [dict(compact, encrypted_content="foreign"), *next_input[1:]],
+    ):
+        with pytest.raises(Fault):
+            send(invalid)
+    send(next_input)
+    response.on_event({"type": "response.output_item.done", "item": compact})
+    with pytest.raises(Fault):
+        send([compact, lookup | {"call_id": "other"}, found | {"call_id": "other"}])
+    for i in range(61):
+        next_input.extend([lookup | {"call_id": str(i)}, found | {"call_id": str(i)}])
+        send(next_input)
+    assert channel.epoch == 65
+    with pytest.raises(Fault):
+        send(next_input)

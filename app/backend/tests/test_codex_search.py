@@ -150,6 +150,9 @@ async def test_catalog_intersects_personal_directory_acp_and_cli(monkeypatch):
     assert (
         not models["only-account"].vision and not models["only-account"].read_available
     )
+    assert models["only-account"].catalog_status == "unconfirmed"
+    assert not models["only-account"].unavailable_tools
+    assert set(models["denied"].unavailable_tools) == {"read", "search"}
     assert not models["denied"].read_available
     assert models["gpt-5.5"].read_available and models["gpt-5.5"].vision
     assert all(

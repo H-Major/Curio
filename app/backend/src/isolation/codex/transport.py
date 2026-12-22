@@ -1,13 +1,18 @@
 """A single typed Responses channel. No shell, generic HTTP, account switch or replay."""
 
 import hashlib
-import re
+from urllib.parse import quote
 
 from db import Fault, require
+from harness_plugins import activity as clock
+from harness_plugins.catalog import valid
+from harness_plugins.protocol import strip_annotations
 from personal_credentials.safe import VaultError, decode, encode
 
 from .. import egress
 from ..egress import Forward, Network, Service, allow
+from ..operations import names
+from ..turn import refusals
 from . import quota
 from .authorization import (
     API,
@@ -26,6 +31,7 @@ USAGE = "/backend-api/wham/usage"
 OAUTH_PATH = "/backend-api/codex/responses"
 API_PATH = "/v1/responses"
 READER = "mcp__curio_attachments"
+RUNTIME = "mcp__runtime"
 
 
 class SubscriptionUnauthorized(Fault):
@@ -36,7 +42,8 @@ async def directory(ctx, auth) -> dict[str, Capability]:
     ctx.authorize()
     oauth = ctx.profile.purpose == "oauth"
     request = Forward(
-        OAUTH_MODELS + ctx.program.version if oauth else "/v1/models", headers(auth)
+        OAUTH_MODELS + quote(ctx.program.version, safe="") if oauth else "/v1/models",
+        headers(auth),
     )
     service = METADATA if oauth else upstream(API, lambda _: egress.Local(403, b"{}"))
     if getattr(ctx.profile, "base_url", None):
@@ -67,9 +74,7 @@ async def directory(ctx, auth) -> dict[str, Capability]:
         if not isinstance(item, dict):
             continue
         name = item.get("slug" if oauth else "id")
-        if not isinstance(name, str) or not re.fullmatch(
-            r"[a-zA-Z0-9._-]{1,128}", name
-        ):
+        if not valid(name):
             continue
         if item.get("visibility", "list") != "list":
             hidden.add(name)
@@ -113,7 +118,7 @@ def native_tools(body, turn, effort):
                 and (
                     i == len(items) - 1
                     or (
-                        turn.reader
+                        (turn.reader or names(turn, ""))
                         and items[i - 1].get("role") == "user"
                         and items[i - 1].get("content")
                         and items[i - 1]["content"][0].get("text") == turn.prompt
@@ -124,9 +129,17 @@ def native_tools(body, turn, effort):
             )
             items.pop(i)
             break
-    tools = [{"type": "web_search"}] if turn.search else []
+    tools: list[dict] = [{"type": "web_search"}] if turn.search else []
     if turn.reader:
-        allow(turn.token and turn.model.read_available)
+        allow(
+            turn.token
+            and (
+                turn.target.read
+                if getattr(turn, "target", None)
+                else turn.model.read_available
+            )
+        )
+    if turn.reader or names(turn, ""):
         tools.append(
             {
                 "type": "tool_search",
@@ -143,21 +156,52 @@ def native_tools(body, turn, effort):
     return tools
 
 
-def project(tools, read, search):
+def project(tools, read, search, operations: set[str] | frozenset[str] = frozenset()):
     result = []
+    local = {}
+    if read:
+        local[READER] = {"read_attachment"}
+    if operations:
+        local[RUNTIME] = operations
     for tool in tools:
         kind = tool.get("type")
         if kind == "web_search" and search:
             result.append({"type": "web_search", "external_web_access": True})
-        if not read:
+        if not local:
             continue
         if kind == "tool_search":
             allow(tool.get("execution") == "client")
-            result.append(tool)
-        if kind == "namespace" and tool.get("name") == READER:
-            allow(all(part.get("name") == "read_attachment" for part in tool["tools"]))
-            result.append(tool)
-        if kind == "function" and tool.get("name") == READER + "__read_attachment":
+            result.append(
+                {
+                    "type": "tool_search",
+                    "execution": "client",
+                    "description": "Discover authorized tools: "
+                    + ", ".join(
+                        sorted(name for group in local.values() for name in group)
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"query": {"type": "string"}},
+                        "required": ["query"],
+                        "additionalProperties": False,
+                    },
+                }
+            )
+        namespace = tool.get("name")
+        if kind == "namespace" and namespace in local:
+            entries = [
+                part
+                for part in tool["tools"]
+                if part.get("name") in local[namespace]
+                and part.get("type", "function") == "function"
+            ]
+            if entries:
+                result.append({**tool, "tools": entries})
+        if kind == "function" and any(
+            namespace == prefix + "__" + name
+            for prefix in local
+            for name in local[prefix]
+        ):
             result.append(tool)
     return result
 
@@ -184,20 +228,24 @@ def native_context(items):
         envelope = True
 
 
-def content(items, read, search, vision):
+def content(
+    items, read, search, vision, operations: set[str] | frozenset[str] = frozenset()
+):
     allow(isinstance(items, list) and items)
     for item in items:
         kind = item.get("type")
         if kind == "tool_search_output":
-            allow(read)
-            item["tools"] = project(item["tools"], read, search)
+            allow(read or operations)
+            item["tools"] = project(item["tools"], read, search, operations)
         elif kind in ("tool_search_call", "function_call_output"):
-            allow(read)
+            allow(read or operations)
         elif kind == "function_call":
             allow(
                 read
                 and item.get("namespace") == READER
                 and item.get("name") == "read_attachment"
+                or item.get("namespace") == RUNTIME
+                and item.get("name") in operations
             )
         elif kind == "web_search_call":
             allow(search)
@@ -221,8 +269,12 @@ class Channel:
         self.turn = turn
         self.oauth = ctx.profile.purpose == "oauth"
         self.ready = False
+        self.assistant = False
         self.hashes = set()
         self.prefix = ()
+        self.epoch = 0
+        self.compaction: bytes | None = None
+        self.consumed: set[str] = set()
         self.quota_requested = False
         self.refusal: Fault | None = None
         self.usage_state = None
@@ -277,8 +329,9 @@ class Channel:
             and not req.query
             and req.path == (OAUTH_PATH if self.oauth else API_PATH)
         )
-        body = decode(req.body)
+        body = strip_annotations(decode(req.body))
         turn = self.turn
+        operations = names(turn, "")
         read = bool(turn.reader)
         allow(
             body["model"] == turn.model.id
@@ -301,14 +354,33 @@ class Channel:
                 "include",
                 "prompt_cache_key",
                 "client_metadata",
+                "context_management",
             }
         )
+        if "context_management" in body:
+            rules = body["context_management"]
+            allow(isinstance(rules, list) and len(rules) == 1)
+            rule = rules[0]
+            allow(
+                isinstance(rule, dict)
+                and rule.keys() <= {"type", "compact_threshold"}
+                and rule.get("type") == "compaction"
+                and type(rule.get("compact_threshold", 1)) is int
+                and rule.get("compact_threshold", 1) > 0
+            )
         if self.refusal:
             return egress.Local(403, b"{}")
         effort = body.get("reasoning", {}).get("effort")
-        allow(not turn.search or turn.model.search_available)
+        allow(
+            not turn.search
+            or (
+                turn.target.search
+                if getattr(turn, "target", None)
+                else turn.model.search_available
+            )
+        )
         declared = native_tools(body, turn, effort)
-        content(body["input"], read, turn.search, bool(turn.images))
+        content(body["input"], read, turn.search, bool(turn.images), operations)
         if effort != turn.effort:
             # Some native effort modes also append developer messages after
             # the user input. Never forward those or retry at another effort.
@@ -321,7 +393,7 @@ class Channel:
             ):
                 self.refusal = Fault("UNSUPPORTED_EFFORT", 422)
             return egress.Local(403, b"{}")
-        tools = project(declared, read, turn.search)
+        tools = project(declared, read, turn.search, operations)
         if tools:
             body["tools"] = tools
         # Do not persist native installation, workspace or turn identifiers
@@ -329,7 +401,8 @@ class Channel:
         body.pop("client_metadata", None)
         body.pop("prompt_cache_key", None)
         key = hashlib.sha256(encode(body["input"])).digest()
-        allow(key not in self.hashes and len(self.hashes) < 64)
+        allow(key not in self.hashes)
+        clock.reserve(len(key) + 96)
         self.bind_input(body["input"])
         if (
             turn.search
@@ -339,12 +412,52 @@ class Channel:
             self.refusal = Fault("SEARCH_UNAVAILABLE", 503)
             return egress.Local(403, b"{}")
         self.hashes.add(key)
+        epoch = self.epoch
         return Forward(
             "/responses" if getattr(self.ctx.profile, "base_url", None) else req.path,
             headers(self.auth)
             | {"accept": "text/event-stream", "content-type": "application/json"},
             encode(body),
+            generation=True,
+            on_event=lambda event: self.event(epoch, event),
+            on_error=refusals(turn, read="read_attachment", search="web_search"),
         )
+
+    def event(self, epoch, event):
+        # Provider-native web search is server-side. Only its authenticated
+        # terminal item is evidence, not a request flag or answer text.
+        item = event.get("item")
+        if not self.ready or epoch != self.epoch:
+            return
+        kind = event.get("type")
+        # Only the authenticated response to this exact input may establish a
+        # replacement prefix. Keep no summary, text or reusable remote handle.
+        if (
+            kind == "response.output_item.done"
+            and isinstance(item, dict)
+            and item.get("type") == "compaction"
+            and item.keys() <= {"id", "type", "encrypted_content"}
+            and valid(item.get("encrypted_content"))
+        ):
+            self.ctx.authorize()
+            self.compaction = hashlib.sha256(encode(item)).digest()
+        if (kind == "response.output_text.delta" and valid(event.get("delta"))) or (
+            kind == "response.output_item.done"
+            and isinstance(item, dict)
+            and item.get("role") == "assistant"
+            and item.get("type") == "message"
+        ):
+            self.assistant = True
+        if (
+            self.turn.search
+            and kind == "response.output_item.done"
+            and isinstance(item, dict)
+            and item.get("type") == "web_search_call"
+            and valid(item.get("id"))
+            and item.get("status") == "completed"
+        ):
+            self.ctx.authorize()
+            self.turn.delivered("search")
 
     def bind_input(self, items):
         """Only one authorized user message and the newly paired reader calls."""
@@ -385,16 +498,35 @@ class Channel:
         else:
             size = len(self.prefix)
             allow(
-                self.turn.reader
-                and len(prefix) > size
-                and prefix[:size] == self.prefix
+                (self.turn.reader or names(self.turn, ""))
                 and items[-1]["type"] in ("function_call_output", "tool_search_output")
             )
-            seen = {i.get("call_id") for i in items[:size] if i.get("call_id")}
+            if prefix[:size] != self.prefix:
+                # The native service can compact a suffix or the full input.
+                # No new user/developer messages may appear in its place.
+                size = 0
+                while (
+                    size < min(len(prefix), len(self.prefix))
+                    and prefix[size] == self.prefix[size]
+                ):
+                    size += 1
+                allow(size < len(items) and items[size]["type"] == "compaction")
+            allow(len(prefix) > size)
+            seen = set()
+            compressed = False
             pending = {}
+            operations = []
             for item in items[size:]:
                 kind = item["type"]
-                if kind in ("reasoning", "compaction", "web_search_call"):
+                if kind == "compaction":
+                    allow(
+                        not compressed
+                        and not pending
+                        and hashlib.sha256(encode(item)).digest() == self.compaction
+                    )
+                    compressed = True
+                    continue
+                if kind in ("reasoning", "web_search_call"):
                     continue
                 if kind == "message":
                     allow(
@@ -405,9 +537,11 @@ class Channel:
                 cid = item.get("call_id")
                 allow(isinstance(cid, str) and 0 < len(cid) <= 512)
                 if kind in ("function_call", "tool_search_call"):
-                    allow(cid not in seen)
+                    allow(cid not in seen and cid not in self.consumed)
                     if kind == "tool_search_call":
                         allow(item.get("execution") == "client")
+                    if kind == "function_call" and item.get("namespace") == RUNTIME:
+                        operations.append((cid, item["name"], item.get("arguments")))
                     seen.add(cid)
                     pending[cid] = (
                         "tool_search_output"
@@ -421,6 +555,12 @@ class Channel:
                     else:
                         allow("output" in item)
             allow(not pending)
+            clock.reserve(sum(128 + len(key.encode()) for key in seen))
+            if operations:
+                self.turn.operations.confirm(operations)
+            self.consumed.update(seen)
+        self.epoch += 1
+        self.compaction = None
         self.prefix = prefix
 
     def network(self):

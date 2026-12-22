@@ -546,10 +546,14 @@ async def test_opencode_releases_acp_reader_before_draining(monkeypatch, cancel)
             events.append("released")
 
     async def invoke():
+        ctx = operation()
+        ctx.program = SimpleNamespace(fingerprint="sample")
         async with runtime.client(
-            operation(),
+            ctx,
             SimpleNamespace(network=None),
-            SimpleNamespace(search=False, reader=None),
+            SimpleNamespace(
+                search=False, reader=None, model=SimpleNamespace(agent=None)
+            ),
         ) as (client, _):
             return client
 
@@ -572,3 +576,46 @@ async def test_opencode_releases_acp_reader_before_draining(monkeypatch, cancel)
             assert isinstance(owner, ReadingClient)
             assert owner.child.stdout.at_eof() and owner.child.returncode is not None
     assert events == ["stop", "released", "drain"]
+
+
+async def test_compute_is_credential_free_and_shares_limits(monkeypatch):
+    from harness_plugins import activity as clock
+    from isolation import compute, resources
+
+    if await unavailable():
+        return
+    monkeypatch.setenv("CURIO_TEST_SECRET", "host-only")
+    async with clock.watch(60, "RUN_IDLE_TIMEOUT"), resources.group(True) as ready:
+        assert ready
+        code = """
+import json, os, pathlib, socket
+assert 'CURIO_TEST_SECRET' not in os.environ
+assert not os.path.exists('/run/parent') and not os.path.exists('/run/reader')
+assert not os.path.exists('/opt/harness')
+assert json.load(open('/inputs.json')) == ['approved']
+try:
+    open('/inputs.json', 'w')
+except OSError:
+    pass
+else:
+    raise AssertionError('write')
+try:
+    socket.socket()
+except PermissionError:
+    pass
+else:
+    raise AssertionError('socket')
+print('safe')
+"""
+        assert await compute.execute("python", code, ["approved"], lambda: None) == {
+            "exit_code": 0,
+            "output": "safe\n",
+            "truncated": False,
+        }
+        if "shell" in compute.languages():
+            reply = await compute.execute(
+                "shell", "printf 'safe'; exit 7", [], lambda: None
+            )
+            assert reply["exit_code"] == 7 and reply["output"] == "safe"
+        reply = await compute.execute("python", "print('x' * 300000)", [], lambda: None)
+        assert reply["truncated"] and len(reply["output"]) == compute.LIMIT

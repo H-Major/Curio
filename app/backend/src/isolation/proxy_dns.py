@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 
 from db import Fault
+from harness_plugins import activity as clock
 from identity import policy
 from personal_credentials.safe import decode
 
@@ -114,55 +115,62 @@ class Resolver:
         scope=None,
     ):
         try:
-            async with asyncio.timeout(12):
-                same_proxy = proxy.select(RESOLVER, 443) == relay
-                if original is None:
-                    # Explicit primary source. Never rescue a rejected system
-                    # answer, nor fall back to another source after a refusal.
-                    if (
-                        not self.prefer_encrypted
-                        or not same_proxy
-                        or not policy.foreign_address(ADDRESS)
-                    ):
-                        raise ResolutionError
-                    check()
-                    try:
-                        resolved = await self._lookup(scope, relay, None, query)
-                    except Exception:  # noqa: BLE001 - includes malformed upstream DNS and TaskGroup failures
-                        check()
-                        raise ResolutionError from None
-                    check()
-                    if not policy.foreign_address(resolved.address):
-                        raise ResolutionError
-                    return await dial(resolved.address)
-                pin = self.pin
+            same_proxy = proxy.select(RESOLVER, 443) == relay
+            if original is None:
+                # Explicit primary source. Never rescue a rejected system
+                # answer, nor fall back to another source after a refusal.
                 if (
-                    pin
-                    and pin.original == original
-                    and time.monotonic() < pin.expires
-                    and same_proxy
-                    and policy.foreign_address(pin.address)
+                    not self.prefer_encrypted
+                    or not same_proxy
+                    or not policy.foreign_address(ADDRESS)
                 ):
-                    try:
-                        return await dial(pin.address)
-                    except proxy.OriginHandshakeError:
-                        self.pin = None
-                        raise
+                    raise ResolutionError
+                check()
                 try:
-                    return await dial(original)
+                    async with asyncio.timeout(clock.CONNECT):
+                        resolved = await self._lookup(scope, relay, None, query)
+                except (Fault, TimeoutError):
+                    raise
+                except Exception:  # noqa: BLE001 - includes malformed upstream DNS and TaskGroup failures
+                    check()
+                    raise ResolutionError from None
+                check()
+                if not policy.foreign_address(resolved.address):
+                    raise ResolutionError
+                return await dial(resolved.address)
+            pin = self.pin
+            if (
+                pin
+                and pin.original == original
+                and time.monotonic() < pin.expires
+                and same_proxy
+                and policy.foreign_address(pin.address)
+            ):
+                try:
+                    return await dial(pin.address)
                 except proxy.OriginHandshakeError:
-                    if not same_proxy or not policy.foreign_address(ADDRESS):
-                        raise
+                    self.pin = None
+                    raise
+            try:
+                return await dial(original)
+            except proxy.OriginHandshakeError:
+                if not same_proxy or not policy.foreign_address(ADDRESS):
+                    raise
 
-                # No proxy refusal, outer TLS error or application response reaches here.
-                check()
+            # No proxy refusal, outer TLS error or application response reaches here.
+            check()
+            async with asyncio.timeout(clock.CONNECT):
                 alternate = await self._lookup(scope, relay, original, query)
-                check()
-                if not policy.foreign_address(alternate.address):
-                    raise proxy.ProxyError
-                result = await dial(alternate.address)
-                self.pin = alternate
-                return result
+            check()
+            if not policy.foreign_address(alternate.address):
+                raise proxy.ProxyError
+            result = await dial(alternate.address)
+            self.pin = alternate
+            return result
+        except TimeoutError:
+            if clock.current():
+                raise Fault("NETWORK_TIMEOUT", 503) from None
+            raise proxy.ProxyError from None
         except (Fault, proxy.ProxyError):
             raise
         except Exception:  # noqa: BLE001 - never expose resolver or transport details

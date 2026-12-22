@@ -30,11 +30,13 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from db import Fault, require
+from harness_plugins import activity as clock
 from identity import policy
 from personal_credentials.models import NativeConnection
 
 from . import proxy, proxy_dns
 from .process import HOME
+from .stream_progress import StreamProgress
 
 BLOCK = "PERMISSION_DENIED"
 NATIVE_LAN = tuple(
@@ -86,6 +88,11 @@ class Forward:
     headers: dict[str, str] = field(default_factory=dict)
     body: bytes = b""
     transform: Callable[[int, bytes], bytes] | None = None
+    generation: bool = False
+    delivered: Callable[[], None] | None = None
+    receipt: Callable[[dict], bool] | None = None
+    on_event: Callable[[dict], None] | None = None
+    on_error: Callable[[int, bytes], None] | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -246,9 +253,10 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
     ip = None
     if native:
         allow(not resolver)
-        results = await asyncio.get_running_loop().getaddrinfo(
-            name, port, type=socket.SOCK_STREAM
-        )
+        async with asyncio.timeout(clock.CONNECT):
+            results = await asyncio.get_running_loop().getaddrinfo(
+                name, port, type=socket.SOCK_STREAM
+            )
         allow(results)
         for row in results:
             numeric = ipaddress.ip_address(row[4][0])
@@ -258,7 +266,7 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
                 or policy.public_address(str(numeric))
                 or any(numeric in net for net in NATIVE_LAN)
             )
-        ip = results[0][4][0]
+        ip = str(results[0][4][0])
     elif ctx.profile.intranet_pin and not service.search:
         allow(ctx.profile.endpoint_id)
         require(relay is None, "INTRANET_PROXY", 422)
@@ -288,7 +296,8 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
     tls.load_verify_locations(cafile=certifi.where())
     tls.set_alpn_protocols(["http/1.1"])
     if native and address.scheme == "http":
-        async with asyncio.timeout(12):
+        assert ip is not None
+        async with asyncio.timeout(clock.CONNECT):
             reader, writer = await asyncio.open_connection(ip, port)
     elif relay and resolver:
 
@@ -324,13 +333,13 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         reader, writer = await proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
     else:
         assert ip is not None
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(clock.CONNECT):
             reader, writer = await asyncio.open_connection(
                 ip,
                 port,
                 ssl=tls,
                 server_hostname=name,
-                ssl_handshake_timeout=8,
+                ssl_handshake_timeout=clock.CONNECT,
             )
     async with _request(
         reader, writer, recheck, method, target, headers, msg.body
@@ -350,7 +359,8 @@ async def _request(reader, writer, recheck, method, target, headers, body):
         if body:
             writer.write(conn.send(h11.Data(data=body)) or b"")
         writer.write(conn.send(h11.EndOfMessage()) or b"")
-        await writer.drain()
+        async with asyncio.timeout(clock.CONNECT):
+            await writer.drain()
         response = await next_event(conn, reader)
         if not isinstance(response, h11.Response):
             raise TypeError
@@ -493,7 +503,7 @@ async def read_request(conn, reader, host, *, codex=False):
     return Request(head.method.decode("ascii"), path, query, headers, bytes(body))
 
 
-async def reply(ctx, conn, writer, response):
+async def reply(ctx, conn, writer, response, message: Forward | None = None):
     allow(
         200 <= response.status_code <= 599
         and not 300 <= response.status_code < 400
@@ -513,14 +523,53 @@ async def reply(ctx, conn, writer, response):
         or b""
     )
     total = 0
+    success = 200 <= response.status_code < 300
+    accepted = False
+
+    def event(data):
+        nonlocal accepted
+        if success and message:
+            if message.on_event:
+                message.on_event(data)
+            if message.receipt and message.receipt(data):
+                accepted = True
+
+    streaming = "text/event-stream" in headers.get("content-type", "")
+    observer = StreamProgress(event) if success and streaming else None
+    buffered = (
+        bytearray()
+        if success and message and message.receipt and not streaming
+        else None
+    )
     async for chunk in response.aiter_bytes():
         total += len(chunk)
         allow(total <= LIMIT * 2)
         ctx.authorize()
         writer.write(conn.send(h11.Data(data=chunk)) or b"")
-        await writer.drain()
+        async with asyncio.timeout(clock.IO_IDLE):
+            await writer.drain()
+        if observer is not None:
+            observer.feed(chunk)
+        if buffered is not None:
+            if total <= 1024**2:
+                buffered.extend(chunk)
+            else:
+                buffered = None
+        if message and not message.generation and chunk and (timer := clock.current()):
+            timer.progress("io", local=True)
+    if buffered:
+        from personal_credentials.safe import VaultError, decode
+
+        with suppress(VaultError, ValueError, RecursionError):
+            value = decode(bytes(buffered))
+            if isinstance(value, dict):
+                event(value)
     writer.write(conn.send(h11.EndOfMessage()) or b"")
     await writer.drain()
+    if accepted and message and message.delivered:
+        ctx.authorize()
+        message.delivered()
+    return total
 
 
 async def bounded(response, limit=524288):
@@ -541,7 +590,8 @@ class Network:
         self.routes = routes
         self.servers = []
         self.calls = set()
-        self.count = 0
+        run = clock.current()
+        self.resources = run.resources if run else clock.Resources()
         self.closed = False
         self.proxy_failed = False
 
@@ -587,10 +637,11 @@ class Network:
             def receive(
                 reader, writer, host=addr.netloc, route=service, context=context
             ):
-                if self.closed or self.count >= 192 or len(self.calls) >= 6:
+                if self.closed or not self.resources.enter():
+                    if not self.closed:
+                        clock.transport_error("EXECUTION_RESOURCE_LIMIT")
                     writer.close()
                     return
-                self.count += 1
                 if context:
                     writer.transport.pause_reading()
                 task = asyncio.create_task(
@@ -598,6 +649,7 @@ class Network:
                 )
                 self.calls.add(task)
                 task.add_done_callback(self.calls.discard)
+                task.add_done_callback(lambda _: self.resources.leave())
                 # A revocation may cancel a task before its first async step.
                 task.add_done_callback(lambda _: writer.close())
 
@@ -612,13 +664,13 @@ class Network:
     async def _handle(self, reader, writer, host, service, tls=None):
         conn = h11.Connection(h11.SERVER, max_incomplete_event_size=HEAD)
         try:
-            async with asyncio.timeout(12):
+            async with asyncio.timeout(clock.CONNECT):
                 self.authorize()
                 if tls:
                     # Count handshakes in the connection budget before spending
                     # any CPU on TLS. Never accept a pre-handshake HTTP buffer.
                     await writer.start_tls(
-                        tls, ssl_handshake_timeout=3, ssl_shutdown_timeout=1
+                        tls, ssl_handshake_timeout=clock.CONNECT, ssl_shutdown_timeout=1
                     )
                     allow(writer.get_extra_info("ssl_object") is not None)
                 request = await read_request(
@@ -630,10 +682,16 @@ class Network:
             self.authorize()
             message = service.check(request)
             if isinstance(message, Awaitable):
-                async with asyncio.timeout(4):
-                    message = await message
+                # Only the adapter knows whether this operation is waiting
+                # for tool correlation, approval or another bounded service.
+                message = await message
                 self.authorize()
-            async with asyncio.timeout(300):
+            generation = isinstance(message, Forward) and message.generation
+            if generation:
+                clock.transport_error(None)
+            duration = clock.IDLE if generation else clock.IO_IDLE
+            code = "RUN_IDLE_TIMEOUT" if generation else "NETWORK_TIMEOUT"
+            async with clock.watch(duration, code), clock.generation_slot(generation):
                 if isinstance(message, Local):
                     response = httpx.Response(
                         message.status,
@@ -649,6 +707,15 @@ class Network:
                     async with exchange(
                         self.ctx, service, request.method, message
                     ) as response:
+                        if message.on_error and response.status_code in (400, 404, 422):
+                            raw = await bounded(response)
+                            self.authorize()
+                            message.on_error(response.status_code, raw)
+                            response = httpx.Response(
+                                response.status_code,
+                                content=raw,
+                                headers=response.headers,
+                            )
                         if message.transform:
                             data = await bounded(response)
                             self.authorize()
@@ -658,7 +725,7 @@ class Network:
                                 content=data,
                                 headers={"content-type": "application/json"},
                             )
-                        await reply(self, conn, writer, response)
+                        await reply(self, conn, writer, response, message)
                 else:
                     raise TypeError
         except UpgradeRefused:
@@ -669,6 +736,15 @@ class Network:
         except Exception as exc:  # noqa: BLE001 - never log an SDK error, bearer token or upstream response
             if isinstance(exc, proxy.ProxyError):
                 self.proxy_failed = True
+            if isinstance(exc, TimeoutError):
+                clock.transport_error("NETWORK_TIMEOUT")
+            elif isinstance(exc, Fault) and exc.code in {
+                "TOOL_AUTH_TIMEOUT",
+                "NETWORK_TIMEOUT",
+                "RUN_IDLE_TIMEOUT",
+                "EXECUTION_RESOURCE_LIMIT",
+            }:
+                clock.transport_error(exc.code)
             # No exception text, URL, payload or upstream body may reach logs.
             if not writer.is_closing() and conn.our_state is h11.SEND_RESPONSE:
                 with suppress(Exception):

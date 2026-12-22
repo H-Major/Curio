@@ -31,6 +31,8 @@ from credentials import (
     snapshot,
 )
 from db import Fault, Settings, require
+from harness_plugins import activity as clock
+from harness_plugins.protocol import finish_reason, prompt_reason
 from providers import AgentProvider, capabilities, default_files_capability
 from tool_activity import ActivityKind, ToolActivity
 
@@ -139,7 +141,9 @@ def efforts(opts):
 
 
 def values(opt):
-    return [v["value"] for g in opt.get("options", []) for v in g.get("options", [g])]
+    from harness_plugins.catalog import choices
+
+    return list(choices(opt.get("options")))
 
 
 def _tool_kind(item: dict) -> ActivityKind | None:
@@ -173,6 +177,7 @@ class _Turn:
     activity: Callable[[ActivityKind | None], None] | None
     tools: ToolActivity = field(default_factory=ToolActivity)
     error: str | None = None
+    invocation: Any = None
 
     def tool_event(self, item: dict, search_enabled: bool) -> None:
         call_id = item.get("toolCallId")
@@ -183,7 +188,18 @@ class _Turn:
         if item.get("status") in ("completed", "failed"):
             # Terminal updates generally only carry the call ID and status.
             name = self.tools.name_for(call_id) or kind
-            if search_enabled and name == "search" and item["status"] == "failed":
+            if (
+                self.invocation
+                and name == "attachment"
+                and item["status"] == "completed"
+            ):
+                self.invocation.read_receipt()
+            if (
+                not self.invocation
+                and search_enabled
+                and name == "search"
+                and item["status"] == "failed"
+            ):
                 self.error = self.error or "SEARCH_UNAVAILABLE"
             self.tools.finish(call_id)
         elif kind and (kind != "search" or search_enabled):
@@ -208,6 +224,24 @@ class Client:
         allow = next((o for o in options if o.kind == "allow_once"), None)
         if (
             callback
+            and callback.invocation
+            and allow
+            and not getattr(tool_call, "locations", None)
+        ):
+            raw = getattr(tool_call, "raw_input", None)
+            invocation = callback.invocation
+            if isinstance(raw, dict) and (
+                invocation.reader
+                and raw.get("server") == "curio-attachments"
+                and raw.get("tool") == "read_attachment"
+                or raw.get("server") == "runtime"
+                and raw.get("tool") in invocation.operation_names("")
+            ):
+                return RequestPermissionResponse.model_validate(
+                    {"outcome": {"outcome": "selected", "optionId": allow.option_id}}
+                )
+        if (
+            callback
             and self.search
             and tool_call.kind == "search"
             and getattr(tool_call, "name", None) in (None, "web_search")
@@ -220,7 +254,7 @@ class Client:
             return RequestPermissionResponse.model_validate(
                 {"outcome": {"outcome": "selected", "optionId": allow.option_id}}
             )
-        if callback:
+        if callback and not callback.invocation:
             callback.error = "PERMISSION_DENIED"
         return RequestPermissionResponse.model_validate(
             {"outcome": {"outcome": "cancelled"}}
@@ -232,6 +266,8 @@ class Client:
             return
         item = update.model_dump(by_alias=True, mode="json")
         kind = item["sessionUpdate"]
+        if kind == "agent_thought_chunk" and (item.get("content") or {}).get("text"):
+            clock.progress()
         if kind == "agent_message_chunk":
             turn.delta(item["content"].get("text", ""))
         elif kind == "usage_update":
@@ -761,10 +797,10 @@ class CodexAcpProvider(AgentProvider):
                 )
             require(not self.selection.blocked, "VERSION_REVOKED", 503)
             dispatched = True
-            res = await c.conn.prompt(session_id=sid, prompt=blocks)
+            reason = await prompt_reason(c.conn, session_id=sid, prompt=blocks)
             if turn.error:
                 raise Fault(turn.error, 503)
-            require(res.stop_reason == "end_turn", "CODEX_UNREACHABLE", 503)
+            finish_reason(reason)
         except asyncio.CancelledError:
             with suppress(Exception):
                 await asyncio.wait_for(c.conn.cancel(session_id=sid), 2)

@@ -10,6 +10,7 @@ from collections import Counter, OrderedDict, deque
 from contextlib import asynccontextmanager
 from contextvars import Context, ContextVar
 from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -20,6 +21,9 @@ from identity.security import RateLimit
 from personal_credentials import Vault, VaultError
 from personal_credentials.safe import directory, protected, read
 from providers import FakeAgentProvider
+
+if TYPE_CHECKING:
+    from personal_connections.native import Native
 
 logger = logging.getLogger(__name__)
 current_ticket: ContextVar[Ticket | None] = ContextVar("job_grant", default=None)
@@ -127,6 +131,8 @@ class ExecutionVault(Vault):
 
 
 class TaskAuthority:
+    native: Native
+
     def __init__(self, auth):
         self.auth = auth
         self.workspaces = {}
@@ -294,7 +300,7 @@ class TaskAuthority:
 
         self.retire(jobs, retire(), check)
 
-    def target(self, jobs, h, model, role, *, search=False):
+    def target(self, jobs, h, model, role, *, search=False, frozen=None):
         current = self._version(jobs, h)
         if not current:
             raise Fault("HARNESS_UNAVAILABLE", 503)
@@ -302,7 +308,9 @@ class TaskAuthority:
         version = revision, state.activation_revision
         if h == "fake":
             return Target(role, h, model, *version)
-        return jobs.providers[h].freeze(role, model, version, search, state=state)
+        return jobs.providers[h].freeze(
+            role, model, version, search, state=state, frozen=frozen
+        )
 
     def claim(self, jobs, d, key):
         workspace = self.workspaces[jobs]
@@ -411,6 +419,10 @@ class Target:
     search: bool = False
     read: bool = False
     vision: bool = False
+    agent: str | None = None
+    policy_version: int = 1
+    execution: bool = False
+    delegation: bool = False
 
     def matches(self, event):
         return (
@@ -544,6 +556,7 @@ class Ticket:
                 target.model,
                 target.purpose,
                 search=target.search,
+                frozen=target,
             )
             require(current == target, "PERMISSION_DENIED", 403)
 

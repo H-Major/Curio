@@ -1,12 +1,15 @@
 """Cross-workspace process admission, with no generic or unsandboxed fallback."""
 
 from contextlib import asynccontextmanager, nullcontext
+from dataclasses import replace
 
 from db import Fault, require
+from harness_plugins import activity as clock
+from harness_plugins.protocol import Answer
 from harness_plugins.registry import BUILTINS
 from identity.common import policy
 
-from . import ipc, process
+from . import ipc, operations, process, resources
 
 
 def adapter(h):
@@ -17,10 +20,16 @@ def adapter(h):
 
 
 class Driver:
+    requires_agent = True
+
     def __init__(self, authority, programs):
         self.authority = authority
         self.programs = programs
         self.qualified = False
+
+    @property
+    def execution_ready(self):
+        return self.qualified and resources.available()
 
     def start(self):
         ipc.sweep()
@@ -146,5 +155,34 @@ class Driver:
     async def generate(self, ctx, secret, turn):
         # The scheduler already owns one fair slot. Never take a second one.
         await self.verify_program(ctx)
-        await adapter(ctx.harness_id).generate(ctx, secret, turn)
-        ctx.authorize()
+        answer = Answer(turn.delta, turn.replace)
+        observed = replace(
+            turn, delta=answer.delta, replace=answer.replace if turn.replace else None
+        )
+        async with clock.watch(
+            clock.INITIALIZE, "HARNESS_INIT_TIMEOUT", dependent=True
+        ) as run:
+            try:
+
+                async def dispatch(child, check):
+                    check()
+                    await self.generate(replace(ctx, authorize=check), secret, child)
+
+                async with operations.attach(ctx, observed, dispatch):
+                    await adapter(ctx.harness_id).generate(ctx, secret, observed)
+                ctx.authorize()
+                if observed.feedback.error:
+                    raise Fault(observed.feedback.error, 503)
+                answer.check()
+            except Fault as exc:
+                # An independently timed-out egress must not surface as a CLI's
+                # generic 403 or empty response. Never overwrite revocation.
+                ctx.authorize()
+                cause = observed.feedback.error or run.transport_error
+                if cause and exc.code not in {
+                    "INTERRUPTED",
+                    "AGENT_CHANGED",
+                    "HARNESS_CANCELLED",
+                }:
+                    raise Fault(cause, 503) from None
+                raise

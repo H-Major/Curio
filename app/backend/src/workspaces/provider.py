@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from dataclasses import dataclass
 from typing import cast
 
 import db
 from db import Fault, require, uid
+from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
+from isolation.decisions import POLICY_VERSION, decide
 from isolation.turn import Turn
+from personal_connections import paging
+from personal_connections.catalog import Observation, key_for
 from personal_connections.driver import Operation
 from personal_connections.policy import target
 from personal_credentials import Connection, Harness, Model, VaultError
@@ -102,7 +107,36 @@ class Provider(AgentProvider):
     def vault(self):
         return self.gateway.tasks.execution_vault(self.runtime.jobs)
 
-    def catalog(self, *, state=None, key=None):
+    @property
+    def directory(self):
+        return self.gateway.connections.directory(self.owner)
+
+    def facts(self, binding):
+        key = key_for(
+            self.harness_id,
+            binding.item,
+            binding.native,
+            binding.program_fingerprint,
+            binding.endpoint_revision,
+        )
+        return key, self.directory.facts.get(key, Observation())
+
+    def access(self, binding, *, frozen=False, execution=None):
+        m = binding.native
+        _, facts = self.facts(binding)
+        evidence = (Observation() if frozen else facts).evidence(m)
+        return decide(
+            self.spec.resources,
+            binding.item,
+            evidence,
+            reader=self.broker.ready,
+            function_tools=m.function_tools,
+            execution=getattr(self.gateway.driver, "execution_ready", False)
+            if execution is None
+            else execution,
+        )
+
+    def catalog(self, *, state=None, key=None, frozen=False):
         h = self.harness_id
         program = self.gateway.programs.get(h)
         if not program or not self.gateway.driver.supports(h, program):
@@ -125,7 +159,20 @@ class Provider(AgentProvider):
                 version = target(self.gateway.auth, h, item)
             except Fault:
                 continue
-            for native in item.models:
+            for label, native in self.directory.selections(
+                h,
+                self.owner,
+                item,
+                program.fingerprint,
+                version,
+                self.spec.selection,
+                key,
+            ):
+                if (
+                    getattr(self.gateway.connections.driver, "requires_agent", False)
+                    and not native.agent
+                ):
+                    continue
                 if self.spec.features.group_by == "provider" and (
                     not native.source or not native.billing
                 ):
@@ -135,28 +182,30 @@ class Provider(AgentProvider):
                     and native.program_fingerprint != program.fingerprint
                 ):
                     continue
-                label = selection(h, self.owner, item, native)
-                if key is None or key == label:
-                    yield label, Binding(item, native, version, program.fingerprint)
+                binding = Binding(item, native, version, program.fingerprint)
+                if frozen or not self.facts(binding)[1].rejected:
+                    yield label, binding
 
-    def bind(self, key, *, state=None):
+    def bind(self, key, *, state=None, frozen=False):
         require(key, "MODEL_UNAVAILABLE", 503)
-        match = next(
-            (v for k, v in self.catalog(state=state, key=key) if k == key), None
-        )
-        if not match:
+        matches = iter(self.catalog(state=state, key=key, frozen=frozen))
+        match = next(matches, None)
+        if match is None or next(matches, None) is not None:
             raise Fault("MODEL_UNAVAILABLE", 503)
-        return match
+        return match[1]
 
-    def freeze(self, role, key, version, search, *, state):
+    def freeze(self, role, key, version, search, *, state, frozen=None):
         if role == "summary":
             require(self.spec.features.supports_summary, "SUMMARY_UNAVAILABLE", 503)
         if role == "title":
             require(self.spec.features.supports_title, "MODEL_UNAVAILABLE", 503)
-        binding = self.bind(key, state=state)
+        binding = self.bind(key, state=state, frozen=frozen is not None)
         c, m = binding.item, binding.native
-        tools = role == "answer" and binding.verified
-        require(not search or (tools and m.search_available), "SEARCH_UNAVAILABLE", 503)
+        tools = role == "answer"
+        grants = self.access(binding, frozen=frozen is not None)
+        require(not search or (tools and grants.search), "SEARCH_UNAVAILABLE", 503)
+        if frozen:
+            require(frozen.agent == m.agent, "AGENT_CHANGED", 409)
         return Target(
             role,
             self.harness_id,
@@ -169,15 +218,25 @@ class Provider(AgentProvider):
             connection_revision=c.execution_revision,
             program_fingerprint=binding.program_fingerprint,
             search=search,
-            read=tools and m.read_available and (not search or m.read_search_available),
-            vision=tools and m.vision,
+            read=tools
+            and grants.read
+            and (not search or grants.read_search)
+            and (not frozen or frozen.read),
+            vision=tools and binding.verified and m.vision,
+            agent=m.agent,
+            policy_version=POLICY_VERSION,
+            execution=tools and grants.execution and (not frozen or frozen.execution),
+            delegation=tools
+            and grants.delegation
+            and (not frozen or frozen.delegation),
         )
 
-    def project(self, key, binding):
+    def project(self, key, binding, *, execution=None):
         c, m = binding.item, binding.native
-        tools = binding.verified
-        vision = tools and m.vision
-        read = tools and m.read_available and self.broker.ready
+        grants = self.access(binding, execution=execution)
+        _, facts = self.facts(binding)
+        vision = binding.verified and m.vision
+        read = grants.read
         files = self.tools.model_files_capability(vision=vision)
         if not read:
             files["readable_extensions"] = []
@@ -185,10 +244,19 @@ class Provider(AgentProvider):
         data = {
             "id": key,
             "available": True,
+            "catalog_status": "observed"
+            if m.catalog_status == "unconfirmed" and facts.observed
+            else m.catalog_status,
+            "tool_evidence": facts.evidence(m),
+            "sandbox_execution_available": grants.execution,
+            "delegation_available": grants.delegation,
             "native_id": m.id,
             "label": m.label or m.id,
             "supports_effort": bool(choices),
-            "efforts": [{"value": v, "label": v} for v in choices],
+            "default_effort": m.default_effort if m.default_effort in choices else None,
+            "efforts": [
+                {"value": v, "label": m.effort_labels.get(v, v)} for v in choices
+            ],
             "effort_disabled_reason": None if choices else "模型不支持调整",
             "connection_id": c.connection_id,
             "connection_label": c.alias,
@@ -199,10 +267,8 @@ class Provider(AgentProvider):
             "supported_usage_fields": self.meters.fields(binding),
             "files": files,
             "context_window": self.meters.window(key, binding),
-            "search_available": tools and m.search_available,
-            "read_search_available": read
-            and m.search_available
-            and m.read_search_available,
+            "search_available": grants.search,
+            "read_search_available": grants.read_search,
         }
         if self.spec.features.edit_efforts:
             data.update(
@@ -251,6 +317,17 @@ class Provider(AgentProvider):
         binding = self.bind(model)
         return binding, self.project(model, binding)
 
+    def model_files(self, model_id):
+        # Admission and dispatch already have an exact selector. Avoid building
+        # every other model's file and effort descriptors for these hot paths.
+        return self.resolve(model_id)[1]["files"]
+
+    def supports_search(self, model):
+        if not model:
+            return False
+        self.selected()
+        return self.access(self.bind(model)).search
+
     def model_window(self, model):
         self.selected()
         return self.meters.window(model, self.bind(model))
@@ -258,44 +335,92 @@ class Provider(AgentProvider):
     @property
     def models(self):
         self.selected()
-        return {k: self.project(k, b) for k, b in self.catalog()}
+        execution = getattr(self.gateway.driver, "execution_ready", False)
+        return {k: self.project(k, b, execution=execution) for k, b in self.catalog()}
 
-    def capabilities(self):
+    def capabilities(self, *, query=None, selectors=None):
         try:
             self.selected()
-            items = list(self.catalog())
+            if selectors is None:
+                items = list(self.catalog())
+            else:
+                state = self.vault.list(self.harness_id)
+                items = [
+                    row
+                    for model in selectors
+                    for row in self.catalog(key=model, state=state)
+                ]
+            counts = Counter(k for k, _ in items)
+            items = [(k, v) for k, v in items if counts[k] == 1]
         except (Fault, VaultError):
             items = []
         if not items:
             return capabilities({}, None, None, "unauthenticated", "disconnected")
-        defaults = [
+        automatic = [
             (k, b)
             for k, b in items
+            if b.native.catalog_status != "unconfirmed" or self.facts(b)[1].observed
+        ]
+        defaults = [
+            (k, b)
+            for k, b in automatic
             if isinstance(b.item, NativeConnection)
             and b.item.default_model
             == (
                 b.native.id.split("/", 1)[-1]
-                if self.harness_id == "opencode"
+                if self.spec.features.group_by == "provider"
                 else b.native.id
             )
         ]
-        if len(defaults) == 1:
-            items = defaults + [row for row in items if row != defaults[0]]
-        models = [self.project(k, v) for k, v in items]
-        unique = len(items) == 1 or len(defaults) == 1
+        preferred = defaults if len(defaults) == 1 else automatic
+        unique = selectors is None and len(preferred) == 1
+        if unique:
+            items = preferred + [row for row in items if row[0] != preferred[0][0]]
+        execution = getattr(self.gateway.driver, "execution_ready", False)
+        page = {}
+        shown = items
+        if query:
+            h = self.harness_id
+            scope = (
+                self.owner,
+                self.runtime.handle.library_id,
+                h,
+                "capabilities",
+                self.directory.revisions.get(h, 0),
+                execution,
+                self.broker.ready,
+            )
+
+            def describe(row):
+                k, b = row
+                m = b.native
+                return {
+                    "id": k,
+                    "label": m.label,
+                    "native_id": m.id,
+                    "source": m.source or b.item.kind,
+                    "connection_label": b.item.alias,
+                    "scope": (
+                        b.item.revision,
+                        b.endpoint_revision,
+                        b.program_fingerprint,
+                        getattr(b.item, "source_revision", None),
+                    ),
+                }
+
+            out = paging.page(items, scope, query, describe=describe)
+            shown = out["models"]
+            page["catalog"] = out["catalog"]
+        models = [self.project(k, v, execution=execution) for k, v in shown]
         first = items[0][1].native
         default = first.default_effort
-        values = [v["value"] for v in models[0]["efforts"]]
+        values = items[0][1].item.effort_overrides.get(first.id, first.efforts)
         if default not in values:
-            default = (
-                "default"
-                if "default" in values
-                else values[0]
-                if len(values) == 1
-                else None
-            )
+            default = None
         files = self.tools.files_capability()
-        if not any(m["files"]["readable_extensions"] for m in models):
+        if not self.broker.ready or not any(
+            self.access(b, execution=execution).read for _, b in items
+        ):
             # Draft uploads depend on installed parsers, not model grants.
             # Reading remains independently authorized when a turn is sent.
             files.update(reader_ready=False, ocr_ready=False)
@@ -305,23 +430,34 @@ class Provider(AgentProvider):
             default if unique else None,
             files=files,
         )
-        fields = {k: any(m["supported_usage_fields"][k] for m in models) for k in USAGE}
+        fields = {k: any(self.meters.fields(b)[k] for _, b in items) for k in USAGE}
         data.update(
             models=models,
-            search_available=any(m["search_available"] for m in models),
+            search_available=any(
+                self.access(b, execution=execution).search for _, b in items
+            ),
+            **page,
             supported_usage_fields=fields,
         )
         return data
 
     @property
     def caps(self):
+        # Session bookkeeping, title and compression read this repeatedly.
+        # Only the targets admitted to this ticket can be relevant here.
+        ticket = current_ticket.get()
+        if ticket:
+            selectors = dict.fromkeys(
+                t.model for t in ticket.targets if t.harness_id == self.harness_id
+            )
+            return self.capabilities(selectors=selectors)
         return self.capabilities()
 
     def validate(self, m, e):
         _, data = self.resolve(m)
         levels = [a["value"] for a in data["efforts"]]
         require(
-            e in (levels or [None]) or self.spec.features.edit_efforts and e is None,
+            e is None or e in levels,
             "UNSUPPORTED_EFFORT",
             422,
         )
@@ -497,6 +633,14 @@ class Provider(AgentProvider):
                 if type(used) is int and used >= 0:
                     usage(used, size)
 
+        async def permission():
+            parent = clock.current()
+            if not parent:
+                return await approve()
+            async with parent.resources.approvals:
+                ctx.authorize()
+                return await approve()
+
         turn = Turn(
             binding.native,
             effort,
@@ -504,7 +648,7 @@ class Provider(AgentProvider):
             prompt,
             safe(delta),
             safe(context),
-            safe(approve),
+            safe(permission),
             images=images,
             activity=safe(activity),
             replace=safe(replace),
@@ -512,15 +656,47 @@ class Provider(AgentProvider):
             token=entry.token,
             broker=self.broker if entry.token else None,
             quota=safe(quota),
+            target=frozen,
+            private=entry.private,
         )
+        order = next(self.directory.sequence)
+        key, _ = self.facts(binding)
         try:
             authorize()
             ctx, secret = await self.gateway.connections.execution(
                 self.vault, ctx, ticket.request_id
             )
+            ctx = self.directory.context(ctx, binding.endpoint_revision)
             await self.gateway.driver.generate(ctx, secret, turn)
             ctx.authorize()
-        except Fault:
+            if not entry.private:
+                self.directory.observe(
+                    key, observed=True, results=turn.results, order=order
+                )
+        except Fault as exc:
+            if exc.code == "AGENT_CHANGED":
+                ctx.authorize()
+                self.directory.agent_changed(
+                    h,
+                    item,
+                    binding.program_fingerprint,
+                    binding.endpoint_revision,
+                    binding.native,
+                )
+            elif (
+                not entry.private
+                and turn.feedback.error
+                and exc.code == turn.feedback.error
+            ):
+                ctx.authorize()
+                self.directory.observe(
+                    key,
+                    rejected=turn.feedback.denied,
+                    order=order,
+                    results={
+                        k: v for k, v in turn.results.items() if v == "unsupported"
+                    },
+                )
             raise
         except Exception:  # noqa: BLE001 - redact provider and vault errors at the scheduler boundary
             raise Fault(UNAVAILABLE, 503) from None

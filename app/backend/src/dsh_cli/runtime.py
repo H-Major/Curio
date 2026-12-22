@@ -19,6 +19,7 @@ from .profiles import OFFICIAL, POLICY, Route
 
 BRIDGE = Path(__file__).with_name("bridge.mjs")
 SEARCH = "web_search"
+CHECKLIST = "todo_write"
 READ = "mcp__curio-attachments__read_attachment"
 DISABLED = [
     "llm-retry",
@@ -41,14 +42,30 @@ DISABLED = [
 ]
 
 
-def patch(route: Route, has_key, bridge, nonce, read, search, login, *, model=None):
+def patch(
+    route: Route,
+    has_key,
+    bridge,
+    nonce,
+    read,
+    search,
+    login,
+    *,
+    model=None,
+    operations=(),
+    checklist=False,
+):
     provider = route.provider
     # Bind turns to the selected model. Discovery can use its own directory
     # or leave the choice to the CLI when no directory is available.
     selection = {"provider": provider}
     if model or route.models:
         selection["model"] = model or route.models[0].id
-    rows = [{"id": i, "disabled": True} for i in DISABLED]
+    rows = [
+        {"id": i, "disabled": True}
+        for i in DISABLED
+        if not (checklist and i == "tool-todo")
+    ]
     rows.extend(
         [
             {"id": "sandbox-policy", "config": {"mode": "read-only"}},
@@ -100,7 +117,11 @@ def patch(route: Route, has_key, bridge, nonce, read, search, login, *, model=No
         rows.append({"id": "llm-deepseek-account", "disabled": True})
     if route.kind != "api_key":
         rows.append({"id": "llm-deepseek", "disabled": True})
-    allowed = ([READ] if read else []) + ([SEARCH] if search else [])
+    allowed = (
+        ([READ] if read else []) + ([SEARCH] if search else []) + sorted(operations)
+    )
+    if checklist:
+        allowed.append(CHECKLIST)
     plugins = []
     if login == "start":
         plugins.append(

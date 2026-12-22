@@ -2,12 +2,12 @@
 
 import asyncio
 import os
-import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from db import file_io, require
+from harness_plugins import versions as observed_versions
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions import storage
@@ -277,10 +277,7 @@ async def resolve(
         async with asyncio.timeout(40):
             version = await probe(p)
         require(
-            isinstance(version, str)
-            and re.fullmatch(
-                r"\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc)\.\d{1,6})?", version
-            ),
+            observed_versions.valid(version),
             "PROGRAM_INCOMPATIBLE",
             422,
         )

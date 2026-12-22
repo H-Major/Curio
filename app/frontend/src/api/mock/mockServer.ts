@@ -145,6 +145,23 @@ function nowIso(): string {
 }
 
 export class MockCurioServer {
+  private accountModels() {
+    const caps = this.state.capabilities;
+    const harness = {
+      ...mockHarness(caps.harness_id),
+      ...caps,
+      files: caps.files ?? null,
+      models: caps.models.map((m) => ({
+        ...m,
+        files: m.files ?? null,
+        supports_title: true,
+        supports_summary: true,
+        connection_id: 'demo',
+        pool_id: m.pool_id ?? (caps.harness_id === 'codex' ? this.state.quota.pool_id : null),
+      })),
+    };
+    return mockAccount([harness]);
+  }
   public state: MockDbState;
   public branchSync: boolean;
   public readonly syncIndex = new MockBranchSync();
@@ -2734,18 +2751,8 @@ export class MockCurioServer {
         };
       },
 
-      getAccountCapabilities: async () => {
-        const caps = this.state.capabilities;
-        const harness = {
-          ...mockHarness(caps.harness_id), ...caps, files: caps.files ?? null,
-          models: caps.models.map(m => ({
-            ...m, files: m.files ?? null, supports_title: true, supports_summary: true,
-            connection_id: 'demo',
-            pool_id: m.pool_id ?? (caps.harness_id === 'codex' ? this.state.quota.pool_id : null),
-          })),
-        };
-        return structuredClone({harnesses:[harness]});
-      },
+      getAccountCapabilities: async () => this.accountModels().getAccountCapabilities(),
+      queryModels: async (id, query) => this.accountModels().queryModels(id, query),
       getPersonalSettings: async () => structuredClone(this.state.settings),
       patchPersonalSettings: async (patch, revision) => {
         const account = mockAccount([], this.state.settings);

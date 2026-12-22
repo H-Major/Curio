@@ -14,6 +14,7 @@ import httpx
 
 from codex_programs.paths import safe_file, search_dirs
 from db import Fault, require
+from harness_plugins import versions as observed_versions
 from private_files import is_link, write_private
 from reader_broker import MCP_PATH
 from sandbox import linux
@@ -91,9 +92,17 @@ def locate(root: Path, path="", *, skip: set[Path] | None = None) -> Path | None
     return None
 
 
-def configuration(profile, tools: frozenset[str] = frozenset(), *, models=None):
+def configuration(
+    profile, tools: frozenset[str] = frozenset(), *, models=None, native=False
+):
     """Allow only the tools granted to this process, including in the agent policy."""
-    require(tools in TOOL_PROFILES, ISOLATION, 503)
+    require(
+        tools in TOOL_PROFILES
+        or native
+        and tools <= {READER, SEARCH, "runtime_execute_code", "runtime_delegate_task"},
+        ISOLATION,
+        503,
+    )
     permissions = [{"action": "*", "resource": "*", "effect": "deny"}]
     for tool in sorted(tools):
         permissions.append({"action": tool, "resource": "*", "effect": "allow"})
@@ -151,13 +160,22 @@ def configuration(profile, tools: frozenset[str] = frozenset(), *, models=None):
             },
         },
     }
+    if native:
+        # The account adapter has its own process per invocation. Preserve the
+        # native default, suppress only the unmanaged background title request.
+        config.pop("default_agent")
+        config["agents"].pop("curio")
     for tool in sorted(tools):
         config["policies"].extend(
             [
                 {"action": "tool.use", "resource": f"{tool}:*", "effect": "allow"},
                 {
                     "action": "websearch.use" if tool == SEARCH else "mcp.use",
-                    "resource": "exa" if tool == SEARCH else "curio",
+                    "resource": "exa"
+                    if tool == SEARCH
+                    else "curio"
+                    if tool == READER
+                    else "runtime",
                     "effect": "allow",
                 },
             ]
@@ -453,10 +471,10 @@ class Runtime:
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), 8)
             require(proc.returncode == 0, "OPENCODE_VERSION", 422)
-            match = re.fullmatch(rb"(?:opencode )?v?(2\.\d+\.\d+)", out.strip())
-            if not match:
-                raise Fault("OPENCODE_VERSION", 422)
-            return match[1].decode()
+            try:
+                return observed_versions.observed(out, "opencode")
+            except ValueError:
+                raise Fault("OPENCODE_VERSION", 422) from None
         finally:
             await stop(proc)
             await self.cleanup()

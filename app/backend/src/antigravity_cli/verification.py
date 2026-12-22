@@ -2,7 +2,6 @@
 
 import asyncio
 import hashlib
-import re
 import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -45,24 +44,12 @@ def question(aid: str | None, search: bool):
     return "\n".join(parts)
 
 
-def evidence(
-    program: str, completed: set[str], text: str, aid: str | None, marker: str
-):
-    read = bool(
-        aid
-        and READ in completed
-        and marker in text
-        and "2023-10-02" in text
-        and f"#ct-file/{aid}?line_start=1&line_end=2)" in text
+def evidence(program: str, completed: set[str], delivered: bool):
+    return ToolCheck(
+        program=program,
+        read=delivered and READ in completed,
+        search=SEARCH in completed,
     )
-    search = bool(
-        SEARCH in completed
-        and "2024-10-07" in text
-        and re.search(
-            r"\]\(https://(?:www\.)?python\.org/downloads/release/python-3130/?\)", text
-        )
-    )
-    return ToolCheck(program=program, read=read, search=search)
 
 
 async def verify(s: AntigravityProvider, jobs, body: Verify):
@@ -75,7 +62,7 @@ async def verify(s: AntigravityProvider, jobs, body: Verify):
         not body.read or (s.broker and s.broker.ready), "FILE_READER_UNAVAILABLE", 422
     )
     native = model["native_id"]
-    effort = model["efforts"][0]["value"] if model["efforts"] else None
+    effort = model.get("default_effort")
     run_id = uid()
     aid = uid() if body.read else None
     marker = secrets.token_hex(6)
@@ -137,7 +124,9 @@ async def verify(s: AntigravityProvider, jobs, body: Verify):
                     )
                 authorize()
                 check = evidence(
-                    candidate.key, client.completed, "".join(answer), aid, marker
+                    candidate.key,
+                    client.completed,
+                    bool(broker and broker.delivered(token)),
                 )
         finally:
             if broker:

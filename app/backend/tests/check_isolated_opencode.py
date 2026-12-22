@@ -295,6 +295,12 @@ async def generate(person, model, *, broker=None, token=None, prefix="结果"):
     )
     await opencode.generate(person.ctx, person.secret, turn)
     assert "".join(out) == prefix + person.text
+    if token:
+        assert turn.results == {
+            "read": "supported",
+            "search": "supported",
+            "read_search": "supported",
+        }
 
 
 async def test_parallel_device_login_and_own_acp(program, monkeypatch):
@@ -586,3 +592,49 @@ async def test_same_approved_service_rechecks_legacy_model_list(program, monkeyp
     )
     assert second.models == result.models
     assert person.calls == 0
+
+
+async def test_native_default_detached_code_and_scoped_delegation(program, monkeypatch):
+    """Real MCP and child ACP, one frozen connection, no paid network."""
+    from reviewed_program import controlled
+
+    fixture = Fixture()
+    actor = fixture.session(program, "custom", "root")
+    model = await connect(actor)
+    received = []
+
+    def respond(who, ctx, headers, data):
+        assert who is actor
+        assert headers["authorization"] == "Bearer " + actor.key
+        assert data["model"] == "test-model"
+        assert {row["function"]["name"] for row in data["tools"]} == {
+            "runtime_execute_code",
+            "runtime_delegate_task",
+        }
+        messages = data["messages"]
+        received.append(len(messages))
+        latest = json.dumps(messages[-1])
+        if len(received) == 1:
+            assert "parent-only" in latest
+            return completion(
+                data["model"],
+                tool=(
+                    "runtime_execute_code",
+                    {"runtime": "python", "code": "print(173 * 7)"},
+                ),
+            )
+        if len(received) == 2:
+            assert "1211" in latest
+            return completion(
+                data["model"], tool=("runtime_delegate_task", {"task": "child-only"})
+            )
+        if len(received) == 3:
+            assert "child-only" in latest and "parent-only" not in json.dumps(messages)
+            return completion(data["model"], "child-finished")
+        assert "child-finished" in latest
+        return completion(data["model"], "parent-finished")
+
+    monkeypatch.setattr(fixture, "inference", respond)
+    monkeypatch.setattr(egress, "exchange", fixture.exchange)
+    answer = await controlled(actor.ctx, actor.secret, model)
+    assert len(received) == 4 and answer == "结果parent-finished"

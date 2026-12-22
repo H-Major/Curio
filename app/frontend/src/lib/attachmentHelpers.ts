@@ -24,15 +24,9 @@ export function searchHint(
   enabled: boolean,
 ) {
   if (!enabled || !model || supportsSearch(caps, model)) return '';
-  if (caps?.harness_id === 'codex')
-    return '当前模型暂不支持联网搜索。可以去 Codex 设置里点「检查连接」刷新，或换个模型。';
-  if (caps?.harness_id === 'dsh')
-    return model?.source === 'custom'
-      ? '这个自定义服务不支持联网搜索。'
-      : '联网搜索暂未开启，请先去 DeepSeek Harness 的「模型」设置里测试一下。';
-  return caps?.harness_id === 'antigravity'
-    ? '联网搜索暂未开启，请先去 Antigravity 的「模型」设置里测试一下。'
-    : '当前模型不支持联网搜索。';
+  return model.source === 'custom'
+    ? '这个自定义服务不支持联网搜索。'
+    : '当前模型的联网搜索不可用。';
 }
 
 /** Keep draft files visible when a different model cannot read them. */
@@ -60,20 +54,7 @@ export function attachmentAccess(
   if (hasFiles && (!enabled || unreadable)) {
     blocked = '当前模型不支持读取这些附件，请换个支持该格式的模型，或先移除附件。';
   }
-  let hint = searchHint(caps, model, searchEnabled);
-  if (caps?.harness_id === 'antigravity' && model?.available && !enabled) {
-    const tools = hint ? '读附件和联网搜索' : '读附件';
-    hint = tools + '暂未开启，请先去 Antigravity 的「模型」设置里测试一下。';
-  }
-  if (caps?.harness_id === 'dsh' && model?.available) {
-    if (!enabled) {
-      const unavailable = hint && model.source !== 'custom' ? '读附件和联网搜索' : '读附件';
-      hint =
-        unavailable +
-        '暂未开启，请先去 DeepSeek Harness 的「模型」设置里测试一下。' +
-        (model.source === 'custom' ? hint : '');
-    }
-  }
+  const hint = searchHint(caps, model, searchEnabled);
   if (
     !blocked &&
     searchEnabled &&
@@ -82,7 +63,7 @@ export function attachmentAccess(
     model.read_search_available === false &&
     available.some((file) => !model.files?.native_image_extensions.includes(file.extension))
   )
-    blocked = '当前模型暂不能同时读附件和联网搜索，请在模型设置里测试，或先关掉联网搜索。';
+    blocked = '当前模型暂不能同时读附件和联网搜索，请先关掉联网搜索或换一个模型。';
   return { uploadExtensions, blocked, hint };
 }
 

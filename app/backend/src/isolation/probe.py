@@ -2,9 +2,9 @@
 
 import asyncio
 import json
-import re
 
 from db import Fault, require
+from harness_plugins import versions as observed_versions
 
 from .process import HOME, Process, image
 
@@ -97,22 +97,14 @@ async def probe_program(program) -> str:
         plan = image(program)
         plan.command.append("--version")
         raw = await Process(lambda: None).output(plan)
-        prefix = {
-            "codex": "codex-cli ",
-            "opencode": "(?:opencode v?)?",
-            "antigravity": "(?:agy )?",
-            "dsh": "(?:dsh )?",
-        }
-        match = re.fullmatch(
-            prefix[program.harness_id]
-            + r"(\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc)\.\d{1,6})?)",
-            raw.decode().strip(),
-        )
-        if not match:
-            raise ValueError
+        from harness_plugins.registry import BUILTINS
+
+        spec = BUILTINS.require(program.harness_id)
+        name = spec.program.binary_name or spec.id
+        version = observed_versions.observed(raw, name, spec.id, spec.id + "-cli")
         if program.harness_id == "codex":
             await codex(program)
-        return match[1]
+        return version
     except Fault:
         raise
     except TimeoutError:

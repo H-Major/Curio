@@ -1,17 +1,20 @@
 """One ACP process and one explicitly bound egress service per operation."""
 
-import re
 import secrets
 from contextlib import asynccontextmanager, nullcontext
 
-from db import require
+from db import Fault, require
 from dsh_cli.profiles import OFFICIAL, POLICY, Model, Route
-from dsh_cli.runtime import BRIDGE, READ, SEARCH, patch
+from dsh_cli.runtime import BRIDGE, CHECKLIST, READ, SEARCH, patch
+from harness_plugins.catalog import effort_fields, valid
+from harness_plugins.protocol import strip_annotations
 from personal_credentials import Model as Native
 from personal_credentials.models import NativeConnection
 
 from ..egress import Forward, Local, Network, Service, allow
+from ..operations import names
 from ..process import HOME, WORK, Process, image
+from ..turn import refusals
 from .account import API, PLATFORM, decode, encode, fetch, key
 from .dispatch import Dispatch, TrackedClient
 
@@ -31,6 +34,8 @@ def route(profile):
         POLICY,
         403,
     )
+    if profile.protocol not in ("openai_chat", "anthropic_messages"):
+        raise Fault(POLICY, 403)
     return Route(
         kind="custom",
         base_url=PRIVATE,
@@ -50,8 +55,13 @@ def route(profile):
 class Runtime:
     def __init__(self, ctx, secret, turn):
         self.ctx = ctx
+        self.native_program = ctx.program
         self.route = route(ctx.profile)
         self.turn = turn
+        self.operations = names(turn, "mcp__runtime__")
+        self.checklist = bool(turn and turn.local_state)
+        self.searched = set()
+        self.admitted_searches = set()
         self.search = bool(turn and turn.search)
         self.reader = bool(turn and turn.reader and turn.token)
         self.cwd = WORK
@@ -89,7 +99,7 @@ class Runtime:
                 else Forward("/models", dict(self.headers))
             )
         allow(self.turn and req.method == "POST" and self.client.callbacks)
-        data = decode(req.body)
+        data = strip_annotations(decode(req.body))
         headers = {**self.headers, "content-type": "application/json"}
         if not custom and req.path == "/v1/tools/search":
             allow(
@@ -104,6 +114,7 @@ class Runtime:
             )
             # Bind each forwarded query to an approved ACP invocation. An open
             # approval must never turn the bridge into a generic search proxy.
+            matches = []
             for cid, grant in self.client.allowed.items():
                 if grant != SEARCH:
                     continue
@@ -115,11 +126,20 @@ class Runtime:
                     and len(queries) <= 10
                     and data["query"] in queries
                 ):
-                    self.dispatch.search(data["query"])
-                    break
-            else:
-                allow(False)
-            return Forward(req.path, headers, encode(data))
+                    matches.append(cid)
+            allow(len(matches) == 1)
+            cid = matches[0]
+            self.dispatch.search(data["query"])
+            self.admitted_searches.add(cid)
+            return Forward(
+                req.path,
+                headers,
+                encode(data),
+                delivered=lambda: self.searched.add(cid),
+                receipt=lambda event: (
+                    "error" not in event and isinstance(event.get("results"), list)
+                ),
+            )
         anthropic = self.route.protocol == "anthropic_messages"
         expected = (
             ("/v1/messages" if anthropic else "/chat/completions")
@@ -142,9 +162,13 @@ class Runtime:
             and data.get("stream") is True
             and isinstance(data.get("messages"), list)
         )
-        allowed = ({READ} if self.reader else set()) | (
-            {SEARCH} if self.search else set()
+        allowed = (
+            self.operations
+            | ({READ} if self.reader else set())
+            | ({SEARCH} if self.search else set())
         )
+        if self.checklist:
+            allowed.add(CHECKLIST)
         tools = data.get("tools", [])
         allow(isinstance(tools, list) and len(tools) <= len(allowed))
         exposed = set()
@@ -171,7 +195,11 @@ class Runtime:
             headers["anthropic-version"] = "2023-06-01"
         headers["accept"] = "text/event-stream"
         return Forward(
-            expected + ("?beta=true" if req.query else ""), headers, encode(data)
+            expected + ("?beta=true" if req.query else ""),
+            headers,
+            encode(data),
+            generation=True,
+            on_error=refusals(self.turn, read=READ, search=SEARCH),
         )
 
     async def prepare(self):
@@ -181,7 +209,7 @@ class Runtime:
             payload = await fetch(self.ctx, "/models", self.headers)
             rows = payload.get("data")
             require(
-                isinstance(rows, list) and 0 < len(rows) <= 512,
+                isinstance(rows, list) and rows,
                 "MODEL_UNAVAILABLE",
                 503,
             )
@@ -189,8 +217,7 @@ class Runtime:
                 item["id"]
                 for item in rows
                 if isinstance(item, dict)
-                and isinstance(item.get("id"), str)
-                and re.fullmatch(r"[^\s\x00-\x1f\x7f]{1,256}", item["id"])
+                and valid(item.get("id"))
                 and (
                     "api_capabilities" not in item
                     or (
@@ -239,6 +266,8 @@ class Runtime:
                 self.reader,
                 self.search,
                 None,
+                operations=self.operations,
+                checklist=self.checklist,
                 model=self.turn.model.id
                 if self.turn
                 else next(iter(self.inspected), None),
@@ -262,6 +291,7 @@ class Runtime:
         finally:
             self.headers.clear()
             self.client.results.clear()
+            self.client.failures.clear()
             self.listing = None
 
 
@@ -283,15 +313,17 @@ async def client(ctx, secret, turn=None):
 async def catalog(ctx, secret):
     async with client(ctx, secret) as session:
         rows = await session.models()
+        allowed = set(session.runtime.inspected)
         result = [
             Native(
                 id=name,
+                agent=getattr(session, "agent", None),
                 label=row["label"],
                 context_window=row["context_window"],
-                efforts=[effort["value"] for effort in row["efforts"]],
+                **effort_fields(row["efforts"], row.get("default_effort")),
             )
             for name, row in rows.items()
-            if ctx.profile.kind == "custom" or name in session.runtime.inspected
+            if ctx.profile.kind == "custom" or name in allowed
         ]
         require(result, "DSH_NO_MODELS", 503)
         ctx.authorize()

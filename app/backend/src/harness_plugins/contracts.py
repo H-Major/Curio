@@ -99,6 +99,16 @@ class HarnessSpec:
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
     local_intranet: bool = False
+    resources: frozenset[
+        Literal[
+            "attachments",
+            "search",
+            "combined",
+            "custom_search",
+            "sandbox",
+            "delegation",
+        ]
+    ] = frozenset()
 
     @property
     def icon_key(self):

@@ -10,6 +10,8 @@ from contextlib import asynccontextmanager
 from typing import Any, cast
 
 from db import Fault, require
+from harness_plugins import activity as clock
+from harness_plugins.catalog import effort_fields
 from opencode.client import Client, classify
 from opencode.efforts import DEFAULT_LEVELS
 from opencode.models import catalog
@@ -18,7 +20,9 @@ from personal_credentials import Model
 from personal_credentials.safe import decode, encode
 
 from ..egress import Local, Network, Service
+from ..operations import names
 from ..process import HOME, MCP, WORK, Process, image
+from ..turn import Turn
 
 INTERNAL = "http://127.0.0.1:18631"
 OFFICIAL = "https://opencode.ai"
@@ -86,7 +90,7 @@ def plan(ctx, *, tools=frozenset(), model=None):
             }
         }
     payload.files[HOME + "/opencode.json"] = encode(
-        configuration(profile, tools, models=models)
+        configuration(profile, tools, models=models, native=True)
     )
     if profile["method"] == "key" or (model and ctx.profile.kind == "free"):
         # The disposable native credential can only select the built-in
@@ -163,29 +167,26 @@ class Manager:
             target = next(
                 (v for v in providers if v["id"] == self.ctx.profile.provider), None
             )
-            if target and any(
-                m.get("id") == "device"
-                for v in providers
-                if v["id"] == "opencode"
-                for m in v["methods"]
+            if target and (
+                not login
+                or any(
+                    m.get("id") == "device"
+                    for v in providers
+                    if v["id"] == "opencode"
+                    for m in v.get("methods", [])
+                )
             ):
-                agents = await self.call("agent")
-                if (
-                    agents
-                    and agents[0]["id"] == "curio"
-                    and all(a["id"] != "title" for a in agents)
-                ):
-                    connections = target.get("connections", [])
-                    if login or self.ctx.profile.purpose == "anonymous":
-                        require(not connections, "OPENCODE_AUTH", 503)
-                    else:
-                        require(
-                            len(connections) == 1
-                            and connections[0]["type"] == "credential",
-                            "OPENCODE_AUTH",
-                            503,
-                        )
-                    return
+                connections = target.get("connections", [])
+                if login or self.ctx.profile.purpose == "anonymous":
+                    require(not connections, "OPENCODE_AUTH", 503)
+                else:
+                    require(
+                        len(connections) == 1
+                        and connections[0]["type"] == "credential",
+                        "OPENCODE_AUTH",
+                        503,
+                    )
+                return
             await asyncio.sleep(0.1)
         raise Fault(ISOLATION, 503)
 
@@ -219,18 +220,23 @@ async def models(api, ctx):
         await asyncio.sleep(0.15)
     require(data, "OPENCODE_EMPTY", 503)
     result = []
+    seen = set()
     for row in data.values():
         name = row["native_id"]
-        if any(v.id == name and v.source == row["source"] for v in result):
-            continue
-        tools = row["supports_tools"]
+        require(name not in seen, "MODEL_UNAVAILABLE", 503)
+        seen.add(name)
+        tools = row["supports_tools"] is True
         result.append(
             Model(
                 id=name,
                 label=row["label"][:128],
+                function_tools=row["supports_tools"],
+                catalog_status=row.get("catalog_status", "listed"),
                 context_window=row["context_window"],
-                efforts=[v["value"] for v in row["efforts"]],
-                default_effort="default",
+                **effort_fields(row["efforts"], "default"),
+                unavailable_tools=("read", "search")
+                if row["supports_tools"] is False
+                else (),
                 effort_source=row["effort_source"],
                 source=row["source"],
                 billing=row["billing"],
@@ -241,6 +247,15 @@ async def models(api, ctx):
                 read_search_available=tools,
             )
         )
+    if isinstance(api, Manager):
+        # Read the actual selection from an empty ACP session. The management
+        # list can contain multiple primaries with no explicit default.
+        probe = Turn(result[0], None, False, "", None, None, None)
+        with ctx.bootstrap():
+            async with client(ctx, None, probe) as (c, _):
+                result = [
+                    model.model_copy(update={"agent": c.agent}) for model in result
+                ]
     return result
 
 
@@ -251,14 +266,20 @@ class Runtime:
     def __init__(self, ctx, network, turn):
         self.ctx = ctx
         self.turn = turn
+        self.native_program = ctx.program
+        self.expected_agent = turn.model.agent
+        self.operation_servers = []
         self.tools = frozenset(
             ([SEARCH] if turn.search else []) + ([READER] if turn.reader else [])
         )
+        self.tools |= names(turn, "runtime_")
         self.run = Process(ctx.authorize, network)
 
     async def start(self, *args):
         cfg = plan(self.ctx, tools=self.tools, model=self.turn.model)
         cfg.reader = self.turn.reader
+        if self.turn.operations:
+            self.operation_servers = [self.turn.operations.server(cfg)]
         cfg.command.extend(args)
         return await self.run.start(cfg)
 
@@ -270,31 +291,44 @@ class ActiveClient(Client):
     inference: Any
 
     async def session_update(self, session_id, update, **kwargs):
+        item = update.model_dump(mode="json", by_alias=True)
+        prior = self.calls.get(session_id)
+        key = item.get("toolCallId")
+        registered = prior.name_for(key) if prior and isinstance(key, str) else None
         await super().session_update(session_id, update, **kwargs)
         if session_id not in self.callbacks or session_id in self.interrupted:
             return
-        data = update.model_dump(mode="json", by_alias=True)
+        data = item
+        if data.get("status") == "completed":
+            tool = registered or data.get("name")
+            if tool == SEARCH and key in self.inference.returned:
+                self.inference.turn.delivered("search")
+            elif tool == READER:
+                self.inference.turn.read_receipt()
         if data["sessionUpdate"] in ("tool_call", "tool_call_update"):
             key = data.get("toolCallId")
             calls = self.calls.get(session_id)
-            if calls and calls.name_for(key) == SEARCH:
+            if data.get("status") in ("completed", "failed"):
+                self.inference.permits.pop(key, None)
+                self.inference.counts.pop(key, None)
+            elif calls and calls.name_for(key) == SEARCH:
                 raw = data.get("rawInput")
                 if isinstance(raw, dict) and isinstance(raw.get("query"), str):
-                    self.inference.permits[key] = raw["query"]
-                    self.inference.ready.set()
+                    self.inference.permit(key, raw)
             else:
                 self.inference.permits.pop(key, None)
 
 
 @asynccontextmanager
 async def client(ctx, inference, turn):
-    runtime = Runtime(ctx, inference.network, turn)
+    runtime = Runtime(ctx, inference.network if inference else None, turn)
     c = ActiveClient(cast(Any, runtime))
     c.inference = inference
     try:
-        async with asyncio.timeout(35):
+        async with clock.initialization(35):
             await c.start()
             sid = await c.open()
+            clock.progress()
         ctx.authorize()
         yield c, sid
     except Fault:

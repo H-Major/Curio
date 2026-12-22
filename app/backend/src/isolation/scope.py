@@ -11,13 +11,21 @@ def enter():
     group = Path("/sys/fs/cgroup") / name.lstrip("/")
     if group.name != sys.argv[1] or not group.name.startswith("curio-"):
         raise ValueError
+    parent = sys.argv[3]
+    if parent != "-" and (
+        not parent.startswith("curiorun")
+        or not parent.endswith(".slice")
+        or group.parent.name != parent
+    ):
+        raise ValueError
     for entry, ceiling in (
         ("pids.max", 192),
         ("memory.max", 2048 * 1024**2),
         ("memory.swap.max", 0),
     ):
-        if not 0 <= int((group / entry).read_text()) <= ceiling:
-            raise ValueError
+        for current in (group, group.parent) if parent != "-" else (group,):
+            if not 0 <= int((current / entry).read_text()) <= ceiling:
+                raise ValueError
     # The cpu controller is not delegated by every user manager. Affinity
     # cannot be widened once the inner bootstrap has installed its filter.
     cpus = sorted(os.sched_getaffinity(0))
@@ -31,7 +39,7 @@ def enter():
     ):
         resource.setrlimit(kind, (maximum, maximum))
     os.umask(0o077)
-    os.execve(sys.argv[3], sys.argv[3:], {"LANG": "C.UTF-8", "PATH": "/bin"})
+    os.execve(sys.argv[4], sys.argv[4:], {"LANG": "C.UTF-8", "PATH": "/bin"})
 
 
 if __name__ == "__main__":

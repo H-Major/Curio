@@ -13,6 +13,7 @@ from dsh_cli.profiles import Route
 from dsh_cli.runtime import READ, SEARCH
 from dsh_cli.verification import evidence
 
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -56,9 +57,9 @@ def test_stream_corrections_and_tool_evidence():
     stream.committed = "answer"
     stream.finish()
     assert events == ["first", ("replace", ""), "second", ("replace", "answer")]
-    text = "marker 2023-10-02 [文件](#ct-file/id?line_start=1&line_end=2) 2024-10-07 [来源](https://www.python.org/downloads/release/python-3130/)"
-    assert not evidence("test", set(), text, "id", "marker").read
-    check = evidence("test", {READ, SEARCH}, text, "id", "marker")
+    assert not evidence("test", set(), True).read
+    assert not evidence("test", {READ}, False).read
+    check = evidence("test", {READ, SEARCH}, True)
     assert check.read and check.search
 
 

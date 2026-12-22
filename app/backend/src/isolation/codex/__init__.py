@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import acp
 from acp.schema import (
@@ -17,11 +17,16 @@ from acp.schema import (
 
 import codex
 from db import Fault, require
+from harness_plugins import activity as clock
+from harness_plugins import agent
+from harness_plugins.catalog import effort_fields
+from harness_plugins.protocol import finish_reason, prompt_reason
 from personal_connections import Result
 from personal_credentials import Model
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import encode
 
+from ..decisions import check_turn
 from ..process import WORK, Process, machine
 from ..proxy import ProxyError
 from ..proxy_dns import ResolutionError
@@ -70,6 +75,7 @@ class Session(codex.Client):
         super().__init__(bool(turn and turn.search), SimpleNamespace(windows={}))
         self.ctx = ctx
         self.channel = Channel(ctx, secret, turn, reporting=reporting)
+        self.agent = turn.model.agent if turn else None
         self.reading = None
         self.sandbox = Process(ctx.authorize, self.channel.network())
         self.quota_revision = 0
@@ -118,12 +124,14 @@ class Session(codex.Client):
             ERROR,
             503,
         )
+        clock.progress()
         self.supports_image = bool(
             getattr(reply.agent_capabilities.prompt_capabilities, "image", False)
         )
         if not self.channel.reporting:
             session = await conn.new_session(cwd=WORK, mcp_servers=servers)
             self.sid = session.session_id
+            clock.progress()
             self.opts = codex.options(session)
             self.confirm()
 
@@ -132,7 +140,7 @@ class Session(codex.Client):
         # Workspace routing is asynchronous. Poll only an unknown status;
         # an explicit unauthenticated result always terminates the attempt.
         status = "unknown"
-        for _ in range(20):
+        while True:  # worker() owns the initialization deadline
             self.ctx.authorize()
             status = (await conn.auth_status()).state
             if status != "unknown":
@@ -180,11 +188,36 @@ class Session(codex.Client):
 
     def confirm(self):
         self.ctx.authorize()
-        require(
-            codex.option(self.opts, "mode").get("currentValue") == "read-only",
-            "PERMISSION_DENIED",
-            403,
+        self.agent = agent.confirm(
+            self.agent, agent.identity(self.ctx.program, self.opts)
         )
+
+    async def session_update(self, session_id, update, **kwargs):
+        callback = self.callbacks.get(session_id)
+        if callback:
+            item = update.model_dump(mode="json", by_alias=True)
+            kind = item.get("sessionUpdate")
+            if kind in ("current_mode_update", "config_option_update"):
+                try:
+                    if kind == "current_mode_update":
+                        require(
+                            item.get("currentModeId")
+                            == codex.option(self.opts, "mode").get("currentValue"),
+                            "AGENT_CHANGED",
+                            409,
+                        )
+                    elif "mode" in agent.options(item):
+                        agent.confirm(
+                            self.agent, agent.identity(self.ctx.program, item)
+                        )
+                except Fault as exc:
+                    self.channel.refusal = exc
+                    self.channel.ready = False
+                    callback.error = exc.code
+                return
+            if self.channel.refusal:
+                return
+        await super().session_update(session_id, update, **kwargs)
 
     async def select(self, name, effort=None):
         for option, value in [
@@ -196,7 +229,10 @@ class Session(codex.Client):
             # Effort choices change with the model.
             if option.get("id") != "model":
                 option = codex.efforts(self.opts)
-            require(value in codex.values(option), "MODEL_UNAVAILABLE", 503)
+            if option.get("id") == "model":
+                require(value in codex.values(option), "MODEL_UNAVAILABLE", 503)
+            else:
+                require(value in codex.values(option), "UNSUPPORTED_EFFORT", 422)
             if option["currentValue"] != value:
                 self.opts = codex.options(
                     await self.conn.set_config_option(
@@ -228,7 +264,7 @@ async def worker(ctx, secret, turn=None, *, reporting=False, catalog_route=None)
         require(catalog_route, ERROR, 503)
         client.channel.catalog_route = catalog_route
     try:
-        async with asyncio.timeout(20):
+        async with clock.initialization(20):
             await client.start()
         yield client
     except Fault:
@@ -290,21 +326,51 @@ async def catalog(ctx, secret):
     if ctx.timing:
         ctx.timing.check_stage = "program"
     bundled = await bundled_capabilities(ctx)
+    # A failed probe must not publish an empty replacement or downgrade an
+    # entire existing catalog to unconfirmed. A missing individual row is OK.
+    require(bundled, "MODEL_UNAVAILABLE", 503)
     async with worker(ctx, secret, catalog_route=route) as client:
         models = []
         for name in codex.values(codex.option(client.opts, "model")):
             if name not in allowed:
                 continue
-            await client.select(name)
+            try:
+                await client.select(name)
+            except Fault as exc:
+                if exc.code not in {"MODEL_UNAVAILABLE", "UNSUPPORTED_EFFORT"}:
+                    raise
+                continue
             choices = codex.efforts(client.opts)
-            available = allowed[name] & bundled.get(name, Capability.NONE)
+            known = name in bundled
+            reference = bundled.get(name, Capability.NONE)
+            available = allowed[name] & reference
+            # The authenticated directory is mandatory. A missing optional
+            # reference only makes this an explicit, unconfirmed choice.
+            denied: list[Literal["read", "search", "read_search"]] = []
+            if (
+                Capability.READ not in allowed[name]
+                or known
+                and not reference & (Capability.READ | Capability.READ_UNSPECIFIED)
+            ):
+                denied.append("read")
+            if (
+                Capability.SEARCH not in allowed[name]
+                or known
+                and not reference & (Capability.SEARCH | Capability.SEARCH_UNSPECIFIED)
+            ):
+                denied.append("search")
             read = Capability.READ in available
             search = Capability.SEARCH in available
             models.append(
                 Model(
                     id=name,
-                    efforts=codex.values(choices),
-                    default_effort=choices.get("currentValue"),
+                    agent=getattr(client, "agent", None),
+                    **effort_fields(
+                        choices.get("options"), choices.get("currentValue")
+                    ),
+                    catalog_status="listed" if known else "unconfirmed",
+                    unavailable_tools=tuple(denied),
+                    function_tools=False if "read" in denied else None,
                     verified=True,
                     program_fingerprint=ctx.program.fingerprint,
                     vision=Capability.IMAGE in available and client.supports_image,
@@ -362,26 +428,21 @@ async def generate(ctx, secret, turn):
     auth.verify(ctx, secret)
     model = turn.model
     require(
-        model.verified
-        and model.program_fingerprint == ctx.program.fingerprint
-        and (not turn.reader or model.read_available)
-        and bool(turn.reader) == bool(turn.token)
-        and (not turn.search or model.search_available)
-        and (not (turn.search and turn.reader) or model.read_search_available)
-        and (not turn.images or model.vision),
+        model.verified and model.program_fingerprint == ctx.program.fingerprint,
         "PERMISSION_DENIED",
         403,
     )
+    check_turn(ctx, turn)
     async with worker(ctx, secret, turn) as client:
         await client.select(model.id, turn.effort)
         require(
             not turn.images or client.supports_image, "FILE_READER_UNAVAILABLE", 422
         )
-        require(
-            codex.efforts(client.opts).get("currentValue") == turn.effort,
-            "UNSUPPORTED_EFFORT",
-            422,
-        )
+        current = codex.efforts(client.opts).get("currentValue")
+        if turn.effort is None:
+            # Bind the actual session default before the first outbound body.
+            turn.effort = current
+        require(current == turn.effort, "UNSUPPORTED_EFFORT", 422)
         blocks: list[Any] = [TextContentBlock(type="text", text=turn.prompt)]
         for img in turn.images or []:
             blocks.append(
@@ -391,26 +452,31 @@ async def generate(ctx, secret, turn):
             )
 
         def answer(text):
-            # ACP also emits startup diagnostics as agent text. Nothing before
-            # the channel has accepted this turn's prompt is an answer.
-            if client.channel.hashes:
+            # ACP can render its own retry or proxy diagnostics as assistant
+            # text. Only start rendering after the upstream assistant speaks.
+            if client.channel.assistant and not client.channel.refusal:
                 turn.delta(text)
 
         callbacks = codex._Turn(
-            answer, turn.usage, turn.approve, model.id, turn.activity
+            answer, turn.usage, turn.approve, model.id, turn.activity, invocation=turn
         )
         client.callbacks[client.sid] = callbacks
         try:
             client.confirm()
             client.channel.ready = True
-            result = await client.conn.prompt(session_id=client.sid, prompt=blocks)
+            reason = await prompt_reason(
+                client.conn, session_id=client.sid, prompt=blocks
+            )
             client.confirm()
             if client.channel.refusal:
                 raise client.channel.refusal
             if callbacks.error:
                 raise Fault(callbacks.error, 503)
+            finish_reason(reason)
             require(
-                client.channel.hashes and result.stop_reason == "end_turn", ERROR, 503
+                client.channel.hashes and client.channel.assistant,
+                "EMPTY_RESPONSE",
+                503,
             )
         finally:
             client.channel.ready = False

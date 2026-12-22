@@ -14,10 +14,14 @@ from acp.schema import (
 )
 
 from db import Fault, require
+from harness_plugins import activity as clock
+from harness_plugins import agent as native_agent
+from harness_plugins.catalog import choices as native_choices
+from harness_plugins.protocol import finish_reason, prompt_reason
 from tool_activity import ToolActivity
 
 from .profiles import AUTH, ISOLATION, UNAVAILABLE, VERSION
-from .runtime import AGENT, READ, SEARCH, Runtime
+from .runtime import AGENT, READ, SEARCH, STEPS, Runtime
 
 RESTRICTED_COMMANDS = ({"plan", "learn"}, {"plan", "learn", "usage"})
 
@@ -59,6 +63,19 @@ def allowed_read(item: dict):
     )
 
 
+def allowed_operation(item: dict, tools):
+    args = item.get("rawInput")
+    return bool(
+        item.get("name") == READ
+        and isinstance(args, dict)
+        and set(args) == {"ServerName", "ToolName", "Arguments"}
+        and args["ServerName"] == "runtime"
+        and isinstance(args["ToolName"], str)
+        and args["ToolName"] in tools
+        and isinstance(args["Arguments"], dict)
+    )
+
+
 def reader_server(runtime: Runtime, token: str):
     if not runtime.reader:
         raise Fault("FILE_READER_UNAVAILABLE", 422)
@@ -80,6 +97,11 @@ class Client:
     def __init__(self, runtime: Runtime, version: str):
         self.runtime = runtime
         self.version = version
+        self.program = getattr(runtime, "native_program", None)
+        self.agent = getattr(runtime, "expected_agent", None)
+        self.operations = getattr(runtime, "operations", set())
+        self.checklist = getattr(runtime, "checklist", False)
+        self.operation_keys = set()
         self.conn: Any = None
         self.sid = ""
         self.current: dict = {}
@@ -107,8 +129,7 @@ class Client:
             "acp",
             "--process-per-session",
             "--disable-telemetry",
-            "--agent",
-            AGENT,
+            *([] if self.program else ["--agent", AGENT]),
             "--include-default-customizations=false",
         )
         self.conn = acp.connect_to_agent(
@@ -118,23 +139,33 @@ class Client:
             protocol_version=acp.PROTOCOL_VERSION,
             client_capabilities=ClientCapabilities(),
         )
+        clock.progress()
         agent = info.agent_info
         require(
             info.protocol_version == acp.PROTOCOL_VERSION
             and agent
             and agent.name == "Antigravity ACP Server"
             and agent.version == self.version
-            and {"oauth-personal", "gemini-api-key"}
+            and (
+                {"gemini-api-key"}
+                if self.program
+                else {"oauth-personal", "gemini-api-key"}
+            )
             <= {m.id for m in info.auth_methods or []},
             VERSION,
             503,
         )
 
     def confirm(self):
-        # agy accepts a missing --agent and silently falls back to the full tool
-        # set. Its built-in commands (goal, schedule, compact, ...) then differ.
-        # Require the restricted session acknowledgement as well as our files.
         self.runtime.confirm()
+        if self.program:
+            require(self.alive, ISOLATION, 503)
+            self.agent = native_agent.confirm(
+                self.agent,
+                native_agent.identity(self.program, self.current, fixed=True),
+            )
+            return
+        # The legacy desktop transport still depends on its restricted agent.
         require(
             self.alive
             and self.commands.get(self.sid) in RESTRICTED_COMMANDS
@@ -145,22 +176,30 @@ class Client:
 
     async def open(self, token=None):
         await self.start()
+        clock.progress()
         servers = [reader_server(self.runtime, token)] if token else []
+        servers.extend(
+            McpServerStdio.model_validate(s)
+            for s in getattr(self.runtime, "operation_servers", ())
+        )
         response = await self.conn.new_session(
             cwd=self.runtime.cwd, mcp_servers=servers
         )
         self.sid = response.session_id
         self.current = options(response)
-        await asyncio.wait_for(self.command_event.wait(), 10)
+        clock.progress()
+        if not self.program:
+            await asyncio.wait_for(self.command_event.wait(), 10)
         self.confirm()
         require("model" in self.current, VERSION, 503)
         # The initial window arrives in a separate notification after session/new.
-        with suppress(TimeoutError):
-            await asyncio.wait_for(self.window_event.wait(), 1)
+        if not self.program:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self.window_event.wait(), 1)
 
     async def select(self, native: str, effort=None, *, listing=False):
         require(
-            any(o.value == native for o in self.current["model"].options),
+            native in self.values("model"),
             "MODEL_UNAVAILABLE",
             503,
         )
@@ -171,14 +210,9 @@ class Client:
                 )
             )
         level = self.current.get("thought_level")
-        if not listing:
+        if not listing and effort is not None:
             require(
-                effort
-                in (
-                    [e.value for e in level.options]
-                    if level and level.options
-                    else [None]
-                ),
+                effort in self.values("thought_level"),
                 "UNSUPPORTED_EFFORT",
                 422,
             )
@@ -202,30 +236,43 @@ class Client:
         )
         return level
 
+    def values(self, option):
+        return native_choices(
+            native_agent.options(self.current).get(option, {}).get("options")
+        )
+
     async def models(self):
         choices = self.current["model"]
         # session/new reports the window of its initial selection. Switching a
         # config option alone does not produce a usage update for every model.
         initial, window = choices.current_value, self.window
         result = []
-        for option in sorted(
-            choices.options, key=lambda o: o.value != choices.current_value
-        ):
-            level = await self.select(option.value, listing=True)
+        values = self.values("model")
+        for name in sorted(values, key=lambda value: value != initial):
+            try:
+                level = await self.select(name, listing=True)
+            except Fault as exc:
+                if exc.code not in {"MODEL_UNAVAILABLE", "UNSUPPORTED_EFFORT"}:
+                    raise
+                continue
             efforts = (
-                [{"value": e.value, "label": e.name} for e in level.options]
+                [
+                    {"value": value, "label": label}
+                    for value, label in self.values("thought_level").items()
+                ]
                 if level
                 else []
             )
             result.append(
                 {
-                    "native_id": option.value,
-                    "label": " ".join(option.name.split())[:120],
+                    "native_id": name,
+                    "default_effort": getattr(level, "current_value", None),
+                    "label": " ".join(values[name].split())[:120],
                     "supports_effort": bool(efforts),
                     "efforts": efforts,
                     "effort_source": "native" if efforts else None,
                     "effort_disabled_reason": None if efforts else "模型不支持调整",
-                    "context_window": window if option.value == initial else None,
+                    "context_window": window if name == initial else None,
                 }
             )
         return result
@@ -248,7 +295,13 @@ class Client:
             and once
             and not item.get("locations")
         ):
-            permitted = bool(self.runtime.reader and allowed_read(item))
+            permitted = (
+                bool(self.runtime.reader and allowed_read(item))
+                or allowed_operation(item, self.operations)
+                or self.checklist
+                and item.get("name") == STEPS
+                and native_agent.checklist(item.get("rawInput"), "steps", "title")
+            )
             if (
                 self.runtime.search
                 and item.get("name") == SEARCH
@@ -259,7 +312,8 @@ class Client:
                 return RequestPermissionResponse.model_validate(
                     {"outcome": {"outcome": "selected", "optionId": once.option_id}}
                 )
-        await self.interrupt(Fault("PERMISSION_DENIED", 403))
+        if not self.program:
+            await self.interrupt(Fault("PERMISSION_DENIED", 403))
         return RequestPermissionResponse.model_validate(
             {"outcome": {"outcome": "cancelled"}}
         )
@@ -269,13 +323,38 @@ class Client:
             return
         item = update.model_dump(mode="json", by_alias=True)
         kind = item["sessionUpdate"]
+        if kind == "agent_thought_chunk" and (item.get("content") or {}).get("text"):
+            clock.progress()
         if kind == "available_commands_update":
             self.commands[session_id] = frozenset(
                 o["name"] for o in item["availableCommands"]
             )
             self.command_event.set()
-            if self.commands[session_id] not in RESTRICTED_COMMANDS:
+            if (
+                not self.program
+                and self.commands[session_id] not in RESTRICTED_COMMANDS
+            ):
                 await self.interrupt(Fault(ISOLATION, 503))
+            return
+        if (
+            self.program
+            and self.agent
+            and kind in ("current_mode_update", "config_option_update")
+        ):
+            try:
+                if kind == "current_mode_update":
+                    require(
+                        item.get("currentModeId")
+                        == getattr(self.current.get("mode"), "current_value", None),
+                        "AGENT_CHANGED",
+                        409,
+                    )
+                elif "mode" in native_agent.options(item):
+                    native_agent.confirm(
+                        self.agent, native_agent.identity(self.program, item)
+                    )
+            except Fault as exc:
+                await self.interrupt(exc)
             return
         if kind == "usage_update" and item.get("size"):
             self.window = item["size"]
@@ -292,10 +371,34 @@ class Client:
             prev = self.calls.name_for(key)
             tool = item.get("name") or prev
             first = kind == "tool_call"
-            allowed = (tool == SEARCH and self.runtime.search) or (
-                tool == READ
-                and self.runtime.reader
-                and (allowed_read(item) or (not first and not item.get("rawInput")))
+            operation = allowed_operation(item, self.operations)
+            if not first and not item.get("rawInput"):
+                operation = key in self.operation_keys
+            steps = (
+                self.checklist
+                and tool == STEPS
+                and (
+                    native_agent.checklist(item.get("rawInput"), "steps", "title")
+                    or not first
+                    and not item.get("rawInput")
+                )
+            )
+            allowed = (
+                steps
+                or (tool == SEARCH and self.runtime.search)
+                or (
+                    tool == READ
+                    and (
+                        operation
+                        or (
+                            self.runtime.reader
+                            and (
+                                allowed_read(item)
+                                or (not first and not item.get("rawInput"))
+                            )
+                        )
+                    )
+                )
             )
             if (
                 not key
@@ -308,20 +411,31 @@ class Client:
                 await self.interrupt(Fault("PERMISSION_DENIED", 403))
                 return
             before = self.calls.current
-            self.calls.start(key, tool, "search" if tool == SEARCH else "attachment")
+            if operation:
+                self.operation_keys.add(key)
+            self.calls.start(
+                key,
+                tool,
+                None
+                if operation or steps
+                else "search"
+                if tool == SEARCH
+                else "attachment",
+            )
             if item.get("status") in ("failed", "completed"):
                 self.calls.finish(key)
+                self.operation_keys.discard(key)
             if item.get("status") == "completed":
                 self.completed.add(tool)
             if activity and self.calls.current != before:
                 activity(self.calls.current)
-            if item.get("status") == "failed" and tool == SEARCH:
+            if not self.program and item.get("status") == "failed" and tool == SEARCH:
                 await self.interrupt(Fault("SEARCH_UNAVAILABLE", 503))
 
     async def generate(
         self, native, effort, prompt, delta, usage, approve, authorize, activity
     ):
-        async with asyncio.timeout(30):
+        async with clock.initialization(30):
             await self.select(native, effort)
         self.completed.clear()
         self.callbacks = (delta, usage, approve, activity)
@@ -331,7 +445,8 @@ class Client:
             authorize()
             self.confirm()
             try:
-                result = await self.conn.prompt(
+                reason = await prompt_reason(
+                    self.conn,
                     session_id=self.sid,
                     prompt=[TextContentBlock(type="text", text=prompt)],
                 )
@@ -341,7 +456,7 @@ class Client:
                 raise
             if self.error:
                 raise self.error
-            require(result.stop_reason == "end_turn", UNAVAILABLE, 503)
+            finish_reason(reason)
         except asyncio.CancelledError:
             await self.interrupt(Fault("SESSION_LOST", 409))
             raise

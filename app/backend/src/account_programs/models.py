@@ -8,6 +8,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from contracts import Contract
+from harness_plugins import versions as observed_versions
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions.models import Action, History, Snapshot, Source
@@ -44,11 +45,7 @@ class Pin(Contract):
     path: str = Field(min_length=1, max_length=4096)
     digest: md.Digest
     directory: str = Field(pattern="^[a-f0-9]{32}$")
-    version: str = Field(
-        default="",
-        max_length=64,
-        pattern=r"^(?:[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-(?:alpha|beta|rc)\.[0-9]{1,6})?)?$",
-    )
+    version: observed_versions.ObservedVersion | Literal[""] = ""
     npm: bool = False
 
 

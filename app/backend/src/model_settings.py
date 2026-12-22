@@ -18,8 +18,9 @@ def summary_effort(service, config):
     choices = [option["value"] for option in cap["efforts"]]
     effort = config.get("effort")
     if effort is None:
-        # Older saved summaries used the native default, then the first option.
-        return "default" if "default" in choices else next(iter(choices), None)
+        # The adapter owns any implicit default. Array order is not a preference.
+        native = cap.get("default_effort")
+        return native if native in choices else None
     require(
         effort in choices,
         "SUMMARY_UNAVAILABLE",

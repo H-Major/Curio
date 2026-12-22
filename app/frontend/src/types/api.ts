@@ -62,7 +62,6 @@ export type ApiErrorCode =
   | 'PENDING_DELETIONS'
   | 'OPERATION_CLOSED'
   | 'UNDO_EXPIRED'
-
   | 'HISTORICAL_VERSION_READ_ONLY'
   | 'BRANCH_BUSY'
   | 'HAS_DESCENDANT_ANCHOR'
@@ -138,6 +137,19 @@ export type ApiErrorCode =
   | 'VERSION_REVOKED'
   | 'INSTALL_INTEGRITY'
   | 'CODEX_UNREACHABLE'
+  | 'OUTPUT_INCOMPLETE'
+  | 'UNCONFIRMED_COMPLETION'
+  | 'MODEL_REFUSED'
+  | 'EMPTY_RESPONSE'
+  | 'HARNESS_CANCELLED'
+  | 'HARNESS_INIT_TIMEOUT'
+  | 'NETWORK_TIMEOUT'
+  | 'TOOL_AUTH_TIMEOUT'
+  | 'RUN_IDLE_TIMEOUT'
+  | 'EXECUTION_RESOURCE_LIMIT'
+  | 'TOOL_EXECUTION_UNAVAILABLE'
+  | 'AGENT_CHANGED'
+  | 'CATALOG_CHANGED'
   | 'SEARCH_UNAVAILABLE'
   | 'PREFERENCE_CONFLICT'
   | 'HARNESS_REQUIRED'
@@ -799,14 +811,36 @@ export type AttachmentContextQuery =
   | { draft_id: string; version_id?: never; fork_version_id?: never }
   | { version_id?: undefined; fork_version_id?: undefined; draft_id?: undefined };
 
+export interface ModelCatalogPage {
+  revision: string;
+  next_cursor: string | null;
+  complete: boolean;
+}
+
+export interface ModelSlice<T> {
+  models: T[];
+  catalog: ModelCatalogPage;
+}
+export interface ModelQuery {
+  q?: string;
+  ids?: string[];
+  cursor?: string;
+  limit?: number;
+}
+export type ModelEvidence = 'supported' | 'unsupported' | 'unknown';
 export interface ModelCapability {
+  default_effort?: string | null;
+  catalog_status?: 'listed' | 'unconfirmed' | 'observed';
+  tool_evidence?: Record<'read' | 'search' | 'read_search', ModelEvidence>;
+  sandbox_execution_available?: boolean;
+  delegation_available?: boolean;
   native?: boolean;
   supports_summary?: boolean;
   supports_title?: boolean;
   effort_source?: 'imported' | 'native' | 'fallback' | 'manual' | null;
   original_efforts?: string[] | null;
   search_available?: boolean | null;
-  read_search_available?:boolean|null;
+  read_search_available?: boolean | null;
   supported_usage_fields?: CapabilitiesResponse['supported_usage_fields'] | null;
   connection_id?: string | null;
   connection_label?: string | null;
@@ -825,6 +859,7 @@ export interface ModelCapability {
 }
 
 export interface CapabilitiesResponse {
+  catalog?: ModelCatalogPage;
   search_available?: boolean;
   harness_id: string;
   connection_status: 'connected' | 'disconnected' | 'error';
@@ -887,6 +922,7 @@ export interface ConnectionModel {
 }
 
 export interface PersonalConnection {
+  catalog?: ModelCatalogPage;
   id: string;
   revision: number;
   alias: string;

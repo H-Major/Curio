@@ -490,6 +490,11 @@ class Realtime:
                 else:
                     peer.stop(4403 if event.reason in _POLICY else 4401)
 
+    def capabilities_changed(self, owner_id: str):
+        for peer in tuple(self.devices.get(owner_id, ())):
+            if self.auth.live(peer.who):
+                peer.enqueue({"type": "capabilities.changed"})
+
     def close_library(self, owner_id: str):
         for peer in tuple(self.devices.get(owner_id, ())):
             peer.stop(4409)

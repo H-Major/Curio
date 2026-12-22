@@ -21,6 +21,7 @@ from .profiles import AUTH, CHANGED, ISOLATION, Profile, account_id
 
 AGENT = "curio"
 SEARCH = "search_web"
+STEPS = "update_steps"
 READ = "call_mcp_tool"
 CLI_DIR = Path(".gemini/antigravity-cli")
 # Only the official CLI reads these files. Never copy/parse tokens, profiles,

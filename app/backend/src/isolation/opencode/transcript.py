@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 
+from harness_plugins import activity as clock
 from opencode.runtime import READER, SEARCH
 from personal_credentials.safe import encode
 
 from ..egress import allow
+from ..operations import names
 
 
 def rows(value):
@@ -82,7 +84,7 @@ class Transcript:
     rounds: int = 0
 
     def accept(self, data, path, turn):
-        allow(self.path in (None, path) and self.rounds < 64)
+        allow(self.path in (None, path))
         chat = path.endswith(("/chat/completions", "/messages"))
         allow(("input" if chat else "messages") not in data)
         items = rows(data.get("messages" if chat else "input"))
@@ -113,23 +115,27 @@ class Transcript:
                 allow(last.get("role") == "user")
             else:
                 allow(last.get("type") in ("function_result", "function_call_output"))
-            results = self.check_results(tail, path, turn)
+            results, operations = self.check_results(tail, path, turn)
             # Native cache markers and request metadata can change. The approved
             # input, prior calls and outputs must stay identical on all rounds.
             previous = len(self.results)
             allow(len(results) > previous and results[:previous] == self.results)
+            clock.reserve((len(results) - previous) * 80)
+            if operations:
+                turn.operations.confirm(operations)
             self.results = results
         self.path = path
         self.rounds += 1
 
     @staticmethod
     def check_results(items, path, turn):
-        permitted = ({READER} if turn.token else set()) | (
+        permitted = (names(turn, "runtime_") | ({READER} if turn.token else set())) | (
             {SEARCH} if turn.search else set()
         )
         calls = {}
         completed = set()
         results = []
+        operations = []
         for is_call, identifier, name, payload in blocks(items, path):
             allow(
                 isinstance(identifier, str)
@@ -141,7 +147,6 @@ class Transcript:
                     isinstance(name, str)
                     and name in permitted
                     and identifier not in calls
-                    and len(calls) < 256
                 )
                 calls[identifier] = (name, payload)
             else:
@@ -149,8 +154,10 @@ class Transcript:
                 tool, args = calls[identifier]
                 allow(name is None or name == tool)
                 completed.add(identifier)
+                if tool.startswith("runtime_"):
+                    operations.append((identifier, tool.removeprefix("runtime_"), args))
                 results.append(
                     hashlib.sha256(encode([identifier, tool, args, payload])).digest()
                 )
         allow(completed and completed == calls.keys())
-        return results
+        return results, operations

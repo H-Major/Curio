@@ -1,5 +1,5 @@
 /** Public examples used by the account simulator and the parameterized HP suite. */
-import type { AccountHarnessV2, AccountSettings, PersonalPatch } from '@/types/api';
+import type { AccountHarnessV2, AccountSettings, PersonalPatch, ModelQuery } from '@/types/api';
 import { ApiError } from '../errors';
 
 import forms from '@/lib/harnessIndex.json';
@@ -44,6 +44,35 @@ export function mockHarness(id: string): AccountHarnessV2 {
   };
 }
 
+export function mockSlice<T extends { id: string; label?: string | null }>(
+  models: T[],
+  revision: string,
+  query: ModelQuery = {},
+) {
+  const q = query.q?.toLowerCase() ?? '';
+  const rows = models.filter(
+    (m) =>
+      query.ids?.includes(m.id) ?? [m.id, m.label].some((name) => name?.toLowerCase().includes(q)),
+  );
+  const cursor = Number(query.cursor ?? '0');
+  const end = query.ids ? rows.length : cursor + (query.limit ?? 50);
+  const complete = end >= rows.length;
+  return structuredClone({
+    models: rows.slice(cursor, end),
+    catalog: { revision, complete, next_cursor: complete ? null : String(end) },
+  });
+}
+
+export function mockModel(m: AccountHarnessV2['models'][number]) {
+  return {
+    catalog_status: 'listed' as const,
+    tool_evidence: { read: 'unknown', search: 'unknown', read_search: 'unknown' } as const,
+    sandbox_execution_available: false,
+    delegation_available: false,
+    ...m,
+  };
+}
+
 export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettings) {
   const settings: AccountSettings = stored ?? {
     preferences_version: 2,
@@ -67,7 +96,17 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
   };
   return {
     settings,
-    getAccountCapabilities: async () => structuredClone({ harnesses }),
+    getAccountCapabilities: async () =>
+      structuredClone({
+        harnesses: harnesses.map((h) => ({
+          ...h,
+          ...mockSlice(h.models.map(mockModel), h.harness_id + ':' + h.models.length),
+        })),
+      }),
+    queryModels: async (id: string, query: ModelQuery) => {
+      const rows = harnesses.find((h) => h.harness_id === id)?.models.map(mockModel) ?? [];
+      return mockSlice(rows, id + ':' + rows.length, query);
+    },
     getPersonalSettings: async () => structuredClone(settings),
     async patchPersonalSettings(patch: PersonalPatch, revision: number) {
       if (settings.settings_revision !== revision)

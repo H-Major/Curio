@@ -6,6 +6,7 @@ from contextlib import nullcontext
 from db import require
 from personal_connections.driver import Result
 
+from ..decisions import check_turn
 from . import device
 from .network import DESTINATIONS, Inference, authentication
 from .runtime import client, manager, models, native_id
@@ -98,15 +99,7 @@ async def generate(ctx, secret, turn):
         "MODEL_UNAVAILABLE",
         503,
     )
-    require(
-        turn.model.verified
-        and turn.model.program_fingerprint == ctx.program.fingerprint
-        and (not turn.search or turn.model.search_available)
-        and (not turn.token or turn.model.read_available)
-        and (not (turn.search and turn.token) or turn.model.read_search_available),
-        "PERMISSION_DENIED",
-        403,
-    )
+    check_turn(ctx, turn)
     if profile.purpose == "oauth":
         secret = device.verified(ctx, secret)
     route = Inference(ctx, secret, turn)

@@ -64,9 +64,9 @@ def plan_for(ctx, *, acp=False, search=False):
     plan.files[ROOT + "/config.toml"] = ("\n".join(lines) + "\n").encode()
     if acp:
         cfg["features"] = dict.fromkeys(disabled, False)
-        plan.env.update(
-            CODEX_CONFIG=encode(cfg).decode(), INITIAL_AGENT_MODE="read-only"
-        )
+        # The filesystem and executable capabilities are constrained separately.
+        # Let ACP select its native agent and bind that selection at session/new.
+        plan.env["CODEX_CONFIG"] = encode(cfg).decode()
     else:
         plan.outputs = (FILE,)
     return plan

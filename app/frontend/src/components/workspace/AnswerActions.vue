@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelPages from './ModelPages.vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Check,
@@ -104,6 +105,8 @@ watch(
 
 async function navigate(to: typeof page.value) {
   page.value = to;
+  if (to === '回答详情')
+    void settingsStore.resolveModels(props.version?.harness_id, props.version?.model);
   if (to === '重新回答') {
     regenModel.value = null;
     regenEffort.value = combo.value.effort;
@@ -124,8 +127,8 @@ const regenSearchHint = computed(() =>
 const regenEffortMismatch = computed(() => {
   const cap = regenCap.value;
   if (!cap) return true;
-  if (!cap.supports_effort) return false;
-  if (!regenEffort.value) return true;
+  if (!cap.supports_effort) return regenEffort.value !== null;
+  if (!regenEffort.value) return false;
   return !cap.efforts.some((e) => e.value === regenEffort.value);
 });
 
@@ -321,20 +324,24 @@ const panelProps = {
                 <p class="mb-1 px-2 text-[var(--text-secondary)]">请选择本次回答的模型</p>
                 <div class="max-h-[min(18rem,55dvh)] overflow-y-auto overscroll-contain">
                   <p v-if="!models.length" role="status" class="p-2">暂无可用模型</p>
-                  <button
-                    v-for="model in models"
-                    :key="model.id"
-                    type="button"
-                    :data-testid="`model-option-${model.id}`"
-                    :title="model.label"
-                    class="block w-full truncate rounded-lg px-2 py-2.5 text-left text-sm hover:bg-[var(--bg-subtle)]"
-                    @click="handleRegenModelChange(model.id)"
-                  >
-                    {{ model.label }}
-                    <small v-if="model.native" class="block truncate text-[var(--text-muted)]">{{
-                      model.connection_label
-                    }}</small>
-                  </button>
+                  <ModelPages v-slot="{ visible }" :harness-id="combo.harnessId">
+                    <button
+                      v-for="model in models.filter((row) => visible(row.id))"
+                      :key="model.id"
+                      type="button"
+                      :data-testid="`model-option-${model.id}`"
+                      :title="model.label"
+                      class="block w-full [overflow-wrap:anywhere] rounded-lg px-2 py-2.5 text-left text-sm hover:bg-[var(--bg-subtle)]"
+                      @click="handleRegenModelChange(model.id)"
+                    >
+                      {{ model.label }}
+                      <small
+                        v-if="model.connection_label"
+                        class="block truncate text-[var(--text-muted)]"
+                        >{{ model.connection_label }}</small
+                      >
+                    </button>
+                  </ModelPages>
                 </div>
               </template>
               <div v-else class="space-y-2.5">

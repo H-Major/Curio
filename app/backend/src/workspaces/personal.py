@@ -3,7 +3,7 @@
 from fastapi import Request
 
 import contracts as c
-from db import now, remote_request, require
+from db import Fault, now, remote_request, require
 from harness_plugins import preferences as settings_v2
 from harness_plugins.contracts import Features
 from harness_plugins.registry import BUILTINS
@@ -11,7 +11,9 @@ from identity.admin import Match
 from identity.common import Revocation, audit, revision
 from identity.contracts import Activation
 from maintenance import preferences
-from personal_connections.contracts import Page
+from personal_connections import paging
+from personal_connections.actions import Actions
+from personal_connections.contracts import ModelQuery, Page
 from personal_credentials import Manifest, VaultError
 from personal_credentials.models import HARNESSES
 
@@ -55,11 +57,13 @@ def personal_state(runtime, h):
     return runtime.gateway.tasks.vault(runtime.jobs).list(h)
 
 
-def capabilities(runtime):
+def capabilities(runtime, *, only=None, query=None):
     jobs = runtime.jobs
     auth = runtime.gateway.auth
     result = []
     for h, adapter in jobs.providers.items():
+        if only and h != only:
+            continue
         enabled = global_enabled(auth, h)
         personal = False
         caps = {}
@@ -71,7 +75,11 @@ def capabilities(runtime):
                 reason = "PERSONAL_DISABLED"
             elif not runtime.gateway.tasks.enabled(jobs, h):
                 reason = "HARNESS_UNAVAILABLE"
-            elif (caps := adapter.caps).get("auth_status") != "authenticated":
+            elif (
+                caps := adapter.capabilities(query=query)
+                if query and h != "fake"
+                else adapter.caps
+            ).get("auth_status") != "authenticated":
                 reason = "LOGIN_REQUIRED"
             elif caps.get("connection_status") != "connected":
                 reason = "DISCONNECTED"
@@ -112,6 +120,22 @@ def capabilities(runtime):
                 for model in caps["models"]
                 if model["available"]
             ]
+        if query and h != "fake":
+            if not reason and "catalog" in caps:
+                data["catalog"] = caps["catalog"]
+            else:
+                data.update(
+                    paging.page(
+                        data["models"],
+                        (
+                            runtime.handle.owner,
+                            runtime.handle.library_id,
+                            h,
+                            "capabilities",
+                        ),
+                        query,
+                    )
+                )
         result.append(
             dict(
                 data,
@@ -174,8 +198,22 @@ def register(router, runtime):
 
     @router.get("/capabilities", response_model=c.CapabilitiesV2)
     async def read_capabilities(req: Request):
-        data = capabilities(runtime)
+        paged = req.scope.get("curio.paged")
+        data = capabilities(
+            runtime, query=ModelQuery(view="capabilities") if paged else None
+        )
         who = req.scope["curio.principal"]
+        for entry in data["harnesses"]:
+            h = entry["harness_id"]
+            if h == "fake":
+                continue
+            if entry["personal_enabled"] and entry["global_enabled"]:
+                try:
+                    Actions(runtime, req, h).discover()
+                except (VaultError, Fault):
+                    pass
+            if not paged:
+                paging.legacy(entry["models"])
         if who.role == "admin":
             data["native_enabled"] = runtime.gateway.connections.native.active(
                 who.user_id
@@ -199,12 +237,7 @@ def register(router, runtime):
         def response(manifest):
             if harness_id == "fake":
                 return page(manifest)
-            return runtime.gateway.connections.page(
-                vault,
-                req.scope["curio.principal"],
-                harness_id,
-                reader_ready=runtime.jobs.broker.ready,
-            )
+            return Actions(runtime, req, harness_id).page()
 
         previous = changed = None
         try:

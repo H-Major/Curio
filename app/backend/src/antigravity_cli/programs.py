@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -10,7 +9,8 @@ from typing import Literal
 from codex_programs.paths import fingerprint, safe_file, search_dirs, unchanged
 from codex_programs.probe import native
 from db import Fault, require
-from harness_versions import metadata, storage
+from harness_plugins import versions as observed_versions
+from harness_versions import storage
 from harness_versions.catalog import Catalog
 from harness_versions.models import File
 from sandbox.policy import Sandbox, Target
@@ -78,15 +78,13 @@ async def probe(
         target = Target(owner, HARNESS)
         await target.select(binary)
         async with asyncio.timeout(25):
-            version = (
-                (await Runtime(target).output("--version", timeout=10)).decode().strip()
+            version = observed_versions.observed(
+                await Runtime(target).output("--version", timeout=10),
+                "agy",
+                "antigravity",
             )
-            require(
-                re.fullmatch(r"1\.\d{1,6}\.\d{1,6}", version)
-                and metadata.semver(version) >= (1, 5, 30),
-                VERSION,
-                422,
-            )
+            known = observed_versions.comparable(version)
+            require(known is None or known.release >= (1, 5, 30), VERSION, 422)
             require((HARNESS, version) not in catalog.denied, "VERSION_REVOKED", 503)
             require(
                 managed is None or managed.package.version == version,

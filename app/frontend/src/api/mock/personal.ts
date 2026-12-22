@@ -1,3 +1,4 @@
+import { mockSlice } from './accountHarness';
 import { formFor, isAdapter } from '@/lib/personal';
 import forms from '@/lib/harnessIndex.json';
 import type { Endpoint } from '@/types/auth';
@@ -101,6 +102,11 @@ export class MockConnections {
     const result = (login: LoginTransaction | null = null) =>
       Response.json({
         ...page,
+        connections: page.connections.map((c) =>
+          headers.get('X-Model-Catalog') === 'paged'
+            ? { ...c, ...mockSlice(c.models, c.id + ':' + c.revision) }
+            : c,
+        ),
         login,
         global_enabled: enabled,
         reason: !enabled ? 'GLOBAL_DISABLED' : !page.enabled ? 'PERSONAL_DISABLED' : null,
@@ -181,6 +187,11 @@ export class MockConnections {
     const remove = method === 'DELETE' || route === '/logout';
     if (!available() && !remove) return blocked();
     if (method === 'POST' && route === '/check') return result();
+    if (method === 'POST' && route === '/models/query') {
+      const c = page.connections.find((c) => c.id === payload.connection_id);
+      if (!c) return absent();
+      return Response.json(mockSlice(c.models, c.id + ':' + c.revision, payload));
+    }
     if (method === 'POST' && route === '/models/verify') {
       if (!page.connections.some(match) || !payload.confirmed) return invalid();
       return Response.json({
@@ -209,7 +220,14 @@ export class MockConnections {
         target.alias = payload.alias;
       else if (method === 'PATCH' && Array.isArray(payload.models) && flow === 'confirm')
         target.models = payload.models;
-      else return invalid();
+      else if (method === 'PATCH' && payload.model_changes && flow === 'confirm') {
+        const change = payload.model_changes as { upsert: ConnectionModel[]; remove: string[] };
+        const rows = new Map(target.models.map((m) => [m.id, m]));
+        for (const id of change.remove) rows.delete(id);
+        for (const m of change.upsert) rows.set(m.id, m);
+        if (!rows.size) return invalid();
+        target.models = [...rows.values()];
+      } else return invalid();
       target.revision++;
       page.revision++;
       return result();

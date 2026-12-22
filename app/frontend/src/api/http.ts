@@ -9,6 +9,9 @@ import type {
   LegacyTitles,
   ProjectExport,
   AccountCapabilities,
+  ModelQuery,
+  ModelSlice,
+  AccountHarnessV2,
   AccountSettings,
   PersonalPatch,
 } from '@/types/api';
@@ -87,6 +90,7 @@ export interface CurioApiClient {
   getPersonalSettings(): Promise<AccountSettings>;
   patchPersonalSettings(req: PersonalPatch, revision: number): Promise<AccountSettings>;
   getAccountCapabilities(): Promise<AccountCapabilities>;
+  queryModels(h: string, query: ModelQuery): Promise<ModelSlice<AccountHarnessV2['models'][number]>>;
   setLibrary(id: string): void;
   listProjects(state?: 'active' | 'archived'): Promise<Directory>;
   listTrees(projectId: string): Promise<TreeList>;
@@ -235,7 +239,8 @@ export class RealHttpClient implements CurioApiClient {
         const method = config.method!.toUpperCase();
         const path = config.url!;
         const personal =
-          /^\/(?:connection|security)\//.test(path) || path === '/settings/public-domains';
+          (/^\/(?:connection|security)\//.test(path) && !path.endsWith('/models/query')) ||
+          path === '/settings/public-domains';
         const send = axios.getAdapter('fetch');
         return this.run(
           method,
@@ -603,7 +608,19 @@ export class RealHttpClient implements CurioApiClient {
   }
 
   getAccountCapabilities(): Promise<AccountCapabilities> {
-    return this.request(() => this.http.get('/capabilities'));
+    return this.request(() =>
+      this.http.get('/capabilities', { headers: { 'X-Model-Catalog': 'paged' } }),
+    );
+  }
+
+  queryModels(h: string, query: ModelQuery): Promise<ModelSlice<AccountHarnessV2['models'][number]>> {
+    return this.request(() =>
+      this.http.post(
+        '/connection/' + encodeURIComponent(h) + '/models/query',
+        { ...query, view: 'capabilities' },
+        { headers: { 'X-Model-Catalog': 'paged' } },
+      ),
+    );
   }
 
   getBranchUsage(branchId: string): Promise<UsageSnapshot> {

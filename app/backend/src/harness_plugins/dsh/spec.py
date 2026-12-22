@@ -49,4 +49,5 @@ SPEC = HarnessSpec(
     "deepseek-account",
     key_profile=KeyProfile("api_key", "deepseek-official"),
     local_sources=local_sources,
+    resources=frozenset({"attachments", "search", "combined", "sandbox", "delegation"}),
 )

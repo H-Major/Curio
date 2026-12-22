@@ -92,6 +92,8 @@ class Runtime:
                 ensure_fake, handle.cfg.data, handle.owner, gateway.auth.store.root
             )
         gateway.tasks.attach(self.jobs, handle)
+        directory = gateway.connections.directory(handle.owner)
+        directory.changed = lambda: gateway.realtime.capabilities_changed(handle.owner)
         workers = []
         try:
             gateway.realtime.attach(
@@ -120,6 +122,8 @@ class Runtime:
                 gateway.tasks.detach(self.jobs)
             finally:
                 await self.jobs.broker.close()
+                gateway.connections.directories.pop(handle.owner, None)
+                await directory.close()
 
     async def protected_read(self, fn, *args, **kwargs):
         async with self.jobs.gate:
@@ -172,6 +176,7 @@ class Runtime:
                         self.index.invalidate()
                         self.gateway.realtime.close_library(handle.owner)
                         await jobs.stop()
+                        self.gateway.connections.directory(handle.owner).clear()
                         handle.library_id = stamp
                         self.wake.set()
                     # Even a failed staging attempt drained the previous watcher.

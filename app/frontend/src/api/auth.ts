@@ -307,6 +307,7 @@ export class IdentityClient {
     }
     if (path.startsWith('/connection/') || path.startsWith('/admin/'))
       headers.set('X-Harness-Contract', '2');
+    if (path.startsWith('/connection/')) headers.set('X-Model-Catalog', 'paged');
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     if (revision !== undefined) {
       if (!Number.isSafeInteger(revision) || revision < (path === '/admin/harness-qualifications/publications' ? 0 : 1)) throw new RangeError('修订版本无效');

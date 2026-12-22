@@ -53,7 +53,13 @@ async def test_catalog_accepts_new_shared_model_without_opening_other_routes(
     invalid = ["../other", "other:generateContent", "a?b", "gemini-3.1-flash-lite"]
     rows = [
         {"native_id": name, "label": name, "efforts": [], "context_window": None}
-        for name in ["future.model", "client-only", *invalid]
+        for name in [
+            "future.model",
+            "client-only",
+            "unknown.method",
+            "blocked.method",
+            *invalid,
+        ]
     ]
 
     @asynccontextmanager
@@ -61,13 +67,41 @@ async def test_catalog_accepts_new_shared_model_without_opening_other_routes(
         yield SimpleNamespace(models=AsyncMock(return_value=rows))
 
     monkeypatch.setattr(adapter, "worker", worker)
-    monkeypatch.setattr(
-        gemini,
-        "catalog",
-        AsyncMock(return_value={"future.model", "remote-only", *invalid}),
-    )
+    pages = []
+
+    @asynccontextmanager
+    async def exchange(ctx, service, method, message):
+        pages.append(message.path)
+        assert service.upstream == gemini.ORIGIN and method == "GET"
+        if len(pages) == 1:
+            data = {
+                "models": [
+                    {"name": "models/" + n}
+                    for n in ["remote-only", "unknown.method", *invalid]
+                ],
+                "nextPageToken": "x/+?=&",
+            }
+        else:
+            assert len(pages) == 2 and message.path.endswith(
+                "&pageToken=x%2F%2B%3F%3D%26"
+            )
+            data = {
+                "models": [
+                    {
+                        "name": "models/future.model",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {"name": "models/blocked.method", "supportedGenerationMethods": []},
+                ]
+            }
+        yield httpx.Response(200, json=data)
+
+    monkeypatch.setattr(egress, "exchange", exchange)
     result = await adapter.inspect(ctx, "synthetic")
-    assert [m.id for m in result.models] == ["future.model"]
+    assert result.models and [(m.id, m.catalog_status) for m in result.models] == [
+        ("future.model", "listed"),
+        ("unknown.method", "unconfirmed"),
+    ]
 
 
 def test_inference_pinned_to_one_service_model_and_approved_tools(tmp_path):
@@ -552,3 +586,74 @@ async def test_gemini_binds_actually_observed_tool_ids_arguments_and_search(tmp_
     track.accept([*first, search, answer], turn)
     with pytest.raises(Fault):
         track.accept(first, turn)
+    rows = [*first, search, answer]
+    for i in range(62):
+        update, request, result = pair("call_mcp_tool", str(i), args)
+        track.observe(update)
+        rows.extend([request, result])
+        track.accept(rows, turn)
+    with pytest.raises(Fault):
+        track.accept(rows, turn)
+
+
+async def test_native_runtime_mcp_permissions(program, monkeypatch):
+    from reviewed_program import controlled
+
+    ctx = operation(program)
+    calls = []
+
+    @asynccontextmanager
+    async def exchange(ctx, service, method, msg):
+        if method == "GET":
+            yield httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "models/" + n,
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                        for n in GEMINI_CATALOG.values()
+                    ]
+                },
+            )
+            return
+        data = json.loads(msg.body)
+        calls.append(data["contents"])
+        if len(calls) == 1:
+            assert {
+                f["name"] for g in data["tools"] for f in g["functionDeclarations"]
+            } == {"call_mcp_tool", "update_steps"}
+            part = {
+                "functionCall": {
+                    "name": "update_steps",
+                    "args": {
+                        "steps": [{"title": "Calculate total", "status": "in_progress"}]
+                    },
+                }
+            }
+        elif len(calls) == 2:
+            part = {
+                "functionCall": {
+                    "name": "call_mcp_tool",
+                    "args": {
+                        "ServerName": "runtime",
+                        "ToolName": "execute_code",
+                        "Arguments": {"runtime": "shell", "code": "echo $((317*9))"},
+                    },
+                }
+            }
+        else:
+            part = {"text": "reply"}
+        yield httpx.Response(
+            200,
+            content="data: " + json.dumps(reply(part)) + "\n\n",
+            headers={"content-type": "text/event-stream"},
+        )
+
+    monkeypatch.setattr(egress, "exchange", exchange)
+    models = (await adapter.inspect(ctx, "synthetic")).models
+    assert models
+    model = models[0]
+    assert await controlled(ctx, "synthetic", model) == "reply"
+    assert len(calls) == 3 and "2853" in str(calls[-1][-1])

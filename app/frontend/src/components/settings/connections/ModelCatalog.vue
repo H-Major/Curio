@@ -9,6 +9,7 @@ import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores/settings';
 import type { ModelCapability } from '@/types/api';
 type HarnessPreferences = { model: string | null; effort: string | null; hidden_models: string[] };
+import ModelPages from '@/components/workspace/ModelPages.vue';
 import ModelGroups from './ModelGroups.vue';
 
 const props = defineProps<{
@@ -49,7 +50,8 @@ const selection = computed(() => {
   const effort = m.efforts.find((option) => option.value === prefs.value.effort);
   return [
     label(m),
-    m.supports_effort && (effort?.label ?? '请重新选择思考强度'),
+    m.supports_effort &&
+      (effort?.label ?? (prefs.value.effort ? '请重新选择思考强度' : '模型默认')),
     groupBy.value !== 'flat' && m.connection_label,
     groupBy.value === 'provider' && m.source && sourceNames[m.source],
   ]
@@ -77,12 +79,19 @@ function label(m: ModelCapability) {
 }
 function details(m: ModelCapability) {
   const together = m.read_search_available;
+  const text = { unknown: '尚未使用', supported: '已支持', unsupported: '不支持' };
+  const evidence = m.tool_evidence;
   return [
     m.native_id && m.native_id !== label(m) && m.native_id,
     m.supports_effort ? '支持调节思考强度（' + m.efforts.length + ' 档）' : '固定思考强度',
-    together && '可同时读附件和联网搜索',
-    !together && m.files?.readable_extensions?.length && '支持读附件',
-    !together && m.search_available && '支持联网搜索',
+    evidence
+      ? '读附件 ' + text[evidence.read]
+      : m.files?.readable_extensions?.length && '支持读附件',
+    evidence ? '联网搜索 ' + text[evidence.search] : m.search_available && '支持联网搜索',
+    evidence ? '同轮读搜 ' + text[evidence.read_search] : together && '可同时读附件和联网搜索',
+    evidence && !m.search_available && evidence.search !== 'unsupported' && '当前连接无搜索通道',
+    m.sandbox_execution_available && '可在沙箱执行',
+    m.delegation_available && '可分派子任务',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -130,7 +139,12 @@ function toggle(m: ModelCapability) {
 }
 function setDefault(m: ModelCapability) {
   if (!m.available) return;
-  if (m.supports_effort && !m.efforts.some((e) => e.value === effort.value)) return;
+  if (
+    m.supports_effort &&
+    effort.value !== null &&
+    !m.efforts.some((e) => e.value === effort.value)
+  )
+    return;
   void patch({
     model: m.id,
     effort: m.supports_effort ? effort.value : null,
@@ -141,10 +155,9 @@ function choose(m: ModelCapability) {
   verify.value = editing.value = '';
   if (!m.supports_effort) return setDefault(m);
   edit.value = m.id;
-  const preferred = prefs.value.model === m.id ? prefs.value.effort : 'default';
-  effort.value =
-    m.efforts.find((option) => option.value === preferred)?.value ??
-    (m.efforts.length === 1 ? m.efforts[0].value : null);
+  const native = m.default_effort === undefined ? 'default' : m.default_effort;
+  const preferred = prefs.value.model === m.id ? prefs.value.effort : native;
+  effort.value = m.efforts.find((option) => option.value === preferred)?.value ?? null;
 }
 function toggleEditor(m: ModelCapability) {
   edit.value = verify.value = '';
@@ -189,9 +202,8 @@ async function check(m: ModelCapability) {
             : 'text' in result && !result.text
               ? '文字问答测试未通过。'
               : '测试通过：文字问答正常。';
-    if (read.value && search.value && !combined)
-      status.value += '暂不支持在同一轮里同时读附件和联网搜索。';
-    if (partial) status.value += '未通过的能力将保持关闭。';
+    if (read.value && search.value && !combined) status.value += '本次未确认同轮读取和搜索。';
+    if (partial) status.value += '部分工具没有返回可核实的结果。';
     emit('refresh');
   } catch (e) {
     status.value = e instanceof Error ? e.message : '测试未通过，请稍后重试。';
@@ -239,157 +251,171 @@ async function check(m: ModelCapability) {
       </div>
       <div class="space-y-1 text-xs leading-relaxed text-[var(--text-secondary)]">
         <p>
-          已显示 {{ shown }} / {{ models.length }} ·
+          {{ settings.harness(service)?.catalog?.next_cursor ? '已加载模型中' : '' }}已显示
+          {{ shown }} / {{ models.length }} ·
           勾选的模型会出现在提问和「自动起标题」的选项里，隐藏不影响「长对话自动总结」。
         </p>
         <p v-if="paused">远程调用已暂停，但你仍可以调整模型的显示和默认设置。</p>
         <p v-else-if="canVerify">
-          如需使用读附件或联网搜索，请先点对应模型的「测试能力」。
+          可直接使用可用工具，也可以主动测试。
           <span v-if="!reader">文档读取功能暂不可用，请联系管理员。</span>
           <span v-if="!searchEnabled">你已关闭联网搜索。</span>
         </p>
       </div>
-      <ModelGroups
-        v-slot="{ model: m }"
-        :harness="harnessLabel(service)"
-        :models="models"
-        :hidden="hidden"
-        :group-by="groupBy"
-        :checking="checking"
-      >
-        <div
-          class="model-row grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1"
+      <ModelPages v-slot="{ visible }" :harness-id="service">
+        <ModelGroups
+          v-slot="{ model: m }"
+          :harness="harnessLabel(service)"
+          :models="models.filter((row) => visible(row.id))"
+          :hidden="hidden"
+          :group-by="groupBy"
+          :checking="checking"
         >
-          <label
-            :for="checkboxId + m.id"
-            class="min-w-0 space-y-0.5 [overflow-wrap:anywhere]"
-            :class="{ 'cursor-pointer': m.available && !busy }"
+          <div
+            class="model-row grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1"
           >
-            <span class="flex flex-wrap items-center gap-1.5">
-              <span
-                class="text-sm font-medium"
-                :class="{ 'text-[var(--text-secondary)]': hidden.has(m.id) }"
-                >{{ label(m) }}</span
-              >
-              <span
-                v-if="use(m)"
-                class="rounded-md bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-xs text-[var(--accent-primary)]"
-                >{{ use(m) }}</span
-              >
-              <span v-if="!m.available" class="text-xs text-[var(--status-warning)]">暂不可用</span>
-            </span>
-            <span class="block text-xs text-[var(--text-secondary)]">{{ details(m) }}</span>
-          </label>
-          <div class="model-actions flex flex-wrap gap-1 empty:hidden">
-            <Button
-              v-if="editEfforts && !m.native"
-              size="xs"
-              :variant="editing === m.id ? 'subtle' : 'ghost'"
-              :disabled="busy || !m.available"
-              :aria-label="'配置思考强度 ' + m.label"
-              :aria-expanded="editing === m.id"
-              @click="toggleEditor(m)"
-              ><SlidersHorizontal :size="13" />思考强度</Button
-            >
-            <Button
-              v-if="canVerify && !m.native"
-              size="xs"
-              :variant="verify === m.id ? 'subtle' : 'ghost'"
-              :aria-expanded="verify === m.id"
-              :disabled="
-                paused || busy || !m.available || (!verifyText && !(reader || searchEnabled))
-              "
-              @click="verify === m.id ? (verify = '') : confirmCheck(m)"
-              >{{ verifyText ? '测试模型' : '测试能力' }}</Button
-            >
-            <Button
-              v-if="edit !== m.id && (prefs.model !== m.id || m.supports_effort)"
-              size="xs"
-              variant="ghost"
-              :disabled="busy || !m.available"
-              @click="choose(m)"
-              >{{ prefs.model === m.id ? '改思考强度' : '设为默认' }}</Button
-            >
-          </div>
-          <label class="col-start-3 row-start-1 grid size-8 cursor-pointer place-items-center">
-            <input
-              :id="checkboxId + m.id"
-              type="checkbox"
-              class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
-              :checked="!hidden.has(m.id)"
-              :disabled="busy || !m.available"
-              :aria-label="'显示 ' + m.label"
-              @change="
-                ($event.target as HTMLInputElement).checked = !hidden.has(m.id);
-                toggle(m);
-              "
-            />
-          </label>
-        </div>
-        <EffortEditor
-          v-if="editing === m.id && editEfforts"
-          :harness-id="harnessId"
-          :model="m"
-          :disabled="busy || !m.available"
-          @save="saveEfforts(m.id, $event)"
-          @close="editing = ''"
-        />
-        <div v-if="edit === m.id && m.supports_effort" class="flex flex-wrap items-center gap-2">
-          <select
-            v-model="effort"
-            aria-label="默认思考强度"
-            :disabled="busy"
-            class="max-w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5"
-          >
-            <option :value="null" disabled>选择思考强度</option>
-            <option v-for="o in m.efforts" :key="o.value" :value="o.value">
-              {{ o.label }}
-            </option>
-          </select>
-          <Button
-            size="xs"
-            :disabled="busy || !m.available || !m.efforts.some((o) => o.value === effort)"
-            @click="setDefault(m)"
-            >确认保存</Button
-          >
-          <Button size="xs" variant="ghost" :disabled="busy" @click="edit = ''">取消</Button>
-        </div>
-        <div
-          v-if="!paused && verify === m.id"
-          class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-2.5"
-        >
-          <p>
-            {{
-              verifyText && !read && !search
-                ? '会发一条简短测试消息（请回复 OK），确认这个模型能正常回答。'
-                : '会用一条普通的公开常识问题测试所选能力，不会读取你的任何对话或文件。'
-            }}
-          </p>
-          <div class="flex flex-wrap gap-3">
             <label
-              ><input v-model="read" type="checkbox" :disabled="!reader || checking" />
-              读附件</label
+              :for="checkboxId + m.id"
+              class="min-w-0 space-y-0.5 [overflow-wrap:anywhere]"
+              :class="{ 'cursor-pointer': m.available && !busy }"
             >
-            <label
-              ><input
-                v-model="search"
+              <span class="flex flex-wrap items-center gap-1.5">
+                <span
+                  class="text-sm font-medium"
+                  :class="{ 'text-[var(--text-secondary)]': hidden.has(m.id) }"
+                  >{{ label(m) }}</span
+                >
+                <span
+                  v-if="use(m)"
+                  class="rounded-md bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-xs text-[var(--accent-primary)]"
+                  >{{ use(m) }}</span
+                >
+                <span v-if="!m.available" class="text-xs text-[var(--status-warning)]"
+                  >暂不可用</span
+                >
+              </span>
+              <span class="block text-xs text-[var(--text-secondary)]">{{ details(m) }}</span>
+            </label>
+            <div class="model-actions flex flex-wrap gap-1 empty:hidden">
+              <Button
+                v-if="editEfforts && !m.native"
+                size="xs"
+                :variant="editing === m.id ? 'subtle' : 'ghost'"
+                :disabled="busy || !m.available"
+                :aria-label="'配置思考强度 ' + m.label"
+                :aria-expanded="editing === m.id"
+                @click="toggleEditor(m)"
+                ><SlidersHorizontal :size="13" />思考强度</Button
+              >
+              <Button
+                v-if="canVerify && !m.native"
+                size="xs"
+                :variant="verify === m.id ? 'subtle' : 'ghost'"
+                :aria-expanded="verify === m.id"
+                :disabled="
+                  paused || busy || !m.available || (!verifyText && !(reader || searchEnabled))
+                "
+                @click="verify === m.id ? (verify = '') : confirmCheck(m)"
+                >{{ verifyText ? '测试模型' : '测试能力' }}</Button
+              >
+              <Button
+                v-if="edit !== m.id && (prefs.model !== m.id || m.supports_effort)"
+                size="xs"
+                variant="ghost"
+                :disabled="busy || !m.available"
+                @click="choose(m)"
+                >{{ prefs.model === m.id ? '改思考强度' : '设为默认' }}</Button
+              >
+            </div>
+            <label class="col-start-3 row-start-1 grid size-8 cursor-pointer place-items-center">
+              <input
+                :id="checkboxId + m.id"
                 type="checkbox"
-                :disabled="!searchEnabled || checking || (verifyText && m.source === 'custom')"
+                class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
+                :checked="!hidden.has(m.id)"
+                :disabled="busy || !m.available"
+                :aria-label="'显示 ' + m.label"
+                @change="
+                  ($event.target as HTMLInputElement).checked = !hidden.has(m.id);
+                  toggle(m);
+                "
               />
-              联网搜索</label
+            </label>
+          </div>
+          <EffortEditor
+            v-if="editing === m.id && editEfforts"
+            :harness-id="harnessId"
+            :model="m"
+            :disabled="busy || !m.available"
+            @save="saveEfforts(m.id, $event)"
+            @close="editing = ''"
+          />
+          <div v-if="edit === m.id && m.supports_effort" class="flex flex-wrap items-center gap-2">
+            <select
+              v-model="effort"
+              aria-label="默认思考强度"
+              :disabled="busy"
+              class="max-w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5"
+            >
+              <option :value="null">模型默认</option>
+              <option v-for="o in m.efforts" :key="o.value" :value="o.value">
+                {{ o.label }}
+              </option>
+            </select>
+            <Button
+              size="xs"
+              :disabled="
+                busy ||
+                !m.available ||
+                (effort !== null && !m.efforts.some((o) => o.value === effort))
+              "
+              @click="setDefault(m)"
+              >确认保存</Button
+            >
+            <Button size="xs" variant="ghost" :disabled="busy" @click="edit = ''">取消</Button>
+          </div>
+          <div
+            v-if="!paused && verify === m.id"
+            class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-2.5"
+          >
+            <p>
+              {{
+                verifyText && !read && !search
+                  ? '会发一条简短测试消息（请回复 OK），确认这个模型能正常回答。'
+                  : '会用一条普通的公开常识问题测试所选能力，不会读取你的任何对话或文件。'
+              }}
+            </p>
+            <div class="flex flex-wrap gap-3">
+              <label
+                ><input v-model="read" type="checkbox" :disabled="!reader || checking" />
+                读附件</label
+              >
+              <label
+                ><input
+                  v-model="search"
+                  type="checkbox"
+                  :disabled="!searchEnabled || checking || (verifyText && m.source === 'custom')"
+                />
+                联网搜索</label
+              >
+            </div>
+            <p v-if="verifyText && m.source === 'custom'">自定义服务不支持官方联网搜索。</p>
+            <p>同轮测试请勾选两项。模型没有调用工具时，已有能力记录会保留。</p>
+            <p v-if="status" role="status" class="font-medium text-[var(--text-primary)]">
+              {{ status }}
+            </p>
+            <Button
+              size="xs"
+              :disabled="busy || (!verifyText && !read && !search)"
+              @click="check(m)"
+              >开始测试</Button
+            >
+            <Button size="xs" variant="ghost" :disabled="checking" @click="verify = ''"
+              >关闭</Button
             >
           </div>
-          <p v-if="verifyText && m.source === 'custom'">自定义服务不支持官方联网搜索。</p>
-          <p>只开启测试通过的能力。如果想在同一轮提问里同时读附件和联网搜索，请两项一起勾选。</p>
-          <p v-if="status" role="status" class="font-medium text-[var(--text-primary)]">
-            {{ status }}
-          </p>
-          <Button size="xs" :disabled="busy || (!verifyText && !read && !search)" @click="check(m)"
-            >开始测试</Button
-          >
-          <Button size="xs" variant="ghost" :disabled="checking" @click="verify = ''">关闭</Button>
-        </div>
-      </ModelGroups>
+        </ModelGroups>
+      </ModelPages>
     </template>
   </section>
 </template>

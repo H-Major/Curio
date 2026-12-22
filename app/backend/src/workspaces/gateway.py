@@ -106,6 +106,9 @@ class Transfer:
         method = scope["method"]
         headers = Headers(scope=scope)
         library = headers.get("x-library-id")
+        mode = headers.getlist("x-model-catalog")
+        require(not mode or mode == ["paged"], "VALIDATION_ERROR", 422)
+        scope["curio.paged"] = bool(mode)
         if scope["curio.route"][1].library or library is not None:
             require(library == self.library, "LIBRARY_CHANGED")
         if self.template in {"/settings", "/capabilities"}:
@@ -170,7 +173,17 @@ class Transfer:
                     body = await json_body(
                         scope,
                         read,
-                        16 * 1024 if connection else JSON_LIMIT,
+                        16 * 1024
+                        if connection
+                        and not self.template.endswith(
+                            (
+                                "/models/query",
+                                "/connections",
+                                "/connections/{id}",
+                                "/efforts",
+                            )
+                        )
+                        else JSON_LIMIT,
                         allow_empty=not connection,
                     )
                 self.check()

@@ -166,8 +166,9 @@ async def test_each_opaque_grant_turn_requires_intact_program_and_secret(monkeyp
         order.append("credential")
         return original(profile, value)
 
-    async def start(current, value, _):
+    async def start(current, value, invocation):
         assert current == ctx and value == secret
+        invocation.delta("OK！")
         order.append("start")
 
     driver = Driver(None, SimpleNamespace(verify=verify))
@@ -176,7 +177,7 @@ async def test_each_opaque_grant_turn_requires_intact_program_and_secret(monkeyp
     )
     monkeypatch.setattr(account, "key", key)
     monkeypatch.setattr(dsh, "run", start)
-    await driver.generate(ctx, secret, turn())
+    await driver.generate(ctx, secret, replace(turn(), delta=lambda _: None))
     assert order == ["verify", "credential", "start"]
     order.clear()
     with pytest.raises(Fault, match="LOGIN_REQUIRED"):
@@ -397,10 +398,11 @@ def test_paid_tool_continuation_is_bound_to_completed_approval_and_history():
     assert len(runtime.dispatch.sent) == 2
 
 
-def test_search_and_inference_share_one_finite_paid_request_budget():
+def test_search_and_inference_preserve_replay_history_past_64_requests():
     runtime = Runtime(operation(), secrets.token_urlsafe(), turn(True))
     runtime.client.callbacks = (None, None, None, None)
-    paid(runtime, [{"role": "user", "content": "test"}])
+    history: list[dict] = [{"role": "user", "content": "test"}]
+    paid(runtime, history)
     path = "/v1/tools/search"
 
     def search(i, query):
@@ -410,14 +412,38 @@ def test_search_and_inference_share_one_finite_paid_request_budget():
             request(path, {"query": query, "count": 1, "need_content": False})
         )
 
-    search(0, "0")
-    with pytest.raises(Fault):
-        search(1, "0")
-    for i in range(1, 63):
+    for i in range(64):
         search(i, str(i))
-    assert len(runtime.dispatch.sent) == 64
+        cid = str(i)
+        client = runtime.client
+        client.results[cid] = client.calls[cid]
+        history.extend(
+            [
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": cid,
+                            "name": SEARCH,
+                            "input": client.calls[cid][1],
+                        }
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": cid, "content": "result"}
+                    ],
+                },
+            ]
+        )
+        paid(runtime, history)
+    assert sum(kind == "model" for kind, _ in runtime.dispatch.sent) == 65
     with pytest.raises(Fault):
-        search(64, "new")
+        search(65, "0")
+    with pytest.raises(Fault):
+        paid(runtime, history)
 
 
 async def test_unapproved_and_failed_tool_updates_do_not_unlock_charges():
@@ -443,6 +469,16 @@ async def test_unapproved_and_failed_tool_updates_do_not_unlock_charges():
     client.update(update)
     assert client.results["test"] == client.calls["test"]
     assert not client.allowed
+    client.calls["attempted"] = (SEARCH, {"queries": ["next"]})
+    client.allowed["attempted"] = SEARCH
+    paid(runtime, [{"role": "user", "content": "test"}])
+    runtime.check(
+        request(
+            "/v1/tools/search", {"query": "next", "count": 1, "need_content": False}
+        )
+    )
+    client.update({**update, "toolCallId": "attempted", "status": "failed"})
+    assert client.failures == {"attempted"} and not runtime.turn.results
     await runtime.close()
     assert not runtime.headers and not runtime.network.routes and not client.results
     with pytest.raises(Fault):

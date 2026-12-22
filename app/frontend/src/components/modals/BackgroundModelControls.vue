@@ -61,7 +61,7 @@ function selectModel(id: string) {
   if (!selected.value?.supports_effort) void save();
 }
 function selectEffort(next: string | null) {
-  if (next === effort.value) return;
+  if (next === effort.value && model.value === saved.value?.model) return;
   effort.value = next;
   void save();
 }
@@ -71,8 +71,14 @@ async function save(clear = false) {
   let config: TitleConfig | null = null;
   if (!clear) {
     const cap = selected.value;
-    if (!cap?.available || (grouped.value && sourceKey(cap) !== source.value)) return;
-    if (cap.supports_effort && !cap.efforts.some((o) => o.value === effort.value)) return;
+    if (!cap?.available || (grouped.value && source.value && sourceKey(cap) !== source.value))
+      return;
+    if (
+      effort.value !== null &&
+      cap.supports_effort &&
+      !cap.efforts.some((o) => o.value === effort.value)
+    )
+      return;
     config = {
       harness_id: harness.value,
       model: cap.id,
@@ -151,7 +157,7 @@ async function save(clear = false) {
         class="h-9 w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2"
         @change="resetModel"
       >
-        <option value="">选择服务商</option>
+        <option value="">全部服务商</option>
         <option v-for="[id, label] in sources" :key="id" :value="id">{{ label }}</option>
       </select>
       <div
@@ -162,10 +168,10 @@ async function save(clear = false) {
           :auxiliary="purpose"
           embedded
           :harness-id="harness"
-          :source="grouped ? source : undefined"
+          :source="grouped && source ? source : undefined"
           :model="model"
           :effort="effort"
-          :disabled="settings.isSavingSettings || !harness || (grouped && !source)"
+          :disabled="settings.isSavingSettings || !harness"
           @update:model="selectModel"
           @update:effort="selectEffort"
         />

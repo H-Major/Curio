@@ -6,6 +6,7 @@ import time
 from urllib.parse import urlsplit
 
 from db import Fault, require
+from harness_plugins.catalog import valid
 
 from .efforts import catalog_efforts
 
@@ -21,7 +22,13 @@ PROVIDERS = {
     "moonshotai": "Moonshot AI（国际）",
     "zai": "Z.AI（国际）",
 }
-SAFE_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._@:/+\-]{0,255}")
+
+
+def valid_id(value):
+    # These names become keys in a JavaScript provider configuration.
+    return valid(value) and value not in {"__proto__", "prototype", "constructor"}
+
+
 WINDOWS = {"rolling": "five_hour", "weekly": "week", "monthly": "monthly"}
 
 
@@ -100,23 +107,39 @@ def catalog(profile, raw):
         else {profile["provider"]}
     )
     result = {}
+    excluded = set()
+    declared = {}
+    configured = set(profile.get("model_ids") or [profile.get("model_id")])
     for item in raw:
+        if not isinstance(item, dict):
+            continue
         provider, mid = item.get("providerID"), item.get("id", "")
         caps = item.get("capabilities", {})
         if (
-            provider not in allowed
-            or not SAFE_ID.fullmatch(mid)
+            not isinstance(provider, str)
+            or provider not in allowed
+            or not isinstance(caps, dict)
+            or not valid_id(mid)
             or item.get("enabled") is not True
             or item.get("type") != "chat"
-            or "text" not in caps.get("input", [])
-            or "text" not in caps.get("output", [])
+            or any(
+                field in caps
+                and (not isinstance(caps[field], list) or "text" not in caps[field])
+                for field in ("input", "output")
+            )
         ):
             continue
-        if profile.get("model_id") and mid not in profile.get(
-            "model_ids", [profile["model_id"]]
-        ):
+        if profile.get("model_id") and mid not in configured:
             continue
         rate = price(item.get("cost")) if official else "provider"
+        route = (provider, mid)
+        if route in excluded:
+            continue
+        if route in declared and declared[route] != rate:
+            # A conflicting price must not select a paid entry via the free route.
+            excluded.add(route)
+            continue
+        declared[route] = rate
         if public and rate != "free":
             continue
         if provider == "opencode-go":
@@ -130,11 +153,13 @@ def catalog(profile, raw):
             label = profile["alias"]
         native = f"{provider}/{mid}"
         key = f"oc:{connection}:{source}:{rate}:{native}"
-        limit = item.get("limit") or {}
+        limit = item["limit"] if isinstance(item.get("limit"), dict) else {}
         size = limit.get("input") or limit.get("context")
         if profile.get("base_url") or type(size) != int or size <= 0:
             size = None
-        name = " ".join((item.get("name") or mid).split())[:120]
+        name = " ".join((item["name"] if valid(item.get("name")) else mid).split())[
+            :120
+        ]
         result[key] = {
             "id": key,
             "label": f"{name}（{label}）",
@@ -146,15 +171,24 @@ def catalog(profile, raw):
             "pool_id": f"opencode:{connection}:{source}",
             "context_window": size,
             "supported_usage_fields": fields(source == "go"),
-            "supports_effort": True,
             "available": True,
-            "supports_tools": caps.get("tools") is True,
+            "catalog_status": "listed"
+            if {"input", "output"} <= caps.keys()
+            else "unconfirmed",
+            "supports_tools": caps.get("tools")
+            if type(caps.get("tools")) is bool
+            else None,
             **catalog_efforts(profile, native, item),
             "files": {
                 "vision": False,
                 "native_image_extensions": [],
                 "readable_extensions": [],
             },
+        }
+    if excluded:
+        blocked = {f"{provider}/{name}" for provider, name in excluded}
+        return {
+            key: row for key, row in result.items() if row["native_id"] not in blocked
         }
     return result
 

@@ -70,9 +70,37 @@ const rows = ref(
       }))
     : [empty()],
 );
+const original = new Map((item?.models ?? []).map((m) => [m.id, m]));
+const next = ref(item?.catalog?.next_cursor);
+const loading = ref(false);
+async function loadMore() {
+  if (!item || !next.value || loading.value) return;
+  loading.value = true;
+  try {
+    const page = await props.client.models(item, next.value);
+    if (disposed || props.item?.id !== item.id || props.item.revision !== item.revision) return;
+    if (page.catalog.revision !== item.catalog?.revision) throw new Error();
+    for (const model of page.models) {
+      original.set(model.id, model);
+      rows.value.push({
+        id: model.id,
+        label: model.label ?? '',
+        limit: String(model.context_window ?? ''),
+      });
+    }
+    next.value = page.catalog.next_cursor;
+    error.value = '';
+  } catch {
+    if (!disposed) error.value = '读取模型失败，已保留修改。请重试或重新打开这条连接。';
+    return false;
+  } finally {
+    loading.value = false;
+  }
+  return true;
+}
 const migratedModels = computed(() => {
   if (!providerForm || item?.kind !== 'custom' || selected.value !== 'custom') return '';
-  if (item.models.length && rows.value[0].id.trim() !== item.models[0].id)
+  if (item.models.length && rows.value[0].id !== item.models[0].id)
     return '第 1 个模型 ID 已改，保存后只会保留你刚填的模型，原来的思考强度设置会重置。';
   return '如果服务地址和第 1 个模型 ID 与原来一致，会自动保留你之前的模型列表和思考强度设置。';
 });
@@ -116,28 +144,53 @@ onScopeDispose(() => {
   clear();
 });
 
-function save() {
-  if (props.actions.busy || auth.masked) return;
+async function save() {
+  if (props.actions.busy || auth.masked || loading.value) return;
+  // A new ID must not silently overwrite a row on an unloaded page.
+  const adding = props.mode === 'models' && rows.value.some((row) => !original.has(row.id));
+  if (adding || (props.mode === 'auth' && selected.value === 'custom' && customModels)) {
+    while (next.value) if (!(await loadMore()) || disposed) return;
+    if (auth.masked || props.actions.busy) return;
+  }
   const aliasValue = alias.value.trim() || suggestedAlias.value;
   if (!single && selected.value !== 'free' && props.mode !== 'models' && !aliasValue) {
     error.value = '请填写连接名称。';
     return;
   }
   const models = rows.value.map((m) => ({
-    id: m.id.trim(),
+    id: m.id,
     label: m.label.trim() || null,
     context_window: m.limit ? Number(m.limit) : null,
   }));
-  if (
-    (props.mode === 'models' || (props.mode === 'auth' && selected.value === 'custom')) &&
-    (models.some((m) => !m.id || /\s/.test(m.id)) ||
-      new Set(models.map((m) => m.id)).size !== models.length)
-  ) {
-    error.value = '请填写不同的模型 ID，不能包含空格。';
-    return;
+  if (props.mode === 'models' || (props.mode === 'auth' && selected.value === 'custom')) {
+    const seen = new Set<string>();
+    for (const [index, { id }] of models.entries()) {
+      if (!id.trim() || /[\p{Cc}\p{Cs}]/u.test(id) || seen.has(id)) {
+        error.value =
+          '第 ' + (index + 1) + ' 个模型 ID ' + (seen.has(id) ? '重复。' : '为空或含控制字符。');
+        return;
+      }
+      seen.add(id);
+    }
   }
   if (item && props.mode !== 'auth') {
-    const change = props.mode === 'models' ? { models } : { alias: aliasValue };
+    const ids = new Set(models.map((m) => m.id));
+    const upsert = models.filter((m) => {
+      const prev = original.get(m.id);
+      return (
+        !prev ||
+        m.label !== (prev.label ?? null) ||
+        m.context_window !== (prev.context_window ?? null)
+      );
+    });
+    const remove = [...original.keys()].filter((id) => !ids.has(id));
+    if (props.mode === 'models' && !upsert.length && !remove.length) return emit('close');
+    const change =
+      props.mode !== 'models'
+        ? { alias: aliasValue }
+        : item.catalog
+          ? { model_changes: { upsert, remove } }
+          : { models };
     void props.actions.ask({
       title: props.mode === 'models' ? '更新模型列表' : '修改连接名称',
       target: item.alias,
@@ -298,10 +351,13 @@ function save() {
         <template v-if="migratedModels">
           <p class="meta">{{ migratedModels }}</p>
           <details v-if="item && item.models.length > 1">
-            <summary>查看原有的 {{ item.models.length }} 个模型</summary>
+            <summary>查看{{ next ? "已加载的" : "原有的" }} {{ rows.length }} 个模型</summary>
             <ul class="break-all">
-              <li v-for="model in item.models" :key="model.id">{{ model.id }}</li>
+              <li v-for="(model, i) in rows" :key="i">{{ model.id }}</li>
             </ul>
+            <Button v-if="next" size="sm" variant="ghost" :disabled="loading" @click="loadMore">
+              加载更多模型
+            </Button>
           </details>
         </template>
       </template>
@@ -312,7 +368,7 @@ function save() {
           class="flex flex-wrap items-end gap-2"
         >
           <label class="min-w-28 flex-1"
-            >模型 ID<Input v-model="m.id" required maxlength="256"
+            >模型 ID<Input v-model="m.id" required
           /></label>
           <template v-if="customModels">
             <label class="min-w-24 flex-1"
@@ -331,11 +387,13 @@ function save() {
             >
           </template>
         </div>
+        <Button v-if="next && customModels" size="sm" variant="ghost" :disabled="loading" @click="loadMore">
+          加载更多模型
+        </Button>
         <Button
           v-if="customModels"
           variant="outline"
           size="sm"
-          :disabled="rows.length >= 256"
           @click="rows.push(empty())"
           >添加模型</Button
         >

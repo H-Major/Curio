@@ -15,6 +15,7 @@ from typing import Literal
 from codex_programs.paths import fingerprint, local_path, safe_file, search_dirs
 from codex_programs.probe import native, node_runtime, run
 from db import Fault, require
+from harness_plugins import versions as observed_versions
 from harness_versions import storage
 from sandbox.policy import Target
 
@@ -276,15 +277,10 @@ async def probe(entry, owner, catalog, managed=None):
             runtime = Runtime(target, c, Route(kind="api_key"))
             try:
                 proc = await runtime.start(version=True)
-                version = (await proc.communicate())[0].decode().strip()
-                require(
-                    proc.returncode == 0
-                    and re.fullmatch(
-                        r"0\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?", version
-                    ),
-                    VERSION,
-                    422,
+                version = observed_versions.observed(
+                    (await proc.communicate())[0], "dsh"
                 )
+                require(proc.returncode == 0, VERSION, 422)
                 require(not managed or managed.package.version == version, VERSION, 422)
                 require(
                     (HARNESS, version) not in catalog.denied, "VERSION_REVOKED", 503

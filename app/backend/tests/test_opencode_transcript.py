@@ -119,7 +119,13 @@ def test_only_new_paired_results_may_extend_the_original_question(path):
     send([user, *pair, *more])
     with pytest.raises(Fault):
         send([user, *pair, *more])
-    assert history.rounds == 3
+    continued = [user, *pair, *more]
+    for i in range(62):
+        continued.extend(exchange(path, str(i)))
+        send(continued)
+    assert history.rounds == 65
+    with pytest.raises(Fault):
+        send(continued)
 
 
 def test_literal_commands_and_single_inference_without_tools():

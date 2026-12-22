@@ -13,6 +13,7 @@ from pathlib import Path
 from codex_programs.models import Candidate
 from codex_programs.paths import data_root, fingerprint
 from db import Fault, execution_context, now, remote_request, require, uid
+from harness_plugins import versions as observed_versions
 from harness_versions import storage
 from harness_versions.catalog import Catalog
 from harness_versions.metadata import digest
@@ -154,7 +155,10 @@ class OpenCodeAcpProvider(AgentProvider):
         tools = bool(
             usable
             and self.version
-            and tuple(map(int, self.version.split("."))) >= (2, 5, 1)
+            and (
+                (version := observed_versions.comparable(self.version)) is None
+                or version.release >= (2, 5, 1)
+            )
         )
         files = default_files_capability(False)
         reader = None

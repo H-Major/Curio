@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from db import Fault, finish_io, require
+from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
 from sandbox.linux import executable
 
@@ -132,6 +133,7 @@ class Image:
     files: dict[str, bytes] = field(default_factory=dict)
     outputs: tuple[str, ...] = ()
     reader: Path | None = None
+    operations: Path | None = None
 
     def plan(self, services):
         env = {
@@ -229,13 +231,30 @@ def image(program: Program, *, adapter=False):
     return Image(command, mounts)
 
 
-_slots = itertools.count()
+slots = itertools.count()
 
 
-def command(plan: Image, files, unit: str, tls: bool):
+def command(plan: Image, files, unit: str, tls: bool, *, compute=None):
     tool = executable()
     if not tool or not installed():
         raise Fault(FAILURE, 503)
+    active = clock.current()
+    shared = active.resources if active and active.resources.slice_name else None
+    if compute:
+        require(
+            shared
+            and not tls
+            and not (
+                files
+                or plan.reader
+                or plan.operations
+                or plan.env
+                or plan.files
+                or plan.outputs
+            ),
+            FAILURE,
+            503,
+        )
     # systemd-run --scope retains the caller's stdio and execs in place.
     args = [
         SYSTEMD,
@@ -243,6 +262,7 @@ def command(plan: Image, files, unit: str, tls: bool):
         "--scope",
         "--quiet",
         "--unit=" + unit,
+        *(["--slice=" + shared.slice_name] if shared and shared.slice_name else []),
         "-p",
         "MemoryMax=2048M",
         "-p",
@@ -255,7 +275,8 @@ def command(plan: Image, files, unit: str, tls: bool):
         "-ISB",
         str(HERE / "scope.py"),
         unit,
-        str(next(_slots)),
+        str(shared.cpu_slot if shared else next(slots)),
+        shared.slice_name if shared else "-",
         tool,
         "--unshare-all",
         "--unshare-user",
@@ -312,6 +333,14 @@ def command(plan: Image, files, unit: str, tls: bool):
             source = Path("/usr/lib/x86_64-linux-gnu") / name
         if source.is_file():
             sources["/lib/x86_64-linux-gnu/" + name] = source
+    if plan.operations:
+        require(
+            plan.operations.is_socket() and not plan.operations.is_symlink(),
+            FAILURE,
+            503,
+        )
+        sources["/opt/operations.py"] = HERE / "agent_mcp.py"
+        sources["/run/operations"] = plan.operations
     if plan.reader:
         require(plan.reader.is_socket() and not plan.reader.is_symlink(), FAILURE, 503)
         sources[MCP[1]] = HERE.parent / "reader_mcp.py"
@@ -330,7 +359,13 @@ def command(plan: Image, files, unit: str, tls: bool):
         args.extend(["--ro-bind", str(path.resolve(strict=True)), dest])
     if (library / stdlib / "site-packages").is_dir():
         args.extend(["--tmpfs", stdpath + "/site-packages"])
+    if compute:
+        language, fd = compute
+        require(language in ("python", "shell"), FAILURE, 503)
+        args.extend(["--ro-bind-data", str(fd), "/inputs.json"])
     args.extend(["--", PYTHON, "-ISB", "/opt/inside.py"])
+    if compute:
+        args.append(compute[0])
     return args
 
 
@@ -353,7 +388,7 @@ class Process:
         self.watch = None
         self.unit = "curio-" + uuid4().hex + ".scope"
 
-    async def start(self, plan: Image, *, timeout=900) -> asyncio.subprocess.Process:
+    async def start(self, plan: Image, *, timeout=None) -> asyncio.subprocess.Process:
         require(
             self.process is None and not self.launch.locked() and not self.done,
             FAILURE,
@@ -362,7 +397,7 @@ class Process:
         self.authorize()
         require(installed(), FAILURE, 503)
         try:
-            async with self.launch, asyncio.timeout(12):
+            async with self.launch, clock.initialization(12):
                 with ipc.handshake() as root:
                     parent = root / "parent"
                     files = {"/run/parent": parent}
@@ -418,7 +453,12 @@ class Process:
                     assert self.process is not None
                     require(not self.done, FAILURE, 503)
                     self.authorize()
-                    self.watch = asyncio.create_task(self._timeout(timeout))
+                    # A generated turn is cancelled by its activity guard.
+                    # Keep a finite independent watchdog for probes and login.
+                    if timeout is not None or clock.current() is None:
+                        self.watch = asyncio.create_task(
+                            self._timeout(900 if timeout is None else timeout)
+                        )
                     waiting = asyncio.create_task(self.process.wait())
                     try:
                         await asyncio.wait(
@@ -431,6 +471,7 @@ class Process:
                     require(not self.done, FAILURE, 503)
                     self.authorize()
                     self.listener.close()
+                    clock.progress()
                     return self.process
         except BaseException as exc:
             await self.close()
@@ -474,6 +515,8 @@ class Process:
             while True:
                 value = await packet(reader)
                 if "exit" in value:
+                    if not self.done and value["exit"] in (-9, -24, -25, 137, 152, 153):
+                        clock.transport_error("EXECUTION_RESOURCE_LIMIT")
                     self.outputs = {
                         n: base64.b64decode(v, validate=True)
                         for n, v in value["files"].items()

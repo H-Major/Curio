@@ -1,15 +1,14 @@
 """Per-model reasoning controls. Only allowlisted data crosses from the user's config."""
 
-import re
 from typing import Any, TypeGuard
 
+from harness_plugins.catalog import valid
+
 DEFAULT_LEVELS = ("default", "low", "medium", "high", "xhigh", "max")
-MAX_LEVELS = 32
-LEVEL_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 
 
 def valid_level(value: Any) -> TypeGuard[str]:
-    return isinstance(value, str) and bool(re.fullmatch(LEVEL_PATTERN, value))
+    return valid(value) and value not in {"__proto__", "prototype", "constructor"}
 
 
 def _options(data: Any) -> dict:
@@ -119,7 +118,7 @@ def imported_options(spec: dict, *, compatible: bool) -> dict:
         else:
             variants[name] = overlay or _level(name, compatible)
     if variants:
-        result["variants"] = dict(list(variants.items())[: MAX_LEVELS - 1])
+        result["variants"] = variants
     return result
 
 
@@ -132,18 +131,49 @@ def options(names) -> list[dict[str, str]]:
 
 def catalog_efforts(profile: dict, native: str, item: dict) -> dict:
     imported = profile.get("imported_efforts", {}).get(native, {}).get("variants")
+    variants = item.get("variants")
+    if isinstance(variants, dict):
+        variants = [{"id": name} for name in variants]
+    variants = variants if isinstance(variants, list) else []
+    reasoning = (item.get("capabilities") or {}).get("reasoning")
+    if (
+        not variants
+        and isinstance(reasoning, dict)
+        and isinstance(reasoning.get("effort"), list)
+    ):
+        variants = [{"id": v} if isinstance(v, str) else v for v in reasoning["effort"]]
     native_ids = [
         v["id"]
-        for v in item.get("variants") or []
-        if isinstance(v, dict) and valid_level(v.get("id")) and v["id"] != "default"
+        for v in variants
+        if isinstance(v, dict)
+        and v.get("disabled") is not True
+        and valid_level(v.get("id"))
+        and v["id"] != "default"
     ]
     if imported:
         names, source = ["default", *imported], "imported"
+    elif (
+        reasoning is False
+        or isinstance(reasoning, dict)
+        and reasoning.get("supported") is False
+    ):
+        names, source = [], "native"
     elif native_ids:
         names, source = list(dict.fromkeys(["default", *native_ids])), "native"
     else:
+        # OpenCode can translate the reviewed generic presets at runtime.
         names, source = DEFAULT_LEVELS, "fallback"
-    return {"efforts": options(names), "effort_source": source}
+    labels = {}
+    if source == "native":
+        for row in variants:
+            if isinstance(row, dict) and valid_level(row.get("id")):
+                label = row.get("name") or row.get("label")
+                if valid(label):
+                    labels.setdefault(row["id"], label)
+    levels = options(names)
+    for level in levels:
+        level["label"] = labels.get(level["value"], level["label"])
+    return {"efforts": levels, "effort_source": source, "supports_effort": bool(levels)}
 
 
 def selected_levels(profile: dict, model: dict) -> list[str]:

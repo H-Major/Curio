@@ -2,12 +2,18 @@
 
 import hashlib
 import re
+from urllib.parse import urlencode
 
+from antigravity_cli.runtime import STEPS
 from db import require
+from harness_plugins import activity as clock
+from harness_plugins.catalog import valid
+from harness_plugins.protocol import strip_annotations
 from personal_credentials.safe import decode, encode
 
 from .. import egress
 from ..egress import Forward, Local, Network, Request, Service, allow
+from ..turn import refusals
 from .transcript import Transcript, text
 
 ORIGIN = "https://generativelanguage.googleapis.com"
@@ -47,28 +53,65 @@ def key(secret):
 
 async def catalog(ctx, secret):
     """Read the authenticated directory, never spend a prompt to check a key."""
-    ctx.authorize()
-    msg = Forward("/v1beta/models?pageSize=1000", {"x-goog-api-key": key(secret)})
     service = Service(ORIGIN, lambda _: NO_TITLE)
-    async with egress.exchange(ctx, service, "GET", msg) as response:
+    headers = {"x-goog-api-key": key(secret)}
+    token = None
+    seen = set()
+    result: dict[str, bool] = {}
+    excluded = set()
+    # Page tokens are opaque data for this route, never another URL. Bound
+    # total bytes even if a service invents new tokens for an empty page.
+    remaining = 16 * 1024**2
+    while True:
+        ctx.authorize()
+        params = {"pageSize": "1000"}
+        if token:
+            params["pageToken"] = token
+        msg = Forward("/v1beta/models?" + urlencode(params), headers)
+        async with egress.exchange(ctx, service, "GET", msg) as response:
+            require(
+                response.status_code == 200,
+                "LOGIN_REQUIRED"
+                if response.status_code in (400, 401, 403)
+                else "MODEL_UNAVAILABLE",
+                503,
+            )
+            raw = await egress.bounded(response, min(remaining, 4 * 1024**2))
+            remaining -= len(raw)
+            data = decode(raw)
+        ctx.authorize()
         require(
-            response.status_code == 200,
-            "LOGIN_REQUIRED"
-            if response.status_code in (400, 401, 403)
-            else "MODEL_UNAVAILABLE",
+            isinstance(data, dict) and isinstance(data.get("models"), list),
+            "MODEL_UNAVAILABLE",
             503,
         )
-        entries = decode(await egress.bounded(response, 4 * 1024**2))["models"]
-    ctx.authorize()
-    return {
-        entry["name"].removeprefix("models/")
-        for entry in entries
-        if isinstance(entry, dict)
-        and isinstance(entry.get("name"), str)
-        and isinstance(entry.get("supportedGenerationMethods"), list)
-        and "generateContent" in entry["supportedGenerationMethods"]
-        and entry["name"].startswith("models/")
-    }
+        for entry in data["models"]:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            if not valid(name) or not name.startswith("models/"):
+                continue
+            native = name.removeprefix("models/")
+            methods = entry.get("supportedGenerationMethods")
+            if "supportedGenerationMethods" in entry and (
+                not isinstance(methods, list) or "generateContent" not in methods
+            ):
+                excluded.add(native)
+                result.pop(native, None)
+            elif native not in excluded:
+                result[native] = methods is not None or result.get(native, False)
+        token = data.get("nextPageToken")
+        if token is None or token == "":
+            return result
+        require(
+            remaining > 0
+            and valid(token)
+            and len(token.encode()) <= 4096
+            and token not in seen,
+            "MODEL_UNAVAILABLE",
+            503,
+        )
+        seen.add(token)
 
 
 def safe_content(value):
@@ -91,21 +134,25 @@ def safe_content(value):
             safe_content(item)
 
 
-def tools(body, read, search):
+def tools(body, read, search, *, checklist=False):
     """Remove the CLI's built-in task and resource tools before model exposure."""
-    permitted = set()
+    permitted = {STEPS} if checklist else set()
     if read:
         permitted.add("call_mcp_tool")
     if search:
         permitted.add("search_web")
     wanted = []
     for group in body.pop("tools", []):
-        allow(set(group) == {"functionDeclarations"})
+        allow(
+            isinstance(group, dict)
+            and set(strip_annotations(group)) == {"functionDeclarations"}
+        )
         for step in group["functionDeclarations"]:
             name = step["name"]
-            if name in {"manage_task", "list_resources", "read_resource"}:
+            # Only registered resources can be offered. Default agents advertise
+            # additional local commands even with command execution denied.
+            if name not in permitted:
                 continue
-            allow(name in permitted)
             wanted.append(step)
             permitted.remove(name)
     if wanted:
@@ -125,6 +172,8 @@ def gateway(ctx, secret, turn, history=None):
         if req.path == UTILITY + "streamGenerateContent" and req.query == "alt=sse":
             return NO_TITLE
         body = decode(req.body)
+        if isinstance(body, dict):
+            strip_annotations(body)
         allow(
             type(body) is dict
             and body.get("contents")
@@ -145,16 +194,24 @@ def gateway(ctx, secret, turn, history=None):
             path = req.path
         else:
             allow(req.path == selected and req.query == "alt=sse")
-            tools(body, bool(turn.reader), turn.search)
+            tools(
+                body,
+                bool(turn.reader or history.operations),
+                turn.search,
+                checklist=history.checklist,
+            )
             history.accept(body["contents"], turn)
             path = selected + "?alt=sse"
         key_id = (path, hashlib.sha256(encode(body["contents"])).digest())
-        allow(key_id not in sent and len(sent) < 64)
+        allow(key_id not in sent)
+        clock.reserve(len(key_id[1]) + len(path) + 160)
         sent.add(key_id)
         message = Forward(
             path,
             {"x-goog-api-key": key(secret), "content-type": "application/json"},
             encode(body),
+            generation=query is None,
+            on_error=refusals(turn, search="search_web") if query is None else None,
         )
         return history.search(ctx, query, message) if query is not None else message
 

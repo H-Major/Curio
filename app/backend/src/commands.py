@@ -217,9 +217,6 @@ def admit(d, scheduler, op, i, data, key):
     )
     provider = scheduler.resolve(owner if selected is None else selected)
     require(prefs["first_use_confirmed"], "MODEL_CONFIRMATION_REQUIRED")
-    default = defaults(provider, prefs)
-    if provider.harness_id == owner and node["next_model"]:
-        default = node["next_model"], node["next_effort"]
     target = None
     q = None
     default_verbosity = prefs.get("response_verbosity") or "balanced"
@@ -241,11 +238,16 @@ def admit(d, scheduler, op, i, data, key):
             b = d.get("messages", i)["branch_id"]
             target = data["answer_version_id"]
             q = d.value("select id from message_versions where message_id=?", i)
+        if "model" in data:
+            model, effort = data["model"], None
+        elif provider.harness_id == owner and node["next_model"]:
+            model, effort = node["next_model"], node["next_effort"]
+        else:
+            model, effort = defaults(provider, prefs)
         combo = (
-            data.get("model", default[0]),
-            data.get("effort", None if "model" in data else default[1]),
-            prefs["search_enabled"]
-            and provider.supports_search(data.get("model", default[0])),
+            model,
+            data.get("effort", effort),
+            prefs["search_enabled"] and provider.supports_search(model),
         )
         verbosity = data.get("response_verbosity") or default_verbosity
     if op != "retry":

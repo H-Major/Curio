@@ -1,22 +1,22 @@
 # Harness、Agent 与模型兼容性及运行限制重构实施设计
 
-2026-12-22 · **AC-37 待实施**　[产品与验收编号](../../产品设计/Harness兼容性与运行限制PRD.md) · [公共插件注册](Harness平级插件架构.md#2-注册和能力边界) · [Agent 执行与隔离](Agent原生能力与沙箱边界.md) · [验证方案](../../技术验证/Harness兼容性与运行限制验证方案.md)
+2026-12-22 · **AC-37 账号版实现**　[产品与验收编号](../../产品设计/Harness兼容性与运行限制PRD.md) · [公共插件注册](Harness平级插件架构.md#2-注册和能力边界) · [Agent 执行与隔离](Agent原生能力与沙箱边界.md) · [验证方案](../../技术验证/Harness兼容性与运行限制验证方案.md)
 
 > 默认兼容，按需验证，按资源授权，局部失败，独立降级。
 
-本篇定义所有接入共用的行为。下文的类型名、数值初值和新增接口是实施约定。四款现有程序和新增插件均走同一条业务路径。首批改造不增加设置项，不影响未选中的插件。
+本篇描述四款账号版入口及新增插件共用的行为。限值是服务器资源与协议保护的初值，由适配器处理，无新增用户开关。实测环境和发布前缺口见[实施记录](../../技术验证/Harness兼容性与运行限制验证方案.md#本次实施记录)。
 
 ## 公共契约
 
-从 [HarnessSpec](../../../app/backend/src/harness_plugins/contracts.py) 引用受审适配器工厂。静态注册只描述可提供的协议和通道，实际可用项按程序、连接和会话发现。沿用 [Driver](../../../app/backend/src/isolation/driver.py) 的程序资格和授权检查。将现有分散判断收敛为以下内部接口，约束公共调用方依赖。
+从 [HarnessSpec](../../../app/backend/src/harness_plugins/contracts.py) 引用受审适配器工厂。静态注册只描述可提供的协议和通道，实际可用项按程序、连接和会话发现。沿用 [Driver](../../../app/backend/src/isolation/driver.py) 的程序资格和授权检查。以下是业务调用方依赖的实现入口。
 
 | 实施位置 | 接口与最小返回 | 责任 |
 | --- | --- | --- |
-| `harness_plugins` 与各插件 | `describe(program, profile)` 返回版本标识、原生默认入口、协议特征、工具转接方式和上下文隔离方式 | 只做非计费探测。未知的可选能力保留未知。适配器声明无法授予权限 |
-| `personal_connections` 与各驱动 | `list_models(source, cursor)` 和 `resolve_model(reference)` 返回来源用途、稳定 ID、档位、能力事实、下一页和完整性 | 适配协议、提供商原生配置和目录。统一给选择器、偏好及执行视图使用 |
-| `isolation` 公共策略 | `decide(facts, ticket, operation)` 返回允许、可尝试、不可用或禁止，以及原因和作用范围 | 核对[任务绑定](Agent原生能力与沙箱边界.md#1-公共决策与任务绑定)。受控通道可用且仅模型支持情况未知时才能尝试 |
-| 驱动和出口 | `normalize(event)` 返回已关联的进度、操作、回执、终态或可忽略元数据。操作包含实际资源和读写方向 | 适配器解析协议，公共层授权、分派、计时、去重与归一化错误。未知敏感语义不能作为无害事件 |
-| [Provider](../../../app/backend/src/workspaces/provider.py)、[调度器](../../../app/backend/src/scheduler.py) | `observe(binding, result)` 按对象和代次合并证据，`finish(outcome)` 向原任务提交唯一结果 | 公共业务层不检查品牌、命令名或原始终止字符串。UI 只读[公开投影](../接口设计.md#agent-能力与目录状态) |
+| [插件声明](../../../app/backend/src/harness_plugins/contracts.py)、[版本解析](../../../app/backend/src/harness_plugins/versions.py)、[原生入口](../../../app/backend/src/harness_plugins/agent.py) | `HarnessSpec.resources` 声明资源类别，`observed` 保留版本，`agent.identity` 将实际默认选择与程序指纹绑定 | 仅做无正文探测。可选说明缺失保留未知。声明本身不授权 |
+| [个人目录](../../../app/backend/src/personal_connections/catalog.py)、[页查询](../../../app/backend/src/personal_connections/paging.py)与驱动 | `Driver.inspect` 获取已核对的模型，`Directory.publish / selections` 发布并反查绑定，`page` 负责快照查询，`Provider.resolve` 返回单个精确目标 | 提供商目录、原生配置、显式名单按各自范围处理。选择、偏好和执行使用同一来源 |
+| [资源策略](../../../app/backend/src/isolation/decisions.py)与[工具调度](../../../app/backend/src/isolation/operations.py) | `decide` 计算每项可用性，`Provider.freeze` 固定权限，`check_turn` 核对目标及通道，`Channel` 逐次核对操作 | [任务绑定](Agent原生能力与沙箱边界.md#1-公共决策与任务绑定)有效且通道受控时允许尝试未知能力。图片仍须明确支持 |
+| [协议](../../../app/backend/src/harness_plugins/protocol.py)、[进度](../../../app/backend/src/harness_plugins/activity.py)与[出口](../../../app/backend/src/isolation/egress.py) | `prompt_reason / finish_reason / Answer` 判定终态和有效正文，`watch` 维护活动期限，`Forward.receipt` 与 `Turn` 关联实际交付 | 驱动识别协议事件，公共层计时与归一化错误。未知敏感语义不当作展示字段 |
+| [Provider](../../../app/backend/src/workspaces/provider.py)、[调度器](../../../app/backend/src/scheduler.py) | `Directory.observe` 按绑定、工具和受理顺序合并证据。调度器向原任务提交唯一终态 | 公共业务层不检查品牌、命令名或原始终止字符串。UI 只读[公开投影](../接口设计.md#agent-能力与目录状态) |
 
 ### 授权和兼容判定
 
@@ -44,7 +44,7 @@
 ### 目录、配置与档位
 
 1. **AN-10**　[个人检查](../../../app/backend/src/personal_connections/profiles.py)、[凭据模型](../../../app/backend/src/personal_credentials/models.py)、[dsh 运行时](../../../app/backend/src/isolation/dsh/runtime.py) 移除模型条目及相关映射的 512 项门槛。连接总数、调用 ID 长度、字节和磁盘保护独立保留。Gemini 跟随当前来源的下一页令牌，dsh、OpenCode 和 Codex 按各自协议分页或分批解码整个有界响应。上游游标只在服务端使用，不能携带新目的地。检测游标循环、同键冲突与半截响应。
-2. 服务端按本人和来源代次建立可检索的目录索引。按需发现后续页，支持上游查询时直接查，否则顺序补齐索引后按稳定键分页。能直接解析的历史选择单独核验。只用已获授权的正面项，未遍历完毕不能推断唯一、下架或可越过授权目录。整页传输失败保留原快照，缺少当前必需授权仍暂停对应交付。更新按代次发布，避免半份结果覆盖完整快照。
+2. 新建、复检和冷启动按当前身份取得完整授权快照，Gemini 顺序取完有界上游分页后才发布。本人连接在内存建立反查索引，页面按需查询，先分页再构造模型详情。唯一候选和自动预选按完整授权目录判断。`Actions.discover` 合并同代无正文探测，`capabilities.changed` 仅通知本人。整页传输失败保留原快照，缺少必需授权仍暂停相应交付。会话回读默认项不一致时报 `AGENT_CHANGED`，仅标记当时的快照，下次本人读取时重新发现，不自动重投。
 3. **AN-11**　去掉 [Dsh 与更新请求](../../../app/backend/src/personal_connections/contracts.py)、[dsh 本地记录](../../../app/backend/src/dsh_cli/profiles.py) 和 [ConnectionEditor](../../../app/frontend/src/components/settings/connections/ConnectionEditor.vue) 的 256 项门槛。检查创建、导入、替换、复检和恢复全链路。保留显式名单、顺序和原主项，格式错误定位到条目。写操作原子提交，不能用一页列表替换完整配置。按[存储规则](../数据库设计.md#agent-能力证据)区分配置和可再发现的目录。
 4. **AN-15**　[OpenCode 候选提取](../../../app/backend/src/opencode/efforts.py)、各 CLI 选项、个人档位覆盖与选择器取消固定字符表和 16、32、64 项裁切。按原生 `value` 精确去重，保留 `label`、顺序和明确默认，手动覆盖仅在仍合法时保留。无原生声明时才用有协议依据的回退，未知不伪造档位。无法指定强度时，未指定的问答可走原生默认。已选档失效只提示本项，不自动选第一档或最高档。同步调节 [偏好验证](../../../app/backend/src/harness_plugins/preferences.py)、新会话、辅助任务与重试。
 5. [分页接口](../接口设计.md#按需读取模型目录)覆盖连接页、问答、隐藏模型和辅助用途。同一目录服务负责按 ID 取项、校验偏好和冻结任务。不能以浏览器当前页、已缓存数量或未完成搜索判断可用性。
@@ -67,7 +67,7 @@
 
 ## 按活动判断超时
 
-**AN-16**　在 `isolation` 增加共享的活动跟踪器。调度器创建，随 Ticket、Turn 传到子任务、工具、代理和进程监护。数值均为服务器端首轮工程初值，按四款实测校准，不是协议规定，也不做成用户设置。以单调时钟计时。
+**AN-16**　[活动跟踪器](../../../app/backend/src/harness_plugins/activity.py)使用事件循环单调时钟。调度器创建主作用域，驱动、子调用和代理以 `ContextVar` 继承父级和共享资源。数值为服务器工程初值，无新增用户操作。下表第一列包含原限制，生成和独立检查的时限分开。
 
 | 环节与当前入口 | 新计时规则 | 到期处理 |
 | --- | --- | --- |
@@ -80,16 +80,16 @@
 
 ### 进度与竞争处理
 
-1. 每个运行、调用方及在途操作维护 `phase, generation, last_progress, deadline, waiting_on`。进入阶段时初始化一次。只有当前代次、已授权、能关联到该操作且带来新事实的事件才更新 `last_progress`。用最近有效进度加当前阶段空闲期计算 `deadline`。时间到时在同一把短锁下复核代次、阶段和截止点，取消旧计时器，防止迟到超时误杀已推进的工作。
+1. 每项受控操作在 `watch` 内持有独立 `Activity`，记录阶段、开始与最后进度时刻、活动类别和等待计数。仅在当前操作未关闭且未到期时重排 `asyncio.Timeout`，切换生成阶段前与退出时再次检查。计时和状态转换在同一事件循环同步完成，迟到的事件不能让旧操作复活。
 2. 有效进度包括助手正文新片段、可信协议的新增思考增量或递增进度、工具实际开始与完成、受控读取或计算产生新结果、所等待子任务的有效进展。只保存时刻、序号和类别。没有可观察思考信号的静默推理按首包或空闲期等待，绝不要求模型暴露思维过程。
 3. WS 重连、浏览器心跳、SSE 注释、空包、日志、重复事件、轮询、CPU 忙、重复创建同一等待和其他任务的活动均不能续时。上游进度须经过适配器验证，不能由用户输入任意声明。代理在语义事件到达前不得用任意字节无限续期。底层读写时限与同一操作的阶段一致。
 4. 等待审批只使用原审批期限，取消、拒绝或过期即交还工具结果。等待关联任务时沿依赖关系传递进展，兄弟调用互不续期。暂停父级等待时，子操作必须始终有独立到期点，依赖结束后回到运行阶段。空队列不能持有未受监管的活进程。登录设备码、凭据有效期、连接复检、程序探测与附件解析保留各自规则。
 5. 用户已接受的停止、撤权和资源耗尽优先于迟到的进度或正常终态。按[父子清理顺序](Agent原生能力与沙箱边界.md#5-分派与服务器资源)关闭接单和出口，再清理再提交一次终态。到期只影响所绑定操作。前端、代理和工作区重连不重新计时、不重发。保留脱敏的阶段、耗时、最后活动类别和原因码供定位。
-6. 保留 CPU、内存、进程、磁盘、网络并发、单报文字节和公平调度保护。检查 [egress](../../../app/backend/src/isolation/egress.py) 的 192 次累计接入，生成路径改为整轮共享的**滚动**建连速率限制，初值每分钟 192 次，并发仍为 6。独立核对 [scope](../../../app/backend/src/isolation/scope.py) 的 CPU 秒、进程和文件上限，触发时归类为资源限制。不能把网络累计连接数、正文长度或思考进度次数折算为模型调用配额。
+6. 保留 CPU、内存、进程、磁盘、网络并发、单报文字节和公平调度保护。[egress](../../../app/backend/src/isolation/egress.py) 使用整轮共享的**滚动**建连速率限制，初值每分钟 192 次，并发仍为 6。独立核对[scope](../../../app/backend/src/isolation/scope.py) 的 CPU 秒、进程和文件上限，触发时归类为资源限制。不能把网络累计连接数、正文长度或思考进度次数折算为模型调用配额。
 
 ## 原生上下文与分支
 
-**AN-18**　当前账号版 [Provider.Session](../../../app/backend/src/workspaces/provider.py) 是一次性调用凭据，不能直接复用旧进程。允许单轮运行内的原生压缩和内部记忆。插件有可证明隔离的状态导出与恢复机制时，可在同一工作区内存中保留同一分支的必要状态。不能保证独立性时，继续按[上下文重建](上下文管理.md#续问与重建)使用 Curio 记录，原生问答、工具和本轮压缩不受影响。
+**AN-18**　当前账号版 [Provider.Session](../../../app/backend/src/workspaces/provider.py) 是一次性调用凭据，不能直接复用旧进程。允许单轮运行内的原生压缩和内部记忆。当前四款跨轮均从本地重建。仅 [Codex Responses](../../../app/backend/src/isolation/codex/transport.py)在同轮接受已核对的上游压缩回执，其他入口保持各协议原有的历史关联检查。未来插件有可证明隔离的状态导出与恢复机制时，可在同一工作区内存中保留同一分支的必要状态。不能保证独立性时，继续按[上下文重建](上下文管理.md#续问与重建)使用 Curio 记录，原生问答、工具和本轮压缩不受影响。
 
 - 复用键至少覆盖账号、库代次、分支、成功路径末尾版本、Harness 与程序指纹、默认 Agent、连接与身份、模型、授权资料集及权限代次。只允许刚完成的同一路径续问复用。新一轮重新签发工具和外发许可，内部记忆不得带回旧句柄、凭据、跨会话文件或后台任务。
 - 分叉只按本地锚点构造输入，禁止复制父会话。重生成、失败重试、回退版本、路径切换、权限缩小、计划切换目标、恢复备份或身份失效均从对应本地历史重建。子 Agent 只看受派输入及获准子集。辅助任务不共用主会话。

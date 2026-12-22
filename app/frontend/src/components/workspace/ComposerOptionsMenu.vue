@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelPages from './ModelPages.vue';
 import { computed, nextTick, ref } from 'vue';
 import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
@@ -9,6 +10,7 @@ import type { ModelCapability, ResponseVerbosity } from '@/types/api';
 
 const props = defineProps<{
   initialized: boolean;
+  paged?: boolean;
   harnessIds: string[];
   harnessLabel: (id: string) => string;
   harnessIconKey: (id: string) => string;
@@ -24,7 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:harnessId': [id: string];
   'update:model': [id: string];
-  'update:effort': [value: string];
+  'update:effort': [value: string | null];
   'update:verbosity': [value: ResponseVerbosity];
 }>();
 
@@ -43,7 +45,7 @@ const fields = computed(() => ({
     label: '模型',
     icon: Cpu,
     value: current.value?.label ?? (props.model ? '请重选模型' : '请选择模型'),
-    disabled: props.saving || !props.models.length,
+    disabled: props.saving || (!props.paged && !props.models.length),
   },
 }));
 
@@ -84,7 +86,7 @@ async function navigate(to: Field | null, previous: Picker | null = page.value) 
     panel.value?.querySelector<HTMLElement>(target) ??
     panel.value?.querySelector<HTMLButtonElement>('button:enabled');
   control?.focus({ preventScroll: true });
-  control?.scrollIntoView({ block: 'nearest' });
+  control?.scrollIntoView?.({ block: 'nearest' });
 }
 
 function openPicker(field: Picker) {
@@ -162,26 +164,31 @@ defineExpose({ openPicker });
               <span class="sr-only">返回提问选项，</span>{{ fields[page].label }}
             </button>
             <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
-            <button
-              v-for="item in choices"
-              :key="item.value"
-              type="button"
-              :data-testid="`${page}-option-${item.value}`"
-              :aria-pressed="item.selected"
-              :disabled="disabled || fields[page].disabled || item.disabled"
-              @click="
-                item.choose();
-                navigate(null);
-              "
+            <ModelPages
+              v-slot="{ visible }"
+              :harness-id="page === 'model' && paged ? harnessId : undefined"
             >
-              <HarnessIcon
-                v-if="page === 'harness'"
-                :harness="harnessIconKey(item.value)"
-                :size="17"
-              />
-              <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
-              <Check v-if="item.selected" :size="17" aria-hidden="true" />
-            </button>
+              <button
+                v-for="item in choices.filter((o) => visible(o.value))"
+                :key="item.value"
+                type="button"
+                :data-testid="`${page}-option-${item.value}`"
+                :aria-pressed="item.selected"
+                :disabled="disabled || fields[page].disabled || item.disabled"
+                @click="
+                  item.choose();
+                  navigate(null);
+                "
+              >
+                <HarnessIcon
+                  v-if="page === 'harness'"
+                  :harness="harnessIconKey(item.value)"
+                  :size="17"
+                />
+                <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
+                <Check v-if="item.selected" :size="17" aria-hidden="true" />
+              </button>
+            </ModelPages>
           </template>
           <template v-else>
             <button
@@ -199,8 +206,8 @@ defineExpose({ openPicker });
                 :size="17"
               />
               <component
-                v-else
                 :is="field.icon"
+                v-else
                 :size="17"
                 :stroke-width="1.7"
                 aria-hidden="true"

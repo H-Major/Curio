@@ -12,15 +12,18 @@ from typing import cast
 
 from antigravity_cli.client import Client, classify
 from antigravity_cli.runtime import Runtime as Legacy
-from antigravity_cli.runtime import instructions, policy
-from antigravity_cli.verification import evidence, question
+from antigravity_cli.runtime import policy
+from antigravity_cli.verification import question
 from attachments import BlobStore, ToolEnv
 from db import Fault, Settings, require, uid
+from harness_plugins import activity as clock
+from harness_plugins.catalog import effort_fields
 from personal_connections import Result, Verification
 from personal_credentials import Model
 from personal_credentials.safe import encode
 from reader_broker import AuthorizedBlob, ReaderBroker
 
+from ..decisions import check_turn
 from ..process import HOME, MCP, WORK, Process, image, machine
 from ..turn import Turn
 from . import gemini, google
@@ -63,7 +66,10 @@ class Runtime:
     def __init__(self, ctx, secret, turn):
         self.ctx = ctx
         self.turn = turn
-        self.history = gemini.Transcript()
+        self.operations = turn.operation_names("") if turn else set()
+        self.operation_servers = []
+        self.checklist = bool(turn and turn.local_state)
+        self.history = gemini.Transcript(self.operations, checklist=self.checklist)
         self.reader = MCP if turn and turn.reader else None
         self.search = bool(turn and turn.search)
         self.oauth = ctx.profile.purpose == "oauth"
@@ -73,6 +79,8 @@ class Runtime:
             self.files = secret
         else:
             network = gemini.gateway(ctx, secret, turn, self.history) if turn else None
+            self.native_program = ctx.program
+            self.expected_agent = turn.model.agent if turn else None
         self.sandbox = Process(ctx.authorize, network)
         self.proc = None
 
@@ -87,12 +95,11 @@ class Runtime:
         self.ctx.authorize()
         plan = image(self.ctx.program)
         plan.command.extend(args)
-        plan.files[HOME + "/.gemini/antigravity-cli/settings.json"] = encode(
-            policy(not self.oauth, bool(self.reader))
-        )
-        plan.files[HOME + "/.gemini/config/agents/curio.md"] = instructions(
-            self.search, bool(self.reader)
-        )
+        settings = policy(not self.oauth, bool(self.reader or self.operations))
+        settings.pop("agentMode", None)
+        plan.files[HOME + "/.gemini/antigravity-cli/settings.json"] = encode(settings)
+        if self.operations:
+            self.operation_servers = [self.turn.operations.server(plan)]
         if self.reader:
             plan.reader = self.turn.reader
         if self.oauth:
@@ -132,7 +139,8 @@ class BoundClient(Client):
         if self.callbacks and not self.error and self.sid == session_id:
             item = update.model_dump(mode="json", by_alias=True)
             if item["sessionUpdate"] in ("tool_call", "tool_call_update"):
-                cast(Runtime, self.runtime).history.observe(item)
+                runtime = cast(Runtime, self.runtime)
+                runtime.history.observe(item, runtime.turn)
 
 
 @asynccontextmanager
@@ -143,7 +151,7 @@ async def worker(ctx, secret, turn=None):
     # Client's existing runtime annotation predates the isolated transport.
     client = BoundClient(cast(Legacy, runtime), ctx.program.version)
     try:
-        async with asyncio.timeout(20):
+        async with clock.initialization(20):
             with ctx.bootstrap():
                 await client.open(turn.token if turn else None)
         ctx.authorize()
@@ -163,18 +171,19 @@ async def inspect(ctx, secret):
         models = []
         for row in await client.models():
             native = row["native_id"]
-            if gemini.inference_id(native) not in allowed:
+            exact = gemini.inference_id(native)
+            if exact not in allowed:
                 continue
-            levels = [entry["value"] for entry in row["efforts"]]
             models.append(
                 Model(
                     id=native,
+                    agent=getattr(client, "agent", None),
                     label=row["label"],
                     source=ctx.profile.kind,
                     billing="paid",
                     context_window=row["context_window"],
-                    efforts=levels,
-                    default_effort=levels[0] if levels else None,
+                    **effort_fields(row["efforts"], row.get("default_effort")),
+                    catalog_status="listed" if allowed[exact] else "unconfirmed",
                 )
             )
         require(models, "MODEL_UNAVAILABLE", 503)
@@ -204,17 +213,7 @@ async def run(ctx, secret, turn):
 
 
 async def generate(ctx, secret, turn):
-    if turn.reader or turn.search:
-        model = turn.model
-        require(
-            model.verified
-            and model.program_fingerprint == ctx.program.fingerprint
-            and (not turn.reader or model.read_available)
-            and (not turn.search or model.search_available)
-            and (not (turn.search and turn.reader) or model.read_search_available),
-            "PERMISSION_DENIED",
-            403,
-        )
+    check_turn(ctx, turn)
     await run(ctx, secret, turn)
 
 
@@ -260,7 +259,7 @@ async def verify(ctx, secret, model: str, read: bool, search: bool):
                 )
             turn = Turn(
                 selected,
-                selected.default_effort or next(iter(selected.efforts), None),
+                selected.default_effort,
                 search,
                 question(aid, search),
                 answer.append,
@@ -270,15 +269,15 @@ async def verify(ctx, secret, model: str, read: bool, search: bool):
                 token=token,
                 broker=broker,
             )
-            completed = await run(ctx, secret, turn)
+            await run(ctx, secret, turn)
             ctx.authorize()
             text = "".join(answer)
-            proof = evidence(ctx.program.fingerprint, completed, text, aid, marker)
             return Verification(
                 bool(text.strip()),
-                proof.read,
-                proof.search,
-                proof.read and proof.search,
+                *[
+                    turn.results.get(k) == "supported"
+                    for k in ("read", "search", "read_search")
+                ],
             )
         finally:
             if broker:

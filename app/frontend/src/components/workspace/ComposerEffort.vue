@@ -9,17 +9,19 @@ const props = defineProps<{
   disabled: boolean;
   saving: boolean;
 }>();
-const emit = defineEmits<{ select: [value: string] }>();
+const emit = defineEmits<{ select: [value: string | null] }>();
 const levels = computed(() => (props.model?.supports_effort ? props.model.efforts : []));
 const last = computed(() => levels.value.length - 1);
 const preview = ref<number>();
-const selected = computed(() => levels.value.findIndex((level) => level.value === props.effort));
+const selected = computed(() =>
+  levels.value.findIndex((level) => level.value === (props.effort ?? props.model?.default_effort)),
+);
 const index = computed(() => preview.value ?? selected.value);
 const label = computed(() => {
   if (!props.model) return '请先选择模型';
   if (!props.model.supports_effort) return '默认';
   if (!levels.value.length) return '暂无可选档位';
-  return levels.value[index.value]?.label ?? '请选择';
+  return levels.value[index.value]?.label ?? (props.effort ? '请重选' : '模型默认');
 });
 
 // Decorative ticks stay evenly spaced regardless of the number of model options.
@@ -50,10 +52,36 @@ function position(event: Event) {
 </script>
 
 <template>
-  <div class="flex h-[2.625rem] items-center gap-2.5" role="group" aria-label="思考强度">
+  <div
+    v-if="model?.supports_effort || effort !== null"
+    class="flex h-[2.625rem] items-center gap-2.5"
+    role="group"
+    aria-label="思考强度"
+  >
     <Brain class="shrink-0" :size="17" :stroke-width="1.7" aria-hidden="true" />
+    <button
+      v-if="effort !== null && selected < 0"
+      type="button"
+      :disabled="saving || disabled"
+      class="min-w-0 flex-1 truncate rounded-md px-1 text-sm"
+      @click="emit('select', null)"
+    >
+      档位已失效，使用模型默认
+    </button>
+    <select
+      v-else-if="last > 10 || levels.some((o) => o.label.length > 16)"
+      aria-label="思考强度"
+      data-field="effort"
+      class="min-w-0 flex-1 rounded-md p-1 text-sm"
+      :disabled="saving || disabled"
+      :value="selected"
+      @change="choose(Number(($event.target as HTMLSelectElement).value))"
+    >
+      <option v-if="selected < 0" disabled :value="-1">{{ label }}</option>
+      <option v-for="(level, i) in levels" :key="level.value" :value="i">{{ level.label }}</option>
+    </select>
     <div
-      v-if="last > 0"
+      v-else-if="last > 0"
       class="slider"
       :style="{ '--position': progress * 100 + '%' }"
       :title="label"

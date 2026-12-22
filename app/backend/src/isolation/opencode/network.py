@@ -5,10 +5,14 @@ import re
 import time
 
 from db import require
+from harness_plugins import activity as clock
+from harness_plugins.protocol import strip_annotations
 from opencode.runtime import READER, SEARCH
 from personal_credentials.safe import decode, encode
 
 from ..egress import Forward, Local, Network, Service, allow
+from ..operations import names
+from ..turn import refusals
 from .runtime import INTERNAL, OFFICIAL, native_id
 from .transcript import Transcript
 
@@ -58,7 +62,49 @@ def authentication(p, secret):
 
 
 def validate_tools(data, turn):
-    permitted = ({READER} if turn.token else set()) | (
+    # Project known generation controls only. Unrecognized destinations,
+    # identities, persistent state and executable hooks must never pass through.
+    allow(
+        data.keys()
+        <= {
+            "model",
+            "messages",
+            "input",
+            "system",
+            "system_instruction",
+            "instructions",
+            "stream",
+            "tools",
+            "tool_choice",
+            "parallel_tool_calls",
+            "stream_options",
+            "store",
+            "prompt_cache_key",
+            "max_tokens",
+            "max_output_tokens",
+            "max_completion_tokens",
+            "stop",
+            "stop_sequences",
+            "thinking",
+            "reasoning",
+            "reasoning_effort",
+            "text",
+            "response_format",
+            "include",
+            "temperature",
+            "seed",
+            "top_p",
+            "top_k",
+            "frequency_penalty",
+            "presence_penalty",
+            "generation_config",
+            "output_config",
+            "verbosity",
+            "logprobs",
+            "top_logprobs",
+        }
+    )
+    permitted = (names(turn, "runtime_") | ({READER} if turn.token else set())) | (
         {SEARCH} if turn.search else set()
     )
     tools = data.get("tools", [])
@@ -88,13 +134,43 @@ def validate_tools(data, turn):
     data.pop("prompt_cache_key", None)
 
 
+def search_args(data):
+    allow(isinstance(data, dict))
+    strip_annotations(data)
+    allow(
+        data.keys() == {"jsonrpc", "method", "id", "params"}
+        and data["jsonrpc"] == "2.0"
+        and data["method"] == "tools/call"
+        and type(data["id"]) in (str, int)
+    )
+    params = data["params"]
+    allow(isinstance(params, dict))
+    strip_annotations(params)
+    allow(params.keys() == {"name", "arguments"} and params["name"] == "web_search_exa")
+    args = params["arguments"]
+    allow(isinstance(args, dict))
+    strip_annotations(args)
+    allow(
+        args.keys() <= {"query", "numResults"}
+        and isinstance(args.get("query"), str)
+        and args["query"].strip()
+        and len(args["query"]) <= 2048
+    )
+    if "numResults" in args:
+        count = args["numResults"]
+        allow(type(count) is int and 1 <= count <= 50)
+    return args
+
+
 class Inference:
     def __init__(self, ctx, secret, turn):
         self.ctx, self.turn = ctx, turn
         self.active = False
         self.permits = {}
+        self.counts = {}
         self.ready = asyncio.Event()
         self.completed = set()
+        self.returned = set()
         self.transcript = Transcript()
         self.headers = authentication(ctx.profile, secret)
         self.name, self.model = native_id(ctx.profile, turn.model).split("/", 1)
@@ -132,16 +208,45 @@ class Inference:
             services[EXA] = Service(EXA, self.request_search, search=True)
         self.network = Network(ctx, services)
 
+    def permit(self, key, raw):
+        query = raw.get("query")
+        count = raw.get("numResults")
+        allow(
+            isinstance(key, str)
+            and 0 < len(key) <= 512
+            and isinstance(query, str)
+            and query.strip()
+            and len(query) <= 2048
+            and ("numResults" not in raw or type(count) is int and 1 <= count <= 50)
+        )
+        if key in self.completed:
+            return
+        if key in self.permits:
+            allow(self.permits[key] == query and self.counts.get(key) == count)
+        else:
+            clock.reserve(256 + len(query.encode()) + len(key.encode()))
+            self.permits[key] = query
+            self.counts[key] = count
+        self.ready.set()
+
+    def matching(self, args):
+        matches = [
+            k
+            for k, q in self.permits.items()
+            if q == args["query"]
+            and k not in self.completed
+            and (self.counts.get(k) is None or self.counts[k] == args.get("numResults"))
+        ]
+        allow(len(matches) <= 1)
+        return matches[0] if matches else None
+
     async def request_search(self, req):
-        # ACP events and MCP use different transports. Wait for the matching
-        # tool arguments before authorizing one outbound search.
-        data = decode(req.body)
-        query = data["params"]["arguments"]["query"]
-        async with asyncio.timeout(2):
-            while not any(
-                q == query and key not in self.completed
-                for key, q in self.permits.items()
-            ):
+        # ACP and MCP can arrive in either order. Do not wait on malformed
+        # arguments or spend another query's approval on a concurrent request.
+        args = search_args(decode(req.body))
+        async with clock.watch(clock.PAIR, "TOOL_AUTH_TIMEOUT"):
+            while not self.matching(args):
+                self.ctx.authorize()
                 self.ready.clear()
                 await self.ready.wait()
         return self.search(req)
@@ -156,31 +261,11 @@ class Inference:
             and not req.query
         )
         data = decode(req.body)
-        allow(
-            data.keys() == {"jsonrpc", "method", "id", "params"}
-            and data["jsonrpc"] == "2.0"
-            and data["method"] == "tools/call"
-        )
-        params = data["params"]
-        args = params["arguments"]
-        allow(
-            params.keys() == {"name", "arguments"}
-            and params["name"] == "web_search_exa"
-            and set(args) == {"query", "numResults"}
-            and isinstance(args.get("query"), str)
-            and 0 < len(args["query"]) <= 2048
-            and args["numResults"] == 8
-        )
-        permit = next(
-            (
-                k
-                for k, q in self.permits.items()
-                if q == args["query"] and k not in self.completed
-            ),
-            None,
-        )
+        permit = self.matching(search_args(data))
         allow(permit)
         self.completed.add(permit)
+        self.permits.pop(permit, None)
+        self.counts.pop(permit, None)
         return Forward(
             "/mcp",
             {
@@ -188,6 +273,16 @@ class Inference:
                 "accept": "application/json, text/event-stream",
             },
             encode(data),
+            delivered=lambda: self.returned.add(permit),
+            receipt=lambda event: bool(
+                event.get("jsonrpc") == "2.0"
+                and type(event.get("id")) is type(data["id"])
+                and event.get("id") == data["id"]
+                and "error" not in event
+                and isinstance(event.get("result"), dict)
+                and not event["result"].get("isError")
+                and isinstance(event["result"].get("content"), list)
+            ),
         )
 
     def call(self, req):
@@ -220,6 +315,7 @@ class Inference:
         allow(not req.query or anthropic and req.query == "beta=true")
         data = decode(req.body)
         allow(data.get("model") == self.model and data.get("stream") is True)
+        strip_annotations(data)
         validate_tools(data, self.turn)
         self.transcript.accept(data, req.path, self.turn)
         headers = {
@@ -231,5 +327,9 @@ class Inference:
             headers["anthropic-version"] = "2023-06-01"
         path = "/chat/completions" if self.ctx.profile.kind == "custom" else req.path
         return Forward(
-            path + ("?beta=true" if req.query else ""), headers, encode(data)
+            path + ("?beta=true" if req.query else ""),
+            headers,
+            encode(data),
+            generation=True,
+            on_error=refusals(self.turn, read=READER, search=SEARCH),
         )

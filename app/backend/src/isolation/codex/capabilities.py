@@ -14,6 +14,9 @@ class Capability(Flag):
     READ = auto()
     IMAGE = auto()
     SEARCH = auto()
+    # A missing optional description is distinct from an explicit denial.
+    READ_UNSPECIFIED = auto()
+    SEARCH_UNSPECIFIED = auto()
 
 
 def supported(item: dict, *, bundled: bool) -> Capability:
@@ -49,7 +52,13 @@ def model_capabilities(raw: bytes) -> dict[str, Capability]:
         if name in result or item.get("visibility") != "list":
             result[name] = Capability.NONE
         else:
-            result[name] = supported(item, bundled=True)
+            confirmed = supported(item, bundled=True)
+            possible = supported(item, bundled=False)
+            if Capability.READ in possible and Capability.READ not in confirmed:
+                confirmed |= Capability.READ_UNSPECIFIED
+            if Capability.SEARCH in possible and Capability.SEARCH not in confirmed:
+                confirmed |= Capability.SEARCH_UNSPECIFIED
+            result[name] = confirmed
     return result
 
 

@@ -375,9 +375,7 @@ class DshProvider(AgentProvider):
         if active:
             self.caps.update(
                 default_model=active[0]["id"],
-                default_effort=active[0]["efforts"][0]["value"]
-                if active[0]["efforts"]
-                else None,
+                default_effort=active[0].get("default_effort"),
             )
         self.caps.update(
             connection_message=None

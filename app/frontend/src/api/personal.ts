@@ -1,5 +1,6 @@
 import type {
   HarnessFeatures,
+  ModelSlice,
   ConnectionModel,
   PersonalConnection,
   PersonalPage,
@@ -44,15 +45,27 @@ export class PersonalClient {
       : this.request(this.path(target), { method: 'DELETE', revision: target.revision });
   }
 
+  models(target: Target, cursor: string) {
+    return this.request<ModelSlice<ConnectionModel>>(this.base + '/models/query', {
+      method: 'POST',
+      body: { view: 'connection', connection_id: target.id, cursor },
+    });
+  }
+
   update(
     target: Target,
-    change: { enabled: boolean } | { alias: string } | { models: ConnectionModel[] },
+    change:
+      | { enabled: boolean }
+      | { alias: string }
+      | { models: ConnectionModel[] }
+      | { model_changes: { upsert: ConnectionModel[]; remove: string[] } },
   ) {
     const path = this.path(target);
     if (
       this.form.flow === 'device' ||
       (this.form.flow === 'provider' && !('enabled' in change)) ||
-      ('models' in change && this.form.flow !== 'confirm')
+      (('models' in change || 'model_changes' in change) &&
+        !['confirm', 'generic'].includes(this.form.flow))
     )
       throw new TypeError('不支持此项修改');
     const body =
@@ -60,7 +73,14 @@ export class PersonalClient {
         ? { enabled: change.enabled }
         : 'alias' in change
           ? { alias: change.alias }
-          : { models: models(change.models) };
+          : 'model_changes' in change
+            ? {
+                model_changes: {
+                  upsert: models(change.model_changes.upsert),
+                  remove: change.model_changes.remove,
+                },
+              }
+            : { models: models(change.models) };
     return this.request(path + (this.form.flow === 'provider' ? '/activation' : ''), {
       method: 'PATCH',
       body,

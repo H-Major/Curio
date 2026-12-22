@@ -487,6 +487,11 @@ async def test_native_combined_private_attachment_search_and_image(
         assert not site.steps and len(site.received) == 3
         assert "".join(output) == "合成" + site.reply
         assert events == ["attachment", None, "search", None]
+        assert turn.results == {
+            "read": "supported",
+            "search": "supported",
+            "read_search": "supported",
+        }
         assert any(t["type"] == "web_search" for t in site.received[0]["tools"])
         assert not any(
             t.get("name") in ("image_gen", "apply_patch")
@@ -506,3 +511,55 @@ async def test_native_combined_private_attachment_search_and_image(
     finally:
         broker.revoke_run("run")
         await broker.close()
+
+
+async def test_native_runtime_tool_discovery(tmp_path, monkeypatch):
+    from reviewed_program import controlled
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    site = Site(model="gpt-6.3-astra")
+    monkeypatch.setattr(egress, "exchange", site.exchange)
+    ctx, secret, model = await account(site, program(), False)
+    site.steps.extend(
+        [
+            {
+                "type": "tool_search_call",
+                "id": "ts",
+                "call_id": "discover",
+                "execution": "client",
+                "status": "completed",
+                "arguments": {"query": "execute_code"},
+            },
+            {
+                "type": "function_call",
+                "id": "fc",
+                "call_id": "compute",
+                "namespace": "mcp__runtime",
+                "name": "execute_code",
+                "status": "completed",
+                "arguments": json.dumps({"runtime": "python", "code": "print(317*9)"}),
+            },
+            {
+                "type": "tool_search_call",
+                "id": "ts2",
+                "call_id": "list",
+                "execution": "client",
+                "status": "completed",
+                "arguments": {"query": "delegate_task"},
+            },
+            {
+                "type": "function_call",
+                "id": "fc2",
+                "call_id": "child",
+                "namespace": "mcp__runtime",
+                "name": "delegate_task",
+                "status": "completed",
+                "arguments": json.dumps({"task": "child-only"}),
+            },
+        ]
+    )
+    assert await controlled(ctx, secret, model) == "合成" + site.reply
+    assert len(site.received) == 6 and not site.steps
+    assert "2853" in str(site.received[2]["input"][-1])
+    assert "child-only" in str(site.received[4]["input"][-1])
+    assert site.reply in str(site.received[-1]["input"][-1])

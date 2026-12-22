@@ -21,7 +21,7 @@ from contracts import Contract
 from db import Fault, require
 
 from .efforts import imported_options
-from .models import PROVIDERS, SAFE_ID, endpoint
+from .models import PROVIDERS, endpoint, valid_id
 
 _PROVIDER = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
 _SECRET = secrets.token_bytes(32)
@@ -200,12 +200,12 @@ def _source(
     package = config.get("package", config.get("npm"))
     base = settings.get("baseURL", config.get("api"))
     models = config.get("models", {})
-    if not isinstance(models, dict) or len(models) > 256:
+    if not isinstance(models, dict):
         return src
     eligible = {
         mid: spec
         for mid, spec in models.items()
-        if SAFE_ID.fullmatch(mid)
+        if valid_id(mid)
         and isinstance(spec, dict)
         and not spec.get("disabled")
         and spec.get("type", "chat") == "chat"

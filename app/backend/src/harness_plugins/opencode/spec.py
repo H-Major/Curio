@@ -1,3 +1,5 @@
+from harness_plugins.catalog import selection_id
+
 from ..contracts import Component, Features, HarnessSpec, Program, Release
 
 
@@ -14,7 +16,13 @@ def local_sources():
 
 
 def selection(owner, cid, native):
-    return f"oc:{cid}:{native.source}:{native.billing}:{native.id}"
+    return selection_id(
+        f"oc:{cid}:{native.source}:{native.billing}:{native.id}",
+        owner,
+        "opencode",
+        cid,
+        native,
+    )
 
 
 SPEC = HarnessSpec(
@@ -41,4 +49,7 @@ SPEC = HarnessSpec(
     "opencode",
     local_sources=local_sources,
     local_intranet=True,
+    resources=frozenset(
+        {"attachments", "search", "combined", "custom_search", "sandbox", "delegation"}
+    ),
 )

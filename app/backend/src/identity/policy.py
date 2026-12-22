@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Request
 
 from db import Fault, require, uid
+from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
 from personal_credentials import Vault, VaultError
 from public_domains import PublicDomains, UpdatePublicDomains
@@ -121,7 +122,7 @@ def _off_host(value: str) -> bool:
 
 async def _resolve(host: str, port: int) -> list[str]:
     try:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(clock.CONNECT if clock.current() else 5):
             answers = await asyncio.get_running_loop().getaddrinfo(
                 host, port, type=socket.SOCK_STREAM
             )
@@ -130,6 +131,11 @@ async def _resolve(host: str, port: int) -> list[str]:
         )
         require(addresses, "ENDPOINT_DNS_FAILED", 422)
         return addresses
+    except TimeoutError:
+        raise Fault(
+            "NETWORK_TIMEOUT" if clock.current() else "ENDPOINT_DNS_FAILED",
+            503 if clock.current() else 422,
+        ) from None
     except (OSError, ValueError):
         raise Fault("ENDPOINT_DNS_FAILED", 422) from None
 

@@ -12,7 +12,13 @@ const settings = useSettingsStore();
 const initial = props.model.efforts.map((e) => e.value);
 const automatic = props.model.original_efforts ?? initial;
 const selected = ref([...initial]);
-const choices = ref([...new Set([...automatic, ...initial, ...effortPresets])]);
+const choices = ref([
+  ...new Set([
+    ...automatic,
+    ...initial,
+    ...(props.model.effort_source === 'fallback' ? effortPresets : []),
+  ]),
+]);
 const custom = ref('');
 const sourceName = {
   manual: '手动设置',
@@ -36,18 +42,16 @@ const conflict = computed(() =>
   inUse.value.filter((u) => !selected.value.includes(u.effort!)).map((u) => u.label),
 );
 const invalid = computed(() => {
-  const name = custom.value.trim();
+  const name = custom.value;
   if (name && !effortPattern.test(name))
-    return '只能用英文字母、数字、点、短横线或下划线，且以字母或数字开头。';
+    return '请使用有效的强度名，避免空白、控制字符和保留名称。';
   if (selected.value.includes(name)) return '这个强度已经选过了。';
-  if (selected.value.length > 32 || (name && selected.value.length === 32))
-    return '每个模型最多设置 32 个强度选项。';
   return '';
 });
-const sameAsAuto = computed(() => selected.value.join() === automatic.join());
+const sameAsAuto = computed(() => JSON.stringify(selected.value) === JSON.stringify(automatic));
 const changed = computed(
   () =>
-    selected.value.join() !== initial.join() ||
+    JSON.stringify(selected.value) !== JSON.stringify(initial) ||
     (sameAsAuto.value && props.model.effort_source === 'manual'),
 );
 
@@ -57,7 +61,7 @@ function toggle(name: string) {
 }
 
 function add() {
-  const name = custom.value.trim();
+  const name = custom.value;
   if (!name || invalid.value || props.disabled) return;
   if (!choices.value.includes(name)) choices.value.push(name);
   toggle(name);
@@ -99,7 +103,6 @@ function restore() {
       <input
         v-model="custom"
         type="text"
-        maxlength="64"
         autocomplete="off"
         aria-label="新增思考强度"
         placeholder="输入自定义强度名，如 minimal"

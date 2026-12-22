@@ -276,12 +276,19 @@ const recoveryModel = computed(() =>
     .modelsFor(saved.value.harnessId)
     .find((m) => m.id === recovery.value.model && m.available),
 );
+watch(
+  [() => saved.value.harnessId, () => selected.value.model, () => caps.value?.catalog?.revision],
+  () => {
+    void settingsStore.resolveModels(saved.value.harnessId, selected.value.model);
+  },
+  { immediate: true },
+);
 const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
-const mismatch = computed(
-  () =>
-    currentCap.value?.supports_effort
-      ? !currentCap.value.efforts.some((e) => e.value === selected.value.effort)
-      : !!currentCap.value && selected.value.effort !== null,
+const mismatch = computed(() =>
+  currentCap.value?.supports_effort
+    ? selected.value.effort !== null &&
+      !currentCap.value.efforts.some((e) => e.value === selected.value.effort)
+    : !!currentCap.value && selected.value.effort !== null,
 );
 async function selectHarness(id: string) {
   if (id === saved.value.harnessId || saving.value || isSubmitting.value) return;
@@ -292,17 +299,17 @@ async function selectHarness(id: string) {
   }
   const { model, effort } = settingsStore.defaultsFor(id);
   if (
-    (!model ||
-      !settingsStore
-        .modelsFor(id)
-        .some(
-          (m) =>
-            m.id === model &&
-            m.available &&
-            (m.supports_effort ? m.efforts.some((e) => e.value === effort) : effort === null),
-        ))
+    !model ||
+    !settingsStore
+      .modelsFor(id)
+      .some(
+        (m) =>
+          m.id === model &&
+          m.available &&
+          (effort === null || m.efforts.some((e) => e.value === effort)),
+      )
   ) {
-    if (home.value) updateHome({choice: {harnessId: id, model: null, effort: null}});
+    if (home.value) updateHome({ choice: { harnessId: id, model: null, effort: null } });
     else if (props.child) branchStore.updateChild({ harnessId: id, model: null, effort: null });
     else choosingHarness.value = id;
     pendingModel.value = null;
@@ -335,7 +342,7 @@ async function selectCombo(model: string | null, effort: string | null) {
   const id = saved.value.harnessId;
   const cap = settingsStore.modelsFor(id).find((m) => m.id === model);
   if (!cap?.available) return false;
-  if (cap.supports_effort && !cap.efforts.some((e) => e.value === effort)) {
+  if (cap.supports_effort && effort !== null && !cap.efforts.some((e) => e.value === effort)) {
     pendingModel.value = model;
     return false;
   }
@@ -1012,7 +1019,9 @@ defineExpose({
           />
 
           <div v-if="hasAttachmentsOrFocus" class="mb-2 max-h-[18dvh] overflow-y-auto">
-            <DraftAttachmentsBar :files="caps?.files" :model-files="currentCap?.files"
+            <DraftAttachmentsBar
+              :files="caps?.files"
+              :model-files="currentCap?.files"
               :uploads="draftSlot.uploads"
               :focus-attachment-ids="draftSlot.focusAttachmentIds"
               :inherited-materials="inheritedMaterials"

@@ -19,6 +19,7 @@ from db import (
     task_check,
     uid,
 )
+from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
 from model_settings import summary_effort
 from reader_broker import AuthorizedBlob, ReaderBroker
@@ -183,6 +184,8 @@ class Scheduler:
         ):
             return
         self.charge(r, text)
+        if text:
+            clock.progress()
         r["partial_text"] += text
         self.emit(dict(type="run.delta", delta=text, **self.tick(r)))
 
@@ -196,6 +199,7 @@ class Scheduler:
         ):
             return
         self.charge(r, text, replace=True)
+        clock.progress()
         r["partial_text"] = text
         self.emit(dict(type="run.replace", text=text, **self.tick(r)))
 
@@ -224,7 +228,8 @@ class Scheduler:
         self.tick(r)
         self.emit(dict(type="approval.requested", seq=r["seq"], **info))
         try:
-            granted = await asyncio.wait_for(future, timeout)
+            with clock.waiting():
+                granted = await asyncio.wait_for(future, timeout)
             return granted and self.runs.get(i) is r and self.live(i)
         except TimeoutError:
             return False
@@ -405,6 +410,8 @@ class Scheduler:
                     ticket.close()
                 raise
             if work:
+                if ticket is None:
+                    raise Fault("PERMISSION_DENIED", 403)
                 if op == "children":
                     req = result["request_id"]
                     payload = work[1]
@@ -526,7 +533,8 @@ class Scheduler:
 
     def queue(self, r, ticket=None):
         i = r["id"]
-        require(ticket and ticket.jobs is self, "PERMISSION_DENIED", 403)
+        if ticket is None or ticket.jobs is not self:
+            raise Fault("PERMISSION_DENIED", 403)
         self.runs[i] = r
         ticket.ready(r)
         self.tickets[i] = ticket
@@ -902,7 +910,7 @@ class Scheduler:
                         lambda d: d.update("runs", i, status="running", seq=r["seq"])
                     )
                     self.status(r)
-                async with asyncio.timeout(600):
+                async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT"):
                     await self.prompt(r)
         except asyncio.CancelledError:
             status = "cancelled"
@@ -927,6 +935,9 @@ class Scheduler:
                 )
             if r["error_code"] == "INTERRUPTED":
                 status = "interrupted"
+            elif r["error_code"] == "HARNESS_CANCELLED":
+                status = "cancelled"
+                r["error_code"] = None
         finally:
             self.broker.revoke_run(i)
         r["finishing"] = True

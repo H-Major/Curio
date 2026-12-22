@@ -27,6 +27,7 @@ import { clamp } from '@/lib/utils';
 import type {
   AccountCapabilities,
   AccountHarness,
+  ModelQuery,
   AccountSettings,
   PersonalPatch,
   BackupRecord,
@@ -70,7 +71,13 @@ function visibleCapabilities(h: AccountHarness): CapabilitiesResponse {
   return {
     ...h,
     files: allowed ? (h.files ?? undefined) : undefined,
-    models: allowed ? h.models.map((m) => ({ ...m, files: m.files ?? undefined })) : [],
+    models: allowed
+      ? h.models.map((m) => ({
+          ...m,
+          files: m.files ?? undefined,
+          label: m.catalog_status === 'unconfirmed' ? m.label + '（未确认）' : m.label,
+        }))
+      : [],
   };
 }
 
@@ -165,7 +172,25 @@ export const useSettingsStore = defineStore('settings', () => {
       data.harnesses.some((h) => !('features' in h) || !h.features)
     )
       throw new Error('Harness 列表无效，请刷新后重试。');
-    accountCapabilities.value = { native_enabled: data.native_enabled, harnesses: [...data.harnesses] };
+    // A same-revision notification must not collapse a list the user has scrolled.
+    const harnesses = data.harnesses.map((entry) => {
+      const previous = registered.value.get(entry.harness_id);
+      if (
+        !previous?.catalog ||
+        !entry.catalog ||
+        entry.catalog.complete ||
+        previous.catalog.revision !== entry.catalog.revision
+      )
+        return entry;
+      const refreshed = new Map(entry.models.map((model) => [model.id, model]));
+      return {
+        ...entry,
+        models: previous.models.map((model) => refreshed.get(model.id) ?? model),
+        catalog: previous.catalog,
+      };
+    });
+    accountCapabilities.value = { native_enabled: data.native_enabled, harnesses };
+    restoreChoices();
   }
   function adopt(next: AccountSettings) {
     if (next.preferences_version !== 2 || !Number.isSafeInteger(next.settings_revision))
@@ -173,6 +198,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (accountSettings.value && next.settings_revision < accountSettings.value.settings_revision)
       return;
     accountSettings.value = next;
+    restoreChoices();
   }
   function valid(epoch: number) {
     if (epoch !== lifetime || !device.live()) throw new DOMException('', 'AbortError');
@@ -342,7 +368,9 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const configuredHarnessIds = computed(() => [...registered.value.keys()]);
   const availableHarnessIds = computed(() =>
-    configuredHarnessIds.value.filter((id) => modelsFor(id).some((m) => m.available)),
+    configuredHarnessIds.value.filter(
+      (id) => modelsFor(id).some((m) => m.available) || !!harness(id)?.catalog?.next_cursor,
+    ),
   );
   const askableHarnessIds = availableHarnessIds;
   const newSessionHarnessId = computed(() => {
@@ -355,11 +383,89 @@ export const useSettingsStore = defineStore('settings', () => {
   function harness(id?: string | null) {
     return id ? (byId.value.get(id) ?? null) : null;
   }
+  const requests = new Map<string, Promise<void>>();
+  async function queryModels(id: string, query: ModelQuery, accept: () => boolean = () => true) {
+    const before = registered.value.get(id);
+    if (!before?.catalog) return;
+    const epoch = lifetime;
+    const revision = before.catalog.revision;
+    const current = () =>
+      accept() && epoch === lifetime && registered.value.get(id)?.catalog?.revision === revision;
+    try {
+      const data = await getApiClient().queryModels(id, query);
+      if (!current()) return;
+      if (revision !== data.catalog.revision) {
+        await refreshCapabilities();
+        return;
+      }
+      const target = registered.value.get(id)!;
+      const known = new Set(target.models.map((m) => m.id));
+      target.models.push(...data.models.filter((m) => !known.has(m.id)));
+      if (!query.q && !query.ids && (query.cursor ?? null) === target.catalog?.next_cursor)
+        target.catalog = data.catalog;
+      return data;
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ApiError && error.code === 'CATALOG_CHANGED') {
+        await refreshCapabilities();
+        return;
+      }
+      throw error;
+    }
+  }
+
+  function resolveModels(id?: string | null, ...ids: (string | null | undefined)[]) {
+    if (!id) return;
+    const target = registered.value.get(id);
+    if (!target?.catalog || target.catalog.complete) return;
+    const known = new Set(target.models.map((m) => m.id));
+    const missing = [
+      ...new Set(ids.filter((value): value is string => !!value && !known.has(value))),
+    ];
+    if (!missing.length) return;
+    const key = JSON.stringify([lifetime, id, target.catalog.revision, missing]);
+    const pending = requests.get(key);
+    if (pending) return pending;
+    // Keep the selected ID and draft while an off-page lookup is pending.
+    const work = queryModels(id, { ids: missing })
+      .then(
+        () => {},
+        () => {},
+      )
+      .finally(() => requests.delete(key));
+    requests.set(key, work);
+    return work;
+  }
+
+  function restoreChoices() {
+    const config = accountSettings.value;
+    if (!config) return;
+    for (const [id, entry] of registered.value) {
+      void resolveModels(
+        id,
+        entry.default_model,
+        config.harness_preferences[id]?.default?.model,
+        config.last_root_harness_id === id ? config.last_root_combo?.model : null,
+        config.title_config?.harness_id === id ? config.title_config.model : null,
+        config.branch_summary?.harness_id === id ? config.branch_summary.model : null,
+      );
+    }
+  }
+
   function newSessionCombo(id: string) {
     const last = globalSettings.value;
     const caps = harness(id);
     if (caps?.models.some((m) => m.native && m.id === caps.default_model)) return defaultsFor(id);
-    if (id && id === last.last_root_harness_id && last.last_root_combo) return last.last_root_combo;
+    if (id && id === last.last_root_harness_id && last.last_root_combo) {
+      const option = caps?.models.find((m) => m.id === last.last_root_combo?.model);
+      if (option?.catalog_status === 'unconfirmed') {
+        return (
+          accountSettings.value?.harness_preferences[id]?.default ?? { model: null, effort: null }
+        );
+      }
+      if (!option && caps?.catalog && !caps.catalog.complete) return { model: null, effort: null };
+      return last.last_root_combo;
+    }
     return defaultsFor(id);
   }
   function defaultsFor(id: string | null) {
@@ -380,10 +486,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (!harnessId) throw new Error('请先选择 Harness。');
     if (needsFirstUseConfirmation.value) throw new Error('请先确认模型和思考强度。');
     const option = modelsFor(harnessId).find((item) => item.id === model);
-    if (
-      !option ||
-      (option.supports_effort ? !option.efforts.some((e) => e.value === effort) : effort !== null)
-    )
+    if (!option || (effort !== null && !option.efforts.some((e) => e.value === effort)))
       throw new Error('模型或思考强度不可用，请重新选择。');
   }
   function modelsFor(
@@ -629,6 +732,7 @@ export const useSettingsStore = defineStore('settings', () => {
       for (const key of [...ACCENT_CSS_VARS, '--reading-font-size', '--reading-max-width'])
         root.style.removeProperty(key);
     }
+    requests.clear();
     accountCapabilities.value = null;
     accountSettings.value = null;
     preferenceConflict.value = undefined;
@@ -669,6 +773,8 @@ export const useSettingsStore = defineStore('settings', () => {
     harness,
     defaultsFor,
     modelsFor,
+    queryModels,
+    resolveModels,
     validateQuestionChoice,
     filesCapability,
     needsFirstUseConfirmation,

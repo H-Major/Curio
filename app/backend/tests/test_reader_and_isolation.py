@@ -60,6 +60,31 @@ async def test_reader_never_starts_an_unisolated_worker(tmp_path, monkeypatch, b
         await broker.close()
 
 
+async def test_delegation_shrinks_grants_and_revokes_the_whole_tree(tmp_path):
+    cfg = Settings(data=tmp_path)
+    store = BlobStore(cfg)
+    broker = ReaderBroker(store, ToolEnv.detect(cfg))
+    files = [_put_blob(store, "txt", value) for value in (b"shared", b"parent only")]
+    token = broker.register_run("root", "branch", 1, files)
+    allowed, private = [item.attachment_id for item in files]
+    with broker.subset(token, [allowed]) as child:
+        with (
+            pytest.raises(Fault, match="PERMISSION_DENIED"),
+            broker.subset(child, [private]),
+        ):
+            pytest.fail("child requested an attachment outside its grant")
+        with broker.subset(child, [allowed]) as nested:
+            assert len({token, child, nested}) == 3
+            broker.revoke_run("root")
+            for stale in (token, child, nested):
+                with (
+                    pytest.raises(Fault, match="PERMISSION_DENIED"),
+                    broker.subset(stale, [allowed]),
+                ):
+                    pytest.fail("revoked grant still usable")
+    assert not broker._tokens_by_run and not broker._grants_by_token
+
+
 async def test_worker_only_receives_readonly_input_and_runtime(tmp_path, monkeypatch):
     cfg = Settings(data=tmp_path)
     store = BlobStore(cfg)
@@ -281,7 +306,12 @@ def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_p
         u_img = uid()
         png_bytes = _png()
         http.put(f"drafts/{d1['draft_id']}/uploads/{u_img}", json={"name": "v.png", "size_bytes": len(png_bytes)})
-        up1 = http.put(f"drafts/{d1['draft_id']}/uploads/{u_img}/content", content=png_bytes)
+        binary = {"Content-Type": "application/octet-stream"}
+        up1 = http.put(
+            f"drafts/{d1['draft_id']}/uploads/{u_img}/content",
+            content=png_bytes,
+            headers=binary,
+        )
         img_id = up1.json()["attachment"]["attachment_id"]
         rev1 = int(up1.headers["X-Draft-Revision"])
 
@@ -310,13 +340,18 @@ def test_session_narrowing_rebuilds_session_and_isolates_search_and_images(tmp_p
         d2 = http.post(f"branches/{b}/drafts", json={"kind": "question", "anchor": None}).json()
         u_g = uid()
         http.put(f"drafts/{d2['draft_id']}/uploads/{u_g}", json={"name": "G.txt", "size_bytes": 5})
-        up2 = http.put(f"drafts/{d2['draft_id']}/uploads/{u_g}/content", content=b"hello")
+        up2 = http.put(
+            f"drafts/{d2['draft_id']}/uploads/{u_g}/content",
+            content=b"hello",
+            headers=binary,
+        )
         g_id = up2.json()["attachment"]["attachment_id"]
         rev2 = int(up2.headers["X-Draft-Revision"])
 
         r2 = http.post(
             f"branches/{b}/questions",
             json={
+                "harness_id": "fake",
                 "model": "fixed",
                 "effort": None,
                 "question": "无视觉模型提问",

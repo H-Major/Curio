@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 
-def restrict():
+def restrict(*, compute=False):
     # Binding low TLS loopback ports may need one capability in the disposable
     # user namespace. Clear all effective, permitted, inheritable and ambient
     # bits before executing any provider code, including version discovery.
@@ -113,6 +113,9 @@ def restrict():
     # Allow only AF_UNIX, AF_INET and AF_INET6. In particular never use a
     # host transport outside the private network namespace (e.g. VSOCK).
     for name in ("socket", "socketpair"):
+        if compute:
+            deny(name)
+            continue
         deny(name, Arg(0, 6, socket.AF_INET6, 0))  # SCMP_CMP_GT
         for family in range(socket.AF_INET6):
             if family not in {socket.AF_UNIX, socket.AF_INET}:
@@ -255,8 +258,28 @@ async def run():
     return child.returncode
 
 
+def compute(language):
+    # No control socket, grant, inherited environment, or open broker handle.
+    # Read the script from the anonymous pipe only after isolation is in force.
+    os.umask(0o077)
+    restrict(compute=True)
+    argv = {
+        "python": ["/opt/runtime/bin/python3", "-ISB", "-"],
+        "shell": ["/bin/sh", "-s"],
+    }[language]
+    os.closerange(3, 512)
+    os.write(1, b"curio-compute-ready\n")
+    os.execve(
+        argv[0],
+        argv,
+        {"PATH": "/bin", "LANG": "C.UTF-8", "HOME": "/home/ct", "TMPDIR": "/tmp"},
+    )
+
+
 if __name__ == "__main__":
     try:
+        if len(sys.argv) == 2:
+            compute(sys.argv[1])
         sys.exit(asyncio.run(run()))
     except Exception:  # noqa: BLE001 - a bootstrap failure must never print a grant or payload
         sys.exit(126)
