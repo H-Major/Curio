@@ -347,8 +347,6 @@ class _Device:
                     {"type": "subscribed", "branch_ids": sorted(self.ids)},
                     acknowledgement=True,
                 )
-            if self.ready and self.runtime.request_refresh:
-                self.runtime.request_refresh(self.who.site.entry == "public")
 
     async def serve(self):
         tasks = [
@@ -394,7 +392,6 @@ class _Device:
 class _Runtime:
     workspace: Workspace
     jobs: Any
-    request_refresh: Any
     remote_usage: Any
     remote_sockets: dict | None
 
@@ -405,17 +402,19 @@ class Realtime:
         self.devices: dict[str, set[_Device]] = {}
         self.stopping = False
 
-    def subscriptions(self, jobs):
-        for peer in tuple(self.devices.get(jobs.cfg.owner_id, ())):
-            if peer.ready and peer.runtime.jobs is jobs and peer.ids and peer.check():
-                yield peer.who, frozenset(peer.ids)
+    def subscribed_branches(self, jobs):
+        return {
+            bid
+            for peer in tuple(self.devices.get(jobs.cfg.owner_id, ()))
+            if peer.ready and peer.runtime.jobs is jobs and peer.check()
+            for bid in peer.ids
+        }
 
     def attach(
         self,
         jobs,
         workspace: Workspace,
         *,
-        request_refresh=None,
         remote_usage=None,
         remote_sockets=None,
     ):
@@ -424,9 +423,7 @@ class Realtime:
             "PERMISSION_DENIED",
             403,
         )
-        runtime = _Runtime(
-            workspace, jobs, request_refresh, remote_usage, remote_sockets
-        )
+        runtime = _Runtime(workspace, jobs, remote_usage, remote_sockets)
 
         def deliver(event: dict):
             if event.get("type") == "subscribed":

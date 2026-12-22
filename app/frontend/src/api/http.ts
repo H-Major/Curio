@@ -52,6 +52,7 @@ import type {
   SubmitQuestionRequest,
   TreeDetail,
   UploadRecord,
+  QuotaUsage,
   UsageSnapshot,
   VersionLookupResponse,
 } from '@/types/api';
@@ -135,6 +136,7 @@ export interface CurioApiClient {
   getRun(runId: string): Promise<RunSnapshot>;
   replyApproval(approvalId: string, req: ApprovalReplyRequest): Promise<ApprovalReplyResponse>;
 
+  getQuota(harnessId: string, model: string): Promise<QuotaUsage>;
   getBranchUsage(branchId: string): Promise<UsageSnapshot>;
 
   listBackups(): Promise<BackupRecord[]>;
@@ -623,6 +625,9 @@ export class RealHttpClient implements CurioApiClient {
     );
   }
 
+  getQuota(harnessId: string, model: string): Promise<QuotaUsage> {
+    return this.request(() => this.http.post('/usage/quota', { harness_id: harnessId, model }));
+  }
   getBranchUsage(branchId: string): Promise<UsageSnapshot> {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}/usage`));
   }

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
 from contextlib import suppress
 from contextvars import Context
 
@@ -16,27 +15,10 @@ from personal_credentials.models import NativeConnection
 
 from .authorization import request_check
 from .meters import pool
-from .realtime import MAX_BRANCHES
 from .tasks import STORAGE_FAILURE
 
-PERIOD = 60
 SOURCES = BUILTINS.matching(lambda s: s.features.subscription)
 UNAVAILABLE = (Fault, VaultError, RateLimit, *STORAGE_FAILURE)
-
-
-def _visible(d, ids):
-    if not ids or not SOURCES:
-        return []
-    sources = ",".join("?" for _ in SOURCES)
-    marks = ",".join("?" for _ in ids)
-    return d.rows(
-        f"""SELECT b.id,b.harness_id,b.next_model FROM branches b
-           JOIN trees t ON t.id=b.tree_id JOIN projects p ON p.id=t.project_id
-           WHERE b.id IN ({marks}) AND b.harness_id IN ({sources})
-             AND p.state='active' AND t.state='active' AND b.next_model IS NOT NULL""",
-        *ids,
-        *SOURCES,
-    )
 
 
 class UsageWatch:
@@ -45,112 +27,105 @@ class UsageWatch:
         self.workspace = runtime.handle
         self.library = self.workspace.library_id
         self.gateway = runtime.gateway
-        self.pending = OrderedDict()
-        self.wake = asyncio.Event()
+        self.pending: dict[str, asyncio.Task] = {}
         self.closed = False
-        self.worker: asyncio.Task | None = None
-
-    def start(self):
-        self.worker = asyncio.create_task(self.serve(), context=Context())
 
     async def close(self):
         self.closed = True
+        pending = list(self.pending.values())
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
         self.pending.clear()
-        if self.worker:
-            self.worker.cancel()
-            await asyncio.gather(self.worker, return_exceptions=True)
-            self.worker = None
 
     def check(self, who):
         require(
             not self.closed
             and not self.workspace.restoring
+            and who is not None
             and who.user_id == self.workspace.owner
             and self.workspace.library_id == self.library,
             "LIBRARY_CHANGED",
         )
         self.gateway.auth.check_live(who)
 
-    def request(self, who, branches):
-        # No heartbeat, refresh or write to the session. A hint has no authority.
-        if (
-            self.closed
-            or self.workspace.restoring
-            or not who
-            or not branches
-            or who.user_id != self.workspace.owner
-        ):
-            return
-        if not any(self.gateway.programs.get(h) for h in SOURCES):
-            return
-        if who.session_id not in self.pending and len(self.pending) >= 16:
-            return
-        _, pending = self.pending.setdefault(who.session_id, (who, set()))
-        for bid in branches:
-            if len(pending) >= MAX_BRANCHES:
-                break
-            pending.add(bid)
-        self.wake.set()
-
-    def subscriptions(self, remote=None):
-        for who, ids in self.gateway.realtime.subscriptions(self.jobs):
-            if remote is None or remote == (who.site.entry == "public"):
-                self.request(who, ids)
-
-    async def serve(self):
-        loop = asyncio.get_running_loop()
-        due = loop.time() + PERIOD
-        while not self.closed:
-            if loop.time() >= due:
-                self.subscriptions()
-                due = loop.time() + PERIOD
-            if not self.pending:
-                self.wake.clear()
-                with suppress(TimeoutError):
-                    async with asyncio.timeout_at(due):
-                        await self.wake.wait()
-                continue
-            _, (who, ids) = self.pending.popitem(last=False)
-            with suppress(*UNAVAILABLE):
-                await self.refresh(who, ids)
-
-    async def refresh(self, who, ids):
+    async def query(self, who, h, model):
         self.check(who)
+        require(h in SOURCES, "HARNESS_UNAVAILABLE", 503)
+        provider = self.jobs.providers[h]
+        provider.selected()
+        binding = provider.bind(model)
+        key = pool(h, binding)
+        task = self.pending.get(key)
+        slots = self.gateway.tasks.pool(h)
+        if (
+            task is None
+            and slots.claims.total() < slots.capacity
+            and provider.meters.due(binding)
+        ):
+            task = asyncio.create_task(
+                self.observe(who, h, model, key), context=Context()
+            )
+            self.pending[key] = task
+            task.add_done_callback(lambda _: self.pending.pop(key, None))
+        if task is not None:
+            # A disconnected waiter must not cancel another tab's shared read.
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                self.check(who)
+                raise
+            self.check(who)
+            provider.selected()
+            binding = provider.bind(model)
+            require(pool(h, binding) == key, "MODEL_UNAVAILABLE", 503)
+        return provider.meters.snapshot(binding)
+
+    async def observe(self, who, h, model, key):
         actor = current_principal.set(who)
         lease = request_check.set(lambda: self.check(who))
         try:
-            changed = set()
-            rows = await self.jobs.db.read(_visible, ids)
-            for row in rows:
+            with suppress(*UNAVAILABLE):
                 self.check(who)
-                with suppress(*UNAVAILABLE):
-                    key = await self.sample(who, row["harness_id"], row["next_model"])
-                    if key:
-                        changed.add(key)
-            if changed:
-                # Re-read the branch after I/O. Never republish an old selection
-                # or a subscription for a branch which has since been archived.
-                def snapshots(d):
-                    return [self.jobs.usage(d, r["id"]) for r in _visible(d, ids)]
-
-                views = await self.jobs.db.read(snapshots)
-                self.check(who)
-                for point in views:
-                    if point["quota"]["pool_id"] in changed:
-                        self.jobs.emit(dict(point, type="usage.updated"))
+                provider = self.jobs.providers[h]
+                provider.selected()
+                binding = provider.bind(model)
+                if pool(h, binding) == key and await self.sample(
+                    who, h, model, provider, binding
+                ):
+                    await self.notify(who, h, key)
         finally:
             request_check.reset(lease)
             current_principal.reset(actor)
 
-    async def sample(self, who, h, model):
+    async def notify(self, who, h, key):
+        # Subscription delivery is optional and independent of the model query.
+        ids = self.gateway.realtime.subscribed_branches(self.jobs)
+        if not ids:
+            return
+
+        def snapshots(d):
+            marks = ",".join("?" for _ in ids)
+            visible = d.rows(
+                f"""SELECT b.id FROM branches b JOIN trees t ON t.id=b.tree_id
+                    JOIN projects p ON p.id=t.project_id
+                    WHERE b.id IN ({marks}) AND b.harness_id=?
+                    AND p.state='active' AND t.state='active'""",
+                *ids,
+                h,
+            )
+            return [self.jobs.usage(d, row["id"]) for row in visible]
+
+        views = await self.jobs.db.read(snapshots)
+        self.check(who)
+        for point in views:
+            if point["quota"]["pool_id"] == key:
+                self.jobs.emit(dict(point, type="usage.updated"))
+
+    async def sample(self, who, h, model, provider, binding):
         tasks = self.gateway.tasks
-        slots = tasks.pool(h)
-        if slots.claims.total() >= slots.capacity or not tasks.enabled(self.jobs, h):
-            return None
-        provider = self.jobs.providers[h]
-        binding = provider.bind(model)
-        if not provider.meters.due(binding):
-            return None
+        initial = provider.meters.get(binding)
+        seq = initial.seq if initial else None
         frozen = tasks.target(self.jobs, h, model, "quota")
         service = self.gateway.connections
         native = isinstance(binding.item, NativeConnection)
@@ -171,10 +146,13 @@ class UsageWatch:
             def publish(data):
                 self.check(who)
                 grant.check()
-                if provider.meters.record(
+                # A generation may have supplied newer telemetry during I/O.
+                current = provider.meters.get(binding)
+                if current is not initial or (current and current.seq != seq):
+                    return
+                return provider.meters.record(
                     binding, frozen, data, role=who.role, complete=True
-                ):
-                    return pool(h, binding)
+                )
 
             readings = []
             ctx = grant.operation()

@@ -37,7 +37,7 @@ const pool = computed(() => {
   }
   return props.branchId ? usageStore.quotaFor(props.branchId) : usageStore.quota;
 });
-const value = useQuotaValue(() => pool.value);
+const { value, historical } = useQuotaValue(() => pool.value);
 watch(
   () => props.mode === 'expanded' && props.harnessId && reportsQuota.value &&
     selected.value?.pool_id && props.branchId,
@@ -51,6 +51,7 @@ interface UsageMetric {
   key: 'context' | 'five_hour' | 'week' | 'monthly';
   label: string;
   percent: number | null;
+  historical?: boolean;
 }
 
 type Reading = UsageMetric & { percent: number };
@@ -98,7 +99,11 @@ const metrics = computed<Reading[]>(() => {
   const name = { context: '剩余容量', five_hour: '5 小时', week: '本周', monthly: '本月' }[
     lowest.key
   ];
-  return [{ ...lowest, label: props.mode === 'summary' ? name : name + '剩余最低' }];
+  return [{
+    ...lowest,
+    historical: lowest.key !== 'context' && historical(lowest.key),
+    label: props.mode === 'summary' ? name : name + '剩余最低',
+  }];
 });
 
 type UsageLevel = 'danger' | 'warning' | 'caution' | 'normal';
@@ -141,8 +146,9 @@ function textColorClass(level: UsageLevel): string {
 <template>
   <template v-if="mode === 'summary'">
     <span v-if="metrics[0]" class="inline-flex items-center gap-2 tabular-nums">
+      <span v-if="metrics[0].historical" title="上次读数，可能已变化">上次</span>
       {{ metrics[0].label }}
-      <span :class="textColorClass(getLevel(metrics[0].percent))">
+      <span :class="metrics[0].historical ? 'text-[var(--text-muted)]' : textColorClass(getLevel(metrics[0].percent))">
         {{ Math.round(metrics[0].percent) }}%
       </span>
     </span>

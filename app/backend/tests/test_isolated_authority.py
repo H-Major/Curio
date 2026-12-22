@@ -243,7 +243,7 @@ def test_codex_meters_expire_and_never_follow_replaced_identity(monkeypatch):
     assert not book.limits
     result = book.snapshot(binding)
     assert result["five_hour_percent"] == 0 and result["week_percent"] is None
-    now += 181
+    now += 301
     assert book.snapshot(binding)["five_hour_percent"] is None
     book.clear()
     assert book.record(binding, target, read(13), role="user")
@@ -260,16 +260,20 @@ def test_codex_meters_expire_and_never_follow_replaced_identity(monkeypatch):
     assert usage["supported_usage_fields"]["week"] is False
     assert not book.record(binding, target, {}, role="user", complete=True)
     weekly = read(10)
-    weekly["pools"][0]["meters"][0]["window"] = "P7D"
+    weekly["pools"][0]["meters"][0].update(
+        window="P7D", resetsAt=(datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    )
     assert book.record(binding, target, weekly, role="user")
     both = book.snapshot(binding)
     assert both["week_percent"] == 90 and both["five_hour_percent"] == 53
     assert both["supported_usage_fields"]["week"]
     assert book.record(binding, target, weekly, role="user", complete=True)
     assert book.snapshot(binding)["five_hour_percent"] is None
-    now += 29
+    assert both["fresh_until"]["week"] < both["expires_at"]["week"]
+    now += 299
     assert not book.due(binding)
     now += 1
+    assert book.snapshot(binding)["week_percent"] == 90
     assert book.due(binding)
     assert not book.due(binding)
     now += 10
@@ -666,7 +670,7 @@ async def watching(actor):
         await asyncio.wait_for(serving, 5)
 
 
-async def test_subscribe_refreshes_only_owned_go_without_prompts(monkeypatch, tmp_path):
+async def test_quota_query_shares_only_owned_go_without_prompts(monkeypatch, tmp_path):
     async with go_connection(monkeypatch, tmp_path) as (
         admin,
         a,
@@ -680,7 +684,7 @@ async def test_subscribe_refreshes_only_owned_go_without_prompts(monkeypatch, tm
         mid,
         url,
     ):
-        watch = a.workspace.app.state.runtime.usage
+        query = {"harness_id": "opencode", "model": mid}
         calls = []
 
         async def verified(ctx):
@@ -712,6 +716,17 @@ async def test_subscribe_refreshes_only_owned_go_without_prompts(monkeypatch, tm
             await admin.get(url, status=404)
             assert not calls
             assert await one.subscribe(branch) == [branch]
+            assert (await a.get(url))["quota"]["week_percent"] is None
+            await b.request("POST", "/usage/quota", query, status=503)
+            assert not calls
+            left, right = await asyncio.gather(
+                a.request("POST", "/usage/quota", query),
+                a.request("POST", "/usage/quota", query),
+            )
+            assert left["week_percent"] == right["week_percent"] == 99
+            assert (await a.request("POST", "/usage/quota", query))[
+                "week_percent"
+            ] == 99
             first = await one.json()
             assert first["type"] == "usage.updated"
             assert first["quota"]["monthly_percent"] == 99
@@ -724,9 +739,20 @@ async def test_subscribe_refreshes_only_owned_go_without_prompts(monkeypatch, tm
             )
             assert calls == [a.id] and other.out.empty()
             meter = provider.meters.get(provider.bind(mid))
-            meter.checked_at -= 31
+            for name in meter.fresh:
+                meter.fresh[name] -= 301
             provider.meters.attempts.clear()
-            watch.subscriptions()
+
+            async def failed(*args):
+                raise Fault("HARNESS_UNAVAILABLE", 503)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(gateway.driver, "report", failed)
+                cached = await a.request("POST", "/usage/quota", query)
+                assert cached["week_percent"] == 99
+                assert cached["fresh_until"]["week"] < time.time() * 1000
+            provider.meters.attempts.clear()
+            await a.request("POST", "/usage/quota", query)
             assert (await one.json())["quota"]["week_percent"] == 98
             assert (await two.json())["quota"]["week_percent"] == 98
             assert calls == [a.id, a.id] and other.out.empty()
@@ -743,7 +769,7 @@ async def test_background_quota_revoked_before_late_callback(monkeypatch, tmp_pa
         provider,
         _item,
         _branch,
-        _mid,
+        mid,
         url,
     ):
         entered, done = asyncio.Event(), asyncio.Event()
@@ -760,9 +786,13 @@ async def test_background_quota_revoked_before_late_callback(monkeypatch, tmp_pa
 
         monkeypatch.setattr(gateway.driver, "report", slow)
         assert (await a.get(url))["quota"]["five_hour_percent"] is None
+        request = asyncio.create_task(
+            a.send("POST", "/usage/quota", {"harness_id": "opencode", "model": mid})
+        )
         await asyncio.wait_for(entered.wait(), 4)
         assert (await a.device.send("/auth/logout")).status_code == 204
         await asyncio.wait_for(done.wait(), 4)
+        assert not (await request).is_success
         async with asyncio.timeout(4):
             while gateway.connections.in_use(a.id):
                 await asyncio.sleep(0)
@@ -783,9 +813,10 @@ async def test_restore_drains_observer_and_resumes_on_resulting_library(
         provider,
         _,
         branch,
-        _,
+        mid,
         url,
     ):
+        query = {"harness_id": "opencode", "model": mid}
         backup = await a.request("POST", "/backups")
         runtime = a.workspace.app.state.runtime
         before, old = runtime.usage, a.library
@@ -809,6 +840,7 @@ async def test_restore_drains_observer_and_resumes_on_resulting_library(
         monkeypatch.setattr(gateway.driver, "report", report)
         if succeed:
             assert (await a.get(url))["quota"]["five_hour_percent"] is None
+            request = asyncio.create_task(a.send("POST", "/usage/quota", query))
             await asyncio.wait_for(entered.wait(), 4)
         else:
             from owned_backups import OwnedBackups
@@ -823,14 +855,18 @@ async def test_restore_drains_observer_and_resumes_on_resulting_library(
             {"confirm": True},
             status=200 if succeed else 404,
         )
-        assert before.closed and not before.worker and not provider.meters.cache
+        assert before.closed and not before.pending and not provider.meters.cache
         assert drained.is_set() == succeed
+        if succeed:
+            assert not (await request).is_success
         await a.open()
         assert (a.library != old) == succeed
         assert runtime.usage.library == a.library
         async with watching(a) as one, watching(b) as other:
             assert await other.subscribe(branch) == []
             assert await one.subscribe(branch) == [branch]
+            await a.get(url)
+            await a.request("POST", "/usage/quota", query)
             event = await one.json()
             assert event["type"] == "usage.updated"
             assert (

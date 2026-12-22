@@ -114,6 +114,12 @@ def register(router, jobs, runtime):
     personal.register(router, runtime)
     personal_connections.register(router, runtime)
 
+    @router.post("/usage/quota", response_model=c.QuotaUsage)
+    async def quota(body: c.QuotaQuery):
+        return await runtime.usage.query(
+            current_principal.get(), body.harness_id, body.model
+        )
+
     @router.get("/branches/{id}/usage", response_model=c.UsageSnapshot)
     async def usage(id: str):
         def read(d):
@@ -132,9 +138,7 @@ def register(router, jobs, runtime):
                 },
             }
 
-        result = await jobs.db.read(read)
-        runtime.usage.request(current_principal.get(), (id,))
-        return result
+        return await jobs.db.read(read)
 
     @router.get("/projects/{id}/export", response_class=FileResponse)
     async def download(id: str):

@@ -486,7 +486,7 @@ async def scenario(admin, actor, sibling, sites, page, h):
 
 
 async def test_codex_quota_across_devices(tmp_path, monkeypatch):
-    """Two devices, one personal subscription. GET neither asks a question nor logs in."""
+    """Two devices share a quota query without submitting a question or logging in."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
@@ -526,8 +526,7 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
             },
         )
         meters = first.jobs.providers["codex"].meters
-        watch = first.workspace.app.state.runtime.usage
-        service = admin.app.state.gateway.connections
+        query = {"harness_id": "codex", "model": model["id"]}
         url = f"/branches/{branch}/usage"
         expected = [(auth.CHAT, "GET", auth.CHECK), (auth.CHAT, "GET", USAGE)]
         assert sum(path.endswith("/usercode") for _, _, path in site.calls) == 1
@@ -538,25 +537,16 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
         assert not site.calls
         for iteration, percent in enumerate((15, 42), start=1):
             site.percent = percent
-            before = [meter.seq for _, meter, _ in meters.cache.values()]
-            await asyncio.gather(first.get(url), second.get(url), first.get(url))
-            async with asyncio.timeout(60):
-                while (
-                    not meters.cache
-                    or [meter.seq for _, meter, _ in meters.cache.values()] == before
-                    or watch.pending
-                    or service.in_use(first.id)
-                ):
-                    await asyncio.sleep(0.1)
+            readings = await asyncio.gather(
+                first.request("POST", "/usage/quota", query),
+                second.request("POST", "/usage/quota", query),
+                first.request("POST", "/usage/quota", query),
+            )
             views = await asyncio.gather(second.get(url), first.get(url))
-            for view in views:
-                data = view["quota"]
+            for data in [*readings, *(view["quota"] for view in views)]:
                 assert data["five_hour_percent"] == 100 - percent
                 assert data["week_percent"] == 65
                 assert item["id"] in data["pool_id"]
-            async with asyncio.timeout(60):
-                while watch.pending or service.in_use(first.id):
-                    await asyncio.sleep(0.1)
             assert site.calls == expected * iteration
             assert site.issued == 2 and not site.received
             assert not sibling.jobs.providers["codex"].meters.cache
@@ -564,8 +554,10 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
             if iteration == 1:
                 # Age only the successful sample, leaving all production timeouts intact.
                 (key,) = meters.cache
-                meters.cache[key][1].checked_at -= 31
-                meters.attempts[key] -= 31
+                meter = meters.cache[key][1]
+                for field in meter.fresh:
+                    meter.fresh[field] -= 301
+                meters.attempts[key] -= 301
 
 
 async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):

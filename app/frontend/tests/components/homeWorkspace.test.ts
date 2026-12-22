@@ -3,6 +3,7 @@ import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import { hasPendingWork } from '@/composables/useLauncherUpdates';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
+import type { QuotaUsage } from '@/types/api';
 import { openChild } from '../openChild';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 
@@ -12,6 +13,56 @@ const home = '[data-testid="home-workspace"]';
 const centered = '[data-testid="first-question-layout"]';
 const input = '[data-testid="composer-section"] textarea';
 const send = '[data-testid="composer-send-button"]';
+
+it('prefetches quota without a branch and refreshes stale readings only on events or reset', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const first = deferred<QuotaUsage>();
+  const api = workspace.mock.api;
+  const query = vi.spyOn(api, 'getQuota').mockReturnValueOnce(first.promise);
+  const branch = vi.spyOn(api, 'getBranchUsage');
+  const { app, mock } = await workspace.open('/app');
+  const toggle = app.get('[data-testid="composer-toggle"]');
+  const tools = () => new DOMWrapper(document.body).get('[data-testid="composer-tools"]').text();
+  expect(query.mock.calls).toEqual([['codex', 'gpt-6-luna']]);
+  expect(branch).not.toHaveBeenCalled();
+
+  await toggle.trigger('click');
+  window.dispatchEvent(new Event('online'));
+  const until = Date.now() + 300_000;
+  const reset = until + 60_000;
+  first.resolve({
+    ...mock.state.quota,
+    fresh_until: { five_hour: until, week: until },
+    resets_at: { five_hour: reset, week: reset },
+  });
+  await flushPromises();
+  expect(tools()).toContain('42%');
+  await toggle.trigger('click');
+  await toggle.trigger('click');
+  await flushPromises();
+  expect(query).toHaveBeenCalledTimes(1);
+  await toggle.trigger('click');
+  await vi.advanceTimersByTimeAsync(300_001);
+  expect(query).toHaveBeenCalledTimes(1);
+
+  query.mockRejectedValueOnce(new Error('offline'));
+  await toggle.trigger('click');
+  await flushPromises();
+  expect(query).toHaveBeenCalledTimes(2);
+  expect(tools()).toContain('上次');
+  expect(tools()).toContain('42%');
+  const renewed = deferred<QuotaUsage>();
+  query.mockReturnValueOnce(renewed.promise);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(query).toHaveBeenCalledTimes(3);
+  expect(tools()).not.toContain('42%');
+  renewed.resolve({ ...mock.state.quota, seq: 16, week_percent: 0 });
+  await flushPromises();
+  expect(tools()).toContain('0%');
+  expect(tools()).not.toContain('上次');
+  window.dispatchEvent(new Event('online'));
+  expect(query).toHaveBeenCalledTimes(3);
+});
 
 it('PJ-03a keeps /app on the new session, preserves recent position and restores it only on project entry', async () => {
   const projects = useProjectStore();

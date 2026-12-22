@@ -2785,6 +2785,14 @@ export class MockCurioServer {
         return result;
       },
 
+      getQuota: async (harnessId, model) => {
+        const { capabilities, quota } = this.state;
+        const selected = capabilities.models.find((m) => m.id === model && m.available);
+        if (harnessId !== capabilities.harness_id || !selected) throw new Error('MODEL_UNAVAILABLE');
+        const pool = selected.pool_id ?? (harnessId === 'codex' ? quota.pool_id : null);
+        if (pool === quota.pool_id) return { ...quota };
+        return { pool_id: pool ?? '', seq: 0, five_hour_percent: null, week_percent: null };
+      },
       getBranchUsage: async (branchId: string): Promise<UsageSnapshot> => {
         return buildUsageSnapshot(this.state, branchId);
       },

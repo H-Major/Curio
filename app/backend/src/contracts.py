@@ -886,6 +886,11 @@ class ContextUsage(Contract):
     remaining_percent: int | None
 
 
+class QuotaQuery(Contract):
+    harness_id: str = Field(min_length=1, max_length=64)
+    model: str = Field(min_length=1, max_length=4096)
+
+
 class QuotaUsage(Contract):
     supported_usage_fields: UsageFields | None = None
     pool_id: str
@@ -893,6 +898,7 @@ class QuotaUsage(Contract):
     five_hour_percent: float | None
     week_percent: float | None
     monthly_percent: float | None = None
+    fresh_until: dict[str, int] = Field(default_factory=dict)
     resets_at: dict[str, int] = Field(default_factory=dict)
     expires_at: dict[str, int] = Field(default_factory=dict)
 

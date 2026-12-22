@@ -982,6 +982,7 @@ export interface QuotaUsage {
   five_hour_percent: number | null;
   week_percent: number | null;
   monthly_percent?: number | null;
+  fresh_until?: Record<string, number>;
   resets_at?: Record<string, number>;
   expires_at?: Record<string, number>;
 }

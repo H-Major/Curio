@@ -8,8 +8,16 @@ from codex import WINDOW_FIELDS, quota_meters, readings
 from harness_plugins.registry import BUILTINS
 from opencode.models import GoUsage, fields
 
+FRESH_SECONDS = 300
+
 
 def pool(h, binding):
+    # Keep the connection prefix for client-side revocation, but isolate replacements.
+    item = binding.item
+    return f"{_slot(h, binding)}:{item.identity_version}:{item.execution_revision}"
+
+
+def _slot(h, binding):
     return f"{h}:{binding.id}:{binding.native.source or binding.item.kind}"
 
 
@@ -18,7 +26,11 @@ def supported(h, binding):
     meter = spec.features.meter if spec else "none"
     if meter == "windows" and binding.item.purpose == "oauth":
         return {"context": True, "five_hour": True, "week": True, "monthly": False}
-    return fields(meter == "go" and binding.native.source == "go")
+    return fields(
+        meter == "go"
+        and binding.native.source == "go"
+        and binding.item.purpose == "oauth"
+    )
 
 
 def empty(name, available=None):
@@ -29,6 +41,7 @@ def empty(name, available=None):
         "five_hour_percent": None,
         "week_percent": None,
         "monthly_percent": None,
+        "fresh_until": {},
         "resets_at": {},
         "expires_at": {},
     }
@@ -38,6 +51,14 @@ class Windows(GoUsage):
     def __init__(self):
         super().__init__()
         self.declared: set[str] | None = None
+        self.fresh: dict[str, float] = {}
+
+    def set_window(self, field, value, reset):
+        now = time.monotonic()
+        self.fresh[field] = now + FRESH_SECONDS
+        # Only a known reset gives us a safe bound for a historical reading.
+        ttl = reset / 1000 - time.time() if reset else FRESH_SECONDS
+        self.values[field] = (value, reset, now + ttl)
 
     def codex(self, data, complete):
         rows = quota_meters(data)
@@ -62,15 +83,14 @@ class Windows(GoUsage):
             self.declared.update(declared)
             changed = True
         for row in rows:
-            for window, (value, ttl) in readings([row]).items():
-                # readings already validated the reset and bounded its TTL.
+            for window, (value, _) in readings([row]).items():
                 reset = row.get("resetsAt")
-                self.values[WINDOW_FIELDS[window]] = (
+                self.set_window(
+                    WINDOW_FIELDS[window],
                     value,
                     round(datetime.fromisoformat(reset).timestamp() * 1000)
                     if reset
                     else None,
-                    time.monotonic() + ttl,
                 )
                 changed = True
         if changed:
@@ -118,15 +138,15 @@ class Meters:
             or not supported(self.h, binding)["five_hour"]
         ):
             return False
-        key = pool(self.h, binding)
+        key = _slot(self.h, binding)
         now = time.monotonic()
         if now < self.attempts.get(key, 0):
             return False
         meter = self.get(binding)
-        if meter and now < meter.checked_at + 30:
+        if meter:
             view = self.snapshot(binding)
             if all(
-                view[window + "_percent"] is not None
+                view[window + "_percent"] is not None and now < meter.fresh[window]
                 for window in ("five_hour", "week", "monthly")
                 if view["supported_usage_fields"][window]
             ):
@@ -143,7 +163,7 @@ class Meters:
     def record(self, binding, target, data, *, role, complete=False):
         if not supported(self.h, binding)["five_hour"]:
             return False
-        key = pool(self.h, binding)
+        key = _slot(self.h, binding)
         meter = self.get(binding) or Windows()
         if BUILTINS.require(self.h).features.meter == "go":
             meter.update(data)
@@ -153,11 +173,13 @@ class Meters:
             return False
         meter.checked_at = time.monotonic()
         self._tried(key, meter.checked_at)
+        for _, _, end in meter.values.values():
+            self.attempts[key] = min(self.attempts[key], end)
         self.cache[key] = (target, meter, role)
         return True
 
     def get(self, binding):
-        return self._current(self.cache, pool(self.h, binding), binding)
+        return self._current(self.cache, _slot(self.h, binding), binding)
 
     @staticmethod
     def _current(entries, name, binding):
@@ -190,4 +212,10 @@ class Meters:
         windows = self.fields(binding)
         if not meter:
             return empty(key, windows)
-        return meter.windows_snapshot(key, windows)
+        view = meter.windows_snapshot(key, windows)
+        origin = time.time() - time.monotonic()
+        view["fresh_until"] = {
+            name: min(end, round((origin + meter.fresh[name]) * 1000))
+            for name, end in view["expires_at"].items()
+        }
+        return view

@@ -113,6 +113,7 @@ declare(
     Permission(Audience.OWNER, library=True),
     "WS /ws",
     "GET /branches/{id}/sync",
+    "POST /usage/quota",
     "PATCH /settings",
     "POST /projects",
     "POST /trees",

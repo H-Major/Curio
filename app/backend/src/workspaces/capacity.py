@@ -296,7 +296,8 @@ class Capacity:
             and parts[-1] == "content"
         )
         control = method == "POST" and (
-            (parts[0] in ("requests", "runs") and parts[2:] == ["cancel"])
+            parts == ["usage", "quota"]  # read-only, with the selection in the body
+            or (parts[0] in ("requests", "runs") and parts[2:] == ["cancel"])
             or (parts[0] == "approvals" and parts[2:] == ["reply"])
         )
         if (

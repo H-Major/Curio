@@ -93,8 +93,7 @@ class Runtime:
         self.jobs = SimpleNamespace(
             db=self.db, cfg=cfg, listeners={}, tickets={}, disconnect=lambda: None
         )
-        self.refresh = []
-        hub.attach(self.jobs, self.workspace, request_refresh=self.refresh.append)
+        hub.attach(self.jobs, self.workspace)
 
     async def branch(self):
         def insert(d):
@@ -232,7 +231,6 @@ async def test_no_delivery_before_cookie_bound_first_frame(pair, monkeypatch):
     monkeypatch.setattr(realtime, "HANDSHAKE_SECONDS", 0.01)
     async with a.socket(authenticate=False) as pipe:
         await pipe.close(4403)
-    assert not a.refresh
 
 
 async def test_account_filter_for_mixed_subscription_and_personal_events(pair):
@@ -241,7 +239,6 @@ async def test_account_filter_for_mixed_subscription_and_personal_events(pair):
     async with a.socket() as first, b.socket() as second:
         assert await first.subscribe(left, right, uid(), left) == [left]
         assert await second.subscribe(left, right) == [right]
-        assert a.refresh == b.refresh == [False]
         packets = [
             {
                 "type": "run.delta",

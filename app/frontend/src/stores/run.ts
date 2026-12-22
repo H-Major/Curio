@@ -492,7 +492,7 @@ export const useRunStore = defineStore('run', () => {
         if (next === 'connected' && wsState.value === 'reconnecting') {
           for (const id of subscribedBranchSet) syncingBranches.value.add(id);
           // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。
-          useUsageStore().resetAll();
+          useUsageStore().reconnect();
           void useSettingsStore()
             .refreshCapabilities()
             .catch(() => {});

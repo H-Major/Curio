@@ -13,6 +13,7 @@ import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vu
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
+import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import ComposerWriting from './ComposerWriting.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
@@ -281,6 +282,7 @@ const caps = computed(() => settingsStore.harness(saved.value.harnessId));
 const currentCap = computed(() =>
   settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === selected.value.model),
 );
+useComposerQuota(() => saved.value.harnessId, currentCap, toolsOpen);
 const needsConfirmation = computed(
   () =>
     settingsStore.needsFirstUseConfirmation,

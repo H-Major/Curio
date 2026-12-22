@@ -203,6 +203,9 @@ class GoUsage:
         self.budgets = []
         self.checked_at = 0
 
+    def set_window(self, field, value, reset):
+        self.values[field] = (value, reset, time.monotonic() + 180)
+
     def update(self, info):
         if not isinstance(info, dict):
             return
@@ -223,7 +226,7 @@ class GoUsage:
                 ):
                     self.values.pop(field, None)
                     continue
-                self.values[field] = (100 - value, reset, time.monotonic() + 180)
+                self.set_window(field, 100 - value, reset)
         self.budgets = [
             {
                 "limit": b["limit"],

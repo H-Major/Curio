@@ -101,7 +101,6 @@ class Runtime:
                 self.jobs,
                 handle,
                 remote_usage=self.public_usage,
-                request_refresh=lambda remote=None: self.usage.subscriptions(remote),
             )
             await self.jobs.broker.start()
             await lifecycle.sweep(self.jobs)
@@ -110,7 +109,6 @@ class Runtime:
                 asyncio.create_task(self.jobs.flush()),
                 asyncio.create_task(self.expire_uploads()),
             ]
-            self.usage.start()
             yield
         finally:
             for task in workers:
@@ -146,7 +144,8 @@ class Runtime:
         async with jobs.gate:
             require(not await handle.db.read(lifecycle.pending), "PENDING_DELETIONS")
             require(
-                len(self.requests) == 1
+                # Read-only quota observers are cancelled and drained below.
+                sum(r.template != "/usage/quota" for r in self.requests) == 1
                 and not handle.restoring
                 and not self.gateway.tasks.busy(jobs)
                 and not jobs.broker.active_reader_count()
@@ -182,7 +181,6 @@ class Runtime:
                         self.wake.set()
                     # Even a failed staging attempt drained the previous watcher.
                     self.usage = UsageWatch(self)
-                    self.usage.start()
                 except Exception:
                     self.gateway.registry.blocked.add(handle.owner)
                     raise

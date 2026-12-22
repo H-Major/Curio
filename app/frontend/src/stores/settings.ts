@@ -234,7 +234,10 @@ export const useSettingsStore = defineStore('settings', () => {
           m.available && m.connection_id ? [h.harness_id + ':' + m.connection_id] : [],
         ),
       );
-      usage.limitConnectionUsage(new Set(allowed));
+      const pools = next.flatMap((h) =>
+        h.models.flatMap((m) => (m.available && m.pool_id ? [m.pool_id] : [])),
+      );
+      usage.limitConnectionUsage(new Set(allowed), new Set(pools));
     },
     { flush: 'sync' },
   );
