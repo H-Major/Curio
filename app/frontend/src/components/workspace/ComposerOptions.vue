@@ -11,7 +11,8 @@ import {
   Text,
 } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
-import { harnessLabel } from '@/lib/harnessLabel';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
 import { RESPONSE_VERBOSITY_OPTIONS, useSettingsStore } from '@/stores/settings';
 import type { ResponseVerbosity } from '@/types/api';
 
@@ -141,9 +142,10 @@ defineExpose({ openPicker });
         :disabled="disabled"
         :aria-busy="!settings.isInitialized"
         :aria-label="settings.isInitialized ? `提问选项，当前 Harness：${harness}` : '提问选项'"
-        class="h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer truncate rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--border-default)]"
+        class="flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--border-default)]"
       >
-        {{ harness }}
+        <HarnessIcon v-if="settings.isInitialized && harnessId" :harness="harnessIconKey(harnessId)" :size="16" />
+        <span class="truncate">{{ harness }}</span>
       </button>
     </PopoverTrigger>
     <PopoverPortal>
@@ -189,6 +191,7 @@ defineExpose({ openPicker });
                 navigate(null);
               "
             >
+              <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
               <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
               <Check v-if="item.selected" :size="17" aria-hidden="true" />
             </button>
@@ -203,7 +206,12 @@ defineExpose({ openPicker });
               :disabled="disabled || field.disabled"
               @click="navigate(key)"
             >
-              <component :is="field.icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
+              <HarnessIcon
+                v-if="key === 'harness' && settings.isInitialized && harnessId"
+                :harness="harnessIconKey(harnessId)"
+                :size="17"
+              />
+              <component v-else :is="field.icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
               <span class="sr-only">{{ field.label }}</span>
               <span
                 class="min-w-0 flex-1 truncate text-left"

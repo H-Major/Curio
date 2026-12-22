@@ -217,12 +217,13 @@ function showModels() {
                   </button>
                   <span v-else class="flex-1"></span>
                   <button
-                    class="max-w-[50%] truncate rounded-full bg-[var(--bg-subtle)] px-3.5 py-1.5 text-sm text-[var(--text-muted)] hover:text-white"
+                    class="flex max-w-[50%] items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3.5 py-1.5 text-sm text-[var(--text-muted)] hover:text-white"
                     :title="harness.display_name + ' · ' + model"
                     aria-label="选择 Harness 和模型"
                     @click="showModels"
                   >
-                    {{ harness.display_name }}
+                    <HarnessIcon :harness="harness.icon_key" :size="16" />
+                    <span class="truncate">{{ harness.display_name }}</span>
                   </button>
                   <button
                     v-if="filled"

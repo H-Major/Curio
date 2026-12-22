@@ -2,7 +2,8 @@
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { Check, ChevronDown } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
-import { harnessLabel } from '@/lib/harnessLabel';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
 import { useSettingsStore } from '@/stores';
 
 defineProps<{ modelValue: string; disabled?: boolean }>();
@@ -22,6 +23,7 @@ const settings = useSettingsStore();
         aria-haspopup="menu"
         class="flex h-7 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
       >
+        <HarnessIcon v-if="modelValue" :harness="harnessIconKey(modelValue)" :size="16" />
         {{ harnessLabel(modelValue) }}
         <ChevronDown
           :size="13"
@@ -54,7 +56,8 @@ const settings = useSettingsStore();
           close();
         "
       >
-        {{ harnessLabel(id) }}
+        <HarnessIcon :harness="harnessIconKey(id)" :size="16" />
+        <span class="flex-1">{{ harnessLabel(id) }}</span>
         <Check v-if="id === modelValue" :size="13" :stroke-width="2" />
       </button>
     </template>

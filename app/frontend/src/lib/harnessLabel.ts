@@ -5,3 +5,7 @@ export function harnessLabel(id: string): string {
   const settings = useSettingsStore();
   return settings.registered.get(id)?.display_name ?? id;
 }
+
+export function harnessIconKey(id: string): string {
+  return useSettingsStore().registered.get(id)?.icon_key ?? id;
+}
