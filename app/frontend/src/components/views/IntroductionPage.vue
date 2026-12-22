@@ -84,7 +84,7 @@ const questions = [
     <main>
       <section class="hero px-4 text-center" aria-labelledby="intro-title">
         <h1 id="intro-title" class="font-semibold tracking-tight">
-          直接调用 <span class="inline-block">4 款主流 <span class="highlight">Harness</span></span>
+          直接调用<span class="inline-block">主流 <span class="highlight">Harness</span></span>
         </h1>
         <p
           class="mx-auto mt-5 max-w-[24em] text-base leading-relaxed text-balance text-zinc-400 sm:max-w-none sm:text-lg"
