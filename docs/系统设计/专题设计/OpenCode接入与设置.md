@@ -162,6 +162,8 @@ Harness 设置 ▾      │ OpenCode
 
 ### 4.3 一次发送
 
+> [AC-37 待实施](Harness兼容性与运行限制.md#优先改造项)　切换原生默认 Agent，移除列表首项和固定名称要求。按协议解析提供商与模型 ID，分页目录与原生档位共用本人选择。使用公共终态和活动计时，工具按实际资源授权。表内仅列读取与搜索，计算和分派见[隔离实现](Agent原生能力与沙箱边界.md#3-四款适配入口)。
+
 1. 从原生目录读取档位和上下文上限，自定义或未知上限时采用保守预算。按[节点规则](../../产品设计/Harness无关的上下文管理PRD.md)在同一 Harness 内换模型，目标变化时重建上下文。重建压缩用当轮问答模型，分支摘要和标题分别使用自己的配置及独立会话，均可能额外计费。
 2. [ACP 客户端](../../../app/backend/src/opencode/client.py) 在选定连接中握手、建会话，在实际会话内再次核对完整原生 ID 与可调档位，复核权限后再提交正文。不为批量列出目录逐个调用模型。会话按连接和模型隔离，分发增量、用量和取消，释放时请求删除原生会话。
 3. 使用受控[配置](https://opencode.ai/docs/config/)与[权限](https://opencode.ai/docs/permissions/)，工具默认拒绝。当前 OpenCode 适配器关闭原生自动命名以避免重复调用，斜杠开头的输入作为普通文本处理。检测到[原生重试通知](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/translate.ts)时取消该会话的尝试，返回手动恢复入口。应用不自动换来源或补发。
@@ -170,11 +172,11 @@ Harness 设置 ▾      │ OpenCode
 
 **AC-10a**　按[文件处理 §4.3](../../产品设计/文件处理PRD.md#43-附件读取与联网搜索)分别判断读附件和搜索的权限，从下表四种配置中选择一种。两种工具可在同一问答会话中使用，无需另开搜索会话或要求用户单列搜索词。
 
-OpenCode 2.x 从 2.5.1 起使用原生目录的 `capabilities.tools`。只有明确支持工具的模型才开放以下能力。自定义 OpenAI 兼容服务按支持工具配置，需由端点实际支持。命令、本机文件工具、指定网址抓取、用户插件、其他 MCP 和子 Agent 均不开放。
+OpenCode 2.x 从 2.5.1 起使用原生目录的 `capabilities.tools`。AC-37 将未声明与明确不支持分开。受控通道就绪、实际获准且能力未知时可直接尝试。Exa 查询允许合理的原生结果条数，按同一次许可配对。宿主读写、任意网址抓取、用户插件与未授权 MCP 不开放。
 
 | 条件 | 允许的工具 | 行为 |
 | --- | --- | --- |
-| 无资料，已获搜索权限 | `websearch` | 仅允许 [Exa](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/plugin/websearch/exa.ts)。模型按需查询公开资料，按指令引用来源链接。搜索失败结束本轮，返回 `SEARCH_UNAVAILABLE`，保留问题供手动重试 |
+| 无资料，已获搜索权限 | `websearch` | 仅允许 [Exa](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/plugin/websearch/exa.ts)。模型按需查询公开资料，按指令引用来源链接。搜索失败仅报告该工具。必需搜索无法完成时按 `SEARCH_UNAVAILABLE` 保留问题供手动重试 |
 | 有新增或继承资料，未获搜索权限 | `curio_read_attachment` | 只读授权片段并返回覆盖范围。图片和扫描件使用本地 OCR，不开放原生视觉 |
 | 有新增或继承资料，已获搜索权限 | `curio_read_attachment`、`websearch` | 沿用上述读取范围、OCR 和 Exa 限制。可以交替或并发调用，按实际读取位置与搜索结果分别引用 |
 | 无资料且无搜索权限，或用于标题、摘要、历史压缩 | 无 | 只发送文本。禁用搜索不会阻断远程推理 |
@@ -183,7 +185,7 @@ OpenCode 2.x 从 2.5.1 起使用原生目录的 `capabilities.tools`。只有明
 
 **进程与配置**　[连接](../../../app/backend/src/opencode/connection.py)按运行方式和工具集合区分客户端。[运行环境](../../../app/backend/src/opencode/runtime.py)按需创建独立空工作目录及只读配置。默认拒绝，在工具权限和执行策略中仅为获准的工具开启相应条目。仅开放搜索时不挂载读取通道，仅读取时禁用搜索，同时开放时提示模型仅提取公开关键词，分别标明文件与网页出处。读取器的解析进程保持断网。
 
-**工具事件**　[ACP 客户端](../../../app/backend/src/opencode/client.py)按会话和调用 ID 记录工具名。更新未携带名称时沿用首次登记值。未授权工具、未知更新、同一活动 ID 改名或额外权限请求均中止对应会话并返回 `PERMISSION_DENIED`。并发时按[实时协议](../接口设计.md#4-实时协议)显示仍在执行的活动，附件调用失败不能误报为搜索失败。
+**工具事件**　[ACP 客户端](../../../app/backend/src/opencode/client.py)按会话和调用 ID 记录工具名。更新未携带名称时沿用首次登记值。无害的新元数据可忽略。未授权工具、同一活动 ID 被替换或额外权限请求先拒绝该操作，仅无法隔离时中止对应会话。并发时按[实时协议](../接口设计.md#4-实时协议)显示仍在执行的活动，附件调用失败不能误报为搜索失败。
 
 同一工作目录的 OpenCode 会话会共享 MCP 进程。[固定传输程序](../../../app/backend/src/reader_mcp.py)使用随机通道和[原生会话元数据](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/mcp/client.ts)中的 `ai.opencode/sessionID` 路由到 [ReaderBroker](../../../app/backend/src/reader_broker.py)。仅生成期间绑定当前任务授权。缺失、串用或撤销时拒绝，模型参数只能指定附件 ID 与读取范围。两种具备读取权限的问答进程只额外挂载传输程序、Python 运行库和私有套接字。文件路径、原件和授权令牌留在服务端。隔离与发布验收见 [S01](../../docs-for-agents/开发计划.md#发布与验证)。
 
