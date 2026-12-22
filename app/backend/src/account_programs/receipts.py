@@ -31,6 +31,7 @@ class Evidence(Contract):
     task: str
     combo: Combo
     release: md.Release | None
+    downloaded: list[str] = Field(default_factory=list)
     checks: list[Check]
     cleaned: Literal[True]
     created_at: md.Number
@@ -45,6 +46,15 @@ def evidence(envelope, key, machine, now):
     if (
         not report.created_at <= now < report.created_at + REPORT_TTL
         or report.combo.machine != machine
+        or (
+            report.downloaded
+            and (
+                report.release is not None
+                or len(report.downloaded) != len(set(report.downloaded))
+                or not set(report.downloaded)
+                <= {c.name for c in report.combo.components}
+            )
+        )
         or (
             report.release is not None
             and (

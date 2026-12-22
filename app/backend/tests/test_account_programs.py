@@ -1569,3 +1569,228 @@ async def test_official_version_targets_are_owned_by_each_plugin():
                 Artifact(spec.program.entry, package, "linux-x64").url("official")
                 == url
             )
+
+
+def test_component_acceptance_reuses_sibling_and_binds_consent(
+    site, tmp_path, monkeypatch
+):
+    from uuid import uuid4
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from scripts.harness.hq_service import envelope
+
+    from account_programs import acceptance_parts, helpers
+    from account_programs.receipts import CASES, SUITE, expected
+    from isolation import process
+
+    send, programs, samples, _ = site
+    initial = samples.initial[0]
+    if initial.platform != "linux-x64":
+        pytest.skip("Linux execution ABI")
+    monkeypatch.setattr(process, "machine", lambda: "linux")
+    monkeypatch.setattr(process, "installed", lambda: True)
+    node = native(tmp_path, "bin/node")
+    monkeypatch.setattr(inventory, "node", lambda *_: node)
+    monkeypatch.setattr(acceptance_parts, "locations", lambda *_: [])
+    samples.cache(programs.base / "codex", initial)
+    send("POST", "/connection/codex/install", {"target": "cli"})
+    finish(send, "/connection/codex")
+    current = programs.current["codex"]
+    service = programs.acceptance
+    runner = Ed25519PrivateKey.generate()
+    service.trust = helpers.Trust(
+        instance=service.instance,
+        service_uid=1,
+        runner_uid=2,
+        signer_uid=3,
+        runner=runner.public_key().public_bytes_raw().hex(),
+        signer="1" * 64,
+    )
+    versions = {"cli": "0.182.0", "adapter": "2.17.0"}
+    checks, runs = [], []
+
+    async def call(trust, role, action, **fields):
+        if action == "status":
+            return {
+                "machine": "linux",
+                "suite": SUITE,
+                "ready": True,
+                "local_copy": True,
+                "component_targets": True,
+            }
+        if action == "latest":
+            key = fields["component_id"]
+            checks.append(key)
+            return {"component_id": key, "version": versions[key]}
+        assert action == "run"
+        runs.append(fields)
+        targets = fields["parts"]["versions"]
+        pair = samples.codex(targets["cli"], targets["adapter"])
+        return envelope(
+            runner,
+            {
+                "task": fields["task"],
+                "nonce": fields["nonce"],
+                "suite": SUITE,
+                "combo": expected(pair, "linux"),
+                "release": None,
+                "downloaded": fields["parts"]["download"],
+                "cleaned": True,
+                "created_at": int(service.now),
+                "checks": [
+                    {"id": c, "state": "passed", "duration_ms": 1} for c in CASES
+                ],
+            },
+        )
+
+    monkeypatch.setattr(helpers, "call", call)
+    root = "/admin/harness-qualifications"
+
+    def post(path, data, rev=None):
+        return send(
+            "POST",
+            root + path,
+            {"request_id": str(uuid4()), **data},
+            v2=True,
+            status=202,
+            version=rev,
+        )
+
+    def settle(job):
+        for _ in range(80):
+            job = send("GET", root + "/jobs/" + job["id"], v2=True)
+            if job["items"][0]["stage"] == "needs_choice" or job["state"] != "running":
+                return job
+            time.sleep(0.01)
+        pytest.fail("unfinished component acceptance")
+
+    def choose(job, action):
+        item = job["items"][0]
+        return settle(
+            post(
+                "/jobs/" + job["id"] + "/choose",
+                {
+                    "item_id": item["id"],
+                    "candidate_id": item["candidate_id"],
+                    "action": action,
+                },
+                job["revision"],
+            )
+        )
+
+    def parts():
+        q = send("GET", "/connection/codex/versions", v2=True)["qualification"]
+        return {c["id"]: c for c in q["components"]}
+
+    listed = parts()
+    assert set(listed) == {"cli", "adapter"}
+    assert listed["cli"]["current_version"] == current.version
+    assert listed["adapter"]["current_version"] == current.acp_version
+    check = send(
+        "POST",
+        root + "/components/check",
+        {"harness_id": "codex", "component_id": "adapter"},
+        v2=True,
+    )
+    assert (
+        check["local_version"] == current.acp_version
+        and check["latest_version"] == versions["adapter"]
+    )
+    assert check["update_available"] and checks == ["adapter"] and not runs
+    send(
+        "POST",
+        root + "/components/check",
+        {"harness_id": "codex", "component_id": "node"},
+        v2=True,
+        status=422,
+    )
+
+    for key, sibling in (("adapter", "cli"), ("cli", "adapter")):
+        task = post(
+            "/jobs",
+            {"targets": [{"harness_id": "codex", "versions": {key: versions[key]}}]},
+        )
+        pending = settle(task)
+        candidate = pending["items"][0]["candidates"][0]
+        assert [p["name"] for p in candidate["components"] if p["download"]] == [key]
+        before = len(runs)
+        pending = choose(pending, "recheck")
+        assert len(runs) == before
+        result = choose(pending, "download")
+        assert result["items"][0]["stage"] == "passed", result["items"][0]
+        run = runs[-1]
+        assert run["allow_download"] and run["parts"]["download"] == [key]
+        assert list(run["copy_files"]) == [sibling]
+        assert run["parts"]["versions"][sibling] == listed[sibling]["current_version"]
+        assert programs.current["codex"] is current
+    assert checks == ["adapter"]
+    assert {k: c["max_version"] for k, c in parts().items()} == versions
+    # Both endpoints are known, but they have never been run together.
+    target = samples.codex(versions["cli"], versions["adapter"])
+    from account_programs.execution import release_program
+
+    assert not service.allows(release_program(target))
+    both = settle(
+        post("/jobs", {"targets": [{"harness_id": "codex", "versions": versions}]})
+    )
+    assert both["items"][0]["stage"] == "needs_choice"
+    assert len(runs) == 2
+    post("/jobs/" + both["id"] + "/cancel", {}, both["revision"])
+
+
+@pytest.mark.parametrize("missing", ["cli", "adapter"])
+async def test_runner_only_retrieves_missing_component(tmp_path, monkeypatch, missing):
+    from scripts.harness import hq_service, registry
+
+    from account_programs import qualification
+
+    samples = Samples(monkeypatch, tmp_path)
+    release = samples.initial[0]
+    if release.platform != "linux-x64":
+        pytest.skip("Linux execution ABI")
+    packages = release.components()
+    local = "cli" if missing == "adapter" else "adapter"
+    node = native(tmp_path, "node-test")
+    monkeypatch.setattr(inventory, "node", lambda: node)
+    monkeypatch.setattr(qualification, "NODE_22_22_2", inventory.digest(node))
+    from account_programs import execution
+
+    monkeypatch.setattr(execution, "NODE_22_22_2", qualification.NODE_22_22_2)
+    monkeypatch.setattr(hq_service, "machine", lambda: "linux")
+    selected = tmp_path / ("codex" if local == "cli" else "index.js")
+    selected.write_bytes(f"{local} {packages[local].version}".encode())
+    selected.chmod(0o500)
+    parts = {
+        "local": {local: packages[local].entry},
+        "versions": {k: p.version for k, p in packages.items()},
+        "download": [missing],
+    }
+    msg = {
+        "harness": "codex",
+        "parts": parts,
+        "confirmed": True,
+        "allow_download": True,
+    }
+    calls = []
+
+    async def package(client, key, platform, version):
+        assert key == missing and version == packages[missing].version
+        return packages[key]
+
+    async def fetch(client, folder, item, **kwargs):
+        calls.append(item.target)
+        archive = folder / "download.tgz"
+        archive.write_bytes(samples.data[item.key])
+        return archive
+
+    monkeypatch.setattr(registry, "npm", package)
+    monkeypatch.setattr(registry, "retrieve", fetch)
+    with pytest.raises(ValueError):
+        await hq_service.receive_parts(dict(msg, allow_download=False), tmp_path, None)
+    data = await hq_service.assemble_parts(msg, tmp_path, {local: selected})
+    assert calls == [missing]
+    assert {
+        c["name"]: c["sha256"]
+        for c in data["combo"]["components"]
+        if c["name"] in packages
+    } == {k: p.entry for k, p in packages.items()}

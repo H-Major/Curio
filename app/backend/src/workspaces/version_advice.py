@@ -17,11 +17,12 @@ from .tasks import Grant, Ticket
 
 class Comparison(Contract):
     harness_id: md.Harness
+    component_id: str | None = None
     version: str = Field(min_length=1, max_length=128)
     settings_revision: int = Field(ge=1)
 
 
-def prompt(h, version, lower, upper):
+def prompt(h, version, lower, upper, component=None):
     data = {
         "harness": BUILTINS.require(h).display_name,
         "id": h,
@@ -29,8 +30,11 @@ def prompt(h, version, lower, upper):
         "maximum": upper,
         "candidate": version,
     }
+    if component:
+        data["component"] = BUILTINS.require(h).program.targets[component].label
     return (
-        "你负责判断指定命令行程序的候选版本是否在闭区间 [minimum, maximum] 内，两个端点都包含。"
+        "你负责判断指定程序的候选版本是否在闭区间 [minimum, maximum] 内，两个端点都包含。"
+        "如果给定 component，仅比较这个组件，忽略同套程序中其他组件的版本。"
         "先核实它们属于同一个产品和发行序列，再按该项目官方的版本规则比较。"
         "按数值比较数字段，例如 1.10 在 1.9 之后。分辨 v 前缀、预发布、正式版、构建号、日期及别名。"
         "仅当项目规则允许时忽略装饰或构建后缀。若项目改名、更换编号体系或先后关系不明确，"
@@ -76,17 +80,25 @@ async def compare(runtime, scope, body):
 
     def subject():
         summary = service.summary(body.harness_id)
+        selected = summary
+        if body.component_id is not None:
+            part = next(
+                (c for c in summary["components"] if c["id"] == body.component_id), None
+            )
+            require(part, "VALIDATION_ERROR", 422)
+            assert part is not None
+            selected = part
         return (
-            (summary["min_version"], summary["max_version"]),
+            (selected["min_version"], selected["max_version"]),
             summary["execution_id"],
-            summary["current_version"],
+            selected["current_version"],
         )
 
     limits, key, selected = subject()
     require(all(limits), "STATE_CONFLICT")
     version = body.version.strip()
     require(version and version.isprintable(), "VALIDATION_ERROR", 422)
-    question = prompt(body.harness_id, version, *limits)
+    question = prompt(body.harness_id, version, *limits, component=body.component_id)
     grant = Grant(
         who.user_id,
         runtime.handle.library_id,
@@ -154,6 +166,6 @@ async def compare(runtime, scope, body):
         and saved.get("configuration_model") == config,
         "REVISION_CONFLICT",
     )
-    if key and version == selected:
+    if key and version == selected and body.component_id is None:
         service.comparisons[body.harness_id] = (key, *limits, answer)
     return answer

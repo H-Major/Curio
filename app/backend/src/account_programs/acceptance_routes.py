@@ -14,7 +14,7 @@ from harness_versions import metadata as md
 from identity.admin import Cursor, Limit, Match
 from identity.common import audit, revision
 
-from . import helpers, maintenance
+from . import acceptance_parts, helpers, maintenance
 from .models import HARNESSES
 from .receipts import Action
 
@@ -34,7 +34,13 @@ class Environment(Command):
     operation_id: ID | None = None
 
 
+class ComponentCheck(Contract):
+    harness_id: md.Harness
+    component_id: str
+
+
 class Target(Contract):
+    versions: dict[str, str] | None = None
     harness_id: md.Harness
     candidate_id: md.Digest | None = None
     version: str | None = Field(default=None, max_length=128)
@@ -46,6 +52,33 @@ class Target(Contract):
         plugin = spec.release.acceptance
         if not plugin or (self.candidate_id and self.version is not None):
             raise ValueError("invalid version target")
+        if self.versions is not None:
+            targets = spec.program.targets
+            if (
+                not targets
+                or self.candidate_id
+                or self.version is not None
+                or self.adapter_version is not None
+                or not self.versions.keys() <= targets.keys()
+            ):
+                raise ValueError("invalid component selection")
+            self.versions = {
+                k: targets[k].normalize(v) for k, v in self.versions.items()
+            }
+            return self
+        if (
+            self.adapter_version is not None
+            and self.version is None
+            and "adapter" in spec.program.targets
+            and not self.candidate_id
+        ):
+            self.versions = {
+                "adapter": spec.program.targets["adapter"].normalize(
+                    self.adapter_version
+                )
+            }
+            self.adapter_version = None
+            return self
         self.version, self.adapter_version = plugin.select(
             self.version, self.adapter_version, spec.program.paired
         )
@@ -269,6 +302,12 @@ def register(api, programs):
     @router.post("/environment/actions", status_code=202)
     async def prepare(request: Request, body: Environment):
         return await write(request, body, "environment")
+
+    @router.post("/components/check")
+    async def check_component(request: Request, body: ComponentCheck):
+        return await acceptance_parts.check(
+            service, request.scope, body.harness_id, body.component_id
+        )
 
     @router.post("/jobs", status_code=202)
     async def create(request: Request, body: Create):

@@ -5,7 +5,6 @@ from tempfile import TemporaryDirectory
 
 from db import file_io, require
 from harness_plugins.registry import BUILTINS
-from harness_versions import storage
 
 from . import inventory, maintenance, selection
 from .compatibility import interval
@@ -70,75 +69,42 @@ async def find(programs, h, version, adapter, stack, actor):
     found = await file_io(
         inventory.discover, h, programs.instance, catalog, "acceptance"
     )
-    # Also rescan a manually configured location outside PATH. A recorded
-    # version can be stale after an in-place update, so probe the new copy.
-    candidates = {(c.component, c.path): c.version for c in found}
-    for key, pin in programs.selection[h].pins.items():
-        candidates.setdefault((key, pin.path), None)
-    # A manual CLI update can still use the managed adapter, or vice versa.
-    # Bring only the matching, verified component into the temporary selection.
-    if spec.program.paired:
-        base = programs.base / h
-        for role, file in programs.selection[h].history.current.files.items():
-            wanted = adapter if role == "adapter" else version
-            if wanted and file.package.version != wanted:
-                continue
-            await storage.verify_files(base, catalog, {role: file})
-            src = storage.entry(base, role, file.directory)
-            tmp = TemporaryDirectory(prefix="curio-component-")
-            stack.push_async_callback(file_io, tmp.cleanup)
-            dst = Path(tmp.name) / src.name
-            await file_io(inventory.copied, src, dst, role != "adapter")
-            require(
-                await file_io(inventory.digest, dst) == file.package.entry,
-                "PROGRAM_CHANGED",
+    candidates = {c.path for c in found if c.component == spec.program.entry}
+    if pin := programs.selection[h].pins.get(spec.program.entry):
+        candidates.add(pin.path)
+    for entry in sorted(candidates):
+        maintenance.check(programs.auth, actor)
+        state = Selection()
+        tmp = TemporaryDirectory(prefix="curio-accept-")
+        stack.push_async_callback(file_io, tmp.cleanup)
+        root = Path(tmp.name) / h
+        root.mkdir(mode=0o700)
+        try:
+            await file_io(
+                selection.capture,
+                state,
+                root,
+                programs.instance,
+                Path(entry),
+                spec.program.entry,
+                catalog,
             )
-            candidates[(role, str(dst))] = file.package.version
-    adapters = [
-        path
-        for (key, path), observed in candidates.items()
-        if key == "adapter" and (not adapter or not observed or observed == adapter)
-    ]
-    for component, entry in candidates:
-        if component != spec.program.entry:
-            continue
-        for paired in adapters if spec.program.paired else [None]:
-            maintenance.check(programs.auth, actor)
-            state = Selection()
-            tmp = TemporaryDirectory(prefix="curio-accept-")
-            stack.push_async_callback(file_io, tmp.cleanup)
-            root = Path(tmp.name) / h
-            root.mkdir(mode=0o700)
-            try:
-                for key, item in ((component, entry), ("adapter", paired)):
-                    if item:
-                        await file_io(
-                            selection.capture,
-                            state,
-                            root,
-                            programs.instance,
-                            Path(item),
-                            key,
-                            catalog,
-                        )
-                await file_io(
-                    selection.runtime, state, root, programs.instance, catalog, True
-                )
-                state.history.current = selection.plans(
-                    h, catalog, root, state
-                ).installed()
-                candidate = await selection.resolve(
-                    root,
-                    programs.instance,
-                    catalog,
-                    h,
-                    state,
-                    probe=programs.probe,
-                    install=True,
-                )
-                if matches(candidate):
-                    return candidate
-            except (TimeoutError, *inventory.IGNORED):
-                pass
-            await file_io(tmp.cleanup)
+            await file_io(
+                selection.runtime, state, root, programs.instance, catalog, True
+            )
+            state.history.current = selection.plans(h, catalog, root, state).installed()
+            candidate = await selection.resolve(
+                root,
+                programs.instance,
+                catalog,
+                h,
+                state,
+                probe=programs.probe,
+                install=True,
+            )
+            if matches(candidate):
+                return candidate
+        except (TimeoutError, *inventory.IGNORED):
+            pass
+        await file_io(tmp.cleanup)
     return None

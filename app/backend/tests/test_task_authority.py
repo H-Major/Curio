@@ -769,5 +769,15 @@ async def test_configuration_model_compares_for_admin_only(pair, monkeypatch):
     _, model, effort, question = admin.provider.calls[-1]
     assert (model, effort) == (MODEL, "low")
     assert all(s in question for s in ("1.5.30", "1.6.0", data["version"]))
+    admin.provider.response = "true"
+    data.update(harness_id="codex", component_id="adapter")
+    assert (await admin.client.send(endpoint, data)).json() is True
+    question = admin.provider.calls[-1][-1]
+    assert (
+        "Codex ACP" in question and "2.14.1" in question and "0.179.0" not in question
+    )
+    assert (
+        await admin.client.send(endpoint, dict(data, component_id="node"))
+    ).status_code == 422
     assert not member.provider.calls and not admin.provider.sessions
     assert not admin.authority.pool("fake").claims

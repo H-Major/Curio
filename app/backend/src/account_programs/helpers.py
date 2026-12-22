@@ -67,7 +67,9 @@ async def send(writer, value):
     await writer.drain()
 
 
-async def call(trust, role, action, *, progress=None, copy_program=None, **fields):
+async def call(
+    trust, role, action, *, progress=None, copy_program=None, copy_files=None, **fields
+):
     if not trust or role not in ("runner", "signer"):
         raise OSError("helper unavailable")
     async with asyncio.timeout(
@@ -87,6 +89,12 @@ async def call(trust, role, action, *, progress=None, copy_program=None, **field
                 from .local_copy import upload
 
                 await upload(writer, copy_program)
+            elif copy_files:
+                from .local_copy import upload_files
+
+                await upload_files(
+                    writer, [(k, "", path) for k, path in copy_files.items()]
+                )
             seq = 0
             while True:
                 value = await receive(reader)

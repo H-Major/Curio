@@ -5,13 +5,14 @@ import json
 import platform
 import secrets
 from contextlib import AsyncExitStack, suppress
+from dataclasses import dataclass
 
 from db import Fault, execution_context, file_io, require, uid
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from identity.common import audit, policy
 
-from . import acceptance_target, helpers, local_copy, maintenance
+from . import acceptance_parts, acceptance_target, helpers, local_copy, maintenance
 from .compatibility import interval
 from .execution import Combo, Resolver, checked
 from .ledger import machine, owner
@@ -21,6 +22,17 @@ from .receipts import CASES, REPORT_TTL, SUITE, evidence
 
 ACTIVE = ("queued", "discovering", "verifying", "testing", "cleaning", "needs_choice")
 CONFLICT = "STATE_CONFLICT"
+
+
+@dataclass(frozen=True)
+class Request:
+    current: bool
+    version: str | None
+    adapter: str | None
+    versions: dict[str, str] | None
+    choice: str | None = None
+    download: bool = False
+    previous: acceptance_parts.Plan | None = None
 
 
 class Acceptance(Publications):
@@ -113,13 +125,25 @@ class Acceptance(Publications):
         ).fetchone()
         if item and key and key == item["execution_id"] and reason == "unqualified":
             reason = item["reason"] or item["stage"]
-        bounds = interval(self, h, machine(), p)
+        spec = BUILTINS.require(h)
+        components = acceptance_parts.summary(self, spec)
+        primary = next((c for c in components if c["id"] == spec.program.entry), None)
+        bounds = None if primary else interval(self, h, machine(), p)
         return {
+            "components": components,
             "current_version": p.version if p else None,
             "adapter_version": p.acp_version if p else None,
             "paired": BUILTINS.require(h).program.paired,
-            "min_version": bounds.lower if bounds else None,
-            "max_version": bounds.upper if bounds else None,
+            "min_version": primary["min_version"]
+            if primary
+            else bounds.lower
+            if bounds
+            else None,
+            "max_version": primary["max_version"]
+            if primary
+            else bounds.upper
+            if bounds
+            else None,
             "reason": reason,
             "execution_id": key,
             "sources": sources,
@@ -183,7 +207,7 @@ class Acceptance(Publications):
             self.pending.add(self.preparing)
             self.preparing.add_done_callback(self.pending.discard)
 
-    async def environment(self, *, inspect=False, exact=False):
+    async def environment(self, *, inspect=False, exact=False, components=False):
         from isolation.process import installed
 
         missing = []
@@ -212,7 +236,14 @@ class Acceptance(Publications):
             for role in ("runner", "signer"):
                 try:
                     status = await helpers.call(trust, role, "status")
-                    if exact and role == "runner" and not status.get("local_copy"):
+                    if (
+                        exact
+                        and role == "runner"
+                        and (
+                            not status.get("local_copy")
+                            or (components and not status.get("component_targets"))
+                        )
+                    ):
                         missing.append("runner_update")
                     if status.get("dirty"):
                         missing.append("cleanup")
@@ -331,8 +362,16 @@ class Acceptance(Publications):
             )
             version = target.version if target else None
             adapter = target.adapter_version if target else None
-            current = not version and (
-                body.force or bool(target and target.candidate_id)
+            versions = target.versions if target else None
+            spec = BUILTINS.require(h)
+            if spec.program.targets and version:
+                versions = {spec.program.entry: version}
+                if adapter:
+                    versions["adapter"] = adapter
+            current = (
+                versions is None
+                and not version
+                and (body.force or bool(target and target.candidate_id))
             )
             key = self.decision(self.programs.current.get(h))[0] if current else None
             digest = md.digest(
@@ -344,6 +383,7 @@ class Acceptance(Publications):
                     current,
                     version,
                     adapter,
+                    versions,
                     policy(db)["revision"],
                 ]
             )
@@ -370,31 +410,14 @@ class Acceptance(Publications):
                     digest,
                     h,
                     key,
-                    current,
-                    version,
-                    adapter,
+                    Request(current, version, adapter, versions),
                     context=execution_context(),
                 )
         return id
 
-    def schedule(
-        self,
-        actor,
-        digest,
-        h,
-        key,
-        current,
-        version,
-        adapter,
-        choice=None,
-        download=False,
-    ):
+    def schedule(self, actor, digest, h, key, request):
         if not self.programs.closed and self.active(digest):
-            task = asyncio.create_task(
-                self.run(
-                    actor, digest, h, key, current, version, adapter, choice, download
-                )
-            )
+            task = asyncio.create_task(self.run(actor, digest, h, key, request))
             self.work[digest] = task
             task.add_done_callback(lambda _: self.downloaded.pop(digest, None))
             task.add_done_callback(
@@ -452,18 +475,22 @@ class Acceptance(Publications):
             digest,
             item["harness_id"],
             item["execution_id"],
-            bool(item["execution_id"]),
-            entry[3]["cli_version"],
-            next(
-                (
-                    c["version"]
-                    for c in entry[3]["components"]
-                    if c["role"] == "adapter"
+            Request(
+                current=bool(item["execution_id"]),
+                version=entry[3]["cli_version"],
+                adapter=next(
+                    (
+                        c["version"]
+                        for c in entry[3]["components"]
+                        if c.get("role") == "adapter"
+                    ),
+                    None,
                 ),
-                None,
+                versions=entry[4].versions if entry[4] else None,
+                choice=None if missing else md.digest(entry[3]),
+                download=body.action == "download",
+                previous=entry[4],
             ),
-            None if missing else md.digest(entry[3]),
-            body.action == "download",
             context=execution_context(),
         )
 
@@ -511,7 +538,7 @@ class Acceptance(Publications):
                 work.cancel()
                 await asyncio.gather(work, return_exceptions=True)
 
-    async def ask(self, actor, digest, candidate):
+    async def ask(self, actor, digest, candidate, plan=None):
         async with maintenance.commit(self.auth, actor):
             for item in self.active(digest):
                 token = secrets.token_hex(32)
@@ -520,6 +547,7 @@ class Acceptance(Publications):
                     owner(actor),
                     item["id"],
                     candidate,
+                    plan,
                 )
                 self.db.execute(
                     "UPDATE hq_items SET candidate_ref=? WHERE id=?",
@@ -531,9 +559,11 @@ class Acceptance(Publications):
                     "missing_target" if candidate.get("download") else None,
                 )
 
-    async def run(
-        self, actor, digest, h, key, current, version, adapter, choice, download
-    ):
+    async def run(self, actor, digest, h, key, request: Request):
+        current, version, adapter = request.current, request.version, request.adapter
+        choice, download = request.choice, request.download
+        plan = None
+
         async def stage(value, reason=None, progress=None, report=None, receipt=None):
             async with self.auth.store.gate:
                 with self.auth.store.transaction() as db:
@@ -613,6 +643,27 @@ class Acceptance(Publications):
                     if not p or self.decision(p)[0] != key:
                         return await stage("blocked", "file_mismatch")
                     version, adapter = p.version, p.acp_version
+                elif spec.program.targets:
+                    env = await self.environment(exact=True, components=True)
+                    if "runner_update" in env["missing"]:
+                        return await stage("blocked", "runner_update")
+                    if "sandbox_off" in env["missing"]:
+                        return await stage("blocked", "sandbox_off")
+                    if env["state"] != "ready":
+                        return await stage("blocked", "environment_missing")
+                    plan = await acceptance_parts.plan(
+                        self, actor, spec, request.versions
+                    )
+                    if request.versions is None and plan.tested(self, spec):
+                        return await stage("unchanged", "joint_tested")
+                    if plan.missing and (
+                        not download or not plan.permits_download(request.previous)
+                    ):
+                        return await self.ask(actor, digest, plan.choice(spec), plan)
+                    if download and not plan.permits_download(request.previous):
+                        return await stage("blocked", "file_mismatch")
+                    p = None
+                    version = plan.versions[spec.program.entry]
                 else:
                     if version is None:
                         env = await self.environment(exact=True)
@@ -715,7 +766,19 @@ class Acceptance(Publications):
                             confirmed=current or download or choice is not None,
                             local=local,
                             copy_program=p,
-                            allow_download=download and not p,
+                            parts={
+                                "versions": plan.versions,
+                                "local": plan.hashes,
+                                "download": plan.missing,
+                            }
+                            if plan
+                            else None,
+                            copy_files={k: f.path for k, f in plan.local.items()}
+                            if plan
+                            else None,
+                            allow_download=download and bool(plan.missing)
+                            if plan
+                            else download and not p,
                             skip=None,
                             suite=SUITE,
                             progress=progress,
@@ -724,6 +787,7 @@ class Acceptance(Publications):
                     except helpers.Rejected as error:
                         if (
                             retried
+                            or plan is not None
                             or str(error) != "source_unavailable"
                             or not self.downloaded.get(digest)
                             or self.now >= deadline
@@ -746,7 +810,13 @@ class Acceptance(Publications):
                 result = evidence(response, self.trust.runner, machine(), self.now)
                 if result.task != task or result.nonce != nonce:
                     return await stage("failed", "evidence_incomplete")
-                if (result.release is None) != bool(local) or not matches(result.combo):
+                if plan:
+                    if not plan.matches(result):
+                        return await stage("failed", "file_mismatch")
+                    await plan.verify(self.programs, h)
+                if (result.release is None) != bool(local or plan) or not matches(
+                    result.combo
+                ):
                     return await stage("failed", "file_mismatch")
                 await stage("passed", progress=len(CASES), receipt=response)
         except asyncio.CancelledError:
@@ -767,12 +837,19 @@ class Acceptance(Publications):
                     "file_mismatch",
                     "source_unavailable",
                     "version_unavailable",
+                    "runner_update",
                     "unsupported",
                 )
                 else "evidence_incomplete",
             )
         except Fault as exc:
-            if exc.code == "PROGRAM_CHANGED":
+            if exc.code == "VERSION_REVOKED":
+                await stage("blocked", "revoked")
+            elif exc.code in (
+                "PROGRAM_CHANGED",
+                "INSTALL_INTEGRITY",
+                "PROGRAM_PERMISSION",
+            ):
                 await stage("failed", "file_mismatch")
             else:
                 await stage("interrupted", "session_lost")

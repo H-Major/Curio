@@ -11,7 +11,7 @@ from ..contracts import (
     Program,
     Release,
 )
-from .releases import SOURCE
+from .releases import ACP, CLI, SOURCE
 
 # The reviewed CLI's public OAuth client identifier is shared by all installations.
 BROWSER = BrowserLogin(
@@ -72,8 +72,8 @@ SPEC = HarnessSpec(
         "cli",
         (
             Component("node", bundled=False),
-            Component("cli"),
-            Component("adapter", ("node", "cli")),
+            Component("cli", acceptance=CLI),
+            Component("adapter", ("node", "cli"), acceptance=ACP),
         ),
         probe=probe,
     ),

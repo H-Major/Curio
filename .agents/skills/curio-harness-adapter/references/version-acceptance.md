@@ -17,12 +17,14 @@
 
 | 已有插件 | 复用经验 |
 | --- | --- |
-| Codex | CLI、ACP 和 Node 按整套核对。服务电脑有 Node 时仍须检查独立运行器能否找到受审版本 |
+| Codex | [CLI 与 ACP](../../../../app/backend/src/harness_plugins/codex/releases.py)分开检测、取包和判区间，与 Node 按整套核对。服务电脑有 Node 时仍须检查独立运行器能否找到受审版本 |
 | OpenCode | 核对实际程序内容。分别验证自定义服务读搜、双账号与撤权，不从单个提供商成功推断其他来源 |
 | Antigravity | 分别核对官方构建号、归档和 `agy` 入口。Gemini Key 工具用例与 Google 账号链路分开记录，模拟搜索不能证明真实订阅同轮读搜 |
 | dsh | 区分本机 npm 树与托管 wheel。核对包版本、CLI 版本、辅助程序及安装凭证。托管包另查[账号与隔离用例](../../../../app/backend/tests/check_wheel_accounts.py)，不沿用裸二进制结果 |
 
 ## 判读证据
+
+可独立选版本的依赖通过 [Component.acceptance](../../../../app/backend/src/harness_plugins/contracts.py) 声明位置、探测、版本规则、最新版查询及单包下载，在 `AcceptanceSource.assemble` 组装实际程序。复用[公共规划](../../../../app/backend/src/account_programs/acceptance_parts.py)和[设置控件](../../../../app/frontend/src/components/settings/VersionCheck.vue)。新执行布局另需适配组合身份、隔离挂载与实包用例。验证只有缺失项被下载，区间不会拼出未测试过的组合。
 
 批量任务逐项看结果。`unchanged` 表示没有变化，`blocked` 要追查阻塞阶段。`passed` 可能复用了同一组合的有效报告，核对报告时间和实际候选后再描述本次执行范围。不要把一项通过写成整批通过。
 

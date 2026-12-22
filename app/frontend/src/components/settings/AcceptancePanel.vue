@@ -8,6 +8,7 @@ import { harnessLabel } from '@/lib/harnessLabel';
 import {
   useAcceptance,
   type Qualification,
+  type Combo,
   type Job,
   type Item,
   type Report,
@@ -29,7 +30,7 @@ const catalogs = ref<
     revision: number;
     entries: {
       execution_id: string;
-      combo: { cli_version: string; machine: string };
+      combo: Combo;
       valid_until?: number;
     }[];
   }[]
@@ -96,6 +97,7 @@ const messages: Record<string, string> = {
   no_current: '尚未选择本机程序，请先选择程序或指定版本验收',
   missing_target: '本机未找到目标版本',
   in_range: '兼容区间内，默认通过，无需重复验收',
+  joint_tested: '此组合已通过联合验收',
   version_unavailable: '官方未提供该版本或平台的安装包，请核对版本号',
   native: '管理员确认的本机程序',
   instance: '本实例',
@@ -235,19 +237,42 @@ watch(
 const canStart = computed(() => !busy.value && !publishing.value && !running.value);
 defineExpose({ running, canStart, startAll: () => start('all') });
 
-function start(scope: 'current' | 'all', force = false, version?: string, adapter?: string) {
+const parts = computed(() => props.qualification.components ?? []);
+const targets = ref<Record<string, string>>({});
+function joint() {
+  const versions = Object.fromEntries(
+    parts.value.flatMap((part) => {
+      const version = targets.value[part.id]?.trim() || part.current_version;
+      return version ? [[part.id, version]] : [];
+    }),
+  );
+  start('current', false, undefined, versions);
+}
+function comboTitle(combo: Combo, labels?: Record<string, string>) {
+  const names = labels ?? Object.fromEntries(parts.value.map((c) => [c.id, c.label]));
+  return (
+    combo.components
+      ?.filter((c) => names[c.name])
+      .map((c) => names[c.name] + ' ' + c.version)
+      .join(' + ') || combo.cli_version
+  );
+}
+
+function start(
+  scope: 'current' | 'all',
+  force = false,
+  version?: string,
+  versions?: Record<string, string>,
+) {
   if (!canStart.value) return;
   void act(async () => {
     const created = await api
       .post<Job>('/jobs', {
-        targets:
-          scope === 'all'
-            ? 'all'
-            : [{ harness_id: props.harnessId, version, adapter_version: adapter }],
+        targets: scope === 'all' ? 'all' : [{ harness_id: props.harnessId, version, versions }],
         force,
       })
       .catch((e) => {
-        if (version && e?.status === 422)
+        if ((version || versions) && e?.status === 422)
           throw new Error('请先核对官方版本号，当前格式无法用于下载。');
         throw e;
       });
@@ -411,13 +436,34 @@ function readJob(id: string) {
         >{{ text(qualification.reason) }} {{ qualification.sources.map(text).join('、') }}</span
       >
     </div>
-    <p class="meta">
+    <template v-if="!batch && parts.length">
+      <p class="meta">
+        分别检查组件更新，留空优先使用当前或本机版本。联合验收会在隔离环境中测试整套组合，只在缺少组件时询问是否下载。
+      </p>
+      <VersionCheck
+        v-for="part in parts"
+        :key="part.id"
+        v-model="targets[part.id]"
+        :part="part"
+        :qualification="qualification"
+        :harness-id="harnessId"
+        :disabled="!canStart"
+        @start="joint"
+      />
+    </template>
+    <p v-else-if="batch" class="meta">
+      逐项检测新版。多组件程序只下载经确认的缺失项，组合通过联合验收后才会生成报告。
+    </p>
+    <p v-else class="meta">
       检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在隔离环境中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动发布。
     </p>
     <div class="flex flex-wrap gap-2">
       <Button v-if="running" size="sm" :disabled="busy" @click="cancel()">取消验收</Button>
       <template v-else>
-        <Button v-if="!batch" size="sm" :disabled="!canStart" @click="start('current')"
+        <Button v-if="!batch && parts.length" size="sm" :disabled="!canStart" @click="joint"
+          >联合验收</Button
+        >
+        <Button v-else-if="!batch" size="sm" :disabled="!canStart" @click="start('current')"
           >检测并验收新版</Button
         >
         <Button v-else size="sm" variant="ghost" :disabled="busy" @click="returnToCurrent"
@@ -439,7 +485,7 @@ function readJob(id: string) {
           >停用此组合</Button
         >
         <Button
-          v-if="batch || qualification.current_version"
+          v-if="batch || (!parts.length && qualification.current_version)"
           size="sm"
           variant="ghost"
           :disabled="!canStart"
@@ -452,12 +498,12 @@ function readJob(id: string) {
       </template>
     </div>
     <VersionCheck
-      v-if="!batch"
+      v-if="!batch && !parts.length"
       :qualification="qualification"
       :harness-id="harnessId"
       :disabled="!canStart"
       @changed="emit('changed')"
-      @start="(version, adapter) => start('current', false, version, adapter)"
+      @start="(version) => start('current', false, version)"
     />
     <div aria-live="polite" class="space-y-2">
       <div v-for="item in job?.items" :key="item.id" class="space-y-1">
@@ -471,11 +517,24 @@ function readJob(id: string) {
           >
         </p>
         <template v-if="item.stage === 'needs_choice' && item.candidates[0]?.download">
-          <p class="meta">
-            要下载 {{ harnessLabel(item.harness_id) }} {{ item.candidates[0].cli_version }}
-            <template v-if="item.candidates[0].components[0]?.version">
-              和 ACP {{ item.candidates[0].components[0].version }}</template
+          <template v-if="item.candidates[0].components.some((c) => c.label)">
+            <p
+              v-for="component in item.candidates[0].components"
+              :key="component.name"
+              class="meta"
             >
+              {{ component.download ? '需下载' : '复用本机' }} · {{ component.label }}
+              {{ component.version }}
+            </p>
+            <p class="meta">
+              是否仅下载缺少的组件并联合验收？不会覆盖或切换本机程序，也可手动更新后重新检测。
+            </p>
+          </template>
+          <p v-else class="meta">
+            要下载 {{ harnessLabel(item.harness_id) }}
+            {{
+              item.candidates[0].cli_version
+            }}
             吗？下载仅用于临时验收，不会覆盖或切换本机程序。也可以手动更新后重新检测。
           </p>
           <div class="flex flex-wrap gap-2">
@@ -505,7 +564,7 @@ function readJob(id: string) {
               :value="item.report_id"
               :disabled="!!reports[item.report_id].reason"
             />
-            {{ reports[item.report_id].combo.cli_version }} ·
+            {{ comboTitle(reports[item.report_id].combo, reports[item.report_id].labels) }} ·
             {{ reports[item.report_id].combo.machine }} /
             {{ reports[item.report_id].combo.arch }}</label
           >
@@ -519,15 +578,25 @@ function readJob(id: string) {
               }}
             </summary>
             <p>
-              {{ reports[item.report_id].origin_match === false ? '本机程序副本' : '官方下载包' }} ·
-              使用模拟上游，未验证真实账号。
+              {{
+                reports[item.report_id].downloaded?.length
+                  ? '联合验收 · 下载了 ' +
+                    reports[item.report_id].downloaded
+                      ?.map((id) => reports[item.report_id!].labels?.[id] ?? id)
+                      .join('、')
+                  : reports[item.report_id].origin_match === false
+                    ? '本机程序副本'
+                    : '官方下载包'
+              }}
+              · 使用模拟上游，未验证真实账号。
             </p>
             <p
               v-for="part in reports[item.report_id].combo.components"
               :key="part.name"
               class="break-all"
             >
-              {{ part.name }} {{ part.version }} · {{ part.sha256 }}
+              {{ reports[item.report_id].labels?.[part.name] ?? part.name }} {{ part.version }} ·
+              {{ part.sha256 }}
             </p>
             <p v-for="check in reports[item.report_id].checks" :key="check.id">
               {{ check.id }} · 通过 · {{ check.duration_ms }} ms
@@ -592,7 +661,7 @@ function readJob(id: string) {
         </p>
         <p v-if="!source.entries.length" class="meta">此程序暂无条目</p>
         <div v-for="entry in source.entries" :key="entry.execution_id" class="break-all">
-          {{ entry.combo.cli_version }} · {{ entry.combo.machine }}
+          {{ comboTitle(entry.combo) }} · {{ entry.combo.machine }}
           {{ entry.valid_until ? ' · 到期 ' + date(entry.valid_until) : '' }}
           <span class="meta">{{ entry.execution_id.slice(0, 12) }}</span>
           <Button

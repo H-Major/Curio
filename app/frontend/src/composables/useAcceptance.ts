@@ -1,11 +1,22 @@
 import { useAuthStore } from '@/stores/auth';
 
-export interface Qualification {
+export interface VersionRange {
   current_version?: string | null;
-  adapter_version?: string | null;
-  paired?: boolean;
   min_version?: string | null;
   max_version?: string | null;
+}
+export interface AcceptanceComponent extends VersionRange {
+  id: string;
+  label: string;
+}
+export interface ComponentUpdate {
+  local_version: string | null;
+  latest_version: string | null;
+  update_available: boolean | null;
+  errors: string[];
+}
+export interface Qualification extends VersionRange {
+  components?: AcceptanceComponent[];
   reason: string;
   sources: string[];
   job_id: string | null;
@@ -17,7 +28,7 @@ export interface Item {
   candidates: {
     download?: boolean;
     cli_version: string;
-    components: { version: string | null }[];
+    components: { name?: string; label?: string; version: string | null; download?: boolean }[];
   }[];
   id: string;
   harness_id: string;
@@ -42,6 +53,8 @@ export interface Combo {
   components: { name: string; version: string | null; sha256: string }[];
 }
 export interface Report {
+  downloaded?: string[];
+  labels?: Record<string, string>;
   origin_match?: boolean;
   id: string;
   combo: Combo;

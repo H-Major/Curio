@@ -15,10 +15,33 @@ def stable(value: str) -> str:
 
 
 @dataclass(frozen=True)
+class ComponentSource:
+    """One independently selectable input to a joint acceptance run."""
+
+    label: str
+    filename: str
+    locations: Callable
+    observe: Callable
+    latest: Callable
+    download: Callable
+    normalize: Callable[[str], str] = stable
+
+    def order(self, value: str | None):
+        from .versions import comparable
+
+        try:
+            return comparable(self.normalize(value)) if value else None
+        except (TypeError, ValueError):
+            return None
+
+
+@dataclass(frozen=True)
 class AcceptanceSource:
     # Only the independent runner supplies the download context.
     resolve: Callable
     normalize: Callable[[str], str] = stable
+
+    assemble: Callable | None = None
 
     def canonical(self, version: str | None):
         return self.normalize(version) if version is not None else None

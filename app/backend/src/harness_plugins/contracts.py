@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from .releases import AcceptanceSource
+from .releases import AcceptanceSource, ComponentSource
 
 
 @dataclass(frozen=True)
@@ -53,6 +53,7 @@ class Component:
     id: str
     dependencies: tuple[str, ...] = ()
     bundled: bool = True
+    acceptance: ComponentSource | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,10 @@ class Program:
     binary_name: str | None = None
     # Optional extra handshake inside the credential-free offline sandbox.
     probe: Callable[[object, str], Awaitable[None]] | None = None
+
+    @property
+    def targets(self) -> dict[str, ComponentSource]:
+        return {c.id: c.acceptance for c in self.components if c.acceptance}
 
     @property
     def paired(self):

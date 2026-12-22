@@ -50,14 +50,7 @@ class Interval:
     covered: bool
 
 
-def interval(ledger, h, host, program=None, *, confirmed=False, adapter=None):
-    spec = BUILTINS.require(h)
-    plugin = spec.release.acceptance
-    data = combo(program, host)
-    if not plugin or not host or ledger.resolver.suspended:
-        return None
-    layout = data["layout"] if data else spec.release.profile
-    catalog = ledger.programs.catalog[h]
+def evidence_points(ledger, h, host):
     now = ledger.now
     disabled = {
         d.execution_id
@@ -71,6 +64,50 @@ def interval(ledger, h, host, program=None, *, confirmed=False, adapter=None):
         for grant in snapshot.grants:
             if snapshot.issued_at <= now < grant.valid_until:
                 points[grant.execution_id] = grant.combo.model_dump()
+
+    return points, disabled
+
+
+def component_intervals(ledger, spec, host):
+    """Project verified combinations onto each version axis, never grant their product."""
+    targets = spec.program.targets
+    versions = {k: {} for k in targets}
+    if host and not ledger.resolver.suspended:
+        points, disabled = evidence_points(ledger, spec.id, host)
+        catalog = ledger.programs.catalog[spec.id]
+        for key, point in points.items():
+            if (
+                key in disabled
+                or point["harness_id"] != spec.id
+                or point["machine"] != host
+                or point["layout"] != spec.release.profile
+                or any(
+                    (c["name"], c["version"]) in catalog.denied
+                    for c in point["components"]
+                )
+            ):
+                continue
+            for c in point["components"]:
+                k = c["name"]
+                if (
+                    k in targets
+                    and (order := targets[k].order(c["version"])) is not None
+                ):
+                    versions[k][order] = c["version"]
+    return {
+        k: (v[min(v)], v[max(v)]) if v else (None, None) for k, v in versions.items()
+    }
+
+
+def interval(ledger, h, host, program=None, *, confirmed=False, adapter=None):
+    spec = BUILTINS.require(h)
+    plugin = spec.release.acceptance
+    data = combo(program, host)
+    if not plugin or not host or ledger.resolver.suspended:
+        return None
+    layout = data["layout"] if data else spec.release.profile
+    catalog = ledger.programs.catalog[h]
+    points, disabled = evidence_points(ledger, h, host)
 
     def eligible(point):
         return (

@@ -182,6 +182,14 @@ def exercise(release=None, local_data=None):
 
         if release:
             sample("test-catalog")
+        elif program.acp and program.acp.suffix == ".js":
+            # Only this disposable test catalog may recognize the exact ACP
+            # digest before it appears in a published Curio install catalog.
+            samples = Samples(patch, directory("test-catalog"))
+            candidate = samples.codex(program.version, program.acp_version)
+            candidate.program.entry = program.artifact_digest
+            candidate.adapter.entry = program.adapter_digest
+            md.EMBEDDED.write_bytes(samples.signed([candidate]))
         with MonkeyPatch.context() as local:
             if h == "antigravity":
                 asyncio.run(

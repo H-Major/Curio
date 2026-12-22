@@ -85,7 +85,16 @@ class ComponentState(Contract):
     version: str | None
 
 
+class AcceptanceComponent(Contract):
+    id: str
+    label: str
+    current_version: str | None
+    min_version: str | None
+    max_version: str | None
+
+
 class Qualification(Contract):
+    components: list[AcceptanceComponent] = Field(default_factory=list)
     current_version: str | None
     adapter_version: str | None
     paired: bool

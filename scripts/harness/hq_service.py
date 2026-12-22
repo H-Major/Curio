@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from account_programs import helpers, local_copy
+from account_programs import helpers, inventory, local_copy
 from account_programs.execution import Combo, checked
 from account_programs.receipts import CASES, SUITE, evidence, expected, proposal
 from harness_plugins.registry import BUILTINS
@@ -149,6 +149,66 @@ async def fetch(h, folder, version=None, adapter=None):
         return release
 
 
+async def receive_parts(msg, folder, transfer):
+    spec = BUILTINS.require(msg["harness"])
+    targets = spec.program.targets
+    parts = msg["parts"]
+    versions, hashes, missing = parts["versions"], parts["local"], parts["download"]
+    ensure(
+        targets
+        and targets.keys() == versions.keys()
+        and hashes.keys() <= targets.keys()
+    )
+    ensure(missing == [k for k in targets if k not in hashes])
+    ensure(
+        not missing
+        or (msg.get("allow_download") is True and msg.get("confirmed") is True)
+    )
+    for k, target in targets.items():
+        ensure(versions[k] == target.normalize(versions[k]))
+    entries = {k: folder / targets[k].filename for k in hashes}
+    if entries:
+        reader, received = transfer
+        await local_copy.receive_files(reader, entries)
+        received.set()
+        for k, path in entries.items():
+            ensure(
+                await asyncio.to_thread(inventory.digest, path, snapshot=True)
+                == hashes[k]
+            )
+    return entries
+
+
+async def assemble_parts(msg, folder, entries):
+    spec = BUILTINS.require(msg["harness"])
+    plugin = spec.release.acceptance
+    ensure(plugin and plugin.assemble)
+    parts = msg["parts"]
+    versions = parts["versions"]
+    if parts["download"]:
+        async with httpx.AsyncClient(
+            timeout=45, trust_env=False, follow_redirects=False
+        ) as client:
+            source = DownloadSource(client, spec, folder)
+            for k in parts["download"]:
+                target = spec.program.targets[k]
+                extracted = await target.download(source, versions[k])
+                path = folder / target.filename
+                await asyncio.to_thread(
+                    inventory.copied, extracted, path, path.suffix != ".js"
+                )
+                entries[k] = path
+    program = await asyncio.to_thread(plugin.assemble, folder, versions, entries)
+    data = local_copy.description(program, machine())
+    actual = Combo.model_validate(data["combo"])
+    ensure(actual.harness_id == spec.id)
+    components = {c.name: c for c in actual.components}
+    ensure(all(components[k].version == v for k, v in versions.items()))
+    ensure(all(components[k].sha256 == d for k, d in parts["local"].items()))
+    await asyncio.to_thread(local_copy.restore, folder, data, machine())
+    return data
+
+
 async def ensure_clean():
     """The runner has its own UID. Fail closed on orphaned scopes or IPC."""
     proc = await asyncio.create_subprocess_exec(
@@ -197,9 +257,14 @@ class Runner:
                 async with httpx.AsyncClient(
                     timeout=20, trust_env=False, follow_redirects=False
                 ) as client:
-                    versions, _ = await plugin.resolve(
-                        DownloadSource(client, spec, None), None, None
-                    )
+                    source = DownloadSource(client, spec, None)
+                    if key := msg.get("component_id"):
+                        target = spec.program.targets[key]
+                        return {
+                            "component_id": key,
+                            "version": await target.latest(source),
+                        }
+                    versions, _ = await plugin.resolve(source, None, None)
                 return {
                     "version": versions[spec.program.entry],
                     "adapter_version": versions.get("adapter"),
@@ -209,6 +274,7 @@ class Runner:
         if action == "status":
             return {
                 "local_copy": True,
+                "component_targets": True,
                 "ready": installed() and not self.dirty,
                 "version_targets": True,
                 "dirty": self.dirty,
@@ -255,6 +321,8 @@ class Runner:
         try:
             start = time.monotonic()
             local = msg.get("local")
+            parts = msg.get("parts")
+            ensure(not (parts and local))
             offset = 0
             if local:
                 combination = Combo.model_validate(local["combo"]).model_dump()
@@ -275,7 +343,13 @@ class Runner:
                 release = None
                 atomic(folder / "local.json", local)
             else:
-                ensure(msg.get("allow_download") is True and msg.get("version"))
+                if parts:
+                    try:
+                        entries = await receive_parts(msg, folder, transfer)
+                    except helpers.FAILURES:
+                        return {"error": "file_mismatch"}
+                else:
+                    ensure(msg.get("allow_download") is True and msg.get("version"))
                 try:
                     from scripts.harness import registry
 
@@ -284,7 +358,9 @@ class Runner:
                     last = 0
                     async with asyncio.TaskGroup() as group:
                         download = group.create_task(
-                            fetch(
+                            assemble_parts(msg, folder, entries)
+                            if parts
+                            else fetch(
                                 msg["harness"],
                                 folder,
                                 msg.get("version"),
@@ -304,7 +380,14 @@ class Runner:
                                         "progress": {"downloaded": received},
                                     },
                                 )
-                    release = download.result()
+                    if parts:
+                        release = None
+                        local = download.result()
+                        combination = local["combo"]
+                        atomic(folder / "local.json", local)
+                    else:
+                        release = download.result()
+                        combination = expected(release, machine())
                 except ExceptionGroup as errors:
                     if msg.get("version") and errors.subgroup(
                         lambda e: (
@@ -316,7 +399,6 @@ class Runner:
                     return {"error": "source_unavailable"}
                 except (*helpers.FAILURES, httpx.HTTPError):
                     return {"error": "source_unavailable"}
-                combination = expected(release, machine())
             identity = md.digest(combination)
             if msg["expected"] and msg["expected"] != identity:
                 return {"error": "file_mismatch"}
@@ -385,6 +467,7 @@ class Runner:
             "nonce": msg["nonce"],
             "combo": combination,
             "release": release.model_dump() if release else None,
+            "downloaded": parts["download"] if parts else [],
             "checks": checks,
             "cleaned": True,
             "suite": SUITE,
@@ -417,7 +500,7 @@ async def serve(role, uid):
                 received = asyncio.Event()
 
                 async def disconnected():
-                    if msg.get("local"):
+                    if msg.get("local") or (msg.get("parts") or {}).get("local"):
                         await received.wait()
                     return await reader.read(1)
 

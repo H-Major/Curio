@@ -690,3 +690,106 @@ it('缺少目标版本时可手动更新再检测，仅明确同意后请求下�
   expect(choices()).toHaveLength(3);
   expect(choices().at(-1)).toMatchObject({ action: 'download', candidate_id: '2', item_id: 'i' });
 });
+
+it('按适配器声明生成组件控件，单独查新版，联合验收只提示下载缺少的组件', async () => {
+  const components = [
+    {
+      id: 'cli',
+      label: 'Codex CLI',
+      current_version: '0.179.0',
+      min_version: '0.178.0',
+      max_version: '0.179.0',
+    },
+    {
+      id: 'adapter',
+      label: 'Codex ACP',
+      current_version: '2.14.1',
+      min_version: '2.11.0',
+      max_version: '2.14.1',
+    },
+    {
+      id: 'bridge',
+      label: '测试依赖',
+      current_version: '1.0.0',
+      min_version: '1.0.0',
+      max_version: '1.0.0',
+    },
+  ];
+  const calls = await fixture(
+    'public',
+    'codex',
+    'ready',
+    undefined,
+    (path) => {
+      if (path.endsWith('/versions'))
+        return Response.json({
+          ...listing,
+          qualification: {
+            reason: 'qualified',
+            sources: [],
+            components,
+            current_version: '0.179.0',
+          },
+        });
+      if (path.endsWith('/components/check'))
+        return Response.json({
+          local_version: '2.14.1',
+          latest_version: '2.17.0',
+          update_available: true,
+          errors: [],
+        });
+      if (path.endsWith('/jobs'))
+        return Response.json(
+          {
+            id: 'joint',
+            revision: 1,
+            state: 'running',
+            items: [
+              {
+                id: 'c',
+                harness_id: 'codex',
+                stage: 'needs_choice',
+                reason: 'missing_target',
+                progress: { completed: 0, total: 6 },
+                candidate_id: action_id,
+                candidates: [
+                  {
+                    download: true,
+                    cli_version: '0.179.0',
+                    components: components.map((c) => ({
+                      name: c.id,
+                      label: c.label,
+                      version: c.id === 'adapter' ? '2.17.0' : c.current_version,
+                      download: c.id === 'adapter',
+                    })),
+                  },
+                ],
+              },
+            ],
+          },
+          { status: 202 },
+        );
+    },
+    true,
+  );
+  const group = (name: string) => doc().get('[role="group"][aria-label="' + name + '"]');
+  expect(group('Codex CLI').text()).toContain('0.178.0 至 0.179.0');
+  expect(group('Codex ACP').text()).toContain('2.11.0 至 2.14.1');
+  expect(group('测试依赖').text()).toContain('1.0.0');
+  await group('Codex ACP').get('button').trigger('click');
+  await flushPromises();
+  expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+    { harness_id: 'codex', component_id: 'adapter' },
+  ]);
+  expect(group('Codex CLI').text()).not.toContain('2.17.0');
+  await click('选择最新版');
+  await click('联合验收');
+  expect(calls.at(-1)?.body).toMatchObject({
+    targets: [
+      { harness_id: 'codex', versions: { cli: '0.179.0', adapter: '2.17.0', bridge: '1.0.0' } },
+    ],
+  });
+  expect(doc().text()).toContain('复用本机 · Codex CLI 0.179.0');
+  expect(doc().text()).toContain('需下载 · Codex ACP 2.17.0');
+  expect(calls.some((c) => c.path.endsWith('/choose'))).toBe(false);
+});

@@ -56,8 +56,12 @@ def entries(program):
 
 
 async def upload(writer, program):
+    await upload_files(writer, await asyncio.to_thread(lambda: list(entries(program))))
+
+
+async def upload_files(writer, files):
     loop = asyncio.get_running_loop()
-    for role, name, path in await asyncio.to_thread(lambda: list(entries(program))):
+    for role, name, path in files:
         info = inventory.regular(path)
         stamp = inventory.stamp(info)
         with inventory.read_file(path, stamp) as stream:
@@ -74,7 +78,12 @@ async def upload(writer, program):
 
 
 async def receive(reader, folder, data):
-    files = paths(folder, data)
+    await receive_files(
+        reader, paths(folder, data), data["combo"]["layout"] == "npm_tree"
+    )
+
+
+async def receive_files(reader, files, npm_tree=False):
     remaining = 3 * inventory.MAX_BYTES
     for _ in range(65540):
         part = await helpers.receive(reader)
@@ -82,7 +91,7 @@ async def receive(reader, folder, data):
             return
         role, name, size = part["role"], part["name"], part["size"]
         target = files[role]
-        tree = role == "cli" and data["combo"]["layout"] == "npm_tree"
+        tree = role == "cli" and npm_tree
         require(
             type(size) is int
             and 0 <= size <= min(remaining, inventory.MAX_BYTES)

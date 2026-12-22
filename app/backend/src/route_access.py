@@ -344,6 +344,7 @@ declare(
 declare(
     SYSTEM,
     Permission(Audience.ADMIN),
+    "POST /admin/harness-qualifications/components/check",
     "GET /admin/harness-qualifications/environment",
     "POST /admin/harness-qualifications/environment/actions",
     "POST /admin/harness-qualifications/jobs",

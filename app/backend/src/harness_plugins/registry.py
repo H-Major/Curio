@@ -104,6 +104,25 @@ class Registry:
                 "cli" if spec.program.paired else name
             ) or bundled != ({"cli", "adapter"} if spec.program.paired else {name}):
                 raise ValueError(f"Invalid package layout: {name}")
+            targets = spec.program.targets
+            if targets and (
+                not spec.release.acceptance
+                or not callable(spec.release.acceptance.assemble)
+                or not bundled <= targets.keys()
+                or len({v.filename for v in targets.values()}) != len(targets)
+                or any(
+                    not v.label.strip()
+                    or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}", v.filename)
+                    or not all(
+                        map(
+                            callable,
+                            (v.locations, v.observe, v.latest, v.download, v.normalize),
+                        )
+                    )
+                    for v in targets.values()
+                )
+            ):
+                raise ValueError(f"Invalid acceptance components: {name}")
             by_id[name] = spec
         self._entries = MappingProxyType(by_id)
 

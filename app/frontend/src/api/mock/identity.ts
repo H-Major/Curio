@@ -342,6 +342,10 @@ export class MockIdentityServer {
           readiness: 'not_selected',
           qualification: {
             paired: h === 'codex',
+            components: h === 'codex' ? [
+              { id: 'cli', label: 'Codex CLI', current_version: null, min_version: '0.178.0', max_version: '0.179.0' },
+              { id: 'adapter', label: 'Codex ACP', current_version: null, min_version: '2.14.1', max_version: '2.14.1' },
+            ] : [],
             adapter_version: null,
             current_version: null,
             min_version: null,
@@ -444,6 +448,10 @@ export class MockIdentityServer {
         });
       if (route.startsWith('/admin/harness-qualifications/')) {
         const [, , , resource, target] = route.split('/');
+        if (resource === 'components' && target === 'check' && method === 'POST') {
+          if (payload.harness_id !== 'codex' || !['cli','adapter'].includes(payload.component_id)) return denied('VALIDATION_ERROR', 422);
+          return ok({local_version:null,latest_version:payload.component_id==='cli'?'0.179.0':'2.14.1',update_available:null,errors:[]});
+        }
         if (resource === 'compare') return denied('MODEL_UNAVAILABLE', 503);
         if (resource === 'environment')
           return ok(

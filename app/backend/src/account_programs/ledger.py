@@ -6,6 +6,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from db import Fault, file_io, require
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from identity.common import policy
 
@@ -78,7 +79,12 @@ class Ledger:
                 == p.fingerprint
                 and p.fingerprint
             )
-            bounds = interval(self, p.harness_id, machine(), p, confirmed=native)
+            # Independent component ranges cannot qualify an untested combination.
+            bounds = (
+                None
+                if BUILTINS.require(p.harness_id).program.targets
+                else interval(self, p.harness_id, machine(), p, confirmed=native)
+            )
             if bounds and bounds.covered:
                 sources, reason = ["range"], "qualified"
             elif native:
@@ -125,6 +131,10 @@ class Ledger:
             "evidence_id": row["evidence_id"],
             "execution_id": key,
             "combo": combination,
+            "labels": {
+                key: t.label for key, t in BUILTINS.require(h).program.targets.items()
+            },
+            "downloaded": data.get("signed", {}).get("downloaded", []),
             "origin_match": data.get("signed", {}).get("release") is not None,
             "host_match": match,
             "checks": [] if expired else data["signed"]["checks"],
