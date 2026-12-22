@@ -47,22 +47,31 @@ def finish_reason(reason: object) -> None:
 class Answer:
     """Track whether an adapter delivered assistant text, including corrections."""
 
-    def __init__(self, delta, replace):
+    def __init__(self, delta, replace, *, run: clock.Activity | None = None):
         self._delta = delta
         self._replace = replace
+        self._run = run
         self.nonempty = False
 
     def delta(self, text):
+        # Some ACP clients turn a failed HTTP response into an assistant
+        # message. Never publish that diagnostic, even as partial text.
+        if self._run and self._run.generation_error:
+            return
         self._delta(text)
         if text:
             clock.progress()
         self.nonempty |= bool(text.strip())
 
     def replace(self, text):
+        if self._run and self._run.generation_error:
+            return
         self._replace(text)
         self.nonempty = bool(text.strip())
 
     def check(self):
+        if self._run and self._run.generation_error:
+            raise Fault(self._run.generation_error, 503)
         require(self.nonempty, "EMPTY_RESPONSE", 503)
 
 

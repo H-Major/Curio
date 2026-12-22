@@ -59,9 +59,12 @@
 | 当前会话有可信最终完成信号，例如 `end_turn` 或该协议定义的等效正常结束，存在有效回答且必需回执齐全 | `completed`，仅此时由 [commands.finish](../../../app/backend/src/commands.py) 生成回答版本、推进当前路径 |
 | 工具请求、思考中、子任务完成、单次模型流结束 | 继续处理已授权的调用或等待主会话终态，不能提早提交 |
 | 上游长度、Token 或轮次上限导致截断 | `failed` 与 `OUTPUT_INCOMPLETE`，保留 `partial_text` 供回看，明确未完成。服务商上限不转为 Curio 预算 |
+| 已授权的模型请求返回 HTTP 错误、明确的流内失败事件或代理故障 | 优先保留具体的模型或工具拒绝，其次用[服务商错误码](../接口设计.md#5-错误与恢复)。过滤客户端随后发出的诊断文本。取消、撤权及隔离失败仍优先 |
 | 明确拒答、正常标志但无有效回答 | `failed` 与 `MODEL_REFUSED` 或 `EMPTY_RESPONSE`。普通回答里出现拒绝字样不据此推断协议拒答 |
 | 用户已停止或可信取消终态 | `cancelled`，只有本人停止才置 `cancelled_by_user`。撤权和运行中断沿用原 `interrupted` 处理 |
 | 未知终止原因、无终态断流、回执冲突 | 无独立可信的完成依据时，按 `failed` 与 `UNCONFIRMED_COMPLETION` 保留现有内容。无害附加字段不否定已确认的正常结束 |
+
+四款适配器的模型请求均显式要求流式响应。[公共出口](../../../app/backend/src/isolation/egress.py)对已绑定生成请求的成功响应按有界 SSE 数据行识别事件，兼容缺失或误标的 `Content-Type`。先观察再原样转交，避免短回答在 ACP 回调时尚无上游依据。Codex 逐次核对当前请求的助手事件，保留换行和缩进，最终仍检查非空正文和会话终态。额度、目录和工具请求不能替模型提供正文或失败状态。见[回归用例](../../../app/backend/tests/test_isolation_egress.py)。
 
 - **AN-14**　[隔离 dsh](../../../app/backend/src/isolation/dsh/__init__.py) 与[文字诊断](../../../app/backend/src/dsh_cli/verification.py)共用上述有效回答判定。只取本次目标提交后实际交付的助手正文，去空白后非空即可，无需回复固定词。日志、输入回显事件、思考片段、工具返回、纯空白或错误页不算回答。读取和搜索仍按实际受控回执核验。
 

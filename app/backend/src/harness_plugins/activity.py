@@ -59,6 +59,9 @@ class Activity:
         self.closed = False
         self.waiters = 0
         self.transport_error: str | None = None
+        # Unlike a failed quota or tool request, failure of the selected
+        # inference request also invalidates a nominally successful ACP reply.
+        self.generation_error: str | None = None
         self.resources = parent.resources if parent else Resources()
         self.started = self.last_progress = asyncio.get_running_loop().time()
         self.last_kind = "start"

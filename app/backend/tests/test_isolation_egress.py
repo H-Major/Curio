@@ -4,6 +4,7 @@ import asyncio
 import gzip
 import json
 import ssl
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import h11
@@ -12,11 +13,14 @@ import pytest
 import zstandard
 
 from db import Fault
+from harness_plugins import activity as clock
 from identity import policy
+from isolation import driver, proxy
 from isolation import egress as net
+from isolation.codex.transport import Channel
 from isolation.opencode.network import Inference
 from isolation.process import Process
-from isolation.turn import Turn
+from isolation.turn import Turn, refusals
 from personal_credentials import Model, Profile
 
 SITE = "https://model.example.org:8443/base"
@@ -155,6 +159,136 @@ class Writer:
 
     async def wait_closed(self):
         assert self.closed
+
+
+async def forward(ctx, message, writer):
+    peer = asyncio.StreamReader()
+    peer.feed_data(
+        b"POST / HTTP/1.1\r\nHost: model.example.org\r\nContent-Length: 0\r\n\r\n"
+    )
+    peer.feed_eof()
+    await net.Network(ctx, {})._handle(
+        peer, writer, "model.example.org", net.Service(SITE, lambda _: message)
+    )
+
+
+@pytest.mark.parametrize(
+    "mime", [None, "application/octet-stream", "text/event-stream"]
+)
+async def test_generation_observes_split_sse_before_first_acp_text(monkeypatch, mime):
+    ctx = context()
+    turn = Turn(ctx.profile.models[0], None, False, "question", None, None, None)
+    channel = Channel(ctx, {"OPENAI_API_KEY": SECRET}, turn)
+    channel.ready = True
+    observed = []
+
+    class Frames(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b': ping\r\ndata: not-json\r\n\r\ndata: {"type":"response.created"}\r\n\r\n'
+            yield b'event: response.output_text.delta\r\ndata: {"type":"response.out'
+            yield b'put_text.delta","delta":"\\nOK"}\r\n\r\n'
+
+    @asynccontextmanager
+    async def exchange(*_):
+        headers = {"content-type": mime} if mime else {}
+        yield httpx.Response(200, headers=headers, stream=Frames())
+
+    class ImmediateCLI(Writer):
+        async def drain(self):
+            # The real CLI can send session/update while drain is pending.
+            observed.append(channel.assistant)
+
+    monkeypatch.setattr(net, "exchange", exchange)
+    message = net.Forward(
+        "/responses", generation=True, on_event=lambda data: channel.event(0, data)
+    )
+    writer = ImmediateCLI()
+    async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run:
+        await forward(ctx, message, writer)
+        assert run.last_kind == "model"
+    assert observed[:3] == [False, False, True]
+    assert writer.data.count(b"\\nOK") == 1
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        (401, "LOGIN_REQUIRED"),
+        (402, "PROVIDER_BALANCE"),
+        (403, "PROVIDER_ACCESS_DENIED"),
+        (429, "PROVIDER_LIMIT"),
+        (502, "PROVIDER_UNAVAILABLE"),
+        (504, "NETWORK_TIMEOUT"),
+        (400, "PROVIDER_REQUEST_REJECTED"),
+        (404, "MODEL_UNAVAILABLE"),
+        (200, "PROVIDER_UNAVAILABLE"),
+        (None, "PROXY_UNAVAILABLE"),
+    ],
+)
+async def test_generation_failure_beats_cli_diagnostics(monkeypatch, status, expected):
+    ctx = context()
+    ctx.harness_id = "sample"
+    output, sent = [], []
+    turn = Turn(
+        ctx.profile.models[0],
+        None,
+        False,
+        "q",
+        output.append,
+        None,
+        None,
+        replace=output.append,
+    )
+
+    @asynccontextmanager
+    async def exchange(*_):
+        sent.append(True)
+        if status is None:
+            raise proxy.ProxyError(SECRET)
+        if status == 200:
+            yield httpx.Response(200, content=b'data: {"type":"response.failed"}\n\n')
+        else:
+            code = "model_not_found" if status == 404 else "unexpected"
+            yield httpx.Response(
+                status, json={"error": {"code": code, "message": SECRET}}
+            )
+
+    async def generate(ctx, secret, current):
+        request = net.Forward("/model", generation=True, on_error=refusals(current))
+        await forward(ctx, request, Writer())
+        current.delta(SECRET)
+        current.replace(SECRET)
+        if status in (403, 502):
+            raise Fault("EMPTY_RESPONSE", 503)
+
+    class Checked(driver.Driver):
+        async def verify_program(self, ctx):
+            ctx.authorize()
+
+    monkeypatch.setattr(net, "exchange", exchange)
+    monkeypatch.setattr(driver, "adapter", lambda _: SimpleNamespace(generate=generate))
+    with pytest.raises(Fault, match=expected):
+        await Checked(None, None).generate(ctx, None, turn)
+    assert sent == [True] and not output
+    assert turn.feedback.denied == (status == 404)
+
+
+async def test_auxiliary_rejection_is_not_a_model_failure(monkeypatch):
+    @asynccontextmanager
+    async def exchange(*_):
+        yield httpx.Response(
+            403,
+            content=b'data: {"type":"response.output_text.delta","delta":"x"}\n\n',
+            headers={"content-type": "text/event-stream"},
+        )
+
+    events = []
+    monkeypatch.setattr(net, "exchange", exchange)
+    async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run:
+        await forward(
+            context(), net.Forward("/quota", on_event=events.append), Writer()
+        )
+        assert not events and run.generation_error is None
 
 
 @pytest.mark.parametrize(

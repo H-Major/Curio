@@ -114,6 +114,53 @@ def allow(ok):
     require(ok, BLOCK, 403)
 
 
+def generation_failure(status: int) -> str | None:
+    """Only an authorized model request can supply a provider status."""
+    if 200 <= status < 300:
+        return None
+    if status in (408, 504):
+        return "NETWORK_TIMEOUT"
+    if 400 <= status < 500:
+        return {
+            401: "LOGIN_REQUIRED",
+            402: "PROVIDER_BALANCE",
+            403: "PROVIDER_ACCESS_DENIED",
+            413: "PAYLOAD_TOO_LARGE",
+            429: "PROVIDER_LIMIT",
+        }.get(status, "PROVIDER_REQUEST_REJECTED")
+    return "PROVIDER_UNAVAILABLE"
+
+
+def transport_failure(exc: Exception, *, generation: bool, before_response: bool):
+    """Map transport failures without retaining addresses or exception text."""
+    if isinstance(exc, TimeoutError):
+        return "NETWORK_TIMEOUT"
+    if isinstance(exc, Fault) and exc.code in {
+        "TOOL_AUTH_TIMEOUT",
+        "NETWORK_TIMEOUT",
+        "RUN_IDLE_TIMEOUT",
+        "EXECUTION_RESOURCE_LIMIT",
+    }:
+        return exc.code
+    if not generation:
+        return None
+    if isinstance(exc, proxy_dns.ResolutionError):
+        return "ENDPOINT_DNS_FAILED"
+    if isinstance(exc, proxy.ProxyError):
+        return "PROXY_UNAVAILABLE"
+    if isinstance(exc, Fault) and exc.code in {
+        "ENDPOINT_DNS_FAILED",
+        "ENDPOINT_NOT_PUBLIC",
+        "INTRANET_PROXY",
+        "INTRANET_CHANGED",
+    }:
+        return exc.code
+    # A CLI can close its local pipe after consuming the terminal frame.
+    if before_response and isinstance(exc, (OSError, h11.RemoteProtocolError)):
+        return "PROVIDER_UNAVAILABLE"
+    return None
+
+
 def path_and_query(value):
     path, _, query = value.partition("?")
     allow(
@@ -503,7 +550,9 @@ async def read_request(conn, reader, host, *, codex=False):
     return Request(head.method.decode("ascii"), path, query, headers, bytes(body))
 
 
-async def reply(ctx, conn, writer, response, message: Forward | None = None):
+async def reply(
+    ctx, conn, writer, response, message: Forward | None = None, *, generation_run=None
+):
     allow(
         200 <= response.status_code <= 599
         and not 300 <= response.status_code < 400
@@ -529,12 +578,28 @@ async def reply(ctx, conn, writer, response, message: Forward | None = None):
     def event(data):
         nonlocal accepted
         if success and message:
+            # A provider can fail after sending 200 headers. Only explicit
+            # protocol failures count, never a phrase in the model's output.
+            if generation_run and (
+                data.get("type") in ("error", "response.failed")
+                or "type" not in data
+                and isinstance(data.get("error"), dict)
+                and data["error"]
+            ):
+                generation_run.generation_error = "PROVIDER_UNAVAILABLE"
+                return
             if message.on_event:
                 message.on_event(data)
             if message.receipt and message.receipt(data):
                 accepted = True
 
-    streaming = "text/event-stream" in headers.get("content-type", "")
+    # All generation routes explicitly request SSE. Some providers omit or
+    # mislabel Content-Type even when the CLI receives valid event frames.
+    # The observer still accepts only bounded data lines from this response.
+    media_type = headers.get("content-type", "").partition(";")[0].strip().lower()
+    streaming = media_type == "text/event-stream" or bool(
+        message and message.generation
+    )
     observer = StreamProgress(event) if success and streaming else None
     buffered = (
         bytearray()
@@ -545,11 +610,13 @@ async def reply(ctx, conn, writer, response, message: Forward | None = None):
         total += len(chunk)
         allow(total <= LIMIT * 2)
         ctx.authorize()
+        # drain() can yield to the CLI's ACP callback. Establish provenance
+        # before it can deliver the first (possibly only) answer chunk.
+        if observer is not None:
+            observer.feed(chunk)
         writer.write(conn.send(h11.Data(data=chunk)) or b"")
         async with asyncio.timeout(clock.IO_IDLE):
             await writer.drain()
-        if observer is not None:
-            observer.feed(chunk)
         if buffered is not None:
             if total <= 1024**2:
                 buffered.extend(chunk)
@@ -663,6 +730,7 @@ class Network:
 
     async def _handle(self, reader, writer, host, service, tls=None):
         conn = h11.Connection(h11.SERVER, max_incomplete_event_size=HEAD)
+        generation_run = None
         try:
             async with asyncio.timeout(clock.CONNECT):
                 self.authorize()
@@ -688,6 +756,8 @@ class Network:
                 self.authorize()
             generation = isinstance(message, Forward) and message.generation
             if generation:
+                # Capture the turn before entering the per-connection watch.
+                generation_run = clock.current()
                 clock.transport_error(None)
             duration = clock.IDLE if generation else clock.IO_IDLE
             code = "RUN_IDLE_TIMEOUT" if generation else "NETWORK_TIMEOUT"
@@ -707,6 +777,10 @@ class Network:
                     async with exchange(
                         self.ctx, service, request.method, message
                     ) as response:
+                        if generation_run:
+                            generation_run.generation_error = generation_failure(
+                                response.status_code
+                            )
                         if message.on_error and response.status_code in (400, 404, 422):
                             raw = await bounded(response)
                             self.authorize()
@@ -725,7 +799,14 @@ class Network:
                                 content=data,
                                 headers={"content-type": "application/json"},
                             )
-                        await reply(self, conn, writer, response, message)
+                        await reply(
+                            self,
+                            conn,
+                            writer,
+                            response,
+                            message,
+                            generation_run=generation_run,
+                        )
                 else:
                     raise TypeError
         except UpgradeRefused:
@@ -736,17 +817,20 @@ class Network:
         except Exception as exc:  # noqa: BLE001 - never log an SDK error, bearer token or upstream response
             if isinstance(exc, proxy.ProxyError):
                 self.proxy_failed = True
-            if isinstance(exc, TimeoutError):
-                clock.transport_error("NETWORK_TIMEOUT")
-            elif isinstance(exc, Fault) and exc.code in {
-                "TOOL_AUTH_TIMEOUT",
-                "NETWORK_TIMEOUT",
-                "RUN_IDLE_TIMEOUT",
-                "EXECUTION_RESOURCE_LIMIT",
-            }:
-                clock.transport_error(exc.code)
+            before_response = conn.our_state is h11.SEND_RESPONSE
+            failure = transport_failure(
+                exc,
+                generation=generation_run is not None,
+                before_response=before_response,
+            )
+            if generation_run:
+                generation_run.generation_error = (
+                    generation_run.generation_error or failure
+                )
+            elif failure:
+                clock.transport_error(failure)
             # No exception text, URL, payload or upstream body may reach logs.
-            if not writer.is_closing() and conn.our_state is h11.SEND_RESPONSE:
+            if not writer.is_closing() and before_response:
                 with suppress(Exception):
                     writer.write(
                         b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"

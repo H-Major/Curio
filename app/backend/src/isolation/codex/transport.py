@@ -441,11 +441,25 @@ class Channel:
         ):
             self.ctx.authorize()
             self.compaction = hashlib.sha256(encode(item)).digest()
-        if (kind == "response.output_text.delta" and valid(event.get("delta"))) or (
-            kind == "response.output_item.done"
-            and isinstance(item, dict)
-            and item.get("role") == "assistant"
-            and item.get("type") == "message"
+        # Text chunks are not identifiers. A first chunk may contain newlines,
+        # tabs or just the leading spaces of a code block.
+        if (
+            (
+                kind == "response.output_text.delta"
+                and isinstance(event.get("delta"), str)
+                and event["delta"]
+            )
+            or (
+                kind == "response.output_text.done"
+                and isinstance(event.get("text"), str)
+                and event["text"]
+            )
+            or (
+                kind == "response.output_item.done"
+                and isinstance(item, dict)
+                and item.get("role") == "assistant"
+                and item.get("type") == "message"
+            )
         ):
             self.assistant = True
         if (
@@ -560,6 +574,7 @@ class Channel:
                 self.turn.operations.confirm(operations)
             self.consumed.update(seen)
         self.epoch += 1
+        self.assistant = False
         self.compaction = None
         self.prefix = prefix
 

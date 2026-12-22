@@ -70,6 +70,11 @@ def error(code):
         "OUTPUT_INCOMPLETE": "服务商提前结束了生成，已保留收到的内容",
         "UNCONFIRMED_COMPLETION": "没有收到有效的结束信号，已保留收到的内容",
         "MODEL_REFUSED": "模型拒绝了这次请求",
+        "PROVIDER_ACCESS_DENIED": "模型服务拒绝了访问（403），请检查当前连接的使用权限",
+        "PROVIDER_BALANCE": "模型服务要求付费（402），请检查当前账号的余额或订阅",
+        "PROVIDER_LIMIT": "模型服务限制了请求（429），请稍后重试或检查额度",
+        "PROVIDER_REQUEST_REJECTED": "模型服务未接受这次请求，请检查所选模型和参数",
+        "PROVIDER_UNAVAILABLE": "模型服务暂时不可用，请稍后重试",
         "EMPTY_RESPONSE": "模型没有返回有效的回答",
         "HARNESS_CANCELLED": "执行程序取消了这次生成",
         "HARNESS_INIT_TIMEOUT": "程序启动时长时间没有进展，请检查运行环境",
@@ -181,6 +186,8 @@ def error(code):
         "retryable": code
         in (
             "NETWORK_TIMEOUT",
+            "PROVIDER_LIMIT",
+            "PROVIDER_UNAVAILABLE",
             "HARNESS_INIT_TIMEOUT",
             "TOOL_AUTH_TIMEOUT",
             "RUN_IDLE_TIMEOUT",

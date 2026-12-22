@@ -155,13 +155,15 @@ class Driver:
     async def generate(self, ctx, secret, turn):
         # The scheduler already owns one fair slot. Never take a second one.
         await self.verify_program(ctx)
-        answer = Answer(turn.delta, turn.replace)
-        observed = replace(
-            turn, delta=answer.delta, replace=answer.replace if turn.replace else None
-        )
         async with clock.watch(
             clock.INITIALIZE, "HARNESS_INIT_TIMEOUT", dependent=True
         ) as run:
+            answer = Answer(turn.delta, turn.replace, run=run)
+            observed = replace(
+                turn,
+                delta=answer.delta,
+                replace=answer.replace if turn.replace else None,
+            )
             try:
 
                 async def dispatch(child, check):
@@ -175,14 +177,24 @@ class Driver:
                     raise Fault(observed.feedback.error, 503)
                 answer.check()
             except Fault as exc:
-                # An independently timed-out egress must not surface as a CLI's
-                # generic 403 or empty response. Never overwrite revocation.
+                # A specific model/tool refusal outranks a generic HTTP failure.
+                # Neither can override revocation, cancellation or isolation.
                 ctx.authorize()
-                cause = observed.feedback.error or run.transport_error
-                if cause and exc.code not in {
+                if exc.code in {
                     "INTERRUPTED",
                     "AGENT_CHANGED",
                     "HARNESS_CANCELLED",
-                }:
+                    "PERMISSION_DENIED",
+                    "EXECUTION_RESOURCE_LIMIT",
+                    "INPUT_TOO_LONG",
+                    "UNSUPPORTED_EFFORT",
+                } or exc.code.endswith(("_ISOLATION", "_POLICY_UNAVAILABLE")):
+                    raise
+                cause = (
+                    observed.feedback.error
+                    or run.generation_error
+                    or run.transport_error
+                )
+                if cause and cause != exc.code:
                     raise Fault(cause, 503) from None
                 raise
