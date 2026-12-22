@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  GitBranchPlus,
   Info,
   RefreshCw,
 } from 'lucide-vue-next';
@@ -29,10 +30,12 @@ const props = defineProps<{
   rawText: string;
   version: MessageVersionDetail | null;
   allVersions: AnswerIndex[];
+  canBranch: boolean;
   canRegenerate: boolean;
 }>();
 
 const emit = defineEmits<{
+  'create-branch': [event: MouseEvent];
   'switch-version': [versionId: string];
   regenerate: [
     payload: { model: string | null; effort: string | null; responseVerbosity: ResponseVerbosity },
@@ -177,6 +180,17 @@ const panelProps = {
           class="text-[var(--status-success)]"
         />
         <Copy v-else aria-hidden="true" :size="17" :stroke-width="1.75" />
+      </Button>
+    </Tooltip>
+
+    <Tooltip v-if="canBranch" text="新建分支">
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="新建分支"
+        @click="emit('create-branch', $event)"
+      >
+        <GitBranchPlus aria-hidden="true" :size="17" :stroke-width="1.75" />
       </Button>
     </Tooltip>
 

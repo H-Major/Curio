@@ -240,19 +240,24 @@ function openAnswerMenu(event: MouseEvent | KeyboardEvent) {
   };
 }
 
-function createFromAnswer() {
+function createFromAnswerMenu() {
   const menu = answerMenu.value;
   closeAnswerMenu();
   if (
     !menu ||
-    !canBranchFromAnswer.value ||
     menu.branchId !== props.branchId ||
     menu.versionId !== props.version?.id
   )
     return;
+  createFromAnswer(menu.rect);
+}
+
+function createFromAnswer(rect: ViewportRect) {
+  if (!canBranchFromAnswer.value || !props.version) return;
+  branchStore.clearActiveSelection();
   emit('branch-source', {
-    anchor: { kind: 'answer', message_version_id: menu.versionId },
-    rect: menu.rect,
+    anchor: { kind: 'answer', message_version_id: props.version.id },
+    rect,
   });
 }
 
@@ -734,7 +739,7 @@ function handleSelectionCheck() {
         v-if="answerMenu"
         :rect="answerMenu.rect"
         @close="closeAnswerMenu"
-        @create="createFromAnswer"
+        @create="createFromAnswerMenu"
       />
       <!-- 残文/运行状态徽标 -->
       <div
@@ -844,9 +849,11 @@ function handleSelectionCheck() {
       :raw-text="effectiveRawText"
       :version="version"
       :all-versions="allVersions"
+      :can-branch="canBranchFromAnswer"
       :can-regenerate="
         !isHistoricalMode && effectiveStatus === 'completed' && canRegenerate && !isBranchBusy
       "
+      @create-branch="createFromAnswer(($event.currentTarget as HTMLElement).getBoundingClientRect())"
       @regenerate="emit('regenerate', $event)"
       @switch-version="emit('switch-version', $event)"
     />

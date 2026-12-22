@@ -176,6 +176,11 @@ it('keeps native actions on links, selected text, history and non-completed mess
     },
   });
   const bubble = wrapper.get('[data-testid="answer-bubble"]');
+  const action = '[data-testid="answer-actions"] button[aria-label="新建分支"]';
+  await wrapper.get(action).trigger('click');
+  expect(wrapper.emitted('branch-source')).toEqual([
+    [expect.objectContaining({ anchor: { kind: 'answer', message_version_id: version.id } })],
+  ]);
   const link = document.createElement('a');
   bubble.element.append(link);
   const event = () =>
@@ -194,6 +199,7 @@ it('keeps native actions on links, selected text, history and non-completed mess
   await wrapper.setProps({ version: { ...version, id: 'changed' } });
   expect(menu()).toBeNull();
   await wrapper.setProps({ isHistoricalMode: true });
+  expect(wrapper.find(action).exists()).toBe(false);
   expect(bubble.element.dispatchEvent(event())).toBe(true);
   for (const status of [
     'cancelled',
@@ -204,8 +210,9 @@ it('keeps native actions on links, selected text, history and non-completed mess
   ] as MessageVersionDetail['status'][]) {
     await wrapper.setProps({ isHistoricalMode: false, version: { ...version, status } });
     expect(bubble.element.dispatchEvent(event())).toBe(true);
+    expect(wrapper.find(action).exists()).toBe(false);
   }
-  expect(wrapper.emitted('branch-source')).toBeUndefined();
+  expect(wrapper.emitted('branch-source')).toHaveLength(1);
 });
 
 it('never treats an answer anchor as a text highlight, overlap badge or failed selection', () => {
