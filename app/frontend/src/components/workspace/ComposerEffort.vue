@@ -22,6 +22,11 @@ const label = computed(() => {
   return levels.value[index.value]?.label ?? '请选择';
 });
 
+// Decorative ticks stay evenly spaced regardless of the number of model options.
+const ticks = Array.from({ length: 25 }, (_, i) => i / 24);
+const progress = computed(() => (last.value > 0 ? Math.max(index.value, 0) / last.value : 0));
+const shortLabel = computed(() => label.value.replace(/（[a-z]+）$/i, ''));
+
 // Drag locally. Keep the chosen stop visible until the branch confirms or rejects the change.
 watch(
   () => props.saving,
@@ -47,19 +52,22 @@ function position(event: Event) {
 <template>
   <div class="flex h-[2.625rem] items-center gap-2.5" role="group" aria-label="思考强度">
     <Brain class="shrink-0" :size="17" :stroke-width="1.7" aria-hidden="true" />
-    <div v-if="last > 0" class="slider relative flex h-full min-w-0 flex-1 items-center px-2.5">
-      <div class="relative h-1 w-full rounded-full bg-[var(--border-default)]" aria-hidden="true">
-        <div
-          class="h-full rounded-full bg-[var(--text-primary)]"
-          :style="{ width: (Math.max(0, index) / last) * 100 + '%' }"
-        />
+    <div
+      v-if="last > 0"
+      class="slider"
+      :style="{ '--position': progress * 100 + '%' }"
+      :title="label"
+    >
+      <div class="scale" aria-hidden="true">
         <span
-          v-for="(level, i) in levels"
-          :key="level.value"
-          class="absolute top-1/2 size-1 -translate-x-1/2 -translate-y-1/2 rounded-full"
-          :class="i < index ? 'bg-[var(--bg-surface)]' : 'bg-[var(--border-strong)]'"
-          :style="{ left: (i / last) * 100 + '%' }"
+          v-for="tick in ticks"
+          :key="tick"
+          :style="{ height: 5 + 12 * tick + 'px' }"
+          :class="{ filled: tick < progress }"
         />
+      </div>
+      <div class="handle" :class="{ pending: index < 0 }" aria-hidden="true">
+        <span class="truncate">{{ shortLabel }}</span>
       </div>
       <input
         type="range"
@@ -71,8 +79,6 @@ function position(event: Event) {
         step="1"
         :value="Math.max(0, index)"
         :disabled="disabled || saving"
-        :class="{ pending: index < 0 }"
-        class="absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-lg bg-transparent disabled:cursor-default"
         @input="preview = position($event)"
         @change="choose(position($event))"
         @click="index < 0 && choose(0)"
@@ -81,7 +87,7 @@ function position(event: Event) {
       />
     </div>
     <button
-      v-if="last === 0 && selected < 0"
+      v-else-if="last === 0 && selected < 0"
       type="button"
       data-field="effort"
       class="truncate rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-xs"
@@ -90,44 +96,116 @@ function position(event: Event) {
     >
       选择 {{ levels[0].label }}
     </button>
-    <span
-      v-else
-      class="truncate text-[13px] text-[var(--text-secondary)]"
-      :class="{ 'w-14 shrink-0 text-right': last > 0 }"
-      :title="label"
-    >
-      {{ label.replace(/（[a-z]+）$/i, '') }}
+    <span v-else class="truncate text-[13px] text-[var(--text-secondary)]" :title="label">
+      {{ shortLabel }}
     </span>
   </div>
 </template>
 
 <style scoped>
+.slider {
+  --handle-width: calc((100% - 4px) / 3);
+  --track: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
+  position: relative;
+  flex: 1;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--track);
+}
+.scale {
+  position: absolute;
+  inset: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.scale span {
+  width: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-primary) 23%, transparent);
+}
+.scale .filled {
+  background: var(--accent-primary);
+}
+.handle {
+  position: absolute;
+  inset-block: 2px;
+  left: clamp(2px, var(--position), 100% - 2px);
+  transform: translateX(calc(-1 * var(--position)));
+  width: var(--handle-width);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 5px;
+  border-radius: inherit;
+  background: var(--bg-surface);
+  box-shadow:
+    0 1px 4px rgb(0 0 0 / 16%),
+    0 0 0 2px var(--track);
+  font-size: 13px;
+  font-weight: 500;
+}
+.handle.pending {
+  color: var(--text-muted);
+}
+.slider:has(input:focus-visible) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
 .slider:has(input:disabled) {
   opacity: 0.55;
 }
-input {
-  --thumb-color: var(--text-primary);
+.slider:has(input:enabled:hover) .handle {
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 18%),
+    0 0 0 2px var(--track);
 }
-input.pending {
-  --thumb-color: var(--bg-surface);
+@media (prefers-reduced-motion: no-preference) {
+  .handle {
+    transition:
+      left 140ms var(--ease-standard),
+      transform 140ms var(--ease-standard),
+      box-shadow 140ms;
+  }
+  .scale span {
+    transition: background-color 140ms;
+  }
+}
+/* The native range owns pointer, touch and keyboard interaction. */
+input {
+  position: absolute;
+  inset: -3px 0;
+  width: 100%;
+  height: 42px;
+  appearance: none;
+  opacity: 0;
+  cursor: grab;
+}
+input:active {
+  cursor: grabbing;
+}
+input:disabled {
+  cursor: default;
 }
 input::-webkit-slider-thumb {
   appearance: none;
-  width: 20px;
-  height: 20px;
-  background: var(--thumb-color);
-  border-radius: 50%;
-  border: 2px solid var(--bg-surface);
-  box-shadow: 0 1px 5px rgb(0 0 0 / 25%);
+  width: var(--handle-width);
+  height: 32px;
 }
 input::-moz-range-thumb {
-  box-sizing: border-box;
-  width: 20px;
-  height: 20px;
-  background: var(--thumb-color);
-  border-radius: 50%;
-  border: 2px solid var(--bg-surface);
-  box-shadow: 0 1px 5px rgb(0 0 0 / 25%);
+  width: var(--handle-width);
+  height: 32px;
+  border: none;
+}
+@media (forced-colors: active) {
+  .scale,
+  .handle {
+    display: none;
+  }
+  input {
+    appearance: auto;
+    opacity: 1;
+  }
 }
 button:enabled {
   cursor: pointer;
