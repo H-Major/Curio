@@ -223,7 +223,11 @@ watch(
   },
   { immediate: true },
 );
+const canStart = computed(() => !busy.value && !publishing.value && !running.value);
+defineExpose({ running, canStart, startAll: () => start('all') });
+
 function start(scope: 'current' | 'all', force = false) {
+  if (!canStart.value) return;
   void act(async () => {
     const created = await api.post<Job>('/jobs', {
       targets: scope === 'all' ? 'all' : [{ harness_id: props.harnessId }],
@@ -382,13 +386,7 @@ function readJob(id: string) {
     <div class="flex flex-wrap gap-2">
       <Button v-if="running" size="sm" :disabled="busy" @click="cancel">取消验收</Button>
       <template v-else>
-        <Button size="sm" :disabled="busy || publishing" @click="start('all')">一键验收全部</Button>
-        <Button
-          v-if="!batch"
-          size="sm"
-          variant="outline"
-          :disabled="busy || publishing"
-          @click="start('current')"
+        <Button v-if="!batch" size="sm" :disabled="!canStart" @click="start('current')"
           >检测并验收新版</Button
         >
         <Button v-else size="sm" variant="ghost" :disabled="busy" @click="returnToCurrent"
@@ -413,7 +411,7 @@ function readJob(id: string) {
           v-if="job || qualification.sources.length"
           size="sm"
           variant="ghost"
-          :disabled="busy || publishing"
+          :disabled="!canStart"
           @click="start(batch ? 'all' : 'current', true)"
           >{{ batch ? '重新验收全部' : '重新验收' }}</Button
         >

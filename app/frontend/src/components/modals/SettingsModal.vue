@@ -466,7 +466,7 @@ async function handleConfirmRestore() {
           <p class="text-sm text-[var(--text-secondary)]">
             这里供管理员测试和发布新版本。日常安装、登录和使用模型无需执行验收。
           </p>
-          <div role="group" aria-label="选择验收程序" class="flex flex-wrap gap-2">
+          <AcceptanceSettings :key="acceptanceTarget.id" :harness-id="acceptanceTarget.harnessId">
             <Button
               v-for="tab in acceptanceTabs"
               :key="tab.id"
@@ -477,8 +477,7 @@ async function handleConfirmRestore() {
             >
               <HarnessIcon :harness="tab.icon" :size="16" />{{ tab.label }}
             </Button>
-          </div>
-          <AcceptanceSettings :key="acceptanceTarget.id" :harness-id="acceptanceTarget.harnessId" />
+          </AcceptanceSettings>
         </section>
         <PublicAccess v-if="activeTab === 'public' && localAdmin" />
         <!-- 1. 外观与阅读 -->

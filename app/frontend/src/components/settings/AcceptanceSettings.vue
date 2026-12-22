@@ -3,6 +3,7 @@ import { shallowRef } from 'vue';
 import { programClient } from '@/composables/usePrograms';
 import type { Qualification } from '@/composables/useAcceptance';
 import { useSettingsStore } from '@/stores/settings';
+import Button from '@/components/ui/Button.vue';
 import { useAccountActions } from './accountActions';
 import AccountActions from './AccountActions.vue';
 import AcceptancePanel from './AcceptancePanel.vue';
@@ -13,6 +14,7 @@ const props = defineProps<{ harnessId: string }>();
 const settings = useSettingsStore();
 const client = programClient(props.harnessId);
 const qualification = shallowRef<Qualification>();
+const panel = shallowRef<InstanceType<typeof AcceptancePanel>>();
 const actions = useAccountActions(async () => {
   qualification.value = (await client.versions()).qualification;
 });
@@ -24,8 +26,21 @@ function changed() {
 
 <template>
   <AccountActions :actions="actions" compact>
+    <template #header>
+      <div role="group" aria-label="选择验收程序" class="flex flex-wrap items-center gap-2">
+        <slot />
+        <Button
+          v-if="panel && !panel.running"
+          size="sm"
+          :disabled="!panel.canStart"
+          @click="panel.startAll()"
+          >一键验收全部</Button
+        >
+      </div>
+    </template>
     <AcceptancePanel
       v-if="qualification"
+      ref="panel"
       :harness-id="harnessId"
       :qualification="qualification"
       @changed="changed"

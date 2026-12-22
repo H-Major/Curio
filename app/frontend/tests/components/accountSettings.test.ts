@@ -158,7 +158,7 @@ it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响�
       { status: 202 },
     ),
   );
-  await click('一键验收全部');
+  await click('一键验收全部', page().get('[aria-label="选择验收程序"]'));
   expect(send).toHaveBeenCalledTimes(1);
   const [path, request] = send.mock.calls[0];
   expect(path).toBe('/api/v1/admin/harness-qualifications/jobs');
