@@ -1,4 +1,5 @@
 from ..contracts import Component, Features, HarnessSpec, KeyProfile, Program, Release
+from .releases import SOURCE
 
 
 def driver():
@@ -39,7 +40,7 @@ SPEC = HarnessSpec(
         (Component("node", bundled=False), Component("dsh", ("node",))),
         script=True,
     ),
-    Release("dsh", 3, "wheel", published=True),
+    Release("dsh", 3, "wheel", published=True, acceptance=SOURCE),
     driver,
     selection,
     "oauth_key",

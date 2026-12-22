@@ -10,6 +10,7 @@ from harness_versions import metadata as md
 from identity.common import policy
 
 from . import helpers, inventory
+from .compatibility import interval
 from .execution import Combo, Resolver
 from .receipts import evidence
 
@@ -41,6 +42,8 @@ class Ledger:
         self.instance: str
         self.work = {}
         self.downloaded = {}
+        self.tested = {}
+        self.comparisons = {}
         self.queue = asyncio.Lock()
         self.handles = {}
         self.choices = {}
@@ -64,16 +67,21 @@ class Ledger:
 
     def decision(self, p, *, holds=True):
         key, sources, reason = self.resolver.resolve(p, machine(), self.now)
-        if key and reason == "unqualified" and p.source == "host":
+        if key and reason == "unqualified":
             selection = self.programs.selection.get(p.harness_id)
-            if (
-                selection
+            native = bool(
+                p.source == "host"
+                and selection
                 and self.programs.current.get(p.harness_id) == p
                 and selection.native_fingerprint
                 == selection.fingerprint
                 == p.fingerprint
                 and p.fingerprint
-            ):
+            )
+            bounds = interval(self, p.harness_id, machine(), p, confirmed=native)
+            if bounds and bounds.covered:
+                sources, reason = ["range"], "qualified"
+            elif native:
                 sources, reason = ["native"], "qualified"
         if (
             holds
@@ -117,7 +125,7 @@ class Ledger:
             "evidence_id": row["evidence_id"],
             "execution_id": key,
             "combo": combination,
-            "origin_match": True,
+            "origin_match": data.get("signed", {}).get("release") is not None,
             "host_match": match,
             "checks": [] if expired else data["signed"]["checks"],
             "coverage": {
@@ -264,6 +272,8 @@ class Ledger:
             for g in s.grants
             if g.valid_until > now
         ]
+        self.tested = {k: v for k, v in self.tested.items() if v[1] > now}
+        wake.extend(expiry for _, expiry in self.tested.values())
         if wake:
             self.timer = asyncio.get_running_loop().call_later(
                 min(wake) - now, lambda: asyncio.create_task(self.expire())

@@ -341,6 +341,11 @@ export class MockIdentityServer {
           install_reason: 'no_approved_package',
           readiness: 'not_selected',
           qualification: {
+            paired: h === 'codex',
+            adapter_version: null,
+            current_version: null,
+            min_version: null,
+            max_version: null,
             execution_id: null,
             reason: 'unqualified',
             sources: [],
@@ -439,6 +444,7 @@ export class MockIdentityServer {
         });
       if (route.startsWith('/admin/harness-qualifications/')) {
         const [, , , resource, target] = route.split('/');
+        if (resource === 'compare') return denied('MODEL_UNAVAILABLE', 503);
         if (resource === 'environment')
           return ok(
             { state: 'unsupported', machine: null, arch: 'mock', missing: [], actions: [] },

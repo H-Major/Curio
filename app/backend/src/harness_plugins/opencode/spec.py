@@ -1,6 +1,7 @@
 from harness_plugins.catalog import selection_id
 
 from ..contracts import Component, Features, HarnessSpec, Program, Release
+from .releases import SOURCE
 
 
 def driver():
@@ -39,7 +40,7 @@ SPEC = HarnessSpec(
         catalog_requires_fingerprint=True,
     ),
     Program("opencode", (Component("opencode"),)),
-    Release("catalog", 1, "github_cli"),
+    Release("catalog", 1, "github_cli", acceptance=SOURCE),
     driver,
     selection,
     "provider",

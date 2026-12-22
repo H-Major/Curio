@@ -149,6 +149,7 @@ def merge(jobs, current, patch):
         "response_verbosity",
         "title_config",
         "branch_summary",
+        "configuration_model",
     ):
         if key in patch:
             values[key] = patch[key]
@@ -186,14 +187,18 @@ def merge(jobs, current, patch):
             "MODEL_VISIBILITY_CONFLICT",
             422,
         )
-    for key, purpose in (("title_config", "title"), ("branch_summary", "summary")):
+    for key, purpose in (
+        ("title_config", "title"),
+        ("branch_summary", "summary"),
+        ("configuration_model", "configuration"),
+    ):
         ref = values[key]
         if not ref:
             continue
         h = ref["harness_id"]
         if key in patch and ref != current[key]:
             check_choice(jobs, h, ref, purpose=purpose)
-        if purpose == "title" and (
+        if purpose in ("title", "configuration") and (
             key in patch or h in patch.get("harness_preferences", {})
         ):
             require(

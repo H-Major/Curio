@@ -1,6 +1,11 @@
 import { useAuthStore } from '@/stores/auth';
 
 export interface Qualification {
+  current_version?: string | null;
+  adapter_version?: string | null;
+  paired?: boolean;
+  min_version?: string | null;
+  max_version?: string | null;
   reason: string;
   sources: string[];
   job_id: string | null;
@@ -9,7 +14,11 @@ export interface Qualification {
 }
 export interface Item {
   candidate_id: string | null;
-  candidates: Combo[];
+  candidates: {
+    download?: boolean;
+    cli_version: string;
+    components: { version: string | null }[];
+  }[];
   id: string;
   harness_id: string;
   stage: string;
@@ -33,6 +42,7 @@ export interface Combo {
   components: { name: string; version: string | null; sha256: string }[];
 }
 export interface Report {
+  origin_match?: boolean;
   id: string;
   combo: Combo;
   actions: string[];

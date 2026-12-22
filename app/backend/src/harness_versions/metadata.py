@@ -245,7 +245,12 @@ class Release(Contract):
             if (
                 self.adapter
                 or self.alternate
-                or self.program.origin != "google"
+                or not (
+                    self.program.origin == "google"
+                    or (
+                        self.program.origin == "github" and self.platform == "linux-x64"
+                    )
+                )
                 or self.capability != "antigravity-acp-v1"
                 or not (1, 5, 30) <= semver(self.program.version) < (2, 0, 0)
             ):

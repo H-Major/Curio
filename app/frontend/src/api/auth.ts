@@ -88,6 +88,7 @@ export function apiReferrerPolicy(method: string): ReferrerPolicy {
 }
 
 function requestTimeout(path: string, method: string) {
+  if (path === '/admin/harness-qualifications/compare') return 130_000;
   if (path.endsWith('/native/refresh')) return 190_000;
   if (/^\/connection\/[a-zA-Z0-9_-]+\/models\/verify$/.test(path)) return 190_000;
   // The server budgets file verification and local bootstrap separately.

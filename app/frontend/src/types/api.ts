@@ -686,9 +686,10 @@ export interface AccountSettings {
   harness_preferences: Record<string, AccountPreference>;
   title_config: (ModelChoice & { harness_id: string }) | null;
   branch_summary: (ModelChoice & { harness_id: string }) | null;
+  configuration_model?: TitleConfig | null;
 }
 export type PersonalPatch = Partial<Pick<AccountSettings,
-  'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary'>> & {
+  'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary' | 'configuration_model'>> & {
     harness_preferences?: Record<string, Partial<AccountPreference>>;
     confirm_selection?: ModelChoice & { harness_id: string };
   };

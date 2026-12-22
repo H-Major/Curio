@@ -1,6 +1,7 @@
 import hashlib
 
 from ..contracts import Component, Features, HarnessSpec, KeyProfile, Program, Release
+from .releases import SOURCE
 
 
 def driver():
@@ -36,7 +37,7 @@ SPEC = HarnessSpec(
         compact_id=True,
     ),
     Program("antigravity", (Component("antigravity"),), binary_name="agy", probe=probe),
-    Release("antigravity", 2, "google_cli"),
+    Release("antigravity", 2, "google_cli", acceptance=SOURCE),
     driver,
     selection,
     "key",

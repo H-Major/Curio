@@ -24,8 +24,7 @@ from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from isolation.process import machine
 
-from . import registry
-from .hq_service import atomic, ensure, envelope
+from .hq_service import DownloadSource, atomic, ensure, envelope
 
 
 class Part(Contract):
@@ -48,7 +47,18 @@ class Submission(Contract):
         required = ["adapter", "cli"] if spec.program.paired else [spec.program.entry]
         if [p.component for p in self.release] != required:
             raise ValueError("unexpected components")
+        self.select()
         return self
+
+    def select(self):
+        spec = BUILTINS.require(self.harness_id)
+        versions = {p.component: p.version for p in self.release}
+        plugin = spec.release.acceptance
+        if not plugin:
+            raise ValueError("unsupported harness")
+        return plugin.select(
+            versions[spec.program.entry], versions.get("adapter"), spec.program.paired
+        )
 
 
 def connect(path):
@@ -110,8 +120,12 @@ def intake(path: Path, receipt_key: Ed25519PrivateKey):
                         async with httpx.AsyncClient(
                             trust_env=False, timeout=10
                         ) as client:
-                            versions, _ = await registry.discover(
-                                client, BUILTINS.require(data.harness_id), "linux-x64"
+                            spec = BUILTINS.require(data.harness_id)
+                            assert spec.release.acceptance
+                            source = DownloadSource(client, spec, None)
+                            source.platform = "linux-x64"
+                            versions, _ = await spec.release.acceptance.resolve(
+                                source, *data.select()
                             )
                     except (*helpers.FAILURES, httpx.HTTPError):
                         raise HTTPException(503) from None
@@ -191,6 +205,7 @@ async def retest(path, digest, out):
             print(n, flush=True)
 
         try:
+            version, adapter = Submission.model_validate(payload).select()
             receipt = await helpers.call(
                 trust,
                 "runner",
@@ -199,7 +214,10 @@ async def retest(path, digest, out):
                 nonce=nonce,
                 deadline=int(time.time()) + 1800,
                 harness=payload["harness_id"],
+                version=version,
+                adapter_version=adapter,
                 expected=None,
+                allow_download=True,
                 confirmed=True,
                 skip=None,
                 suite=SUITE,
@@ -227,6 +245,7 @@ def approve(receipt, runner_public, private, previous, *, reviewed_digest):
     now = int(time.time())
     platform = receipt["signed"]["combo"]["machine"]
     result = evidence(receipt, runner_public, platform, now)
+    ensure(result.release is not None)
     public = private.public_key().public_bytes_raw().hex()
     old = checked(previous, public, None, now) if previous else None
     key = md.digest(result.combo.model_dump())

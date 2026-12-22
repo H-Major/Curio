@@ -9,15 +9,18 @@ import contextlib
 import os
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "app/backend"
 sys.path[:0] = [str(BACKEND / "src"), str(BACKEND / "tests"), str(ROOT)]
 
+import check_account_dsh
 import check_account_opencode
 import check_isolated_accounts
 import check_isolated_codex
+import check_isolated_dsh
 import check_isolated_opencode
 import check_managed_programs
 import check_wheel_accounts
@@ -27,7 +30,7 @@ from check_managed_offline import archive_transport
 from pytest import MonkeyPatch
 from version_samples import Samples
 
-from account_programs import Program, inventory
+from account_programs import Program, inventory, local_copy
 from account_programs.acceptance import Acceptance
 from account_programs.execution import Grant, Resolver, Snapshot, combo
 from account_programs.receipts import expected
@@ -46,11 +49,16 @@ def directory(label):
     return path
 
 
-def exercise(release):
-    h = release.harness
+def exercise(release=None, local_data=None):
     machine = process.machine()
-    assert __debug__ and process.installed() and release.platform == md.system()
-    identity = expected(release, machine)
+    assert __debug__ and process.installed()
+    if local_data:
+        identity = local_data["combo"]
+        h = identity["harness_id"]
+    else:
+        assert release and release.platform == md.system()
+        h = release.harness
+        identity = expected(release, machine)
     key = md.digest(identity)
     start = int(time.time())
 
@@ -92,11 +100,37 @@ def exercise(release):
         assert inventory.digest(path) == pkg.entry
         return path
 
-    entry = binary(BUILTINS.require(h).program.entry, release.program)
+    if local_data:
+        program = replace(
+            local_copy.restore(HERE, local_data, machine), permits=allowed
+        )
+        entry, node, acp = program.executable, program.node, program.acp
+        wheel = program.wheel_package.wheel if program.wheel_package else None
+    else:
+        entry = binary(BUILTINS.require(h).program.entry, release.program)
+        adapter = release.adapter
+        node = inventory.node() if adapter else None
+        acp = binary("adapter", adapter) if adapter else None
+        wheel = release.program.wheel
+        program = Program(
+            h,
+            entry,
+            acp=acp,
+            node=node,
+            fingerprint=key,
+            version=release.program.version,
+            source="managed",
+            acp_version=adapter.version if adapter else None,
+            adapter_digest=adapter.entry if adapter else None,
+            runtime_digest=inventory.digest(node) if node else None,
+            dependencies=tuple(entry.parent / name for name in wheel.helpers)
+            if wheel
+            else (),
+            artifact_digest=inventory.digest(entry),
+            wheel_package=release.program if wheel else None,
+            permits=allowed,
+        )
     paths = {}
-    adapter = release.adapter
-    node = inventory.node() if adapter else None
-    acp = binary("adapter", adapter) if adapter else None
     if h == "codex":
         paths.update(
             CURIO_TEST_CODEX=entry, CURIO_TEST_NODE=node, CURIO_TEST_CODEX_ACP=acp
@@ -108,25 +142,6 @@ def exercise(release):
     else:
         paths["CURIO_CANDIDATE"] = HERE
     os.environ.update({k: str(v) for k, v in paths.items()})
-    wheel = release.program.wheel
-    program = Program(
-        h,
-        entry,
-        acp=acp,
-        node=node,
-        fingerprint=key,
-        version=release.program.version,
-        source="managed",
-        acp_version=adapter.version if adapter else None,
-        adapter_digest=adapter.entry if adapter else None,
-        runtime_digest=inventory.digest(node) if node else None,
-        dependencies=tuple(entry.parent / name for name in wheel.helpers)
-        if wheel
-        else (),
-        artifact_digest=inventory.digest(entry),
-        wheel_package=release.program if wheel else None,
-        permits=allowed,
-    )
     assert allowed(program)
     if wheel:
         assert {
@@ -165,7 +180,8 @@ def exercise(release):
                 check_wheel_accounts.wheel.__wrapped__(root, local)
                 asyncio.run(case(*args, root, local))
 
-        sample("test-catalog")
+        if release:
+            sample("test-catalog")
         with MonkeyPatch.context() as local:
             if h == "antigravity":
                 asyncio.run(
@@ -186,6 +202,8 @@ def exercise(release):
                         directory("tools"), local, False, "gpt-5.5"
                     )
                 )
+            elif local_data and h == "dsh":
+                asyncio.run(check_isolated_dsh.scenario(program))
             elif wheel:
                 wheel_case(
                     "tools", check_wheel_accounts.test_account_wheel_tools_and_integrity
@@ -197,6 +215,32 @@ def exercise(release):
             if h == "opencode":
                 asyncio.run(
                     check_account_opencode.test_two_accounts_and_immediate_withdrawal(
+                        directory("accounts"), local
+                    )
+                )
+            elif local_data and h == "dsh":
+                if wheel:
+                    # Use the same private runtime and helpers without synthesizing
+                    # an install archive or changing the production catalog.
+                    async def select_program(admin):
+                        service = admin.app.state.gateway.programs
+                        assert service.auth.store.root.is_relative_to(HERE)
+
+                        async def matches(name, original):
+                            return name == h and original == local_copy.restore(
+                                HERE, local_data, machine
+                            )
+
+                        local.setattr(service, "_matches", matches)
+                        service.current[h] = program
+                        return program
+
+                    local.setattr(check_account_dsh, "select_program", select_program)
+                else:
+                    local.setenv("CURIO_TEST_DSH", str(program.script))
+                    local.setattr(check_account_dsh, "approved", allowed)
+                asyncio.run(
+                    check_account_dsh.test_dsh_two_accounts_and_immediate_withdrawal(
                         directory("accounts"), local
                     )
                 )
@@ -222,7 +266,15 @@ def exercise(release):
                     )
                 )
         step(4)
-        for route in ["official", "domestic"] if wheel else ["official"]:
+        if local_data:
+            reopened = local_copy.restore(HERE, local_data, machine)
+            assert (
+                reopened == program
+                and asyncio.run(probe_program(reopened)) == program.version
+            )
+        for route in (
+            [] if local_data else ["official", "domestic"] if wheel else ["official"]
+        ):
             sample("catalog-" + route)
             root = directory("restart-" + route)
             keys = directory("keys-" + route)
@@ -237,7 +289,11 @@ def exercise(release):
         step(5)
     asyncio.run(boundary.test_start_revoke_limits_and_cleanup())
     assert not list(ipc.ROOT.glob(ipc.prefix() + "*"))
-    assert allowed(program) and inventory.digest(entry) == release.program.entry
+    assert allowed(program)
+    if local_data:
+        assert local_copy.restore(HERE, local_data, machine) == program
+    else:
+        assert inventory.digest(entry) == release.program.entry
 
 
 def step(n):
@@ -248,4 +304,9 @@ if __name__ == "__main__":
     if not __debug__ or not sys.flags.isolated or os.getuid() == 0:
         raise SystemExit(1)
     with contextlib.redirect_stdout(sys.stderr):
-        exercise(md.Release.model_validate_json((HERE / "candidate.json").read_bytes()))
+        if (HERE / "local.json").is_file():
+            exercise(local_data=md.strict_json((HERE / "local.json").read_bytes()))
+        else:
+            exercise(
+                md.Release.model_validate_json((HERE / "candidate.json").read_bytes())
+            )

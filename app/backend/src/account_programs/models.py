@@ -86,6 +86,11 @@ class ComponentState(Contract):
 
 
 class Qualification(Contract):
+    current_version: str | None
+    adapter_version: str | None
+    paired: bool
+    min_version: str | None
+    max_version: str | None
     reason: str
     execution_id: md.Digest | None
     sources: list[str]

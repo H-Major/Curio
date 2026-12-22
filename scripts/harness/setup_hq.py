@@ -117,6 +117,7 @@ async def ready(instance):
                 sys.exit("请先在「Harness 版本验收」清理上次的临时环境。")
             if (
                 not result["ready"]
+                or (role == "runner" and not result.get("local_copy"))
                 or result["machine"] != machine()
                 or result["suite"] != SUITE
             ):

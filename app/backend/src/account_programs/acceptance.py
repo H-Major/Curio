@@ -4,13 +4,15 @@ import asyncio
 import json
 import platform
 import secrets
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 
 from db import Fault, execution_context, file_io, require, uid
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from identity.common import audit, policy
 
-from . import helpers, maintenance
+from . import acceptance_target, helpers, local_copy, maintenance
+from .compatibility import interval
 from .execution import Combo, Resolver, checked
 from .ledger import machine, owner
 from .models import HARNESSES
@@ -72,6 +74,16 @@ class Acceptance(Publications):
                 await self.reconcile()
             elif any(s.scope == "instance" for s in snapshots):
                 raise ValueError("signer missing")
+            self.tested.clear()
+            if self.trust:
+                for row in self.db.execute(
+                    "SELECT receipt FROM hq_reports WHERE expires_at>?", (self.now,)
+                ):
+                    with suppress(*helpers.FAILURES):
+                        report = evidence(
+                            json.loads(row[0]), self.trust.runner, machine(), self.now
+                        )
+                        self.remember(report.combo.model_dump(), report.created_at)
             self.resolver = Resolver(tuple(snapshots))
             await self.expire()
         except helpers.FAILURES:
@@ -85,6 +97,12 @@ class Acceptance(Publications):
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    def remember(self, data, created):
+        key = md.digest(data)
+        expires = created + REPORT_TTL
+        if key not in self.tested or expires > self.tested[key][1]:
+            self.tested[key] = (data, expires)
+
     def summary(self, h):
         p = self.programs.current.get(h)
         key, sources, reason = self.decision(p)
@@ -95,7 +113,13 @@ class Acceptance(Publications):
         ).fetchone()
         if item and key and key == item["execution_id"] and reason == "unqualified":
             reason = item["reason"] or item["stage"]
+        bounds = interval(self, h, machine(), p)
         return {
+            "current_version": p.version if p else None,
+            "adapter_version": p.acp_version if p else None,
+            "paired": BUILTINS.require(h).program.paired,
+            "min_version": bounds.lower if bounds else None,
+            "max_version": bounds.upper if bounds else None,
             "reason": reason,
             "execution_id": key,
             "sources": sources,
@@ -159,7 +183,7 @@ class Acceptance(Publications):
             self.pending.add(self.preparing)
             self.preparing.add_done_callback(self.pending.discard)
 
-    async def environment(self, *, inspect=False):
+    async def environment(self, *, inspect=False, exact=False):
         from isolation.process import installed
 
         missing = []
@@ -188,6 +212,8 @@ class Acceptance(Publications):
             for role in ("runner", "signer"):
                 try:
                     status = await helpers.call(trust, role, "status")
+                    if exact and role == "runner" and not status.get("local_copy"):
+                        missing.append("runner_update")
                     if status.get("dirty"):
                         missing.append("cleanup")
                     if (
@@ -298,9 +324,28 @@ class Acceptance(Publications):
         )
         actor = maintenance.actor(scope)
         for h in targets:
-            key = self.decision(self.programs.current.get(h))[0]
+            target = (
+                None
+                if body.targets == "all"
+                else next(t for t in body.targets if t.harness_id == h)
+            )
+            version = target.version if target else None
+            adapter = target.adapter_version if target else None
+            current = not version and (
+                body.force or bool(target and target.candidate_id)
+            )
+            key = self.decision(self.programs.current.get(h))[0] if current else None
             digest = md.digest(
-                [SUITE, h, key, machine(), body.force, policy(db)["revision"]]
+                [
+                    SUITE,
+                    h,
+                    key,
+                    machine(),
+                    current,
+                    version,
+                    adapter,
+                    policy(db)["revision"],
+                ]
             )
             active = db.execute(
                 "SELECT stage,progress FROM hq_items WHERE work_key=? AND stage IN ('queued','verifying','discovering','testing','cleaning')",
@@ -325,14 +370,31 @@ class Acceptance(Publications):
                     digest,
                     h,
                     key,
-                    body.force,
+                    current,
+                    version,
+                    adapter,
                     context=execution_context(),
                 )
         return id
 
-    def schedule(self, actor, digest, h, key, force, choice=None):
+    def schedule(
+        self,
+        actor,
+        digest,
+        h,
+        key,
+        current,
+        version,
+        adapter,
+        choice=None,
+        download=False,
+    ):
         if not self.programs.closed and self.active(digest):
-            task = asyncio.create_task(self.run(actor, digest, h, key, force, choice))
+            task = asyncio.create_task(
+                self.run(
+                    actor, digest, h, key, current, version, adapter, choice, download
+                )
+            )
             self.work[digest] = task
             task.add_done_callback(lambda _: self.downloaded.pop(digest, None))
             task.add_done_callback(
@@ -371,12 +433,15 @@ class Acceptance(Publications):
         entry = self.choices.get(body.candidate_id)
         require(
             entry
+            and item["candidate_ref"] == body.candidate_id
             and entry[0] > self.now
             and entry[1:3] == (owner(scope), body.item_id),
             CONFLICT,
         )
         assert entry is not None
-        digest = md.digest([item["work_key"], body.candidate_id])
+        missing = bool(entry[3].get("download"))
+        require(missing == (body.action in ("download", "recheck")), CONFLICT)
+        digest = md.digest([item["work_key"], body.candidate_id, body.action])
         self.db.execute(
             "UPDATE hq_items SET work_key=? WHERE id=?", (digest, item["id"])
         )
@@ -387,8 +452,18 @@ class Acceptance(Publications):
             digest,
             item["harness_id"],
             item["execution_id"],
-            False,
-            md.digest(entry[3]),
+            bool(item["execution_id"]),
+            entry[3]["cli_version"],
+            next(
+                (
+                    c["version"]
+                    for c in entry[3]["components"]
+                    if c["role"] == "adapter"
+                ),
+                None,
+            ),
+            None if missing else md.digest(entry[3]),
+            body.action == "download",
             context=execution_context(),
         )
 
@@ -436,7 +511,29 @@ class Acceptance(Publications):
                 work.cancel()
                 await asyncio.gather(work, return_exceptions=True)
 
-    async def run(self, actor, digest, h, key, force, choice):
+    async def ask(self, actor, digest, candidate):
+        async with maintenance.commit(self.auth, actor):
+            for item in self.active(digest):
+                token = secrets.token_hex(32)
+                self.choices[token] = (
+                    self.now + 1800,
+                    owner(actor),
+                    item["id"],
+                    candidate,
+                )
+                self.db.execute(
+                    "UPDATE hq_items SET candidate_ref=? WHERE id=?",
+                    (token, item["id"]),
+                )
+                self.update(
+                    item,
+                    "needs_choice",
+                    "missing_target" if candidate.get("download") else None,
+                )
+
+    async def run(
+        self, actor, digest, h, key, current, version, adapter, choice, download
+    ):
         async def stage(value, reason=None, progress=None, report=None, receipt=None):
             async with self.auth.store.gate:
                 with self.auth.store.transaction() as db:
@@ -474,6 +571,12 @@ class Acceptance(Publications):
                             result=reason or value,
                         )
 
+            if receipt:
+                self.remember(
+                    receipt["signed"]["combo"], receipt["signed"]["created_at"]
+                )
+                await self.expire()
+
         async def progress(n):
             maintenance.check(self.auth, actor)
             if isinstance(n, dict):
@@ -494,27 +597,97 @@ class Acceptance(Publications):
         task = uid()
         nonce = secrets.token_hex(32)
         try:
-            async with self.queue:
+            async with self.queue, AsyncExitStack() as stack:
                 maintenance.check(self.auth, actor)
                 await stage("discovering")
                 if not machine():
                     return await stage("blocked", "unsupported")
-                p = await self.programs.verify(h)
-                if self.decision(p)[0] != key:
-                    return await stage("blocked", "file_mismatch")
-                if key and not force and self.decision(p)[2] == "revoked":
-                    return await stage("blocked", "revoked")
-                if key and not force and not self.allows(p):
-                    prior = self.db.execute(
-                        "SELECT id FROM hq_reports WHERE execution_id=? AND expires_at>? ORDER BY created_at DESC LIMIT 1",
-                        (key, self.now),
-                    ).fetchone()
-                    if prior and self.decision(p)[2] != "revoked":
-                        self.report(prior[0])
-                        return await stage(
-                            "passed", progress=len(CASES), report=prior[0]
+                spec = BUILTINS.require(h)
+                plugin = spec.release.acceptance
+                if not plugin:
+                    return await stage("blocked", "unsupported")
+                if current:
+                    if not key:
+                        return await stage("blocked", "no_current")
+                    p = await self.programs.verify(h)
+                    if not p or self.decision(p)[0] != key:
+                        return await stage("blocked", "file_mismatch")
+                    version, adapter = p.version, p.acp_version
+                else:
+                    if version is None:
+                        env = await self.environment(exact=True)
+                        if "runner_update" in env["missing"]:
+                            return await stage("blocked", "runner_update")
+                        if not self.trust:
+                            return await stage("blocked", "environment_missing")
+                        latest = await helpers.call(
+                            self.trust, "runner", "latest", harness=h
                         )
-                env = await self.environment()
+                        version, adapter = plugin.select(
+                            latest["version"],
+                            latest.get("adapter_version"),
+                            spec.program.paired,
+                        )
+                        if not version or (spec.program.paired and not adapter):
+                            return await stage("failed", "source_unavailable")
+                    maintenance.check(self.auth, actor)
+                    if policy(self.db)["sandbox_mode"] != "auto":
+                        return await stage("blocked", "sandbox_off")
+                    try:
+                        p = await acceptance_target.find(
+                            self.programs, h, version, adapter, stack, actor
+                        )
+                    except Fault as exc:
+                        if exc.code == "PROGRAM_CHANGED":
+                            return await stage("blocked", "file_mismatch")
+                        raise
+                    if p:
+                        version, adapter = p.version, p.acp_version
+                        key = self.decision(p)[0]
+                        if not key or (choice and choice != key):
+                            return await stage("blocked", "file_mismatch")
+                    if not choice and acceptance_target.in_range(
+                        self, h, machine(), version, adapter, p
+                    ):
+                        return await stage("unchanged", "in_range")
+                    if not p and not download:
+                        if choice:
+                            return await stage("blocked", "file_mismatch")
+                        return await self.ask(
+                            actor,
+                            digest,
+                            {
+                                "download": True,
+                                "cli_version": version,
+                                "components": [{"role": "adapter", "version": adapter}]
+                                if adapter
+                                else [],
+                            },
+                        )
+                selected = p is not None and p is self.programs.current.get(h)
+                local = local_copy.description(p, machine()) if p else None
+
+                def matches(value):
+                    return (
+                        value.harness_id == h
+                        and value.machine == machine()
+                        and (not version or value.cli_version == version)
+                        and (
+                            not adapter
+                            or any(
+                                c.role == "adapter" and c.version == adapter
+                                for c in value.components
+                            )
+                        )
+                        and (
+                            not (choice or key)
+                            or md.digest(value.model_dump()) == (choice or key)
+                        )
+                    )
+
+                env = await self.environment(exact=True)
+                if "runner_update" in env["missing"]:
+                    return await stage("blocked", "runner_update")
                 if env["state"] != "ready":
                     return await stage(
                         "blocked",
@@ -524,56 +697,57 @@ class Acceptance(Publications):
                     )
                 maintenance.check(self.auth, actor)
                 await stage("verifying")
-                target = key if force or not self.allows(p) else None
-                if target and p and p.script:
-                    return await stage("blocked", "unsupported")
-                response = await self.supervised(
-                    actor,
-                    task,
-                    nonce=nonce,
-                    deadline=int(self.now) + 1800,
-                    harness=h,
-                    expected=choice or target,
-                    confirmed=choice is not None,
-                    skip=key if not force else None,
-                    suite=SUITE,
-                    progress=progress,
-                )
+                deadline = int(self.now) + 1800
+                # Retry a partial download once under the same deadline. A
+                # failed suite, missing release or ambiguous response is final.
+                retried = False
+                while True:
+                    try:
+                        response = await self.supervised(
+                            actor,
+                            task,
+                            nonce=nonce,
+                            deadline=deadline,
+                            harness=h,
+                            version=version,
+                            adapter_version=adapter,
+                            expected=choice or key,
+                            confirmed=current or download or choice is not None,
+                            local=local,
+                            copy_program=p,
+                            allow_download=download and not p,
+                            skip=None,
+                            suite=SUITE,
+                            progress=progress,
+                        )
+                        break
+                    except helpers.Rejected as error:
+                        if (
+                            retried
+                            or str(error) != "source_unavailable"
+                            or not self.downloaded.get(digest)
+                            or self.now >= deadline
+                        ):
+                            raise
+                        maintenance.check(self.auth, actor)
+                        require(policy(self.db)["sandbox_mode"] == "auto", CONFLICT)
+                        self.downloaded.pop(digest, None)
+                        retried = True
+                        task, nonce = uid(), secrets.token_hex(32)
                 if "choice" in response:
                     value = Combo.model_validate(response["choice"])
-                    require(
-                        value.harness_id == h and value.machine == machine(), CONFLICT
-                    )
-                    async with maintenance.commit(self.auth, actor):
-                        for item in self.active(digest):
-                            token = secrets.token_hex(32)
-                            self.choices[token] = (
-                                self.now + 600,
-                                owner(actor),
-                                item["id"],
-                                value.model_dump(),
-                            )
-                            self.db.execute(
-                                "UPDATE hq_items SET candidate_ref=? WHERE id=?",
-                                (token, item["id"]),
-                            )
-                            self.update(item, "needs_choice")
-                    return
-                if response == {"unchanged": True} and not force and self.allows(p):
-                    return await stage("unchanged")
+                    if choice or not matches(value):
+                        return await stage("failed", "file_mismatch")
+                    return await self.ask(actor, digest, value.model_dump())
+                if selected and await self.programs.verify(h) != p:
+                    return await stage("failed", "file_mismatch")
                 if not self.trust:
                     raise ValueError("missing trust")
                 result = evidence(response, self.trust.runner, machine(), self.now)
-                require(
-                    result.task == task
-                    and result.nonce == nonce
-                    and result.combo.harness_id == h
-                    and (
-                        not (choice or target)
-                        or md.digest(result.combo.model_dump()) == (choice or target)
-                    ),
-                    CONFLICT,
-                )
+                if result.task != task or result.nonce != nonce:
+                    return await stage("failed", "evidence_incomplete")
+                if (result.release is None) != bool(local) or not matches(result.combo):
+                    return await stage("failed", "file_mismatch")
                 await stage("passed", progress=len(CASES), receipt=response)
         except asyncio.CancelledError:
             try:
@@ -592,12 +766,16 @@ class Acceptance(Publications):
                     "cleanup_failed",
                     "file_mismatch",
                     "source_unavailable",
+                    "version_unavailable",
                     "unsupported",
                 )
                 else "evidence_incomplete",
             )
-        except Fault:
-            await stage("interrupted", "session_lost")
+        except Fault as exc:
+            if exc.code == "PROGRAM_CHANGED":
+                await stage("failed", "file_mismatch")
+            else:
+                await stage("interrupted", "session_lost")
         except helpers.FAILURES:
             with suppress(*helpers.FAILURES):
                 await stage("failed", "evidence_incomplete")

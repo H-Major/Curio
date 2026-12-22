@@ -17,6 +17,8 @@ from personal_connections.contracts import ModelQuery, Page
 from personal_credentials import Manifest, VaultError
 from personal_credentials.models import HARNESSES
 
+from . import version_advice
+
 
 def page(manifest: Manifest):
     return c.PersonalPage(
@@ -205,6 +207,10 @@ def register(router, runtime):
         require(len(req.headers.getlist("if-match")) <= 1, "VALIDATION_ERROR", 422)
         expected = revision(match)
         data = body.model_dump(exclude_unset=True)
+        if "configuration_model" in data:
+            from account_programs.maintenance import check
+
+            check(runtime.gateway.auth, req.scope)
 
         def update(d):
             current = preferences(d)
@@ -213,6 +219,10 @@ def register(router, runtime):
             return view(preferences(d, updated))
 
         return await jobs.db.call(update)
+
+    @router.post("/admin/harness-qualifications/compare", response_model=bool)
+    async def compare(body: version_advice.Comparison, req: Request):
+        return await version_advice.compare(runtime, req.scope, body)
 
     @router.get("/capabilities", response_model=c.CapabilitiesV2)
     async def read_capabilities(req: Request):

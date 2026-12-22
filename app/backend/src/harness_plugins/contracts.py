@@ -6,6 +6,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from .releases import AcceptanceSource
+
 
 @dataclass(frozen=True)
 class Features:
@@ -43,6 +45,7 @@ class Release:
     format: int
     profile: str
     published: bool = True
+    acceptance: AcceptanceSource | None = None
 
 
 @dataclass(frozen=True)

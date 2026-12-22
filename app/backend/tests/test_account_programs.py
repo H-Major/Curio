@@ -1260,22 +1260,45 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     atomic(tmp_path / "state.json", {"head": None, "pending": None})
     authority = Signer(trust, keys[1], tmp_path)
 
+    downloads = []
+    copies = []
+    monkeypatch.setattr(inventory, "discover", lambda *_: [])
+
     async def local(trust, role, action, *, progress=None, **fields):
         if trust is None:
             raise OSError
         if role == "signer":
             return await authority.dispatch(dict(action=action, **fields), None)
         if action == "status":
-            return {"machine": "linux", "suite": SUITE, "ready": True}
+            return {
+                "machine": "linux",
+                "suite": SUITE,
+                "ready": True,
+                "local_copy": True,
+            }
+        if action == "latest":
+            return {"version": release.program.version}
         assert action == "run"
+        if fields.get("local"):
+            assert not fields["allow_download"]
+            copies.append(fields)
+        else:
+            assert fields["allow_download"]
+            downloads.append(fields)
+        if not fields.get("local") and len(downloads) == 1:
+            assert progress
+            await progress({"downloaded": 4096})
+            raise helpers.Rejected("source_unavailable")
         return envelope(
             keys[0],
             {
                 "task": fields["task"],
                 "nonce": fields["nonce"],
                 "suite": SUITE,
-                "combo": expected(release, "linux"),
-                "release": release.model_dump(),
+                "combo": fields["local"]["combo"]
+                if fields.get("local")
+                else expected(release, "linux"),
+                "release": None if fields.get("local") else release.model_dump(),
                 "cleaned": True,
                 "created_at": int(service.now),
                 "checks": [
@@ -1311,6 +1334,8 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     def final(path, entry):
         for _ in range(50):
             result = send("GET", root + path + "/" + entry["id"], v2=True)
+            if any(i.get("stage") == "needs_choice" for i in result.get("items", [])):
+                return result
             if result["state"] not in ("running", "pending", "signing", "committed"):
                 return result
             time.sleep(0.01)
@@ -1322,7 +1347,74 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
         job["items"][0]["reason"],
         send("GET", root + "/environment", v2=True),
     )
+    assert not downloads and copies[0]["copy_program"] == programs.current["opencode"]
     assert post("/jobs", **request)["id"] == job["id"]
+    assert (
+        final("/jobs", post("/jobs", targets=request["targets"]))["items"][0]["reason"]
+        == "in_range"
+    )
+    assert len(copies) == 1
+    wrong = final(
+        "/jobs",
+        post("/jobs", targets=[{"harness_id": "opencode", "version": "v2.99.1"}]),
+    )
+
+    def choose_target(batch, action):
+        item = batch["items"][0]
+        assert (
+            item["reason"] == "missing_target"
+            and item["candidates"][0]["cli_version"] == "2.99.1"
+        )
+        return final(
+            "/jobs",
+            post(
+                "/jobs/" + batch["id"] + "/choose",
+                version=batch["revision"],
+                action=action,
+                item_id=item["id"],
+                candidate_id=item["candidate_id"],
+            ),
+        )
+
+    wrong = choose_target(wrong, "recheck")
+    assert not downloads
+    wrong = choose_target(wrong, "download")
+    first, retry = downloads
+    assert retry["nonce"] != first["nonce"] and retry["deadline"] == first["deadline"]
+    assert retry["version"] == "2.99.1" and retry["expected"] is None
+    assert wrong["items"][0]["reason"] == "file_mismatch"
+    manual = final(
+        "/jobs",
+        post("/jobs", targets=[{"harness_id": "opencode", "version": "2.99.1"}]),
+    )
+    original = programs.current["opencode"]
+    updated = native(tmp_path, "bin/opencode" + inventory.EXE)
+
+    async def reprobe(candidate):
+        assert candidate.executable != updated
+        return "2.99.1"
+
+    with monkeypatch.context() as manual_update:
+        from account_programs.models import Candidate
+
+        manual_update.setattr(programs, "probe", reprobe)
+        manual_update.setattr(
+            inventory,
+            "discover",
+            lambda *_: [
+                Candidate(
+                    candidate_id="1" * 64, component="opencode", path=str(updated)
+                )
+            ],
+        )
+        checked = choose_target(manual, "recheck")
+        assert checked["items"][0]["stage"] == "passed", checked["items"][0]
+        assert copies[-1]["version"] == "2.99.1" and len(downloads) == 2
+        assert programs.current["opencode"] is original
+    current = final("/jobs", post("/jobs", targets=request["targets"], force=True))
+    assert copies[-1]["version"] == release.program.version
+    assert copies[-1]["expected"] == job["items"][0]["execution_id"]
+    assert current["items"][0]["stage"] == "passed"
     assert programs.readiness("opencode") == "unqualified"
     report = job["items"][0]["report_id"]
     match = post("/reports/" + report + "/match", 200)
@@ -1383,3 +1475,97 @@ def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypat
     exe.unlink()
     page = send("POST", OC + "/native/refresh", {}, v2=True)
     assert page["program_changed"] and service.get("opencode") is None
+
+
+def test_version_interval_requires_the_official_program_and_live_ceiling(
+    site, monkeypatch
+):
+    from dataclasses import replace
+
+    from account_programs.execution import combo, release_program
+    from harness_versions import metadata as md
+    from isolation import process
+
+    _, service, samples, _ = site
+    monkeypatch.setattr(process, "machine", lambda: "wsl2")
+    release = samples.oc("2.5.2")
+    monkeypatch.setattr(catalog.Catalog, "match", lambda self, h: [release])
+    ledger = service.acceptance
+    center = release_program(release)
+    assert ledger.decision(center)[1] == ["range"]
+    assert not ledger.allows(replace(center, artifact_digest="1" * 64))
+    assert not ledger.allows(replace(center, version="2.5.0"))
+    assert not ledger.allows(replace(center, version="spring"))
+    later = release_program(samples.oc("2.9.0"))
+    monkeypatch.setattr(catalog.Catalog, "match", lambda self, h: [samples.oc("2.9.0")])
+    assert not ledger.allows(later)
+    point = combo(replace(later, version="2.10.0"), "wsl2")
+    ledger.remember(point, int(ledger.now))
+    assert ledger.decision(later)[1] == ["range"]
+    ledger.tested[md.digest(point)] = (point, ledger.now - 1)
+    assert not ledger.allows(later)
+
+
+async def test_official_version_targets_are_owned_by_each_plugin():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from account_programs.acceptance_routes import Target
+    from harness_plugins.registry import BUILTINS
+    from harness_versions.files import Artifact
+
+    for h in BUILTINS.ids:
+        spec = BUILTINS.require(h)
+        plugin = spec.release.acceptance
+        assert plugin
+        with pytest.raises(ValueError):
+            Target(harness_id=h, version="../latest")
+        version = "0.3.0rc2" if h == "dsh" else "v1.6.1"
+        target = Target(
+            harness_id=h,
+            version=version,
+            adapter_version="2.14.1" if spec.program.paired else None,
+        )
+        api = SimpleNamespace()
+        source = SimpleNamespace(
+            spec=spec, platform="linux-x64", client=None, registry=api
+        )
+        if h == "dsh":
+            api.dsh_package = AsyncMock(
+                return_value=SimpleNamespace(version="0.3.0-rc.2")
+            )
+        url = ""
+        if h == "antigravity":
+            name = "agy_cli_linux_x64.tar.gz"
+            url = f"https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.1/{name}"
+            api.metadata = AsyncMock(
+                return_value={
+                    "tag_name": "1.6.1",
+                    "draft": False,
+                    "prerelease": False,
+                    "assets": [
+                        {
+                            "name": name,
+                            "state": "uploaded",
+                            "size": 123,
+                            "digest": "sha256:" + "0" * 64,
+                            "browser_download_url": url,
+                        }
+                    ],
+                }
+            )
+        versions, package = await plugin.resolve(
+            source, target.version, target.adapter_version
+        )
+        assert versions[spec.program.entry] == target.version
+        if spec.program.paired:
+            assert versions["adapter"] == "2.14.1"
+        if h == "dsh":
+            api.dsh_package.assert_awaited_once_with(None, "linux-x64", "0.3.0rc2")
+            rc, final = plugin.order(version), plugin.order("0.3.0")
+            assert rc and final and rc == plugin.order("0.3.0-rc.2") and rc < final
+        if h == "antigravity":
+            assert (
+                Artifact(spec.program.entry, package, "linux-x64").url("official")
+                == url
+            )

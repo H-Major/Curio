@@ -30,7 +30,7 @@ class Evidence(Contract):
     nonce: md.Digest
     task: str
     combo: Combo
-    release: md.Release
+    release: md.Release | None
     checks: list[Check]
     cleaned: Literal[True]
     created_at: md.Number
@@ -44,9 +44,15 @@ def evidence(envelope, key, machine, now):
     report = Evidence.model_validate(data)
     if (
         not report.created_at <= now < report.created_at + REPORT_TTL
-        or report.release.platform != "linux-x64"
-        or not report.release.supports(md.application())
-        or report.combo.model_dump() != expected(report.release, machine)
+        or report.combo.machine != machine
+        or (
+            report.release is not None
+            and (
+                report.release.platform != "linux-x64"
+                or not report.release.supports(md.application())
+                or report.combo.model_dump() != expected(report.release, machine)
+            )
+        )
         or [x.id for x in report.checks] != CASES
     ):
         raise ValueError("incomplete evidence")

@@ -268,6 +268,7 @@ declare(
 declare(
     WORKSPACE,
     Permission(Audience.ADMIN),
+    "POST /admin/harness-qualifications/compare",
     "GET /connection/native",
     "PATCH /connection/native",
     "POST /connection/{harness_id}/native/refresh",

@@ -15,7 +15,8 @@ from pydantic import TypeAdapter
 
 from codex_programs import artifacts
 from db import Fault
-from harness_versions import download, files, staging, storage
+from harness_plugins.antigravity.releases import historical
+from harness_versions import download, files, layout, staging, storage
 from harness_versions import metadata as md
 from harness_versions.models import Installation
 from opencode import installer
@@ -410,7 +411,7 @@ async def retrieve_previous(client, folder: Path, old: md.Release, warnings: lis
 
 def extract(path: Path, folder: Path, item: files.Artifact):
     with path.open("rb") as stream:
-        if item.package.origin == "google":
+        if layout.profile(item.target) == "google_cli":
             staging.extract_google(stream, folder, item)
         elif item.target not in {"cli", "adapter"}:
             installer.extract(stream, folder, item)
@@ -518,6 +519,10 @@ async def confirm(releases: list[md.Release]):
                         if package.origin == "npm"
                         else google(client, item.platform)
                         if package.origin == "google"
+                        else historical(
+                            client, item.platform, package.version, metadata
+                        )
+                        if layout.profile(item.target) == "google_cli"
                         else github(client, item.platform, package.version)
                     )
                     check(

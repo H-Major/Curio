@@ -66,6 +66,15 @@ class Artifact:
                 else "https://mirrors.aliyun.com/pypi"
             )
             return f"{root}/packages/{wheel.location}/{wheel.filename}"
+        if profile == "google_cli" and self.package.origin == "github":
+            from harness_plugins.antigravity.releases import archive_url
+
+            require(
+                source == "official" and self.platform == "linux-x64",
+                "INSTALL_INTEGRITY",
+                503,
+            )
+            return archive_url(self.platform, version)
         if self.package.origin == "google" or profile == "google_cli":
             require(
                 profile == "google_cli"

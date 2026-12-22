@@ -8,11 +8,17 @@ import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
 import type { TitleConfig } from '@/types/api';
 
-const props = defineProps<{ purpose: 'title' | 'summary' }>();
+const props = defineProps<{ purpose: 'title' | 'summary' | 'configuration' }>();
 const settings = useSettingsStore();
-const title = computed(() => props.purpose === 'title');
-const heading = computed(() => (title.value ? '自动起标题' : '长对话自动总结'));
-const saved = computed<TitleConfig | null>(() => title.value ? settings.globalSettings.title_config : settings.globalSettings.branch_summary);
+const fields = {
+  title: ['title_config', '自动起标题'],
+  summary: ['branch_summary', '长对话自动总结'],
+  configuration: ['configuration_model', '辅助配置模型'],
+} as const;
+const heading = computed(() => fields[props.purpose][1]);
+const saved = computed<TitleConfig | null>(
+  () => settings.globalSettings[fields[props.purpose][0]] ?? null,
+);
 const active = computed(() => {
   const config = saved.value;
   return (
@@ -24,8 +30,8 @@ const harness = ref('');
 const source = ref('');
 const model = ref<string | null>(null);
 const effort = ref<string | null>(null);
-const grouped = computed(() =>
-  settings.registered.get(harness.value)?.features.group_by === 'provider',
+const grouped = computed(
+  () => settings.registered.get(harness.value)?.features.group_by === 'provider',
 );
 const models = computed(() => settings.modelsFor(harness.value, props.purpose));
 const sources = computed(() => new Map(models.value.map((m) => [sourceKey(m), sourceLabel(m)])));
@@ -61,7 +67,13 @@ function selectModel(id: string) {
   if (!selected.value?.supports_effort) void save();
 }
 function selectEffort(next: string | null) {
-  if (next === effort.value && model.value === saved.value?.model) return;
+  if (
+    next === effort.value &&
+    model.value === saved.value?.model &&
+    harness.value === saved.value?.harness_id &&
+    next === saved.value?.effort
+  )
+    return;
   effort.value = next;
   void save();
 }
@@ -86,9 +98,7 @@ async function save(clear = false) {
     };
   }
   try {
-    await settings.patchGlobalSettings(
-      title.value ? { title_config: config } : { branch_summary: config },
-    );
+    await settings.patchGlobalSettings({ [fields[props.purpose][0]]: config });
     restore();
   } catch (err) {
     restore();
@@ -129,7 +139,7 @@ async function save(clear = false) {
     <div class="grid min-w-0 items-center gap-2 @min-[30rem]:grid-cols-[8rem_minmax(0,1fr)]">
       <select
         v-model="harness"
-        :aria-label="title ? '自动起标题 Harness' : '长对话自动总结 Harness'"
+        :aria-label="heading + ' Harness'"
         class="h-9 w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2"
         :disabled="settings.isSavingSettings"
         @change="
@@ -152,7 +162,7 @@ async function save(clear = false) {
       <select
         v-if="grouped"
         v-model="source"
-        :aria-label="title ? '自动起标题服务商' : '长对话自动总结服务商'"
+        :aria-label="heading + '服务商'"
         :disabled="settings.isSavingSettings"
         class="h-9 w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2"
         @change="resetModel"

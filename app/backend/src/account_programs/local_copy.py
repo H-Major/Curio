@@ -1,0 +1,154 @@
+"""Transfer only selected execution files to the independent runner over its Unix socket."""
+
+import asyncio
+import os
+from pathlib import Path
+
+from db import require
+from harness_plugins.registry import BUILTINS
+from harness_versions import metadata as md
+
+from . import helpers, inventory
+from .execution import Combo, combo
+from .models import Program
+
+MISMATCH = "PROGRAM_CHANGED"
+
+
+def description(program, machine):
+    return {
+        "combo": combo(program, machine),
+        "wheel": program.wheel_package.model_dump() if program.wheel_package else None,
+        "javascript": bool(program.acp and program.acp.suffix == ".js"),
+    }
+
+
+def paths(folder, data):
+    spec = BUILTINS.require(data["combo"]["harness_id"])
+    layout = data["combo"]["layout"]
+    files = {"cli": folder / (spec.program.binary_name or spec.id)}
+    if layout == "npm_tree":
+        files["cli"] = folder / "node_modules/@deepseek-ai/dsh"
+    if layout in ("npm_tree", "npm_pair"):
+        files["runtime"] = folder / "node"
+    if layout == "npm_pair":
+        files["adapter"] = folder / ("index.js" if data["javascript"] else "codex-acp")
+    if layout == "wheel":
+        for part in data["combo"]["components"]:
+            if part["role"] == "helper":
+                files[part["name"]] = folder / part["name"]
+    return files
+
+
+def entries(program):
+    if program.script:
+        (tree,) = program.dependencies
+        for name, _ in inventory.npm_files(tree, snapshot=True):
+            yield "cli", name.as_posix(), tree / name
+    else:
+        yield "cli", "", program.executable
+        for helper in program.dependencies:
+            yield helper.name, "", helper
+    if program.node:
+        yield "runtime", "", program.node
+    if program.acp:
+        yield "adapter", "", program.acp
+
+
+async def upload(writer, program):
+    loop = asyncio.get_running_loop()
+    for role, name, path in await asyncio.to_thread(lambda: list(entries(program))):
+        info = inventory.regular(path)
+        stamp = inventory.stamp(info)
+        with inventory.read_file(path, stamp) as stream:
+            await helpers.send(
+                writer, {"role": role, "name": name, "size": info.st_size}
+            )
+            if info.st_size:
+                written = await loop.sendfile(
+                    writer.transport, stream, count=info.st_size
+                )
+                require(written == info.st_size, MISMATCH)
+            require(inventory.stamp(os.fstat(stream.fileno())) == stamp, MISMATCH)
+    await helpers.send(writer, {})
+
+
+async def receive(reader, folder, data):
+    files = paths(folder, data)
+    remaining = 3 * inventory.MAX_BYTES
+    for _ in range(65540):
+        part = await helpers.receive(reader)
+        if part == {}:
+            return
+        role, name, size = part["role"], part["name"], part["size"]
+        target = files[role]
+        tree = role == "cli" and data["combo"]["layout"] == "npm_tree"
+        require(
+            type(size) is int
+            and 0 <= size <= min(remaining, inventory.MAX_BYTES)
+            and isinstance(name, str)
+            and tree == bool(name),
+            MISMATCH,
+        )
+        remaining -= size
+        if tree:
+            relative = Path(name)
+            require(
+                not relative.is_absolute()
+                and ".." not in relative.parts
+                and len(relative.parts) < 48,
+                MISMATCH,
+            )
+            target = target / relative
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with target.open("xb") as dest:
+            while size:
+                chunk = await reader.readexactly(min(size, 1024**2))
+                dest.write(chunk)
+                size -= len(chunk)
+        target.chmod(0o400 if tree or target.suffix == ".js" else 0o500)
+    raise ValueError("too many files")
+
+
+def restore(folder, data, machine):
+    """Rebuild the identity from the receiver's own files before every probe."""
+    target = Combo.model_validate(data["combo"])
+    files = paths(folder, data)
+    entry = files["cli"]
+    node = files.get("runtime")
+    adapter = files.get("adapter")
+    tree = target.layout == "npm_tree"
+    wheel = md.Package.model_validate(data["wheel"]) if data["wheel"] else None
+    require(bool(wheel) == (target.layout == "wheel"), MISMATCH)
+    deps = ()
+    if wheel:
+        require(wheel.wheel is not None, MISMATCH)
+        assert wheel.wheel
+        deps = tuple(entry.parent / name for name in wheel.wheel.helpers)
+        require(
+            all(
+                inventory.digest(path, snapshot=True) == wheel.wheel.helpers[path.name]
+                for path in deps
+            ),
+            MISMATCH,
+        )
+    p = Program(
+        target.harness_id,
+        node if tree and node else entry,
+        version=target.cli_version,
+        fingerprint=md.digest(data["combo"]),
+        source="managed" if wheel else "host",
+        acp=adapter,
+        node=node,
+        script=entry / "lib/bin.js" if tree else None,
+        acp_version=next(
+            (c.version for c in target.components if c.role == "adapter"), None
+        ),
+        dependencies=(entry,) if tree else deps,
+        artifact_digest=inventory.digest(entry, tree, snapshot=True),
+        runtime_digest=inventory.digest(node, snapshot=True) if node else None,
+        adapter_digest=inventory.digest(adapter, snapshot=True) if adapter else None,
+        wheel_package=wheel,
+    )
+    require(combo(p, machine) == data["combo"], MISMATCH)
+    return p

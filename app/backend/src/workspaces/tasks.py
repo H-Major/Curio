@@ -461,7 +461,10 @@ class RunCheckpoint:
 class Ticket:
     """An accepted job has no device cookie, session ID or request credentials."""
 
-    def __init__(self, authority, jobs, grant, request_id, targets):
+    def __init__(self, authority, jobs, grant, request_id, targets, *, ephemeral=False):
+        # A one-shot configuration query has normal answer capabilities but
+        # no conversation row, draft or output to persist on revocation.
+        self.ephemeral = ephemeral
         self.authority = authority
         self.jobs = jobs
         self.grant = grant
@@ -474,7 +477,7 @@ class Ticket:
         self.title: Ticket | None = None
         self.output = (
             jobs.broker.capacity.output(jobs.cfg)
-            if targets[0].purpose == "answer"
+            if targets[0].purpose == "answer" and not ephemeral
             else None
         )
         self.revoked = False
@@ -616,7 +619,7 @@ class Ticket:
         if not self.handle:
             self.close()
             return
-        if self.targets[0].purpose == "title":
+        if self.ephemeral or self.targets[0].purpose == "title":
             return
         if self.title and not self.title.handle:
             self.title.revoke()

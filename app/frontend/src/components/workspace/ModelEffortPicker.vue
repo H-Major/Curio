@@ -16,7 +16,7 @@ const props = withDefaults(
     disabled?: boolean;
     compact?: boolean;
     lightText?: boolean;
-    auxiliary?: 'title' | 'summary';
+    auxiliary?: 'title' | 'summary' | 'configuration';
     stacked?: boolean;
     embedded?: boolean;
     menuSide?: 'top' | 'bottom';
@@ -136,7 +136,8 @@ function selectModel(nextModel: string, close: () => void) {
 function selectEffort(nextEffort: string | null, close: () => void) {
   emit('update:effort', nextEffort || null);
   close();
-}</script>
+}
+</script>
 
 <template>
   <div
@@ -163,11 +164,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
           data-testid="model-picker-trigger"
           :disabled="modelMenuDisabled"
           :aria-label="
-            auxiliary === 'summary'
-              ? '长对话自动总结模型'
-              : auxiliary
-                ? '自动起标题模型'
-                : '选择模型'
+            auxiliary === 'configuration'
+              ? '辅助配置模型'
+              : auxiliary === 'summary'
+                ? '长对话自动总结模型'
+                : auxiliary
+                  ? '自动起标题模型'
+                  : '选择模型'
           "
           :aria-expanded="open"
           aria-haspopup="menu"
@@ -176,10 +179,10 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             auxiliary && embedded
               ? auxiliaryTrigger
               : stacked
-              ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
-              : compact
-                ? 'h-7 max-w-[144px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs font-medium hover:bg-[var(--bg-subtle)]'
-                : 'h-7 max-w-[196px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]',
+                ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
+                : compact
+                  ? 'h-7 max-w-[144px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs font-medium hover:bg-[var(--bg-subtle)]'
+                  : 'h-7 max-w-[196px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]',
             !stacked &&
               (activeModelCap && !activeModelCap.available
                 ? 'border-[var(--status-danger)] text-[var(--status-danger)]'
@@ -239,10 +242,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             <Check :size="13" :stroke-width="2" class="shrink-0" />
           </button>
 
-          <div
-            v-if="models.length === 0"
-            class="px-2.5 py-2 text-xs text-[var(--text-muted)]"
-          >
+          <div v-if="models.length === 0" class="px-2.5 py-2 text-xs text-[var(--text-muted)]">
             暂无可用模型
           </div>
 
@@ -277,8 +277,9 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       </template>
     </DropdownMenu>
 
-    <span v-if="!stacked && !embedded" class="text-xs text-[var(--text-muted)]" aria-hidden="true">·</span>
-
+    <span v-if="!stacked && !embedded" class="text-xs text-[var(--text-muted)]" aria-hidden="true"
+      >·</span
+    >
 
     <!-- 思考强度选择（与 WebApp DropdownMenu 统一的纸感菜单） -->
     <Tooltip
@@ -300,11 +301,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             data-testid="effort-picker-trigger"
             :disabled="effortDisabled"
             :aria-label="
-              auxiliary === 'summary'
-                ? '长对话自动总结思考强度'
-                : auxiliary
-                  ? '自动起标题思考强度'
-                  : '选择思考强度'
+              auxiliary === 'configuration'
+                ? '辅助配置模型思考强度'
+                : auxiliary === 'summary'
+                  ? '长对话自动总结思考强度'
+                  : auxiliary
+                    ? '自动起标题思考强度'
+                    : '选择思考强度'
             "
             :aria-expanded="open"
             aria-haspopup="menu"
@@ -313,10 +316,10 @@ function selectEffort(nextEffort: string | null, close: () => void) {
               auxiliary && embedded
                 ? auxiliaryTrigger
                 : stacked
-                ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
-                : compact
-                  ? 'h-7 max-w-[106px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs hover:bg-[var(--bg-subtle)]'
-                  : 'h-7 max-w-[152px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]',
+                  ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
+                  : compact
+                    ? 'h-7 max-w-[106px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs hover:bg-[var(--bg-subtle)]'
+                    : 'h-7 max-w-[152px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]',
               !stacked &&
                 (effortMismatch
                   ? 'border-[var(--status-warning)] font-medium text-[var(--status-warning)]'

@@ -27,7 +27,7 @@ def combo(p: Program | None, machine: str | None):
     parts = []
 
     def part(role, name, version, sha256):
-        parts.append({"role": role, "name": name, "version": version, "sha256": sha256})
+        parts.append((role, name, version, sha256))
 
     part("cli", spec.program.entry, p.version, p.artifact_digest)
     layout = spec.release.profile
@@ -60,14 +60,21 @@ def combo(p: Program | None, machine: str | None):
             )
         if p.acp:
             part("adapter", "adapter", p.acp_version, p.adapter_digest)
+    return identity(p.harness_id, machine, layout, p.version, parts)
+
+
+def identity(h, machine, layout, version, parts):
     return {
         "v": 1,
-        "harness_id": p.harness_id,
+        "harness_id": h,
         "machine": machine,
         "arch": "x86_64",
         "layout": layout,
-        "cli_version": p.version,
-        "components": sorted(parts, key=lambda x: (x["role"], x["name"])),
+        "cli_version": version,
+        "components": [
+            {"role": r, "name": n, "version": v, "sha256": s}
+            for r, n, v, s in sorted(parts)
+        ],
         "driver_abi": 1,
         "sandbox_abi": 1,
     }

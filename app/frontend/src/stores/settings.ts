@@ -454,6 +454,7 @@ export const useSettingsStore = defineStore('settings', () => {
           : null,
         config.title_config?.harness_id === id ? config.title_config.model : null,
         config.branch_summary?.harness_id === id ? config.branch_summary.model : null,
+        config.configuration_model?.harness_id === id ? config.configuration_model.model : null,
       );
     }
   }
@@ -495,7 +496,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
   function modelsFor(
     id?: string | null,
-    purpose: 'ask' | 'manage' | 'title' | 'summary' = 'ask',
+    purpose: 'ask' | 'manage' | 'title' | 'summary' | 'configuration' = 'ask',
   ): ModelCapability[] {
     if (!id) return [];
     const all = harness(id)?.models ?? [];

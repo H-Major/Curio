@@ -13,8 +13,8 @@ from uuid import UUID
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from account_programs import helpers
-from account_programs.execution import checked
+from account_programs import helpers, local_copy
+from account_programs.execution import Combo, checked
 from account_programs.receipts import CASES, SUITE, evidence, expected, proposal
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
@@ -109,17 +109,44 @@ class Signer:
         return {}
 
 
-async def fetch(h, folder):
-    from scripts.harness import registry
+class DownloadSource:
+    def __init__(self, client, spec, folder):
+        from scripts.harness import registry
 
+        self.client, self.spec, self.folder = client, spec, folder
+        self.registry = registry
+        self.platform = md.system()
+
+    async def download(self, versions, package=None):
+        return await self.registry.candidate(
+            self.client,
+            self.spec,
+            self.platform,
+            None,
+            versions,
+            package,
+            self.folder,
+            [],
+        )
+
+
+async def fetch(h, folder, version=None, adapter=None):
     spec = BUILTINS.require(h)
+    plugin = spec.release.acceptance
+    if not plugin:
+        raise ValueError("unsupported harness")
+    version, adapter = plugin.select(version, adapter, spec.program.paired)
     async with httpx.AsyncClient(
         timeout=45, trust_env=False, follow_redirects=False
     ) as client:
-        versions, package = await registry.discover(client, spec, md.system())
-        return await registry.candidate(
-            client, spec, md.system(), None, versions, package, folder, []
+        source = DownloadSource(client, spec, folder)
+        versions, package = await plugin.resolve(source, version, adapter)
+        release = await source.download(versions, package)
+        ensure(
+            release.harness == h and (not version or release.program.version == version)
         )
+        ensure(not adapter or (release.adapter and release.adapter.version == adapter))
+        return release
 
 
 async def ensure_clean():
@@ -159,11 +186,31 @@ class Runner:
         self.used = {}
         self.dirty = any(folder.glob("run-*"))
 
-    async def dispatch(self, msg, writer):
+    async def dispatch(self, msg, writer, transfer=None):
         action = msg["action"]
+        if action == "latest":
+            spec = BUILTINS.require(msg["harness"])
+            plugin = spec.release.acceptance
+            if not plugin:
+                return {"error": "unsupported"}
+            try:
+                async with httpx.AsyncClient(
+                    timeout=20, trust_env=False, follow_redirects=False
+                ) as client:
+                    versions, _ = await plugin.resolve(
+                        DownloadSource(client, spec, None), None, None
+                    )
+                return {
+                    "version": versions[spec.program.entry],
+                    "adapter_version": versions.get("adapter"),
+                }
+            except (*helpers.FAILURES, httpx.HTTPError):
+                return {"error": "source_unavailable"}
         if action == "status":
             return {
+                "local_copy": True,
                 "ready": installed() and not self.dirty,
+                "version_targets": True,
                 "dirty": self.dirty,
                 "machine": machine(),
                 "suite": SUITE,
@@ -198,38 +245,78 @@ class Runner:
         self.running = asyncio.current_task()
         try:
             async with asyncio.timeout(msg["deadline"] - time.time()):
-                return await self.run(msg, writer)
+                return await self.run(msg, writer, transfer)
         finally:
             self.running = None
             self.task = None
 
-    async def run(self, msg, writer):
+    async def run(self, msg, writer, transfer):
         folder = Path(tempfile.mkdtemp(dir=self.folder, prefix="run-"))
         try:
             start = time.monotonic()
-            try:
-                from scripts.harness import registry
+            local = msg.get("local")
+            offset = 0
+            if local:
+                combination = Combo.model_validate(local["combo"]).model_dump()
+                ensure(
+                    combination["machine"] == machine()
+                    and combination["harness_id"] == msg["harness"]
+                    and msg["expected"] == md.digest(combination)
+                )
+                try:
+                    reader, received = transfer
+                    await local_copy.receive(reader, folder, local)
+                    received.set()
+                    await asyncio.to_thread(
+                        local_copy.restore, folder, local, machine()
+                    )
+                except helpers.FAILURES:
+                    return {"error": "file_mismatch"}
+                release = None
+                atomic(folder / "local.json", local)
+            else:
+                ensure(msg.get("allow_download") is True and msg.get("version"))
+                try:
+                    from scripts.harness import registry
 
-                transfers = []
-                registry.transfers.set(transfers)
-                offset = 0
-                last = 0
-                async with asyncio.TaskGroup() as group:
-                    download = group.create_task(fetch(msg["harness"], folder))
-                    while not download.done():
-                        await asyncio.wait({download}, timeout=1)
-                        received = sum(item.downloaded for item in transfers)
-                        if received != last:
-                            offset += 1
-                            last = received
-                            await helpers.send(
-                                writer,
-                                {"seq": offset, "progress": {"downloaded": received}},
+                    transfers = []
+                    registry.transfers.set(transfers)
+                    last = 0
+                    async with asyncio.TaskGroup() as group:
+                        download = group.create_task(
+                            fetch(
+                                msg["harness"],
+                                folder,
+                                msg.get("version"),
+                                msg.get("adapter_version"),
                             )
-                release = download.result()
-            except (*helpers.FAILURES, httpx.HTTPError, ExceptionGroup):
-                return {"error": "source_unavailable"}
-            combination = expected(release, machine())
+                        )
+                        while not download.done():
+                            await asyncio.wait({download}, timeout=1)
+                            received = sum(item.downloaded for item in transfers)
+                            if received != last:
+                                offset += 1
+                                last = received
+                                await helpers.send(
+                                    writer,
+                                    {
+                                        "seq": offset,
+                                        "progress": {"downloaded": received},
+                                    },
+                                )
+                    release = download.result()
+                except ExceptionGroup as errors:
+                    if msg.get("version") and errors.subgroup(
+                        lambda e: (
+                            isinstance(e, httpx.HTTPStatusError)
+                            and e.response.status_code == 404
+                        )
+                    ):
+                        return {"error": "version_unavailable"}
+                    return {"error": "source_unavailable"}
+                except (*helpers.FAILURES, httpx.HTTPError):
+                    return {"error": "source_unavailable"}
+                combination = expected(release, machine())
             identity = md.digest(combination)
             if msg["expected"] and msg["expected"] != identity:
                 return {"error": "file_mismatch"}
@@ -237,7 +324,8 @@ class Runner:
                 return {"unchanged": True}
             if "-" in combination["cli_version"] and not msg.get("confirmed"):
                 return {"choice": combination}
-            atomic(folder / "candidate.json", release.model_dump())
+            if release:
+                atomic(folder / "candidate.json", release.model_dump())
             checks = []
             child = await asyncio.create_subprocess_exec(
                 sys.executable,
@@ -296,7 +384,7 @@ class Runner:
             "task": msg["task"],
             "nonce": msg["nonce"],
             "combo": combination,
-            "release": release.model_dump(),
+            "release": release.model_dump() if release else None,
             "checks": checks,
             "cleaned": True,
             "suite": SUITE,
@@ -325,8 +413,18 @@ async def serve(role, uid):
             msg = await asyncio.wait_for(helpers.receive(reader), 5)
             ensure(msg["protocol"] == 1 and msg["instance"] == trust.instance)
             if role == "runner" and msg["action"] == "run":
-                operation = asyncio.create_task(handler.dispatch(msg, writer))
-                disconnect = asyncio.create_task(reader.read(1))
+                assert isinstance(handler, Runner)
+                received = asyncio.Event()
+
+                async def disconnected():
+                    if msg.get("local"):
+                        await received.wait()
+                    return await reader.read(1)
+
+                operation = asyncio.create_task(
+                    handler.dispatch(msg, writer, (reader, received))
+                )
+                disconnect = asyncio.create_task(disconnected())
                 try:
                     done, _ = await asyncio.wait(
                         (operation, disconnect), return_when=asyncio.FIRST_COMPLETED

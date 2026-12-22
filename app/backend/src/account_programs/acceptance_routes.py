@@ -9,6 +9,7 @@ from pydantic import Field, model_validator
 
 from contracts import Contract
 from db import Fault, require, uid
+from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from identity.admin import Cursor, Limit, Match
 from identity.common import audit, revision
@@ -36,6 +37,19 @@ class Environment(Command):
 class Target(Contract):
     harness_id: md.Harness
     candidate_id: md.Digest | None = None
+    version: str | None = Field(default=None, max_length=128)
+    adapter_version: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_version(self):
+        spec = BUILTINS.require(self.harness_id)
+        plugin = spec.release.acceptance
+        if not plugin or (self.candidate_id and self.version is not None):
+            raise ValueError("invalid version target")
+        self.version, self.adapter_version = plugin.select(
+            self.version, self.adapter_version, spec.program.paired
+        )
+        return self
 
 
 class Create(Command):
@@ -51,6 +65,7 @@ class Cancel(Command):
 
 
 class Choose(Command):
+    action: Literal["confirm", "download", "recheck"] = "confirm"
     item_id: ID
     candidate_id: md.Digest
 

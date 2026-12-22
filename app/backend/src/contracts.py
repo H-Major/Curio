@@ -731,6 +731,7 @@ class PersonalSettingsV2(Contract):
     harness_preferences: dict[str, HarnessPreferences]
     title_config: ModelChoice | None
     branch_summary: ModelChoice | None
+    configuration_model: ModelChoice | None = None
 
 
 class PersonalPatchV2(Contract):
@@ -739,6 +740,7 @@ class PersonalPatchV2(Contract):
     harness_preferences: dict[str, HarnessUpdate] = Field(default_factory=dict)
     title_config: ModelChoice | None = None
     branch_summary: ModelChoice | None = None
+    configuration_model: ModelChoice | None = None
     confirm_selection: ModelChoice | None = None
 
 

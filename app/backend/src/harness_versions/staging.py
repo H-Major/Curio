@@ -38,7 +38,11 @@ def failure_code(exc: Exception):
 def extract_google(stream, folder: Path, item: files.Artifact):
     """Google ships one executable. Never let the archive choose its path."""
     require(
-        item.package.origin == "google" and layout.profile(item.target) == "google_cli",
+        (
+            item.package.origin == "google"
+            or (item.package.origin == "github" and item.platform == "linux-x64")
+        )
+        and layout.profile(item.target) == "google_cli",
         "INSTALL_INTEGRITY",
         503,
     )

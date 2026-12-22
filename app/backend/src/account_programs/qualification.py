@@ -1,4 +1,4 @@
-"""Offline release qualification. Only exact, reviewed execution tuples may run.
+"""Built-in, reviewed execution tuples. The ledger also applies local and interval policy.
 
 These are public software SHA-256 digests, not login material. The npm digest is
 the canonical ordered path/content projection in inventory.digest. A signed
@@ -71,6 +71,7 @@ class WheelPin:
     entry: str
     archive: str
     helpers: tuple[tuple[str, str], ...]
+    archive_version: str
 
     @classmethod
     def from_package(cls, package: md.Package):
@@ -80,6 +81,7 @@ class WheelPin:
             package.entry,
             package.key,
             tuple(sorted(package.wheel.helpers.items())),
+            package.wheel.version,
         )
 
 
@@ -96,6 +98,7 @@ WSL_WHEELS = {
                 "193906679498de4d939345b937fa24e0e69a03c244bd70c859f5e41232713f21",
             ),
         ),
+        "0.3.0rc2",
     )
 }
 QUALIFIED = {

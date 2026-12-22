@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, ref, watch, nextTick } from 'vue';
 import { ShieldCheck } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import VersionCheck from './VersionCheck.vue';
 import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
 import {
@@ -46,8 +47,8 @@ const projectAvailable = ref(false);
 const resume = ref(false);
 const messages: Record<string, string> = {
   queued: '排队中',
-  discovering: '正在检测官方来源',
-  verifying: '正在核对官方文件',
+  discovering: '正在查找目标版本',
+  verifying: '正在准备验收副本',
   testing: '隔离验收中',
   cleaning: '正在清理临时环境',
   needs_choice: '请选择程序',
@@ -63,7 +64,7 @@ const messages: Record<string, string> = {
   environment_missing: '上次因环境未就绪，验收未启动',
   unsupported: '此平台或程序布局暂不支持自动验收',
   source_unavailable: '暂时无法获取官方文件',
-  file_mismatch: '官方文件与服务电脑上的程序不一致',
+  file_mismatch: '程序文件或版本发生变化，请重新检测',
   evidence_incomplete: '验收证据不完整，不能发布',
   test_failed: '验收未通过',
   cleanup_failed: '清理失败，请检查运行器',
@@ -90,6 +91,12 @@ const messages: Record<string, string> = {
   disable: '在本实例停用',
   submit: '提交项目审核',
   builtin: '内置',
+  range: '兼容区间内默认通过',
+  runner_update: '本机验收服务需要更新，请在服务电脑运行 ./scripts/linux/setup.sh',
+  no_current: '尚未选择本机程序，请先选择程序或指定版本验收',
+  missing_target: '本机未找到目标版本',
+  in_range: '兼容区间内，默认通过，无需重复验收',
+  version_unavailable: '官方未提供该版本或平台的安装包，请核对版本号',
   native: '管理员确认的本机程序',
   instance: '本实例',
   project: '项目',
@@ -210,6 +217,8 @@ async function showJob(value: Job) {
     )
   )
     env.value = await api.get<Environment>('/environment');
+  if (results.length && value.state !== 'running' && value.id !== props.qualification.job_id)
+    emit('changed');
   if (results.length && value.state !== 'running')
     projectAvailable.value = (
       await api.get<{ project_available: boolean }>('/catalogs')
@@ -226,13 +235,22 @@ watch(
 const canStart = computed(() => !busy.value && !publishing.value && !running.value);
 defineExpose({ running, canStart, startAll: () => start('all') });
 
-function start(scope: 'current' | 'all', force = false) {
+function start(scope: 'current' | 'all', force = false, version?: string, adapter?: string) {
   if (!canStart.value) return;
   void act(async () => {
-    const created = await api.post<Job>('/jobs', {
-      targets: scope === 'all' ? 'all' : [{ harness_id: props.harnessId }],
-      force,
-    });
+    const created = await api
+      .post<Job>('/jobs', {
+        targets:
+          scope === 'all'
+            ? 'all'
+            : [{ harness_id: props.harnessId, version, adapter_version: adapter }],
+        force,
+      })
+      .catch((e) => {
+        if (version && e?.status === 422)
+          throw new Error('请先核对官方版本号，当前格式无法用于下载。');
+        throw e;
+      });
     env.value = undefined;
     reports.value = {};
     selected.value = [];
@@ -245,24 +263,37 @@ function returnToCurrent() {
   reports.value = {};
   selected.value = [];
 }
-function choose(item: Item) {
-  const current = job.value!;
-  void act(async () =>
-    showJob(
-      await api.post<Job>(
-        '/jobs/' + current.id + '/choose',
-        { item_id: item.id, candidate_id: item.candidate_id },
-        202,
-        current.revision,
-      ),
-    ),
-  );
+function choose(item: Item, action: 'confirm' | 'download' | 'recheck' = 'confirm') {
+  changeJob('/choose', { item_id: item.id, candidate_id: item.candidate_id, action }, item);
 }
-function cancel() {
+function cancel(item?: Item) {
+  changeJob('/cancel', { item_id: item?.id }, item);
+}
+function changeJob(path: string, body: object, item?: Item) {
   const current = job.value!;
-  void act(async () =>
-    showJob(await api.post<Job>('/jobs/' + current.id + '/cancel', {}, 202, current.revision)),
-  );
+  const url = '/jobs/' + current.id;
+  const submit = (revision: number) => api.post<Job>(url + path, body, 202, revision);
+  void act(async () => {
+    let next: Job;
+    try {
+      next = await submit(current.revision);
+    } catch (error) {
+      if (!item || (error as { code?: string })?.code !== 'REVISION_CONFLICT') throw error;
+      // Other items may have advanced while this choice was visible.
+      next = await api.get<Job>(url);
+      const pending = next.items.find((i) => i.id === item.id);
+      if (
+        !disposed &&
+        next.revision !== current.revision &&
+        pending?.stage === 'needs_choice' &&
+        pending.candidate_id === item.candidate_id &&
+        pending.candidates.length
+      ) {
+        next = await submit(next.revision);
+      }
+    }
+    await showJob(next);
+  });
 }
 async function showPublication(value: Publication) {
   publication.value = value;
@@ -381,10 +412,10 @@ function readJob(id: string) {
       >
     </div>
     <p class="meta">
-      从官方来源下载程序，在服务电脑临时隔离运行，可能需要几分钟。不会使用个人账号或自动发布。
+      检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在隔离环境中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动发布。
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button v-if="running" size="sm" :disabled="busy" @click="cancel">取消验收</Button>
+      <Button v-if="running" size="sm" :disabled="busy" @click="cancel()">取消验收</Button>
       <template v-else>
         <Button v-if="!batch" size="sm" :disabled="!canStart" @click="start('current')"
           >检测并验收新版</Button
@@ -408,18 +439,26 @@ function readJob(id: string) {
           >停用此组合</Button
         >
         <Button
-          v-if="job || qualification.sources.length"
+          v-if="batch || qualification.current_version"
           size="sm"
           variant="ghost"
           :disabled="!canStart"
           @click="start(batch ? 'all' : 'current', true)"
-          >{{ batch ? '重新验收全部' : '重新验收' }}</Button
+          >{{ batch ? '重新验收全部当前版本' : '重新验收当前版本' }}</Button
         >
         <Button size="sm" variant="ghost" :disabled="busy" @click="act(history)"
           >环境与最近发布</Button
         >
       </template>
     </div>
+    <VersionCheck
+      v-if="!batch"
+      :qualification="qualification"
+      :harness-id="harnessId"
+      :disabled="!canStart"
+      @changed="emit('changed')"
+      @start="(version, adapter) => start('current', false, version, adapter)"
+    />
     <div aria-live="polite" class="space-y-2">
       <div v-for="item in job?.items" :key="item.id" class="space-y-1">
         <p>
@@ -431,8 +470,26 @@ function readJob(id: string) {
             >{{ item.progress.completed }} / {{ item.progress.total }}</span
           >
         </p>
+        <template v-if="item.stage === 'needs_choice' && item.candidates[0]?.download">
+          <p class="meta">
+            要下载 {{ harnessLabel(item.harness_id) }} {{ item.candidates[0].cli_version }}
+            <template v-if="item.candidates[0].components[0]?.version">
+              和 ACP {{ item.candidates[0].components[0].version }}</template
+            >
+            吗？下载仅用于临时验收，不会覆盖或切换本机程序。也可以手动更新后重新检测。
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <Button size="sm" :disabled="busy" @click="choose(item, 'download')">下载并验收</Button>
+            <Button size="sm" variant="ghost" :disabled="busy" @click="choose(item, 'recheck')"
+              >我已手动更新，重新检测</Button
+            >
+            <Button v-if="batch" size="sm" variant="ghost" :disabled="busy" @click="cancel(item)"
+              >跳过此项</Button
+            >
+          </div>
+        </template>
         <Button
-          v-if="item.stage === 'needs_choice' && item.candidates.length"
+          v-else-if="item.stage === 'needs_choice' && item.candidates.length"
           size="sm"
           :disabled="busy"
           @click="choose(item)"
@@ -461,7 +518,10 @@ function readJob(id: string) {
                   : '有效至 ' + date(reports[item.report_id].expires_at)
               }}
             </summary>
-            <p>实包验收，使用模拟上游，未验证真实账号。</p>
+            <p>
+              {{ reports[item.report_id].origin_match === false ? '本机程序副本' : '官方下载包' }} ·
+              使用模拟上游，未验证真实账号。
+            </p>
             <p
               v-for="part in reports[item.report_id].combo.components"
               :key="part.name"

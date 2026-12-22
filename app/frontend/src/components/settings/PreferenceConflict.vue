@@ -35,12 +35,16 @@ const changes = computed(() => {
         ' → ' +
         (patch.search_enabled ? '开' : '关'),
     );
-  for (const field of ['title_config', 'branch_summary'] as const) {
+  for (const field of ['title_config', 'branch_summary', 'configuration_model'] as const) {
     const value = patch[field];
     const now = current[field];
     if (value !== undefined)
       result.push(
-        (field === 'title_config' ? '自动起标题：' : '长对话自动总结：') +
+        (field === 'title_config'
+          ? '自动起标题：'
+          : field === 'configuration_model'
+            ? '辅助配置模型 · '
+            : '长对话自动总结：') +
           choice(now?.harness_id ?? '', now) +
           ' → ' +
           choice(value?.harness_id ?? '', value),
@@ -58,8 +62,10 @@ const changes = computed(() => {
     if (item.hidden_models) {
       const before = new Set(origin.harness_preferences[id]?.hidden_models);
       const after = new Set(item.hidden_models);
-      for (const model of before) if (!after.has(model)) result.push('显示模型：' + name(id, model));
-      for (const model of after) if (!before.has(model)) result.push('隐藏模型：' + name(id, model));
+      for (const model of before)
+        if (!after.has(model)) result.push('显示模型：' + name(id, model));
+      for (const model of after)
+        if (!before.has(model)) result.push('隐藏模型：' + name(id, model));
     }
   }
   return result.join('；');

@@ -726,3 +726,48 @@ async def test_disconnect_between_commit_and_dispatch_cannot_orphan_an_accepted_
     )
     assert row["status"] == "completed" and len(user.provider.calls) == 1
     assert not user.jobs.broker.capacity.reserved
+
+
+async def test_configuration_model_compares_for_admin_only(pair, monkeypatch):
+    from isolation import process
+
+    monkeypatch.setattr(process, "machine", lambda: "wsl2")
+    admin, member = pair
+    endpoint = "/admin/harness-qualifications/compare"
+    for actor in (admin, member):
+        actor.client.client.headers.update(
+            {"X-Harness-Contract": "2", "X-Library-Id": actor.workspace.library_id}
+        )
+    config = {
+        "configuration_model": {"harness_id": "fake", "model": MODEL, "effort": "low"}
+    }
+
+    async def save(actor):
+        state = await actor.client.read("/settings")
+        return await actor.client.send(
+            "/settings", config, method="PATCH", version=state["settings_revision"]
+        )
+
+    assert (await save(member)).status_code == 403
+    saved = await save(admin)
+    assert saved.status_code == 200, saved.text
+    data = {
+        "harness_id": "antigravity",
+        "version": "Spring-release_2026",
+        "settings_revision": saved.json()["settings_revision"],
+    }
+    assert (await member.client.send(endpoint, data)).status_code == 403
+    admin.provider.approval = True
+    for text, answer in (("true", True), (" false\n", False), ('"true"', None)):
+        admin.provider.response = text
+        result = await admin.client.send(endpoint, data)
+        if answer is None:
+            assert result.status_code == 503
+        else:
+            assert result.status_code == 200, result.text
+            assert result.json() is answer
+    _, model, effort, question = admin.provider.calls[-1]
+    assert (model, effort) == (MODEL, "low")
+    assert all(s in question for s in ("1.5.30", "1.6.0", data["version"]))
+    assert not member.provider.calls and not admin.provider.sessions
+    assert not admin.authority.pool("fake").claims

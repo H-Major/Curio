@@ -4,7 +4,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
-import { mockHarness, mockHarnessIds } from '@/api/mock/accountHarness';
+import { mockAccount, mockHarness, mockHarnessIds } from '@/api/mock/accountHarness';
 import { useSettingsStore } from '@/stores/settings';
 import { MockIdentityServer } from '@/api/mock/identity';
 import { useAuthStore } from '@/stores/auth';
@@ -560,12 +560,16 @@ it('公网管理员点击验收才创建任务，缺环境时不自动批准或�
           ...listing,
           readiness: 'unqualified',
           qualification: {
+            current_version: '2.5.2',
+            min_version: '2.5.1',
+            max_version: '2.6.3',
             sources: [],
             reason: 'unqualified',
             job_id: null,
             execution_id: action_id,
           },
         });
+      if (url.endsWith('/compare')) return Response.json(false);
       if (url.endsWith('/jobs'))
         return Response.json(
           {
@@ -609,4 +613,80 @@ it('公网管理员点击验收才创建任务，缺环境时不自动批准或�
   expect(doc().text()).toContain('验收环境已就绪');
   expect(doc().text()).not.toContain('setup.sh');
   expect(calls.some((c) => c.path.endsWith('/environment/actions'))).toBe(false);
+  await click('重新验收当前版本');
+  expect(calls.filter((c) => c.path.endsWith('/jobs')).at(-1)?.body).toMatchObject({ force: true });
+  const field = doc().get('input[aria-label="指定版本号"]');
+  await field.setValue(' 2.5.3 ');
+  await field.element
+    .closest('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await flushPromises();
+  expect(calls.filter((c) => c.path.endsWith('/jobs')).at(-1)?.body).toMatchObject({
+    targets: [{ harness_id: 'opencode', version: '2.5.3' }],
+  });
+  useSettingsStore().accountSettings = {
+    ...mockAccount([mockHarness('opencode')]).settings,
+    configuration_model: { harness_id: 'opencode', model: 'm', effort: 'low' },
+  };
+  await field.setValue('release-spring');
+  await click('判断版本区间');
+  expect(calls.at(-1)?.body).toEqual({
+    harness_id: 'opencode',
+    version: 'release-spring',
+    settings_revision: 1,
+  });
+  expect(doc().text()).toContain('未确认在区间内');
+  await field.setValue('2.5.2');
+  expect(doc().text()).not.toContain('未确认在区间内');
+});
+
+it('缺少目标版本时可手动更新再检测，仅明确同意后请求下载', async () => {
+  let revision = 0;
+  const calls = await fixture(
+    'public',
+    'opencode',
+    'ready',
+    undefined,
+    (path) => {
+      if (path.includes('/versions'))
+        return Response.json({ ...listing, qualification: { reason: 'ready', sources: [] } });
+      if (path.endsWith('/choose') && revision === 2) {
+        revision++;
+        return Response.json({ code: 'REVISION_CONFLICT' }, { status: 409 });
+      }
+      const refresh = path.endsWith('/jobs/job');
+      if (refresh || path.endsWith('/jobs') || path.endsWith('/choose')) {
+        revision++;
+        return Response.json(
+          {
+            id: 'job',
+            revision,
+            state: 'running',
+            items: [
+              {
+                id: 'i',
+                harness_id: 'opencode',
+                stage: 'needs_choice',
+                reason: 'missing_target',
+                progress: { completed: 0, total: 6 },
+                candidate_id: refresh ? '2' : String(revision),
+                candidates: [{ download: true, cli_version: '2.99.1', components: [] }],
+              },
+            ],
+          },
+          { status: refresh ? 200 : 202 },
+        );
+      }
+    },
+    true,
+  );
+  await click('检测并验收新版');
+  expect(doc().text()).toContain('2.99.1');
+  const choices = () => calls.filter((c) => c.path.endsWith('/choose')).map((c) => c.body);
+  expect(choices()).toHaveLength(0);
+  await click('我已手动更新，重新检测');
+  expect(choices()).toMatchObject([{ action: 'recheck', candidate_id: '1' }]);
+  await click('下载并验收');
+  expect(choices()).toHaveLength(3);
+  expect(choices().at(-1)).toMatchObject({ action: 'download', candidate_id: '2', item_id: 'i' });
 });

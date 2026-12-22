@@ -67,10 +67,12 @@ async def send(writer, value):
     await writer.drain()
 
 
-async def call(trust, role, action, *, progress=None, **fields):
+async def call(trust, role, action, *, progress=None, copy_program=None, **fields):
     if not trust or role not in ("runner", "signer"):
         raise OSError("helper unavailable")
-    async with asyncio.timeout(1860 if action == "run" else 6):
+    async with asyncio.timeout(
+        1860 if action == "run" else 120 if action == "latest" else 6
+    ):
         reader, writer = await asyncio.open_unix_connection(
             f"/run/curio-hq-{role}-{trust.service_uid}/control"
         )
@@ -81,6 +83,10 @@ async def call(trust, role, action, *, progress=None, **fields):
                 writer,
                 dict(protocol=1, instance=trust.instance, action=action, **fields),
             )
+            if copy_program:
+                from .local_copy import upload
+
+                await upload(writer, copy_program)
             seq = 0
             while True:
                 value = await receive(reader)

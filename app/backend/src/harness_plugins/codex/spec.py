@@ -11,6 +11,7 @@ from ..contracts import (
     Program,
     Release,
 )
+from .releases import SOURCE
 
 # The reviewed CLI's public OAuth client identifier is shared by all installations.
 BROWSER = BrowserLogin(
@@ -76,7 +77,7 @@ SPEC = HarnessSpec(
         ),
         probe=probe,
     ),
-    Release("catalog", 1, "npm_pair"),
+    Release("catalog", 1, "npm_pair", acceptance=SOURCE),
     driver,
     selection,
     "device",
