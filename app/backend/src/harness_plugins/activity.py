@@ -8,6 +8,7 @@ from collections import deque
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Literal
 
 from db import Fault, require
 
@@ -21,6 +22,16 @@ REPLAY_MEMORY = 16 * 1024**2
 
 _current: ContextVar[Activity | None] = ContextVar("harness_activity", default=None)
 
+type LimitReason = Literal[
+    "generation_concurrency",
+    "connection_concurrency",
+    "connection_rate",
+    "replay_memory",
+    "process_exit",
+    "compute_exit",
+    "compute_input",
+]
+
 
 @dataclass
 class Resources:
@@ -33,12 +44,19 @@ class Resources:
     cpu_slot: int = 0
     approvals: asyncio.Lock = field(default_factory=asyncio.Lock)
     generating: bool = False
+    # Fixed reason codes only. Siblings share one bounded diagnostic set, even
+    # when an untrusted client keeps opening connections after a refusal.
+    limits_hit: set[LimitReason] = field(default_factory=set)
 
     def enter(self):
         now = time.monotonic()
         while self.arrivals and now - self.arrivals[0] >= 60:
             self.arrivals.popleft()
-        if self.transfers >= 6 or len(self.arrivals) >= 192:
+        if self.transfers >= 6:
+            self.limits_hit.add("connection_concurrency")
+            return False
+        if len(self.arrivals) >= 192:
+            self.limits_hit.add("connection_rate")
             return False
         self.arrivals.append(now)
         self.transfers += 1
@@ -124,6 +142,12 @@ def generating():
         task.progress()
 
 
+def resource_limit(reason: LimitReason) -> Fault:
+    if task := current():
+        task.resources.limits_hit.add(reason)
+    return Fault("EXECUTION_RESOURCE_LIMIT", 503)
+
+
 @asynccontextmanager
 async def generation_slot(generation):
     task = current()
@@ -132,7 +156,8 @@ async def generation_slot(generation):
         return
     # Serial children borrow one fair slot. Never queue behind an in-flight
     # request that could itself be waiting for this tool.
-    require(not task.resources.generating, "EXECUTION_RESOURCE_LIMIT", 503)
+    if task.resources.generating:
+        raise resource_limit("generation_concurrency")
     task.resources.generating = True
     try:
         yield
@@ -149,9 +174,8 @@ def reserve(size: int):
     """Charge resident replay keys by storage, never by number of model calls."""
     if task := current():
         resources = task.resources
-        require(
-            resources.reserved + size <= REPLAY_MEMORY, "EXECUTION_RESOURCE_LIMIT", 503
-        )
+        if resources.reserved + size > REPLAY_MEMORY:
+            raise resource_limit("replay_memory")
         resources.reserved += size
 
 

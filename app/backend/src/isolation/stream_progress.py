@@ -49,6 +49,9 @@ class StreamProgress:
         self.buffer = b""
         self.skip = False
         self.sequence = -1
+        self._has_data = False
+        self._terminal = False
+        self.completed = False
 
     def feed(self, part: bytes):
         lines = (self.buffer + part).split(b"\n")
@@ -56,15 +59,30 @@ class StreamProgress:
         for line in lines:
             if self.skip:
                 self.skip = False
+                self._has_data = True
+                self._terminal = False
                 continue
-            if not line.startswith(b"data:") or len(line) > 65536:
+            if line in (b"", b"\r"):
+                # An adapter may recognize the last event before HTTP EOF.
+                # Wait for the SSE delimiter, including a split CRLF. Multiple
+                # data fields form a single payload we cannot validate by line.
+                self.completed |= self._terminal
+                self._terminal = self._has_data = False
+                continue
+            if not line.startswith(b"data:") and line not in (b"data", b"data\r"):
+                continue
+            first = not self._has_data
+            self._has_data = True
+            self._terminal = False
+            if len(line) > 65536:
                 continue
             try:
                 event = json.loads(line[5:])
                 if not isinstance(event, dict):
                     continue
                 if self.on_event:
-                    self.on_event(event)
+                    terminal = self.on_event(event)
+                    self._terminal = first and terminal is True
                 if not _advances(event):
                     continue
                 seq = event.get("sequence_number")

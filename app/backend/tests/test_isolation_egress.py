@@ -172,6 +172,108 @@ async def forward(ctx, message, writer):
     )
 
 
+@pytest.mark.parametrize("cleanup", ["normal", "cancel", "error"])
+async def test_tool_round_can_continue_during_previous_close(monkeypatch, cleanup):
+    ctx = context()
+    closing, closed = asyncio.Event(), asyncio.Event()
+    streaming, finish = asyncio.Event(), asyncio.Event()
+    sent = []
+
+    class Frames(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"type":"response.output_text.delta","delta":"ok"}\n\n'
+            streaming.set()
+            await finish.wait()
+
+    @asynccontextmanager
+    async def exchange(ctx, service, method, message):
+        sent.append(message.body)
+        if message.body == b"first":
+            yield httpx.Response(200, content=b'data: {"type":"response.completed"}\n\n')
+            closing.set()
+            await closed.wait()
+            if cleanup == "error":
+                raise TimeoutError(SECRET)
+        else:
+            yield httpx.Response(200, stream=Frames())
+
+    monkeypatch.setattr(net, "exchange", exchange)
+
+    async def generate(body, writer):
+        await forward(ctx, net.Forward("/responses", body=body, generation=True), writer)
+
+    async with (
+        clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run,
+        asyncio.TaskGroup() as group,
+    ):
+        run.resources.slice_name = "test.slice"
+        first, second = Writer(), Writer()
+        previous = group.create_task(generate(b"first", first))
+        await asyncio.wait_for(closing.wait(), 2)
+        assert first.closed and b"response.completed" in first.data
+        current = group.create_task(generate(b"tool-result", second))
+        await asyncio.wait_for(streaming.wait(), 2)
+        if cleanup == "cancel":
+            previous.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await previous
+        else:
+            closed.set()
+            await previous
+        assert run.generation_error is None
+        # A sibling shares the resource but has its own failure state. Closing
+        # the old connection must not let it overtake the live generation.
+        async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as sibling:
+            rejected = Writer()
+            await generate(b"overlap", rejected)
+            assert rejected.data.startswith(b"HTTP/1.1 403")
+            assert sibling.generation_error == "EXECUTION_RESOURCE_LIMIT"
+            assert sibling.resources.limits_hit == {"generation_concurrency"}
+        finish.set()
+        await current
+        assert b"ok" in second.data and run.generation_error is None
+        assert sent == [b"first", b"tool-result"]
+
+
+async def test_codex_tool_continuation_ends_at_complete_sse_frame(monkeypatch):
+    ctx = context()
+    turn = Turn(ctx.profile.models[0], None, False, "question", None, None, None)
+    channel = Channel(ctx, {"OPENAI_API_KEY": SECRET}, turn)
+    channel.ready = True
+    completed = b'data: {"type":"response.completed","response":{"status":"completed"}}'
+    events = []
+
+    class Frames(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"type":"response.output_text.delta","delta":"response.completed"}\n\n'
+            yield b'data: {"type":"response.completed","response":{"status":"in_progress"}}\n\n'
+            yield completed + b"\ndata: invalid\n\n"
+            yield b'data: {"type":"response.output_item.done","item":{"type":"tool_search_call"}}\n\n'
+            yield b"event: response.completed\r\n" + completed[:-2]
+            yield completed[-2:] + b"\r\n\r"
+            events.append("delimiter")
+            yield b"\n"
+            pytest.fail("The CLI can resume now, without waiting for HTTP EOF")
+
+        async def aclose(self):
+            events.append("closed")
+
+    @asynccontextmanager
+    async def exchange(*_):
+        yield httpx.Response(200, stream=Frames())
+
+    monkeypatch.setattr(net, "exchange", exchange)
+    message = net.Forward(
+        "/responses", generation=True, on_event=lambda data: channel.event(0, data)
+    )
+    writer = Writer()
+    async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run:
+        run.resources.slice_name = "test.slice"
+        await forward(ctx, message, writer)
+        assert run.generation_error is None
+    assert events == ["delimiter", "closed"] and b"tool_search_call" in writer.data
+
+
 @pytest.mark.parametrize(
     "mime", [None, "application/octet-stream", "text/event-stream"]
 )

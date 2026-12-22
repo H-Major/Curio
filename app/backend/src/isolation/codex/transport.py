@@ -441,6 +441,15 @@ class Channel:
         if not self.ready or epoch != self.epoch:
             return
         kind = event.get("type")
+        if kind == "response.completed":
+            # This ends one Responses request, not the ACP turn. The CLI can
+            # immediately continue with the result of a discovered tool.
+            response = event.get("response")
+            return (
+                isinstance(response, dict)
+                and response.get("status") == "completed"
+                and not response.get("error")
+            )
         # Only the authenticated response to this exact input may establish a
         # replacement prefix. Keep no summary, text or reusable remote handle.
         if (

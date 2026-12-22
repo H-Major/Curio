@@ -15,7 +15,7 @@ import socket
 import ssl
 import zlib
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
@@ -91,7 +91,8 @@ class Forward:
     generation: bool = False
     delivered: Callable[[], None] | None = None
     receipt: Callable[[dict], bool] | None = None
-    on_event: Callable[[dict], None] | None = None
+    # True marks a terminal event for this exchange only.
+    on_event: Callable[[dict], bool | None] | None = None
     on_error: Callable[[int, bytes], None] | None = None
 
 
@@ -588,10 +589,10 @@ async def reply(
             ):
                 generation_run.generation_error = "PROVIDER_UNAVAILABLE"
                 return
-            if message.on_event:
-                message.on_event(data)
+            terminal = message.on_event and message.on_event(data)
             if message.receipt and message.receipt(data):
                 accepted = True
+            return message.generation and terminal
 
     # All generation routes explicitly request SSE. Some providers omit or
     # mislabel Content-Type even when the CLI receives valid event frames.
@@ -615,6 +616,10 @@ async def reply(
         if observer is not None:
             observer.feed(chunk)
         writer.write(conn.send(h11.Data(data=chunk)) or b"")
+        if observer is not None and observer.completed:
+            # Do not wait for trailing HTTP framing after a protocol terminal.
+            # Complete the local response before yielding to the CLI again.
+            break
         async with asyncio.timeout(clock.IO_IDLE):
             await writer.drain()
         if buffered is not None:
@@ -632,7 +637,8 @@ async def reply(
             if isinstance(value, dict):
                 event(value)
     writer.write(conn.send(h11.EndOfMessage()) or b"")
-    await writer.drain()
+    async with asyncio.timeout(clock.IO_IDLE):
+        await writer.drain()
     if accepted and message and message.delivered:
         ctx.authorize()
         message.delivered()
@@ -729,6 +735,20 @@ class Network:
             files[dest] = path
 
     async def _handle(self, reader, writer, host, service, tls=None):
+        # Admission must precede upstream I/O but end before TLS shutdown.
+        # Finalize the result and close the CLI side first, so delayed cleanup
+        # cannot overwrite a later round's failure or hold its generation slot.
+        # The network budget still covers the entire lifetime of this task.
+        upstream = AsyncExitStack()
+        try:
+            await self._relay(reader, writer, host, service, tls, upstream)
+        finally:
+            # Never surface an upstream close exception (it can carry private
+            # data) after the result is final. Cancellation still propagates.
+            with suppress(Exception):
+                await upstream.aclose()
+
+    async def _relay(self, reader, writer, host, service, tls, upstream):
         conn = h11.Connection(h11.SERVER, max_incomplete_event_size=HEAD)
         generation_run = None
         try:
@@ -774,39 +794,41 @@ class Network:
                     path_and_query(message.path)
                     upstream_headers(message.headers, host)
                     self.authorize()
-                    async with exchange(
-                        self.ctx, service, request.method, message
-                    ) as response:
-                        if generation_run:
-                            generation_run.generation_error = generation_failure(
-                                response.status_code
-                            )
-                        if message.on_error and response.status_code in (400, 404, 422):
-                            raw = await bounded(response)
-                            self.authorize()
-                            message.on_error(response.status_code, raw)
-                            response = httpx.Response(
-                                response.status_code,
-                                content=raw,
-                                headers=response.headers,
-                            )
-                        if message.transform:
-                            data = await bounded(response)
-                            self.authorize()
-                            data = message.transform(response.status_code, data)
-                            response = httpx.Response(
-                                response.status_code,
-                                content=data,
-                                headers={"content-type": "application/json"},
-                            )
-                        await reply(
-                            self,
-                            conn,
-                            writer,
-                            response,
-                            message,
-                            generation_run=generation_run,
+                    response = await upstream.enter_async_context(
+                        exchange(self.ctx, service, request.method, message)
+                    )
+                    if generation:
+                        upstream.push_async_callback(response.aclose)
+                    if generation_run:
+                        generation_run.generation_error = generation_failure(
+                            response.status_code
                         )
+                    if message.on_error and response.status_code in (400, 404, 422):
+                        raw = await bounded(response)
+                        self.authorize()
+                        message.on_error(response.status_code, raw)
+                        response = httpx.Response(
+                            response.status_code,
+                            content=raw,
+                            headers=response.headers,
+                        )
+                    if message.transform:
+                        data = await bounded(response)
+                        self.authorize()
+                        data = message.transform(response.status_code, data)
+                        response = httpx.Response(
+                            response.status_code,
+                            content=data,
+                            headers={"content-type": "application/json"},
+                        )
+                    await reply(
+                        self,
+                        conn,
+                        writer,
+                        response,
+                        message,
+                        generation_run=generation_run,
+                    )
                 else:
                     raise TypeError
         except UpgradeRefused:

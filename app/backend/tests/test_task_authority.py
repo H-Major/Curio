@@ -647,6 +647,26 @@ async def test_late_quota_callback_cannot_repopulate_usage(pair, monkeypatch):
     assert user.jobs.pools["fake"].quota == old
 
 
+async def test_resource_failure_logs_only_reasons_for_this_run(pair, monkeypatch, caplog):
+    from harness_plugins import activity as clock
+
+    _, user = pair
+    marker = "private question"
+
+    async def fail(row):
+        user.jobs.delta(row, "kept")
+        async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT"):
+            clock.reserve(clock.REPLAY_MEMORY + 1)
+
+    monkeypatch.setattr(user.jobs, "prompt", fail)
+    result = await user.ask(marker)
+    await until(lambda: not user.authority.busy(user.jobs))
+    row = await user.row(result)
+    assert row["error_code"] == "EXECUTION_RESOURCE_LIMIT"
+    assert row["partial_text"] == "kept"
+    assert "limits_hit=replay_memory" in caplog.text and marker not in caplog.text
+
+
 async def test_budget_tracks_utf8_peak_until_failure_without_publishing_excess(
     pair, monkeypatch
 ):

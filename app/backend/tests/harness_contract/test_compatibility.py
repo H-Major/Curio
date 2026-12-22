@@ -285,9 +285,11 @@ def test_network_limits_are_rolling_and_shared(monkeypatch):
         assert shared.enter()
         shared.leave()
     assert not shared.enter()
+    assert shared.limits_hit == {"connection_rate"}
     now += 60
     assert all(shared.enter() for _ in range(6))
     assert not shared.enter()
+    assert shared.limits_hit == {"connection_rate", "connection_concurrency"}
 
 
 async def test_approval_is_correlated_even_if_out_of_order(monkeypatch):

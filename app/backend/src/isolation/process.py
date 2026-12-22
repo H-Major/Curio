@@ -516,7 +516,7 @@ class Process:
                 value = await packet(reader)
                 if "exit" in value:
                     if not self.done and value["exit"] in (-9, -24, -25, 137, 152, 153):
-                        clock.transport_error("EXECUTION_RESOURCE_LIMIT")
+                        clock.transport_error(clock.resource_limit("process_exit").code)
                     self.outputs = {
                         n: base64.b64decode(v, validate=True)
                         for n, v in value["files"].items()

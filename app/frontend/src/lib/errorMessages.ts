@@ -149,7 +149,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   NETWORK_TIMEOUT: '连接服务超时，请检查运行电脑的网络。',
   TOOL_AUTH_TIMEOUT: '等待工具授权超时，未发出请求。',
   RUN_IDLE_TIMEOUT: '任务长时间没有进展，已停止并保留收到的内容。',
-  EXECUTION_RESOURCE_LIMIT: '运行电脑的可用资源不足，部分工作未完成。',
+  EXECUTION_RESOURCE_LIMIT: '本次任务达到资源或并发上限，部分工作未完成。',
   TOOL_EXECUTION_UNAVAILABLE: '当前环境无法安全执行这项操作。',
   AGENT_CHANGED: '默认 Agent 已变化，请重新发起。',
   CATALOG_UNAVAILABLE: '暂时无法确认模型是否可用，草稿已保留。',

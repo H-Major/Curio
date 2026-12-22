@@ -895,6 +895,7 @@ class Scheduler:
     async def execute(self, r):
         i, b = r["id"], r["branch_id"]
         status = "completed"
+        run = None
         sessions = self.pools.get(r["harness_id"])
         provider = self.providers.get(r["harness_id"])
         try:
@@ -910,7 +911,7 @@ class Scheduler:
                         lambda d: d.update("runs", i, status="running", seq=r["seq"])
                     )
                     self.status(r)
-                async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT"):
+                async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run:
                     await self.prompt(r)
         except asyncio.CancelledError:
             status = "cancelled"
@@ -919,10 +920,13 @@ class Scheduler:
             if isinstance(exc, Fault):
                 r["error_code"] = exc.code
                 logger.warning(
-                    "Run failed run_id=%s branch_id=%s code=%s",
+                    "Run failed run_id=%s branch_id=%s code=%s%s",
                     i,
                     b,
                     exc.code,
+                    " limits_hit=" + ",".join(sorted(run.resources.limits_hit))
+                    if run and run.resources.limits_hit
+                    else "",
                 )
             else:
                 r["error_code"] = (

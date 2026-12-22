@@ -80,6 +80,14 @@
 | 并发 | 沿用 [FairPool](../../../app/backend/src/workspaces/tasks.py) 与服务器的 Harness 并发设置。按在途工作占用和归还，不累计调用次数。所有层级共用 | 主调用等待时借出同一名额，兄弟任务串行。嵌套调用另有通道，不再排第二个名额 |
 | 时间 | [按活动判断超时](Harness兼容性与运行限制.md#按活动判断超时)。独立跟踪建连、初始化、工具及生成的有效进度，持续工作可超过原整轮和进程时长 | 只结束超时操作，主任务停滞或无法安全继续才整轮收尾。重连不续时，主动停止与撤权始终优先 |
 
+**生成续轮与连接清理**
+
+[出站代理](../../../app/backend/src/isolation/egress.py)在上游 I/O 前取得本轮生成名额，完整转发响应并处理回执后归还，异常和取消也按作用域归还。流式正文和工具事件本身不能提前释放名额。仍在生成时，重叠请求在外发前被拒绝，避免父子互等。上一轮交付结束后，下一轮通过原有权限、历史和防重检查即可开始，无须等上游 TLS 关闭。待关闭的连接仍计入网络并发并受整轮取消控制。旧连接的清理不会再次归还名额。
+
+[Codex](../../../app/backend/src/isolation/codex/transport.py) 收到本次请求的 `response.completed`、响应状态为 `completed` 且无错误时，可在[完整 SSE 事件](../../../app/backend/src/isolation/stream_progress.py)转发后结束该次请求，不等 HTTP 尾部。须读到空行，单条数据行须在 64 KiB 观察范围内。多数据行、超长行、缺少确认的事件沿用 HTTP 结束边界。整轮是否成功仍由 ACP 终态、有效正文与错误检查共同决定。
+
+客户端沿用 `EXECUTION_RESOURCE_LIMIT`，提示任务达到资源或并发上限。失败日志的 `limits_hit` 仅汇总本轮实际触发的固定标识。生成并发为 `generation_concurrency`，连接并发和速率为 `connection_concurrency`、`connection_rate`，防重记录空间为 `replay_memory`，计算输入为 `compute_input`，执行程序和计算进程异常退出为 `process_exit`、`compute_exit`。退出信号本身不能证明内存耗尽。多个原因可共存，诊断中不记录请求内容或上游异常。
+
 **取消隐含的模型次数配额**
 
 | 适配器 | 已移除的累计限制与保留约束 |

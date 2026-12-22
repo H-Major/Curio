@@ -295,7 +295,8 @@ class Channel:
                             self.check()
                             require(data.get("ok") is True, UNAVAILABLE, 503)
                             size += len(encode(data))
-                            require(size <= 2 * 1024**2, EXHAUSTED, 503)
+                            if size > 2 * 1024**2:
+                                raise clock.resource_limit("compute_input")
                             inputs[aid] = data
                             clock.progress()
                         answer = await compute.execute(

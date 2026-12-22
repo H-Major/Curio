@@ -17,7 +17,6 @@ from . import process, resources
 
 LIMIT = 64 * 1024
 UNAVAILABLE = "TOOL_EXECUTION_UNAVAILABLE"
-EXHAUSTED = "EXECUTION_RESOURCE_LIMIT"
 
 
 def languages():
@@ -60,7 +59,8 @@ async def execute(language, script, inputs, authorize):
     authorize()
     plan = image(language)
     raw = encode(inputs)
-    require(len(raw) <= 2 * 1024**2, EXHAUSTED, 503)
+    if len(raw) > 2 * 1024**2:
+        raise clock.resource_limit("compute_input")
     program = script.encode()
     require(
         program and len(program) <= 256 * 1024 and b"\0" not in program,
@@ -128,7 +128,8 @@ async def execute(language, script, inputs, authorize):
                 truncated = True
         status = await child.wait()
         authorize()
-        require(status not in (-9, -24, -25, 137, 152, 153), EXHAUSTED, 503)
+        if status in (-9, -24, -25, 137, 152, 153):
+            raise clock.resource_limit("compute_exit")
         return {
             "exit_code": status,
             "output": output.decode("utf-8", "replace"),
