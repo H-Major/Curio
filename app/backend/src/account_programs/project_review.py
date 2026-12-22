@@ -3,7 +3,9 @@
 import asyncio
 import hashlib
 import hmac
+import os
 import secrets
+from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -21,6 +23,26 @@ from .ledger import Ledger
 # Provisioned by a reviewed project release, never from a browser or server response.
 CONFIG = md.EMBEDDED.with_name("execution-authority.json")
 URL = md.CATALOG_URL.removesuffix("catalog.json") + "execution.json"
+
+
+LOCAL = "local://curio-review"
+LOCAL_KEYS = Path.home() / ".local/state/curio/harness-review/public.json"
+
+
+def local_socket():
+    return Path("/run/user") / str(os.getuid()) / "curio-review/control.sock"
+
+
+def local_review():
+    if CONFIG.exists() or not hasattr(os, "getuid") or not LOCAL_KEYS.is_file():
+        return False
+    directory = local_socket().parent
+    return (
+        directory.is_dir()
+        and directory.stat().st_uid == os.getuid()
+        and not directory.stat().st_mode & 0o077
+        and local_socket().is_socket()
+    )
 
 
 class Receipt(Contract):
@@ -67,10 +89,15 @@ def authority():
 
 
 async def exchange(method, url, token=None, payload=None):
+    transport = None
+    if url.startswith(LOCAL + "/"):
+        require(local_review(), "SERVICE_UNAVAILABLE", 503)
+        transport = httpx.AsyncHTTPTransport(uds=str(local_socket()), trust_env=False)
+        url = "http://localhost" + url[len(LOCAL):]
     headers = {"Authorization": "Bearer " + token} if token else {}
     async with (
         httpx.AsyncClient(
-            trust_env=False, timeout=12, follow_redirects=False
+            trust_env=False, timeout=12, follow_redirects=False, transport=transport
         ) as client,
         client.stream(method, url, json=payload, headers=headers) as response,
     ):
@@ -86,17 +113,31 @@ class ProjectReview(Ledger):
     last_fetch = 0
     fetching = False
 
+    def submitted_to(self, publication_id):
+        original = self.one(
+            """SELECT payload FROM hq_previews JOIN hq_publications
+            ON hq_publications.preview_id=hq_previews.id WHERE hq_publications.id=?""",
+            publication_id,
+        )
+        return md.strict_json(original["payload"].encode())["recipient"]
+
+    def publication(self, id):
+        result = super().publication(id)
+        if result["scope"] == "project":
+            result["local"] = self.submitted_to(id) == LOCAL
+        return result
+
     def project_key(self):
         return authority()["execution"]
 
     def project_available(self):
         try:
-            return CONFIG.is_file() and authority()["expires"] > self.now
+            return local_review() or (CONFIG.is_file() and authority()["expires"] > self.now)
         except (*helpers.FAILURES, httpx.HTTPError):
             return False
 
     def recipient(self):
-        return authority()["url"]
+        return LOCAL if local_review() else authority()["url"]
 
     @staticmethod
     def outbound(combination):
@@ -115,7 +156,8 @@ class ProjectReview(Ledger):
 
     async def refresh_project(self, trigger):
         if (
-            self.fetching
+            not CONFIG.is_file()
+            or self.fetching
             or not self.project_available()
             or self.resolver.suspended
             or (trigger != "manual" and self.last_fetch + 86400 > self.now)
@@ -151,7 +193,7 @@ class ProjectReview(Ledger):
             try:
                 async with maintenance.commit(self.auth, actor) as (db, now):
                     self.preview(actor, preview["id"], consumed=True)
-                    require(self.project_available(), "SERVICE_UNAVAILABLE", 503)
+                    require(self.project_available() and self.recipient() == preview["recipient"], "SERVICE_UNAVAILABLE", 503)
                     app = uid()
                     db.execute(
                         """UPDATE hq_publication_items SET application_id=?,payload_digest=?,credential_ref=?,state='reconciling'
@@ -194,26 +236,37 @@ class ProjectReview(Ledger):
             + bytes.fromhex(row["credential_ref"]),
             hashlib.sha256,
         ).hexdigest()
+        recipient = self.submitted_to(row["publication_id"])
+        require(self.recipient() == recipient, "STATE_CONFLICT")
+        local = recipient == LOCAL
+        keys = md.strict_json(LOCAL_KEYS.read_bytes()) if local else authority()
         result = await exchange(
             "PUT" if payload else "GET",
-            self.recipient() + "/v1/requests/" + app,
+            recipient + "/v1/requests/" + app,
             token,
             payload,
         )
-        verify(authority()["receipt"], result["signed"], result["signature"])
+        verify(keys["receipt"], result["signed"], result["signature"])
         r = Receipt.model_validate(result["signed"])
         require(
             r.application_id == app
             and r.payload_digest == row["payload_digest"]
             and r.issued_at <= self.now
-            and r.sequence > (row["sequence"] or 0),
+            and r.sequence >= (row["sequence"] or 0),
             "STATE_CONFLICT",
         )
+        if r.sequence == row["sequence"]:
+            return
         if r.state == "published":
-            await self.refresh_project("manual")
-            s = self.snapshot("project")
+            if local:
+                # A development review is never an installation-wide or public grant.
+                s = checked(await exchange("GET", LOCAL + "/execution.json"), keys["execution"], None, self.now)
+            else:
+                await self.refresh_project("manual")
+                s = self.snapshot("project")
             require(
                 s
+                and s.expires_at > self.now
                 and r.execution_revision
                 and s.revision >= r.execution_revision
                 and r.execution_id == row["execution_id"]

@@ -10,7 +10,7 @@ from identity.common import audit, policy
 
 from . import helpers, maintenance
 from .execution import LIFETIME, checked, combo
-from .project_review import ProjectReview
+from .project_review import LOCAL, ProjectReview
 from .receipts import proposal
 
 CONFLICT = "STATE_CONFLICT"
@@ -53,10 +53,12 @@ class Publications(ProjectReview):
                     "decisions": [d.model_dump() for d in s.decisions],
                 }
             )
+        available = self.project_available()
         return {
             "sources": sources,
             "selected": selected,
-            "project_available": self.project_available(),
+            "project_available": available,
+            "project_local": available and self.recipient() == LOCAL,
         }
 
     def make_preview(self, scope, body):

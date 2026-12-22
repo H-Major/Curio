@@ -182,7 +182,7 @@ echo '[4/5] 离线校验各 Harness 的内置签名资料，不检测或安装�
 if ! (cd app/backend && uv run --no-sync python src/prepare_harnesses.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
-echo '[5/5] 准备 Harness 版本验收和本机签发服务'
+echo '[5/5] 准备 Harness 验收、签发和项目收件服务'
 if [[ "$node_arch" == x64 ]]; then
     (
         cd app/backend
@@ -197,6 +197,9 @@ if [[ "$node_arch" == x64 ]]; then
         fi
         uv run --no-sync python -I ../../scripts/harness/setup_hq.py "$packages"
     )
+    if [[ ! -e app/backend/src/harness_versions/execution-authority.json ]]; then
+        ./scripts/linux/setup-review.sh
+    fi
 else
     echo '  -> 当前平台暂不支持本机版本验收，未注册系统服务。'
 fi

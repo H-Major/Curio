@@ -76,6 +76,7 @@ export interface Preview {
   recipient: string | null;
 }
 export interface Publication {
+  local?: boolean;
   id: string;
   scope: string;
   action: string;

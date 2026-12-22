@@ -52,7 +52,16 @@ const dialog = ref<HTMLDialogElement>();
 const publication = ref<Publication>();
 const busy = ref(false);
 const error = ref('');
-const projectAvailable = ref(false);
+const projectAvailable = ref<boolean>();
+const localReview = ref(false);
+function publicationStatus(item: Publication) {
+  if (item.scope === 'project' && item.local) {
+    if (item.state === 'submitted') return '本机已收件，等待维护者处理';
+    if (item.state === 'publishing') return '正在写入本机审核清单';
+    if (item.state === 'published') return '本机审核完成，未对外发布';
+  }
+  return text(item.state);
+}
 const resume = ref(false);
 const messages: Record<string, string> = {
   queued: '排队中',
@@ -143,12 +152,15 @@ const publishing = computed(
     publication.value?.scope === 'instance' &&
     ['pending', 'signing', 'committed'].includes(publication.value.state),
 );
+const submitting = computed(() =>
+  publication.value?.scope === 'project' && publication.value.items.some((item) => item.state === 'pending'),
+);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
 let sequence = 0;
 function schedule() {
   clearTimeout(timer);
-  if (!disposed && (publishing.value || env.value?.state === 'preparing') && !document.hidden)
+  if (!disposed && (publishing.value || submitting.value || env.value?.state === 'preparing') && !document.hidden)
     timer = setTimeout(follow, 1600);
 }
 async function follow() {
@@ -162,7 +174,7 @@ async function follow() {
       const current = await api.get<Environment>('/environment');
       if (sequence === token) env.value = current;
     }
-    if (publishing.value) {
+    if (publishing.value || submitting.value) {
       const latest = await api.get<Publication>('/publications/' + publication.value!.id);
       if (sequence === token) await showPublication(latest);
     }
@@ -226,9 +238,12 @@ async function showJob(value: Job) {
     env.value = environment;
     schedule();
   }
-  if (results.length && value.state !== 'running') {
-    const catalogs = await api.get<{ project_available: boolean }>('/catalogs');
-    if (current()) projectAvailable.value = catalogs.project_available;
+  if (results.length) {
+    const listing = await api.get<{ project_available: boolean; project_local?: boolean }>('/catalogs');
+    if (current()) {
+      projectAvailable.value = listing.project_available;
+      localReview.value = !!listing.project_local;
+    }
   }
 }
 watch(
@@ -239,7 +254,8 @@ watch(
       reports.value = {};
       selected.value = [];
       publication.value = undefined;
-      projectAvailable.value = false;
+      projectAvailable.value = undefined;
+      localReview.value = false;
     }
     if (!value) return;
     if (
@@ -356,7 +372,15 @@ function review(action: string, executionId = props.qualification?.execution_id)
               {},
               200,
             );
-            if (match.candidates.length !== 1) throw Error('请先在服务电脑选择与报告一致的程序。');
+            if (match.candidates.length !== 1) {
+              const temporary = r.combo.components
+                .filter((part) => r.downloaded?.includes(part.name))
+                .map((part) => (r.labels?.[part.name] ?? part.name) + ' ' + part.version);
+              const detail = temporary.length
+                ? '验收时临时下载的 ' + temporary.join('、') + ' 没有自动安装。'
+                : '本机文件与报告不匹配。';
+              throw Error('请先在服务电脑安装或选择 ' + comboTitle(r.combo, r.labels) + '。' + detail);
+            }
             items.push({ report_id, candidate_id: match.candidates[0].candidate_id });
           }
         }
@@ -651,15 +675,17 @@ function readJob(id: string) {
         <Button
           size="sm"
           variant="ghost"
-          :disabled="busy || !projectAvailable"
+          :disabled="busy || submitting || !projectAvailable"
           @click="review('submit')"
           >提交项目审核</Button
         >
-        <span v-if="!projectAvailable" class="meta">项目审核服务未接入</span>
+        <span v-if="localReview" class="meta">仅提交到本机审核服务，不会自动复验或对外发布。</span>
+        <span v-else-if="projectAvailable === false" class="meta">项目审核服务未接入</span>
       </div>
       <p v-if="publication">
-        {{ text(publication.action) }} · {{ text(publication.state) }}
+        {{ text(publication.action) }} · {{ publicationStatus(publication) }}
         {{ publication.revision ? ' · #' + publication.revision : '' }}
+        <Button v-if="publication.scope === 'project'" size="xs" variant="ghost" :disabled="busy || submitting" @click="readPublication(publication.id)">刷新审核进度</Button>
       </p>
       <p v-if="error" role="alert" class="text-[var(--status-danger)]">{{ error }}</p>
     </div>
@@ -705,7 +731,7 @@ function readJob(id: string) {
         :disabled="busy || publishing"
         @click="readPublication(record.id)"
       >
-        {{ text(record.action) }} · {{ text(record.state) }}
+        {{ text(record.action) }} · {{ publicationStatus(record) }}
         {{ record.revision ? '#' + record.revision : '' }}
       </Button>
     </details>
@@ -717,7 +743,8 @@ function readJob(id: string) {
       <p v-if="resume">恢复当前程序的执行资格，个人连接及开关保持不变。</p>
       <template v-else-if="preview">
         <template v-if="preview.action === 'submit'">
-          <p class="break-all">将以下信息发送至 {{ preview.recipient }}</p>
+          <p v-if="preview.recipient === 'local://curio-review'">仅将下列版本信息提交到本机，等待维护者处理。不会自动下载、复验或公开发布。</p>
+          <p v-else class="break-all">将以下信息发送至 {{ preview.recipient }}</p>
           <pre class="whitespace-pre-wrap break-all text-xs">{{
             JSON.stringify(preview.outbound, null, 2)
           }}</pre>

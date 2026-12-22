@@ -68,7 +68,7 @@ def connect(path):
     return db
 
 
-def intake(path: Path, receipt_key: Ed25519PrivateKey):
+def intake(path: Path, receipt_key: Ed25519PrivateKey, *, check_source=True):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     with closing(connect(path)) as db:
         db.executescript("""
@@ -116,21 +116,22 @@ def intake(path: Path, receipt_key: Ed25519PrivateKey):
                         >= 60
                     ):
                         raise HTTPException(429, headers={"Retry-After": "60"})
-                    try:
-                        async with httpx.AsyncClient(
-                            trust_env=False, timeout=10
-                        ) as client:
-                            spec = BUILTINS.require(data.harness_id)
-                            assert spec.release.acceptance
-                            source = DownloadSource(client, spec, None)
-                            source.platform = "linux-x64"
-                            versions, _ = await spec.release.acceptance.resolve(
-                                source, *data.select()
-                            )
-                    except (*helpers.FAILURES, httpx.HTTPError):
-                        raise HTTPException(503) from None
-                    if versions != {p.component: p.version for p in data.release}:
-                        raise HTTPException(422)
+                    if check_source:
+                        try:
+                            async with httpx.AsyncClient(
+                                trust_env=False, timeout=10
+                            ) as client:
+                                spec = BUILTINS.require(data.harness_id)
+                                assert spec.release.acceptance
+                                source = DownloadSource(client, spec, None)
+                                source.platform = "linux-x64"
+                                versions, _ = await spec.release.acceptance.resolve(
+                                    source, *data.select()
+                                )
+                        except (*helpers.FAILURES, httpx.HTTPError):
+                            raise HTTPException(503) from None
+                        if versions != {p.component: p.version for p in data.release}:
+                            raise HTTPException(422)
                     with db:
                         db.execute(
                             "INSERT OR IGNORE INTO submissions(digest,payload,state,updated) VALUES(?,?,'submitted',?)",
@@ -268,7 +269,7 @@ def approve(receipt, runner_public, private, previous, *, reviewed_digest):
     return envelope(private, snap.model_dump())
 
 
-async def readback(path, digest, public, revision):
+async def readback(path, digest, public, revision, *, url=URL):
     with closing(connect(path)) as db:
         row = db.execute(
             "SELECT * FROM submissions WHERE digest=?", (digest,)
@@ -278,7 +279,7 @@ async def readback(path, digest, public, revision):
         else:
             ensure(row["revision"] == revision)
         now = time.time()
-        published = checked(await exchange("GET", URL), public, None, now)
+        published = checked(await exchange("GET", url), public, None, now)
         ensure(
             published.revision == revision
             and any(
