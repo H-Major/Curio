@@ -58,6 +58,13 @@ _UPLOAD = "/drafts/{draft_id}/uploads/{upload_id}/content"
 _RESTORE = "/backups/{id}/restore"
 
 
+class _DeliveryRejected(Exception):
+    """Carry a pre-send failure past the inner app's response handlers."""
+
+    def __init__(self, fault: Fault):
+        self.fault = fault
+
+
 class Transfer:
     """Wake slow HTTP clients on revocation. Never interrupt an admitted job."""
 
@@ -140,15 +147,22 @@ class Transfer:
             return message
 
         async def reply(message: Message):
-            if message["type"] == "http.response.start":
+            starting = message["type"] == "http.response.start"
+            if starting:
                 self.sending = 200 <= message["status"] < 300
-            if self.sending:
+            if not self.sending:
+                return await send(message)
+            try:
                 if method == "GET" and self.generation != runtime.index.generation:
                     await handle.db.read(lambda d: None)
                     self.generation = runtime.index.generation
                 await self.io(send, message)
-            else:
-                await send(message)
+            except Fault as fault:
+                # Starlette considers headers sent before invoking this callback.
+                # Only the outer entry knows whether it can still send an error.
+                if starting:
+                    raise _DeliveryRejected(fault) from fault
+                raise
 
         actor = current_principal.set(self.who)
         access = access_check.set(validate)
@@ -192,6 +206,8 @@ class Transfer:
                 # or give it control over the outer delivery principal.
                 assert handle.app is not None
                 await handle.app(scope, body, reply)
+        except _DeliveryRejected as rejected:
+            raise rejected.fault from None
         finally:
             runtime.requests.discard(self)
             request_check.reset(device)
