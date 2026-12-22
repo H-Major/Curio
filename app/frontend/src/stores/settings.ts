@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { rememberCanvas } from '@/lib/canvas';
 import { ApiError } from '@/api/errors';
+import { pushToast } from '@/lib/toast';
 import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useAuthStore } from './auth';
@@ -445,7 +446,9 @@ export const useSettingsStore = defineStore('settings', () => {
         id,
         entry.default_model,
         config.harness_preferences[id]?.default?.model,
-        config.last_root_harness_id === id ? config.last_root_combo?.model : null,
+        config.last_root_harness_id === id && !config.harness_preferences[id]?.default
+          ? config.last_root_combo?.model
+          : null,
         config.title_config?.harness_id === id ? config.title_config.model : null,
         config.branch_summary?.harness_id === id ? config.branch_summary.model : null,
       );
@@ -453,17 +456,15 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function newSessionCombo(id: string) {
+    // The per-Harness choice may have changed since the last root question.
+    const choice = accountSettings.value?.harness_preferences[id]?.default;
+    if (choice) return choice;
     const last = globalSettings.value;
     const caps = harness(id);
-    if (caps?.models.some((m) => m.native && m.id === caps.default_model)) return defaultsFor(id);
     if (id && id === last.last_root_harness_id && last.last_root_combo) {
       const option = caps?.models.find((m) => m.id === last.last_root_combo?.model);
-      if (option?.catalog_status === 'unconfirmed') {
-        return (
-          accountSettings.value?.harness_preferences[id]?.default ?? { model: null, effort: null }
-        );
-      }
-      if (!option && caps?.catalog && !caps.catalog.complete) return { model: null, effort: null };
+      if (option?.catalog_status === 'unconfirmed' || (!option && caps?.catalog && !caps.catalog.complete))
+        return { model: null, effort: null };
       return last.last_root_combo;
     }
     return defaultsFor(id);
@@ -562,6 +563,24 @@ export const useSettingsStore = defineStore('settings', () => {
     const data = await api.getPersonalSettings();
     valid(epoch);
     adopt(data);
+  }
+
+  // A replay or a concurrent edit may have left a different server choice.
+  // Reuse unchanged settings on ordinary follow-ups, never patch from a receipt.
+  let refreshingChoices = 0;
+  function refreshAfterQuestion(id: string, model: string | null, effort: string | null, root = false) {
+    const choice = accountSettings.value?.harness_preferences[id]?.default;
+    if (!root && !refreshingChoices && choice?.model === model && choice?.effort === effort) return;
+    const epoch = lifetime;
+    refreshingChoices++;
+    void refreshSettings()
+      .catch(() => {
+        if (epoch === lifetime && device.live())
+          pushToast('问题已发送，但暂时没能刷新默认模型。', { variant: 'warning' });
+      })
+      .finally(() => {
+        if (epoch === lifetime) refreshingChoices--;
+      });
   }
 
   // This is a user-reviewed retry, never an automatic replacement of a newer list.
@@ -729,6 +748,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function resetBackendCache(): void {
     lifetime++;
+    refreshingChoices = 0;
     initVersion++;
     refreshRevision++;
     saves = 0;
@@ -765,6 +785,7 @@ export const useSettingsStore = defineStore('settings', () => {
     accountSettings,
     registered,
     refreshSettings,
+    refreshAfterQuestion,
     savePreferences,
     preferenceConflict,
     retryPreferences,

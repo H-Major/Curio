@@ -18,6 +18,7 @@ import { useSettingsStore, useBranchStore, useTreeStore, useProjectStore } from 
 import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { clearToasts } from '@/lib/toast';
+import { deferred } from '../workspaceFixture';
 
 let server: MockCurioServer;
 const fifth = 'test-extra';
@@ -287,11 +288,53 @@ it('HP-05 首页刷新后可直接沿用上次首问组合，隐藏后不改投�
   );
   await settings.savePreferences({
     harness_preferences: {
-      [fifth]: { default: { model: 'choice-1', effort: null }, hidden_models: [combo.model] },
+      [fifth]: { hidden_models: [combo.model] },
     },
   });
   await view.get('[data-testid=composer-send-button]').trigger('click');
   expect(open).toHaveBeenCalledTimes(1);
+});
+it('HP-05 首页切换 Harness 恢复各自的模型与强度，清空后不再预选旧首问组合', async () => {
+  const { api, rows, settings } = await setup([fifth, 'codex'], fifth);
+  const latest = { model: 'choice-2', effort: 'high' };
+  const fixed = { model: 'other-51', effort: null };
+  Object.assign(rows[0].models[2], {
+    supports_effort: true,
+    efforts: [{ value: 'high', label: '高' }],
+  });
+  // The user switches before the remembered model's catalog page arrives.
+  const other = rows[1].models[0];
+  rows[1].models = Array.from({ length: 52 }, (_, i) => ({ ...other, id: 'other-' + i }));
+  const page = deferred<void>();
+  vi.spyOn(server.api, 'queryModels').mockImplementation(async (id, query) => {
+    await page.promise;
+    return api.queryModels(id, query);
+  });
+  api.settings.last_root_combo = { model: 'choice-2', effort: 'low' };
+  api.settings.harness_preferences[fifth].default = latest;
+  api.settings.harness_preferences.codex.default = fixed;
+  api.settings.settings_revision++;
+  await settings.init();
+  expect(settings.newSessionCombo(fifth)).toEqual(latest);
+  const view = mount(Composer, {
+    attachTo: document.body,
+    props: { branchId: '', homeProjectId: 'home' },
+  });
+  await view.get('textarea').setValue('保留草稿');
+  await view.get('[data-testid=composer-harness]').trigger('click');
+  await flushPromises();
+  for (const [id, choice] of [['codex', fixed], [fifth, latest]] as const) {
+    document.querySelector<HTMLButtonElement>('[data-testid=harness-picker-trigger]')!.click();
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>(`[data-testid="harness-option-${id}"]`)!.click();
+    if (id === 'codex') page.resolve();
+    await flushPromises();
+    expect(useBranchStore().homeDrafts.home.choice).toEqual({ harnessId: id, ...choice });
+  }
+  expect(view.get('textarea').element.value).toBe('保留草稿');
+  await settings.savePreferences({ harness_preferences: { [fifth]: { default: null } } });
+  expect(settings.newSessionCombo(fifth).model).toBeNull();
+  expect(settings.newSessionCombo('codex')).toEqual(fixed);
 });
 it('HP-05 上次工具已被移除时保留旧 ID，唯一可用项不会覆盖它', async () => {
   const { settings } = await setup([fifth], 'gone');

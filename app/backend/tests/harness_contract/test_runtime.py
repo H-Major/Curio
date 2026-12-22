@@ -212,6 +212,10 @@ async def exercise(path, patch, h):
         await child()
         await actor.wait_jobs()
         assert len(turns) == 1
+        saved = await actor.get("/settings", headers=V2)
+        assert saved["last_root_harness_id"] == h
+        assert saved["harness_preferences"][h] == updated["harness_preferences"][h]
+        assert saved["harness_preferences"]["fake"]["default"] == COMBO
         patch.setattr(
             "commands.BranchHistory",
             lambda history, room: BranchHistory(["history " * 250, *history], 1024),

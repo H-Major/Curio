@@ -1024,6 +1024,11 @@ export function createSeedState(): MockDbState {
     },
   };
 
+  const capabilities = createDefaultCapabilities();
+  for (const branch of Object.values(branches)) {
+    branch.next_model = capabilities.default_model;
+    branch.next_effort = capabilities.default_effort;
+  }
   const baseState: Omit<MockDbState, 'backups'> = {
     trees,
     branches,
@@ -1039,7 +1044,7 @@ export function createSeedState(): MockDbState {
       week_percent: 80,
     },
     settings: mockAccount([mockHarness('codex')]).settings,
-    capabilities: createDefaultCapabilities(),
+    capabilities,
     blobs,
     attachments,
     drafts: {},

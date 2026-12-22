@@ -168,6 +168,9 @@ def merge(jobs, current, patch):
             item["hidden_models"] = hidden
         if "default" in changes:
             default = changes["default"]
+            if default is None and h == values["last_root_harness_id"]:
+                # Clearing a default must not bring back the legacy root choice.
+                values["last_root_combo"] = None
             if default:
                 if default != item["default"]:
                     check_choice(jobs, h, default)

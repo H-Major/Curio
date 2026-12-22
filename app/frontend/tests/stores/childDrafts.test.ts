@@ -125,8 +125,11 @@ it('BQ-06 响应丢失后复用请求体和幂等键，创建期间切走不抢�
 });
 
 it('BQ-06 取消准备解锁原稿，不重复提交，失败后可修改再发', async () => {
+  const settings = useSettingsStore();
+  const original = store.combo(parent);
   const a = await openChild(parent, source());
-  store.updateChild({ question: '准备中' });
+  const choice = { model: 'gpt-5.4', effort: 'high' };
+  store.updateChild({ question: '准备中', ...choice });
   const pending = store.submitChild();
   expect(await store.submitChild()).toBeNull();
   await vi.waitFor(() => expect(a.requestId).toBeTruthy());
@@ -134,8 +137,11 @@ it('BQ-06 取消准备解锁原稿，不重复提交，失败后可修改再发'
   expect(await pending).toBeNull();
   expect(a.error?.code).toBe('SUMMARY_CANCELLED');
   expect(a.question).toBe('准备中');
+  expect(settings.accountSettings?.harness_preferences.codex.default).toBeNull();
   store.updateChild({ question: '重试' });
   expect((await store.submitChild())?.branchId).toBeTruthy();
+  expect(settings.newSessionCombo('codex')).toEqual(choice);
+  expect(store.combo(parent)).toEqual(original);
 });
 
 it('BQ-08 已保存且正在准备的首问刷新后只查询原请求', async () => {

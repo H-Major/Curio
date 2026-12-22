@@ -250,6 +250,7 @@ async function check(m: ModelCapability) {
         >
       </div>
       <div class="space-y-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+        <p>提问后自动记住这个 Harness 上次使用的模型和思考强度。已有对话保留各自的选择。</p>
         <p>
           {{ settings.harness(service)?.catalog?.next_cursor ? '已加载模型中' : '' }}已显示
           {{ shown }} / {{ models.length }} ·

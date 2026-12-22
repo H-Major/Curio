@@ -497,7 +497,7 @@ export function useChildDrafts(deps: {
   function setChildHarness(id: string) {
     const settings = useSettingsStore();
     if (settings.availableHarnessIds.includes(id) && id !== childSession.value?.harnessId)
-      updateChild({ harnessId: id, ...settings.defaultsFor(id) });
+      updateChild({ harnessId: id, ...settings.newSessionCombo(id) });
   }
 
   function setChildVerbosity(v: ResponseVerbosity) {
@@ -576,6 +576,7 @@ export function useChildDrafts(deps: {
             continue;
           }
           if (result.status === 'ready' && result.branch_id) {
+            useSettingsStore().refreshAfterQuestion(s.harnessId, s.model, s.effort);
             const trees = useTreeStore();
             const treeId = result.tree_id ?? trees.getBranchById(s.parentBranchId)!.tree_id;
             await recoverRead(() => trees.loadTree(treeId), () => live(s) && s.requestId === requestId);

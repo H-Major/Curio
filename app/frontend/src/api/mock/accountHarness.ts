@@ -119,6 +119,8 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
       if (confirm_selection) next.first_use_confirmed = true;
       for (const [id, fields] of Object.entries(harness_preferences ?? {})) {
         const pref = Object.assign(next.harness_preferences[id], fields);
+        if (fields.default === null && next.last_root_harness_id === id)
+          next.last_root_combo = null;
         if (fields.default && !fields.hidden_models)
           pref.hidden_models = pref.hidden_models.filter((m) => m !== fields.default!.model);
         if (

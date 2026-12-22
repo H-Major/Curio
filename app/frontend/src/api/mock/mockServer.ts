@@ -60,6 +60,7 @@ import type {
   DraftRecord,
   FilesCapability,
   MessageVersionDetail,
+  ModelChoice,
   PatchDraftRequest,
   RegenerateAccepted,
   RegenerateMessageRequest,
@@ -142,6 +143,10 @@ export interface MockServerOptions {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+function sameChoice(a?: ModelChoice | null, b?: ModelChoice | null) {
+  return a?.model === b?.model && a?.effort === b?.effort;
 }
 
 export class MockCurioServer {
@@ -1391,6 +1396,22 @@ export class MockCurioServer {
     if (remove)
       for (const bid of this.state.trees[id].branch_ids) this.cancelActiveRunInBranch(bid);
   }
+  private rememberQuestion(id: string, model: string, effort: string | null, root = false) {
+    const { settings, capabilities } = this.state;
+    const pref = settings.harness_preferences[id];
+    const unconfirmed = capabilities.models.find((m) => m.id === model)?.catalog_status === 'unconfirmed';
+    const choice = unconfirmed ? null : { model, effort };
+    const update = choice && pref && !pref.hidden_models.includes(model) && !sameChoice(pref.default, choice);
+    const updateRoot = root &&
+      (settings.last_root_harness_id !== id || !sameChoice(settings.last_root_combo, choice));
+    if (updateRoot) {
+      settings.last_root_harness_id = id;
+      settings.last_root_combo = choice;
+    }
+    if (update) pref.default = choice;
+    if (update || updateRoot) settings.settings_revision++;
+  }
+
   private newTree(req: CreateTreeRequest) {
     if (req.harness_id === undefined) failure('VALIDATION_ERROR');
     if (req.harness_id === null && !req.reuse_blank) failure('HARNESS_REQUIRED');
@@ -1405,7 +1426,7 @@ export class MockCurioServer {
     const settings = this.state.settings;
     const last = req.reuse_blank && harness === settings.last_root_harness_id
       ? settings.last_root_combo : null;
-    const defaults = last ?? (harness ? settings.harness_preferences[harness]?.default : null);
+    const defaults = (harness ? settings.harness_preferences[harness]?.default : null) ?? last;
     const rootBranch: MockBranchRecord = {
       harness_id: harness,
       next_model: req.harness_id === null ? null : defaults?.model ?? this.state.capabilities.default_model,
@@ -2048,6 +2069,8 @@ export class MockCurioServer {
           [...attachmentIds, ...inherited.map((m) => m.attachment_id)],
         );
         const summary = summaryTurns ? this.state.settings.branch_summary : null;
+        const harness = req.harness_id ?? caps.harness_id;
+        const previous = this.state.settings.harness_preferences[harness]?.default;
         const requestId = `req-${generateUuid().slice(0, 8)}`;
         const accepted: CreateChildBranchAccepted = {
           request_id: requestId,
@@ -2158,7 +2181,7 @@ export class MockCurioServer {
 
           const newBranch: MockBranchRecord = {
             summary_turns: summaryTurns,
-            harness_id: req.harness_id ?? this.state.capabilities.harness_id,
+            harness_id: harness,
             next_model: resolvedModel,
             next_effort: resolvedEffort,
             id: newBranchId,
@@ -2187,6 +2210,8 @@ export class MockCurioServer {
           this.state.anchors[newAnchorId] = anchorRecord;
           this.state.versions[aVerId] = answerVersion;
           this.state.branches[newBranchId] = newBranch;
+          if (sameChoice(previous, this.state.settings.harness_preferences[harness]?.default))
+            this.rememberQuestion(harness, resolvedModel, resolvedEffort);
           if (attachmentIds.length > 0 || focusIds.length > 0) {
             this.state.question_files_by_qv[qVerId] = {
               attachment_ids: attachmentIds,
@@ -2398,10 +2423,9 @@ export class MockCurioServer {
           delete this.state.drafts[draft.draft_id];
         }
         let renamed = false;
-        if (!branch.turns.length && !branch.parent_branch_id) {
-          this.state.settings.settings_revision++;
-          this.state.settings.last_root_harness_id = owner;
-          this.state.settings.last_root_combo = { model: resolvedModel, effort: resolvedEffort };
+        const firstRoot = !branch.turns.length && !branch.parent_branch_id;
+        this.rememberQuestion(owner, resolvedModel, resolvedEffort, firstRoot);
+        if (firstRoot) {
           if (['新建对话', '新建会话'].includes(branch.title)) {
             const tree = this.state.trees[branch.tree_id].summary;
             const title = sliceByCodePoints(req.question.trim().replace(/\s+/g, ' '), 0, 20).trimEnd();

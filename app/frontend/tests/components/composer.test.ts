@@ -107,7 +107,7 @@ it('生成时可为下一问改选模型，保留草稿与本轮模型', async (
   await view.get(send).trigger('click');
   await flushPromises();
   const runs = useRunStore();
-  const { run_id, model } = runs.getActiveRunForBranch(branchId)!;
+  const { run_id, model, effort } = runs.getActiveRunForBranch(branchId)!;
   await input.setValue('下一问');
   await view.get('[data-testid="composer-harness"]').trigger('click');
   await flushPromises();
@@ -118,6 +118,7 @@ it('生成时可为下一问改选模型，保留草稿与本轮模型', async (
   expect(useBranchStore().combo(branchId).model).toBe('codex-mini-fast');
   expect(model).not.toBe('codex-mini-fast');
   expect(runs.getActiveRunForBranch(branchId)).toMatchObject({ run_id, model });
+  expect(useSettingsStore().accountSettings?.harness_preferences.codex.default).toEqual({ model, effort });
   expect(input.element.value).toBe('下一问');
 });
 

@@ -187,6 +187,26 @@ def defaults(provider, prefs):
     return caps["default_model"], caps["default_effort"]
 
 
+def remember_question(d, prefs, harness, choice, *, first_root=False):
+    """Persist only the admitted answer choice, alongside its question and run."""
+    items = prefs["harness_preferences"]
+    item = items.get(harness, {"hidden_models": []})
+    patch = {}
+    if first_root:
+        patch.update(last_root_harness_id=harness, last_root_combo=choice)
+    if (
+        choice
+        and choice != item.get("default")
+        and choice["model"] not in item["hidden_models"]
+    ):
+        patch["harness_preferences"] = {
+            **items,
+            harness: {**item, "default": choice},
+        }
+    if patch:
+        preferences(d, patch)
+
+
 def admit(d, scheduler, op, i, data, key):
     digest = _canonical_payload(op, i, data)
     old = d.rows("select * from requests where key=?", key)
@@ -273,9 +293,13 @@ def admit(d, scheduler, op, i, data, key):
         "title": title,
         "summary": None,
     }
+    choice = {"model": combo[0], "effort": combo[1]}
     if hasattr(provider, "resolve"):
         # The opaque model ID also binds retries to this non-reusable identity.
-        execution["connection_id"] = provider.resolve(combo[0])[0].id
+        binding, model_info = provider.resolve(combo[0])
+        execution["connection_id"] = binding.id
+        if model_info.get("catalog_status") == "unconfirmed":
+            choice = None
     d.insert(
         "requests",
         id=req,
@@ -348,6 +372,11 @@ def admit(d, scheduler, op, i, data, key):
             execution["summary"] = prefs["branch_summary"]
             d.update("requests", req, execution_json=json.dumps(execution))
         child_data["branch_summary"] = execution["summary"]
+        if choice:
+            # Only a real child commit may update the default. A later choice
+            # made during preparation takes precedence over this request.
+            item = prefs["harness_preferences"].get(provider.harness_id, {})
+            child_data["previous_default"] = item.get("default")
         # Count admission, not a later background completion or the budget trial.
         mark_tree_used(d, b)
         return accepted(d, d.get("requests", req)), (
@@ -386,15 +415,12 @@ def admit(d, scheduler, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
         rebuild([], p.quote, data["question"], budget)
-        if first_root:
-            remembered = {"last_root_harness_id": owner}
-            remembered["last_root_combo"] = {"model": combo[0], "effort": combo[1]}
-            preferences(d, remembered)
-            if name_root:
-                # Persist a fallback even if the optional title task never finishes.
-                tree = d.get("trees", node["tree_id"])
-                label = " ".join(data["question"].split())[:20].rstrip()
-                rename(d, "trees", tree["id"], label, tree["revision"])
+        remember_question(d, prefs, owner, choice, first_root=first_root)
+        if name_root:
+            # Persist a fallback even if the optional title task never finishes.
+            tree = d.get("trees", node["tree_id"])
+            label = " ".join(data["question"].split())[:20].rstrip()
+            rename(d, "trees", tree["id"], label, tree["revision"])
         q = question(d, b, data["question"], p.tip)
         if dtuple is not None:
             draft_id, _, att_ids, focus_ids = dtuple
@@ -485,6 +511,12 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         or "balanced"
     )
     run = enqueue(d, req, child, q, None, combo, verbosity)
+    if "previous_default" in data:
+        prefs = preferences(d)
+        harness = data["harness_id"]
+        current = prefs["harness_preferences"].get(harness, {})
+        if current.get("default") == data["previous_default"]:
+            remember_question(d, prefs, harness, {"model": combo[0], "effort": combo[1]})
     if not data["title"].strip():
         schedule_title(d, run, data.get("title_config"))
     return run, t, info["revision"]

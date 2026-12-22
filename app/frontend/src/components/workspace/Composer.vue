@@ -268,7 +268,10 @@ watch(
 );
 const pendingModel = ref<string | null>(null);
 const saving = ref(false);
-watch([() => props.branchId, () => !!props.child, firstQuestion], () => {
+let choiceScope = 0;
+onBeforeUnmount(() => choiceScope++);
+watch([() => props.branchId, () => props.child?.key, () => props.homeProjectId, firstQuestion], () => {
+  choiceScope++;
   choosingHarness.value = undefined;
   pendingModel.value = null;
 });
@@ -283,12 +286,17 @@ const needsConfirmation = computed(
   () =>
     settingsStore.needsFirstUseConfirmation,
 );
-const recovery = computed(() => ({model: caps.value?.default_model ?? null, effort: caps.value?.default_effort ?? null}));
-const recoveryModel = computed(() =>
-  settingsStore
-    .modelsFor(saved.value.harnessId)
-    .find((m) => m.id === recovery.value.model && m.available),
-);
+function availableChoice(id: string, model: string | null, effort: string | null) {
+  return settingsStore.modelsFor(id).find(
+    (m) => m.id === model && (effort === null || m.efforts.some((e) => e.value === effort)),
+  );
+}
+const recovery = computed(() => settingsStore.defaultsFor(saved.value.harnessId));
+const recoveryModel = computed(() => {
+  const { model, effort } = recovery.value;
+  if (model === selected.value.model && effort === selected.value.effort) return;
+  return availableChoice(saved.value.harnessId, model, effort);
+});
 const resolving = ref(false);
 watch(
   [() => saved.value.harnessId, () => selected.value.model, () => caps.value?.catalog?.revision],
@@ -319,35 +327,28 @@ async function selectHarness(id: string) {
     pendingModel.value = null;
     return;
   }
-  const { model, effort } = settingsStore.defaultsFor(id);
-  if (
-    !model ||
-    !settingsStore
-      .modelsFor(id)
-      .some(
-        (m) =>
-          m.id === model &&
-          m.available &&
-          (effort === null || m.efforts.some((e) => e.value === effort)),
-      )
-  ) {
-    if (home.value) updateHome({ choice: { harnessId: id, model: null, effort: null } });
-    else if (props.child) branchStore.updateChild({ harnessId: id, model: null, effort: null });
-    else choosingHarness.value = id;
-    pendingModel.value = null;
-    return;
-  }
-  if (!model) {
-    pushToast('请先在设置中选择该 Harness 的默认模型。', { variant: 'warning' });
-    return;
-  }
   const branchId = props.branchId;
+  const scope = choiceScope;
   saving.value = true;
   try {
+    const pending = settingsStore.resolveModels(id, settingsStore.newSessionCombo(id).model);
+    if (pending) {
+      await pending;
+      if (scope !== choiceScope || !firstQuestion.value || isSubmitting.value) return;
+    }
+    const { model, effort } = settingsStore.newSessionCombo(id);
+    if (!model || !availableChoice(id, model, effort)) {
+      const empty = { harnessId: id, model: null, effort: null };
+      if (home.value) updateHome({ choice: empty });
+      else if (props.child) branchStore.updateChild(empty);
+      else choosingHarness.value = id;
+      pendingModel.value = null;
+      return;
+    }
     if (home.value) updateHome({ choice: { harnessId: id, model, effort } });
     else if (props.child) branchStore.setChildHarness(id);
     else await branchStore.saveCombo(branchId, model, effort, id);
-    if (branchId === props.branchId) {
+    if (scope === choiceScope) {
       choosingHarness.value = undefined;
       pendingModel.value = null;
     }

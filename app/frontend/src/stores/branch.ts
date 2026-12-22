@@ -1266,12 +1266,10 @@ export const useBranchStore = defineStore('branch', () => {
     clearModelRecoveryBanner();
   }
   function acceptQuestion(id: string, body: SubmitQuestionRequest) {
-    if (body.harness_id && !body.tip_version_id) {
-      const settings = useSettingsStore();
-      void settings.refreshSettings().catch(() => {
-        if (device.live()) pushToast('问题已发送，但暂时没能更新常用模型记录。', { variant: 'warning' });
-      });
-    }
+    if (body.harness_id)
+      useSettingsStore().refreshAfterQuestion(
+        body.harness_id, body.model, body.effort, !body.tip_version_id,
+      );
     const slot = questionDraftsByBranch.value[id];
     if (!slot || slot.draftId !== (body.draft_id ?? null)) return;
     for (const up of slot.uploads) releaseUpload(up.uploadId);

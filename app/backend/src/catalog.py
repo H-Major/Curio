@@ -239,9 +239,12 @@ def create_tree(d, jobs, body):
             "HARNESS_UNAVAILABLE",
             422,
         )
-        last = prefs.get("last_root_combo")
-        if h == prefs["last_root_harness_id"] and isinstance(last, dict):
-            combo = last["model"], last["effort"]
+        saved = prefs["harness_preferences"].get(h, {}).get("default")
+        if not saved and h == prefs["last_root_harness_id"]:
+            # Older accounts may only have the most recent root question.
+            saved = prefs.get("last_root_combo")
+        if saved:
+            combo = saved["model"], saved["effort"]
         elif h in jobs.providers:
             combo = defaults(jobs.providers[h], prefs)
         else:

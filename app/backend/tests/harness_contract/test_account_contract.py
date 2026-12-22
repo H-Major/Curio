@@ -155,7 +155,7 @@ async def test_unselected_root_and_first_admission(actor):
     )
     assert len(actor.jobs.providers["fake"].calls) == 1
     assert after["last_root_combo"] == COMBO
-    assert after["harness_preferences"]["fake"]["default"] is None
+    assert after["harness_preferences"]["fake"]["default"] == COMBO
 
     fixed = {"model": "fixed", "effort": None}
     await actor.request(
@@ -166,7 +166,13 @@ async def test_unselected_root_and_first_admission(actor):
         status=202,
     )
     await actor.wait_jobs()
-    assert await actor.get("/settings", headers=V2) == after
+    followup = await actor.get("/settings", headers=V2)
+    assert followup["harness_preferences"]["fake"]["default"] == fixed
+    assert followup["last_root_combo"] == COMBO
+    assert followup["settings_revision"] == after["settings_revision"] + 1
+    # A delayed replay of the first question must not undo the newer choice.
+    await actor.request("POST", url, question, headers=key, status=202)
+    assert await actor.get("/settings", headers=V2) == followup
 
     async def open_root():
         current = await actor.get("/projects")
@@ -184,16 +190,16 @@ async def test_unselected_root_and_first_admission(actor):
         assert not result["reused"]
         return await actor.get(f"/branches/{result['root_branch']['id']}", headers=V2)
 
-    # Simulate an existing account that previously stored only the Harness.
+    # Recover the legacy root record without shadowing the follow-up.
     await actor.jobs.db.call(
         lambda d: d.execute(
             "UPDATE settings SET value_json=json_remove(value_json,'$.last_root_combo') "
             "WHERE key='global'"
         )
     )
-    assert await actor.get("/settings", headers=V2) == after
+    assert await actor.get("/settings", headers=V2) == followup
     second = await open_root()
-    assert (second["next_model"], second["next_effort"]) == (COMBO["model"], "low")
+    assert (second["next_model"], second["next_effort"]) == ("fixed", None)
     await actor.request(
         "POST",
         f"/branches/{second['id']}/questions",
@@ -203,7 +209,10 @@ async def test_unselected_root_and_first_admission(actor):
     )
     await actor.wait_jobs()
     latest = await actor.get("/settings", headers=V2)
-    assert latest["settings_revision"] == after["settings_revision"] + 1
+    assert latest["settings_revision"] == followup["settings_revision"] + 1
     assert latest["last_root_combo"] == fixed
     third = await open_root()
     assert (third["next_model"], third["next_effort"]) == ("fixed", None)
+    cleared = await actor.patch_settings({"harness_preferences": {"fake": {"default": None}}})
+    assert cleared["last_root_combo"] is None
+    assert (await actor.get(f"/branches/{third['id']}"))["next_model"] == "fixed"
