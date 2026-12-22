@@ -60,6 +60,8 @@ function close() {
 
 function scheduleClose() {
   if (!parent.value) return;
+  // 触屏点按后可能合成 mouseleave，保留菜单直到选择分支或点到外部。
+  if (props.isMobile && window.matchMedia?.('(hover: none)').matches) return;
   keepOpen();
   closeTimer = setTimeout(close, 150);
 }

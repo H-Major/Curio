@@ -56,7 +56,7 @@ function toggleViewMode() {
 
 <template>
   <header
-    class="relative flex h-[var(--workspace-header-height)] shrink-0 items-center gap-1 bg-[var(--bg-canvas)] px-2 sm:gap-2 sm:px-4
+    class="workspace-header relative flex h-[var(--workspace-header-height)] shrink-0 items-center gap-1 bg-[var(--bg-canvas)] px-2 sm:gap-2 sm:px-4
       after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-4 after:bg-linear-to-b after:from-[var(--bg-canvas)]/70 after:via-[var(--bg-canvas)]/25 after:to-transparent"
   >
     <SidebarTrigger

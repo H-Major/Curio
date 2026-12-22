@@ -193,7 +193,10 @@ defineExpose({
     </Teleport>
 
     <!-- 右侧主工作区 -->
-    <main class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+    <main
+      class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"
+      :class="{ 'mobile-workspace': isMobile }"
+    >
       <slot
         name="main"
         :is-mobile="isMobile"
@@ -205,6 +208,25 @@ defineExpose({
 </template>
 
 <style scoped>
+/* 让 WebKit 识别整行实色顶栏，避免主屏幕网页的状态栏模糊延伸到导航控件。 */
+.mobile-workspace :deep(.workspace-header) {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: calc(var(--workspace-header-height) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+  background-color: var(--bg-canvas);
+}
+
+.mobile-workspace :deep(.workspace-header::after) {
+  content: none;
+}
+
+/* 吸顶后，分支菜单随顶栏一起叠放在输入框（20）和新会话等待页（30）之间。 */
+.mobile-workspace :deep(.workspace-header:has(nav)) {
+  z-index: 25;
+}
+
 /* 只过渡占位，侧栏本身保持用户设置的宽度，拖动调宽时无需等待。 */
 .sidebar-slot {
   transition: margin-right var(--sidebar-duration) var(--ease-standard);
