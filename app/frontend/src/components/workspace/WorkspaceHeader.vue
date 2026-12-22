@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { Columns2, Square } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
+import PanoramaIcon from './PanoramaIcon.vue';
 import BranchBreadcrumbs from './BranchBreadcrumbs.vue';
 import type { WorkspaceViewMode } from '@/stores/settings';
 import type { AnchorInput, BranchNodeSummary } from '@/types/api';
@@ -138,34 +139,12 @@ function toggleViewMode() {
       size="iconSm"
       data-testid="open-panorama-button"
       :disabled="!canOpenPanorama"
-      title="打开当前对话全景图"
+      title="打开全景图，查看整棵对话树"
       aria-label="全景图"
       class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
       @click="emit('open-panorama')"
     >
-      <svg
-        width="24"
-        height="16"
-        viewBox="0 0 24 16"
-        fill="none"
-        aria-hidden="true"
-        class="shrink-0"
-      >
-        <path
-          d="M3.5 8H7.5M7.5 8C9.2 8 9.2 4.5 11.2 4.5M7.5 8C9.2 8 9.2 11.5 11.2 11.5M12.5 4.5H15.2M15.2 4.5C16.7 4.5 16.7 2.8 18.8 2.8M15.2 4.5C16.7 4.5 16.7 6.5 18.8 6.5M12.5 11.5H15.2M15.2 11.5C16.7 11.5 16.7 9.8 18.8 9.8M15.2 11.5C16.7 11.5 16.7 13.5 18.8 13.5"
-          stroke="currentColor"
-          stroke-width="1.35"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-        <circle cx="3.2" cy="8" r="1.5" fill="currentColor" />
-        <circle cx="11.8" cy="4.5" r="1.35" fill="currentColor" />
-        <circle cx="11.8" cy="11.5" r="1.35" fill="currentColor" />
-        <circle cx="19.6" cy="2.8" r="1.15" fill="currentColor" />
-        <circle cx="19.6" cy="6.5" r="1.15" fill="currentColor" />
-        <circle cx="19.6" cy="9.8" r="1.15" fill="currentColor" />
-        <circle cx="19.6" cy="13.5" r="1.15" fill="currentColor" />
-      </svg>
+      <PanoramaIcon />
     </Button>
   </header>
 </template>

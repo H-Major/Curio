@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { Check, Copy, GitBranchPlus, Info } from 'lucide-vue-next';
 import SourceQuote from '@/components/workspace/SourceQuote.vue';
-import { copyToClipboard } from '@/lib/utils';
+import DemoAnswerActions from './DemoAnswerActions.vue';
 import { debounceAnchor, search, type ExampleThread } from './conversation';
 
 const [beforeAnchor, afterAnchor] = search.answer.split(debounceAnchor);
@@ -11,8 +10,6 @@ const props = defineProps<{ thread: ExampleThread; readonly?: boolean }>();
 const emit = defineEmits<{ branch: [quote: string]; parent: []; openDebounce: [] }>();
 const messages = ref<HTMLElement>();
 const answer = ref<HTMLElement>();
-const feedback = ref('');
-const showInfo = ref(false);
 
 watch(
   () => props.thread.followUpModel,
@@ -22,12 +19,6 @@ watch(
   },
   { immediate: true },
 );
-
-async function copy() {
-  const { answer, code } = props.thread.content;
-  const text = code ? answer + '\n\n' + code : answer;
-  feedback.value = (await copyToClipboard(text).catch(() => false)) ? '已复制' : '请手动复制';
-}
 
 function onContextMenu(event: MouseEvent) {
   if (props.readonly || props.thread.anchor) return;
@@ -83,36 +74,21 @@ function branch() {
           ><code>{{ thread.content.code }}</code></pre>
         </div>
       </div>
-      <div
+      <DemoAnswerActions
         v-if="!readonly"
-        class="actions mt-2 flex flex-wrap items-center gap-1 text-sm text-[var(--text-secondary)]"
-      >
-        <button aria-label="复制回答" title="复制回答" @click="copy">
-          <Check v-if="feedback === '已复制'" :size="16" /><Copy v-else :size="16" />
-          <span v-if="feedback" role="status">{{ feedback }}</span>
-        </button>
-        <button
-          aria-label="回答信息"
-          title="回答信息"
-          :aria-expanded="showInfo"
-          @click="showInfo = !showInfo"
-        >
-          <Info :size="16" />
-        </button>
-        <button
-          v-if="!thread.anchor"
-          class="text-[var(--accent-primary)]"
-          @mousedown.prevent
-          @click="branch"
-        >
-          <GitBranchPlus :size="16" />新建分支
-        </button>
-        <span v-if="showInfo" class="text-xs">{{ thread.model }}</span>
-      </div>
+        :model="thread.model"
+        :text="[thread.content.answer, thread.content.code].filter(Boolean).join('\n\n')"
+        :can-branch="!thread.anchor"
+        @branch="branch"
+      />
       <template v-if="thread.followUpModel">
         <p class="question mt-6">{{ thread.content.next.prompt }}</p>
         <p>{{ thread.content.next.answer }}</p>
-        <p class="mt-2 text-xs text-[var(--text-muted)]">{{ thread.followUpModel }}</p>
+        <DemoAnswerActions
+          v-if="!readonly"
+          :model="thread.followUpModel"
+          :text="thread.content.next.answer"
+        />
       </template>
     </div>
   </div>
@@ -127,17 +103,5 @@ function branch() {
   background: var(--bg-user-bubble);
   padding: 0.625rem 1rem;
   border-radius: 22px;
-}
-.actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  min-height: 36px;
-  border-radius: 10px;
-  cursor: pointer;
-}
-.actions button:hover {
-  background: var(--bg-subtle);
 }
 </style>

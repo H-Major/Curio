@@ -7,16 +7,19 @@ import {
   ChevronRight,
   Columns2,
   Copy,
+  Ellipsis,
   Folder,
-  GitBranch,
-  Info,
+  GitBranchPlus,
   Menu,
+  MoveLeft,
   PanelLeft,
   Plus,
   Square,
   SquarePen,
   Wifi,
 } from 'lucide-vue-next';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 
 defineEmits<{ select: [phone: boolean] }>();
 const devices = [
@@ -44,30 +47,36 @@ const devices = [
             <img src="/favicon.svg" width="23" height="23" alt="" />Curio
             <PanelLeft class="ml-auto" :size="16" />
           </div>
-          <div><Folder :size="16" />默认项目</div>
+          <div class="whitespace-nowrap">
+            <Folder :size="16" />默认项目<ChevronDown class="ml-auto max-[460px]:hidden" :size="14" />
+          </div>
           <div><SquarePen :size="16" />新会话</div>
           <div class="mt-3"><ChevronDown :size="15" />优化搜索</div>
-          <div class="active"><GitBranch :size="14" />请求竞态</div>
+          <div class="active"><span class="size-1.5 rounded-full bg-white/40"></span>请求竞态</div>
           <div class="mt-auto">
             <span
-              class="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-black"
+              class="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-primary-foreground)]"
             >
               D
             </span>
-            <span class="truncate">demo@example.com</span>
+            <span class="flex-1 truncate">demo@example.com</span>
+            <Ellipsis class="shrink-0" :size="16" />
           </div>
         </div>
         <div class="flex min-w-0 flex-1 flex-col">
           <div class="path">
             <Menu v-if="device.phone" :size="17" />
             <span v-else class="ancestor">优化搜索 <ChevronRight :size="15" /></span>
-            请求竞态
-            <span v-if="!device.phone" class="mode ml-auto">
-              <Square :size="14" /><Columns2
-                class="size-7 rounded-full bg-[var(--accent-primary)] p-1.5 text-black"
-              />
+            <span class="truncate">请求竞态</span>
+            <span class="ml-auto flex shrink-0 items-center gap-2 text-[var(--text-secondary)]">
+              <MoveLeft :size="18" />
+              <span v-if="!device.phone" class="mode">
+                <Square :size="14" /><Columns2
+                  class="size-7 rounded-full bg-[var(--accent-primary)] p-1.5 text-[var(--accent-primary-foreground)]"
+                />
+              </span>
+              <PanoramaIcon class="h-4 w-5" />
             </span>
-            <GitBranch v-else class="ml-auto" :size="16" />
           </div>
           <div class="flex flex-1">
             <div v-if="!device.phone" class="thread source">
@@ -89,18 +98,23 @@ timer = setTimeout(
               </p>
               <p class="question">旧请求更晚返回呢？</p>
               <p>只显示最新的搜索结果。也可以在每次输入时取消上一次请求。</p>
-              <div class="flex gap-4 text-zinc-400"><Copy :size="15" /><Info :size="15" /></div>
+              <div class="flex gap-4 text-[var(--text-secondary)]">
+                <Copy :size="16" /><GitBranchPlus :size="16" /><Ellipsis :size="17" />
+              </div>
               <div class="composer">
                 <p v-if="device.phone" class="px-2 pt-1 pb-2">怎么取消请求？</p>
                 <div class="flex items-center gap-2">
                   <Plus class="shrink-0 text-[var(--accent-primary)]" :size="19" />
                   <span v-if="!device.phone" class="truncate text-zinc-400">输入你的问题…</span>
-                  <span class="ml-auto rounded-full bg-black/15 px-2 py-1 text-xs text-zinc-300"
-                    >Codex</span
+                  <span
+                    v-if="!device.phone"
+                    class="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-muted)]"
                   >
+                    <HarnessIcon harness="codex" :size="14" />Codex
+                  </span>
                   <ArrowUp
                     v-if="device.phone"
-                    class="size-7 rounded-full bg-white p-1 text-black"
+                    class="ml-auto size-7 rounded-full bg-[var(--accent-primary)] p-1 text-[var(--accent-primary-foreground)]"
                   />
                 </div>
               </div>

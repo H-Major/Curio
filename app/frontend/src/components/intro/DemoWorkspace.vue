@@ -14,11 +14,12 @@ import {
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import ComposerOptionsMenu from '@/components/workspace/ComposerOptionsMenu.vue';
-import type { ResponseVerbosity } from '@/types/api';
-import DemoSettings from './DemoSettings.vue';
 import ComposerTools from '@/components/workspace/ComposerTools.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
+import type { ResponseVerbosity } from '@/types/api';
+import DemoPanorama from './DemoPanorama.vue';
+import DemoSettings from './DemoSettings.vue';
 import DemoThread from './DemoThread.vue';
 import { debounce, debounceAnchor, race, search, thread, type ExampleThread } from './conversation';
 import { demoEfforts, demoHarness, harnesses } from './harnesses';
@@ -235,6 +236,7 @@ function showSettings() {
                   </button>
                   <span v-else class="flex-1"></span>
                   <ComposerOptionsMenu
+                    v-if="composing || !filled"
                     v-model:model="model"
                     v-model:effort="effort"
                     v-model:verbosity="verbosity"
@@ -251,7 +253,7 @@ function showSettings() {
                   />
                   <button
                     v-if="filled"
-                    class="icon bg-white text-black"
+                    class="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] hover:bg-[var(--accent-primary-hover)]"
                     aria-label="发送示例问题"
                     @click="send"
                   >
@@ -271,8 +273,16 @@ function showSettings() {
       :mobile="mobile"
       @back="panel = undefined"
     />
+    <DemoPanorama
+      v-else-if="panel === 'panorama'"
+      :root="root.node"
+      :branches="branches"
+      :current-id="path.at(-1)?.id"
+      @select="selectBranch"
+      @close="panel = undefined"
+    />
     <div
-      v-else-if="panel"
+      v-else-if="panel === 'project'"
       class="absolute inset-0 z-20 grid place-items-center bg-black/40 p-4"
       @click.self="panel = undefined"
     >
@@ -282,24 +292,14 @@ function showSettings() {
         aria-labelledby="panel-title"
       >
         <div class="mb-2 flex items-center justify-between pl-2">
-          <h3 id="panel-title" class="font-medium">
-            {{ panel === 'project' ? '切换项目' : '对话全景图' }}
-          </h3>
+          <h3 id="panel-title" class="font-medium">切换项目</h3>
           <button ref="closePanel" class="icon" aria-label="关闭" @click="panel = undefined">
             <X :size="18" />
           </button>
         </div>
-        <button v-if="panel === 'project'" class="row active" @click="panel = undefined">
+        <button class="row active" @click="panel = undefined">
           <Check :size="16" />默认项目
         </button>
-        <template v-else>
-          <button class="row" @click="select(root)">{{ root.node.title }}</button>
-          <div class="ml-4 border-l border-[var(--border-strong)] pl-2">
-            <button v-for="item in children" :key="item.node.id" class="row" @click="select(item)">
-              <GitBranch :size="15" />{{ item.node.title }}
-            </button>
-          </div>
-        </template>
       </section>
     </div>
   </div>
@@ -349,6 +349,7 @@ button:not(:disabled) {
   background-color: var(--bg-subtle);
   color: white;
 }
+.row[aria-pressed='true'],
 .active {
   background: var(--accent-primary-soft);
 }
