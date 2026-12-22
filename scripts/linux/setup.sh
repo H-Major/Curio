@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux / WSL2. Only the acceptance service installer runs with system privileges.
+# Linux / WSL2. Run Curio and its workers as the same ordinary user.
 set -euo pipefail
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$script_dir/../.." && pwd)
@@ -21,7 +21,7 @@ for arg in "$@"; do
 done
 
 if (( EUID == 0 )); then
-    echo '请以运行 Curio 的普通账号配置，验收服务安装时会单独请求系统授权。' >&2
+    echo '请以运行 Curio 的普通账号配置。' >&2
     exit 1
 fi
 
@@ -182,25 +182,24 @@ echo '[4/5] 离线校验各 Harness 的内置签名资料，不检测或安装�
 if ! (cd app/backend && uv run --no-sync python src/prepare_harnesses.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
-echo '[5/5] 准备 Harness 验收、签发和项目收件服务'
+echo '[5/5] 检查系统沙箱并准备项目收件'
 if [[ "$node_arch" == x64 ]]; then
-    (
-        cd app/backend
-        if [[ "$use_cn" == 1 ]]; then
-            packages="$tmp/packages"
-            uv pip install --target "$packages" --python "$UV_PROJECT_ENVIRONMENT/bin/python" \
-                --require-hashes --only-binary :all: --default-index "$UV_DEFAULT_INDEX" -r "$tmp/requirements.txt"
+    packages=()
+    [[ -x /usr/bin/bwrap ]] || packages+=(bubblewrap)
+    [[ -f /lib/x86_64-linux-gnu/libseccomp.so.2 ]] || packages+=(libseccomp2)
+    [[ -e /usr/lib/systemd/user/dbus.socket ]] || packages+=(dbus-user-session)
+    if (( ${#packages[@]} )); then
+        if [[ -x /usr/bin/apt-get ]] && command -v sudo >/dev/null; then
+            sudo -- /usr/bin/apt-get install --no-install-recommends --no-remove -y "${packages[@]}" ||
+                echo "  -> 系统沙箱组件尚未装齐，请检查 ${packages[*]}。" >&2
         else
-            UV_PROJECT_ENVIRONMENT="$tmp/runtime" uv sync --locked --managed-python --python 3.12 \
-                --no-install-package ruff --no-install-package pyright --no-install-package nodeenv
-            packages="$tmp/runtime/lib/python3.12/site-packages"
+            echo "  -> 本机运行程序还需安装 ${packages[*]}。" >&2
         fi
-        uv run --no-sync python -I ../../scripts/harness/setup_hq.py "$packages"
-    )
+    fi
     if [[ ! -e app/backend/src/harness_versions/execution-authority.json ]]; then
         ./scripts/linux/setup-review.sh
     fi
 else
-    echo '  -> 当前平台暂不支持本机版本验收，未注册系统服务。'
+    echo '  -> 当前平台暂不支持本机版本验收。'
 fi
 echo '环境配置完成。首次在交互终端运行 ./scripts/linux/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'

@@ -1,19 +1,21 @@
-"""One-shot native exercise, installed alongside the reviewed account fixtures.
+"""One-shot native exercise for the Curio acceptance worker.
 
-Only invoked with -I by the separate Linux runner. This interpreter has a fresh
-HOME, an empty system DB, disposable catalogue keys and no signer socket access.
+Run with -I and a fresh HOME, an empty system DB and disposable catalogue keys.
 """
 
 import asyncio
 import contextlib
+import ctypes
+import inspect
 import os
+import signal
 import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-BACKEND = ROOT / "app/backend"
+BACKEND = Path(__file__).resolve().parents[1]
+ROOT = BACKEND.parents[1]
 sys.path[:0] = [str(BACKEND / "src"), str(BACKEND / "tests"), str(ROOT)]
 
 import check_account_dsh
@@ -32,7 +34,7 @@ from version_samples import Samples
 
 from account_programs import Program, inventory, local_copy
 from account_programs.acceptance import Acceptance
-from account_programs.execution import Grant, Resolver, Snapshot, combo
+from account_programs.execution import Combo, Grant, Resolver, Snapshot, combo
 from account_programs.receipts import expected
 from harness_plugins.registry import BUILTINS
 from harness_versions import layout, storage
@@ -85,7 +87,7 @@ def exercise(release=None, local_data=None):
                     grants=[
                         Grant(
                             execution_id=key,
-                            combo=identity,
+                            combo=Combo.model_validate(identity),
                             evidence_id="0" * 64,
                             valid_until=start + 1800,
                         )
@@ -107,6 +109,7 @@ def exercise(release=None, local_data=None):
         entry, node, acp = program.executable, program.node, program.acp
         wheel = program.wheel_package.wheel if program.wheel_package else None
     else:
+        assert release is not None
         entry = binary(BUILTINS.require(h).program.entry, release.program)
         adapter = release.adapter
         node = inventory.node() if adapter else None
@@ -177,7 +180,7 @@ def exercise(release=None, local_data=None):
         def wheel_case(label, case, *args):
             root = directory(label)
             with MonkeyPatch.context() as local:
-                check_wheel_accounts.wheel.__wrapped__(root, local)
+                inspect.unwrap(check_wheel_accounts.wheel)(root, local)
                 asyncio.run(case(*args, root, local))
 
         if release:
@@ -186,7 +189,13 @@ def exercise(release=None, local_data=None):
             # Only this disposable test catalog may recognize the exact ACP
             # digest before it appears in a published Curio install catalog.
             samples = Samples(patch, directory("test-catalog"))
+            assert (
+                program.acp_version
+                and program.artifact_digest
+                and program.adapter_digest
+            )
             candidate = samples.codex(program.version, program.acp_version)
+            assert candidate.adapter
             candidate.program.entry = program.artifact_digest
             candidate.adapter.entry = program.adapter_digest
             md.EMBEDDED.write_bytes(samples.signed([candidate]))
@@ -301,7 +310,7 @@ def exercise(release=None, local_data=None):
     if local_data:
         assert local_copy.restore(HERE, local_data, machine) == program
     else:
-        assert inventory.digest(entry) == release.program.entry
+        assert release and inventory.digest(entry) == release.program.entry
 
 
 def step(n):
@@ -311,6 +320,12 @@ def step(n):
 if __name__ == "__main__":
     if not __debug__ or not sys.flags.isolated or os.getuid() == 0:
         raise SystemExit(1)
+    # PR_SET_PDEATHSIG. Also cover a runner exit before the signal was armed.
+    if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != int(
+        sys.argv[1]
+    ):
+        raise SystemExit(1)
+    ipc.NAMESPACE = ipc.acceptance_namespace(HERE)
     with contextlib.redirect_stdout(sys.stderr):
         if (HERE / "local.json").is_file():
             exercise(local_data=md.strict_json((HERE / "local.json").read_bytes()))

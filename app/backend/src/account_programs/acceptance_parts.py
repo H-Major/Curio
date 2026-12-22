@@ -108,11 +108,11 @@ async def find(programs, spec, key, wanted=None, *, scan=False):
 
 
 async def latest(ledger, spec, key):
-    data = await helpers.call(
-        ledger.trust, "runner", "latest", harness=spec.id, component_id=key
+    data = await ledger.workers.call(
+        "runner", "latest", harness=spec.id, component_id=key
     )
     if data.get("component_id") != key:
-        raise helpers.Rejected("runner_update")
+        raise helpers.Rejected("source_unavailable")
     return spec.program.targets[key].normalize(data["version"])
 
 
@@ -138,10 +138,8 @@ async def check(ledger, scope, h, key):
         if not ledger.trust:
             await ledger.environment()
         newest = await latest(ledger, spec, key)
-    except helpers.FAILURES as exc:
-        errors.append(
-            "runner_update" if str(exc) == "runner_update" else "source_unavailable"
-        )
+    except helpers.FAILURES:
+        errors.append("source_unavailable")
     maintenance.check(ledger.auth, scope)
     a, b = target.order(found), target.order(newest)
     return {

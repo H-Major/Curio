@@ -7,14 +7,27 @@ import sys
 import tempfile
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path("/tmp")
 MARKER = ".curio-ipc-v1"
 NAMES = re.compile(r"(?:hosts|nsswitch|parent|operations|service(?:[1-9]|1[0-2]))")
+# Only the disposable acceptance interpreter sets this, before starting any work.
+NAMESPACE = ""
 
 
-def prefix():
-    return f"ct-ipc-{os.getuid()}-"
+def acceptance_namespace(folder: Path):
+    if not re.fullmatch("run-[0-9a-f]{32}", folder.name):
+        raise ValueError("invalid exercise")
+    return "hq-" + folder.name[4:] + "-"
+
+
+def scope_name():
+    return f"curio-{NAMESPACE}{uuid4().hex}.scope"
+
+
+def prefix(namespace=None):
+    return f"ct-ipc-{os.getuid()}-{NAMESPACE if namespace is None else namespace}"
 
 
 @contextmanager
@@ -70,10 +83,10 @@ def abandoned(root, pid):
         os.close(fd)
 
 
-def sweep():
+def sweep(namespace=None):
     if sys.platform != "linux":
         return
-    pattern = re.compile(prefix() + r"([1-9][0-9]{0,7})-[0-9a-z_]{8}")
+    pattern = re.compile(prefix(namespace) + r"([1-9][0-9]{0,7})-[0-9a-z_]{8}")
     with os.scandir(ROOT) as entries:
         for entry in entries:
             match = pattern.fullmatch(entry.name)

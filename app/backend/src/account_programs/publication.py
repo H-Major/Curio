@@ -11,9 +11,9 @@ from harness_versions import metadata as md
 from identity.common import audit, policy
 
 from . import deployment, helpers, maintenance
-from .execution import LIFETIME, checked, combo
+from .execution import LIFETIME, Resolver, checked, combo
 from .project_review import LOCAL, ProjectReview
-from .receipts import proposal
+from .receipts import evidence, proposal
 
 CONFLICT = "STATE_CONFLICT"
 
@@ -333,8 +333,7 @@ class Publications(ProjectReview):
             )
             async with maintenance.commit(self.auth, actor):
                 self.mark(id, "signing")
-            envelope = await helpers.call(
-                self.trust,
+            envelope = await self.workers.call(
                 "signer",
                 "prepare",
                 operation=id,
@@ -378,10 +377,8 @@ class Publications(ProjectReview):
             committed = True
             if preview["action"] == "disable":
                 await self.activate(signed)
-            await helpers.call(
-                self.trust, "signer", "commit", operation=id, digest=digest
-            )
-            status = await helpers.call(self.trust, "signer", "status")
+            await self.workers.call("signer", "commit", operation=id, digest=digest)
+            status = await self.workers.call("signer", "status")
             require(status["digest"] == digest, CONFLICT)
             for target in deployments:
                 target.activate()
@@ -394,7 +391,7 @@ class Publications(ProjectReview):
         except (*helpers.FAILURES, httpx.HTTPError) as exc:
             if not committed:
                 with suppress(*helpers.FAILURES):
-                    await helpers.call(self.trust, "signer", "abort", operation=id)
+                    await self.workers.call("signer", "abort", operation=id)
             async with self.auth.store.gate:
                 with self.auth.store.transaction():
                     self.mark(
@@ -426,8 +423,58 @@ class Publications(ProjectReview):
                     with suppress(*helpers.FAILURES):
                         await file_io(target.cleanup, committed)
 
+    async def load_heads(self):
+        from .ledger import machine
+
+        instance = self.one("SELECT * FROM hq_instance")
+        try:
+            if not self.trust or self.resolver.suspended:
+                self.bind()
+            if instance["issuer"] and (
+                not self.trust or md.digest(self.trust.signer) != instance["issuer"]
+            ):
+                raise ValueError("lost trust")
+            snapshots = []
+            for row in self.db.execute(
+                "SELECT * FROM hq_snapshots JOIN hq_heads USING(scope,revision)"
+            ):
+                local = row["scope"] == "instance"
+                if local and not self.trust:
+                    raise ValueError("missing trust")
+                key = self.trust.signer if local and self.trust else self.project_key()
+                snap = checked(
+                    md.strict_json(row["payload"].encode()),
+                    key,
+                    self.instance if local else None,
+                    self.now,
+                )
+                if row["revision"] != snap.revision or row["digest"] != md.digest(
+                    snap.model_dump()
+                ):
+                    raise ValueError("head")
+                snapshots.append(snap)
+            self.resolver = Resolver(tuple(snapshots), suspended=True)
+            if self.trust:
+                await self.reconcile()
+            elif any(s.scope == "instance" for s in snapshots):
+                raise ValueError("signer missing")
+            self.tested.clear()
+            if self.trust:
+                for row in self.db.execute(
+                    "SELECT receipt FROM hq_reports WHERE expires_at>?", (self.now,)
+                ):
+                    with suppress(*helpers.FAILURES):
+                        report = evidence(
+                            json.loads(row[0]), self.trust.runner, machine(), self.now
+                        )
+                        self.remember(report.combo.model_dump(), report.created_at)
+            self.resolver = Resolver(tuple(snapshots))
+            await self.expire()
+        except helpers.FAILURES:
+            self.resolver = Resolver(suspended=True)
+
     async def reconcile(self):
-        status = await helpers.call(self.trust, "signer", "status")
+        status = await self.workers.call("signer", "status")
         head = self.snapshot()
         digest = md.digest(head.model_dump()) if head else None
         if pending := status.get("pending"):
@@ -435,12 +482,12 @@ class Publications(ProjectReview):
                 "SELECT digest FROM hq_publications WHERE id=?", (pending,)
             ).fetchone()
             if row and row[0] and row[0] == digest:
-                await helpers.call(
-                    self.trust, "signer", "commit", operation=pending, digest=digest
+                await self.workers.call(
+                    "signer", "commit", operation=pending, digest=digest
                 )
             else:
-                await helpers.call(self.trust, "signer", "abort", operation=pending)
-            status = await helpers.call(self.trust, "signer", "status")
+                await self.workers.call("signer", "abort", operation=pending)
+            status = await self.workers.call("signer", "status")
         require(status["digest"] == digest, CONFLICT)
         async with self.auth.store.gate:
             with self.auth.store.transaction():

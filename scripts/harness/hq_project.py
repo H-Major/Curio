@@ -5,7 +5,7 @@ import hmac
 import secrets
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import aclosing, closing
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -19,12 +19,12 @@ from account_programs import helpers
 from account_programs.execution import checked
 from account_programs.project_review import URL, ProjectReview, Receipt, exchange
 from account_programs.receipts import SUITE, evidence, proposal
+from account_programs.workers.common import atomic, ensure, envelope
+from account_programs.workers.runner import DownloadSource
 from contracts import Contract
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from isolation.process import machine
-
-from .hq_service import DownloadSource, atomic, ensure, envelope
 
 
 class Part(Contract):
@@ -189,8 +189,12 @@ def advance(db, digest, old, state, *, reason=None, key=None, revision=None):
 
 async def retest(path, digest, out):
     """Run this only on a project-owned runner with an independent trust binding."""
-    trust = helpers.installed()
-    ensure(trust)
+    async with aclosing(helpers.Workers(path.parent)) as workers:
+        await workers.initialize("project")
+        await _retest(path, digest, out, workers)
+
+
+async def _retest(path, digest, out, workers):
     with closing(connect(path)) as db:
         row = db.execute(
             "SELECT * FROM submissions WHERE digest=?", (digest,)
@@ -207,8 +211,7 @@ async def retest(path, digest, out):
 
         try:
             version, adapter = Submission.model_validate(payload).select()
-            receipt = await helpers.call(
-                trust,
+            receipt = await workers.call(
                 "runner",
                 "run",
                 task=task,
@@ -224,7 +227,7 @@ async def retest(path, digest, out):
                 suite=SUITE,
                 progress=progress,
             )
-            result = evidence(receipt, trust.runner, machine(), time.time())
+            result = evidence(receipt, workers.trust.runner, machine(), time.time())
             ensure(result.task == task and result.nonce == nonce)
             ensure(ProjectReview.outbound(result.combo.model_dump()) == payload)
             atomic(out, receipt)

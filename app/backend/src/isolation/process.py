@@ -16,7 +16,6 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from db import Fault, finish_io, require
 from harness_plugins import activity as clock
@@ -386,7 +385,7 @@ class Process:
         self.done = False
         self.closing = None
         self.watch = None
-        self.unit = "curio-" + uuid4().hex + ".scope"
+        self.unit = ipc.scope_name()
 
     async def start(self, plan: Image, *, timeout=None) -> asyncio.subprocess.Process:
         require(

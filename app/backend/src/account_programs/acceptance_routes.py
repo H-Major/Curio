@@ -14,7 +14,7 @@ from harness_versions import metadata as md
 from identity.admin import Cursor, Limit, Match
 from identity.common import audit, revision
 
-from . import acceptance_parts, helpers, maintenance
+from . import acceptance_parts, maintenance
 from .models import HARNESSES
 from .receipts import Action
 
@@ -215,7 +215,7 @@ def register(api, programs):
                     )
                 id = uid()
                 if service.trust and body.action == "cleanup":
-                    await helpers.call(service.trust, "runner", "cleanup")
+                    await service.workers.call("runner", "cleanup")
                 if body.action == "prepare" and "sandbox" in before["missing"]:
                     await programs.security.check(scope)
             async with auth.write(scope) as (db, now):

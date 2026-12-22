@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from personal_connections.native import Native
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -21,7 +21,7 @@ from harness_versions.files import private_dir
 from harness_versions.models import Action, History, Installation
 from identity.common import Revocation, audit, policy
 
-from . import dependency, inventory, maintenance
+from . import dependency, helpers, inventory, maintenance
 from . import selection as selected
 from .acceptance import Acceptance
 from .execution import release_program, wheel_program
@@ -107,6 +107,8 @@ class Programs:
         self.instance = self.auth.store.root.absolute()
         self.base = self.instance / "programs"
         await file_io(self._prepare)
+        with suppress(*helpers.FAILURES):
+            self.acceptance.bind()
         for h in HARNESSES:
             raw = self.auth.db.execute(
                 "SELECT program_state FROM harness_policy WHERE harness_id=?", (h,)

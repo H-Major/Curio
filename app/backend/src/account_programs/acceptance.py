@@ -14,11 +14,12 @@ from identity.common import audit, policy
 
 from . import acceptance_parts, acceptance_target, helpers, local_copy, maintenance
 from .compatibility import interval
-from .execution import Combo, Resolver, checked
+from .execution import Combo
 from .ledger import machine, owner
 from .models import HARNESSES
 from .publication import Publications
 from .receipts import CASES, REPORT_TTL, SUITE, evidence
+from .workers import binding
 
 ACTIVE = ("queued", "discovering", "verifying", "testing", "cleaning", "needs_choice")
 CONFLICT = "STATE_CONFLICT"
@@ -52,55 +53,6 @@ class Acceptance(Publications):
                 )
         await self.load_heads()
 
-    async def load_heads(self):
-        instance = self.one("SELECT * FROM hq_instance")
-        self.instance = instance["instance_uuid"]
-        try:
-            trust = helpers.installed()
-            self.trust = trust if trust and trust.instance == self.instance else None
-            if instance["issuer"] and (
-                not self.trust or md.digest(self.trust.signer) != instance["issuer"]
-            ):
-                raise ValueError("lost trust")
-            snapshots = []
-            for row in self.db.execute(
-                "SELECT * FROM hq_snapshots JOIN hq_heads USING(scope,revision)"
-            ):
-                local = row["scope"] == "instance"
-                if local and not self.trust:
-                    raise ValueError("missing trust")
-                key = self.trust.signer if local and self.trust else self.project_key()
-                snap = checked(
-                    md.strict_json(row["payload"].encode()),
-                    key,
-                    self.instance if local else None,
-                    self.now,
-                )
-                if row["revision"] != snap.revision or row["digest"] != md.digest(
-                    snap.model_dump()
-                ):
-                    raise ValueError("head")
-                snapshots.append(snap)
-            self.resolver = Resolver(tuple(snapshots), suspended=True)
-            if self.trust:
-                await self.reconcile()
-            elif any(s.scope == "instance" for s in snapshots):
-                raise ValueError("signer missing")
-            self.tested.clear()
-            if self.trust:
-                for row in self.db.execute(
-                    "SELECT receipt FROM hq_reports WHERE expires_at>?", (self.now,)
-                ):
-                    with suppress(*helpers.FAILURES):
-                        report = evidence(
-                            json.loads(row[0]), self.trust.runner, machine(), self.now
-                        )
-                        self.remember(report.combo.model_dump(), report.created_at)
-            self.resolver = Resolver(tuple(snapshots))
-            await self.expire()
-        except helpers.FAILURES:
-            self.resolver = Resolver(suspended=True)
-
     async def close(self):
         if self.timer:
             self.timer.cancel()
@@ -108,12 +60,7 @@ class Acceptance(Publications):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-
-    def remember(self, data, created):
-        key = md.digest(data)
-        expires = created + REPORT_TTL
-        if key not in self.tested or expires > self.tested[key][1]:
-            self.tested[key] = (data, expires)
+        await self.workers.aclose()
 
     def summary(self, h):
         p = self.programs.current.get(h)
@@ -153,44 +100,17 @@ class Acceptance(Publications):
         }
 
     async def prepare(self, actor, id):
-        from isolation.process import trusted_file
-
-        child = None
         try:
             maintenance.check(self.auth, actor)
-            trust = helpers.installed()
-            if trust and trust.instance == self.instance:
-                if trusted_file("/usr/bin/systemctl"):
-                    child = await asyncio.create_subprocess_exec(
-                        "/usr/bin/systemctl",
-                        "--no-ask-password",
-                        "start",
-                        *(
-                            f"curio-hq-{role}-{trust.service_uid}.service"
-                            for role in ("runner", "signer")
-                        ),
-                        stdin=-3,
-                        stdout=-3,
-                        stderr=-3,
-                        env={"PATH": "/usr/bin:/bin"},
-                    )
-                    await asyncio.wait_for(child.wait(), 15)
-                maintenance.check(self.auth, actor)
-                if (not self.pending - {asyncio.current_task()}) and (
-                    self.resolver.suspended or not self.trust
-                ):
-                    await self.load_heads()
+            if self.resolver.suspended and not self.pending - {asyncio.current_task()}:
+                await self.load_heads()
+            maintenance.check(self.auth, actor)
             result = await self.environment(inspect=True)
             state = result["state"]
         except asyncio.CancelledError:
             state = "missing"
         except helpers.FAILURES:
             state = "failed"
-        finally:
-            if child and child.returncode is None:
-                with suppress(ProcessLookupError):
-                    child.kill()
-                await child.wait()
         async with self.auth.store.gate:
             with self.auth.store.transaction() as db:
                 db.execute(
@@ -207,7 +127,7 @@ class Acceptance(Publications):
             self.pending.add(self.preparing)
             self.preparing.add_done_callback(self.pending.discard)
 
-    async def environment(self, *, inspect=False, exact=False, components=False):
+    async def environment(self, *, inspect=False):
         from isolation.process import installed
 
         missing = []
@@ -221,50 +141,28 @@ class Acceptance(Publications):
                 missing.append("sandbox_off")
             if not installed():
                 missing.append("sandbox")
-            # setup.sh can finish while an unbound server is running. Adopt only
-            # a new, empty signer. Recovery still requires full reconciliation.
-            trust = self.trust
-            if (
-                not trust
-                and not self.resolver.suspended
-                and not self.one("SELECT issuer FROM hq_instance")[0]
-            ):
+            # New instances incur no worker startup cost until the first request.
+            if not self.trust and not self.resolver.suspended:
                 with suppress(*helpers.FAILURES):
-                    candidate = helpers.installed()
-                    if candidate and candidate.instance == self.instance:
-                        trust = candidate
-            for role in ("runner", "signer"):
-                try:
-                    status = await helpers.call(trust, role, "status")
-                    if (
-                        exact
-                        and role == "runner"
-                        and (
-                            not status.get("local_copy")
-                            or (components and not status.get("component_targets"))
-                        )
-                    ):
-                        missing.append("runner_update")
-                    if status.get("dirty"):
-                        missing.append("cleanup")
-                    if (
-                        status.get("machine") != machine()
-                        or status.get("suite") != SUITE
-                        or not status["ready"]
-                        or (
-                            role == "signer"
-                            and not self.trust
-                            and (
-                                status["digest"] is not None
-                                or status["pending"] is not None
-                            )
-                        )
-                    ):
-                        missing.append(role)
-                except helpers.FAILURES:
+                    await self.workers.initialize(self.instance)
+            if self.resolver.suspended:
+                missing.append("reconciling")
+            statuses = await asyncio.gather(
+                *(self.workers.call(role, "status") for role in binding.ROLES),
+                return_exceptions=True,
+            )
+            for role, status in zip(binding.ROLES, statuses):
+                if not isinstance(status, dict):
                     missing.append(role)
-            if not missing and not self.trust:
-                self.trust = trust
+                    continue
+                if status.get("dirty"):
+                    missing.append("cleanup")
+                if (
+                    status.get("machine") != machine()
+                    or status.get("suite") != SUITE
+                    or not status.get("ready")
+                ):
+                    missing.append(role)
             if missing:
                 state = "cleanup_required" if "cleanup" in missing else "missing"
         return {
@@ -272,7 +170,6 @@ class Acceptance(Publications):
             "arch": platform.machine(),
             "state": state,
             "missing": missing,
-            "instance_id": self.instance if not self.trust else None,
             "actions": ["cancel"]
             if state == "preparing"
             else ["cleanup"]
@@ -522,7 +419,7 @@ class Acceptance(Publications):
     async def supervised(self, actor, task, **params):
         """Stop the independent worker even if the session ends during a long download."""
         work = asyncio.create_task(
-            helpers.call(self.trust, "runner", "run", task=task, **params)
+            self.workers.call("runner", "run", task=task, **params)
         )
         try:
             while not work.done():
@@ -531,7 +428,7 @@ class Acceptance(Publications):
                 require(policy(self.db)["sandbox_mode"] == "auto", CONFLICT)
             return work.result()
         except Fault:
-            await helpers.call(self.trust, "runner", "cancel", task=task)
+            await self.workers.call("runner", "cancel", task=task)
             raise
         finally:
             if not work.done():
@@ -644,9 +541,7 @@ class Acceptance(Publications):
                         return await stage("blocked", "file_mismatch")
                     version, adapter = p.version, p.acp_version
                 elif spec.program.targets:
-                    env = await self.environment(exact=True, components=True)
-                    if "runner_update" in env["missing"]:
-                        return await stage("blocked", "runner_update")
+                    env = await self.environment()
                     if "sandbox_off" in env["missing"]:
                         return await stage("blocked", "sandbox_off")
                     if env["state"] != "ready":
@@ -666,14 +561,11 @@ class Acceptance(Publications):
                     version = plan.versions[spec.program.entry]
                 else:
                     if version is None:
-                        env = await self.environment(exact=True)
-                        if "runner_update" in env["missing"]:
-                            return await stage("blocked", "runner_update")
+                        if not self.trust:
+                            await self.environment()
                         if not self.trust:
                             return await stage("blocked", "environment_missing")
-                        latest = await helpers.call(
-                            self.trust, "runner", "latest", harness=h
-                        )
+                        latest = await self.workers.call("runner", "latest", harness=h)
                         version, adapter = plugin.select(
                             latest["version"],
                             latest.get("adapter_version"),
@@ -736,9 +628,7 @@ class Acceptance(Publications):
                         )
                     )
 
-                env = await self.environment(exact=True)
-                if "runner_update" in env["missing"]:
-                    return await stage("blocked", "runner_update")
+                env = await self.environment()
                 if env["state"] != "ready":
                     return await stage(
                         "blocked",
@@ -821,7 +711,7 @@ class Acceptance(Publications):
                 await stage("passed", progress=len(CASES), receipt=response)
         except asyncio.CancelledError:
             try:
-                await helpers.call(self.trust, "runner", "cancel", task=task)
+                await self.workers.call("runner", "cancel", task=task)
                 await stage("cancelled")
             except helpers.FAILURES:
                 await stage("interrupted", "cleanup_failed")
@@ -837,7 +727,6 @@ class Acceptance(Publications):
                     "file_mismatch",
                     "source_unavailable",
                     "version_unavailable",
-                    "runner_update",
                     "unsupported",
                 )
                 else "evidence_incomplete",

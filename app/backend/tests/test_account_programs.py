@@ -1229,10 +1229,12 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     from uuid import uuid4
 
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from scripts.harness.hq_service import Signer, atomic, envelope
 
     from account_programs import helpers
     from account_programs.receipts import CASES, SUITE, expected
+    from account_programs.workers.binding import Trust
+    from account_programs.workers.common import atomic, envelope
+    from account_programs.workers.signer import Signer
     from isolation import process
 
     send, programs, samples, _ = site
@@ -1241,22 +1243,18 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     if release.platform != "linux-x64":
         pytest.skip("Linux execution ABI")
     monkeypatch.setattr(process, "machine", lambda: "linux")
-    monkeypatch.setattr("scripts.harness.hq_service.machine", process.machine)
+    monkeypatch.setattr("account_programs.workers.signer.machine", process.machine)
     monkeypatch.setattr(process, "installed", lambda: True)
     samples.cache(programs.base / "opencode", release)
     send("POST", OC + "/install")
     assert finish(send)["readiness"] == "unqualified"
     keys = [Ed25519PrivateKey.generate() for _ in range(2)]
     runner, signer = [key.public_key().public_bytes_raw().hex() for key in keys]
-    trust = helpers.Trust(
+    trust = Trust(
         instance=service.instance,
-        service_uid=1,
-        runner_uid=2,
-        signer_uid=3,
         runner=runner,
         signer=signer,
     )
-    monkeypatch.setattr(helpers, "installed", lambda: trust)
     atomic(tmp_path / "state.json", {"head": None, "pending": None})
     authority = Signer(trust, keys[1], tmp_path)
 
@@ -1264,9 +1262,7 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     copies = []
     monkeypatch.setattr(inventory, "discover", lambda *_: [])
 
-    async def local(trust, role, action, *, progress=None, **fields):
-        if trust is None:
-            raise OSError
+    async def local(role, action, *, progress=None, **fields):
         if role == "signer":
             return await authority.dispatch(dict(action=action, **fields), None)
         if action == "status":
@@ -1274,7 +1270,6 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
                 "machine": "linux",
                 "suite": SUITE,
                 "ready": True,
-                "local_copy": True,
             }
         if action == "latest":
             return {"version": release.program.version}
@@ -1307,17 +1302,10 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
             },
         )
 
-    monkeypatch.setattr(helpers, "call", local)
+    monkeypatch.setattr(service.workers, "call", local)
     root = "/admin/harness-qualifications"
     assert service.trust is None
-    with monkeypatch.context() as wrong:
-        wrong.setattr(
-            helpers,
-            "installed",
-            lambda: trust.model_copy(update={"instance": str(uuid4())}),
-        )
-        assert send("GET", root + "/environment", v2=True)["state"] == "missing"
-        assert service.trust is None
+    service.workers.trust = trust
     assert send("GET", root + "/environment", v2=True)["state"] == "ready"
     assert service.trust == trust
 
@@ -1577,10 +1565,11 @@ def test_component_acceptance_reuses_sibling_and_binds_consent(
     from uuid import uuid4
 
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from scripts.harness.hq_service import envelope
 
-    from account_programs import acceptance_parts, helpers
+    from account_programs import acceptance_parts
     from account_programs.receipts import CASES, SUITE, expected
+    from account_programs.workers.binding import Trust
+    from account_programs.workers.common import envelope
     from isolation import process
 
     send, programs, samples, _ = site
@@ -1598,25 +1587,20 @@ def test_component_acceptance_reuses_sibling_and_binds_consent(
     current = programs.current["codex"]
     service = programs.acceptance
     runner = Ed25519PrivateKey.generate()
-    service.trust = helpers.Trust(
+    service.workers.trust = Trust(
         instance=service.instance,
-        service_uid=1,
-        runner_uid=2,
-        signer_uid=3,
         runner=runner.public_key().public_bytes_raw().hex(),
         signer="1" * 64,
     )
     versions = {"cli": "0.182.0", "adapter": "2.17.0"}
     checks, runs = [], []
 
-    async def call(trust, role, action, **fields):
+    async def call(role, action, **fields):
         if action == "status":
             return {
                 "machine": "linux",
                 "suite": SUITE,
                 "ready": True,
-                "local_copy": True,
-                "component_targets": True,
             }
         if action == "latest":
             key = fields["component_id"]
@@ -1643,7 +1627,7 @@ def test_component_acceptance_reuses_sibling_and_binds_consent(
             },
         )
 
-    monkeypatch.setattr(helpers, "call", call)
+    monkeypatch.setattr(service.workers, "call", call)
     root = "/admin/harness-qualifications"
 
     def post(path, data, rev=None):
@@ -1740,9 +1724,10 @@ def test_component_acceptance_reuses_sibling_and_binds_consent(
 
 @pytest.mark.parametrize("missing", ["cli", "adapter"])
 async def test_runner_only_retrieves_missing_component(tmp_path, monkeypatch, missing):
-    from scripts.harness import hq_service, registry
+    from scripts.harness import registry
 
     from account_programs import qualification
+    from account_programs.workers import runner
 
     samples = Samples(monkeypatch, tmp_path)
     release = samples.initial[0]
@@ -1756,7 +1741,7 @@ async def test_runner_only_retrieves_missing_component(tmp_path, monkeypatch, mi
     from account_programs import execution
 
     monkeypatch.setattr(execution, "NODE_22_22_2", qualification.NODE_22_22_2)
-    monkeypatch.setattr(hq_service, "machine", lambda: "linux")
+    monkeypatch.setattr(runner, "machine", lambda: "linux")
     selected = tmp_path / ("codex" if local == "cli" else "index.js")
     selected.write_bytes(f"{local} {packages[local].version}".encode())
     selected.chmod(0o500)
@@ -1786,11 +1771,70 @@ async def test_runner_only_retrieves_missing_component(tmp_path, monkeypatch, mi
     monkeypatch.setattr(registry, "npm", package)
     monkeypatch.setattr(registry, "retrieve", fetch)
     with pytest.raises(ValueError):
-        await hq_service.receive_parts(dict(msg, allow_download=False), tmp_path, None)
-    data = await hq_service.assemble_parts(msg, tmp_path, {local: selected})
+        await runner.receive_parts(dict(msg, allow_download=False), tmp_path, None)
+    data = await runner.assemble_parts(msg, tmp_path, {local: selected})
     assert calls == [missing]
     assert {
         c["name"]: c["sha256"]
         for c in data["combo"]["components"]
         if c["name"] in packages
     } == {k: p.entry for k, p in packages.items()}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux worker IPC")
+def test_acceptance_workers_start_on_demand_restart_and_stop(tmp_path, monkeypatch):
+    import os
+    from uuid import uuid4
+
+    from account_programs.workers import binding
+    from harness_versions import metadata as md
+    from isolation import process
+
+    if not process.machine():
+        pytest.skip("unsupported platform")
+    with program_site(tmp_path, monkeypatch) as (send, programs, _, app):
+        api = "/admin/harness-qualifications/environment"
+        service = programs.acceptance
+        workers = service.workers
+        assert not workers.root.exists()
+        result = send("GET", api, v2=True)
+        assert "signer" not in result["missing"]
+        assert (result["state"] == "ready") == process.installed(), result
+        trust = service.trust
+        assert trust and trust.instance == service.instance
+        runner = workers.children["runner"].child
+        signer = workers.children["signer"].child
+        assert runner and signer and len({runner.pid, signer.pid, os.getpid()}) == 3
+
+        async def interrupt_signing():
+            operation = str(uuid4())
+            snapshot = await workers.call(
+                "signer",
+                "prepare",
+                operation=operation,
+                decision="disable",
+                changes=[{"execution_id": "f" * 64, "reason": "security"}],
+                issued=int(time.time()),
+                base=0,
+            )
+            assert snapshot["signed"]["revision"] == 1
+            signer.kill()
+            await signer.wait()
+            status, second = await asyncio.gather(
+                workers.call("signer", "status"), workers.call("signer", "status")
+            )
+            assert status == second and status["pending"] == operation
+            await service.load_heads()
+            assert not service.resolver.suspended
+            status = await workers.call("signer", "status")
+            assert status["pending"] is None and status["digest"] is None
+
+        app.state.test_portal.call(interrupt_signing)
+        replacement = workers.children["signer"].child
+        assert replacement and replacement.pid != signer.pid
+        assert workers.children["runner"].child is runner
+    assert runner.returncode == replacement.returncode == 0
+    assert binding.create(workers.root, trust.instance) == trust
+    with pytest.raises(ValueError, match="identity"):
+        binding.load(workers.root, str(uuid4()))
+    assert not md.strict_json((workers.root / "signer/state.json").read_bytes())["head"]

@@ -13,7 +13,8 @@ from identity.common import policy
 from . import helpers, inventory
 from .compatibility import interval
 from .execution import Combo, Resolver
-from .receipts import evidence
+from .receipts import REPORT_TTL, evidence
+from .workers import binding
 
 CONFLICT = "STATE_CONFLICT"
 
@@ -39,7 +40,7 @@ class Ledger:
         self.programs = programs
         self.auth = programs.auth
         self.resolver = Resolver()
-        self.trust: helpers.Trust | None = None
+        self.workers = helpers.Workers(self.auth.store.root)
         self.instance: str
         self.work = {}
         self.downloaded = {}
@@ -52,6 +53,21 @@ class Ledger:
         self.pending = set()
         self.preparing = None
         self.writing = asyncio.Lock()
+
+    def bind(self):
+        # A deployed component needs its receipt checked before program selection.
+        self.instance = self.one("SELECT instance_uuid FROM hq_instance")[0]
+        self.workers.trust = binding.load(self.workers.root, self.instance)
+
+    def remember(self, data, created):
+        key = md.digest(data)
+        expires = created + REPORT_TTL
+        if key not in self.tested or expires > self.tested[key][1]:
+            self.tested[key] = (data, expires)
+
+    @property
+    def trust(self):
+        return self.workers.trust
 
     @property
     def db(self):

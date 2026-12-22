@@ -1,4 +1,4 @@
-"""Maintainer tools, never imported by the application or setup scripts."""
+"""Maintainer tools and release sources shared with the acceptance worker."""
 
 import sys
 from pathlib import Path

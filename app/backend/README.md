@@ -14,9 +14,9 @@ Linux 和 macOS 脚本优先使用已有工具，缺少 uv、符合要求的 Nod
 
 普通及 `-cn` 配置脚本都运行 [prepare_harnesses.py](src/prepare_harnesses.py)，按注册目录逐个离线检查内置签名、有效期、应用兼容范围、撤销记录和组合资格。无已签清单时单独报告。此步不访问实例、不探测本机程序、不自动安装。校验失败仍可启动，请先核对时钟和安装来源。复查可在后端目录执行 `uv run --frozen python src/prepare_harnesses.py`。此结果不能证明本机已具备运行条件。
 
-Linux 和 WSL2 x86_64 的最后一步会[安装本机验收服务](../../scripts/harness/验收服务.md#首次部署)。运行配置和启动脚本时须使用同一普通账号和实例目录。脚本按启动器的 `CURIO_DATA` 或默认目录识别实例，首次安装创建系统库，管理员仍在交互启动时认领。验收服务升级只在配置脚本中请求系统授权。常规启动和模型问答不需要该操作。
+Linux 和 WSL2 x86_64 的[验收与签发](../../scripts/harness/验收服务.md#首次部署)复用当前后端环境。配置脚本检查系统沙箱依赖，新实例首次启动时初始化系统库。
 
-管理员认领后在「设置 → Harness 设置 → Codex → 全局管理」选择「一键安装」或「使用已有程序」。构建前端可用的 Node 版本范围较宽，真实问答还需满足[一键安装依赖](src/account_programs/README.md#codex-一键安装依赖)与[平台资格](src/account_programs/qualification.py)。当前 Linux x86_64 和 WSL2 的 Codex 组合要求受审 Node 22.22.2。配置脚本按文件摘要检查 Node，不匹配时将受审版本装到仓库工具目录，验收服务使用独立副本。重启后由本机管理员确认「检测本机程序」。已选用不合格组合时，移除该组合后重新选用并检查就绪状态。
+管理员认领后在「设置 → Harness 设置 → Codex → 全局管理」选择「一键安装」或「使用已有程序」。构建前端可用的 Node 版本范围较宽，真实问答还需满足[一键安装依赖](src/account_programs/README.md#codex-一键安装依赖)与[平台资格](src/account_programs/qualification.py)。当前 Linux x86_64 和 WSL2 的 Codex 组合要求受审 Node 22.22.2。配置脚本按文件摘要检查 Node，不匹配时将受审版本装到仓库工具目录，验收运行器沿用启动器选定的 Node。重启后由本机管理员确认「检测本机程序」。已选用不合格组合时，移除该组合后重新选用并检查就绪状态。
 
 ### 维护终端准备
 

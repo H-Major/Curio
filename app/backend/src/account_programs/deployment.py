@@ -67,7 +67,6 @@ def identify(catalog, root, h, key, directory, checksum, record):
     """An instance receipt proves installed bytes only. It never authorizes a download."""
     try:
         trust = catalog.acceptance.trust if catalog.acceptance else None
-        trust = trust or helpers.installed()
         if not trust:
             return None
         raw = record["acceptance"]
@@ -253,7 +252,8 @@ class Deployment:
             self.h,
             self.new,
         )
-        require(program and combo(program, machine()) == data, BAD)
+        if program is None or combo(program, machine()) != data:
+            raise Fault(BAD)
         self.new.fingerprint = program.fingerprint
         self.program = program
 
@@ -288,6 +288,8 @@ class Deployment:
     def activate(self):
         if self.old is self.new:
             return
+        if self.program is None:
+            raise Fault(BAD)
         self.programs.selection[self.h] = self.new
         self.programs.current[self.h] = replace(
             self.program, permits=self.programs.acceptance.allows

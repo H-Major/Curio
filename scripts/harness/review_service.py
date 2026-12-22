@@ -8,9 +8,9 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
 from account_programs.project_review import LOCAL_KEYS, local_socket
+from account_programs.workers.common import atomic, ensure
 
 from .hq_project import intake
-from .hq_service import atomic, ensure
 
 HOME = LOCAL_KEYS.parent
 SOCKET = local_socket()

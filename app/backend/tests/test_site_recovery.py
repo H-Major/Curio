@@ -121,8 +121,9 @@ def save_file(client, view, current):
 
 
 def add_credential(op, admin):
-    from personal_credentials import Vault
     from test_personal_credentials import account
+
+    from personal_credentials import Vault
     account(Vault(op.state, admin["user"]["id"]))
 
 
@@ -176,6 +177,8 @@ def stopped(tmp_path, monkeypatch):
 def test_cli_recovers_vault_backup_and_workspace_writes(
     tmp_path, monkeypatch
 ):
+    from account_programs.workers.binding import DIRECTORY
+
     op = Drill(tmp_path, monkeypatch)
     app = application(tmp_path, display_setup=op.codes.append)
     with browser(app) as c:
@@ -186,6 +189,9 @@ def test_cli_recovers_vault_backup_and_workspace_writes(
         download, payload, backup_id = save_file(c, admin, current)
         op.cli("witness", "未完成", ok=False)
         op.cli("capture", "未完成", ok=False)
+    workers = op.state / DIRECTORY
+    workers.mkdir(mode=0o700)
+    (workers / "private-sentinel").write_bytes(os.urandom(32))
     op.cli("witness", "序号 1")
     op.cli("capture", "已创建")
     assert op.bundle.read_bytes().startswith(b"age-encryption.org/v1")
@@ -209,6 +215,7 @@ def test_cli_recovers_vault_backup_and_workspace_writes(
     op.cli("restore", "未完成", ok=False)
     assert not (op.recovered / "learning.sqlite3").exists()
     assert not (op.recovered / "codex-login").exists()
+    assert not (op.recovered / DIRECTORY).exists()
     home = paths.home(op.recovered, owner)
     assert verify_owner(home / "learning.sqlite3", owner) != current["library_id"]
     assert (home / "backups" / backup_id).is_dir()

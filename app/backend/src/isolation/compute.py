@@ -7,13 +7,12 @@ import os
 import signal
 from contextlib import suppress
 from pathlib import Path
-from uuid import uuid4
 
 from db import Fault, finish_io, require
 from harness_plugins import activity as clock
 from personal_credentials.safe import encode
 
-from . import process, resources
+from . import ipc, process, resources
 
 LIMIT = 64 * 1024
 UNAVAILABLE = "TOOL_EXECUTION_UNAVAILABLE"
@@ -74,7 +73,7 @@ async def execute(language, script, inputs, authorize):
         with os.fdopen(os.memfd_create("input"), "w+b") as source:
             source.write(raw)
             source.seek(0)
-            unit = "curio-" + uuid4().hex + ".scope"
+            unit = ipc.scope_name()
             cmd = process.command(
                 plan, {}, unit, False, compute=(language, source.fileno())
             )

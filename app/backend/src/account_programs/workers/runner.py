@@ -1,112 +1,26 @@
-"""OS-installed per-instance services. Never imported by the Web application."""
+"""Acquire candidates and supervise one disposable exercise at a time."""
 
 import asyncio
 import os
 import re
 import shutil
 import sys
-import tempfile
 import time
-from pathlib import Path
-from uuid import UUID
+from uuid import uuid4
 
 import httpx
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from account_programs import helpers, inventory, local_copy
-from account_programs.execution import Combo, checked
-from account_programs.receipts import CASES, SUITE, evidence, expected, proposal
+from account_programs.execution import Combo
+from account_programs.receipts import CASES, SUITE, evidence, expected
+from db import ROOT, finish_io
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from isolation import ipc
 from isolation.process import installed, machine
 
-
-def ensure(ok):
-    if not ok:
-        raise ValueError("invalid operation")
-
-
-def envelope(key, data):
-    return {"signed": data, "signature": key.sign(md.canonical(data)).hex()}
-
-
-def atomic(path, data):
-    temp = path.with_suffix(".new")
-    with temp.open("wb") as stream:
-        stream.write(md.canonical(data))
-        stream.flush()
-        os.fsync(stream.fileno())
-    temp.replace(path)
-    fd = os.open(path.parent, os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-class Signer:
-    def __init__(self, trust, key, folder):
-        self.trust = trust
-        self.key = key
-        self.file = folder / "state.json"
-
-    async def dispatch(self, msg, writer):
-        state = md.strict_json(self.file.read_bytes())
-        head = (
-            checked(state["head"], self.trust.signer, self.trust.instance, time.time())
-            if state["head"]
-            else None
-        )
-        pending = state["pending"]
-        action = msg["action"]
-        digest = md.digest(head.model_dump()) if head else None
-        if action == "status":
-            return {
-                "ready": True,
-                "machine": machine(),
-                "suite": SUITE,
-                "digest": digest,
-                "pending": pending and pending["id"],
-            }
-        op = msg["operation"]
-        ensure(str(UUID(op)) == op)
-        if action == "prepare":
-            if pending:
-                ensure(pending["id"] == op and pending["request"] == md.digest(msg))
-                return pending["envelope"]
-            ensure(
-                msg["base"] == (head.revision if head else 0)
-                and 0 <= time.time() - msg["issued"] < 60
-            )
-            snap = proposal(
-                head,
-                self.trust.instance,
-                self.trust.signer,
-                msg["decision"],
-                msg["changes"],
-                self.trust.runner,
-                machine(),
-                msg["issued"],
-            )
-            result = envelope(self.key, snap.model_dump())
-            state["pending"] = {"id": op, "request": md.digest(msg), "envelope": result}
-            atomic(self.file, state)
-            return result
-        ensure(action in ("commit", "abort"))
-        if not pending:
-            ensure(
-                action == "abort"
-                or (state.get("operation") == op and msg["digest"] == digest)
-            )
-            return {}
-        ensure(pending["id"] == op)
-        if action == "commit":
-            ensure(msg["digest"] == md.digest(pending["envelope"]["signed"]))
-            state.update(head=pending["envelope"], operation=op)
-        state["pending"] = None
-        atomic(self.file, state)
-        return {}
+from .common import atomic, ensure, envelope
+from .process import environment
 
 
 class DownloadSource:
@@ -182,7 +96,8 @@ async def receive_parts(msg, folder, transfer):
 async def assemble_parts(msg, folder, entries):
     spec = BUILTINS.require(msg["harness"])
     plugin = spec.release.acceptance
-    ensure(plugin and plugin.assemble)
+    if not plugin or not plugin.assemble:
+        raise ValueError("unsupported components")
     parts = msg["parts"]
     versions = parts["versions"]
     if parts["download"]:
@@ -209,31 +124,44 @@ async def assemble_parts(msg, folder, entries):
     return data
 
 
-async def ensure_clean():
-    """The runner has its own UID. Fail closed on orphaned scopes or IPC."""
+async def systemctl(*args):
     proc = await asyncio.create_subprocess_exec(
         "/usr/bin/systemctl",
         "--user",
+        *args,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), 5)
+        ensure(proc.returncode == 0)
+        return out
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+
+
+async def ensure_clean(folder):
+    """Never stop conversations or another instance's exercise on the same user bus."""
+    namespace = ipc.acceptance_namespace(folder)
+    prefix = "curio-" + namespace
+    out = await systemctl(
         "list-units",
         "--type=scope",
         "--plain",
         "--no-legend",
         "--no-pager",
-        "curio-*.scope",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
+        prefix + "*.scope",
     )
-    out, _ = await asyncio.wait_for(proc.communicate(), 4)
-    ensure(proc.returncode == 0)
     for line in out.splitlines():
         unit = line.split()[0].decode("ascii")
-        ensure(re.fullmatch(r"curio-[0-9a-f]{32}\.scope", unit))
-        stop = await asyncio.create_subprocess_exec(
-            "/usr/bin/systemctl", "--user", "stop", unit
-        )
-        ensure(await asyncio.wait_for(stop.wait(), 5) == 0)
-    ipc.sweep()
-    ensure(not list(ipc.ROOT.glob(ipc.prefix() + "*")))
+        ensure(re.fullmatch(prefix + r"[0-9a-f]{32}\.scope", unit))
+        await systemctl("stop", unit)
+    ipc.sweep(namespace)
+    ensure(not list(ipc.ROOT.glob(ipc.prefix(namespace) + "*")))
+    shutil.rmtree(folder)
 
 
 class Runner:
@@ -273,25 +201,22 @@ class Runner:
                 return {"error": "source_unavailable"}
         if action == "status":
             return {
-                "local_copy": True,
-                "component_targets": True,
                 "ready": installed() and not self.dirty,
-                "version_targets": True,
                 "dirty": self.dirty,
                 "machine": machine(),
                 "suite": SUITE,
             }
         if action == "cancel":
             if self.running and self.task == msg["task"]:
-                self.running.cancel()
+                if not self.running.cancelling():
+                    self.running.cancel()
                 await asyncio.gather(self.running, return_exceptions=True)
             ensure(not self.dirty)
             return {}
         if action == "cleanup":
             ensure(not self.running)
-            await ensure_clean()
             for folder in self.folder.glob("run-*"):
-                shutil.rmtree(folder)
+                await ensure_clean(folder)
             self.dirty = False
             return {}
         ensure(
@@ -317,7 +242,8 @@ class Runner:
             self.task = None
 
     async def run(self, msg, writer, transfer):
-        folder = Path(tempfile.mkdtemp(dir=self.folder, prefix="run-"))
+        folder = self.folder / ("run-" + uuid4().hex)
+        folder.mkdir(mode=0o700)
         try:
             start = time.monotonic()
             local = msg.get("local")
@@ -343,6 +269,7 @@ class Runner:
                 release = None
                 atomic(folder / "local.json", local)
             else:
+                entries = {}
                 if parts:
                     try:
                         entries = await receive_parts(msg, folder, transfer)
@@ -380,14 +307,14 @@ class Runner:
                                         "progress": {"downloaded": received},
                                     },
                                 )
-                    if parts:
-                        release = None
-                        local = download.result()
-                        combination = local["combo"]
-                        atomic(folder / "local.json", local)
-                    else:
-                        release = download.result()
+                    candidate = download.result()
+                    if isinstance(candidate, md.Release):
+                        release = candidate
                         combination = expected(release, machine())
+                    else:
+                        release = None
+                        combination = candidate["combo"]
+                        atomic(folder / "local.json", candidate)
                 except ExceptionGroup as errors:
                     if msg.get("version") and errors.subgroup(
                         lambda e: (
@@ -399,6 +326,8 @@ class Runner:
                     return {"error": "source_unavailable"}
                 except (*helpers.FAILURES, httpx.HTTPError):
                     return {"error": "source_unavailable"}
+            if not combination:
+                return {"error": "file_mismatch"}
             identity = md.digest(combination)
             if msg["expected"] and msg["expected"] != identity:
                 return {"error": "file_mismatch"}
@@ -411,20 +340,17 @@ class Runner:
             checks = []
             child = await asyncio.create_subprocess_exec(
                 sys.executable,
-                "-I",
-                str(Path(__file__).with_name("hq_suite.py")),
+                "-IB",
+                str(ROOT / "tests/check_acceptance.py"),
+                str(os.getpid()),
                 cwd=folder,
-                env={
-                    "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
-                    "HOME": str(folder),
-                    "LANG": "C.UTF-8",
-                    "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
-                    "CURIO_MU_REQUIRE_NATIVE": "1",
-                },
+                env=environment(folder) | {"CURIO_MU_REQUIRE_NATIVE": "1"},
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
             )
             try:
+                assert child.stdout is not None
                 for seq, case in enumerate(CASES[:-1], 1):
                     line = await child.stdout.readline()
                     if line != case.encode() + b"\n":
@@ -450,8 +376,7 @@ class Runner:
                         await child.wait()
         finally:
             try:
-                await ensure_clean()
-                shutil.rmtree(folder)
+                await finish_io(asyncio.create_task(ensure_clean(folder)))
             except helpers.FAILURES:
                 self.dirty = True
                 raise
@@ -477,98 +402,3 @@ class Runner:
         evidence(result, self.trust.runner, machine(), time.time())
         await helpers.send(writer, {"seq": offset + len(CASES), "progress": len(CASES)})
         return result
-
-
-async def serve(role, uid):
-    ensure(role in ("runner", "signer") and os.getuid() != 0)
-    trust = helpers.Trust.model_validate_json(
-        Path(f"/etc/curio/hq/{uid}.json").read_bytes()
-    )
-    ensure(trust.service_uid == uid and getattr(trust, role + "_uid") == os.getuid())
-    folder = Path(f"/var/lib/curio-hq-{role}-{uid}")
-    key = Ed25519PrivateKey.from_private_bytes((folder / "key").read_bytes())
-    ensure(key.public_key().public_bytes_raw().hex() == getattr(trust, role))
-    handler = (Runner if role == "runner" else Signer)(trust, key, folder)
-
-    async def connected(reader, writer):
-        try:
-            ensure(helpers.peer(writer) == uid)
-            msg = await asyncio.wait_for(helpers.receive(reader), 5)
-            ensure(msg["protocol"] == 1 and msg["instance"] == trust.instance)
-            if role == "runner" and msg["action"] == "run":
-                assert isinstance(handler, Runner)
-                received = asyncio.Event()
-
-                async def disconnected():
-                    if msg.get("local") or (msg.get("parts") or {}).get("local"):
-                        await received.wait()
-                    return await reader.read(1)
-
-                operation = asyncio.create_task(
-                    handler.dispatch(msg, writer, (reader, received))
-                )
-                disconnect = asyncio.create_task(disconnected())
-                try:
-                    done, _ = await asyncio.wait(
-                        (operation, disconnect), return_when=asyncio.FIRST_COMPLETED
-                    )
-                    if operation not in done:
-                        operation.cancel()
-                        await asyncio.gather(operation, return_exceptions=True)
-                        return
-                    result = operation.result()
-                finally:
-                    disconnect.cancel()
-            else:
-                result = await handler.dispatch(msg, writer)
-            await helpers.send(writer, result)
-        except (*helpers.FAILURES, httpx.HTTPError):
-            await helpers.send(writer, {"error": "evidence_incomplete"})
-        finally:
-            writer.close()
-
-    path = Path(f"/run/curio-hq-{role}-{uid}/control")
-    path.unlink(missing_ok=True)
-    server = await asyncio.start_unix_server(connected, path, start_serving=False)
-    # Keep separate private groups. Only the bound Web UID may traverse
-    # this directory and connect to the socket. Fail closed without ACLs.
-    for target, mode in ((path, "rw-"), (path.parent, "--x")):
-        acl = await asyncio.create_subprocess_exec(
-            "/usr/bin/setfacl",
-            "--set",
-            f"u::rwx,u:{uid}:{mode},g::---,o::---",
-            str(target),
-        )
-        ensure(await acl.wait() == 0)
-    async with server:
-        await server.serve_forever()
-
-
-def identity(role, uid, action):
-    """Run only as the dedicated account during setup. Return just its public key."""
-    folder = Path(f"/var/lib/curio-hq-{role}-{uid}")
-    ensure(role in ("runner", "signer") and action in ("initialize", "verify"))
-    ensure(os.getuid() not in (0, uid) and folder.stat().st_uid == os.getuid())
-    os.umask(0o077)
-    path = folder / "key"
-    state = folder / "state.json"
-    if action == "initialize":
-        if not path.exists():
-            ensure(not state.exists())
-            with path.open("xb") as stream:
-                stream.write(Ed25519PrivateKey.generate().private_bytes_raw())
-                stream.flush()
-                os.fsync(stream.fileno())
-        if role == "signer" and not state.exists():
-            atomic(state, {"head": None, "pending": None})
-    key = Ed25519PrivateKey.from_private_bytes(path.read_bytes())
-    if role == "signer":
-        ensure({"head", "pending"} <= md.strict_json(state.read_bytes()).keys())
-    print(key.public_key().public_bytes_raw().hex())
-
-
-if __name__ == "__main__":
-    if len(sys.argv) == 4:
-        identity(sys.argv[1], int(sys.argv[2]), sys.argv[3])
-    else:
-        asyncio.run(serve(sys.argv[1], int(sys.argv[2])))

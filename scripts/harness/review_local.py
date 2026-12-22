@@ -6,12 +6,12 @@ import fcntl
 import os
 from contextlib import closing
 
-from account_programs import helpers
 from account_programs.project_review import LOCAL, ProjectReview
+from account_programs.workers import binding
+from account_programs.workers.common import atomic, ensure
 from harness_versions import metadata as md
 
 from . import hq_project as project
-from .hq_service import atomic, ensure
 from .review_service import DB, HOME, PUBLIC, private
 
 
@@ -58,8 +58,7 @@ def main():
         public = key.public_key().public_bytes_raw().hex()
         revision = row["revision"]
         if row["state"] == "reviewing":
-            trust = helpers.installed()
-            ensure(trust)
+            trust = binding.read(HOME / binding.DIRECTORY, "project")
             previous = md.strict_json(PUBLIC.read_bytes()) if PUBLIC.exists() else None
             result = project.approve(
                 receipt, trust.runner, key, previous, reviewed_digest=options.reviewed

@@ -94,7 +94,6 @@ export interface Publication {
   items: { harness_id: string; state: string }[];
 }
 export interface Environment {
-  instance_id?: string;
   operation_id?: string;
   state: string;
   machine: string | null;

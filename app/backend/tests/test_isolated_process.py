@@ -619,3 +619,48 @@ print('safe')
             assert reply["exit_code"] == 7 and reply["output"] == "safe"
         reply = await compute.execute("python", "print('x' * 300000)", [], lambda: None)
         assert reply["truncated"] and len(reply["output"]) == compute.LIMIT
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux worker scopes")
+async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
+    tmp_path, monkeypatch
+):
+    from fnmatch import fnmatch
+    from uuid import uuid4
+
+    from account_programs.workers import runner
+    from isolation import ipc
+
+    monkeypatch.setattr(ipc, "ROOT", tmp_path)
+
+    def exercise():
+        folder = tmp_path / ("run-" + uuid4().hex)
+        folder.mkdir()
+        return folder
+
+    def resources(namespace=""):
+        with monkeypatch.context() as patch:
+            patch.setattr(ipc, "NAMESPACE", namespace)
+            directory = tmp_path / (ipc.prefix() + "99999999-abcdefgh")
+            directory.mkdir(mode=0o700)
+            (directory / ipc.MARKER).touch(mode=0o600)
+            return Process(lambda: None).unit, directory
+
+    first, second = exercise(), exercise()
+    current, stale = resources(ipc.acceptance_namespace(first))
+    other, waiting = resources(ipc.acceptance_namespace(second))
+    chat, active = resources()
+    units = {current, chat, other}
+
+    async def manager(action, *args):
+        if action == "list-units":
+            return "\n".join(u for u in units if fnmatch(u, args[-1])).encode()
+        assert action == "stop"
+        units.remove(args[0])
+        return b""
+
+    monkeypatch.setattr(runner, "systemctl", manager)
+    await runner.ensure_clean(first)
+    assert units == {chat, other}
+    assert not first.exists() and not stale.exists()
+    assert active.is_dir() and waiting.is_dir() and second.exists()

@@ -157,6 +157,7 @@ BACK_RULES = {
 }
 
 FRONT_RULES = {
+    "components/settings/Acceptance*.vue components/settings/VersionCheck.vue composables/useAcceptance*.ts": "components/accountPrograms components/accountSettings",
     "components/auth/* stores/auth.ts api/auth.ts api/admin.ts api/mock/identity.ts types/auth.ts router/* lib/authForms.ts composables/useReauth.ts": AUTH_UI,
     "components/settings/AccountHarnessPanel.vue api/mock/identity.ts": ACTIVATION.frontend,
     "components/settings/ProgramPanel.vue components/settings/HostProgramPicker.vue composables/usePrograms.ts": "components/accountPrograms components/personalConnections",
@@ -264,6 +265,9 @@ class Plan:
 
         if path.startswith(BACK + "/"):
             relative = path.removeprefix(BACK + "/")
+            if relative == "tests/check_acceptance.py":
+                self.add(Suite("account_programs isolated_process"))
+                return
             if (
                 re.fullmatch(r"tests/(?:harness_contract/)?test_\w+\.py", relative)
                 and (ROOT / path).is_file()

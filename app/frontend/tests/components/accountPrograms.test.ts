@@ -592,7 +592,6 @@ it('公网管理员点击验收才创建任务，缺环境时不自动批准或�
         return Response.json({
           state: installed ? 'ready' : 'missing',
           missing: installed ? [] : ['runner', 'signer'],
-          instance_id: installed ? null : 'private-instance',
           machine: 'linux',
           arch: 'x86_64',
         });
@@ -606,8 +605,7 @@ it('公网管理员点击验收才创建任务，缺环境时不自动批准或�
   );
   expect(writes).toHaveLength(1);
   expect(writes[0].body).toMatchObject({ targets: [{ harness_id: 'opencode' }], force: false });
-  expect(doc().text()).toContain('setup.sh');
-  expect(doc().text()).not.toMatch(/private-instance|运行器|实例编号|签发服务/);
+  expect(doc().text()).not.toMatch(/setup\.sh|运行器|实例编号|签发服务/);
   installed = true;
   await click('重新检测环境');
   expect(doc().text()).toContain('验收环境已就绪');

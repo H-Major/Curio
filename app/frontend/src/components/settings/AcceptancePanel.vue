@@ -92,7 +92,7 @@ const messages: Record<string, string> = {
   file_mismatch: '程序文件或版本发生变化，请重新检测',
   evidence_incomplete: '验收证据不完整，不能发布',
   test_failed: '验收未通过',
-  cleanup_failed: '清理失败，请检查运行器',
+  cleanup_failed: '清理失败，请重新清理临时环境',
   session_lost: '操作授权已失效',
   expired: '已过期，请重新验收',
   revoked: '此组合已停用',
@@ -117,7 +117,6 @@ const messages: Record<string, string> = {
   submit: '提交项目审核',
   builtin: '内置',
   range: '兼容区间内默认通过',
-  runner_update: '本机验收服务需要更新，请在服务电脑运行 ./scripts/linux/setup.sh',
   no_current: '尚未选择本机程序，请先选择程序或指定版本验收',
   missing_target: '本机未找到目标版本',
   in_range: '兼容区间内，默认通过，无需重复验收',
@@ -137,15 +136,12 @@ const environmentStatus = computed(() => {
   if (current.state === 'preparing') return '正在准备验收环境';
   if (current.state === 'unsupported') return text('unsupported');
   const reasons = current.missing.filter((key) => !['runner', 'signer'].includes(key)).map(text);
-  if (current.missing.some((key) => key === 'runner' || key === 'signer')) {
-    reasons.push(
-      current.instance_id
-        ? '请在服务电脑运行 Curio 配置脚本 ./scripts/linux/setup.sh，完成后重新检测'
-        : '本机验收服务未就绪，请尝试重新启动服务',
-    );
-  }
+  if (!reasons.length) reasons.push('验收环境暂不可用，请重新检测');
   return reasons.join('。');
 });
+const recheck = computed(() =>
+  env.value?.missing.every((key) => key === 'runner' || key === 'signer'),
+);
 const date = (n: number) => new Date(n * 1000).toLocaleString();
 const ready = computed(() => Object.values(reports.value).filter((r) => !r.reason));
 const chosen = computed(() => ready.value.filter((r) => selected.value.includes(r.id)));
@@ -360,7 +356,7 @@ async function showPublication(value: Publication) {
 }
 function prepare(action: 'prepare' | 'cleanup' | 'cancel' = 'prepare') {
   void act(async () => {
-    if (action === 'prepare' && env.value?.instance_id) {
+    if (action === 'prepare' && recheck.value) {
       env.value = await api.get<Environment>('/environment');
       return;
     }
@@ -661,7 +657,7 @@ function readJob(id: string) {
           variant="ghost"
           :disabled="busy"
           @click="prepare()"
-          >{{ env.instance_id ? '重新检测环境' : '准备验收环境' }}</Button
+          >{{ recheck ? '重新检测环境' : '准备验收环境' }}</Button
         >
       </div>
       <div v-if="chosen.length" class="flex flex-wrap items-center gap-2">
