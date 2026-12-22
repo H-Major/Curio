@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux / WSL2. No sudo, shell profile edits or global package installs.
+# Linux / WSL2. Only the acceptance service installer runs with system privileges.
 set -euo pipefail
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$script_dir/../.." && pwd)
@@ -20,6 +20,11 @@ for arg in "$@"; do
     esac
 done
 
+if (( EUID == 0 )); then
+    echo '请以运行 Curio 的普通账号配置，验收服务安装时会单独请求系统授权。' >&2
+    exit 1
+fi
+
 tools="$root/.local"
 export PATH="$tools/uv:$tools/node/bin:$tools/pnpm/node_modules/.bin:$PATH"
 export UV_PROJECT_ENVIRONMENT="$root/app/backend/.venv"
@@ -36,7 +41,7 @@ fi
 
 trap 'echo "配置失败（第 $LINENO 行），解决上方错误后可重新执行 $setup_cmd。" >&2' ERR
 
-echo '[0/4] 检查系统基础命令与平台架构'
+echo '[0/5] 检查系统基础命令与平台架构'
 for tool in curl tar gzip sha256sum setsid; do
     command -v "$tool" >/dev/null || { echo "请先安装系统工具 $tool" >&2; exit 1; }
 done
@@ -84,7 +89,7 @@ install_archive() {
     mv -T "$tmp/$name" "$tools/$name"
 }
 
-echo '[1/4] 检查并准备开发工具（uv / Node.js / pnpm）'
+echo '[1/5] 检查并准备开发工具（uv / Node.js / pnpm）'
 "$script_dir/prepare-nss.sh" || echo '未能准备浏览器证书工具，请安装 libnss3-tools 或 nss-tools，或手动配置证书。' >&2
 if ! command -v uv >/dev/null; then
     uv_official="https://github.com/astral-sh/uv/releases/download/0.13.15/uv-$(uname -m)-unknown-linux-gnu.tar.gz"
@@ -96,7 +101,14 @@ if ! command -v uv >/dev/null; then
 else
     echo "  -> uv 已就绪，跳过下载: $(command -v uv)"
 fi
-if ! command -v npm >/dev/null || ! node -e 'const [m,n]=process.versions.node.split(".").map(Number);process.exit(m>22 || (m===22 && n>=12) ? 0 : 1)' 2>/dev/null; then
+# Acceptance must use the reviewed runtime, even when a newer frontend Node is present.
+reviewed_node() {
+    [[ "$node_arch" != x64 ]] && return 0
+    local node_path
+    node_path=$(command -v node) || return 1
+    [[ "$(sha256sum -- "$node_path" | cut -d' ' -f1)" == 81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90 ]]
+}
+if ! reviewed_node || ! command -v npm >/dev/null || ! node -e 'const [m,n]=process.versions.node.split(".").map(Number);process.exit(m>22 || (m===22 && n>=12) ? 0 : 1)' 2>/dev/null; then
     node_official="https://nodejs.org/dist/v22.22.2/node-v22.22.2-linux-$node_arch.tar.gz"
     if [[ "$use_cn" == 1 ]]; then
         install_archive node "$node_hash" \
@@ -127,7 +139,7 @@ else
 fi
 echo "  -> 工具版本: uv $(uv --version | awk '{print $2}'), node $(node --version), pnpm $(pnpm --version)"
 
-echo '[2/4] 同步后端环境（Python 3.12）并检查 SQLite'
+echo '[2/5] 同步后端环境（Python 3.12）并检查 SQLite'
 (
     cd app/backend
     if [[ "$use_cn" == 1 ]]; then
@@ -161,13 +173,31 @@ PY
     fi
 )
 
-echo '[3/4] 安装前端依赖并检查 Vite'
+echo '[3/5] 安装前端依赖并检查 Vite'
 echo '  -> 执行 pnpm install...'
 pnpm --dir app/frontend install --frozen-lockfile "${pnpm_extra_flags[@]}"
 echo "  -> Vite 就绪: $(app/frontend/node_modules/.bin/vite --version)"
 
-echo '[4/4] 离线校验各 Harness 的内置签名资料，不检测或安装问答程序'
+echo '[4/5] 离线校验各 Harness 的内置签名资料，不检测或安装问答程序'
 if ! (cd app/backend && uv run --no-sync python src/prepare_harnesses.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
+fi
+echo '[5/5] 准备 Harness 版本验收和本机签发服务'
+if [[ "$node_arch" == x64 ]]; then
+    (
+        cd app/backend
+        if [[ "$use_cn" == 1 ]]; then
+            packages="$tmp/packages"
+            uv pip install --target "$packages" --python "$UV_PROJECT_ENVIRONMENT/bin/python" \
+                --require-hashes --only-binary :all: --default-index "$UV_DEFAULT_INDEX" -r "$tmp/requirements.txt"
+        else
+            UV_PROJECT_ENVIRONMENT="$tmp/runtime" uv sync --locked --managed-python --python 3.12 \
+                --no-install-package ruff --no-install-package pyright --no-install-package nodeenv
+            packages="$tmp/runtime/lib/python3.12/site-packages"
+        fi
+        uv run --no-sync python -I ../../scripts/harness/setup_hq.py "$packages"
+    )
+else
+    echo '  -> 当前平台暂不支持本机版本验收，未注册系统服务。'
 fi
 echo '环境配置完成。首次在交互终端运行 ./scripts/linux/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'

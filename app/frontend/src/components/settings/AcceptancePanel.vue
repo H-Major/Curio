@@ -60,9 +60,7 @@ const messages: Record<string, string> = {
   cleanup: '需清理上次的临时环境',
   sandbox_off: '请先在安全设置中开启沙箱',
   sandbox: '请在安全设置中准备沙箱组件',
-  runner: '缺少独立验收运行器',
-  signer: '缺少实例签发服务',
-  environment_missing: '缺少验收环境',
+  environment_missing: '上次因环境未就绪，验收未启动',
   unsupported: '此平台或程序布局暂不支持自动验收',
   source_unavailable: '暂时无法获取官方文件',
   file_mismatch: '官方文件与服务电脑上的程序不一致',
@@ -99,6 +97,22 @@ const messages: Record<string, string> = {
   unqualified: '尚无执行资格',
 };
 const text = (key: string) => messages[key] ?? key;
+const environmentStatus = computed(() => {
+  const current = env.value;
+  if (!current) return '';
+  if (current.state === 'ready') return '验收环境已就绪';
+  if (current.state === 'preparing') return '正在准备验收环境';
+  if (current.state === 'unsupported') return text('unsupported');
+  const reasons = current.missing.filter((key) => !['runner', 'signer'].includes(key)).map(text);
+  if (current.missing.some((key) => key === 'runner' || key === 'signer')) {
+    reasons.push(
+      current.instance_id
+        ? '请在服务电脑运行 Curio 配置脚本 ./scripts/linux/setup.sh，完成后重新检测'
+        : '本机验收服务未就绪，请尝试重新启动服务',
+    );
+  }
+  return reasons.join('。');
+});
 const date = (n: number) => new Date(n * 1000).toLocaleString();
 const ready = computed(() => Object.values(reports.value).filter((r) => !r.reason));
 const chosen = computed(() => ready.value.filter((r) => selected.value.includes(r.id)));
@@ -254,6 +268,10 @@ async function showPublication(value: Publication) {
 }
 function prepare(action: 'prepare' | 'cleanup' | 'cancel' = 'prepare') {
   void act(async () => {
+    if (action === 'prepare' && env.value?.instance_id) {
+      env.value = await api.get<Environment>('/environment');
+      return;
+    }
     env.value = await api.post<Environment>('/environment/actions', {
       action,
       operation_id: action === 'cancel' ? env.value?.operation_id : undefined,
@@ -460,8 +478,7 @@ function readJob(id: string) {
         </template>
       </div>
       <div v-if="env" class="meta">
-        {{ env.machine || '暂不支持' }} · {{ env.arch }} ·
-        {{ env.state === 'ready' ? '环境已就绪' : env.missing.map(text).join('，') }}
+        {{ environmentStatus }}
         <Button
           v-if="env.state === 'preparing'"
           size="sm"
@@ -476,12 +493,6 @@ function readJob(id: string) {
           @click="prepare('cleanup')"
           >清理临时环境</Button
         >
-        <p v-if="env.missing.includes('runner') || env.missing.includes('signer')">
-          需要在服务电脑安装并授权独立验收服务。完成后可重新检测。
-          <span v-if="env.instance_id" class="block break-all"
-            >实例编号 · {{ env.instance_id }}</span
-          >
-        </p>
         <Button
           v-if="env.state === 'missing'"
           size="sm"

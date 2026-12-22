@@ -173,19 +173,41 @@ class Acceptance(Publications):
                 missing.append("sandbox_off")
             if not installed():
                 missing.append("sandbox")
+            # setup.sh can finish while an unbound server is running. Adopt only
+            # a new, empty signer. Recovery still requires full reconciliation.
+            trust = self.trust
+            if (
+                not trust
+                and not self.resolver.suspended
+                and not self.one("SELECT issuer FROM hq_instance")[0]
+            ):
+                with suppress(*helpers.FAILURES):
+                    candidate = helpers.installed()
+                    if candidate and candidate.instance == self.instance:
+                        trust = candidate
             for role in ("runner", "signer"):
                 try:
-                    status = await helpers.call(self.trust, role, "status")
+                    status = await helpers.call(trust, role, "status")
                     if status.get("dirty"):
                         missing.append("cleanup")
                     if (
                         status.get("machine") != machine()
                         or status.get("suite") != SUITE
                         or not status["ready"]
+                        or (
+                            role == "signer"
+                            and not self.trust
+                            and (
+                                status["digest"] is not None
+                                or status["pending"] is not None
+                            )
+                        )
                     ):
                         missing.append(role)
                 except helpers.FAILURES:
                     missing.append(role)
+            if not missing and not self.trust:
+                self.trust = trust
             if missing:
                 state = "cleanup_required" if "cleanup" in missing else "missing"
         return {

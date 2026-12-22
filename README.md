@@ -64,7 +64,7 @@ Curio 部署在一台电脑上（下文称"服务电脑"），可以自己用，
 ### 准备工作
 
 - **能真实提问的系统**：目前只有 Linux 和 WSL2（x86_64）通过了[运行检查](app/backend/src/isolation/README.md#运行条件)，且服务不能用 root 账号运行。其他系统可以先用模拟模式体验界面。
-- **网络**：需要联网下载依赖。配置脚本会自动准备 `uv`、Node.js、`pnpm` 和 Python 3.12，不需要 `sudo`。
+- **网络**：需要联网下载依赖。配置脚本会自动准备 `uv`、Node.js、`pnpm` 和 Python 3.12。
 - **Linux / WSL2 自带工具**：Bash 4.3+、`curl`、`tar`、`gzip`、`sha256sum`、`setsid`。
 
 ### 1. 下载代码并配置环境
@@ -81,6 +81,8 @@ cd Curio
 | Linux / WSL2          | `./scripts/linux/setup.sh`    | `./scripts/linux/setup-cn.sh`    |
 | macOS                 | `./scripts/macos/setup.sh`    | `./scripts/macos/setup-cn.sh`    |
 | Windows（PowerShell） | `.\scripts\windows\setup.ps1` | `.\scripts\windows\setup-cn.ps1` |
+
+Linux 和 WSL2 x86_64 请用运行 Curio 的普通账号执行配置脚本。脚本会为「设置 → Harness 版本验收」自动安装和检查[本机验收服务](scripts/harness/验收服务.md#首次部署)。首次安装或更新时按终端提示完成 `sudo` 授权。日常启动、登录和提问无需提权。
 
 ### 2. 启动 Curio
 

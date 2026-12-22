@@ -1256,11 +1256,13 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
         runner=runner,
         signer=signer,
     )
-    service.trust = trust
+    monkeypatch.setattr(helpers, "installed", lambda: trust)
     atomic(tmp_path / "state.json", {"head": None, "pending": None})
     authority = Signer(trust, keys[1], tmp_path)
 
     async def local(trust, role, action, *, progress=None, **fields):
+        if trust is None:
+            raise OSError
         if role == "signer":
             return await authority.dispatch(dict(action=action, **fields), None)
         if action == "status":
@@ -1284,6 +1286,17 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
 
     monkeypatch.setattr(helpers, "call", local)
     root = "/admin/harness-qualifications"
+    assert service.trust is None
+    with monkeypatch.context() as wrong:
+        wrong.setattr(
+            helpers,
+            "installed",
+            lambda: trust.model_copy(update={"instance": str(uuid4())}),
+        )
+        assert send("GET", root + "/environment", v2=True)["state"] == "missing"
+        assert service.trust is None
+    assert send("GET", root + "/environment", v2=True)["state"] == "ready"
+    assert service.trust == trust
 
     def post(path, status=202, version=None, **body):
         return send(

@@ -245,7 +245,7 @@ class Runner:
                 str(Path(__file__).with_name("hq_suite.py")),
                 cwd=folder,
                 env={
-                    "PATH": "/usr/local/bin:/usr/bin:/bin",
+                    "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
                     "HOME": str(folder),
                     "LANG": "C.UTF-8",
                     "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
@@ -363,5 +363,31 @@ async def serve(role, uid):
         await server.serve_forever()
 
 
+def identity(role, uid, action):
+    """Run only as the dedicated account during setup. Return just its public key."""
+    folder = Path(f"/var/lib/curio-hq-{role}-{uid}")
+    ensure(role in ("runner", "signer") and action in ("initialize", "verify"))
+    ensure(os.getuid() not in (0, uid) and folder.stat().st_uid == os.getuid())
+    os.umask(0o077)
+    path = folder / "key"
+    state = folder / "state.json"
+    if action == "initialize":
+        if not path.exists():
+            ensure(not state.exists())
+            with path.open("xb") as stream:
+                stream.write(Ed25519PrivateKey.generate().private_bytes_raw())
+                stream.flush()
+                os.fsync(stream.fileno())
+        if role == "signer" and not state.exists():
+            atomic(state, {"head": None, "pending": None})
+    key = Ed25519PrivateKey.from_private_bytes(path.read_bytes())
+    if role == "signer":
+        ensure({"head", "pending"} <= md.strict_json(state.read_bytes()).keys())
+    print(key.public_key().public_bytes_raw().hex())
+
+
 if __name__ == "__main__":
-    asyncio.run(serve(sys.argv[1], int(sys.argv[2])))
+    if len(sys.argv) == 4:
+        identity(sys.argv[1], int(sys.argv[2]), sys.argv[3])
+    else:
+        asyncio.run(serve(sys.argv[1], int(sys.argv[2])))
