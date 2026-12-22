@@ -130,13 +130,8 @@ const materialsDrawerOpen = computed<boolean>({
 });
 
 function handleOpenMaterialsForPane(pane: 'current' | 'parent') {
-  const prevPane = branchStore.activeComposerPane;
   branchStore.setActiveComposerPane(pane);
-  if (materialsDrawerOpen.value && prevPane === pane) {
-    materialsDrawerOpen.value = false;
-  } else {
-    materialsDrawerOpen.value = true;
-  }
+  if (!materialsDrawerOpen.value) materialsDrawerOpen.value = true;
 }
 
 async function handleLocateSourceQuestion(material: MaterialRecord) {

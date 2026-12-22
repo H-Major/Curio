@@ -50,7 +50,9 @@ function open() {
   return mount(Composer, { props: { branchId }, attachTo: document.body });
 }
 
-it('加号浮层只允许添加文件，保留原布局、多行选区和真实余量', async () => {
+it('无会话文件时加号菜单只提供添加操作，保留原布局、多行选区和真实余量', async () => {
+  mock.state.question_files_by_qv = {};
+  await useBranchStore().loadBranchAttachments(branchId);
   const view = open();
   const input = view.get('textarea');
   const button = view.get(toggle);

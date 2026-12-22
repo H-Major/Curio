@@ -1,6 +1,6 @@
 import { workspacePinia } from '../workspaceAccount';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -125,8 +125,10 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     ]);
 
     // 打开右侧资料栏并验证在双层视图下切换上一层/当前层，且跨祖先定位能跳转到来源分支
+    const materials = '[data-testid="composer-materials-trigger"]';
     for (const zone of [leftDrop, rightDrop]) {
       expect(zone.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
+      expect(zone.find(materials).exists()).toBe(false);
       expect(zone.find('[data-testid="draft-attachments-bar"]').exists()).toBe(true);
       expect(zone.text()).not.toContain('请输入问题后再发送');
       expect(zone.get('[data-testid="composer-send-button"]').attributes('disabled')).toBeDefined();
@@ -145,14 +147,20 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     } finally {
       clock.mockRestore();
     }
-    const rightMaterialsBtn = wrapper
-      .get('[data-testid="branch-pane-current"]')
-      .get('[data-testid="composer-materials-trigger"]');
-    await rightMaterialsBtn.trigger('click');
+    const body = new DOMWrapper(document.body);
+    const menu = body.get('[data-testid="composer-tools"]');
+    expect(menu.findAll('button').map((item) => item.text())).toEqual(['添加文件', '会话文件·2']);
+    await menu.get(materials).trigger('click');
     await flushPromises();
+    expect(toggle.attributes('aria-expanded')).toBe('false');
 
     const drawer = wrapper.get('[data-testid="materials-drawer-desktop"]');
     expect(drawer.attributes('data-target-branch-id')).toBe(childBranch.id);
+
+    await toggle.trigger('click');
+    await flushPromises();
+    await body.get(materials).trigger('click');
+    expect(wrapper.find('[data-testid="materials-drawer-desktop"]').exists()).toBe(true);
 
     await drawer.get('[data-testid="materials-pane-parent"]').trigger('click');
     await flushPromises();

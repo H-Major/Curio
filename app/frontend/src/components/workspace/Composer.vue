@@ -4,7 +4,6 @@ import CommandFeedback from './CommandFeedback.vue';
 import {
   AlertTriangle,
   LoaderCircle,
-  Files,
   RefreshCw,
   ArrowUp,
   Square,
@@ -166,7 +165,6 @@ const currentMaterialsResp = computed(() => {
     })
   );
 });
-const availableMaterialsCount = computed(() => currentMaterialsResp.value?.available_count ?? 0);
 const inheritedMaterials = computed(() => currentMaterialsResp.value?.items ?? []);
 
 const activeRun = computed(() =>
@@ -1177,12 +1175,14 @@ defineExpose({
               >
             </div>
             <div class="composer-footer">
-              <div class="composer-left flex items-center gap-1">
+              <div class="composer-left">
                 <ComposerTools
                   v-model:open="toolsOpen"
                   :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                   :attach-hint="attachHint"
+                  :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
                   @attach="handleOpenFilePicker"
+                  @open-materials="emit('open-materials')"
                 >
                   <template #context>
                     <ContextRemainingBadge :branch-id="child || home ? null : branchId">—</ContextRemainingBadge>
@@ -1195,18 +1195,6 @@ defineExpose({
                     />
                   </template>
                 </ComposerTools>
-                <button
-                  v-if="inheritedMaterials.length"
-                  type="button"
-                  data-testid="composer-materials-trigger"
-                  class="inline-flex h-9 cursor-pointer items-center gap-1 rounded-full px-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                  :aria-label="`查看当前对话的可用附件，共 ${availableMaterialsCount} 份`"
-                  :title="`可用附件 ${availableMaterialsCount}`"
-                  @click="emit('open-materials')"
-                >
-                  <Files :size="16" :stroke-width="1.75" aria-hidden="true" />
-                  {{ availableMaterialsCount }}
-                </button>
               </div>
               <div
                 data-testid="composer-right-actions"

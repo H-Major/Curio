@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
+import { Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 const open = defineModel<boolean>('open', { default: false });
-defineProps<{ disabled: boolean; attachHint: string }>();
-const emit = defineEmits<{ attach: [] }>();
+defineProps<{ disabled: boolean; attachHint: string; materialsCount?: number }>();
+const emit = defineEmits<{ attach: []; 'open-materials': [] }>();
+const actionClass =
+  'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
 
 function attach() {
   open.value = false;
   // 保留原始点击的用户激活，直接打开系统文件选择器。
   emit('attach');
+}
+
+function openMaterials() {
+  open.value = false;
+  emit('open-materials');
 }
 </script>
 
@@ -19,8 +26,8 @@ function attach() {
       <button
         type="button"
         data-testid="composer-toggle"
-        aria-label="添加文件与查看用量"
-        title="添加文件与查看用量"
+        aria-label="文件与用量"
+        title="文件与用量"
         class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] aria-expanded:bg-[var(--accent-primary-soft)]"
       >
         <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
@@ -43,11 +50,22 @@ function attach() {
           data-testid="composer-attach-button"
           :disabled="disabled"
           :title="attachHint"
-          class="flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50"
+          :class="actionClass"
           @click="attach"
         >
           <Paperclip :size="18" :stroke-width="1.75" aria-hidden="true" />
           添加文件
+        </button>
+        <button
+          v-if="materialsCount !== undefined"
+          type="button"
+          data-testid="composer-materials-trigger"
+          :class="actionClass"
+          :title="`查看会话文件，共 ${materialsCount} 份可用`"
+          @click="openMaterials"
+        >
+          <Files :size="18" :stroke-width="1.75" aria-hidden="true" />
+          会话文件·{{ materialsCount }}
         </button>
         <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
         <div class="reading">
