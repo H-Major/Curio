@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
-import os
 import re
 import socket
 import ssl
@@ -35,7 +34,7 @@ from identity import policy
 from personal_credentials.models import NativeConnection
 
 from . import proxy, proxy_dns
-from .process import HOME
+from .platforms.contract import Binding, Image, Platform
 from .stream_progress import StreamProgress
 
 BLOCK = "PERMISSION_DENIED"
@@ -45,7 +44,6 @@ NATIVE_LAN = tuple(
 )
 LIMIT = 16 * 1024**2
 HEAD = 32 * 1024
-CA_FILE = HOME + "/.ca.pem"
 ORIGIN = re.compile(r"https://[a-z0-9.-]+(?::[1-9][0-9]{0,4})?")
 PATH = re.compile(r"(?:/[a-zA-Z0-9_.~:@-]+)*/?")
 HEADER = re.compile(r"[a-zA-Z][a-zA-Z0-9-]{0,63}")
@@ -424,7 +422,7 @@ async def _request(reader, writer, recheck, method, target, headers, body):
                 await writer.wait_closed()
 
 
-def tls_context(sites):
+def tls_context(sites, platform: Platform):
     """An ephemeral private trust anchor, never written to a filesystem."""
     key = ec.generate_private_key(ec.SECP256R1())
     leaf = ec.generate_private_key(ec.SECP256R1())
@@ -468,15 +466,13 @@ def tls_context(sites):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.set_alpn_protocols(["http/1.1"])
     pem = serialization.Encoding.PEM
-    with os.fdopen(os.memfd_create("ephemeral", os.MFD_CLOEXEC), "wb") as fp:
-        fp.write(cert.public_bytes(pem))
-        fp.write(
-            leaf.private_bytes(
-                pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-            )
-        )
-        fp.flush()
-        context.load_cert_chain(f"/proc/self/fd/{fp.fileno()}")
+    platform.load_identity(
+        context,
+        cert.public_bytes(pem)
+        + leaf.private_bytes(
+            pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        ),
+    )
     return context, authority.public_bytes(pem)
 
 
@@ -484,7 +480,7 @@ class UpgradeRefused(Exception):
     """Local protocol negotiation only. No upstream request is permitted."""
 
 
-async def read_request(conn, reader, host, *, codex=False):
+async def read_request(conn, reader, host, *, http_fallback=frozenset()):
     head = await next_event(conn, reader)
     if not isinstance(head, h11.Request) or head.method not in {b"GET", b"POST"}:
         raise ValueError
@@ -497,9 +493,8 @@ async def read_request(conn, reader, host, *, codex=False):
         headers[name] = v.decode("latin1")
     allow(headers["host"].lower() == host)
     if (
-        codex
-        and head.method == b"GET"
-        and head.target in {b"/v1/responses", b"/backend-api/codex/responses"}
+        head.method == b"GET"
+        and head.target in http_fallback
         and headers.get("upgrade", "").lower() == "websocket"
     ):
         raise UpgradeRefused
@@ -658,10 +653,11 @@ async def bounded(response, limit=524288):
 
 
 class Network:
-    def __init__(self, ctx, routes: dict[str, Service]):
+    def __init__(self, ctx, routes: dict[str, Service], *, http_fallback=frozenset()):
         self.ctx = ctx
         self.routes = routes
-        self.servers = []
+        self.http_fallback = http_fallback
+        self.bound = False
         self.calls = set()
         run = clock.current()
         self.resources = run.resources if run else clock.Resources()
@@ -672,32 +668,33 @@ class Network:
         allow(not self.closed)
         self.ctx.authorize()
 
-    async def start(self, root, files, addresses, services, plan):
+    def bindings(self, plan: Image, platform: Platform) -> list[Binding]:
         self.ctx.authorize()
-        allow(not self.closed and not self.servers and 0 < len(self.routes) <= 12)
+        allow(not self.closed and not self.bound and 0 < len(self.routes) <= 12)
+        self.bound = True
+        bindings = []
         hosts = [urlsplit(k).hostname for k in self.routes if k.startswith("https://")]
         tls = None
         if hosts:
-            tls, pem = tls_context(hosts)
-            plan.files[CA_FILE] = pem
+            tls, pem = tls_context(hosts, platform)
+            ca_file = platform.target.paths.private(".ca.pem")
+            plan.files[ca_file] = pem
             for name in (
                 "SSL_CERT_FILE",
                 "NODE_EXTRA_CA_CERTS",
                 "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
-                "CODEX_CA_CERTIFICATE",
                 "REQUESTS_CA_BUNDLE",
             ):
-                plan.env[name] = CA_FILE
-        for i, (origin, service) in enumerate(self.routes.items(), 1):
+                plan.env[name] = ca_file
+            if plan.ca_variable:
+                plan.env[plan.ca_variable] = ca_file
+        for origin, service in self.routes.items():
             destination(self.ctx, service)
             addr = urlsplit(origin)
-            path = root / f"service{i}"
-            dest = f"/run/service{i}"
             context = None
             if ORIGIN.fullmatch(origin):
                 allow(not addr.port and addr.hostname and valid_host(addr.hostname))
-                ip, port = f"127.0.3.{i}", 443
-                addresses.append(f"{ip} {addr.hostname}")
+                hostname, port = addr.hostname, 443
                 context = tls
             else:
                 allow(
@@ -705,7 +702,8 @@ class Network:
                     and addr.port
                     and addr.port >= 1024
                 )
-                ip, port = "127.0.0.1", addr.port
+                assert addr.port is not None
+                hostname, port = None, addr.port
 
             def receive(
                 reader, writer, host=addr.netloc, route=service, context=context
@@ -726,13 +724,8 @@ class Network:
                 # A revocation may cancel a task before its first async step.
                 task.add_done_callback(lambda _: writer.close())
 
-            server = await asyncio.start_unix_server(receive, str(path), backlog=6)
-            self.servers.append(server)
-            if self.closed:
-                server.close()
-                allow(False)
-            services.append((ip, port, dest))
-            files[dest] = path
+            bindings.append(Binding(hostname, port, receive))
+        return bindings
 
     async def _handle(self, reader, writer, host, service, tls=None):
         # Admission must precede upstream I/O but end before TLS shutdown.
@@ -765,7 +758,7 @@ class Network:
                     conn,
                     reader,
                     host,
-                    codex=getattr(self.ctx, "harness_id", None) == "codex",
+                    http_fallback=self.http_fallback,
                 )
             self.authorize()
             message = service.check(request)
@@ -865,17 +858,12 @@ class Network:
         if self.closed:
             return
         self.closed = True
-        for server in self.servers:
-            server.close()
         for task in tuple(self.calls):
             task.cancel()
 
     async def close(self):
         self.stop()
         await asyncio.gather(*self.calls, return_exceptions=True)
-        for server in self.servers:
-            await server.wait_closed()
-        self.servers.clear()
         # Bound callbacks can own an operation's authorization headers. Detach
         # them after draining, without modifying the adapter's original table.
         self.routes = {}

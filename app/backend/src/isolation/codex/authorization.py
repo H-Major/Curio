@@ -15,7 +15,7 @@ from personal_credentials.safe import VaultError, decode, encode
 
 from .. import egress
 from ..egress import Forward, Network, Service, allow
-from ..process import HOME, Process, image
+from ..process import Process, image, target
 from ..proxy_dns import Resolver
 
 AUTH = "https://auth.openai.com"
@@ -25,8 +25,6 @@ CALLBACK = AUTH + "/deviceauth/callback"
 DEVICE = AUTH + "/codex/device"
 TOKEN = "/oauth/token"
 CHECK = "/backend-api/wham/accounts/check"
-ROOT = HOME + "/.codex"
-FILE = ROOT + "/auth.json"
 ERROR = "LOGIN_REQUIRED"
 RESOLVERS = {site: Resolver(site.removeprefix("https://")) for site in (AUTH, CHAT)}
 # Only the two fixed, server-constructed subscription metadata GETs use this
@@ -42,11 +40,15 @@ def upstream(site, check):
     return Service(site, check, resolver=RESOLVERS.get(site))
 
 
+def credential_path():
+    return target().paths.private(".codex/auth.json")
+
+
 def plan_for(ctx, *, acp=False, search=False):
     ctx.authorize()
     plan = image(ctx.program, adapter=acp)
-    plan.env["CODEX_HOME"] = ROOT
-    plan.env["CODEX_PATH"] = "/bin/codex"
+    plan.env["CODEX_HOME"] = target().paths.private(".codex")
+    plan.env["CODEX_PATH"] = plan.cli
     cfg = {
         "cli_auth_credentials_store": "file",
         "sandbox_mode": "read-only",
@@ -61,14 +63,16 @@ def plan_for(ctx, *, acp=False, search=False):
         + ["[features]"]
         + [k + "=false" for k in disabled]
     )
-    plan.files[ROOT + "/config.toml"] = ("\n".join(lines) + "\n").encode()
+    plan.files[target().paths.private(".codex/config.toml")] = (
+        "\n".join(lines) + "\n"
+    ).encode()
     if acp:
         cfg["features"] = dict.fromkeys(disabled, False)
         # The filesystem and executable capabilities are constrained separately.
         # Let ACP select its native agent and bind that selection at session/new.
         plan.env["CODEX_CONFIG"] = encode(cfg).decode()
     else:
-        plan.outputs = (FILE,)
+        plan.outputs = (credential_path(),)
     return plan
 
 
@@ -351,10 +355,9 @@ async def device(ctx, present):
             if status and network.proxy_failed:
                 raise Fault("PROXY_UNAVAILABLE", 503)
             require(status == 0, ERROR, 503)
-            if control := getattr(process, "control", None):
-                await control
+            files = await process.collect()
             ctx.authorize()
-            auth = decode(process.outputs[FILE])
+            auth = decode(files[credential_path()])
             return step.check(auth), auth
     finally:
         await process.close()
@@ -388,8 +391,8 @@ async def account_request(ctx, child, method, params):
 
 
 async def read_auth(process):
-    files = await process.request(op="read")
-    return decode(base64.b64decode(files[FILE], validate=True))
+    files = await process.read_files()
+    return decode(files[credential_path()])
 
 
 async def refresh(ctx, auth):
@@ -397,7 +400,7 @@ async def refresh(ctx, auth):
     if ctx.timing:
         ctx.timing.check_stage = "refresh"
     plan = plan_for(ctx)
-    plan.files[FILE] = encode(auth)
+    plan.files[credential_path()] = encode(auth)
     plan.command += ["app-server"]
     step = Grant(auth=auth)
 

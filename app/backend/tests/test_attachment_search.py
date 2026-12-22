@@ -77,7 +77,7 @@ def test_file_retry_cannot_gain_search_but_regeneration_uses_current_setting(
         failed, aid = submit_file(ui, branch)
         row = ui.wait("runs/" + failed["run_id"])
         assert row["status"] == "failed" and row["error"]["code"] == ui.agent.failure
-        assert not ui.app.state.broker._grants_by_token
+        assert not ui.app.state.jobs.broker._grants_by_token
         ui.agent.failure = None
         set_search(ui, not initial)
         retry = ui.post("runs/" + failed["run_id"] + "/retry")
@@ -90,7 +90,7 @@ def test_file_retry_cannot_gain_search_but_regeneration_uses_current_setting(
         assert ui.wait("runs/" + regen["run_id"])["status"] == "completed"
         fresh, _, _, prompt = ui.agent.calls[-1]
         assert fresh != sid and ui.agent.sessions[fresh] and aid in prompt
-        assert not ui.app.state.broker._grants_by_token
+        assert not ui.app.state.jobs.broker._grants_by_token
 
 
 def test_model_without_search_can_still_receive_files(tmp_path):
@@ -122,7 +122,7 @@ def test_lost_search_capability_does_not_silently_downgrade_queued_turn(
         assert (
             row["status"] == "failed" and row["error"]["code"] == "SEARCH_UNAVAILABLE"
         )
-        assert not ui.agent.calls and not ui.app.state.broker._grants_by_token
+        assert not ui.agent.calls and not ui.app.state.jobs.broker._grants_by_token
 
 
 def test_tool_activity_follows_most_recent_unfinished_call():

@@ -13,7 +13,7 @@
 
 ## 最小改动路径
 
-1. 新建 `app/backend/src/harness_plugins/<id>/spec.py`，导出 `SPEC`。声明稳定 ID、展示名、`Features`、`Program`、`Release`、连接方式、`resources` 和选择 ID 函数。`driver()` 在调用时才导入隔离实现。加入 `registry.BUILTINS`。检查注册时没有读取用户目录、加载 SDK 或启动进程。
+1. 新建 `app/backend/src/harness_plugins/<id>/spec.py`，导出 `SPEC`。声明稳定 ID、展示名、`Features`、`Program`、`Release`、连接方式、`resources` 和选择 ID 函数。`driver()` 在调用时才导入协议适配器。用 `Program.environment` 逐项列出驱动写入的变量，额外的 TLS 信任路径变量用 `ca_variable`。遵循[平台执行接口](isolation.md#平台执行接口)。加入 `registry.BUILTINS`。检查注册时没有读取用户目录、加载 SDK 或启动进程。
 2. 在 `app/backend/src/isolation/<id>/` 实现[驱动](../../../../app/backend/src/isolation/driver.py)实际调用的入口。`supports(program, profile=None)` 和 `supports_login(program)` 先检查兼容组合。`inspect(ctx, secret)` 返回 [Result](../../../../app/backend/src/personal_connections/driver.py)，`generate(ctx, secret, turn)` 通过回调交付。按能力实现 `login / rotate / verify / report`。程序不支持某方式时同步收窄页面可用项。
 3. 沿用 [Provider](../../../../app/backend/src/workspaces/provider.py)、[个人路由](../../../../app/backend/src/personal_connections/routes.py)、[权限映射](../../../../app/backend/src/route_access.py)和[程序管理](../../../../app/backend/src/account_programs/README.md)。保留既有选择 ID 和历史读路径。用户界面展示本人可用能力，不从插件排序、图标或名称推断功能。
 4. 声明影响前端时运行 `uv run --frozen --project app/backend python app/frontend/generate_harness_index.py`，核对[生成索引](../../../../app/frontend/src/lib/harnessIndex.json)。共用[表单与地址校验](../../../../app/frontend/src/lib/personal.ts)、[连接选项](../../../../app/frontend/src/components/settings/connections/choices.ts)、[请求](../../../../app/frontend/src/api/personal.ts)和 [Mock](../../../../app/frontend/src/api/mock/personal.ts)。检查管理、个人、模型选择、不可用提示与恢复入口。API 变化同步 Schema 和类型。

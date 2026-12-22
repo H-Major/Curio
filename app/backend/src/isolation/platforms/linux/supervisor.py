@@ -1,0 +1,67 @@
+"""Private transport between Curio and its trusted, independent workers."""
+
+import asyncio
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from .ipc import begin_exercise, cleanup_exercise, exercise_clean, peer
+
+__all__ = [
+    "begin_exercise",
+    "cleanup_exercise",
+    "connect",
+    "exercise_clean",
+    "serve",
+    "spawn",
+]
+
+
+def environment(home: Path):
+    node = shutil.which("node")
+    paths = [str(Path(node).parent)] if node else []
+    return {
+        "PATH": os.pathsep.join([*paths, "/usr/bin", "/bin"]),
+        "HOME": str(home),
+        "LANG": "C.UTF-8",
+        "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
+    }
+
+
+async def spawn(entry, args, cwd, home, *, extra=None, persistent=False):
+    return await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-IB",
+        str(entry),
+        *args,
+        cwd=cwd,
+        env=environment(home) | (extra or {}),
+        stdin=asyncio.subprocess.PIPE if persistent else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=persistent,
+    )
+
+
+async def connect(address):
+    # Abstract Unix addresses are independent of the instance path length.
+    return await asyncio.open_unix_connection("\0" + address)
+
+
+async def serve(address, receive):
+    async def connected(reader, writer):
+        try:
+            if peer(writer)[0] == os.getppid():
+                await receive(reader, writer)
+        finally:
+            writer.close()
+
+    # EOF also arrives if Curio is killed without running its shutdown hooks.
+    lifetime = asyncio.StreamReader()
+    await asyncio.get_running_loop().connect_read_pipe(
+        lambda: asyncio.StreamReaderProtocol(lifetime), sys.stdin.buffer
+    )
+    async with await asyncio.start_unix_server(connected, "\0" + address):
+        print("ready", flush=True)
+        await lifetime.read(1)

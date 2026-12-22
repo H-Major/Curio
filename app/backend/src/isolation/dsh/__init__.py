@@ -1,25 +1,19 @@
 """Explicitly qualified dsh versions. No host credentials or legacy launches."""
 
 import asyncio
-import hashlib
-import secrets
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from account_programs.qualification import qualified_here
-from attachments import BlobStore, ToolEnv
-from db import Settings, require, uid
+from db import require, uid
 from dsh_cli.profiles import POLICY
 from dsh_cli.verification import question
 from personal_connections.driver import Result, Verification
 from personal_connections.incremental import discovery
 from personal_credentials.models import NativeConnection
-from reader_broker import AuthorizedBlob, ReaderBroker
-from sandbox.linux import executable
 
 from ..decisions import check_turn
 from ..turn import Turn
+from ..verification import sample_attachment
 from . import account
 from .runtime import catalog, client
 
@@ -142,7 +136,6 @@ async def verify(ctx, secret, model: str, read: bool, search: bool) -> Verificat
         ctx.authorize()
         return search
 
-    marker = secrets.token_hex(8)
     aid = uid() if read else None
     answer = []
     turn = Turn(
@@ -154,55 +147,8 @@ async def verify(ctx, secret, model: str, read: bool, search: bool) -> Verificat
         lambda *_: None,
         allow,
     )
-    with TemporaryDirectory(prefix="ct-check-") as folder:
-        broker = None
-        run_id = uid()
-        try:
-            if aid:
-                store = BlobStore(Settings(data=Path(folder)))
-                content = f"资料编号 {marker}\nPython 3.12.0 正式发布日期 2023-10-02\n".encode()
-                store.object_path(aid).write_bytes(content)
-                tools = ToolEnv(
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    executable(),
-                    False,
-                    False,
-                    False,
-                    False,
-                )
-                broker = ReaderBroker(store, tools)
-                await broker.start()
-                require(broker.ready, "FILE_READER_UNAVAILABLE", 422)
-                turn.reader = broker.sock_path
-                turn.broker = broker
-                turn.token = broker.register_run(
-                    run_id,
-                    run_id,
-                    1,
-                    [
-                        AuthorizedBlob(
-                            aid,
-                            aid,
-                            hashlib.sha256(content).hexdigest(),
-                            "txt",
-                            "available",
-                        )
-                    ],
-                )
-            async with asyncio.timeout(175):
-                await run(ctx, secret, turn)
-        finally:
-            if broker:
-                broker.revoke_run(run_id)
-                await broker.close()
+    async with sample_attachment(turn, aid), asyncio.timeout(175):
+        await run(ctx, secret, turn)
     ctx.authorize()
     text = "".join(answer).strip()
     return Verification(

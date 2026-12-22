@@ -9,6 +9,12 @@
 | 本轮问答 | 已冻结连接、本人模型、提示和授权资源 | 排队期间换号、撤权、变更端点或替换程序后旧任务不得继续 |
 | 标题、摘要、子任务 | 该任务单独获准的目标与数据 | 禁止隐式继承主问答的完整工具权限、其他会话或宿主环境 |
 
+## 平台执行接口
+
+- 按[分层说明](../../../../app/backend/src/isolation/README.md#平台执行接口)在驱动调用 `image(program)`、`target().paths` 和 `Process`。私有配置、命令、工具和工作目录使用隔离区路径，程序源文件使用已核验的宿主路径。登录材料只从已声明的 `read_files` 或 `collect` 取回。管理端请求用 `manager`。临时资料验证可复用 [sample_attachment](../../../../app/backend/src/isolation/verification.py)。
+- 新协议在插件内声明目标和校验函数。公共 [Network](../../../../app/backend/src/isolation/egress.py) 交给平台的只有受控 `Binding`。新增操作系统实现一次 [Platform](../../../../app/backend/src/isolation/platforms/contract.py)，按[清单](../../../../app/backend/src/isolation/platforms/catalog.py)分别登记验收目标。禁止在平台判断插件 ID，禁止在驱动分支判断操作系统或直接启动进程。
+- 用[替代平台和陌生程序](../../../../app/backend/tests/test_isolation_platform.py)检查互相独立，隔离行为再按[专项](testing.md)核对。包格式相同不能跨机器复用资格，模拟平台不能替代实机验收。
+
 ## 追踪一条外发请求
 
 1. 从[任务票据](../../../../app/backend/src/workspaces/tasks.py)到 `Driver.verify_program`，核对授权、指纹和当前配置。`generate` 已持有公平调度名额，不重复申请。用 `ctx.authorize()` 复核耗时操作前后和交付时的权限。

@@ -11,13 +11,14 @@ from contracts import Contract
 from harness_plugins import versions as observed_versions
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
+from isolation.platforms.catalog import BUILDS, Architecture, Machine
 
 from .models import Program
 from .qualification import NODE_22_22_2, approved, managed_wheel, requirements
 
 
 def combo(p: Program | None, machine: str | None):
-    if not p or not machine or not p.version or not p.artifact_digest:
+    if not p or machine not in BUILDS or not p.version or not p.artifact_digest:
         return None
     spec = BUILTINS.get(p.harness_id)
     if not spec:
@@ -67,7 +68,7 @@ def identity(h, machine, layout, version, parts):
         "v": 1,
         "harness_id": h,
         "machine": machine,
-        "arch": "x86_64",
+        "arch": BUILDS[machine].arch,
         "layout": layout,
         "cli_version": version,
         "components": [
@@ -82,10 +83,10 @@ def identity(h, machine, layout, version, parts):
 def wheel_program(h, package):
     return Program(
         h,
-        Path("/bin/dsh"),
+        Path("cli"),
         version=package.version,
         artifact_digest=package.entry,
-        dependencies=tuple(Path("/bin") / name for name in package.wheel.helpers),
+        dependencies=tuple(Path(name) for name in package.wheel.helpers),
         source="managed",
         wheel_package=package,
     )
@@ -98,14 +99,14 @@ def release_program(release):
         return wheel_program(release.harness, pkg)
     return Program(
         release.harness,
-        Path("/bin/cli"),
+        Path("cli"),
         source="managed",
         version=pkg.version,
         artifact_digest=pkg.entry,
-        acp=Path("/bin/adapter") if adapter else None,
+        acp=Path("adapter") if adapter else None,
         acp_version=adapter.version if adapter else None,
         adapter_digest=adapter.entry if adapter else None,
-        node=Path("/bin/node") if adapter else None,
+        node=Path("node") if adapter else None,
         runtime_digest=NODE_22_22_2 if adapter else None,
     )
 
@@ -120,8 +121,8 @@ class Component(Contract):
 class Combo(Contract):
     v: Literal[1]
     harness_id: md.Harness
-    machine: Literal["linux", "wsl2"]
-    arch: Literal["x86_64"]
+    machine: Machine
+    arch: Architecture
     layout: Literal["npm_pair", "google_cli", "github_cli", "wheel", "npm_tree"]
     cli_version: observed_versions.ObservedVersion
     components: list[Component] = Field(min_length=1, max_length=32)
@@ -147,6 +148,8 @@ class Combo(Contract):
 
     @model_validator(mode="after")
     def validate_layout(self) -> Self:
+        if self.arch != BUILDS[self.machine].arch:
+            raise ValueError("invalid architecture")
         spec = BUILTINS.require(self.harness_id)
         keys = [(x.role, x.name) for x in self.components]
         roles = [x.role for x in self.components]

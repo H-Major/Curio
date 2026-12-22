@@ -104,16 +104,17 @@ class Turn:
         servers = [self.operations.server(plan)] if self.operations else []
         if not self.reader or not self.token:
             return servers
-        from .process import MCP
+        from .process import target
 
+        command, script, endpoint = target().paths.reader
         plan.reader = self.reader
         return servers + [
             {
                 "name": "curio-attachments",
-                "command": MCP[0],
-                "args": [MCP[1]],
+                "command": command,
+                "args": [script],
                 "env": [
-                    {"name": "CURIO_READER_SOCK", "value": MCP[2]},
+                    {"name": "CURIO_READER_SOCK", "value": endpoint},
                     {"name": "CURIO_READER_TOKEN", "value": self.token},
                 ],
             }

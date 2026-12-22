@@ -9,7 +9,7 @@ from harness_plugins.protocol import Answer
 from harness_plugins.registry import BUILTINS
 from identity.common import policy
 
-from . import ipc, operations, process, resources
+from . import operations, platforms, process, resources
 
 
 def adapter(h):
@@ -32,7 +32,8 @@ class Driver:
         return self.qualified and resources.available()
 
     def start(self):
-        ipc.sweep()
+        if platform := platforms.current():
+            platform.sweep()
         self.qualified = process.installed()
         self.authority.auth.can_enable = self.can_enable
         self.authority.auth.prepare_enable = self.prepare_enable

@@ -39,7 +39,22 @@ SPEC = HarnessSpec(
         meter="go",
         catalog_requires_fingerprint=True,
     ),
-    Program("opencode", (Component("opencode"),)),
+    Program(
+        "opencode",
+        (Component("opencode"),),
+        environment=frozenset(
+            {
+                "OPENCODE_CONFIG",
+                "OPENCODE_PASSWORD",
+                "OPENCODE_DISABLE_AUTOUPDATE",
+                "OPENCODE_DISABLE_PROJECT_CONFIG",
+                "OPENCODE_CONFIG_PROJECT_DISABLE",
+                "OPENCODE_DISABLE_CLAUDE_CODE",
+                "OPENCODE_DISABLE_FILEWATCHER",
+                "OPENCODE_DISABLE_LSP",
+            }
+        ),
+    ),
     Release("catalog", 1, "github_cli", acceptance=SOURCE),
     driver,
     selection,

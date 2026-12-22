@@ -65,6 +65,10 @@ class Program:
     # Optional extra handshake inside the credential-free offline sandbox.
     probe: Callable[[object, str], Awaitable[None]] | None = None
 
+    # Execution policy applies this per-program allowlist before adding TLS trust.
+    environment: frozenset[str] = frozenset()
+    ca_variable: str | None = None
+
     @property
     def targets(self) -> dict[str, ComponentSource]:
         return {c.id: c.acceptance for c in self.components if c.acceptance}

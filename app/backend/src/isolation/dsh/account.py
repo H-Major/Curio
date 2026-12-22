@@ -17,6 +17,7 @@ from personal_connections.profiles import validate_link
 
 from .. import egress
 from ..loopback import Callback
+from ..process import target
 
 PLATFORM = "https://platform.deepseek.com"
 API = "https://api.deepseek.com"
@@ -205,8 +206,8 @@ async def sign_in(ctx, present):
                     "code_verifier": challenge_input,
                     "redirect_uri": redirect,
                     "device_id": str(uuid4()),
-                    "device_model": "linux-x64",
-                    "os_version": "Linux",
+                    "device_model": target().device_model,
+                    "os_version": target().system,
                 },
             )
             complete = urlsplit(reply["authorized_url"])

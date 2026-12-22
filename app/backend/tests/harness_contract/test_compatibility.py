@@ -439,7 +439,7 @@ async def test_child_cannot_change_authority_or_reuse_calls():
     )
     turn.operations = channel
     async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as active:
-        active.resources.slice_name = "local"
+        active.resources.execution_group = object()
         for field in ("model", "target", "search", "attachments", "effort", "program"):
             with pytest.raises(Fault, match="PERMISSION_DENIED"):
                 await channel.call(1, DELEGATE, {"task": "subtask", field: "outside"})

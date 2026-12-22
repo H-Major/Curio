@@ -15,7 +15,7 @@ from db import Fault, finish_io, require
 from harness_plugins import activity as clock
 from personal_credentials.safe import decode, encode
 
-from . import compute, ipc, process, resources
+from . import compute, platforms, process, resources
 from .turn import Feedback
 
 EXECUTE = "execute_code"
@@ -54,7 +54,7 @@ def definitions(turn):
             },
             "description": (
                 "Run a script in a new offline sandbox. Python standard library or minimal shell. "
-                "Optional authorized attachment IDs give read-only parser results in /inputs.json. "
+                f"Optional authorized attachment IDs give read-only parser results in {process.target().paths.inputs}. "
                 "Only exit code and bounded stdout/stderr return. Files are temporary."
             ),
             "inputSchema": {
@@ -155,10 +155,11 @@ class Channel:
     def server(self, plan):
         self.check()
         plan.operations = self.path
+        command, *args = process.target().paths.operations
         return {
             "name": "runtime",
-            "command": process.PYTHON,
-            "args": ["-ISB", "/opt/operations.py"],
+            "command": command,
+            "args": args,
             "env": [{"name": "CURIO_OPERATION_TOKEN", "value": self.token}],
         }
 
@@ -232,7 +233,7 @@ class Channel:
         require(
             current
             and current.code == "RUN_IDLE_TIMEOUT"
-            and current.resources.slice_name,
+            and current.resources.execution_group is not None,
             DENIED,
             403,
         )
@@ -353,14 +354,12 @@ class Channel:
             output.decode(errors="replace") + ("\n[truncated]" if truncated else "")
         )
 
-    async def close(self, server):
+    async def close(self):
         self.closed = True
-        server.close()
         tasks = tuple(self.work)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await server.wait_closed()
         self.token = ""
         self.turn.operations = None
 
@@ -372,18 +371,14 @@ async def attach(ctx, turn, dispatch):
         if not ready:
             yield
             return
-        with ipc.handshake() as root:
-            channel = Channel(ctx, turn, dispatch, tools)
-            channel.path = root / "operations"
-            try:
-                server = await asyncio.start_unix_server(
-                    channel.receive, str(channel.path), backlog=6, limit=512 * 1024
-                )
-            except OSError:
+        channel = Channel(ctx, turn, dispatch, tools)
+        async with platforms.required().operations(channel.receive) as endpoint:
+            if endpoint is None:
                 yield
                 return
+            channel.path = endpoint
             turn.operations = channel
             try:
                 yield
             finally:
-                await finish_io(asyncio.create_task(channel.close(server)))
+                await finish_io(asyncio.create_task(channel.close()))

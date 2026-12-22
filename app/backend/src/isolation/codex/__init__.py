@@ -28,7 +28,7 @@ from personal_credentials.models import NativeConnection
 from personal_credentials.safe import encode
 
 from ..decisions import check_turn
-from ..process import WORK, Process, machine
+from ..process import Process, target
 from ..proxy import ProxyError
 from ..proxy_dns import ResolutionError
 from . import authorization as auth
@@ -51,7 +51,6 @@ def supports(program, profile=None):
             or program.accepted()
         )
         and program.acp
-        and machine() in {"linux", "wsl2"}
         and (
             profile is None
             or profile.kind == "codex"
@@ -92,7 +91,7 @@ class Session(codex.Client):
     async def initialize_local(self):
         turn = self.channel.turn
         plan = auth.plan_for(self.ctx, acp=True, search=self.search)
-        plan.files[auth.FILE] = encode(auth.snapshot(self.channel.auth))
+        plan.files[auth.credential_path()] = encode(auth.snapshot(self.channel.auth))
         servers = (
             [McpServerStdio.model_validate(m) for m in turn.servers(plan)]
             if turn
@@ -130,7 +129,9 @@ class Session(codex.Client):
             getattr(reply.agent_capabilities.prompt_capabilities, "image", False)
         )
         if not self.channel.reporting:
-            session = await conn.new_session(cwd=WORK, mcp_servers=servers)
+            session = await conn.new_session(
+                cwd=target().paths.work, mcp_servers=servers
+            )
             self.sid = session.session_id
             clock.progress()
             self.opts = codex.options(session)

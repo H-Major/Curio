@@ -2,9 +2,7 @@
 
 import asyncio
 import os
-import re
 import shutil
-import sys
 import time
 from uuid import uuid4
 
@@ -16,11 +14,10 @@ from account_programs.receipts import CASES, SUITE, evidence, expected
 from db import ROOT, finish_io
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
-from isolation import ipc
+from isolation import platforms
 from isolation.process import installed, machine
 
 from .common import atomic, ensure, envelope
-from .process import environment
 
 
 class DownloadSource:
@@ -124,43 +121,8 @@ async def assemble_parts(msg, folder, entries):
     return data
 
 
-async def systemctl(*args):
-    proc = await asyncio.create_subprocess_exec(
-        "/usr/bin/systemctl",
-        "--user",
-        *args,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    try:
-        out, _ = await asyncio.wait_for(proc.communicate(), 5)
-        ensure(proc.returncode == 0)
-        return out
-    finally:
-        if proc.returncode is None:
-            proc.kill()
-            await proc.wait()
-
-
 async def ensure_clean(folder):
-    """Never stop conversations or another instance's exercise on the same user bus."""
-    namespace = ipc.acceptance_namespace(folder)
-    prefix = "curio-" + namespace
-    out = await systemctl(
-        "list-units",
-        "--type=scope",
-        "--plain",
-        "--no-legend",
-        "--no-pager",
-        prefix + "*.scope",
-    )
-    for line in out.splitlines():
-        unit = line.split()[0].decode("ascii")
-        ensure(re.fullmatch(prefix + r"[0-9a-f]{32}\.scope", unit))
-        await systemctl("stop", unit)
-    ipc.sweep(namespace)
-    ensure(not list(ipc.ROOT.glob(ipc.prefix(namespace) + "*")))
+    await platforms.required().supervisor.cleanup_exercise(folder)
     shutil.rmtree(folder)
 
 
@@ -338,16 +300,12 @@ class Runner:
             if release:
                 atomic(folder / "candidate.json", release.model_dump())
             checks = []
-            child = await asyncio.create_subprocess_exec(
-                sys.executable,
-                "-IB",
-                str(ROOT / "tests/check_acceptance.py"),
-                str(os.getpid()),
-                cwd=folder,
-                env=environment(folder) | {"CURIO_MU_REQUIRE_NATIVE": "1"},
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
+            child = await platforms.required().supervisor.spawn(
+                ROOT / "tests/check_acceptance.py",
+                (str(os.getpid()),),
+                folder,
+                folder,
+                extra={"CURIO_MU_REQUIRE_NATIVE": "1"},
             )
             try:
                 assert child.stdout is not None

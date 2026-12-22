@@ -44,7 +44,7 @@ def _put_blob(store: BlobStore, ext: str, data: bytes) -> AuthorizedBlob:
 async def test_reader_never_starts_an_unisolated_worker(tmp_path, monkeypatch, binary):
     cfg = Settings(data=tmp_path)
     store = BlobStore(cfg)
-    broker = ReaderBroker(store, replace(ToolEnv.detect(cfg), bwrap=binary))
+    broker = ReaderBroker(store, replace(ToolEnv.detect(cfg), reader_launcher=binary))
     spawn = AsyncMock()
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
     await broker.start()

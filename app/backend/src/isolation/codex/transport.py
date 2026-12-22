@@ -610,4 +610,8 @@ class Channel:
                 getattr(self.ctx.profile, "base_url", None) or CHAT,
                 lambda _: egress.Local(404, b"{}"),
             )
-        return Network(self.ctx, routes)
+        return Network(
+            self.ctx,
+            routes,
+            http_fallback=frozenset({OAUTH_PATH.encode(), API_PATH.encode()}),
+        )

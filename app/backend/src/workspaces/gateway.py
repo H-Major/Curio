@@ -21,7 +21,8 @@ from db import (
     resource_check,
 )
 from entry import json_body
-from isolation import Driver, probe_program
+from isolation.driver import Driver
+from isolation.probe import probe_program
 from personal_connections import Connections
 from personal_credentials.models import HARNESSES
 

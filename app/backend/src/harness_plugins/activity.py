@@ -40,8 +40,7 @@ class Resources:
     arrivals: deque[float] = field(default_factory=deque)
     transfers: int = 0
     reserved: int = 0
-    slice_name: str | None = None
-    cpu_slot: int = 0
+    execution_group: object | None = None
     approvals: asyncio.Lock = field(default_factory=asyncio.Lock)
     generating: bool = False
     # Fixed reason codes only. Siblings share one bounded diagnostic set, even
@@ -151,7 +150,7 @@ def resource_limit(reason: LimitReason) -> Fault:
 @asynccontextmanager
 async def generation_slot(generation):
     task = current()
-    if not generation or not task or not task.resources.slice_name:
+    if not generation or not task or task.resources.execution_group is None:
         yield
         return
     # Serial children borrow one fair slot. Never queue behind an in-flight

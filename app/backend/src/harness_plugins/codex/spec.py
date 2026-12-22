@@ -39,9 +39,9 @@ def driver():
 
 
 async def probe(program, version):
-    from isolation.probe import codex
+    from isolation.codex.probe import probe as check
 
-    await codex(program)
+    await check(program, version)
 
 
 def local_sources():
@@ -76,6 +76,8 @@ SPEC = HarnessSpec(
             Component("adapter", ("node", "cli"), acceptance=ACP),
         ),
         probe=probe,
+        environment=frozenset({"CODEX_HOME", "CODEX_PATH", "CODEX_CONFIG"}),
+        ca_variable="CODEX_CA_CERTIFICATE",
     ),
     Release("catalog", 1, "npm_pair", acceptance=SOURCE),
     driver,

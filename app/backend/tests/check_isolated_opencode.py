@@ -18,7 +18,8 @@ from reviewed_program import reviewed
 
 from attachments import BlobStore, ToolEnv
 from db import Fault, Settings, uid
-from isolation import egress, opencode, probe_program
+from isolation import egress, opencode
+from isolation.probe import probe_program
 from isolation.process import installed
 from isolation.turn import Turn
 from personal_connections.driver import Operation

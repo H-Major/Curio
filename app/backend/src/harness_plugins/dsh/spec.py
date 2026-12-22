@@ -39,6 +39,7 @@ SPEC = HarnessSpec(
         "dsh",
         (Component("node", bundled=False), Component("dsh", ("node",))),
         script=True,
+        environment=frozenset({"DSH_HOME"}),
     ),
     Release("dsh", 3, "wheel", published=True, acceptance=SOURCE),
     driver,

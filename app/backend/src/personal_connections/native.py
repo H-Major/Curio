@@ -175,7 +175,7 @@ class Native:
     async def credential(self, h, source, authorize):
         if not source.helper:
             return source.secret
-        from isolation.process import Image, Process, installed
+        from isolation.process import Process, helper, installed
 
         command = source.helper
         key = await asyncio.to_thread(helper_id, command)
@@ -186,9 +186,7 @@ class Native:
 
         guard()
         require(installed(), "SANDBOX_REQUIRED", 503)
-        image = Image(
-            ["/bin/helper", *command[1:]], mounts={"/bin/helper": Path(command[0])}
-        )
+        image = helper(command)
         result = await Process(guard).output(image, limit=8192)
         from .local_sources import valid_key
 
@@ -480,6 +478,7 @@ class Native:
             and source.connection(owner, h).source_revision == item.source_revision,
             "LOCAL_CONNECTION_CHANGED",
         )
+        assert source is not None
         current = replace(ctx, authorize=guard)
         secret = await self.credential(h, source, guard)
         guard()

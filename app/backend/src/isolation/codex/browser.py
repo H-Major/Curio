@@ -71,14 +71,13 @@ class BrowserGrant(auth.Grant):
 
 async def inside(process, path, status):
     # Never relay HTTP headers, redirects, HTML or browser-supplied paths.
-    response = await process.request(
-        op="manager",
+    actual, _ = await process.manager(
         port=PORT,
         method="GET",
         path=path,
         headers={"Host": REDIRECT.netloc, "Connection": "close"},
     )
-    require(response["status"] == status, auth.ERROR, 403)
+    require(actual == status, auth.ERROR, 403)
 
 
 async def completed(ctx, child, login_id):

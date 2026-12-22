@@ -226,6 +226,9 @@ def test_native_images_without_reader_drop_existing_reader_session(tmp_path):
             assert ui.wait_run(result["run_id"])["status"] == "completed"
             return result["answer_version_id"]
 
+        # Start with an actual reader-backed session. A native-only image
+        # already needs no token, even when the parser is available.
+        ui.agent.model_files(COMBO["model"]).update(vision=False, native_image_extensions=[])
         answer = submit(
             tip_version_id=None,
             draft_id=draft,

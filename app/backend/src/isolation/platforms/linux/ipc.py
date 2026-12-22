@@ -1,11 +1,16 @@
 """Temporary handshake sockets. Never stage credentials in these directories."""
 
+import asyncio
+import ctypes
 import os
 import re
+import signal
+import socket
 import stat
+import struct
 import sys
 import tempfile
-from contextlib import contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +19,13 @@ MARKER = ".curio-ipc-v1"
 NAMES = re.compile(r"(?:hosts|nsswitch|parent|operations|service(?:[1-9]|1[0-2]))")
 # Only the disposable acceptance interpreter sets this, before starting any work.
 NAMESPACE = ""
+
+
+def peer(writer):
+    sock = writer.get_extra_info("socket")
+    return struct.unpack(
+        "3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+    )
 
 
 def acceptance_namespace(folder: Path):
@@ -93,3 +105,76 @@ def sweep(namespace=None):
             if match:
                 with suppress(OSError, KeyError):
                     abandoned(Path(entry.path), int(match[1]))
+
+
+@asynccontextmanager
+async def operations(receive):
+    with handshake() as root:
+        path = root / "operations"
+        try:
+            server = await asyncio.start_unix_server(
+                receive, str(path), backlog=6, limit=512 * 1024
+            )
+        except OSError:
+            yield None
+            return
+        async with server:
+            yield path
+
+
+def begin_exercise(folder, parent):
+    global NAMESPACE
+    # PR_SET_PDEATHSIG. Cover a runner exit before the signal was armed.
+    if (
+        os.getuid() == 0
+        or ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0)
+        or os.getppid() != parent
+    ):
+        raise ValueError("invalid exercise")
+    NAMESPACE = acceptance_namespace(folder)
+
+
+def exercise_clean():
+    return not any(ROOT.glob(prefix() + "*"))
+
+
+async def systemctl(*args):
+    proc = await asyncio.create_subprocess_exec(
+        "/usr/bin/systemctl",
+        "--user",
+        *args,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), 5)
+        if proc.returncode:
+            raise ValueError("systemd unavailable")
+        return out
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+
+
+async def cleanup_exercise(folder):
+    """Never stop conversations or another instance's exercise on the same user bus."""
+    namespace = acceptance_namespace(folder)
+    pattern = "curio-" + namespace
+    out = await systemctl(
+        "list-units",
+        "--type=scope",
+        "--plain",
+        "--no-legend",
+        "--no-pager",
+        pattern + "*.scope",
+    )
+    for line in out.splitlines():
+        unit = line.split()[0].decode("ascii")
+        if not re.fullmatch(pattern + r"[0-9a-f]{32}\.scope", unit):
+            raise ValueError("invalid scope")
+        await systemctl("stop", unit)
+    sweep(namespace)
+    if any(ROOT.glob(prefix(namespace) + "*")):
+        raise ValueError("exercise still active")

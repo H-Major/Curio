@@ -1,0 +1,178 @@
+"""The only execution capabilities available to the account runtime."""
+
+from __future__ import annotations
+
+import asyncio
+import ssl
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from pathlib import Path, PurePath
+from typing import Protocol
+
+from db import require
+
+FAILURE = "SANDBOX_CHECK_FAILED"
+type Check = Callable[[], None]
+type Receive = Callable[[asyncio.StreamReader, asyncio.StreamWriter], None]
+
+
+@dataclass(frozen=True, slots=True)
+class Layout:
+    """Paths as seen by the isolated program, never paths on the host."""
+
+    home: PurePath
+    data: PurePath
+    work: str
+    binaries: PurePath
+    packages: PurePath
+    reader: tuple[str, str, str]
+    operations: tuple[str, ...]
+    inputs: str
+    suffix: str = ""
+
+    def binary(self, name: str) -> str:
+        return str(self.binaries / (name + self.suffix))
+
+    def private(self, name: str) -> str:
+        return str(self.home / name)
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    system: str
+    device_model: str
+    paths: Layout
+
+
+@dataclass(slots=True, repr=False)
+class Image:
+    """A trusted launch declaration. Only mounts refer to host files."""
+
+    command: list[str]
+    mounts: dict[str, Path] = field(default_factory=dict)
+    env: dict[str, str] = field(default_factory=dict)
+    files: dict[str, bytes] = field(default_factory=dict)
+    outputs: tuple[str, ...] = ()
+    reader: Path | None = None
+    operations: Path | None = None
+    cli: str = ""
+    allowed_env: frozenset[str] = frozenset()
+    ca_variable: str | None = None
+
+    def validate(self):
+        # Only the reviewed adapter can declare additional variable names.
+        # Network trust is supplied separately, after this check.
+        require(self.command and self.env.keys() <= self.allowed_env, FAILURE, 503)
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Binding:
+    """Expose a policy-owned stream in the guest. None means private loopback."""
+
+    hostname: str | None
+    port: int
+    receive: Receive
+
+
+class Session(Protocol):
+    """One process tree. A late spawn must still be reachable for cleanup."""
+
+    child: asyncio.subprocess.Process | None
+
+    async def start(
+        self, plan: Image, bindings: list[Binding], group: object | None
+    ) -> asyncio.subprocess.Process: ...
+    async def read_files(self) -> dict[str, bytes]: ...
+    async def manager(
+        self,
+        port: int,
+        method: str,
+        path: str,
+        headers: dict[str, str],
+        body: str | None,
+    ) -> tuple[int, bytes]: ...
+    async def collect(self) -> dict[str, bytes]: ...
+    def kill(self) -> None: ...
+    async def close(self) -> None: ...
+
+
+class Reader(Protocol):
+    """Independent offline parser with access to one verified input."""
+
+    def launcher(self) -> str | None: ...
+    def probe(self, launcher: str | None) -> bool: ...
+    def listen(
+        self,
+        receive: Callable[
+            [asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]
+        ],
+    ) -> AbstractAsyncContextManager[Path]: ...
+    async def spawn(
+        self,
+        launcher: str,
+        worker: Path,
+        tools_dir: Path | None,
+        tessdata_dir: Path | None,
+        blob_path: Path,
+        ext: str,
+    ) -> tuple[asyncio.subprocess.Process, str]: ...
+    def kill(self, proc: asyncio.subprocess.Process) -> None: ...
+
+
+class Supervisor(Protocol):
+    """Private, parent-bound workers for independent program acceptance."""
+
+    async def spawn(
+        self,
+        entry: Path,
+        args: tuple[str, ...],
+        cwd: Path,
+        home: Path,
+        *,
+        extra: dict[str, str] | None = None,
+        persistent: bool = False,
+    ) -> asyncio.subprocess.Process: ...
+    async def connect(
+        self, address: str
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]: ...
+    async def serve(
+        self,
+        address: str,
+        receive: Callable[
+            [asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]
+        ],
+    ) -> None: ...
+    def begin_exercise(self, folder: Path, parent: int) -> None: ...
+    def exercise_clean(self) -> bool: ...
+    async def cleanup_exercise(self, folder: Path) -> None: ...
+
+
+class Platform(Protocol):
+    """Implement once per OS. No plugin ID, account, HTTP route or upstream."""
+
+    target: Target
+
+    @property
+    def reader(self) -> Reader: ...
+
+    @property
+    def supervisor(self) -> Supervisor: ...
+
+    def machine(self) -> str | None: ...
+    def installed(self) -> bool: ...
+    def trusted_file(self, path: Path | str) -> bool: ...
+    def sweep(self) -> None: ...
+    def new_session(self, check: Check, abort: Check, limit: Check) -> Session: ...
+    def load_identity(self, context: ssl.SSLContext, pem: bytes) -> None: ...
+
+    def groups_available(self) -> bool: ...
+    def group(self) -> AbstractAsyncContextManager[object | None]: ...
+    def operations(
+        self, receive: Receive
+    ) -> AbstractAsyncContextManager[Path | None]: ...
+    def languages(self) -> list[str]: ...
+    def compute(
+        self, language: str, inputs: bytes, group: object, check: Check
+    ) -> AbstractAsyncContextManager[asyncio.subprocess.Process]: ...
+    def limit_exit(self, status: int) -> bool: ...

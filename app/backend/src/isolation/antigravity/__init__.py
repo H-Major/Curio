@@ -2,32 +2,26 @@
 
 from __future__ import annotations
 
-import asyncio
-import hashlib
-import secrets
 from contextlib import asynccontextmanager
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import cast
 
 from antigravity_cli.client import Client, acp_arguments, classify
 from antigravity_cli.runtime import Runtime as Legacy
 from antigravity_cli.runtime import policy
 from antigravity_cli.verification import question
-from attachments import BlobStore, ToolEnv
-from db import Fault, Settings, require, uid
+from db import Fault, require, uid
 from harness_plugins import activity as clock
 from harness_plugins.catalog import effort_fields
 from personal_connections import Result, Verification
 from personal_connections.incremental import discovery
 from personal_credentials import Model
 from personal_credentials.safe import encode
-from reader_broker import AuthorizedBlob, ReaderBroker
 
 from ..decisions import check_turn
 from ..probe import initialize_acp
-from ..process import HOME, MCP, WORK, Process, image, machine
+from ..process import Process, image, target
 from ..turn import Turn
+from ..verification import sample_attachment
 from . import gemini, google
 from .subscription import Subscription
 
@@ -52,7 +46,7 @@ async def probe(program, version):
 def supports(program, profile=None):
     """Executable combinations to qualify using the production process and sandbox."""
     return bool(
-        machine() in {"wsl2", "linux"}
+        program
         and program.harness_id == "antigravity"
         and (program.version in {"1.5.30", "1.6.0"} or program.accepted())
         and (
@@ -85,8 +79,6 @@ async def login(ctx, present, get_code):
 class Runtime:
     """ACP transport with no host profile, writable host directory or fallback launcher."""
 
-    cwd = WORK
-
     def __init__(self, ctx, secret, turn):
         self.ctx = ctx
         self.turn = turn
@@ -94,7 +86,9 @@ class Runtime:
         self.operation_servers = []
         self.checklist = bool(turn and turn.local_state)
         self.history = gemini.Transcript(self.operations, checklist=self.checklist)
-        self.reader = MCP if turn and turn.reader else None
+        paths = target().paths
+        self.cwd = paths.work
+        self.reader = paths.reader if turn and turn.reader else None
         self.search = bool(turn and turn.search)
         self.oauth = ctx.profile.purpose == "oauth"
         self.native_program = ctx.program
@@ -121,7 +115,7 @@ class Runtime:
         plan.command.extend(args)
         settings = policy(not self.oauth, bool(self.reader or self.operations))
         settings.pop("agentMode", None)
-        plan.files[HOME + "/.gemini/antigravity-cli/settings.json"] = encode(settings)
+        plan.files[google.private("settings.json")] = encode(settings)
         if self.operations:
             self.operation_servers = [self.turn.operations.server(plan)]
         if self.reader:
@@ -295,67 +289,32 @@ async def verify(ctx, secret, model: str, read: bool, search: bool):
         raise Fault("MODEL_UNAVAILABLE", 503)
     if ctx.profile.purpose == "oauth":
         _, _, secret = await google.status(ctx, secret)
-    marker = secrets.token_hex(6)
     aid = uid() if read else None
-    run_id = uid()
     answer = []
 
     async def approve():
         ctx.authorize()
         return search
 
-    with TemporaryDirectory(prefix="ct-google-test-") as tmp:
-        broker = token = None
-        try:
-            if aid:
-                cfg = Settings(data=Path(tmp), owner_id=None)
-                store = BlobStore(cfg)
-                data = f"资料编号 {marker}\nPython 3.12.0 正式发布日期 2023-10-02\n".encode()
-                store.object_path(aid).write_bytes(data)
-                tools = await asyncio.to_thread(ToolEnv.detect, cfg)
-                broker = ReaderBroker(store, tools)
-                await broker.start()
-                require(broker.ready, "FILE_READER_UNAVAILABLE", 422)
-                token = broker.register_run(
-                    run_id,
-                    run_id,
-                    1,
-                    [
-                        AuthorizedBlob(
-                            aid,
-                            aid,
-                            hashlib.sha256(data).hexdigest(),
-                            "txt",
-                            "available",
-                        )
-                    ],
-                )
-            turn = Turn(
-                selected,
-                selected.default_effort,
-                search,
-                question(aid, search),
-                answer.append,
-                lambda *_: None,
-                approve,
-                reader=broker.sock_path if broker else None,
-                token=token,
-                broker=broker,
-            )
-            await run(ctx, secret, turn)
-            ctx.authorize()
-            text = "".join(answer)
-            return Verification(
-                bool(text.strip()),
-                *[
-                    turn.results.get(k) == "supported"
-                    for k in ("read", "search", "read_search")
-                ],
-            )
-        finally:
-            if broker:
-                broker.revoke_run(run_id)
-                await broker.close()
+    turn = Turn(
+        selected,
+        selected.default_effort,
+        search,
+        question(aid, search),
+        answer.append,
+        lambda *_: None,
+        approve,
+    )
+    async with sample_attachment(turn, aid):
+        await run(ctx, secret, turn)
+        ctx.authorize()
+        return Verification(
+            bool("".join(answer).strip()),
+            *[
+                turn.results.get(k) == "supported"
+                for k in ("read", "search", "read_search")
+            ],
+        )
 
 
 async def rotate(ctx, secret):

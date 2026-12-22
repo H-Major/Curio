@@ -4,11 +4,12 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| 换平台后 CLI 能启动但登录、附件或工具失效 | 用[替代平台](../../../../app/backend/tests/test_isolation_platform.py)改变工作区、程序后缀、配置目录及工具命令。检查程序收到的路径是否仍为原系统的绝对路径 | 通过[平台执行接口](isolation.md#平台执行接口)取得隔离区路径，读取凭据和管理端仅用本次会话的受控操作。若只有真实机器失败，另查程序资格与可用组件 |
 | 主程序版本正确却提示缺少目标版本 | 固定 CLI 版本，只改变配套组件的目标版本，比较两次匹配结果 | 先看[多组件版本排障](#多组件版本排障)，逐项解释差异 |
 | 版本相同却要求重新验收 | 固定程序及配套文件，把时钟推进数年，再单独替换程序、Node 或改变兼容要求。旧报告仅随时间推移仍可用 | 核对[执行标识](../../../../app/backend/src/account_programs/execution.py)和[联合验收](../../../../app/backend/src/account_programs/acceptance_parts.py)。到期的操作预览可重新生成。[验证依据](../../../../docs/技术验证/Harness验收与发布验证方案.md#验收长期有效) |
 | 选用可信本机程序却提示安装验收服务 | 在新实例分别走程序选择和管理员验收，检查哪一步阻止启用 | [程序探测](../../../../app/backend/src/isolation/probe.py)与[版本验收](../../../../app/backend/src/account_programs/acceptance.py)职责分开。保留停用、程序身份和沙箱校验。[WSL2 验证](../../../../docs/docs-for-agents/开发日志/2026-12-22-23-Harness自动兼容检测.md) |
 | 验收页所有插件都缺环境，重新配置后仍能看到失败 | 比较当前环境状态和失败任务时间。先核对两项子进程状态与实例绑定，再查候选本身 | [版本验收与排障](version-acceptance.md#按症状定位)和[环境检查](../../../../app/backend/src/account_programs/acceptance.py)。历史失败记录不能说明当前环境仍不可用 |
-| 验收清理时普通问答中断或残留检查误报 | 在同一用户总线上保留一次普通会话与另一轮验收，只清理目标任务。按用户或 `curio-*` 清理会误伤无关进程 | [作用域与 IPC](../../../../app/backend/src/isolation/ipc.py)须使用同一任务前缀。参照[并行清理用例](../../../../app/backend/tests/test_isolated_process.py)和 [WSL2 验证](../../../../docs/技术验证/Harness验收与发布验证方案.md#内置运行器和实例签发) |
+| 验收清理时普通问答中断或残留检查误报 | 在同一用户总线上保留一次普通会话与另一轮验收，只清理目标任务。按用户或 `curio-*` 清理会误伤无关进程 | [作用域与 IPC](../../../../app/backend/src/isolation/platforms/linux/ipc.py)须使用同一任务前缀。参照[并行清理用例](../../../../app/backend/tests/test_isolated_process.py)和 [WSL2 验证](../../../../docs/技术验证/Harness验收与发布验证方案.md#内置运行器和实例签发) |
 | CLI 升级后握手正常，命令增减却导致整款不可用 | 改变选项顺序、显示名和无害字段，再改实际默认项或目标。仅后者应影响当前绑定 | 对照[原生默认选择](../../../../app/backend/src/harness_plugins/agent.py)和[兼容性样本](../../../../app/backend/tests/harness_contract/test_compatibility.py)，从命令全集匹配改为校验必要协议与实际资源 |
 | Google 登录和目录通过，选中模型却被拒绝 | 单独核对模型组、明确档位、默认档位和最终 ID。按平面 ID 求交会漏掉分组 | 在 [agy 适配器](../../../../app/backend/src/isolation/antigravity/subscription.py)映射，保留明确停用。[分组复现及实测边界](../../../../docs/docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md#agy-分组模型与强度) |
 | Google 订阅复检偶发失败，CLI 重试已成功 | 同一授权请求第一次握手失败、随后成功，再注入明确拒绝。区分未完成请求、过期回包和撤权 | [令牌请求跟踪](../../../../app/backend/src/isolation/antigravity/google.py)按尝试核对。多阶段检查按需声明 `oauth_check_seconds`，不统一拉长所有插件等待时间。[复用修复记录](../../../../docs/docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md#本机-google-订阅复用修复) |

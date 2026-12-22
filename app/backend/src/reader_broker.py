@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import secrets
-import signal
 import sys
-import tempfile
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import AsyncExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -17,6 +14,7 @@ from typing import Any
 from attachments import BlobStore, ToolEnv
 from db import Fault, require
 from identity.security import RateLimit
+from isolation import platforms
 from workspaces.capacity import Capacity
 
 ALLOWED_TOOL_ARGS = frozenset({"attachment_id", "page", "sheet", "line_start", "line_end", "ocr"})
@@ -74,32 +72,6 @@ def _validate_tool_args(args: Any) -> dict[str, Any] | None:
     return clean
 
 
-def _probe_bwrap(bwrap_bin: str | None) -> bool:
-    if not bwrap_bin or sys.platform != "linux":
-        return False
-    import subprocess
-
-    try:
-        res = subprocess.run(
-            [
-                bwrap_bin,
-                "--unshare-all",
-                "--ro-bind",
-                "/",
-                "/",
-                "--",
-                "/bin/echo",
-                "curio-reader",
-            ],
-            capture_output=True,
-            timeout=3,
-            check=False,
-        )
-        return res.returncode == 0 and res.stdout.strip() == b"curio-reader"
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
 class ReaderBroker:
     """Authenticates MCP read_attachment calls against live run grants and spawns sandboxed workers."""
 
@@ -117,10 +89,11 @@ class ReaderBroker:
         self._tokens_by_run: dict[str, str] = {}
         self._native_sessions: dict[str, str] = {}
         self._active_procs: dict[str, set[asyncio.subprocess.Process]] = {}
-        self._tmp: tempfile.TemporaryDirectory[str] | None = None
+        platform = platforms.current()
+        self._reader = platform.reader if platform else None
+        self._transport = AsyncExitStack()
         self._sock_path: Path | None = None
-        self._server: asyncio.AbstractServer | None = None
-        self._bwrap_usable: bool | None = None
+        self._usable = False
 
     @property
     def sock_path(self) -> Path | None:
@@ -128,50 +101,39 @@ class ReaderBroker:
 
     @property
     def ready(self) -> bool:
-        return bool(self._server and self._bwrap_usable and self.tool_env.bwrap)
+        return bool(self._sock_path and self._usable and self.tool_env.reader_launcher)
 
     def active_reader_count(self) -> int:
         return sum(len(s) for s in self._active_procs.values())
 
-    async def recheck(self, bwrap: str | None) -> None:
+    async def recheck(self, launcher: str | None) -> None:
         # Harness protection is independent. Never run the parser in direct mode.
-        self.tool_env = replace(self.tool_env, bwrap=bwrap)
-        if self._server is None:
+        self.tool_env = replace(self.tool_env, reader_launcher=launcher)
+        if self._sock_path is None:
             await self.start()
-        else:
-            self._bwrap_usable = await asyncio.to_thread(_probe_bwrap, bwrap)
+        elif self._reader:
+            self._usable = await asyncio.to_thread(self._reader.probe, launcher)
 
     async def start(self) -> None:
-        if self._server is not None:
+        if self._sock_path is not None or self._reader is None:
             return
-        if sys.platform != "linux":
-            return
-        self._bwrap_usable = await asyncio.to_thread(_probe_bwrap, self.tool_env.bwrap)
-        if not self._bwrap_usable:
+        self._usable = await asyncio.to_thread(self._reader.probe, self.tool_env.reader_launcher)
+        if not self._usable:
             return
         try:
-            self._tmp = tempfile.TemporaryDirectory(prefix="curio-reader-")
-            os.chmod(self._tmp.name, 0o700)
-            self._sock_path = Path(self._tmp.name) / "broker.sock"
-            self._server = await asyncio.start_unix_server(
-                self._handle_client, path=str(self._sock_path)
+            self._sock_path = await self._transport.enter_async_context(
+                self._reader.listen(self._handle_client)
             )
-            os.chmod(self._sock_path, 0o600)
         except OSError:
             # A failed reader transport must not prevent text-only conversations.
             await self.close()
 
     async def close(self) -> None:
         self.revoke_all()
-        if self._server is not None:
-            self._server.close()
-            with suppress(Exception):
-                await self._server.wait_closed()
-            self._server = None
-        if self._tmp is not None:
-            self._tmp.cleanup()
-            self._tmp = None
-            self._sock_path = None
+        self._sock_path = None
+        self._usable = False
+        with suppress(Exception):
+            await self._transport.aclose()
 
     def register_run(
         self,
@@ -237,12 +199,9 @@ class ReaderBroker:
     def _kill_procs(self, run_id: str) -> None:
         procs = self._active_procs.pop(run_id, set())
         for proc in procs:
-            if proc.returncode is None:
-                with suppress(ProcessLookupError, OSError):
-                    if os.name == "posix":
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    else:
-                        proc.kill()
+            if self._reader:
+                with suppress(OSError):
+                    self._reader.kill(proc)
 
     def revoke_run(self, run_id: str) -> None:
         token = self._tokens_by_run.get(run_id)
@@ -342,77 +301,6 @@ class ReaderBroker:
             with suppress(Exception):
                 await writer.wait_closed()
 
-    def _build_worker_command(
-        self, blob_path: Path, ext: str
-    ) -> tuple[list[str], str] | None:
-        if self.ready and self.tool_env.bwrap:
-            safe_ext = "".join(ch for ch in ext.lower() if ch.isalnum()) or "bin"
-            sandbox_input = f"/tmp/input_blob.{safe_ext}"
-            cmd = [
-                self.tool_env.bwrap,
-                "--unshare-all",
-                "--die-with-parent",
-                "--new-session",
-                "--proc",
-                "/proc",
-                "--dev",
-                "/dev",
-                "--tmpfs",
-                "/tmp",
-            ]
-            # Expose only read-only system dirs, python venv, worker script, tools, tessdata, and single blob
-            for sys_dir in (
-                "/usr",
-                "/etc/fonts",
-                "/etc/alternatives",
-                "/etc/ld.so.cache",
-            ):
-                if Path(sys_dir).exists():
-                    cmd.extend(["--ro-bind", sys_dir, sys_dir])
-            for sys_link in ("/lib", "/lib64", "/bin"):
-                p = Path(sys_link)
-                if p.is_symlink():
-                    cmd.extend(["--symlink", os.readlink(p), sys_link])
-                elif p.exists():
-                    cmd.extend(["--ro-bind", sys_link, sys_link])
-
-            py_roots: list[str] = [str(Path(sys.executable).parent.parent)]
-            exe_path = Path(sys.executable)
-            if exe_path.is_symlink():
-                raw_target = Path(os.readlink(exe_path))
-                if not raw_target.is_absolute():
-                    raw_target = exe_path.parent / raw_target
-                # uv venvs often symlink to a minor-version symlink dir (e.g. cpython-3.12 -> cpython-3.12.16)
-                target_root = raw_target.parent.parent
-                if target_root.is_symlink():
-                    py_roots.append(str(target_root.parent))
-                else:
-                    py_roots.append(str(target_root))
-            py_roots.append(str(exe_path.resolve().parent.parent))
-            for py_root in dict.fromkeys(py_roots):
-                if Path(py_root).exists():
-                    cmd.extend(["--ro-bind", py_root, py_root])
-            cmd.extend(["--ro-bind", str(WORKER_PATH), str(WORKER_PATH)])
-            if self.tool_env.tools_dir and self.tool_env.tools_dir.is_dir():
-                cmd.extend(["--ro-bind", str(self.tool_env.tools_dir), str(self.tool_env.tools_dir)])
-            if self.tool_env.tessdata_dir and self.tool_env.tessdata_dir.is_dir():
-                cmd.extend(
-                    ["--ro-bind", str(self.tool_env.tessdata_dir), str(self.tool_env.tessdata_dir)]
-                )
-            # Also bind local office library root if tools reference it
-            office_dir = (
-                self.tool_env.tools_dir.parent / "office"
-                if self.tool_env.tools_dir
-                else None
-            )
-            if office_dir and office_dir.is_dir():
-                cmd.extend(["--ro-bind", str(office_dir), str(office_dir)])
-            cmd.extend(["--ro-bind", str(blob_path), sandbox_input])
-            cmd.extend(["--chdir", "/tmp", "--", sys.executable, "-I", str(WORKER_PATH)])
-            return cmd, sandbox_input
-
-        return None
-
     async def invoke(self, token: str, raw_args: Any) -> dict[str, Any]:
         grant = self._grants_by_token.get(token)
         if not grant or not grant.active:
@@ -469,14 +357,24 @@ class ReaderBroker:
             if not grant.active:
                 return {"ok": False, "error_code": "PERMISSION_DENIED", "message": "授权已撤销"}
 
-            command = self._build_worker_command(verified_path, item.extension)
-            if not command:
+            launcher = self.tool_env.reader_launcher
+            if not self.ready or self._reader is None or not launcher:
                 return {
                     "ok": False,
                     "error_code": "FILE_READER_UNAVAILABLE",
                     "message": "附件隔离环境不可用",
                 }
-            cmd, target_path = command
+            try:
+                proc, target_path = await self._reader.spawn(
+                    launcher, WORKER_PATH, self.tool_env.tools_dir,
+                    self.tool_env.tessdata_dir, verified_path, item.extension,
+                )
+            except OSError:
+                return {
+                    "ok": False,
+                    "error_code": "FILE_READER_UNAVAILABLE",
+                    "message": "无法启动隔离读取器",
+                }
             payload = {
                 "path": target_path,
                 "extension": item.extension,
@@ -498,26 +396,6 @@ class ReaderBroker:
                 if self.tool_env.tessdata_dir
                 else None,
             }
-            safe_env = {
-                "PATH": "/usr/bin:/bin",
-                "LANG": os.environ.get("LANG", "C.UTF-8"),
-                "PYTHONIOENCODING": "utf-8",
-            }
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL,
-                    env=safe_env,
-                    start_new_session=True,
-                )
-            except OSError:
-                return {
-                    "ok": False,
-                    "error_code": "FILE_READER_UNAVAILABLE",
-                    "message": "无法启动隔离读取器",
-                }
             bucket = self._active_procs.setdefault(grant.run_id, set())
             bucket.add(proc)
             try:
@@ -528,11 +406,8 @@ class ReaderBroker:
                     timeout=self.timeout,
                 )
             except (TimeoutError, asyncio.CancelledError) as exc:
-                with suppress(ProcessLookupError, OSError):
-                    if os.name == "posix":
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    else:
-                        proc.kill()
+                with suppress(OSError):
+                    self._reader.kill(proc)
                 with suppress(Exception):
                     await proc.wait()
                 if isinstance(exc, asyncio.CancelledError):

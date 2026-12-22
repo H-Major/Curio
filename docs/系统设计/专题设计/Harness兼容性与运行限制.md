@@ -12,6 +12,7 @@
 
 | 实施位置 | 接口与最小返回 | 责任 |
 | --- | --- | --- |
+| [平台执行接口](../../../app/backend/src/isolation/README.md#平台执行接口) | `Target.paths` 提供私有布局，`Process` 交付程序计划与受控服务绑定，`Session` 负责一次调用 | 插件负责协议与配置，公共层负责授权、外发及撤权，平台实现负责隔离进程和回收。新增平台无须按插件重写启动器 |
 | [插件声明](../../../app/backend/src/harness_plugins/contracts.py)、[版本解析](../../../app/backend/src/harness_plugins/versions.py)、[原生入口](../../../app/backend/src/harness_plugins/agent.py) | `HarnessSpec.resources` 声明资源类别，`observed` 保留版本，`agent.identity` 将实际默认选择与程序指纹绑定 | 仅做无正文探测。可选说明缺失保留未知。声明本身不授权 |
 | [个人目录](../../../app/backend/src/personal_connections/catalog.py)、[页查询](../../../app/backend/src/personal_connections/paging.py)与驱动 | `Driver.inspect` 获取已核对的模型，`Directory.publish / selections` 发布并反查绑定，`page` 负责快照查询，`Provider.resolve` 返回单个精确目标 | 提供商目录、原生配置、显式名单按各自范围处理。选择、偏好和执行使用同一来源 |
 | [资源策略](../../../app/backend/src/isolation/decisions.py)与[工具调度](../../../app/backend/src/isolation/operations.py) | `decide` 计算每项可用性，`Provider.freeze` 固定权限，`check_turn` 核对目标及通道，`Channel` 逐次核对操作 | [任务绑定](Agent原生能力与沙箱边界.md#1-公共决策与任务绑定)有效且通道受控时允许尝试未知能力。图片仍须明确支持 |
@@ -97,7 +98,7 @@
 3. WS 重连、浏览器心跳、SSE 注释、空包、日志、重复事件、轮询、CPU 忙、重复创建同一等待和其他任务的活动均不能续时。上游进度须经过适配器验证，不能由用户输入任意声明。代理在语义事件到达前不得用任意字节无限续期。底层读写时限与同一操作的阶段一致。
 4. 等待审批只使用原审批期限，取消、拒绝或过期即交还工具结果。等待关联任务时沿依赖关系传递进展，兄弟调用互不续期。暂停父级等待时，子操作必须始终有独立到期点，依赖结束后回到运行阶段。空队列不能持有未受监管的活进程。登录设备码、凭据有效期、连接复检、程序探测与附件解析保留各自规则。
 5. 用户已接受的停止、撤权和资源耗尽优先于迟到的进度或正常终态。按[父子清理顺序](Agent原生能力与沙箱边界.md#5-分派与服务器资源)关闭接单和出口，再清理再提交一次终态。到期只影响所绑定操作。前端、代理和工作区重连不重新计时、不重发。保留脱敏的阶段、耗时、最后活动类别和原因码供定位。
-6. 保留 CPU、内存、进程、磁盘、网络并发、单报文字节和公平调度保护。[egress](../../../app/backend/src/isolation/egress.py) 使用整轮共享的**滚动**建连速率限制，初值每分钟 192 次，并发仍为 6。独立核对[scope](../../../app/backend/src/isolation/scope.py) 的 CPU 秒、进程和文件上限，触发时归类为资源限制。不能把网络累计连接数、正文长度或思考进度次数折算为模型调用配额。
+6. 保留 CPU、内存、进程、磁盘、网络并发、单报文字节和公平调度保护。[egress](../../../app/backend/src/isolation/egress.py) 使用整轮共享的**滚动**建连速率限制，初值每分钟 192 次，并发仍为 6。独立核对[scope](../../../app/backend/src/isolation/platforms/linux/scope.py) 的 CPU 秒、进程和文件上限，触发时归类为资源限制。不能把网络累计连接数、正文长度或思考进度次数折算为模型调用配额。
 
 ## 原生上下文与分支
 

@@ -55,7 +55,7 @@ async def test_opencode_native_levels_matching_fallback_keep_provider_settings(
     for item in (native, fallback):
         restored = Model.model_validate(item.model_dump())
         plan = runtime.plan(ctx, model=restored)
-        config = decode(plan.files[runtime.HOME + "/opencode.json"])
+        config = decode(plan.files[plan.env["OPENCODE_CONFIG"]])
         assert ("providers" in config) == (item == fallback)
 
 
@@ -842,6 +842,7 @@ async def test_restore_drains_observer_and_resumes_on_resulting_library(
                 publish({"go": {"rolling": {"percent": 17}}})
 
         monkeypatch.setattr(gateway.driver, "report", report)
+        request = None
         if succeed:
             assert (await a.get(url))["quota"]["five_hour_percent"] is None
             request = asyncio.create_task(a.send("POST", "/usage/quota", query))
@@ -862,7 +863,7 @@ async def test_restore_drains_observer_and_resumes_on_resulting_library(
         assert before.closed and not before.pending and not provider.meters.cache
         assert drained.is_set() == succeed
         if succeed:
-            assert not (await request).is_success
+            assert request is not None and not (await request).is_success
         await a.open()
         assert (a.library != old) == succeed
         assert runtime.usage.library == a.library

@@ -132,7 +132,7 @@ async def test_catalog_intersects_personal_directory_acp_and_cli(monkeypatch):
             "models",
             "--bundled",
         ]
-        assert not plan.outputs and codex.auth.FILE not in plan.files
+        assert not plan.outputs and codex.auth.credential_path() not in plan.files
         assert kwargs["timeout"] and kwargs["limit"]
         return encode(
             {

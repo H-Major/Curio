@@ -19,7 +19,14 @@ import pytest
 
 from db import Fault
 from isolation import egress
-from isolation.process import HOME, PYTHON, Image, Process, installed
+from isolation.platforms.linux import ipc, session
+from isolation.platforms.linux.host import HOME, PYTHON
+from isolation.process import Image, Process, installed
+
+
+def linux_session(proc) -> session.Session:
+    assert isinstance(proc.session, session.Session)
+    return proc.session
 
 
 def operation(check=lambda: None):
@@ -40,7 +47,7 @@ async def unavailable():
     proc = Process(lambda: None)
     with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
         await proc.output(python("raise AssertionError"))
-    assert proc.process is None and proc.listener is None and proc.done
+    assert proc.process is None and proc.session is None and proc.done
     assert not os.environ.get("CURIO_MU_REQUIRE_NATIVE"), "native host required"
     return True
 
@@ -80,7 +87,7 @@ def test_unspecified_environment_is_rejected(key):
     plan = python("print('blocked')")
     plan.env[key] = "external"
     with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
-        plan.plan([])
+        plan.validate()
 
 
 async def test_platform_rejection(monkeypatch):
@@ -191,17 +198,15 @@ time.sleep(150)
             assert child.pid
             path = Path(f"/proc/{child.pid}/cgroup").read_text().strip().split("::")[-1]
             scope = Path("/sys/fs/cgroup") / path.lstrip("/")
-            assert scope.name == proc.unit
+            assert scope.name == linux_session(proc).unit
             assert int((scope / "memory.max").read_text()) <= 2048 * 1024**2
             assert int((scope / "memory.swap.max").read_text()) == 0
             assert int((scope / "pids.max").read_text()) <= 192
-        import base64
-
         for proc, name in zip(processes, ("first", "second"), strict=True):
             for _ in range(2):
-                value = await proc.request(op="read")
-                assert base64.b64decode(value[HOME + "/state"]) == name.encode()
-                assert proc.future is None
+                value = await proc.read_files()
+                assert value[HOME + "/state"] == name.encode()
+                assert linux_session(proc).future is None
     finally:
         scopes = []
         for proc in processes:
@@ -218,7 +223,10 @@ time.sleep(150)
             assert all(
                 p.process and p.process.returncode is not None for p in processes
             )
-            assert all(not p.outputs and p.future is None for p in processes)
+            assert all(
+                not linux_session(p).outputs and linux_session(p).future is None
+                for p in processes
+            )
             for scope in scopes:
                 await empty_scope(scope)
     assert len(scopes) == 2 and scopes[0] != scopes[1]
@@ -271,7 +279,7 @@ print('ok')
     net = egress.Network(check, routes)
     assert await Process(check.authorize, net).output(plan, timeout=55) == b"ok\n"
     assert forwarded == [("POST", "/chat/completions", b"{}")]
-    assert not net.calls and not net.servers
+    assert not net.calls and net.closed
     assert not net.routes and routes[site].check is approve
 
 
@@ -279,13 +287,11 @@ print('ok')
 async def test_late_control_message_after_cancel_or_close(monkeypatch, cancel):
     if await unavailable():
         return
-    from isolation import process
-
     proc = Process(lambda: None)
     plan = python("import time;time.sleep(60)")
     plan.files[HOME + "/grant"] = b"private-ephemeral"
     plan.outputs = (HOME + "/grant",)
-    original = process.packet
+    original = session.packet
     received, release = asyncio.Event(), asyncio.Event()
 
     async def delayed(reader):
@@ -296,12 +302,12 @@ async def test_late_control_message_after_cancel_or_close(monkeypatch, cancel):
             await release.wait()
         return value
 
-    monkeypatch.setattr(process, "packet", delayed)
+    monkeypatch.setattr(session, "packet", delayed)
     closing = None
     async with asyncio.timeout(35):
         try:
             await proc.start(plan)
-            pending = asyncio.create_task(proc.request(op="read"))
+            pending = asyncio.create_task(proc.read_files())
             await received.wait()
             if cancel:
                 pending.cancel()
@@ -311,16 +317,16 @@ async def test_late_control_message_after_cancel_or_close(monkeypatch, cancel):
                 closing = asyncio.create_task(proc.close())
                 with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
                     await pending
-            assert proc.future is None
+            assert linux_session(proc).future is None
             with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
-                await proc.request(op="read")
+                await proc.read_files()
         finally:
             release.set()
             await proc.close()
             if closing:
                 await closing
-    assert proc.future is None and not proc.outputs
-    assert proc.control is None and proc.writer is None
+    assert linux_session(proc).future is None and not linux_session(proc).outputs
+    assert linux_session(proc).control is None and linux_session(proc).writer is None
     assert proc.process and proc.process.returncode is not None
 
 
@@ -337,7 +343,6 @@ async def test_start_revoke_limits_and_cleanup():
 
 
 def test_sweep_preserves_active_and_unknown_entries(tmp_path, monkeypatch):
-    from isolation import ipc
 
     monkeypatch.setattr(ipc, "ROOT", tmp_path)
     if not hasattr(os, "getuid") or not hasattr(os, "O_NOFOLLOW"):
@@ -388,14 +393,15 @@ async def test_crashed_parent_does_not_leave_descendants():
 import asyncio, sys, os
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
-from isolation.process import Image, Process, PYTHON
+from isolation.process import Image, Process
+from isolation.platforms.linux.host import PYTHON
 async def main():
     runner=Process(lambda:None)
     child=await runner.start(Image([PYTHON, '-ISB','-c',
         'import os, time; pid=os.fork(); os.setsid() if not pid else None; print(1,flush=True); time.sleep(120)']))
     await child.stdout.readline()
     cgroup=Path(f"/proc/{child.pid}/cgroup").read_text().strip().split('::')[-1]
-    assert cgroup.endswith('/'+runner.unit)
+    assert cgroup.endswith('/'+runner.session.unit)
     print(cgroup,flush=True)
     os._exit(17)
 asyncio.run(main())
@@ -480,8 +486,11 @@ async def test_external_close_waits_for_late_spawn_handle(monkeypatch):
             await starting
         await closing
     assert process.process and process.process.returncode is not None
-    assert process.watch is None and process.control is None
-    assert process.listener is None and process.future is None
+    assert process.watch is None and linux_session(process).control is None
+    assert (
+        linux_session(process).listener is None
+        and linux_session(process).future is None
+    )
 
 
 async def test_close_waits_for_stdin_even_if_child_already_exited(monkeypatch):
@@ -629,7 +638,6 @@ async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
     from uuid import uuid4
 
     from account_programs.workers import runner
-    from isolation import ipc
 
     monkeypatch.setattr(ipc, "ROOT", tmp_path)
 
@@ -644,7 +652,7 @@ async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
             directory = tmp_path / (ipc.prefix() + "99999999-abcdefgh")
             directory.mkdir(mode=0o700)
             (directory / ipc.MARKER).touch(mode=0o600)
-            return Process(lambda: None).unit, directory
+            return ipc.scope_name(), directory
 
     first, second = exercise(), exercise()
     current, stale = resources(ipc.acceptance_namespace(first))
@@ -659,7 +667,7 @@ async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
         units.remove(args[0])
         return b""
 
-    monkeypatch.setattr(runner, "systemctl", manager)
+    monkeypatch.setattr(ipc, "systemctl", manager)
     await runner.ensure_clean(first)
     assert units == {chat, other}
     assert not first.exists() and not stale.exists()

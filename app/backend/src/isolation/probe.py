@@ -6,7 +6,7 @@ import json
 from db import Fault, require
 from harness_plugins import versions as observed_versions
 
-from .process import HOME, Process, image
+from .process import Process, image
 
 BAD = "PROGRAM_INCOMPATIBLE"
 
@@ -29,53 +29,6 @@ async def initialize(plan, payload):
             raise ValueError
     finally:
         await sandbox.close()
-
-
-async def codex(program):
-    cli = image(program)
-    cli.env["CODEX_HOME"] = HOME + "/.codex"
-    cli.files[HOME + "/.codex/config.toml"] = b"check_for_update_on_startup=false\n"
-    cli.command.extend(["login", "--help"])
-    require(b"--device-auth" in await Process(lambda: None).output(cli), BAD, 503)
-    server = image(program)
-    server.files.update(cli.files)
-    server.env.update(cli.env)
-    server.command.extend(
-        [
-            "app-server",
-            "-c",
-            'cli_auth_credentials_store="file"',
-            "-c",
-            "features.plugins=false",
-            "-c",
-            "features.apps=false",
-            "-c",
-            "check_for_update_on_startup=false",
-        ]
-    )
-    info = await initialize(
-        server,
-        {
-            "id": 1,
-            "method": "initialize",
-            "params": {"clientInfo": {"name": "curio", "version": "1"}},
-        },
-    )
-    require(
-        info.get("userAgent") and info.get("platformOs", "linux") == "linux", BAD, 503
-    )
-    if not program.acp:
-        return
-    adapter = image(program, adapter=True)
-    adapter.files.update(cli.files)
-    adapter.env.update(cli.env, CODEX_PATH="/bin/codex")
-    reply = await initialize_acp(adapter)
-    if program.acp_version and reply.get("agentInfo", {}).get("version"):
-        require(
-            reply["agentInfo"]["version"] == program.acp_version,
-            "INSTALL_VERSION_MISMATCH",
-            503,
-        )
 
 
 async def initialize_acp(plan):

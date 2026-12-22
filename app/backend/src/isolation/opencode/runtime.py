@@ -22,7 +22,7 @@ from personal_credentials.safe import decode, encode
 
 from ..egress import Local, Network, Service
 from ..operations import names
-from ..process import HOME, MCP, WORK, Process, image
+from ..process import Process, image, target
 from ..turn import Turn
 
 INTERNAL = "http://127.0.0.1:18631"
@@ -60,11 +60,15 @@ def descriptor(p):
     return profile
 
 
+def credentials():
+    return str(target().paths.data / "opencode/auth.json")
+
+
 def plan(ctx, *, tools=frozenset(), model=None):
     profile = descriptor(ctx.profile)
     payload = image(ctx.program)
     payload.env.update(
-        OPENCODE_CONFIG=HOME + "/opencode.json",
+        OPENCODE_CONFIG=target().paths.private("opencode.json"),
         OPENCODE_DISABLE_AUTOUPDATE="1",
         OPENCODE_DISABLE_PROJECT_CONFIG="1",
         OPENCODE_CONFIG_PROJECT_DISABLE="1",
@@ -90,7 +94,7 @@ def plan(ctx, *, tools=frozenset(), model=None):
                 ),
             }
         }
-    payload.files[HOME + "/opencode.json"] = encode(
+    payload.files[target().paths.private("opencode.json")] = encode(
         configuration(profile, tools, models=models, native=True)
     )
     if profile["method"] == "key" or (model and ctx.profile.kind == "free"):
@@ -100,7 +104,7 @@ def plan(ctx, *, tools=frozenset(), model=None):
         records = {ctx.profile.provider: demo}
         if ctx.profile.provider == "opencode":
             records["opencode-go"] = demo
-        payload.files[HOME + "/.local/share/opencode/auth.json"] = encode(records)
+        payload.files[credentials()] = encode(records)
     return payload
 
 
@@ -118,8 +122,7 @@ class Manager:
                 "Basic "
                 + base64.b64encode(("opencode:" + self.password).encode()).decode()
             )
-        value = await self.run.request(
-            op="manager",
+        status, raw = await self.run.manager(
             port=self.port,
             method="GET" if body is None else "POST",
             path="/api/" + endpoint,
@@ -127,10 +130,9 @@ class Manager:
             body=encode(body).decode() if body is not None else None,
         )
         if not authenticated:
-            require(value["status"] == 401, ISOLATION, 503)
+            require(status == 401, ISOLATION, 503)
             return
-        require(200 <= value["status"] < 300, "OPENCODE_CONNECT", 503)
-        raw = base64.b64decode(value["body"], validate=True)
+        require(200 <= status < 300, "OPENCODE_CONNECT", 503)
         if raw:
             data = decode(raw)
             return data.get("data", data) if isinstance(data, dict) else data
@@ -138,7 +140,7 @@ class Manager:
     async def ready(self, *, login=False):
         cfg = plan(self.ctx)
         if login:
-            cfg.files.pop(HOME + "/.local/share/opencode/auth.json", None)
+            cfg.files.pop(credentials(), None)
         cfg.command.extend(
             [
                 "serve",
@@ -280,10 +282,10 @@ async def models(api, ctx):
 
 
 class Runtime:
-    cwd = WORK
-    reader = MCP
-
     def __init__(self, ctx, network, turn):
+        paths = target().paths
+        self.cwd = paths.work
+        self.reader = paths.reader
         self.ctx = ctx
         self.turn = turn
         self.native_program = ctx.program

@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 from account_client import call
-from test_account_programs import finish, native, remote
+from test_account_programs import finish, native, remote, select_test_platform
 from test_account_programs import site as site  # noqa: PLC0414 - re-export pytest fixture
 from test_antigravity_versions import release as google
 from test_dsh_versions import release as wheel
@@ -16,7 +16,6 @@ from account_programs import dependency, inventory, qualification
 from harness_plugins.registry import BUILTINS
 from harness_versions import catalog, layout
 from harness_versions import metadata as md
-from isolation import process
 
 
 def pair(samples, spec):
@@ -81,7 +80,7 @@ def test_hp09_no_approved_package(harness_spec, site, monkeypatch, tmp_path):
         send("PATCH", path + "/program", body, v2=True)
     selected = service.get(h)
     assert selected and selected.executable != exe
-    monkeypatch.setattr(process, "machine", lambda: "synthetic")
+    select_test_platform(monkeypatch, "synthetic")
     monkeypatch.setitem(
         qualification.QUALIFIED,
         "synthetic",
@@ -152,7 +151,7 @@ def test_hp10_atomic_maintenance(harness_spec, site, tmp_path, monkeypatch):
     assert before and before.version == old.program.version
     assert not qualification.qualified_here(before)
     # Temporary test-only admission, matching every dependency and entry digest.
-    monkeypatch.setattr(process, "machine", lambda: "synthetic")
+    select_test_platform(monkeypatch, "synthetic")
     monkeypatch.setitem(
         qualification.QUALIFIED,
         "synthetic",

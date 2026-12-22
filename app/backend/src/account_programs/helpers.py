@@ -1,9 +1,7 @@
 """Instance-scoped worker lifecycle and framed local requests."""
 
 import asyncio
-import socket
 import sqlite3
-import struct
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
@@ -13,13 +11,6 @@ from harness_versions import metadata as md
 
 from .workers import binding
 from .workers.process import Worker
-
-
-def peer(writer):
-    sock = writer.get_extra_info("socket")
-    return struct.unpack(
-        "3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
-    )
 
 
 async def receive(reader):

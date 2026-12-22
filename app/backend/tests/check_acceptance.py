@@ -5,10 +5,8 @@ Run with -I and a fresh HOME, an empty system DB and disposable catalogue keys.
 
 import asyncio
 import contextlib
-import ctypes
 import inspect
 import os
-import signal
 import sys
 import time
 from dataclasses import replace
@@ -39,7 +37,7 @@ from account_programs.receipts import expected
 from harness_plugins.registry import BUILTINS
 from harness_versions import layout, storage
 from harness_versions import metadata as md
-from isolation import ipc, process
+from isolation import platforms, process
 from isolation.probe import probe_program
 
 HERE = Path.cwd()
@@ -305,7 +303,7 @@ def exercise(release=None, local_data=None):
                 )
         step(5)
     asyncio.run(boundary.test_start_revoke_limits_and_cleanup())
-    assert not list(ipc.ROOT.glob(ipc.prefix() + "*"))
+    assert platforms.required().supervisor.exercise_clean()
     assert allowed(program)
     if local_data:
         assert local_copy.restore(HERE, local_data, machine) == program
@@ -318,14 +316,9 @@ def step(n):
 
 
 if __name__ == "__main__":
-    if not __debug__ or not sys.flags.isolated or os.getuid() == 0:
+    if not __debug__ or not sys.flags.isolated:
         raise SystemExit(1)
-    # PR_SET_PDEATHSIG. Also cover a runner exit before the signal was armed.
-    if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != int(
-        sys.argv[1]
-    ):
-        raise SystemExit(1)
-    ipc.NAMESPACE = ipc.acceptance_namespace(HERE)
+    platforms.required().supervisor.begin_exercise(HERE, int(sys.argv[1]))
     with contextlib.redirect_stdout(sys.stderr):
         if (HERE / "local.json").is_file():
             exercise(local_data=md.strict_json((HERE / "local.json").read_bytes()))

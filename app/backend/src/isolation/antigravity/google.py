@@ -18,14 +18,12 @@ from personal_credentials.safe import decode, encode
 
 from ..authorization_code import AuthorizationCode, unique
 from ..egress import Forward, Network, Service, allow
-from ..process import HOME, Process, image
+from ..process import Process, image, target
 
 TOKEN = "https://oauth2.googleapis.com"
 INFO = "https://www.googleapis.com"
 CATALOG = "https://daily-cloudcode-pa.googleapis.com"
 REDIRECT = SPEC.login_redirect
-ROOT = HOME + "/.gemini/antigravity-cli/"
-FILES = tuple(ROOT + name for name in GOOGLE_FILES)
 FAILURE = "LOGIN_REQUIRED"
 FLEXIBLE = "https://www.googleapis.com/auth/flexible-api"
 USER = "openid https://www.googleapis.com/auth/userinfo.email"
@@ -194,17 +192,25 @@ class Routes:
         )
 
 
+def private(name):
+    return target().paths.private(".gemini/antigravity-cli/" + name)
+
+
+def outputs():
+    return tuple(private(name) for name in GOOGLE_FILES)
+
+
 def mount(plan, secret: dict[str, str]):
     allow(type(secret) is dict and secret.keys() == set(GOOGLE_FILES))
     for name, value in secret.items():
-        plan.files[ROOT + name] = base64.b64decode(value, validate=True)
+        plan.files[private(name)] = base64.b64decode(value, validate=True)
 
 
 async def status(ctx, secret):
     plan = image(ctx.program)
     plan.command += ["login", "--status"]
     mount(plan, secret)
-    plan.outputs = FILES
+    plan.outputs = outputs()
     routes = Routes(ctx)
     sandbox = Process(ctx.authorize, routes.network())
     try:
@@ -241,12 +247,11 @@ async def finish(child, routes):
 
 async def credentials(ctx, sandbox):
     # Only login and status may publish files. Never accept changes from a turn.
-    if sandbox.control:
-        await sandbox.control
+    files = await sandbox.collect()
     ctx.authorize()
-    require(set(sandbox.outputs) == set(FILES), FAILURE, 403)
+    require(set(files) == set(outputs()), FAILURE, 403)
     return {
-        name: base64.b64encode(sandbox.outputs[ROOT + name]).decode("ascii")
+        name: base64.b64encode(files[private(name)]).decode("ascii")
         for name in GOOGLE_FILES
     }
 
@@ -255,8 +260,8 @@ async def qualify(ctx, present, get_code):
     ctx.authorize()
     plan = image(ctx.program)
     plan.command += ["login", "--no-browser"]
-    plan.outputs = FILES
-    plan.files[ROOT + "settings.json"] = encode(policy(False, False))
+    plan.outputs = outputs()
+    plan.files[private("settings.json")] = encode(policy(False, False))
     routes = Routes(ctx)
     sandbox = Process(ctx.authorize, routes.network())
     try:

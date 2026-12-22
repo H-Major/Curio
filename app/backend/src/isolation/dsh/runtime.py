@@ -14,7 +14,7 @@ from personal_credentials.models import NativeConnection
 
 from ..egress import Forward, Local, Network, Service, allow
 from ..operations import names
-from ..process import HOME, WORK, Process, image
+from ..process import Process, image, target
 from ..turn import refusals
 from .account import API, PLATFORM, decode, encode, fetch, key
 from .dispatch import Dispatch, TrackedClient
@@ -65,7 +65,7 @@ class Runtime:
         self.admitted_searches = set()
         self.search = bool(turn and turn.search)
         self.reader = bool(turn and turn.reader and turn.token)
-        self.cwd = WORK
+        self.cwd = target().paths.work
         self.nonce = secrets.token_hex(24)
         self.login = None
         self.headers = key(ctx.profile, secret)
@@ -241,7 +241,8 @@ class Runtime:
         self.ctx.authorize()
         require(self.turn or self.route.kind == "custom" or self.listing, POLICY, 503)
         plan = image(self.ctx.program)
-        plan.env["DSH_HOME"] = HOME + "/dsh"
+        private = target().paths.private
+        plan.env["DSH_HOME"] = private("dsh")
         self.mcp = self.turn.servers(plan) if self.turn else []
         fake = "isolated-" + secrets.token_hex(24)
         if self.route.kind == "account":
@@ -258,15 +259,15 @@ class Runtime:
                 "CURIO_KEY" if self.route.kind == "custom" else "DEEPSEEK_API_KEY"
             )
             credentials = {"refs": {key_name: fake}}
-        plan.files[HOME + "/dsh/.credentials.yaml"] = encode(
+        plan.files[private("dsh/.credentials.yaml")] = encode(
             {"version": 1, **credentials}
         )
-        plan.files[HOME + "/bridge.mjs"] = BRIDGE.read_bytes()
-        plan.files[HOME + "/patch.yml"] = encode(
+        plan.files[private("bridge.mjs")] = BRIDGE.read_bytes()
+        plan.files[private("patch.yml")] = encode(
             patch(
                 self.route,
                 bool(self.headers),
-                HOME + "/bridge.mjs",
+                private("bridge.mjs"),
                 self.nonce,
                 self.reader,
                 self.search,
@@ -278,7 +279,7 @@ class Runtime:
                 else next(iter(self.inspected), None),
             )
         )
-        plan.command.extend(["--profile", "acp", "--patch", HOME + "/patch.yml"])
+        plan.command.extend(["--profile", "acp", "--patch", private("patch.yml")])
         self.process = Process(self.ctx.authorize, self.network)
         self.proc = await self.process.start(plan)
 

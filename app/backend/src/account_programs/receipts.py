@@ -6,6 +6,7 @@ from pydantic import Field
 
 from contracts import Contract
 from harness_versions import metadata as md
+from isolation.platforms.catalog import BUILDS
 
 from .execution import Combo, Snapshot, combo, release_program, verify
 
@@ -52,7 +53,7 @@ class Evidence(Contract):
             or (
                 self.release is not None
                 and (
-                    self.release.platform != "linux-x64"
+                    self.release.platform != BUILDS[self.combo.machine].package
                     or self.combo.model_dump() != expected(self.release, machine)
                 )
             )

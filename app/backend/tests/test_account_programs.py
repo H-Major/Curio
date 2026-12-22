@@ -101,11 +101,18 @@ def finish(send, prefix=OC):
     pytest.fail("maintenance did not complete")
 
 
+def select_test_platform(monkeypatch, name="test-platform"):
+    from isolation import process
+    from isolation.platforms.catalog import BUILDS
+
+    monkeypatch.setitem(BUILDS, name, BUILDS["linux"])
+    monkeypatch.setattr(process, "machine", lambda: name)
+
+
 def approve_oc_samples(monkeypatch, *samples):
     from account_programs import qualification
-    from isolation import process
 
-    monkeypatch.setattr(process, "machine", lambda: "test-platform")
+    select_test_platform(monkeypatch)
     monkeypatch.setitem(
         qualification.QUALIFIED,
         "test-platform",
@@ -811,7 +818,6 @@ def test_repair_host_program_keeps_previous_selection_until_verified(
 
 def test_unqualified_managed_upgrade_preserves_approved_program(site, monkeypatch):
     from account_programs import qualification
-    from isolation import process
 
     send, service, samples, _ = site
     root = service.base / "opencode"
@@ -822,7 +828,7 @@ def test_unqualified_managed_upgrade_preserves_approved_program(site, monkeypatc
     assert first["readiness"] == "unqualified"
     old = service.get("opencode")
     assert old and old.artifact_digest == samples.initial[1].program.entry
-    monkeypatch.setattr(process, "machine", lambda: "test-platform")
+    select_test_platform(monkeypatch)
     monkeypatch.setitem(
         qualification.QUALIFIED,
         "test-platform",

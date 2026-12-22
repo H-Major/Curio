@@ -1,6 +1,6 @@
 """Isolated read-only attachment parser subprocess.
 
-Invoked once per read_attachment call by reader_broker.py inside bubblewrap.
+Invoked once per read_attachment call in the platform's offline parser sandbox.
 Receives a JSON spec on stdin and emits a single JSON response on stdout.
 """
 

@@ -206,7 +206,7 @@ async def test_tool_round_can_continue_during_previous_close(monkeypatch, cleanu
         clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run,
         asyncio.TaskGroup() as group,
     ):
-        run.resources.slice_name = "test.slice"
+        run.resources.execution_group = object()
         first, second = Writer(), Writer()
         previous = group.create_task(generate(b"first", first))
         await asyncio.wait_for(closing.wait(), 2)
@@ -268,7 +268,7 @@ async def test_codex_tool_continuation_ends_at_complete_sse_frame(monkeypatch):
     )
     writer = Writer()
     async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run:
-        run.resources.slice_name = "test.slice"
+        run.resources.execution_group = object()
         await forward(ctx, message, writer)
         assert run.generation_error is None
     assert events == ["delimiter", "closed"] and b"tool_search_call" in writer.data
@@ -404,7 +404,9 @@ async def test_auxiliary_rejection_is_not_a_model_failure(monkeypatch):
 )
 async def test_upgrade_terminates_locally(name, path, status):
     ctx = context()
-    ctx.harness_id = name
+    network = (
+        Channel(ctx, {}, None).network() if name == "codex" else net.Network(ctx, {})
+    )
     route = net.Service(SITE, lambda _: pytest.fail("upgrade reached outbound route"))
     peer, output = asyncio.StreamReader(), Writer()
     peer.feed_data(
@@ -412,7 +414,7 @@ async def test_upgrade_terminates_locally(name, path, status):
         "Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n".encode()
     )
     peer.feed_eof()
-    await net.Network(ctx, {})._handle(peer, output, "model.example.org", route)
+    await network._handle(peer, output, "model.example.org", route)
     assert output.closed and output.data.startswith(f"HTTP/1.1 {status} ".encode())
 
 

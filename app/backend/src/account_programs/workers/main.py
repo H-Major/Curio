@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from account_programs import helpers
 from account_programs.workers import binding
 from account_programs.workers.common import ensure
+from isolation import platforms
 
 
 async def request(handler, role, instance, reader, writer):
@@ -64,24 +65,13 @@ async def serve(role, instance, address):
 
     async def connected(reader, writer):
         try:
-            if helpers.peer(writer)[0] != os.getppid():
-                return
             result = await request(handler, role, instance, reader, writer)
             await helpers.send(writer, result)
         except (*helpers.FAILURES, httpx.HTTPError):
             if not writer.is_closing():
                 await helpers.send(writer, {"error": "evidence_incomplete"})
-        finally:
-            writer.close()
 
-    # EOF also arrives if Curio is killed without running its shutdown hooks.
-    lifetime = asyncio.StreamReader()
-    await asyncio.get_running_loop().connect_read_pipe(
-        lambda: asyncio.StreamReaderProtocol(lifetime), sys.stdin.buffer
-    )
-    async with await asyncio.start_unix_server(connected, "\0" + address):
-        print("ready", flush=True)
-        await lifetime.read(1)
+    await platforms.required().supervisor.serve(address, connected)
 
 
 if __name__ == "__main__":

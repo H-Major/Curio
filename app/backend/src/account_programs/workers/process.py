@@ -1,25 +1,12 @@
 """One lazily started subprocess per role, owned by the current Curio process."""
 
 import asyncio
-import os
 import secrets
-import shutil
-import sys
 from contextlib import suppress
 from pathlib import Path
 
 from db import finish_io
-
-
-def environment(home: Path):
-    node = shutil.which("node")
-    paths = [str(Path(node).parent)] if node else []
-    return {
-        "PATH": os.pathsep.join([*paths, "/usr/bin", "/bin"]),
-        "HOME": str(home),
-        "LANG": "C.UTF-8",
-        "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
-    }
+from isolation import platforms
 
 
 class Worker:
@@ -36,24 +23,16 @@ class Worker:
                 raise OSError("worker closed")
             if not self.child or self.child.returncode is not None:
                 await finish_io(asyncio.create_task(self._start(instance)))
-            return await asyncio.open_unix_connection("\0" + self.address)
+            return await platforms.required().supervisor.connect(self.address)
 
     async def _start(self, instance: str):
-        # Abstract Unix addresses disappear on exit and have no data-path length limit.
         self.address = "curio-" + secrets.token_hex(24)
-        self.child = child = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-IB",
-            str(Path(__file__).with_name("main.py")),
-            self.role,
-            instance,
-            self.address,
-            cwd=self.root,
-            env=environment(self.root / self.role),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            start_new_session=True,
+        self.child = child = await platforms.required().supervisor.spawn(
+            Path(__file__).with_name("main.py"),
+            (self.role, instance, self.address),
+            self.root,
+            self.root / self.role,
+            persistent=True,
         )
         try:
             assert child.stdout is not None

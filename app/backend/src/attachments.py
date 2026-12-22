@@ -102,7 +102,7 @@ class ToolEnv:
     catdoc: str | None
     xls2csv: str | None
     catppt: str | None
-    bwrap: str | None
+    reader_launcher: str | None
     has_docx: bool
     has_openpyxl: bool
     has_pptx: bool
@@ -110,6 +110,9 @@ class ToolEnv:
 
     @classmethod
     def detect(cls, cfg: Any) -> ToolEnv:
+        from isolation import platforms
+
+        platform = platforms.current()
         repo_root = ROOT.parents[1]
         candidate_dirs: list[Path] = []
         if getattr(cfg, "tools_dir", None):
@@ -170,7 +173,7 @@ class ToolEnv:
             catdoc=find_bin("catdoc"),
             xls2csv=find_bin("xls2csv"),
             catppt=find_bin("catppt"),
-            bwrap=shutil.which("bwrap", path="/usr/bin:/bin"),
+            reader_launcher=platform.reader.launcher() if platform else None,
             has_docx=_has_python_module("docx"),
             has_openpyxl=_has_python_module("openpyxl"),
             has_pptx=_has_python_module("pptx"),

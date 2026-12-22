@@ -14,6 +14,7 @@ from db import Fault
 from harness_plugins.registry import BUILTINS
 from harness_versions import layout
 from harness_versions import metadata as md
+from isolation.platforms.catalog import BUILDS
 
 
 def read_catalog(release):
@@ -48,14 +49,16 @@ def recommendation(envelope: md.Envelope, harness: str, platform: str):
 
 
 def qualified(release: md.Release, node_digest=NODE_22_22_2):
-    """Only Linux x64/WSL2 have reviewed tuples. Never infer host readiness."""
-    if release.platform != "linux-x64" or requirements(release.harness) != BUILTIN_ABI:
+    """Never infer host readiness from a matching package format."""
+    hosts = {name for name, build in BUILDS.items() if build.package == release.platform}
+    if not hosts or requirements(release.harness) != BUILTIN_ABI:
         return False
     cli, acp = release.program, release.adapter
     if cli.wheel:
         from isolation.process import machine
 
-        return qualified_wheel(release.harness, cli, machine())
+        host = machine()
+        return host in hosts and qualified_wheel(release.harness, cli, host)
     candidate = (
         cli.version,
         cli.entry,
@@ -67,7 +70,7 @@ def qualified(release: md.Release, node_digest=NODE_22_22_2):
         any(
             table.get(release.harness) == candidate for table in QUALIFIED.get(host, ())
         )
-        for host in ("linux", "wsl2")
+        for host in hosts
     )
 
 
