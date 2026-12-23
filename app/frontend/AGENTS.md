@@ -19,6 +19,6 @@ app/frontend/
 
 ## 品牌图标与版本号
 
-- 网页图标、各页面的 Curio 标识和中英文 README 共用 `public/favicon.svg`（蓝紫渐变底、白色树形标志）。固定配色，不得绑定主题 CSS 变量。更换图标时同步导出 180、192、512 像素的主屏幕 PNG，背景渐变铺满方形画布，圆角由系统裁切。
+- 网页图标、账号表单图标和中英文 README 共用 `public/favicon.svg`（蓝紫渐变底、白色树形标志）。固定配色，不得绑定主题 CSS 变量。更换图标时同步导出 180、192、512 像素的主屏幕 PNG，背景渐变铺满方形画布，圆角由系统裁切。
 - 替换 SVG 时同步更新 `index.html` 中 `favicon.svg?v=` 后的值，取文件 SHA-256 的前 8 位小写十六进制字符。浏览器通过新地址刷新标签图标，[外观用例](tests/components/appearance.test.ts)会核对。
-- 左上角 `Curio` 旁以浅色小字号（`--text-muted`）展示当前版本号，值由构建配置从 `package.json` 的 `version` 字段自动注入。新建版本分支时按 `docs/Agent协作/git分支命名规范.md` 同步更新 `package.json` 的 `version`，禁止在组件中硬编码版本号。
+- 页面左上角只显示放大的 `Curio` 字标。网页标题中的版本号由构建配置从 `package.json` 的 `version` 字段自动注入。新建版本分支时按 `docs/Agent协作/git分支命名规范.md` 同步更新 `package.json` 的 `version`，禁止在组件中硬编码版本号。

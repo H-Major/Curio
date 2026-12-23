@@ -22,7 +22,7 @@ beforeEach(() => {
   setActivePinia(workspacePinia());
 });
 
-describe('brand icon and version indicator', () => {
+describe('Curio branding', () => {
   const frontendRoot = resolve(__dirname, '../..');
   const svg = readFileSync(resolve(frontendRoot, 'public/favicon.svg'), 'utf-8');
 
@@ -37,35 +37,21 @@ describe('brand icon and version indicator', () => {
     expect(svg).not.toMatch(/var\(--|currentColor/i);
   });
 
-  it('renders brand icon and muted version synced with package.json in desktop and mobile headers', () => {
-    const pkg = JSON.parse(readFileSync(resolve(frontendRoot, 'package.json'), 'utf-8')) as {
-      version: string;
-    };
-    const expectedVersion = formatAppVersion(pkg.version);
-    // Vite may inline the same SVG and normalize quotes and whitespace.
-    const prefix = 'data:image/svg+xml,';
-    const parseSvg = (text: string) =>
-      new DOMParser().parseFromString(text.replace(/>\s+</g, '><'), 'image/svg+xml').documentElement;
-
+  it('formats the version with a single v prefix', () => {
     expect(formatAppVersion('0.2.0')).toBe('v0.2.0');
     expect(formatAppVersion('v0.2.0')).toBe('v0.2.0');
+  });
 
+  it('shows only the Curio wordmark in desktop and mobile sidebar headers', () => {
     for (const width of [1280, 640]) {
       vi.stubGlobal('innerWidth', width);
       const wrapper = mount(AppShell, {
         props: { mobileDrawerOpen: width === 640 },
         global: { stubs: { Teleport: true } },
       });
-      const src = wrapper.get('[data-testid="brand-icon"]').attributes('src') ?? '';
-      if (src.startsWith(prefix)) {
-        const inline = parseSvg(decodeURIComponent(src.slice(prefix.length)));
-        expect(inline.isEqualNode(parseSvg(svg))).toBe(true);
-      } else {
-        expect(src).toBe('/favicon.svg');
-      }
-      const version = wrapper.get('[data-testid="app-version"]');
-      expect(version.text()).toBe(expectedVersion);
-      expect(version.classes()).toContain('text-[var(--text-muted)]');
+      const header = wrapper.get('[data-testid="brand-name"]').element.parentElement!;
+      expect(header.textContent?.trim()).toBe('Curio');
+      expect(header.querySelector('img')).toBeNull();
       wrapper.unmount();
     }
   });

@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-vue-next';
 import BrandWave from '@/components/intro/BrandWave.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import Button from '@/components/ui/Button.vue';
+import { APP_VERSION } from '@/lib/appVersion';
 import { useAuthStore } from '@/stores/auth';
 import {
   authMessage,
@@ -169,7 +170,26 @@ async function submit() {
         <p v-else-if="!disabled">邮箱仅用于登录，无需验证，也不会收到邮件。</p>
       </div>
       <template v-else>
-        <BrandBadge />
+        <div class="flex items-center gap-2">
+          <img
+            src="/favicon.svg"
+            alt=""
+            width="26"
+            height="26"
+            class="rounded-[var(--radius-sm)]"
+          />
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              Curio
+            </span>
+            <span
+              v-if="APP_VERSION"
+              class="text-[13px] leading-none tabular-nums text-[var(--text-muted)]"
+            >
+              {{ APP_VERSION }}
+            </span>
+          </div>
+        </div>
         <h1 id="access-title" class="mt-6 text-2xl font-semibold tracking-tight">
           {{ titles[page] }}
         </h1>

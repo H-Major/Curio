@@ -50,7 +50,7 @@ const devices = [
         </div>
         <div v-else class="sidebar">
           <div class="flex h-[var(--workspace-header-height)] items-center gap-1 px-1.5">
-            <BrandBadge class="brand" />
+            <BrandBadge />
             <PanelLeft
               class="collapse-icon ml-auto shrink-0 text-[var(--text-secondary)]"
               :size="18"
@@ -358,9 +358,6 @@ timer = setTimeout(
   }
   .desktop {
     min-height: 400px;
-  }
-  .brand :deep(.brand-name + span) {
-    display: none;
   }
 }
 @media (max-width: 500px) {

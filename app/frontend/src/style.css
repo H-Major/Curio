@@ -580,7 +580,7 @@
 
 /* 触屏抽屉比桌面侧栏大一档，保留品牌、导航与列表操作的层级。 */
 [data-sidebar-drawer] .brand-name {
-  @apply text-lg;
+  @apply text-[22px];
 }
 
 [data-sidebar-drawer] :is(.sidebar-navigation, .sidebar-title) {

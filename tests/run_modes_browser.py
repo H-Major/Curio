@@ -324,8 +324,8 @@ async def exercise(ui):
         brand = ui.frontend / "src/components/layout/BrandBadge.vue"
         brand.write_text(
             brand.read_text().replace(
-                'data-testid="brand-icon"',
-                'data-checked="yes" data-testid="brand-icon"',
+                'data-testid="brand-name"',
+                'data-checked="yes" data-testid="brand-name"',
             )
         )
         await page.locator('[data-checked="yes"]').first.wait_for(state="attached")

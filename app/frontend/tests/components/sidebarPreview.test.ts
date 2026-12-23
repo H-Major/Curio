@@ -310,7 +310,7 @@ it('滑入途中只有点击原入口位置才固定，点击品牌行其他位�
     new DOMRect(16, 8, 32, 32),
   );
   await hover();
-  const brand = view.get('[data-testid="brand-icon"]');
+  const brand = view.get('[data-testid="brand-name"]');
   await brand.trigger('click', { detail: 1, clientX: 88, clientY: 24 });
   expect(phase('open')).toBeTruthy();
   await brand.trigger('click', { detail: 1, clientX: 32, clientY: 24 });
