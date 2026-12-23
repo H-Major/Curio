@@ -50,7 +50,7 @@ def page(
         )
         filt, args = " WHERE (created_at,id)<(?,?)", (created, identifier)
     source = {
-        "users": "SELECT id,email,role,state,revision,created_at,delete_after FROM users",
+        "users": "SELECT id,email,role,state,revision,created_at,delete_after FROM (SELECT * FROM users WHERE is_demo=0)",
         "audit_events": "SELECT * FROM audit_events",
         "invitations": "SELECT id,created_at,expires_at,used_at,revoked_at FROM invitations",
     }[table]
@@ -105,7 +105,9 @@ def invitation(row: sqlite3.Row, now: float) -> dict:
 
 def target(db: sqlite3.Connection, identifier: str, version: str | None):
     result = user(db, identifier)
-    require(result["role"] == "user", "PERMISSION_DENIED", 403)
+    require(
+        result["role"] == "user" and not result["is_demo"], "PERMISSION_DENIED", 403
+    )
     require(result["revision"] == revision(version), "REVISION_CONFLICT")
     return result
 

@@ -4,6 +4,8 @@
 
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。
 
+[体验入口](src/lib/experience.ts)只在介绍页接受专用片段，清理地址后准备，点击才兑换。管理员在[体验设置](src/components/settings/DemoSettings.vue)勾选模型。体验者查看[管理功能预览](src/components/settings/DemoPreview.vue)时无需管理接口。联调共享内容和在线撤权请使用[隔离的真实后端](../../docs/技术验证/体验模式验证方案.md#本地验证记录)，Mock 仅供单浏览器演示。
+
 ## 快速启动
 
 ```bash

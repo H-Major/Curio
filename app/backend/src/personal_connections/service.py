@@ -32,7 +32,15 @@ from .timing import inspection
 
 
 class Connections:
-    def __init__(self, auth, programs, driver, connection_busy):
+    def __init__(
+        self,
+        auth,
+        programs,
+        driver,
+        connection_busy,
+        *,
+        catalog_changed=lambda owner: None,
+    ):
         self.auth = auth
         self.programs = programs
         self.driver = driver
@@ -45,11 +53,12 @@ class Connections:
         self.publishing = None
         self.native = Native(self)
         self.refresh = RefreshQueue(self)
+        self.catalog_changed = catalog_changed
         self.directories: dict[str, Directory] = {}
 
     def directory(self, owner):
         if owner not in self.directories:
-            self.directories[owner] = Directory()
+            self.directories[owner] = Directory(lambda: self.catalog_changed(owner))
         return self.directories[owner]
 
     def failure(self, owner, request_id, h, event, result):

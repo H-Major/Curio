@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Compression } from '@/types/api';
-defineProps<{ state: Compression }>();
+defineProps<{ state: Compression; readonly?: boolean }>();
 defineEmits<{ cancel: [] }>();
 </script>
 <template>
@@ -29,7 +29,7 @@ defineEmits<{ cancel: [] }>();
         :style="{ width: state.progress + '%' }"
       ></div>
     </div>
-    <button type="button" class="cursor-pointer hover:underline" @click="$emit('cancel')">
+    <button :disabled="readonly" type="button" class="enabled:cursor-pointer enabled:hover:underline disabled:opacity-50" @click="$emit('cancel')">
       取消整理
     </button>
   </div>

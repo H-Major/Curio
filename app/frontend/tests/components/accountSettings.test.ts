@@ -364,7 +364,7 @@ it('管理员超过五分钟只需确认，取消不提交，状态冲突后不�
   if (auth.view?.state === 'authenticated')
     auth.view.session.reauth_until = new Date(0).toISOString();
   await show('users');
-  await vi.waitFor(() => expect(page().text()).toContain('仅管理员可登录'));
+  await vi.waitFor(() => expect(page().get('[aria-label="开放普通用户注册、登录"]').attributes('aria-checked')).toBe('false'));
   advance();
   await toggle('开放普通用户注册、登录');
   expect(dialog().attributes('aria-label')).toBe('开放普通用户访问');
@@ -542,4 +542,35 @@ it('设备列表读取失败时仍可退出当前设备', async () => {
   await click('退出 Curio');
   await confirm('退出 Curio');
   await vi.waitFor(() => expect(auth.view).toBeNull());
+});
+
+it('体验模式独立开启，勾选模型不改变普通访问，关闭重开保留链接', async () => {
+  const { admin } = await fixture();
+  await show();
+  await click('用户管理');
+  await vi.waitFor(() => expect(page().find('[aria-label="允许体验 Codex"]').exists()).toBe(true));
+  await page().get<HTMLInputElement>('[aria-label="允许体验 Codex"]').setValue(true);
+  await flushPromises();
+  const row = page()
+    .findAll('label')
+    .find((l) => l.text().includes('GPT-6 Luna'))!;
+  await row.get<HTMLInputElement>('input').setValue(true);
+  await flushPromises();
+  expect((await admin.admin.demo()).harnesses[0].available_count).toBe(1);
+  await toggle('体验模式');
+  await confirm('开启体验模式');
+  const first = await admin.admin.demoLink();
+  await row.get<HTMLInputElement>('input').setValue(false);
+  await flushPromises();
+  expect((await admin.admin.demo()).harnesses[0].available_count).toBe(0);
+  expect((await admin.admin.policy()).user_access_enabled).toBe(false);
+  await toggle('体验模式');
+  await confirm('关闭体验模式');
+  expect((await admin.admin.demo()).enabled).toBe(false);
+  await toggle('体验模式');
+  await confirm('开启体验模式');
+  expect((await admin.admin.demoLink()).url).toBe(first.url);
+  await click('重新生成链接');
+  await confirm('重新生成体验链接');
+  expect((await admin.admin.demoLink()).url).not.toBe(first.url);
 });

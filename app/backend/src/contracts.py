@@ -297,6 +297,7 @@ AnchorRecord = AnswerAnchorRecord | SelectionAnchorRecord
 
 
 class PendingApproval(Contract):
+    can_approve: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     approval_id: str
     run_id: str
     branch_id: str
@@ -389,6 +390,7 @@ class BranchAttachmentsResponse(Contract):
 
 
 class RunSnapshot(Contract):
+    can_cancel: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     tool_activity: Literal["search", "attachment"] | None = None
     compression: Compression | None = None
     harness_id: str | None = None
@@ -653,6 +655,7 @@ class CreateChildBranchAccepted(Contract):
 
 
 class AsyncRequestStatus(Contract):
+    can_cancel: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     seq: int = 0
     compression: Compression | None = None
     request_id: str
@@ -993,6 +996,7 @@ class WsRunReplaceEvent(Contract):
 
 
 class WsRunStatusEvent(Contract):
+    can_cancel: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     tool_activity: Literal["search", "attachment"] | None = None
     compression: Compression | None = None
     type: Literal["run.status"]
@@ -1006,6 +1010,7 @@ class WsRunStatusEvent(Contract):
 
 
 class WsApprovalRequestedEvent(Contract):
+    can_approve: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     type: Literal["approval.requested"]
     branch_id: str
     run_id: str

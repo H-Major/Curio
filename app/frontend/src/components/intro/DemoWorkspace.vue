@@ -11,6 +11,7 @@ import {
   SquarePen,
   X,
 } from 'lucide-vue-next';
+import IntroAction from './IntroAction.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import SidebarTitle from '@/components/layout/SidebarTitle.vue';
@@ -402,7 +403,7 @@ function showSettings() {
         <p class="px-2 pb-3 text-[var(--text-secondary)]">
           预览中只展示默认项目。进入工作区后即可创建自己的项目。
         </p>
-        <a class="row active" href="/app">进入工作区</a>
+        <IntroAction class="row active" label="进入工作区" />
       </section>
     </div>
   </div>

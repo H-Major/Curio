@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onScopeDispose, ref } from 'vue';
+import DemoSettings from './DemoSettings.vue';
 import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import SettingRow from './SettingRow.vue';
@@ -8,11 +9,12 @@ import AccountActions from './AccountActions.vue';
 import { vFocusPolicy, useAccountActions, useRecords } from './accountActions';
 import { formatDateTime } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth';
-import type { Invitation, UserRecord, UserAction, Policy } from '@/types/auth';
+import type { Invitation, UserRecord, UserAction, Policy, DemoPolicy } from '@/types/auth';
 
 defineProps<{ focusPolicy?: boolean }>();
-defineEmits<{ security: [] }>();
-const admin = useAuthStore().client.admin;
+defineEmits<{ security: []; network: [] }>();
+const auth = useAuthStore();
+const admin = auth.client.admin;
 const policy = ref<Policy>();
 const users = useRecords<UserRecord>((opts) => admin.users(opts));
 const invitations = useRecords<Invitation>((opts) => admin.invitations(opts));
@@ -44,6 +46,17 @@ function status(item: Invitation) {
   return item.state === 'unused' && Date.parse(item.expires_at) <= now.value
     ? 'expired'
     : item.state;
+}
+function syncDemo(next: DemoPolicy, saved: boolean) {
+  const current = policy.value;
+  if (!current || next.revision <= current.revision) return;
+  if (!saved || next.revision !== current.revision + 1) {
+    void actions.reload();
+    return;
+  }
+  current.revision = next.revision;
+  current.demo_enabled = next.enabled;
+  if (next.enabled) current.ever_multi_user = true;
 }
 function changeAccess(enabled: boolean) {
   const current = policy.value;
@@ -142,7 +155,7 @@ function update(user: UserRecord, action: UserAction | 'delete') {
       <SettingRow
         label="开放普通用户注册、登录"
         :description="
-          policy.user_access_enabled ? '已开放 · 可用邀请码注册' : '已关闭 · 仅管理员可登录'
+          policy.user_access_enabled ? '已开放 · 可用邀请码注册' : '已关闭 · 普通账号无法注册和登录'
         "
       >
         <Switch
@@ -162,6 +175,13 @@ function update(user: UserRecord, action: UserAction | 'delete') {
         >
       </div>
     </div>
+    <DemoSettings
+      v-if="policy && auth.view?.state === 'authenticated' && auth.view.permissions.includes('demo.manage')"
+      :revision="policy.revision"
+      @changed="syncDemo"
+      @security="$emit('security')"
+      @network="$emit('network')"
+    />
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h3 class="font-semibold">邀请码</h3>
       <Button v-if="policy?.user_access_enabled" :disabled="actions.busy" @click="invite"

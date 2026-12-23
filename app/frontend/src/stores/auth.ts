@@ -164,6 +164,11 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function adoptDemo(next: Parameters<typeof client.adoptDemo>[0]) {
+    client.adoptDemo(next);
+    masked.value = false;
+  }
+
   function start() {
     let channel: BroadcastChannel | undefined;
     let reset: ReturnType<typeof setTimeout> | undefined;
@@ -231,6 +236,7 @@ export const useAuthStore = defineStore('auth', () => {
         // In private mode, foreground checks and request headers still apply.
       }
     };
+    if (view.value?.state === 'authenticated' && view.value.user.role === 'demo') broadcast();
     const replaceLibrary = () => {
       invalidate();
       client.clear(); // drop in-memory material only, preserve the HTTP-only cookies
@@ -258,7 +264,7 @@ export const useAuthStore = defineStore('auth', () => {
     };
   }
 
-  return { view, failed, check, client, start, masked, logoutPending, logout };
+  return { view, failed, check, client, start, masked, logoutPending, logout, adoptDemo };
 });
 
 export type PersonalClient = ReturnType<ReturnType<typeof useAuthStore>['client']['connections']>;

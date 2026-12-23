@@ -31,8 +31,13 @@ ACCESS_LIFETIME = 900
 REAUTH = 300
 ANON_LIFETIME = 600
 RACE_WINDOW = 5
+DEMO_COOKIE = "__Host-ct-demo"
 
 _CONTROL = {
+    ("PATCH", "/api/v1/admin/demo"),
+    ("POST", "/api/v1/admin/demo/rotate"),
+    ("PATCH", "/api/v1/admin/demo/harnesses/{h}"),
+    ("PATCH", "/api/v1/admin/demo/harnesses/{h}/models"),
     ("DELETE", "/api/v1/auth/sessions/{id}"),
     ("POST", "/api/v1/auth/logout-all"),
     ("POST", "/api/v1/admin/users/{id}/disable"),
@@ -53,8 +58,11 @@ def domain_digest(domains) -> bytes:
 
 
 _SESSION = """
-SELECT s.*,u.email,u.email_key,u.role,u.task_epoch,u.state,u.auth_epoch AS current_auth,
-       p.user_access_enabled,p.access_epoch AS current_access
+SELECT s.*,CASE WHEN u.is_demo THEN '' ELSE u.email END AS email,u.email_key,
+       CASE WHEN u.is_demo THEN 'demo' ELSE u.role END AS role,u.task_epoch,u.state,u.auth_epoch AS current_auth,
+       CASE WHEN u.is_demo THEN (p.demo_enabled AND p.sandbox_mode='auto')
+            ELSE p.user_access_enabled END AS user_access_enabled,
+       CASE WHEN u.is_demo THEN p.demo_epoch ELSE p.access_epoch END AS current_access
 FROM web_sessions s JOIN users u ON u.id=s.user_id CROSS JOIN system_policy p
 WHERE p.id=1 AND """
 
@@ -440,6 +448,7 @@ class Identity:
                 if method in {"GET", "WS"}
                 else "write",
             )
+        require(who.role != "demo" or permission.demo, "PERMISSION_DENIED", 403)
         if permission.audience in (Audience.ADMIN, Audience.HOST):
             require(who.role == "admin", "PERMISSION_DENIED", 403)
         if permission.audience == Audience.HOST:
@@ -454,7 +463,7 @@ class Identity:
         if site.entry == "public":
             scope["curio.generation"] = self.public_generation[site.host]
         require(len(headers.getlist("cookie")) <= 1, "SESSION_INVALID", 401)
-        for name in (ACCESS, REFRESH, ANON):
+        for name in (ACCESS, REFRESH, ANON, DEMO_COOKIE):
             count = sum(
                 item.partition("=")[0].strip() == name
                 for value in headers.getlist("cookie")
@@ -474,6 +483,14 @@ class Identity:
         site: Site = scope["curio.site"]
         if template == "/api/v1/auth/session":
             self.limits.probe(site.origin)
+            return
+        if permission.audience == Audience.DEMO_ENTRY:
+            require(site.entry == "public", "DEMO_UNAVAILABLE", 403)
+            self.limits.auth(site.origin, None)
+            if Headers(scope=scope).get("x-session-id") is not None:
+                self.require_device(scope, permission)
+            else:
+                self.check_anonymous(scope)
             return
         if permission.audience == Audience.SETUP:
             require(site.entry == "local", "PERMISSION_DENIED", 403)
@@ -515,6 +532,8 @@ class Identity:
             return
         path = scope.get("curio.route", ("",))[0]
         event = {
+            "/api/v1/auth/demo/enter": "demo.enter",
+            "/api/v1/auth/demo/prepare": "demo.prepare",
             "/api/v1/auth/login": "login",
             "/api/v1/auth/setup": "setup",
             "/api/v1/auth/register": "register",

@@ -198,9 +198,17 @@ async def test_roles_and_library_required_before_payload(tmp_path):
             if method == "WS" or not rule.library:
                 continue
             url = re.sub(r"\{[^{}]+\}", uid(), template.removeprefix(API))
-            assert (await member.request(method, url, status=409))[
-                "code"
-            ] == "LIBRARY_CHANGED"
+            # A role rejection precedes library checks. Exercise those routes
+            # with an authorized caller which also omits its library header.
+            caller = admin if rule.audience == Audience.ADMIN else member
+            original = caller.library
+            caller.library = None
+            try:
+                assert (await caller.request(method, url, status=409))[
+                    "code"
+                ] == "LIBRARY_CHANGED"
+            finally:
+                caller.library = original
         member.library = library
         assert (await member.get("/projects"))["catalog_revision"] == 1
 

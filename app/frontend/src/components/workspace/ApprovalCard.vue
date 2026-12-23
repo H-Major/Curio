@@ -7,6 +7,7 @@ import type { PendingApproval } from '@/types/api';
 const props = defineProps<{
   approval: PendingApproval;
   submitting?: boolean;
+  readonly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -82,7 +83,7 @@ onBeforeUnmount(() => {
         <Button
           variant="outline"
           size="sm"
-          :disabled="isExpired || submitting"
+          :disabled="readonly || isExpired || submitting"
           @click="emit('reply', 'deny')"
         >
           拒绝
@@ -90,7 +91,7 @@ onBeforeUnmount(() => {
         <Button
           variant="default"
           size="sm"
-          :disabled="isExpired || submitting"
+          :disabled="readonly || isExpired || submitting"
           @click="emit('reply', 'allow_once')"
         >
           仅本次允许

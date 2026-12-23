@@ -15,7 +15,7 @@ from contracts import error_responses
 from db import ROOT, Fault, Settings
 from entry import Boundary, failure
 from frontend import FrontendProvider, ProductionFrontend
-from identity import accounts, admin, policy
+from identity import accounts, admin, demo, policy
 from identity.core import Identity, console_setup
 from route_access import SYSTEM, validate
 from workspaces.gateway import Gateway
@@ -123,6 +123,7 @@ def build(
     admin.register(router, auth)
     router.prefix = "/api/v1"
     policy.register(router, auth)
+    demo.register(router, gateway)
     account_programs.register(router, gateway.programs)
     router.prefix, router.responses = prefix, responses
     return app

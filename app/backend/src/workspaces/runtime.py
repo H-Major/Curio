@@ -33,6 +33,13 @@ if TYPE_CHECKING:
 class Runtime:
     def __init__(self, gateway: Gateway, handle: Workspace, tools: ToolEnv):
         self.handle = handle
+        self.demo = (
+            gateway.demo
+            if gateway.auth.db.execute(
+                "SELECT is_demo FROM users WHERE id=?", (handle.owner,)
+            ).fetchone()[0]
+            else None
+        )
         self.gateway = gateway
         self.index = branch_sync.Index()
         self.wake = asyncio.Event()
@@ -45,7 +52,11 @@ class Runtime:
             spec.make_adapter(self, broker, tools) for spec in BUILTINS.all()
         ]
         if cfg.provider == "fake":
-            adapters.insert(0, FakeAgentProvider(tools))
+            from .demo import DemoFake
+
+            adapters.insert(
+                0, DemoFake(tools, self.demo) if self.demo else FakeAgentProvider(tools)
+            )
         self.jobs = Scheduler(
             handle.db,
             adapters=adapters,
@@ -53,6 +64,7 @@ class Runtime:
             broker=broker,
             tool_env=tools,
         )
+        self.jobs.demo = self.demo
         self.jobs.on_revoke = self.index.invalidate
         self.usage = UsageWatch(self)
         handle.db.publish = self.jobs.emit
@@ -92,8 +104,6 @@ class Runtime:
                 ensure_fake, handle.cfg.data, handle.owner, gateway.auth.store.root
             )
         gateway.tasks.attach(self.jobs, handle)
-        directory = gateway.connections.directory(handle.owner)
-        directory.changed = lambda: gateway.realtime.capabilities_changed(handle.owner)
         workers = []
         try:
             await gateway.connections.refresh.attach(handle)
@@ -121,7 +131,6 @@ class Runtime:
                 gateway.tasks.detach(self.jobs)
             finally:
                 await self.jobs.broker.close()
-                directory.changed = lambda: None
                 await gateway.connections.refresh.release(handle.owner, detach=True)
 
     async def protected_read(self, fn, *args, **kwargs):

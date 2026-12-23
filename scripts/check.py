@@ -41,7 +41,7 @@ HARNESS_UI = "harnessContract/account components/accountPrograms " + CONNECTION_
 GROUPS = {
     "activation": ACTIVATION,
     "auth": Suite(
-        "identity_api identity_races identity_security identity_storage entry listeners "
+        "identity_api identity_races identity_security identity_storage demo entry listeners "
         "workspace_gateway realtime_entry task_authority",
         AUTH_UI,
     ),
@@ -79,7 +79,9 @@ GROUPS = {
 
 # Patterns within the respective src/ trees. All matching rules contribute.
 BACK_RULES = {
-    "identity/policy.py": GROUPS["policy"],
+    "identity/policy.py identity/demo.py": GROUPS["policy"],
+    "identity/demo.py workspaces/demo.py": GROUPS["auth"],
+    "workspaces/demo.py": GROUPS["credentials"],
     "identity/security.py identity/accounts.py identity/admin.py identity/contracts.py identity/common.py identity/core.py manage_identity.py entry.py": GROUPS[
         "auth"
     ],
@@ -157,6 +159,8 @@ BACK_RULES = {
 }
 
 FRONT_RULES = {
+    "components/intro/IntroAction.vue components/intro/DemoWorkspace.vue components/views/IntroductionPage.vue lib/experience.ts": "components/demoWorkspace components/identityShell",
+    "components/settings/Demo*.vue api/mock/experience.ts api/mock/bootstrap.ts": "components/accountSettings stores/identity",
     "components/settings/Acceptance*.vue components/settings/VersionCheck.vue composables/useAcceptance*.ts": "components/accountPrograms components/accountSettings",
     "components/auth/* stores/auth.ts api/auth.ts api/admin.ts api/mock/identity.ts types/auth.ts router/* lib/authForms.ts composables/useReauth.ts": AUTH_UI,
     "components/settings/AccountHarnessPanel.vue api/mock/identity.ts": ACTIVATION.frontend,
@@ -275,7 +279,7 @@ class Plan:
             ):
                 self.backend.add(relative)
                 return
-            if relative.startswith("migrations/"):
+            if relative.startswith(("migrations/", "system_migrations/")):
                 self.add(GROUPS["storage"])
                 return
             if relative.startswith("src/"):

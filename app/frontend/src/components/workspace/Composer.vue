@@ -203,9 +203,14 @@ const firstQuestion = computed(
 );
 const openConnection = inject(openConnectionKey, null);
 const identity = useAuthStore();
+const demo = computed(
+  () => identity.view?.state === 'authenticated' && identity.view.user.role === 'demo',
+);
+const canStop = computed(() => !demo.value || activeRun.value?.can_cancel === true);
+const canApprove = computed(() => !demo.value || pendingApproval.value?.can_approve === true);
 const configurable = computed(() => {
   const viewer = identity.view;
-  if (viewer?.state !== 'authenticated') return [];
+  if (viewer?.state !== 'authenticated' || demo.value) return [];
   return (settingsStore.accountCapabilities?.harnesses ?? [])
     .filter((h) => h.global_enabled || viewer.permissions.includes('harness.manage'))
     .map((h) => h.harness_id);
@@ -415,6 +420,7 @@ const needsTarget = computed(() => firstQuestion.value &&
   (!saved.value.harnessId || !selected.value.model || mismatch.value || unavailable.value));
 const filesEnabled = computed(() => !needsTarget.value && access.value.uploadExtensions.length > 0);
 const repairReason = computed(() => {
+  if (demo.value) return '请联系分享者检查开放的模型，或在其他可用的 Harness 中开始新对话。';
   const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
   if (!entry) return '这个 Harness 未注册。';
   if (!entry.global_enabled) return '管理员已全局停用。';
@@ -791,7 +797,7 @@ async function handleSend() {
 
 async function handleCancelRun() {
   const id = stopId.value;
-  if (!id || stopping.value) return;
+  if (!id || stopping.value || !canStop.value) return;
   try {
     await runStore.cancelRun(id, props.branchId);
   } catch (err) {
@@ -800,6 +806,7 @@ async function handleCancelRun() {
 }
 
 async function handleApprovalReply(decision: 'allow_once' | 'deny') {
+  if (!canApprove.value) return;
   const approval = pendingApproval.value;
   if (!approval) return;
   isApproving.value = true;
@@ -894,6 +901,7 @@ defineExpose({
       <div v-if="pendingApproval" class="pointer-events-auto">
         <ApprovalCard
           :approval="pendingApproval"
+          :readonly="!canApprove"
           :submitting="isApproving"
           @reply="handleApprovalReply"
         />
@@ -940,6 +948,7 @@ defineExpose({
 
       <ModelRecovery
         v-if="showModelRecovery"
+        :readonly="demo"
         :key="child?.key ?? homeProjectId ?? branchId"
         :choice="selected"
         :error="modelError?.message"
@@ -1050,6 +1059,7 @@ defineExpose({
         v-if="activeRun?.compression"
         class="pointer-events-auto rounded-lg bg-[var(--bg-surface)] px-3 shadow-[var(--shadow-popover)]"
         :state="activeRun.compression"
+        :readonly="!canStop"
         @cancel="handleCancelRun"
       />
     </div>
@@ -1208,7 +1218,7 @@ defineExpose({
                   data-testid="composer-stop-button"
                   size="icon"
                   class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                  :disabled="stopping"
+                  :disabled="stopping || !canStop"
                   :aria-label="stopping ? '正在停止生成' : stop?.retry ? '重试停止' : '停止生成'"
                   :aria-busy="stopping"
                   :title="stopping ? '正在停止生成' : '停止生成'"

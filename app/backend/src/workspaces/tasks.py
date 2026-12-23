@@ -198,8 +198,11 @@ class TaskAuthority:
         ).fetchone()
         try:
             if policy and jobs in self.workspaces:
-                manifest = self.execution_vault(jobs).list(h)
-                if manifest.enabled:
+                demo = getattr(jobs, "demo", None)
+                manifest = (
+                    demo.manifest(h) if demo else self.execution_vault(jobs).list(h)
+                )
+                if manifest and manifest.enabled:
                     return policy[0], manifest
         except VaultError:
             pass
@@ -307,7 +310,14 @@ class TaskAuthority:
         revision, state = current
         version = revision, state.activation_revision
         if h == "fake":
-            return Target(role, h, model, *version)
+            demo = getattr(jobs, "demo", None)
+            return Target(
+                role,
+                h,
+                model,
+                *version,
+                demo_versions=demo.versions(h, model) if demo else None,
+            )
         return jobs.providers[h].freeze(
             role, model, version, search, state=state, frozen=frozen
         )
@@ -339,7 +349,11 @@ class TaskAuthority:
                 # A manual check may already be redeeming a one-use refresh
                 # token. Reject before the request and its draft are committed.
                 service = jobs.providers[h].gateway.connections
-                key = (who.user_id, h, frozen.connection_id)
+                key = (
+                    jobs.demo.vault.owner_id if who.role == "demo" else who.user_id,
+                    h,
+                    frozen.connection_id,
+                )
                 require(not service.occupied(key, admission=True), "CONNECTION_BUSY")
             return frozen
 
@@ -370,7 +384,20 @@ class TaskAuthority:
                 except Fault:
                     # Naming is optional; keep the durable fallback label.
                     data["title"] = None
-            data.update(asdict(grant), targets=[asdict(x) for x in targets])
+            if who.role == "demo":
+                data.pop("connection_id", None)
+                snapshots = [
+                    {
+                        "harness_id": x.harness_id,
+                        "model": x.model,
+                        "purpose": x.purpose,
+                        "demo_versions": x.demo_versions,
+                    }
+                    for x in targets
+                ]
+            else:
+                snapshots = [asdict(x) for x in targets]
+            data.update(asdict(grant), targets=snapshots)
             ticket.snapshot = json.dumps(data)
             d.update("requests", req["id"], execution_json=ticket.snapshot)
             return ticket
@@ -424,9 +451,12 @@ class Target:
     execution: bool = False
     delegation: bool = False
 
+    demo_versions: tuple[int, int] | None = None
+
     def matches(self, event):
         return (
-            (not event.harness_id or self.harness_id == event.harness_id)
+            (not event.demo_grant or self.model == event.demo_grant)
+            and (not event.harness_id or self.harness_id == event.harness_id)
             and (not event.endpoint_id or self.endpoint_id == event.endpoint_id)
             and (not event.connection_id or self.connection_id == event.connection_id)
         )
@@ -469,6 +499,8 @@ class Ticket:
         self.jobs = jobs
         self.grant = grant
         self.request_id = request_id
+        actor = db.current_principal.get()
+        self.initiator = actor.session_id if actor and grant.role == "demo" else None
         self.targets = targets
         self.snapshot: str | None = None
         self.run = None
@@ -494,7 +526,15 @@ class Ticket:
 
     def matches(self, event):
         return (
-            (not event.user_id or self.grant.user_id == event.user_id)
+            (
+                not event.user_id
+                or self.grant.user_id == event.user_id
+                or (
+                    self.grant.role == "demo"
+                    and event.connection_id
+                    and self.jobs.demo.uses(event.user_id)
+                )
+            )
             and (not event.ordinary or self.grant.role == "user")
             and any(t.matches(event) for t in self.targets)
         )
@@ -535,7 +575,9 @@ class Ticket:
         self.scope()
         who = self.grant
         row = self.authority.auth.db.execute(
-            """SELECT state, role, task_epoch, user_access_enabled, access_epoch
+            """SELECT state, CASE WHEN is_demo THEN 'demo' ELSE role END AS role, task_epoch,
+                      CASE WHEN is_demo THEN demo_enabled AND sandbox_mode='auto' ELSE user_access_enabled END AS user_access_enabled,
+                      CASE WHEN is_demo THEN demo_epoch ELSE access_epoch END AS access_epoch
                FROM users CROSS JOIN system_policy WHERE users.id=? AND system_policy.id=1""",
             (who.user_id,),
         ).fetchone()

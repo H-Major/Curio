@@ -13,6 +13,7 @@ const props = defineProps<{
   lookupFailed: boolean;
   disabled: boolean;
   hasDefault: boolean;
+  readonly?: boolean;
 }>();
 const emit = defineEmits<{
   switch: [model: string, effort: string | null];
@@ -95,6 +96,7 @@ const compatible = computed(() => {
   );
 });
 const reason = computed(() => {
+  if (props.readonly && !compatible.value.length) return '该体验模型暂不可用，请重新选择或联系分享者。';
   if (hidden.value) return '所选模型已隐藏，请在设置中重新勾选或换一个模型。';
   if (props.lookupFailed) return '暂时无法核实所选模型，请检查连接。';
   if (props.error) return props.error;
@@ -154,7 +156,7 @@ function switchConnection(id: string) {
       <Button
         variant="outline"
         size="xs"
-        :disabled="settings.isCheckingConnection || disabled"
+        :disabled="readonly || settings.isCheckingConnection || disabled"
         @click="emit('check')"
       >
         <RefreshCw :size="12" :stroke-width="1.75" />

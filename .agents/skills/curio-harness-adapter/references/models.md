@@ -21,3 +21,9 @@ AC-26 先按选择 ID 补取原项。原项缺失或连接检查失败时，[目
 ## 增量与弱网
 
 [Discovery](../../../../app/backend/src/personal_connections/incremental.py) 在相同身份和授权范围复用元数据。变更会影响路由或能力的字段时，把这些字段纳入 `source / reuse` 的失效条件。只有整份目录的校验标识可用于整表复用。检查弱网、换号、换程序、端点变化与迟到结果。保留可见内容，发送仍复核授权，禁止靠旧缓存恢复失效权限。
+
+## 体验模型与来源
+
+管理员勾选时从 [bindings](../../../../app/backend/src/workspaces/provider.py) 枚举可调用来源。[DemoAccess](../../../../app/backend/src/workspaces/demo.py) 按来源、身份、端点和原生模型建立授权，管理端使用 option_id，体验端仅使用 grant_id。搜索、分页、预选、补取和恢复连接须先过滤授权，再计算结果。新增模型不能因同名或管理员正在使用就进入体验目录。个人隐藏偏好不参与授权。
+
+接入新插件时用两条同名来源复核。只勾选一项，取消后既不能用旧选择发起任务，也不能自动回退到另一项。检查 [test_demo.py](../../../../app/backend/tests/test_demo.py) 及[凭据边界](authentication.md#体验账号借用指定模型)。

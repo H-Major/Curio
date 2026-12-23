@@ -768,7 +768,15 @@ async def test_configuration_model_compares_for_admin_only(pair, monkeypatch):
             assert result.json() is answer
     _, model, effort, question = admin.provider.calls[-1]
     assert (model, effort) == (MODEL, "low")
-    assert all(s in question for s in ("1.5.30", "1.6.0", data["version"]))
+    # Compare the actual accepted range. The repository advances independently
+    # of this permission test, including when new patch versions are added.
+    bounds = admin.workspace.app.state.runtime.gateway.programs.acceptance.summary(
+        data["harness_id"]
+    )
+    payload = json.loads(question.splitlines()[-1])
+    assert (payload["minimum"], payload["maximum"], payload["candidate"]) == (
+        bounds["min_version"], bounds["max_version"], data["version"]
+    )
     admin.provider.response = "true"
     data.update(harness_id="codex", component_id="adapter")
     assert (await admin.client.send(endpoint, data)).json() is True

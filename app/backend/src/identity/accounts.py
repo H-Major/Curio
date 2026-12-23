@@ -114,13 +114,45 @@ def login_key(email: str) -> str:
 
 def login_permitted(row: sqlite3.Row | None, enabled: bool) -> bool:
     return bool(
-        row and row["state"] == "active" and (row["role"] == "admin" or enabled)
+        row
+        and not row["is_demo"]
+        and row["state"] == "active"
+        and (row["role"] == "admin" or enabled)
     )
+
+
+def new_session(db, now, req, row, epoch, remember):
+    site = req.scope["curio.site"]
+    session_id, access, refresh = uid(), token(), token()
+    absolute = now + (90 * DAY if remember else 12 * 3600)
+    db.execute(
+        """INSERT INTO web_sessions(id,user_id,access_digest,refresh_digest,auth_epoch,access_epoch,remember,
+           entry,site,device,created_at,last_active_at,reauth_at,access_expires_at,idle_expires_at,absolute_expires_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            session_id,
+            row["id"],
+            digest(ACCESS, access),
+            digest(REFRESH, refresh),
+            row["auth_epoch"],
+            epoch,
+            remember,
+            site.entry,
+            site.origin,
+            device(req.headers),
+            now,
+            now,
+            now,
+            now + ACCESS_LIFETIME,
+            now + idle(remember),
+            absolute,
+        ),
+    )
+    return session_id, access, refresh
 
 
 async def sign_in(auth: Identity, req: Request, response: Response, body: dto.Login):
     scope = req.scope
-    site = scope["curio.site"]
     key = login_key(body.email)
     with auth.limits.attempt(key):
         initial = policy(auth.db)
@@ -130,7 +162,6 @@ async def sign_in(auth: Identity, req: Request, response: Response, body: dto.Lo
         valid, upgraded = await auth.passwords.verify(
             before["password_hash"] if before else None, body.password
         )
-        session_id, access, refresh = uid(), token(), token()
         async with auth.write(scope) as (db, now):
             anon = auth.check_anonymous(scope)
             config = policy(db)
@@ -155,29 +186,8 @@ async def sign_in(auth: Identity, req: Request, response: Response, body: dto.Lo
                     "UPDATE users SET password_hash=? WHERE id=? AND password_hash=?",
                     (upgraded, row["id"], row["password_hash"]),
                 )
-            absolute = now + (90 * DAY if body.remember else 12 * 3600)
-            db.execute(
-                """INSERT INTO web_sessions(id,user_id,access_digest,refresh_digest,auth_epoch,access_epoch,remember,
-                   entry,site,device,created_at,last_active_at,reauth_at,access_expires_at,idle_expires_at,absolute_expires_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    session_id,
-                    row["id"],
-                    digest(ACCESS, access),
-                    digest(REFRESH, refresh),
-                    row["auth_epoch"],
-                    config["access_epoch"],
-                    body.remember,
-                    site.entry,
-                    site.origin,
-                    device(req.headers),
-                    now,
-                    now,
-                    now,
-                    now + ACCESS_LIFETIME,
-                    now + idle(body.remember),
-                    absolute,
-                ),
+            session_id, access, refresh = new_session(
+                db, now, req, row, config["access_epoch"], body.remember
             )
             audit(db, scope, now, "login", actor=row["id"])
     auth.consume_anonymous(anon)
@@ -307,7 +317,7 @@ async def reset(auth: Identity, scope: Scope, body: dto.Recovery):
         async with auth.write(scope) as (db, now):
             config = policy(db)
             row = db.execute(
-                "SELECT * FROM users WHERE email_key=? AND role='user' AND state='active'",
+                "SELECT * FROM users WHERE email_key=? AND role='user' AND is_demo=0 AND state='active'",
                 (key,),
             ).fetchone()
             if not row or not config["user_access_enabled"]:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from dataclasses import dataclass
+from dataclasses import replace as replace_target
 from typing import cast
 
 import db
@@ -61,6 +62,60 @@ class Session:
     consumed: bool = False
 
 
+def bindings(gateway, h, owner, state, key=None, frozen=False):
+    """Resolve native selectors for one credential owner, without granting access."""
+    spec = BUILTINS.require(h)
+    directory = gateway.connections.directory(owner)
+    program = gateway.programs.get(h)
+    if not program or not gateway.driver.supports(h, program):
+        return
+    if not state.enabled:
+        return
+    for item in state.connections:
+        if (
+            not item.enabled
+            or item.needs_reauth
+            or item.pending_approval
+            or not gateway.driver.supports(h, program, item)
+            or item.purpose == "oauth"
+            and not item.identity
+        ):
+            continue
+        try:
+            version = target(gateway.auth, h, item)
+        except Fault:
+            continue
+        for label, native in directory.selections(
+            h,
+            owner,
+            item,
+            program.fingerprint,
+            version,
+            spec.selection,
+            key,
+        ):
+            if (
+                getattr(gateway.connections.driver, "requires_agent", False)
+                and not native.agent
+            ):
+                continue
+            if spec.features.group_by == "provider" and (
+                not native.source or not native.billing
+            ):
+                continue
+            if (
+                spec.features.catalog_requires_fingerprint
+                and native.program_fingerprint != program.fingerprint
+            ):
+                continue
+            binding = Binding(item, native, version, program.fingerprint)
+            facts = directory.facts.get(
+                key_for(h, item, native, program.fingerprint, version)
+            )
+            if frozen or not facts or not facts.rejected:
+                yield label, binding
+
+
 class Provider(AgentProvider):
     """A session here is a single-use reader and model lease, never a host process."""
 
@@ -73,6 +128,7 @@ class Provider(AgentProvider):
         self.runtime = runtime
         self.gateway = runtime.gateway
         self.owner = runtime.handle.owner
+        self.demo = getattr(runtime, "demo", None)
         self.spec = BUILTINS.require(h)
         self.harness_id = h
         self.broker = broker
@@ -109,7 +165,9 @@ class Provider(AgentProvider):
 
     @property
     def directory(self):
-        return self.gateway.connections.directory(self.owner)
+        return self.gateway.connections.directory(
+            self.demo.vault.owner_id if self.demo else self.owner
+        )
 
     def facts(self, binding):
         key = key_for(
@@ -136,58 +194,24 @@ class Provider(AgentProvider):
             else execution,
         )
 
+    def state(self):
+        if self.demo:
+            return self.demo.manifest(self.harness_id)
+        return self.vault.list(self.harness_id)
+
     def catalog(self, *, state=None, key=None, frozen=False):
         h = self.harness_id
-        program = self.gateway.programs.get(h)
-        if not program or not self.gateway.driver.supports(h, program):
-            return
         if state is None:
-            state = self.vault.list(h)
-        if not state.enabled:
-            return
-        for item in state.connections:
-            if (
-                not item.enabled
-                or item.needs_reauth
-                or item.pending_approval
-                or not self.gateway.driver.supports(h, program, item)
-                or item.purpose == "oauth"
-                and not item.identity
-            ):
-                continue
-            try:
-                version = target(self.gateway.auth, h, item)
-            except Fault:
-                continue
-            for label, native in self.directory.selections(
-                h,
-                self.owner,
-                item,
-                program.fingerprint,
-                version,
-                self.spec.selection,
-                key,
-            ):
-                if (
-                    getattr(self.gateway.connections.driver, "requires_agent", False)
-                    and not native.agent
-                ):
-                    continue
-                if self.spec.features.group_by == "provider" and (
-                    not native.source or not native.billing
-                ):
-                    continue
-                if (
-                    self.spec.features.catalog_requires_fingerprint
-                    and native.program_fingerprint != program.fingerprint
-                ):
-                    continue
-                binding = Binding(item, native, version, program.fingerprint)
-                if frozen or not self.facts(binding)[1].rejected:
-                    yield label, binding
+            state = self.state()
+        if self.demo:
+            yield from self.demo.catalog(h, state, key, frozen)
+        else:
+            yield from bindings(self.gateway, h, self.owner, state, key, frozen)
 
     def bind(self, key, *, state=None, frozen=False):
         require(key, "MODEL_UNAVAILABLE", 503)
+        if self.demo:
+            self.demo.versions(self.harness_id, key)
         matches = iter(self.catalog(state=state, key=key, frozen=frozen))
         match = next(matches, None)
         if match is None or next(matches, None) is not None:
@@ -217,6 +241,9 @@ class Provider(AgentProvider):
             self.harness_id,
             key,
             *version,
+            demo_versions=self.demo.versions(self.harness_id, key)
+            if self.demo
+            else None,
             connection_id=c.connection_id,
             identity_version=c.identity_version,
             endpoint_id=c.endpoint_id,
@@ -277,6 +304,16 @@ class Provider(AgentProvider):
             "search_available": grants.search,
             "read_search_available": grants.read_search,
         }
+        if self.demo:
+            data.update(
+                connection_id=key,
+                connection_label="体验连接 " + key[:6],
+                native=False,
+                billing=None,
+                pool_id=None,
+                source=None,
+                supported_usage_fields=USAGE,
+            )
         if self.spec.features.edit_efforts:
             data.update(
                 original_efforts=m.efforts,
@@ -291,6 +328,8 @@ class Provider(AgentProvider):
 
     def quota_for(self, model):
         h = self.harness_id
+        if self.demo:
+            return meters.empty(h + ":pending")
         try:
             if model and self.gateway.tasks.enabled(self.runtime.jobs, h):
                 self.require_actor()
@@ -355,6 +394,25 @@ class Provider(AgentProvider):
                     return set()
                 origin = binding.id
                 break
+        if self.demo:
+            row = self.gateway.auth.db.execute(
+                "SELECT owner_id,selection_id,connection_id FROM demo_models WHERE grant_id=? AND harness_id=?",
+                (key, h),
+            ).fetchone()
+            if not row:
+                return set()
+            return {
+                label
+                for label, b in items
+                if b.id != row["connection_id"]
+                and directory.status(h, b.id) == "ready"
+                and self.spec.selection(row["owner_id"], row["connection_id"], b.native)
+                == row["selection_id"]
+                and (
+                    b.native.catalog_status != "unconfirmed"
+                    or self.facts(b)[1].observed
+                )
+            }
         if not origin:
             # A choice saved before its first turn may still have a catalog entry
             # even though the original connection is no longer selectable.
@@ -385,7 +443,7 @@ class Provider(AgentProvider):
         state = None
         try:
             self.selected()
-            state = self.vault.list(self.harness_id)
+            state = self.state()
             if selectors is None:
                 items = list(self.catalog(state=state))
             else:
@@ -408,7 +466,8 @@ class Provider(AgentProvider):
         defaults = [
             (k, b)
             for k, b in automatic
-            if isinstance(b.item, NativeConnection)
+            if not self.demo
+            and isinstance(b.item, NativeConnection)
             and b.item.default_model
             == (
                 b.native.id.split("/", 1)[-1]
@@ -431,6 +490,7 @@ class Provider(AgentProvider):
                 h,
                 "capabilities",
                 self.directory.revisions.get(h, 0),
+                self.demo.revision() if self.demo else None,
                 execution,
                 self.broker.ready,
             )
@@ -442,8 +502,10 @@ class Provider(AgentProvider):
                     "id": k,
                     "label": m.label,
                     "native_id": m.id,
-                    "source": m.source or b.item.kind,
-                    "connection_label": b.item.alias,
+                    "source": None if self.demo else m.source or b.item.kind,
+                    "connection_label": "体验连接 " + k[:6]
+                    if self.demo
+                    else b.item.alias,
                     "scope": (
                         b.item.revision,
                         b.endpoint_revision,
@@ -488,7 +550,7 @@ class Provider(AgentProvider):
                 self.access(b, execution=execution).search for _, b in items
             ),
             **page,
-            supported_usage_fields=fields,
+            supported_usage_fields=USAGE if self.demo else fields,
         )
         return data
 
@@ -675,7 +737,9 @@ class Provider(AgentProvider):
         )
 
         def quota(data):
-            if self.meters.record(binding, frozen, data, role=ticket.grant.role):
+            if not self.demo and self.meters.record(
+                binding, frozen, data, role=ticket.grant.role
+            ):
                 self.on_usage()
 
         def context(used, size):
@@ -707,24 +771,33 @@ class Provider(AgentProvider):
             token=entry.token,
             broker=self.broker if entry.token else None,
             quota=safe(quota),
-            target=frozen,
+            target=replace_target(
+                frozen, model=selection(h, self.owner, item, binding.native)
+            )
+            if self.demo
+            else frozen,
             private=entry.private,
         )
         order = next(self.directory.sequence)
         key, _ = self.facts(binding)
         try:
             authorize()
-            ctx, secret = await self.gateway.connections.execution(
-                self.vault, ctx, ticket.request_id
-            )
+            if self.demo:
+                ctx, secret = await self.demo.execution(ticket, frozen, ctx)
+            else:
+                ctx, secret = await self.gateway.connections.execution(
+                    self.vault, ctx, ticket.request_id
+                )
             ctx = self.directory.context(ctx, binding.endpoint_revision)
             await self.gateway.driver.generate(ctx, secret, turn)
             ctx.authorize()
-            if not entry.private:
+            if not self.demo and not entry.private:
                 self.directory.observe(
                     key, observed=True, results=turn.results, order=order
                 )
         except Fault as exc:
+            if self.demo:
+                raise
             if exc.code in {"AGENT_CHANGED", "UNSUPPORTED_EFFORT"}:
                 ctx.authorize()
                 self.directory.agent_changed(

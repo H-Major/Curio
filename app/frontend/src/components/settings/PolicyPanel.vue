@@ -30,7 +30,7 @@ const actions = useAccountActions(async () => {
 });
 function changeSandbox(enabled: boolean) {
   const current = policy.value;
-  if (!current || (!enabled && current.user_access_enabled)) return;
+  if (!current || (!enabled && (current.user_access_enabled || current.demo_enabled))) return;
   void actions.ask({
     title: enabled ? '开启沙箱' : '关闭沙箱',
     target: '所有用户的 AI 程序运行保护 · 切换会停止正在生成的回答',
@@ -97,16 +97,20 @@ function revoke(item: Endpoint) {
       >
         <Switch
           :model-value="policy.sandbox_mode === 'auto'"
-          :disabled="actions.busy || policy.user_access_enabled"
+          :disabled="actions.busy || policy.user_access_enabled || policy.demo_enabled"
           aria-label="沙箱"
           @update:model-value="changeSandbox"
         />
       </SettingRow>
       <div
-        v-if="policy.user_access_enabled"
+        v-if="policy.user_access_enabled || policy.demo_enabled"
         class="flex flex-wrap items-center gap-2 rounded-md bg-[var(--bg-subtle)] p-3"
       >
-        当前已开放普通用户访问，想关闭沙箱请先去关闭普通用户访问
+        {{
+          policy.demo_enabled
+            ? '请先关闭体验模式和已开放的普通用户访问。'
+            : '当前已开放普通用户访问，想关闭沙箱请先去关闭普通用户访问'
+        }}
         <Button variant="outline" size="sm" :disabled="actions.busy" @click="$emit('users')"
           >前往用户管理</Button
         >

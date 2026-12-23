@@ -45,6 +45,10 @@ def register(router, runtime, registry=BUILTINS):
         )
         async def query(req: Request, body: dto.ModelQuery):
             current = actions(req)
+            if req.scope["curio.principal"].role == "demo":
+                if body.view != "capabilities":
+                    raise Fault("PERMISSION_DENIED", 403)
+                return await current.query(body)
             if body.prepare and body.ids:
                 await current.prepare(body.ids[0])
             return await current.query(body)

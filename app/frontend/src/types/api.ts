@@ -46,6 +46,9 @@ export type ApiErrorCode =
   | 'PAYLOAD_TOO_LARGE'
   | 'SERVICE_UNAVAILABLE'
   | 'SANDBOX_REQUIRED'
+  | 'DEMO_UNAVAILABLE'
+  | 'DEMO_SWITCH_REQUIRED'
+  | 'DEMO_ACCESS_OPEN'
   | 'USER_ACCESS_OPEN'
   | 'LIBRARY_CHANGED'
   | 'PUBLIC_DOMAINS_CHANGED'
@@ -387,6 +390,7 @@ export type AnchorRecord = AnchorInput & {
 export type SelectionAnchorRecord = AnchorRecord & SelectionAnchor;
 
 export interface PendingApproval {
+  can_approve?: boolean;
   approval_id: string;
   run_id: string;
   branch_id: string;
@@ -396,6 +400,7 @@ export interface PendingApproval {
 }
 
 export interface RunSnapshot {
+  can_cancel?: boolean;
   tool_activity?: 'search' | 'attachment' | null;
   compression?: Compression | null;
   harness_id?: string | null;
@@ -590,6 +595,7 @@ export interface CreateChildBranchAccepted {
 }
 
 export interface AsyncRequestStatus {
+  can_cancel?: boolean;
   compression?: Compression | null;
   request_id: string;
   status: 'preparing' | 'ready' | 'failed';

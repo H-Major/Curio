@@ -88,6 +88,25 @@ class Scheduler:
     def changed(self, t, rev):
         self.emit({"type": "tree.changed", "tree_id": t, "revision": rev})
 
+    def demo_control(self, who, run_id):
+        ticket = self.tickets.get(run_id)
+        return bool(
+            ticket
+            and ticket.initiator == who.session_id
+            and not ticket.revoked
+            and not ticket.closed
+        )
+
+    def demo_prepare(self, who, request_id):
+        return any(
+            t.jobs is self
+            and t.request_id == request_id
+            and t.initiator == who.session_id
+            and not t.revoked
+            and not t.closed
+            for t in self.authority.active.values()
+        )
+
     def snapshot(self, row, d=None):
         i = row["id"]
         r = self.runs.get(i, row)
@@ -111,7 +130,16 @@ class Scheduler:
                     "attachments": [],
                     "focus_attachment_ids": [],
                 }
+        pending = self.pending[i][0] if i in self.pending else None
+        extra = {}
+        who = current_principal.get()
+        if who and who.role == "demo":
+            own = self.demo_control(who, i)
+            extra["can_cancel"] = own
+            if pending:
+                pending = dict(pending, can_approve=own)
         return {
+            **extra,
             "run_id": i,
             "branch_id": r["branch_id"],
             "message_id": r["question_message_id"],
@@ -123,7 +151,7 @@ class Scheduler:
             "completed_version_id": r["answer_version_id"]
             if visible(r) == "completed"
             else None,
-            "pending_approval": self.pending[i][0] if i in self.pending else None,
+            "pending_approval": pending,
             "error": error(r["error_code"]),
             "harness_id": r.get("harness_id"),
             "compression": r.get("compression"),
@@ -261,6 +289,12 @@ class Scheduler:
                 and now() < info["expires_at"]
                 and self.live(info["run_id"])
             ):
+                who = current_principal.get()
+                require(
+                    who.role != "demo" or self.demo_control(who, info["run_id"]),
+                    "PERMISSION_DENIED",
+                    403,
+                )
                 future.set_result(decision == "allow_once")
                 return {"approval_id": i, "decision": decision, "resolved_at": now()}
         if not known:
@@ -334,10 +368,17 @@ class Scheduler:
         result = cmd.request_status(d, i)
         if result["status"] == "preparing":
             result.update(self.progress.get(i, {}))
+            who = current_principal.get()
+            if who and who.role == "demo":
+                result["can_cancel"] = self.demo_prepare(who, i)
         return result
 
     async def cancel_request(self, i):
         self.check_actor()
+        who = current_principal.get()
+        require(
+            who.role != "demo" or self.demo_prepare(who, i), "PERMISSION_DENIED", 403
+        )
         async with self.db.lock:
 
             def cancel(d):
@@ -986,6 +1027,10 @@ class Scheduler:
 
     async def cancel(self, i, seq):
         self.check_actor()
+        who = current_principal.get()
+        require(
+            who.role != "demo" or self.demo_control(who, i), "PERMISSION_DENIED", 403
+        )
         provider = None
         self.broker.revoke_run(i)
         async with self.db.lock:

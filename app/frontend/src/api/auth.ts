@@ -43,8 +43,10 @@ function isSessionView(value: SessionView): boolean {
   return (
     value.state === 'authenticated' &&
     text(user?.id) &&
-    text(user.email) &&
-    (user.role === 'admin' || (user.role === 'user' && value.user_access_enabled)) &&
+    (user.role === 'demo'
+      ? user.email === '' && value.entry === 'public' && session?.remember === false
+      : text(user.email) &&
+        (user.role === 'admin' || (user.role === 'user' && value.user_access_enabled))) &&
     !value.setup_required &&
     typeof session.remember === 'boolean' &&
     [
@@ -56,7 +58,10 @@ function isSessionView(value: SessionView): boolean {
     Array.isArray(permissions) &&
     permissions.every(text) &&
     permissions.includes('workspace') &&
-    (user.role === 'admin' || permissions.every((key) => key === 'workspace')) &&
+    (user.role === 'demo'
+      ? permissions.includes('demo.preview') &&
+        permissions.every((k) => k === 'workspace' || k === 'demo.preview')
+      : user.role === 'admin' || permissions.every((key) => key === 'workspace')) &&
     (value.entry === 'local' || !permissions.includes('host.manage'))
   );
 }
@@ -72,6 +77,7 @@ export interface BrowserSession {
 }
 
 interface Options {
+  library?: string;
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   body?: object;
   status?: number;
@@ -94,8 +100,11 @@ function requestTimeout(path: string, method: string) {
   // The server budgets file verification and local bootstrap separately.
   if (
     (method === 'POST' &&
-      /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections|local\/confirm)$/.test(path)) ||
-    (method === 'PATCH' && /^\/connection\/[a-zA-Z0-9_-]+\/connections\/[^/]+(?:\/activation)?$/.test(path))
+      /^\/connection\/(?:[a-zA-Z0-9_-]+\/)?(?:check|connect|connections|local\/confirm)$/.test(
+        path,
+      )) ||
+    (method === 'PATCH' &&
+      /^\/connection\/[a-zA-Z0-9_-]+\/connections\/[^/]+(?:\/activation)?$/.test(path))
   )
     return callbackForm(path.split('/')[2] ?? '') ? 160_000 : 95_000;
   if (
@@ -185,7 +194,7 @@ export class IdentityClient {
   async managementRequest<T>(
     permission: Permission,
     path: string,
-    options: Pick<Options, 'method' | 'body' | 'revision' | 'status'> = {},
+    options: Pick<Options, 'method' | 'body' | 'revision' | 'status' | 'library'> = {},
   ): Promise<T> {
     const view = this.authenticated();
     if (
@@ -195,8 +204,8 @@ export class IdentityClient {
       !(path === '/settings/public-domains' || /^\/(?:admin|security|connection)\//.test(path))
     )
       throw error('PERMISSION_DENIED', 403);
-    const { method, body, revision, status } = options;
-    return this.request(path, { method, body, revision, status });
+    const { method, body, revision, status, library } = options;
+    return this.request(path, { method, body, revision, status, library });
   }
 
   private publish(next: SessionView | null, reason: Change = 'observe') {
@@ -282,8 +291,7 @@ export class IdentityClient {
 
   private request<T>(path: string, options: Options = {}): Promise<T> {
     if (this.browser && !options.bootstrap && !['/auth/refresh', '/auth/logout'].includes(path)) {
-      if (!this.browser.ready())
-        return Promise.reject(new DOMException('', 'AbortError'));
+      if (!this.browser.ready()) return Promise.reject(new DOMException('', 'AbortError'));
       if (this.current?.state === 'authenticated' && (!this.changing || !path.startsWith('/auth/')))
         return this.authorized(options.method ?? 'GET', (headers) =>
           this.exchange<T>(path, options, headers),
@@ -307,12 +315,17 @@ export class IdentityClient {
       if (activity || (path !== '/auth/refresh' && this.browser?.activity()))
         headers.set('X-Curio-Activity', '1');
     }
+    if (options.library) headers.set('X-Library-Id', options.library);
     if (path.startsWith('/connection/') || path.startsWith('/admin/'))
       headers.set('X-Harness-Contract', '2');
     if (path.startsWith('/connection/')) headers.set('X-Model-Catalog', 'paged');
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     if (revision !== undefined) {
-      if (!Number.isSafeInteger(revision) || revision < (path === '/admin/harness-qualifications/publications' ? 0 : 1)) throw new RangeError('修订版本无效');
+      if (
+        !Number.isSafeInteger(revision) ||
+        revision < (path === '/admin/harness-qualifications/publications' ? 0 : 1)
+      )
+        throw new RangeError('修订版本无效');
       headers.set('If-Match', '"' + revision + '"');
     }
     const abort = new AbortController();
@@ -334,7 +347,8 @@ export class IdentityClient {
       if (epoch !== this.lifetime) stale();
       if (!response.ok) throw await rejection(response);
       const provisioning =
-        (path === '/auth/setup' || path === '/auth/register') && response.status === 202;
+        (path === '/auth/setup' || path === '/auth/register' || path === '/admin/demo') &&
+        response.status === 202;
       if (response.status !== status && !provisioning)
         throw error('SERVICE_UNAVAILABLE', 503, true);
       const result = status === 204 ? undefined : await response.json();
@@ -442,6 +456,34 @@ export class IdentityClient {
     return next;
   }
 
+  prepareDemo(key: string) {
+    return this.exclusive(() =>
+      this.request<{ intent_id: string; expires_at: string }>('/auth/demo/prepare', {
+        method: 'POST',
+        body: { key },
+      }),
+    );
+  }
+
+  enterDemo(intent_id: string, confirm_switch: boolean) {
+    return this.exclusive(async () => {
+      const next = await this.request<Authenticated>('/auth/demo/enter', {
+        method: 'POST',
+        body: { intent_id, confirm_switch },
+      });
+      if (!isSessionView(next) || next.user?.role !== 'demo')
+        throw error('SERVICE_UNAVAILABLE', 503, true);
+      return next;
+    });
+  }
+
+  // Hand off only a validated response to a fresh, not-yet-mounted workspace.
+  adoptDemo(next: Authenticated) {
+    if (this.current || !isSessionView(next) || next.user?.role !== 'demo')
+      throw error('SESSION_INVALID', 401);
+    this.publish(next, 'login');
+  }
+
   async setup(input: SetupRequest) {
     this.anonymous();
     if (this.current?.entry !== 'local' || !this.current.setup_required)
@@ -536,11 +578,15 @@ export class IdentityClient {
   connections(harness: string, features?: HarnessFeatures) {
     this.authenticated();
     const epoch = this.lifetime;
-    return new PersonalClient(harness, async (path, options) => {
-      if (epoch !== this.lifetime) stale();
-      this.authenticated();
-      return this.request(path, options);
-    }, features);
+    return new PersonalClient(
+      harness,
+      async (path, options) => {
+        if (epoch !== this.lifetime) stale();
+        this.authenticated();
+        return this.request(path, options);
+      },
+      features,
+    );
   }
 
   async personalPage(harness: string) {

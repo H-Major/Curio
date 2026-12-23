@@ -12,6 +12,7 @@ from harness_plugins.registry import BUILTINS
 
 
 class Audience(StrEnum):
+    DEMO_ENTRY = "demo-entry"
     SHELL = "public"
     READY = "local-probe"
     SETUP = "local-setup"
@@ -27,6 +28,7 @@ class Permission:
     audience: Audience
     recent: bool = False
     library: bool = False
+    demo: bool = False
 
 
 Registry = dict[tuple[str, str], Permission]
@@ -85,7 +87,7 @@ declare(SYSTEM, Permission(Audience.SHELL), "GET /auth/session")
 WORKSPACE: Registry = {}
 declare(
     WORKSPACE,
-    Permission(Audience.OWNER),
+    Permission(Audience.OWNER, demo=True),
     "GET /projects",
     "GET /trees",
     "GET /trees/{id}",
@@ -104,16 +106,14 @@ declare(
     "GET /branches/{id}/attachments/{attachment_id}/content",
     "GET /branches/{id}/usage",
     "GET /projects/{id}/export",
-    "GET /backups",
     "GET /settings",
     "GET /capabilities",
 )
 declare(
     WORKSPACE,
-    Permission(Audience.OWNER, library=True),
+    Permission(Audience.OWNER, library=True, demo=True),
     "WS /ws",
     "GET /branches/{id}/sync",
-    "POST /usage/quota",
     "PATCH /settings",
     "POST /projects",
     "POST /trees",
@@ -137,6 +137,12 @@ declare(
     "PATCH|DELETE /drafts/{draft_id}",
     "PUT|DELETE /drafts/{draft_id}/uploads/{upload_id}",
     "PUT /drafts/{draft_id}/uploads/{upload_id}/content",
+)
+declare(WORKSPACE, Permission(Audience.OWNER), "GET /backups")
+declare(
+    WORKSPACE,
+    Permission(Audience.OWNER, library=True),
+    "POST /usage/quota",
     "POST /backups",
 )
 declare(
@@ -202,7 +208,9 @@ def plugin_permissions(registry):
             routes,
             Permission(Audience.OWNER),
             f"GET {prefix}",
-            f"POST {prefix}/models/query",
+        )
+        declare(
+            routes, Permission(Audience.OWNER, demo=True), f"POST {prefix}/models/query"
         )
         declare(routes, Permission(Audience.ADMIN), f"GET {prefix}/versions")
         declare(
@@ -362,4 +370,25 @@ declare(
     "GET /admin/harness-qualifications/publications/{id}",
     "POST /admin/harness-qualifications/resumptions",
     "GET /admin/harness-qualifications/requests/{request_id}",
+)
+
+declare(
+    SYSTEM,
+    Permission(Audience.DEMO_ENTRY, demo=True),
+    "POST /auth/demo/prepare",
+    "POST /auth/demo/enter",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.ADMIN),
+    "GET|PATCH /admin/demo",
+    "POST /admin/demo/link",
+    "POST /admin/demo/rotate",
+    "PATCH /admin/demo/harnesses/{h}",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.ADMIN, library=True),
+    "POST /admin/demo/harnesses/{h}/models/query",
+    "PATCH /admin/demo/harnesses/{h}/models",
 )

@@ -22,12 +22,20 @@ def describe(schema: dict):
         methods = schema["paths"].get(path, {})
         operation = methods[verb.lower()]
         operation["x-curio-audience"] = rule.audience.value
+        operation["x-curio-demo"] = (
+            rule.demo
+            or rule.audience in (Audience.REFRESH, Audience.SHELL)
+            and path.endswith(("/session", "/refresh", "/logout"))
+        )
         operation["x-curio-reauth"] = rule.recent
         public = rule.audience in (Audience.SHELL, Audience.READY, Audience.SETUP)
         headers = {}
         if not public:
             operation["security"] = [{"access": []}]
             headers["X-Session-Id"] = True
+            if rule.audience == Audience.DEMO_ENTRY:
+                operation["security"] = [{"access": []}, {"anonymous": []}]
+                headers["X-Session-Id"] = False
             if rule.audience == Audience.REFRESH:
                 operation["security"] = [{"refresh": []}]
                 if path.endswith("/logout"):
@@ -39,9 +47,14 @@ def describe(schema: dict):
             headers.update({"Origin": True, "X-CSRF-Token": True})
         if rule.library:
             headers["X-Library-Id"] = True
-        if path.startswith("/api/v1/admin/harness-qualifications/") or path in (
-            "/api/v1/settings",
-            "/api/v1/capabilities",
+        if (
+            (rule.library and path.startswith("/api/v1/admin/demo/"))
+            or path.startswith("/api/v1/admin/harness-qualifications/")
+            or path
+            in (
+                "/api/v1/settings",
+                "/api/v1/capabilities",
+            )
         ):
             headers["X-Harness-Contract"] = True
         parameters = operation.setdefault("parameters", [])
@@ -49,7 +62,9 @@ def describe(schema: dict):
         if "if-match" in existing and (
             (verb, path) in SYSTEM
             or path == "/api/v1/settings"
-            or path.startswith(("/api/v1/connection/", "/api/v1/security/"))
+            or path.startswith(
+                ("/api/v1/connection/", "/api/v1/security/", "/api/v1/admin/demo/")
+            )
         ):
             existing["if-match"].update(
                 required=True,

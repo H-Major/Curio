@@ -83,7 +83,7 @@ class CatalogOwner:
         row = service.auth.db.execute(
             """SELECT role,task_epoch,access_epoch FROM users CROSS JOIN system_policy
                WHERE users.id=? AND state='active' AND system_policy.id=1
-               AND (role='admin' OR user_access_enabled)""",
+               AND is_demo=0 AND (role='admin' OR user_access_enabled)""",
             (owner,),
         ).fetchone()
         require(

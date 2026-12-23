@@ -56,6 +56,8 @@ def personal_state(runtime, h):
         "NOT_FOUND",
         404,
     )
+    if runtime.demo:
+        return runtime.demo.manifest(h)
     return runtime.gateway.tasks.vault(runtime.jobs).list(h)
 
 
@@ -69,11 +71,24 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
         enabled = global_enabled(auth, h)
         personal = False
         caps = {}
-        directory = runtime.gateway.connections.directory(runtime.handle.owner)
-        state = directory.summary(h)
+        directory = runtime.gateway.connections.directory(
+            runtime.demo.vault.owner_id if runtime.demo else runtime.handle.owner
+        )
+        state = "ready" if runtime.demo else directory.summary(h)
         try:
             manifest = personal_state(runtime, h)
-            personal = manifest.enabled
+            if runtime.demo and manifest:
+                # An unrelated administrator connection can be refreshing or require login.
+                # Never surface its state on the shared account.
+                states = {
+                    directory.status(h, c.connection_id) for c in manifest.connections
+                }
+                if states and "ready" not in states:
+                    state = next(
+                        (s for s in ("refreshing", "loading", "stale") if s in states),
+                        "failed",
+                    )
+            personal = bool(manifest and manifest.enabled)
             if not enabled:
                 reason = "GLOBAL_DISABLED"
             elif not personal:
@@ -87,8 +102,13 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
             ).get("auth_status") != "authenticated":
                 errors = {
                     code
-                    for (name, _), code in directory.errors.items()
-                    if name == h and code
+                    for (name, cid), code in directory.errors.items()
+                    if name == h
+                    and code
+                    and (
+                        not runtime.demo
+                        or any(c.connection_id == cid for c in manifest.connections)
+                    )
                 }
                 if state in ("refreshing", "loading"):
                     reason = "CATALOG_LOADING"
@@ -174,6 +194,13 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
             icon_key=spec.icon_key if spec else "fake",
             features=features.public(),
         )
+        if runtime.demo:
+            entry["features"]["methods"] = []
+            entry["supported_usage_fields"] = {
+                "context": True,
+                "week": False,
+                "five_hour": False,
+            }
         methods = entry["features"]["methods"]
         if "login" in methods:
             service = runtime.gateway.connections
@@ -207,6 +234,15 @@ def register(router, runtime):
         require(len(req.headers.getlist("if-match")) <= 1, "VALIDATION_ERROR", 422)
         expected = revision(match)
         data = body.model_dump(exclude_unset=True)
+        if runtime.demo:
+            require(
+                all(
+                    "hidden_models" not in change
+                    for change in data.get("harness_preferences", {}).values()
+                ),
+                "PERMISSION_DENIED",
+                403,
+            )
         if "configuration_model" in data:
             from account_programs.maintenance import check
 
@@ -227,7 +263,7 @@ def register(router, runtime):
     @router.get("/capabilities", response_model=c.CapabilitiesV2)
     async def read_capabilities(req: Request):
         paged = req.scope.get("curio.paged")
-        for h in HARNESSES:
+        for h in () if runtime.demo else HARNESSES:
             try:
                 Actions(runtime, req, h).discover()
             except (VaultError, Fault):

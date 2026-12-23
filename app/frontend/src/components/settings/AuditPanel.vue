@@ -9,6 +9,16 @@ const admin = useAuthStore().client.admin;
 const { page, first, more } = useRecords<AuditRecord>((opts) => admin.audit(opts));
 const actions = useAccountActions(first);
 const labels: Record<string, string> = {
+  'demo.open': '开启体验模式',
+  'demo.close': '关闭体验模式',
+  'demo.copy': '读取体验链接',
+  'demo.rotate': '重新生成体验链接',
+  'demo.enter': '进入体验工作区',
+  'demo.prepare': '校验体验链接',
+  'demo.group.enable': '开放体验 Harness',
+  'demo.group.disable': '关闭体验 Harness',
+  'demo.select': '开放体验模型',
+  'demo.unselect': '撤销体验模型',
   setup: '初始化管理员',
   login: '登录',
   logout: '退出',

@@ -320,6 +320,34 @@ def test_latest_revocations_required_before_republishing(tmp_path, monkeypatch):
         for device in (stopped_user, frozen_user, new):
             device.client.close()
         set_network(admin, monkeypatch)
+
+        # A restored site keeps the shared library, never its entry or delegations.
+        def change(path, data):
+            return ok(
+                admin.api(
+                    "PATCH", path, data, version=admin.get("/admin/demo")["revision"]
+                )
+            )
+
+        change("/admin/demo/harnesses/fake", {"enabled": True})
+        change("/admin/demo", {"enabled": True})
+        guest = browser(app, "public")
+        guest.portal = client.portal
+        key = ok(admin.api("POST", "/admin/demo/link"))["url"].split("#demo=")[1]
+        prepared = ok(
+            call(guest, bootstrap(guest), "POST", "/auth/demo/prepare", {"key": key})
+        )
+        visitor = ok(
+            call(
+                guest,
+                bootstrap(guest),
+                "POST",
+                "/auth/demo/enter",
+                {"intent_id": prepared["intent_id"], "confirm_switch": False},
+            )
+        )
+        create_project(guest, visitor, "共享样例")
+        shared = visitor["user"]["id"]
         admin.view = ok(admin.api("POST", "/auth/refresh"))
         cookies = client.cookies
         epochs = {
@@ -348,6 +376,19 @@ def test_latest_revocations_required_before_republishing(tmp_path, monkeypatch):
                 "SELECT public_access_enabled,user_access_enabled,ever_multi_user FROM system_policy"
             ).fetchone()
         ) == (0, 0, 1)
+        assert tuple(
+            db.execute(
+                "SELECT demo_enabled,demo_link_nonce FROM system_policy"
+            ).fetchone()
+        ) == (0, None)
+        assert not db.execute("SELECT 1 FROM demo_harnesses WHERE enabled").fetchone()
+        assert db.execute("SELECT id FROM users WHERE is_demo").fetchone()[0] == shared
+        with closing(
+            sqlite3.connect(paths.home(op.recovered, shared) / "learning.sqlite3")
+        ) as contents:
+            assert contents.execute(
+                "SELECT 1 FROM projects WHERE title=?", ("共享样例",)
+            ).fetchone()
         assert db.execute("SELECT user_id FROM deleted_users").fetchone()[0] == removed
         assert not (op.recovered / "users" / removed).exists()
         states = {r[0]: r[1] for r in db.execute("SELECT id,state FROM users")}
@@ -1004,7 +1045,7 @@ def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
             app.state.identity.db.execute(
                 "SELECT version_num FROM alembic_version"
             ).fetchone()[0]
-            == "s0004"
+            == "s0005"
         )
         with closing(sqlite3.connect(restored)) as db:
             assert (

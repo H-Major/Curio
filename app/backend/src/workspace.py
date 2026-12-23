@@ -19,7 +19,7 @@ from entry import failure
 from http_compression import JsonEncoding, WorkspaceRoute
 from personal_credentials import VaultError
 from route_access import WORKSPACE, validate
-from workspaces import personal, study
+from workspaces import demo, personal, study
 
 
 def validation_code(path: str, exc: RequestValidationError):
@@ -112,6 +112,7 @@ def register(router, jobs, runtime):
     )
     study.register(router, jobs)
     personal.register(router, runtime)
+    demo.register(router, runtime)
     personal_connections.register(router, runtime)
 
     @router.post("/usage/quota", response_model=c.QuotaUsage)

@@ -1,4 +1,5 @@
 import { passwordError, passwordMinimum, registrationMinimum } from '@/lib/authForms';
+import { mockAdminDemo } from './experience';
 import { mockHarnessIds } from './accountHarness';
 import type { IdentityFetch } from '../auth';
 import { mockPage, MockConnections } from './personal';
@@ -128,7 +129,7 @@ export class MockIdentityServer {
     const { id, email, role } = session.owner;
     const permissions: Permission[] = ['workspace'];
     if (role === 'admin') {
-      permissions.push('users.manage', 'policy.manage', 'harness.manage', 'audit.read');
+      permissions.push('demo.manage', 'users.manage', 'policy.manage', 'harness.manage', 'audit.read');
       if (entry === 'local') permissions.push('host.manage');
     }
     return {
@@ -528,6 +529,7 @@ export class MockIdentityServer {
     const [, , group, target, action, child] = route.split('/');
     const now = this.now();
     const policy = this.policy;
+    if (group === 'demo') return mockAdminDemo(route, method, headers, body, policy);
     if (group === 'users') {
       if (!target && method === 'GET') return page(url, this.users);
       const user = this.users.find((u) => u.id === target);
@@ -672,6 +674,7 @@ export class MockIdentityServer {
       } else if (body.sandbox_mode === 'off' || body.sandbox_mode === 'auto') {
         if (policy.user_access_enabled && body.sandbox_mode === 'off')
           return denied('USER_ACCESS_OPEN', 409);
+        if (policy.demo_enabled && body.sandbox_mode === 'off') return denied('DEMO_ACCESS_OPEN', 409);
         policy.sandbox_mode = body.sandbox_mode;
       } else return denied('VALIDATION_ERROR', 422);
       policy.revision++;

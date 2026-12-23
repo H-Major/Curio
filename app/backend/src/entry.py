@@ -250,7 +250,7 @@ def failure(scope: Scope, exc: Fault) -> JSONResponse:
     payload = error(exc.code) or {}
     if state.ready:
         state.identity.failure(scope, exc.code)
-        if exc.code in {"SANDBOX_REQUIRED", "USER_ACCESS_OPEN"}:
+        if exc.code in {"SANDBOX_REQUIRED", "USER_ACCESS_OPEN", "DEMO_ACCESS_OPEN"}:
             payload["details"] = {
                 "revision": state.identity.db.execute(
                     "SELECT revision FROM system_policy"

@@ -33,7 +33,7 @@ const emit = defineEmits<{
       <div data-testid="sidebar-settings-section" class="flex items-center pt-0.5">
         <SidebarAccountMenu
           v-if="auth.view?.state === 'authenticated'"
-          :email="auth.view.user.email"
+          :email="auth.view.user.role === 'demo' ? '体验管理员 · 内容共享' : auth.view.user.email"
           @open-settings="emit('open-settings')"
         />
         <slot />

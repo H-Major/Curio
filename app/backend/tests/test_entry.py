@@ -25,6 +25,7 @@ def test_every_route_is_declared_and_denies_anonymous_access(tmp_path):
             if permission.audience in {
                 Audience.READY,
                 Audience.SHELL,
+                Audience.DEMO_ENTRY,
                 Audience.SETUP,
                 Audience.REFRESH,
             }:

@@ -51,6 +51,7 @@ export interface WsRunDeltaEvent {
 export interface WsRunStatusEvent {
   tool_activity?: 'search' | 'attachment' | null;
   type: 'run.status';
+  can_cancel?: boolean;
   compression?: import('./api').Compression | null;
   branch_id: string;
   run_id: string;
@@ -63,6 +64,7 @@ export interface WsRunStatusEvent {
 
 export interface WsApprovalRequestedEvent {
   type: 'approval.requested';
+  can_approve?: boolean;
   branch_id: string;
   run_id: string;
   seq: number;

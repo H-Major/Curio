@@ -965,7 +965,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(bottomPanel.findAll('[role="menuitem"]').map((item) => item.text())).toEqual(['设置']);
       await bottomPanel.get('[role="menuitem"]').trigger('keydown', { key: 'Escape' });
       expect(account.attributes('aria-expanded')).toBe('false');
-      expect(wrapper.find('[aria-label="项目和会话"]').exists()).toBe(true);
+      expect(wrapper.find('[aria-label="项目和聊天"]').exists()).toBe(true);
       wrapper.unmount();
     } finally {
       HTMLElement.prototype.scrollIntoView = previousScroll;

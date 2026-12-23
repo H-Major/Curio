@@ -113,10 +113,13 @@ class RefreshQueue:
             # The one active host projection lives outside the workspace LRU.
             # Keep its readiness and refusal states with that same projection.
             native = self.service.native
-            if (
-                not self.service.closed
-                and native.owner == owner
+            if not self.service.closed and (
+                native.owner == owner
                 and native.mode.enabled
+                or self.auth.db.execute(
+                    "SELECT 1 FROM demo_models WHERE owner_id=? AND enabled LIMIT 1",
+                    (owner,),
+                ).fetchone()
             ):
                 return
             index = self.service.directories.pop(owner, None)
@@ -330,7 +333,8 @@ class RefreshQueue:
             if (
                 event.ordinary
                 and not self.auth.db.execute(
-                    "SELECT 1 FROM users WHERE id=? AND role='user'", (owner,)
+                    "SELECT 1 FROM users WHERE id=? AND role='user' AND is_demo=0",
+                    (owner,),
                 ).fetchone()
             ):
                 continue

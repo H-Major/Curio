@@ -28,6 +28,7 @@ from personal_credentials.models import HARNESSES
 
 from .authorization import request_check
 from .capacity import JSON_LIMIT, Capacity
+from .demo import DemoAccess
 from .realtime import Realtime
 from .runtime import Runtime
 from .tasks import TaskAuthority
@@ -119,7 +120,9 @@ class Transfer:
         scope["curio.paged"] = bool(mode)
         if scope["curio.route"][1].library or library is not None:
             require(library == self.library, "LIBRARY_CHANGED")
-        if self.template in {"/settings", "/capabilities"}:
+        if self.template in {"/settings", "/capabilities"} or self.template.startswith(
+            "/admin/demo/"
+        ):
             require(headers.get("x-harness-contract") == "2", "CLIENT_REFRESH_REQUIRED")
         params = HTTPConnection(scope).query_params
         allowed = _QUERY.get(self.template, set()) if method == "GET" else set()
@@ -230,10 +233,15 @@ class Gateway:
         )
         self.driver = Driver(self.tasks, self.programs)
         self.connections = Connections(
-            auth, self.programs, self.driver, self.tasks.connection_busy
+            auth,
+            self.programs,
+            self.driver,
+            self.tasks.connection_busy,
+            catalog_changed=self.catalog_changed,
         )
         self.tasks.native = self.connections.native
         self.programs.native = self.connections.native
+        self.demo = DemoAccess(self)
         self.realtime = Realtime(auth)
         self.transfers: set[Transfer] = set()
         registry.assemble = self.assemble
@@ -253,8 +261,22 @@ class Gateway:
         handle.app = workspace.build(runtime)
         await handle.resources.enter_async_context(runtime.open())
 
+    def catalog_changed(self, owner):
+        # A retained source directory can finish refreshing without an open admin workspace.
+        self.realtime.capabilities_changed(owner)
+        if self.demo.uses(owner):
+            self.demo.changed(None, False)
+
     def revoke(self, event: Revocation):
         self.connections.revoke(event)
+        if (
+            event.user_id
+            and self.demo.uses(event.user_id)
+            and (event.harness_id or event.cancel_work)
+        ):
+            self.demo.changed(
+                event.harness_id, event.cancel_work, connection_id=event.connection_id
+            )
         self.realtime.revoke(event)
         self.tasks.revoke(event)
         for transfer in tuple(self.transfers):

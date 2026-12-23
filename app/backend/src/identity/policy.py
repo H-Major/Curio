@@ -54,6 +54,7 @@ def snapshot(auth: Identity):
         "user_access_enabled": bool(row["user_access_enabled"]),
         "sandbox_mode": row["sandbox_mode"],
         "ever_multi_user": bool(row["ever_multi_user"]),
+        "demo_enabled": bool(row["demo_enabled"]),
         "harnesses": [
             {"harness_id": h, "enabled": bool(enabled)}
             for h, enabled in programs
@@ -222,7 +223,7 @@ async def barrier(
 def close_ordinary(db, now: float):
     db.execute(
         """UPDATE web_sessions SET revoked_at=?,revoke_reason='access'
-        WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE role='user')""",
+        WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE role='user' AND is_demo=0)""",
         (now,),
     )
     db.execute(
@@ -268,6 +269,10 @@ def register(router: APIRouter, auth: Identity) -> None:
                 require(
                     body.sandbox_mode != "off" or not old["user_access_enabled"],
                     "USER_ACCESS_OPEN",
+                )
+                require(
+                    body.sandbox_mode != "off" or not old["demo_enabled"],
+                    "DEMO_ACCESS_OPEN",
                 )
                 db.execute(
                     "UPDATE system_policy SET sandbox_mode=?,revision=revision+1 WHERE id=1",

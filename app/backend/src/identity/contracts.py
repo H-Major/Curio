@@ -63,7 +63,7 @@ class Accepted(Contract):
 
 class LoginUser(Contract):
     id: str
-    role: Role
+    role: Literal["admin", "user", "demo"]
     email: str
 
 
@@ -178,6 +178,7 @@ class Policy(Contract):
     user_access_enabled: bool
     sandbox_mode: Literal["auto", "off"]
     ever_multi_user: bool
+    demo_enabled: bool
     harnesses: list[Harness]
 
 

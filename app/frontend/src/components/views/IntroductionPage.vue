@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
 import { ArrowDown, ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import curioIcon from '@/components/intro/curio.svg';
@@ -10,7 +10,22 @@ import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
-import { workspacePath } from '@/router';
+import IntroAction from '@/components/intro/IntroAction.vue';
+import { experienceKey } from '@/lib/experience';
+const demo = inject(experienceKey, null);
+const header = ref<HTMLElement>();
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+  if (!demo || !header.value) return;
+  observer = new ResizeObserver(([entry]) =>
+    header.value?.parentElement?.style.setProperty(
+      '--intro-offset',
+      entry.contentRect.height + 16 + 'px',
+    ),
+  );
+  observer.observe(header.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
 
 const preview = ref<InstanceType<typeof WorkspacePreview>>();
 const repository = 'https://github.com/H-Major/Curio';
@@ -30,22 +45,40 @@ const questions = [
     answer:
       '你在浏览器里提问，Curio 在服务电脑上启动所选的 Harness，把回答实时显示在当前对话里。管理员可以在「设置 → Harness 设置」中安装程序，也可以选择这台电脑上已有的程序。',
   },
-  {
-    title: '在手机上还要重新配置吗？',
-    answer:
-      '不用。管理员开通公网 HTTPS 访问后，在手机浏览器里打开同一站点，登录同一个 Curio 账号，就能继续对话，使用已有的连接。运行 Harness 的服务电脑需要保持在线。',
-  },
-  {
-    title: '如何获得 Curio 账号？',
-    answer:
-      '自己部署时，首次在服务电脑上点击「登录 / 注册」，用启动时显示的初始化码创建管理员账号。加入已有站点时，请向管理员索取邀请码，在登录页选择注册。',
-  },
+  ...(demo
+    ? [
+        {
+          title: '如何开始体验？',
+          answer: '点击「立即体验」即可使用分享者开放的模型，无需注册或配置连接。',
+        },
+        {
+          title: '体验内容会和谁共享？',
+          answer:
+            '所有体验者都能看到已保存的草稿、待发附件和对话，可以继续编辑、发送或删除。请勿提交敏感资料。',
+        },
+        {
+          title: '如何换设备继续？',
+          answer: '在另一台设备上打开同一条体验链接，点击「立即体验」即可继续。',
+        },
+      ]
+    : [
+        {
+          title: '在手机上还要重新配置吗？',
+          answer:
+            '不用。管理员开通公网 HTTPS 访问后，在手机浏览器里打开同一站点，登录同一个 Curio 账号，就能继续对话，使用已有的连接。运行 Harness 的服务电脑需要保持在线。',
+        },
+        {
+          title: '如何获得 Curio 账号？',
+          answer:
+            '自己部署时，首次在服务电脑上点击「登录 / 注册」，用启动时显示的初始化码创建管理员账号。加入已有站点时，请向管理员索取邀请码，在登录页选择注册。',
+        },
+      ]),
 ];
 </script>
 
 <template>
   <div id="overview" class="overview">
-    <header class="sticky top-0 z-20 bg-[var(--brand-canvas)]/90 backdrop-blur-md">
+    <header ref="header" class="sticky top-0 z-20 bg-[var(--brand-canvas)]/90 backdrop-blur-md">
       <div
         class="mx-auto flex h-17 max-w-400 items-center justify-between px-3 min-[380px]:px-5 sm:px-9"
       >
@@ -71,13 +104,22 @@ const questions = [
           >
             <Github :size="19" aria-hidden="true" /><span class="hidden lg:inline">GitHub</span>
           </a>
-          <a
-            :href="workspacePath"
+          <IntroAction
+            label="登录 / 注册"
             class="action shrink-0 whitespace-nowrap border border-white/15 bg-white/6 hover:bg-white/12"
           >
-            登录 / 注册 <ArrowUpRight :size="16" aria-hidden="true" />
-          </a>
+            <ArrowUpRight :size="16" aria-hidden="true" />
+          </IntroAction>
         </div>
+      </div>
+      <div
+        v-if="demo"
+        class="mx-auto max-w-4xl px-4 pb-3 text-center text-xs leading-5 text-zinc-300"
+      >
+        <p id="shared-notice">
+          所有体验者都能查看、编辑和发送已保存的草稿及待发附件，也能修改或删除历史对话。请勿输入或上传敏感信息。
+        </p>
+        <p v-if="demo.message" role="alert" class="mt-1 text-amber-200">{{ demo.message }}</p>
       </div>
     </header>
 
@@ -92,9 +134,9 @@ const questions = [
           多平台部署、多端访问。<br class="sm:hidden" />随时从回答开分支，保留原对话。
         </p>
         <div class="mt-7 flex items-center justify-center gap-6">
-          <a :href="workspacePath" class="action primary">
-            开始使用 Curio <ArrowUpRight :size="17" aria-hidden="true" />
-          </a>
+          <IntroAction label="开始使用 Curio" class="action primary">
+            <ArrowUpRight :size="17" aria-hidden="true" />
+          </IntroAction>
           <a
             href="#preview"
             class="inline-flex items-center gap-1 py-3 text-sm font-medium text-zinc-300 hover:text-white"
@@ -112,7 +154,11 @@ const questions = [
         </h2>
         <p class="mt-6 text-zinc-300">
           在电脑上选中「300 毫秒」开分支，比较两种等待时间。换到手机，接着问按下回车能不能立即搜索。
-          开通公网 HTTPS 访问后，在两台设备上登录同一账号就能继续对话。
+          {{
+            demo
+              ? '在两台设备上打开同一条体验链接即可继续对话。'
+              : '开通公网 HTTPS 访问后，在两台设备上登录同一账号就能继续对话。'
+          }}
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
       </section>
@@ -123,7 +169,11 @@ const questions = [
           ><span class="inline-block">四款 Harness</span>
         </h2>
         <p class="mt-6 text-zinc-300">
-          用自己的订阅、账号或 API Key 连接。新建会话或开分支时，就能选择要调用的 Harness。
+          {{
+            demo
+              ? '体验时可以直接使用分享者开放的 Harness 和模型。'
+              : '用自己的订阅、账号或 API Key 连接。新建会话或开分支时，就能选择要调用的 Harness。'
+          }}
         </p>
         <ul class="mt-8 grid gap-x-8 sm:grid-cols-2">
           <li v-for="item in harnesses" :key="item.icon_key" class="border-t border-white/15 py-6">
@@ -192,9 +242,9 @@ const questions = [
     </main>
 
     <footer class="reading flex items-center justify-between pb-12 text-sm">
-      <a :href="workspacePath" class="action primary">
-        开始使用 Curio <ArrowUpRight :size="17" aria-hidden="true" />
-      </a>
+      <IntroAction label="开始使用 Curio" class="action primary">
+        <ArrowUpRight :size="17" aria-hidden="true" />
+      </IntroAction>
       <a
         href="#overview"
         class="inline-flex items-center gap-1 py-3 text-zinc-300 hover:text-white"
@@ -209,6 +259,9 @@ const questions = [
 .overview {
   background: var(--brand-canvas);
   padding-bottom: env(safe-area-inset-bottom);
+}
+.overview[style] :deep(section[id]) {
+  scroll-margin-top: var(--intro-offset, 6rem);
 }
 .hero {
   padding-block: clamp(3rem, 7vh, 6rem) clamp(3rem, 7vh, 5rem);

@@ -103,7 +103,19 @@ def verify_reservations(root: Path):
 def validate(store: SystemStore):
     root, db = store.root, store.db
     schema = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    check(schema in ("s0002", "s0003", "s0004"))
+    check(schema in ("s0002", "s0003", "s0004", "s0005"))
+    if schema == "s0005":
+        check(
+            not db.execute(
+                "SELECT 1 FROM demo_models m JOIN users u ON u.id=m.owner_id WHERE u.role!='admin'"
+            ).fetchone()
+        )
+        check(
+            not db.execute(
+                """SELECT 1 FROM system_policy WHERE demo_enabled=1 AND
+               NOT EXISTS(SELECT 1 FROM users WHERE is_demo AND state='active')"""
+            ).fetchone()
+        )
     version = "0013" if schema == "s0002" else owned_library.VERSION
     check(db.execute("SELECT 1 FROM maintenance_jobs LIMIT 1").fetchone() is None)
     for name in (".curio-purge", ".curio-preparation"):
@@ -169,6 +181,14 @@ def quarantine(root: Path):
             db.execute(
                 "UPDATE users SET auth_epoch=auth_epoch+1,task_epoch=task_epoch+1,revision=revision+1"
             )
+            if (
+                db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+                == "s0005"
+            ):
+                db.execute("""UPDATE system_policy SET demo_enabled=0,
+                              demo_epoch=demo_epoch+1,demo_link_nonce=NULL""")
+                db.execute("UPDATE demo_harnesses SET enabled=0,revision=revision+1")
+                db.execute("UPDATE demo_models SET enabled=0,revision=revision+1")
             db.execute("DELETE FROM web_sessions")
             for table in ("invitations", "recovery_codes"):
                 db.execute(

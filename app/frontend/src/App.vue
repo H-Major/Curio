@@ -27,6 +27,14 @@ const leaving = ref(false);
 const Workspace = shallowRef<Component>();
 const page = computed(() => (accessRoute(route.value.name) ? route.value.name : null));
 const wasPrivate = ref(false);
+let wasDemo = false;
+watch(
+  () => auth.view,
+  (view) => {
+    if (view?.state === 'authenticated') wasDemo = view.user.role === 'demo';
+  },
+  { immediate: true, flush: 'sync' },
+);
 // A temporary verification gates network work, never the mounted UI.
 const access = computed(() => (auth.view?.state === 'anonymous' ? page.value : null));
 const workspace = computed(
@@ -91,7 +99,7 @@ function retire() {
   modules.reset();
   // Only an actual change of account or library retires the document.
   rememberCanvas(null);
-  window.location.replace(router.resolve({ name: 'home' }).href);
+  window.location.replace(wasDemo ? '/' : router.resolve({ name: 'home' }).href);
 }
 window.addEventListener(accessDenied, retire);
 window.addEventListener(libraryChanged, retire);
@@ -150,7 +158,7 @@ async function completed(message: string) {
   }
 }
 
-void auth.check();
+if (!wasDemo) void auth.check();
 onBeforeUnmount(() => {
   stop();
   window.removeEventListener(accessDenied, retire);

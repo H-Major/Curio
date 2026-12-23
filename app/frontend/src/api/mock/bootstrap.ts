@@ -1,3 +1,6 @@
+import { experience } from '@/lib/experience';
+import { IdentityClient } from '../auth';
+import { mockVisitor } from './experience';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from '@/App.vue';
@@ -28,4 +31,19 @@ export async function startMock() {
   setTransportForTest(new MockCurioServer({ persist: true }));
   guardIdentity(router, auth);
   app.use(router).mount('#root');
+}
+
+export function mockExperience(close: () => void) {
+  const { fetch, transport } = mockVisitor();
+  return experience((view) => {
+    close();
+    const pinia = createPinia();
+    const app = createApp(App).provide(identityFetch, fetch).use(pinia);
+    const auth = useAuthStore(pinia);
+    auth.adoptDemo(view);
+    setTransportForTest(transport);
+    router.options.history.replace('/app');
+    guardIdentity(router, auth);
+    app.use(router).mount('#root');
+  }, new IdentityClient(fetch));
 }

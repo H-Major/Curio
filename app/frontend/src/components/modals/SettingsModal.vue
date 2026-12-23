@@ -80,6 +80,11 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const viewer = computed(() => auth.view?.state === 'authenticated' ? auth.view : undefined);
 const admin = computed(() => viewer.value?.user.role === 'admin');
+const demo = computed(
+  () => viewer.value?.user.role === 'demo' && viewer.value.permissions.includes('demo.preview'),
+);
+const DemoPreview = defineAsyncComponent(() => import('@/components/settings/DemoPreview.vue'));
+const previewTabs = ['users', 'audit', 'security', 'acceptance', 'data', 'account', 'public'];
 const localAdmin = computed(() => admin.value && viewer.value?.entry === 'local' && viewer.value.permissions.includes('host.manage'));
 const reauth = useReauth();
 const UserManagement = defineAsyncComponent(() => import('@/components/settings/UserManagement.vue'));
@@ -105,6 +110,7 @@ const allItems = [
 
 type NavId = (typeof allItems)[number]['id'];
 function visible(id: NavId) {
+  if (demo.value && previewTabs.includes(id)) return true;
   const can = viewer.value?.permissions;
   switch (id) {
     case 'account': return !!viewer.value;
@@ -278,7 +284,7 @@ watch(
 
 // 等待本机会话就绪，进入备份分组时再读列表。
 watch(
-  () => props.open && activeTab.value === 'data' && settingsStore.isInitialized && !!viewer.value,
+  () => props.open && activeTab.value === 'data' && !demo.value && settingsStore.isInitialized && !!viewer.value,
   (visible) => {
     if (visible) void settingsStore.loadBackups().catch((err) => {
       pushToast(err instanceof Error ? err.message : '读取备份列表失败', { variant: 'danger' });
@@ -456,11 +462,21 @@ async function handleConfirmRestore() {
           </span>
         </div>
         <PreferenceConflict v-if="viewer && settingsStore.preferenceConflict" />
-        <MyAccount v-if="viewer && activeTab === 'account'" :view="viewer" />
-        <UserManagement v-if="activeTab === 'users' && visible('users')" :focus-policy="jump==='users'" @security="goPolicy('security')" />
-        <PolicyPanel v-if="viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" :focus-policy="jump==='security'" @users="goPolicy('users')" />
-        <AuditPanel v-if="activeTab === 'audit' && visible('audit')" />
-        <section v-if="activeTab === 'acceptance' && visible('acceptance')" class="space-y-4">
+        <DemoPreview
+          v-if="demo && (selectedHarness || previewTabs.includes(activeTab))"
+          :tab="activeTab"
+          :harness="selectedHarness"
+        />
+        <MyAccount v-if="!demo && viewer && activeTab === 'account'" :view="viewer" />
+        <UserManagement
+          v-if="!demo && activeTab === 'users' && visible('users')"
+          :focus-policy="jump === 'users'"
+          @security="goPolicy('security')"
+          @network="activeTab = 'public'"
+        />
+        <PolicyPanel v-if="!demo && viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" :focus-policy="jump==='security'" @users="goPolicy('users')" />
+        <AuditPanel v-if="!demo && activeTab === 'audit' && visible('audit')" />
+        <section v-if="!demo && activeTab === 'acceptance' && visible('acceptance')" class="space-y-4">
           <p class="text-sm text-[var(--text-secondary)]">
             这里供管理员测试和发布新版本。日常安装、登录和使用模型无需执行验收。
           </p>
@@ -879,7 +895,7 @@ async function handleConfirmRestore() {
 
         <!-- 切换分组时保留尚未保存的程序路径，关闭设置后释放。 -->
         <AccountHarnessPanel
-          v-if="viewer && selectedHarness"
+          v-if="!demo && viewer && selectedHarness"
           :key="selectedHarness + JSON.stringify(settingsStore.registered.get(selectedHarness)?.features)"
           :harness-id="selectedHarness"
           @security="goPolicy('security')"
@@ -930,7 +946,7 @@ async function handleConfirmRestore() {
           </div>
         </section>
         <!-- 数据备份与恢复 -->
-        <section v-else-if="activeTab === 'data'" class="space-y-4">
+        <section v-else-if="!demo && activeTab === 'data'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-semibold text-[var(--text-primary)]">我的数据备份</h3>

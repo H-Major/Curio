@@ -7,7 +7,7 @@ export interface SessionContext {
 
 export interface Authenticated extends SessionContext {
   state: 'authenticated';
-  user: { id: string; email: string; role: 'admin' | 'user' };
+  user: { id: string; email: string; role: 'admin' | 'user' | 'demo' };
   session: {
     id: string;
     remember: boolean;
@@ -25,7 +25,14 @@ export type SessionView =
   | Authenticated;
 
 export type Permission =
-  'workspace' | 'users.manage' | 'policy.manage' | 'harness.manage' | 'audit.read' | 'host.manage';
+  | 'workspace'
+  | 'demo.manage'
+  | 'demo.preview'
+  | 'users.manage'
+  | 'policy.manage'
+  | 'harness.manage'
+  | 'audit.read'
+  | 'host.manage';
 
 export interface NewPassword {
   password: string;
@@ -96,6 +103,7 @@ export interface Invitation {
 
 export type IssuedInvitation = Invitation & { code: string };
 export interface Policy {
+  demo_enabled?: boolean;
   revision: number;
   user_access_enabled: boolean;
   sandbox_mode: 'auto' | 'off';
@@ -155,4 +163,36 @@ export type Endpoint = EndpointRequest & { id: string };
 export interface Endpoints {
   revision: number;
   items: Endpoint[];
+}
+
+export interface DemoPolicy {
+  revision: number;
+  enabled: boolean;
+  state: 'off' | 'preparing' | 'ready' | 'failed';
+  link_issued: boolean;
+  can_copy: boolean;
+  sandbox_mode: Policy['sandbox_mode'];
+  harnesses: {
+    harness_id: string;
+    display_name: string;
+    enabled: boolean;
+    selected_count: number;
+    available_count: number | null;
+    catalog_state: string;
+  }[];
+}
+export interface DemoOption {
+  option_id: string;
+  model_label: string;
+  connection_label: string;
+  provider: string | null;
+  selected: boolean;
+  available: boolean;
+  reason: string | null;
+  source_tags: ('local' | 'intranet' | 'http')[] | null;
+}
+export interface DemoOptions {
+  revision: number;
+  items: DemoOption[];
+  catalog: { revision: string; next_cursor: string | null; complete: boolean };
 }

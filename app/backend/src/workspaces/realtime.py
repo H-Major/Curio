@@ -177,6 +177,15 @@ class _Device:
             return
         ticket = current_ticket.get() if branch else None
         fragment = None
+        if self.who.role == "demo" and event.get("type") in (
+            "run.status",
+            "approval.requested",
+        ):
+            flag = "can_cancel" if event["type"] == "run.status" else "can_approve"
+            event = {
+                **event,
+                flag: self.runtime.jobs.demo_control(self.who, event["run_id"]),
+            }
         if event.get("type") in ("run.delta", "run.replace"):
             active = self.runtime.jobs.tickets.get(event.get("run_id"))
             if active is not None:
@@ -232,7 +241,7 @@ class _Device:
                 not ticket
                 and event.get("type") == "run.status"
                 and event.get("status") == event.get("visible_status") == "cancelled"
-                and event.keys()
+                and event.keys() - {"can_cancel"}
                 == {"type", "branch_id", "run_id", "seq", "status", "visible_status"},
                 fragment,
             )

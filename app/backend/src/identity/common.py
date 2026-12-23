@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 class Principal:
     user_id: str
     session_id: str
-    role: Literal["admin", "user"]
+    role: Literal["admin", "user", "demo"]
     auth_epoch: int
     task_epoch: int
     access_epoch: int
@@ -29,10 +29,18 @@ class Principal:
         result = ["workspace"]
         if self.role == "admin":
             result.extend(
-                ("users.manage", "policy.manage", "harness.manage", "audit.read")
+                (
+                    "users.manage",
+                    "policy.manage",
+                    "harness.manage",
+                    "audit.read",
+                    "demo.manage",
+                )
             )
             if self.site.entry == "local":
                 result.append("host.manage")
+        if self.role == "demo":
+            result.append("demo.preview")
         return result
 
 
@@ -49,6 +57,7 @@ class Revocation:
     endpoint_id: str | None = None
     connection_id: str | None = None
     cancel_work: bool = False
+    demo_grant: str | None = None
 
 
 def stamp(timestamp: float) -> str:

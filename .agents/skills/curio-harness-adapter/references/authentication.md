@@ -17,3 +17,9 @@
 - **轮转**　走[同身份轮转](../../../../app/backend/src/personal_connections/rotation.py)，仅有变更时返回新凭据。区分已撤销与临时故障，未能确认时暂停该次外发。检查并发复检与问答不能重复兑换。留意宿主目前对 `oauth_key` 的跳过逻辑，新协议需要刷新时不能照搬。
 - **本机来源**　区分一次[导入副本](../../../../app/backend/src/personal_connections/local_sources.py)和经管理员明确授权的[原生来源](../../../../app/backend/src/personal_connections/native_sources.py)。`local_sources` 不自动接通原生扫描。核对[授权范围](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)、文件归属、只读快照、换号和退出。禁止把宿主登录隐式交给其他用户或把私有续签写回宿主。
 - **计费**　订阅、Key 和第三方端点独立选择。`features.subscription` 启用[额度读取](../../../../app/backend/src/workspaces/usage_watch.py)的 `report`，登录能力另由 `methods`、驱动与连接状态决定。无可靠数据时保留未知。额度查询不能自动登录、发送测试问题、启用额外点数或换 Key。
+
+## 体验账号借用指定模型
+
+[AC-39](../../../../docs/系统设计/专题设计/体验模式.md#任务和凭据) 仅为体验任务开放按来源勾选的模型。通过 [DemoAccess.execution](../../../../app/backend/src/workspaces/demo.py) 先验证体验身份、冻结目标、授权版本和连接。只有取密和同身份续签使用凭据所有者，沿用该来源的互斥键。交给驱动时恢复体验 owner，进程、文件代理和任务仍归体验工作区。不得给体验者管理员身份，禁止向体验库写入来源连接、密钥或会话信息。
+
+遇到「体验可以选模型但发不出问题」，分别核对[目录绑定](models.md#体验模型与来源)、[Provider.generate](../../../../app/backend/src/workspaces/provider.py) 重建的运行选择值和 [check_turn](../../../../app/backend/src/isolation/decisions.py)。[四款插件用例](../../../../app/backend/tests/test_demo.py)用真实凭据库、受控驱动检查取密、归属和在线撤权，真实订阅及并发续签仍需单独验收。

@@ -30,6 +30,11 @@ import { useWorkspace } from '@/composables/useWorkspace';
 
 const router = useRouter();
 const auth = useAuthStore();
+const sharedNotice = computed(() =>
+  auth.view?.state === 'authenticated' && auth.view.user.role === 'demo'
+    ? '此操作会影响所有体验者。'
+    : '',
+);
 const settings = useSettingsStore(),
   trees = useTreeStore(),
   branches = useBranchStore();
@@ -649,7 +654,7 @@ function selectNode(id: string) {
       v-if="impact"
       open
       :title="(archiving ? '确认归档' : '确认删除') + impactName"
-      :description="impactText"
+      :description="sharedNotice + impactText"
       :detail="
         archiving
           ? '归档后 5 秒内可直接撤销；之后也能在「设置 → 已归档项目和聊天」中恢复。'
@@ -673,7 +678,7 @@ function selectNode(id: string) {
             ' 个下级分支，停止正在生成的回答并清除对应的划词标记。'
           : '将永久删除「' + deleting.title + '」，停止正在生成的回答并清除对应的划词标记。'
       "
-      detail="删除后无法恢复。"
+      :detail="sharedNotice + '删除后无法恢复。'"
       :confirm-label="deleting.count > 0 ? '连同下级一起删除' : '确认删除'"
       :loading="busy"
       @update:open="deleting = null"

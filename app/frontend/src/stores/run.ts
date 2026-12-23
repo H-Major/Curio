@@ -223,6 +223,7 @@ export const useRunStore = defineStore('run', () => {
         ...existing,
         seq: event.seq,
         pending_approval: {
+          can_approve: event.can_approve,
           approval_id: event.approval_id,
           run_id: event.run_id,
           branch_id: event.branch_id,
@@ -246,6 +247,7 @@ export const useRunStore = defineStore('run', () => {
       const updated: RunSnapshot = {
         ...existing,
         seq: event.seq,
+        can_cancel: event.can_cancel ?? existing.can_cancel,
         status: event.status,
         visible_status: effectiveVisible,
         compression: event.compression,

@@ -26,12 +26,13 @@ _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有�
 # Frozen on-disk seal prefixes for existing identity stores.
 _FIRST = b"CurioTree:s0001:"
 _PROGRAMS = b"CurioTree:s0002:"
-_CURRENT = b"CurioTree:s0004:"
+_CURRENT = b"CurioTree:s0005:"
 _SEALS = {
     "s0001": _FIRST,
     "s0002": _PROGRAMS,
     "s0003": b"CurioTree:s0003:",
-    "s0004": _CURRENT,
+    "s0004": b"CurioTree:s0004:",
+    "s0005": _CURRENT,
 }
 _LEN = len(_CURRENT) + 32
 _COMMITTED = b"!"
@@ -125,6 +126,17 @@ def _sync_directory(root: Path):
             os.fsync(fd)
         finally:
             os.close(fd)
+
+
+def _read_marker(fd: int) -> bytes:
+    # One seal per version, intervening commit bytes and at most one claim.
+    limit = len(_SEALS) * (_LEN + 1) - 1 + 32
+    marker = b""
+    while chunk := os.read(fd, limit + 1 - len(marker)):
+        marker += chunk
+        if len(marker) > limit:
+            raise StorageError(_RECOVERY)
+    return marker
 
 
 def _append_marker(fd: int, data: bytes):
@@ -253,7 +265,7 @@ class SystemStore:
                 raise StorageError(
                     "实例已登记停服状态，请先按离线恢复流程核对最新记录和复服选择。"
                 )
-            marker = os.read(self._lock, 256)
+            marker = _read_marker(self._lock)
             if sealed:
                 if not marker:
                     raise StorageError(_RECOVERY)
@@ -470,7 +482,7 @@ class SystemStore:
                 raise StorageError(_RECOVERY)
             self._advance(version, marker[:offset], tail)
             os.lseek(self._lock, 0, os.SEEK_SET)
-            updated = os.read(self._lock, 256)
+            updated = _read_marker(self._lock)
             current = _check_schema(self.db, self.secret)
             if not current.startswith(following):
                 raise StorageError(_RECOVERY)
