@@ -4,6 +4,7 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| Antigravity 额度分组为空或切换模型后读数相同 | 让模拟上游给两组返回不同百分比。agy 1.6.0 和 1.6.2 的上游组与周期用 `displayName`，CLI 输出用 `name`。在 1.6.2 只填上游 `name` 得到空标签。再核对模型的 `pool_id` 是否按组区分 | [模拟 Google 服务](../../../../app/backend/tests/test_isolated_antigravity.py)、[分组解析](../../../../app/backend/src/harness_plugins/antigravity/quota.py)及[多池查询](authentication.md#一次查询多个额度池) |
 | 旧对话提示模型不可用，另一连接却能选到同名项 | 在原连接完成问答后替换连接，让相同原生 ID 只出现在后续页。先查节点的 `next_model` 和当时的连接，再区分隐藏、原连接检查失败和提交报错 | [同一模型换连接](models.md#旧对话切换同一模型的连接)。后端 [test_catalog_paging_large_reference_and_owner_scope](../../../../app/backend/tests/test_personal_connections.py) 覆盖不透明 ID 与移除连接，前端 [AC-26](../../../../app/frontend/tests/components/composer.test.ts) 核对强度、草稿与迟到响应 |
 | HP-11 新插件审核样例找不到 native 测试 | 对照[候选审核](../../../../scripts/harness/audit.py)的执行顺序。wheel 先跑实际程序往返，成功后才进入账号隔离阶段 | [发布契约](../../../../app/backend/tests/harness_contract/test_release.py)用含跳过项的结果验证拒签，避免依赖文件名或把全部阶段放在同一批执行 |
 | HP-12 空目录或单插件缺少顶层 harness_id | [账号测试客户端](../../../../app/backend/tests/leased_client.py)默认带 `X-Harness-Contract: 2`，省略显式请求头仍会读取 v2 | [目录样例](../../../../app/backend/tests/harness_contract/run_directory.py)核对 `harnesses` 中的注册顺序。移除插件后再核对历史可读、禁止新提问 |

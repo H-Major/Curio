@@ -11,11 +11,13 @@ from antigravity_cli.runtime import policy
 from antigravity_cli.verification import question
 from db import Fault, require, uid
 from harness_plugins import activity as clock
+from harness_plugins.antigravity.quota import quota_windows
 from harness_plugins.catalog import effort_fields
 from personal_connections import Result, Verification
 from personal_connections.incremental import discovery
 from personal_credentials import Model
-from personal_credentials.safe import encode
+from personal_credentials.models import NativeConnection
+from personal_credentials.safe import decode, encode
 
 from ..decisions import check_turn
 from ..probe import initialize_acp
@@ -176,6 +178,40 @@ async def inspect(ctx, secret):
         publish = not ctx.profile.identity or updated != secret
         return Result(identity, updated if publish else None, models, label)
     return Result(models=await catalog(ctx, secret))
+
+
+async def report(ctx, secret, publish):
+    """One account-wide read in a disposable home, without ACP or a prompt."""
+    ctx.authorize()
+    require(
+        supports(ctx.program, ctx.profile)
+        and ctx.profile.purpose == "oauth"
+        and ctx.profile.identity,
+        "LOGIN_REQUIRED",
+        403,
+    )
+    # Native.execution already verified this exact private copy via rotate.
+    if not isinstance(ctx.connection, NativeConnection):
+        _, _, secret = await google.status(ctx, secret)
+    plan = image(ctx.program)
+    plan.command += ["usage", "--json"]
+    google.mount(plan, secret)
+    plan.files[google.private("settings.json")] = encode(policy(False, False))
+    routes = google.Routes(ctx)
+    sandbox = Process(ctx.authorize, routes.network())
+    raw = await sandbox.output(plan, timeout=30)
+    routes.check_tokens()
+    ctx.authorize()
+    try:
+        result = decode(raw)
+        command = result["command"]
+        if result["status"] != "SUCCESS" or command["name"] != "usage":
+            return
+        groups = quota_windows(command["data"]["groups"])
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return
+    if groups:
+        publish(groups)
 
 
 async def catalog(ctx, secret):

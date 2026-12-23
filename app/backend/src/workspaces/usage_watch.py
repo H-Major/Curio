@@ -14,7 +14,7 @@ from personal_credentials import VaultError
 from personal_credentials.models import NativeConnection
 
 from .authorization import request_check
-from .meters import pool
+from .meters import pool, report_key, supported
 from .tasks import STORAGE_FAILURE
 
 SOURCES = BUILTINS.matching(lambda s: s.features.subscription)
@@ -55,8 +55,11 @@ class UsageWatch:
         provider = self.jobs.providers[h]
         provider.selected()
         binding = provider.bind(model)
+        if not supported(h, binding)["five_hour"]:
+            return provider.meters.snapshot(binding)
         key = pool(h, binding)
-        task = self.pending.get(key)
+        request = report_key(h, binding)
+        task = self.pending.get(request)
         slots = self.gateway.tasks.pool(h)
         if (
             task is None
@@ -66,8 +69,8 @@ class UsageWatch:
             task = asyncio.create_task(
                 self.observe(who, h, model, key), context=Context()
             )
-            self.pending[key] = task
-            task.add_done_callback(lambda _: self.pending.pop(key, None))
+            self.pending[request] = task
+            task.add_done_callback(lambda _: self.pending.pop(request, None))
         if task is not None:
             # A disconnected waiter must not cancel another tab's shared read.
             try:
@@ -90,15 +93,15 @@ class UsageWatch:
                 provider = self.jobs.providers[h]
                 provider.selected()
                 binding = provider.bind(model)
-                if pool(h, binding) == key and await self.sample(
-                    who, h, model, provider, binding
-                ):
-                    await self.notify(who, h, key)
+                if pool(h, binding) == key:
+                    changed = await self.sample(who, h, model, provider, binding)
+                    if changed:
+                        await self.notify(who, h, changed)
         finally:
             request_check.reset(lease)
             current_principal.reset(actor)
 
-    async def notify(self, who, h, key):
+    async def notify(self, who, h, changed):
         # Subscription delivery is optional and independent of the model query.
         ids = self.gateway.realtime.subscribed_branches(self.jobs)
         if not ids:
@@ -119,7 +122,7 @@ class UsageWatch:
         views = await self.jobs.db.read(snapshots)
         self.check(who)
         for point in views:
-            if point["quota"]["pool_id"] == key:
+            if point["quota"]["pool_id"] in changed:
                 self.jobs.emit(dict(point, type="usage.updated"))
 
     async def sample(self, who, h, model, provider, binding):

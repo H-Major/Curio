@@ -497,11 +497,13 @@ async def test_native_google_subscription_is_bound_to_current_host_account(
     import base64
 
     from personal_driver import fingerprint
+    from test_isolated_authority import watching
 
     from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES
     from db import Fault
     from isolation import antigravity
     from personal_connections import Operation
+    from workspaces.provider import selection
 
     h = "antigravity"
     folder = home / CLI_DIR
@@ -524,7 +526,10 @@ async def test_native_google_subscription_is_bound_to_current_host_account(
         return identity, None, files
 
     async def catalog(ctx, files):
-        return [Model(id="demo", billing="account", source="google")]
+        return [
+            Model(id=name, billing="account", source="google")
+            for name in ("gemini-pro", "claude-opus", "gpt-oss", "unknown")
+        ]
 
     async with site(tmp_path, h) as (driver, admin, user):
         service = admin.app.state.gateway.connections
@@ -551,10 +556,80 @@ async def test_native_google_subscription_is_bound_to_current_host_account(
         )
         await service.execution(store, ctx, uid())
         assert checks == [fingerprint(original)] * 2 and grant.read_text() == original
+        gateway = admin.app.state.gateway
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        reports = []
+        started, resume = asyncio.Event(), asyncio.Event()
+
+        async def report(operation, secret, publish):
+            operation.authorize()
+            assert operation.owner == admin.id and operation.connection == item
+            assert base64.b64decode(secret[grant.name]).decode() == original
+            reports.append(operation.owner)
+            started.set()
+            await resume.wait()
+            publish(
+                {
+                    "gemini": {"five_hour": (44, None), "week": (67, None)},
+                    "other": {"five_hour": (0, None), "week": (31, None)},
+                }
+            )
+
+        monkeypatch.setattr(gateway.driver, "report", report)
+
+        def query(model):
+            return admin.request(
+                "POST",
+                "/usage/quota",
+                {
+                    "harness_id": h,
+                    "model": selection(h, admin.id, item, model),
+                },
+            )
+
+        gemini, claude, gpt, unknown = item.models
+        assert (await query(unknown))["five_hour_percent"] is None and not reports
+        # A branch using the other pool must receive its own reading even
+        # when the home page started the query with Gemini.
+        default = {"model": selection(h, admin.id, item, claude), "effort": None}
+        await admin.patch_settings({"harness_preferences": {h: {"default": default}}})
+        projects = await admin.get("/projects")
+        tree = await admin.request(
+            "POST",
+            "/trees",
+            {"project_id": admin.project, "title": "quota", "harness_id": h},
+            status=201,
+            headers={
+                "x-catalog-revision": str(projects["catalog_revision"]),
+                "idempotency-key": uid(),
+            },
+        )
+        branch = tree["root_branch"]["id"]
+        async with watching(admin) as pipe:
+            assert await pipe.subscribe(branch) == [branch]
+            first_read = asyncio.create_task(query(gemini))
+            await asyncio.wait_for(started.wait(), 3)
+            second_read = asyncio.create_task(query(claude))
+            await asyncio.sleep(0)
+            resume.set()
+            left, right = await asyncio.gather(first_read, second_read)
+            event = await pipe.json()
+            assert event["type"] == "usage.updated"
+            assert event["quota"]["pool_id"] == right["pool_id"]
+            assert event["quota"]["week_percent"] == 31
+        assert left["pool_id"] != right["pool_id"]
+        assert left["five_hour_percent"] == 44 and right["five_hour_percent"] == 0
+        shared = await query(gpt)
+        assert shared["pool_id"] == right["pool_id"] and shared["week_percent"] == 31
+        assert (await query(unknown))["week_percent"] is None
+        assert reports == [admin.id] and checks == [fingerprint(original)] * 3
+        assert grant.read_text() == original
         grant.write_text(token())
         with pytest.raises(Fault, match="LOGIN_REQUIRED"):
             await service.execution(store, ctx, uid())
         changed = await admin.request("POST", refresh)
+        assert not admin.jobs.providers[h].meters.cache
         assert changed["items"][0]["id"] != item.connection_id
         assert changed["items"][1]["state"] == "stale"
         grant.unlink()

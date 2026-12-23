@@ -72,6 +72,14 @@ class Registry:
                     )
                 )
                 or spec.features.meter not in {"none", "windows", "go"}
+                or (
+                    spec.quota_group is not None
+                    and (
+                        not callable(spec.quota_group)
+                        or not spec.features.subscription
+                        or spec.features.meter != "windows"
+                    )
+                )
                 or spec.program.paired != (spec.release.profile == "npm_pair")
                 or spec.program.script != (spec.release.profile == "wheel")
                 or spec.release.profile not in _FORMATS

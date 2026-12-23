@@ -12,7 +12,7 @@ from opencode.models import GoUsage, fields
 FRESH_SECONDS = 300
 
 
-def pool(h, binding):
+def report_key(h, binding):
     # Keep the connection prefix for client-side revocation, but isolate replacements.
     item = binding.item
     version = (
@@ -26,16 +26,27 @@ def _slot(h, binding):
     return f"{h}:{binding.id}:{binding.native.source or binding.item.kind}"
 
 
+def _group(h, binding):
+    spec = BUILTINS.get(h)
+    if spec and spec.quota_group and binding.item.purpose == "oauth":
+        return spec.quota_group(binding.native.id)
+    return None
+
+
+def pool(h, binding):
+    key = report_key(h, binding)
+    group = _group(h, binding)
+    return f"{key}:{group}" if group else key
+
+
 def supported(h, binding):
     spec = BUILTINS.get(h)
-    meter = spec.features.meter if spec else "none"
-    if meter == "windows" and binding.item.purpose == "oauth":
+    if not spec or binding.item.purpose != "oauth":
+        return fields()
+    meter = spec.features.meter
+    if meter == "windows" and (not spec.quota_group or _group(h, binding)):
         return {"context": True, "five_hour": True, "week": True, "monthly": False}
-    return fields(
-        meter == "go"
-        and binding.native.source == "go"
-        and binding.item.purpose == "oauth"
-    )
+    return fields(meter == "go" and binding.native.source == "go")
 
 
 def empty(name, available=None):
@@ -138,10 +149,7 @@ class Meters:
         return min(configured, measured)
 
     def due(self, binding):
-        if (
-            binding.item.purpose != "oauth"
-            or not supported(self.h, binding)["five_hour"]
-        ):
+        if not supported(self.h, binding)["five_hour"]:
             return False
         key = _slot(self.h, binding)
         now = time.monotonic()
@@ -165,26 +173,59 @@ class Meters:
         if len(self.attempts) > 512:
             self.attempts.popitem(last=False)
 
-    def record(self, binding, target, data, *, role, complete=False):
+    def record(self, binding, target, data, *, role, complete=False) -> set[str]:
+        """Return the public pool IDs changed by this report or turn."""
         if not supported(self.h, binding)["five_hour"]:
-            return False
+            return set()
+        spec = BUILTINS.require(self.h)
+        if spec.quota_group:
+            return self._grouped(binding, target, data, role) if complete else set()
         key = _slot(self.h, binding)
         meter = self.get(binding) or Windows()
-        if BUILTINS.require(self.h).features.meter == "go":
+        if spec.features.meter == "go":
             meter.update(data)
-        elif BUILTINS.require(self.h).features.meter != "windows" or not meter.codex(
-            data, complete
-        ):
-            return False
-        meter.checked_at = time.monotonic()
-        self._tried(key, meter.checked_at)
-        for _, _, end in meter.values.values():
-            self.attempts[key] = min(self.attempts[key], end)
-        self.cache[key] = (target, meter, role)
-        return True
+        elif spec.features.meter != "windows" or not meter.codex(data, complete):
+            return set()
+        self._store(key, target, meter, role)
+        return {pool(self.h, binding)}
+
+    def _store(self, key, target, entry, role):
+        self.cache[key] = (target, entry, role)
+        now = time.monotonic()
+        self._tried(key, now)
+        for meter in entry.values() if isinstance(entry, dict) else (entry,):
+            for _, _, end in meter.values.values():
+                if end > now:
+                    self.attempts[key] = min(self.attempts[key], end)
+
+    def _grouped(self, binding, target, data, role):
+        # One revision and retry budget cover the report. Each group keeps
+        # independent sequences, freshness and reset deadlines.
+        key = _slot(self.h, binding)
+        groups = self._current(self.cache, key, binding) or {}
+        changed = set()
+        now = time.time() * 1000
+        for name, windows in data.items():
+            meter = groups.get(name) or Windows()
+            updated = False
+            for field, (percent, reset) in windows.items():
+                if reset is not None and reset <= now:
+                    continue
+                meter.set_window(field, percent, reset)
+                updated = True
+            if updated:
+                meter.seq += 1
+                groups[name] = meter
+                changed.add(f"{report_key(self.h, binding)}:{name}")
+        if changed:
+            self._store(key, target, groups, role)
+        return changed
 
     def get(self, binding):
-        return self._current(self.cache, _slot(self.h, binding), binding)
+        entry = self._current(self.cache, _slot(self.h, binding), binding)
+        if isinstance(entry, dict):
+            return entry.get(_group(self.h, binding))
+        return entry
 
     @staticmethod
     def _current(entries, name, binding):

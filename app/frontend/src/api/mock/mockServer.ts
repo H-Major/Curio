@@ -100,6 +100,7 @@ import {
   buildBranchNodeSummary,
   buildUsageSnapshot,
   createSeedState,
+  mockQuota,
 } from './seedData';
 
 const MOCK_STORAGE_KEY = 'curio.mock.account.v2';
@@ -2834,8 +2835,7 @@ export class MockCurioServer {
         const selected = capabilities.models.find((m) => m.id === model && m.available);
         if (harnessId !== capabilities.harness_id || !selected) throw new Error('MODEL_UNAVAILABLE');
         const pool = selected.pool_id ?? (harnessId === 'codex' ? quota.pool_id : null);
-        if (pool === quota.pool_id) return { ...quota };
-        return { pool_id: pool ?? '', seq: 0, five_hour_percent: null, week_percent: null };
+        return mockQuota(this.state, pool ?? '');
       },
       getBranchUsage: async (branchId: string): Promise<UsageSnapshot> => {
         return buildUsageSnapshot(this.state, branchId);

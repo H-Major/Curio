@@ -5,7 +5,6 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from uuid import uuid4
@@ -14,6 +13,7 @@ from pydantic import Field, model_validator
 
 from contracts import Contract
 from db import require
+from harness_plugins.antigravity.quota import quota_group, quota_windows
 from harness_versions.models import History, Source
 from private_files import is_link, write_private
 
@@ -131,15 +131,6 @@ def pool(connection: str, group: str):
     return f"{HARNESS}:{connection}:{group}"
 
 
-def quota_group(native: str):
-    name = native.lower()
-    if name.startswith("gemini"):
-        return "gemini"
-    if name.startswith(("claude", "gpt")):
-        return "other"
-    return "unknown"
-
-
 @dataclass
 class Quota:
     """Only report unambiguous, fresh remaining percentages for the selected pool."""
@@ -150,33 +141,11 @@ class Quota:
 
     def update(self, raw: bytes):
         groups = json.loads(raw)["command"]["data"]["groups"]
-        values = {}
-        for group in groups:
-            name = {"Gemini Models": "gemini", "Claude and GPT models": "other"}.get(
-                group.get("name")
-            )
-            if not name:
-                continue
-            for b in group["buckets"]:
-                field_name = {
-                    "Weekly Limit Remaining": "week",
-                    "Five Hour Limit Remaining": "five_hour",
-                }.get(b.get("name"))
-                fraction = b.get("remaining_fraction")
-                if (
-                    not field_name
-                    or type(fraction) not in (int, float)
-                    or not 0 <= fraction <= 1
-                ):
-                    continue
-                stamp = b.get("reset_time")
-                reset = (
-                    int(datetime.fromisoformat(stamp).timestamp() * 1000)
-                    if stamp
-                    else None
-                )
-                values[name, field_name] = (round(fraction * 100), reset)
-        self.values = values
+        self.values = {
+            (name, field_name): (round(percent), reset)
+            for name, windows in quota_windows(groups).items()
+            for field_name, (percent, reset) in windows.items()
+        }
         self.updated = time.monotonic()
         self.seq += 1
 
@@ -231,7 +200,7 @@ class Connection:
                 + hashlib.sha256(native.encode()).hexdigest()[:32]
             )
             google = self.profile.source == "google"
-            group = quota_group(native) if google else "key"
+            group = (quota_group(native) or "unknown") if google else "key"
             result[key] = {
                 **item,
                 "id": key,

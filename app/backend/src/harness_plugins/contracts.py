@@ -113,6 +113,8 @@ class HarnessSpec:
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
     local_intranet: bool = False
+    # A single window report may cover several pools. Unknown models opt out.
+    quota_group: Callable[[str], str | None] | None = None
     # Shared online budget for multi-step subscription discovery, in seconds.
     oauth_check_seconds: int | None = None
     resources: frozenset[

@@ -17,6 +17,7 @@ import type {
   AccountSettings,
   HistoricalTurn,
   MessageVersionDetail,
+  QuotaUsage,
   RunSnapshot,
   TreeSummary,
   UsageSnapshot,
@@ -91,6 +92,7 @@ export interface MockDbState {
   anchors: Record<string, AnchorRecord>;
   runs: Record<string, RunSnapshot>;
   usage_by_branch: Record<string, { generation: number; seq: number; remaining_percent: number | null }>;
+  quotaByPool?: Record<string, QuotaUsage>;
   quota: {
     pool_id: string;
     seq: number;
@@ -1110,6 +1112,12 @@ export function buildBranchNodeSummary(
   };
 }
 
+export function mockQuota(state: MockDbState, pool: string): QuotaUsage {
+  const reading = state.quotaByPool?.[pool] ?? state.quota;
+  if (pool && reading.pool_id === pool) return structuredClone(reading);
+  return { pool_id: pool, seq: 0, five_hour_percent: null, week_percent: null };
+}
+
 export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageSnapshot {
   const ctx = state.usage_by_branch[branchId] ?? {
     generation: state.branches[branchId]?.session_generation ?? 1,
@@ -1118,6 +1126,9 @@ export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageS
   };
   const branch = state.branches[branchId];
   const [, connection, source] = branch?.next_model?.split(':') ?? [];
+  const model = state.capabilities.harness_id === branch?.harness_id
+    ? state.capabilities.models.find((m) => m.available && m.id === branch.next_model)
+    : undefined;
   const quota = {
     pool_id: ['opencode', connection, source].join(':'),
     seq: 0, five_hour_percent: null, week_percent: null,
@@ -1130,7 +1141,9 @@ export function buildUsageSnapshot(state: MockDbState, branchId: string): UsageS
       seq: ctx.seq,
       remaining_percent: ctx.remaining_percent,
     },
-    quota: branch?.harness_id === 'antigravity' ? {...quota, pool_id: 'antigravity:'+connection+':gemini'} : branch?.harness_id === 'opencode' ? structuredClone(quota) : {
+    quota: branch?.harness_id === 'antigravity'
+      ? mockQuota(state, model?.pool_id ?? 'antigravity:pending')
+      : branch?.harness_id === 'opencode' ? structuredClone(quota) : {
       pool_id: state.quota.pool_id,
       supported_usage_fields: { ...state.capabilities.supported_usage_fields },
       seq: state.quota.seq,

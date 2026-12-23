@@ -287,6 +287,62 @@ def test_codex_meters_expire_and_never_follow_replaced_identity(monkeypatch):
     assert current != book.snapshot(replace(binding, program_fingerprint="new"))["pool_id"]
 
 
+def test_grouped_quota_expires_windows_independently_and_separates_accounts(
+    monkeypatch,
+):
+    now = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    book = Meters("antigravity")
+    item = Connection(
+        connection_id=uid(),
+        kind="google",
+        purpose="oauth",
+        provider="google",
+        alias="test",
+        identity="a" * 64,
+        credential_ref=uid(),
+    )
+    gemini = Binding(item, Model(id="gemini-pro"), None, "program")
+    flash = replace(gemini, native=Model(id="gemini-flash"))
+    claude = replace(gemini, native=Model(id="claude-opus"))
+    target = Target(
+        "quota",
+        "antigravity",
+        "model",
+        1,
+        1,
+        item.connection_id,
+        1,
+        connection_revision=1,
+        program_fingerprint="program",
+    )
+    reset = round(time.time() * 1000) + 3000
+    data = {
+        "gemini": {"five_hour": (44, reset), "week": (15, None)},
+        "other": {"five_hour": (25, None), "week": (78, reset + 600_000)},
+    }
+    changed = book.record(gemini, target, data, role="admin", complete=True)
+    assert changed == {
+        book.snapshot(flash)["pool_id"],
+        book.snapshot(claude)["pool_id"],
+    }
+    assert len(changed) == 2 and not book.due(claude)
+    now += 4
+    assert book.snapshot(flash)["five_hour_percent"] is None
+    assert book.snapshot(gemini)["week_percent"] == 15
+    assert book.snapshot(claude)["five_hour_percent"] == 25
+    assert book.due(gemini)
+    now += 300
+    assert book.snapshot(claude)["week_percent"] == 78
+    assert book.snapshot(gemini)["week_percent"] is None
+    sibling = item.model_copy(update={"connection_id": uid()})
+    assert book.snapshot(replace(claude, item=sibling))["week_percent"] is None
+    assert (
+        book.snapshot(replace(claude, program_fingerprint="new"))["week_percent"]
+        is None
+    )
+
+
 async def test_execution_cache_rechecks_content_owner_and_location(tmp_path):
     async with accounts(tmp_path) as (_, a, b):
         vault = a.app.state.gateway.tasks.execution_vault(a.jobs)

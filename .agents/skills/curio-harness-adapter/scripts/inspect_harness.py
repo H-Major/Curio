@@ -25,6 +25,7 @@ def column(spec):
         "资源上限": ", ".join(sorted(spec.resources)) or "—",
         "已声明特性": ", ".join(flags) or "—",
         "额度类型": features.meter,
+        "模型额度分组": "有" if spec.quota_group else "无",
         "入口": program.binary_name or program.entry,
         "组件顺序": ", ".join(components),
         "额外探测": "有" if program.probe else "无",

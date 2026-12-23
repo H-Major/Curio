@@ -1,6 +1,7 @@
 import hashlib
 
 from ..contracts import Component, Features, HarnessSpec, KeyProfile, Program, Release
+from .quota import quota_group
 from .releases import SOURCE
 
 
@@ -34,6 +35,8 @@ SPEC = HarnessSpec(
         "connection",
         ("login", "api_key"),
         verify_tools=True,
+        subscription=True,
+        meter="windows",
         compact_id=True,
     ),
     Program(
@@ -54,6 +57,7 @@ SPEC = HarnessSpec(
     key_profile=KeyProfile("gemini_key", "google"),
     login_redirect="https://antigravity.google/oauth-callback",
     local_sources=local_sources,
+    quota_group=quota_group,
     oauth_check_seconds=75,
     resources=frozenset({"attachments", "search", "combined", "sandbox", "delegation"}),
 )

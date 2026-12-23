@@ -18,6 +18,12 @@
 - **本机来源**　区分一次[导入副本](../../../../app/backend/src/personal_connections/local_sources.py)和经管理员明确授权的[原生来源](../../../../app/backend/src/personal_connections/native_sources.py)。`local_sources` 不自动接通原生扫描。核对[授权范围](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)、文件归属、只读快照、换号和退出。禁止把宿主登录隐式交给其他用户或把私有续签写回宿主。
 - **计费**　订阅、Key 和第三方端点独立选择。`features.subscription` 启用[额度读取](../../../../app/backend/src/workspaces/usage_watch.py)的 `report`，登录能力另由 `methods`、驱动与连接状态决定。无可靠数据时保留未知。额度查询不能自动登录、发送测试问题、启用额外点数或换 Key。
 
+## 一次查询多个额度池
+
+先确认一次官方命令返回的是单池还是多组窗口。多组可参考 [Antigravity 声明](../../../../app/backend/src/harness_plugins/antigravity/spec.py)的 `features.subscription=True`、`meter="windows"` 和 `HarnessSpec.quota_group`。按原生模型 ID 返回稳定组名，无法归属时返回 `None`。不要改变模型选择 ID 或来源。让[驱动](../../../../app/backend/src/isolation/antigravity/__init__.py)在一次 `report` 中发布一个字典，按组、周期索引剩余百分比与可选重置时间（Unix 毫秒）。保留原始精度和真实零值。
+
+[工作区](../../../../app/backend/src/workspaces/meters.py)按连接和版本合并查询，各池单独缓存、过期和推送。用[两组不同百分比](../../../../docs/技术验证/Antigravity接入验证.md#订阅双额度池)检查并发、同组切换、另一组的分支推送、换号清理和 Key 跳过。关注 Curio 调用次数，CLI 一次命令可能多次访问同一接口。
+
 ## 体验账号借用指定模型
 
 [AC-39](../../../../docs/系统设计/专题设计/体验模式.md#任务和凭据) 仅为体验任务开放按来源勾选的模型。通过 [DemoAccess.execution](../../../../app/backend/src/workspaces/demo.py) 先验证体验身份、冻结目标、授权版本和连接。只有取密和同身份续签使用凭据所有者，沿用该来源的互斥键。交给驱动时恢复体验 owner，进程、文件代理和任务仍归体验工作区。不得给体验者管理员身份，禁止向体验库写入来源连接、密钥或会话信息。

@@ -467,6 +467,12 @@ async def scenario(admin, actor, sibling, sites, page, h, *, oauth=False):
     assert not (await admin.get(prefix))["connections"]
     expected_revision = 0
     if h == "antigravity":
+        usage = await actor.request(
+            "POST", "/usage/quota", {"harness_id": h, "model": model["id"]}
+        )
+        assert usage["pool_id"] == model["pool_id"]
+        assert usage["five_hour_percent"] == (50 if oauth else None)
+        assert model["supported_usage_fields"]["week"] is oauth
         evidence = await actor.request(
             "POST",
             prefix + "/models/verify",

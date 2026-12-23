@@ -516,12 +516,37 @@ class GoogleSite:
                     headers={"content-type": "text/event-stream"},
                 )
                 return
+        elif msg.path == "/v1internal:retrieveUserQuotaSummary":
+            assert service.upstream == google.CATALOG and method == "POST"
+            assert json.loads(msg.body) == {"project": "synthetic-12345"}
+            result = {
+                "groups": [
+                    {
+                        "displayName": name,
+                        "buckets": [
+                            {
+                                "displayName": "Five Hour Limit Remaining",
+                                "remainingFraction": fraction,
+                                "resetTime": "2030-01-01T00:00:00Z",
+                            },
+                            {
+                                "displayName": "Weekly Limit Remaining",
+                                "remainingFraction": 0.75,
+                                "resetTime": "2030-01-04T00:00:00Z",
+                            },
+                        ],
+                    }
+                    for name, fraction in (
+                        ("Gemini Models", 0.5),
+                        ("Claude and GPT models", 0),
+                    )
+                ]
+            }
         else:
             assert service.upstream == google.CATALOG and msg.path in {
                 "/v1internal:fetchUserInfo",
                 "/v1internal:fetchAdminControls",
                 "/v1internal:listExperiments",
-                "/v1internal:retrieveUserQuotaSummary",
             }
             result = {}
         yield httpx.Response(200, json=result)
@@ -592,6 +617,16 @@ async def test_real_google_subscription_login_rotation_and_tools(program, monkey
         await adapter.rotate(wrong, files)
     checked = await adapter.inspect(ctx, files)
     assert checked.identity == result.identity and checked.models
+    reports = []
+    with pytest.raises(Fault, match="LOGIN_REQUIRED"):
+        await adapter.report(wrong, files, reports.append)
+    await adapter.report(ctx, files, reports.append)
+    assert reports == [
+        {
+            "gemini": {"five_hour": (50, 1893456000000), "week": (75, 1893715200000)},
+            "other": {"five_hour": (0, 1893456000000), "week": (75, 1893715200000)},
+        }
+    ]
     assert not any("generate" in path.lower() for _, path in observed)
     answer = []
     turn = Turn(

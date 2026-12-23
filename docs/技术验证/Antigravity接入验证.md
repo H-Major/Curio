@@ -16,6 +16,13 @@
 
 **分组模型补验**　2026-12-22 · WSL2，agy 1.6.1。Google 返回的具体模型 ID 包含思考强度后缀，ACP 以模型组和单独的 `thought_level` 表示。修复后真实 Google 目录经原生来源和能力接口返回 8 个模型，包含 4 个 Gemini、2 个 Claude 和 2 个 Orchestrator，共 23 种组合。此数量只记录本次实测。另用真实 CLI 和模拟服务核对 Gemini Neon 的 4 档、Claude Opus 的 3 档和两者的默认值，均生成预期请求并收到模拟正文。未向 Google 发送生成请求。
 
+### 订阅双额度池
+
+2026-12-23 · WSL2 x86_64 · [AGY-06 与 AC-29](../docs-for-agents/开发日志/2026-12-23-19-Antigravity订阅双额度池.md)。以下 Google 服务、登录和额度均为模拟数据。
+
+- [隔离 CLI](../../app/backend/tests/test_isolated_antigravity.py) 使用受审 agy 1.6.0。错号被拒，分组剩余比例、0% 和 UTC 重置时间来自 `usage --json`，查询期间无生成。[双账号](../../app/backend/tests/check_isolated_accounts.py)使用本机 agy 1.6.2 通过工作区接口核对 Google 订阅读数与 Gemini Key 跳过。两版一次命令都可能在内部重复读取 Google 摘要，按 Curio 启动的查询命令数核对合并。
+- [本机来源](../../app/backend/tests/test_local_connections.py)用模拟宿主文件和驱动核对并发合并、另一组的分支推送、同组共享、未知模型跳过和换号清理。[额度缓存](../../app/backend/tests/test_isolated_authority.py)核对独立重置与过期，[菜单组件](../../app/frontend/tests/components/usage.test.ts)核对切组后迟到的更新及最低周期。实账额度、浏览器、其他平台待验。
+
 ## 单用户版记录
 
 **已验证的使用路径**　WSL2、Linux glibc x64、Bubblewrap。选择本机 agy 1.5.30 或安装 Curio 推荐的 1.6.0。两版均以同一个真实个人 Google 账号完成同轮附件读取、联网搜索和出处核对。正式签名的推荐清单只包含 Linux x64。Windows、macOS、其他架构和 musl 暂无推荐包。它们保留本机检测、指定路径和官方安装指引，未完成原生验收。

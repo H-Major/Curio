@@ -48,6 +48,49 @@ describe('用量和上下文余量', () => {
     wrapper.unmount();
   });
 
+  it('切换同一 Google 连接的模型时只显示所选组，另一组迟到的更新不覆盖它', async ({ onTestFinished }) => {
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest(mock);
+    onTestFinished(() => {
+      mock.clearAllTimers();
+      setTransportForTest(null);
+    });
+    const fields = { context: true, five_hour: true, week: true };
+    const models = ['gemini', 'claude'].map((id) => ({
+      ...mock.state.capabilities.models[0],
+      id,
+      connection_id: 'same',
+      pool_id: 'antigravity:same:version:' + id,
+      supported_usage_fields: fields,
+    }));
+    Object.assign(mock.state.capabilities, { harness_id: 'antigravity', models });
+    const [gemini, claude] = models;
+    mock.state.quotaByPool = {
+      [gemini.pool_id]: { pool_id: gemini.pool_id, seq: 1, five_hour_percent: 42, week_percent: 75 },
+      [claude.pool_id]: { pool_id: claude.pool_id, seq: 1, five_hour_percent: 10, week_percent: 0 },
+    };
+    await useSettingsStore().init();
+    const usage = useUsageStore();
+    const wrapper = mount(UsageBar, {
+      props: { mode: 'summary', harnessId: 'antigravity', modelId: gemini.id },
+    });
+    onTestFinished(() => wrapper.unmount());
+    await usage.ensureQuota('antigravity', gemini.id, gemini.pool_id, fields);
+    expect(wrapper.text()).toBe('5 小时 42%');
+    await wrapper.setProps({ modelId: claude.id });
+    expect(wrapper.text()).toBe('—');
+    await usage.ensureQuota('antigravity', claude.id, claude.pool_id, fields);
+    const branch = Object.values(mock.state.branches)[0];
+    branch.harness_id = 'antigravity';
+    branch.next_model = gemini.id;
+    mock.state.quotaByPool[gemini.pool_id].seq++;
+    mock.state.quotaByPool[gemini.pool_id].five_hour_percent = 22;
+    await usage.fetchBranchUsage(branch.id);
+    expect(wrapper.text()).toBe('本周 0%');
+    await wrapper.setProps({ modelId: gemini.id });
+    expect(wrapper.text()).toBe('5 小时 22%');
+  });
+
   it('ContextRemainingBadge starts fresh, keeps same-session readings through reconnect and resets on rebuild', async ({ onTestFinished }) => {
     const store = useUsageStore();
     const wrapper = mount(ContextRemainingBadge, { props: { branchId: null } });
