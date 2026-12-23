@@ -591,7 +591,12 @@
   @apply text-sm;
 }
 
-/* 侧栏只在需要操作时给按钮让出标题空间。键盘可聚焦，无悬停的设备常显。 */
+/* 抽屉长按整行打开菜单。「…」不占标题空间，读屏和键盘仍可直接操作。 */
+[data-sidebar-drawer] .sidebar-row > .sidebar-action[aria-haspopup="menu"]:not(:focus-visible) {
+  @apply sr-only pointer-events-none;
+}
+
+/* 桌面侧栏只在需要操作时给按钮让出标题空间。 */
 @layer components {
   .sidebar-row {
     position: relative;
