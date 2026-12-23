@@ -9,7 +9,6 @@ defineProps<{ label: string }>();
   <button
     v-if="demo"
     type="button"
-    aria-describedby="shared-notice"
     class="cursor-pointer disabled:opacity-60"
     :disabled="demo.busy"
     @click="demo.enter"

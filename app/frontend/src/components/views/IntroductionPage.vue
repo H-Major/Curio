@@ -112,15 +112,13 @@ const questions = [
           </IntroAction>
         </div>
       </div>
-      <div
-        v-if="demo"
-        class="mx-auto max-w-4xl px-4 pb-3 text-center text-xs leading-5 text-zinc-300"
+      <p
+        v-if="demo?.message"
+        role="alert"
+        class="mx-auto max-w-4xl px-4 pb-3 text-center text-xs leading-5 text-amber-200"
       >
-        <p id="shared-notice">
-          所有体验者都能查看、编辑和发送已保存的草稿及待发附件，也能修改或删除历史对话。请勿输入或上传敏感信息。
-        </p>
-        <p v-if="demo.message" role="alert" class="mt-1 text-amber-200">{{ demo.message }}</p>
-      </div>
+        {{ demo.message }}
+      </p>
     </header>
 
     <main>
