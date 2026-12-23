@@ -10,7 +10,14 @@ const props = defineProps<{
   saving: boolean;
 }>();
 const emit = defineEmits<{ select: [value: string | null] }>();
-const levels = computed(() => (props.model?.supports_effort ? props.model.efforts : []));
+const levels = computed(() => {
+  if (!props.model?.supports_effort) return [];
+  const { efforts } = props.model;
+  // Some catalogs append the reasoning toggle after the strongest effort.
+  const none = efforts.findIndex((level) => level.value === 'none');
+  if (none <= 0) return efforts;
+  return [efforts[none], ...efforts.slice(0, none), ...efforts.slice(none + 1)];
+});
 const last = computed(() => levels.value.length - 1);
 const preview = ref<number>();
 const selected = computed(() =>

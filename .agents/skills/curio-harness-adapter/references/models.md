@@ -18,6 +18,10 @@ AC-26 先按选择 ID 补取原项。原项缺失或连接检查失败时，[目
 - [Antigravity 订阅](../../../../app/backend/src/isolation/antigravity/subscription.py)的 ACP 给出模型组和 `thought_level`，上游按具体档位 ID 路由。沿 `grouped_models → options → target` 查分组、后缀、有效档位与实际请求。保留非分组模型路径。这个差异由适配器消化，公共模型仍分开保存 ID 与强度。
 - [OpenCode](../../../../app/backend/src/isolation/opencode/runtime.py)的提供商原生档位可能和备用档位同名。保留参数来源，不能仅凭名称覆盖。自定义服务按其批准的协议和显式目录判断。
 
+## 发送框思考强度顺序
+
+目录末项也可能是关闭推理的 `none`。[ComposerEffort](../../../../app/frontend/src/components/workspace/ComposerEffort.vue) 只在展示时把原值 `none` 移到最低档，沿用其他档位的顺序。排查错档时，用[组件用例](../../../../app/frontend/tests/components/composerOptions.test.ts)对照默认项和滑块两端提交的原值，避免用位置或显示名推断实际请求。
+
 ## 增量与弱网
 
 [输入框复检](../../../../app/frontend/src/stores/settings.ts)对仍可解析的失败项复用 `prepareModel`，按[单个选择 ID](../../../../docs/系统设计/接口设计.md#按需读取模型目录)加入或重启目录检查。普通能力读取和 `recover` 只用于同步与查候选。遇到浏览器先于检查结束报错，核对 [queryModels](../../../../app/frontend/src/api/http.ts) 的 `prepare` 请求是否沿用连接检查时限。复检失败按原连接的错误码判断，不能由同一 Harness 的其他连接推断登录失效。
