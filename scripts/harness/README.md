@@ -95,7 +95,7 @@ uv run --frozen --project app/backend python -m scripts.harness rotate --keys "$
 
 dsh 使用独立格式 3。包来自 [DeepSeek 的平台运行时](https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk-runtime/README.md)，按 [PyPI 发行记录](https://pypi.org/project/deepseek-harness-runtime-bin/)核对文件，不运行 pip 或包内 Python 代码。账号版同时需要应用内有效签名和当前环境的[执行资格](../../app/backend/src/account_programs/qualification.py)。缺任一条件都不开放一键安装。当前范围见[实包记录](../../docs/技术验证/DeepSeekHarness接入验证.md#3-包与发布条件)。
 
-在待测提交的干净副本中运行第一条命令发现版本。第二条仅在无签名密钥、无个人账号的独立测试环境运行。使用非 root 用户，准备 Bubblewrap、用户级 systemd、cgroup v2、libseccomp 和 Python 3.12。WSL2 使用发行版内文件系统。Linux x64 与 WSL2 共用归档标签，分别验收，不能跨环境复用报告。
+在待测提交的干净副本中运行第一条命令发现版本。第二条仅在无签名密钥、无个人账号的独立测试环境运行。使用非 root 用户，准备 Bubblewrap、用户级 systemd、cgroup v2、libseccomp 和 Python 3.12。WSL2 使用发行版内文件系统。Linux x64 与 WSL2 共用归档标签和[仓库版本区间](验收服务.md#git-版本清单)。推荐包的实机报告仍按实际平台记录。
 
 ```bash
 uv run --frozen --project app/backend python -m scripts.harness audit --harness dsh --platform linux-x64 --output .local/harness/dsh/discovery.json

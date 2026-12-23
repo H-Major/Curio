@@ -1236,12 +1236,13 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
 
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    from account_programs import helpers, qualification
+    from account_programs import helpers, qualification, version_git, version_sync
     from account_programs.receipts import CASES, SUITE, expected
     from account_programs.workers.binding import Trust
     from account_programs.workers.common import atomic, envelope
     from account_programs.workers.signer import Signer
     from isolation import process
+    from private_files import write_private
 
     send, programs, samples, app = site
     service = programs.acceptance
@@ -1315,6 +1316,20 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     assert send("GET", root + "/environment", v2=True)["state"] == "ready"
     assert service.trust == trust
 
+    published = []
+
+    def publish(record, target):
+        assert target == "a" * 64
+        published.append(record)
+        if len(published) == 1:
+            raise OSError("offline")
+
+    monkeypatch.setattr(version_git, "publish", publish)
+
+    async def finish_sync():
+        if service.version_sync.task:
+            await service.version_sync.task
+
     def post(path, status=202, version=None, **body):
         return send(
             "POST",
@@ -1342,6 +1357,22 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
         send("GET", root + "/environment", v2=True),
     )
     assert not downloads and copies[0]["copy_program"] == programs.current["opencode"]
+    assert not published and not service.version_sync.config
+    first = job["items"][0]["report_id"]
+    enrollment = version_sync.Enrollment(
+        publisher=version_sync.publisher(runner), destination="a" * 64, since=1
+    )
+    write_private(service.workers.root / version_sync.CONFIG, enrollment.model_dump())
+    assert not version_sync.enrollment(service.workers.root, signer)
+    app.state.test_portal.call(service.version_sync.start)
+    app.state.test_portal.call(finish_sync)
+    assert service.report(first)["repository_status"] == "failed"
+    # Restart the publisher. No new acceptance or instance grant is needed.
+    service.version_sync = version_sync.VersionSync(service)
+    app.state.test_portal.call(service.version_sync.start)
+    app.state.test_portal.call(finish_sync)
+    assert service.report(first)["repository_status"] == "published"
+    assert published[0] == published[1]
     assert post("/jobs", **request)["id"] == job["id"]
     assert (
         final("/jobs", post("/jobs", targets=request["targets"]))["items"][0]["reason"]
@@ -1409,6 +1440,8 @@ def test_instance_qualification_requires_confirmation_and_honors_disable(
     assert copies[-1]["version"] == release.program.version
     assert copies[-1]["expected"] == job["items"][0]["execution_id"]
     assert current["items"][0]["stage"] == "passed"
+    app.state.test_portal.call(finish_sync)
+    assert len(published) == 3 and published[-1].cli_version == "2.99.1"
     assert programs.readiness("opencode") == "unqualified"
     report = job["items"][0]["report_id"]
 

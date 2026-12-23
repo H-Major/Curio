@@ -85,8 +85,8 @@ class WheelPin:
         )
 
 
-# Each environment requires its own account sandbox exercise. The PyPI
-# platform tag alone cannot establish this, even on the same CPU.
+# Original evidence was collected on WSL2. The repository manifest explicitly
+# shares these tuples with Linux x86_64. The wheel tag alone is insufficient.
 WSL_WHEELS = {
     "dsh": WheelPin(
         "0.3.0-rc.2",
@@ -165,7 +165,7 @@ def known_version(harness: str, digest: str) -> str | None:
     return None
 
 
-def approved(program: Program | None, machine: str | None) -> bool:
+def builtin(program: Program | None, machine: str | None) -> bool:
     if not program or not machine or machine not in QUALIFIED:
         return False
     spec = BUILTINS.get(program.harness_id)
@@ -191,6 +191,13 @@ def approved(program: Program | None, machine: str | None) -> bool:
         )
         in (table.get(program.harness_id) for table in QUALIFIED[machine])
     )
+
+
+def approved(program: Program | None, machine: str | None) -> bool:
+    """Offline qualification without any instance or network state."""
+    from .execution import Resolver
+
+    return bool(Resolver().resolve(program, machine, 0)[1])
 
 
 def qualified_here(program: Program | None) -> bool:

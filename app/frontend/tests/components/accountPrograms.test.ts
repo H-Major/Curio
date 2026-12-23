@@ -567,6 +567,7 @@ it('已发布的报告长期有效，管理员确认不兼容时可停用该组�
           readiness: 'ready',
           qualification: {
             current_version: '2.5.2',
+            repository_sync: true,
             sources: ['instance'],
             reason: 'qualified',
             execution_id: action_id,
@@ -594,6 +595,7 @@ it('已发布的报告长期有效，管理员确认不兼容时可停用该组�
         return Response.json({
           id: 'report',
           execution_id: action_id,
+          repository_status: 'published',
           combo,
           actions: ['submit'],
           reason: null,
@@ -614,6 +616,7 @@ it('已发布的报告长期有效，管理员确认不兼容时可停用该组�
   );
   await click('重新验收当前版本');
   expect(doc().text()).toContain('已在本实例生效');
+  expect(doc().text()).toContain('已推送版本清单');
   expect(doc().text()).not.toMatch(/续期|有效至|到期|Invalid Date/);
   await click('停用此组合');
   expect(calls.find((c) => c.path.endsWith('/previews'))?.body).toMatchObject({

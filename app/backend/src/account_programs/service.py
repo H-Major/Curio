@@ -21,7 +21,7 @@ from harness_versions.files import private_dir
 from harness_versions.models import Action, History, Installation
 from identity.common import Revocation, audit, policy
 
-from . import dependency, helpers, inventory, maintenance
+from . import dependency, helpers, inventory, maintenance, repository
 from . import selection as selected
 from .acceptance import Acceptance
 from .execution import release_program, wheel_program
@@ -35,7 +35,7 @@ from .models import (
     Selection,
     Versions,
 )
-from .qualification import confirmation_current, qualified_wheel, requirements
+from .qualification import approved, confirmation_current, requirements
 from .security import Security
 
 
@@ -59,7 +59,7 @@ class AccountCatalog(Catalog):
             or (
                 self.acceptance.allows(wheel_program(harness, r.program))
                 if self.acceptance
-                else qualified_wheel(harness, r.program, machine())
+                else approved(wheel_program(harness, r.program), machine())
             )
         ]
 
@@ -88,6 +88,7 @@ class Programs:
         self.node_available: dict[str, bool] = {}
 
     def _prepare(self):
+        repository.bundled()
         private_dir(self.base)
         catalogs: dict[str, AccountCatalog] = {}
         for spec in BUILTINS.all():

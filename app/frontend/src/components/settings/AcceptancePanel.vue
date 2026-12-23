@@ -134,9 +134,12 @@ const tracked = computed(() =>
 let timer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
 let sequence = 0;
+const syncing = computed(() =>
+  [...reports.values()].filter((report) => report?.repository_status === 'syncing'),
+);
 function schedule() {
   clearTimeout(timer);
-  if (!disposed && env.value?.state === 'preparing' && !document.hidden)
+  if (!disposed && (env.value?.state === 'preparing' || syncing.value.length) && !document.hidden)
     timer = setTimeout(follow, 1600);
 }
 async function follow() {
@@ -146,6 +149,9 @@ async function follow() {
   }
   const token = sequence;
   try {
+    for (const report of syncing.value) {
+      if (report && !loading.has(report.id)) void loadReport(report.id, true);
+    }
     if (env.value?.state === 'preparing') {
       const current = await api.get<Environment>('/environment');
       if (sequence === token) env.value = current;
@@ -185,14 +191,16 @@ const reportIds = computed(() =>
   entries.value.flatMap(({ item }) => (item.report_id ? [item.report_id] : [])),
 );
 const loading = new Map<string, symbol>();
-async function loadReport(id: string) {
+async function loadReport(id: string, background = false) {
   const token = Symbol();
   loading.set(id, token);
   const report = await api.get<Report>('/reports/' + id).catch(() => null);
   if (disposed || loading.get(id) !== token) return;
   loading.delete(id);
   if (!reportIds.value.includes(id)) return;
+  if (background && !report) return;
   reports.set(id, report);
+  schedule();
   if (!report || report.reason) selected.value = selected.value.filter((v) => v !== id);
 }
 watch(
@@ -414,7 +422,10 @@ function readJob(id: string) {
       按队列顺序逐项验收。等待确认时其他程序可以继续。每项通过后即可单独发布，也可勾选多份报告一起操作。
     </p>
     <p v-else class="meta">
-      检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在隔离环境中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动发布。
+      检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在隔离环境中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动切换程序。
+    </p>
+    <p v-if="queue.repositorySync" class="meta">
+      此开发实例会将新通过的版本、组件及文件指纹自动推送到 Git 主分支。程序和报告留在本机。
     </p>
     <p class="meta">
       验收通过后永久有效。程序或依赖变化时重新判定，兼容性要求重大变化时需重新验收。
@@ -488,9 +499,7 @@ function readJob(id: string) {
     />
     <div class="space-y-2">
       <p v-if="!batch && signingElsewhere" class="meta">
-        {{
-          signingElsewhere.items.map((i) => harnessLabel(i.harness_id)).join('、')
-        }}
+        {{ signingElsewhere.items.map((i) => harnessLabel(i.harness_id)).join('、') }}
         正在更新实例清单，完成后可发布此程序。
       </p>
       <AcceptanceItem
@@ -609,6 +618,8 @@ function readJob(id: string) {
         <p v-if="!source.entries.length" class="meta">此程序暂无条目</p>
         <div v-for="entry in source.entries" :key="entry.execution_id" class="break-all">
           {{ comboTitle(entry.combo, partLabels) }} · {{ entry.combo.machine }}
+          <span v-if="entry.combo.layout === 'npm_tree'"> · npm</span>
+          <span v-else-if="entry.combo.layout === 'wheel'"> · wheel</span>
           <span class="meta">{{ entry.execution_id.slice(0, 12) }}</span>
           <Button
             v-if="entry.execution_id !== qualification?.execution_id"

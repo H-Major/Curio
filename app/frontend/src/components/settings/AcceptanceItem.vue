@@ -27,6 +27,13 @@ const item = computed(() => props.entry.item);
 const candidate = computed(() => item.value.candidates?.[0]);
 const changing = computed(() => props.queue.changing.has(item.value.id));
 const instanceAction = computed(() => props.report?.actions.find(deploymentAction));
+const repositoryStatus = {
+  included: '仓库清单已收录',
+  syncing: '正在同步版本清单到 Git',
+  published: '已推送版本清单到 Git 主分支',
+  blocked: '此组合不符合发布条件，未同步到 Git',
+  failed: 'Git 同步未完成。请检查网络和仓库写权限，重启 Curio 后会自动重试。',
+};
 </script>
 
 <template>
@@ -104,6 +111,9 @@ const instanceAction = computed(() => props.report?.actions.find(deploymentActio
         {{ comboTitle(report.combo, report.labels) }} · {{ report.combo.machine }} /
         {{ report.combo.arch }}
       </label>
+      <p v-if="report.repository_status" role="status" class="meta">
+        {{ repositoryStatus[report.repository_status] }}
+      </p>
       <details class="meta">
         <summary class="cursor-pointer">
           查看报告 · {{ report.reason ? text(report.reason) : '永久有效' }}

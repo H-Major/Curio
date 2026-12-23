@@ -7,6 +7,7 @@ from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions.catalog import Catalog
 
+from . import repository
 from .execution import combo, identity, release_program
 from .qualification import BUILTIN_ABI, NODE_22_22_2, QUALIFIED, WheelPin, requirements
 
@@ -60,6 +61,7 @@ def evidence_points(ledger, h, host):
     }
     abi = requirements(h)
     points = dict(baselines(h, host)) if abi == BUILTIN_ABI else {}
+    points.update((k, record.model_dump()) for k, record in repository.current(host, h))
     points.update(
         {
             k: data

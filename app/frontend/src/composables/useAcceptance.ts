@@ -17,6 +17,7 @@ export interface ComponentUpdate {
 }
 export interface Qualification extends VersionRange {
   components?: AcceptanceComponent[];
+  repository_sync?: boolean;
   reason: string;
   sources: string[];
   job_id: string | null;
@@ -48,6 +49,7 @@ export interface Job {
 }
 export interface Combo {
   harness_id: string;
+  layout?: string;
   machine: string;
   arch: string;
   cli_version: string;
@@ -55,6 +57,7 @@ export interface Combo {
 }
 export interface Report {
   execution_id: string;
+  repository_status?: 'included' | 'syncing' | 'published' | 'blocked' | 'failed' | null;
   downloaded?: string[];
   labels?: Record<string, string>;
   origin_match?: boolean;

@@ -152,9 +152,11 @@ For separate sign-in, use a personal account with exactly one active plan. You c
 
 #### Using DeepSeek Harness
 
-On **WSL2 x86_64**, the administrator can choose one-click install; the official package includes its own runtime. Elsewhere, choose an existing npm installation and Node on the service computer. Each person adds their own connection: an official subscription (authorized once on the service computer, then usable on all devices), an official API key, or an approved custom OpenAI Chat or Anthropic Messages service.
+On **native Linux or WSL2 x86_64** with glibc 2.28 or later and a supported signed release, administrators can choose one-click installation. The official package includes its own runtime. Elsewhere, choose an existing npm installation and Node on the service computer. Each person adds their own connection: an official subscription (authorized once on the service computer, then usable on all devices), an official API key, or an approved custom OpenAI Chat or Anthropic Messages service.
 
 #### Updating programs
+
+Curio reads the [compatible version ranges and verified combinations](app/backend/src/harness_versions/accepted.json) from the checkout at startup. Native Linux and WSL2 share these ranges on x86_64. A fresh clone needs no private acceptance reports. Select or install the program and connect your own account as usual.
 
 When no questions or sign-ins are in progress, administrators can choose "更新版本" (update), "回退版本" (roll back) or "卸载程序" (uninstall) for programs managed by Curio. For an existing program, "解除关联" (unlink) disconnects it and keeps the original files. Disabling a service globally stops everyone's running tasks for it, but keeps personal settings, connections and history.
 

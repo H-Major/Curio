@@ -10,7 +10,7 @@ from db import Fault, execution_context, file_io, require, uid
 from harness_versions import metadata as md
 from identity.common import audit, policy
 
-from . import deployment, helpers, maintenance
+from . import deployment, helpers, maintenance, repository
 from .execution import Resolver, checked, combo
 from .project_review import LOCAL, ProjectReview
 from .receipts import evidence, proposal
@@ -52,6 +52,24 @@ class Publications(ProjectReview):
                 "entries": [e for e in selected if "builtin" in e["sources"]],
             }
         ]
+        if h:
+            sources.append(
+                {
+                    "scope": "repository",
+                    "revision": 0,
+                    "entries": [
+                        {"execution_id": key, "combo": record.model_dump()}
+                        for key, record in repository.current(machine(), h)
+                        if not any(
+                            s.disabled_since(key) for s in self.resolver.snapshots
+                        )
+                        and not any(
+                            (part.name, part.version) in self.programs.catalog[h].denied
+                            for part in record.components
+                        )
+                    ],
+                }
+            )
         for s in self.resolver.snapshots:
             entries = [
                 g.model_dump(exclude={"valid_until"})
@@ -115,6 +133,12 @@ class Publications(ProjectReview):
                     combination = grant.combo.model_dump()
                 elif key in self.tested:
                     combination = self.tested[key]
+                elif (
+                    (record := repository.bundled().get(key))
+                    and record.current
+                    and record.machine == machine()
+                ):
+                    combination = record.model_dump()
                 else:
                     raise Fault(CONFLICT, 409)
                 if not combination:

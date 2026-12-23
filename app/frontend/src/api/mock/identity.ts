@@ -341,10 +341,11 @@ export class MockIdentityServer {
           install_reason: 'no_approved_package',
           readiness: 'not_selected',
           qualification: {
+            repository_sync: false,
             paired: h === 'codex',
             components: h === 'codex' ? [
               { id: 'cli', label: 'Codex CLI', current_version: null, min_version: '0.178.0', max_version: '0.179.0' },
-              { id: 'adapter', label: 'Codex ACP', current_version: null, min_version: '2.14.1', max_version: '2.14.1' },
+              { id: 'adapter', label: 'Codex ACP', current_version: null, min_version: '2.14.1', max_version: '2.17.0' },
             ] : [],
             adapter_version: null,
             current_version: null,

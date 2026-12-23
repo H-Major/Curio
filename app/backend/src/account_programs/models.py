@@ -99,6 +99,7 @@ class AcceptanceComponent(Contract):
 
 class Qualification(Contract):
     components: list[AcceptanceComponent] = Field(default_factory=list)
+    repository_sync: bool = False
     current_version: str | None
     adapter_version: str | None
     paired: bool

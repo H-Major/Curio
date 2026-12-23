@@ -11,6 +11,7 @@
 ### 新增
 
 - [Harness 版本清单](app/backend/src/harness_versions/accepted.json)记录四款程序的兼容区间和验收组合。原生 Linux 和 WSL2 x86_64 共用区间，保留各自的验收来源。Codex CLI、ACP 分列，DeepSeek Harness 的 npm 和 wheel 分开记录。
+- 新克隆离线读取清单。[绑定开发实例](scripts/harness/验收服务.md#git-版本清单)后，每个新通过的组合自动单独提交并推送到主分支。验收页显示同步状态。
 
 ### 变更
 

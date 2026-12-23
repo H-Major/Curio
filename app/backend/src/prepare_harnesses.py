@@ -2,14 +2,10 @@
 
 import sys
 import time
+from dataclasses import replace
 
-from account_programs.qualification import (
-    BUILTIN_ABI,
-    NODE_22_22_2,
-    QUALIFIED,
-    qualified_wheel,
-    requirements,
-)
+from account_programs.execution import release_program
+from account_programs.qualification import NODE_22_22_2, approved
 from db import Fault
 from harness_plugins.registry import BUILTINS
 from harness_versions import layout
@@ -50,28 +46,18 @@ def recommendation(envelope: md.Envelope, harness: str, platform: str):
 
 def qualified(release: md.Release, node_digest=NODE_22_22_2):
     """Never infer host readiness from a matching package format."""
-    hosts = {name for name, build in BUILDS.items() if build.package == release.platform}
-    if not hosts or requirements(release.harness) != BUILTIN_ABI:
-        return False
-    cli, acp = release.program, release.adapter
-    if cli.wheel:
-        from isolation.process import machine
+    from isolation.process import machine
 
-        host = machine()
-        return host in hosts and qualified_wheel(release.harness, cli, host)
-    candidate = (
-        cli.version,
-        cli.entry,
-        node_digest if acp else None,
-        acp.version if acp else None,
-        acp.entry if acp else None,
-    )
-    return all(
-        any(
-            table.get(release.harness) == candidate for table in QUALIFIED.get(host, ())
-        )
-        for host in hosts
-    )
+    hosts = {name for name, build in BUILDS.items() if build.package == release.platform}
+    if not hosts:
+        return False
+    candidate = release_program(release)
+    if release.adapter:
+        candidate = replace(candidate, runtime_digest=node_digest)
+    host = machine()
+    if host in hosts:
+        return approved(candidate, host)
+    return not release.program.wheel and all(approved(candidate, h) for h in hosts)
 
 
 def preflight(registry=BUILTINS):

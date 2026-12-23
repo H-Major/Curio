@@ -23,7 +23,7 @@ from harness_versions import metadata as md
 from harness_versions.files import private_dir
 from private_files import is_link
 
-from . import projection
+from . import projection, repository
 from .models import Candidate, Pin
 
 INVALID = "PROGRAM_INCOMPATIBLE"
@@ -311,10 +311,20 @@ def _entry(key):
     return entries[0] if entries else None
 
 
-def _adapters(catalog):
+def adapter_version(catalog, digest):
+    from isolation.process import machine
+
+    host = machine()
     for spec in BUILTINS.all():
         if spec.program.paired:
-            yield from catalog.known(spec.id)
+            for release in catalog.known(spec.id):
+                if release.adapter and release.adapter.entry == digest:
+                    return release.adapter.version
+            for _, record in repository.current(host, spec.id):
+                for part in record.components:
+                    if part.role == "adapter" and part.sha256 == digest:
+                        return part.version
+    return None
 
 
 def resolve(entry: Path, key: str, instance: Path, catalog):
@@ -349,14 +359,7 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
         return path, digest(path, True), True, version
     checksum_value = digest(path)
     if key == "adapter" and path.suffix == ".js":
-        version = next(
-            (
-                r.adapter.version
-                for r in _adapters(catalog)
-                if r.adapter and r.adapter.entry == checksum_value
-            ),
-            "",
-        )
+        version = adapter_version(catalog, checksum_value) or ""
         require(bool(version), INVALID, 422)
         require(("adapter", version) not in catalog.denied, "VERSION_REVOKED", 503)
     else:
@@ -551,16 +554,7 @@ def validate_pin(root, instance, key, pin, catalog):
     if not pin.npm and target.suffix != ".js":
         probe.native(target)
     if key == "adapter" and target.suffix == ".js":
-        require(
-            any(
-                r.adapter
-                and r.adapter.version == pin.version
-                and r.adapter.entry == pin.digest
-                for r in _adapters(catalog)
-            ),
-            INVALID,
-            503,
-        )
+        require(adapter_version(catalog, pin.digest) == pin.version, INVALID, 503)
     return target
 
 

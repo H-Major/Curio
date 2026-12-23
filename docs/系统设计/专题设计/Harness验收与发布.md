@@ -2,7 +2,7 @@
 
 AC-36 · V1.0 · 2026-12-21 · **首版已接入，实机及公开发布待验**　[决策](../../docs-for-agents/开发日志/2026-12-21-49-Harness验收与发布.md#答卷决策记录) · [产品](../../产品设计/Harness验收与发布PRD.md) · [接口与状态](../接口设计.md#harness-验收与发布) · [持久化](../数据库设计.md#harness-验收与发布) · [交付验证](../../技术验证/Harness验收与发布验证方案.md)
 
-[qualification.py](../../../app/backend/src/account_programs/qualification.py) 保留内置资格，[实例解析器](../../../app/backend/src/account_programs/execution.py) 叠加已核验的授权与停用。部署及当前差异见[运行说明](../../../scripts/harness/验收服务.md)和[实测范围](../../技术验证/Harness验收与发布验证方案.md#本次实施范围)。平台范围由 [machine](../../../app/backend/src/isolation/process.py) 决定。首批支持原生 Linux 和 WSL2 的 x86_64，分别验收。新增程序版本可以独立获批，新增协议、运行时布局、下载来源和平台驱动仍随应用审核交付。
+[qualification.py](../../../app/backend/src/account_programs/qualification.py) 保留内置资格，[实例解析器](../../../app/backend/src/account_programs/execution.py) 叠加已核验的授权与停用。部署及当前差异见[运行说明](../../../scripts/harness/验收服务.md)和[实测范围](../../技术验证/Harness验收与发布验证方案.md#本次实施范围)。平台范围由 [machine](../../../app/backend/src/isolation/process.py) 决定。首批支持原生 Linux 和 WSL2 的 x86_64，共用仓库版本区间，各自保留实际验收来源。新增程序版本可以独立获批，新增协议、运行时布局、下载来源和平台驱动仍随应用审核交付。
 
 **2026-12-22 分离日常检测与发布**　管理员在独立的「设置 → Harness 版本验收」选择目标，[验收页](../../../app/frontend/src/components/settings/AcceptanceSettings.vue)按需加载所选程序。切换选项卡释放原面板，分类内共享[验收队列](../../../app/frontend/src/composables/useAcceptanceQueue.ts)，任务回读不改变所选程序。完整验收和签发继续遵循下文规则。日常安装与已有程序确认走[断网探测](../../../app/backend/src/isolation/probe.py)和[精确指纹核对](../../../app/backend/src/account_programs/README.md#隔离资格与升级)，无需部署外部服务。个人原生连接复用单独授权。程序停用、撤销、兼容要求变化、待恢复和沙箱检查对所有入口仍有效。
 
@@ -77,6 +77,14 @@ flowchart TD
 
 [区间计算](../../../app/backend/src/account_programs/compatibility.py)将同平台、布局的有效联合记录按组件分别取最低和最高版本。停用、撤销和不再满足兼容要求的组合退出区间。两个独立区间不产生交叉组合的执行资格，仍按完整组合验收及发布。
 
+### 仓库版本清单
+
+[accepted.json](../../../app/backend/src/harness_versions/accepted.json) 随受信代码交付。格式 2 的 `combinations` 只含执行组合字段，保留原始平台和各组件摘要。`ranges` 按程序、平台组、架构、布局和两项 ABI 分组，按插件版本规则计算各可选组件的上下界。[读取器](../../../app/backend/src/account_programs/repository.py)复算并校验区间，异常时忽略整份文件，保留内置基线和已有本机证据。仅 Linux 与 WSL2 x86_64 互用组合，按当前平台重新计算停用键。
+
+[区间计算](../../../app/backend/src/account_programs/compatibility.py)合并仓库、内置与有效本机证据，排除撤销、停用和兼容要求不符的项。Codex CLI、ACP 各自显示区间，运行仍核对包括 Node 在内的组合。DeepSeek 的 npm 与 wheel 各有区间。相同版本更换文件不能沿用旧摘要。
+
+[已绑定实例](../../../scripts/harness/验收服务.md#git-版本清单)在签名报告落库后异步串行同步。以最新远端 main 为父提交，临时索引只允许清单路径发生变化。非强制推送后回读，遇并发更新最多尝试三轮。同步状态独立于实例签发与项目送审。
+
 ### 默认兼容区间与辅助配置模型
 
 [区间计算](../../../app/backend/src/account_programs/compatibility.py)使用本平台内置组合、有效执行清单和符合当前要求的已验签报告，比较范围按插件、布局、平台与配套依赖划分。排除被停用或撤销的组合。报告重启后重新验签，停用或兼容要求重大变更后重新计算。当前可信清单中的完整程序或管理员已确认的本机副本可按区间获得兼容标记。旧版继承不生成报告、安装许可或新签名。最高版本自身沿用精确资格。原始版本与文件摘要始终参与匹配。
@@ -125,11 +133,11 @@ flowchart TD
 | grants | 按 execution_id 排序的完整集合，每项含规范组合、execution_id 和 evidence_id。逐项重算并检查兼容性与唯一性 |
 | decisions | 按 execution_id 排序的累计停用或解除决定，每项含目标、动作、决定修订、决定时间和固定原因码。不可通过省略旧决定解除停用 |
 
-项目在 [CATALOG_URL](../../../app/backend/src/harness_versions/metadata.py) 同目录发布独立 execution.json。项目执行与安装清单分别计修订、验签与缓存，安装许可仍由原清单决定。只接受匹配签发授权、环境和兼容版本的条目。相同修订仅接受完全相同的内容。连续更新校验前摘要，跨修订可用已签完整高版本快照，必须保留已知停用或附更高修订明确解除。签发授权过期、低版本、签发者不可信或内容冲突时保留本地仍有效快照及全部停用。启动仅使用本地验证结果。管理员检查更新时合并请求，自动检查每份每 24 小时最多一次。离线安装预检继续只检查内置基线。
+项目在 [CATALOG_URL](../../../app/backend/src/harness_versions/metadata.py) 同目录发布独立 execution.json。项目执行与安装清单分别计修订、验签与缓存，安装许可仍由原清单决定。只接受匹配签发授权、环境和兼容版本的条目。相同修订仅接受完全相同的内容。连续更新校验前摘要，跨修订可用已签完整高版本快照，必须保留已知停用或附更高修订明确解除。签发授权过期、低版本、签发者不可信或内容冲突时保留本地仍有效快照及全部停用。启动仅使用本地验证结果。管理员检查更新时合并请求，自动检查每份每 24 小时最多一次。离线安装预检检查内置基线和仓库版本清单。
 
 ### 每次决定能否执行
 
-1. 从 [Selection](../../../app/backend/src/account_programs/selection.py) 及实际文件构造组合。过滤不支持的声明、平台、布局、驱动与来源。先应用安装停用、项目停用和实例停用并集，再看内置、项目、实例任一有效且完全匹配的授权。明令停用即使有内置资格也拒绝。只有原作用域能用新修订解除自己的停用，实例解除还需重新实测。未知、缺失和不适用分别给出管理端原因。
+1. 从 [Selection](../../../app/backend/src/account_programs/selection.py) 及实际文件构造组合。过滤不支持的声明、平台、布局、驱动与来源。先应用安装停用、项目停用和实例停用并集，再看内置、仓库、项目、实例任一有效且完全匹配的授权。明令停用即使有内置资格也拒绝。只有原作用域能用新修订解除自己的停用，实例解除还需重新实测。未知、缺失和不适用分别给出管理端原因。
 2. [兼容性要求](../../../app/backend/src/account_programs/qualification.py)由插件 [driver_abi](../../../app/backend/src/harness_plugins/releases.py) 和全局 SANDBOX_ABI 表示。仅在旧证据不能证明新要求时提升对应值。版本号不变但程序、适配器、运行时或辅助文件摘要变化时，按新组合重新判定。常规应用升级、时间推移和无关清单发布不影响既有资格。旧要求下的报告可查看，不能用于新批准、区间推断或跳过重验。停用后按该组合的决定时间核对新证据。
 3. 新增实例级资格解析器，向 [service.py](../../../app/backend/src/account_programs/service.py) 的 readiness、切换、回退与启用复核、[driver.py](../../../app/backend/src/isolation/driver.py) 的 supports 和 verify_program、[dsh](../../../app/backend/src/isolation/dsh/__init__.py) 及 wheel 筛选传递同一只读快照。不能把动态审批写进进程全局 QUALIFIED。原程序校验、沙箱策略、安装凭证、登录能力、全局与个人授权照常执行。
 4. 冻结执行标识和许可代次。接单、出队、凭据交付、工具和出站前复核。无关组合的清单变更不打断问答。显式停用提交前封闭受影响的交付，事务完成即更新快照，沿用程序撤权取消在途进程、工具及迟到回写。原先开启但仅因资格丢失暂停的组合需管理员明确恢复，切换到新组合沿用正常切换确认。全局关闭后按正常启用流程复核，不设置第二次恢复确认。

@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, reactive, shallowReactive, watch } from 'vue';
+import { computed, onScopeDispose, reactive, ref, shallowReactive, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useAcceptance, type Item, type Job, type Publication } from './useAcceptance';
 import type { ProgramStatus } from './usePrograms';
@@ -20,6 +20,7 @@ type Choice = 'confirm' | 'download' | 'recheck';
 export function useAcceptanceQueue(targets: () => string[]) {
   const auth = useAuthStore();
   const api = useAcceptance();
+  const repositorySync = ref(false);
   const jobs = shallowReactive(new Map<string, Job>());
   const active = computed(() => [...jobs.values()].filter((job) => job.state === 'running'));
   const batches = reactive(new Set<string>());
@@ -92,6 +93,7 @@ export function useAcceptanceQueue(targets: () => string[]) {
     const current = request
       .then(async ({ qualification }) => {
         if (disposed || !qualification) return false;
+        repositorySync.value = !!qualification.repository_sync;
         const ids = new Set(qualification.active_job_ids);
         if (qualification.job_id) ids.add(qualification.job_id);
         await Promise.all([...ids].filter((id) => !jobs.has(id)).map(read));
@@ -257,6 +259,7 @@ export function useAcceptanceQueue(targets: () => string[]) {
     return change(entry.jobId, [entry.item], action);
   }
   return reactive({
+    repositorySync,
     active,
     batches,
     entries,

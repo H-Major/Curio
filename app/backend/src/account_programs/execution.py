@@ -14,7 +14,7 @@ from harness_versions import metadata as md
 from isolation.platforms.catalog import BUILDS, Architecture, Machine
 
 from .models import Program
-from .qualification import NODE_22_22_2, approved, managed_wheel, requirements
+from .qualification import NODE_22_22_2, builtin, managed_wheel, requirements
 
 
 def combo(p: Program | None, machine: str | None):
@@ -287,11 +287,15 @@ class Resolver:
     suspended: bool = False
 
     def resolve(self, p, machine, now):
+        from .repository import bundled
+
         data = combo(p, machine)
         key = md.digest(data) if data else None
         if self.suspended:
             return key, [], "reconciling"
-        sources = ["builtin"] if approved(p, machine) else []
+        sources = ["builtin"] if builtin(p, machine) else []
+        if key and not sources and (record := bundled().get(key)) and record.current:
+            sources.append("repository")
         reason = "unqualified"
         for s in self.snapshots:
             if s.disabled_since(key):

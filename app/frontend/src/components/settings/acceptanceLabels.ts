@@ -47,6 +47,7 @@ const messages: Record<string, string> = {
   disable: '在本实例停用',
   submit: '提交项目审核',
   builtin: '内置',
+  repository: '仓库验收清单',
   range: '兼容区间内默认通过',
   no_current: '尚未选择本机程序，请先选择程序或指定版本验收',
   missing_target: '本机未找到目标版本',

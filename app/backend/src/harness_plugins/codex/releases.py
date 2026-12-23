@@ -63,9 +63,8 @@ async def observe_adapter(path, catalog):
         if path.suffix != ".js":
             raise ValueError("expected npm adapter entry")
         sha = inventory.digest(path)
-        for release in catalog.known("codex"):
-            if release.adapter and release.adapter.entry == sha:
-                return release.adapter.version
+        if known := inventory.adapter_version(catalog, sha):
+            return known
         # An independently updated npm package may predate Curio's catalog.
         # The joint probe verifies the version actually returned by ACP.
         if path.parts[-2:] != ("dist", "index.js"):
@@ -122,7 +121,8 @@ async def install_package(component, platform, version, entry):
 
     import httpx
 
-    from harness_versions import files, metadata as md
+    from harness_versions import files
+    from harness_versions import metadata as md
     from harness_versions.catalog import fetch
 
     path = files.registry_path(component, platform, stable(version))
@@ -137,17 +137,19 @@ async def install_package(component, platform, version, entry):
         or not integrity.startswith("sha512-")
     ):
         raise ValueError("unexpected npm release")
-    async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
-        async with client.stream(
+    async with (
+        httpx.AsyncClient(trust_env=False, timeout=15) as client,
+        client.stream(
             "GET",
             base + path,
             headers={"Range": "bytes=0-0", "Accept-Encoding": "identity"},
-        ) as response:
-            response.raise_for_status()
-            match = re.fullmatch(
-                r"bytes 0-0/([0-9]+)", response.headers.get("content-range", "")
-            )
-            size = int(match[1]) if match else int(response.headers["content-length"])
+        ) as response,
+    ):
+        response.raise_for_status()
+        match = re.fullmatch(
+            r"bytes 0-0/([0-9]+)", response.headers.get("content-range", "")
+        )
+        size = int(match[1]) if match else int(response.headers["content-length"])
     return md.Package(
         origin="npm",
         version=version,

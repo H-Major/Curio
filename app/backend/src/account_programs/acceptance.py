@@ -52,9 +52,12 @@ class Acceptance(Publications):
                     (self.now - 90 * 86400,),
                 )
         await self.load_heads()
+        await self.version_sync.start()
 
     async def close(self):
         tasks = list(self.work.values()) + list(self.pending)
+        if self.version_sync.task:
+            tasks.append(self.version_sync.task)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -76,6 +79,7 @@ class Acceptance(Publications):
         bounds = None if primary else interval(self, h, machine(), p)
         return {
             "components": components,
+            "repository_sync": self.version_sync.config is not None,
             "current_version": p.version if p else None,
             "adapter_version": p.acp_version if p else None,
             "paired": BUILTINS.require(h).program.paired,
@@ -508,8 +512,9 @@ class Acceptance(Publications):
                             result=reason or value,
                         )
 
-            if receipt:
+            if receipt and report and resolved:
                 self.remember(receipt["signed"]["combo"])
+                self.version_sync.add(report, resolved)
 
         async def progress(n):
             maintenance.check(self.auth, actor)

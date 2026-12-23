@@ -10,11 +10,12 @@ from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from identity.common import policy
 
-from . import helpers, inventory
+from . import helpers, inventory, repository
 from .compatibility import interval
 from .execution import Combo, Resolver
 from .qualification import confirmation_current
 from .receipts import signed_report
+from .version_sync import VersionSync
 from .workers import binding
 
 CONFLICT = "STATE_CONFLICT"
@@ -42,6 +43,7 @@ class Ledger:
         self.auth = programs.auth
         self.resolver = Resolver()
         self.workers = helpers.Workers(self.auth.store.root)
+        self.version_sync = VersionSync(self)
         self.instance: str
         self.work = {}
         self.downloaded = {}
@@ -81,6 +83,11 @@ class Ledger:
 
     def decision(self, p, *, holds=True):
         key, sources, reason = self.resolver.resolve(p, machine(), self.now)
+        if key and "repository" in sources and any(
+            (part.name, part.version) in self.programs.catalog[p.harness_id].denied
+            for part in repository.bundled()[key].components
+        ):
+            return key, [], "revoked"
         if key and reason == "unqualified":
             selection = self.programs.selection.get(p.harness_id)
             native = bool(
@@ -178,6 +185,7 @@ class Ledger:
                 "real_account": False,
             },
             "created_at": row["created_at"],
+            "repository_status": self.version_sync.status(key),
             "reason": reason,
             "actions": [] if reason else actions,
         }
