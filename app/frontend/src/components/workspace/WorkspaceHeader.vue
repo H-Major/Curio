@@ -14,7 +14,6 @@ const props = withDefaults(
     isMobile: boolean;
     isSidebarCollapsed: boolean;
     viewMode?: WorkspaceViewMode;
-    hideViewModeToggle?: boolean;
     parentAnchor?: AnchorInput;
     childrenMap: Record<string, BranchNodeSummary[]>;
     canOpenPanorama?: boolean;
@@ -34,13 +33,8 @@ const emit = defineEmits<{
   'update:viewMode': [mode: WorkspaceViewMode];
 }>();
 
-const effectiveViewMode = computed<WorkspaceViewMode>(() =>
-  props.isMobile ? 'single' : props.viewMode,
-);
-
 const viewModeToggleLabel = computed(() => {
-  if (props.isMobile) return '窄屏下自动使用单栏视图';
-  if (effectiveViewMode.value === 'dual') {
+  if (props.viewMode === 'dual') {
     return '当前：双栏对照，点击切回单栏视图';
   }
   return props.parentAnchor
@@ -49,8 +43,7 @@ const viewModeToggleLabel = computed(() => {
 });
 
 function toggleViewMode() {
-  if (props.isMobile) return;
-  emit('update:viewMode', effectiveViewMode.value === 'dual' ? 'single' : 'dual');
+  emit('update:viewMode', props.viewMode === 'dual' ? 'single' : 'dual');
 }
 </script>
 
@@ -97,15 +90,14 @@ function toggleViewMode() {
 
     <!-- 页面右上角：单层 / 双层视图切换（纯图标，点击控件任意位置即切换） -->
     <button
-      v-if="!hideViewModeToggle"
+      v-if="!isMobile"
       type="button"
       data-testid="view-mode-toggle"
-      :data-view-mode="effectiveViewMode"
-      :aria-pressed="effectiveViewMode === 'dual'"
-      :disabled="isMobile"
+      :data-view-mode="viewMode"
+      :aria-pressed="viewMode === 'dual'"
       :title="viewModeToggleLabel"
       :aria-label="viewModeToggleLabel"
-      class="view-mode-toggle inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-[var(--bg-subtle)] p-0.5 transition-colors hover:bg-[var(--border-default)] disabled:cursor-not-allowed disabled:opacity-45"
+      class="view-mode-toggle inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-[var(--bg-subtle)] p-0.5 transition-colors hover:bg-[var(--border-default)]"
       @click="toggleViewMode"
     >
       <span
@@ -113,7 +105,7 @@ function toggleViewMode() {
         aria-hidden="true"
         class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
         :class="
-          effectiveViewMode === 'single'
+          viewMode === 'single'
             ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] shadow-sm'
             : 'text-[var(--text-secondary)]'
         "
@@ -125,7 +117,7 @@ function toggleViewMode() {
         aria-hidden="true"
         class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
         :class="
-          effectiveViewMode === 'dual'
+          viewMode === 'dual'
             ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] shadow-sm'
             : 'text-[var(--text-secondary)]'
         "

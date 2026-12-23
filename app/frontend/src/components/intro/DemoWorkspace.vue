@@ -274,7 +274,6 @@ function showSettings() {
         :children-map="{ search: branches }"
         :is-mobile="mobile"
         :is-sidebar-collapsed="!pinned"
-        :hide-view-mode-toggle="mobile"
         :view-mode="dual ? 'dual' : 'single'"
         :composing-child="composing && child"
         :parent-anchor="current.anchor"

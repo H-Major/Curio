@@ -40,7 +40,7 @@ describe('single and dual-layer workspace view', () => {
     setTransportForTest(null);
   });
 
-  it('WorkspaceHeader renders icon-only single/dual toggle that toggles from any click position and disables on mobile', async () => {
+  it('WorkspaceHeader renders icon-only single/dual toggle that toggles from any click position and hides on mobile', async () => {
     const wrapper = mount(WorkspaceHeader, {
       props: {
         ancestorPath: [],
@@ -97,10 +97,10 @@ describe('single and dual-layer workspace view', () => {
     await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
 
-    // 窄屏下禁用并回落为单层态
+    // 窄屏不保留切换按钮的位置，返回和全景图仍可用。
     await wrapper.setProps({ isMobile: true });
-    expect(toggleBtn.attributes('disabled')).toBeDefined();
-    expect(toggleBtn.attributes('data-view-mode')).toBe('single');
+    expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
+    expect(back.element.nextElementSibling).toBe(panoramaBtn.element);
     await back.trigger('click');
     expect(wrapper.emitted('jump-parent')).toHaveLength(1);
     expect(panoramaBtn.attributes('disabled')).toBeUndefined();
@@ -108,6 +108,10 @@ describe('single and dual-layer workspace view', () => {
     expect(wrapper.emitted('open-panorama')).toHaveLength(1);
     await wrapper.setProps({ parentAnchor: undefined });
     expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
+    await wrapper.setProps({ isMobile: false });
+    expect(wrapper.get('[data-testid="view-mode-toggle"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
     wrapper.unmount();
   });
 
