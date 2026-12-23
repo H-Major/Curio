@@ -173,12 +173,11 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
       const cached = trees.treeDetailsById[tid];
       const invalidation = projects.invalidation;
       const summary = trees.summaries[tid];
-      // Back from a chat should restore the project's home input, not show
-      // a second empty editor for an existing standalone draft.
-      const homeGroup = oldPid === CHATS && confirmed.value?.name !== 'home'
-        ? projects.last() ?? ''
-        : oldPid;
-      const requestedProject = home ? homeTarget || homeGroup : String(route.params.projectId ?? '');
+      // A project can explicitly reopen its pending input on /app. Keep it
+      // during background refreshes, but start a fresh visit in New chat.
+      const requestedProject = home
+        ? homeTarget || (confirmed.value?.name === 'home' ? oldPid : CHATS)
+        : String(route.params.projectId ?? '');
       const known = summary?.project_id ?? requestedProject;
       // Opening the sidebar may have just fetched this row. The tree read
       // below checks the catalog revision again before the view is committed.
@@ -340,7 +339,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
         return;
       }
       if (hidden || (trees.currentTreeId && trees.currentTreeId !== tid)) closePanorama();
-      // The home URL selects a project for the sidebar, never a conversation.
+      // The home URL only selects the destination for the first question.
       if (
         !home &&
         !detail &&

@@ -132,7 +132,12 @@ export const useProjectStore = defineStore('project', () => {
   }
   function remember(pid: string, position?: Position) {
     if (revoked || !device.live() || !libraryId.value) return;
-    if (!currentId.value) lists.initial(pid);
+    if (!currentId.value) {
+      // Opening New chat leaves the usual project expanded in the sidebar.
+      const recent = memory.last;
+      const initial = recent && hasGroup(recent) ? recent : projects.value[0]?.id;
+      lists.initial(pid === CHATS ? initial ?? CHATS : pid);
+    }
     currentId.value = pid;
     if (pid !== CHATS) memory.last = pid;
     if (position) {

@@ -269,11 +269,11 @@ it('MP-03/10 browses another project without navigation, handles a local failure
 it('MP-08 only hands input to the requested project across reversed receipts and returning to home', async () => {
   const projects = useProjectStore();
   await projects.refresh();
+  const a = await add('工作');
   const b = await add('旅行');
   const c = await add('笔记');
   await projects.refresh();
-  projects.remember('default');
-  const { app, mock, router } = await workspace.open('/app');
+  const { app, mock, router } = await workspace.open('/projects/' + a);
   const input = '[data-testid="composer-section"] textarea';
   await app.get(input).setValue('主页草稿');
   const gate = deferred<void>();
@@ -298,10 +298,10 @@ it('MP-08 only hands input to the requested project across reversed receipts and
   await flushPromises();
   expect(projects.currentId).toBe(b);
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('只属于旅行');
-  await app.get(plus('默认项目')).trigger('click');
+  await app.get(plus('工作')).trigger('click');
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/app');
-  expect(projects.currentId).toBe('default');
+  expect(projects.currentId).toBe(a);
   await vi.waitFor(() =>
     expect(
       app.get<HTMLTextAreaElement>('[data-testid="home-workspace"] textarea').element.value,

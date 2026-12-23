@@ -1,6 +1,7 @@
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
+import { CHATS } from '@/engine/catalog';
 import { hasPendingWork } from '@/composables/useLauncherUpdates';
 import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
 import type { QuotaUsage } from '@/types/api';
@@ -91,7 +92,7 @@ it('prefetches quota without a branch and refreshes stale readings only on event
   expect(query).toHaveBeenCalledTimes(3);
 });
 
-it('PJ-03a keeps /app on the new session, preserves recent position and restores it only on project entry', async () => {
+it('PJ-03a opens New chat on /app and restores recent position only on project entry', async () => {
   const projects = useProjectStore();
   await projects.refresh();
   const recent = { treeId: 'tree-recursion', branchId: 'b-tco' };
@@ -100,6 +101,8 @@ it('PJ-03a keeps /app on the new session, preserves recent position and restores
   const create = vi.spyOn(workspace.mock.api, 'catalog');
   const { app, router } = await workspace.open('/app');
   expect(router.currentRoute.value.fullPath).toBe('/app');
+  expect(app.get(home + ' header').text()).toContain('新聊天');
+  expect(app.get('#new-chat').attributes('aria-current')).toBe('page');
   expect(app.get(home + ' ' + centered + ' h1').text()).toBe('想聊点什么？');
   expect(app.find('#branch-row-b-root').exists()).toBe(true);
   expect(app.get(newSession).attributes('aria-current')).toBeUndefined();
@@ -116,32 +119,37 @@ it('PJ-03a keeps /app on the new session, preserves recent position and restores
   expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(useTreeStore().currentTreeId).toBeNull();
   expect(useBranchStore().currentBranchId).toBeNull();
+  expect(projects.currentId).toBe(CHATS);
   expect(app.find(home).exists()).toBe(true);
   expect(projects.recent('default')).toEqual(recent);
 });
 
-it('PJ-03a remembers even an empty project without opening a draft or switching on refresh', async () => {
+it('PJ-03a keeps New chat separate from the last empty project across refreshes', async () => {
   const projects = useProjectStore();
   await projects.refresh();
   const { target_id: id } = await projects.command({ kind: 'create_project', title: '空项目' });
   projects.remember(id!);
   projects.currentId = '';
   const { app, router, mock } = await workspace.open('/app');
-  expect(projects.currentId).toBe(id);
+  expect(projects.currentId).toBe(CHATS);
+  expect(projects.last()).toBe(id);
   expect(useTreeStore().trees).toHaveLength(0);
   const read = vi.spyOn(mock.api, 'listTrees');
   await app.get(input).setValue('暂存');
   projects.invalidate();
   await vi.waitFor(() => expect(read).toHaveBeenCalled());
   await flushPromises();
-  expect(projects.currentId).toBe(id);
+  expect(projects.currentId).toBe(CHATS);
+  expect(projects.last()).toBe(id);
   expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('暂存');
 
   await router.push('/projects/' + id);
   await flushPromises();
   const plus = app.get(newSession).element;
-  expect(app.get<HTMLTextAreaElement>(home + ' textarea').element.value).toBe('暂存');
+  expect(projects.currentId).toBe(id);
+  expect(app.get<HTMLTextAreaElement>(home + ' textarea').element.value).toBe('');
+  await app.get(input).setValue('项目首问');
   expect(useTreeStore().trees).toHaveLength(0);
   await app.get(send).trigger('click');
   await flushPromises();
@@ -226,13 +234,13 @@ it('IN-02 changes all four options from the capsule without expanding the compos
   slider.dispatchEvent(new Event('input'));
   await nextTick();
   expect(slider.getAttribute('aria-valuetext')).toContain('Medium');
-  expect(useBranchStore().homeDrafts.default?.choice?.model).not.toBe('gpt-5.4');
+  expect(useBranchStore().homeDrafts[CHATS]?.choice?.model).not.toBe('gpt-5.4');
   slider.value = '2';
   slider.dispatchEvent(new Event('change'));
   await nextTick();
   panel.querySelector<HTMLButtonElement>('[data-testid="verbosity-option-concise"]')!.click();
   expect(app.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
-  expect(useBranchStore().homeDrafts.default).toMatchObject({
+  expect(useBranchStore().homeDrafts[CHATS]).toMatchObject({
     choice: { harnessId: 'codex', model: 'gpt-5.4', effort: 'high' },
     verbosity: 'concise',
   });
@@ -271,6 +279,7 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   await flushPromises();
   expect(create).toHaveBeenCalledTimes(1);
   expect(router.currentRoute.value.name).toBe('branch');
+  expect(useProjectStore().currentId).toBe(CHATS);
   expect(submit).toHaveBeenCalledTimes(1);
   const [id, body] = submit.mock.calls[0];
   expect(id).toBe(router.currentRoute.value.params.branchId);
@@ -357,7 +366,7 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
   gate.resolve();
   await flushPromises();
   expect(router.currentRoute.value.params.branchId).toBe('b-root');
-  app.get<HTMLButtonElement>(newSession).element.click();
+  app.get<HTMLButtonElement>('#new-chat').element.click();
   await flushPromises();
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('稍后再发');
   expect(submit).not.toHaveBeenCalled();
