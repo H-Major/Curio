@@ -355,6 +355,7 @@ export class MockIdentityServer {
             sources: [],
             actions: ['detect'],
             job_id: job?.id ?? null,
+            active_job_ids: [],
             resume_required: false,
           },
         });

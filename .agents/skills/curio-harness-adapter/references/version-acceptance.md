@@ -26,7 +26,7 @@
 
 可独立选版本的依赖通过 [Component.acceptance](../../../../app/backend/src/harness_plugins/contracts.py) 声明位置、探测、版本规则、最新版查询及单包下载，在 `AcceptanceSource.assemble` 组装实际程序。复用[公共规划](../../../../app/backend/src/account_programs/acceptance_parts.py)和[设置控件](../../../../app/frontend/src/components/settings/VersionCheck.vue)。新执行布局另需适配组合身份、隔离挂载与实包用例。验证只有缺失项被下载，区间不会拼出未测试过的组合。
 
-切换程序仍显示整批时，先检查多个程序的 `qualification.job_id` 是否相同。用[设置交互用例](../../../../app/frontend/tests/components/accountSettings.test.ts)模拟两个程序共用任务编号并延后返回进度。[选项卡](../../../../app/frontend/src/components/settings/AcceptanceSettings.vue)决定查看对象，[队列](../../../../app/frontend/src/composables/useAcceptanceQueue.ts)按编号恢复和跟踪进度，任务项数量只用于辨别任务范围。
+排查批量任务无法单独操作时，先核对 [队列](../../../../app/frontend/src/composables/useAcceptanceQueue.ts) 恢复的 `qualification.job_id` 和 `active_job_ids`。多个程序可以共用同一任务编号和修订。[任务项](../../../../app/frontend/src/components/settings/AcceptanceItem.vue)按自身阶段判断操作，单项取消必带 item_id，选择还需原候选，单项发布只传该报告。对照[设置交互用例](../../../../app/frontend/tests/components/accountSettings.test.ts)的共享批次和迟到响应，按 [HQ-09](../../../../docs/技术验证/Harness验收与发布验证方案.md#功能交付验收)核对一项已通过、另一项待确认时的独立发布及取消。取消后下一项无法启动时，查看[控制器](../../../../app/backend/src/account_programs/acceptance.py)是否等运行器清理完成才释放队列。
 
 批量任务逐项看结果。`unchanged` 表示没有变化，`blocked` 要追查阻塞阶段。`passed` 可能复用了同一组合的有效报告，核对报告时间和实际候选后再描述本次执行范围。不要把一项通过写成整批通过。
 

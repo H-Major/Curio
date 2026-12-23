@@ -20,6 +20,7 @@ export interface Qualification extends VersionRange {
   reason: string;
   sources: string[];
   job_id: string | null;
+  active_job_ids?: string[];
   execution_id: string | null;
   resume_required: boolean;
 }

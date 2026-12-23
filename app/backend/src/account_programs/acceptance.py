@@ -94,6 +94,12 @@ class Acceptance(Publications):
             "sources": sources,
             "actions": ["detect"] + (["resume"] if reason == "resume_required" else []),
             "job_id": item["job_id"] if item else None,
+            "active_job_ids": [
+                row[0]
+                for row in self.db.execute(
+                    "SELECT id FROM hq_jobs WHERE state='running' ORDER BY rowid"
+                )
+            ],
             "resume_required": reason == "resume_required",
         }
 
@@ -217,7 +223,11 @@ class Acceptance(Publications):
                         if item["stage"] == "verifying"
                         else None,
                     },
-                    actions=["cancel"] if item["stage"] in ACTIVE else ["retry"],
+                    actions=[]
+                    if item["stage"] == "cleaning"
+                    else ["cancel"]
+                    if item["stage"] in ACTIVE
+                    else ["retry"],
                 )
             )
         return dict(row, items=items)
@@ -407,7 +417,7 @@ class Acceptance(Publications):
             if (
                 task
                 and len(self.active(item["work_key"])) == 1
-                and item["stage"] in ("verifying", "testing", "cleaning")
+                and item["stage"] in ("verifying", "testing")
             ):
                 self.update(item, "cleaning")
                 task.cancel()
@@ -518,10 +528,12 @@ class Acceptance(Publications):
             )
             await stage("testing" if n < len(CASES) else "cleaning", progress=n)
 
-        task = uid()
-        nonce = secrets.token_hex(32)
+        task = None
+        # Queued cancellations are already final. Keep the runner slot until
+        # cancellation of a running item has finished cleaning up as well.
+        await self.queue.acquire()
         try:
-            async with self.queue, AsyncExitStack() as stack:
+            async with AsyncExitStack() as stack:
                 maintenance.check(self.auth, actor)
                 await stage("discovering")
                 if not machine():
@@ -634,6 +646,7 @@ class Acceptance(Publications):
                     )
                 maintenance.check(self.auth, actor)
                 await stage("verifying")
+                task, nonce = uid(), secrets.token_hex(32)
                 deadline = int(self.now) + 1800
                 # Retry a partial download once under the same deadline. A
                 # failed suite, missing release or ambiguous response is final.
@@ -706,6 +719,10 @@ class Acceptance(Publications):
                     return await stage("failed", "file_mismatch")
                 await stage("passed", progress=len(CASES), receipt=response)
         except asyncio.CancelledError:
+            if task is None:
+                # Discovery was cancelled before any work reached the runner.
+                # A new request may already be using the same work key.
+                return
             try:
                 await self.workers.call("runner", "cancel", task=task)
                 await stage("cancelled")
@@ -741,6 +758,8 @@ class Acceptance(Publications):
         except helpers.FAILURES:
             with suppress(*helpers.FAILURES):
                 await stage("failed", "evidence_incomplete")
+        finally:
+            self.queue.release()
 
     async def match(self, scope, id, candidate):
         report = self.report(id)

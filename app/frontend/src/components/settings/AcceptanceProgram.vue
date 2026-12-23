@@ -13,7 +13,7 @@ const client = programClient(props.harnessId);
 const qualification = shallowRef<Qualification>();
 const actions = useAccountActions(async () => {
   const request = client.versions();
-  props.queue.restore(request);
+  props.queue.restore(props.harnessId, request);
   qualification.value = (await request).qualification;
 });
 // A batch can advance while this program is open. Refresh just this

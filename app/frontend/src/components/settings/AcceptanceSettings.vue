@@ -23,7 +23,8 @@ function select(target: string) {
   if (!batch.value) choice.value = target;
 }
 const settings = useSettingsStore();
-const queue = useAcceptanceQueue();
+const harnesses = computed(() => props.tabs.map((tab) => tab.harnessId));
+const queue = useAcceptanceQueue(() => harnesses.value);
 function openBatch() {
   if (selected.value === 'all') return;
   void queue.openBatch();
@@ -56,7 +57,13 @@ function changed() {
       >
     </div>
     <AcceptanceQueue :queue="queue" :selected="selected" @open="select" />
-    <AcceptancePanel v-if="selected === 'all'" :queue="queue" @changed="changed" />
+    <AcceptancePanel
+      v-if="selected === 'all'"
+      :queue="queue"
+      :harnesses="harnesses"
+      @open="select"
+      @changed="changed"
+    />
     <AcceptanceProgram
       v-else
       :key="selected"

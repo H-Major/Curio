@@ -109,6 +109,7 @@ class Qualification(Contract):
     sources: list[str]
     actions: list[str]
     job_id: str | None
+    active_job_ids: list[str]
     resume_required: bool
 
 
