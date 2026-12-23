@@ -1,23 +1,12 @@
 {
-  "format": 1,
+  "format": 2,
   "ranges": [
     {
       "harness_id": "antigravity",
-      "machine": "linux",
-      "arch": "x86_64",
-      "layout": "google_cli",
-      "driver_abi": 1,
-      "sandbox_abi": 1,
-      "components": {
-        "antigravity": {
-          "min_version": "1.5.30",
-          "max_version": "1.6.0"
-        }
-      }
-    },
-    {
-      "harness_id": "antigravity",
-      "machine": "wsl2",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
       "arch": "x86_64",
       "layout": "google_cli",
       "driver_abi": 1,
@@ -31,25 +20,10 @@
     },
     {
       "harness_id": "codex",
-      "machine": "linux",
-      "arch": "x86_64",
-      "layout": "npm_pair",
-      "driver_abi": 1,
-      "sandbox_abi": 1,
-      "components": {
-        "adapter": {
-          "min_version": "2.14.1",
-          "max_version": "2.14.1"
-        },
-        "cli": {
-          "min_version": "0.178.0",
-          "max_version": "0.179.0"
-        }
-      }
-    },
-    {
-      "harness_id": "codex",
-      "machine": "wsl2",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
       "arch": "x86_64",
       "layout": "npm_pair",
       "driver_abi": 1,
@@ -67,7 +41,10 @@
     },
     {
       "harness_id": "dsh",
-      "machine": "linux",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
       "arch": "x86_64",
       "layout": "npm_tree",
       "driver_abi": 1,
@@ -81,21 +58,10 @@
     },
     {
       "harness_id": "dsh",
-      "machine": "wsl2",
-      "arch": "x86_64",
-      "layout": "npm_tree",
-      "driver_abi": 1,
-      "sandbox_abi": 1,
-      "components": {
-        "dsh": {
-          "min_version": "0.3.0-rc.3",
-          "max_version": "0.3.0-rc.3"
-        }
-      }
-    },
-    {
-      "harness_id": "dsh",
-      "machine": "wsl2",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
       "arch": "x86_64",
       "layout": "wheel",
       "driver_abi": 1,
@@ -109,21 +75,10 @@
     },
     {
       "harness_id": "opencode",
-      "machine": "linux",
-      "arch": "x86_64",
-      "layout": "github_cli",
-      "driver_abi": 1,
-      "sandbox_abi": 1,
-      "components": {
-        "opencode": {
-          "min_version": "2.5.1",
-          "max_version": "2.6.3"
-        }
-      }
-    },
-    {
-      "harness_id": "opencode",
-      "machine": "wsl2",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
       "arch": "x86_64",
       "layout": "github_cli",
       "driver_abi": 1,
@@ -137,6 +92,24 @@
     }
   ],
   "combinations": [
+    {
+      "v": 1,
+      "harness_id": "antigravity",
+      "machine": "wsl2",
+      "arch": "x86_64",
+      "layout": "google_cli",
+      "cli_version": "1.5.30",
+      "components": [
+        {
+          "role": "cli",
+          "name": "antigravity",
+          "version": "1.5.30",
+          "sha256": "54665b3dac7445b08a0c2807e6db12de03ff5872e3d3adb59f8a0a8b1ead9c78"
+        }
+      ],
+      "driver_abi": 1,
+      "sandbox_abi": 1
+    },
     {
       "v": 1,
       "harness_id": "antigravity",
@@ -158,7 +131,7 @@
     {
       "v": 1,
       "harness_id": "antigravity",
-      "machine": "linux",
+      "machine": "wsl2",
       "arch": "x86_64",
       "layout": "google_cli",
       "cli_version": "1.6.0",
@@ -176,25 +149,7 @@
     {
       "v": 1,
       "harness_id": "antigravity",
-      "machine": "wsl2",
-      "arch": "x86_64",
-      "layout": "google_cli",
-      "cli_version": "1.5.30",
-      "components": [
-        {
-          "role": "cli",
-          "name": "antigravity",
-          "version": "1.5.30",
-          "sha256": "54665b3dac7445b08a0c2807e6db12de03ff5872e3d3adb59f8a0a8b1ead9c78"
-        }
-      ],
-      "driver_abi": 1,
-      "sandbox_abi": 1
-    },
-    {
-      "v": 1,
-      "harness_id": "antigravity",
-      "machine": "wsl2",
+      "machine": "linux",
       "arch": "x86_64",
       "layout": "google_cli",
       "cli_version": "1.6.0",
@@ -230,7 +185,7 @@
     {
       "v": 1,
       "harness_id": "codex",
-      "machine": "linux",
+      "machine": "wsl2",
       "arch": "x86_64",
       "layout": "npm_pair",
       "cli_version": "0.178.0",
@@ -261,36 +216,6 @@
       "v": 1,
       "harness_id": "codex",
       "machine": "linux",
-      "arch": "x86_64",
-      "layout": "npm_pair",
-      "cli_version": "0.179.0",
-      "components": [
-        {
-          "role": "adapter",
-          "name": "adapter",
-          "version": "2.14.1",
-          "sha256": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc"
-        },
-        {
-          "role": "cli",
-          "name": "cli",
-          "version": "0.179.0",
-          "sha256": "edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316"
-        },
-        {
-          "role": "runtime",
-          "name": "node",
-          "version": "22.22.2",
-          "sha256": "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
-        }
-      ],
-      "driver_abi": 1,
-      "sandbox_abi": 1
-    },
-    {
-      "v": 1,
-      "harness_id": "codex",
-      "machine": "wsl2",
       "arch": "x86_64",
       "layout": "npm_pair",
       "cli_version": "0.178.0",
@@ -379,8 +304,38 @@
     },
     {
       "v": 1,
-      "harness_id": "dsh",
+      "harness_id": "codex",
       "machine": "linux",
+      "arch": "x86_64",
+      "layout": "npm_pair",
+      "cli_version": "0.179.0",
+      "components": [
+        {
+          "role": "adapter",
+          "name": "adapter",
+          "version": "2.14.1",
+          "sha256": "fad029f0229c40d5e471bdc011045fa28db80afcd41ff919dbf052a2768ce3cc"
+        },
+        {
+          "role": "cli",
+          "name": "cli",
+          "version": "0.179.0",
+          "sha256": "edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316"
+        },
+        {
+          "role": "runtime",
+          "name": "node",
+          "version": "22.22.2",
+          "sha256": "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
+        }
+      ],
+      "driver_abi": 1,
+      "sandbox_abi": 1
+    },
+    {
+      "v": 1,
+      "harness_id": "dsh",
+      "machine": "wsl2",
       "arch": "x86_64",
       "layout": "npm_tree",
       "cli_version": "0.3.0-rc.3",
@@ -404,7 +359,7 @@
     {
       "v": 1,
       "harness_id": "dsh",
-      "machine": "wsl2",
+      "machine": "linux",
       "arch": "x86_64",
       "layout": "npm_tree",
       "cli_version": "0.3.0-rc.3",
@@ -458,7 +413,7 @@
     {
       "v": 1,
       "harness_id": "opencode",
-      "machine": "linux",
+      "machine": "wsl2",
       "arch": "x86_64",
       "layout": "github_cli",
       "cli_version": "2.5.1",
@@ -477,6 +432,24 @@
       "v": 1,
       "harness_id": "opencode",
       "machine": "linux",
+      "arch": "x86_64",
+      "layout": "github_cli",
+      "cli_version": "2.5.1",
+      "components": [
+        {
+          "role": "cli",
+          "name": "opencode",
+          "version": "2.5.1",
+          "sha256": "68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b"
+        }
+      ],
+      "driver_abi": 1,
+      "sandbox_abi": 1
+    },
+    {
+      "v": 1,
+      "harness_id": "opencode",
+      "machine": "wsl2",
       "arch": "x86_64",
       "layout": "github_cli",
       "cli_version": "2.6.3",
@@ -494,25 +467,7 @@
     {
       "v": 1,
       "harness_id": "opencode",
-      "machine": "wsl2",
-      "arch": "x86_64",
-      "layout": "github_cli",
-      "cli_version": "2.5.1",
-      "components": [
-        {
-          "role": "cli",
-          "name": "opencode",
-          "version": "2.5.1",
-          "sha256": "68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b"
-        }
-      ],
-      "driver_abi": 1,
-      "sandbox_abi": 1
-    },
-    {
-      "v": 1,
-      "harness_id": "opencode",
-      "machine": "wsl2",
+      "machine": "linux",
       "arch": "x86_64",
       "layout": "github_cli",
       "cli_version": "2.6.3",
