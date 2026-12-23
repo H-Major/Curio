@@ -8,6 +8,9 @@ import { CHATS } from '@/engine/catalog';
 import { useBranchStore, useSettingsStore, useProjectStore } from '@/stores';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
+import ComposerLayout from './ComposerLayout.vue';
+import ComposerOptions from './ComposerOptions.vue';
+import ComposerTools from './ComposerTools.vue';
 import ComposerWriting from './ComposerWriting.vue';
 import FirstQuestionLayout from './FirstQuestionLayout.vue';
 import SidebarModeToggle from './SidebarModeToggle.vue';
@@ -38,6 +41,7 @@ const text = computed({
 });
 const source = computed(() => item.value.branch && store.questionDraftsByBranch[item.value.branch]);
 const comparing = computed(() => ['merge', 'appending'].includes(item.value.state));
+const sending = computed(() => (item.value.action?.files ? undefined : item.value.action));
 const pending = computed(() =>
   ['opening', 'opened', 'checking', 'appending'].includes(item.value.state),
 );
@@ -148,34 +152,51 @@ defineExpose({ focus });
           </div>
         </div>
         <div
-          class="composer-surface flex min-w-0 items-center gap-2"
-          :class="{ 'px-5': !pending || comparing }"
+          class="composer-surface @container min-w-0"
+          :class="{ 'flex items-center gap-2': !sending, 'px-5': !pending || comparing }"
         >
-          <span v-if="pending && !comparing" aria-hidden="true" class="size-9 shrink-0" />
-          <ComposerWriting
-            ref="input"
-            v-model="text"
-            class="flex-1"
-            :readonly="!!item.action || item.state === 'appending' || !!item.append"
-            @keydown="keydown"
-            @compositionstart="item.composing = true"
-            @compositionend="composed"
-            @input="remember"
-            @select="remember"
-            @keyup="remember"
-            @pointerup="remember"
-          />
-          <Button
-            v-if="item.action && !item.action.files"
-            data-testid="composer-send-button"
-            size="icon"
-            class="size-9 rounded-full"
-            aria-label="提交中"
-            aria-busy="true"
-            disabled
-          >
-            <PulseDots />
-          </Button>
+          <ComposerLayout :text="text" :plain="!sending">
+            <span
+              v-if="!sending && pending && !comparing"
+              aria-hidden="true"
+              class="size-9 shrink-0"
+            />
+            <ComposerWriting
+              ref="input"
+              v-model="text"
+              :class="{ 'flex-1': !sending }"
+              :readonly="!!item.action || item.state === 'appending' || !!item.append"
+              @keydown="keydown"
+              @compositionstart="item.composing = true"
+              @compositionend="composed"
+              @input="remember"
+              @select="remember"
+              @keyup="remember"
+              @pointerup="remember"
+            />
+            <template #tools>
+              <ComposerTools trigger-disabled disabled attach-hint="提交中" />
+            </template>
+            <template v-if="sending" #actions>
+              <ComposerOptions
+                v-bind="sending.choice"
+                :verbosity="sending.verbosity"
+                :can-change-harness="false"
+                :saving="false"
+                disabled
+              />
+              <Button
+                data-testid="composer-send-button"
+                size="icon"
+                class="size-9 rounded-full"
+                aria-label="提交中"
+                aria-busy="true"
+                disabled
+              >
+                <PulseDots />
+              </Button>
+            </template>
+          </ComposerLayout>
         </div>
         <div
           v-if="source && comparing"

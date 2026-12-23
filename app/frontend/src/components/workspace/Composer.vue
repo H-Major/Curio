@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
 import CommandFeedback from './CommandFeedback.vue';
 import {
@@ -15,6 +15,7 @@ import Button from '@/components/ui/Button.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
+import ComposerLayout from './ComposerLayout.vue';
 import ComposerWriting from './ComposerWriting.vue';
 import {
   buildAcceptAttribute,
@@ -93,8 +94,6 @@ const waitingForSettings = computed(() => !settingsStore.isInitialized);
 const blocked = computed(() => identity.masked || waitingForSettings.value);
 const isApproving = ref(false);
 const toolsOpen = ref(false);
-const lineProbe = ref<HTMLElement | null>(null);
-const wraps = ref(false);
 const composerBoxRef = ref<HTMLElement | null>(null);
 const textareaRef = ref<InstanceType<typeof ComposerWriting> | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -473,7 +472,6 @@ const hasAttachmentsOrFocus = computed(
 );
 
 const hasQuestion = computed(() => !!draft.value.trim());
-const stacked = computed(() => draft.value.includes('\n') || wraps.value);
 const stopping = computed(
   () => activeRun.value?.visible_status === 'cancelling' || (!!stop.value && !stop.value.retry),
 );
@@ -486,20 +484,6 @@ const needsDraftRetry = computed(() => {
     (!!slot?.syncError && (slot.hasUnsyncedText || slot.hasUnsyncedFocus))
   );
 });
-
-// 始终用两侧按钮之间的宽度判断能否同行。切到通栏后不能用变宽的文字区反推。
-let observer: ResizeObserver | undefined;
-function measureLine() {
-  const el = lineProbe.value;
-  if (!el) return;
-  wraps.value = el.offsetHeight > parseFloat(getComputedStyle(el).lineHeight) + 1;
-}
-onMounted(() => {
-  if (!lineProbe.value || typeof ResizeObserver === 'undefined') return;
-  observer = new ResizeObserver(measureLine);
-  observer.observe(lineProbe.value);
-});
-onBeforeUnmount(() => observer?.disconnect());
 
 const modelError = computed(() => {
   if (props.child) {
@@ -1029,7 +1013,7 @@ defineExpose({
         <div
           ref="composerBoxRef"
           data-testid="composer-box"
-          class="composer-box composer-surface pointer-events-auto relative"
+          class="composer-box composer-surface @container pointer-events-auto relative"
           @focusin="activateComposer"
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
@@ -1093,14 +1077,7 @@ defineExpose({
             />
           </div>
 
-          <div class="composer-layout" :class="{ stacked }">
-            <!-- 隐形测量行始终占用中间一列，按钮换行时可写宽度的判断标准不变。 -->
-            <span
-              ref="lineProbe"
-              aria-hidden="true"
-              class="composer-text line-probe"
-              :data-value="draft.includes('\n') ? '' : draft"
-            />
+          <ComposerLayout :text="draft">
             <ComposerWriting
               ref="textareaRef"
               v-model="draft"
@@ -1127,190 +1104,90 @@ defineExpose({
                 >确认使用</Button
               >
             </div>
-            <div class="composer-footer">
-              <div class="composer-left">
-                <ComposerTools
-                  v-model:open="toolsOpen"
-                  :disabled="filesLocked || (!needsTarget && !filesEnabled)"
-                  :attach-hint="attachHint"
-                  :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
-                  @attach="handleOpenFilePicker"
-                  @open-materials="emit('open-materials')"
-                >
-                  <template #context>
-                    <ContextRemainingBadge :branch-id="child || home ? null : branchId">—</ContextRemainingBadge>
-                  </template>
-                  <template #quota>
-                    <UsageBar
-                      mode="summary"
-                      :harness-id="saved.harnessId"
-                      :model-id="selected.model"
-                    />
-                  </template>
-                </ComposerTools>
-              </div>
-              <div
-                data-testid="composer-right-actions"
-                class="composer-right flex min-w-0 items-center justify-end gap-2"
+            <template #tools>
+              <ComposerTools
+                v-model:open="toolsOpen"
+                :disabled="filesLocked || (!needsTarget && !filesEnabled)"
+                :attach-hint="attachHint"
+                :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
+                @attach="handleOpenFilePicker"
+                @open-materials="emit('open-materials')"
               >
-                <ComposerOptions
-                  v-if="!isSubmitting"
-                  ref="options"
-                  :key="child?.key ?? homeProjectId ?? branchId"
-                  v-model:verbosity="verbosity"
-                  :harness-id="saved.harnessId"
-                  :can-change-harness="firstQuestion"
-                  :model="selected.model"
-                  :effort="selected.effort"
-                  :disabled="frozen || blocked"
-                  :saving="saving"
-                  @update:harness-id="selectHarness"
-                  @update:model="selectCombo($event, selected.effort)"
-                  @update:effort="selectCombo(selected.model, $event)"
+                <template #context>
+                  <ContextRemainingBadge :branch-id="child || home ? null : branchId">—</ContextRemainingBadge>
+                </template>
+                <template #quota>
+                  <UsageBar
+                    mode="summary"
+                    :harness-id="saved.harnessId"
+                    :model-id="selected.model"
+                  />
+                </template>
+              </ComposerTools>
+            </template>
+            <template #actions>
+              <ComposerOptions
+                ref="options"
+                :key="child?.key ?? homeProjectId ?? branchId"
+                v-model:verbosity="verbosity"
+                :harness-id="saved.harnessId"
+                :can-change-harness="firstQuestion"
+                :model="selected.model"
+                :effort="selected.effort"
+                :disabled="frozen || blocked || isSubmitting"
+                :saving="saving"
+                @update:harness-id="selectHarness"
+                @update:model="selectCombo($event, selected.effort)"
+                @update:effort="selectCombo(selected.model, $event)"
+              />
+              <Button
+                v-if="stopId"
+                data-testid="composer-stop-button"
+                size="icon"
+                class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                :disabled="stopping || !canStop"
+                :aria-label="stopping ? '正在停止生成' : stop?.retry ? '重试停止' : '停止生成'"
+                :aria-busy="stopping"
+                :title="stopping ? '正在停止生成' : '停止生成'"
+                @click="handleCancelRun"
+              >
+                <LoaderCircle
+                  v-if="stopping"
+                  :size="17"
+                  aria-hidden="true"
+                  class="motion-safe:animate-spin"
                 />
-                <Button
-                  v-if="stopId"
-                  data-testid="composer-stop-button"
-                  size="icon"
-                  class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                  :disabled="stopping || !canStop"
-                  :aria-label="stopping ? '正在停止生成' : stop?.retry ? '重试停止' : '停止生成'"
-                  :aria-busy="stopping"
-                  :title="stopping ? '正在停止生成' : '停止生成'"
-                  @click="handleCancelRun"
-                >
-                  <LoaderCircle
-                    v-if="stopping"
-                    :size="17"
-                    aria-hidden="true"
-                    class="motion-safe:animate-spin"
-                  />
-                  <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
-                </Button>
-                <Button
-                  v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild"
-                  size="icon"
-                  class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                  data-testid="composer-send-button"
-                  :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
-                  :aria-busy="isSubmitting || preparingChild"
-                  :aria-label="
-                    command?.stage === 'uncertain'
-                      ? '不确定是否已发送'
-                      : isSubmitting || preparingChild
-                        ? '提交中'
-                        : '发送问题'
-                  "
-                  :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? '发送问题')"
-                  @click="handleSend"
-                >
-                  <AlertTriangle
-                    v-if="command?.stage === 'uncertain'"
-                    :size="17"
-                    aria-hidden="true"
-                  />
-                  <PulseDots v-else-if="isSubmitting || preparingChild" />
-                  <ArrowUp v-else :size="20" :stroke-width="2.5" aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-          </div>
+                <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
+              </Button>
+              <Button
+                v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild"
+                size="icon"
+                class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                data-testid="composer-send-button"
+                :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
+                :aria-busy="isSubmitting || preparingChild"
+                :aria-label="
+                  command?.stage === 'uncertain'
+                    ? '不确定是否已发送'
+                    : isSubmitting || preparingChild
+                      ? '提交中'
+                      : '发送问题'
+                "
+                :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? '发送问题')"
+                @click="handleSend"
+              >
+                <AlertTriangle
+                  v-if="command?.stage === 'uncertain'"
+                  :size="17"
+                  aria-hidden="true"
+                />
+                <PulseDots v-else-if="isSubmitting || preparingChild" />
+                <ArrowUp v-else :size="20" :stroke-width="2.5" aria-hidden="true" />
+              </Button>
+            </template>
+          </ComposerLayout>
         </div>
       </AttachmentDropZone>
     </div>
   </section>
 </template>
-
-<style scoped>
-.composer-box {
-  container-type: inline-size;
-}
-
-.composer-layout {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.composer-text {
-  font-size: var(--composer-font-size);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.line-probe {
-  position: absolute;
-  inset: 0 0 auto;
-  grid-column: 2 / 3;
-  max-height: 2lh;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.line-probe::before {
-  content: attr(data-value);
-}
-
-.stacked .writing {
-  grid-column: 1 / -1;
-  margin: 0.25rem 0.5rem 0;
-}
-
-.composer-footer {
-  display: contents;
-}
-
-.composer-left {
-  grid-column: 1;
-}
-
-.composer-right {
-  grid-column: 3;
-}
-
-.composer-layout:not(.stacked) :is(.composer-left, .composer-right) {
-  grid-row: 1;
-}
-
-.composer-layout .first-use {
-  grid-row: 1;
-}
-
-.composer-layout:has(.first-use) .writing,
-.composer-layout:not(.stacked):has(.first-use) :is(.composer-left, .composer-right) {
-  grid-row: 2;
-}
-
-.composer-footer {
-  /* 只放大输入区内的共用控件，保持设置页和重新生成菜单的字号。 */
-  --text-xs: 13px;
-  --text-xs--line-height: 1.4;
-}
-
-/* 侧栏加宽且分栏拖到极限时，优先保留完整的文字编辑行。 */
-@container (width < 15rem) {
-  .composer-layout {
-    display: flex;
-    flex-wrap: wrap;
-  }
-
-  .composer-layout .writing {
-    order: -1;
-    flex-basis: 100%;
-    margin: 0.25rem 0.5rem 0;
-  }
-
-  .composer-layout .first-use {
-    order: -2;
-  }
-
-  .composer-right {
-    flex-wrap: wrap;
-    margin-left: auto;
-  }
-}
-</style>

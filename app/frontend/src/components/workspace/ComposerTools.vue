@@ -3,7 +3,12 @@ import { Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 const open = defineModel<boolean>('open', { default: false });
-defineProps<{ disabled: boolean; attachHint: string; materialsCount?: number }>();
+defineProps<{
+  disabled: boolean;
+  triggerDisabled?: boolean;
+  attachHint: string;
+  materialsCount?: number;
+}>();
 const emit = defineEmits<{ attach: []; 'open-materials': [] }>();
 const actionClass =
   'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
@@ -26,9 +31,10 @@ function openMaterials() {
       <button
         type="button"
         data-testid="composer-toggle"
+        :disabled="triggerDisabled"
         aria-label="文件与用量"
         title="文件与用量"
-        class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] aria-expanded:bg-[var(--accent-primary-soft)]"
+        class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] enabled:hover:bg-[var(--accent-primary-soft)] enabled:hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--accent-primary-soft)]"
       >
         <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
       </button>

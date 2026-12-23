@@ -14,6 +14,8 @@ const home = '[data-testid="home-workspace"]';
 const centered = '[data-testid="first-question-layout"]';
 const input = '[data-testid="composer-section"] textarea';
 const send = '[data-testid="composer-send-button"]';
+const harness = '[data-testid="composer-harness"]';
+const toolsButton = '[data-testid="composer-toggle"]';
 
 it('LAT-13 accepts text before capabilities arrive without authorizing a send or losing focus', async () => {
   const settings = useSettingsStore();
@@ -197,13 +199,19 @@ it('IN-02 centers a blank session until sending and restores the original editor
   expect(app.get(centered + ' h1').text()).toBe('想聊点什么？');
   const field = app.get<HTMLTextAreaElement>(centered + ' textarea');
   await field.setValue('[超限] 保留首问');
-  await app.get('[data-testid="composer-toggle"]').trigger('click');
+  await app.get(toolsButton).trigger('click');
   await app.get(centered).trigger('pointerdown');
-  expect(app.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
+  expect(app.get(toolsButton).attributes('aria-expanded')).toBe('false');
+  const capsule = app.get<HTMLButtonElement>(harness).element;
   await app.get(send).trigger('click');
   expect(app.find(centered).exists()).toBe(false);
   expect(app.get('[data-pending]').text()).toBe('[超限] 保留首问');
+  expect(app.get(send).attributes('aria-busy')).toBe('true');
+  expect(app.get(harness).element).toBe(capsule);
+  expect(capsule.disabled).toBe(true);
+  expect(app.find(toolsButton).exists()).toBe(true);
   await flushPromises();
+  expect(app.get<HTMLButtonElement>(harness).element.disabled).toBe(false);
   expect(app.get(centered + ' textarea').element).toBe(field.element);
   expect(field.element.value).toBe('[超限] 保留首问');
 
@@ -351,12 +359,17 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
     return catalog(...args);
   });
   const submit = vi.spyOn(mock.api, 'submitQuestion');
-  await app.get(input).setValue('稍后再发');
+  const question = '稍后\n再发';
+  await app.get(input).setValue(question);
+  const selectedHarness = app.get(harness).text();
   app.get<HTMLButtonElement>(send).element.click();
   await nextTick();
   expect(mock.api.catalog).toHaveBeenCalledTimes(1);
   const pending = app.get('[data-testid="pending-session"]');
-  expect(pending.get('textarea').element.value).toBe('稍后再发');
+  expect(pending.get('textarea').element.value).toBe(question);
+  expect(pending.get<HTMLButtonElement>(toolsButton).element.disabled).toBe(true);
+  expect(pending.get(harness).text()).toBe(selectedHarness);
+  expect(pending.get<HTMLButtonElement>(harness).element.disabled).toBe(true);
   expect(pending.text()).not.toContain('暂未保存');
   expect(pending.get<HTMLButtonElement>(send).element.disabled).toBe(true);
   expect(pending.get(send).attributes('aria-busy')).toBe('true');
@@ -369,6 +382,6 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
   expect('branch-row-' + router.currentRoute.value.params.branchId).toBe(destination.id);
   app.get<HTMLButtonElement>('#new-chat').element.click();
   await flushPromises();
-  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('稍后再发');
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe(question);
   expect(submit).not.toHaveBeenCalled();
 });
