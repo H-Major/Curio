@@ -8,7 +8,7 @@ import { openChild } from '../openChild';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
-const newSession = '[aria-label="新会话"]';
+const newSession = '[aria-label$="中新建会话"]';
 const home = '[data-testid="home-workspace"]';
 const centered = '[data-testid="first-question-layout"]';
 const input = '[data-testid="composer-section"] textarea';
@@ -75,7 +75,7 @@ it('PJ-03a keeps /app on the new session, preserves recent position and restores
   expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(app.get(home + ' ' + centered + ' h1').text()).toBe('想聊点什么？');
   expect(app.find('#branch-row-b-root').exists()).toBe(true);
-  expect(app.get(newSession).attributes('aria-current')).toBe('page');
+  expect(app.get(newSession).attributes('aria-current')).toBeUndefined();
   expect(app.find('.branch-tree [aria-current="page"]').exists()).toBe(false);
   expect(read).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
@@ -113,19 +113,19 @@ it('PJ-03a remembers even an empty project without opening a draft or switching 
 
   await router.push('/projects/' + id);
   await flushPromises();
-  const pinned = app.get(newSession).element;
+  const plus = app.get(newSession).element;
   expect(app.get<HTMLTextAreaElement>(home + ' textarea').element.value).toBe('暂存');
   expect(useTreeStore().trees).toHaveLength(0);
   await app.get(send).trigger('click');
   await flushPromises();
   const branch = router.currentRoute.value.params.branchId;
-  expect(app.get('#branch-row-' + branch + ' [aria-current="page"]').exists()).toBe(true);
+  expect(app.find('#branch-row-' + branch + ' [aria-current="page"]').exists()).toBe(true);
   await app.get(newSession).trigger('click');
   await flushPromises();
-  expect(app.get(newSession).element).toBe(pinned);
-  expect(app.get(newSession).attributes('aria-current')).toBe('page');
+  expect(app.get(newSession).element).toBe(plus);
+  expect(app.get('.branch-tree [aria-current="page"]').text()).toContain('新建对话');
   expect(app.get<HTMLTextAreaElement>(centered + ' textarea').element.value).toBe('');
-  expect(app.findAll('.branch-tree [id^="branch-row-"]')).toHaveLength(1);
+  expect(app.findAll('.branch-tree [id^="branch-row-"]')).toHaveLength(2);
 });
 
 it('PJ-03a never substitutes the last child draft for /app and keeps its explicit link usable', async () => {

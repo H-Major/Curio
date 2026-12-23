@@ -4,7 +4,7 @@ import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import type { OpeningSession } from '@/composables/useSessionOpening';
-import { useBranchStore, useSettingsStore } from '@/stores';
+import { useBranchStore, useSettingsStore, useProjectStore } from '@/stores';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import ComposerWriting from './ComposerWriting.vue';
@@ -21,6 +21,8 @@ const store = useBranchStore();
 const settings = useSettingsStore();
 const input = ref<InstanceType<typeof ComposerWriting>>();
 const item = computed(() => props.session);
+const projects = useProjectStore();
+const title = computed(() => projects.projects.find((p) => p.id === item.value.project)?.title);
 const text = computed({
   get: () => item.value.text,
   set: (value: string) => {
@@ -87,6 +89,9 @@ defineExpose({ focus });
         :mobile="actions.isMobile.value"
         @click="actions.openSidebar()"
       />
+      <span class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]" :title="title">{{
+        title
+      }}</span>
     </header>
     <FirstQuestionLayout class="px-4 sm:px-6" @finish-editing="input?.el?.blur()">
       <div

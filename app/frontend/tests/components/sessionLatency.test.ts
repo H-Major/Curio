@@ -6,7 +6,7 @@ import type { DraftRecord } from '@/types/api';
 import { workspaceFixture, deferred } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
-const newSession = '[aria-label="新会话"]';
+const newSession = '[aria-label$="中新建会话"]';
 const temp = '[data-testid="pending-session"]';
 const composer = '[data-testid="composer-section"] textarea';
 

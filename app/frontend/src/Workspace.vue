@@ -42,6 +42,7 @@ const panoramaOpen = ref(false);
 const {
   confirmed,
   confirmedChild,
+  openHome,
   failure,
   retry,
   settingsPage,
@@ -187,7 +188,10 @@ function error(e: unknown) {
 function navigateToBranch(treeId: string, branchId: string) {
   if (branches.activeSession && branches.activeSession.branch !== branchId) branches.hideSession();
   mobileDrawerOpen.value = false;
-  if (activeBranchId.value === branchId) trees.expandAncestors(branchId);
+  if (activeBranchId.value === branchId) {
+    projects.reveal(projects.currentId, treeId);
+    trees.expandAncestors(branchId);
+  }
   void go({ name: 'branch', params: { treeId, branchId } });
 }
 function selectProject(projectId: string) {
@@ -209,17 +213,18 @@ function openName(mode: keyof typeof labels, id = '', title = '', revision = pro
       .catch(error);
 }
 const writing = ref<InstanceType<typeof SessionWriting>>();
-function createTree(retryCheck = false) {
-  const pid = projects.currentId;
-  if (!pid || busy.value || !settings.isInitialized) return;
+function createTree(pid: string, retryCheck = false) {
+  if (!pid || busy.value || !settings.isInitialized || !projects.projects.some(p => p.id === pid)) return;
   mobileDrawerOpen.value = false;
-  // Reopening the pinned row must not strand a local first question on the home page.
+  // A project can still own unsent text on the home page, even while reading another project.
   if (!branches.sessions[pid] && branches.homeDrafts[pid]?.text) {
-    if (activeBranchId.value) void go({ name: 'home' });
-    else if (blocked.value) navigation.cancel();
+    branches.hideSession();
+    openHome(pid);
     return;
   }
   if (retryCheck && failure.value) retry();
+  if (branches.activeSession?.project !== pid && activeBranchId.value)
+    void branches.flushQuestionDraftSync(activeBranchId.value).catch(() => {});
   void branches.beginSession(pid, settings.newSessionHarnessId, retryCheck);
   void nextTick(() => writing.value?.focus());
 }
@@ -239,7 +244,7 @@ watch(confirmed, (route) => {
   const item = branches.sessions[projects.currentId];
   if (!item || !route || route.query.draft || !item.branch || route.params.branchId !== item.branch)
     return;
-  if (!branches.activeSession && !item.error) createTree();
+  if (!branches.activeSession && !item.error) createTree(item.project);
 });
 watch(
   () =>
@@ -258,6 +263,7 @@ watch(
       item.error = issue;
       item.state = 'failed';
     } else if (route?.params.branchId === item.branch && !route.query.draft && !blocked.value) {
+      projects.reveal(item.project, item.tree);
       if (!composing) void branches.checkSession(item);
     } else if (
       router.currentRoute.value.params.branchId !== item.branch ||
@@ -297,7 +303,10 @@ async function saveName(title: string) {
     switch (form.mode) {
       case 'create-project': {
         const result = await projects.command({ kind: 'create_project', title }, form.revision);
-        if (result.project) selectProject(result.project.id);
+        if (result.project && !result.replayed) {
+          projects.reveal(result.project.id);
+          selectProject(result.project.id);
+        }
         break;
       }
       case 'rename-project':
@@ -488,9 +497,9 @@ const projectAction: CatalogActions['project'] = (action, p) => {
 };
 provide(catalogActionsKey, {
   project: projectAction,
-  selectProject,
   move(node) {
     const t = trees.summaries[node.tree_id];
+    if (!t) return;
     move.value = {
       id: t.id,
       title: t.title,
@@ -502,6 +511,7 @@ provide(catalogActionsKey, {
 });
 provide('workspaceActions', {
   openChild(treeId: string, branchId: string, draft: string) {
+    branches.hideSession();
     mobileDrawerOpen.value = false;
     void go({ name: 'branch', params: { treeId, branchId }, query: { draft } });
   },
@@ -531,7 +541,7 @@ function selectNode(id: string) {
       <template #sidebar>
         <Sidebar
           :active-branch-id="activeBranchId"
-          @create-tree="createTree()"
+          @create-tree="createTree($event)"
           @select-branch="selectNode"
           @rename-branch="renameBranch"
           @delete-branch="deleteBranch"
@@ -544,9 +554,10 @@ function selectNode(id: string) {
         <div class="relative min-h-0 flex-1">
           <SessionWriting
             v-if="branches.activeSession"
+            :key="branches.activeSession.project"
             ref="writing"
             :session="branches.activeSession"
-            @retry="createTree(true)"
+            @retry="createTree(branches.activeSession!.project, true)"
           />
           <div v-if="confirmed" :inert="!!branches.activeSession" class="h-full">
             <RouterView :route="confirmed" :child-session="confirmedChild" />

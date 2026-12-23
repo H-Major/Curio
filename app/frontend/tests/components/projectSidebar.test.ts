@@ -1,0 +1,276 @@
+import { flushPromises } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import { expect, it, vi } from 'vitest';
+import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
+import { useDevicePreferences } from '@/lib/devicePreferences';
+import type { TreeList } from '@/types/api';
+import { deferred, workspaceFixture } from '../workspaceFixture';
+
+const workspace = workspaceFixture();
+const more = '[aria-label="展开更多项目"]';
+const less = '[aria-label="收起项目"]';
+const plus = (title: string) => '[aria-label="在' + title + '中新建会话"]';
+
+async function add(title: string) {
+  const projects = useProjectStore();
+  return (await projects.command({ kind: 'create_project', title })).target_id;
+}
+
+it('MP-02/04 locates a deep link, pages each group separately and preserves focus and hidden selection', async () => {
+  const projects = useProjectStore();
+  await projects.refresh();
+  for (let i = 0; i < 4; i++) await add('旧项目' + i);
+  const pid = await add('学习');
+  const trees = useTreeStore();
+  await projects.command({
+    kind: 'move_tree',
+    from: 'default',
+    to: pid,
+    id: 'tree-recursion',
+    revision: (await workspace.mock.api.getTree('tree-recursion')).revision,
+  });
+  for (let i = 0; i < 12; i++) await trees.createTree('根' + i, 'codex', pid);
+  for (let i = 0; i < 7; i++) await add('项目' + i);
+  const list = vi.spyOn(workspace.mock.api, 'listTrees');
+  const { app, router } = await workspace.open('/trees/tree-recursion/branches/b-stack');
+  const projectCount = () => app.findAll('[data-project-id]').length;
+  const roots = () => app.findAll('[id^="branch-row-"]');
+  const innerMore = '[aria-label="展开学习的更多会话"]';
+  const innerLess = '[aria-label="收起学习的会话"]';
+  expect(projectCount()).toBe(12);
+  expect(app.find('#branch-row-b-stack [aria-current="page"]').exists()).toBe(true);
+  expect(projects.sidebar.projects[pid].limit).toBe(18);
+  expect(app.find(innerMore).exists()).toBe(false);
+  const click = async (selector: string) => {
+    const button = app.get<HTMLButtonElement>(selector);
+    button.element.focus();
+    await button.trigger('click');
+    await nextTick();
+  };
+  await click(innerLess);
+  expect(roots()).toHaveLength(6);
+  expect(document.activeElement).toBe(app.get(innerMore).element);
+  expect(app.find('.branch-tree [aria-current]').exists()).toBe(false);
+  await click(innerMore);
+  expect(roots()).toHaveLength(12);
+  await click(more);
+  expect(projectCount()).toBe(13);
+  expect(document.activeElement).toBe(app.get(less).element);
+  await click(less);
+  expect(projectCount()).toBe(6);
+  expect(roots()).toHaveLength(0);
+  await click(more);
+  expect(projectCount()).toBe(12);
+  expect(roots()).toHaveLength(12);
+  await click(innerMore);
+  expect(app.find('#branch-row-b-stack').exists()).toBe(true);
+  expect(document.activeElement).toBe(app.get(innerLess).element);
+  expect(list.mock.calls).toEqual([[pid]]);
+  expect(router.currentRoute.value.params.branchId).toBe('b-stack');
+  const saved = JSON.parse(
+    useDevicePreferences().read('curio.sidebarLists.v1.' + projects.libraryId)!,
+  );
+  expect(saved.projects[pid]).toEqual({ open: true, limit: 18 });
+  expect(saved.outer).toEqual({ open: true, limit: 12 });
+});
+
+it('MP-03/10 browses another project without navigation, handles a local failure and expands a root with only a draft', async () => {
+  const projects = useProjectStore();
+  await projects.refresh();
+  const pid = await add('其他项目');
+  const api = workspace.mock.api;
+  const raft = await api.getTree('tree-raft');
+  await api.deleteBranch('b-raft-election', raft.revision);
+  const t = await api.getTree(raft.id);
+  await projects.refresh();
+  await projects.command({
+    kind: 'move_tree',
+    from: 'default',
+    to: pid,
+    id: t.id,
+    revision: t.revision,
+  });
+  const draft = await api.createBranchDraft(t.root_branch_id, {
+    kind: 'child',
+    anchor: { kind: 'answer', message_version_id: 'v-raft-root-a1' },
+  });
+  await api.patchDraft(draft.draft_id, { question: '稍后追问' }, draft.draft_revision);
+  const { app, router } = await workspace.open();
+  const list = vi.spyOn(api, 'listTrees').mockRejectedValueOnce(new Error('失败'));
+  const read = vi.spyOn(api, 'getBranch');
+  const topology = vi.spyOn(api, 'getTree');
+  const index = vi.spyOn(api, 'listChildDrafts');
+  const original = router.currentRoute.value;
+  await app.get('#project-' + pid).trigger('click');
+  await flushPromises();
+  const section = app.get('[data-project-id="' + pid + '"]');
+  await section
+    .findAll('button')
+    .find((b) => b.text().includes('重试'))!
+    .trigger('click');
+  await flushPromises();
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(index).not.toHaveBeenCalled();
+  expect(topology).not.toHaveBeenCalled();
+  await section.get('[aria-label="展开下级分支"]').trigger('click');
+  await flushPromises();
+  expect(section.find('[data-testid="child-draft-row"]').exists()).toBe(true);
+  expect(index).toHaveBeenCalledTimes(1);
+  expect(app.find('#branch-row-b-root').exists()).toBe(true);
+  expect(read).not.toHaveBeenCalled();
+  expect(router.currentRoute.value).toBe(original);
+  expect(projects.currentId).toBe('default');
+});
+
+it('MP-08 only hands input to the requested project across reversed receipts and returning to home', async () => {
+  const projects = useProjectStore();
+  await projects.refresh();
+  const b = await add('旅行');
+  const c = await add('笔记');
+  await projects.refresh();
+  projects.remember('default');
+  const { app, mock, router } = await workspace.open('/app');
+  const input = '[data-testid="composer-section"] textarea';
+  await app.get(input).setValue('主页草稿');
+  const gate = deferred<void>();
+  const original = mock.api.catalog;
+  vi.spyOn(mock.api, 'catalog').mockImplementationOnce(async (...args) => {
+    const receipt = await original(...args);
+    await gate.promise;
+    return receipt;
+  });
+  await app.get(plus('旅行')).trigger('click');
+  const temp = '[data-testid="pending-session"] textarea';
+  await app.get(temp).setValue('只属于旅行');
+  await app.get(plus('笔记')).trigger('click');
+  await flushPromises();
+  expect(projects.currentId).toBe(c);
+  const route = router.currentRoute.value;
+  gate.resolve();
+  await flushPromises();
+  expect(router.currentRoute.value).toBe(route);
+  expect(useBranchStore().getDraft(String(route.params.branchId))).toBe('');
+  await app.get(plus('旅行')).trigger('click');
+  await flushPromises();
+  expect(projects.currentId).toBe(b);
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('只属于旅行');
+  await app.get(plus('默认项目')).trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.fullPath).toBe('/app');
+  expect(projects.currentId).toBe('default');
+  await vi.waitFor(() =>
+    expect(
+      app.get<HTMLTextAreaElement>('[data-testid="home-workspace"] textarea').element.value,
+    ).toBe('主页草稿'),
+  );
+  expect(mock.api.catalog).toHaveBeenCalledTimes(2);
+});
+
+it('MP-06 rejects foreign rows and ignores older responses after a move', async () => {
+  const projects = useProjectStore();
+  const trees = useTreeStore();
+  const [tree] = await trees.fetchTrees();
+  const pid = await add('目标');
+  await projects.refresh();
+  const api = workspace.mock.api;
+  const old = await api.listTrees('default');
+  const slow = deferred<TreeList>();
+  const read = vi.spyOn(api, 'listTrees').mockReturnValueOnce(slow.promise);
+  const late = projects.list('default');
+  await projects.command({
+    kind: 'move_tree',
+    from: 'default',
+    to: pid,
+    id: tree.id,
+    revision: tree.revision,
+  });
+  await projects.list(pid);
+  slow.resolve(old);
+  await late;
+  expect(trees.rootsFor(pid).map((t) => t.id)).toEqual([tree.id]);
+  expect(trees.rootsFor('default').map((t) => t.id)).not.toContain(tree.id);
+  read.mockResolvedValueOnce({ ...old, catalog_revision: projects.revision, project_id: pid });
+  await expect(projects.list(pid)).rejects.toThrow();
+  expect(trees.rootsFor(pid)).toHaveLength(1);
+});
+
+it('MP-04 uses the full previous order to replace a deleted seventh root', async () => {
+  const projects = useProjectStore();
+  const trees = useTreeStore();
+  const [first, next] = await trees.fetchTrees();
+  for (let i = 0; i < 6; i++) await trees.createTree('最近的对话' + i, 'codex');
+  const { app, router } = await workspace.open();
+  expect(app.find('#branch-row-' + first.root_branch_id).exists()).toBe(true);
+  await projects.command({
+    kind: 'confirm',
+    impact: await projects.impact('delete_tree', first.id),
+  });
+  await vi.waitFor(() => expect(router.currentRoute.value.params.treeId).toBe(next.id));
+  await flushPromises();
+  expect(app.find('#branch-row-' + next.root_branch_id + ' [aria-current]').exists()).toBe(true);
+});
+
+it('MP-06 coalesces duplicate notices and refreshes only expanded groups, including after a gap', async () => {
+  const projects = useProjectStore();
+  await projects.refresh();
+  const a = await add('展开');
+  const b = await add('折叠');
+  projects.remember('default');
+  const { app, mock } = await workspace.open('/app');
+  await app.get('#project-' + a).trigger('click');
+  await flushPromises();
+  const read = vi.spyOn(mock.api, 'listTrees');
+  const version = () => ({
+    library_id: projects.libraryId,
+    catalog_revision: mock.state.catalog!.revision,
+    project_ids: [a, b],
+    tree_ids: [],
+  });
+  mock.state.catalog!.revision++;
+  projects.invalidate(version());
+  projects.invalidate(version());
+  await flushPromises();
+  expect(read.mock.calls).toEqual([[a]]);
+  mock.state.catalog!.revision += 2;
+  projects.invalidate(version());
+  const afterGap = projects.invalidation;
+  projects.invalidate(version());
+  expect(projects.invalidation).toBe(afterGap);
+  await flushPromises();
+  expect(read.mock.calls.map(([id]) => id).sort()).toEqual([a, a, 'default'].sort());
+  await app.get('#project-' + b).trigger('click');
+  await flushPromises();
+  expect(read).toHaveBeenLastCalledWith(b);
+});
+
+it('MP-01/07 reuses the seventh blank and preserves its draft even if device storage is unavailable', async () => {
+  const projects = useProjectStore();
+  await projects.refresh();
+  const trees = useTreeStore();
+  const { tree } = await trees.openSession('default', 'codex');
+  const api = workspace.mock.api;
+  const draft = await api.createBranchDraft(tree.root_branch_id, {
+    kind: 'question',
+    anchor: null,
+  });
+  await api.patchDraft(draft.draft_id, { question: '第七个根的原稿' }, draft.draft_revision);
+  for (let i = 0; i < 6; i++) await trees.createTree('后来创建的对话' + i, 'codex', 'default');
+  const { app, router } = await workspace.open('/app');
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('unavailable', 'QuotaExceededError');
+  });
+  try {
+    const before = projects.revision;
+    expect(app.find('#branch-row-' + tree.root_branch_id).exists()).toBe(false);
+    await app.get(plus('默认项目')).trigger('click');
+    await flushPromises();
+    expect(projects.revision).toBe(before);
+    expect(router.currentRoute.value.params.treeId).toBe(tree.id);
+    expect(app.find('#branch-row-' + tree.root_branch_id + ' [aria-current]').exists()).toBe(true);
+    expect(
+      app.get<HTMLTextAreaElement>('[data-testid="composer-section"] textarea').element.value,
+    ).toBe('第七个根的原稿');
+  } finally {
+    write.mockRestore();
+  }
+});

@@ -177,7 +177,7 @@ it('LAT-06 clears unbound text and prevents delayed creation from returning afte
   });
   // Native clicks let Vue timestamp the event on receipt even if the system
   // clock steps backwards between rendering and clicking.
-  app.get<HTMLButtonElement>('[aria-label="新会话"]').element.click();
+  app.get<HTMLButtonElement>('[aria-label$="中新建会话"]').element.click();
   await nextTick();
   expect(mock.api.catalog).toHaveBeenCalledTimes(1);
   await app.get('[data-testid="pending-session"] textarea').setValue('暂存文字');

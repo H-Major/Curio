@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import { MoreHorizontal, Settings } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import SidebarTitle from './SidebarTitle.vue';
 
 defineProps<{ email: string }>();
 const emit = defineEmits<{ 'open-settings': [] }>();
@@ -36,7 +37,7 @@ function dismiss() {
         >
           {{ email.charAt(0).toUpperCase() }}
         </span>
-        <span class="flex-1 truncate text-left" :title="email">{{ email }}</span>
+        <SidebarTitle :title="email">{{ email }}</SidebarTitle>
         <MoreHorizontal :size="16" class="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
       </button>
     </template>

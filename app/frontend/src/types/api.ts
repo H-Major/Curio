@@ -53,6 +53,7 @@ export type ApiErrorCode =
   | 'VALIDATION_ERROR'
   | 'CATALOG_CONFLICT'
   | 'IMPACT_CHANGED'
+  | 'PROJECT_ORDER_MANAGED'
   | 'INVALID_ORDER'
   | 'PROJECT_TITLE_TAKEN'
   | 'LAST_ACTIVE_PROJECT'
@@ -278,6 +279,7 @@ export interface CatalogConditions {
 export interface TreeList extends CatalogSnapshot {
   project_id: string;
   trees: TreeSummary[];
+  root_child_draft_tree_ids: string[];
 }
 export interface LegacyTitles {
   tree_title: string | null;

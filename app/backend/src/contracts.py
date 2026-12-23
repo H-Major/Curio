@@ -173,6 +173,7 @@ class TreeSummary(Contract):
 class Trees(CatalogSnapshot):
     project_id: str
     trees: list[TreeSummary]
+    root_child_draft_tree_ids: list[str]
 
 
 class LegacyTitles(Contract):

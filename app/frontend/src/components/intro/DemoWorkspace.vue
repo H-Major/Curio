@@ -2,17 +2,18 @@
 import { computed, ref, watch } from 'vue';
 import {
   ArrowUp,
-  Check,
   ChevronDown,
   ChevronRight,
   Folder,
   GitBranch,
+  MessageCircle,
   PanelLeft,
-  SquarePen,
+  Plus,
   X,
 } from 'lucide-vue-next';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
+import SidebarTitle from '@/components/layout/SidebarTitle.vue';
 import ComposerOptionsMenu from '@/components/workspace/ComposerOptionsMenu.vue';
 import ComposerTools from '@/components/workspace/ComposerTools.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
@@ -28,6 +29,8 @@ const props = defineProps<{ mobile: boolean }>();
 const pinned = ref(true);
 const drawer = ref(false);
 const expanded = ref(true);
+const showProjects = ref(true);
+const showThreads = ref(true);
 const dual = ref(true);
 const panel = ref<'settings' | 'panorama' | 'project'>();
 const closePanel = ref<HTMLButtonElement>();
@@ -133,38 +136,69 @@ function showSettings() {
           <component :is="mobile ? X : PanelLeft" :size="19" />
         </button>
       </div>
-      <button class="row" @click="panel = 'project'">
-        <Folder :size="17" />默认项目<ChevronDown class="ml-auto" :size="16" />
-      </button>
-      <button
-        class="row"
-        :aria-pressed="composing && !child"
-        @click="select(thread('search', search, model), true)"
-      >
-        <SquarePen :size="17" />新会话
-      </button>
-      <div class="mt-2 flex items-center rounded-[10px]" :class="{ active: !child && !composing }">
+      <div class="sidebar-row flex items-center text-[var(--text-secondary)]">
         <button
-          class="grid size-7 place-items-center"
-          aria-label="显示下级分支"
-          :aria-expanded="expanded"
-          @click="expanded = !expanded"
+          class="row min-w-0 flex-1"
+          :aria-expanded="showProjects"
+          @click="showProjects = !showProjects"
         >
-          <component :is="expanded ? ChevronDown : ChevronRight" :size="15" />
+          <component :is="showProjects ? ChevronDown : ChevronRight" :size="18" />项目
         </button>
-        <button class="h-9 flex-1 text-left" @click="select(root)">{{ root.node.title }}</button>
+        <button class="sidebar-action" aria-label="新建项目" @click="panel = 'project'">
+          <Plus :size="18" />
+        </button>
       </div>
-      <div v-if="expanded" class="pl-4">
-        <button
-          v-for="item in children"
-          :key="item.node.id"
-          class="row"
-          :aria-pressed="!composing && item.node.id === current.node.id"
-          @click="select(item)"
-        >
-          <span class="size-1.5 rounded-full bg-white/40"></span>{{ item.node.title }}
-        </button>
-        <div v-if="composing && child" class="row active"><GitBranch :size="15" />新建分支</div>
+      <div v-if="showProjects" class="min-h-0 overflow-y-auto">
+        <div class="sidebar-row flex items-center">
+          <button
+            class="row min-w-0 flex-1"
+            :aria-expanded="showThreads"
+            @click="showThreads = !showThreads"
+          >
+            <Folder :size="18" :stroke-width="1.7" />
+            <SidebarTitle>默认项目</SidebarTitle>
+            <component :is="showThreads ? ChevronDown : ChevronRight" :size="16" />
+          </button>
+          <button
+            class="sidebar-action"
+            aria-label="在默认项目中新建会话"
+            @click="
+              showThreads = true;
+              select(thread('search', search, model), true);
+            "
+          >
+            <Plus :size="17" />
+          </button>
+        </div>
+        <div v-if="showThreads">
+          <div class="flex items-center rounded-[10px]" :class="{ active: !child && !composing }">
+            <button class="row min-w-0 flex-1" @click="select(root)">
+              <MessageCircle :size="18" :stroke-width="1.7" />
+              <SidebarTitle>{{ root.node.title }}</SidebarTitle>
+            </button>
+            <button
+              class="grid size-8 place-items-center"
+              aria-label="显示下级分支"
+              :aria-expanded="expanded"
+              @click="expanded = !expanded"
+            >
+              <component :is="expanded ? ChevronDown : ChevronRight" :size="15" />
+            </button>
+          </div>
+          <div v-if="expanded" class="pl-4">
+            <button
+              v-for="item in children"
+              :key="item.node.id"
+              class="row"
+              :aria-pressed="!composing && item.node.id === current.node.id"
+              @click="select(item)"
+            >
+              <span class="size-1.5 rounded-full bg-white/40"></span>
+              <SidebarTitle>{{ item.node.title }}</SidebarTitle>
+            </button>
+            <div v-if="composing && child" class="row active"><GitBranch :size="15" />新建分支</div>
+          </div>
+        </div>
       </div>
       <div class="mt-auto flex">
         <SidebarAccountMenu email="demo@example.com" @open-settings="showSettings" />
@@ -218,7 +252,11 @@ function showSettings() {
                 </p>
                 <p v-if="filled" class="px-2 pt-1 pb-2">{{ prompt }}</p>
                 <div class="flex items-center gap-2">
-                  <ComposerTools v-model:open="toolsOpen" disabled attach-hint="预览不支持上传附件" />
+                  <ComposerTools
+                    v-model:open="toolsOpen"
+                    disabled
+                    attach-hint="预览不支持上传附件"
+                  />
                   <button
                     v-if="!composing && current.followUpModel"
                     class="flex-1 truncate text-left text-sm text-[var(--text-muted)]"
@@ -292,14 +330,15 @@ function showSettings() {
         aria-labelledby="panel-title"
       >
         <div class="mb-2 flex items-center justify-between pl-2">
-          <h3 id="panel-title" class="font-medium">切换项目</h3>
+          <h3 id="panel-title" class="font-medium">新建项目</h3>
           <button ref="closePanel" class="icon" aria-label="关闭" @click="panel = undefined">
             <X :size="18" />
           </button>
         </div>
-        <button class="row active" @click="panel = undefined">
-          <Check :size="16" />默认项目
-        </button>
+        <p class="px-2 pb-3 text-[var(--text-secondary)]">
+          预览中只展示默认项目。进入工作区后即可创建自己的项目。
+        </p>
+        <a class="row active" href="/app">进入工作区</a>
       </section>
     </div>
   </div>

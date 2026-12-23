@@ -58,6 +58,7 @@ def error(code):
         "VALIDATION_ERROR": "请检查填写的内容是否正确",
         "CATALOG_CONFLICT": "项目列表刚被修改过，请刷新后重试",
         "IMPACT_CHANGED": "要操作的内容刚发生变化，请重新确认",
+        "PROJECT_ORDER_MANAGED": "项目已自动排序，请刷新页面",
         "INVALID_ORDER": "排序信息不完整，请刷新后重试",
         "PROJECT_TITLE_TAKEN": "已经有同名项目了，请换个名字（也可以去「设置 → 已归档项目」看看）",
         "LAST_ACTIVE_PROJECT": "至少需要保留一个使用中的项目，请先新建或恢复其他项目",
@@ -328,38 +329,49 @@ def require_tree(d, t):
     return row
 
 
-def mark_tree_used(d, branch_id):
-    """Move this branch's tree to the first visible slot in the same transaction."""
-    tree = d.one(
-        """select t.id,t.project_id,t.position from trees t
-        join branches b on b.tree_id=t.id where b.id=? and t.state='active'""",
-        branch_id,
-    )
-    pid, pos = tree["project_id"], tree["position"]
-    if not pos or not d.value(
-        "select 1 from trees where project_id=? and state='active' and position<? limit 1",
-        pid,
+def _promote(d, pos, project_id=None):
+    """Rotate only active slots. A project ID scopes the rotation to its trees."""
+    if not pos:
+        return False
+    if project_id is None:
+        table, scope, args = "projects", "", ()
+    else:
+        table, scope, args = "trees", "project_id=? and ", (project_id,)
+    if not d.value(
+        f"select 1 from {table} where {scope}state='active' and position<? limit 1",
+        *args,
         pos,
     ):
-        return
-
-    # Each preceding tree takes the next visible slot. Keep pending deletions in
-    # place and stage negative positions to avoid temporary UNIQUE collisions.
+        return False
+    # Stage negative positions to avoid temporary UNIQUE collisions.
     d.execute(
-        """with slots as materialized (
+        f"""with slots as materialized (
             select id, lead(position) over (order by position) as next_pos,
                    min(position) over () as first_pos
-            from trees where project_id=? and state='active' and position<=?
+            from {table} where {scope}state='active' and position<=?
         )
-        update trees set position=-coalesce(slots.next_pos, slots.first_pos)-1
-        from slots where trees.id=slots.id""",
-        pid,
+        update {table} set position=-coalesce(slots.next_pos, slots.first_pos)-1
+        from slots where {table}.id=slots.id""",
+        *args,
         pos,
     )
-    d.execute(
-        "update trees set position=-position-1 where project_id=? and position<0", pid
+    d.execute(f"update {table} set position=-position-1 where {scope}position<0", *args)
+    return True
+
+
+def mark_tree_used(d, branch_id):
+    tree = d.one(
+        """select t.id,t.project_id,t.position,p.position as project_position
+        from branches b join trees t on b.tree_id=t.id
+        join projects p on p.id=t.project_id
+        where b.id=? and t.state='active' and p.state='active'""",
+        branch_id,
     )
-    d.catalog_changed([pid], [tree["id"]])
+    pid = tree["project_id"]
+    project_changed = _promote(d, tree["project_position"])
+    tree_changed = _promote(d, tree["position"], pid)
+    if project_changed or tree_changed:
+        d.catalog_changed([pid], [tree["id"]] if tree_changed else [])
 
 
 def summaries(d, project_id, pending=(), tree_id=None):
@@ -431,7 +443,8 @@ def nodes_for(d, condition, pending, *params):
 
 
 def create(d, project_id, title, harness_id: str | None, model=None, effort=None):
-    require(d.get("projects", project_id)["state"] == "active", "INVALID_PROJECT_STATE")
+    project = d.get("projects", project_id)
+    require(project["state"] == "active", "INVALID_PROJECT_STATE")
     d.execute("update trees set position=-position-1 where project_id=?", project_id)
     d.execute("update trees set position=-position where project_id=?", project_id)
     t, b, ts = uid(), uid(), now()
@@ -446,6 +459,7 @@ def create(d, project_id, title, harness_id: str | None, model=None, effort=None
         next_effort=effort,
         **fields,
     )
+    _promote(d, project["position"])
     d.catalog_changed([project_id], [t])
     return t
 

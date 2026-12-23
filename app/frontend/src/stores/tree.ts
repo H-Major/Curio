@@ -1,4 +1,3 @@
-import { recoverRead } from '@/lib/readRecovery';
 import { useProjectStore } from './project';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
@@ -21,55 +20,22 @@ export const useTreeStore = defineStore('tree', () => {
   const device = useDevicePreferences();
   const directory = useProjectStore();
   const summaries = ref<Record<string, TreeSummary>>({});
-  const trees = computed(() =>
-    (directory.order[directory.currentId] ?? []).map((id) => summaries.value[id]).filter(Boolean),
-  );
-  const pending = new Map<string, { key: string; work: Promise<TreeDetail> }>();
+  function rootsFor(pid: string) {
+    return (directory.order[pid] ?? [])
+      .map((id) => summaries.value[id])
+      .filter((t) => t?.project_id === pid);
+  }
+  const trees = computed(() => rootsFor(directory.currentId));
+  const pending = new Map<string, { key: string; work?: Promise<TreeDetail> }>();
   const epoch = new Map<string, number>();
   const restored = new Set<string>();
   const treeDetailsById = ref<Record<string, TreeDetail>>({});
   const selected = ref<string | null>(null);
   const currentTreeId = computed(() => selected.value);
-  const expandedRootId = ref<string | null>(null);
   const expandedBranchIds = ref<Record<string, boolean>>({});
-
-  function rootStorage(projectId: string) {
-    return 'curio.expandedRoot.' + directory.libraryId + '.' + projectId;
-  }
-
-  function restoredRoot(projectId: string) {
-    return device.read(rootStorage(projectId));
-  }
-
-  function setExpandedRoot(root: BranchNodeSummary, open = true) {
-    const next = open ? root.id : null;
-    if (expandedRootId.value === next) return;
-    expandedRootId.value = next;
-    const pid = summaries.value[root.tree_id]?.project_id;
-    if (directory.libraryId && pid) device.write(rootStorage(pid), next ?? '');
-  }
-
+  const restoredRoots = new Set<string>();
   function activate(id: string | null) {
-    // 目录同步会再次确认当前树，保留用户手动收起或临时展开其他树的选择。
-    if (id && selected.value === id) return;
-    const previous = selected.value;
     selected.value = id;
-    const tree = id ? summaries.value[id] : undefined;
-    if (!tree) {
-      expandedRootId.value = null;
-      return;
-    }
-    if (previous) {
-      setExpandedRoot(tree.root);
-      return;
-    }
-    try {
-      const saved = restoredRoot(tree.project_id);
-      const open = saved === tree.root_branch_id;
-      expandedRootId.value = open ? tree.root_branch_id : null;
-    } catch {
-      expandedRootId.value = null;
-    }
   }
 
   const isLoadingList = ref(false);
@@ -87,7 +53,7 @@ export const useTreeStore = defineStore('tree', () => {
         map[b.id] = b;
       }
     }
-    for (const t of trees.value) map[t.root_branch_id] = t.root;
+    for (const t of Object.values(summaries.value)) map[t.root_branch_id] = t.root;
     return map;
   });
 
@@ -153,91 +119,82 @@ export const useTreeStore = defineStore('tree', () => {
     return detail.branches.filter((b) => b.active_run !== null).map((b) => b.id);
   }
 
-  function expandAncestors(branchId: string): void {
-    const ancestors = getAncestorPath(branchId);
-    const root = ancestors[0];
+  function expandAncestors(branchId: string, includeSelf = false) {
+    const path = getAncestorPath(branchId);
+    const root = path[0];
     if (!root || root.parent_branch_id) return;
-    if (ancestors.length === 1 && !expandedRootId.value) return;
-    setExpandedRoot(root);
-    const parents = ancestors.slice(1, -1);
+    const parents = includeSelf ? path : path.slice(0, -1);
+    if (parents.every((n) => isExpanded(n.id))) return;
     for (const node of parents) expandedBranchIds.value[node.id] = true;
-    if (parents.length) persist(root.tree_id);
+    persist(root.tree_id);
   }
 
-  function isExpanded(branchId: string): boolean {
-    const node = branchesById.value[branchId];
-    if (!node) return false;
-    return node.parent_branch_id
-      ? (expandedBranchIds.value[branchId] ?? true)
-      : expandedRootId.value === branchId;
+  function isExpanded(id: string) {
+    return expandedBranchIds.value[id] === true;
   }
-
   function storage(id: string) {
     return 'curio.expanded.' + directory.libraryId + '.' + id;
   }
-  function savedBranches(treeId: string): Record<string, unknown> {
-    const key = storage(treeId);
-    const current = device.read(key);
-    const tree = treeDetailsById.value[treeId];
-    if (!tree || tree.library_id !== directory.libraryId) return {};
-    const allowed = new Set(tree.branches.map(b => b.id));
-    const sanitize = (raw: string) => Object.fromEntries(
-      Object.entries(JSON.parse(raw) ?? {}).filter(([id, open]) =>
-        allowed.has(id) && typeof open === 'boolean'),
-    );
-    if (current !== null) return sanitize(current);
-    return {};
-  }
-  function persist(id: string) {
-    const nodes = treeDetailsById.value[id]?.branches;
-    if (!nodes) return;
+  function savedBranches(treeId: string): Record<string, boolean> {
     try {
-      device.write(
-        storage(id),
-        JSON.stringify(
-          Object.fromEntries(
-            nodes
-              .filter((n) => n.id in expandedBranchIds.value)
-              .map((n) => [n.id, expandedBranchIds.value[n.id]]),
-          ),
+      const saved = JSON.parse(device.read(storage(treeId)) ?? '{}');
+      return Object.fromEntries(
+        Object.entries(saved).filter(
+          (entry): entry is [string, boolean] => typeof entry[1] === 'boolean',
         ),
       );
     } catch {
-      /* in memory */
+      return {};
     }
+  }
+  function persist(id: string) {
+    const summary = summaries.value[id];
+    if (!summary || !directory.libraryId) return false;
+    const detail = treeDetailsById.value[id];
+    const complete = detail && detail.revision >= summary.revision;
+    // Opening a root before its children arrive must preserve their saved state.
+    const flags = complete ? ({} as Record<string, boolean>) : savedBranches(id);
+    for (const node of complete ? detail.branches : [summary.root]) {
+      if (node.id in expandedBranchIds.value) flags[node.id] = isExpanded(node.id);
+    }
+    return device.write(storage(id), JSON.stringify(flags));
+  }
+  function migrateRoot(pid: string, rows: TreeSummary[]) {
+    const key = 'curio.expandedRoot.' + directory.libraryId + '.' + pid;
+    const old = device.read(key);
+    if (old === null) return;
+    const match = rows.find((t) => t.root_branch_id === old);
+    if (match && !(old in expandedBranchIds.value)) {
+      expandedBranchIds.value[old] = true;
+      if (!persist(match.id)) return;
+    }
+    device.write(key, null);
   }
   function cacheRoots(rows: TreeSummary[]) {
     for (const t of rows) {
-      if (!summaries.value[t.id] || summaries.value[t.id].revision <= t.revision)
-        summaries.value[t.id] = t;
-      if (restored.has(t.id) || (!treeDetailsById.value[t.id])) continue;
+      if (summaries.value[t.id]?.revision > t.revision) continue;
+      summaries.value[t.id] = t;
+      const detail = treeDetailsById.value[t.id];
+      if (restoredRoots.has(t.id) && (!detail || restored.has(t.id))) continue;
+      const saved = savedBranches(t.id);
+      if (!restoredRoots.has(t.id)) {
+        restoredRoots.add(t.id);
+        if (typeof saved[t.root_branch_id] === 'boolean')
+          expandedBranchIds.value[t.root_branch_id] = saved[t.root_branch_id];
+      }
+      if (!detail || detail.revision < t.revision) continue;
       restored.add(t.id);
-      try {
-        for (const [id, value] of Object.entries(savedBranches(t.id)))
-          if (id !== t.root_branch_id && typeof value === 'boolean')
-            expandedBranchIds.value[id] = value;
-      } catch {
-        /* ignore corrupt storage */
+      for (const { id } of detail.branches) {
+        if (id !== t.root_branch_id && typeof saved[id] === 'boolean')
+          expandedBranchIds.value[id] = saved[id];
       }
     }
   }
   function toggleExpand(id: string) {
     const node = branchesById.value[id];
     if (!node) return;
-    const open = !isExpanded(id);
-    if (node.parent_branch_id) {
-      expandedBranchIds.value[id] = open;
-      persist(node.tree_id);
-      return;
-    }
-    setExpandedRoot(node, open);
-    if (open && !treeDetailsById.value[node.tree_id]) {
-      const treeId = node.tree_id;
-      void recoverRead(
-        () => loadTree(treeId),
-        () => device.live() && isExpanded(id) && !treeDetailsById.value[treeId],
-      ).catch(() => {});
-    }
+    expandedBranchIds.value[id] = !isExpanded(id);
+    persist(node.tree_id);
   }
   async function fetchTrees() {
     isLoadingList.value = true;
@@ -245,7 +202,7 @@ export const useTreeStore = defineStore('tree', () => {
       await directory.refresh();
       const pid = directory.currentId || directory.projects[0].id;
       const rows = await directory.list(pid);
-      directory.currentId = pid;
+      directory.remember(pid);
       return rows;
     } finally {
       isLoadingList.value = false;
@@ -260,15 +217,25 @@ export const useTreeStore = defineStore('tree', () => {
   function loadTree(treeId: string, fresh = false): Promise<TreeDetail> {
     if (!device.live()) return Promise.reject(new DOMException('访问失效', 'AbortError'));
     const key = directory.readKey();
-    const existing = pending.get(treeId);
-    if (!fresh && existing?.key === key) return existing.work;
-    if (existing) epoch.set(treeId, (epoch.get(treeId) ?? 0) + 1);
+    const slot = pending.get(treeId) ?? { key };
+    if (!fresh && slot.key === key && slot.work) return slot.work;
     const requested = epoch.get(treeId);
     isLoadingTree.value = true;
-    const work = (async () => {
+    async function read(): Promise<TreeDetail> {
       for (let attempt = 0; attempt < 4; attempt++) {
         const detail = await getApiClient().getTree(treeId);
         if (epoch.get(treeId) !== requested) throw new Error('对话已关闭');
+        // A newer refresh of the same live tree can satisfy a pending write's
+        // readback. Only eviction closes the tree and invalidates its readers.
+        if (slot.work && slot.work !== work) return slot.work;
+        if (
+          detail.id !== treeId ||
+          !detail.branches.some(
+            (n) => n.id === detail.root_branch_id && n.parent_branch_id === null,
+          ) ||
+          detail.branches.some((n) => n.tree_id !== treeId)
+        )
+          throw new Error('对话归属异常，请重试');
         directory.check(detail);
         if (
           detail.catalog_revision < directory.revision ||
@@ -282,11 +249,14 @@ export const useTreeStore = defineStore('tree', () => {
         return detail;
       }
       throw new Error('对话正在更新，请重试');
-    })().finally(() => {
-      if (epoch.get(treeId) === requested) pending.delete(treeId);
+    }
+    const work = read().finally(() => {
+      if (pending.get(treeId)?.work === work) pending.delete(treeId);
       isLoadingTree.value = pending.size > 0;
     });
-    pending.set(treeId, { key, work });
+    slot.key = key;
+    slot.work = work;
+    pending.set(treeId, slot);
     return work;
   }
   async function createTree(
@@ -345,20 +315,31 @@ export const useTreeStore = defineStore('tree', () => {
   ) {
     const res = await directory.command({ kind: 'create_tree', body }, version, replay);
     if (!device.live()) throw new DOMException('工作区已失效', 'AbortError');
-    if (!res.tree || !res.root_branch) throw new Error('对话暂不可用');
+    if (
+      !res.tree ||
+      !res.root_branch ||
+      res.tree.project_id !== body.project_id ||
+      res.tree.root_branch_id !== res.root_branch.id ||
+      res.tree.id !== res.root_branch.tree_id ||
+      res.root_branch.parent_branch_id !== null
+    )
+      throw new Error('对话暂不可用');
     cacheRoots([res.tree]);
     return { tree: res.tree, root_branch: res.root_branch, reused: res.replayed || res.reused };
   }
   async function renameTree(id: string, title: string, revision: number) {
-    await directory.command({ kind: 'rename_tree', id, body: { title, revision } });
-    if (treeDetailsById.value[id]) await loadTree(id, true);
+    const result = await directory.command({ kind: 'rename_tree', id, body: { title, revision } });
+    if (result.tree && result.catalog_revision === directory.revision) {
+      cacheRoots([result.tree]);
+      await handleTreeChanged(id, result.tree.revision);
+    }
   }
   function legacyTitles(id: string) {
     return getApiClient().legacyTitles(id);
   }
   async function renameBranch(branchId: string, title: string, expected?: number): Promise<void> {
     const branch = branchesById.value[branchId];
-    const treeId = branch?.tree_id ?? currentTreeId.value;
+    const treeId = branch?.tree_id;
     if (!treeId) return;
     const revision = expected ?? treeDetailsById.value[treeId]?.revision ?? 1;
     try {
@@ -381,7 +362,7 @@ export const useTreeStore = defineStore('tree', () => {
     deletedIds: string[];
   }> {
     const branch = branchesById.value[branchId];
-    const treeId = branch?.tree_id ?? currentTreeId.value;
+    const treeId = branch?.tree_id;
     if (!treeId || !branch) {
       throw new ApiError(404, {
         code: 'NOT_FOUND',
@@ -407,7 +388,8 @@ export const useTreeStore = defineStore('tree', () => {
   async function handleTreeChanged(treeId: string, revision: number): Promise<void> {
     const cached = treeDetailsById.value[treeId];
     if (cached && revision > cached.revision) {
-      await loadTree(treeId, true);
+      const detail = await loadTree(treeId);
+      if (detail.revision < revision) await loadTree(treeId, true);
     }
   }
 
@@ -416,7 +398,8 @@ export const useTreeStore = defineStore('tree', () => {
     activeRun: ActiveRunBrief | null,
     lastVisibleStatus?: VisibleRunStatus | null,
   ): void {
-    const root = trees.value.find((t) => t.root_branch_id === branchId)?.root;
+    const node = branchesById.value[branchId];
+    const root = node && !node.parent_branch_id ? summaries.value[node.tree_id]?.root : undefined;
     if (root) {
       root.active_run = activeRun;
       if (lastVisibleStatus !== undefined) root.last_visible_status = lastVisibleStatus;
@@ -438,6 +421,7 @@ export const useTreeStore = defineStore('tree', () => {
     openings.clear();
     unresolved.clear();
     restored.clear();
+    restoredRoots.clear();
     isLoadingList.value = isLoadingTree.value = false;
     summaries.value = {};
     treeDetailsById.value = {};
@@ -449,7 +433,8 @@ export const useTreeStore = defineStore('tree', () => {
     trees,
     treeDetailsById,
     currentTreeId,
-    expandedRootId,
+    rootsFor,
+    migrateRoot,
     expandedBranchIds,
     isLoadingList,
     isLoadingTree,

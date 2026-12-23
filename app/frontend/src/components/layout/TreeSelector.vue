@@ -1,150 +1,221 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
-  Folder,
-  Plus,
-  ChevronDown,
-  MoreHorizontal,
-  Check,
   Archive,
+  ChevronDown,
+  ChevronRight,
   Download,
+  Folder,
+  MoreHorizontal,
   Pencil,
-  ArrowUp,
-  ArrowDown,
+  Plus,
 } from 'lucide-vue-next';
-import DropdownMenu from '@/components/ui/DropdownMenu.vue';
-import { useProjectStore } from '@/stores';
-import { useNavigation } from '@/composables/workspaceNavigation';
+import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
+import { vNodeMenu } from '@/composables/nodeMenu';
 import { useCatalogActions } from '@/composables/useCatalogActions';
-import { useProjectSort } from '@/composables/useProjectSort';
+import { provideSidebarReads } from '@/composables/useSidebarRead';
+import type { BranchNodeSummary, Project } from '@/types/api';
+import SidebarListActions from './SidebarListActions.vue';
+import SidebarMenu from './SidebarMenu.vue';
+import SidebarTitle from './SidebarTitle.vue';
+import BranchTree from './BranchTree.vue';
 
-const store = useProjectStore();
-const navigation = useNavigation();
+defineProps<{ activeBranchId: string | null }>();
+const emit = defineEmits<{
+  'create-tree': [pid: string];
+  select: [branchId: string];
+  rename: [branch: BranchNodeSummary];
+  delete: [branch: BranchNodeSummary];
+}>();
+provideSidebarReads();
+const projects = useProjectStore();
+const trees = useTreeStore();
+const branches = useBranchStore();
 const actions = useCatalogActions();
-const { step, saving } = useProjectSort();
-const expanded = ref('');
+const outer = computed(() => projects.sidebar.outer);
+const visible = computed(() =>
+  outer.value.open ? projects.projects.slice(0, outer.value.limit) : [],
+);
+const menu = ref<{ id: string; x: number; y: number }>();
+const target = computed(() => visible.value.find((p) => p.id === menu.value?.id));
+const viewport = ref<HTMLElement>();
+const pending = computed(() => {
+  const session = branches.activeSession;
+  return session && !session.error && session.state !== 'merge' ? session.project : undefined;
+});
+function openMenu(project: Project, event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  menu.value = { id: project.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom };
+}
+watch(target, (p) => {
+  if (!p) menu.value = undefined;
+});
+
+// Follow a promoted selection only when the reader has not scrolled away from it.
+watch(
+  () => [projects.projects[0]?.id, projects.order[projects.currentId]?.[0]] as const,
+  async ([pid, tid], [oldPid, oldTid]) => {
+    const pane = viewport.value;
+    if (
+      !pane ||
+      !(
+        (pid !== oldPid && pid === projects.currentId) ||
+        (tid !== oldTid && tid === trees.currentTreeId)
+      )
+    )
+      return;
+    const selected = pane.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!selected) return;
+    const row = selected.closest<HTMLElement>('[id^="branch-row-"]') ?? selected;
+    const view = pane.getBoundingClientRect();
+    const before = row.getBoundingClientRect();
+    if (before.bottom <= view.top || before.top >= view.bottom) return;
+    await nextTick();
+    if (!pane.contains(row) || !selected.hasAttribute('aria-current')) return;
+    const offset = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    if (offset < 0) pane.scrollTop += offset;
+  },
+);
 </script>
+
 <template>
-  <div class="shrink-0 px-2 pt-1 pb-0.5">
-    <div data-testid="tree-switcher-row" class="flex min-w-0">
-      <DropdownMenu wrapper-class="min-w-0 flex-1" class="w-full" align="left">
-        <template #trigger>
+  <div class="flex min-h-0 flex-1 flex-col px-2 pt-1 text-sm">
+    <div
+      class="sidebar-row flex h-9 shrink-0 items-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+    >
+      <button
+        id="projects-heading"
+        type="button"
+        class="flex h-full flex-1 items-center gap-2 pl-1.5 font-medium"
+        :aria-expanded="outer.open"
+        @click="projects.toggleList()"
+      >
+        <component :is="outer.open ? ChevronDown : ChevronRight" :size="18" />项目
+      </button>
+      <button
+        type="button"
+        class="sidebar-action"
+        title="新建项目"
+        aria-label="新建项目"
+        :disabled="!projects.libraryId"
+        @click="actions?.project('create')"
+      >
+        <Plus :size="18" />
+      </button>
+    </div>
+    <div
+      v-if="outer.open"
+      ref="viewport"
+      class="branch-tree min-h-0 flex-1 space-y-0.5 overflow-auto pb-4"
+      aria-label="项目和会话"
+    >
+      <section v-for="p in visible" :key="p.id" :data-project-id="p.id">
+        <div
+          v-node-menu
+          class="sidebar-row flex h-9 min-w-0 items-center rounded-[var(--radius-md)] text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
+          @contextmenu.stop.prevent="openMenu(p, $event)"
+        >
           <button
+            :id="'project-' + p.id"
             type="button"
-            class="flex h-9 w-full min-w-0 items-center gap-2.5 rounded-[var(--radius-md)] px-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-            aria-label="切换项目"
-            :title="store.current?.title"
-            @click="expanded = ''"
+            :title="p.title"
+            class="flex h-full min-w-0 flex-1 items-center gap-2 px-1.5 text-left"
+            :class="{
+              'font-semibold text-[var(--text-primary)]':
+                (branches.activeSession?.project ?? projects.currentId) === p.id,
+            }"
+            :aria-expanded="!!projects.sidebar.projects[p.id]?.open"
+            @click="projects.toggleList(p.id)"
           >
-            <Folder :size="18" :stroke-width="1.75" class="shrink-0" />
-            <span class="flex-1 truncate text-left">{{ store.current?.title ?? '选择项目' }}</span>
+            <Folder :size="18" :stroke-width="1.7" class="shrink-0" aria-hidden="true" />
+            <SidebarTitle>{{ p.title }}</SidebarTitle>
             <span
-              v-if="navigation?.opening.value?.projectId"
-              aria-label="正在打开项目"
+              v-if="pending === p.id"
+              aria-label="正在打开"
               class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
             />
-            <ChevronDown :size="16" class="shrink-0 text-[var(--text-muted)]" />
+            <component
+              :is="projects.sidebar.projects[p.id]?.open ? ChevronDown : ChevronRight"
+              :size="16"
+              class="shrink-0 text-[var(--text-muted)]"
+            />
           </button>
-        </template>
-        <template #default="{ close }">
           <button
             type="button"
-            role="menuitem"
-            class="flex w-full items-center gap-2 rounded px-2 py-2 font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
-            @click="
-              actions?.project('create');
-              close();
-            "
+            class="sidebar-action"
+            :aria-label="p.title + ' 的项目操作'"
+            aria-haspopup="menu"
+            :aria-expanded="menu?.id === p.id"
+            @click="openMenu(p, $event)"
           >
-            <Plus :size="16" />新建项目
+            <MoreHorizontal :size="17" />
           </button>
-          <div class="max-h-[55vh] overflow-auto border-t border-[var(--border-default)] pt-1">
-            <div
-              v-for="(p, i) in store.projects"
-              :key="p.id"
-              @keydown.esc.stop="expanded ? (expanded = '') : close()"
-            >
-              <div
-                class="flex items-center gap-0.5 rounded pr-1 pl-2 hover:bg-[var(--bg-subtle)]"
-                :class="{
-                  'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]':
-                    p.id === store.currentId,
-                }"
-                @contextmenu.prevent.stop="expanded = p.id"
-              >
-                <button
-                  class="flex min-w-0 flex-1 items-center gap-1 py-2 text-left"
-                  role="menuitem"
-                  :title="p.title"
-                  @click="
-                    actions?.selectProject(p.id);
-                    close();
-                  "
-                >
-                  <span class="truncate">{{ p.title }}</span>
-                  <Check v-if="p.id === store.currentId" :size="15" class="shrink-0" />
-                </button>
-                <button
-                  :aria-label="p.title + ' 的项目操作'"
-                  :aria-expanded="expanded === p.id"
-                  class="shrink-0 rounded p-1.5 hover:bg-[var(--bg-surface)]"
-                  @click.stop="expanded = expanded === p.id ? '' : p.id"
-                >
-                  <MoreHorizontal :size="17" />
-                </button>
-              </div>
-              <div
-                v-if="expanded === p.id"
-                class="mb-1 ml-3 border-l border-[var(--border-default)] pl-1 text-[var(--text-secondary)] [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded [&_button]:px-2 [&_button]:py-2 [&_button:disabled]:opacity-45 [&_button:hover]:bg-[var(--bg-subtle)]"
-              >
-                <button
-                  @click="
-                    actions?.project('rename', p);
-                    close();
-                  "
-                >
-                  <Pencil :size="15" />重命名项目
-                </button>
-                <button
-                  @click="
-                    actions?.project('export', p);
-                    close();
-                  "
-                >
-                  <Download :size="15" />导出项目
-                </button>
-                <div class="flex">
-                  <button :disabled="saving || !i" @click="step(p.id, -1)">
-                    <ArrowUp :size="15" />上移
-                  </button>
-                  <button
-                    :disabled="saving || i === store.projects.length - 1"
-                    @click="step(p.id, 1)"
-                  >
-                    <ArrowDown :size="15" />下移
-                  </button>
-                </div>
-                <button
-                  class="text-[var(--status-danger)]"
-                  :disabled="store.projects.length === 1"
-                  @click="
-                    actions?.project('archive', p);
-                    close();
-                  "
-                >
-                  <Archive :size="15" />归档项目
-                </button>
-                <p
-                  v-if="store.projects.length === 1"
-                  class="pb-1 pl-1 text-[13px] text-[var(--text-muted)]"
-                >
-                  至少需要保留一个项目，请先新建或恢复其他项目
-                </p>
-              </div>
-            </div>
-          </div>
-        </template>
-      </DropdownMenu>
+          <button
+            type="button"
+            class="sidebar-action"
+            :aria-label="'在' + p.title + '中新建会话'"
+            title="新建会话"
+            @click="emit('create-tree', p.id)"
+          >
+            <Plus :size="17" />
+          </button>
+        </div>
+        <BranchTree
+          v-if="projects.sidebar.projects[p.id]?.open"
+          :project="p"
+          :active-branch-id="activeBranchId"
+          @select="emit('select', $event)"
+          @rename="emit('rename', $event)"
+          @delete="emit('delete', $event)"
+        />
+      </section>
+      <SidebarListActions :state="outer" :count="projects.projects.length" />
     </div>
+    <Teleport to="body">
+      <SidebarMenu
+        v-if="menu && target"
+        :key="menu.id"
+        data-sidebar-region
+        :x="menu.x"
+        :y="menu.y"
+        class="text-sm"
+        @close="menu = undefined"
+      >
+        <button role="menuitem" @click="actions?.project('rename', target)">
+          <Pencil :size="15" />重命名项目
+        </button>
+        <button role="menuitem" @click="actions?.project('export', target)">
+          <Download :size="15" />导出项目
+        </button>
+        <button
+          role="menuitem"
+          class="text-[var(--status-danger)]"
+          :disabled="projects.projects.length === 1"
+          @click="actions?.project('archive', target)"
+        >
+          <Archive :size="15" />归档项目
+        </button>
+        <p
+          v-if="projects.projects.length === 1"
+          class="px-2 pb-1 text-[13px] text-[var(--text-muted)]"
+        >
+          至少需要保留一个项目，请先新建或恢复其他项目
+        </p>
+      </SidebarMenu>
+    </Teleport>
   </div>
 </template>
+
+<style scoped>
+@media (hover: hover) {
+  aside:not(:hover) .branch-tree::-webkit-scrollbar-thumb:horizontal,
+  .branch-tree::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  @supports not selector(::-webkit-scrollbar-thumb) {
+    aside:not(:hover) .branch-tree {
+      scrollbar-color: transparent transparent;
+    }
+  }
+}
+</style>

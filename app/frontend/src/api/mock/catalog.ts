@@ -71,6 +71,16 @@ export function directory(s: MockDbState) {
   return s.catalog;
 }
 
+export function promoteProject(c: MockCatalog, pid: string) {
+  const active = c.projects.filter((p) => p.state === 'active').map((p) => p.id);
+  const index = active.indexOf(pid);
+  if (index <= 0) return false;
+  const next = [...active];
+  next.unshift(...next.splice(index, 1));
+  c.projects = ordered(c.projects, active, next, (p) => p.id);
+  return true;
+}
+
 export function reorderVisibleTrees(c: MockCatalog, pid: string, arrange: (ids: string[]) => void) {
   const order = c.order[pid];
   const hidden = new Set(c.ops.filter((op) => op.kind === 'delete_tree').map((op) => op.target_id));

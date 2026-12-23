@@ -11,11 +11,11 @@ import {
   Folder,
   GitBranchPlus,
   Menu,
+  MessageCircle,
   MoveLeft,
   PanelLeft,
   Plus,
   Square,
-  SquarePen,
   Wifi,
 } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -47,11 +47,9 @@ const devices = [
             <img src="/favicon.svg" width="23" height="23" alt="" />Curio
             <PanelLeft class="ml-auto" :size="16" />
           </div>
-          <div class="whitespace-nowrap">
-            <Folder :size="16" />默认项目<ChevronDown class="ml-auto max-[460px]:hidden" :size="14" />
-          </div>
-          <div><SquarePen :size="16" />新会话</div>
-          <div class="mt-3"><ChevronDown :size="15" />优化搜索</div>
+          <div><ChevronDown :size="15" />项目</div>
+          <div class="whitespace-nowrap"><Folder :size="15" />默认项目</div>
+          <div><MessageCircle :size="15" />优化搜索</div>
           <div class="active"><span class="size-1.5 rounded-full bg-white/40"></span>请求竞态</div>
           <div class="mt-auto">
             <span

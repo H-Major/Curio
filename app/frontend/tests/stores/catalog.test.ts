@@ -6,7 +6,7 @@ import { RealWsClient } from '@/api/ws';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { useProjectStore, useTreeStore, useBranchStore } from '@/stores';
-import { adjacent, reorder } from '@/engine/catalog';
+import { adjacent, listLimit, listState } from '@/engine/catalog';
 
 let mock: MockCurioServer;
 beforeEach(() => {
@@ -22,7 +22,7 @@ afterEach(() => {
   setTransportForTest(null);
 });
 
-it('keeps only the latest root open when a previous expansion finishes late', async () => {
+it('keeps independent roots open when an earlier expansion finishes late', async () => {
   const tree = useTreeStore(),
     projects = useProjectStore();
   const getBranch = vi.spyOn(mock.api, 'getBranch');
@@ -45,19 +45,21 @@ it('keeps only the latest root open when a previous expansion finishes late', as
   const work = tree.loadTree(a.id);
   await tree.loadTree(b.id);
   tree.activate(b.id);
+  tree.toggleExpand(b.root_branch_id);
   release();
   await work;
   expect(getTree).toHaveBeenCalledTimes(3);
   expect(tree.currentTreeId).toBe(b.id);
-  expect(tree.isExpanded(a.root_branch_id)).toBe(false);
+  expect(tree.isExpanded(a.root_branch_id)).toBe(true);
   expect(tree.isExpanded(b.root_branch_id)).toBe(true);
   expect(tree.getDescendantCount(a.root_branch_id)).toBe(a.branch_count - 1);
   tree.toggleExpand(a.root_branch_id);
+  expect(tree.isExpanded('b-tco')).toBe(false);
   tree.toggleExpand('b-tco');
   tree.toggleExpand(b.root_branch_id);
   expect(tree.isExpanded(a.root_branch_id)).toBe(false);
   tree.toggleExpand(a.root_branch_id);
-  expect(tree.isExpanded('b-tco')).toBe(false);
+  expect(tree.isExpanded('b-tco')).toBe(true);
   expect(tree.isExpanded(b.root_branch_id)).toBe(false);
   expect(tree.currentTreeId).toBe(b.id);
   tree.activate(b.id); // A background refresh is not a navigation.
@@ -68,7 +70,30 @@ it('keeps only the latest root open when a previous expansion finishes late', as
   expect(getBranch).not.toHaveBeenCalled();
 });
 
-it('restores only the current root and preserves nested choices', async () => {
+it('shares a rename with tree.changed and accepts a newer refresh without closing the tree', async () => {
+  const trees = useTreeStore();
+  const [root] = await trees.fetchTrees();
+  const before = await trees.loadTree(root.id);
+  let release!: () => void;
+  const get = vi.spyOn(mock.api, 'getTree').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve(before);
+      }),
+  );
+  const saving = trees.renameTree(root.id, '改名后', before.revision);
+  await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
+  const notice = trees.handleTreeChanged(root.id, before.revision + 1);
+  expect(get).toHaveBeenCalledOnce();
+  const updated = await trees.loadTree(root.id, true);
+  release();
+  await Promise.all([notice, saving]);
+  expect(trees.summaries[root.id].title).toBe('改名后');
+  expect(trees.treeDetailsById[root.id].revision).toBe(updated.revision);
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+it('imports the legacy root once and restores simultaneous nested choices', async () => {
   const [a, b] = await useTreeStore().fetchTrees();
   const library = useProjectStore().libraryId;
   const device = useDevicePreferences();
@@ -93,7 +118,11 @@ it('restores only the current root and preserves nested choices', async () => {
   tree.expandAncestors('b-stack');
   expect(tree.isExpanded(a.root_branch_id)).toBe(true);
   expect(tree.isExpanded('b-tco')).toBe(true);
-  expect(tree.isExpanded(b.root_branch_id)).toBe(false);
+  expect(tree.isExpanded(b.root_branch_id)).toBe(true);
+  tree = await reload();
+  expect(tree.isExpanded(b.root_branch_id)).toBe(true);
+  expect(tree.isExpanded('b-tco')).toBe(true);
+  expect(device.read(`curio.expandedRoot.${library}.${a.project_id}`)).toBeNull();
 });
 
 it('promotes a whole conversation on meaningful edits at any depth, without reordering on reads', async () => {
@@ -134,13 +163,25 @@ it('initializes persisted manual lists once using drafts and keeps later activit
   expect(restored.state.catalog!.order[a.project_id]).toEqual([a.id, b.id]);
 });
 
-it('moves a visible project by one position and ignores missing or out-of-range targets', () => {
-  const ids = ['a', 'b', 'c'];
-  expect(reorder(ids, 'b', -1)).toEqual(['b', 'a', 'c']);
-  expect(reorder(ids, 'b', 1)).toEqual(['a', 'c', 'b']);
-  expect(reorder(ids, 'a', -1)).toBe(ids);
-  expect(reorder(ids, 'c', 1)).toBe(ids);
-  expect(reorder(ids, 'missing', 1)).toBe(ids);
+it('rounds to the smallest batch and rejects corrupt device limits', () => {
+  expect([0, 1, 6, 7, 12, 13].map(listLimit)).toEqual([6, 6, 6, 12, 12, 18]);
+  for (const limit of [-6, 0, 7, '12', Infinity])
+    expect(listState({ open: 'no', limit })).toEqual({ open: false, limit: 6 });
+});
+
+it('promotes projects independently of their first tree and rejects manual order', async () => {
+  const directory = useProjectStore();
+  const [a] = await useTreeStore().fetchTrees();
+  const { target_id: beta } = await directory.command({kind: 'create_project', title: 'Beta'});
+  await directory.refresh();
+  const ids = [beta, a.project_id];
+  expect(directory.projects.map(p => p.id)).toEqual(ids);
+  await expect(directory.command({ kind: 'project_order', ids })).rejects.toMatchObject({ code: 'PROJECT_ORDER_MANAGED' });
+  const draft = await mock.api.createBranchDraft(a.root_branch_id, { kind: 'question', anchor: null });
+  await mock.api.patchDraft(draft.draft_id, { question: '草稿' }, draft.draft_revision);
+  await directory.refresh();
+  expect(directory.projects.map(p => p.id)).toEqual([a.project_id, beta]);
+  expect((await directory.list(a.project_id))[0].id).toBe(a.id);
 });
 
 it('uses a nearby survivor for fallback', () => {

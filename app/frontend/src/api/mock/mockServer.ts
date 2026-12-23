@@ -10,6 +10,7 @@ import {
   ordered,
   preview,
   project,
+  promoteProject,
   reorderVisibleTrees,
   roots,
   seedRecentOrder,
@@ -139,6 +140,12 @@ export interface MockServerOptions {
   prepareDelayMs?: number;
   approvalTimeoutMs?: number;
   uploadStepDelayMs?: number;
+}
+
+function visibleChild(d: DraftRecord) {
+  return d.kind === 'child' && Boolean(
+    d.question.trim() || d.uploads.length || d.focus_attachment_ids.length || d.preparing_request_id,
+  );
 }
 
 function nowIso(): string {
@@ -1364,18 +1371,18 @@ export class MockCurioServer {
     const treeId = this.state.branches[branchId].tree_id;
     const pid = this.state.trees[treeId].summary.project_id;
     const catalog = directory(this.state);
-    if (!renamed && catalog.order[pid][0] === treeId) return;
+    const promoted = promoteProject(catalog, pid);
     const moved = reorderVisibleTrees(catalog, pid, (ids) => {
       const index = ids.indexOf(treeId);
       if (index > 0) ids.unshift(...ids.splice(index, 1));
     });
-    if (!moved && !renamed) return;
+    if (!promoted && !moved && !renamed) return;
     this.emitWsEvent({
       type: 'catalog.changed',
       library_id: catalog.library,
       catalog_revision: ++catalog.revision,
       project_ids: [pid],
-      tree_ids: [treeId],
+      tree_ids: moved || renamed ? [treeId] : [],
     });
   }
 
@@ -1548,7 +1555,12 @@ export class MockCurioServer {
       listTrees: async (pid) => {
         this.sweepCatalog();
         getProject(this.state, pid);
-        return { ...snapshot(this.state), project_id: pid, trees: roots(this.state, pid) };
+        const trees = roots(this.state, pid);
+        const parents = new Set(Object.values(this.state.drafts).filter(visibleChild).map((d) => d.branch_id));
+        return {
+          ...snapshot(this.state), project_id: pid, trees,
+          root_child_draft_tree_ids: trees.filter((t) => parents.has(t.root_branch_id)).map((t) => t.id),
+        };
       },
       legacyTitles: async (id) => {
         getTree(this.state, id);
@@ -1569,6 +1581,8 @@ export class MockCurioServer {
         const c = this.sweepCatalog(),
           s = this.state;
         if (cond.library !== c.library) failure('LIBRARY_CHANGED');
+        if (action.kind === 'project_order' && action.ids.some(id => !c.projects.some(p => p.id === id)))
+          failure('NOT_FOUND');
         const old = results.get(cond.key),
           hash = JSON.stringify([action, cond]);
         if (old) {
@@ -1647,6 +1661,7 @@ export class MockCurioServer {
             }
             t = this.newTree(action.body);
             c.order[t.project_id].unshift(t.id);
+            promoteProject(c, t.project_id);
             break;
           case 'rename_tree':
           case 'move_tree': {
@@ -1669,8 +1684,8 @@ export class MockCurioServer {
             break;
           }
           case 'project_order':
-            c.projects = ordered(c.projects, active, action.ids, (x) => x.id);
-            break;
+            ordered(c.projects, active, action.ids, (x) => x.id);
+            failure('PROJECT_ORDER_MANAGED');
           case 'restore_project': {
             p = getProject(s, action.id, true);
             if (p.state !== 'archived') failure('INVALID_PROJECT_STATE');
@@ -1730,8 +1745,9 @@ export class MockCurioServer {
             type: 'catalog.changed',
             library_id: c.library,
             catalog_revision: c.revision,
-            project_ids: [],
-            tree_ids: t ? [t.id] : [],
+            project_ids: action.kind === 'move_tree' ? [action.from, action.to]
+              : [t?.project_id ?? p?.id ?? op!.project_id],
+            tree_ids: t ? [t.id] : op?.kind === 'delete_tree' ? [op.target_id] : [],
           });
         }
         const tree = t ? (roots(s, t.project_id).find((x) => x.id === t?.id) ?? null) : null;
@@ -2894,12 +2910,7 @@ export class MockCurioServer {
         return Object.values(this.state.drafts)
           .filter(
             (d) =>
-              d.kind === 'child' &&
-              this.state.branches[d.branch_id]?.tree_id === treeId &&
-              (d.question.trim() ||
-                d.uploads.length ||
-                d.focus_attachment_ids.length ||
-                d.preparing_request_id),
+              visibleChild(d) && this.state.branches[d.branch_id]?.tree_id === treeId,
           )
           .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
           .map(({ draft_id, branch_id, draft_revision, updated_at }) => ({

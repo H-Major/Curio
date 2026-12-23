@@ -26,6 +26,11 @@ const actions = inject<{
         :mobile="actions.isMobile.value"
         @click="actions.openSidebar()"
       />
+      <span
+        class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]"
+        :title="projects.current?.title"
+        >{{ projects.current?.title }}</span
+      >
     </header>
     <FirstQuestionLayout
       :inert="navigation?.blocked.value"

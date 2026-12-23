@@ -6,10 +6,11 @@ from typing import Annotated, Literal
 from fastapi import Header, Response
 
 import contracts as c
+import drafts
 import lifecycle
 import records
 from commands import defaults
-from db import now, require, uid
+from db import Fault, now, require, uid
 from maintenance import preferences
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -129,38 +130,14 @@ def active(d, pid):
 
 
 def group(d, pid):
-    if pid:
-        active(d, pid)
-        return d.rows(
-            "select id,state from trees where project_id=? order by position", pid
-        )
-    return d.rows("select id,state from projects order by position")
+    active(d, pid)
+    return d.rows("select id from trees where project_id=? order by position", pid)
 
 
 def save_order(d, pid, items):
-    if pid:
-        d.execute("update trees set position=-position-1 where project_id=?", pid)
-    else:
-        d.execute("update projects set position=-position-1")
+    d.execute("update trees set position=-position-1 where project_id=?", pid)
     for i, item in enumerate(items):
-        if pid:
-            d.update("trees", item, project_id=pid, position=i)
-        else:
-            d.update("projects", item, position=i)
-
-
-def reorder_projects(d, order):
-    rows = group(d, None)
-    current = [r["id"] for r in rows if r["state"] == "active"]
-    require(sorted(current) == sorted(order), "INVALID_ORDER", 422)
-    if current != order:
-        changes = iter(order)
-        save_order(
-            d,
-            None,
-            [next(changes) if r["state"] == "active" else r["id"] for r in rows],
-        )
-        d.catalog_changed(order)
+        d.update("trees", item, project_id=pid, position=i)
 
 
 def move(d, tid, body, revision):
@@ -331,8 +308,13 @@ def execute(
         case "create_project" | "rename_project":
             target = project_title(d, target, payload["title"])
         case "project_order":
-            reorder_projects(d, payload["project_ids"])
-            target = snap["library_id"]
+            current = d.rows("select id from projects where state='active' order by id")
+            require(
+                [p["id"] for p in current] == sorted(payload["project_ids"]),
+                "INVALID_ORDER",
+                422,
+            )
+            raise Fault("PROJECT_ORDER_MANAGED", 409)
         case "create_tree":
             target = create_tree(d, jobs, payload)
         case "rename_tree":
@@ -420,10 +402,14 @@ def register(router, jobs, wake, *, branch_sync=True):
     async def get_trees(project_id: str):
         def read(d):
             active(d, project_id)
+            trees = records.summaries(d, project_id, jobs.pending)
             return dict(
                 **records.snapshot(d),
                 project_id=project_id,
-                trees=records.summaries(d, project_id, jobs.pending),
+                trees=trees,
+                root_child_draft_tree_ids=(
+                    drafts.roots_with_child_drafts(d, project_id) if trees else []
+                ),
             )
 
         return await db.read(read)

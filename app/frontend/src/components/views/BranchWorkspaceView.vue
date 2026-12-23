@@ -256,7 +256,6 @@ async function syncRouteTarget(treeId: string, branchId: string, fresh = false) 
       await router.replace({ name: 'home' });
       return;
     }
-    treeStore.expandAncestors(branchId);
     await recoverRead(() => branchStore.loadBranch(branchId, { setCurrent: true, fresh }), current);
   } catch (err) {
     if (current()) {

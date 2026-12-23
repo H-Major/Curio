@@ -165,6 +165,7 @@ def test_recent_activity_across_branches_and_drafts(ui):
     second = ui.ask(other["root_branch_id"], "second")
     assert ids(ui.get("trees")) == [b, a]
     revision = ui.branch(child)["revision"]
+    other_pid = add(ui, "recent")
     catalog = ui.get("projects")["catalog_revision"]
     draft = ui.post(f"branches/{child}/drafts", {"kind": "question"}, 201)
 
@@ -186,6 +187,7 @@ def test_recent_activity_across_branches_and_drafts(ui):
     assert ui.get("projects")["catalog_revision"] == catalog
     with ui.socket() as ws:
         draft = save(draft, "draft")
+        assert ids(ui.get("projects")["projects"]) == [ui.pid, other_pid]
         assert ids(ui.get("trees")) == [a, b]
         event = ws.receive_json()
         assert event["type"] == "catalog.changed"
@@ -225,10 +227,15 @@ def test_child_draft_attachment_and_replayed_actions(ui):
     ).raise_for_status()
     assert ids(ui.get("trees")) == [b, a]
 
+    def hinted():
+        return ui.get(f"trees?project_id={ui.pid}")["root_child_draft_tree_ids"]
+
+    assert hinted() == []
     upload = f"{url}/uploads/{uid()}"
     info = {"name": "note.txt", "size_bytes": 3}
     ui.http.put(upload, json=info).raise_for_status()
     assert ids(ui.get("trees")) == [a, b]
+    assert hinted() == [a]
     ui.ask(other, "more recent")
     ui.http.put(upload, json=info).raise_for_status()
     ui.http.put(
@@ -238,6 +245,7 @@ def test_child_draft_attachment_and_replayed_actions(ui):
     ).raise_for_status()
     assert ids(ui.get("trees")) == [b, a]
     ui.http.delete(upload).raise_for_status()
+    assert hinted() == []
     assert ids(ui.get("trees")) == [a, b]
 
 
@@ -260,11 +268,45 @@ def test_order_reserves_hidden_slots(ui):
         ).json()["code"]
         == "INVALID_ORDER"
     )
-    assert ui.http.put(
-        "projects/order", json={"project_ids": [ui.pid, first]}, headers=headers(ui)
-    ).is_success
+    h = headers(ui)
+    body = {"project_ids": [ui.pid, first]}
+    denied = ui.http.put("projects/order", json=body, headers=h)
+    assert denied.status_code == 409 and denied.json()["code"] == "PROJECT_ORDER_MANAGED"
+    before = ui.get("projects")
+    assert str(before["catalog_revision"]) == h["X-Catalog-Revision"]
+    assert ids(before["projects"]) == [first, ui.pid]
+    # The tree is already first. Only its project moves, skipping the archived slot.
+    with ui.socket() as ws:
+        ui.ask(ui.get("trees/" + a)["root_branch_id"], "first tree again")
+        event = ws.receive_json()
+        assert event["project_ids"] == [ui.pid] and event["tree_ids"] == []
+        assert event["catalog_revision"] == before["catalog_revision"] + 1
+    assert ids(ui.get("projects")["projects"]) == [ui.pid, first]
     assert ui.http.post(f"projects/{middle}/restore", headers=headers(ui)).is_success
     assert ids(ui.get("projects")["projects"]) == [ui.pid, middle, first]
+
+
+def test_legacy_project_order_replay(ui):
+    snap = ui.get("projects")
+    library, rev = snap["library_id"], snap["catalog_revision"]
+    h = headers(ui)
+    body = {"project_ids": [ui.pid]}
+    digest = lifecycle.digest([library, "project_order", None, body, rev, None, None])
+    with closing(sqlite3.connect(ui.cfg.path)) as conn, conn:
+        conn.execute(
+            """insert into catalog_commands
+            (key,payload_hash,kind,target_id,result_revision,created_at)
+            values (?,?,'project_order',?,?,?)""",
+            (h["Idempotency-Key"], digest, library, rev, snap["server_time"]),
+        )
+    other = add(ui, "next")
+    replay = ui.http.put("projects/order", json=body, headers=h).raise_for_status().json()
+    assert replay["replayed"] and replay["target_id"] == library
+    assert ids(ui.get("projects")["projects"]) == [other, ui.pid]
+    conflict = ui.http.put("projects/order", json={"project_ids": [other]}, headers=h)
+    assert conflict.json()["code"] == "KEY_CONFLICT"
+    missing = ui.http.put("projects/order", json={"project_ids": [uid()]}, headers=h)
+    assert missing.status_code == 404
 
 
 def test_concurrent_last_active_protection(ui):
@@ -537,6 +579,7 @@ def test_blank_session_reuse_is_project_scoped_and_atomic(ui):
         responses = list(pool.map(click, range(2)))
     assert sorted(r.status_code for r in responses) == [201, 409]
     tree = ui.get("trees")[0]
+    assert ids(ui.get("projects")["projects"]) == [ui.pid, pid]
     rev = ui.get("projects")["catalog_revision"]
     result = ui.post("trees", {"title": "新建会话", "reuse_blank": True}, 201)
     assert result["tree"]["id"] == tree["id"]
@@ -546,6 +589,9 @@ def test_blank_session_reuse_is_project_scoped_and_atomic(ui):
         "trees", json={**body, "project_id": pid}, headers=headers(ui)
     )
     assert second.raise_for_status().json()["tree"]["id"] != tree["id"]
+    assert ids(ui.get("projects")["projects"]) == [pid, ui.pid]
+    reused = ui.http.post("trees", json=body, headers=headers(ui)).raise_for_status().json()
+    assert reused["reused"] and ids(ui.get("projects")["projects"]) == [pid, ui.pid]
     ui.ask(tree["root_branch_id"], "我的首问\n  继续提问")
     saved = ui.get("trees")[0]
     assert saved["title"] == saved["root"]["title"] == "我的首问 继续提问"

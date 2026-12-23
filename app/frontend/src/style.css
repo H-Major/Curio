@@ -562,6 +562,36 @@
   }
 }
 
+/* 侧栏只在需要操作时给按钮让出标题空间。键盘可聚焦，无悬停的设备常显。 */
+@layer components {
+  .sidebar-row {
+    position: relative;
+  }
+  .sidebar-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+  }
+  .sidebar-action:hover,
+  .sidebar-action:focus-visible {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .sidebar-row:not(:hover):not(:has(:focus-visible)) > .sidebar-action {
+      position: absolute;
+      right: 0;
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+}
+
 /* 临时会话核对与正式输入框共用外观，切换时保持文字和按钮位置。 */
 @layer components {
   .composer-surface {

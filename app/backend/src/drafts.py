@@ -477,22 +477,38 @@ def authorize_content(
     return meta
 
 
+# SQLite's default trim only removes spaces. Match ECMAScript String.trim().
+_WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(
+    chr(cp) for cp in range(0x2000, 0x200B)
+)
+_VISIBLE_CHILD = """d.kind='child'
+    AND (trim(d.question, ?) != '' OR d.preparing_request_id IS NOT NULL
+         OR EXISTS (SELECT 1 FROM draft_focus WHERE draft_id=d.id)
+         OR EXISTS (SELECT 1 FROM draft_uploads WHERE draft_id=d.id))"""
+
+
+def roots_with_child_drafts(d, project_id: str) -> list[str]:
+    rows = d.rows(
+        f"""SELECT t.id FROM trees t
+            WHERE t.project_id=? AND t.state='active' AND EXISTS (
+                SELECT 1 FROM branches b JOIN drafts d ON d.branch_id=b.id
+                WHERE b.tree_id=t.id AND b.parent_id IS NULL AND {_VISIBLE_CHILD}
+            ) ORDER BY t.position""",
+        project_id,
+        _WHITESPACE,
+    )
+    return [row["id"] for row in rows]
+
+
 def list_child_drafts(d: Any, tree_id: str) -> list[dict[str, Any]]:
     require_tree(d, tree_id)
-    # SQLite's default trim only removes spaces. Match ECMAScript String.trim().
-    whitespace = "\t\n\v\f\r \xa0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(
-        chr(cp) for cp in range(0x2000, 0x200B)
-    )
     return d.rows(
-        """SELECT d.id draft_id, d.branch_id, d.draft_revision, d.updated_at
+        f"""SELECT d.id draft_id, d.branch_id, d.draft_revision, d.updated_at
            FROM drafts d JOIN branches b ON b.id=d.branch_id
-           WHERE b.tree_id=? AND d.kind='child'
-             AND (trim(d.question, ?) != '' OR d.preparing_request_id IS NOT NULL
-                  OR EXISTS (SELECT 1 FROM draft_focus WHERE draft_id=d.id)
-                  OR EXISTS (SELECT 1 FROM draft_uploads WHERE draft_id=d.id))
+           WHERE b.tree_id=? AND {_VISIBLE_CHILD}
            ORDER BY d.updated_at DESC, d.rowid DESC""",
         tree_id,
-        whitespace,
+        _WHITESPACE,
     )
 
 

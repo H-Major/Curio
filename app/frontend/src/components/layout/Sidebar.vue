@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useAuthStore } from '@/stores/auth';
 import type { BranchNodeSummary } from '@/types/api';
-import BranchTree from './BranchTree.vue';
 import SidebarAccountMenu from './SidebarAccountMenu.vue';
 import TreeSelector from './TreeSelector.vue';
 
@@ -12,7 +11,7 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'create-tree': [];
+  'create-tree': [projectId: string];
   'select-branch': [branchId: string];
   'rename-branch': [branch: BranchNodeSummary];
   'delete-branch': [branch: BranchNodeSummary];
@@ -22,11 +21,9 @@ const emit = defineEmits<{
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <TreeSelector />
-
-    <BranchTree
+    <TreeSelector
       :active-branch-id="activeBranchId"
-      @create-tree="emit('create-tree')"
+      @create-tree="emit('create-tree', $event)"
       @select="emit('select-branch', $event)"
       @rename="emit('rename-branch', $event)"
       @delete="emit('delete-branch', $event)"

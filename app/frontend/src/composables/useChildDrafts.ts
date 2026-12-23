@@ -19,6 +19,8 @@ import type {
 } from '@/types/api';
 import { useRunStore } from '@/stores/run';
 import { useSettingsStore } from '@/stores/settings';
+import { shareReads } from '@/lib/inflight';
+import { useProjectStore } from '@/stores/project';
 import { useTreeStore } from '@/stores/tree';
 
 type Combo = { harnessId: string; model: string | null; effort: string | null };
@@ -104,16 +106,30 @@ export function useChildDrafts(deps: {
     return sessions.get(s.key) === s;
   }
 
-  async function loadChildIndex(treeId: string) {
-    const seq = ++generation;
-    generations.set(treeId, seq);
+  const sharedIndex = shareReads<boolean>();
+  function loadChildIndex(treeId: string) {
     const trees = useTreeStore();
-    const current = () => generations.get(treeId) === seq;
-    const rows = await recoverRead(
-      () => getApiClient().listChildDrafts(treeId),
-      () => current() && trees.trees.some((tree) => tree.id === treeId),
-    ).catch(() => null);
-    if (current() && rows) index.value[treeId] = rows;
+    const directory = useProjectStore();
+    const pid = trees.summaries[treeId]?.project_id;
+    const library = directory.libraryId;
+    const epoch = directory.rowEpoch[pid] ?? 0;
+    return sharedIndex(treeId, directory.readKey() + '/' + epoch, async () => {
+      const seq = ++generation;
+      generations.set(treeId, seq);
+      const current = () => generations.get(treeId) === seq && directory.libraryId === library &&
+        trees.summaries[treeId]?.project_id === pid && directory.order[pid]?.includes(treeId) &&
+        (directory.rowEpoch[pid] ?? 0) === epoch;
+      const rows = await recoverRead(
+        () => getApiClient().listChildDrafts(treeId),
+        () => !!current() && trees.isExpanded(trees.summaries[treeId].root_branch_id),
+      ).catch(() => null);
+      if (!current()) return true;
+      if (!rows) return false;
+      index.value[treeId] = rows;
+      const root = trees.summaries[treeId].root_branch_id;
+      directory.noteDraftRoot(treeId, rows.some(row => row.branch_id === root));
+      return true;
+    });
   }
 
   function childRows(parentId: string, treeId: string) {
@@ -351,6 +367,8 @@ export function useChildDrafts(deps: {
       for (const [tree, rows] of Object.entries(index.value)) {
         index.value[tree] = rows.filter((d) => d.draft_id !== s.draftId);
       }
+      if (treeId && useTreeStore().summaries[treeId]?.root_branch_id === s.parentBranchId)
+        useProjectStore().noteDraftRoot(treeId, childRows(s.parentBranchId, treeId).length > 0);
     }
   }
 

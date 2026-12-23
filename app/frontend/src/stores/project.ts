@@ -14,6 +14,8 @@ import type {
   Project,
   TreeSummary,
 } from '@/types/api';
+import { useSidebarLists } from '@/composables/useSidebarLists';
+import type { WsCatalogChangedEvent } from '@/types/ws';
 import { useTreeStore } from './tree';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { shareReads } from '@/lib/inflight';
@@ -39,6 +41,34 @@ export const useProjectStore = defineStore('project', () => {
     currentId = ref('');
   const current = computed(() => projects.value.find((p) => p.id === currentId.value));
   const order = ref<Record<string, string[]>>({});
+  const lists = useSidebarLists(libraryId);
+  const draftRoots = ref<Record<string, boolean | undefined>>({});
+  const hintSeq = new Map<string, number>();
+  const rowEpoch = ref<Record<string, number>>({});
+  const rowLoaded = new Map<string, number>();
+  const invalidatedAt = new Map<string, number>();
+  let notifiedRevision = 0;
+
+  function expireRows(pid: string) {
+    rowEpoch.value[pid] = (rowEpoch.value[pid] ?? 0) + 1;
+  }
+  function expireLists(version?: number) {
+    for (const { id } of projects.value) {
+      if (version !== undefined) invalidatedAt.set(id, version);
+      expireRows(id);
+    }
+  }
+  function toggleList(pid?: string) {
+    lists.toggleList(pid);
+    if (pid && lists.sidebar.value.projects[pid].open) expireRows(pid);
+  }
+  function reveal(pid: string, tid?: string) {
+    lists.reveal(
+      pid,
+      projects.value.findIndex((p) => p.id === pid) + 1,
+      tid ? (order.value[pid]?.indexOf(tid) ?? -1) + 1 : 0,
+    );
+  }
   const archiveOpen = ref(false),
     archiveUnavailable = ref(false),
     archiveLoading = ref(false);
@@ -60,7 +90,7 @@ export const useProjectStore = defineStore('project', () => {
     return sharedDirectory(state, readKey(), () => readDirectory(state));
   }
   function list(pid: string) {
-    return sharedRows(pid, readKey(), () => readRows(pid));
+    return sharedRows(pid, readKey() + '/' + (rowEpoch.value[pid] ?? 0), () => readRows(pid));
   }
   const memory: Memory = { recent: {} };
   const loaded = new Map<string, number>();
@@ -87,11 +117,14 @@ export const useProjectStore = defineStore('project', () => {
           ...(id(pos.draftId) && { draftId: pos.draftId }),
         };
       }
-    } catch { /* Keep damaged or unreadable storage out of routing. */ }
+    } catch {
+      /* Keep damaged or unreadable storage out of routing. */
+    }
     return result;
   }
   function remember(pid: string, position?: Position) {
     if (revoked || !device.live() || !libraryId.value) return;
+    if (!currentId.value) lists.initial(pid);
     currentId.value = memory.last = pid;
     if (position) {
       for (const [key, record] of Object.entries(memory.recent)) {
@@ -120,6 +153,13 @@ export const useProjectStore = defineStore('project', () => {
     branchSync.value = false;
     currentId.value = libraryId.value = '';
     order.value = {};
+    rowLoaded.clear();
+    hintSeq.clear();
+    invalidatedAt.clear();
+    notifiedRevision = 0;
+    draftRoots.value = {};
+    rowEpoch.value = {};
+    lists.restore();
     loaded.clear();
     loadedAt.clear();
   }
@@ -135,6 +175,7 @@ export const useProjectStore = defineStore('project', () => {
       libraryId.value = s.library_id;
       getApiClient().setLibrary(libraryId.value);
       Object.assign(memory, parseMemory(device.read(storage())));
+      lists.restore();
     }
     revision.value = Math.max(revision.value, s.catalog_revision);
   }
@@ -175,6 +216,16 @@ export const useProjectStore = defineStore('project', () => {
       if (state === 'active') {
         branchSync.value = data.branchSync === true;
         projects.value = data.projects;
+        if (!notifiedRevision) notifiedRevision = data.catalog_revision;
+        lists.clamp(data.projects.length);
+        for (const pid of Object.keys(order.value)) {
+          if (!data.projects.some((p) => p.id === pid)) {
+            delete order.value[pid];
+            rowLoaded.delete(pid);
+            loadedAt.delete(pid);
+            expireRows(pid);
+          }
+        }
       } else archived.value = data.projects;
       syncOperations(data, start, seq);
       return;
@@ -199,30 +250,94 @@ export const useProjectStore = defineStore('project', () => {
   function message(e: unknown) {
     return e instanceof Error ? e.message : '操作失败，请重试';
   }
+  function noteDraftRoot(tid: string, present: boolean | undefined, seq = ++requestSeq) {
+    if (seq < (hintSeq.get(tid) ?? 0)) return;
+    hintSeq.set(tid, seq);
+    draftRoots.value[tid] = present;
+  }
+  function rowsReady(pid: string) {
+    return rowLoaded.get(pid) === (rowEpoch.value[pid] ?? 0);
+  }
   async function readRows(pid: string): Promise<TreeSummary[]> {
     const tree = useTreeStore();
     for (let attempt = 0; attempt < 4; attempt++) {
       const seq = ++requestSeq;
+      const epoch = readEpoch;
+      const stamp = rowEpoch.value[pid] ?? 0;
       const data = await getApiClient().listTrees(pid);
+      if (revoked || !device.live()) throw new Error('当前访问已失效');
+      if (seq < (loaded.get(pid) ?? 0)) return tree.rootsFor(pid);
+      if (epoch !== readEpoch || stamp !== (rowEpoch.value[pid] ?? 0)) {
+        if (!projects.value.some((p) => p.id === pid)) throw new Error('项目已关闭');
+        return list(pid);
+      }
+      if (
+        data.project_id !== pid ||
+        data.trees.some(
+          (t) =>
+            t.project_id !== pid ||
+            t.root.tree_id !== t.id ||
+            t.root.id !== t.root_branch_id ||
+            t.root.parent_branch_id !== null,
+        )
+      )
+        throw new Error('对话列表归属异常，请重试');
       check(data);
       if (data.catalog_revision < revision.value) continue;
-      if (seq < (loaded.get(pid) ?? 0))
-        return (order.value[pid] ?? []).map((id) => tree.summaries[id]).filter(Boolean);
       loaded.set(pid, seq);
       loadedAt.set(pid, data.catalog_revision);
+      rowLoaded.set(pid, stamp);
+      const hints = data.root_child_draft_tree_ids && new Set(data.root_child_draft_tree_ids);
+      for (const t of data.trees) {
+        noteDraftRoot(t.id, hints?.has(t.id), seq);
+        const from = tree.summaries[t.id]?.project_id;
+        if (from && from !== pid && order.value[from]) {
+          order.value[from] = order.value[from].filter((id) => id !== t.id);
+          if (memory.recent[from]?.treeId === t.id) delete memory.recent[from];
+        }
+      }
       order.value[pid] = data.trees.map((t) => t.id);
       tree.cacheRoots(data.trees);
+      tree.migrateRoot(pid, data.trees);
+      lists.clamp(data.trees.length, pid);
       return data.trees;
     }
     throw new Error('对话列表刚有更新，请重试');
   }
-  function invalidate(version?: { library_id: string; catalog_revision: number }) {
+  function invalidate(
+    version?: Pick<CatalogSnapshot, 'library_id' | 'catalog_revision'> &
+      Partial<Pick<WsCatalogChangedEvent, 'project_ids' | 'tree_ids'>>,
+  ) {
     if (revoked) return;
     if (version && libraryId.value && version.library_id !== libraryId.value) {
       reloadLibrary();
       return;
     }
-    if (version) revision.value = Math.max(revision.value, version.catalog_revision);
+    if (version) {
+      const v = version.catalog_revision;
+      const affected = new Set(version.project_ids);
+      for (const tid of version.tree_ids ?? []) {
+        const pid = useTreeStore().summaries[tid]?.project_id;
+        if (pid) affected.add(pid);
+      }
+      // HTTP and WS may announce the same commit. A gap invalidates all cached
+      // groups, but only mounted groups fetch. A late event may still name new groups.
+      const gap = v > notifiedRevision + 1;
+      let changed = false;
+      if (gap || !affected.size) {
+        if (v > notifiedRevision) expireLists(v);
+      } else {
+        for (const pid of affected) {
+          if (Math.max(invalidatedAt.get(pid) ?? 0, loadedAt.get(pid) ?? 0) >= v) continue;
+          invalidatedAt.set(pid, v);
+          expireRows(pid);
+          changed = true;
+        }
+      }
+      if (!changed && v <= notifiedRevision) return;
+      notifiedRevision = Math.max(notifiedRevision, v);
+      revision.value = Math.max(revision.value, v);
+    } else expireLists();
     invalidation.value++;
   }
   async function command(
@@ -246,12 +361,17 @@ export const useProjectStore = defineStore('project', () => {
           : null;
     if (supersedes) operations.value = operations.value.filter((o) => o.target_id !== supersedes);
     const start = performance.now();
+    let change: Parameters<typeof invalidate>[0];
     try {
-      const send = () => api.catalog(action, conditions);
-      const res = await send().catch((e) => {
-        throw e;
-      });
+      const res = await api.catalog(action, conditions);
       check(res);
+      const pid = res.tree?.project_id ?? res.operation?.project_id ?? res.project?.id;
+      if (!res.replayed && pid)
+        change = {
+          ...res,
+          project_ids: action.kind === 'move_tree' ? [action.from, action.to] : [pid],
+          tree_ids: res.tree ? [res.tree.id] : [],
+        };
       if (res.catalog_revision === revision.value && res.operation && !res.replayed) {
         const op = res.operation;
         operations.value = operations.value.filter(
@@ -271,7 +391,7 @@ export const useProjectStore = defineStore('project', () => {
       if (!revoked && e instanceof ApiError && e.code === 'LIBRARY_CHANGED') reloadLibrary();
       throw e;
     } finally {
-      invalidate();
+      invalidate(change);
     }
   }
   async function undo(id: string) {
@@ -313,6 +433,15 @@ export const useProjectStore = defineStore('project', () => {
     archiveUnavailable,
     archiveLoading,
     order,
+    sidebar: lists.sidebar,
+    toggleList,
+    resizeList: lists.resizeList,
+    reveal,
+    rowEpoch,
+    rowsReady,
+    expireLists,
+    draftRoots,
+    noteDraftRoot,
     revision,
     operations,
     pendingDeletes,

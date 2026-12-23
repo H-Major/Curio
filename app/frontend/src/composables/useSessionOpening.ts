@@ -94,11 +94,13 @@ export function useSessionOpening(
     action?: HomeAction,
   ) {
     const directory = useProjectStore();
-    if (!directory.libraryId || directory.currentId !== project || !directory.current) return;
+    if (!directory.libraryId || !directory.projects.some(p => p.id === project)) return;
+    if (action && directory.currentId !== project) return;
+    if (visible.value && visible.value !== project) hideSession();
     const prior = sessions.value[project];
     if (prior && !retry) {
       if (action) {
-        pushToast('请先在侧栏「新会话」中处理上次的输入。', { variant: 'warning' });
+        pushToast('请先点击这个项目旁的「＋」处理上次的输入。', { variant: 'warning' });
         return;
       }
       visible.value = project;
@@ -155,11 +157,12 @@ export function useSessionOpening(
   }
 
   function validRoot(item: OpeningSession, id: string) {
+    const directory = useProjectStore();
+    const tree = item.tree && useTreeStore().summaries[item.tree];
     return (
-      retained(item) &&
-      useProjectStore().currentId === item.project &&
-      useTreeStore().summaries[item.tree!]?.project_id === item.project &&
-      available(id)
+      retained(item) && directory.current?.id === item.project &&
+      !!tree && tree.project_id === item.project && tree.root_branch_id === id &&
+      directory.order[item.project]?.includes(tree.id) && available(id)
     );
   }
   function invalid(item: OpeningSession) {

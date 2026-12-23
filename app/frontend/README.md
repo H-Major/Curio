@@ -88,7 +88,7 @@ done
 
 ## Harness 设置
 
-账号版遵循[平级 Harness 契约](../../docs/系统设计/接口设计.md#平级-harness-契约)，请求带 `X-Harness-Contract: 2`。[设置 Store](src/stores/settings.ts) 按服务端注册表顺序展示全部工具。新会话优先沿用上次根首问工具，失效时保留原选择。无记录且仅一项可用时预选该项，多项时等用户选择。首页未选定前只保留文字，侧栏「新会话」可复用或打开待选空根。只有根首问受理才更新上次工具。根首问、续问受理或子节点创建成功后，按需在后台同步[各 Harness 的默认组合](../../docs/产品设计/Harness平级插件架构PRD.md#各-harness-的默认组合)。每位用户只需确认一次。
+账号版遵循[平级 Harness 契约](../../docs/系统设计/接口设计.md#平级-harness-契约)，请求带 `X-Harness-Contract: 2`。[设置 Store](src/stores/settings.ts) 按服务端注册表顺序展示全部工具。新会话优先沿用上次根首问工具，失效时保留原选择。无记录且仅一项可用时预选该项，多项时等用户选择。首页未选定前只保留文字，项目行「＋」可复用或打开待选空根。只有根首问受理才更新上次工具。根首问、续问受理或子节点创建成功后，按需在后台同步[各 Harness 的默认组合](../../docs/产品设计/Harness平级插件架构PRD.md#各-harness-的默认组合)。每位用户只需确认一次。
 
 所有注册程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序。打开全局开关时，后端同时为操作者本人启用。前端只提交一次全局变更，再读取个人状态。全局停用保留个人开关。未安装或缺组件时隐藏「检查更新」，具备条件时「一键安装」和「使用已有程序」并列，后者仅供本机管理员。配置完成后点「管理」查看维护详情。所有账号均可在获准范围内启停自己的服务、维护本人连接。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
 
@@ -120,7 +120,9 @@ pnpm build       # 生产构建（输出至 dist/）
 
 登录后 `/app` 显示[新会话首页](../../docs/产品设计/项目与多树管理PRD.md#新会话首页)，只恢复最近有效项目。发送首问或添加资料时才新建或复用会话。刷新分支或草稿的具体地址仍打开对应内容。空项目直接复用首页。首页、侧栏新建时的等待页、空会话和子分支首问共用[居中布局](src/components/workspace/FirstQuestionLayout.vue)。首问进入消息流后，同一输入框回到底部。
 
-[useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，保留原分支地址。`project` 按库保存访问位置，管理目录版本、归档和撤销。`tree` 按 ID 合并拓扑请求，展开只取节点结构。侧栏只允许一个根节点展开，跨树导航自动收起原根，后代开合状态独立保留。[NodeMenu](src/components/layout/NodeMenu.vue) 提供根操作。[useProjectSort](src/composables/useProjectSort.ts) 处理项目菜单中的上移和下移。右键项目行与点击「…」共用同一菜单。根节点按服务端返回的最近使用顺序展示，收到目录变更后刷新。协议回归见 [catalog.test.ts](tests/stores/catalog.test.ts)。
+[多项目侧栏](../../docs/产品设计/多项目左侧栏PRD.md)的两级「＋」分别创建项目和项目内的会话。每组首批显示 6 项，后续每次多显示 6 项。根以下不分页。[列表偏好](src/composables/useSidebarLists.ts)和树开合随账号、库在本机保存。展开其他项目只读取目录，展开根时按需读取树结构与子草稿索引。标题、文件夹和会话气泡左对齐。桌面悬停或键盘聚焦显示行尾操作，触屏常显。[长名称](src/components/layout/SidebarTitle.vue)随剩余空间渐隐。右键或点击「…」打开管理菜单。
+
+[useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，原分支地址不变。项目和根按服务端返回的顺序展示。浏览、翻批、折叠都不会切换正文或置顶。[目录回归](tests/stores/catalog.test.ts)和[跨项目交互](tests/components/projectSidebar.test.ts)覆盖摘要、导航与首问暂存。
 
 更新前后端后刷新旧标签页。账号版恢复订阅前先确认当前登录会话和个人工作区身份。恢复个人备份后工作区代次变化，页面重新初始化。
 

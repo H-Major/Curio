@@ -191,6 +191,7 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 ## 项目与升级
 
 - 从 `GET /api/v1/projects` 获取库身份和目录版本，再用 `GET /api/v1/trees?project_id=…` 列根。工作区写入携带 `X-Library-Id`，目录命令还需幂等键及[对应条件头](../../docs/系统设计/接口设计.md#73-命令)。旧页面需刷新。
+- [records.py](src/records.py) 在有效写入事务内分别置顶项目与树。沿用已有位置与目录事件。根列表用 [drafts.py](src/drafts.py) 批量查询根下子草稿提示，不返回草稿正文。旧版手动排序仅支持[历史成功回执重放](../../docs/系统设计/接口设计.md#手动排序兼容)。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
 - 账号版使用[系统库 s0003](system_migrations/versions/harness_plugins.py) 和 [个人库 0014](migrations/versions/harness_preferences.py)。每人独立管理库代次、附件、连接、备份及缓存。项目导出仍为 JSON v4。带归属的个人备份沿用 bundle_v2，写 0014，读 0013 和 0014。拒绝单用户库和无归属附件包，不支持放入用户目录认领。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。

@@ -19,7 +19,8 @@ const contextMenuPos = ref<{ x: number; y: number } | null>(null);
 function openContextMenu(event: MouseEvent) {
   if (!props.node) return;
   event.preventDefault();
-  contextMenuPos.value = { x: event.clientX, y: event.clientY };
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  contextMenuPos.value = { x: event.clientX || rect.left, y: event.clientY || rect.bottom };
 }
 function closeContextMenu() {
   contextMenuPos.value = null;
@@ -30,7 +31,7 @@ watch(() => props.node?.id, closeContextMenu);
 <template>
   <div
     v-node-menu
-    class="group flex h-9 min-w-min cursor-pointer items-center gap-1 rounded-[var(--radius-md)] pr-2 transition-colors duration-150"
+    class="sidebar-row group flex h-9 min-w-min cursor-pointer items-center gap-1 rounded-[var(--radius-md)] pr-1 transition-colors duration-150"
     :class="
       active
         ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
@@ -42,8 +43,10 @@ watch(() => props.node?.id, closeContextMenu);
     <button
       v-if="node"
       type="button"
-      class="shrink-0 rounded px-1 py-1 text-[var(--text-muted)] opacity-0 hover:bg-[var(--bg-surface)] group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+      class="sidebar-action"
       :aria-label="(label ?? node.title) + ' 的更多操作'"
+      aria-haspopup="menu"
+      :aria-expanded="!!contextMenuPos"
       @click.stop="openContextMenu"
     >
       <MoreHorizontal :size="17" />

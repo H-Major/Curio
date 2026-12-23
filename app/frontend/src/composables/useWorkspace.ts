@@ -46,6 +46,18 @@ export function useWorkspace(closePanorama: () => void) {
   let checked: { path: string; invalidation: number } | undefined;
   let startup = 0;
   const entryPath = router.currentRoute.value.fullPath;
+  const reloading =
+    (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)
+      ?.type === 'reload';
+  let homeTarget = '';
+  // A visible sidebar can receive a deletion before the navigation refresh runs.
+  let confirmedProjects: string[] = [];
+  let confirmedRoots: string[] = [];
+  function openHome(pid: string) {
+    homeTarget = pid;
+    if (router.currentRoute.value.name === 'home') void sync(true, projects.isCurrent('active'));
+    else void navigation.go({ name: 'home' });
+  }
   const canRead = () => !auth.masked && device.live();
   const recovery = readRecovery(() => {
     if (disposed || revoked.value || !canRead()) return;
@@ -121,9 +133,11 @@ export function useWorkspace(closePanorama: () => void) {
       (navigation.opening.value && navigation.opening.value.path !== route.fullPath);
     const tid = String(route.params.treeId ?? ''),
       bid = String(route.params.branchId ?? '');
-    const oldPid = projects.currentId,
-      oldProjects = projects.projects.map((p) => p.id),
-      oldTrees = trees.trees.map((t) => t.id);
+    const oldPid = projects.currentId;
+    const currentProjects = projects.projects.map((p) => p.id);
+    const currentRoots = projects.order[oldPid] ?? [];
+    const oldProjects = currentProjects.includes(oldPid) ? currentProjects : confirmedProjects;
+    const oldTrees = currentRoots.includes(tid) ? currentRoots : confirmedRoots;
     const intent = navigating || confirmed.value?.fullPath !== route.fullPath;
     const previous = branches.currentBranchId;
     try {
@@ -134,7 +148,7 @@ export function useWorkspace(closePanorama: () => void) {
       const cached = trees.treeDetailsById[tid];
       const invalidation = projects.invalidation;
       const summary = trees.summaries[tid];
-      const requestedProject = home ? oldPid : String(route.params.projectId ?? '');
+      const requestedProject = home ? homeTarget || oldPid : String(route.params.projectId ?? '');
       const known = summary?.project_id ?? requestedProject;
       const prepared =
         directoryReady ||
@@ -156,11 +170,9 @@ export function useWorkspace(closePanorama: () => void) {
       // projects after resolving the active directory, even if their list failed.
       const session = branches.activeSession;
       const justOpened =
-        session?.branch === bid &&
-        session.tree === tid &&
-        session.project === known &&
-        session.library === projects.libraryId;
+        session?.branch === bid && session.tree === tid && session.library === projects.libraryId;
       const parallel =
+        !home &&
         !local &&
         known &&
         projects.projects.some((p) => p.id === known) &&
@@ -227,24 +239,20 @@ export function useWorkspace(closePanorama: () => void) {
               ? recent
               : available[0];
       }
-      // The home composer needs only the selected project. Let the sidebar
-      // populate independently instead of delaying typing by a round trip.
-      if (home && !confirmed.value) {
-        projects.remember(pid);
-        confirmed.value = route;
-      }
+      // The home composer needs only the selected project. Sidebar reads run independently.
       const concurrent = pid === known ? await rowsRead : null;
       if (concurrent && 'error' in concurrent) throw concurrent.error;
-      const rows = local
-        ? trees.trees
-        : prepared && projects.isCurrent(pid)
-          ? projects.order[pid].map((id) => trees.summaries[id])
-          : (concurrent?.rows ?? (await projects.list(pid)));
+      const rows = home
+        ? []
+        : local
+          ? trees.trees
+          : prepared && projects.isCurrent(pid)
+            ? projects.order[pid].map((id) => trees.summaries[id])
+            : (concurrent?.rows ?? (await projects.list(pid)));
       if (stale()) return;
       // Recheck membership if a move raced the two snapshots.
       if (
-        !projects.isCurrent('active') ||
-        !projects.isCurrent(pid) ||
+        (!home && (!projects.isCurrent('active') || !projects.isCurrent(pid))) ||
         (detail &&
           (detail.catalog_revision < projects.revision ||
             !rows.some((t) => t.id === tid && t.revision <= detail!.revision)))
@@ -258,7 +266,7 @@ export function useWorkspace(closePanorama: () => void) {
       for (const cached of Object.values(trees.treeDetailsById)) {
         if (
           !available.includes(cached.project_id) ||
-          (cached.project_id === pid && !members.has(cached.id))
+          (!home && cached.project_id === pid && !members.has(cached.id))
         ) {
           if ((cached.id === tid && hidden) || !available.includes(cached.project_id))
             forget(cached.id);
@@ -269,30 +277,28 @@ export function useWorkspace(closePanorama: () => void) {
             });
         }
       }
-      if (hidden || (trees.currentTreeId && trees.currentTreeId !== tid)) closePanorama();
-      for (const row of rows) {
-        if (
-          row.id !== tid &&
-          trees.isExpanded(row.root_branch_id) &&
-          (!confirmed.value || oldPid !== pid)
-        )
-          void branches.loadChildIndex(row.id);
-        const cached = trees.treeDetailsById[row.id];
-        if (
-          row.id !== tid &&
-          ((row.branch_count > 1 && trees.isExpanded(row.root_branch_id)) || cached) &&
-          (!cached || row.revision > cached.revision)
-        ) {
-          void trees
-            .loadTree(row.id)
-            .then((d) => {
-              for (const n of d.branches) delete runs.knownDeletedBranchIds[n.id];
-            })
-            .catch(() => {});
+      if (
+        justOpened &&
+        session === branches.activeSession &&
+        (hidden || session.project !== pid || detail?.root_branch_id !== bid)
+      ) {
+        session.action = undefined;
+        session.state = 'invalid';
+        session.error = '目标会话已移动或不可用，请先复制刚才输入的文字。';
+        if (confirmed.value?.fullPath !== route.fullPath) {
+          pushToast(session.error, { variant: 'warning' });
+          navigation.cancel();
         }
+        return;
       }
+      if (hidden || (trees.currentTreeId && trees.currentTreeId !== tid)) closePanorama();
       // The home URL selects a project for the sidebar, never a conversation.
-      if (!home && !detail && rows.length) {
+      if (
+        !home &&
+        !detail &&
+        rows.length &&
+        (intent || hidden || pid !== oldPid || !!route.params.treeId)
+      ) {
         const recent = projects.recent(pid);
         const next =
           hidden && pid === oldPid ? adjacent(oldTrees, tid, [...members]) : recent?.treeId;
@@ -337,10 +343,11 @@ export function useWorkspace(closePanorama: () => void) {
             draftId: branches.childSession?.draftId ?? undefined,
           });
         trees.activate(tid);
-        if (!local || confirmed.value?.params.treeId !== tid) void branches.loadChildIndex(tid);
-        if (intent) {
-          trees.expandAncestors(bid);
-          if (child && !trees.isExpanded(bid)) trees.toggleExpand(bid);
+        const moved = !intent && oldPid !== pid;
+        const locate = intent && !(external && reloading);
+        if (locate || moved) {
+          projects.reveal(pid, tid);
+          trees.expandAncestors(bid, !!token);
           void nextTick(
             () =>
               !stale() &&
@@ -357,6 +364,12 @@ export function useWorkspace(closePanorama: () => void) {
           return;
         }
         if (intent || oldPid !== pid) projects.remember(pid);
+        if (
+          homeTarget === pid ||
+          (!home && (intent || oldPid !== pid) && (!external || !reloading))
+        )
+          projects.reveal(pid);
+        if (home) homeTarget = '';
         branches.activateChild(null);
         if (!home || intent || oldPid !== pid) trees.activate(null);
         branches.currentBranchId = null;
@@ -364,6 +377,8 @@ export function useWorkspace(closePanorama: () => void) {
         branches.syncActiveSubscriptions();
       }
       recovery.reset();
+      confirmedProjects = available;
+      confirmedRoots = [...members];
       syncedInvalidation = invalidation;
       syncError.value = '';
       if (intent) confirmedChild.value = branches.childSession;
@@ -412,7 +427,10 @@ export function useWorkspace(closePanorama: () => void) {
   function recover(restore: boolean, force = false) {
     const recovery = ++recoveryId;
     foreground = false;
-    if (restore) projects.restartReads();
+    if (restore) {
+      projects.restartReads();
+      projects.expireLists();
+    }
     const views =
       restore && runs.wsState === 'connected' ? runs.syncVisibleBranches(force) : undefined;
     if (restore) void settings.refreshCapabilities().catch(() => {});
@@ -535,6 +553,7 @@ export function useWorkspace(closePanorama: () => void) {
   );
   watch(() => projects.invalidation, schedule);
   watch(router.currentRoute, (to, from) => {
+    if (to.name !== 'home') homeTarget = '';
     if (revoked.value) return;
     if (settingsPage.handleRoute(to, from)) {
       if (confirmed.value?.fullPath === to.fullPath) confirmed.value = to;
@@ -598,6 +617,7 @@ export function useWorkspace(closePanorama: () => void) {
   return {
     confirmed,
     confirmedChild,
+    openHome,
     settingsPage,
     failure,
     retry,

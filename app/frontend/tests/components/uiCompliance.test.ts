@@ -11,7 +11,6 @@ import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import AppShell from '@/components/layout/AppShell.vue';
 import Sidebar from '@/components/layout/Sidebar.vue';
-import BranchTree from '@/components/layout/BranchTree.vue';
 import TreeSelector from '@/components/layout/TreeSelector.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import ApprovalCard from '@/components/workspace/ApprovalCard.vue';
@@ -172,8 +171,8 @@ describe('工作区导航和审批', () => {
       const body = new DOMWrapper(document.body);
       const sidebar = wrapper.getComponent(Sidebar);
       const picker = '[data-testid="harness-picker-trigger"]';
-      sidebar.vm.$emit('create-tree');
-      sidebar.vm.$emit('create-tree');
+      sidebar.vm.$emit('create-tree', 'default');
+      sidebar.vm.$emit('create-tree', 'default');
       await flushPromises();
       expect(body.find('form').exists()).toBe(false);
       expect(create).toHaveBeenCalledTimes(1);
@@ -190,7 +189,7 @@ describe('工作区导航和审批', () => {
       const branches = useBranchStore();
       await branches.loadBranch(tree.root_branch_id);
       branches.setDraft(tree.root_branch_id, '保留草稿');
-      sidebar.vm.$emit('create-tree');
+      sidebar.vm.$emit('create-tree', 'default');
       await flushPromises();
       expect(router.currentRoute.value.params.branchId).toBe(tree.root_branch_id);
       expect(branches.getDraft(tree.root_branch_id)).toBe('保留草稿');
@@ -212,7 +211,7 @@ describe('工作区导航和审批', () => {
     const trees = useTreeStore();
     const [, older] = await trees.fetchTrees();
     trees.activate(older.id);
-    const wrapper = mount(BranchTree, { props: { activeBranchId: older.root_branch_id } });
+    const wrapper = mount(TreeSelector, { props: { activeBranchId: older.root_branch_id } });
     try {
       const pane = wrapper.get('.branch-tree').element;
       const row = wrapper.get('#branch-row-' + older.root_branch_id).element;
@@ -278,10 +277,15 @@ describe('工作区导航和审批', () => {
 
       await click('b-root');
       expect(router.currentRoute.value.params.treeId).toBe('tree-recursion');
-      expect(row('b-raft-election').exists()).toBe(false);
+      expect(row('b-raft-election').exists()).toBe(true);
       expect(row('b-raft-root').classes()).toContain('text-[var(--sidebar-node-text)]');
       expect(row('b-tco').classes()).toContain('text-[var(--sidebar-node-text)]');
-      await row('b-tco').get('[aria-label="折叠下级分支"]').trigger('click');
+      await row('b-tco').get('[aria-haspopup="menu"]').trigger('click');
+      expect(document.querySelector('[role="menu"]')?.textContent).toContain('重命名分支');
+      expect(document.querySelector('[role="menu"]')?.textContent).toContain('删除分支');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(router.currentRoute.value.params.branchId).toBe('b-root');
+      expect(row('b-tco').get('[aria-expanded]').attributes('aria-expanded')).toBe('false');
       expect(row('b-stack').exists()).toBe(false);
       await click('b-tco');
       expect(row('b-stack').exists()).toBe(true);
@@ -301,23 +305,24 @@ describe('工作区导航和审批', () => {
       expect(row('b-tco').exists()).toBe(true);
       expect(push).toHaveBeenCalledTimes(3);
       expect(row('b-tco').get('[aria-expanded]').attributes('aria-expanded')).toBe('false');
+      await row('b-raft-root').get('[aria-label="折叠下级分支"]').trigger('click');
+      expect(row('b-tco').exists()).toBe(true);
+      expect(row('b-raft-election').exists()).toBe(false);
       await row('b-raft-root').get('[aria-label="展开下级分支"]').trigger('click');
-      expect(row('b-tco').exists()).toBe(false);
-      expect(row('b-raft-election').exists()).toBe(true);
       expect(router.currentRoute.value.params.branchId).toBe('b-root');
       await click('b-raft-election');
       await click('b-raft-election');
       expect(push).toHaveBeenCalledTimes(4);
-      expect(row('b-tco').exists()).toBe(false);
+      expect(row('b-tco').exists()).toBe(true);
 
       await router.push('/trees/tree-recursion/branches/b-ast');
       await flushPromises();
       expect(title('b-ast').attributes('aria-current')).toBe('page');
-      expect(row('b-raft-election').exists()).toBe(false);
+      expect(row('b-raft-election').exists()).toBe(true);
       expect(row('b-tco').get('[aria-expanded]').attributes('aria-expanded')).toBe('false');
       await router.push('/trees/tree-raft/branches/b-raft-root');
       await flushPromises();
-      expect(row('b-tco').exists()).toBe(false);
+      expect(row('b-tco').exists()).toBe(true);
       expect(row('b-raft-election').exists()).toBe(true);
     } finally {
       wrapper.unmount();
@@ -453,82 +458,45 @@ describe('sidebar minimum width and floating tooltip', () => {
     wrapper2.unmount();
   });
 
-  it('Sidebar keeps the new session below the project selector and outside scrolling history', async () => {
-    const directory = useProjectStore();
-    directory.projects = [
-      {
-        id: 'p1',
-        title: '非常长的项目名称'.repeat(12),
-        state: 'active',
-        tree_count: 0,
-        branch_count: 0,
-        created_at: '',
-        updated_at: '',
-        archived_at: null,
-      },
-    ];
-    directory.currentId = 'p1';
-    const wrapper = mount(Sidebar, { props: { activeBranchId: null } });
-    const switcherRow = wrapper.get('[data-testid="tree-switcher-row"]');
-    const switcher = switcherRow.get('button[aria-label="切换项目"]');
-    const createBtn = wrapper.get('button[aria-label="新会话"]');
-    expect(switcherRow.classes()).toContain('flex');
-    expect(switcher.classes()).toContain('text-sm');
-    expect(switcher.get('span').classes()).toContain('truncate');
-    expect(switcher.attributes('title')).toBe(directory.projects[0].title);
-    expect(switcherRow.findAll('button')).toHaveLength(1);
-    expect(createBtn.find('svg').exists()).toBe(true);
-    expect(wrapper.get('.branch-tree').element.contains(createBtn.element)).toBe(false);
-    expect(switcher.classes()).toContain('h-9');
-
-    expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
-
-    const switcherWrapper = switcherRow.element.firstElementChild;
-    expect(switcherWrapper?.contains(switcher.element)).toBe(true);
-    expect(switcherWrapper?.className).toContain('min-w-0');
-    expect(switcherWrapper?.className).toContain('flex-1');
-    await createBtn.trigger('click');
-    expect(wrapper.emitted('create-tree')).toHaveLength(1);
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false);
-    await switcher.trigger('click');
-    expect(wrapper.get('[role="menu"]').text()).toContain('新建项目');
-    expect(wrapper.emitted('create-tree')).toHaveLength(1);
-    wrapper.unmount();
-  });
-
-  it('orders projects from right-click or the action button without selecting or dragging', async () => {
+  it('keeps project actions independent of expansion and the confirmed selection', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest(mock);
     const directory = useProjectStore();
     await useTreeStore().fetchTrees();
     const current = directory.currentId;
-    const { target_id: other } = await directory.command({ kind: 'create_project', title: '其他项目' });
+    const title = '非常长的项目名'.repeat(12);
+    const { target_id: other } = await directory.command({ kind: 'create_project', title });
     await directory.refresh();
-    const wrapper = mount(TreeSelector);
-    const action = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!;
-    const order = () => directory.projects.map((p) => p.id);
+    const wrapper = mount(Sidebar, { props: { activeBranchId: null } });
     try {
-      await wrapper.get('[aria-label="切换项目"]').trigger('click');
-      expect(wrapper.find('[draggable], [title="拖动排序"]').exists()).toBe(false);
-      const more = wrapper.get('[aria-label="其他项目 的项目操作"]');
-      await wrapper.get('[role="menuitem"][title="其他项目"]').trigger('contextmenu');
-      expect(more.attributes('aria-expanded')).toBe('true');
-      expect(action('上移').element.disabled).toBe(true);
-      await action('下移').trigger('click');
+      const toggle = wrapper.get('#project-' + other);
+      expect(toggle.attributes('title')).toBe(title);
+      expect(toggle.text()).toBe(title);
+      expect(toggle.attributes('aria-expanded')).toBe('false');
+      await wrapper.get('[aria-label="在' + title + '中新建会话"]').trigger('click');
+      expect(wrapper.emitted('create-tree')).toEqual([[other]]);
+      expect(toggle.attributes('aria-expanded')).toBe('false');
+      for (const open of [
+        () => toggle.trigger('contextmenu'),
+        () => wrapper.get('[aria-label="' + title + ' 的项目操作"]').trigger('click'),
+      ]) {
+        await open();
+        const menu = document.querySelector('[role="menu"]');
+        expect(menu?.textContent).toContain('归档项目');
+        expect(menu?.textContent).not.toMatch(/上移|下移/);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await nextTick();
+      }
+      await toggle.trigger('click');
       await flushPromises();
-      expect(order()).toEqual([current, other]);
-      expect(action('下移').element.disabled).toBe(true);
-      await more.trigger('click');
-      expect(more.attributes('aria-expanded')).toBe('false');
-      await more.trigger('click');
-      await action('上移').trigger('click');
-      await flushPromises();
-      expect(order()).toEqual([other, current]);
+      expect(wrapper.text()).toContain('暂无会话');
       expect(directory.currentId).toBe(current);
-      expect(wrapper.get('[role="menuitem"]').text()).toBe('新建项目');
+      expect(wrapper.find('#branch-row-b-root').exists()).toBe(true);
+      await wrapper.get('#projects-heading').trigger('click');
+      expect(wrapper.find('#branch-row-b-root').exists()).toBe(false);
+      expect(wrapper.find('[aria-label="新建项目"]').exists()).toBe(true);
     } finally {
       wrapper.unmount();
-      directory.dispose();
       mock.clearAllTimers();
       setTransportForTest(null);
     }
@@ -997,7 +965,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(bottomPanel.findAll('[role="menuitem"]').map((item) => item.text())).toEqual(['设置']);
       await bottomPanel.get('[role="menuitem"]').trigger('keydown', { key: 'Escape' });
       expect(account.attributes('aria-expanded')).toBe('false');
-      expect(wrapper.get('[aria-label="对话列表"]').classes()).toContain('text-sm');
+      expect(wrapper.find('[aria-label="项目和会话"]').exists()).toBe(true);
       wrapper.unmount();
     } finally {
       HTMLElement.prototype.scrollIntoView = previousScroll;
