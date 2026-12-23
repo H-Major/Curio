@@ -64,6 +64,7 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
     appType: gateway ? 'mpa' : 'spa',
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
+      'import.meta.env.APP_VERSION': JSON.stringify(pkg.version),
       __RUN_MODE__: JSON.stringify(runMode),
     },
     plugins: [
@@ -72,12 +73,6 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
       productionReceipt(pkg.version),
       vue(),
       tailwindcss(),
-      {
-        name: 'curio-page-title',
-        apply: 'serve',
-        transformIndexHtml: (html) =>
-          html.replace('<title>', '<title>' + (gateway ? '开发' : '模拟') + ' · '),
-      },
     ],
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     server: {

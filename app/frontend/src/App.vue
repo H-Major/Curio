@@ -175,7 +175,6 @@ watch([() => auth.view, () => auth.masked], () => void alignRoute());
 
 watch(page, (next, prev) => {
   if (prev && next !== 'login') notice.value = '';
-  document.title = __RUN_MODE__ === 'development' ? '开发 · Curio · 好奇树' : 'Curio · 好奇树';
 });
 async function completed(message: string) {
   first = { name: 'home' };

@@ -68,7 +68,7 @@ describe('isolated Vite development entry', () => {
   it('selects only the simulation for a standalone server, regardless of Vite mode', async () => {
     expect(vite.config.mode).toBe('development');
     expect(JSON.parse(vite.config.define!.__RUN_MODE__)).toBe('mock');
-    expect((await probe('/')).body).toContain('<title>模拟 · Curio');
+    expect((await probe('/')).body).toContain(`<title>Curio·v${__APP_VERSION__}</title>`);
   });
 
   it('only serves local static resources, including on a reused connection', async () => {
