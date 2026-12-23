@@ -1,4 +1,5 @@
 import { workspacePinia } from '../workspaceAccount';
+import { deferred } from '../workspaceFixture';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -49,6 +50,119 @@ afterEach(() => {
 function open() {
   return mount(Composer, { props: { branchId }, attachTo: document.body });
 }
+
+it('AC-26 旧连接失效，按原强度切换另一连接的同一模型，不改草稿或发送', async () => {
+  const settings = useSettingsStore();
+  const branches = useBranchStore();
+  const caps = mock.state.capabilities;
+  const row = { ...caps.models[0], native_id: 'family/v1' };
+  const target = (id: string) => ({ ...row, id, connection_id: id, connection_label: id });
+  caps.models = [
+    { ...target('旧连接'), available: false },
+    { ...target('同名'), native_id: 'family/V1' },
+    { ...target('缺档'), supports_effort: false, efforts: [] },
+    { ...target('待核实'), catalog_status: 'unconfirmed' },
+    target('隐藏'),
+    target('连接甲'),
+    target('连接乙'),
+  ];
+  Object.assign(branches.branchesById[branchId], { next_model: '旧连接', next_effort: 'high' });
+  settings.accountSettings!.harness_preferences.codex.hidden_models = ['隐藏'];
+  await settings.refreshCapabilities();
+  const save = vi.spyOn(mock.api, 'savePreference');
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const view = open();
+  await view.get('textarea').setValue('继续之前的问题');
+  await flushPromises();
+  const alert = view.get('[role="alert"]');
+  expect(alert.text()).not.toContain('被拒绝');
+  const options = alert.findAll('button').filter((button) => button.text().includes(row.label));
+  expect(options).toHaveLength(2);
+  expect(options[0].text()).toContain('连接甲');
+  expect(options[1].text()).toContain('连接乙');
+  expect(save).not.toHaveBeenCalled();
+  save.mockRejectedValueOnce(new Error('保存失败'));
+  await options[1].trigger('click');
+  await flushPromises();
+  expect(branches.combo(branchId).model).toBe('旧连接');
+  await options[1].trigger('click');
+  await flushPromises();
+  expect(branches.combo(branchId)).toEqual({ harnessId: 'codex', model: '连接乙', effort: 'high' });
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  expect(view.get('textarea').element.value).toBe('继续之前的问题');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('AC-26 换对话后丢弃旧连接的迟到候选，不串用错误提示', async () => {
+  const branches = useBranchStore();
+  await branches.loadBranch('b-root');
+  branches.branchesById[branchId].next_model = 'gone';
+  branches.modelRecoveryBanner = {
+    branchId: 'b-root',
+    code: 'UNSUPPORTED_EFFORT',
+    message: '请调整强度',
+    source: 'composer',
+  };
+  const pending = deferred<void>();
+  const query = vi.spyOn(mock.api, 'queryModels').mockImplementationOnce(async () => {
+    await pending.promise;
+    return {
+      catalog: useSettingsStore().harness('codex')!.catalog!,
+      models: [
+        {
+          ...useSettingsStore().registered.get('codex')!.models[0],
+          id: 'late',
+          connection_id: 'late',
+        },
+      ],
+    };
+  });
+  const view = open();
+  expect(query).toHaveBeenCalledWith('codex', expect.objectContaining({ recover: 'gone' }));
+  expect(view.text()).not.toContain('请调整强度');
+  await view.setProps({ branchId: 'b-root' });
+  pending.resolve();
+  await flushPromises();
+  expect(view.text()).toContain('请调整强度');
+  expect(
+    useSettingsStore()
+      .modelsFor('codex')
+      .some((m) => m.id === 'late'),
+  ).toBe(false);
+});
+
+it('AC-26 原连接检查失败时可切换，固定强度只接受原来的默认档', async () => {
+  const settings = useSettingsStore();
+  const branches = useBranchStore();
+  const row = { ...mock.state.capabilities.models[0], native_id: 'family/v1' };
+  mock.state.capabilities.models = [
+    { ...row, connection_id: 'old', catalog_state: 'stale' },
+    {
+      ...row,
+      id: 'fixed',
+      connection_id: 'new',
+      connection_label: '备用',
+      supports_effort: false,
+      efforts: [],
+    },
+  ];
+  const branch = branches.branchesById[branchId];
+  Object.assign(branch, { next_model: row.id, next_effort: 'high' });
+  await settings.refreshCapabilities();
+  const view = open();
+  await flushPromises();
+  const alert = view.get('[role="alert"]');
+  expect(alert.text()).toContain('不支持原思考强度');
+  expect(alert.text()).not.toContain('备用');
+  branch.next_effort = null;
+  await flushPromises();
+  await alert
+    .findAll('button')
+    .find((button) => button.text().includes('备用'))!
+    .trigger('click');
+  await flushPromises();
+  expect(branches.combo(branchId)).toMatchObject({ model: 'fixed', effort: null });
+});
 
 it('无会话文件时加号菜单只提供添加操作，保留原布局、多行选区和真实余量', async () => {
   mock.state.question_files_by_qv = {};

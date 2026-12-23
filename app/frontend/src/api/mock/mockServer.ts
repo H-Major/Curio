@@ -173,7 +173,7 @@ export class MockCurioServer {
         files: m.files ?? null,
         supports_title: true,
         supports_summary: true,
-        connection_id: 'demo',
+        connection_id: m.connection_id ?? 'demo',
         pool_id: m.pool_id ?? (caps.harness_id === 'codex' ? this.state.quota.pool_id : null),
       })),
     };
@@ -686,7 +686,7 @@ export class MockCurioServer {
     if (!modelCap || !modelCap.available) {
       throw new ApiError(503, {
         code: 'MODEL_UNAVAILABLE',
-        message: `模型 ${chosenModelId ?? '未指定'} 当前不可用或被拒绝，请重新选择、检查连接或改用默认模型。`,
+        message: '当前连接无法使用所选模型，请检查连接或重新选择。',
         retryable: true,
       });
     }
@@ -700,7 +700,7 @@ export class MockCurioServer {
 
     const chosenEffort =
       effort ?? (modelCap.id === caps.default_model ? caps.default_effort : null);
-    if (!chosenEffort || !modelCap.efforts.some((e) => e.value === chosenEffort)) {
+    if (chosenEffort !== null && !modelCap.efforts.some((e) => e.value === chosenEffort)) {
       throw new ApiError(422, {
         code: 'UNSUPPORTED_EFFORT',
         message: `模型 ${modelCap.label} 不支持思考强度「${chosenEffort ?? '空'}」，请重新选择有效档位。`,
@@ -2421,7 +2421,7 @@ export class MockCurioServer {
         if (req.question.includes('[模型不可用]')) {
           throw new ApiError(503, {
             code: 'MODEL_UNAVAILABLE',
-            message: '当前模型暂不可用或被拒绝，请重新选择、检查连接或改用默认模型。',
+            message: '当前连接无法使用所选模型，请检查连接或重新选择。',
             retryable: true,
           });
         }

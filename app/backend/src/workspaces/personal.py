@@ -59,7 +59,7 @@ def personal_state(runtime, h):
     return runtime.gateway.tasks.vault(runtime.jobs).list(h)
 
 
-def capabilities(runtime, *, only=None, query=None):
+def capabilities(runtime, *, only=None, query=None, origin=None):
     jobs = runtime.jobs
     auth = runtime.gateway.auth
     result = []
@@ -81,7 +81,7 @@ def capabilities(runtime, *, only=None, query=None):
             elif not runtime.gateway.tasks.enabled(jobs, h):
                 reason = "HARNESS_UNAVAILABLE"
             elif (
-                caps := adapter.capabilities(query=query)
+                caps := adapter.capabilities(query=query, origin=origin)
                 if query and h != "fake"
                 else adapter.caps
             ).get("auth_status") != "authenticated":

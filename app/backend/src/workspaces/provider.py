@@ -345,13 +345,50 @@ class Provider(AgentProvider):
         execution = getattr(self.gateway.driver, "execution_ready", False)
         return {k: self.project(k, b, execution=execution) for k, b in self.catalog()}
 
-    def capabilities(self, *, query=None, selectors=None):
+    def alternatives(self, key, origin, state, items):
+        """Verify the old selector against each candidate, including opaque IDs."""
+        h = self.harness_id
+        directory = self.directory
+        for label, binding in items:
+            if label == key:
+                if directory.status(h, binding.id) not in ("stale", "failed"):
+                    return set()
+                origin = binding.id
+                break
+        if not origin:
+            # A choice saved before its first turn may still have a catalog entry
+            # even though the original connection is no longer selectable.
+            for item in state.connections:
+                snapshot = directory.entries.get((h, item.connection_id))
+                rows = snapshot.rows if snapshot else item.models
+                if any(
+                    self.spec.selection(self.owner, item.connection_id, m) == key
+                    for m in rows
+                ):
+                    origin = item.connection_id
+                    break
+        if not origin:
+            return set()
+        return {
+            label
+            for label, binding in items
+            if binding.id != origin
+            and directory.status(h, binding.id) == "ready"
+            and self.spec.selection(self.owner, origin, binding.native) == key
+            and (
+                binding.native.catalog_status != "unconfirmed"
+                or self.facts(binding)[1].observed
+            )
+        }
+
+    def capabilities(self, *, query=None, selectors=None, origin=None):
+        state = None
         try:
             self.selected()
+            state = self.vault.list(self.harness_id)
             if selectors is None:
-                items = list(self.catalog())
+                items = list(self.catalog(state=state))
             else:
-                state = self.vault.list(self.harness_id)
                 items = [
                     row
                     for model in selectors
@@ -415,7 +452,14 @@ class Provider(AgentProvider):
                     ),
                 }
 
-            out = paging.page(items, scope, query, describe=describe)
+            alternatives = (
+                self.alternatives(query.recover, origin, state, items)
+                if query.recover and state is not None
+                else None
+            )
+            out = paging.page(
+                items, scope, query, describe=describe, alternatives=alternatives
+            )
             shown = out["models"]
             page["catalog"] = out["catalog"]
         models = [self.project(k, v, execution=execution) for k, v in shown]

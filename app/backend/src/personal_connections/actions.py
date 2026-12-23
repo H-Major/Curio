@@ -18,6 +18,19 @@ from .profiles import valid
 from .timing import InspectionExpired, inspection
 
 
+def prior_connection(d, harness, model):
+    # Only the routing ID is needed. Never recover a grant from a historical turn.
+    return d.value(
+        """SELECT json_extract(q.execution_json, '$.connection_id')
+           FROM runs r JOIN requests q ON q.result_id = r.id
+           WHERE r.harness_id = ? AND r.model = ?
+             AND json_extract(q.execution_json, '$.connection_id') IS NOT NULL
+           ORDER BY r.rowid DESC LIMIT 1""",
+        harness,
+        model,
+    )
+
+
 class Actions:
     def __init__(self, runtime, req, h):
         self.h = h
@@ -57,19 +70,17 @@ class Actions:
             query=query,
         )
 
-    def query(self, body):
+    async def query(self, body):
         h = self.h
         if body.view == "capabilities":
             from workspaces.personal import capabilities
 
+            origin = None
+            if body.recover:
+                origin = await self.jobs.db.read(prior_connection, h, body.recover)
+            data = capabilities(self.runtime, only=h, query=body, origin=origin)
             entry = next(
-                (
-                    row
-                    for row in capabilities(self.runtime, only=h, query=body)[
-                        "harnesses"
-                    ]
-                    if row["harness_id"] == h
-                ),
+                (row for row in data["harnesses"] if row["harness_id"] == h),
                 None,
             )
             if not entry:

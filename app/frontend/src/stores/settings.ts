@@ -387,7 +387,7 @@ export const useSettingsStore = defineStore('settings', () => {
   function harness(id?: string | null) {
     return id ? (byId.value.get(id) ?? null) : null;
   }
-  const requests = new Map<string, Promise<void>>();
+  const requests = new Map<string, Promise<boolean>>();
   async function queryModels(id: string, query: ModelQuery, accept: () => boolean = () => true) {
     const before = registered.value.get(id);
     if (!before?.catalog) return;
@@ -405,7 +405,10 @@ export const useSettingsStore = defineStore('settings', () => {
       const target = registered.value.get(id)!;
       const known = new Set(target.models.map((m) => m.id));
       target.models.push(...data.models.filter((m) => !known.has(m.id)));
-      if (!query.q && !query.ids && (query.cursor ?? null) === target.catalog?.next_cursor)
+      if (
+        !query.q && !query.ids && !query.recover &&
+        (query.cursor ?? null) === target.catalog?.next_cursor
+      )
         target.catalog = data.catalog;
       return data;
     } catch (error) {
@@ -433,8 +436,8 @@ export const useSettingsStore = defineStore('settings', () => {
     // Keep the selected ID and draft while an off-page lookup is pending.
     const work = queryModels(id, { ids: missing })
       .then(
-        () => {},
-        () => {},
+        (data) => !!data,
+        () => false,
       )
       .finally(() => requests.delete(key));
     requests.set(key, work);

@@ -837,6 +837,7 @@ export interface ModelSlice<T> {
 }
 export type CatalogState = 'ready' | 'loading' | 'refreshing' | 'stale' | 'failed';
 export interface ModelQuery {
+  recover?: string;
   prepare?: boolean;
   q?: string;
   ids?: string[];

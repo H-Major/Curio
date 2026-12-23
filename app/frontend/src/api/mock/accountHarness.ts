@@ -75,6 +75,9 @@ export function mockModel(m: AccountHarnessV2['models'][number]) {
 }
 
 export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettings) {
+  const previous = new Map(
+    harnesses.map((h) => [h.harness_id, new Map(h.models.map((m) => [m.id, m]))]),
+  );
   const settings: AccountSettings = stored ?? {
     preferences_version: 2,
     settings_revision: 1,
@@ -107,6 +110,18 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
       }),
     queryModels: async (id: string, query: ModelQuery) => {
       const rows = harnesses.find((h) => h.harness_id === id)?.models.map(mockModel) ?? [];
+      if (query.recover) {
+        const current = rows.find((m) => m.id === query.recover);
+        const original = current ?? previous.get(id)?.get(query.recover);
+        const matches = rows.filter(
+          (m) =>
+            original?.native_id && original.connection_id &&
+            !(current?.available && current.catalog_state === 'ready') &&
+            m.native_id === original.native_id && m.connection_id !== original.connection_id &&
+            m.available && m.catalog_state === 'ready' && m.catalog_status !== 'unconfirmed',
+        );
+        return mockSlice(matches, id + ':' + rows.length, query);
+      }
       return mockSlice(rows, id + ':' + rows.length, query);
     },
     getPersonalSettings: async () => structuredClone(settings),

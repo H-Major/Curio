@@ -22,7 +22,9 @@ def _dict(row):
     return row if isinstance(row, dict) else row.model_dump()
 
 
-def page(rows, scope, query: ModelQuery | None = None, *, describe=_dict):
+def page(
+    rows, scope, query: ModelQuery | None = None, *, describe=_dict, alternatives=None
+):
     """Paginate a fully authorized snapshot in native order, never arbitrary offsets."""
     digest = hmac.new(_KEY, _encode(scope), hashlib.sha256)
     for row in rows:
@@ -32,9 +34,12 @@ def page(rows, scope, query: ModelQuery | None = None, *, describe=_dict):
     q = (query.q or "").casefold() if query else ""
     limit = query.limit if query else PAGE_SIZE
     ids = set(query.ids) if query and query.ids else None
+    recover = query.recover if query else None
 
     def match(row):
         value = describe(row)
+        if recover:
+            return alternatives is not None and value["id"] in alternatives
         if ids is not None:
             return value["id"] in ids
         return not q or any(
@@ -43,7 +48,8 @@ def page(rows, scope, query: ModelQuery | None = None, *, describe=_dict):
         )
 
     def cursor(offset):
-        mac = hmac.digest(_KEY, _encode([revision, q, offset]), "sha256").hex()
+        condition = ["recover", recover] if recover else q
+        mac = hmac.digest(_KEY, _encode([revision, condition, offset]), "sha256").hex()
         return f"{offset}.{mac}"
 
     offset = 0

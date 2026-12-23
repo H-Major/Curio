@@ -7,6 +7,12 @@
 3. **Curio 展示**　插件 `selection(owner, cid, native)` 生成稳定且可区分来源的选择值。经 [Directory.publish / selections](../../../../app/backend/src/personal_connections/catalog.py)、[分页](../../../../app/backend/src/personal_connections/paging.py)与 [Provider.resolve](../../../../app/backend/src/workspaces/provider.py)反查。禁止按展示名去重、解析 UI 拼接文本或在前端静态枚举模型。检查两个连接有同名模型、一个连接移除和旧会话读取。
 4. **实际请求**　用所选模型和档位重建预期上游目标，发送前比对最终请求。分别核对显式档、默认档、错档以及目录变更后的旧选择。冻结的目标失效时仅终止受影响的调用。
 
+## 旧对话切换同一模型的连接
+
+AC-26 先按选择 ID 补取原项。原项缺失或连接检查失败时，[目录查询](../../../../docs/系统设计/接口设计.md#按需读取模型目录)的 `recover` 只收原选择 ID。[prior_connection](../../../../app/backend/src/personal_connections/actions.py)从本人已提交问答取原连接标识。[Provider.alternatives](../../../../app/backend/src/workspaces/provider.py)也可核对仍留在目录中的绑定。用原连接标识和当前候选的原生信息调用插件 `selection`，只有精确复现旧选择值，才返回其他就绪连接上的已确认项。新插件应保证选择值可稳定复现且包含必要限定信息。没有可靠依据时留给用户重选。
+
+[ModelRecovery](../../../../app/frontend/src/components/workspace/ModelRecovery.vue)按本人可见范围和原强度筛选，点击才沿用输入框改选流程。默认强度保留空值。不要通过替换选择 ID 中的字符串构造新目标。回归用例见[旧连接失效排障](lessons.md)。
+
 ## 两种容易混淆的映射
 
 - [Antigravity 订阅](../../../../app/backend/src/isolation/antigravity/subscription.py)的 ACP 给出模型组和 `thought_level`，上游按具体档位 ID 路由。沿 `grouped_models → options → target` 查分组、后缀、有效档位与实际请求。保留非分组模型路径。这个差异由适配器消化，公共模型仍分开保存 ID 与强度。

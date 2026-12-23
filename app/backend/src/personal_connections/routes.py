@@ -47,7 +47,7 @@ def register(router, runtime, registry=BUILTINS):
             current = actions(req)
             if body.prepare and body.ids:
                 await current.prepare(body.ids[0])
-            return current.query(body)
+            return await current.query(body)
 
         if spec.features.verify_tools:
 

@@ -1593,6 +1593,32 @@ async def test_catalog_paging_large_reference_and_owner_scope(tmp_path, monkeypa
         }
         assert not vault(user).list(h).connections[0].models
 
+        # AC-26: an opaque ID must still match after its connection disappears.
+        recover = {"view": "capabilities", "recover": candidate["id"]}
+        assert not (await user.request("POST", url, recover))["models"]
+        await user.request("POST", url, dict(recover, q="other"), status=422)
+        native = rows[-1].id
+        rows = rows[:55] + [
+            Model(id=native.lower() + "x", label="Same name"),
+            Model(id=native, label="Same name", efforts=levels),
+        ]
+        replacement = await user.request(
+            "POST",
+            add(h),
+            dict(key_body(h, token()), replace_id=item["id"]),
+            headers=condition(item["revision"]) | headers,
+        )
+        first_page = await user.request("POST", url, {"view": "capabilities"})
+        found = await user.request("POST", url, recover)
+        assert found["catalog"]["revision"] == first_page["catalog"]["revision"]
+        (match,) = found["models"]
+        assert match["connection_id"] == first(replacement)["id"]
+        assert match["native_id"] == native and match not in first_page["models"]
+        assert not (await user.request("POST", url, dict(recover, recover="gone")))[
+            "models"
+        ]
+        assert seen == [(native, levels[-1], True)]
+
 
 async def test_custom_model_changes_preserve_unloaded_rows_and_revision(tmp_path):
     h = "dsh"

@@ -4,7 +4,6 @@ import CommandFeedback from './CommandFeedback.vue';
 import {
   AlertTriangle,
   LoaderCircle,
-  RefreshCw,
   ArrowUp,
   Square,
 } from 'lucide-vue-next';
@@ -34,6 +33,7 @@ import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { formatErrorDisplay } from '@/lib/errorMessages';
 import ComposerOptions from './ComposerOptions.vue';
+import ModelRecovery from './ModelRecovery.vue';
 import CompressionProgress from './CompressionProgress.vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore, useProjectStore, useRunStore, useSettingsStore } from '@/stores';
@@ -299,22 +299,35 @@ const recoveryModel = computed(() => {
   return availableChoice(saved.value.harnessId, model, effort);
 });
 const resolving = ref(false);
+const lookupFailed = ref(false);
 watch(
-  [() => saved.value.harnessId, () => selected.value.model, () => caps.value?.catalog?.revision],
+  [
+    () => saved.value.harnessId,
+    () => selected.value.model,
+    () => caps.value?.catalog?.revision,
+    () => settingsStore.isCheckingConnection,
+  ],
   (_, __, cleanup) => {
+    if (settingsStore.isCheckingConnection) return;
     let active = true;
     cleanup(() => {
       active = false;
     });
     const pending = settingsStore.resolveModels(saved.value.harnessId, selected.value.model);
+    lookupFailed.value = false;
     resolving.value = !!pending;
-    void pending?.finally(() => {
-      if (active) resolving.value = false;
+    void pending?.then((ok) => {
+      if (!active) return;
+      lookupFailed.value = !ok;
+      resolving.value = false;
     });
   },
   { immediate: true },
 );
 const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
+const connectionFailed = computed(() =>
+  currentCap.value?.catalog_state === 'failed' || currentCap.value?.catalog_state === 'stale',
+);
 const mismatch = computed(() =>
   currentCap.value?.supports_effort
     ? selected.value.effort !== null &&
@@ -471,14 +484,19 @@ onMounted(() => {
 });
 onBeforeUnmount(() => observer?.disconnect());
 
-const showModelRecovery = computed(() => {
-  if (showSetup.value || repairTarget.value || pendingCatalog.value || resolving.value)
-    return false;
-  if (unavailable.value) return true;
-  if (props.child) return !!props.child.error && needsModelRecovery(props.child.error.code);
+const modelError = computed(() => {
+  if (props.child) {
+    const error = props.child.error;
+    return error && needsModelRecovery(error.code) ? error : null;
+  }
   const banner = branchStore.modelRecoveryBanner;
-  return Boolean(banner && banner.branchId === props.branchId);
+  return banner?.branchId === props.branchId ? banner : null;
 });
+const showModelRecovery = computed(() =>
+  settingsStore.isInitialized && !showSetup.value && !repairTarget.value &&
+  !pendingCatalog.value && !resolving.value &&
+  (unavailable.value || connectionFailed.value || !!modelError.value),
+);
 
 watch(
   [() => props.branchId, () => props.child?.key, firstQuestion, () => props.homeProjectId],
@@ -801,7 +819,7 @@ async function handleRetryConnection() {
   try {
     await settingsStore.recheckConnection();
     const res = caps.value;
-    if (res?.connection_status === 'connected' && !unavailable.value) {
+    if (res?.connection_status === 'connected' && !unavailable.value && !connectionFailed.value) {
       branchStore.clearModelRecoveryBanner();
       pushToast('连接正常', { variant: 'success' });
     } else {
@@ -920,53 +938,21 @@ defineExpose({
           </div>
       </div>
 
-      <!-- 2. 模型不可用 / 被 Harness 拒绝的三项恢复操作栏 -->
-      <Alert
+      <ModelRecovery
         v-if="showModelRecovery"
-        variant="warning"
-        class="pointer-events-auto flex-col items-stretch gap-2 shadow-[var(--shadow-popover)]"
-      >
-        <div class="flex items-start gap-2 text-xs">
-          <AlertTriangle
-            :size="16"
-            :stroke-width="1.75"
-            class="mt-0.5 shrink-0 text-[var(--status-warning)]"
-          />
-          <div class="min-w-0 flex-1">
-            <p class="font-medium text-[var(--text-primary)]">
-              当前选中的模型不可用或被拒绝（你输入的内容已保留，没有自动替换）
-            </p>
-            <p
-              v-if="!child && branchStore.modelRecoveryBanner?.message"
-              class="mt-0.5 text-[var(--text-secondary)]"
-            >
-              {{ branchStore.modelRecoveryBanner.message }}
-            </p>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 pl-6">
-          <Button variant="outline" size="xs" @click="chooseTarget()">
-            重新选择模型
-          </Button>
-          <Button
-            variant="outline"
-            size="xs"
-            :disabled="settingsStore.isCheckingConnection"
-            @click="handleRetryConnection"
-          >
-            <RefreshCw :size="12" :stroke-width="1.75" />
-            {{ settingsStore.isCheckingConnection ? '检查中…' : '检查连接' }}
-          </Button>
-          <Button
-            v-if="recoveryModel"
-            variant="subtle"
-            size="xs"
-            @click="confirmUseDefaultOpen = true"
-          >
-            改用默认模型
-          </Button>
-        </div>
-      </Alert>
+        :key="child?.key ?? homeProjectId ?? branchId"
+        :choice="selected"
+        :error="modelError?.message"
+        :unavailable="unavailable"
+        :connection-failed="connectionFailed"
+        :lookup-failed="lookupFailed"
+        :disabled="frozen || saving || isSubmitting"
+        :has-default="!!recoveryModel"
+        @switch="selectCombo"
+        @choose="chooseTarget()"
+        @check="handleRetryConnection"
+        @use-default="confirmUseDefaultOpen = true"
+      />
 
       <Alert
         v-if="child?.isStale"
