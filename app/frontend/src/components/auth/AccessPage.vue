@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
 import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-vue-next';
 import BrandWave from '@/components/intro/BrandWave.vue';
-import curioIcon from '@/components/intro/curio.svg';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import Button from '@/components/ui/Button.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -152,7 +151,7 @@ async function submit() {
         class="mx-auto flex min-h-17 w-full max-w-400 items-center justify-between px-4 sm:px-9"
       >
         <a href="/" aria-label="Curio 首页" class="flex min-h-11 items-center">
-          <BrandBadge prominent :icon="curioIcon" />
+          <BrandBadge prominent />
         </a>
         <a
           href="/"
@@ -164,7 +163,7 @@ async function submit() {
     </template>
     <section class="access-card" aria-labelledby="access-title">
       <div v-if="branded" class="access-heading">
-        <img :src="curioIcon" alt="" width="48" height="48" />
+        <img src="/favicon.svg" alt="" width="48" height="48" />
         <h1 id="access-title">{{ login ? '欢迎回来' : '创建 Curio 账号' }}</h1>
         <p v-if="login">登录 Curio，继续你的对话</p>
         <p v-else-if="!disabled">邮箱仅用于登录，无需验证，也不会收到邮件。</p>

@@ -22,22 +22,28 @@ beforeEach(() => {
 });
 
 describe('brand icon and version indicator', () => {
-  it('uses fixed green-and-white favicon.svg without theme color variables', () => {
-    const frontendRoot = resolve(__dirname, '../..');
-    const svg = readFileSync(resolve(frontendRoot, 'public/favicon.svg'), 'utf-8');
+  const frontendRoot = resolve(__dirname, '../..');
+  const svg = readFileSync(resolve(frontendRoot, 'public/favicon.svg'), 'utf-8');
+
+  it('uses a fixed blue-purple gradient and white tree without theme color variables', () => {
     const html = readFileSync(resolve(frontendRoot, 'index.html'), 'utf-8');
 
     expect(html).toContain('href="/favicon.svg"');
-    expect(svg).toContain('fill="#2F7D57"');
-    expect(svg).toContain('fill="#FFFFFF"');
+    expect(svg).toContain('stop-color="#446AFF"');
+    expect(svg).toContain('stop-color="#985DFF"');
+    expect(svg).toContain('fill="#FFF"');
     expect(svg).not.toMatch(/var\(--|currentColor/i);
   });
 
-  it('renders brand icon and muted version synced with package.json in desktop and mobile headers', async () => {
-    const pkg = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8')) as {
+  it('renders brand icon and muted version synced with package.json in desktop and mobile headers', () => {
+    const pkg = JSON.parse(readFileSync(resolve(frontendRoot, 'package.json'), 'utf-8')) as {
       version: string;
     };
     const expectedVersion = formatAppVersion(pkg.version);
+    // Vite may inline the same SVG and normalize quotes and whitespace.
+    const prefix = 'data:image/svg+xml,';
+    const parseSvg = (text: string) =>
+      new DOMParser().parseFromString(text.replace(/>\s+</g, '><'), 'image/svg+xml').documentElement;
 
     expect(formatAppVersion('0.2.0')).toBe('v0.2.0');
     expect(formatAppVersion('v0.2.0')).toBe('v0.2.0');
@@ -49,12 +55,12 @@ describe('brand icon and version indicator', () => {
         global: { stubs: { Teleport: true } },
       });
       const src = wrapper.get('[data-testid="brand-icon"]').attributes('src') ?? '';
-      expect(
-        src === '/favicon.svg' ||
-          (src.startsWith('data:image/svg+xml') &&
-            src.includes('%232F7D57') &&
-            src.includes('%23FFFFFF')),
-      ).toBe(true);
+      if (src.startsWith(prefix)) {
+        const inline = parseSvg(decodeURIComponent(src.slice(prefix.length)));
+        expect(inline.isEqualNode(parseSvg(svg))).toBe(true);
+      } else {
+        expect(src).toBe('/favicon.svg');
+      }
       const version = wrapper.get('[data-testid="app-version"]');
       expect(version.text()).toBe(expectedVersion);
       expect(version.classes()).toContain('text-[var(--text-muted)]');
